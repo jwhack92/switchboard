@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 
-const { quoteCmdArg, quoteCmdProgram, cmdCommandLine } = require('../windows-quote');
+const { quoteCmdArg, quoteCmdProgram, cmdCommandLine, cmdProgram } = require('../windows-quote');
 const { planLaunch } = require('../launch-plan');
 const { createTaskManager } = require('../task-manager');
 const { argvFixture, realShells } = require('../test-support/argv-launch');
@@ -46,20 +46,47 @@ test('launch-quoting: the program of a cmd command is bare when it can be, else 
   assert.equal(cmdCommandLine('claude ^"a^"'), '/s /c "claude ^"a^""');
 });
 
+test('launch-quoting: the program a cmd command starts with its last words', () => {
+  for (const [text, program] of [
+    ['npx dotenvx run -- claude', 'npx'],
+    ['set A=1 && npx x -- claude', 'npx'],
+    ['set "A=x&y" && claude', 'claude'],
+    ['set A=x^&y&claude', 'claude'],
+    ['cd . || type a | claude', 'claude'],
+    ['tool 2>&1 -- claude', 'tool'],
+    ['set A=1 && @ claude', 'claude'],
+    ['(set A=1) & (claude', 'claude'],
+    ['if 1==1 claude', 'claude'],
+    ['if /i not "a b" == "%A%" @npx x -- claude', 'npx'],
+    ['if exist "a b" if defined A claude', 'claude'],
+    ['IF 1 EQU 1 claude', 'claude'],
+    ['"C:\\R&D docs\\x.cmd" run', 'C:\\R&D docs\\x.cmd'],
+    ['C:\\"a b"\\x.cmd run', 'C:\\a b\\x.cmd'],
+    ['np^x x', 'npx'],
+    ['iffy.cmd x', 'iffy.cmd'],
+    ['claude>out.txt', 'claude'],
+    ['set A=1 &&', ''],
+    ['', ''],
+  ]) assert.equal(cmdProgram(text), program, text);
+});
+
 test('launch-quoting: every argument arrives unchanged through the real shells', WINDOWS_ONLY, async (t) => {
   const fixture = argvFixture();
   t.after(() => fixture.remove());
   const shells = realShells();
 
   /** Plans and runs one launch; answers what claude got. */
-  async function arrive({ profile, gitBash = null, args, prompt, pre = '', dir, target = 'pty' }) {
-    const env = fixture.env(dir || (pre ? fixture.exeDir : fixture.shimDir));
-    const plan = planLaunch({ platform: 'win32', fs, gitBash, binary: 'claude', args, prompt, flags: ['--ide'], preLaunchCmd: pre, profile, env, target });
+  const more = { SB_WRAP: 'wrap' };
+  async function arrive({ profile, gitBash = null, args, prompt, pre = '', dir, ahead, target = 'pty' }) {
+    const env = fixture.env(dir || (pre ? fixture.exeDir : fixture.shimDir), more);
+    const plan = planLaunch({ platform: 'win32', fs, gitBash, binary: 'claude', args, prompt, flags: ['--ide'], preLaunchCmd: pre, profile, env, cwd: fixture.root, target });
     assert.equal(plan.how, 'shell');
     const got = await fixture.run({ ...plan, env: plan.env || env, target });
     assert.ok(got, `${plan.file} ran the program`);
-    // Behind a pre-launch the word claude is the program's first argument.
-    return fixture.preLaunch === pre || pre.startsWith('& ') ? got.slice(1) : got;
+    // Behind a pre-launch program the word claude is an argument, after those of its own.
+    const own = ahead || (fixture.preLaunch === pre || pre.startsWith('& ') ? ['claude'] : []);
+    assert.deepEqual(got.slice(0, own.length), own);
+    return got.slice(own.length);
   }
 
   for (const target of ['pty', 'child']) {
@@ -72,8 +99,18 @@ test('launch-quoting: every argument arrives unchanged through the real shells',
   }
 
   await t.test('cmd, a pre-launch "set X=1 &&" before claude.cmd', async () => {
-    const pre = 'set SB_TEST=1 &&';
-    assert.deepEqual(await arrive({ profile: shells.cmd, args: HARD, pre, dir: fixture.shimDir }), [...HARD, '--ide']);
+    for (const pre of ['set SB_TEST=1 &&', 'set SB_TEST=1 && @', 'if 1==1']) {
+      assert.deepEqual(await arrive({ profile: shells.cmd, args: HARD, pre, dir: fixture.shimDir }), [...HARD, '--ide'], pre);
+    }
+  });
+
+  await t.test('cmd, a pre-launch program that is a .cmd: on PATH, after a "set", by its path, in the project folder', async () => {
+    fs.writeFileSync(fixture.root + '\\local.cmd', `@${fixture.preLaunch} %*\r\n`);
+    const dir = fixture.exeDir + ';' + fixture.shimDir;
+    const ahead = ['run', '--', 'claude'];
+    for (const pre of ['wrap run --', 'set SB_TEST=1 && wrap run --', `"${fixture.shimDir}\\wrap.cmd" run --`, 'shim\\wrap run --', 'local run --', '%SB_WRAP% run --']) {
+      assert.deepEqual(await arrive({ profile: shells.cmd, args: HARD, pre, dir, ahead }), [...HARD, '--ide'], pre);
+    }
   });
 
   await t.test('Git Bash, claude from npm and a pre-launch program', { skip: !shells.gitBash && 'no Git Bash' }, async () => {

@@ -76,4 +76,28 @@ function cmdCommandLine(command) {
   return '/s /c "' + command + '"';
 }
 
-module.exports = { windowsCommandLine, quoteCmdArg, quoteCmdProgram, cmdCommandLine };
+// The condition of an if, up to the command it guards.
+const CMD_WORD = '(?:"[^"]*"|[^\\s"=])+';
+const CMD_IF = new RegExp('^if\\s+(?:/i\\s+)?(?:not\\s+)?(?:(?:exist|defined|errorlevel|cmdextversion)\\s+' + CMD_WORD
+  + '|' + CMD_WORD + '\\s*==\\s*' + CMD_WORD + '|' + CMD_WORD + '\\s+(?:equ|neq|lss|leq|gtr|geq)\\s+' + CMD_WORD + ')\\s+', 'i');
+
+/**
+ * The name of the program that gets what is written behind a cmd.exe command:
+ * npx for "set A=1 && npx x --". That is the first word after the last & or |,
+ * a leading @, ( or if left out. Empty when the text names none yet.
+ */
+function cmdProgram(text) {
+  let from = 0;
+  for (const part of text.matchAll(/\^.|"[^"]*"?|[<>]&|([&|])/gs)) {
+    if (part[1]) from = part.index + 1;
+  }
+  let rest = text.slice(from);
+  for (let before = null; before !== rest;) {
+    before = rest;
+    rest = rest.replace(/^[\s,;=@(]+/, '').replace(CMD_IF, '');
+  }
+  const [word] = /^(?:\^.|"[^"]*"?|[^\s,;=<>"^])*/s.exec(rest);
+  return word.replace(/"([^"]*)"?|\^(.)/gs, '$1$2');
+}
+
+module.exports = { windowsCommandLine, quoteCmdArg, quoteCmdProgram, cmdCommandLine, cmdProgram };

@@ -1,7 +1,7 @@
 // main.js loads this file after its reloader line: a change here needs an app restart.
 const path = require('path');
 const { exeExists, isCmdShell, quoteArgForShell, quoteArgvForShell, quoteProgramForShell, shellArgs } = require('./shell-profiles');
-const { windowsCommandLine, cmdCommandLine } = require('./windows-quote');
+const { windowsCommandLine, cmdCommandLine, cmdProgram } = require('./windows-quote');
 const { slashPromptEnv } = require('./pty-env');
 
 const DIRECT_EXTS = ['.com', '.exe'];
@@ -56,6 +56,18 @@ function findExecutable(name, env, fs, { cwd } = {}) {
     if (found) return found;
   }
   return null;
+}
+
+/**
+ * Does cmd.exe start a .cmd or .bat with the arguments behind this text? It
+ * reads those a second time (quoteCmdArg). Looked for as cmd does: %NAME%
+ * filled in first, a bare name in cwd before PATH.
+ */
+function cmdStartsBatch(text, env, fs, { cwd } = {}) {
+  const name = cmdProgram(text.replace(/%([^%]+)%/g, (whole, key) => envValue(env, key) ?? whole));
+  if (!name) return false;
+  const found = (!/[\\/]/.test(name) && findExecutable('.\\' + name, env, fs, { cwd })) || findExecutable(name, env, fs, { cwd });
+  return !!found && !found.direct;
 }
 
 const EXIT_SUFFIX = '$ok=$?; $c=$LASTEXITCODE; exit $(if ($c) {$c} elseif ($ok) {0} else {1})';
@@ -121,8 +133,9 @@ function launchLogLine({ kind, id, name, plan }, fs) {
 /**
  * prompt: the first prompt, when args may end with one. A plan that needs a
  * changed environment for it carries that as env; without one, env is as given.
+ * cwd: the folder it will run in, where cmd finds a pre-launch program too.
  */
-function planLaunch({ platform, fs, gitBash, binary, args, flags = [], preLaunchCmd = '', profile, env, target = 'pty', shellCommand, prompt }) {
+function planLaunch({ platform, fs, gitBash, binary, args, flags = [], preLaunchCmd = '', profile, env, target = 'pty', shellCommand, prompt, cwd }) {
   const flagText = flags.map((f) => ' ' + f).join('');
   const todayCommand = (shellPath, { batch = false } = {}) => shellCommand
     || (preLaunchCmd ? preLaunchCmd + ' ' : '') + binary + ' ' + quoteArgvForShell(shellPath, args, { batch }) + flagText;
@@ -160,9 +173,9 @@ function planLaunch({ platform, fs, gitBash, binary, args, flags = [], preLaunch
     const base = path.win32.basename(String(profile.path)).toLowerCase();
     if (base.includes('pwsh')) return powerShellPreLaunch('pre-launch');
     if (base.includes('powershell')) return gitBash ? gitBashLogin('ps51') : powerShellPreLaunch(profile.id === 'auto' ? 'pre-launch' : 'ps51');
-    // After "set X=1 &&" cmd itself runs the claude.cmd; a program such as
-    // aws-vault gets the arguments first and passes them on its own way.
-    const batch = !found.direct && /&\s*$/.test(preLaunchCmd);
+    // Behind "npx x --" that is npx.cmd, behind "set X=1 &&" claude itself. A
+    // program such as aws-vault passes the arguments on in its own way.
+    const batch = isCmdShell(profile.path) && cmdStartsBatch(preLaunchCmd + ' ' + binary, env, fs, { cwd });
     return throughShell(profile.path, profileArgs, todayCommand(profile.path, { batch }), 'pre-launch');
   }
   if (!found.direct) {
@@ -189,6 +202,7 @@ function planTerminal({ platform, profile }) {
 
 module.exports = {
   findExecutable,
+  cmdStartsBatch,
   windowsCommandLine,
   EXIT_SUFFIX,
   withExitSuffix,

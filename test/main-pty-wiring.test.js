@@ -3231,6 +3231,14 @@ test('main-pty-wiring: on Windows a session starts claude.exe directly, a missin
     assert.deepEqual([...proc.args], ['-l', '-i', '-c', "aws-vault exec p -- claude '--session-id' 's1' --ide"]);
   });
 
+  await t.test('a pre-launch .cmd in the project folder, on cmd: it is found there, and a quote is escaped for its second reading', async () => {
+    const { env, h, a } = onWindows({ files: [CLAUDE_EXE, PROJECT + '\\wrap.cmd'], profile: { id: 'cmd', path: 'C:\\Windows\\System32\\cmd.exe', args: [] } });
+    env.globals.claudeHarness.buildLaunchArgs = require('../harnesses/claude').buildLaunchArgs;
+    const { proc } = await start(h, env, a, 's1', { options: { preLaunchCmd: 'wrap --', initialPrompt: 'a"b' } });
+    assert.ok(proc.args.includes('wrap -- claude '), proc.args);
+    assert.ok(proc.args.includes('^^^"a\\^^^"b^^^"'), proc.args);
+  });
+
   await t.test('a first prompt that starts with a slash, through Git Bash: the terminal\'s environment keeps MSYS from making a path of it', async () => {
     const { env, h, a } = onWindows({ gitBash: GIT_BASH });
     env.globals.claudeHarness.buildLaunchArgs = require('../harnesses/claude').buildLaunchArgs;

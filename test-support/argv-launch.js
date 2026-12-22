@@ -30,7 +30,8 @@ function realShells() {
 
 /**
  * A folder, with a space in its name, that holds a stand-in for claude:
- *   shimDir   claude.cmd and the sh script beside it, as npm installs them
+ *   shimDir   claude.cmd and the sh script beside it, as npm installs them, and
+ *             wrap.cmd, a pre-launch program that is a batch file too, as npx is
  *   exeDir    an empty claude.exe: found on PATH, never started
  *   printer   the program itself; its path is what a pre-launch command runs
  */
@@ -43,13 +44,16 @@ function argvFixture() {
   const printer = path.join(root, 'print-argv.js');
   const out = path.join(root, 'argv.json');
   fs.writeFileSync(printer, "require('fs').writeFileSync(process.env.ARGV_OUT, JSON.stringify(process.argv.slice(2)));\n");
-  fs.writeFileSync(path.join(shimDir, 'claude.cmd'), `@ECHO off\r\nSETLOCAL\r\n"${process.execPath}" "%~dp0..\\print-argv.js" %*\r\n`);
+  for (const name of ['claude.cmd', 'wrap.cmd']) fs.writeFileSync(path.join(shimDir, name), `@ECHO off\r\nSETLOCAL\r\n"${process.execPath}" "%~dp0..\\print-argv.js" %*\r\n`);
   fs.writeFileSync(path.join(shimDir, 'claude'), `#!/bin/sh\nexec "${slashed(process.execPath)}" "${slashed(printer)}" "$@"\n`);
   fs.writeFileSync(path.join(exeDir, 'claude.exe'), '');
 
+  // Set by whoever runs the tests, these change what is found or how it arrives.
+  const OWN = ['PATH', 'MSYS2_ARG_CONV_EXCL', 'NODEFAULTCURRENTDIRECTORYINEXEPATH'];
+
   /** The environment of the launch, with claude found in dir. */
   function env(dir, more = {}) {
-    const base = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PATH' && key.toUpperCase() !== 'MSYS2_ARG_CONV_EXCL'));
+    const base = Object.fromEntries(Object.entries(process.env).filter(([key]) => !OWN.includes(key.toUpperCase())));
     return { ...base, Path: [dir, SYSTEM32].join(';'), ARGV_OUT: out, ...more };
   }
 
