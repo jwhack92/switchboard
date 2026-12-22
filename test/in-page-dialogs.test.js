@@ -275,7 +275,7 @@ const QUESTIONS = {
     "&& (await confirmDialog(…, { confirm: 'Type it anyway' })) === true;",      // Hand off, Update and Ultracode: the one box
   ],
   'file-panel.js': [
-    "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // the panel's close button
+    "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // a file's tab
     "if (!await confirmDialog(…, { title: 'File changed', confirm: 'Replace the file', danger: true })) return;",   // a diff saved over a newer file
   ],
   'projects-view.js': [

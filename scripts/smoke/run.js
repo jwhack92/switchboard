@@ -240,7 +240,7 @@ async function runChecks(run, out, results) {
     await page.click('#smoke-readme', 'README.md');
     await page.waitFor('its text', `(${shown('#file-panel-viewer')}) && document.getElementById('file-panel-viewer').textContent.includes('An invented project.')`);
     await picture();
-    await page.click('.fp-files-btn', 'Files, back to the list');
+    await page.click('#file-panel-viewer .viewer-folder-btn', 'the folder of the file');
     await page.waitFor('the list', shown('#file-panel-browser'));
     await page.click('.fp-files-btn', 'Files, to close');
     await page.waitFor('it to close', '!document.getElementById("file-panel").classList.contains("open")');

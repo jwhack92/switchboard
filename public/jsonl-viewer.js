@@ -1,7 +1,9 @@
 // --- JSONL Message History Viewer ---
 // Depends on globals: escapeHtml (utils.js), hideAllViewers, placeholder,
 // terminalArea, jsonlViewer, jsonlViewerTitle, jsonlViewerSessionId, jsonlViewerBody (app.js)
-// Depends on: renderMarkdownSafe, localImageUrl (markdown-sanitize.js)
+// Depends on: renderMarkdownSafe, localImageUrl (markdown-sanitize.js), ViewerPanel
+// (viewer-panel.js), window.FileRefs (file-refs.js), window.decorateRendered
+// (viewer-toolbar.js)
 
 function renderJsonlText(text) {
   if (window.marked) {
@@ -153,7 +155,14 @@ function renderMcpAction(name, input, block) {
 }
 
 function shortPath(p) {
-  return (p || '').split('/').slice(-3).join('/');
+  return (p || '').split(/[\\/]/).slice(-3).join('/');
+}
+
+// The header shows a short path, so the full one goes in as data for the click.
+function markFileRef(el, filePath, line) {
+  const code = filePath && el.querySelector('.jsonl-tool-summary code');
+  if (code) code.dataset.fileRef = line > 0 ? `${filePath}:${line}` : filePath;
+  return el;
 }
 
 const toolRenderers = {
@@ -164,7 +173,8 @@ const toolRenderers = {
       const start = input.offset || 0;
       range = input.limit ? `:${start}-${start + input.limit}` : `:${start}`;
     }
-    return toolBlock('#8888a0', 'Read', '<code>' + escapeHtml(shortPath(path) + range) + '</code>', null);
+    return markFileRef(toolBlock('#8888a0', 'Read', '<code>' + escapeHtml(shortPath(path) + range) + '</code>', null),
+      path, input.offset);
   },
 
   Edit(input) {
@@ -183,7 +193,7 @@ const toolRenderers = {
       diff.innerHTML = html;
       content = diff;
     }
-    return toolBlock('#e0a040', 'Edit', '<code>' + escapeHtml(shortPath(path)) + '</code>', content);
+    return markFileRef(toolBlock('#e0a040', 'Edit', '<code>' + escapeHtml(shortPath(path)) + '</code>', content), path);
   },
 
   Write(input) {
@@ -194,7 +204,7 @@ const toolRenderers = {
     if (input.content) {
       content = makeCollapsible('jsonl-tool-result', 'Content', input.content, true);
     }
-    return toolBlock('#60c060', 'Write', detail, content);
+    return markFileRef(toolBlock('#60c060', 'Write', detail, content), path);
   },
 
   Bash(input) {
@@ -562,6 +572,8 @@ function renderJsonlEntry(entry, results, agentsOf) {
   const div = document.createElement('div');
   div.className = 'jsonl-entry ' + (visualRole === 'user' ? 'jsonl-user' : 'jsonl-assistant');
   if (entry.uuid) div.dataset.uuid = entry.uuid; // a search result names its message by it
+  // A relative name in this message was written from here.
+  if (entry.cwd) div.dataset.cwd = entry.cwd;
 
   // Messages carried no timestamp at all before this — only turn-duration and
   // local-command rows did. "When did this reply come in" was the one question
@@ -594,13 +606,6 @@ function renderJsonlEntry(entry, results, agentsOf) {
       const textEl = document.createElement('div');
       textEl.className = 'jsonl-text';
       textEl.innerHTML = renderJsonlText(block.text.trim());
-      // A slice (history-page.js) cuts off what is wider than it, so a wide table scrolls by itself.
-      for (const table of textEl.querySelectorAll('table')) {
-        const box = document.createElement('div');
-        box.className = 'jsonl-table';
-        table.replaceWith(box);
-        box.append(table);
-      }
       div.appendChild(textEl);
     } else if (block.type === 'tool_use') {
       const toolEl = renderToolUse(block);
@@ -634,6 +639,85 @@ function renderJsonlEntry(entry, results, agentsOf) {
   return div;
 }
 
+// ── Files opened from a message ─────────────────────────────────────
+
+let jsonlSessionId = null;
+let jsonlRefs = null;
+let jsonlDrawer = null; // { el, panel }
+let jsonlNoticeTimer = null;
+
+/** A read-only viewer over the right side of the messages. */
+function openInJsonlDrawer(target) {
+  if (!jsonlDrawer) {
+    const el = document.createElement('div');
+    el.id = 'jsonl-file-drawer';
+    jsonlViewer.appendChild(el);
+    const panel = new ViewerPanel(el, {
+      language: 'auto', storageKey: 'markdownPreviewMode', copyPath: true,
+      onClose: closeJsonlDrawer,
+      linkContext: () => ({ sessionId: jsonlSessionId }),
+    });
+    jsonlDrawer = { el, panel };
+  }
+  jsonlDrawer.el.style.display = 'flex';
+  window.addEventListener('keydown', onJsonlDrawerKey, true);
+  return jsonlDrawer.panel.openLinked(target);
+}
+
+function closeJsonlDrawer() {
+  if (!jsonlDrawer || jsonlDrawer.el.style.display === 'none') return;
+  window.removeEventListener('keydown', onJsonlDrawerKey, true);
+  jsonlDrawer.panel.destroy();
+  jsonlDrawer.el.style.display = 'none';
+}
+
+// Taken on the window before anything behind the drawer, and only while the
+// keys are the message viewer's: a dialog, a menu, the find bar and a terminal
+// keep their own Escape.
+function onJsonlDrawerKey(event) {
+  if (event.key !== 'Escape' || jsonlViewer.style.display === 'none') return;
+  if (event.target !== document.body && !jsonlViewer.contains(event.target)) return;
+  if (event.target?.closest?.('.terminal-search-bar')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeJsonlDrawer();
+}
+
+function showJsonlNotice(message) {
+  let line = document.getElementById('jsonl-viewer-notice');
+  if (!line) {
+    line = document.createElement('span');
+    line.id = 'jsonl-viewer-notice';
+    line.setAttribute('role', 'status');
+    document.getElementById('jsonl-viewer-header').appendChild(line);
+  }
+  line.textContent = message;
+  clearTimeout(jsonlNoticeTimer);
+  jsonlNoticeTimer = setTimeout(() => { line.textContent = ''; }, 6000);
+}
+
+function watchJsonlReferences() {
+  jsonlRefs ||= window.FileRefs?.attach(jsonlViewerBody, {
+    getContext: (element) => {
+      let node = element;
+      while (node && node !== jsonlViewerBody && !node.dataset.cwd) node = node.parentNode;
+      return { sessionId: jsonlSessionId, ...(node?.dataset.cwd ? { cwd: node.dataset.cwd } : {}) };
+    },
+    anchorScope: element => element.closest('.jsonl-entry') || jsonlViewerBody,
+    open: openInJsonlDrawer,
+    notice: showJsonlNotice,
+  });
+  return jsonlRefs;
+}
+
+/** What a slice of the history gets on top before it is shown (history-page.js). */
+function dressHistorySlice(slice) {
+  // Headings are found inside their own message; only its text has Markdown.
+  for (const el of slice.children) window.FileRefs?.markHeadings(el);
+  window.decorateRendered?.(slice);
+  watchJsonlReferences()?.add(slice);
+}
+
 let historyRequest = 0;
 
 /** What the window shows. When it has changed by the time a history is read, the user has moved on. */
@@ -655,6 +739,9 @@ async function showJsonlViewer(session, at = null) {
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
   jsonlViewer.style.display = 'flex';
+  closeJsonlDrawer();
+  jsonlSessionId = session.sessionId;
+  jsonlRefs?.clear();   // not for an agent's page: Back shows this one again
 
   historyFind.reset();
   historyAgents.start(session.sessionId, agents);
@@ -709,6 +796,7 @@ function writeHistory(result, agents, read) {
   const page = historyPage = createHistoryPage({
     total, head: row,
     render: (i) => entries[i] && renderJsonlEntry(entries[i], results, agentsOf),
+    dress: dressHistorySlice,
     isTall: () => !page.el.isConnected || page.el.offsetHeight > 2 * body.clientHeight,
     beforeAdd: () => {
       if (!page.el.isConnected || !page.count || body.scrollTop >= 1) return null;

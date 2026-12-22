@@ -92,7 +92,12 @@ function fakeEditor(parent, doc, { readOnly = false } = {}) {
     // Each edit is an undo step of its own; in the app that needs half a second between them.
     state: EditorState.create({ doc, extensions: [history({ newGroupDelay: 0 }), EditorState.readOnly.of(readOnly), wrap.of([])] }),
     _wrapCompartment: wrap,
-    dispatch(spec) { this.state = this.state.update(spec).state; },
+    dispatch(spec) {
+      const before = this.state.doc;
+      this.state = this.state.update(spec).state;
+      if (this.state.doc !== before) for (let el = dom; el; el = el.parentElement) el.fire('cm-change');
+    },
+    setState(state) { this.state = state; },
     focus() {},
     destroy() { dom.remove(); },
   };
@@ -170,7 +175,7 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
     write(filePath, text) { disk.set(filePath, text); for (const cb of changed) cb(filePath); return page.settle(); },
     async settle() { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); },
   };
-  page.run('text-base.js', 'viewer-notice.js', 'viewer-toolbar.js', 'viewer-panel.js');
+  page.run('icons.js', 'text-base.js', 'viewer-notice.js', 'viewer-toolbar.js', 'viewer-panel.js');
   return page;
 }
 
@@ -183,7 +188,7 @@ const undoIn = (panel) => undo({ state: panel.editorView.state, dispatch: (tr) =
 /** The notice's kind on screen, or null; and a click on one of its buttons. */
 const notice = (panel) => (panel.notice.el.style.display === 'none' ? null : panel.notice.kind);
 const press = (panel, label) => {
-  const button = panel.notice.el.children.find((c) => c.tagName === 'BUTTON' && c.textContent === label);
+  const button = panel.notice.el.all().find((c) => c.tagName === 'BUTTON' && c.textContent === label);
   if (!button) throw new Error(`no button "${label}" in the notice: ${panel.notice.el.textContent}`);
   button.click();
 };

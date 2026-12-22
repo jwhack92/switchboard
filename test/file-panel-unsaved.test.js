@@ -1,7 +1,8 @@
 'use strict';
-// The panel beside the terminal (public/file-panel.js) has one viewer for all
-// sessions. What a session switch does to a file that was edited in it. Runs the
-// shipped files on the page of test-support/viewer-page.js.
+// The panel beside the terminal (public/file-panel.js) has one viewer for the
+// tabs of all sessions. What a switch, a close, a diff and a rename do to a file
+// that was edited in it. Runs the shipped files on the page of
+// test-support/viewer-page.js.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -25,17 +26,18 @@ async function panelPage() {
     const view = page.window.createEditableViewer(parent, text);
     return { dom: view.dom, b: view, destroy() {} };
   };
+  page.window.createUnifiedMergeViewer = (parent, _old, text) => page.window.createEditableViewer(parent, text);
   page.api.onProjectEntryRenamed = (cb) => { page.renamed = cb; };
   page.told = 0;   // how often the Files tab, which is not on this page, was told of a rename
   page.window.applyProjectFileAction = async () => { page.told++; };
-  page.run('diff-draft.js', 'file-actions.js', 'file-renames.js', 'file-panel.js');
+  page.run('file-actions.js', 'diff-draft.js', 'file-renames.js', 'panel-tabs.js', 'find-matches.js', 'file-browser.js', 'file-panel.js');
   page.eval('initFilePanel()');
   page.viewer = page.eval('fpViewerPanel');
   page.go = async (id) => { page.eval(`switchPanel(${JSON.stringify(id)})`); await page.settle(); };
   page.openIn = async (id, filePath) => { await page.eval(`openFileInPanel(${JSON.stringify(id)}, ${JSON.stringify(filePath)})`); await page.settle(); };
   page.shown = () => page.body.querySelector('#file-panel-viewer').style.display !== 'none';
   page.isOpen = () => page.body.querySelector('#file-panel').classList.contains('open');
-  page.close = async () => { page.eval('handleClose()'); await page.settle(); };
+  page.close = async () => { page.eval("closeTab(getSessionState('s1').tabs.active)"); await page.settle(); };
   page.asked = [];
   page.answer = true;   // what the user says to a question
   page.window.confirmDialog = async (message) => { page.asked.push(message); return page.answer; };
@@ -118,7 +120,7 @@ test('a switch away during the read shows the other session, not the late answer
   await page.openIn('s2', OTHER);
   await page.go('s2');
   page.eval("switchPanel('s1')");
-  assert.equal(page.shown(), false, 'not the other session’s file');
+  assert.equal(page.viewer.filePath, FILE, 'not the other session’s file');
   await page.go('s2');
   assert.equal(page.viewer.filePath, OTHER);
   assert.equal(page.shown(), true);
@@ -153,7 +155,7 @@ test('a picture drawn again while its tab was away is the new one', async () => 
   const read = page.api.readFileForPanel;
   page.api.readFileForPanel = async (filePath) => (filePath === P
     ? { ok: true, filePath, previewType: 'image', mimeType: 'image/png', base64 } : read(filePath));
-  const src = () => page.viewer.mediaEl.children[0].src;
+  const src = () => page.viewer.mediaEl.all().find((e) => e.tagName === 'IMG').src;
   await page.openIn('s2', P);
   base64 = 'BBBB';
   await page.go('s2');
@@ -164,14 +166,13 @@ test('a picture drawn again while its tab was away is the new one', async () => 
   await page.go('s2');
   assert.equal(src(), 'data:image/png;base64,CCCC', 'shown before');
 
-  // Claude's openFile knows text only. What the tab shows is not made empty by an answer of another kind.
+  // Claude's openFile knows text only. The panel shows the picture all the same.
   page.mcp.onMcpOpenFile('s1', { filePath: P, content: '\uFFFDPNG', notUtf8: true });
   await page.go('s1');
-  assert.equal(page.viewer.getContent(), '\uFFFDPNG');
-  assert.equal(notice(page.viewer), 'readOnly');
+  assert.equal(src(), 'data:image/png;base64,CCCC');
 });
 
-test('typed text outlives the close button, and says so when the file is opened again', async () => {
+test('typed text outlives its tab, and says so when the file is opened again', async () => {
   const page = await panelPage();
   type(page.viewer, 'typed');
   await page.close();
@@ -180,7 +181,7 @@ test('typed text outlives the close button, and says so when the file is opened 
   assert.equal(notice(page.viewer), 'restored');
 });
 
-test('the close button asks when there is unsaved text, and only then', async () => {
+test('closing a tab asks when there is unsaved text, and only then', async () => {
   const page = await panelPage();
   type(page.viewer, 'typed');
   page.answer = false;
@@ -200,7 +201,7 @@ test('a diff that comes in while the question is open is not closed by the answe
   type(page.viewer, 'typed');
   let say;
   page.window.confirmDialog = () => new Promise((r) => { say = r; });
-  page.eval('handleClose()');
+  page.eval("closeTab(getSessionState('s1').tabs.active)");
   page.mcp.onMcpOpenDiff('s1', 'd1', DIFF);
   say(true);
   await page.settle();
@@ -214,7 +215,7 @@ const DIFF = { oldFilePath: OTHER, oldContent: 'other\n', newContent: 'new\n' };
 const WAYS = {
   'Claude closes it': (page) => page.mcp.onMcpCloseTab('s1', 'd1'),
   'Claude closes all': (page) => page.mcp.onMcpCloseAllDiffs('s1'),
-  'the user closes it': (page) => page.eval('handleClose()'),
+  'the user closes it': (page) => page.close(),
 };
 for (const [way, close] of Object.entries(WAYS)) {
   test(`a diff over a file with unsaved text: the file is back when ${way}`, async () => {
@@ -230,12 +231,13 @@ for (const [way, close] of Object.entries(WAYS)) {
     assert.deepEqual(page.asked, []);
   });
 
-  test(`a diff over a file with nothing typed: the panel closes when ${way}`, async () => {
+  test(`a diff over a file with nothing typed: the file is back too when ${way}`, async () => {
     const page = await panelPage();
     page.mcp.onMcpOpenDiff('s1', 'd1', DIFF);
     close(page);
     await page.settle();
-    assert.equal(page.isOpen(), false);
+    assert.equal(page.isOpen(), true);
+    assert.equal(page.viewer.getContent(), 'v1\n');
   });
 }
 
@@ -267,12 +269,12 @@ test('files Claude opens one over the other come back in turn, each only once', 
   const page = await panelPage();
   type(page.viewer, 'typed');
   page.mcp.onMcpOpenFile('s1', { filePath: OTHER, content: 'other\n' });
+  await page.settle();
   type(page.viewer, 'typed too');
   page.mcp.onMcpOpenDiff('s1', 'd1', DIFF);
   page.mcp.onMcpCloseTab('s1', 'd1');
   await page.settle();
   assert.equal(page.viewer.getContent(), 'other\ntyped too');
-  // The user goes back to the first by its path; it is not under itself then.
   await page.openIn('s1', FILE);
   assert.equal(page.viewer.getContent(), 'v1\ntyped');
   await page.close();
@@ -335,11 +337,11 @@ test('a diff that cannot be saved says so', async () => {
 
 test('accepting a CRLF diff nobody edited is not an edit; an edited one keeps CRLF', async () => {
   let page = await diffPage();
-  page.eval("handleDiffAction('s1', getSessionState('s1').currentTab, 'accept')");
+  page.eval("handleDiffAction(getSessionState('s1').tabs.active, 'accept')");
   assert.deepEqual(page.answers, [['s1', 'd1', 'accept', null]]);
   page = await diffPage();
-  type({ editorView: page.eval("getSessionState('s1').currentTab.editorView.b") }, 'x\n');
-  page.eval("handleDiffAction('s1', getSessionState('s1').currentTab, 'accept')");
+  type({ editorView: page.eval("getSessionState('s1').tabs.active.editorView.b") }, 'x\n');
+  page.eval("handleDiffAction(getSessionState('s1').tabs.active, 'accept')");
   assert.deepEqual(page.answers, [['s1', 'd1', 'accept-edited', 'new\r\nx\r\n']]);
 });
 
@@ -396,4 +398,82 @@ test('a session that gets a new id while it is on screen keeps its panel open, w
   page.eval('rekeyFilePanelState("s1-new", "s1-newer")');
   await page.settle();
   assert.equal(page.isOpen(), false, 'one in the background does not open it');
+});
+
+/** The change main reports for a file of C:\\w that was renamed; the disk follows. */
+function renameFile(page, from, to) {
+  const at = (name) => 'C:\\w\\' + name;
+  page.disk.set(at(to), page.disk.get(at(from)));
+  page.disk.delete(at(from));
+  return page.renamed({ action: 'rename', projectPath: 'C:\\w', relativePath: from, filePath: at(from), newRelativePath: to, newFilePath: at(to) });
+}
+
+test('a rename reaches the tabs that are not on screen, and Back goes to the new name', async () => {
+  const page = await panelPage();
+  type(page.viewer, 'typed');
+  await page.openIn('s1', OTHER);
+  await renameFile(page, 'a.txt', 'c.txt');
+  assert.equal(page.viewer.filePath, OTHER);
+  page.eval("navigate('back')");
+  await page.settle();
+  assert.equal(page.viewer.filePath, 'C:\\w\\c.txt');
+  assert.equal(page.viewer.toolbar.titleEl.textContent, 'c.txt');
+  assert.equal(page.viewer.getContent(), 'v1\ntyped');
+  await page.viewer._save();
+  assert.equal(page.disk.get('C:\\w\\c.txt'), 'v1\ntyped');
+  assert.equal(page.eval("getSessionState('s1').tabs.tabs.length"), 2);
+});
+
+test('a file renamed to the name of a deleted one that has a tab: one tab stays, and no text is lost', async () => {
+  for (const deletedOnScreen of [true, false]) {
+    const page = await panelPage();
+    type(page.viewer, 'typed');
+    await page.openIn('s1', OTHER);
+    type(page.viewer, 'typed too');
+    if (deletedOnScreen) await page.openIn('s1', FILE);
+    page.disk.delete(FILE);
+    await renameFile(page, 'b.txt', 'a.txt');
+    await page.settle();
+    assert.equal(page.eval("getSessionState('s1').tabs.tabs.length"), 1);
+    assert.equal(page.viewer.filePath, FILE);
+    const texts = [page.viewer.getContent()];
+    page.viewer.destroy({ discard: true });
+    page.viewer.open('a.txt', FILE, 'other\n');
+    texts.push(page.viewer.getContent());
+    assert.deepEqual(texts, deletedOnScreen ? ['v1\ntyped', 'other\ntyped too'] : ['other\ntyped too', 'v1\ntyped']);
+  }
+});
+
+test('a save that ends after its tab was left: the tab is not edited any more, and nothing asks', async () => {
+  const page = await panelPage();
+  let write;
+  const save = page.api.saveFileForPanel;
+  page.api.saveFileForPanel = (...args) => new Promise((resolve) => { write = () => resolve(save(...args)); });
+  type(page.viewer, 'typed');
+  const saving = page.viewer._save();
+  await page.openIn('s1', OTHER);
+  write();
+  await saving;
+  await page.openIn('s1', FILE);
+  assert.equal(page.viewer.getContent(), 'v1\ntyped');
+  assert.equal(page.viewer.isDirty(), false);
+  assert.equal(notice(page.viewer), null);
+  await page.close();
+  assert.deepEqual(page.asked, []);
+});
+
+test('what was changed in a diff is still there after a look at another tab, and main knows it', async () => {
+  const page = await diffPage();
+  const drafts = [];
+  page.api.mcpDiffDraft = (...args) => drafts.push(args);
+  const diff = page.eval("getSessionState('s1').tabs.active");
+  type({ editorView: diff.editorView.b }, 'x\n');
+  await page.openIn('s1', OTHER);
+  assert.deepEqual(page.answers, [], 'it still waits');
+  page.eval('activateTab')(diff);
+  assert.equal(diff.editorView.b.state.doc.toString(), 'new\nx\n');
+  page.eval('handleDiffModeToggle')();
+  assert.deepEqual(drafts, [['s1', 'd1', 'new\nx\n']]);
+  page.eval('handleDiffAction')(diff, 'accept');
+  assert.deepEqual(page.answers, [['s1', 'd1', 'accept-edited', 'new\r\nx\r\n']]);
 });

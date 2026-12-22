@@ -172,7 +172,9 @@ const { keepOutput } = require('./output-tail');
 // tasks and dead-link every preview URL already handed to the renderer. The
 // cost is the usual one — editing any of these needs a manual restart before it
 // is in effect.
-const { resolveTerminalFiles } = require('./terminal-file-links');
+const { needsFolders, resolveFileReferences } = require('./terminal-file-links');
+const { createSessionFolders } = require('./session-folders');
+const { createFileNameIndex } = require('./file-name-index');
 const { readProjectFile, readPreviewFile, isViewableFile, resolveProjectEntry } = require('./project-files');
 const { manageProjectEntry } = require('./file-management');
 const { PREVIEW_SCHEME, PREVIEW_SCHEMES, handlePreviewAssetRequest } = require('./preview-assets');
@@ -276,6 +278,7 @@ const {
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType,
   searchByType, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
+  getProjectPathsBySlug,
   // A session whose id changes (fork, plan-accept, /clear) has to take its filing
   // with it. Upstream also destructures `moveSessionAssignment`, for the
   // temp-id launch of a harness that only learns its id from its
@@ -1233,8 +1236,36 @@ ipcMain.on('mcp-diff-draft', (event, sessionId, diffId, text) => keepDiffDraft(i
 
 // --- IPC: terminal file links ---
 // fs.stat only. The reference is a path to check, never a string handed to a
-// shell — see terminal-file-links.js.
-ipcMain.handle('resolve-terminal-files', (_event, references) => resolveTerminalFiles(references));
+// shell — see terminal-file-links.js. The window names a session; main works
+// out the folders a relative name is looked up in (session-folders.js).
+function recentProjectPaths() {
+  const newest = new Map();
+  for (const { projectPath, modified } of getAllCached()) {
+    if (projectPath && !(newest.get(projectPath) >= (modified || ''))) newest.set(projectPath, modified || '');
+  }
+  return [...newest].sort((a, b) => b[1].localeCompare(a[1])).map(([projectPath]) => projectPath);
+}
+const sessionFolders = createSessionFolders({
+  projectsDir: PROJECTS_DIR,
+  plansDir: PLANS_DIR,
+  getCachedFolder,
+  getCachedSession,
+  resolveLiveSession,
+  getSessionProjectId: (sessionId) => getMeta(sessionId)?.projectId || null,
+  sessionProjectFolders: (query) => projects.sessionProjectFolders(query),
+  getProjectPathsBySlug,
+  getFolderProjectPath: (folder) => getFolderMeta(folder)?.projectPath || null,
+  getRecentProjectPaths: recentProjectPaths,
+});
+// Bare names are searched for under the session's trees, in a worker.
+const fileNames = createFileNameIndex();
+ipcMain.handle('resolve-terminal-files', async (_event, references, context) => {
+  let options = {};
+  // Without folders, absolute references still resolve.
+  try { if (needsFolders(references, context)) options = await sessionFolders.forContext(context); } catch (err) { log.warn('[file-links] folders:', err?.message || String(err)); }
+  return resolveFileReferences(references, { ...options, names: fileNames });
+});
+ipcMain.handle('session-file-roots', (_event, sessionId) => sessionFolders.rootsFor(sessionId));
 
 // --- IPC: project file browser + panel previews ---
 
@@ -1364,10 +1395,11 @@ ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) =>
 // Was a bare readFileSync(utf8): no size cap, no binary sniff, and no way to
 // preview an image, a PDF or sandboxed HTML. readPreviewFile still returns
 // `content` for text, which is all the existing callers read.
-ipcMain.handle('read-file-for-panel', async (_event, filePath) => {
+ipcMain.handle('read-file-for-panel', async (_event, filePath, options) => {
   try {
     const result = readPreviewFile(filePath);
-    panelPaths.surface(result.filePath);
+    // A view is read-only in the window, so it does not make the path savable.
+    if (options?.view !== true) panelPaths.surface(result.filePath);
     return { ok: true, ...result };
   } catch (err) {
     return { ok: false, error: err.message, code: err.code };
@@ -3596,6 +3628,11 @@ app.on('before-quit', () => {
   // The plan-tracker watchers are projects.js's, not projectsWatcher's.
   try { projects.stopPlanWatchers(); } catch (err) {
     log.error('[projects] plan watcher shutdown failed:', err.message);
+  }
+
+  // The file name worker, and no new one for a link hovered during the quit.
+  try { fileNames.stop(); } catch (err) {
+    log.error('[file-links] index shutdown failed:', err.message);
   }
 
   // A DUE schedule now starts an ordinary PTY session, so the loop above did

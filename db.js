@@ -592,6 +592,7 @@ const stmts = {
   cacheGetByFolder: db.prepare('SELECT sessionId, fileMtime, projectPath FROM session_cache WHERE folder = ?'),
   cacheGetFolder: db.prepare('SELECT folder FROM session_cache WHERE sessionId = ?'),
   cacheGetSession: db.prepare('SELECT * FROM session_cache WHERE sessionId = ?'),
+  cachePathsBySlug: db.prepare('SELECT DISTINCT projectPath FROM session_cache WHERE slug = ?'),
   cacheDeleteSession: db.prepare('DELETE FROM session_cache WHERE sessionId = ?'),
   cacheDeleteFolder: db.prepare('DELETE FROM session_cache WHERE folder = ?'),
   // Cache meta statements
@@ -760,6 +761,10 @@ function getCachedFolder(sessionId) {
 
 function getCachedSession(sessionId) {
   return stmts.cacheGetSession.get(sessionId) || null;
+}
+
+function getProjectPathsBySlug(slug) {
+  return stmts.cachePathsBySlug.all(slug).map(row => row.projectPath).filter(Boolean);
 }
 
 function deleteCachedSession(sessionId) {
@@ -1207,7 +1212,7 @@ function closeDb() {
 
 module.exports = {
   getMeta, getAllMeta, setName, toggleStar, setArchived,
-  isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, upsertCachedSessions,
+  isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,

@@ -2109,6 +2109,7 @@ function ensureProjectEditor() {
   const panel = new ViewerPanel(host, {
     copyPath: true, copyContent: true, language: 'auto', storageKey: 'markdownPreviewMode',
     onSave: (filePath, content, base) => saveProjectEditorFile(filePath, content, base),
+    openTarget: openProjectLink,
   });
   projectEditor = { host, panel, projectId: null, rel: null };
   return projectEditor;
@@ -2141,7 +2142,26 @@ async function saveProjectEditorFile(filePath, content, base) {
   return { ok: true, content: saved, note: result.note };
 }
 
-async function openFileInProjectEditor(project, rel, { allowExternal = false } = {}) {
+/** `file` relative to the project folder, or null when it is not inside it. */
+function projectRelative(root, file) {
+  const forward = value => value.replace(/\\/g, '/').replace(/\/+$/, '');
+  const fold = value => (window.api.platform === 'win32' ? value.toLowerCase() : value);
+  const base = forward(root) + '/';
+  const target = forward(file);
+  return fold(target).startsWith(fold(base)) ? target.slice(base.length) : null;
+}
+
+// A link in a file of the project opens in the tree's editor. Anything else, and
+// a link that would drop unsaved edits, is shown read-only with a way back.
+function openProjectLink(target) {
+  const ed = projectEditor;
+  const project = findTreeProject(ed.projectId);
+  const rel = project && projectRelative(project.root, target.filePath);
+  if (!rel || ed.panel.isDirty() || ed.panel.viewingLink()) return ed.panel.openLinked(target);
+  return openFileInProjectEditor(project, rel, { target });
+}
+
+async function openFileInProjectEditor(project, rel, { allowExternal = false, target } = {}) {
   const state = filesState(project);
   state.selected = rel;
   const request = state.openRequest = (state.openRequest || 0) + 1;
@@ -2150,14 +2170,18 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
   projectViewer.querySelectorAll('.ws-file-row').forEach(r => r.classList.toggle('selected', r.dataset.rel === rel));
   const ed = ensureProjectEditor();
   const filePath = project.root + '/' + rel;
-  // Same file already open: keep the editor and whatever is typed in it.
+  // Same file already open: keep the editor and whatever is typed in it. The
+  // same goes for the file a link was followed from: a click in the tree goes
+  // back to it, a re-render of the tab leaves the linked file on screen.
   // Compared with the path that was asked for: panel.filePath is main's answer,
   // a real path, which on Windows has backslashes and so never equals this one.
   // A click on a preview reads it again: nothing is typed there, and the watch
   // does not see it when only the pictures or styles of an HTML page change.
-  const again = allowExternal && ed.panel._mediaMode;
+  const again = allowExternal && ed.panel._mediaMode && !ed.panel.viewingLink();
   if (!again && ed.projectId === project.id && ed.rel === rel && ed.requestedPath === filePath) {
     host.replaceChildren(ed.host);
+    if (allowExternal) ed.panel.backToStart();
+    ed.panel.reveal(target);
     return;
   }
   let result;
@@ -2177,6 +2201,7 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
     state.selected = ed.projectId === project.id ? ed.rel : null;
     projectViewer.querySelectorAll('.ws-file-row').forEach(row => row.classList.toggle('selected', row.dataset.rel === state.selected));
     if (allowExternal) await openUnsupportedFile(result, filePath, project.root);
+    else if (target) ed.panel.notice.say(result.error);
     return;
   }
   if (!result?.ok) {
@@ -2187,7 +2212,7 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
   ed.rel = rel;
   ed.requestedPath = filePath;
   host.replaceChildren(ed.host);
-  ed.panel.open(`${project.name} · ${rel}`, result.filePath || filePath, result.content, result);
+  ed.panel.open(`${project.name} · ${rel}`, result.filePath || filePath, result.content, { ...result, target });
 }
 
 async function listProjectDir(project, state, rel) {
@@ -2222,24 +2247,29 @@ async function applyProjectFileAction(change) {
     }
   }
   const ed = projectEditor;
-  if (ed && change.newFilePath) {
+  if (ed) {
     await ed.panel.saveDone();
+    // The file of the tree, and the ones its links led to.
     const project = findTreeProject(ed.projectId);
     const rel = project ? remapFileActionRelative(project.root, ed.rel, change) : ed.rel;
     if (rel !== ed.rel) {
       ed.rel = rel;
       // The same file is still open: a click on its new name must not read it
       // again. A preview is read again: the address of an HTML page has its path in it.
-      ed.requestedPath = ed.panel._mediaMode ? null : project.root + '/' + rel;
+      const preview = ed.panel._mediaMode && !ed.panel.viewingLink();
+      ed.requestedPath = rel && !preview ? project.root + '/' + rel : null;
+      if (!rel) ed.projectId = null;
     }
-    ed.panel.relocate(filePath => remapFileActionPath(filePath, change), project && `${project.name} · ${rel}`);
-  } else if (ed?.panel.filePath && remapFileActionPath(ed.panel.filePath, change) === null) {
-    // Main's question before the trash said that unsaved edits go with it.
-    ed.panel.destroy({ discard: true });
-    ed.projectId = null;
-    ed.rel = null;
-    const host = projectViewer?.querySelector('#ws-editor');
-    if (host?.contains(ed.host)) host.innerHTML = '<div class="ws-editor-empty">Pick a file to read or edit it here.</div>';
+    const wasOpen = !!ed.panel.filePath;
+    const shown = await ed.panel.followMoves(filePath => remapFileActionPath(filePath, change),
+      project && rel && `${project.name} · ${rel}`);
+    if (wasOpen && !shown) {
+      ed.projectId = null;
+      ed.rel = null;
+      ed.requestedPath = null;
+      const host = projectViewer?.querySelector('#ws-editor');
+      if (host?.contains(ed.host)) host.innerHTML = '<div class="ws-editor-empty">Pick a file to read or edit it here.</div>';
+    }
   }
   const project = selectedProject();
   const list = projectViewer?.querySelector('#ws-files-list');

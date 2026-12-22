@@ -1,5 +1,5 @@
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, highlightSpecialChars, ViewPlugin, Decoration } from '@codemirror/view';
-import { EditorState, StateField, StateEffect, Compartment } from '@codemirror/state';
+import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, highlightSpecialChars, ViewPlugin } from '@codemirror/view';
+import { EditorState, Compartment, Prec } from '@codemirror/state';
 import { defaultKeymap, indentWithTab, history, historyKeymap } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
@@ -21,6 +21,8 @@ import { xml } from '@codemirror/lang-xml';
 import { yaml } from '@codemirror/lang-yaml';
 import { sql } from '@codemirror/lang-sql';
 import { cpp } from '@codemirror/lang-cpp';
+import { searchField, setActiveMatch, setSearchQuery } from './find-marks.js';
+import { highlightCode } from './code-highlight.js';
 
 const markdownExtras = HighlightStyle.define([
   { tag: tags.monospace, color: '#8BE9FD' },
@@ -35,46 +37,45 @@ const appThemePatch = EditorView.theme({
   },
 }, { dark: true });
 
-// ── Custom floating search bar (matches xterm search bar style) ──────
+// Dracula's comments and line numbers are 3:1 on its background; this is the
+// same hue at 6:1. style.css has it as .code-comment.
+const QUIET_CODE = '#9aa7d0';
+const quietCode = Prec.high([
+  syntaxHighlighting(HighlightStyle.define([{ tag: [tags.comment, tags.meta], color: QUIET_CODE }])),
+  EditorView.theme({
+    '.cm-lineNumbers .cm-gutterElement:not(.cm-activeLineGutter)': { color: QUIET_CODE },
+  }, { dark: true }),
+]);
 
-const setSearchQuery = StateEffect.define();
-const searchQueryField = StateField.define({
-  create() { return null; },
-  update(val, tr) {
-    for (const e of tr.effects) if (e.is(setSearchQuery)) return e.value;
-    return val;
-  },
-});
+// ── Custom search bar (matches xterm search bar style) ───────────────
 
-const searchHighlighter = ViewPlugin.fromClass(class {
-  constructor(view) { this.decorations = this._build(view); }
-  update(update) {
-    if (update.docChanged || update.state.field(searchQueryField) !== update.startState.field(searchQueryField)) {
-      this.decorations = this._build(update.view);
-    }
-  }
-  _build(view) {
-    const q = view.state.field(searchQueryField);
-    if (!q) return Decoration.none;
-    const decs = [];
-    const doc = view.state.doc.toString();
-    const term = q.toLowerCase();
-    let pos = 0;
-    while ((pos = doc.toLowerCase().indexOf(term, pos)) !== -1) {
-      decs.push(Decoration.mark({ class: 'cm-find-match' }).range(pos, pos + term.length));
-      pos += term.length;
-    }
-    return Decoration.set(decs);
-  }
-}, { decorations: v => v.decorations });
-
+// A match takes one text color, whatever the language gave its parts.
 const cmSearchTheme = EditorView.theme({
   '.cm-find-match': { backgroundColor: '#515C6A', borderRadius: '2px' },
-  '.cm-find-match-active': { backgroundColor: '#EAA549', borderRadius: '2px' },
+  '.cm-find-match, .cm-find-match *': { color: '#f8f8f2' },
+  '.cm-find-match-active': { backgroundColor: '#EAA549' },
+  '.cm-find-match-active, .cm-find-match-active *': { color: '#111118' },
 });
 
 function cmFloatingSearch() {
-  return [searchQueryField, searchHighlighter, cmSearchTheme];
+  return [searchField, cmSearchTheme];
+}
+
+// Where a view's bars go: beside the view, and for a side-by-side diff beside
+// the two of them, because in there a bar would scroll away with the text.
+function barHost(view) {
+  return (view.dom.closest('.cm-mergeView') || view.dom).parentElement;
+}
+
+/** The host's bar for this view; one made for its other side is replaced. */
+function barFor(host, key, view, create) {
+  if (host[key] && host[key].view !== view) {
+    host[key].close({ focus: false });
+    host[key].bar.remove();
+    host[key] = null;
+  }
+  host[key] ||= { view, ...create(host, view) };
+  return host[key];
 }
 
 function createCMSearchBar(parent, view) {
@@ -95,37 +96,28 @@ function createCMSearchBar(parent, view) {
   const countEl = bar.querySelector('.terminal-search-count');
   let matches = [];
   let activeIdx = -1;
+  const total = () => `${matches.length}${view.state.field(searchField).limited ? '+' : ''}`;
 
   function findAll() {
     const q = input.value;
-    matches = [];
     activeIdx = -1;
-    if (!q) {
-      view.dispatch({ effects: setSearchQuery.of(null) });
-      countEl.textContent = '';
-      return;
-    }
-    view.dispatch({ effects: setSearchQuery.of(q) });
-    const doc = view.state.doc.toString();
-    const term = q.toLowerCase();
-    let pos = 0;
-    while ((pos = doc.toLowerCase().indexOf(term, pos)) !== -1) {
-      matches.push(pos);
-      pos += term.length;
-    }
-    countEl.textContent = matches.length > 0 ? `${matches.length} found` : 'No results';
+    view.dispatch({ effects: setSearchQuery.of(q || null) });
+    matches = view.state.field(searchField).matches;
+    countEl.textContent = !q ? '' : matches.length > 0 ? `${total()} found` : 'No results';
   }
 
   function goTo(idx) {
+    // The text may have changed under an open bar.
+    matches = view.state.field(searchField).matches;
     if (matches.length === 0) return;
     activeIdx = ((idx % matches.length) + matches.length) % matches.length;
-    const pos = matches[activeIdx];
-    const q = input.value;
+    const [from, to] = matches[activeIdx];
     view.dispatch({
-      selection: { anchor: pos, head: pos + q.length },
+      selection: { anchor: from, head: to },
+      effects: setActiveMatch.of(activeIdx),
       scrollIntoView: true,
     });
-    countEl.textContent = `${activeIdx + 1} of ${matches.length}`;
+    countEl.textContent = `${activeIdx + 1} of ${total()}`;
   }
 
   function open() {
@@ -133,16 +125,19 @@ function createCMSearchBar(parent, view) {
     input.focus();
     const sel = view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to);
     if (sel) { input.value = sel; findAll(); if (matches.length) goTo(0); }
+    // What is typed next takes the place of what is there.
+    input.select();
   }
 
-  function close() {
+  function close({ focus = true } = {}) {
+    if (bar.style.display === 'none') return;
     bar.style.display = 'none';
     input.value = '';
     matches = [];
     activeIdx = -1;
     view.dispatch({ effects: setSearchQuery.of(null) });
     countEl.textContent = '';
-    view.focus();
+    if (focus) view.focus();
   }
 
   const isMacPlatform = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -157,7 +152,7 @@ function createCMSearchBar(parent, view) {
   });
   bar.querySelector('.terminal-search-next').addEventListener('click', () => goTo(activeIdx + 1));
   bar.querySelector('.terminal-search-prev').addEventListener('click', () => goTo(activeIdx - 1));
-  bar.querySelector('.terminal-search-close').addEventListener('click', close);
+  bar.querySelector('.terminal-search-close').addEventListener('click', () => close());
 
   return { open, close, bar };
 }
@@ -171,13 +166,10 @@ const cmFindKeymap = keymap.of([{
 }]);
 
 function openCMSearch(view) {
-  const parent = view.dom.parentElement;
+  const parent = barHost(view);
   // Close goto-line if open
   if (parent._cmGotoLine) parent._cmGotoLine.close();
-  if (!parent._cmSearchBar) {
-    parent._cmSearchBar = createCMSearchBar(parent, view);
-  }
-  parent._cmSearchBar.open();
+  barFor(parent, '_cmSearchBar', view, createCMSearchBar).open();
 }
 
 // DOM-level Cmd/Ctrl+F listener for read-only editors where CM keymaps don't fire
@@ -236,11 +228,11 @@ function createGotoLineBar(parent, view) {
     input.focus();
   }
 
-  function close() {
+  function close({ focus = true } = {}) {
     bar.style.display = 'none';
     input.value = '';
     countEl.textContent = '';
-    view.focus();
+    if (focus) view.focus();
   }
 
   const isMacPlatform = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -251,19 +243,16 @@ function createGotoLineBar(parent, view) {
     else if (e.key.toLowerCase() === 's' && mod && !e.shiftKey) { view.dom.dispatchEvent(new CustomEvent('cm-save', { bubbles: true })); e.preventDefault(); }
     else if (e.key === 'Enter') { goTo(); e.preventDefault(); }
   });
-  bar.querySelector('.terminal-search-close').addEventListener('click', close);
+  bar.querySelector('.terminal-search-close').addEventListener('click', () => close());
 
-  return { open, close };
+  return { open, close, bar };
 }
 
 function openGotoLine(view) {
-  const parent = view.dom.parentElement;
+  const parent = barHost(view);
   // Close search if open
   if (parent._cmSearchBar) parent._cmSearchBar.close();
-  if (!parent._cmGotoLine) {
-    parent._cmGotoLine = createGotoLineBar(parent, view);
-  }
-  parent._cmGotoLine.open();
+  barFor(parent, '_cmGotoLine', view, createGotoLineBar).open();
 }
 
 const cmGotoLineKeymap = keymap.of([{
@@ -309,6 +298,11 @@ const cmSaveDomHandler = ViewPlugin.fromClass(class {
   destroy() {}
 });
 
+// The panel marks a file with unsaved edits as they are typed.
+const cmChangeListener = EditorView.updateListener.of((update) => {
+  if (update.docChanged) update.view.dom.dispatchEvent(new CustomEvent('cm-change', { bubbles: true }));
+});
+
 // The text is given here and not put in afterwards: an edit after this lands in
 // the undo history, and the first undo would then empty the file.
 function createPlanEditor(parent, content = '', { readOnly = false } = {}) {
@@ -335,10 +329,12 @@ function createPlanEditor(parent, content = '', { readOnly = false } = {}) {
       cmFindKeymap,
       cmGotoLineKeymap,
       cmSaveKeymap,
+      cmChangeListener,
       cmFloatingSearch(),
       markdown({ base: markdownLanguage, codeLanguages: languages }),
       dracula,
       syntaxHighlighting(markdownExtras),
+      quietCode,
       appThemePatch,
       EditorState.readOnly.of(readOnly),
       wrapCompartment.of(EditorView.lineWrapping),
@@ -411,6 +407,7 @@ function createReadOnlyViewer(parent, content, filename) {
       langExt,
       dracula,
       syntaxHighlighting(markdownExtras),
+      quietCode,
       appThemePatch,
     ],
   });
@@ -445,10 +442,12 @@ function createEditableViewer(parent, content, filename, { wrap = false, readOnl
       cmFindKeymap,
       cmGotoLineKeymap,
       cmSaveKeymap,
+      cmChangeListener,
       cmFloatingSearch(),
       langExt,
       dracula,
       syntaxHighlighting(markdownExtras),
+      quietCode,
       appThemePatch,
       EditorState.readOnly.of(readOnly),
       wrapCompartment.of(wrap ? EditorView.lineWrapping : []),
@@ -477,6 +476,7 @@ function createMergeViewer(parent, originalContent, modifiedContent, filename) {
     langExt,
     dracula,
     syntaxHighlighting(markdownExtras),
+    quietCode,
     appThemePatch,
   ];
 
@@ -500,6 +500,18 @@ function createMergeViewer(parent, originalContent, modifiedContent, filename) {
   });
 }
 
+// The package's own answer to the mouse button only.
+function chunkButton(type, act) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `cm-chunk-${type}`;
+  button.textContent = type === 'accept' ? 'Accept' : 'Reject';
+  button.title = type === 'accept' ? 'Keep this change and stop marking it' : 'Undo this change';
+  button.addEventListener('mousedown', (e) => e.preventDefault());
+  button.addEventListener('click', act);
+  return button;
+}
+
 function createUnifiedMergeViewer(parent, originalContent, modifiedContent, filename) {
   const langExt = getLanguageExt(filename);
   const state = EditorState.create({
@@ -519,6 +531,7 @@ function createUnifiedMergeViewer(parent, originalContent, modifiedContent, file
       langExt,
       dracula,
       syntaxHighlighting(markdownExtras),
+      quietCode,
       appThemePatch,
       unifiedMergeView({
         original: originalContent,
@@ -526,6 +539,7 @@ function createUnifiedMergeViewer(parent, originalContent, modifiedContent, file
         highlightChanges: true,
         syntaxHighlightDeletions: true,
         collapseUnchanged: { margin: 3, minSize: 4 },
+        mergeControls: chunkButton,
       }),
     ],
   });
@@ -543,6 +557,8 @@ window.CMEditorView = EditorView;
 window.CMEditorState = EditorState;
 window.CMMergeView = MergeView;
 window.cmOpenGotoLine = openGotoLine;
+window.cmOpenSearch = openCMSearch;
+window.highlightCodeBlock = highlightCode;
 
 marked.setOptions({ breaks: true, gfm: true });
 window.marked = marked;
