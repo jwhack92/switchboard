@@ -15,6 +15,7 @@ const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
 const { wasIntentionalExit } = require('../public/terminal-manager');
+const { follow } = require('../public/exit-advice');
 
 const APP = 'public/app.js';
 
@@ -68,8 +69,11 @@ function bootExit({ rows = [], open = [], pending = [], active = null, grid = fa
   let exited = null;
   const entries = new Map(open.map((id) => {
     const writes = [];
-    const write = (data) => { if (writeThrows) throw new Error('terminal disposed'); writes.push(data); };
-    return [id, { closed: false, terminal: { write }, writes }];
+    const write = (data, written) => { if (writeThrows) throw new Error('terminal disposed'); if (data) writes.push(data); written?.(); };
+    // The screen as far as the advice reads it: a row for each line.
+    const rowsNow = () => writes.join('').replace(/\x1b\[[?\d]*[a-z]/g, '').split('\r\n');
+    const active = { baseY: 0, get cursorY() { return rowsNow().length - 1; }, getLine: (i) => ({ isWrapped: false, translateToString: () => rowsNow()[i] }) };
+    return [id, { closed: false, terminal: { write, buffer: { active } }, writes }];
   }));
   const openSessions = new Map(entries);
   const sessionMap = new Map(rows.map((row) => [row.sessionId, row]));
@@ -81,7 +85,7 @@ function bootExit({ rows = [], open = [], pending = [], active = null, grid = fa
   const ctx = load(EXIT_BLOCK, {
     file: APP,
     globals: {
-      window: { api: { onProcessExited: (cb) => { exited = cb; } } },
+      window: { api: { onProcessExited: (cb) => { exited = cb; } }, ExitAdvice: { follow } },
       openSessions,
       sessionMap,
       pendingSessions,
@@ -158,9 +162,10 @@ test('app exit (pin): a Claude session that died keeps its terminal behind the e
 
       assert.equal(entry.closed, true, how.name + ': the terminal is marked closed');
       const [line, ...rest] = entry.writes;
-      assert.deepEqual(rest, [], how.name + ': one exit line is written');
-      if (how.exitCode === 127) assert.match(line.replace(exitLine(how.reason), ''), /^\x1b\[33mA program was not found\./);
-      else assert.equal(line, exitLine(how.reason), how.name + ': and nothing else');
+      assert.equal(line, exitLine(how.reason), how.name + ': the exit line');
+      if (how.exitCode === 127) assert.match(rest.join(''), /^\x1b\[33mA program was not found\./);
+      else assert.deepEqual(rest, [], how.name + ': and nothing else');
+      assert.equal(entry.exitBanner, entry.writes.join(''), how.name + ': another window gets the same');
       assert.deepEqual(page.calls.destroyed, [], how.name + ': the terminal is not taken down');
       assert.equal(page.openSessions.get('c1'), entry, how.name + ': the terminal stays mounted');
       assertPaneUntouched(page, how.name);
@@ -176,15 +181,15 @@ test('app exit (pin): a Claude session that died keeps its terminal behind the e
     page.exit('c1', DIED[1]);
     assert.equal(page.entries.get('c1').writes[0], 'command not found');
     assert.ok(page.entries.get('c1').writes[1].startsWith(exitLine('code 127')));
-    assert.match(page.entries.get('c1').writes[1], /install Claude Code/, 'what to do about it');
+    assert.match(page.entries.get('c1').writes[2], /install Claude Code/, 'what to do about it');
   });
 
   await t.test('the terminal of a cloud session stays too, and is sent to its page: a click on it starts nothing', () => {
     const page = bootExit({ rows: [{ ...TERMINAL, cloud: { start: 'x' } }], open: ['t1'], active: 't1' });
     page.exit('t1', DIED[1]);
-    const [line] = page.entries.get('t1').writes;
+    const line = page.entries.get('t1').writes.join('');
     assert.match(line, /this terminal has ended \(code 127\)/);
-    assert.match(line, /install Claude Code, then try again on the page Cloud sessions\./);
+    assert.match(line, /install Claude Code:\r\nhttps:\S+\r\nThen try again on the page Cloud sessions\./);
     assert.doesNotMatch(line, /click/);
     assert.deepEqual(page.calls.destroyed, []);
   });
