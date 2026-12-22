@@ -331,8 +331,10 @@ async function runChecks(run, out, results) {
     const terminal = `window._openSessions.get(${JSON.stringify(id)}).terminal`;
     await page.waitFor('its lines to be packed', `(({ lines, packed }) => lines > 100 && packed === lines)(ScrollbackPack.count(${terminal}))`);
     const before = await page.eval(screenOf(id));
+    await sleep(500); // for a few frames a session that is shown is held at its last line
     await page.eval(`${terminal}.scrollToTop()`);
     await sleep(300); // drawn
+    if (await page.eval(`${terminal}.buffer.active.viewportY`) !== 0) throw new Error('it does not stay at its first line');
     await picture();
     await page.eval(`${terminal}.scrollToBottom()`);
     if (await page.eval(screenOf(id)) !== before) throw new Error('another text than before it was scrolled');
