@@ -49,7 +49,7 @@ function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
   return { ctx, api, page, signals: peek(ctx, 'sessionSignals') };
 }
 
-test('the first session that another window starts is asked for at once, for the next look is up to 30 s away', () => {
+test('a session that another window starts is asked for at once, for the next look is seconds away', () => {
   const first = boot();
   first.api.listeners.signals('a', sig({ live: true }));
   assert.equal(first.page.polls, 1);
@@ -58,7 +58,9 @@ test('the first session that another window starts is asked for at once, for the
   assert.equal(first.page.polls, 1, 'one that ended is nothing to ask for');
   const later = boot({ running: ['b'] });
   later.api.listeners.signals('a', sig({ live: true }));
-  assert.equal(later.page.polls, 0, 'while one runs it is asked every 3 s');
+  assert.equal(later.page.polls, 1, 'also while others run');
+  later.api.listeners.signals('b', sig({ live: true, busy: true }));
+  assert.equal(later.page.polls, 1, 'one that is known to run is not asked for');
 });
 
 test('the news of a window begin with what main says first, also when session-news.js loads after that or no project is there yet', async () => {
