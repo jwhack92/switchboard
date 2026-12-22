@@ -13,6 +13,7 @@
 // SidebarDetails: the card beside a row (sidebar-details.js),
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // SidebarKeys: the keyboard in the list (sidebar-keys.js),
+// ListViews: other groupings and orders than by folder (list-views.js), SidebarStrip (sidebar-strip.js),
 // stateForSession, isSessionSetAside, projectOrder (signals-client.js), SetAside (set-aside.js), nestWorktrees, worktreeName, samePathKey,
 // WORKTREE_PATH (worktree-groups.js), runsElsewhere, buildElsewhereMark (session-elsewhere.js),
 // buildSearchPassage, bindSearchPassage (search-view.js), focusSessionView,
@@ -43,7 +44,8 @@ function isListedAbove(session) {
     // One in another program runs too, and nobody may have it in view.
     alive: isSessionRunning(id) || !!sessionSignals.get(id)?.live || runsElsewhere(id),
     // What did not open is for the user to settle, as an alarm is.
-    alarm: stateForSession(session).alarm || didNotOpen(id),
+    // With no signals there is none, and thousands have none.
+    alarm: (sessionSignals.has(id) && stateForSession(session).alarm) || didNotOpen(id),
     starred: !!session.starred,
     unread: responseReadySessions.has(id),
     aside: isSessionSetAside(id),
@@ -184,7 +186,7 @@ function addHeaderButtons(header, project, { worktree = false } = {}) {
     btn.className = className;
     btn.title = title;
     btn.setAttribute('aria-label', title);
-    btn.innerHTML = html;
+    stampHtml(btn, html);
     header.appendChild(btn);
   };
   button('project-new-btn', worktree ? 'New session in worktree' : 'New session', PICONS.plus(13));
@@ -196,9 +198,9 @@ const isOlderFoldOpen = () => sessionStorage.getItem(OLDER_FOLD_KEY) === '1';
 
 /** The one line for all sessions that have no row above, and under it, once opened, their folders. */
 function buildOlderFold(folders) {
-  const older = SidebarModel.olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs: Date.now() });
-  if (!older.folders.length) return null;
   const open = isOlderFoldOpen();
+  const older = SidebarModel.olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs: Date.now(), closed: !open });
+  if (!older.folders.length) return null;
   const fold = document.createElement('div');
   fold.id = 'older-fold';
   const head = document.createElement('div');
@@ -268,6 +270,8 @@ function buildOlderFolder({ path, name, project, sessions, preview, total }) {
   return folder;
 }
 
+const boundRows = new WeakMap();    // row -> the session its clicks are for
+
 let shownView = null;    // the filters and the search the list on screen was drawn for
 
 function renderProjects(projects, resort) {
@@ -283,15 +287,18 @@ function renderProjects(projects, resort) {
 
   const byPath = new Map(projects.map((project) => [project.projectPath, project]));
   const paths = [...byPath.keys()];
-  projects = SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) }).map((path) => byPath.get(path));
+  const { group: groupBy, order: orderBy } = ListViews.now();
+  const byFolder = groupBy === 'folder';
+  projects = (orderBy === 'name' ? ListViews.foldersByName(paths)
+    : SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) })).map((path) => byPath.get(path));
 
   const anyFilterActive = showStarredOnly || showRunningOnly || showTodayOnly || searchMatchIds !== null;
   const newSortedOrder = [];
   const olderFolders = [];    // what stays below the fold, by folder
 
-  // Process a project's sessions: filter, sort, order, and take out the ones that
-  // go below the fold. A session above it is always a row of its own.
-  // Returns { project, filtered, visible, lastUsedMs, hasTaskBadge }, or null for one that a filter leaves out.
+  // Process a project's sessions: filter, take out the ones that go below the
+  // fold, and sort the others. A session above it is always a row of its own.
+  // Returns { project, visible, lastUsedMs, hasTaskBadge }, or null for one that a filter leaves out.
   function processProjectSessions(project, resort) {
     let filtered = project.sessions;
     if (showStarredOnly) filtered = filtered.filter(s => s.starred);
@@ -307,46 +314,21 @@ function renderProjects(projects, resort) {
     }
     if (filtered.length === 0 && !project._projectMatchedOnly && (project.sessions.length > 0 || anyFilterActive)) return null;
 
-    // Sort
-    filtered = [...filtered].sort((a, b) => {
-      const aRunning = isSessionRunning(a.sessionId);
-      const bRunning = isSessionRunning(b.sessionId);
-      const aPri = (a.starred && aRunning ? 3 : aRunning ? 2 : a.starred ? 1 : 0);
-      const bPri = (b.starred && bRunning ? 3 : bRunning ? 2 : b.starred ? 1 : 0);
-      if (aPri !== bPri) return bPri - aPri;
-      return new Date(b.modified) - new Date(a.modified);
-    });
-
-    // One item per session, in the order just made.
-    const allItems = filtered.map((session) => ({
-      session, id: 'si-' + session.sessionId, sortTime: new Date(session.modified).getTime(),
-    }));
-
-    // Between two re-sorts the rows stay where they are; a new one goes on top.
-    const prevEntry = sortedOrder.find(e => e.projectPath === project.projectPath);
-    if (!resort && prevEntry) {
-      const orderIndex = new Map(prevEntry.itemIds.map((id, i) => [id, i]));
-      allItems.sort((a, b) => {
-        const aPos = orderIndex.get(a.id);
-        const bPos = orderIndex.get(b.id);
-        if (aPos !== undefined && bPos !== undefined) return aPos - bPos;
-        if (aPos === undefined && bPos !== undefined) return -1;
-        if (aPos !== undefined && bPos === undefined) return 1;
-        return b.sortTime - a.sortTime;
-      });
-    }
-
     // With a search or a filter on, everything it finds is in its group.
-    const visible = [];
+    const listed = [];
     const older = [];
-    for (const { session } of allItems) (anyFilterActive || isListedAbove(session) ? visible : older).push(session);
+    let lastUsedMs = 0;
+    for (const session of filtered) {
+      (anyFilterActive || isListedAbove(session) ? listed : older).push(session);
+      lastUsedMs = Math.max(lastUsedMs, SidebarModel.usedMs(session));
+    }
     // One with no session at all goes there too: it stands nowhere else.
     if (older.length || (!filtered.length && !anyFilterActive)) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), project, sessions: older });
+    const visible = byFolder ? ListViews.sorted(project.projectPath, listed, { resort, older }) : listed;
 
-    newSortedOrder.push({ projectPath: project.projectPath, itemIds: allItems.map(item => item.id) });
-    const lastUsedMs = Math.max(0, ...allItems.map((item) => item.sortTime || 0));
+    newSortedOrder.push({ projectPath: project.projectPath, itemIds: visible.map((session) => 'si-' + session.sessionId) });
     const hasTaskBadge = (project.tasks || []).some(({ run }) => run?.running || run?.state === 'failed');
-    return { project, filtered, visible, lastUsedMs, hasTaskBadge };
+    return { project, visible, lastUsedMs, hasTaskBadge };
   }
 
   // Build the sessions list DOM (shared between projects and worktrees)
@@ -369,7 +351,7 @@ function renderProjects(projects, resort) {
     return [...open.map((path) => ({ ...byPath.get(path), closed: false })), ...recent.map((path) => ({ ...byPath.get(path), closed: true }))];
   }
 
-  function buildProjectGroup({ project, filtered, visible, worktrees, closed }) {
+  function buildProjectGroup({ project, visible, worktrees, closed }) {
     const fId = folderId(project.projectPath);
     const group = document.createElement('div');
     group.className = closed ? 'project-group closed' : 'project-group';
@@ -406,10 +388,10 @@ function renderProjects(projects, resort) {
 
     const sessionsList = buildSessionsList(fId, visible);
     group.appendChild(sessionsList);
-    const groupStates = filtered.map((s) => stateForSession(s).state);
+    const groupStates = visible.map((s) => stateForSession(s).state);    // an alarm never goes below the fold
 
     // Render nested worktree sub-groups
-    for (const { project: wt, filtered: wtFiltered, visible: wtVisible, closed: wtClosed } of placeGroups(worktrees)) {
+    for (const { project: wt, visible: wtVisible, closed: wtClosed } of placeGroups(worktrees)) {
       const wtName = worktreeName(wt.projectPath);
       const wtFId = folderId(wt.projectPath);
 
@@ -431,7 +413,7 @@ function renderProjects(projects, resort) {
       wtHideBtn.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
       wtHeader.querySelector('.project-new-btn').before(wtHideBtn);
 
-      const wtStates = wtFiltered.map((s) => stateForSession(s).state);
+      const wtStates = wtVisible.map((s) => stateForSession(s).state);
       groupStates.push(...wtStates);
       wtHeader.querySelector('.worktree-name').after(buildRollup(wtStates));
 
@@ -465,7 +447,14 @@ function renderProjects(projects, resort) {
     group.hasTaskBadge ||= group.worktrees.some((wt) => wt.hasTaskBadge);
     groups.push(group);
   }
-  newSidebar.append(...placeGroups(groups).map(buildProjectGroup));
+  if (byFolder) newSidebar.append(...placeGroups(groups).map(buildProjectGroup));
+  else {
+    newSidebar.append(...ListViews.build([...drawn.values()], { resort }));
+    // No row speaks for these: a folder found by its name alone, and one whose task runs or failed.
+    newSidebar.append(...[...drawn.values()].filter(({ project, hasTaskBadge }) => project._projectMatchedOnly || hasTaskBadge)
+      .map((group) => buildProjectGroup({ ...group, visible: [], worktrees: [], closed: !group.project._projectMatchedOnly })));
+  }
+  ListViews.refold(newSidebar);
 
   const fold = buildOlderFold(olderFolders);
   if (fold) newSidebar.append(fold);
@@ -483,27 +472,39 @@ function renderProjects(projects, resort) {
 
   // Another filter or search is another list, asked for just now: it is there at
   // once, and nothing slides. So is the first one.
-  const view = [showArchived, showStarredOnly, showRunningOnly, showTodayOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
+  const view = [groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
   const sameView = view === shownView && !!sidebarContent.firstElementChild;
   shownView = view;
   // A row that moves takes the keyboard from the name being typed in it, and what
   // is there so far would be saved. startRename() draws what waited for it.
   const isRenaming = !!document.activeElement?.matches('.session-rename-input');
   const hold = sameView && (SidebarMotion.isHeld() || isRenaming);
-  const before = sameView ? SidebarMotion.places(sidebarContent) : new Map();
   if (hold) SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals));
+  // Most redraws move nothing, and to ask 200 rows where they are takes long.
+  const before = sameView && !SidebarMotion.sameBlocks(sidebarContent, newSidebar) ? SidebarMotion.places(sidebarContent) : new Map();
 
+  const keepTransient = (fromEl, toEl) => {
+    for (const cls of ['dragging', 'drop-before', 'drop-after', 'jumped']) {
+      if (fromEl.classList.contains(cls)) toEl.classList.add(cls);
+    }
+  };
   const keepKeyboard = SidebarKeys.remember();
   SidebarKeys.dress(newSidebar);
   morphdom(sidebarContent, newSidebar, {
     childrenOnly: true,
     onBeforeElUpdated(fromEl, toEl) {
-      // Skip updating session items that have an active rename input
-      if (fromEl.classList.contains('session-item') && fromEl.querySelector('.session-rename-input')) {
-        return false;
+      if (fromEl.localName === 'svg') return true;    // the browser compares it (morph-same.js)
+      if (fromEl.classList.contains('session-item')) {
+        // Skip updating session items that have an active rename input
+        if (fromEl.querySelector('.session-rename-input')) return false;
+        keepTransient(fromEl, toEl);
+        if (fromEl.isEqualNode(toEl)) return false;
+        boundRows.delete(fromEl);
+        return true;
       }
       // Filled from where the rows are on the page, once they are there.
       if (fromEl.classList.contains('edge-chips')) return false;
+      if (fromEl.classList.contains('project-group') && fromEl.isEqualNode(toEl)) return false;
       if (fromEl.matches('.project-header, .worktree-header, .slug-group')) {
         // A closed group has no rows to hide, and shows them when it opens again.
         toEl.classList.toggle('collapsed', fromEl.classList.contains('collapsed') && !toEl.closest('.closed'));
@@ -521,11 +522,7 @@ function renderProjects(projects, resort) {
       // renderProjects, so morphdom would erase it. Renders are frequent (a
       // 300ms-debounced projects watcher, every poll, every filter toggle), so
       // without this a drag started in the sidebar loses its own highlight.
-      if (fromEl.matches('.session-item, .sessions-more-toggle, .project-group')) {
-        for (const cls of ['dragging', 'drop-before', 'drop-after', 'jumped']) {
-          if (fromEl.classList.contains(cls)) toEl.classList.add(cls);
-        }
-      }
+      if (fromEl.matches('.sessions-more-toggle, .project-group')) keepTransient(fromEl, toEl);
       return true;
     },
     getNodeKey(node) {
@@ -539,6 +536,7 @@ function renderProjects(projects, resort) {
   layoutSidebar({ hold, before });
   SidebarDetails.refresh();
   SidebarKeys.sync();
+  window.SidebarStrip?.draw();
 
   // The user walks through the list: a redraw is no reason to take the keyboard from there.
   if (keepKeyboard()) return;
@@ -733,7 +731,8 @@ function rebindSidebarEvents(projects) {
     const dismissBtn = item.querySelector('.rowless-dismiss');
     if (dismissBtn) dismissBtn.onclick = (e) => { e.stopPropagation(); dismissAlarm(sessionId); };
     const session = sessionMap.get(sessionId);
-    if (!session) return;
+    if (!session || boundRows.get(item) === session) return;
+    boundRows.set(item, session);
 
     item.onclick = () => openSession(session);
 
@@ -922,23 +921,16 @@ function buildMark(className, title, html) {
 }
 
 /** The buttons at the right end of the row. The stylesheet shows them under the pointer, in place of context and age. */
-function buildRowActions(session) {
-  const id = session.sessionId;
+function buildRowActions(shown, archived) {
   const looks = {
     back: ['session-back-btn', 'Take it back', SidebarMenu.BACK_ICON],
     stop: ['session-stop-btn', 'Stop session', SidebarMenu.STOP_ICON],
     dismiss: ['session-dismiss-btn', 'Dismiss', SidebarMenu.DISMISS_ICON],
-    archive: ['session-archive-btn', session.archived ? 'Unarchive' : 'Archive', ICONS.archive(15)],
+    archive: ['session-archive-btn', archived ? 'Unarchive' : 'Archive', ICONS.archive(15)],
     more: ['session-more-btn', 'More', PICONS.dots(14)],
   };
   const actions = document.createElement('div');
   actions.className = 'session-actions';
-  const shown = SidebarMenu.rowActions({
-    alive: isSessionRunning(id) || !!sessionSignals.get(id)?.live,    // as in isListedAbove
-    dismissible: isRowDismissible(id),
-    isTerminal: session.type === 'terminal',
-    aside: isSessionSetAside(id),
-  });
   for (const action of shown) {
     const button = document.createElement('button');
     [button.className, button.title, button.innerHTML] = looks[action];
@@ -950,9 +942,55 @@ function buildRowActions(session) {
 const UNREAD_MARK = '<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="6" r="1.5" fill="currentColor"/></svg>';
 const UNOPENED_MARK = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="5"/><path d="M6 3.2v3.4M6 8.8v0"/></svg>';
 
+const rowShells = new Map();    // which buttons and state -> an empty row with them. A render needs one for every session, and a copy is quick
+
+/** A row with all its parts, and nothing in them but the handle, the sign of its state and the buttons. */
+function buildRowShell(session, st) {
+  const id = session.sessionId;
+  const shown = SidebarMenu.rowActions({
+    alive: isSessionRunning(id) || !!sessionSignals.get(id)?.live,    // as in isListedAbove
+    dismissible: isRowDismissible(id),
+    isTerminal: session.type === 'terminal',
+    aside: isSessionSetAside(id),
+  });
+  const key = [shown, !!session.archived, st.state, SessionState.stateText(st)].join('|');
+  if (rowShells.has(key)) return rowShells.get(key).cloneNode(true);
+
+  const make = (tag, className, ...children) => {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.append(...children);
+    return el;
+  };
+  // Drag handle for tearing the session into another window.
+  //
+  // On the LEFT: under the pointer the right end of the row is for its buttons.
+  //
+  // A handle rather than the whole row: the row's click-to-open is an
+  // on-property (see rebindSidebarEvents), and making the entire row a drag
+  // source makes ordinary clicking feel unreliable.
+  const dragHandle = document.createElement('span');
+  dragHandle.className = 'session-drag-handle';
+  dragHandle.title = 'Drag to another window, or out to tear off. In the order By hand: to another place in its group';
+  dragHandle.setAttribute('aria-hidden', 'true');    // for the pointer; the menu moves a session too
+  // One path: a render copies and compares it for every row.
+  stampHtml(dragHandle, '<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 2h0M6 2h0M2 7h0M6 7h0M2 12h0M6 12h0"/></svg>');
+
+  const shell = make('div', 'session-item', make('div', 'session-row', dragHandle, buildStateSymbol(),
+    make('span', 'session-marks'), make('div', 'session-summary'), buildSessionPill(),
+    make('span', 'session-data', make('span', 'session-time')), buildRowActions(shown, session.archived)));
+  showSessionState(shell, st);
+  // The pill is for what this one session says.
+  shell.querySelector('.session-pill').replaceWith(buildSessionPill());
+  if (rowShells.size > 200) rowShells.clear();    // the times of those set aside add up
+  rowShells.set(key, shell);
+  return shell.cloneNode(true);
+}
+
 function buildSessionItem(session) {
-  const item = document.createElement('div');
-  item.className = 'session-item';
+  const st = stateForSession(session);
+  const item = buildRowShell(session, st);
+  const [, , marksEl, summaryEl, , dataEl] = item.firstChild.children;
   item.id = 'si-' + session.sessionId;
   if (session.type === 'terminal') item.classList.add('is-terminal');
   if (session.archived) item.classList.add('archived-item');
@@ -964,13 +1002,8 @@ function buildSessionItem(session) {
 
   const displayName = cleanDisplayName(session.name || session.aiTitle || session.summary);
 
-  const row = document.createElement('div');
-  row.className = 'session-row';
-
   // What applies to the session, as small marks in front of its name. Asked of
   // speech here and not kept, because every render builds the row again.
-  const marksEl = document.createElement('span');
-  marksEl.className = 'session-marks';
   if (session.starred) marksEl.append(buildMark('session-pin', 'Pinned: click to unpin', ICONS.pin(12)));
   if (window.speech && window.speech.isMuted(session.sessionId)) {
     marksEl.append(buildMark('session-mute', 'Muted: no voice, no notifications. Click to undo', ICONS.speakerMuted(12)));
@@ -986,18 +1019,12 @@ function buildSessionItem(session) {
   const remoteMark = window.RemoteLink?.buildMark(session.sessionId);
   if (remoteMark) marksEl.append(remoteMark);
 
-  const summaryEl = document.createElement('div');
-  summaryEl.className = 'session-summary';
   summaryEl.textContent = displayName;
 
   // Context and last activity, at the right end. The 30s label ticker in app.js
   // updates .session-time only, so it must stay its own span.
-  const dataEl = document.createElement('span');
-  dataEl.className = 'session-data';
-  const timeEl = document.createElement('span');
-  timeEl.className = 'session-time';
+  const timeEl = dataEl.firstChild;
   timeEl.textContent = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
-  dataEl.append(timeEl);
 
   // Context tokens of a running session, e.g. "412K", and a bar beside them
   // (ctx-handoff.js). Both spans are always created, and the number is left
@@ -1047,19 +1074,6 @@ function buildSessionItem(session) {
     summaryEl.prepend(badge);
   }
 
-  // Drag handle for tearing the session into another window.
-  //
-  // On the LEFT: under the pointer the right end of the row is for its buttons.
-  //
-  // A handle rather than the whole row: the row's click-to-open is an
-  // on-property (see rebindSidebarEvents), and making the entire row a drag
-  // source makes ordinary clicking feel unreliable.
-  const dragHandle = document.createElement('span');
-  dragHandle.className = 'session-drag-handle';
-  dragHandle.title = 'Drag to another window, or out to tear off';
-  dragHandle.setAttribute('aria-hidden', 'true');    // for the pointer; the menu moves a session too
-  dragHandle.innerHTML = '<svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor"><circle cx="2" cy="2" r="1.1"/><circle cx="6" cy="2" r="1.1"/><circle cx="2" cy="7" r="1.1"/><circle cx="6" cy="7" r="1.1"/><circle cx="2" cy="12" r="1.1"/><circle cx="6" cy="12" r="1.1"/></svg>';
-
   // Marks a session that is running and displayed in a DIFFERENT window, so
   // clicking it here is understood as "bring it to this window".
   if (typeof window._isOwnedElsewhere === 'function' && window._isOwnedElsewhere(session.sessionId)) {
@@ -1068,12 +1082,10 @@ function buildSessionItem(session) {
       '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2V9"></path></svg>'));
   }
 
-  row.append(dragHandle, buildStateSymbol(), marksEl, summaryEl, buildSessionPill(), dataEl, buildRowActions(session));
-  item.appendChild(row);
   // While a search is on: a second line with the place where it matches.
   const passage = typeof buildSearchPassage === 'function' ? buildSearchPassage(session.sessionId) : null;
   if (passage) { item.classList.add('has-passage'); item.append(passage); }
-  showSessionState(item, stateForSession(session));
+  showSessionState(item, st);
 
   return item;
 }

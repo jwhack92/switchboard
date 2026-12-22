@@ -368,6 +368,7 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
       ...world.globals,
       sessionMap,
       sidebarContent,
+      boundRows: new WeakMap(),
       activeSessionId: null,
       document: { getElementById: (id) => (id === 'ph-tools' ? folderHeader : null) },
       folderId: () => 'tools',
@@ -1027,7 +1028,7 @@ test('a mark does not keep the click of the pin or mute that was in its place be
   const row = element({ '.session-pin': pin }, { '.session-marks > *': [pin, bolt, other] }, { dataset: { sessionId: 's1' } });
   load(SIDEBAR_ARCHIVE, {
     file: 'public/sidebar.js',
-    globals: { sessionMap: new Map([['s1', { sessionId: 's1' }]]), sidebarContent: element({}, { '.session-item': [row] }), activeSessionId: null },
+    globals: { boundRows: new WeakMap(), sessionMap: new Map([['s1', { sessionId: 's1' }]]), sidebarContent: element({}, { '.session-item': [row] }), activeSessionId: null },
   }).rebindSidebarEvents([]);
   assert.deepEqual([bolt.onclick, other.onclick], [null, null]);
   assert.ok(pin.onclick && pin.onclick !== stale, 'the pin has its own');

@@ -30,7 +30,7 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     one.setAttribute('role', 'menu');
     for (const el of one.querySelectorAll(items)) {
       el.tabIndex = -1;
-      el.setAttribute('role', 'menuitem');
+      el.setAttribute('role', el.dataset.role || 'menuitem');
     }
   }
 

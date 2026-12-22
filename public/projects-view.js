@@ -3215,6 +3215,7 @@ function buildMenu(items, depth = 0) {
       (item.hint ? `<span class="ctx-hint">${escapeHtml(item.hint)}</span>` : '') +
       (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
     if (item.disabled) row.setAttribute('aria-disabled', 'true');
+    if (item.role) { row.dataset.role = item.role; row.setAttribute('aria-checked', String(item.checked)); }    // for menu-keys.js
     if (item.submenu) {
       row.setAttribute('aria-haspopup', 'menu');
       row.setAttribute('aria-expanded', 'false');

@@ -13,13 +13,15 @@ const DAY = 86400000;
 const labels = (items) => items.map((item) => item.label || (item.sep ? '-' : item.head));
 const act = (calls) => new Proxy({}, { get: (_, name) => (...args) => { calls.push([name, ...args].join(' ')); } });
 
-test('View menu: four checkboxes, then Session overview Ctrl+Shift+G, New window Ctrl+Shift+N, Re-sort now', () => {
+test('View menu: four checkboxes, how the list is grouped and ordered, then Session overview Ctrl+Shift+G, New window Ctrl+Shift+N, Re-sort now', () => {
   const calls = [];
   const items = V.items(OFF, act(calls));
-  assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', '-', 'Session overview', 'New window', 'Re-sort now']);
+  assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', 'Group by', 'Folder', 'State', 'Nothing',
+    'Order', 'Last used', 'Name', 'By hand', '-', 'Session overview', 'New window', 'Re-sort now']);
   assert.deepEqual(items.filter((item) => item.hint).map((item) => item.hint), ['Ctrl+Shift+G', 'Ctrl+Shift+N']);
   for (const item of items) item.onClick?.();
-  assert.deepEqual(calls, ['toggle running', 'toggle pinned', 'toggle today', 'toggle archived', 'overview', 'newWindow', 'resort']);
+  assert.deepEqual(calls, ['toggle running', 'toggle pinned', 'toggle today', 'toggle archived', 'choose group folder', 'choose group state', 'choose group none',
+    'choose order used', 'choose order name', 'choose order hand', 'overview', 'newWindow', 'resort']);
 });
 
 test('View menu: scripted runs have a line only when there are any, or while they are shown', () => {
@@ -33,6 +35,14 @@ test('View menu: scripted runs have a line only when there are any, or while the
   const shown = items({ count: 0, shown: true })[4];
   assert.equal(shown.label, 'Scripted runs');
   assert.notEqual(shown.icon, line.icon);
+});
+
+test('View menu: one grouping and one order is chosen, to the eye and to a screen reader', () => {
+  const chosen = (view) => V.items(OFF, {}, { view }).filter((item) => item.role === 'menuitemradio' && item.checked).map((item) => item.label);
+  assert.deepEqual(chosen(), ['Folder', 'Last used'], 'as ever');
+  assert.deepEqual(chosen({ group: 'state', order: 'hand' }), ['State', 'By hand']);
+  const [folder, state] = V.items(OFF, {}).filter((item) => item.role === 'menuitemradio');
+  assert.notEqual(folder.icon, state.icon);
 });
 
 test('a checkbox that is on looks different from one that is off', () => {
