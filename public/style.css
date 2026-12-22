@@ -17,6 +17,36 @@ body { display: flex; flex-direction: column; }
   overflow: hidden;
 }
 
+/* ========== SESSION RESTORE BAR ========== */
+/* session-restore-runner.js. A row of <body> above #app-container, so the app
+   gives it room and nothing is covered. */
+.restore-bar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: #1a1a2e;
+  border-bottom: 1px solid rgba(128,136,255,0.3);
+  color: #e0e0e0;
+  font-size: 13px;
+}
+.restore-bar-text { margin-right: 8px; overflow-wrap: anywhere; }
+.restore-bar-btn {
+  padding: 5px 14px;
+  border: 1px solid rgba(255,255,255,0.18);
+  border-radius: 6px;
+  background: transparent;
+  color: #d0d0e0;
+  font: inherit;
+  cursor: pointer;
+}
+.restore-bar-btn:hover { background: rgba(255,255,255,0.07); }
+.restore-bar-btn--primary { background: rgba(120,130,255,0.18); border-color: rgba(120,130,255,0.45); color: #8ccbff; }
+.restore-bar-btn--primary:hover { background: rgba(120,130,255,0.3); }
+.restore-bar-btn:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }
+
 /* ========== UPDATE TOAST ========== */
 #update-toast {
   position: fixed;
@@ -1465,6 +1495,12 @@ body { display: flex; flex-direction: column; }
 
 .terminal-container.visible {
   display: block;
+}
+
+/* fitUnseen (terminal-manager.js): laid out, to be measured, but not drawn. */
+.terminal-container.laid-out:not(.visible) {
+  display: block;
+  visibility: hidden;
 }
 
 .terminal-container.drag-over {
