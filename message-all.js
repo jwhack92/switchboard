@@ -14,7 +14,7 @@
 // "/model <name>" or "/effort <level>". It alone waits until the turn has ended, and
 // afterwards it is looked up what Claude Code answered.
 
-const { bracketedPaste } = require('./public/prompt-text');
+const { bracketedPaste, TERMINAL_REPLY } = require('./public/prompt-text');
 const { lineOf, readAnswer } = require('./public/model-words');
 const { ALONE } = require('./typing-turns');
 
@@ -32,13 +32,6 @@ const MAX_TEXT = 2000;
 const ME = 'message all'; // for typing-turns.js
 /** Messages kept for the list; one with a copy still under way is never dropped. */
 const KEPT = 20;
-
-/**
- * What a terminal sends by itself (focus, mouse, replies to queries): nobody
- * typed it. A string reply has more than its two first bytes; Alt and ] or P
- * are only those two.
- */
-const TERMINAL_REPLY = /^\x1b(?:[\]P_][\s\S]|\[(?:[<?>M]|[IO]$|\d+;\d+R$))/;
 
 /** Why this text is not sent to a session, or ''. */
 function checkText(text) {
