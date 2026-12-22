@@ -553,6 +553,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   }
 
   entry.session.sessionId = newId;
+  entry.session.pulls = entry.session.forkedFrom = null; // the new transcript names its own
   if (activeSessionId === oldId) setActiveSession(newId);
 
   openSessions.delete(oldId);

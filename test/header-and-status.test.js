@@ -1383,7 +1383,7 @@ test('header-and-status: the session-forked listener writes no header title itse
   const titles = [];
   const order = [];
   let forked = null;
-  const record = { sessionId: 'old-id', name: null, aiTitle: 'Auto title' };
+  const record = { sessionId: 'old-id', name: null, aiTitle: 'Auto title', pulls: '["https://github.com/a/b/pull/1"]', forkedFrom: 'source-id' };
   const rowEl = {
     classList: classes(),
     querySelector: (selector) => (selector === '.session-summary' ? { textContent: 'the text of the sidebar row' } : null),
@@ -1410,6 +1410,7 @@ test('header-and-status: the session-forked listener writes no header title itse
   await settled();
   assert.deepEqual(order, ['active new-id', 'reload']);
   assert.equal(ctx.terminalHeaderId.textContent, 'new-id', 'the id in the header is still the listener\'s to write');
+  assert.deepEqual([record.pulls, record.forkedFrom], [null, null], 'they are those of the session before: its transcript names its own');
   assert.equal(rowEl.classList.contains('active'), true, 'the row is still marked as the one on screen');
   assert.deepEqual(titles, [], 'the title comes from syncTerminalHeaderName at the end of the reload, not from here');
 });

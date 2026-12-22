@@ -437,8 +437,9 @@ function buildProjectLists() {
       slug: row.slug || null,
       aiTitle: row.aiTitle || null,
       scripted: row.scripted === 1,
-      ...(row.pulls && { pulls: row.pulls }),
-      ...(row.forkedFrom && { forkedFrom: row.forkedFrom }),
+      // null too: a window lays this over what it has.
+      pulls: row.pulls || null,
+      forkedFrom: row.forkedFrom || null,
       name: meta?.name || null,
       starred: meta?.starred || 0,
       archived: meta?.archived || 0,
