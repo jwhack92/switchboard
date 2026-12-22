@@ -11,7 +11,7 @@
 //
 // Reads when called: gridViewActive (app.js), gridCards (grid-view.js),
 // sessionNeedsYou, isSessionSetAside (signals-client.js), AnswerOutside,
-// showStatusNote (status-note.js)
+// showStatusNote, clearStatusNote (status-note.js)
 (function () {
   'use strict';
 
@@ -98,6 +98,7 @@
     const answer = await AnswerOutside.sendChoice(bar, row, choice);
     if (!answer) return;
     if (answer.ok) {
+      clearStatusNote('grid-answer'); // "Nothing was sent", of the press before
       bar.el.classList.add('sent');
       bar.el.setAttribute('role', 'status');
       bar.el.textContent = answer.what;

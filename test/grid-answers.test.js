@@ -138,3 +138,13 @@ test('when the cards have moved, a press on what came under the pointer counts o
   await at.press(at.buttons('a')[0]);
   assert.equal(at.sent.length, 1);
 });
+
+test('"Nothing was sent" goes when the next press is sent', async () => {
+  const at = boot();
+  await at.refresh();
+  await at.press(at.buttons('a')[0]);
+  assert.equal(at.notes.length, 1);
+  at.now += 700;
+  await at.press(at.buttons('a')[0]);
+  assert.deepEqual(at.notes, []);
+});
