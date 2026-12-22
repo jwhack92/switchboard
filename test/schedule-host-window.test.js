@@ -30,8 +30,8 @@ function boot(windows, crashedWindows = new Set()) {
       projects: {
         dueSchedules: () => { asked++; return ['s1']; },
         missedSchedules: () => { asked++; return ['s1']; },
-        resolveScheduleLaunch: () => ({ schedule: { name: 'nightly' } }),
       },
+      scheduleRuns: { launch: () => ({ schedule: { name: 'nightly' } }), looked() {} },
       driverStore: { isHalted: () => ({ halted: false }), appendEvent() {} },
       log: { info() {}, warn() {}, error(...args) { throw new Error(args.join(' ')); } },
       setTimeout: (fn) => { timers.push(fn); return timers.length; },

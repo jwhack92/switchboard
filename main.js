@@ -381,6 +381,7 @@ const { createSessionSignals, readTurnMarkerFile } = require('./session-signals'
 const { createWorkflowScanner } = require('./workflow-scanner');
 let workflowScanner = null;
 let sessionFiles = null;
+let scheduleRuns = null; // made further down
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
@@ -391,6 +392,7 @@ const sessionSignals = createSessionSignals({
     registry.broadcast('session-signals', id, entry);
     sessionOutside.changed();
     if (sessionFiles) sessionFiles.runningChanged();
+    if (scheduleRuns) scheduleRuns.changed(id, entry);
   },
 });
 // --- The question before a quit that would stop work (quit-question.js) ---
@@ -872,6 +874,12 @@ projects.init({
   // and then fail at launch with nothing to run it.
   isHarnessId: (id) => allHarnesses().some(h => h.id === id),
   plansDir: PLANS_DIR,
+  onScheduleSkipped: (id) => scheduleRuns.skipped(id),
+});
+// What became of each run of a schedule.
+scheduleRuns = require('./schedule-runs-wiring').wireScheduleRuns({
+  ipcMain, registry, db: dbModule, projects, sessions: activeSessions, projectsDir: PROJECTS_DIR, guarded, log,
+  idOf: (session) => sessionTransitions.keyOf(session),
 });
 // An upgrade can change the working rules in the brief. Bring every project's
 // managed blocks up to date once at startup; unchanged files are not written.
@@ -1195,8 +1203,10 @@ ipcMain.handle('create-schedule', guarded((spec) => projects.createSchedule(spec
 ipcMain.handle('update-schedule', guarded((id, patch) => projects.updateSchedule(id, patch || {})));
 ipcMain.handle('delete-schedule', guarded((id) => projects.deleteSchedule(id)));
 // A due run that the page could not start: nobody asked for it, so the corner notice says it.
-ipcMain.on('schedule-not-started', (_event, name, error) => mainFaults.report('schedule', `${name}: ${error}`));
-ipcMain.handle('resolve-schedule-launch', guarded((id) => projects.resolveScheduleLaunch(id)));
+ipcMain.on('schedule-not-started', (_event, name, error, runId, isTold) => {
+  scheduleRuns.notStarted(runId, error);
+  if (!isTold) mainFaults.report('schedule', `${name}: ${error}`);
+});
 // Takes a DIALOG SPEC (what the user has picked so far), not a saved row.
 ipcMain.handle('get-schedule-context', guarded((spec) => projects.resolveScheduleContext(spec || {})));
 
@@ -2375,7 +2385,12 @@ require('./history-export').registerHistoryExport({
 // One launch at a time per id: the call of a second window, or of this one after a
 // reload, waits, then attaches (launch-gate.js).
 const oneLaunchPerSession = require('./launch-gate').createLaunchGate();
-ipcMain.handle('open-terminal', (event, sessionId, ...rest) => oneLaunchPerSession(sessionId, () => openTerminal(event, sessionId, ...rest)));
+ipcMain.handle('open-terminal', async (event, sessionId, ...rest) => {
+  const result = await oneLaunchPerSession(sessionId, () => openTerminal(event, sessionId, ...rest));
+  const { scheduleRunId } = rest[2] || {};
+  if (scheduleRunId && !result.ok) scheduleRuns.notStarted(scheduleRunId, result.error); // the page only knows that it failed
+  return result;
+});
 
 async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions) {
   const win = registry.windowOf(event);
@@ -2724,8 +2739,9 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // It waits for the program (pty-spawn.js): a run that never started is not one,
   // and the next start of the app catches it up.
   if (startFresh && !isPlainTerminal && sessionOptions?.scheduleId) {
-    ptyLaunches.onStarted(ptyProcess, (started) => {
+    ptyLaunches.onStarted(ptyProcess, (started, reason) => {
       if (!started) {
+        scheduleRuns.notStarted(sessionOptions.scheduleRunId, reason);
         // The window that shows it says so (schedules.js launchScheduledSession). This is for when there is none.
         if (!session.rendererAttached && !session.stopRequested && !sessionRestore.isFrozen()) mainFaults.report('schedule', 'A scheduled task was not started. Its terminal shows why.', { sessionId });
         return;
@@ -2733,6 +2749,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {
         log.error('[schedule] could not record the run', err);
       }
+      scheduleRuns.started({ runId: sessionOptions.scheduleRunId, scheduleId: sessionOptions.scheduleId, sessionId, session });
     });
   }
   // A resumed project session is a project session too, for the plan watcher.
@@ -2923,6 +2940,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     ptyGuard.noteExit(session);
     session.exited = true;
     sessionWaiting.ended(session);
+    scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
     cliStatus.ended(session);
     sessionRestore.schedule();
     // Clean up MCP server
@@ -3118,6 +3136,7 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
   sessionSignals.noteInput(session, liveId, data);
+  scheduleRuns.typed(session, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
   // The file says at once what a key did. One that answers the first of two questions ends nothing.
@@ -3368,9 +3387,11 @@ function fireSchedules(ids, reason) {
   // queueing it -- projects.dueSchedules has already burned the slot by the
   // time we are called, which is the same "vetoed means missed" the old
   // runCommand had.
+  const catchUp = reason === 'catch-up';
   const gate = driverStore.isHalted();
   if (gate.halted) {
     for (const id of ids) {
+      scheduleRuns.notStarted(scheduleRuns.begin(id, { catchUp }).id, 'All scheduled tasks were stopped.');
       log.warn(`[schedule] VETOED ${id} - global stop in force: ${gate.reason}`);
       try { driverStore.appendEvent('SPAWN_VETOED', { name: `schedule:${id}`, reason: gate.reason }); } catch {}
     }
@@ -3378,7 +3399,7 @@ function fireSchedules(ids, reason) {
   }
 
   for (const id of ids) {
-    const launch = projects.resolveScheduleLaunch(id);
+    const launch = scheduleRuns.launch(id, { catchUp });
     if (launch.error) { mainFaults.report('schedule', `${launch.name || id}: ${launch.error}`); continue; }
     log.info(`[schedule] ${reason}: ${launch.schedule.name}`);
     registry.sendTo(win.id, 'schedule-due', launch);
@@ -3428,6 +3449,7 @@ function startScheduleTicker() {
       // slot one path burns would not be the slot the other reads.
       const now = new Date();
       const due = projects.dueSchedules(now, isSessionBusy);
+      scheduleRuns.looked(now.getTime());
       fireSchedules(due, 'due');
       // The computer slept, or there was no window for a while: what is older
       // than the tick looks back was missed, as if the app had been closed.
@@ -3476,6 +3498,7 @@ function startScheduleTicker() {
       return;
     }
     lookedAt = Date.now();
+    scheduleRuns.looked(lookedAt, { catchUp: true }); // what was missed is in the list before it is made up for
     try { fireSchedules(projects.missedSchedules(new Date(), isSessionBusy), 'catch-up'); } catch (err) {
       log.error('[schedule] catch-up failed', err);
     }
@@ -3726,6 +3749,7 @@ if (!gotSingleInstanceLock) {
     // and the /create-schedule slash command (public/dialogs.js). Neither
     // can double-fire anything, because neither fires on its own.
     scheduleIpc.init(log, runScheduleCommand);
+    scheduleRuns.startup();
 
     // Retry the legacy import each launch: each schedule-*.md that lands
     // becomes a folder schedule and is remembered in the DB's import ledger
@@ -3783,6 +3807,7 @@ app.on('before-quit', (event) => {
   // Before anything ends: the sessions open now are what the next start offers.
   sessionRestore.flush();
   sessionRestore.freeze();
+  scheduleRuns.quitting();
   // Shut down all MCP servers
   shutdownAllMcp();
 

@@ -305,6 +305,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: noop },
     projects: { stopPlanWatchers: noop },
+    scheduleRuns: { quitting: () => h.steps.push('runs') },
     scheduleTickerStop: null,
     custody: { reap: () => ({ degraded: false }) },
     driverStore: { releaseLock: noop },
@@ -321,7 +322,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
   });
   quit({});
   h.advance(60000);
-  assert.deepEqual(h.steps, ['write', 'mcp', 'kill a', 'kill b', 'close the rest']);
+  assert.deepEqual(h.steps, ['write', 'runs', 'mcp', 'kill a', 'kill b', 'close the rest']);
   assert.deepEqual(h.savedIds(), [['a', 'b']]);
 });
 
@@ -448,7 +449,7 @@ test('a session that ends leaves the record, also one no window shows', () => {
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
     sessionWaiting: { ended() {} }, cliStatus: { ended() {} },
-    sessionSignals: { noteExit() {} },
+    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'a' },
   });
@@ -472,7 +473,7 @@ test('a session that ends is shown by no window any more, and every window is to
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
     sessionWaiting: { ended() {} }, cliStatus: { ended() {} },
-    sessionSignals: { noteExit() {} },
+    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'b' }, // it was started as a, and has gone on as b since
   });
