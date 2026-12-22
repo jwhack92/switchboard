@@ -119,6 +119,18 @@ test('editor: a load that takes longer than 200 ms is said, in the place that wa
   assert.equal(p.said.at(-1), null);
 });
 
+test('editor: two files opened at once in one place say it once', async () => {
+  const p = page();
+  const lines = [];
+  const place = { append: (line) => lines.push(line), querySelector: () => lines.find((line) => !line.gone) || null };
+  const both = [p.window.needEditor(place), p.window.needEditor(place)];
+  p.after(200);
+  assert.equal(lines.length, 1);
+  p.arrives();
+  await Promise.all(both);
+  assert.equal(lines[0].gone, true);
+});
+
 test('editor: a bundle that is not there is an answer of the read, and the next try loads again', async () => {
   const p = page();
   const answer = p.window.readWithEditor(Promise.resolve({ ok: true, content: 'a' }));
