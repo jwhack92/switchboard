@@ -3,7 +3,6 @@ const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const pty = require('node-pty');
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
 const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
@@ -124,6 +123,8 @@ const { resolveEffectiveSettings } = require('./resolve-effective-settings');
 const { discoverShellProfiles, getShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgvForShell } = require('./shell-profiles');
 const { planLaunch, planTerminal, markAutoPick, launchLogLine } = require('./launch-plan');
 const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && launchFacts.git };
+// Every terminal of the app is started through this, so that a quit reaches all of them.
+const pty = require('./pty-quit').createPtyKeeper({ pty: require('node-pty'), closePty, log });
 // The old file-based cron loop (`startScheduler`) is GONE — projects.js owns
 // scheduling now, and two tickers would each fire every schedule-*.md task.
 // What survives is `scanSchedules`, the reader for those files: it feeds
@@ -2079,6 +2080,7 @@ function effectiveShellProfileId(projectPath) {
 // to a project rather than to a session — upstream could push at its single
 // mainWindow, this fork cannot.
 const taskManager = createTaskManager({
+  pty,
   // NOT process.env: pty-env.js strips the inherited CLAUDE_CODE_* session
   // markers, and a task that runs `claude` with them set writes its transcript
   // into the parent session's channel instead of its own.
@@ -3605,6 +3607,10 @@ app.on('before-quit', () => {
   for (const [sessionId, session] of activeSessions) {
     if (!session.exited) ptyGuard.kill(session, '[quit]', { force: true, sessionId });
   }
+  // The rest: the hidden Stats run. From here on no terminal can be started.
+  try { pty.closeAll(); } catch (err) {
+    log.error('[quit] closing the other terminals failed:', err.message);
+  }
 
   // The plan-tracker watchers are projects.js's, not projectsWatcher's.
   try { projects.stopPlanWatchers(); } catch (err) {
@@ -3626,6 +3632,9 @@ app.on('before-quit', () => {
   }
   try { driverStore.releaseLock(); } catch {}
 });
+
+// The exit after this event waits for every terminal's program.
+app.on('quit', () => pty.endLeft());
 
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {
