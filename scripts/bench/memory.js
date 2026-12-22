@@ -28,7 +28,7 @@ const { App, waitFor, sleep } = require('../smoke/app');
 const { smokeEnv } = require('../smoke/folders');
 const { makeRunFolder, cleanUp } = require('../smoke/run-folder');
 const { writeStandin, pathDirs, proveStandin } = require('../smoke/standin');
-const { collectGarbage } = require('../smoke/measure');
+const { collectGarbage, heapSnapshot } = require('../smoke/measure');
 const { writeData } = require('./data');
 const { DEFAULTS } = require('./options');
 const { summarize } = require('./numbers');
@@ -111,15 +111,6 @@ const textOf = (id) => `(() => {
   for (let y = Math.max(0, buffer.length - 90); y < buffer.length; y++) text += buffer.getLine(y).translateToString(true) + '\\n';
   return text;
 })()`;
-
-async function heapSnapshot(target, file) {
-  await collectGarbage(target);
-  const out = fs.createWriteStream(file);
-  target.onEvent = (method, params) => { if (method === 'HeapProfiler.addHeapSnapshotChunk') out.write(params.chunk); };
-  await target.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false }, 300000);
-  target.onEvent = null;
-  await new Promise((resolve) => out.end(resolve));
-}
 
 async function runAll(run, options) {
   const result = { options, rows: {} };
