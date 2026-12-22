@@ -79,7 +79,9 @@ function holdQuitForTerminals({ app, launches, log, leaving = () => null, now = 
       else log.warn(`[quit] ${launches.liveCount()} of ${count} terminals have not ended in ${now() - started} ms`);
     }).catch((error) => log.error('[quit] waiting for the terminals failed:', error)).finally(() => {
       state = 'over';
-      app.quit();
+      // Not at once: with nothing to wait for this still runs inside of the event, and Electron
+      // does nothing for a quit() from there. The process then stayed, without a window.
+      setImmediate(() => app.quit());
     });
   });
 

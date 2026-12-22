@@ -9,13 +9,19 @@ const path = require('path');
 
 const { holdQuitForTerminals, QUIT_WAIT_MS, END_LEFT_MS, BUSY_WAIT_MS } = require('../quit-wait');
 
-const settle = () => new Promise((resolve) => setImmediate(resolve));
+/** Twice: a quit that goes on does so one turn later. */
+const settle = async () => { for (let i = 0; i < 2; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
-/** An app whose will-quit handlers run in order, as Electron's do. */
+/**
+ * An app whose will-quit handlers run in order, as Electron's do. And as there, a quit()
+ * out of one of them does nothing, also one that comes out of a promise they began:
+ * Electron runs those before it has come back from the event.
+ */
 function setUp({ live = 0, leaving } = {}) {
   const s = { live, creating: 0, closing: 0, time: 0, steps: [], log: [], quits: 0, relaunches: 0, answer: null, fail: null };
   const handlers = [];
-  const app = { on: (name, fn) => { assert.equal(name, 'will-quit'); handlers.push(fn); }, quit: () => { s.quits++; }, relaunch: () => { s.relaunches++; } };
+  let inEvent = false;
+  const app = { on: (name, fn) => { assert.equal(name, 'will-quit'); handlers.push(fn); }, quit: () => { if (!inEvent) s.quits++; }, relaunch: () => { s.relaunches++; } };
   const at = (level) => (...text) => s.log.push(level + ' ' + text.join(' '));
   s.hold = holdQuitForTerminals({
     app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time, leaving,
@@ -33,6 +39,8 @@ function setUp({ live = 0, leaving } = {}) {
   s.pass = async (until) => { while (s.time < until && !s.quits) { s.answer(false); await settle(); } };
   s.willQuit = () => {
     let prevented = false;
+    inEvent = true;
+    setImmediate(() => { inEvent = false; });
     for (const fn of handlers) fn({ preventDefault() { prevented = true; } });
     return prevented;
   };
@@ -57,6 +65,15 @@ test('sessions that go on: the quit waits until they are handed over, also with 
   await settle();
   assert.equal(s.quits, 1);
   assert.equal(setUp({ leaving: () => null }).willQuit(), false);
+});
+
+test('sessions that have been handed over before the windows were closed: the quit goes on all the same', async () => {
+  const s = setUp({ leaving: () => Promise.resolve() });
+  assert.equal(s.willQuit(), true);
+  s.answer(true);
+  await settle();
+  assert.equal(s.quits, 1);
+  assert.equal(s.willQuit(), false);
 });
 
 test('live terminals: held once, the databases stay open, and the quit goes on after the last end', async () => {
