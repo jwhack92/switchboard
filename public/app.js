@@ -1227,10 +1227,10 @@ async function runSearch() {
     clearTimeout(slow);
   }
   if (mine !== searchVersion) return;
-  showSearchAnswer(tab, answer);
+  showSearchAnswer(tab, answer, query);
 }
 
-function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, files }) {
+function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, files }, query) {
   if (tab === 'plans') {
     const found = new Set(ids);
     renderPlans(cachedPlans.filter(p => found.has(p.filename)));
@@ -1243,7 +1243,7 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
     return;
   }
   // The Projects tab shows projects, not sessions: it needs all of them, and has its own "No project matches."
-  if (tab === 'sessions' && typeof ListPlace !== 'undefined') ListPlace.searchBegins();
+  const isOther = tab === 'sessions' && typeof ListPlace !== 'undefined' && ListPlace.searchBegins(query);
   searchMatchIds = new Set(ids);
   searchLimit = shown;
   searchReading = coverage === 'reading';
@@ -1262,6 +1262,7 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
   if (!searchShown) showSearchStatus('');
   setSearchPassages(tab === 'sessions' ? passages : {}, words);
   refreshSidebar({ resort: true });   // it writes the line, and adds how many it draws
+  if (isOther) sidebarContent.scrollTop = 0; // the browser held on to a row of the list before
 }
 
 // While the conversations are read for the first time: count on, and search again when all are there.
