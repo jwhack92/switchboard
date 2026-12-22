@@ -382,7 +382,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
 
   const made = new Map(); // number → { common, into, was, is, branches, at }: what undo() may take back
   let lastMade = 0;
-  const runs = new Set(); // the merges that were asked for: { by, stopped, end }
+  const runs = new Set(); // the merges that were asked for: { by, folder, into, stopped, end }
 
   const headAt = async (cwd, ref) => line((await read(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd, { allowExitCodes: [1] })).stdout);
   /** Whether a remote branch has it, as of the last fetch or push. */
@@ -537,7 +537,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
    * Answers { done, was, is, undo, failed, hookFailed }. undo: a number for undo(), or null.
    */
   function merge(folder, request, { by = null, ...options } = {}) {
-    const run = { by, stopped: false, end: () => {} };
+    const run = { by, folder, into: request?.into, stopped: false, end: () => {} };
     runs.add(run);
     return inTurn(() => mergeNow(folder, request, options, run)).finally(() => runs.delete(run));
   }
@@ -648,7 +648,10 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /** Ends the merges that this window has asked for, also one that has not begun yet. */
   const stop = (by) => { for (const run of runs) if (run.by === by) { run.stopped = true; run.end(); } };
 
-  return { look, merge, merges, undo, stop };
+  /** For the question before a quit, as the tasks tell it: nobody would take back a merge that fails then. */
+  const running = () => [...runs].map(({ folder, into }) => ({ label: `Merge into ${into}`, projectPath: folder }));
+
+  return { look, merge, merges, undo, stop, running };
 }
 
 module.exports = { createGitLand, parseNumstat, configEnv };

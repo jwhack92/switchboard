@@ -40,6 +40,7 @@ function registerGitLandIpc({ ipcMain, log, projects, sessionFolders, worktrees,
       return { ok: false, error: err.message, stale: !!err.stale };
     }
   });
+  return land;
 }
 
 module.exports = { registerGitLandIpc };

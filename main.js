@@ -445,7 +445,7 @@ const titleOf = (id) => {
 const quitQuestion = require('./quit-wiring').askBeforeQuit({
   app, ipcMain, registry, log, sessions: activeSessions,
   signals: () => sessionSignals.snapshot(),
-  tasks: () => taskManager.running(),
+  tasks: () => [...taskManager.running(), ...gitLand.running()],
   custody,
   titleOf,
   settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
@@ -1144,7 +1144,7 @@ const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
 });
 
 // --- A branch is merged into another one (git-land.js) ---
-require('./git-land-ipc').registerGitLandIpc({
+const gitLand = require('./git-land-ipc').registerGitLandIpc({
   ipcMain, log, projects, worktrees: gitWorktrees.worktrees,
   sessionFolders: () => [...getAllCached(), ...activeSessions.values()].map((session) => session.projectPath),
 });

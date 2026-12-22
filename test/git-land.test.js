@@ -204,6 +204,17 @@ test('hooks that run on are stopped, and nothing is left', needsGit, async (t) =
   assert.ok(!fs.existsSync(path.join(repo, '.git/MERGE_HEAD')));
 });
 
+test('a merge that runs is told to the question before a quit', needsGit, async (t) => {
+  const { repo, land, branch } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  const merging = land.merge(repo, requestOf(await land.look(repo, { branches: ['fix'] })));
+  assert.deepEqual(land.running(), [{ label: 'Merge into main', projectPath: repo }]);
+  await merging;
+  assert.deepEqual(land.running(), []);
+  // And main.js asks for it.
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8'), /tasks: \(\) => \[\.\.\.taskManager\.running\(\), \.\.\.gitLand\.running\(\)\]/);
+});
+
 test('a stop before the merge has begun counts too', needsGit, async (t) => {
   const { repo, land, branch, head } = setUp(t);
   branch('fix', { 'new.txt': 'new\n' });
