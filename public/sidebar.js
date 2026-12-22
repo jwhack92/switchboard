@@ -170,6 +170,7 @@ function buildSlugGroup(fId, slug, sessions) {
  * and the menu, there under the pointer.
  */
 function addHeaderButtons(header, project, { worktree = false } = {}) {
+  window.PinColors?.dressFolder(header, project.projectPath);
   // Built by task-runner.js, which also repaints it between renders: a task that
   // starts or fails shows at once. So it is always in the header, and the
   // stylesheet hides one with nothing to say.
@@ -562,6 +563,7 @@ function renderProjects(projects, resort) {
   SidebarDetails.refresh();
   window.PullChecks?.shown();
   if (typeof SessionLabels !== 'undefined') SessionLabels.refresh();
+  window.PinColors?.refresh();
   SidebarKeys.sync();
   window.SidebarStrip?.draw();
 
@@ -878,6 +880,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     archived: !!session.archived,
     keepCopy: !!session.keepCopy,
     nextMessages: window.NextMessages?.menuItems(session),
+    color: window.PinColors?.sessionItem(sessionMap.get(id) || session),
   };
   // Not for a terminal: filing one needs persistTerminalSession(), which
   // terminal-manager.js does not have.
@@ -936,6 +939,7 @@ function openHeaderMenu(project, { anchor, x, y }) {
     group: () => FolderGroupsView.choose(project.projectPath),
     archiveAll: () => archiveProjectSessions(project),
     star: ProjectStars.item(project.projectPath),
+    color: window.PinColors?.folderItem(project.projectPath),
     // The branch that is checked out there: git-land.js.
     merge: WORKTREE_PATH.test(project.projectPath) ? () => GitLand.open({ place: { folder: project.projectPath } }) : null,
   });
@@ -1069,7 +1073,8 @@ function buildSessionItem(session) {
 
   // What applies to the session, as small marks in front of its name. Asked of
   // speech here and not kept, because every render builds the row again.
-  if (session.starred) marksEl.append(buildMark('session-pin', 'Pinned: click to unpin', ICONS.pin(12)));
+  if (session.starred) marksEl.append(buildMark('session-pin', `${window.PinColors?.pinText(session) || 'Pinned'}: click to unpin`, ICONS.pin(12)));
+  window.PinColors?.dressRow(item, session);
   if (window.speech && window.speech.isMuted(session.sessionId)) {
     marksEl.append(buildMark('session-mute', 'Muted: no voice, no notifications. Click to undo', ICONS.speakerMuted(12)));
   }

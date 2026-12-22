@@ -93,6 +93,7 @@ contextBridge.exposeInMainWorld('api', {
   deleteSessionCopy: (id) => ipcRenderer.invoke('delete-session-copy', id),
   setSessionLabels: (id, labels) => ipcRenderer.invoke('set-session-labels', id, labels),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
+  setSessionColor: (id, color) => ipcRenderer.invoke('set-session-color', id, color),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived, ownRows) => ipcRenderer.invoke('archive-session', id, archived, ownRows),
   setOneRow: (on) => ipcRenderer.invoke('set-one-row', on),
@@ -148,6 +149,11 @@ contextBridge.exposeInMainWorld('api', {
   moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
   getProjectStars: () => ipcRenderer.invoke('get-project-stars'),
   setProjectStar: (folder, on) => ipcRenderer.invoke('set-project-star', folder, on),
+  getFolderColors: () => ipcRenderer.invoke('get-folder-colors'),
+  setFolderColor: (folder, color) => ipcRenderer.invoke('set-folder-color', folder, color),
+  onFolderColors: (callback) => {
+    ipcRenderer.on('folder-colors', (_event, folders) => callback(folders));
+  },
   onProjectStars: (callback) => {
     ipcRenderer.on('project-stars', (_event, folders) => callback(folders));
   },

@@ -1770,7 +1770,8 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   // It goes on from another session, whose pin it takes over (main does the same).
   if (options.goesOnFrom) {
     session.goesOn = { id: options.goesOnFrom, kind: 'handoff' };
-    session.starred = sessionMap.get(options.goesOnFrom)?.starred || 0;
+    const { starred = 0, color = null } = sessionMap.get(options.goesOnFrom) || {};
+    Object.assign(session, { starred, color });
   }
   // Started by a scheduled task: the row carries a clock chip, and main
   // records the run against the schedule (recordScheduleRun) from scheduleId.

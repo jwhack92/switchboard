@@ -169,7 +169,7 @@
       tokensUsed: window.SessionChains?.tokensOf(session, asked.used),
       // A narrow row has no room for all of them.
       marks: [
-        session.starred && 'Pinned',
+        session.starred && (window.PinColors?.pinText(session) || 'Pinned'),
         window.speech?.isMuted(session.sessionId) && 'Muted',
         handoffBoltState(session.sessionId) && 'Ultracode',
         window._isOwnedElsewhere?.(session.sessionId) && 'Open in another window',

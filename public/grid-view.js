@@ -67,6 +67,8 @@ function wrapInGridCard(sessionId) {
   header.appendChild(menuBtn);
   header.appendChild(stopBtn);
 
+  window.PinColors?.dressCard(header, session);
+
   // Footer
   const footer = document.createElement('div');
   footer.className = 'grid-card-footer';

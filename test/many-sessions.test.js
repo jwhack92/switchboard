@@ -163,6 +163,8 @@ test('a window is called by its session, in its title and in the menu that moves
   const title = windowTitleOf({ name: 'Mend\n the gate', projectPath: '/home/work/harbor' });
   assert.equal(title, 'Mend the gate (work/harbor) \u2013 Switchboard');
   assert.equal(windowTitleOf(null), 'Switchboard');
+  const colored = load(read('window-title.js'), { file: 'public/window-title.js', globals: { cleanDisplayName: (name) => name, shortProjectPath: (p) => p, PinColors: require('../public/pin-colors') } });
+  assert.equal(colored.windowTitleOf({ name: 'Mend', starred: 1, color: 'blue' }), '\u{1F535} Mend \u2013 Switchboard', 'a color of its pin comes first');
   assert.equal(windowTitleOf(null, { name: ' Harbor\nworks ' }), 'Harbor works \u2013 Switchboard');
   assert.equal(windowLabel({ id: 3, title: 'Harbor \u2013 Switchboard (2)' }), 'Harbor');
   assert.ok(windowTitleOf({ summary: 'x'.repeat(500) }).length < 80);

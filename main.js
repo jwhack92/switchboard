@@ -2433,6 +2433,9 @@ const projectStars = require('./project-stars').createProjectStars({ getSetting,
 ipcMain.handle('get-project-stars', () => projectStars.get());
 ipcMain.handle('set-project-star', (_event, folder, on) => projectStars.set(folder, on));
 
+// --- The color of a pinned session and of a folder ---
+const folderColors = require('./pin-colors').registerPinColors({ ipcMain, log, db: dbModule, broadcast: registry.broadcast, changed: () => notifyRendererProjectsChanged('sessions') });
+
 // --- IPC: Scratch folder ---
 ipcMain.handle('get-scratch-path', () => scratchPath());
 ipcMain.handle('ensure-scratch-folder', () => ensureScratchFolder());
@@ -2578,6 +2581,7 @@ require('./folder-moved').registerFolderMoved({
     registry.broadcast('saved-prompts-changed');
     registry.broadcast('start-sets-changed');
     registry.broadcast('project-stars', projectStars.get());
+    registry.broadcast('folder-colors', folderColors.get());
     registry.broadcast('folder-groups', folderGroups.get());
     notifyRendererProjectsChanged();
   },

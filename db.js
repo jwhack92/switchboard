@@ -592,6 +592,7 @@ ensureColumns('session_meta', [
   'scheduleId TEXT', 'scheduledAt TEXT',
   'labels TEXT', // a JSON list, null for none (public/session-labels.js)
   'startOptions TEXT', // JSON, null for none (public/start-options.js)
+  'color TEXT', // of its pin, null for none (public/pin-colors.js)
 ]);
 
 // Indexes last — after every CREATE TABLE, every ensureColumns and every
@@ -648,6 +649,10 @@ const stmts = {
   upsertLabels: db.prepare(`
     INSERT INTO session_meta (sessionId, labels) VALUES (?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET labels = excluded.labels
+  `),
+  upsertColor: db.prepare(`
+    INSERT INTO session_meta (sessionId, color) VALUES (?, ?)
+    ON CONFLICT(sessionId) DO UPDATE SET color = excluded.color
   `),
   upsertStartOptions: db.prepare(`
     INSERT INTO session_meta (sessionId, startOptions) VALUES (?, ?)
@@ -845,6 +850,10 @@ function copyLabels(fromId, toId) {
   if (!labels || stmts.get.get(toId)?.labels) return false;
   stmts.upsertLabels.run(toId, labels);
   return true;
+}
+
+function setColor(sessionId, color) {
+  stmts.upsertColor.run(sessionId, color);
 }
 
 function setStartOptions(sessionId, text) {
@@ -1345,11 +1354,13 @@ function copySessionAssignment(fromId, toId) {
   return true;
 }
 
+/** The pin with its color. One the new id has already stays, with its own. */
 function copyStar(fromId, toId) {
   const from = stmts.get.get(fromId);
   const to = stmts.get.get(toId);
   if (!from || !from.starred || (to && to.starred)) return false;
   stmts.upsertStar.run(toId);
+  if (from.color || to?.color) stmts.upsertColor.run(toId, from.color);
   return true;
 }
 
@@ -1378,7 +1389,7 @@ function closeDb() {
 const projectUndo = require('./project-undo-db').projectUndoStore(db, { writing, onDisk });
 
 return {
-  getMeta, getAllMeta, setName, toggleStar, setArchived, setLabels, copyLabels, setStartOptions, copyStartOptions,
+  getMeta, getAllMeta, setName, toggleStar, setArchived, setLabels, copyLabels, setColor, setStartOptions, copyStartOptions,
   isCachePopulated, getAllCached, listCloudReports, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
