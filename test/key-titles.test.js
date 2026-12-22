@@ -35,6 +35,24 @@ test('a title has the key behind its words, and follows one that is changed or t
   assert.equal(scratch.title, 'Another name (F9)');
 });
 
+test('of a row with two keys each keeps its place when the other one is taken away', () => {
+  for (const platform of ['win32', 'darwin']) {
+    const { AppKeys, titles, add } = page(platform);
+    const back = add(), forward = add();
+    titles.put(back, 'Back', 'back');
+    titles.put(forward, 'Forward', 'back', 1);
+    const alt = platform === 'darwin' ? 'Option' : 'Alt';
+    AppKeys.use({ back: '' });
+    assert.deepEqual([back.title, forward.title], ['Back', `Forward (${alt}+Right)`]);
+    AppKeys.use({ back: 'F8', forward: '' });
+    assert.deepEqual([back.title, forward.title], ['Back (F8)', 'Forward']);
+    AppKeys.use({ back: '', forward: '' });
+    assert.deepEqual([back.title, forward.title], ['Back', 'Forward']);
+    AppKeys.use({});
+    assert.deepEqual([back.title, forward.title], [`Back (${alt}+Left)`, `Forward (${alt}+Right)`]);
+  }
+});
+
 test('on a Mac it is the key of a Mac', () => {
   const { titles, add } = page('darwin');
   const save = add();
