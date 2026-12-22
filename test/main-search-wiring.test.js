@@ -10,6 +10,7 @@ const { ROOT, cut, load } = require('../test-support/source-cut');
 
 function boot({ env = {}, global = {} } = {}) {
   const handlers = {}, sent = [], asked = [], signals = [];
+  const writes = { count: 1, reads: 0 };
   let made = null;
   load(cut('main.js', '// --- IPC: search ---', '// --- IPC: settings ---'), {
     file: 'main.js',
@@ -23,16 +24,17 @@ function boot({ env = {}, global = {} } = {}) {
       getSetting: () => global,
       visibleHiddenSet: require('../scratch-folder').visibleHiddenSet,
       sessionKeep: { goneRows: () => [] },
-      getAllCached: () => [
+      getWriteCount: () => writes.count,
+      getAllCached: () => (writes.reads++, [
         { sessionId: 'a', folder: 'F', modified: '2026-01-01', projectPath: '/work/a' },
         { sessionId: 'b', folder: 'G', modified: '2026-01-02', projectPath: '/work/hidden' },
         { sessionId: 'c', folder: 'H', modified: '2026-01-03', projectPath: null },
-      ],
+      ]),
       searchByType: (type) => (type === 'session' ? ['a', 'b', 'c'] : ['p']),
       dbModule: { getSearchTitles: () => [] },
     },
   });
-  return { made, sent, asked, signals, from: (id, name, ...args) => handlers[name]({ sender: { id } }, ...args), call: (name, ...args) => handlers[name]({ sender: { id: 1 } }, ...args) };
+  return { made, writes, sent, asked, signals, from: (id, name, ...args) => handlers[name]({ sender: { id } }, ...args), call: (name, ...args) => handlers[name]({ sender: { id: 1 } }, ...args) };
 }
 
 test('the search file follows the data folder', () => {
@@ -55,6 +57,16 @@ test('a bad request answers empty, and hidden folders are not searched', async (
   assert.deepEqual([...asked[0].paths], ['F/a']);
   assert.deepEqual([...await call('search-session-ids', 'x', ['a', 'b'])].sort(), ['a', 'b'], 'the page of a project names its own');
   assert.deepEqual([...(await call('search', 'plan', 'x')).ids], ['p']);
+});
+
+test('the sessions are read again only when something was written', async () => {
+  const { call, writes } = boot();
+  assert.deepEqual([...(await call('search', 'session', 'x')).ids], ['b', 'a']);
+  assert.deepEqual([...(await call('search', 'session', 'xy')).ids], ['b', 'a']);
+  assert.equal(writes.reads, 1);
+  writes.count++;
+  await call('search', 'session', 'xyz');
+  assert.equal(writes.reads, 2);
 });
 
 test('who asks: the box of a window, or the page of a project in it', async () => {

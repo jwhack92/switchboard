@@ -1197,7 +1197,8 @@ searchInput.addEventListener('input', () => {
   // Toggle clear button visibility
   searchBar.classList.toggle('has-query', searchInput.value.length > 0);
   leaveSearch();
-  searchDebounceTimer = setTimeout(runSearch, 200);
+  // Long enough that quick typing asks once. An answer that the next key overtakes is not drawn.
+  searchDebounceTimer = setTimeout(runSearch, 100);
 });
 
 const SEARCH_TYPES = { sessions: 'session', projects: 'session', plans: 'plan', memory: 'memory' };
@@ -1596,6 +1597,7 @@ const projectReload = ProjectReload.create({
   load: loadProjectsNow,
   // Nothing is redrawn that nobody sees: the change waits for the tab or the window.
   onScreen: () => !document.hidden && (activeTab === 'sessions' || activeTab === 'projects'),
+  isEmpty: () => cachedAllProjects.length === 0,
 });
 function loadProjects(options) {
   return projectReload.load(options);

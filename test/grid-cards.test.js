@@ -43,7 +43,7 @@ function boot({ tab = 'sessions' } = {}) {
       hideAllViewers: () => log.push('viewers away'), hideProjectChrome: () => log.push('project page away'),
       setActiveSession: (id) => log.push('active ' + id), clearNotifications: (id) => log.push('marks away ' + id),
       confirmAndStopSession: (id) => log.push('stop ' + id),
-      updateRunningIndicators: () => log.push('marks of all cards'), updateGridCount() {}, updateGridColumns() {}, fitAndScroll: (entry) => log.push('fit ' + entry.session.sessionId), focusSessionView: (entry) => log.push('keyboard to the terminal of ' + entry.session.sessionId),
+      updateRunningIndicators: () => log.push('marks of all cards'), updateGridCount() {}, gridWidth: () => 1000, setGridColumns: (width) => log.push('columns for ' + width), fitAndScroll: (entry) => log.push('fit ' + entry.session.sessionId), focusSessionView: (entry) => log.push('keyboard to the terminal of ' + entry.session.sessionId),
       takeViewTurn: () => () => true,
     },
   });
@@ -93,6 +93,19 @@ test('the grid shows every open session, also one that a search or a filter leav
   assert.deepEqual([...page.gridCardIds()], ['b', 'a']);
 });
 
+test('a grid that opens is laid out and marked once, and not for each card', () => {
+  const { page, log } = boot();
+  const cards = () => page.terminalsEl.children.filter((el) => el.children.length === 3).length;
+  let there = null;
+  page.gridWidth = () => { there = cards(); return 1000; };
+  page.showGridView();
+  assert.equal(there, 0, 'the width is asked before the cards are in, or all their terminals are laid out for it');
+  assert.equal(cards(), 2);
+  assert.deepEqual(log.filter((line) => /^(marks of all cards|columns)/.test(line)), ['marks of all cards', 'columns for 1000']);
+  page.wrapInGridCard('a');
+  assert.equal(log.filter((line) => line === 'marks of all cards').length, 2, 'one that comes later is marked by itself');
+});
+
 test('a click in the find field of another card selects the card and leaves the keyboard in the field', () => {
   const { page, log, openSessions } = boot();
   page.wrapInGridCard('a');
@@ -117,7 +130,7 @@ test('the grid that opens on the Projects tab takes the page of the project away
   const { page, log, openSessions } = boot({ tab: 'projects' });
   openSessions.clear();
   page.showGridView();
-  assert.deepEqual(log, ['viewers away', 'project page away']);
+  assert.deepEqual(log.filter((line) => / away$/.test(line)), ['viewers away', 'project page away']);
 });
 
 test('the columns of the overview: as many as have room for a card, never more than there are cards', () => {
