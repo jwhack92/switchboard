@@ -49,6 +49,10 @@
     return parts.join('\n\n');
   }
 
+  const UNSPACED = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff0f\uff1a-\uff1f]/g;
+
+  const withStop = (line) => (/[\p{L}\p{N})\]"'`*]\s*$/u.test(line) ? line.trimEnd() + '.' : line);
+
   /**
    * Keys and passwords: others may be in the room, and the text also goes to the
    * summarizer. A link goes too, it can hold one and is unbearable to hear.
@@ -56,14 +60,16 @@
   function stripSecrets(text) {
     return text
       .replace(/-----BEGIN [A-Z ]*KEY-----[\s\S]*?(-----END [A-Z ]*KEY-----|$)/g, ' that key ')
-      .replace(/\b[a-z][a-z\d+.-]*:\/\/\S*[^\s.,;:!?()[\]{}"'<>]/gi, ' that link ')
+      .replace(/<?\b[a-z][a-z\d+.-]{0,30}:\/\/\S*[^\s.,;:!?()[\]{}"'*<>]>?/gi, 'that link')
       // NAME=value and "name": "value". With a digit in it, for "the token: a word" is prose.
       .replace(/([\w-]{0,40}(?:password|passwd|secret|token|api[_-]?key))["']?\s*[:=]\s*["']?(?=\S*\d)[^\s"',;]{6,}["']?/gi, '$1')
       .replace(/\b(?:sk|pk|rk|ghp|gho|ghu|ghs|ghr|github_pat|glpat|npm|xox[a-z])[-_][\w-]{16,}/g, ' that key ')
       .replace(/\bAKIA[A-Z\d]{16}\b/g, ' that key ')
       .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, ' that key ')
-      // Anything long and mixed: a hash, an id, a key of a kind not named above.
-      .replace(/[\w+/-]{24,}={0,2}/g, (word) => (/[A-Za-z]/.test(word) && word.replace(/\D/g, '').length > 2 ? ' that code ' : word));
+      // Anything long and mixed: a hash, an id, a key of a kind not named above. With an ending it is a file.
+      .replace(/([\w+/-]{24,})={0,2}((?:\.[\w-]+)*)(?::\d+)*/g, (all, word, ending) => (
+        !/[A-Za-z]/.test(word) || word.replace(/\D/g, '').length < 3 ? all
+          : /\.[a-z]\w{0,5}$/i.test(ending) ? 'that file' : ' that code '));
   }
 
   /**
@@ -85,7 +91,16 @@
     out = out.replace(/`([^`\n]*)`/g, ' $1 ');       // inline code keeps its words
     // Indented code blocks. [ \t] and not \s: \s matches newlines, so `\s{4,}`
     // spans the blank lines around a paragraph and eats the paragraph with it.
-    out = out.replace(/^[ \t]{4,}\S.*$/gm, ' ');
+    // An item of a list inside a list is indented as far, and is no code.
+    out = out.replace(/^[ \t]{4,}(?![-*+][ \t]|\d+[.)][ \t])\S.*$/gm, ' ');
+
+    // A table: its lines go, the cells of a row are read with a pause between them.
+    out = out.replace(/^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$/gm, ' ');
+    out = out.replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_row, cells) =>
+      withStop(cells.split('|').map((cell) => cell.trim()).filter(Boolean).join(', ')));
+
+    // A heading or an item is a sentence, with a full stop or without.
+    out = out.replace(/^[ \t]*(#{1,6}|[-*+]|\d+[.)])[ \t]+\S.*$/gm, withStop);
 
     // Markdown furniture that reads badly.
     out = out.replace(/^#{1,6}\s+/gm, '');           // heading markers
@@ -97,24 +112,26 @@
     out = stripSecrets(out);
 
     // A path or a file:line reference read character by character is unbearable.
-    out = out.replace(/\b[A-Za-z]:\\[^\s]+/g, ' that path ');     // C:\...
-    out = out.replace(/(^|\s)[.~]?\/[^\s]{2,}/g, '$1 that path '); // /a/b, ./a
-    out = out.replace(/\b[\w.-]+\.(js|ts|json|md|css|html|ps1|py|java|rpgle)\b(:\d+)?/gi, ' that file ');
+    out = out.replace(/(^|[\s("'])(?:[\w.@-]+\/)+[\w.-]*\.[a-z]\w{0,5}\b(:\d+)*/gim, '$1that file');
+    out = out.replace(/\b[A-Za-z]:\\[^\s]+/g, 'that path');       // C:\...
+    out = out.replace(/(^|\s)[.~]?\/[^\s]{2,}/g, '$1that path');   // /a/b, ./a
+    out = out.replace(/(?<![\w.-])(?!(?:node|next|vue|nuxt|nest|express|three|d3|chart|electron)\.js\b(?!:))[\w.-]{1,120}\.(js|ts|json|md|css|html|ps1|py|java|rpgle)\b(:\d+)?/gi, 'that file');
 
     out = out.replace(/\s+/g, ' ').trim();
     return out;
   }
 
-  /** Split into sentences, keeping terminators. */
+  /** Split into sentences, keeping terminators. The point in "1.2" or after the number of an item ends none; 。 needs no space after it. */
   function sentences(text) {
     if (!text) return [];
-    const parts = text.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g);
-    return parts ? parts.map(s => s.trim()).filter(Boolean) : [];
+    return text.split(/(?<=[.!?]["')\]]*)(?<!(?:^|\s)\d{1,2}\.)\s+|(?<=[。！？])\s*/).map(s => s.trim()).filter(Boolean);
   }
 
   function wordCount(text) {
     if (!text) return 0;
-    return text.split(/\s+/).filter(Boolean).length;
+    // Chinese and Japanese have no spaces: there, two signs take about as long as a word.
+    const signs = (text.match(UNSPACED) || []).length;
+    return text.replace(UNSPACED, ' ').split(/\s+/).filter(Boolean).length + Math.ceil(signs / 2);
   }
 
   /**

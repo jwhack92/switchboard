@@ -614,6 +614,7 @@ function populateCacheViaWorker() {
     }
 
     clearTimeout(silent);
+    if (closed) return;
     if (!msg.ok) {
       console.error('Worker scan error:', msg.error);
       fail(msg.error);

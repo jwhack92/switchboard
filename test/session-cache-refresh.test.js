@@ -518,3 +518,16 @@ test('a scan whose result cannot be stored is made again, each time later, and n
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.equal(h.statuses.length, length);
 });
+
+test('a full scan that ends during the quit writes nothing, also over rows that are on screen', async (t) => {
+  const h = bootChecked(t);
+  h.append('F', 'late', user('/p'));
+  const before = [...h.cache.keys()];
+  const ended = new Promise((resolve) => { process.once('worker', (worker) => worker.once('exit', resolve)); });
+  sessionCache.populateCacheViaWorker();
+  sessionCache.close();
+  await ended;
+  await new Promise(setImmediate);
+  assert.deepEqual([...h.cache.keys()], before);
+  assert.equal(h.search.has('late'), false);
+});

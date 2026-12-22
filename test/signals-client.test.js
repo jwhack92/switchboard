@@ -35,6 +35,7 @@ function boot({ running = [], ready = [], loaded } = {}) {
     SessionState: S,
     Date: FakeDate,
     isSessionRunning: (id) => running.includes(id),
+    activePtyIds: new Set(running),
     responseReadySessions: new Set(ready),
     refreshSidebar: (how) => { page.redraws.push({ ...how }); },
   };
@@ -339,4 +340,14 @@ test('with the real prompt-screen reader, an AskUserQuestion screen is reported 
   h.api.snapshot = { a: sig({ live: true, needsYou: true }) };
   await h.ctx.refreshSessionSignals();
   assert.deepEqual(h.reports, [['a', 'question'], ['a', 'empty']]);
+});
+
+test('a signal that comes after sidebar.js has loaded and before app.js has is kept, and asks nothing of app.js', () => {
+  const { ctx, api } = boot({ running: ['a'] });
+  const { activePtyIds, isSessionRunning } = ctx;
+  delete ctx.activePtyIds;
+  ctx.isSessionRunning = () => { throw new ReferenceError('activePtyIds is not defined'); };
+  api.listeners.signals('a', sig());
+  Object.assign(ctx, { activePtyIds, isSessionRunning });
+  assert.equal(peek(ctx, 'sessionSignals').size, 1);
 });

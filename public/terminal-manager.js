@@ -178,8 +178,9 @@ function setupTerminalKeyBindings(terminal, container, { onFind, isPlainTerminal
       if (e.type === 'keydown') {
         e.preventDefault();
         // Hold-Space is the CLI's push-to-talk. You are about to talk, so stop
-        // talking at you — otherwise the mic hears the synthesised voice.
-        if (window.speech) window.speech.cancel();
+        // talking at you — otherwise the mic hears the synthesised voice. A
+        // space that is only typed silences nothing.
+        if (e.repeat && window.speech) window.speech.cancel();
         terminal.input(' ');
       }
       return false;
@@ -1159,7 +1160,10 @@ function teardownSessionView(sessionId, { notifyMain }) {
     terminalWriteBuffers.delete(sessionId);
   }
 
-  if (notifyMain) window.api.closeTerminal(sessionId);
+  if (notifyMain) {
+    window.api.closeTerminal(sessionId);
+    window.speech?.hush?.(sessionId); // it is closed, and its reply is not read on
+  }
 
   // Put the container back where it belongs before removing it, so grid teardown
   // does not leave an orphaned card wrapper behind.
@@ -1221,8 +1225,8 @@ function releaseSessionView(sessionId) {
 // Make a session visible in the current view mode (grid or single).
 // Handles sidebar highlight, notifications, header, fit, and focus.
 function showSession(sessionId) {
-  // Whatever is being said belongs to the session you are leaving.
-  if (window.speech) window.speech.cancel();
+  // A reply that is being read belongs to the session you are leaving.
+  if (window.speech) window.speech.show(sessionId);
   // And a task log, if one is open, is a view you are leaving too.
   // showTaskLog() is the inverse of this function -- it calls
   // setActiveSession(null) and drops the sidebar highlight -- but nothing

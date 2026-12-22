@@ -64,11 +64,8 @@
   }
 
   /**
-   * Speak `text`, replacing anything already speaking.
-   *
-   * Interrupt-and-replace is deliberate: while an agent works, the newest reply
-   * is the one that matches what is on screen, and queueing would leave speech
-   * narrating history minutes behind the terminal.
+   * Speak `text`, replacing anything already speaking, in any window. Who may
+   * speak and when is decided before, in voice-queue.js.
    */
   function speak(text, opts) {
     const options = opts || {};
