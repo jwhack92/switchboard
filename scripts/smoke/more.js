@@ -381,6 +381,48 @@ async function runChecks(run, out, results) {
     if (page.clicks !== clicks) throw new Error('the mouse was used');
   });
 
+  await check('menus and dialogs keep the keyboard, and give it back', async () => {
+    const { id } = SESSIONS.special;
+    const focused = (what, selector) => page.waitFor(what, `document.activeElement.matches(${JSON.stringify(selector)})`);
+    const down = () => page.key('ArrowDown', { keyCode: 40 });
+    await hasKeyboard(page, id);
+    const plus = `${await headerOf(run.lighthouse)} .project-new-btn`;
+    // The next repaint of the list gives the keyboard to the terminal, so the button gets it right before the key.
+    await page.eval(`document.querySelector(${JSON.stringify(plus)}).focus()`);
+    await page.enter();
+    await focused('the first item of the menu', '.new-session-popover .popover-option:first-child');
+    await down();
+    await page.enter();
+    await focused('Start in the dialog', '.new-session-dialog .new-session-start-btn');
+    await picture();
+    await page.key('Tab', { keyCode: 9 });
+    await focused('Tab to stay in the dialog', '.new-session-dialog *');
+    await page.key('}', { code: 'BracketRight', keyCode: 221, modifiers: 10 }); // the next session
+    await focused('the shortcut to leave the dialog alone', '.new-session-dialog *');
+    await page.escape();
+    await page.waitFor('the dialog to close', '!document.querySelector(".new-session-overlay")');
+    await hasKeyboard(page, id, 'after the dialog');
+
+    await page.eval(`showContextMenu([{ label: 'One', submenu: [{ label: 'Two', onClick: () => { window.smokeChose = true; } }] }])`);
+    await down();
+    await page.key('ArrowRight', { keyCode: 39 });
+    await focused('the submenu', '.ctx-submenu .ctx-item');
+    await page.enter();
+    await page.waitFor('the item to be chosen', 'window.smokeChose && !document.querySelector(".ctx-menu")');
+    await hasKeyboard(page, id, 'after the menu');
+
+    // Held, the Escape that closes the search would interrupt the session.
+    await page.key('f', { code: 'KeyF', keyCode: 70, modifiers: 2 });
+    await focused('the search bar', '.terminal-search-input');
+    await page.eval('window.smokeSent = []; window._openSessions.get(activeSessionId).terminal.onData((data) => window.smokeSent.push(data)); 0');
+    const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+    for (const autoRepeat of [false, true, true]) await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', autoRepeat, ...escape });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...escape });
+    await hasKeyboard(page, id, 'after the search');
+    const sent = await page.eval('window.smokeSent');
+    if (sent.length) throw new Error(`the session got ${JSON.stringify(sent)}`);
+  });
+
   /** Closes every window, the last one ends the app. The sessions that came through the crash have to end too. */
   const quit = async () => {
     await sleep(700); // the record of the open sessions is written 0.5 s after a change
