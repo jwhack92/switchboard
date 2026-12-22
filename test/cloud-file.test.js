@@ -41,5 +41,5 @@ test('the line count of the Git tab leaves out new files that are only online', 
   t.mock.method(fsp, 'stat', async (p, ...rest) => { const stat = await real(p, ...rest); return /online/.test(p) ? online(stat) : stat; });
   const read = t.mock.method(fsp, 'readFile');
   assert.equal((await git.snapshot(dir)).stats.insertions, 4000);
-  assert.deepEqual(read.mock.calls.map((c) => path.basename(String(c.arguments[0]))).sort(), ['data.txt', 'here.md']);
+  assert.deepEqual(read.mock.calls.map((c) => path.relative(dir, String(c.arguments[0]))).filter((name) => !name.startsWith('.git')).sort(), ['data.txt', 'here.md']);
 });
