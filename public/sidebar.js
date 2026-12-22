@@ -532,6 +532,7 @@ function rebindSidebarEvents(projects) {
     const fId = folderId(project.projectPath);
     const header = document.getElementById('ph-' + fId);
     if (!header) continue;
+    if (typeof bindFolderMenu === 'function') bindFolderMenu(header, project.projectPath);
     const newBtn = header.querySelector('.project-new-btn');
     if (newBtn) {
       newBtn.onclick = (e) => { e.stopPropagation(); showNewSessionPopover(project, newBtn); };
@@ -581,6 +582,7 @@ function rebindSidebarEvents(projects) {
     const wtProject = projects.find(p => folderId(p.projectPath) === wtFId);
     if (!wtProject) return;
 
+    if (typeof bindFolderMenu === 'function') bindFolderMenu(wtHeader, wtProject.projectPath);
     const wtTaskBtn = wtHeader.querySelector('.project-task-btn');
     if (wtTaskBtn && typeof showTaskPopover === 'function') {
       wtTaskBtn.onclick = (e) => { e.stopPropagation(); showTaskPopover(wtProject, wtTaskBtn); };

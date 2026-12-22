@@ -1545,6 +1545,9 @@ function releaseFileWatchers(windowId) {
 // A file of the viewer in its default program or the file manager.
 registerOpenOutside(ipcMain, { shell });
 
+// The page of a folder's repository, for its menu.
+require('./repo-web-url').registerRepoWebUrl({ ipcMain, originOf: require('./git').originUrl });
+
 // One line in the log for each question or notice a window shows.
 require('./shown-log').registerShownLog({ ipcMain, log, registry });
 

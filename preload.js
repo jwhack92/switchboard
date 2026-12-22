@@ -186,6 +186,8 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('schedule-due', (_event, launch) => callback(launch));
   },
   reportScheduleNotStarted: (name, error) => ipcRenderer.send('schedule-not-started', name, error),
+  // https address of the folder's repository on GitHub, GitLab or Bitbucket, or null.
+  getRepoWebUrl: (folder) => ipcRenderer.invoke('get-repo-web-url', folder),
   logShown: (kind, place) => ipcRenderer.send('shown', kind, place),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   findClaude: () => ipcRenderer.invoke('find-claude'),

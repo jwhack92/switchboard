@@ -173,7 +173,7 @@ test('the More menu of an open page is made from the project as last loaded', ()
     file: 'public/projects-view.js',
     globals: {
       project: drawn, projectViewer: { querySelector: () => more }, findTreeProject: () => loaded,
-      projectMenuItems: (project) => project, showContextMenu: (items) => shown.push(items),
+      showProjectMenu: (project) => shown.push(project),
     },
   });
   more.onclick({});

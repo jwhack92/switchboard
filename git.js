@@ -630,6 +630,11 @@ async function fileDiff(dir, filePath) {
   return { path: relative, diff, truncated };
 }
 
+/** The address of the remote "origin" as git would use it (url.insteadOf applies). It can hold a password. */
+async function originUrl(dir) {
+  return (await readOr(['remote', 'get-url', 'origin'], dir)).trim();
+}
+
 /** { root, roots }: the top of the checkout a folder is in, and those of every worktree of its repository. */
 async function worktrees(dir) {
   const [root, { stdout }] = await Promise.all([topOf(dir), read(['worktree', 'list', '--porcelain'], dir)]);
@@ -726,6 +731,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, status,
-  parsePorcelain, snapshot, fileDiff, addToGitignore, worktrees, lastCommits,
+  parsePorcelain, snapshot, fileDiff, addToGitignore, worktrees, lastCommits, originUrl,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING,
 };
