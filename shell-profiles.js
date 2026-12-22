@@ -199,6 +199,12 @@ function isCmdShell(shellPath) {
   return base === 'cmd.exe' || base === 'cmd';
 }
 
+// A shell none of the rules names: a Windows one is asked like cmd.exe, any
+// other like a POSIX shell. A Windows shell is known by its file name.
+function isWindowsShell(base) {
+  return base === 'cmd' || base.endsWith('.exe');
+}
+
 // Shell-quote one argv token per shell family. batch is for cmd.exe only: the
 // program is a .cmd or .bat (see quoteCmdArg).
 function quoteArgForShell(shellPath, value, { batch = false } = {}) {
@@ -215,7 +221,12 @@ function quoteArgForShell(shellPath, value, { batch = false } = {}) {
     // PowerShell: single-quoted string, escape ' as ''
     return "'" + s.replace(/'/g, "''") + "'";
   }
-  return quoteCmdArg(s, { batch });
+  if (base === 'csh' || base === 'tcsh') {
+    // The two shells that read ! and a line break inside single quotes too.
+    return "'" + s.replace(/'/g, "'\\''").replace(/[!\n]/g, '\\$&') + "'";
+  }
+  if (isWindowsShell(base)) return quoteCmdArg(s, { batch });
+  return "'" + s.replace(/'/g, "'\\''") + "'";
 }
 
 function quoteArgvForShell(shellPath, argv, options) {
@@ -230,7 +241,7 @@ function quoteProgramForShell(shellPath, value) {
 // Returns spawn args appropriate for the resolved shell
 function shellArgs(shellPath, cmd, extraArgs, platform = process.platform) {
   const base = path.basename(shellPath).toLowerCase();
-  const isBashLike = base.includes('bash') || base.includes('zsh') || base === 'sh';
+  const isBashLike = base.includes('bash') || base.includes('zsh') || base === 'sh' || base === 'dash' || base === 'ksh';
   const isFish = base === 'fish';
   const isNushell = base === 'nu';
 
@@ -246,7 +257,8 @@ function shellArgs(shellPath, cmd, extraArgs, platform = process.platform) {
     if (isFish) return ['-l', '-c', cmd];
     if (isNushell) return ['-l', '-c', cmd];
     if (base.includes('powershell') || base.includes('pwsh')) return platform === 'win32' ? ['-NoLogo', '-NoProfile', '-Command', cmd] : ['-NoLogo', '-Command', cmd];
-    return ['/C', cmd];
+    // Not -l for the rest: csh and tcsh take it only as their one switch.
+    return [isWindowsShell(base) ? '/C' : '-c', cmd];
   }
   if (isBashLike) return ['-l', '-i'];
   if (isFish) return ['-l', '-i'];
