@@ -14,7 +14,8 @@ const fs = require('fs');
 const path = require('path');
 const { decodeText } = require('./text-file');
 const { readLinks, noteName, noteTitle, skillOf } = require('./public/note-markup');
-const { walkFolder, createHandoffScan, isNote, MAX_BYTES } = require('./knowledge-scan');
+const { own } = require('./link-index');
+const { walkFolder, createHandoffScan, isNote, isPassedOver, MAX_BYTES } = require('./knowledge-scan');
 
 const READERS = 2;            // as in memory-index.js
 const ROWS_AT_ONCE = 5;
@@ -25,7 +26,8 @@ const OVERLAP = 200;
 const QUIET_MS = 2000;        // the watch, as for memory files (projects-watcher.js)
 const LONGEST_MS = 15000;
 const NAMES_FIRST = 50;       // files to read, from which on the page gets their names before their titles
-const RETRY_MS = 60000;       // a folder that is missing, or could not be watched
+const RETRY_MS = 60000;       // is a missing folder back, can one be watched now
+const HEAD = 8000;            // of a file: with a NUL in it, it is no text, as git sees it
 const MOST_WATCHED = 2000;    // folders, where each needs a watch of its own
 
 const NO_ANSWER = { state: 'failed', error: 'its drive or share does not answer', files: [], folders: [], leftOut: null };
@@ -108,13 +110,34 @@ function createKnowledgeIndex({
     return true;
   }
 
+  const refuse = (code) => Object.assign(new Error(code), { code });
+  const spelling = (p) => (platform === 'win32' ? p.toLowerCase() : p);
+
+  /** All of an open file, however it grows meanwhile. */
+  async function readAll(handle) {
+    const pieces = [];
+    let size = 0;
+    for (;;) {
+      const { bytesRead, buffer } = await handle.read(Buffer.allocUnsafe(PART), 0, PART);
+      if (!bytesRead) return Buffer.concat(pieces, size);
+      if (!size && buffer.subarray(0, Math.min(bytesRead, HEAD)).includes(0)) throw refuse('not a text file');
+      size += bytesRead;
+      if (size > MAX_BYTES) throw refuse('over 2 MB');
+      pieces.push(buffer.subarray(0, bytesRead));
+    }
+  }
+
+  /** The text of a file the last pass found, if it still is that file. */
   async function readText(file) {
-    const handle = await fs.promises.open(file, 'r');
+    // Without O_NONBLOCK, a pipe that took its place would never be open, and hold a thread for good.
+    const handle = await fs.promises.open(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
     try {
       const stat = await handle.stat();
-      if (!stat.isFile()) throw Object.assign(new Error('not a file'), { code: 'ENOENT' });
-      if (stat.size > MAX_BYTES) throw Object.assign(new Error('over 2 MB'), { code: 'over 2 MB' });
-      return { ...decodeText(await handle.readFile()), modified: stat.mtime.toISOString() };
+      // Somebody may have put a link in its place, or in the place of a folder above it.
+      const real = readable.get(file)?.real;
+      if (!stat.isFile() || !real || spelling(await fs.promises.realpath(file)) !== spelling(real)) throw refuse('ENOENT');
+      if (stat.size > MAX_BYTES) throw refuse('over 2 MB');
+      return { ...decodeText(await readAll(handle)), modified: stat.mtime.toISOString() };
     } finally {
       await handle.close();
     }
@@ -139,7 +162,7 @@ function createKnowledgeIndex({
       step = reader.next();
     }
     if (isOver()) return false;
-    known.title = noteTitle(content) || noteName(content);
+    known.title = own(noteTitle(content) || noteName(content));
     known.parts = Math.max(1, Math.ceil(content.length / PART));
     texts.set(file.path, known);
     links.set(kind, file.path, { text: content, found: step.value, title: titleOf(file), where, group });
@@ -316,6 +339,21 @@ function createKnowledgeIndex({
     try { watcher?.close(); } catch { /* it had ended by itself */ }
   }
 
+  /**
+   * Whether a folder is back or can be watched now. Only then are the notes looked at: a folder on a
+   * disk that is not plugged in would have all the others listed every minute, all day.
+   */
+  async function lookAgain() {
+    const away = [...shown].filter(([, found]) => found.state !== 'ok').map(([dir]) => dir);
+    for (const dir of await reachable(away)) {
+      if (await fs.promises.opendir(dir).then((opened) => opened.close().then(() => true), () => false)) { refresh(); return; }
+    }
+    if (closed) return;
+    const before = watchers.size;
+    watchAll();
+    if (watchers.size > before) refresh();
+  }
+
   function watchAll() {
     const isRecursive = platform === 'win32' || platform === 'darwin';
     const wanted = new Set();
@@ -336,7 +374,7 @@ function createKnowledgeIndex({
           // Anything else, such as the files of git, is no reason to look at everything again.
           const parts = filename ? String(filename).split(/[\\/]/) : [];
           const name = parts[parts.length - 1] || '';
-          if (parts.slice(0, -1).some((part) => /^[._]/.test(part))) return;
+          if (parts.slice(0, -1).some(isPassedOver)) return;
           if (!name || isNote(name) || !name.includes('.') || (isHandoffs && name.endsWith('.json'))) poke();
           else if (event === 'rename' && !/^[._]/.test(name)) {
             // The watched folder itself is reported by its own name.
@@ -352,7 +390,7 @@ function createKnowledgeIndex({
     }
     clearTimeout(retry);
     if (isMissing) {
-      retry = setTimeout(refresh, RETRY_MS);
+      retry = setTimeout(() => run(lookAgain), RETRY_MS);
       retry.unref?.();
     }
   }
@@ -379,13 +417,8 @@ function createKnowledgeIndex({
     async read(file) {
       const known = typeof file === 'string' ? readable.get(file) : null;
       if (!known) return { ok: false, error: 'Switchboard did not find this file in a knowledge folder or among the handoffs.' };
-      const spelling = (p) => (platform === 'win32' ? p.toLowerCase() : p);
       if (!await answers(file)) return { ok: false, error: `This file could not be read: ${NO_ANSWER.error}.` };
       try {
-        // Somebody may have put a link in its place, or in the place of a folder above it.
-        if (spelling(await fs.promises.realpath(file)) !== spelling(known.real) || !(await fs.promises.lstat(file)).isFile()) {
-          return { ok: false, error: 'This file is no longer there.' };
-        }
         const text = await readText(file);
         const { title, where } = links.get(file) || { title: path.basename(file), where: '' };
         return { ok: true, path: file, kind: known.kind, title, where, ...text };

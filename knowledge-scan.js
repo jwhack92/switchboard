@@ -10,8 +10,11 @@ const path = require('path');
 const MAX_FILES = 5000;
 const MAX_FOLDERS = 20000;            // somebody may choose a whole drive
 const MAX_BYTES = 2 * 1024 * 1024;
+const MAX_TOTAL = 100 * 1024 * 1024; // of one folder: the search index takes three to four times as much
 const MOST_HANDOFFS = 50;
 
+/** Folders that hold no notes of the user: hidden ones, drafts, and installed packages with a README each. */
+const isPassedOver = (name) => /^[._]/.test(name) || name.toLowerCase() === 'node_modules';
 const isNote = (name) => /\.md$/i.test(name);
 const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
@@ -23,13 +26,14 @@ const problem = (err) => (err.code === 'ENOENT' ? { state: 'missing', error: '' 
  *   real      where the folder is once every link in its own path is followed
  *   files     { path, rel (with "/"), mtimeMs, size }
  *   folders   every folder that was looked into, for the watch
- *   leftOut   more: over the limit; large, links, unread: how many
+ *   leftOut   more: over a limit, of files or of bytes; large, links, unread: how many
  * without(dir): a folder that is one of the knowledge folders itself.
  */
-async function walkFolder(root, { maxFiles = MAX_FILES, maxBytes = MAX_BYTES, without = () => false } = {}) {
+async function walkFolder(root, { maxFiles = MAX_FILES, maxBytes = MAX_BYTES, maxTotal = MAX_TOTAL, without = () => false } = {}) {
   const found = { state: 'ok', error: '', real: root, files: [], folders: [], leftOut: { more: false, large: 0, links: 0, unread: 0 } };
   const { files, folders, leftOut } = found;
   const waiting = [''];
+  let total = 0;
   for (let i = 0; i < waiting.length && !leftOut.more; i++) {
     const rel = waiting[i];
     const dir = path.join(root, rel);
@@ -48,7 +52,7 @@ async function walkFolder(root, { maxFiles = MAX_FILES, maxBytes = MAX_BYTES, wi
       const { name } = entry;
       const at = rel ? `${rel}/${name}` : name;
       if (entry.isDirectory()) {
-        if (/^[._]/.test(name) || without(path.join(root, at))) continue;
+        if (isPassedOver(name) || without(path.join(root, at))) continue;
         if (waiting.length >= MAX_FOLDERS) { leftOut.more = true; break; }
         waiting.push(at);
       } else if (entry.isSymbolicLink()) {
@@ -58,8 +62,10 @@ async function walkFolder(root, { maxFiles = MAX_FILES, maxBytes = MAX_BYTES, wi
         const file = path.join(root, at);
         try {
           const { mtimeMs, size } = await fs.promises.stat(file);
-          if (size > maxBytes) leftOut.large++;
-          else files.push({ path: file, rel: at, mtimeMs, size });
+          if (size > maxBytes) { leftOut.large++; continue; }
+          if (total + size > maxTotal) { leftOut.more = true; break; }
+          total += size;
+          files.push({ path: file, rel: at, mtimeMs, size });
         } catch { leftOut.unread++; }
       }
     }
@@ -161,4 +167,4 @@ function createHandoffScan({ dir, most = MOST_HANDOFFS }) {
   };
 }
 
-module.exports = { walkFolder, chainEnds, createHandoffScan, isNote, MAX_FILES, MAX_BYTES };
+module.exports = { walkFolder, chainEnds, createHandoffScan, isNote, isPassedOver, MAX_FILES, MAX_BYTES };
