@@ -180,6 +180,15 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     newDialog: async (page) => await click(page, '#sidebar-content .project-new-btn') && click(page, '.new-session-popover .popover-option:nth-child(2)'),
   };
 
+  /** The page of a project is on screen. Whoever wants something on it opens it first. */
+  async function onProject(page) {
+    const isThere = () => page.value('!!document.querySelector(".ws-tab")?.getClientRects().length');
+    if (await isThere()) return true;
+    if (!await VIEWS.project(page)) return false;
+    for (let i = 0; i < 20 && !await isThere(); i++) await sleep(50);
+    return isThere();
+  }
+
   const STEPS = {
     async open(page, { s, how }) {
       const id = await wanted(page, s);
@@ -207,7 +216,11 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     },
     type: (page, { at }) => typeHere(page, `word${word(at)}`),
     say: (page, { text }) => typeHere(page, text.replace(/ /g, '')),
-    background: (page, { s, text }) => sayTo(SESSIONS[s].id, text),
+    /** Something happens in a session that runs, whichever has the screen. Few of all do, so one of those is taken. */
+    async background(page, { s, text }) {
+      const running = await page.value(`[...openSessions.keys()].filter(${RUNNING})`);
+      return running.length > 0 && sayTo(running[s % running.length], text);
+    },
     /** Another program goes on with the session, or Claude does: its transcript grows. */
     async write(page, { s, at }) {
       const { id, project } = SESSIONS[s];
@@ -255,7 +268,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
       if (!await choose(page, VIEW_MENU, label)) return false;
       return press(page, 'Esc'); // it opens again for the next tick
     },
-    grid: (page, { how }) => (how === 'key' ? press(page, 'Ctrl+Shift+G') : choose(page, VIEW_MENU, 'Session overview')),
+    grid: (page, { how }) => (how === 'key' ? press(page, 'Ctrl+Shift+G') : choose(page, VIEW_MENU, 'Session grid', 'Session overview')),
     async card(page, { n, twice }) {
       const id = await page.value(`(() => { const cards = [...document.querySelectorAll('.grid-card')]; return cards.length ? cards[${n} % cards.length].dataset.sessionId : null; })()`);
       return !!id && click(page, `.grid-card[data-session-id="${id}"] .grid-card-name`, { count: twice ? 2 : 1 });
@@ -310,8 +323,8 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
       const id = await page.value(`[...document.querySelectorAll('#sidebar-content .project-header')][${n}].id`);
       return await click(page, `#sidebar-content #${id} .project-new-btn`) && click(page, `.new-session-popover .popover-option${plain ? '-terminal' : ''}`);
     },
-    projectTab: (page, { n }) => clickNth(page, '.ws-tab', n),
-    projectRow: (page, { n }) => clickNth(page, '.pane-session .pane-title', n),
+    projectTab: async (page, { n }) => await onProject(page) && clickNth(page, '.ws-tab', n),
+    projectRow: async (page, { n }) => await onProject(page) && clickNth(page, '.pane-session .pane-title', n),
     async sidebar(page) { return await click(page, '#sidebar-collapse-btn') || click(page, '#sidebar-expand-btn'); },
     async pause(page, { ms }) { await sleep(ms); return true; },
   };
