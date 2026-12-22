@@ -28,6 +28,7 @@ function memoryDb() {
     deleteSearchFolder: (folder) => drop(search, folder),
     deleteSearchSession: (id) => { search.delete(id); },
     upsertSearchEntries: (list) => { for (const e of list) search.set(e.id, e); },
+    keepSearchEntries: (_type, ids) => { for (const id of search.keys()) if (!ids.includes(id)) search.delete(id); },
     setFolderMeta: (folder, projectPath, indexMtimeMs, emptyPaths) => { folders.set(folder, { folder, projectPath, indexMtimeMs, emptyPaths: emptyPaths || [] }); },
     getAllFolderMeta: () => new Map(folders),
     getAllMeta: () => new Map(meta),
