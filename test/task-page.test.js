@@ -35,18 +35,23 @@ test('a task that prints without end does not fill the memory of the page', () =
 
 test('Restart that is not confirmed brings the log on screen back', async () => {
   const shown = [];
+  const said = [];
+  let answer = null;
   const entry = { terminal: { reset() {} }, outputMirror: 'old', loading: false, queued: [] };
   const page = load(cut(FILE, 'async function restartProjectTask(', 'function applyTaskRun(run) {'), {
     file: FILE,
     globals: {
       taskLogViews: new Map([['a', entry]]), taskViewKey: (_p, label) => label, activeTaskView: { projectPath: 'p', label: 'a' },
-      withTaskConfirmation: async () => null, applyTaskRun() {}, showTaskLog: async (...args) => shown.push(args), window: { api: {} },
+      withTaskConfirmation: async () => answer, alertDialog: (text) => said.push(text), applyTaskRun() {}, showTaskLog: async (...args) => shown.push(args), window: { api: {} },
     },
   });
   await page.restartProjectTask('p', 'a', { showLog: false });
   assert.deepEqual(shown, [['p', 'a']]);
   await page.restartProjectTask('p', 'b', { showLog: false });
   assert.equal(shown.length, 1, 'a log that is not on screen is not opened');
+  answer = { running: true, notRestarted: 'it goes on' };
+  await page.restartProjectTask('p', 'a', { showLog: false });
+  assert.deepEqual([shown.length, said], [2, ['it goes on']]);
 });
 
 test('the task menu answers the keyboard: Enter on a row, Escape to close', () => {

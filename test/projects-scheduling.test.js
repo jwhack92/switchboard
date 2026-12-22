@@ -319,5 +319,11 @@ test('a schedule whose folder is gone is refused with its name', () => {
   withRows([mkRow({ name: 'Digest', cwd: path.join(__dirname, 'no-such-folder') })]);
   const launch = projects.resolveScheduleLaunch('sched');
   assert.equal(launch.name, 'Digest');
-  assert.match(launch.error, /Not a directory/);
+  assert.match(launch.error, /folder is not there: .*Bring the folder back, or turn the task off/, 'it says what to do');
+});
+
+test('a minute that does not exist is refused in words of the dialog', () => {
+  withRows([mkRow({})]);
+  const { error } = projects.updateSchedule('sched', { every: 'hour', atMinute: 75 });
+  assert.equal(error, 'The minute must be between 0 and 59');
 });

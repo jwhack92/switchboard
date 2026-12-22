@@ -43,6 +43,10 @@ function fill(run) {
   fs.mkdirSync(path.dirname(run.plan), { recursive: true });
   fs.writeFileSync(run.plan, PLAN);
   fs.mkdirSync(path.join(run.home, '.claude', 'sessions')); // the stand-in keeps its status there
+  // The lock a Switchboard left that Windows ended, with a pid that is another program's now: this one's.
+  const locks = process.platform === 'win32' ? path.join(run.env.LOCALAPPDATA, 'switchboard-driver') : path.join(run.home, '.switchboard-driver');
+  fs.mkdirSync(locks, { recursive: true });
+  fs.writeFileSync(path.join(locks, 'LOCK'), JSON.stringify({ pid: process.pid, startedAtMs: Date.now() - 86400000 }));
   writeMoreTranscripts(run.home, run, Date.now());
   fs.rmdirSync(run.gone); // its session cannot start
 }
@@ -111,6 +115,11 @@ async function runChecks(run, out, results) {
     const header = await headerOf(run.harbor);
     await page.click(`${header} .project-schedule-btn`, 'the clock of the folder');
     await page.fill('#sd-name', 'Smoke round', 'the name');
+    await page.eval(`document.querySelector('.sd-preset[data-every="30m"]').focus()`);
+    await page.enter();
+    if (await page.eval(`document.activeElement.matches('.sd-preset.selected') && document.activeElement.dataset.every`) !== '30m') throw new Error('the keyboard fell off the choice it pressed');
+    const unnamed = await page.eval(`[...document.querySelectorAll('.schedule-dialog :is(input, select, textarea)')].filter((el) => !el.labels?.[0]?.textContent.trim() && !el.getAttribute('aria-label')).map((el) => el.id).join()`);
+    if (unnamed) throw new Error(`fields without a name: ${unnamed}`);
     await page.click('.sd-preset[data-every="hour"]', 'every hour');
     await page.fill('#sd-prompt', 'walk the pier', 'the prompt');
     // The next full minute, or the one after when this one is nearly over.
@@ -358,7 +367,16 @@ async function runChecks(run, out, results) {
     await page.click('.task-confirm-allow-btn', 'Run task');
     await page.waitFor('it to be counted at the folder', `document.querySelector(${JSON.stringify(button)}).textContent.trim() === '1'`);
     await waitFor('the program of the task', () => fs.existsSync(path.join(run.lighthouse, 'lamp.pid')));
+    const file = path.join(run.lighthouse, '.vscode', 'tasks.json');
+    const tasks = fs.readFileSync(file);
+    fs.writeFileSync(file, '{ "tasks": [');
+    await page.waitFor('the mark that the file has an error', `document.querySelector(${JSON.stringify(button)}).classList.contains('error')`);
     await page.click(button, 'the tasks again: the click on the question closed them');
+    await page.waitFor('the running task under the error', `(${shown('.task-popover-error')}) && (${shown('.task-popover-row .task-row-action.stop')})`);
+    await picture();
+    fs.writeFileSync(file, tasks);
+    await page.waitFor('the menu to close for the new list', `!document.querySelector('.task-popover') && !document.querySelector(${JSON.stringify(button)}).classList.contains('error')`);
+    await page.click(button, 'the tasks once more');
     await page.click('.task-popover-row .task-row-action.stop', 'Stop');
     const pid = Number(fs.readFileSync(path.join(run.lighthouse, 'lamp.pid'), 'utf8'));
     await waitFor('the task to end', () => !isAlive(pid));
@@ -770,10 +788,8 @@ async function runChecks(run, out, results) {
     await says(page, program.sessionId, 'heard: walk the pier');
     if (programs(run).filter((p) => p.args.includes('walk the pier')).length !== 1) throw new Error('it was started more than once');
     if (late) throw new Error('it ran a minute late');
-    // armNextTick in main.js: a timer that fires a millisecond before the minute can aim the next one a whole minute on.
-  }, { known: 'it ran a minute late', rare: true });
+  });
 
-  // session-cache.js does not hand out the scheduleId that is stored, so only the page that started the session knows it.
   const scheduleClock = () => check('a scheduled session keeps its clock when the page is loaded again', async () => {
     if (!scheduled) throw new Error('no schedule ran');
     const clock = `!!document.querySelector(${JSON.stringify(`${scheduled} .session-schedule-chip`)})`;
@@ -781,7 +797,7 @@ async function runChecks(run, out, results) {
     await page.send('Page.reload');
     await page.waitFor('the new page', `!window.smokeOldPage && (${shown(scheduled)})`, 15000);
     await page.waitFor('the clock in its row', clock, 1000);
-  }, { known: 'the clock in its row' });
+  });
 
   // Not over a restart: a minute that passes while the app is closed is not made up for.
   const early = due - Date.now() < 12000;

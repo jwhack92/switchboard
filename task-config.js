@@ -249,9 +249,7 @@ function expandString(value, context) {
   return value.replace(/\$\{([^}]+)\}/g, (match, name) => {
     if (Object.prototype.hasOwnProperty.call(variables, name)) return variables[name];
     if (name.startsWith('env:')) return envValue(context, name.slice(4)) ?? '';
-    const error = new Error(`Unsupported task variable ${match}`);
-    error.unsupportedVariable = true;
-    throw error;
+    throw new Error(`Unsupported task variable ${match}`);
   });
 }
 
@@ -348,9 +346,7 @@ function resolveEnvFile(envFile, context) {
       lastError = error;
     }
   }
-  const error = new Error(`Could not read task env file ${allowed[0]}: ${lastError?.message}`);
-  error.envFileUnreadable = true;
-  throw error;
+  throw new Error(`Could not read task env file ${allowed[0]}: ${lastError?.message}`);
 }
 
 // -- (a) resolved command line --------------------------------------------
@@ -370,10 +366,10 @@ function quoteForDisplay(token) {
 // For a `shell` task the command string IS a shell fragment, so it is shown
 // verbatim: quoting it would hide the pipes and semicolons that are the whole
 // reason a reviewer is being shown this line.
-function buildCommandLine(type, executable, args) {
+function buildCommandLine(type, executable, args, asWritten = []) {
   if (executable == null) return '';
   const head = type === 'shell' ? String(executable) : quoteForDisplay(executable);
-  const tail = (args || []).map(quoteForDisplay);
+  const tail = (args || []).map((arg, index) => (asWritten[index] ? arg : quoteForDisplay(arg)));
   return [head, ...tail].join(' ').trim();
 }
 
@@ -389,6 +385,25 @@ function normalizeArgs(args, context) {
   return args.map(arg => String(expandValue(valueOf(arg), context)));
 }
 
+/** VS Code names an npm task without a label after its script. */
+function taskLabel(task) {
+  const label = task?.label || task?.taskName || (task?.type === 'npm' && typeof task.script === 'string' ? `npm: ${task.script}` : null);
+  return typeof label === 'string' ? label : null;
+}
+
+/** A dependency is named by its label, or by what it is: { "type": "npm", "script": "build" }. */
+function dependencyLabel(name, rawTasks) {
+  if (!name || typeof name !== 'object') return String(name);
+  const task = rawTasks.find(raw => raw && Object.keys(name).every(key => raw[key] === name[key]));
+  return taskLabel(task) || Object.values(name).join(': ');
+}
+
+/** Only a caption: a variable without a value here is no reason not to run the task. */
+function expandDetail(detail, context) {
+  if (typeof detail !== 'string') return '';
+  try { return expandString(detail, context); } catch { return detail; }
+}
+
 function normalizeTask(rawTask, root, context, key) {
   const platform = key || platformKey();
   const existsSync = context.existsSync || fs.existsSync;
@@ -400,8 +415,8 @@ function normalizeTask(rawTask, root, context, key) {
     presentation: { ...(rootWithPlatform.presentation || {}), ...(task.presentation || {}) },
   };
 
-  const label = task.label || task.taskName;
-  if (!label || typeof label !== 'string') throw new Error('Every task must have a string label');
+  const label = taskLabel(task);
+  if (!label) throw new Error('This task has no name. Give it a "label" in tasks.json.');
 
   const variableContext = {
     ...context,
@@ -425,7 +440,7 @@ function normalizeTask(rawTask, root, context, key) {
 
   const dependsOn = task.dependsOn == null
     ? []
-    : (Array.isArray(task.dependsOn) ? task.dependsOn : [task.dependsOn]).map(String);
+    : (Array.isArray(task.dependsOn) ? task.dependsOn : [task.dependsOn]).map(name => dependencyLabel(name, root.tasks));
   const type = task.type || (task.command != null ? 'shell' : 'compound');
   const compound = type === 'compound' || (task.command == null && dependsOn.length > 0 && type !== 'npm');
   const cwdValue = task.options?.cwd || context.workspaceFolder;
@@ -436,7 +451,7 @@ function normalizeTask(rawTask, root, context, key) {
   const normalized = {
     label,
     type: compound ? 'compound' : type,
-    detail: typeof task.detail === 'string' ? expandString(task.detail, variableContext) : '',
+    detail: expandDetail(task.detail, variableContext),
     dependsOn,
     dependsOrder: task.dependsOrder === 'sequence' ? 'sequence' : 'parallel',
     isBackground: task.isBackground === true,
@@ -482,6 +497,8 @@ function normalizeTask(rawTask, root, context, key) {
     const script = valueOf(task.script || task.command);
     if (!script) throw new Error(`Task "${label}" is missing its npm script`);
     normalized.type = 'npm';
+    // The folder of the package.json, when it is not the project's own.
+    if (task.path) normalized.cwd = path.resolve(cwd, expandString(String(task.path), variableContext));
     normalized.executable = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     normalized.args = ['run', expandString(String(script), variableContext)];
     const extraArgs = normalizeArgs(task.args, variableContext);
@@ -511,13 +528,43 @@ function normalizeTask(rawTask, root, context, key) {
   }
   normalized.args = normalizeArgs(task.args, variableContext);
   normalized.useShell = type === 'shell';
-  normalized.commandLine = buildCommandLine(normalized.type, normalized.executable, normalized.args);
+  // Which of the args are not quoted, here and where the task is started.
+  normalized.argsAsWritten = normalized.args.map((arg, index) => type === 'shell' && isShellText(task.args[index], arg, variableContext));
+  normalized.commandLine = buildCommandLine(normalized.type, normalized.executable, normalized.args, normalized.argsAsWritten);
   return normalized;
+}
+
+/** Is every quote in the text closed, and no space outside of them? */
+function isOneWord(text) {
+  let quote = null;
+  for (const char of text) {
+    if (char === quote) quote = null;
+    else if (quote) continue;
+    else if (char === '"' || char === "'") quote = char;
+    else if (/\s/.test(char)) return false;
+  }
+  return quote === null;
+}
+
+/**
+ * Does this argument of a shell task go into the command as it stands? VS Code
+ * does that with one that is a single word, so dist/*, $HOME, 2>&1 and && work.
+ * Not with { value, quoting }, which asks for quotes, and not when a variable
+ * brings in a sign of the shell: only what the file itself says is shell text.
+ * A backslash is a path on Windows, which bash would take apart.
+ */
+function isShellText(rawArg, arg, context) {
+  if (typeof rawArg !== 'string' || arg === '' || arg.includes('\\') || DISPLAY_SAFE.test(arg) || !isOneWord(arg)) return false;
+  return (rawArg.match(/\$\{[^}]+\}/g) || []).every(variable => {
+    const value = expandString(variable, context);
+    return value === '' || DISPLAY_SAFE.test(value);
+  });
 }
 
 // Editor-context variables (${file}, ${relativeFile}, ${lineNumber}, ...) have no
 // value outside a focused editor, so a headless run can never resolve them. Keep
-// that task visible but unrunnable instead of failing the whole file with it.
+// that task visible but unrunnable instead of failing the whole file with it, as
+// any other task that cannot be read.
 function unsupportedTask(rawTask, label, cwd, message) {
   const detail = typeof rawTask?.detail === 'string' && !rawTask.detail.includes('${')
     ? rawTask.detail
@@ -562,13 +609,12 @@ function loadTasksFromText(text, options) {
   };
   const key = platformKey(options.platform);
   context.windows = key === 'windows';
-  const tasks = root.tasks.map(rawTask => {
+  const tasks = root.tasks.map((rawTask, index) => {
     try {
       return normalizeTask(rawTask, root, context, key);
     } catch (error) {
-      const label = rawTask?.label || rawTask?.taskName;
-      // Without a label there is no row to degrade into, so let it fail the file.
-      if (!(error?.unsupportedVariable || error?.envFileUnreadable) || !label || typeof label !== 'string') throw error;
+      // It stays a row that says what is wrong with it. The others can be run.
+      const label = taskLabel(rawTask) || `Task ${index + 1}`;
       return unsupportedTask(rawTask, label, workspaceFolder, error.message);
     }
   });

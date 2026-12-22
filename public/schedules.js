@@ -235,6 +235,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   dialog.className = 'new-session-dialog schedule-dialog';
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-label', editing ? 'Edit scheduled task' : 'New scheduled task');
 
   const where = isProject
     ? (project ? project.name : 'this project')
@@ -244,13 +245,13 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     <h3>${editing ? 'Edit scheduled task' : 'New scheduled task'} — ${escapeHtml(where)}</h3>
     <div class="settings-field settings-field-wide">
       <div class="settings-field-info"><span class="settings-label">Name</span></div>
-      <div class="settings-field-control"><input type="text" class="settings-input" id="sd-name" placeholder="e.g. Morning digest" value="${escapeHtml(schedule?.name || '')}"></div>
+      <div class="settings-field-control"><input type="text" class="settings-input" id="sd-name" aria-label="Name" placeholder="e.g. Morning digest" value="${escapeHtml(schedule?.name || '')}"></div>
     </div>
     ${isProject ? `
     <div class="settings-field">
       <div class="settings-field-info"><span class="settings-label">Track</span><div class="settings-description">Sessions it starts land here and run where the track's sessions start</div></div>
       <div class="settings-field-control">
-        <select class="settings-select" id="sd-track">
+        <select class="settings-select" id="sd-track" aria-label="Track">
           <option value="">General</option>
           ${tracks.map(t => `<option value="${escapeHtml(t.id)}" ${(editing ? schedule.trackId : trackId) === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
         </select>
@@ -259,7 +260,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     <div class="settings-field settings-field-wide">
       <div class="settings-field-info"><span class="settings-label">When</span><div class="settings-description" id="sd-when-desc"></div></div>
       <div class="settings-field-control sd-when">
-        <div class="sd-presets" id="sd-presets"></div>
+        <div class="sd-presets" id="sd-presets" role="group" aria-label="When"></div>
         <div class="sd-time-row" id="sd-time-row">
           <label id="sd-weekday-wrap">on <select class="settings-select" id="sd-weekday">${WEEKDAYS.map((d, i) => `<option value="${i}" ${state.weekday === i ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
           <label id="sd-time-wrap">at <input type="time" class="settings-input settings-input-compact sd-time" id="sd-time" value="${pad2(state.atHour)}:${pad2(state.atMinute)}"></label>
@@ -269,12 +270,12 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     </div>
     <div class="settings-field settings-field-wide">
       <div class="settings-field-info"><span class="settings-label">Prompt</span><div class="settings-description">${fromFile ? 'Imported from a schedule file. The file stays the source of truth; this prompt only points at it.' : 'Sent as the first message of each session it starts. It runs without any history, so say everything.'}</div></div>
-      <div class="settings-field-control"><textarea class="settings-input sd-prompt" id="sd-prompt" rows="6" placeholder="What should the session do?">${escapeHtml(schedule?.prompt || '')}</textarea></div>
+      <div class="settings-field-control"><textarea class="settings-input sd-prompt" id="sd-prompt" aria-label="Prompt" rows="6" placeholder="What should the session do?">${escapeHtml(schedule?.prompt || '')}</textarea></div>
     </div>
     <div class="settings-field">
       <div class="settings-field-info"><span class="settings-label">CLI</span></div>
       <div class="settings-field-control">
-        <select class="settings-select" id="sd-cli"></select>
+        <select class="settings-select" id="sd-cli" aria-label="CLI"></select>
       </div>
     </div>
     <div class="settings-field settings-field-wide">
@@ -286,14 +287,14 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     <div class="session-config-fields" id="sd-config-fields" hidden></div>
     <div class="settings-field">
       <div class="settings-field-info"><span class="settings-label">On</span><div class="settings-description">Off keeps it here without firing</div></div>
-      <div class="settings-field-control"><label class="settings-toggle"><input type="checkbox" id="sd-enabled" ${schedule ? (schedule.enabled ? 'checked' : '') : 'checked'}><span class="settings-toggle-slider"></span></label></div>
+      <div class="settings-field-control"><label class="settings-toggle"><input type="checkbox" id="sd-enabled" aria-label="On" ${schedule ? (schedule.enabled ? 'checked' : '') : 'checked'}><span class="settings-toggle-slider"></span></label></div>
     </div>
     <div class="settings-field">
       <div class="settings-field-info"><span class="settings-label">Catch up on missed runs</span><div class="settings-description">If it was due while Switchboard was closed or the computer slept, run once afterwards</div></div>
-      <div class="settings-field-control"><label class="settings-toggle"><input type="checkbox" id="sd-catchup" ${schedule?.catchUp ? 'checked' : ''}><span class="settings-toggle-slider"></span></label></div>
+      <div class="settings-field-control"><label class="settings-toggle"><input type="checkbox" id="sd-catchup" aria-label="Catch up on missed runs" ${schedule?.catchUp ? 'checked' : ''}><span class="settings-toggle-slider"></span></label></div>
     </div>
     ${editing ? `<div class="sd-runs mono">Last run: ${escapeHtml(scheduleLastRunLabel(schedule))} · Next run: <span id="sd-next"></span></div>` : ''}
-    <div class="sd-error" id="sd-error" hidden></div>
+    <div class="sd-error" id="sd-error" role="alert" hidden></div>
     <div class="new-session-actions">
       ${editing ? '<button type="button" class="sd-delete-btn">Delete</button>' : ''}
       <span class="ws-flex"></span>
@@ -429,12 +430,16 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
 
   function renderPresets() {
     presetsEl.innerHTML = PRESETS.map(p =>
-      `<button type="button" class="permission-option sd-preset${state.every === p.every ? ' selected' : ''}" data-every="${p.every}"><span class="perm-name">${escapeHtml(p.label)}</span></button>`
+      `<button type="button" class="permission-option sd-preset${state.every === p.every ? ' selected' : ''}" data-every="${p.every}" aria-pressed="${state.every === p.every}"><span class="perm-name">${escapeHtml(p.label)}</span></button>`
     ).join('') + (state.every === 'cron'
       ? `<div class="sd-cron-note">Keeps the file's timing: <strong>${escapeHtml(describeTiming({ every: 'cron', cron: state.cron }))}</strong>. Pick a preset to replace it — there is no way back.</div>`
       : '');
     presetsEl.querySelectorAll('.sd-preset').forEach(btn => {
-      btn.onclick = () => { state.every = btn.dataset.every; renderPresets(); };
+      btn.onclick = () => {
+        state.every = btn.dataset.every;
+        renderPresets();
+        presetsEl.querySelector('.sd-preset.selected').focus(); // the button that had the keyboard is gone
+      };
     });
     dialog.querySelector('#sd-time-row').hidden = state.every === 'cron' || state.every === '15m' || state.every === '30m';
     dialog.querySelector('#sd-weekday-wrap').hidden = state.every !== 'week';

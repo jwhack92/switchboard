@@ -349,8 +349,9 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // The History button and a schedule file's Run now have nothing after their
   // message, and so have a New project dialog that was canceled while main was
   // at it, a changed file that cannot be opened and the export of a history.
-  // "Add to .gitignore" reads the list again after it.
-  assert.deepEqual(files(uses.awaited), ['git-file-viewer.js', 'git-graph-panel.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js')]);
+  // "Add to .gitignore" reads the list again after it. A Restart of a
+  // task that was refused has its log back on screen before the message.
+  assert.deepEqual(files(uses.awaited), ['git-file-viewer.js', 'git-graph-panel.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'task-runner.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {
