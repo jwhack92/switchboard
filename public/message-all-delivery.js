@@ -22,9 +22,10 @@ let messageAllList = [];              // main's list, oldest message first
 const messageDelivering = new Set();  // the terminals (_openSessions entries) a copy is on its way to
 
 /**
- * The session's screen with no output left to draw, or null. A covered or
- * minimized window draws late, so what waits is drawn here first. The id is read
- * anew each time: the session can go on under another one (/clear, a fork).
+ * The session's screen with no output left to draw, and the number of the last
+ * piece in it: { screen, mark }, or null. A covered or minimized window draws
+ * late, so what waits is drawn here first. The id is read anew each time: the
+ * session can go on under another one (/clear, a fork).
  */
 function settledMessageScreen(view) {
   return new Promise((resolve) => {
@@ -34,8 +35,11 @@ function settledMessageScreen(view) {
       try {
         const id = view.session.sessionId;
         if (view.closed || left === 0 || window._openSessions.get(id) !== view) finish(null);
-        // Nothing can arrive between the two: they are one step.
-        else if (catchUpTerminal(id)) finish(handoffScreenRead(id));
+        // Nothing can arrive between the three: they are one step.
+        else if (catchUpTerminal(id)) {
+          const screen = handoffScreenRead(id);
+          finish(screen && { screen, mark: view.outputMark });
+        }
         else view.terminal.write('', () => look(left - 1));
       } catch { finish(null); }
     };
@@ -43,16 +47,22 @@ function settledMessageScreen(view) {
   });
 }
 
+/** What main is told of a screen. promptScreen does not look under the box, where a menu can be: that is no empty prompt. */
+function messageScreenState(screen) {
+  const { promptScreen, boxState } = window.PromptScreen;
+  const { state } = promptScreen(screen);
+  return (state === 'empty' || state === 'working') && boxState(screen, '') !== 'empty' ? 'unknown' : state;
+}
+
 async function deliverMessageCopy(view) {
-  const screen = await settledMessageScreen(view);
-  const state = screen ? window.PromptScreen.promptScreen(screen).state : 'unknown';
-  const offer = await window.api.messageAllOffer(view.session.sessionId, state);
+  const read = await settledMessageScreen(view);
+  const offer = await window.api.messageAllOffer(view.session.sessionId, read ? messageScreenState(read.screen) : 'unknown', read?.mark);
   if (!offer || offer.typed !== true) return;
 
   const { copyId, text } = offer;
   const held = async () => {
-    const read = await settledMessageScreen(view);
-    return read ? window.PromptScreen.boxState(read, text) : 'unreadable';
+    const now = await settledMessageScreen(view);
+    return now ? { box: window.PromptScreen.boxState(now.screen, text), mark: now.mark } : { box: 'unreadable' };
   };
   let startMs = Date.now();
   // On main's clock: a hidden window's own timers can run up to a minute late.
@@ -61,8 +71,9 @@ async function deliverMessageCopy(view) {
   let entered = false;
   for (const ms of MESSAGE_LOOK_MS) {
     await at(ms);
-    if (await held() !== 'ours') continue;
-    const answer = await window.api.messageAllEnter(copyId);
+    const { box, mark } = await held();
+    if (box !== 'ours') continue;
+    const answer = await window.api.messageAllEnter(copyId, mark);
     if (answer === 'stop') return;
     if (answer === 'entered') { entered = true; break; }
   }
@@ -72,14 +83,15 @@ async function deliverMessageCopy(view) {
   let last = 'ours';
   for (const ms of MESSAGE_AFTER_MS) {
     await at(ms);
-    last = await held();
+    last = (await held()).box;
     if (last === 'empty') break;
   }
   // The screen was never read: main says after a while that it is not known.
   if (last === 'unreadable') return;
-  // 'none': a question or another screen took the box's place, so the text left it.
-  // 'other': Enter can also have picked from a completion menu and sent nothing.
-  await window.api.messageAllDone(copyId, last === 'empty' || last === 'none' ? 'sent' : 'stuck');
+  // 'none': a question or another screen has the box's place. The text was sent before it
+  // opened, or the Enter went into it. 'other': Enter can also have picked from a completion
+  // menu and sent nothing.
+  await window.api.messageAllDone(copyId, last === 'empty' ? 'sent' : last === 'none' ? 'unclear' : 'stuck');
 }
 
 /** Offers every session of this window that has a copy waiting. */

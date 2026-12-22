@@ -18,6 +18,8 @@ const BOX = '❯\u00a0';
 const screenOf = (rows) => ({ rows: ['● ok', '', '', RULE, ...rows, RULE, '  status'], cursorY: 3 + rows.length });
 const QUESTION = { rows: ['', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel'], cursorY: 2 };
 
+const MENU = { ...screenOf([BOX]), rows: [...screenOf([BOX]).rows, '  ❯ main', '    build', '  Enter to confirm · Esc to cancel'] };
+
 /**
  * screens: what the box holds at each reading, the last one from then on; or a
  * whole screen, or null for one that cannot be read. enter: main's answers.
@@ -26,10 +28,11 @@ function boot(screens, { offer = { typed: true, copyId: 9, text: TEXT }, enter =
   let clock = 0;
   let reads = 0;
   const calls = [];
+  const marks = [];
   const timers = [];
   const listeners = {};
   const painted = [];
-  const view = { closed: false, session: { sessionId: 'a' }, terminal: { write: (_data, done) => queueMicrotask(done) } };
+  const view = { closed: false, outputMark: 5, session: { sessionId: 'a' }, terminal: { write: (_data, done) => queueMicrotask(done) } };
   const ctx = {
     console: { error: (...args) => calls.push(['error', ...args.map(String)]) },
     Date: { now: () => clock },
@@ -50,15 +53,15 @@ function boot(screens, { offer = { typed: true, copyId: 9, text: TEXT }, enter =
       onMessageAllChanged: (fn) => { listeners.changed = fn; },
       messageAllList: async () => waiting(),
       messageAllWait: async (ms) => { clock += ms; calls.push(['wait', ms]); },
-      messageAllOffer: async (id, state) => { calls.push(['offer', id, state]); return typeof offer === 'function' ? offer() : offer; },
-      messageAllEnter: async (copyId) => { calls.push(['enter', copyId]); return enter.shift() || 'entered'; },
+      messageAllOffer: async (id, state, mark) => { marks.push(mark); calls.push(['offer', id, state]); return typeof offer === 'function' ? offer() : offer; },
+      messageAllEnter: async (copyId, mark) => { marks.push(mark); calls.push(['enter', copyId]); return enter.shift() || 'entered'; },
       messageAllDone: async (copyId, outcome) => { calls.push(['done', copyId, outcome]); },
     },
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(FILE, 'utf8'), ctx, { filename: FILE });
   const h = {
-    ctx, view, calls, timers, listeners, painted,
+    ctx, view, calls, marks, timers, listeners, painted,
     steps: () => calls.filter(([name]) => name !== 'wait').map(([name, , what]) => (what ? `${name} ${what}` : name)),
     settle: async () => { for (let i = 0; i < 400; i++) await new Promise(setImmediate); },
     look: async (list = waiting()) => { listeners.changed(list, true); await h.settle(); },
@@ -75,7 +78,9 @@ for (const [name, screens, steps, more] of [
   ['a question opens over the typed text: no Enter', ['', QUESTION], ['offer empty', 'done unsent']],
   ['Enter leaves the text there', ['', TEXT], ['offer empty', 'enter', 'done stuck']],
   ['a completion was picked instead of sent', ['', TEXT, `${TEXT} more`], ['offer empty', 'enter', 'done stuck']],
-  ['a question takes the place of the box after the Enter', ['', TEXT, QUESTION], ['offer empty', 'enter', 'done sent']],
+  ['a question takes the place of the box after the Enter: it may have got the Enter', ['', TEXT, QUESTION], ['offer empty', 'enter', 'done unclear']],
+  ['a menu under an empty box', [MENU], ['offer unknown'], { offer: { typed: false, reason: 'screen' } }],
+  ['a menu under the empty box of a running turn', [{ ...MENU, rows: ['✻ Baking… (3s)', ...MENU.rows.slice(1)] }], ['offer unknown'], { offer: { typed: false, reason: 'screen' } }],
   ['a screen that cannot be read after the Enter: nothing is claimed', ['', TEXT, null], ['offer empty', 'enter']],
   ['main says stop', ['', TEXT], ['offer empty', 'enter'], { enter: ['stop'] }],
   ['main refuses', [QUESTION], ['offer question'], { offer: { typed: false, reason: 'question' } }],
@@ -87,6 +92,20 @@ for (const [name, screens, steps, more] of [
     assert.deepEqual(h.steps(), steps);
   });
 }
+
+test('main is told how far each reading reaches, not what has come since', async () => {
+  const h = boot(['', TEXT, TEXT, ''], { enter: ['later', 'entered'] });
+  const read = h.ctx.handoffScreenRead;
+  h.ctx.handoffScreenRead = () => {
+    const screen = read();
+    // The next piece, once the reading is over and before main is asked.
+    queueMicrotask(() => { h.view.outputMark += 1; });
+    return screen;
+  };
+  await h.look();
+  assert.deepEqual(h.steps(), ['offer empty', 'enter', 'enter', 'done sent']);
+  assert.deepEqual(h.marks, [5, 6, 7]);
+});
 
 test('the looks are counted from the typing', async () => {
   const h = boot(['']);

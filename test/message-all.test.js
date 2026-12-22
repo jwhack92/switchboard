@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createMessageAll, holdReason, checkText, keysFor, NOTICE_MS, ODD_IDLE_MS, LOOK_EVERY_MS, SENDING_MS, KEPT } = require('../message-all');
+const { createMessageAll, holdReason, checkText, keysFor, NOTICE_MS, ODD_IDLE_MS, LOOK_EVERY_MS, MISSED_LOOKS, SENDING_MS, KEPT } = require('../message-all');
 
 // message-all.js: that a message is typed into a session only when nothing
 // speaks against it, and its Enter only into the same prompt. The sessions,
@@ -8,14 +8,17 @@ const { createMessageAll, holdReason, checkText, keysFor, NOTICE_MS, ODD_IDLE_MS
 
 /** Sessions 'a' and 'b', idle for a minute and shown by window 1. */
 function rig() {
-  const r = { t: 1000000, sessions: new Map(), owners: new Map(), writes: [], refuse: false, changes: [], timers: [], logs: [], entered: [] };
+  const r = { t: 1000000, sessions: new Map(), owners: new Map(), writes: [], refuse: false, changes: [], timers: [], logs: [], entered: [], asked: [] };
   r.add = (id, extra = {}) => {
-    const session = { _titleBusy: false, _idleSince: r.t - 60000, ...extra };
+    const session = { _titleBusy: false, _idleSince: r.t - 60000, outputMark: 5, ...extra };
     r.sessions.set(id, session);
     r.owners.set(id, 1);
     return session;
   };
-  const idOf = (session) => [...r.sessions].find(([, held]) => held === session)?.[0] ?? null;
+  const idOf = (session) => {
+    r.asked.push(session);
+    return [...r.sessions].find(([, held]) => held === session)?.[0] ?? null;
+  };
   r.all = createMessageAll({
     resolve: (id) => r.sessions.get(id) || null,
     idOf,
@@ -36,7 +39,11 @@ function rig() {
   r.a = r.add('a');
   r.b = r.add('b');
   r.send = (text = 'run the tests', ids = ['a']) => r.all.create(text, ids);
-  r.offer = (id = 'a', screen = 'empty', windowId = 1) => r.all.offer(windowId, id, screen);
+  // The window has read all that was printed, unless a test says otherwise.
+  r.offer = (id = 'a', screen = 'empty', windowId = 1, mark = r.sessions.get(id)?.outputMark) => r.all.offer(windowId, id, screen, mark);
+  r.enter = (copyId, windowId = 1, mark = r.a.outputMark) => r.all.enter(windowId, copyId, mark);
+  /** Main asks for the next look. */
+  r.look = () => r.timers.findLast((timer) => timer.ms === LOOK_EVERY_MS).fn();
   r.copies = () => r.all.snapshot().flatMap((message) => message.copies);
   r.states = () => r.copies().map((copy) => copy.state);
   r.one = () => r.copies()[0];
@@ -112,6 +119,36 @@ test('a message makes a copy for each live Claude session', () => {
   assert.deepEqual(r.all.create('run the tests', 'a'), { ok: false, error: 'None of the chosen sessions is running.' });
 });
 
+test('nothing is typed on the word of a screen that is behind', () => {
+  // Main has a piece of output that the window had not drawn when it read: it can be a question.
+  for (const mark of [4, 6, undefined, null, '5']) {
+    const r = rig();
+    r.send();
+    assert.deepEqual(r.all.offer(1, 'a', 'empty', mark), { typed: false, reason: 'changing' }, String(mark));
+    assert.deepEqual([r.one().reason, r.writes.length], ['changing', 0]);
+    const { copyId } = r.offer();
+    assert.equal(r.all.enter(1, copyId, mark), 'later', String(mark));
+    assert.deepEqual([r.one().state, r.writes.length], ['sending', 1]);
+    assert.equal(r.enter(copyId), 'entered', 'a newer look gets it');
+  }
+  const silent = rig(); // it has not printed anything yet
+  silent.a.outputMark = undefined;
+  silent.send();
+  assert.equal(silent.all.offer(1, 'a', 'empty', undefined).typed, false);
+});
+
+test('what the screen shows is the reason, though it is behind', () => {
+  const r = rig();
+  r.send();
+  assert.equal(r.all.offer(1, 'a', 'draft', 4).reason, 'draft');
+});
+
+test('a word that ends a session is not sent', () => {
+  for (const text of ['exit', 'quit', ' Exit\n', 'QUIT', ':q', ':q!', ':wq', ':wq!']) assert.match(checkText(text), /^[A-Z].*\.$/, JSON.stringify(text));
+  assert.match(checkText('exit'), /end/);
+  for (const text of ['exit the loop', 'do not quit', 'exit quit', 'exits']) assert.equal(checkText(text), '', text);
+});
+
 test('what cannot be sent', () => {
   const no = ['', '   ', '1', 'a', '/compact', ' !ls', '#x yz', '& go on', 'stop \\', 'a\x1bb c', 'a\rb', 'go on ' + 'x'.repeat(1995), 'go\x9bon', 'go\x7fon', 7];
   for (const text of no) {
@@ -136,7 +173,7 @@ test('text, then Enter, then sent', () => {
   assert.deepEqual(r.writes, [['a', keysFor('run the tests')]]);
   assert.deepEqual(r.states(), ['sending']);
   const giveUp = r.timers.find((timer) => timer.ms === SENDING_MS);
-  assert.equal(r.all.enter(1, offered.copyId), 'entered');
+  assert.equal(r.enter(offered.copyId), 'entered');
   assert.deepEqual(r.writes.slice(1), [['a', '\r']]);
   assert.deepEqual(r.states(), ['sending']);
   r.all.done(1, offered.copyId, 'sent');
@@ -148,11 +185,12 @@ test('text, then Enter, then sent', () => {
 test('what became of a typed copy', () => {
   for (const [entered, outcome, state, reason] of [
     [true, 'sent', 'sent', null], [true, 'stuck', 'dropped', 'stuck'], [false, 'sent', 'dropped', 'unsent'], [false, 'unsent', 'dropped', 'unsent'],
+    [true, 'unclear', 'dropped', 'lost'], [false, 'unclear', 'dropped', 'unsent'],
   ]) {
     const r = rig();
     r.send();
     const { copyId } = r.offer();
-    if (entered) r.all.enter(1, copyId);
+    if (entered) r.enter(copyId);
     r.all.done(1, copyId, outcome);
     assert.deepEqual([r.one().state, r.one().reason], [state, reason], `${entered} ${outcome}`);
   }
@@ -166,7 +204,7 @@ test('only the window that shows it', () => {
   assert.deepEqual(r.writes, []);
   const { copyId } = r.offer();
   const changes = r.changes.length;
-  assert.equal(r.all.enter(2, copyId), 'stop');
+  assert.equal(r.enter(copyId, 2), 'stop');
   r.all.done(2, copyId, 'sent');
   assert.deepEqual([r.states(), r.changes.length, r.writes.length], [['sending'], changes, 1]);
 });
@@ -178,7 +216,7 @@ test('one copy at a time, oldest first', () => {
   const first = r.offer();
   assert.equal(first.text, 'first message');
   assert.deepEqual(r.offer(), { typed: false });
-  r.all.enter(1, first.copyId);
+  r.enter(first.copyId);
   r.all.done(1, first.copyId, 'sent');
   assert.equal(r.offer().text, 'second message');
 });
@@ -187,8 +225,8 @@ test('a second Enter is never typed', () => {
   const r = rig();
   r.send();
   const { copyId } = r.offer();
-  assert.equal(r.all.enter(1, copyId), 'entered');
-  assert.equal(r.all.enter(1, copyId), 'stop');
+  assert.equal(r.enter(copyId), 'entered');
+  assert.equal(r.enter(copyId), 'stop');
   assert.deepEqual(r.writes.map(([, data]) => data).slice(1), ['\r']);
 });
 
@@ -199,7 +237,7 @@ test('a key after the text means no Enter', () => {
     const { copyId } = r.offer();
     r.t += later;
     r.all.typed(r.a, 'x');
-    assert.equal(r.all.enter(1, copyId), 'stop');
+    assert.equal(r.enter(copyId), 'stop');
     assert.deepEqual([r.one().state, r.one().reason], ['dropped', 'unsent']);
     assert.equal(r.writes.length, 1);
   }
@@ -216,7 +254,7 @@ test('no Enter for a session that is gone, has moved to another window or is bei
     r.send();
     const { copyId } = r.offer();
     happen(r);
-    assert.equal(r.all.enter(1, copyId), 'stop', name);
+    assert.equal(r.enter(copyId), 'stop', name);
     assert.deepEqual([r.one().state, r.one().reason, r.writes.length], ['dropped', 'unsent', 1], name);
   }
 });
@@ -228,12 +266,12 @@ test('a turn that ends before the Enter', () => {
   const { copyId } = r.offer('a', 'working');
   r.a._titleBusy = false;
   r.a._idleSince = r.t;
-  assert.equal(r.all.enter(1, copyId), 'later');
+  assert.equal(r.enter(copyId), 'later');
   r.t += NOTICE_MS;
   r.a.sig = { needsYou: true };
-  assert.equal(r.all.enter(1, copyId), 'later');
+  assert.equal(r.enter(copyId), 'later');
   r.a.sig = { needsYou: false };
-  assert.equal(r.all.enter(1, copyId), 'entered');
+  assert.equal(r.enter(copyId), 'entered');
   assert.equal(r.writes.length, 2);
 });
 
@@ -242,9 +280,9 @@ test('an Enter the terminal does not take is tried again', () => {
   r.send();
   const { copyId } = r.offer();
   r.refuse = true;
-  assert.equal(r.all.enter(1, copyId), 'later');
+  assert.equal(r.enter(copyId), 'later');
   r.refuse = false;
-  assert.equal(r.all.enter(1, copyId), 'entered');
+  assert.equal(r.enter(copyId), 'entered');
   assert.deepEqual(r.entered, ['a']);
 });
 
@@ -290,7 +328,7 @@ test('it follows a re-key', () => {
   typed.send();
   const { copyId } = typed.offer();
   rekey(typed);
-  assert.equal(typed.all.enter(1, copyId), 'entered');
+  assert.equal(typed.enter(copyId), 'entered');
   assert.deepEqual(typed.writes[1], ['a2', '\r']);
   typed.all.done(1, copyId, 'sent');
   assert.deepEqual([typed.one().sessionId, typed.one().state], ['a2', 'sent']);
@@ -313,7 +351,7 @@ test('cancel', () => {
   const { copyId } = sending.offer();
   assert.deepEqual(sending.all.cancel(sent.id, copyId), { ok: false });
   assert.deepEqual(sending.all.cancel(sent.id), { ok: false });
-  assert.equal(sending.all.enter(1, copyId), 'entered');
+  assert.equal(sending.enter(copyId), 'entered');
 });
 
 test('a session that ends', () => {
@@ -321,7 +359,7 @@ test('a session that ends', () => {
   r.send('first message');
   r.send('second message');
   const { copyId } = r.offer();
-  r.all.enter(1, copyId);
+  r.enter(copyId);
   r.all.done(1, copyId, 'sent');
   r.all.ended(r.a);
   assert.deepEqual(r.copies().map((c) => [c.state, c.reason]), [['sent', null], ['dropped', 'ended']]);
@@ -332,6 +370,95 @@ test('a session that ends', () => {
   sending.all.ended(sending.a);
   assert.deepEqual([sending.one().state, sending.one().reason], ['dropped', 'ended']);
   assert.equal(sending.timers.find((timer) => timer.ms === SENDING_MS).cleared, true);
+});
+
+test('a session that ends after its Enter: the message may have been taken', () => {
+  const r = rig();
+  r.send();
+  r.enter(r.offer().copyId);
+  r.all.ended(r.a);
+  assert.deepEqual([r.one().state, r.one().reason], ['dropped', 'lost']);
+});
+
+test('a session that has ended is let go of, and its copies keep their id', () => {
+  const r = rig();
+  r.send('first message');
+  r.enter(r.offer().copyId);
+  r.all.done(1, r.one().copyId, 'sent');
+  r.send('second message');
+  r.sessions.delete('a');
+  r.sessions.set('a2', r.a);
+  r.a.exited = true;
+  r.all.ended(r.a);
+  r.sessions.set('a2', { exited: true });
+  // A copy that still held the record would lose its id with it here, or ask for the id of the next one.
+  assert.deepEqual(r.copies().map((c) => c.sessionId), ['a2', 'a2']);
+  r.asked.length = 0;
+  r.all.snapshot();
+  assert.equal(r.asked.includes(r.a), false);
+});
+
+test('a window that does not answer', () => {
+  const r = rig();
+  r.send();
+  r.all.typed(r.a, 'x');
+  assert.equal(r.offer().reason, 'typing');
+  for (let i = 1; i < MISSED_LOOKS; i++) r.look();
+  assert.equal(r.one().reason, 'typing');
+  r.look();
+  assert.deepEqual([r.one().state, r.one().reason], ['waiting', 'silent']);
+  assert.equal(r.changes.at(-1).list[0].copies[0].reason, 'silent', 'the windows are told in the same step');
+  assert.ok(MISSED_LOOKS * LOOK_EVERY_MS >= 9000 && MISSED_LOOKS * LOOK_EVERY_MS <= 15000);
+  const before = r.changes.length;
+  assert.equal(r.offer().reason, 'typing');
+  assert.deepEqual([r.one().reason, r.changes.length], ['typing', before + 1], 'it is back, and the list says so');
+});
+
+test('a window is not called silent while nobody shows the session, while it answers, or while a copy is on its way', () => {
+  const r = rig();
+  r.send();
+  r.owners.delete('a');
+  for (let i = 0; i < MISSED_LOOKS * 2; i++) r.look();
+  assert.equal(r.one().reason, 'hidden');
+  r.owners.set('a', 2);
+  assert.equal(r.one().reason, null);
+  for (let i = 0; i < MISSED_LOOKS * 2; i++) { r.look(); r.offer('a', 'draft', 2); }
+  assert.equal(r.one().reason, 'draft');
+  r.offer('a', 'empty', 2);
+  r.send('second message');
+  for (let i = 0; i < MISSED_LOOKS * 2; i++) r.look();
+  assert.deepEqual(r.copies().map((c) => [c.state, c.reason]), [['sending', null], ['waiting', null]]);
+});
+
+test('a session that writes no titles goes by its status file', () => {
+  const r = rig();
+  const at = r.t;
+  Object.assign(r.a, { _titleBusy: undefined, _idleSince: undefined, _cli: { status: 'idle', at } });
+  r.send();
+  assert.equal(r.offer().reason, 'settling');
+  r.t = at + NOTICE_MS - 1;
+  assert.equal(r.offer().reason, 'settling');
+  r.t += 1;
+  const { typed, copyId } = r.offer();
+  assert.equal(typed, true);
+  r.a._cli = { status: 'idle', at: r.t }; // a turn ran, and has just ended
+  assert.equal(r.enter(copyId), 'later');
+  r.t += NOTICE_MS;
+  assert.equal(r.enter(copyId), 'entered');
+
+  for (const [cli, screen, reason] of [
+    [{ status: 'busy', at }, 'working', undefined], [{ status: 'idle', at: null }, 'empty', 'settling'],
+    [{ status: null, at }, 'empty', 'starting'], [null, 'empty', 'starting'],
+  ]) {
+    const other = rig();
+    Object.assign(other.a, { _titleBusy: undefined, _idleSince: undefined, _cli: cli });
+    other.send();
+    assert.equal(other.offer('a', screen).reason, reason, JSON.stringify(cli));
+  }
+  const both = rig(); // the title decides where there is one
+  Object.assign(both.a, { _idleSince: both.t, _cli: { status: 'idle', at: both.t - 60000 } });
+  both.send();
+  assert.equal(both.offer().reason, 'settling');
 });
 
 test('nobody shows it', () => {
@@ -385,7 +512,7 @@ test('no answer for 60 s', () => {
   r.timers.find((timer) => timer.ms === SENDING_MS).fn();
   assert.deepEqual([SENDING_MS, r.one().state, r.one().reason], [60000, 'dropped', 'lost']);
   r.all.done(1, copyId, 'sent');
-  assert.equal(r.all.enter(1, copyId), 'stop');
+  assert.equal(r.enter(copyId), 'stop');
   assert.equal(r.one().state, 'dropped');
 });
 
@@ -406,7 +533,7 @@ test('the text is never logged', () => {
   const r = rig();
   r.send('pineapple upside down', ['a', 'b']);
   const { copyId } = r.offer();
-  r.all.enter(1, copyId);
+  r.enter(copyId);
   r.all.done(1, copyId, 'sent');
   r.all.ended(r.b);
   assert.ok(r.logs.length >= 4);

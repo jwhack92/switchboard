@@ -2371,8 +2371,8 @@ ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManage
 ipcMain.handle('message-all-create', (_event, text, sessionIds) => messageAll.create(text, sessionIds));
 ipcMain.handle('message-all-cancel', (_event, messageId, copyId) => messageAll.cancel(messageId, copyId));
 ipcMain.handle('message-all-list', () => messageAll.snapshot());
-ipcMain.handle('message-all-offer', (event, sessionId, screen) => messageAll.offer(registry.windowIdOf(event), sessionId, screen));
-ipcMain.handle('message-all-enter', (event, copyId) => messageAll.enter(registry.windowIdOf(event), copyId));
+ipcMain.handle('message-all-offer', (event, sessionId, screen, mark) => messageAll.offer(registry.windowIdOf(event), sessionId, screen, mark));
+ipcMain.handle('message-all-enter', (event, copyId, mark) => messageAll.enter(registry.windowIdOf(event), copyId, mark));
 ipcMain.handle('message-all-done', (event, copyId, outcome) => messageAll.done(registry.windowIdOf(event), copyId, outcome));
 // The window's looks are timed here: while it is hidden its own timers run late.
 ipcMain.handle('message-all-wait', (_event, ms) => new Promise((resolve) => {

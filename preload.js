@@ -57,8 +57,9 @@ contextBridge.exposeInMainWorld('api', {
   messageAllCreate: (text, sessionIds) => ipcRenderer.invoke('message-all-create', text, sessionIds),
   messageAllCancel: (messageId, copyId) => ipcRenderer.invoke('message-all-cancel', messageId, copyId),
   messageAllList: () => ipcRenderer.invoke('message-all-list'),
-  messageAllOffer: (sessionId, screen) => ipcRenderer.invoke('message-all-offer', sessionId, screen),
-  messageAllEnter: (copyId) => ipcRenderer.invoke('message-all-enter', copyId),
+  // mark: the last piece of output on the screen that was read (terminal-data)
+  messageAllOffer: (sessionId, screen, mark) => ipcRenderer.invoke('message-all-offer', sessionId, screen, mark),
+  messageAllEnter: (copyId, mark) => ipcRenderer.invoke('message-all-enter', copyId, mark),
   messageAllDone: (copyId, outcome) => ipcRenderer.invoke('message-all-done', copyId, outcome),
   messageAllWait: (ms) => ipcRenderer.invoke('message-all-wait', ms),
   // look: read the sessions of this window now

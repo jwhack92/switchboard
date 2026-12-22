@@ -6,7 +6,9 @@
 // The window that shows a session reads its screen and offers it here. This file
 // decides, types the text, and types the Enter only after the window has seen the
 // text alone in the input box. Text typed into an open question could answer it:
-// every doubt holds.
+// every doubt holds. So a reading counts only while it is the newest: with it
+// comes the number of the last piece of output in it (session-handover.js), and
+// a piece that main has and the window had not can be a question.
 
 const { bracketedPaste } = require('./public/prompt-text');
 
@@ -16,6 +18,8 @@ const NOTICE_MS = 8000;
 const ODD_IDLE_MS = 35000;
 /** How often the windows are asked to look at sessions with a copy waiting. */
 const LOOK_EVERY_MS = 3000;
+/** Looks in a row that a window leaves unanswered before the list says so: its page hangs, or has crashed. */
+const MISSED_LOOKS = 4;
 /** A copy typed and not reported on for this long is given up. */
 const SENDING_MS = 60000;
 const MAX_TEXT = 2000;
@@ -36,6 +40,7 @@ function checkText(text) {
   // Those a paste leaves out (prompt-text.js), and \r: the box has to show the text as it is.
   if (/[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(text)) return 'The message holds a character that cannot be typed.';
   if (/^\s*[/!#&]/.test(text)) return 'A message that starts with / ! # or & is a command to Claude Code. Start it with a word.';
+  if (/^(?:exit|quit|:wq!?|:q!?)$/i.test(text.trim())) return `A message of only "${text.trim()}" would end the sessions. Write more than that word.`;
   if (!/\p{L}.*\p{L}/su.test(text)) return 'Write at least one word: a single letter or number could answer a question.';
   if (/\\\s*$/.test(text)) return 'A message cannot end with a backslash: Claude Code would start a new line instead of sending it.';
   return '';
@@ -49,19 +54,20 @@ const keysFor = (text) => bracketedPaste(text);
  *   screen      promptScreen's state, read by the window that shows the session
  *   asked       main knows of an unanswered question
  *   stopState   pty-guard's: 'none' when nothing is stopping it
- *   titleBusy   the last telling title: true, false, or undefined before the first
+ *   titleBusy   the last telling title: true, false, or undefined before the first (activity, below)
  *   idleMs      how long the title has been idle
  *   keyMs       how long ago the user typed into the session (Infinity: never)
+ *   behind      main has output that was not on the screen when it was read
  */
-function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs }) {
+function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind }) {
   if (stopState !== 'none') return 'stopping';
   if (asked || screen === 'question') return 'question';
   if (!(keyMs >= NOTICE_MS)) return 'typing';
   if (screen === 'draft') return 'draft';
   if (screen !== 'empty' && screen !== 'working') return 'screen';
   if (typeof titleBusy !== 'boolean') return 'starting';
-  if (titleBusy) return '';
-  return idleMs >= (screen === 'working' ? ODD_IDLE_MS : NOTICE_MS) ? '' : 'settling';
+  if (!titleBusy && !(idleMs >= (screen === 'working' ? ODD_IDLE_MS : NOTICE_MS))) return 'settling';
+  return behind ? 'changing' : '';
 }
 
 /**
@@ -81,6 +87,7 @@ function createMessageAll({
   let messages = [];              // oldest first
   let nextId = 1;
   const lastKeyAt = new WeakMap();   // session record -> when the user last typed into it
+  const missedLooks = new WeakMap(); // session record -> looks its window has not answered, in a row
 
   const live = (session) => !!session && !session.exited && !session.isPlainTerminal;
   const underWay = (copy) => copy.state === 'waiting' || copy.state === 'sending';
@@ -93,26 +100,52 @@ function createMessageAll({
     const file = session._cli?.status;
     return file === 'waiting' || (!!session.sig?.needsYou && file !== 'busy');
   };
-  const idleMs = (session) => (Number.isFinite(session._idleSince) ? now() - session._idleSince : 0);
+  const isSilent = (session) => missedLooks.get(session) >= MISSED_LOOKS;
+  const isBehind = (session, mark) => !Number.isInteger(mark) || mark !== session.outputMark;
+
+  /** Whether it works, and how long it has not: by its titles, or by its status file while there was no title. */
+  function activity(session) {
+    const file = session._cli;
+    const byFile = typeof session._titleBusy !== 'boolean' && (file?.status === 'busy' || file?.status === 'idle');
+    const since = byFile ? file.at : session._idleSince;
+    return { titleBusy: byFile ? file.status === 'busy' : session._titleBusy, idleMs: Number.isFinite(since) ? now() - since : 0 };
+  }
+
+  const idNow = (copy) => (copy.session && idOf(copy.session)) || copy.sessionId;
 
   function snapshot() {
     return messages.map(({ id, text, atMs, copies }) => ({
       id, text, atMs,
       copies: copies.map((copy) => {
-        copy.sessionId = idOf(copy.session) || copy.sessionId;
-        const hidden = copy.state === 'waiting' && ownerOf(copy.sessionId) == null;
-        return { copyId: copy.copyId, sessionId: copy.sessionId, state: copy.state, reason: hidden ? 'hidden' : copy.reason };
+        copy.sessionId = idNow(copy);
+        let { reason } = copy;
+        if (copy.state === 'waiting') {
+          if (ownerOf(copy.sessionId) == null) reason = 'hidden';
+          else if (isSilent(copy.session)) reason = 'silent';
+        }
+        return { copyId: copy.copyId, sessionId: copy.sessionId, state: copy.state, reason };
       }),
     }));
   }
 
   const changed = (look = false) => onChange(snapshot(), look);
 
+  /** The look before this one is over: offer() has set every session back that was offered. */
+  function countMissedLooks() {
+    const copies = messages.flatMap((m) => m.copies);
+    for (const session of new Set(copies.filter((c) => c.state === 'waiting').map((c) => c.session))) {
+      // No window has it, or its window is busy with an earlier copy.
+      const excused = ownerOf(idOf(session)) == null || copies.some((c) => c.session === session && c.state === 'sending');
+      missedLooks.set(session, excused ? 0 : (missedLooks.get(session) || 0) + 1);
+    }
+  }
+
   let lookTimer = null;
   function keepLooking() {
     if (lookTimer || !messages.some((m) => m.copies.some((c) => c.state === 'waiting'))) return;
     lookTimer = setTimer(() => {
       lookTimer = null;
+      countMissedLooks();
       changed(true);
       keepLooking();
     }, LOOK_EVERY_MS);
@@ -123,7 +156,7 @@ function createMessageAll({
     copy.timer = null;
     copy.state = state;
     copy.reason = reason;
-    log.info(`[message-all] copy=${copy.copyId} session=${idOf(copy.session) || copy.sessionId} ${state}${reason ? ' ' + reason : ''}`);
+    log.info(`[message-all] copy=${copy.copyId} session=${idNow(copy)} ${state}${reason ? ' ' + reason : ''}`);
   }
 
   function create(text, sessionIds) {
@@ -158,24 +191,26 @@ function createMessageAll({
     return { ok: copies.length > 0 };
   }
 
-  /** The window that shows the session has just read its screen. Types the oldest waiting copy, or says why not. */
-  function offer(windowId, sessionId, screen) {
+  /** The window that shows the session has just read its screen, up to piece `mark` of its output. Types the oldest waiting copy, or says why not. */
+  function offer(windowId, sessionId, screen, mark) {
     const session = resolve(sessionId);
     if (!live(session) || windowId == null || ownerOf(idOf(session)) !== windowId) return { typed: false };
+    const wasSilent = isSilent(session);
+    missedLooks.delete(session);
     const copies = copiesOf(session);
     const waiting = copies.filter((c) => c.state === 'waiting');
     if (!waiting.length || copies.some((c) => c.state === 'sending')) return { typed: false };
     const keyAt = lastKeyAt.get(session);
     let reason = holdReason({
-      screen, asked: asked(session), stopState: stopStateOf(session), titleBusy: session._titleBusy,
-      idleMs: idleMs(session), keyMs: keyAt === undefined ? Infinity : now() - keyAt,
+      screen, asked: asked(session), stopState: stopStateOf(session), ...activity(session),
+      keyMs: keyAt === undefined ? Infinity : now() - keyAt, behind: isBehind(session, mark),
     });
     const [copy] = waiting;
     if (!reason && !write(session, keysFor(copy.message.text))) reason = 'stopping';
     if (reason) {
       const stale = waiting.filter((c) => c.reason !== reason);
       for (const c of stale) c.reason = reason;
-      if (stale.length) changed();
+      if (stale.length || wasSilent) changed();
       return { typed: false, reason };
     }
     copy.state = 'sending';
@@ -191,8 +226,8 @@ function createMessageAll({
   const sendingCopy = (windowId, copyId) => messages.flatMap((m) => m.copies)
     .find((c) => c.copyId === copyId && c.state === 'sending' && c.windowId === windowId);
 
-  /** The window sees the text alone in the input box: 'entered', 'later' (look again), or 'stop'. */
-  function enter(windowId, copyId) {
+  /** The window sees the text alone in the input box, on a screen up to piece `mark`: 'entered', 'later' (look again), or 'stop'. */
+  function enter(windowId, copyId, mark) {
     const copy = sendingCopy(windowId, copyId);
     if (!copy || copy.entered) return 'stop';
     const { session } = copy;
@@ -203,20 +238,22 @@ function createMessageAll({
       changed();
       return 'stop';
     }
-    // The turn ended after the text went in: a question may be about to open.
-    if (asked(session) || (session._titleBusy === false && idleMs(session) < NOTICE_MS)) return 'later';
+    // The turn ended after the text went in: a question may be about to open. Or one
+    // is in the output the window had not drawn yet, and this Enter would answer it.
+    const { titleBusy, idleMs } = activity(session);
+    if (asked(session) || (titleBusy === false && idleMs < NOTICE_MS) || isBehind(session, mark)) return 'later';
     if (!write(session, '\r')) return 'later';
     copy.entered = true;
     onEnter(session, id);
     return 'entered';
   }
 
-  /** What became of a typed copy: 'sent', 'stuck' (Enter left it in the box) or 'unsent' (no Enter was typed). */
+  /** What became of a typed copy: 'sent', 'stuck' (Enter left it in the box), 'unclear' (after the Enter there was no box to see) or 'unsent' (no Enter was typed). */
   function done(windowId, copyId, outcome) {
     const copy = sendingCopy(windowId, copyId);
     if (!copy) return;
     if (outcome === 'sent' && copy.entered) finish(copy, 'sent');
-    else finish(copy, 'dropped', copy.entered ? 'stuck' : 'unsent');
+    else finish(copy, 'dropped', !copy.entered ? 'unsent' : outcome === 'unclear' ? 'lost' : 'stuck');
     changed();
   }
 
@@ -226,12 +263,18 @@ function createMessageAll({
   }
 
   function ended(session) {
-    const copies = copiesOf(session).filter(underWay);
-    for (const copy of copies) finish(copy, 'dropped', 'ended');
-    if (copies.length) changed();
+    const all = copiesOf(session);
+    const open = all.filter(underWay);
+    for (const copy of open) finish(copy, 'dropped', copy.entered ? 'lost' : 'ended');
+    // The list outlives the session, its record with all its output should not.
+    for (const copy of all) {
+      copy.sessionId = idNow(copy);
+      copy.session = null;
+    }
+    if (open.length) changed();
   }
 
   return { create, cancel, offer, enter, done, typed, ended, snapshot };
 }
 
-module.exports = { createMessageAll, holdReason, checkText, keysFor, NOTICE_MS, ODD_IDLE_MS, LOOK_EVERY_MS, SENDING_MS, KEPT };
+module.exports = { createMessageAll, holdReason, checkText, keysFor, NOTICE_MS, ODD_IDLE_MS, LOOK_EVERY_MS, MISSED_LOOKS, SENDING_MS, KEPT };
