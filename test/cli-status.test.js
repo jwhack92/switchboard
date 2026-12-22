@@ -553,3 +553,11 @@ test('a notice of a question is a reason to read a file that says nothing of one
   assert.equal(s.status.weigh(a, { kind: 'attention', text: 'Claude needs your permission' }).kind, null, 'the file decides');
   await s.says('A waiting permission prompt');
 });
+
+test('a folder that does not answer is asked once, however often it is to be read again', async (t) => {
+  let asks = 0;
+  const s = setup(t, { fs: { ...silent, promises: { ...fs.promises, readdir: () => { asks += 1; return new Promise(() => {}); } } } });
+  s.status.watch();
+  for (let i = 0; i < 5; i++) s.status.readAgain();
+  assert.equal(asks, 2, 'by the watch, and once more');
+});

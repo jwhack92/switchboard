@@ -48,6 +48,7 @@ const inBackground = ({ kind }) => typeof kind === 'string' && kind !== 'interac
  */
 function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, onRemote = () => {}, onId = () => {}, onOutsiders = () => {}, pidsInTerminal = null, log, fs = require('fs'), setTimeout: later = setTimeout }) {
   let watcher = null;
+  let isListing = false;
   const files = new Map();   // pid -> what its file said last
   const owners = new Map();  // pid -> the record of its terminal
   const reading = new Map(); // pid -> whether to read once more after this
@@ -97,8 +98,13 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
   /** For what no event told of (slow-look.js). An outsider that was killed leaves its file as it is, so that is asked about too. */
   function readAgain() {
     if (!watcher) { watch(); return; } // reads them all, when the folder is there
-    readAll().then((names) => { for (const pid of files.keys()) if (!names.includes(`${pid}.json`)) read(pid); });
     onOutsiders();
+    if (isListing) return; // a drive that does not answer holds a thread for each question
+    isListing = true;
+    readAll().then((names) => {
+      isListing = false;
+      for (const pid of files.keys()) if (!names.includes(`${pid}.json`)) read(pid);
+    });
   }
 
   async function read(pid, { isRetry = false, locked = 0 } = {}) {
