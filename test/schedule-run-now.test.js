@@ -76,6 +76,43 @@ test('a settings block that cannot be read stops the run', () => {
   }
 });
 
+test('an option that would be lost stops the run', () => {
+  const block = 'cli:\n  permission-mode: plan\n  allowed-tools: Read,Glob\n  max-budget-usd: 1\n';
+  assert.ok(LF.includes(block));
+  const swap = (lines) => LF.replace(block, () => lines.join('\n') + '\n');
+  for (const [name, content] of Object.entries({
+    'a list': swap(['cli:', '  permission-mode: plan', '  allowed-tools:', '    - Read', '    - Glob']),
+    'a list with a colon in it': swap(['cli:', '  allowed-tools:', '    - Bash(git:*)']),
+    'a list that is not indented': swap(['cli:', '- permission-mode: plan', '- allowed-tools: Read']),
+    'a list after an option': swap(['cli:', '  model: opus', '- allowed-tools: Read']),
+    'options that are not indented': swap(['cli:', 'permission-mode: plan']),
+    'no value': swap(['cli:', '  allowed-tools:']),
+    'only a comment as value': swap(['cli:', '  allowed-tools: # Read']),
+    'a value on the next line': swap(['cli:', '  allowed-tools: Read,', '    Glob']),
+    'one-line form on the next line': swap(['cli:', '  { permission-mode: plan }']),
+    'quoted option': swap(['cli:', '  "permission-mode": plan']),
+    'quoted cli': swap(['"cli":', '  permission-mode: plan']),
+    'cli in capitals': swap(['CLI:', '  permission-mode: plan']),
+    'another spelling': swap(['cli:', '  allowedTools: Read']),
+    'an option that does not exist': swap(['cli:', '  disallowed-tools: Bash']),
+    'a comment after the opening line': LF.replace('---', '--- # settings'),
+    'everything on one line': LF.replace(/^---[\s\S]*?\n---/, '--- { cli: { permission-mode: plan } }\n---'),
+  })) {
+    const { result, args } = runNow(content);
+    assert.equal(result.ok, false, name);
+    assert.match(result.error, /settings/, name);
+    assert.equal(args, undefined, name);
+  }
+});
+
+test('comments, empty lines and an empty cli block lose nothing', () => {
+  const { args } = runNow(LF);
+  const commented = LF.replace('cli:\n', 'cli:\n# note: keep it small\n\n  # model: opus\n  # nothing else\n');
+  assert.deepEqual(runNow(commented).args, args);
+  const { result } = runNow('---\nname: a\ncli:\n  # model: opus\nslug: s\ntags:\n- one\n---\nTidy up.\n');
+  assert.equal(result.ok, true);
+});
+
 test('a file without a settings block still runs', () => {
   const { result, args } = runNow('Tidy the docs folder.\n\n---\n\nThen stop.\n');
   assert.equal(result.ok, true);

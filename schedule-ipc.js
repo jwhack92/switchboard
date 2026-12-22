@@ -188,7 +188,8 @@ function init(log, runCommand) {
       const { meta, body, unread } = parseFrontmatter(content);
       if (unread) {
         return { ok: false, error: `The settings at the top of ${path.basename(filePath)} could not be read, so it was not run. `
-          + 'They must start on the first line with ---, end with a line ---, and list the options under cli: one per line. The file must be UTF-8.' };
+          + 'They must start on the first line with ---, end with a line ---, and have each option under cli: on a line of its own, indented, as name: value (allowed-tools: Read,Glob). '
+          + 'The options are permission-mode, allowed-tools, max-budget-usd, model, append-system-prompt and add-dirs. The file must be UTF-8.' };
       }
       if (!body) return { ok: false, error: 'No prompt in schedule file' };
 
