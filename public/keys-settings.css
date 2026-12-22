@@ -4,7 +4,8 @@
 .ks-found { min-height: 18px; margin: 4px 0; color: var(--c-quiet-79); font-size: 12px; }
 .ks-list { border-top: 1px solid rgb(var(--c-veil) / 0.08); }
 .ks-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; padding: 2px 0; border-bottom: 1px solid rgb(var(--c-veil) / 0.06); }
-.ks-row[hidden], .ks-all[hidden] { display: none; }
+.ks-more { margin-top: 10px; }
+.ks-row[hidden], .ks-more[hidden], .ks-all[hidden] { display: none; }
 .ks-main {
   flex: 1 1 230px;
   display: flex;
@@ -44,6 +45,9 @@
 .ks-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .ks-main:focus-visible, .ks-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 .ks-say { flex: 1 0 100%; color: var(--c-waiting-77); font-size: 12px; line-height: 1.5; }
+.ks-say.is-done { color: var(--c-quiet-79); }
+.ks-all-say { text-align: right; }
+.ks-all-say:focus { outline: none; }
 .ks-say:not(:empty) { padding: 4px 8px 8px; }
 .ks-tools { display: flex; flex-shrink: 0; gap: 6px; }
 .ks-say .ks-tools { padding-top: 6px; }

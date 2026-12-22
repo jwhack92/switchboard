@@ -587,7 +587,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));
     await page.waitFor('which copy of Switchboard this is', `/^(Runs from source|Installed) in ./.test(document.getElementById('sv-program').textContent)`);
     await picture();
-    await page.click('#sv-keys-btn', 'Keyboard shortcuts');
+    await page.click('#sv-keys-btn', 'the list of all keys');
     await page.waitFor('Help at the keys', `document.querySelector('.help-page')?.scrollTop > 0`);
     await page.escape();
     await page.waitFor('the button to have the keyboard again', '!document.querySelector(".help") && document.activeElement.id === "sv-keys-btn"');

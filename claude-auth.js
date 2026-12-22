@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { nameOf } = require('./plan-pace');
+const { two } = require('./values');
 
 function getConfigDir() {
   return (process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'));

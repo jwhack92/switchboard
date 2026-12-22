@@ -30,6 +30,7 @@
         button.addEventListener('click', () => {
           control.focus(); // the button is about to go
           reset();
+          globalThis.SettingsSay?.wrong(control, ''); // the default is never wrong
           update();
         });
         el.append(button);

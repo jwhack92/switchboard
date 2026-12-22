@@ -20,12 +20,20 @@
     form.size.textContent = sizeText(state);
   };
   const failed = (err) => { if (form) form.size.textContent = `The log could not be asked about: ${err.message}`; };
+  /** At the control that was used. */
+  const notDone = (control, err) => window.SettingsSay.wrong(control, `Not done: ${err.message}`);
 
   function attach(root) {
     form = { size: root.querySelector('#sv-log-size'), toggle: root.querySelector('#sv-log-detail') };
     const { toggle } = form;
-    toggle.addEventListener('change', () => { window.api.setLogDetail(toggle.checked).then(show, failed); });
-    root.querySelector('#sv-log-show').addEventListener('click', () => { window.api.showLog().catch(failed); });
+    toggle.addEventListener('change', () => {
+      window.api.setLogDetail(toggle.checked).then(show, (err) => {
+        toggle.checked = !toggle.checked; // it is as it was
+        notDone(toggle, err);
+      });
+    });
+    const button = root.querySelector('#sv-log-show');
+    button.addEventListener('click', () => { window.SettingsSay.wrong(button, ''); window.api.showLog().catch((err) => notDone(button, err)); });
     window.api.getLogState().then(show, failed);
   }
   // Another window turned it.
