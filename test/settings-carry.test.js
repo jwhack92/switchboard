@@ -51,6 +51,15 @@ test('every global setting has a rule or is said to stay, its default fits, and 
   }
 });
 
+test('a terminal theme is one that the settings offer, and is called as there', () => {
+  const themes = new Function(`${fs.readFileSync(path.join(ROOT, 'public', 'terminal-themes.js'), 'utf8')} return TERMINAL_THEMES;`)();
+  for (const [id, { label }] of Object.entries(themes)) {
+    assert.ok(LOOKS.terminalTheme.ok(id), id);
+    assert.equal(LOOKS.terminalTheme.say(id), label);
+  }
+  for (const other of ['fromLater', 'constructor', '', 3]) assert.equal(LOOKS.terminalTheme.ok(other), false, String(other));
+});
+
 test('what goes into a file comes out of it, and it is the same on the computer it is from', () => {
   const rows = {
     settings: {

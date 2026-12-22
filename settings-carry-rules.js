@@ -102,7 +102,11 @@ const LOOKS = {
   look: oneOf('Look', { dark: 'Dark', light: 'Light', system: 'As the system says' }),
   uiScale: number('Text size', 0.5, 3, false),
   readingSize: number('Text size in files and messages', 60, 250),
-  terminalTheme: line('Terminal theme', 60, { ok: (value) => typeof value === 'string' && /^[A-Za-z]\w{0,59}$/.test(value) }),
+  // The list of public/terminal-themes.js. The page ignores any other, and a restart shows a third one.
+  terminalTheme: oneOf('Terminal theme', {
+    switchboard: 'Switchboard', switchboardNeutral: 'Switchboard Neutral', switchboardLight: 'Switchboard Light', ghostty: 'Ghostty', tokyoNight: 'Tokyo Night',
+    catppuccinMocha: 'Catppuccin Mocha', dracula: 'Dracula', nord: 'Nord', solarizedDark: 'Solarized Dark',
+  }),
   terminalFontSize: number('Terminal font size', 8, 32),
   terminalFontFamily: line('Terminal font', 500, { say: (value) => value || 'the built-in list' }),
 };
