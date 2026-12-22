@@ -6,8 +6,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { inSearchIndex } = require('../test-support/in-search-index');
 
-test('any words in any conversations: the same sessions and the same passages as a look at every message', () => {
-  const out = inSearchIndex(`
+test('any words in any conversations: the same sessions and the same passages as a look at every message', async () => {
+  const out = await inSearchIndex(`
     const { plainSearch } = require('./test-support/plain-search');
     let seed = 7;
     const below = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * n); };
@@ -53,8 +53,8 @@ test('any words in any conversations: the same sessions and the same passages as
   for (const what of ['yields', 'found', 'nothing', 'titleOnly', 'short']) assert.ok(out[what] > 25, what + ' ' + JSON.stringify(out));
 });
 
-test('one question to the index is about a part of the messages, so that a search can give way after it', () => {
-  const out = inSearchIndex(`
+test('one question to the index is about a part of the messages, so that a search can give way after it', async () => {
+  const out = await inSearchIndex(`
     const paths = Array.from({ length: 30 }, (_, s) => 'f/s' + s);
     paths.forEach((name, s) => put(name, ...Array.from({ length: 10 }, (_, n) => say('user', n ? 'needl eedle threa hread' : 'needle ' + s + ' thread', name + n))));
     readAll(index);
@@ -86,8 +86,8 @@ test('one question to the index is about a part of the messages, so that a searc
   assert.equal(out.few.asked, 1, 'messages of other sessions are not asked for');
 });
 
-test('what is read or dropped while a search gives way changes nothing in it', () => {
-  const out = inSearchIndex(`
+test('what is read or dropped while a search gives way changes nothing in it', async () => {
+  const out = await inSearchIndex(`
     const paths = ['f/dropped', 'f/grows', 'f/rewritten', 'f/stays', 'f/comes'];
     put('f/dropped', say('user', 'needle in the dropped one', 'd'), say('user', 'thread', 'd2'));
     put('f/grows', say('user', 'needle', 'g1'), say('user', 'needle and thread', 'g2'));
@@ -124,8 +124,8 @@ test('what is read or dropped while a search gives way changes nothing in it', (
   });
 });
 
-test('a search that is left closes its connection, and the file can be deleted', () => {
-  const out = inSearchIndex(`
+test('a search that is left closes its connection, and the file can be deleted', async () => {
+  const out = await inSearchIndex(`
     put('f/s', ...Array.from({ length: 20 }, () => say('user', 'needle')));
     readAll(index);
     let open = 0;

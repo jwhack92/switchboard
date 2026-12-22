@@ -5,8 +5,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { inSearchIndex } = require('../test-support/in-search-index');
 
-test('what one packs zlib unpacks, and the other way round, each from one engine, and damage is an error that harms no later text', () => {
-  const out = inSearchIndex(`
+test('what one packs zlib unpacks, and the other way round, each from one engine, and damage is an error that harms no later text', async () => {
+  const out = await inSearchIndex(`
     const made = [], warned = [];
     let slow = 0;
     process.on('warning', (w) => warned.push(w.name));
