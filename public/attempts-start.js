@@ -256,6 +256,7 @@
     if (attempt.model) options.model = attempt.model;
     if (attempt.effort) options.effort = attempt.effort;
     if (words) window.SavedPrompts.putFirstMessage(options, words);
+    window.SidebarMotion?.letGo(); // for each: the pointer over the list holds the next row back again
     try {
       return await launchNewSession({ ...target, projectPath: attempt.folder }, options, { focus: false, name: Attempts.sessionName(task.name, attempt.n) });
     } catch (err) {

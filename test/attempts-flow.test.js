@@ -38,7 +38,7 @@ function openPage(answers = {}, more = {}) {
     addEventListener: (type, fn) => { (heard[type] ||= new Set()).add(fn); }, removeEventListener: (type, fn) => heard[type]?.delete(fn),
   };
   const asked = [];
-  const page = { asked, document, body, started: [], stopped: [], told: [], states: {}, confirm: async () => true };
+  const page = { asked, document, body, started: [], held: true, heldAt: [], stopped: [], told: [], states: {}, confirm: async () => true };
   let signal;
   const sandbox = {
     console, Date, Map, Set, document, samePathKey, setTimeout: (fn) => { page.timer = fn; return 1; }, clearTimeout() {},
@@ -47,13 +47,13 @@ function openPage(answers = {}, more = {}) {
     activePtyIds: new Set(['s1', 's2', 's3']), isSessionRunning: (id) => sandbox.activePtyIds.has(id),
     stopSessionPlain: async (id) => { page.stopped.push(id); return true; }, pollActiveSessions() {}, refreshSidebar() {},
     stateForSession: ({ sessionId }) => ({ state: page.states[sessionId] || 'ready' }), SessionState: { stateText: ({ state }) => state },
-    SidebarMotion: { letGo() {} }, WorktreeDialogs: { cleanUp: async () => { page.cleaned = true; return false; } }, GitWorktrees: { changed() {} },
+    SidebarMotion: { letGo() { page.held = false; } }, WorktreeDialogs: { cleanUp: async () => { page.cleaned = true; return false; } }, GitWorktrees: { changed() {} },
     confirmDialog: (...args) => page.confirm(...args), alertDialog: async (text) => { page.told.push(text); },
     holdDialogKeys: () => ({ release() {} }), isTopLayer: () => true, isMac: false, shortProjectPath: (at) => at, switcherProjects: () => [],
     SessionConfig: { fieldsFor: () => [{ key: 'model', suggestions: [] }, { key: 'effort', choices: [{ value: '', label: '' }] }], normalizeOverrides: (_cli, how) => how },
     SavedPrompts: { addButton() {}, putFirstMessage: (options, text) => { options.initialPrompt = text; return ''; } },
     resolveDefaultSessionOptions: async () => ({}), showStatusNote: ({ text }) => { page.note = text; },
-    launchNewSession: async (at, options) => { page.started.push([at.projectPath, options.initialPrompt]); await page.whileStarting?.(); return 'id'; },
+    launchNewSession: async (at, options) => { page.started.push([at.projectPath, options.initialPrompt]); page.heldAt.push(page.held); page.held = true; await page.whileStarting?.(); return 'id'; },
     closeOpenMenus() {}, closeCoveringViews() {}, historyPanel: null, formatTokens: String, pathBasename: (at) => at,
     gitGraphDiffLines: (diff) => diff.split('\n').map((text) => ({ kind: '', text })),
     openPanelOver: ({ view }) => { const made = view(); sandbox.historyPanel = { close() {} }; made.mount(body); },
@@ -93,6 +93,16 @@ test('nothing more is started once one is kept or the group is gone', async () =
   page.body.querySelector('.add-project-add-btn').onclick();
   await turns(30);
   assert.deepEqual(page.started, [['/w/fix-1', 'Fix']]);
+});
+
+test('each row shows at its start, also with the pointer over the list', async () => {
+  const page = openPage({ plan: () => ({ ok: true, refs: ['refs/heads/main'], from: 'refs/heads/main', open: 0 }), make: () => ({ ok: true, task: taskOf(1, 2, 3) }) });
+  page.window.AttemptsStart.open({ projectPath: '/r' });
+  await turns();
+  Object.assign(page.body.querySelector('.attempts-text'), { value: 'Fix' }).oninput();
+  page.body.querySelector('.add-project-add-btn').onclick();
+  await turns(30);
+  assert.deepEqual(page.heldAt, [false, false, false]); // the stand-in for a start has the pointer move again
 });
 
 test('a dialog that is opened again while the worktrees are made does not offer the same task once more', async () => {
