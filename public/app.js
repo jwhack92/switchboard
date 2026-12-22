@@ -1187,6 +1187,13 @@ async function confirmAndStopSession(sessionId) {
   refreshSidebar();
 }
 
+/** What the question before a stop calls a session. Without a name it is titled with its whole first prompt. */
+function stopQuestionName(session, sessionId) {
+  const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
+  if (!name) return 'session ' + sessionId.slice(0, 8);
+  return name.length > 80 ? `"${name.slice(0, 80).trim()}\u2026"` : `"${name}"`;
+}
+
 // The two functions below are the only code under public/ that makes the stop
 // call. Every other place asks one of them and gets a boolean; neither rejects.
 // What main can answer, and what each makes of it:

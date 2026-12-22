@@ -92,7 +92,7 @@ function openProcessView() {
       toggle.setAttribute('aria-expanded', String(!children.hidden));
     });
     end.addEventListener('click', () => { confirmAndStopSession(sessionId); });
-    return { el, name, folder, state, memory, cpu, count, end, children };
+    return { el, name, folder, state, memory, cpu, count, end, children, processes: [] };
   }
 
   /** item is null for a session that has ended while its row stays. */
@@ -109,7 +109,14 @@ function openProcessView() {
       row.folder.textContent = item.projectPath ? shortProjectPath(item.projectPath) : '';
       row.folder.title = item.projectPath || '';
     }
-    row.children.replaceChildren(...(item ? item.processes : []).map((p) => {
+    let processes = item ? item.processes : [];
+    if (pointerInList && !row.children.hidden) {
+      // A line more or less would move the rows below under the pointer. One
+      // that has ended keeps its line, and a new one waits, until it leaves.
+      processes = row.processes.map((p) => processes.find((q) => q.pid === p.pid) || { ...p, memoryBytes: null, cpu: null });
+    }
+    row.processes = processes;
+    row.children.replaceChildren(...processes.map((p) => {
       const line = make('process-view-row process-view-process');
       const name = make('process-view-process-name', line, 'span');
       name.style.paddingLeft = `${Math.min(p.depth, 8) * 14}px`;

@@ -1365,11 +1365,12 @@ test('deleting a scheduled task, removing a project and stopping a session each 
       code: STOP_FLOW, file: 'app.js',
       api: 'stopSession', globals: (calls) => ({
         activePtyIds: new Set(['sess1']), gridViewActive: true, activeSessionId: 'sess1',
+        sessionMap: new Map([['sess1', { name: 'Fix login' }]]), cleanDisplayName: (name) => name,
         setActiveSession() {}, terminalHeader: { style: {} }, placeholder: { style: {} },
         refreshSidebar: () => { calls.reloads++; },
       }),
       run: (ctx) => ctx.confirmAndStopSession('sess1'),
-      asks: /^Stop this session\?$/, options: { confirm: 'Stop', danger: true }, call: ['stopSession', 'sess1'],
+      asks: /^Stop "Fix login"\?$/, options: { confirm: 'Stop', danger: true }, call: ['stopSession', 'sess1'],
     },
   };
   for (const [name, flow] of Object.entries(flows)) {
