@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 12:28
+Last round: 2026-12-22 12:41
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 12:41 preview c26bdcf4; 4 cloud runs; switch released, not done yet
 - 2026-12-22 12:28 switch released: rehearsal there and back good on Windows
 - 2026-12-22 12:22 12:23 real Claude Code trial good; preview 3f9cfc96
 - 2026-12-22 12:07 12:09 integ/features = d502d45d is ready for the switch
