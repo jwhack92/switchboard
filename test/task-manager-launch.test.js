@@ -210,5 +210,5 @@ test('task-manager-launch: a pattern and an && in the args of a shell task reach
     ] }), { workspaceFolder: dir });
     const { call } = await launch({ platform: 'linux', profile: { id: 'sh', name: 'sh', path: '/bin/sh', args: [] }, tasks }, 'list');
     assert.equal(execFileSync('/bin/sh', ['-c', call.args.at(-1)], { cwd: dir, encoding: 'utf8' }), 'one.log,two.log,a b,done\n');
-  } finally { require('node:fs').rmSync(dir, { recursive: true, force: true }); }
+  } finally { require('node:fs').rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });

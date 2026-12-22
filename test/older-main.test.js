@@ -15,7 +15,7 @@ const NOW = 1_800_000_000_000;
  */
 async function start(t, { runs, running = [], later = running, started = {} }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-older-main-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const file = path.join(dir, 'main-runs.json');
   if (runs !== undefined) fs.writeFileSync(file, typeof runs === 'string' ? runs : JSON.stringify(runs));
   const lines = [];

@@ -12,6 +12,7 @@
 //   commitAll(repo, message)      "add -A" and "commit"; answers the hash
 //   repoWith(files, folder)       a repository with these files in one commit
 //   heldTimers(t, ms)             the time limits of that length, run by hand
+//   stopsGrowing(size)            whether a program that writes on and on has ended
 //
 // These are for building. What a test is about still goes through the app's own
 // modules or a plain git. As source-cut.js this file asserts nothing.
@@ -118,13 +119,15 @@ function repoWith(files, folder, { key = '', past = false } = {}) {
  * Holds back every timer of exactly this length, so that a test says when a time
  * limit is over instead of waiting for it: on a busy computer the program under
  * the limit may not even have started by then. Answers () => how many it ran.
+ * Those of the length `never` do not run at all.
  */
-function heldTimers(t, ms) {
+function heldTimers(t, ms, { never } = {}) {
   const { setTimeout: real, clearTimeout: clear } = globalThis;
   const held = new Map();
   t.mock.method(globalThis, 'setTimeout', (fn, wait, ...args) => {
-    if (wait !== ms) return real(fn, wait, ...args);
+    if (wait !== ms && wait !== never) return real(fn, wait, ...args);
     const timer = { unref: () => timer, ref: () => timer };
+    if (wait === never) return timer;
     held.set(timer, () => fn(...args));
     return timer;
   });
@@ -132,4 +135,19 @@ function heldTimers(t, ms) {
   return () => { const due = [...held.values()]; held.clear(); due.forEach(run => run()); return due.length; };
 }
 
-module.exports = { gitIn, gitWith, gitRaw, initRepo, configure, commitAll, repoWith, heldTimers };
+/**
+ * Waits until what size() says stays the same for a second. False when it still
+ * grows after a minute. On a busy Windows computer a program ends a little later
+ * than the one that was told to end it.
+ */
+async function stopsGrowing(size) {
+  for (let i = 0, last = -1; i < 60; i += 1) {
+    const now = size();
+    if (now === last) return true;
+    last = now;
+    await new Promise(resolve => setTimeout(resolve, 1_000));
+  }
+  return false;
+}
+
+module.exports = { gitIn, gitWith, gitRaw, initRepo, configure, commitAll, repoWith, heldTimers, stopsGrowing };
