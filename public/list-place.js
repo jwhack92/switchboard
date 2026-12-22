@@ -10,7 +10,7 @@
 //                    the filters, the folded folders and the place
 //
 // Depends on globals: sidebarContent, activeSessionId, showStarredOnly,
-// showRunningOnly, showTodayOnly, showArchived and their buttons (app.js)
+// showRunningOnly, showTodayOnly, showScheduledOnly, showArchived and their buttons (app.js)
 
 const ListPlace = (() => {
   const KEY = 'listPlace';
@@ -62,7 +62,7 @@ const ListPlace = (() => {
     // Empty until the first list was drawn: what was kept stays.
     if (!sidebarContent.firstElementChild) return;
     sessionStorage.setItem(KEY, JSON.stringify({
-      filters: { showStarredOnly, showRunningOnly, showTodayOnly, showArchived },
+      filters: { showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, showArchived },
       folded: headers().map((h) => [h.id, h.classList.contains('collapsed')]),
       top: before ? before.top : sidebarContent.scrollTop,
     }));

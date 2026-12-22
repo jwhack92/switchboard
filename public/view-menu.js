@@ -15,6 +15,10 @@
   const { GROUPINGS, ORDERS } = typeof window !== 'undefined' ? window.ListViews : require('./list-views.js');
 
   const LABELS = { running: 'Running', pinned: 'Pinned', today: 'Today', archived: 'Archived' };
+  const SCHEDULED = 'From a schedule';
+  // A filter that is turned round leaves all but those. Archived ones are left out as it is.
+  const NOT = { running: 'Not running', pinned: 'Not pinned', today: 'Not today', scheduled: 'Not from a schedule' };
+  const labelOf = (name, flag) => (flag === 'not' ? NOT[name] : name === 'scheduled' ? SCHEDULED : LABELS[name]);
   const SCRIPTED = 'Scripted runs';
   const ONE_ROW = 'One row for work that goes on in a new session';
   const HOW = 'Group and order';
@@ -22,6 +26,7 @@
   const box = (inside) => `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="1.5" width="11" height="11" rx="2.5" stroke-width="1.2"/>${inside}</svg>`;
   const UNTICKED = box('');
   const TICKED = box('<path d="M4 7.2 6.2 9.4 10 4.9" stroke-width="1.8"/>');
+  const CROSSED = box('<path d="m4.6 4.6 4.8 4.8M9.4 4.6 4.6 9.4" stroke-width="1.6"/>');
   const round = (inside) => `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor"><circle cx="7" cy="7" r="5.5" stroke-width="1.2"/>${inside}</svg>`;
   const NOT_CHOSEN = round('');
   const CHOSEN = round('<circle cx="7" cy="7" r="2.6" fill="currentColor" stroke="none"/>');
@@ -36,27 +41,38 @@
   const FOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 4 5 5 5-5M7 20l5-5 5 5"/></svg>';
   const UNFOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg>';
   const tick = (label, checked, onClick) => ({ label, icon: checked ? TICKED : UNTICKED, checked: !!checked, role: 'menuitemcheckbox', onClick });
+  const filterLine = (name, flag, act) => ({
+    ...tick(labelOf(name, flag), flag, () => act.toggle(name)),
+    ...(flag === 'not' && { icon: CROSSED }),
+    ...(NOT[name] && {
+      onShift: () => act.turn(name),
+      title: `Shift+click, or Shift+Enter: ${flag === 'not' ? 'only these' : 'all but these'}`,
+      ...(flag === true && { hint: 'Shift+click: not' }),
+    }),
+  });
   const TIDY_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M12 6h8M12 12h8M12 18h8"/></svg>';
 
   /**
    * Never more than ten entries before "More", whatever there is: labels and scripted runs, which not everybody has, stand behind it.
-   * flags: { running, pinned, today, archived }. The items are for showContextMenu (projects-view.js).
+   * flags: { running, pinned, today, archived, scheduled }, each true, false, or 'not' when it is turned round. The items are for showContextMenu (projects-view.js).
    * keys: { grid, window, switcher, answers, away, back, forward } as text. groups: { open, folded }, whether there is one to fold and one to unfold (fold-all.js).
+   * hasScheduled: whether there is a session from a schedule: without one the filter has no line.
    * scripted: { count, shown } of the runs of claude -p; a line only when there are any (scripted-runs.js).
    * labels: { names, on } of the labels in use (session-labels.js), or null. They go into the search box.
    * oneRow: session-chains.js
    * view: { group, order }, how the list is put together (list-views.js).
    */
-  function items(flags, act, { keys = {}, scripted = null, labels = null, oneRow = true, groups = {}, view = { group: 'folder', order: 'used' } } = {}) {
+  function items(flags, act, { keys = {}, hasScheduled = false, scripted = null, labels = null, oneRow = true, groups = {}, view = { group: 'folder', order: 'used' } } = {}) {
     const oneOf = (part, labels) => Object.entries(labels).map(([name, label]) => (
       { label, icon: view[part] === name ? CHOSEN : NOT_CHOSEN, checked: view[part] === name, role: 'menuitemradio', onClick: () => act.choose(part, name) }));
     const some = [
+      ...(hasScheduled || flags.scheduled ? [filterLine('scheduled', flags.scheduled, act)] : []),
       ...(scripted && (scripted.count || scripted.shown)
         ? [{ ...tick(SCRIPTED, scripted.shown, () => act.scripted()), hint: String(scripted.count), title: 'Runs of claude -p or the Agent SDK' }] : []),
       ...(labels ? [{ label: 'Labels', hint: labels.on.join(', '), submenu: labels.names.map((name) => tick(name, labels.on.includes(name), () => act.label(name))) }] : []),
     ];
     return [
-      ...Object.entries(LABELS).map(([name, label]) => tick(label, flags[name], () => act.toggle(name))),
+      ...Object.keys(LABELS).map((name) => filterLine(name, flags[name], act)),
       { sep: true },
       { label: HOW, icon: HOW_ICON, hint: `${GROUPINGS[view.group]}, ${ORDERS[view.order].toLowerCase()}`, submenu: [
         { head: 'Group by' },
@@ -93,10 +109,13 @@
   /** Running and Pinned replace each other; the others combine with anything. */
   function toggle(flags, name) {
     const next = { ...flags, [name]: !flags[name] };
-    if (next[name] && name === 'running') next.pinned = false;
-    if (next[name] && name === 'pinned') next.running = false;
+    if (next[name] && name === 'running' && flags.pinned === true) next.pinned = false;
+    if (next[name] && name === 'pinned' && flags.running === true) next.running = false;
     return next;
   }
+
+  /** The filter the other way round: to all but those, and from there to those alone. */
+  const turn = (flags, name) => (flags[name] === 'not' ? toggle({ ...flags, [name]: false }, name) : { ...flags, [name]: 'not' });
 
   /** sets: the menu behind "Start sets" (start-sets.js). */
   function plusItems(act, { keys = {}, sets = null } = {}) {
@@ -132,7 +151,7 @@
     return parts.flatMap((part, i) => (i ? [{ sep: true }, ...part] : part));
   }
 
-  const api = { items, toggle, plusItems, folderItems };
+  const api = { items, toggle, turn, plusItems, folderItems };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -143,13 +162,14 @@
   const plusBtn = document.getElementById('new-tmp-btn');
   const newBtn = document.getElementById('new-menu-btn');
 
-  const flagsNow = () => ({ running: showRunningOnly, pinned: showStarredOnly, today: showTodayOnly, archived: showArchived });
+  const flagsNow = () => ({ running: showRunningOnly, pinned: showStarredOnly, today: showTodayOnly, archived: showArchived, scheduled: showScheduledOnly });
 
   function setFlags(flags) {
     showRunningOnly = flags.running;
     showStarredOnly = flags.pinned;
     showTodayOnly = flags.today;
     showArchived = flags.archived;
+    showScheduledOnly = flags.scheduled;
     paint();
     refreshSidebar({ resort: true });
   }
@@ -159,7 +179,7 @@
   /** What is left out of the list must be seen without opening the menu. */
   function paint() {
     const flags = flagsNow();
-    const on = Object.keys(LABELS).filter((name) => flags[name]).map((name) => LABELS[name]);
+    const on = [...Object.keys(LABELS), 'scheduled'].filter((name) => flags[name]).map((name) => labelOf(name, flags[name]));
     if (scriptedRuns.isShown()) on.push(SCRIPTED);
     viewBtn.classList.toggle('active', on.length > 0);
     const { group, order } = window.ListViews.now();
@@ -171,9 +191,11 @@
 
   /** ticked: the line that was just pressed, behind: the entry it stands behind, if any. The keyboard stays on it. */
   function openViewMenu(ticked, behind) {
+    const changed = (name, flags) => { setFlags(flags); openViewMenu(labelOf(name, flags[name]), name === 'scheduled' ? MORE : undefined); };
     const menu = showContextMenu(items(flagsNow(), {
       // Open again: more than one can be ticked.
-      toggle: (name) => { setFlags(toggle(flagsNow(), name)); openViewMenu(LABELS[name]); },
+      toggle: (name) => changed(name, toggle(flagsNow(), name)),
+      turn: (name) => changed(name, turn(flagsNow(), name)),
       scripted: () => { scriptedRuns.toggle(); openViewMenu(SCRIPTED, MORE); },
       label: (name) => window.SessionLabels.toggleFilter(name),
       oneRow: () => { SessionChains.toggle(); refreshSidebar({ resort: true }); openViewMenu(ONE_ROW, HOW); },
@@ -195,7 +217,7 @@
       tidy: () => window.TidySessions.open(),
       fold: (fold) => window.FoldAll.setGroups(fold),
     }, { keys: { grid: AppKeys.label('grid'), window: AppKeys.label('new-window'), switcher: AppKeys.label('switcher'), answers: AppKeys.label('answers'),
-      away: AppKeys.label('away'), back: AppKeys.label('back'), forward: AppKeys.label('forward') }, scripted: scriptedNow(), oneRow: SessionChains.isOn(), view: window.ListViews.now(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups() }), { anchor: viewBtn });
+      away: AppKeys.label('away'), back: AppKeys.label('back'), forward: AppKeys.label('forward') }, scripted: scriptedNow(), hasScheduled: cachedAllProjects.some((project) => project.sessions.some((session) => session.scheduleId)), oneRow: SessionChains.isOn(), view: window.ListViews.now(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups() }), { anchor: viewBtn });
     const lineOf = (root, label) => [...root.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === label);
     const parent = behind && lineOf(menu, behind);
     if (parent) menu._keys.enter(parent);

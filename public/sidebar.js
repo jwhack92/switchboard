@@ -1,7 +1,7 @@
 // --- Sidebar rendering ---
 // Depends on globals: sidebarContent, openSessions, activeSessionId, activePtyIds,
 // pendingSessions, sessionMap, sortedOrder, searchMatchIds,
-// searchMatchProjectPaths, showStarredOnly, showRunningOnly, showTodayOnly,
+// searchMatchProjectPaths, showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly,
 // visibleSessionCount, sessionMaxAgeDays, attentionSessions, responseReadySessions,
 // sessionBusyState, cachedProjects, cachedAllProjects, gridCards, gridViewActive (app.js)
 // Depends on: cleanDisplayName, escapeHtml (utils.js), ICONS (icons.js), stampHtml (stamp-html.js),
@@ -312,7 +312,8 @@ function renderProjects(projects, resort) {
     : SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) });
   projects = ProjectStars.first(ordered, (path) => path).map((path) => byPath.get(path));
 
-  const anyFilterActive = showStarredOnly || showRunningOnly || showTodayOnly || searchMatchIds !== null;
+  // One that is turned round only takes some out: nearly all are left, and stay in the Older fold.
+  const anyFilterActive = [showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly].includes(true) || searchMatchIds !== null;
   const newSortedOrder = [];
   const olderFolders = [];    // what stays below the fold, by folder
 
@@ -321,15 +322,15 @@ function renderProjects(projects, resort) {
   // Returns { project, visible, lastUsedMs, hasTaskBadge }, or null for one that a filter leaves out.
   function processProjectSessions(project, resort) {
     let filtered = project.sessions;
-    if (showStarredOnly) filtered = filtered.filter(s => s.starred);
-    if (showRunningOnly) filtered = filtered.filter(s => activePtyIds.has(s.sessionId));
+    if (showStarredOnly) filtered = filtered.filter(s => SidebarModel.passes(showStarredOnly, s.starred));
+    if (showRunningOnly) filtered = filtered.filter(s => SidebarModel.passes(showRunningOnly, activePtyIds.has(s.sessionId)));
+    if (showScheduledOnly) filtered = filtered.filter(s => SidebarModel.passes(showScheduledOnly, s.scheduleId));
     if (showTodayOnly) {
       const now = new Date();
       const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       filtered = filtered.filter(s => {
-        if (!s.modified) return false;
-        const d = new Date(s.modified);
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === todayStr;
+        const d = new Date(s.modified || NaN);
+        return SidebarModel.passes(showTodayOnly, `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === todayStr);
       });
     }
     if (filtered.length === 0 && !project._projectMatchedOnly && (project.sessions.length > 0 || anyFilterActive)) return null;
@@ -497,7 +498,7 @@ function renderProjects(projects, resort) {
 
   // Another filter or search is another list, asked for just now: it is there at
   // once, and nothing slides. So is the first one.
-  const view = [groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
+  const view = [groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
   // A row that moves takes the keyboard from the name being typed in it, and what
   // is there so far would be saved, and the rest typed into the session on screen.
   // startRename() draws what waited for it, also the answer of a search.
