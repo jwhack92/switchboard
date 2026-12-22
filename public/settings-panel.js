@@ -6,21 +6,27 @@
   const settingsViewerTitle = document.getElementById('settings-viewer-title');
   const settingsViewerBody = document.getElementById('settings-viewer-body');
 
+  // What was on screen when settings opened (view-return.js).
+  let covered = null;
+  const displayOf = (id) => document.getElementById(id).style.display;
+
   function closeSettingsViewer() {
+    // Save closes a moment later: by then the user may have opened something else.
+    if (settingsViewer.style.display === 'none') return;
     settingsViewer.style.display = 'none';
-    const terminalArea = document.getElementById('terminal-area');
-    const terminalHeader = document.getElementById('terminal-header');
-    const placeholder = document.getElementById('placeholder');
-    const gridViewActive = sessionStorage.getItem('gridViewActive') === '1';
     const activeSessionId = sessionStorage.getItem('activeSessionId') || null;
-    // Check if there's an active session with an open terminal
-    if (activeSessionId && window._openSessions && window._openSessions.has(activeSessionId)) {
-      terminalArea.style.display = '';
-      terminalHeader.style.display = '';
-    } else if (gridViewActive) {
-      terminalArea.style.display = '';
-    } else {
-      placeholder.style.display = '';
+    const views = window.ViewReturn.viewsAfterSettings(covered, {
+      terminal: !!(activeSessionId && window._openSessions && window._openSessions.has(activeSessionId)),
+      grid: sessionStorage.getItem('gridViewActive') === '1',
+      task: typeof activeTaskView !== 'undefined' && !!activeTaskView,
+      projectPage: displayOf('project-viewer') !== 'none',
+    });
+    for (const [id, display] of Object.entries(views)) document.getElementById(id).style.display = display;
+    // The button that closed them is out of sight now, and would keep the
+    // keyboard. A save closes them later: the user may be in another field by then.
+    if (displayOf('terminal-area') !== 'none') {
+      const at = document.activeElement;
+      restoreFocusAfterAppDialog(settingsViewer.contains(at) ? null : at);
     }
   }
 
@@ -47,6 +53,7 @@
     settingsViewerTitle.textContent = (isProject ? 'Project Settings — ' : 'Global Settings — ') + shortName;
 
     // Show settings viewer, hide others
+    if (settingsViewer.style.display === 'none') covered = window.ViewReturn.coveredViews(displayOf);
     document.getElementById('placeholder').style.display = 'none';
     document.getElementById('terminal-area').style.display = 'none';
     document.getElementById('plan-viewer').style.display = 'none';
@@ -94,6 +101,8 @@
     // switch the user's theme out from under them.
     const themeValue = fieldValue('terminalTheme',
       typeof currentThemeName === 'string' ? currentThemeName : 'switchboard');
+    const fontFamilyValue = fieldValue('terminalFontFamily', '');
+    const fontSizeValue = fieldValue('terminalFontSize', 12);
     const uiScaleValue = fieldValue('uiScale', 1);
     const projectBaseValue = fieldValue('projectBaseDir', '');
     const mcpEmulationValue = fieldValue('mcpEmulation', true);
@@ -120,6 +129,8 @@
       visibleSessionCount: visCountValue,
       sessionMaxAgeDays: maxAgeValue,
       terminalTheme: themeValue,
+      terminalFontFamily: fontFamilyValue,
+      terminalFontSize: fontSizeValue,
       uiScale: uiScaleValue,
       projectBaseDir: projectBaseValue,
       mcpEmulation: mcpEmulationValue,
@@ -325,6 +336,27 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
+            <span class="settings-label">Terminal Font</span>
+            <div class="settings-description">An installed monospaced font, or several separated by commas. Leave empty for the built-in list.</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="text" class="settings-input" id="sv-terminal-font" placeholder="built-in"
+                   value="${escapeHtml(String(fontFamilyValue || ''))}">
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Terminal Font Size</span>
+            <div class="settings-description">8 to 32. Ctrl+mouse wheel over a terminal changes it too, in every window.</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="number" class="settings-input settings-input-compact" id="sv-terminal-font-size" min="8" max="32" step="1" value="${escapeHtml(String(fontSizeValue))}">
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
             <span class="settings-label">Shell Profile</span>
             <div class="settings-description">Shell for plain terminals, shell tasks and pre-launch commands. On Windows, Claude sessions start claude.exe directly, and PowerShell profiles are not loaded.</div>
           </div>
@@ -517,6 +549,8 @@
         settings.visibleSessionCount = parseInt(settingsViewerBody.querySelector('#sv-visible-count').value) || 10;
         settings.sessionMaxAgeDays = parseInt(settingsViewerBody.querySelector('#sv-max-age').value) || 3;
         settings.terminalTheme = settingsViewerBody.querySelector('#sv-terminal-theme').value || 'switchboard';
+        settings.terminalFontFamily = settingsViewerBody.querySelector('#sv-terminal-font').value.trim();
+        settings.terminalFontSize = clampNum(parseInt(settingsViewerBody.querySelector('#sv-terminal-font-size').value), 8, 32, 12);
         settings.uiScale = parseFloat(settingsViewerBody.querySelector('#sv-ui-scale').value) || 1;
         settings.projectBaseDir = settingsViewerBody.querySelector('#sv-project-base').value.trim();
         settings.mcpEmulation = settingsViewerBody.querySelector('#sv-mcp-emulation').checked;
@@ -539,6 +573,11 @@
           if (current[key] === undefined && unchanged(settings[key], renderedValues[key])) {
             delete settings[key];
           }
+        }
+        // Ctrl+wheel saves the size while this panel is open somewhere, so an
+        // unedited field here can be out of date and must not be written back.
+        for (const key of ['terminalFontFamily', 'terminalFontSize']) {
+          if (unchanged(settings[key], renderedValues[key])) delete settings[key];
         }
       }
 

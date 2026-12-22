@@ -11,9 +11,9 @@
 // in the minute containing now" once a minute and keeps no memo at all.
 (function (root) {
   const MINUTE_MS = 60 * 1000;
-  // How far `nextDueAt` looks before giving up: a weekly schedule is at most
-  // seven days out, and a cron with an impossible date never fires.
-  const LOOKAHEAD_MINUTES = 8 * 24 * 60;
+  // How far `nextDueAt` looks before giving up: far enough for a cron that names
+  // February 29. One with an impossible date never fires.
+  const LOOKAHEAD_MS = 4 * 366 * 24 * 60 * MINUTE_MS;
 
   /** The choices the dialog offers. `every = 'cron'` is never offered: it only comes from an imported file. */
   const PRESETS = [
@@ -85,33 +85,44 @@
    */
   const MEMO_RETENTION_MS = 3 * 60 * 60 * 1000;
 
+  // The names a cron line may use, at the index that is their number.
+  const CRON_MONTHS = ['', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const CRON_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
   // Check if a cron field matches a value. Supports *, ranges (1-5), lists
-  // (1,3,5) and steps (*/5). Kept from the old schedule-runner so imported
-  // crons keep firing exactly as they did.
-  function cronFieldMatches(field, value) {
-    if (field === '*') return true;
-    if (field.startsWith('*/')) {
-      const step = parseInt(field.slice(2), 10);
-      return step > 0 && value % step === 0;
-    }
-    if (field.includes(',')) return field.split(',').some(f => cronFieldMatches(f.trim(), value));
-    if (field.includes('-')) {
-      const [lo, hi] = field.split('-').map(Number);
-      return value >= lo && value <= hi;
-    }
-    return parseInt(field, 10) === value;
+  // (1,3,5), steps (*/5, 1-30/5) and names. A step over * counts from 0, as in
+  // the old schedule-runner, so imported crons keep the days they had. Anything
+  // else (1#1, 5L) never matches: read by the number it starts with, "the first
+  // Monday" ran every Monday.
+  function cronFieldMatches(field, value, names = []) {
+    if (field.includes(',')) return field.split(',').some(f => cronFieldMatches(f, value, names));
+    const match = /^(\*|\w+)(?:-(\w+))?(?:\/(\d+))?$/.exec(field);
+    if (!match) return false;
+    const [, from, to, by] = match;
+    const step = by === undefined ? 1 : Number(by);
+    if (!(step > 0)) return false;
+    if (from === '*') return to === undefined && value % step === 0;
+    const number = (text) => (/^\d+$/.test(text) ? Number(text) : names.indexOf(text.toLowerCase()));
+    const lo = number(from);
+    const hi = to === undefined ? lo : number(to);
+    return lo >= 0 && value >= lo && value <= hi && (value - lo) % step === 0;
+  }
+
+  /** The day half of a cron line. Sunday is 0 and 7. */
+  function cronDayMatches([, , dom, month, dow], date) {
+    const day = date.getDay();
+    return cronFieldMatches(dom, date.getDate()) &&
+      cronFieldMatches(month, date.getMonth() + 1, CRON_MONTHS) &&
+      (cronFieldMatches(dow, day, CRON_DAYS) || (day === 0 && cronFieldMatches(dow, 7, CRON_DAYS)));
   }
 
   /** Whether a 5-field cron expression matches the given local time. */
   function cronMatches(cronExpr, date) {
     const parts = String(cronExpr || '').trim().split(/\s+/);
     if (parts.length !== 5) return false;
-    const [minute, hour, dom, month, dow] = parts;
-    return cronFieldMatches(minute, date.getMinutes()) &&
-      cronFieldMatches(hour, date.getHours()) &&
-      cronFieldMatches(dom, date.getDate()) &&
-      cronFieldMatches(month, date.getMonth() + 1) &&
-      cronFieldMatches(dow, date.getDay());
+    return cronFieldMatches(parts[0], date.getMinutes()) &&
+      cronFieldMatches(parts[1], date.getHours()) &&
+      cronDayMatches(parts, date);
   }
 
   function num(v, fallback) {
@@ -312,26 +323,37 @@
 
   /**
    * The first due minute strictly after `fromMs`, as ms, or null when none is
-   * found within the lookahead. Walks minute by minute so it can never
-   * disagree with `dueThisMinute`.
+   * found within the lookahead. Asks `dueThisMinute` so it can never disagree
+   * with it, and walks minute by minute, except over the days and hours a cron
+   * does not name: a monthly one is weeks away.
    */
   function nextDueAt(schedule, fromMs) {
     if (!schedule || !EVERY_VALUES.has(schedule.every)) return null;
+    const parts = schedule.every === 'cron' ? String(schedule.cron || '').trim().split(/\s+/) : null;
+    if (parts && (parts.length !== 5 || !Array.from({ length: 60 }, (_, m) => m).some(m => cronFieldMatches(parts[0], m)))) return null;
+    const end = fromMs + LOOKAHEAD_MS;
     let t = nextMinuteStart(fromMs);
-    for (let i = 0; i < LOOKAHEAD_MINUTES; i++, t += MINUTE_MS) {
-      if (dueThisMinute(schedule, new Date(t))) return t;
+    while (t <= end) {
+      const date = new Date(t);
+      if (dueThisMinute(schedule, date)) return t;
+      let next = t + MINUTE_MS;
+      if (parts && !cronDayMatches(parts, date)) next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+      else if (parts && !cronFieldMatches(parts[1], date.getHours())) next = t + (60 - date.getMinutes()) * MINUTE_MS;
+      t = Math.max(next, t + MINUTE_MS);
     }
     return null;
   }
 
   /**
    * A run that should have happened while the app was closed: there is a due
-   * minute after the last run (or the schedule's creation) and before now.
+   * minute after the last run (or the schedule's creation) and before now, and
+   * after it was last turned on or given its time.
    */
   function missedRun(schedule, nowMs) {
     if (!schedule || !schedule.catchUp) return false;
-    const since = Date.parse(schedule.lastRunAt || schedule.created || '');
-    if (!Number.isFinite(since)) return false;
+    const last = Date.parse(schedule.lastRunAt || schedule.created || '');
+    if (!Number.isFinite(last)) return false;
+    const since = Math.max(last, Date.parse(schedule.armedAt || '') || 0);
     const due = nextDueAt(schedule, since);
     return due !== null && due <= nowMs;
   }
@@ -405,7 +427,10 @@
     const time = due.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     const startOfToday = new Date(nowMs);
     startOfToday.setHours(0, 0, 0, 0);
-    const dayDelta = Math.floor((dueMs - startOfToday.getTime()) / (24 * 60 * MINUTE_MS));
+    const startOfDue = new Date(dueMs);
+    startOfDue.setHours(0, 0, 0, 0);
+    // Rounded: a day on which the clock changes has 23 or 25 hours.
+    const dayDelta = Math.round((startOfDue.getTime() - startOfToday.getTime()) / (24 * 60 * MINUTE_MS));
     if (dayDelta === 0) return `today ${time}`;
     if (dayDelta === 1) return `tomorrow ${time}`;
     if (dayDelta > 1 && dayDelta < 7) return `${due.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`;

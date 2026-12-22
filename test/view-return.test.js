@@ -1,0 +1,150 @@
+'use strict';
+// Closing Settings brings back what it covered: public/view-return.js with the
+// real public/settings-panel.js, run whole against a small page.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const { ROOT } = require('../test-support/source-cut');
+
+const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+
+const VIEWS = ['placeholder', 'terminal-area', 'terminal-header', 'plan-viewer', 'stats-viewer', 'memory-viewer', 'jsonl-viewer', 'project-viewer'];
+
+/** A page that shows `shown` (id: display); every other view is hidden. */
+function boot(shown, { active = null, open = active ? [active] : [], grid = false, task = null } = {}) {
+  const elements = {};
+  const element = (display) => {
+    const parts = {};
+    const heard = {};
+    return {
+      style: { display }, contains: (el) => !!el && el.inSettings === true, textContent: '', innerHTML: '', value: '', classList: { add() {}, remove() {} },
+      addEventListener: (type, fn) => { heard[type] = fn; }, click: () => heard.click(),
+      querySelector: (selector) => (parts[selector] ||= element('')), querySelectorAll: () => [],
+    };
+  };
+  for (const id of [...VIEWS, 'settings-viewer']) elements[id] = element(id in shown ? shown[id] : 'none');
+  const storage = { activeSessionId: active, gridViewActive: grid ? '1' : '0' };
+  const window = {
+    _openSessions: new Set(open),
+    api: {
+      getSetting: async () => ({}), getSettingDefaults: async () => ({}), getShellProfiles: async () => [], getAppVersion: async () => '0', onUpdaterEvent() {},
+    },
+  };
+  const focus = [];
+  const page = { activeElement: { inSettings: true }, getElementById: (id) => (elements[id] ||= element('')) };
+  const ctx = vm.createContext({
+    window, activeTaskView: task, document: page,
+    restoreFocusAfterAppDialog: (previous) => focus.push(previous),
+    sessionStorage: { getItem: (key) => storage[key] ?? null },
+    escapeHtml: String, shortProjectPath: String, clampNum: (n) => n, TERMINAL_THEMES: {}, PERMISSION_MODES: [], DANGEROUS_SKIP: 'skip',
+  });
+  for (const file of ['public/view-return.js', 'public/settings-panel.js']) vm.runInContext(read(file), ctx, { filename: file });
+  return {
+    ctx, storage, window, page, focus,
+    set: (id, display) => { elements[id].style.display = display; },
+    views: () => Object.fromEntries(VIEWS.map((id) => [id, elements[id].style.display]).filter(([, display]) => display !== 'none')),
+    settingsShown: () => elements['settings-viewer'].style.display !== 'none',
+    openSettings: () => window.openSettingsViewer('global'),
+    cancel: () => elements['settings-viewer-body'].querySelector('#sv-cancel-btn').click(),
+  };
+}
+
+const TERMINAL = { 'terminal-area': '', 'terminal-header': '' };
+
+test('closing Settings shows what was there before', async (t) => {
+  for (const [name, shown, page] of [
+    ['a session', TERMINAL, { active: 'a' }],
+    ['no session', { placeholder: '', 'terminal-area': '' }, {}],
+    ['Stats, a session active behind it', { 'stats-viewer': 'flex', 'terminal-header': '' }, { active: 'a' }],
+    ['a project page', { 'project-viewer': 'flex', 'terminal-header': '' }, { active: 'a' }],
+    ['the grid', { 'terminal-area': '' }, { active: 'a', grid: true }],
+    ['a task log', TERMINAL, { task: { label: 'build' } }],
+    ['a plan', { 'plan-viewer': 'flex' }, {}],
+    ['an agent file', { 'memory-viewer': 'flex', 'terminal-header': '' }, { active: 'a' }],
+    ['the message history', { 'jsonl-viewer': 'flex' }, {}],
+  ]) {
+    await t.test(name, async () => {
+      const p = boot(shown, page);
+      await p.openSettings();
+      assert.equal(p.settingsShown(), true);
+      await p.openSettings(); // the gear again: what it covers is still the view from before
+      p.cancel();
+      assert.equal(p.settingsShown(), false);
+      assert.deepEqual(p.views(), shown);
+    });
+  }
+});
+
+test('closing Settings gives the keyboard back, but not out of a field the user is in, or behind another view', async () => {
+  const terminal = boot(TERMINAL, { active: 'a' });
+  await terminal.openSettings();
+  terminal.cancel();
+  assert.deepEqual(terminal.focus, [null], 'to the terminal: the button that was pressed is gone');
+
+  const elsewhere = boot(TERMINAL, { active: 'a' });
+  await elsewhere.openSettings();
+  const field = elsewhere.page.activeElement = { name: 'search' };
+  elsewhere.cancel();
+  assert.deepEqual(elsewhere.focus, [field]);
+
+  const stats = boot({ 'stats-viewer': 'flex' }, { active: 'a' });
+  await stats.openSettings();
+  stats.cancel();
+  assert.deepEqual(stats.focus, []);
+});
+
+test('a session that ended behind Settings leaves the placeholder, a view that covered it stays', async () => {
+  const single = boot(TERMINAL, { active: 'a' });
+  await single.openSettings();
+  single.storage.activeSessionId = null;
+  single.window._openSessions.clear();
+  single.set('terminal-header', 'none');
+  single.cancel();
+  assert.deepEqual(single.views(), { placeholder: '', 'terminal-area': '' });
+
+  const stats = boot({ 'stats-viewer': 'flex', 'terminal-header': '' }, { active: 'a' });
+  await stats.openSettings();
+  stats.storage.activeSessionId = null;
+  stats.window._openSessions.clear();
+  stats.set('terminal-header', 'none');
+  stats.set('placeholder', '');
+  stats.cancel();
+  assert.deepEqual(stats.views(), { 'stats-viewer': 'flex' });
+});
+
+test('a project page that was left behind Settings: the terminal, the grid or the placeholder', async () => {
+  for (const [page, after] of [
+    [{ active: 'a' }, TERMINAL], [{ active: 'a', grid: true }, { 'terminal-area': '' }], [{}, { placeholder: '' }],
+  ]) {
+    const p = boot({ 'project-viewer': 'flex' }, page);
+    await p.openSettings();
+    p.set('project-viewer', 'none');
+    p.cancel();
+    assert.deepEqual(p.views(), after);
+  }
+});
+
+test('the close that follows a Save does nothing when the user has gone on to something else', async () => {
+  const p = boot(TERMINAL, { active: 'a' });
+  await p.openSettings();
+  // Save waits a moment before it closes; a plan was opened in that time.
+  p.set('settings-viewer', 'none');
+  p.set('plan-viewer', 'flex');
+  p.window.closeSettingsViewer();
+  assert.deepEqual(p.views(), { 'plan-viewer': 'flex', 'terminal-header': '' });
+
+  // And the next time Settings opens, it is the plan it covers.
+  await p.openSettings();
+  p.cancel();
+  assert.deepEqual(p.views(), { 'plan-viewer': 'flex', 'terminal-header': '' });
+});
+
+test('view-return.js is loaded before the settings panel', () => {
+  const html = read('public/index.html');
+  const at = html.indexOf('src="view-return.js"');
+  assert.ok(at > 0 && at < html.indexOf('src="settings-panel.js"'));
+});

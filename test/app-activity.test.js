@@ -26,10 +26,12 @@ const ACTIVITY = cut(APP, '// --- Activity tracking ---', '// Terminal themes, u
 const SPOKEN_NAME = cut(APP, 'const SPOKEN_NAME_MAX = 48;', "const speechEl = document.getElementById('status-bar-speech');");
 const NOTIFICATION = cut(APP, 'window.api.onTerminalNotification((sessionId, message, notice) => {', '// --- CLI busy state');
 const RELEASE = cut(APP, 'window.api.onReleaseSession((sessionId) => {', 'window.api.onSessionOwnerChanged(');
+const OWNERS = cut(APP, 'let myWindowId = null;', '// Bridge functions for settings-panel.js');
+const OWNER_LISTENER = cut(APP, 'window.api.onSessionOwnerChanged(', 'window.api.onWindowsChanged(');
 const REKEY = cut(APP, 'function rekeySessionMaps(oldId, newId) {', 'window.api.onSessionDetected(');
 const BUSY_LISTENER = cut(APP, 'window.api.onCliBusyState((sessionId, busy) => {', '// --- Single entry point for all sidebar renders ---');
 const CLEAN_NAME = cut('public/utils.js', 'function cleanDisplayName(name) {', 'function formatDate(date) {');
-const PAGE = [ACTIVITY, CLEAN_NAME, SPOKEN_NAME, NOTIFICATION, BUSY_LISTENER, RELEASE, REKEY].join('\n');
+const PAGE = [OWNERS, ACTIVITY, CLEAN_NAME, SPOKEN_NAME, NOTIFICATION, BUSY_LISTENER, RELEASE, OWNER_LISTENER, REKEY].join('\n');
 // The whole speech module, from its first line.
 const SPEECH_FILE = cut(SPEECH, '// Decides what gets said, and for which session.');
 
@@ -102,6 +104,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     onTerminalNotification: (cb) => { listeners.notify = cb; },
     onCliBusyState: (cb) => { listeners.busy = cb; },
     onReleaseSession: (cb) => { listeners.release = cb; },
+    onSessionOwnerChanged: (cb) => { listeners.owner = cb; },
   };
   const page = { focused, covered };
   const held = new Map();   // the timers of the page: id → callback
@@ -117,6 +120,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       // page.replies = false: the setting that has replies read aloud is off
       speakReply: (id, whenOff) => { if (page.replies === false && whenOff) whenOff(); else said.push(['speakReply', id]); },
       warmUp: record('warmUp'),
+      rekey() {},
       isReadingReply: (id) => id === page.reading,
     };
   }
@@ -151,7 +155,8 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       sessionMap,
       activeSessionId: onScreen,
       // Named by the release and re-key code only.
-      gridCards: new Map(), terminalWriteBuffers: new Map(), sessionOwners: new Map(), gridFocusedSessionId: null,
+      gridCards: new Map(), terminalWriteBuffers: new Map(), gridFocusedSessionId: null,
+      projectsLoadedOnce: false, sessionRestore: { check() {} },
       setActiveSession: (id) => { ctx.activeSessionId = id; },
       releaseSessionView() {}, refreshSidebar() {}, updateRunningIndicators() {},
       gridViewActive: true,
@@ -169,6 +174,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
     notify: (id, message, about) => { listeners.notify(id, message, claude.classifyNotification(message, about)); if (!hold) passHold(); },
     passHold,
     release: (id) => listeners.release(id),
+    owner: (sessionId, windowId) => listeners.owner({ sessionId, windowId }),
     cover: () => { page.covered = true; listeners.resized(); },
     uncover: () => { page.covered = false; listeners.resized(); },
     page,
@@ -450,6 +456,21 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     assert.deepEqual(page.classes('front'), []);
   });
 
+  await t.test('on screen but behind the History panel or the process view: marked and spoken for until the view closes', () => {
+    for (const view of ['historyPanel', 'processView']) {
+      const page = bootPage();
+      page.ctx[view] = {};
+      page.notify('front', ASKS, JUST_IDLE);
+      assert.deepEqual(page.classes('front'), ['needs-attention'], view);
+      assert.deepEqual(page.said.map(([what]) => what), ['announceAttention']);
+      page.focus();
+      assert.deepEqual(page.classes('front'), ['needs-attention']);
+      page.ctx[view] = null;
+      page.ctx.sessionOnScreenSeen();   // what closing the view runs
+      assert.deepEqual(page.classes('front'), []);
+    }
+  });
+
   await t.test('on screen and finished while the user is away: marked until he comes back, and the reply is still read', () => {
     const page = bootPage({ focused: false });
     page.busy('front', true);
@@ -512,11 +533,84 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     assert.deepEqual(renamed.said, [['announceFinished', 'back-2', 'Review Pass']], 'follows a new id');
   });
 
+  await t.test('the real speech module: a muted session stays muted under its new id, its reply stays its own, and the new transcript is read from its own start', async () => {
+    const page = bootPage({ speech: 'real' });
+    await settle();
+    const stored = [];
+    page.window.localStorage.setItem = (key, value) => { stored.push([key, value]); };
+    page.window.speech.toggleMuted('back');
+    page.ctx.rekeySessionMaps('back', 'back-2');
+    assert.equal(page.window.speech.isMuted('back-2'), true);
+    assert.equal(page.window.speech.isMuted('back'), false);
+    assert.deepEqual(stored.at(-1), ['speechMutedSessions', '["back-2"]'], 'also after a restart');
+    page.notify('back-2', ASKS, JUST_IDLE);
+    assert.deepEqual(page.spoken, []);
+
+    const count = stored.length;
+    await page.window.speech.speakReply('front');
+    page.window.tts.isSpeaking = () => true;
+    page.ctx.rekeySessionMaps('front', 'front-2');
+    assert.equal(page.window.speech.isReadingReply('front-2'), true);
+    await page.window.speech.speakReply('front-2');
+    assert.deepEqual(page.asked, [['front', undefined], ['front-2', undefined]], 'the offset was a place in the old transcript');
+    assert.equal(stored.length, count, 'one that is not muted writes nothing');
+  });
+
+  await t.test('the real speech module: a mute set in another window stays, whatever this window changes', async () => {
+    const page = bootPage({ speech: 'real' });
+    await settle();
+    let stored = '[]';
+    page.window.localStorage.getItem = () => stored;
+    page.window.localStorage.setItem = (_key, value) => { stored = value; };
+    const { speech } = page.window;
+    speech.toggleMuted('back');
+    stored = '["back","theirs"]';
+    speech.toggleMuted('front');
+    assert.deepEqual(JSON.parse(stored), ['back', 'theirs', 'front']);
+    stored = '["back","theirs","front","later"]';
+    speech.toggleMuted('back');
+    assert.deepEqual(JSON.parse(stored), ['theirs', 'front', 'later']);
+    stored = '["front","moved"]';
+    page.ctx.rekeySessionMaps('moved', 'moved-2');
+    assert.deepEqual(JSON.parse(stored), ['front', 'moved-2'], 'one that was muted in the window it came from');
+    assert.equal(speech.isMuted('moved-2'), true);
+    stored = '["front","moved-2","back"]';
+    assert.equal(speech.toggleMuted('back'), true, 'the button showed it unmuted here, so the click mutes it');
+    assert.deepEqual(JSON.parse(stored), ['front', 'moved-2', 'back']);
+  });
+
   await t.test('another window takes the session: its marks go, for the answer is given there', () => {
     const page = bootPage({ more: [] });
     page.ctx.openSessions.set('back', {});
     page.notify('back', ASKS, JUST_IDLE);
     page.release('back');
+    assert.deepEqual(page.classes('back'), []);
+    assert.equal(page.needsYou.size, 0);
+  });
+
+  await t.test('another window opens a session this one does not show: the marks left here go, for it is read there', () => {
+    const page = bootPage();
+    const byHand = peek(page.ctx, 'unreadByHand');
+    peek(page.ctx, 'myWindowId = 1');
+    page.ctx.markUnread('back');
+    page.owner('back', null);
+    page.owner('back', 1);
+    assert.deepEqual(page.classes('back'), ['response-ready'], 'no other window has it');
+    page.owner('back', 2);
+    assert.deepEqual(page.classes('back'), []);
+    assert.deepEqual([page.ready.size, byHand.size], [0, 0]);
+
+    // It ended there, which main does not say, and is opened there once more.
+    page.ctx.markUnread('back');
+    page.owner('back', 2);
+    assert.deepEqual(page.classes('back'), []);
+
+    // A question from before this window closed its view of the session.
+    page.owner('back', 1);
+    page.notify('back', ASKS, JUST_IDLE);
+    page.owner('back', null);
+    assert.deepEqual(page.classes('back'), ['needs-attention']);
+    page.owner('back', 2);
     assert.deepEqual(page.classes('back'), []);
     assert.equal(page.needsYou.size, 0);
   });
@@ -547,6 +641,30 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     page.busy('back', false);
     assert.deepEqual(page.said, [['announceFinished', 'back', 'Review Pass']]);
     assert.deepEqual(page.classes('back'), ['response-ready']);
+  });
+
+  await t.test('a mark set by hand is known as one until it is read, or the session works or asks', () => {
+    const page = bootPage();
+    const byHand = peek(page.ctx, 'unreadByHand');
+    const mark = () => { page.ctx.markUnread('back'); assert.deepEqual([...byHand], ['back']); };
+    mark();
+    page.ctx.clearUnread('back');
+    assert.equal(byHand.size, 0, 'read');
+    mark();
+    page.busy('back', true);
+    assert.equal(byHand.size, 0, 'works again');
+    page.busy('back', false);
+    assert.equal(byHand.size, 0, 'finished: the mark is that of the turn');
+    page.ctx.markUnread('back');
+    assert.equal(byHand.size, 0, 'marked already');
+    page.ctx.clearUnread('back');
+    mark();
+    page.notify('back', ASKS, JUST_IDLE);
+    assert.equal(byHand.size, 0, 'asks');
+    page.ctx.clearNotifications('back');
+    mark();
+    page.ctx.rekeySessionMaps('back', 'back2');
+    assert.deepEqual([...byHand], ['back2'], 'follows a new id');
   });
 
   await t.test('on screen and marked unread by hand: a finish leaves that mark, seen or not', () => {

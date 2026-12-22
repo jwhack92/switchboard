@@ -36,6 +36,10 @@
 // via leaveTaskLogView() (terminal-manager.js:788). Both halves are required:
 // while leaveTaskLogView was uncalled, one click did both things.
 
+// How much of a log is remembered here to tell whether the terminal already
+// shows it. Main keeps 256 KB of a task's output (task-manager.js), so more
+// than that never compares equal.
+const TASK_OUTPUT_KEPT = 256 * 1024;
 const taskLogViews = new Map();
 let activeTaskView = null;
 let openTaskPopover = null;
@@ -138,11 +142,23 @@ function updateProjectTaskButtons(projectPath) {
 function closeTaskPopover() {
   openTaskPopover?.element.remove();
   openTaskPopover = null;
+  document.removeEventListener('keydown', onTaskPopoverKey, true);
+}
+
+/** Escape closes the menu, unless it was pressed in a terminal or a dialog. */
+function onTaskPopoverKey(event) {
+  if (event.key !== 'Escape' || !openTaskPopover) return;
+  const { element, anchor } = openTaskPopover;
+  if (event.target !== document.body && !element.contains(event.target) && !anchor.contains(event.target)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeTaskPopover();
+  anchor.focus();
 }
 
 function taskStateText(run) {
   if (!run) return '';
-  if (run.state === 'running') return 'Running';
+  if (run.state === 'running') return run.stopRequested ? 'Stopping' : 'Running';
   if (run.state === 'failed') return run.exitCode == null ? 'Failed' : `Failed (${run.exitCode})`;
   if (run.state === 'exited') return run.exitCode == null ? 'Finished' : `Exited ${run.exitCode}`;
   if (run.state === 'stopped') return 'Stopped';
@@ -313,6 +329,13 @@ function confirmTaskRun(projectPath, confirmation) {
   });
 }
 
+/** A row is a button to the keyboard too. The real buttons in it answer for themselves. */
+function pressTaskRow(event) {
+  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  event.currentTarget.click();
+}
+
 function renderTaskPopover(project, popover) {
   // The popover scrolls, and every task state change rebuilds it. Keep the
   // offset so starting a task near the bottom does not jump to the top.
@@ -469,6 +492,7 @@ function renderTaskPopover(project, popover) {
     }
     row.appendChild(action);
 
+    row.addEventListener('keydown', pressTaskRow);
     row.addEventListener('click', async () => {
       if (task.supported === false) return;
       if (task.run) {
@@ -504,6 +528,7 @@ function showTaskPopover(project, anchor) {
     projectPath: project.projectPath, element: popover, anchor,
     projectPaths: project.projectPaths || null, projectId: project.id || null,
   };
+  document.addEventListener('keydown', onTaskPopoverKey, true);
   setTimeout(() => document.addEventListener('pointerdown', dismissTaskPopover, { once: true }), 0);
 }
 
@@ -523,8 +548,7 @@ function createTaskLogView(projectPath, label) {
   container.className = 'terminal-container task-log-container';
   terminalsEl.appendChild(container);
   const terminal = new Terminal({
-    fontSize: 12,
-    fontFamily: "'SF Mono', 'Fira Code', 'Cascadia Code', Menlo, monospace",
+    ...terminalFont.options(),
     theme: TERMINAL_THEME,
     cursorBlink: false,
     scrollback: 10000,
@@ -568,12 +592,8 @@ function createTaskLogView(projectPath, label) {
   // task output does not go through that path -- it arrives on onTaskOutput
   // below. So the settled repaint is wired there and after the retained-output
   // replay in showTaskLog; forceRepaint on becoming visible already comes free
-  // via fitTaskLog -> fitAndScroll (terminal-manager.js:271).
-  try {
-    const webglAddon = new WebglAddon.WebglAddon();
-    webglAddon.onContextLoss(() => webglAddon.dispose());
-    terminal.loadAddon(webglAddon);
-  } catch {}
+  // via fitTaskLog -> fitAndScroll (terminal-manager.js:271). The renderer comes
+  // from the pool the session terminals share (webglPool.add below).
 
   terminal.onData(data => window.api.sendTaskInput(projectPath, label, data));
   terminal.onResize(({ cols, rows }) => window.api.resizeTask(projectPath, label, cols, rows));
@@ -581,6 +601,7 @@ function createTaskLogView(projectPath, label) {
     key, projectPath, label, terminal, fitAddon, element: container,
     loading: false, outputMirror: '', queued: [],
   };
+  if (webglPool) webglPool.add(entry);
   taskLogViews.set(key, entry);
   return entry;
 }
@@ -606,9 +627,9 @@ function fitTaskLog(entry) {
 // so calling it per write is the intended usage, not a per-chunk cost.
 //
 // Gated on "is this the log currently on screen", mirroring the session path's
-// `sessionId !== activeSessionId` guard at terminal-manager.js:328: repainting
-// a task log nobody is looking at buys nothing, and showTaskLog schedules one
-// itself when a background log is brought forward.
+// isPaneShown() guard in terminal-manager.js: repainting a task log nobody is
+// looking at buys nothing, and showTaskLog schedules one itself when a
+// background log is brought forward.
 //
 // scheduleSettledRepaint is a top-level declaration in terminal-manager.js
 // (index.html:153, loaded before this file), so it is a plain global here. It
@@ -770,7 +791,11 @@ async function restartProjectTask(projectPath, label, { showLog = true } = {}) {
   }
   const run = await withTaskConfirmation(projectPath, label, opts =>
     window.api.restartTask(projectPath, label, opts));
-  if (!run) return;
+  if (!run) {
+    // Not confirmed: the old run goes on, and so does its log.
+    if (activeTaskView?.projectPath === projectPath && activeTaskView.label === label) await showTaskLog(projectPath, label);
+    return;
+  }
   applyTaskRun(run);
   if (showLog) await showTaskLog(projectPath, label);
 }
@@ -826,6 +851,7 @@ registerTaskListener('onTaskOutput', (projectPath, label, data) => {
   if (entry.loading) entry.queued.push(data);
   else {
     entry.outputMirror += data;
+    if (entry.outputMirror.length > 2 * TASK_OUTPUT_KEPT) entry.outputMirror = entry.outputMirror.slice(-TASK_OUTPUT_KEPT);
     // The write callback is where db188d1 hangs the settled repaint for
     // sessions; task output never reaches that path, so it is hung here.
     entry.terminal.write(data, () => repaintTaskLogWhenSettled(entry));
@@ -875,5 +901,5 @@ document.getElementById('terminal-restart-task-btn')?.addEventListener('click', 
 window.addEventListener('resize', () => {
   if (!activeTaskView) return;
   const entry = taskLogViews.get(taskViewKey(activeTaskView.projectPath, activeTaskView.label));
-  if (entry) fitTaskLog(entry);
+  if (entry) fitWhenSettled(entry, fitTaskLog);
 });

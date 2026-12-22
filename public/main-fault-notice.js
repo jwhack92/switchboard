@@ -35,6 +35,11 @@
       line: () => 'It crashed or was ended from outside (Task Manager, or Windows shutting down).',
       buttons: ['Open log folder', 'Dismiss'],
     },
+    schedule: {
+      heading: 'A scheduled task failed',
+      line: (firstLine) => firstLine,
+      buttons: ['Dismiss'],
+    },
     pty: {
       heading: 'A terminal reported an error',
       line: (firstLine, title) => (firstLine ? `${title}: ${firstLine}` : title),

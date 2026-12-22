@@ -70,6 +70,7 @@ async function launchScheduleCreator(project) {
   // exists — which the CLI rejects with "Session ID … is already in use".
   options.hasTranscript = true;
   options.appendSystemPrompt = result.systemPrompt;
+  pendingSessions.get(result.sessionId).launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
   const openResult = await window.api.openTerminal(result.sessionId, project.projectPath, false, options);
   if (!openResult.ok) {
     entry.terminal.write(`\r\nError: ${openResult.error}\r\n`);
@@ -217,6 +218,11 @@ function readSessionConfig(form, dialog) {
   }
 }
 
+/** Is a dialog up? Then the keyboard is its own, wherever the focus is. */
+function isDialogOpen() {
+  return document.querySelector(QUICK_SWITCH_DIALOGS) !== null; // quick-switcher.js
+}
+
 async function showNewSessionDialog(project) {
   const effective = await window.api.getEffectiveSettings(project.projectPath);
 
@@ -260,14 +266,16 @@ async function showNewSessionDialog(project) {
 
   dialog.querySelector('.new-session-cancel-btn').onclick = close;
   dialog.querySelector('.new-session-start-btn').onclick = start;
+  dialog.querySelector('.new-session-start-btn').focus();
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
   // Keyboard support
   function onKey(e) {
     if (e.key === 'Escape') close();
     // textarea is new here: Additional System Prompt is multi-line, and Enter
-    // inside it must insert a newline rather than launch the session.
-    if (e.key === 'Enter' && !e.target.matches('input, textarea')) start();
+    // inside it must insert a newline rather than launch the session. On a
+    // button the browser presses that button: Cancel cancels.
+    if (e.key === 'Enter' && !e.target.matches('input, textarea, select, button')) start();
   }
   document.addEventListener('keydown', onKey);
 }
@@ -324,11 +332,12 @@ async function showResumeSessionDialog(session) {
 
   dialog.querySelector('.new-session-cancel-btn').onclick = close;
   dialog.querySelector('.new-session-start-btn').onclick = resume;
+  dialog.querySelector('.new-session-start-btn').focus();
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
   function onKey(e) {
     if (e.key === 'Escape') close();
-    if (e.key === 'Enter' && !e.target.matches('input, textarea')) resume();
+    if (e.key === 'Enter' && !e.target.matches('input, textarea, select, button')) resume();
   }
   document.addEventListener('keydown', onKey);
 }
@@ -470,7 +479,7 @@ function showAddProjectDialog() {
 
   function onKey(e) {
     if (e.key === 'Escape') dismiss();
-    if (e.key === 'Enter') addProject();
+    if (e.key === 'Enter' && !e.target.matches('button')) addProject(); // a focused button is pressed by the browser
   }
   document.addEventListener('keydown', onKey);
 }

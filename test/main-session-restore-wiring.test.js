@@ -7,6 +7,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const { cut, load, peek } = require('../test-support/source-cut');
@@ -34,7 +36,7 @@ const run = (name, globals, modules) => {
 };
 
 const BOUNDS = { x: 5, y: 6, width: 1100, height: 800 };
-const quiet = { info() {}, warn() {}, error() {} };
+const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 
 /**
  * record: the settings row the last run left. mode: the restoreOnStartup
@@ -336,6 +338,32 @@ test('a re-key changes the saved id, also for a session no window shows', () => 
   h.advance(SNAPSHOT_DEBOUNCE_MS);
   assert.equal(h.writes.length, before + 1);
   assert.deepEqual(h.saved().unowned.map((e) => e.sessionId), ['hidden-new']);
+});
+
+test('a session gets a new id while the page of its window is down: it is still the one on screen, for the new page and in the record', (t) => {
+  const h = boot();
+  const win = h.window();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'restore-rekey-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const real = require('../session-transitions');
+  run('transitions', {
+    ...h.shared, PROJECTS_DIR: root,
+    sessionTransitions: { init: real.init },
+    sessionWaiting: { rekeyed() {} }, readCtxJson: () => ({ value: null }), CTX_ID_RE: /^$/,
+    claudeCtxDir: () => root,
+    rekeyMcpServer() {}, copySessionAssignment() {}, rekeyPlanLinks() {}, dbModule: {},
+  });
+  h.session('old', win, { knownJsonlFiles: new Set(['old.jsonl']) });
+  h.controller.noteActive(win.id, 'old'); // the page says so, and then crashes: it hears of no new id
+  const folder = path.join(root, '-work-old');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'new.jsonl'), JSON.stringify({ type: 'user', sessionId: 'new', forkedFrom: { sessionId: 'old' }, message: { role: 'user', content: 'x' } }) + '\n');
+  real.detectSessionTransitions('-work-old');
+  assert.equal(h.registry.ownerId('new'), win.id, 'the id has changed');
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.savedIds(), [['new']]);
+  assert.equal(h.controller.activeIn(win.id), 'new');
+  assert.equal(h.saved().windows[0].activeSessionId, 'new');
 });
 
 test('a session that ends leaves the record, also one no window shows', () => {

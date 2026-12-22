@@ -13,6 +13,7 @@ const assert = require('node:assert');
 const path = require('path');
 const { cut, load } = require('../test-support/source-cut');
 const { createSessionHandover } = require('../session-handover');
+const { createFileWatchers } = require('../file-watch');
 
 // The one thing session-move.js asks Electron for: the cursor and the screens.
 const cursor = { x: 500, y: 300 };
@@ -293,6 +294,26 @@ test('dropped back on its own window: nothing to do', (t) => {
 
 // --- The window a drag comes from goes away ---
 
+test('the session gets a new id while the page takes the snapshot: it is moved all the same', async () => {
+  const h = harness();
+  const live = h.sessions.s1;
+  delete h.sessions.s1;
+  h.sessions.s2 = Object.assign(live, { realSessionId: 's2', priorIds: ['s1'] });
+  h.owners.set('s2', 10);
+  let move = null;
+  load(cut('main.js', 'function resolveLiveSession(sessionId) {', 'registry.init({ log });')
+    + cut('main.js', '// Move without dragging:', '// The drag gesture. HTML5'), { file: 'main.js', globals: {
+    activeSessions: new Map(Object.entries(h.sessions)), sessionMove,
+    registry: { windowIdOf: () => 10 },
+    ipcMain: { handle: (_channel, fn) => { move = fn; } },
+  } });
+  const answer = await move({}, { sessionId: 's1', targetWindowId: 20, snapshot: SNAPSHOT });
+  assert.strictEqual(answer.ok, true, answer.error);
+  assert.strictEqual(h.owners.get('s2'), 20);
+  assert.deepStrictEqual(h.calls.filter((c) => c[2] === 'release-session'), [['sendTo', 10, 'release-session', 's2']]);
+  assert.deepStrictEqual(h.handover.attach(live)[0], ['BUFc'], 'with its snapshot');
+});
+
 /** A drag from window 10, with the poll timer in the test's hands. */
 function dragging(t) {
   t.mock.timers.enable({ apis: ['setInterval'] });
@@ -329,16 +350,22 @@ test('main.js acts when the page of a window crashes or is replaced, not when a 
   const heard = {};
   const from = [];
   const shown = { rendererAttached: true };
+  const closed = [];
+  const watchers = createFileWatchers({ send() {}, watch: (file) => ({ on() {}, close: () => closed.push(file) }) });
+  watchers.watch(__filename, 7); // a file the page shows
   load(cut('main.js', '// The page this window had is gone', "// Override window.open so xterm"), { file: 'main.js', globals: {
     win: { id: 7, webContents: { on: (name, fn) => { heard[name] = fn; } } },
     sessionMove: { cancelFrom: (id) => from.push(id) },
     sessionHandover: createSessionHandover(),
     registry: { sessionsOwnedBy: (id) => (id === 7 ? ['s1'] : []) },
     activeSessions: new Map([['s1', shown]]),
+    releaseFileWatchers: (id) => watchers.release(id),
   } });
   // did-start-navigation also comes for a navigation will-navigate then stops.
   assert.deepStrictEqual(Object.keys(heard).sort(), ['did-navigate', 'render-process-gone']);
   for (const fn of Object.values(heard)) fn({});
   assert.deepStrictEqual(from, [7, 7]);
   assert.strictEqual(shown.rendererAttached, false, 'and holds the output of the sessions it showed');
+  // The new page counts its own: the old count would keep the watch until the window closes.
+  assert.deepStrictEqual(closed, [__filename], 'its files are watched no longer');
 });

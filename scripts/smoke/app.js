@@ -35,6 +35,7 @@ class Page {
     this.pending = new Map();
     this.seq = 0;
     this.requests = []; // what the page asked for, once Network.enable was sent
+    this.clicks = 0; // so that a check can say it used none
     this.ws = new WebSocket(target.webSocketDebuggerUrl, { perMessageDeflate: false });
     this.ws.on('message', (raw) => {
       const { id, method, params, result, error } = JSON.parse(raw);
@@ -113,6 +114,7 @@ class Page {
       const isOnTop = await this.eval(`document.querySelector(${JSON.stringify(selector)})?.contains(document.elementFromPoint(${place.x}, ${place.y}))`);
       return isOnTop && place;
     });
+    this.clicks++;
     await mouse('mousePressed', { ...at, button: 'left', clickCount: 1 });
     await mouse('mouseReleased', { ...at, button: 'left', clickCount: 1 });
   }
@@ -130,6 +132,26 @@ class Page {
     await this.enter();
   }
 
+  /** Any text at once, in place of what the clicked field holds. */
+  async fill(selector, text, what) {
+    await this.click(selector, what);
+    await this.key('a', { code: 'KeyA', keyCode: 65, modifiers: 2 });
+    await this.send('Input.insertText', { text });
+  }
+
+  /** Tab until the element has the keyboard. False when a terminal got it on the way: it keeps the Tab key. */
+  async tabTo(selector, what = selector) {
+    for (let i = 0; i < 200; i++) {
+      const at = await this.eval(`(() => {
+        const el = document.activeElement;
+        return el.matches(${JSON.stringify(selector)}) ? 'there' : el.matches('.xterm-helper-textarea') ? 'terminal' : '';
+      })()`);
+      if (at) return at === 'there';
+      await this.key('Tab', { keyCode: 9 });
+    }
+    throw new Error(`the Tab key does not reach ${what}`);
+  }
+
   enter() { return this.key('Enter', { keyCode: 13, text: '\r' }); }
   escape() { return this.key('Escape', { keyCode: 27 }); }
 
@@ -140,8 +162,12 @@ class Page {
 }
 
 /** One start of the app. errors: what its windows reported since they were last taken. */
+// What stands after --electron on the command line of run.js, for the apps of both sets.
+const at = process.argv.indexOf('--electron');
+const SWITCHES = at > 0 ? process.argv.slice(at + 1) : [];
+
 class App {
-  constructor({ env, userData, logFile }) {
+  constructor({ env, userData, logFile, switches = SWITCHES }) {
     this.pages = [];
     this.errors = [];
     this.exit = null; // { code, signal } once the process has ended
@@ -152,6 +178,7 @@ class App {
       '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
       // A covered window must keep drawing, or its screenshot never comes.
       '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+      ...switches,
     ];
     // Neither root nor the runners of GitHub can use Chromium's sandbox on Linux.
     if (process.platform === 'linux') args.push('--no-sandbox');
@@ -195,6 +222,16 @@ class App {
       this.pages.push(await new Page(target, (text) => this.errors.push(text)).open());
     }
     return this.pages;
+  }
+
+  /** Ends the page of a window as a crash does, and connects to the one the app puts in its place. */
+  async crash(page) {
+    const target = (await this.targets()).find((t) => t.id === page.targetId);
+    page.send('Page.crash').catch(() => {}); // a page that is gone does not answer
+    page.ws.terminate();
+    const next = await new Page(target, (text) => this.errors.push(text)).open();
+    this.pages[this.pages.indexOf(page)] = next;
+    return next;
   }
 
   /** Closes a window as its close button does. The list says when it is gone: its connection can stay open. */

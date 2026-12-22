@@ -167,6 +167,13 @@ class WarmSummarizer {
       return { ok: false, error: 'spawn-failed', detail: String(err && err.message || err) };
     }
 
+    // Not started: there is no process to take custody of, and an 'error' event
+    // nobody hears would end the app.
+    if (child.pid === undefined) {
+      child.once('error', (err) => log.error('[speech] warm summarizer could not start:', err.message));
+      return { ok: false, error: 'spawn-failed' };
+    }
+
     // Custody before anything else, as runScheduleCommand does. A long-lived
     // child that is not in the registry cannot be reaped or halted, which would
     // make the kill switch cosmetic for this feature.

@@ -1,0 +1,79 @@
+// public/schedules.js: Save in the dialog, and what is said about a run that
+// did not start.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { cut, load } = require('../test-support/source-cut');
+
+const FILE = 'public/schedules.js';
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('Save pressed again while the first one is under way creates one schedule', async () => {
+  const created = [];
+  const errors = [];
+  let answer;
+  const field = { value: 'x', checked: true };
+  const context = load(cut(FILE, '  let saving = false;', "  dialog.querySelector('.new-session-cancel-btn').onclick = close;"), {
+    file: FILE,
+    globals: {
+      configRequest: null, configReady: true, configs: {}, editing: false, isProject: false, projectId: null, cwd: '/p', schedule: null,
+      dialog: { isConnected: true, querySelector: () => field },
+      keepConfiguration() {}, currentTiming: () => ({ every: 'day' }), showError: (text) => errors.push(text),
+      close() {}, refreshSchedules: async () => {},
+      window: { api: { createSchedule: (spec) => { created.push(spec); return new Promise(resolve => { answer = resolve; }); } } },
+    },
+  });
+  context.save();
+  context.save();
+  await settle();
+  context.save();
+  await settle();
+  assert.equal(created.length, 1);
+  answer({ error: 'Give the task a name' });
+  await settle();
+  assert.deepEqual(errors, ['Give the task a name']);
+  context.save();
+  await settle();
+  assert.equal(created.length, 2, 'after a refusal it can be saved again');
+});
+
+/** The launch half of the file. `launched` is what launchNewSession does. */
+function page(launched) {
+  const h = { said: [], reported: [], due: null };
+  const context = load(cut(FILE, '// --- Launching ---', 'async function toggleScheduleEnabled(schedule) {') + cut(FILE, '// --- Wiring ---'), {
+    file: FILE,
+    globals: {
+      SessionConfig: { resolveOptions: () => ({}) }, launchNewSession: async () => launched(), alert: (text) => h.said.push(text), console: { error() {} },
+      window: { api: {
+        getEffectiveSettings: async () => ({}), resolveScheduleLaunch: async () => LAUNCH,
+        onScheduleDue: (fn) => { h.due = fn; }, reportScheduleNotStarted: (...args) => h.reported.push(args),
+      } },
+    },
+  });
+  h.runNow = () => context.runScheduleNow(LAUNCH.schedule);
+  return h;
+}
+const LAUNCH = { schedule: { id: 's', name: 'Digest', prompt: 'p' }, target: { projectPath: '/p' }, runtime: 'claude' };
+
+test('a due run whose terminal did not open is reported, without a box over the page', async () => {
+  for (const [launched, why] of [[() => null, /terminal could not be opened/], [() => { throw new Error('no reply'); }, /no reply/]]) {
+    const h = page(launched);
+    h.due(LAUNCH);
+    await settle();
+    assert.equal(h.reported.length, 1);
+    assert.equal(h.reported[0][0], 'Digest');
+    assert.match(h.reported[0][1], why);
+    assert.deepEqual(h.said, []);
+  }
+  const fine = page(() => 'session-id');
+  fine.due(LAUNCH);
+  await settle();
+  assert.deepEqual(fine.reported, []);
+});
+
+test('Run now says so when the terminal did not open', async () => {
+  const h = page(() => null);
+  await h.runNow();
+  assert.equal(h.said.length, 1);
+  assert.match(h.said[0], /Digest.*terminal could not be opened/);
+});

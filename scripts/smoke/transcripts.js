@@ -72,4 +72,28 @@ function writeTranscripts(home, projects, nowMs) {
     JSON.stringify({ agentType: AGENT.type, description: AGENT.description, toolUseId: AGENT.toolUseId }));
 }
 
-module.exports = { SESSIONS, AGENT, LONG_BYTES, makeTranscript, writeTranscripts };
+// The second set (more.js).
+const MORE_SESSIONS = {
+  main: { id: '44444444-4444-4444-8444-444444444444', project: 'harbor', title: 'Watch the gate' },
+  ends: { id: '55555555-5555-4555-8555-555555555555', project: 'harbor', title: 'Close the harbor' },
+  words: { id: '66666666-6666-4666-8666-666666666666', project: 'lighthouse', title: 'Write the long lamp log' },
+  special: { id: '77777777-7777-4777-8777-777777777777', project: 'special', title: 'Weigh the parts' },
+  spaced: { id: '88888888-8888-4888-8888-888888888888', project: 'spaced', title: 'Count the spaces' },
+  dashed: { id: '99999999-9999-4999-8999-999999999999', project: 'dashed', title: 'Count the dashes' },
+  gone: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', project: 'gone', title: 'Look for the old pier' },
+};
+const RARE_WORD = 'zephyrine'; // once, in the text of one session
+
+function writeMoreTranscripts(home, projects, nowMs) {
+  for (const session of Object.values(MORE_SESSIONS)) {
+    const cwd = projects[session.project];
+    const dir = path.join(home, '.claude', 'projects', encodeProjectPath(cwd));
+    fs.mkdirSync(dir, { recursive: true });
+    const text = makeTranscript({
+      sessionId: session.id, cwd, title: session.title, startMs: nowMs - 6 * 3600 * 1000, minBytes: session === MORE_SESSIONS.words ? 1024 * 1024 : 0,
+    });
+    fs.writeFileSync(path.join(dir, session.id + '.jsonl'), session === MORE_SESSIONS.words ? text.replace('Answer 1.', `Answer 1, ${RARE_WORD}.`) : text);
+  }
+}
+
+module.exports = { MORE_SESSIONS, RARE_WORD, writeMoreTranscripts, SESSIONS, AGENT, LONG_BYTES, makeTranscript, writeTranscripts };

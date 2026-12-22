@@ -113,7 +113,7 @@ let activeTab = 'sessions';
 let cachedPlans = [];
 let visibleSessionCount = 10;
 let sessionMaxAgeDays = 3;
-const pendingSessions = new Map(); // sessionId → { session, projectPath, folder }
+const pendingSessions = new Map(); // sessionId → { session, projectPath, folder, launch }; launch: relaunch-options.js
 
 // --- Multi-window state ---
 // myWindowId is this renderer's BrowserWindow id. sessionOwners mirrors main's
@@ -164,12 +164,16 @@ let searchMatchProjectPaths = null; // Set<string> of project paths matched by n
 //
 const attentionSessions = new Set(); // sessions needing user action (OSC 9)
 const responseReadySessions = new Set(); // Claude finished, user hasn't looked (terminal state)
+const unreadByHand = new Set(); // the ones in it that the user marked: they stay when the session ends
 const sessionBusyState = new Map(); // sessionId → boolean (currently active)
 const finishedAway = new Set(); // on screen when it finished, but nobody was looking
 
 /** Is this session's terminal to be seen in this window? activeSessionId stays
  *  set while Stats, a project page or another viewer covers it. */
 function isTerminalShown(sessionId) {
+  // The History panel and the process view lie over the whole window.
+  if (typeof historyPanel !== 'undefined' && historyPanel) return false;
+  if (typeof processView !== 'undefined' && processView) return false;
   const element = sessionId === activeSessionId && openSessions.get(sessionId)?.element;
   return !!element && element.getClientRects().length > 0;
 }
@@ -253,6 +257,7 @@ function setActivity(sessionId, active) {
   // started working again would sit showing "response ready" the whole time.
   if (active && responseReadySessions.has(sessionId)) {
     responseReadySessions.delete(sessionId);
+    unreadByHand.delete(sessionId);
     const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
     if (item) item.classList.remove('response-ready');
   }
@@ -320,6 +325,7 @@ function setActivity(sessionId, active) {
 function markAttention(sessionId) {
   attentionSessions.add(sessionId);
   responseReadySessions.delete(sessionId);
+  unreadByHand.delete(sessionId);
   finishedAway.delete(sessionId);
   dropFinishedAlert(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
@@ -339,6 +345,7 @@ function clearAttention(sessionId) {
 
 function clearUnread(sessionId) {
   responseReadySessions.delete(sessionId);
+  unreadByHand.delete(sessionId);
   finishedAway.delete(sessionId);
   dropFinishedAlert(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
@@ -355,6 +362,7 @@ function clearUnread(sessionId) {
 function markUnread(sessionId) {
   if (responseReadySessions.has(sessionId)) return;
   responseReadySessions.add(sessionId);
+  unreadByHand.add(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
   if (item) item.classList.add('response-ready');
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
@@ -384,20 +392,23 @@ window.api.onTerminalData((sessionId, data, mark) => {
     if (mark) entry.outputMark = mark; // how far a snapshot reaches (session-snapshot.js)
     let buf = terminalWriteBuffers.get(sessionId);
     if (!buf) {
-      buf = { chunks: [], syncDepth: 0, syncCarry: '', rafId: 0, timerId: 0 };
+      buf = { chunks: [], size: 0, syncDepth: 0, syncCarry: '', rafId: 0, timerId: 0, hiddenTimerId: 0, hiddenDue: 0 };
       terminalWriteBuffers.set(sessionId, buf);
     }
     buf.chunks.push(data);
+    buf.size += data.length;
     recordRaw(sessionId, data);
 
     // Track sync start/end nesting — see applySyncMarkers in terminal-manager.js
     // for why this is not an `includes` check.
     applySyncMarkers(buf, data);
 
-    if (buf.syncDepth > 0) {
+    if (buf.size >= MAX_PENDING_OUTPUT) {
+      flushTerminalBuffer(sessionId);
+    } else if (buf.syncDepth > 0) {
       // Inside a synchronized update — keep buffering.
       // Set a safety timeout so we never hold data forever.
-      cancelAnimationFrame(buf.rafId);
+      cancelScheduledFlush(buf);
       if (!buf.timerId) {
         buf.timerId = setTimeout(() => flushTerminalBuffer(sessionId), SYNC_BUFFER_TIMEOUT);
       }
@@ -426,13 +437,16 @@ function rekeySessionMaps(oldId, newId) {
   if (buf) {
     terminalWriteBuffers.delete(oldId);
     terminalWriteBuffers.set(newId, buf);
+    // Its scheduled flush looks for the old id.
+    flushTerminalBuffer(newId);
   }
   try { window.TermDiag && window.TermDiag.rekeySession(oldId, newId); } catch {}
+  if (window.speech) window.speech.rekey(oldId, newId);
   if (sessionOwners.has(oldId)) {
     sessionOwners.set(newId, sessionOwners.get(oldId));
     sessionOwners.delete(oldId);
   }
-  for (const set of [attentionSessions, responseReadySessions, finishedAway]) {
+  for (const set of [attentionSessions, responseReadySessions, finishedAway, unreadByHand]) {
     if (set.has(oldId)) { set.delete(oldId); set.add(newId); }
   }
   if (dropFinishedAlert(oldId)) announceFinishedSoon(newId);
@@ -460,11 +474,16 @@ window.api.onSessionDetected((tempId, realId) => {
   openSessions.set(realId, entry);
   rekeySessionMaps(tempId, realId);
 
-  terminalHeaderId.textContent = realId;
-  terminalHeaderName.textContent = 'New session';
+  // The header and the highlight belong to the session on screen, not to one
+  // that got its id in the background.
+  if (activeSessionId === realId) {
+    terminalHeaderId.textContent = realId;
+    terminalHeaderName.textContent = 'New session';
+  }
 
   // Refresh sidebar to show the new session, then select it
   loadProjects().then(() => {
+    if (activeSessionId !== realId) return;
     const item = document.querySelector(`[data-session-id="${realId}"]`);
     if (item) {
       document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
@@ -505,7 +524,8 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   sessionMap.delete(oldId);
   sessionMap.set(newId, entry.session);
 
-  terminalHeaderId.textContent = newId;
+  // As in onSessionDetected: the header shows the active session's id.
+  if (activeSessionId === newId) terminalHeaderId.textContent = newId;
 
   // What follows a re-key lives in three places, on purpose.
   //   main (session-transitions.js rekey): everything that is a database row or
@@ -540,6 +560,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   }
 
   loadProjects().then(() => {
+    if (activeSessionId !== newId) return;
     const item = document.querySelector(`[data-session-id="${newId}"]`);
     if (item) {
       document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
@@ -565,6 +586,9 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped) => {
   if (session?.type !== 'terminal' && !intentional) {
     if (entry) {
       try {
+        // The last output waits for the next frame, and what the banner is there
+        // to keep readable is in it: it goes first.
+        flushTerminalBuffer(sessionId);
         const reason = signal ? `signal ${signal}` : `code ${exitCode}`;
         entry.exitBanner = `\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
         entry.terminal.write(entry.exitBanner);
@@ -778,6 +802,8 @@ window.api.onReleaseSession((sessionId) => {
   if (!openSessions.has(sessionId)) return;
   try { window.TermDiag && window.TermDiag.focusMark('release'); } catch {}
   const wasActive = activeSessionId === sessionId;
+  // Its open diff goes along (mcp-bridge.js setMcpWindow). Closed here without an answer.
+  if (typeof closeAllDiffs === 'function') closeAllDiffs(sessionId);
   releaseSessionView(sessionId);
   sessionOwners.delete(sessionId);
   if (wasActive) {
@@ -795,6 +821,8 @@ window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
   const wasElsewhere = isOwnedElsewhere(sessionId);
   if (windowId == null) sessionOwners.delete(sessionId);
   else sessionOwners.set(sessionId, windowId);
+  // Opened there, so read and answered there: nothing would take the marks away here.
+  if (isOwnedElsewhere(sessionId)) clearNotifications(sessionId);
   // The row's "open in another window" mark. A window that closes changes many at once.
   if (isOwnedElsewhere(sessionId) !== wasElsewhere) {
     clearTimeout(ownersDrawTimer);
@@ -931,20 +959,26 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
     ? cachedAllProjects
     : (showArchived ? cachedAllProjects : cachedProjects);
 
+  let searchNote = '';
   if (searchMatchIds !== null) {
+    // A filter button narrows the list further on, so it must get every hit.
+    const filtered = showStarredOnly || showRunningOnly || showTodayOnly;
+    const { ids, note } = window.SearchHits.pick(projects, searchMatchIds,
+      { limit: filtered ? Infinity : window.SearchHits.LIST_LIMIT, isRunning: isSessionRunning });
+    searchNote = note;
     projects = projects.map(p => {
-      const hasMatchingSessions = p.sessions.some(s => searchMatchIds.has(s.sessionId));
+      const hasMatchingSessions = p.sessions.some(s => ids.has(s.sessionId));
       const projectMatched = searchMatchProjectPaths && searchMatchProjectPaths.has(p.projectPath);
       if (!hasMatchingSessions && !projectMatched) return null;
       return {
         ...p,
-        sessions: hasMatchingSessions ? p.sessions.filter(s => searchMatchIds.has(s.sessionId)) : [],
+        sessions: hasMatchingSessions ? p.sessions.filter(s => ids.has(s.sessionId)) : [],
         _projectMatchedOnly: projectMatched && !hasMatchingSessions,
       };
     }).filter(Boolean);
   }
 
-  renderProjects(projects, resort);
+  renderProjects(projects, resort, searchNote);
   if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
 }
 
@@ -997,6 +1031,7 @@ addProjectBtn.addEventListener('click', () => {
 
 // --- Search (debounced, per-tab FTS) ---
 let searchDebounceTimer = null;
+let searchRun = 0; // goes up when the box changes or is emptied: an answer to an earlier run is not applied
 const searchClear = document.getElementById('search-clear');
 const searchTitlesToggle = document.getElementById('search-titles-toggle');
 let searchTitlesOnly = false;
@@ -1022,6 +1057,7 @@ searchTitlesToggle.addEventListener('click', async () => {
 });
 
 function clearSearch() {
+  searchRun++;
   searchInput.value = '';
   searchBar.classList.remove('has-query');
   if (searchDebounceTimer) { clearTimeout(searchDebounceTimer); searchDebounceTimer = null; }
@@ -1047,6 +1083,7 @@ searchInput.addEventListener('input', () => {
   // Toggle clear button visibility
   searchBar.classList.toggle('has-query', searchInput.value.length > 0);
 
+  const run = ++searchRun;
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(async () => {
     searchDebounceTimer = null;
@@ -1060,6 +1097,7 @@ searchInput.addEventListener('input', () => {
     try {
       if (activeTab === 'sessions' || activeTab === 'projects') {
         const results = await window.api.search('session', query, searchTitlesOnly);
+        if (run !== searchRun) return;
         searchMatchIds = new Set(results.map(r => r.id));
         // When title-only, also match project names
         searchMatchProjectPaths = null;
@@ -1076,14 +1114,17 @@ searchInput.addEventListener('input', () => {
         refreshSidebar({ resort: true });
       } else if (activeTab === 'plans') {
         const results = await window.api.search('plan', query, searchTitlesOnly);
+        if (run !== searchRun) return;
         const matchIds = new Set(results.map(r => r.id));
         renderPlans(cachedPlans.filter(p => matchIds.has(p.filename)));
       } else if (activeTab === 'memory') {
         const results = await window.api.search('memory', query, searchTitlesOnly);
+        if (run !== searchRun) return;
         const matchIds = new Set(results.map(r => r.id));
         renderMemories(matchIds);
       }
     } catch {
+      if (run !== searchRun) return;
       if (activeTab === 'sessions' || activeTab === 'projects') {
         searchMatchIds = null;
         searchMatchProjectPaths = null;
@@ -1131,6 +1172,7 @@ function dismissSession(sessionId) {
   }
   attentionSessions.delete(sessionId);
   responseReadySessions.delete(sessionId);
+  unreadByHand.delete(sessionId);
   refreshSidebar();
 }
 
@@ -1139,7 +1181,9 @@ async function confirmAndStopSession(sessionId) {
   // (the session-forked listener), so the stop goes to the id it has then.
   const held = typeof openSessions !== 'undefined' ? openSessions.get(sessionId) : undefined;
   const currentId = () => (held && held.session && held.session.sessionId) || sessionId;
-  if (!await confirmDialog('Stop this session?', { confirm: 'Stop', danger: true })) return;
+  // Named, for the row under the pointer may have moved just before the click.
+  const name = stopQuestionName(sessionMap.get(sessionId) || held?.session, sessionId);
+  if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
   if (!await stopSessionPlain(currentId())) {
     // Not stopped: the terminal stays on screen and in the running set.
     refreshSidebar();
@@ -1153,6 +1197,13 @@ async function confirmAndStopSession(sessionId) {
     placeholder.style.display = '';
   }
   refreshSidebar();
+}
+
+/** What the question before a stop calls a session. Without a name it is titled with its whole first prompt. */
+function stopQuestionName(session, sessionId) {
+  const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
+  if (!name) return 'session ' + sessionId.slice(0, 8);
+  return name.length > 80 ? `"${name.slice(0, 80).trim()}\u2026"` : `"${name}"`;
 }
 
 // The two functions below are the only code under public/ that makes the stop
@@ -1257,15 +1308,17 @@ function updateGridCardDots() {
 }
 
 function updateRunningIndicators() {
+  // One that is just starting or has got a new id is not in the set yet (session-marks.js).
+  const isAlive = (id) => activePtyIds.has(id) || openSessions.get(id)?.closed === false;
+  dropEndedMarks({ attention: attentionSessions, busy: sessionBusyState, away: finishedAway, ready: responseReadySessions, byHand: unreadByHand }, isAlive);
   document.querySelectorAll('.session-item').forEach(item => {
     const id = item.dataset.sessionId;
     const running = activePtyIds.has(id);
     item.classList.toggle('has-running-pty', running);
     if (!running) {
-      item.classList.remove('needs-attention', 'response-ready', 'cli-busy');
-      attentionSessions.delete(id);
-      responseReadySessions.delete(id);
-      sessionBusyState.delete(id);
+      item.classList.toggle('needs-attention', attentionSessions.has(id));
+      item.classList.toggle('response-ready', responseReadySessions.has(id));
+      item.classList.toggle('cli-busy', sessionBusyState.get(id) === true);
     }
     const dot = item.querySelector('.session-status-dot');
     if (dot) dot.classList.toggle('running', running);
@@ -1513,9 +1566,10 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
     session.scheduledAt = new Date().toISOString();
   }
 
-  // Track as pending (no .jsonl yet)
+  // Track as pending (no .jsonl yet), with all it takes to start it again
   const folder = encodeProjectPath(projectPath);
-  pendingSessions.set(sessionId, { session, projectPath, folder });
+  const launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
+  pendingSessions.set(sessionId, { session, projectPath, folder, launch });
 
   // Inject into cached project data so it appears in sidebar immediately
   sessionMap.set(sessionId, session);
@@ -1548,8 +1602,12 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
     entry.closed = true;
+    const pending = pendingSessions.get(sessionId);
+    if (pending) pending.exited = true;
+    refreshSidebar(); // the row was drawn as a running one
     return null;
   }
+  RelaunchOptions.started(launch);
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
 
   // A scheduled launch runs in the background: it shows up in the lists like
@@ -1711,7 +1769,8 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   const entry = createTerminalEntry(session);
 
   // Open terminal in main process
-  const resumeOptions = customOptions || await resolveDefaultSessionOptions({ projectPath });
+  const defaults = customOptions || await resolveDefaultSessionOptions({ projectPath });
+  const resumeOptions = await RelaunchOptions.again(pendingSessions.get(sessionId)?.launch, defaults, customOptions);
   const result = await window.api.openTerminal(sessionId, projectPath, false, resumeOptions);
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
@@ -1723,6 +1782,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   // Relaunching a session that had died clears the dead marker on its pending entry
   const pending = pendingSessions.get(sessionId);
   if (pending) pending.exited = false;
+  if (pending?.launch) RelaunchOptions.started(pending.launch);
 
   if (focus) {
     showSession(sessionId);
@@ -1766,14 +1826,20 @@ async function openRestoredSession({ sessionId, projectPath, type, running }) {
   // The recorded directory, not the row's: the row follows a session into a
   // worktree, which may be gone by now.
   const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath });
-  if (refused) throw new Error(refused.error);
+  if (refused) {
+    // It has just ended: its row must not go on saying that it runs.
+    const pending = pendingSessions.get(sessionId);
+    if (pending) pending.exited = true;
+    throw new Error(refused.error);
+  }
 }
 
 /** After a crash of this window's page: attaches to the sessions it showed, which kept running. */
 async function reattachAfterCrash(list) {
   // The remembered id is not opened by itself, as after a reload: if that
-  // session ended while the page was down, it would be started again.
-  activeSessionId = null;
+  // session ended while the page was down, it would be started again. One that is
+  // open by now was moved here meanwhile (adoptSession), and stays on screen.
+  if (!openSessions.has(activeSessionId)) activeSessionId = null;
   await runRestore(list, { openOne: openRestoredSession, showActive: showRestoredSession, wait: async () => {}, gapMs: 0 });
   if (list.sessions.some((s) => pendingSessions.has(s.sessionId))) loadProjects();
   if (!activeSessionId) setActiveSession(null);
@@ -1789,21 +1855,20 @@ function showRestoredSession(sessionId) {
   showSession(sessionId);
 }
 
-// Handle window resize
+// Handle window resize. Each pane's own ResizeObserver sees most of these, and
+// shares the timer with this. This one is for a change that moves no pane: the
+// window going to a monitor with another scale factor.
 window.addEventListener('resize', () => {
   if (gridViewActive) {
-    for (const entry of openSessions.values()) {
-      fitAndScroll(entry);
-    }
-    return;
-  }
-  if (activeSessionId && openSessions.has(activeSessionId)) {
-    const entry = openSessions.get(activeSessionId);
-    safeFit(entry);
+    for (const entry of openSessions.values()) fitWhenSettled(entry);
+  } else if (activeSessionId && openSessions.has(activeSessionId)) {
+    fitWhenSettled(openSessions.get(activeSessionId));
   }
 });
 
 // --- Tab switching ---
+// The Sessions list still has the rows and the order of a search that a tab switch cleared.
+let listWasSearched = false;
 document.querySelectorAll('.sidebar-tab').forEach(tab => {
   tab.addEventListener('click', () => {
     const tabName = tab.dataset.tab;
@@ -1815,8 +1880,10 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     document.querySelectorAll('.sidebar-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
 
     // Clear search on tab switch
+    if (searchMatchIds !== null) listWasSearched = true;
     searchInput.value = '';
     searchBar.classList.remove('has-query');
+    searchRun++;
     searchMatchIds = null;
     searchMatchProjectPaths = null;
 
@@ -1850,7 +1917,9 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         placeholder.style.display = '';
       }
       // Catch up on changes that happened while on another tab
-      if (projectReload.pending()) loadProjects();
+      if (projectReload.pending()) loadProjects({ resort: listWasSearched });
+      else if (listWasSearched) refreshSidebar({ resort: true });
+      listWasSearched = false;
     } else if (tabName === 'projects') {
       // The Projects tab shares the main area with Sessions: the same grid,
       // the same active terminal, wrapped in the project strip and pane.
@@ -1871,11 +1940,9 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     } else if (tabName === 'stats') {
       statsContent.style.display = '';
       // Immediately show stats viewer in main area
+      hideAllViewers();
       placeholder.style.display = 'none';
       terminalArea.style.display = 'none';
-      planViewer.style.display = 'none';
-      memoryViewer.style.display = 'none';
-      settingsViewer.style.display = 'none';
       statsViewer.style.display = 'flex';
       loadStats();
     } else if (tabName === 'memory') {
@@ -1962,7 +2029,7 @@ initGridObservers();
 {
   const gridToggleBtn = document.createElement('button');
   gridToggleBtn.id = 'grid-toggle-btn';
-  gridToggleBtn.title = 'Session overview';
+  gridToggleBtn.title = 'Session overview (Ctrl/Cmd+Shift+G)';
   gridToggleBtn.innerHTML = '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>';
   gridToggleBtn.addEventListener('click', toggleGridView);
   // Insert next to the resort button
@@ -1982,31 +2049,23 @@ initGridObservers();
     if (e._handled) return;
     // Cmd/Ctrl+Shift+P and +J (quick-switcher.js)
     if (handleQuickSwitchKey(e)) return;
-    // Cmd/Ctrl+Shift+G → toggle grid view
-    const mod = isMac ? e.metaKey : e.ctrlKey;
-    if (e.key === 'g' && mod && e.shiftKey && !e.altKey) {
-      e.preventDefault();
-      toggleGridView();
-      return;
-    }
-    // Cmd/Ctrl+Shift+N → new window
-    if (e.key === 'n' && mod && e.shiftKey && !e.altKey) {
-      e.preventDefault();
-      window.api.newWindow();
-      return;
-    }
-    // Cmd/Ctrl+Shift+O → tear the active session off into its own window
-    if (e.key === 'o' && mod && e.shiftKey && !e.altKey) {
-      e.preventDefault();
-      if (activeSessionId && openSessions.has(activeSessionId)) {
-        moveSessionTo(activeSessionId, null);
-      }
-      return;
-    }
+    // History lies over the page, also while the focus is on neither. Its Escape has a listener of its own.
+    if (typeof historyPanel !== 'undefined' && historyPanel) return;
+    // Cmd/Ctrl+Shift+G, N, O (grid-view.js)
+    if (handleWindowShortcut(e)) return;
+    // In a field the arrows move the text cursor, and in the editor the brackets fold code.
+    if (arrowBelongsToTarget(e) || e.target.isContentEditable) return;
     // Session navigation: Cmd+Shift+[/], Cmd+Arrow
     handleSessionNavKey(e);
   });
 }
+
+// Ctrl+wheel over a terminal changes the terminal font size, in every window.
+// Capturing, so that the terminal under the pointer does not scroll as well.
+terminalsEl.addEventListener('wheel', (e) => {
+  if (terminalFont.onWheel(e)) { e.preventDefault(); e.stopPropagation(); }
+}, { capture: true, passive: false });
+window.api.onTerminalFontChanged?.(settings => terminalFont.apply(settings));
 
 // Warm up xterm.js renderer so first terminal open is fast
 setTimeout(() => {
@@ -2045,6 +2104,7 @@ setTimeout(() => {
       currentThemeName = global.terminalTheme;
       TERMINAL_THEME = getTerminalTheme();
     }
+    terminalFont.apply(global);
   }
 })();
 

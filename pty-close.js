@@ -11,13 +11,14 @@
 // 5 s timeout, to force-ending the shell pid alone.
 //
 // closePty gives node-pty that same answer without the fork: the shell pid,
-// after 5 s. Everything else is node-pty's own kill(). The replaced method and
-// the call to it are node-pty's private names; test/pty-close.test.js checks
-// them in the installed node-pty, which package.json pins to exactly 1.1.0.
+// after 5 s, or nothing when the shell has ended by then. Everything else is
+// node-pty's own kill(). The replaced method and the call to it are node-pty's
+// private names; test/pty-close.test.js checks them in the installed node-pty,
+// which package.json pins to exactly 1.1.0.
 //
 // Pure: no Electron, no other module, no side effect on load.
 
-/** How long after the close the shell pid is force-ended, as node-pty's own timeout does. */
+/** How long after the close a shell that still runs is force-ended, as node-pty's own timeout does. */
 const FORCE_END_MS = 5000;
 
 /**
@@ -32,7 +33,8 @@ function closePty(ptyProcess, { setTimer = setTimeout, platform = process.platfo
       && typeof agent._getConsoleProcessList === 'function') {
     agent._getConsoleProcessList = () => new Promise((resolve) => {
       // unref: a quit must not wait for it, as it never waited for the fork's timeout either.
-      const timer = setTimer(() => resolve([agent._innerPid]), FORCE_END_MS);
+      // A shell that has ended is left out: Windows may have given its pid to another program.
+      const timer = setTimer(() => resolve(agent._exitCode === undefined && agent._innerPid > 0 ? [agent._innerPid] : []), FORCE_END_MS);
       if (timer && typeof timer.unref === 'function') timer.unref();
     });
   }

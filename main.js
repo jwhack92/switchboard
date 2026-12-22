@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
-const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
+const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
 const { fetchAndTransformUsage, transformUsageResponse } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
@@ -297,6 +297,10 @@ const cliStatus = createCliStatus({
   idOf: (session) => sessionTransitions.keyOf(session),
   onStatus: createStatusEffects({
     waiting: sessionWaiting,
+    signals: { // made further down
+      noteBusy: (...args) => sessionSignals.noteBusy(...args),
+      noteNeedsYou: (...args) => sessionSignals.noteNeedsYou(...args),
+    },
     send: (id, ...args) => registry.sendToOwner(id, ...args),
     flash: (id) => flashUntilFocused(registry.ownerWindow(id)),
   }),
@@ -452,7 +456,7 @@ function nextWindowBounds() {
     return bounds;
   }
 
-  // No saved slot for this index: cascade off the focused window so a new
+  // No free saved slot for this index: cascade off the focused window so a new
   // window never lands exactly on top of an existing one.
   const anchor = open[Math.max(0, registry.allWindows().findIndex(w => w.isFocused()))];
   if (anchor) return windowPlace.cascade(anchor, screen.getDisplayNearestPoint({ x: anchor.x, y: anchor.y }).workArea, open);
@@ -559,6 +563,8 @@ function createWindow(opts = {}) {
   // a link click that will-navigate above refuses.
   const pageGone = () => {
     sessionMove.cancelFrom(win.id);
+    // The next page counts its viewers from the start, and would never end these watches.
+    releaseFileWatchers(win.id);
     sessionHandover.pageGone(win.id, registry.sessionsOwnedBy(win.id).map(id => activeSessions.get(id)));
   };
   win.webContents.on('render-process-gone', pageGone);
@@ -721,6 +727,7 @@ function buildMenu() {
 const { deriveProjectPath } = require('./derive-project-path');
 const { folderHasProject } = require('./folder-projects');
 const { worktreeTranscripts } = require('./worktree-folder');
+const sessionRelaunch = require('./session-relaunch');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
@@ -1020,6 +1027,7 @@ ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, 
   try {
     const result = await manageProjectEntry(projectPath, relativePath, action, newName, {
       shell,
+      withoutWatches: fileWatchers.without,
       confirmTrash: async (filePath, isDirectory) => {
         const destination = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
         const choice = await dialog.showMessageBox(registry.windowOf(event), {
@@ -1032,6 +1040,11 @@ ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, 
         return choice.response === 1;
       },
     });
+    if (result.newFilePath) {
+      // Unsaved text goes with the file, in every window (public/file-renames.js).
+      for (const guard of [panelPaths, memoryPaths]) guard.moved(result.filePath, result.newFilePath);
+      for (const win of registry.allWindows()) if (win !== registry.windowOf(event)) registry.sendTo(win.id, 'project-entry-renamed', result);
+    }
     return { ok: true, ...result };
   } catch (err) {
     log.error('[file-management]', err);
@@ -1054,6 +1067,8 @@ ipcMain.handle('list-schedules', guarded(() => projects.listSchedules()));
 ipcMain.handle('create-schedule', guarded((spec) => projects.createSchedule(spec || {})));
 ipcMain.handle('update-schedule', guarded((id, patch) => projects.updateSchedule(id, patch || {})));
 ipcMain.handle('delete-schedule', guarded((id) => projects.deleteSchedule(id)));
+// A due run that the page could not start: nobody asked for it, so the corner notice says it.
+ipcMain.on('schedule-not-started', (_event, name, error) => mainFaults.report('schedule', `${name}: ${error}`));
 ipcMain.handle('resolve-schedule-launch', guarded((id) => projects.resolveScheduleLaunch(id)));
 // Takes a DIALOG SPEC (what the user has picked so far), not a saved row.
 ipcMain.handle('get-schedule-context', guarded((spec) => projects.resolveScheduleContext(spec || {})));
@@ -1187,9 +1202,15 @@ ipcMain.handle('open-main-log', () => {
 ipcMain.handle('clear-main-fault', (_event, id) => { mainFaults.clear(id); return { ok: true }; });
 
 // --- IPC: MCP bridge ---
-ipcMain.on('mcp-diff-response', (_event, sessionId, diffId, action, editedContent) => {
-  resolvePendingDiff(sessionId, diffId, action, editedContent);
+/** The id the session has now, when the page that sent this shows it. A page that has let it go answers none of its diffs. */
+function idShownBy(event, sessionId) {
+  const id = sessionTransitions.resolveInputSession(sessionId, Date.now())?.id;
+  return id && registry.isOwner(id, registry.windowIdOf(event)) ? id : null;
+}
+ipcMain.on('mcp-diff-response', (event, sessionId, diffId, action, editedContent) => {
+  resolvePendingDiff(idShownBy(event, sessionId), diffId, action, editedContent);
 });
+ipcMain.on('mcp-diff-draft', (event, sessionId, diffId, text) => keepDiffDraft(idShownBy(event, sessionId), diffId, text));
 
 // --- IPC: terminal file links ---
 // fs.stat only. The reference is a path to check, never a string handed to a
@@ -1367,7 +1388,8 @@ function releaseFileWatchers(windowId) {
 // indexed by an older build, so sessions and worktrees don't silently go missing.
 const projectLists = require('./project-lists').createProjectLists({
   log,
-  indexed: () => isCachePopulated() && isSearchIndexPopulated(),
+  // Without the first part a computer with no session yet would be scanned again and again.
+  indexed: () => sessionCache.hasScanned() || (isCachePopulated() && isSearchIndexPopulated()),
   populate: populateCacheViaWorker,
   reconcile: reconcileCacheFromFilesystem,
   watching: () => !!projectsWatcher?.running(),
@@ -1779,7 +1801,7 @@ ipcMain.handle('search-session-ids', (_event, query, sessionIds) => {
 });
 
 ipcMain.handle('search', (_event, type, query, titleOnly) => {
-  return searchByType(type, query, 50, !!titleOnly);
+  return searchByType(type, query, !!titleOnly);
 });
 
 // --- IPC: settings ---
@@ -1807,7 +1829,12 @@ ipcMain.handle('merge-setting', (_event, key, patch) => {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'patch must be an object' };
   }
-  return { ok: true, value: mergeSetting(key, patch) };
+  const value = mergeSetting(key, patch);
+  if (key === 'global' && ('terminalFontSize' in patch || 'terminalFontFamily' in patch)) {
+    const { terminalFontSize, terminalFontFamily } = value;
+    registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
+  }
+  return { ok: true, value };
 });
 
 // --- IPC: project order ---
@@ -1886,6 +1913,8 @@ const SETTING_DEFAULTS = {
   visibleSessionCount: 5,
   sidebarWidth: 340,
   terminalTheme: 'switchboard',
+  terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js
+  terminalFontSize: 12,
   // Whole-renderer zoom. Reading research puts angular character size among the
   // few parameters with a large, replicated effect — and the optimum is
   // per-person, so it belongs in the user's hands rather than in a stylesheet.
@@ -2187,6 +2216,12 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
 
   const isPlainTerminal = sessionOptions?.type === 'terminal';
 
+  // The row of a session whose first start failed: the same start again, unless it has a conversation by now.
+  if (sessionOptions?.relaunch) {
+    const othersStart = [...activeSessions.values()].some((s) => s.worktreeLaunch && !s.exited);
+    ({ isNew, sessionOptions } = sessionRelaunch.relaunch({ sessionId, projectPath, projectsDir: PROJECTS_DIR, sessionOptions, othersStart, filedIn: getMeta(sessionId) }));
+  }
+
   // A session that belongs to a project starts with that project's root and
   // every attached folder as extra directories, so the brief loads wherever
   // it starts and the agent can edit the repos. A new session says which
@@ -2194,7 +2229,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   let projectEnv = {};
   // A fork of a project session belongs to the same project and track, even
   // when it is started from the Sessions tab where no project is in play.
-  if (!isPlainTerminal && sessionOptions?.forkFrom && !sessionOptions.projectId) {
+  // Not once it is filed (relaunch-options.js): the user may have taken it out since.
+  if (!isPlainTerminal && sessionOptions?.forkFrom && !sessionOptions.projectId && !sessionOptions.filed) {
     const source = getMeta(sessionOptions.forkFrom);
     if (source?.projectId) sessionOptions = { ...sessionOptions, projectId: source.projectId, trackId: source.trackId || null };
   }
@@ -2277,7 +2313,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         );
       } catch {}
     }
-    if (isNew && sessionOptions?.worktree) for (const f of worktreeTranscripts(PROJECTS_DIR, projectFolder)) knownJsonlFiles.add(f);
+    if (isNew && sessionOptions?.worktree) {
+      for (const f of worktreeTranscripts(PROJECTS_DIR, projectFolder)) knownJsonlFiles.add(f);
+      sessionRelaunch.noteWorktrees(sessionId, projectPath);
+    }
 
     // The slug the session's transcript carries (for plan-accept detection), as indexed: opening
     // the transcript here would hold up every terminal, and the largest reach tens of MB.
@@ -2393,8 +2432,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
-    // A fork in a worktree is told its id at launch (buildLaunchArgs): it waits for no other.
-    isPlainTerminal, forkFrom: (!(isNew && sessionOptions?.worktree) && sessionOptions?.forkFrom) || null,
+    isPlainTerminal,
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
@@ -2656,7 +2694,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   });
 
   if (sessionOptions?.forkFrom) {
-    log.info(`[fork-spawn] tempId=${sessionId} forkFrom=${sessionOptions.forkFrom} folder=${projectFolder} knownFiles=${knownJsonlFiles.size}`);
+    log.info(`[fork-spawn] session=${sessionId} forkFrom=${sessionOptions.forkFrom} folder=${projectFolder} knownFiles=${knownJsonlFiles.size}`);
   }
 
   return { ok: true, reattached: false, mcpActive: !!mcpServer };
@@ -2775,7 +2813,8 @@ ipcMain.handle('move-session', (event, { sessionId, targetWindowId, snapshot, po
   const sourceWindowId = registry.windowIdOf(event);
   if (sourceWindowId == null) return { ok: false, error: 'no window' };
   return sessionMove.moveSession({
-    sessionId,
+    // It can have got a new id while the snapshot was taken.
+    sessionId: resolveLiveSession(sessionId).id,
     targetWindowId: targetWindowId == null ? null : targetWindowId,
     snapshot,
     sourceWindowId,
@@ -2903,7 +2942,11 @@ sessionTransitions.init({
   //   ownerId           the one ownerId gives under the new id
   copyStar: dbModule.copyStar,
   // A question that is open while the id changes stays marked, under the new id.
-  waitingRekeyed: (session) => sessionWaiting.rekeyed(session),
+  // So does the session a window shows: its page may be down, and never say so.
+  waitingRekeyed: (session) => {
+    sessionRestore.noteRekeyed(session.priorIds.at(-1), session.realSessionId);
+    sessionWaiting.rekeyed(session);
+  },
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value
     : null),
@@ -2973,6 +3016,7 @@ ipcMain.handle('updater-install', () => {
 // hidden or backgrounded, and a schedule has to fire at the minute it names.
 // Each fire is one 'schedule-due' event and the RENDERER starts the session,
 // because the terminal lives there.
+const { MAX_TICK_CATCHUP_MINUTES } = require('./public/schedule-time');
 let scheduleTickerStop = null;
 
 // "Still working" is the CLI being busy, not the PTY being open: an
@@ -3010,7 +3054,7 @@ function scheduleHostWindow() {
     // A crashed renderer leaves the BrowserWindow alive with a dead
     // webContents; anything sent at it is dropped in silence. A window that
     // shows the crash message, or whose page is not back yet, starts nothing.
-    try { return !crashedWindows.has(w.id) && !w.webContents.isDestroyed() && !w.webContents.isLoading(); } catch { return false; }
+    try { return !crashedWindows.has(w.id) && !w.webContents.isDestroyed() && !w.webContents.isCrashed() && !w.webContents.isLoading(); } catch { return false; }
   });
   if (!windows.length) return null;
   return windows.reduce((lowest, w) => (w.id < lowest.id ? w : lowest));
@@ -3041,7 +3085,7 @@ function fireSchedules(ids, reason) {
 
   for (const id of ids) {
     const launch = projects.resolveScheduleLaunch(id);
-    if (launch.error) { log.warn(`[schedule] ${id}: ${launch.error}`); continue; }
+    if (launch.error) { mainFaults.report('schedule', `${launch.name || id}: ${launch.error}`); continue; }
     log.info(`[schedule] ${reason}: ${launch.schedule.name}`);
     registry.sendTo(win.id, 'schedule-due', launch);
   }
@@ -3051,6 +3095,8 @@ function startScheduleTicker() {
   if (scheduleTickerStop) return;
   let timer = null;
   let stopped = false;
+  // When the due minutes were last looked at.
+  let lookedAt = Date.now();
 
   function armNextTick() {
     // Re-aimed at the next wall-clock minute after EVERY tick, rather than a
@@ -3081,7 +3127,19 @@ function startScheduleTicker() {
       // EXACTLY TWO ARGUMENTS. The [lastTick, now] window is projects.js's own
       // state; a `since` passed from here would be a second clock, and the
       // slot one path burns would not be the slot the other reads.
-      fireSchedules(projects.dueSchedules(new Date(), isSessionBusy), 'due');
+      const now = new Date();
+      const due = projects.dueSchedules(now, isSessionBusy);
+      fireSchedules(due, 'due');
+      // The computer slept, or there was no window for a while: what is older
+      // than the tick looks back was missed, as if the app had been closed.
+      const missed = now.getTime() - lookedAt > MAX_TICK_CATCHUP_MINUTES * 60 * 1000;
+      lookedAt = now.getTime();
+      if (missed) {
+        // In place of the one after the start, if that is still to come: a
+        // session that is only starting is not recorded yet.
+        clearTimeout(catchUp);
+        fireSchedules(projects.missedSchedules(now, isSessionBusy).filter(id => !due.includes(id)), 'catch-up');
+      }
     } catch (err) {
       log.error('[schedule] tick failed', err);
     } finally {
@@ -3118,6 +3176,7 @@ function startScheduleTicker() {
       catchUp = setTimeout(tryCatchUp, CATCHUP_RETRY_MS);
       return;
     }
+    lookedAt = Date.now();
     try { fireSchedules(projects.missedSchedules(new Date(), isSessionBusy), 'catch-up'); } catch (err) {
       log.error('[schedule] catch-up failed', err);
     }
@@ -3233,7 +3292,8 @@ if (!gotSingleInstanceLock) {
     firstWindow.webContents.once('did-finish-load', memoryIndex.refresh);
     scheduleIpc.ensureScheduleCreatorCommand();
 
-    // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string
+    // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string.
+    // Returns null when the run has started, else the reason, for whoever asked for it.
     const { spawn: cpSpawn } = require('child_process');
     function runScheduleCommand(claudeArgv, cwd, name, onDone) {
       const globalSettings = getSetting('global') || {};
@@ -3251,13 +3311,13 @@ if (!gotSingleInstanceLock) {
         log.warn(`[schedule] VETOED ${name} — global stop in force: ${gate.reason}`);
         driverStore.appendEvent('SPAWN_VETOED', { name, reason: gate.reason });
         if (onDone) onDone();   // never leave the task marked as running
-        return;
+        return `The global stop is in force: ${gate.reason}`;
       }
 
       if (plan.how === 'none') {
         log.error(`[schedule] ${name} could not start: ${plan.error}`);
         if (onDone) onDone();
-        return;
+        return plan.error;
       }
 
       log.info(`[schedule] Running: ${plan.file} ${plan.args.join(' ')}`);
@@ -3269,6 +3329,15 @@ if (!gotSingleInstanceLock) {
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
         windowsVerbatimArguments: !!plan.verbatim,
       });
+
+      // First of all: a program that cannot be started reports it here, a moment
+      // later, and without a listener that is an uncaught error.
+      child.on('error', (err) => {
+        if (child.pid !== undefined) custody.unregister(child.pid);
+        log.error(`[schedule] ${name} error:`, err.message);
+        if (onDone) onDone();
+      });
+      if (child.pid === undefined) return `${plan.file} could not be started. The log says why.`;
 
       // Take custody BEFORE anything else. Until this write lands there is no
       // record of the child, so nothing could stop it: the registry is what
@@ -3286,24 +3355,24 @@ if (!gotSingleInstanceLock) {
         log.error(`[schedule] could not take custody of pid ${child.pid}; killing it:`, err.message);
         try { custody.killTree(child.pid); } catch {}
         if (onDone) onDone();
-        return;
+        return `The run could not be recorded, so it was ended: ${err.message}`;
       }
 
       let stderr = '';
-      child.stderr.on('data', (data) => { stderr += data.toString(); });
+      // Only the end is kept: it goes into the log as it is.
+      child.stderr.on('data', (data) => { stderr = (stderr + data).slice(-64 * 1024); });
 
       child.on('exit', (code) => {
         custody.unregister(child.pid);
         if (stderr.trim()) log.error(`[schedule] ${name} stderr:\n${stderr.trim()}`);
         log.info(`[schedule] ${name} finished (exit ${code})`);
+        // Without a code it was ended from outside, by the global stop for one.
+        if (code && !driverStore.isHalted().halted) {
+          mainFaults.report('schedule', `${name}: Claude ended with code ${code}. ${stderr.trim().split('\n').pop()}`.trim());
+        }
         if (onDone) onDone();
       });
-
-      child.on('error', (err) => {
-        custody.unregister(child.pid);
-        log.error(`[schedule] ${name} error:`, err.message);
-        if (onDone) onDone();
-      });
+      return null;
     }
 
     // --- Global stop, process custody, shared usage poll -------------

@@ -1,81 +1,135 @@
 # Switchboard
 
-Your command center for Claude Code sessions.
+One desktop app for all your Claude Code sessions.
 
-Switchboard is a desktop app that gives you a unified view of all your Claude Code sessions across every project. Launch, resume, fork, and monitor sessions from a single window — no more juggling terminal tabs or digging through `~/.claude/projects` to find that one conversation from last week.
+Switchboard lists the Claude Code sessions of every project on your computer. You can start, resume, fork and watch them there, in one window or in several.
 
 ![Switchboard](build/screenshot.png)
 
 ### Key Features
 
-- **Session Browser** — All your Claude Code sessions, organized by project, searchable by content
-- **Built-in Terminal** — Connect to running sessions or launch new ones without leaving the app
-- **Status Notifications** — In-app alerts when a session is waiting for permission approval or user input
-- **Fork & Resume** — Branch off from any point in a session's history
-- **Full-Text Search** — Find any session by what was discussed, not just when it happened
-- **IDE Emulation** — Switchboard acts as an IDE for Claude CLI, showing file diffs and opens in a side panel where you can accept, reject, or edit changes before they're applied. Supports both inline and side-by-side diff views. Disable this in Global Settings if you prefer Claude to use your own editor (VS Code, Cursor, etc.)
-- **Plans & Memory** — Browse and edit your plan files and CLAUDE.md memory in one place
-- **Activity Stats** — Heatmap of your coding activity across all projects
-- **Session Names** — Picks up session names from Claude Code's `/rename` command automatically
+- **Session Browser** — All your Claude Code sessions, grouped by project folder
+- **Full-Text Search** — Find a session by what was said in it, or by title only (**Tt**)
+- **Built-in Terminal** — Start sessions or plain terminals without leaving the app
+- **Fork & Resume** — Continue an old session, or fork it into a new one
+- **Session Names** — Names given in Claude Code are picked up. Double-click a name in the sidebar to change it
+- **Projects** — The Projects tab puts folders, sessions, a plan, files and Git of one project on one page
+
+## Sessions
+
+- **Launch options** — **+** on a project header starts Claude, Claude with options, or a plain terminal. **Claude (Configure...)** sets the permission mode, worktree, Chrome, model, effort, allowed tools, extra system prompt, extra directories and a pre-launch command. **Resume with config** on an old session offers the same, without the worktree. Defaults for some of these are in **Global Settings** and in the settings of each project.
+- **Shells** — **Shell Profile** in **Global Settings** sets the shell for plain terminals, shell tasks and pre-launch commands. On macOS and Linux, Claude starts in it too. On Windows, `claude.exe` starts without a shell unless there is a pre-launch command.
+- **After a restart** — A bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global Settings** makes this automatic or turns it off. Plain terminals do not come back.
+- **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front.
+- **Message history** — **View messages** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns.
+
+## Several Windows
+
+The new window button above the session list opens another window. All windows share the same sessions, and each running session is shown in one window at a time.
+
+To move a running session, drag the handle at the left of its row, its grid card header or the terminal header. Drop it on another window, or outside all windows to give it a new one. A right-click on the handle lists the windows. A click on a session that another window shows brings it to this one.
+
+Closing one of several windows does not end its sessions. Click them in another window to see them again. On Windows and Linux, closing the last window quits the app and ends all sessions.
 
 ## Session Grid Overview
 
-Toggle the grid overview from the sidebar for a bird's-eye view of all your open sessions at once, grouped by project.
+The grid button above the session list shows all sessions open in this window at once, grouped by project.
 
 ![Session Grid Overview](build/screenshot-grid.png)
 
-- **Live terminals** — Every open session renders its full terminal in a card, so you can monitor multiple Claude agents simultaneously.
-- **Status at a glance** — Each card shows a running/stopped/busy indicator dot and last-activity timestamp.
-- **Click to focus, double-click to expand** — Click a card header to focus it; double-click to switch back to single-terminal view for that session.
-- **Persistent** — Grid preference is saved across restarts.
+- **Live terminals** — Every card holds the full terminal of its session.
+- **Status at a glance** — Each card shows a status dot and the time of the last activity.
+- **Click to focus, double-click to expand** — Click a card header to focus it. Double-click it to go back to the single terminal of that session.
 
-## File Preview Side Panel & Claude IDE MCP Emulator
-
-Switchboard can act as an IDE for your Claude Code sessions. When enabled, Claude's file opens and proposed edits appear in a side panel next to the terminal instead of being sent to an external editor.
-
-![IDE Emulation](build/screenshot-ide.png)
-
-- **Diff review** — When Claude proposes a file change, it shows up as a diff in the side panel. You can review the changes and accept or reject them directly.
-- **Inline & side-by-side** — Toggle between inline (unified) and side-by-side diff views. Your preference is remembered across sessions.
-- **Partial acceptance** — In inline mode, you can accept or reject individual chunks within a diff, then submit the final result.
-- **File viewer** — Clickable file links in terminal output (OSC 8 hyperlinks) open in the side panel with syntax highlighting.
-
-To disable IDE emulation entirely (e.g. if you want Claude to use VS Code or Cursor instead), uncheck **IDE Emulation** in **Global Settings**. This stops Switchboard from registering as an IDE, so Claude CLI will discover and connect to your real editor. Changes take effect on new sessions — running sessions are not affected.
+The grid stays on when a window reloads, but not after a restart of the app.
 
 ## Status Notifications
 
-Switchboard monitors all your sessions in the background and shows status indicators in the sidebar so you can tell at a glance which sessions need attention — even when you're working in a different one.
-
 ![Status Notifications](build/screenshot-notifications.png)
 
-- **Waiting for input** — A session that needs your response is highlighted so you don't miss it.
-- **Permission approval** — When Claude is blocked waiting for a permission grant, the session badge lets you know immediately.
-- **Activity indicators** — See which sessions are actively running, idle, or finished.
+- **Needs you** — A session that asks a question or wants a permission is highlighted, and the taskbar button of its window flashes if you are not in that window. The highlight goes when you look at the session.
+- **waiting** — This mark stays on the session, in every window, until you answer.
+- **Working and finished** — Other marks show a session that is working, and one that has finished and that you have not looked at yet.
+- **Voice** — Click **Voice off** in the status bar to turn spoken alerts on. **Global Settings** has the voice, the speed and what is spoken.
 
-## Keyboard
+## File Side Panel & IDE Emulation
 
-| Shortcut | Action |
-|----------|--------|
-| `Cmd+Shift+P` / `Ctrl+Shift+P` | Go to a session: filter by name, folder or project |
-| `Cmd+Shift+J` / `Ctrl+Shift+J` | Go to the next session that needs you |
+**Files** in the terminal header browses the folder of a session in a panel next to the terminal. File links and full file paths in the terminal output open there too.
+
+![IDE Emulation](build/screenshot-ide.png)
+
+Switchboard can also act as an IDE for Claude. This is off by default: turn on **IDE Emulation** in **Global Settings**. It applies to sessions started after that. Leave it off to let Claude use your own editor, such as VS Code or Cursor.
+
+- **Diff review** — A file change that Claude proposes appears as a diff that you can edit, accept or reject.
+- **Inline & side-by-side** — Switch between the two views. Your choice is remembered.
+- **Partial acceptance** — In the inline view you can accept or reject single chunks, then accept the result.
+
+## Git
+
+- **Git tab** — On a project page, **Changes** shows the branch, the changed files and their diffs. It is read only, except for **Add to .gitignore** on untracked files.
+- **History** — The other half of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
+
+## Schedules and Tasks
+
+- **Schedules** — Use the clock on a project header to start sessions with a saved prompt at set times, from every 15 minutes to every week. Switchboard must be running. **Catch up on missed runs** runs a missed one at the next start. **Stop tasks** in the status bar stops all schedules until you press **Resume**.
+- **Tasks** — The task button on a project header runs the tasks from `.vscode/tasks.json` and keeps their output. Switchboard shows the commands and asks before the first run, and again when they change.
+
+## Plans, Memory and Stats
+
+- **Plans** — View and edit the plan files in `~/.claude/plans`.
+- **Memory** — The **Agent Files** tab: view and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per project.
+- **Activity** — The **Stats** tab shows a heatmap of your activity and your usage limits.
+- **Tokens** — The second page of **Stats** counts tokens per project and day, per model and per session. Click a session to see how its context grew.
 
 ## Processes
 
 **Processes** in the status bar lists the running sessions of every window with the memory, CPU and number of processes each one uses, the heaviest first. A row opens into its processes, and **End** stops a session. Memory that processes share is counted in each of them; CPU is a share of the whole computer (100% is every core busy).
 
-## Editor
+## Keyboard
 
-| Shortcut | Action |
-|----------|--------|
-| `Cmd+F` / `Ctrl+F` | Find in file (also works in terminal) |
-| `Cmd+G` / `Ctrl+G` | Go to line |
+On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means that the app has no such key there.
 
-## Claude sessions
+| Key | Mac | What it does | Where |
+|-----|-----|--------------|-------|
+| `Ctrl+Shift+P` | | Open or close the quick switcher | Everywhere, but not over a dialog |
+| `Ctrl+Shift+J` | | Go to the next session that needs you | Everywhere, but not over a dialog |
+| `Ctrl+Shift+G` | | Show or leave the grid | Everywhere, but not over a dialog |
+| `Ctrl+Shift+N` | | New window | Everywhere, but not over a dialog |
+| `Ctrl+Shift+O` | | Move the current session to a new window | Everywhere, but not over a dialog |
+| `Ctrl+Shift+[`, `Ctrl+Shift+]` | | Previous, next open session | Everywhere except the editors, where they fold |
+| `Ctrl+Up`, `Ctrl+Down` | | Previous, next open session. In the grid: the card above, below | Everywhere except text fields and editors |
+| `Ctrl+Left`, `Ctrl+Right` | | In a terminal: one word back, forward (Windows and Linux). Elsewhere: previous, next open session. In the grid: the card on that side | Everywhere except text fields and editors |
+| `Ctrl+mouse wheel` | | Font size of the terminals | Over a terminal |
+| `Ctrl+Shift+D` | | Save a report on the terminal display and repaint it | Everywhere |
+| `Ctrl+R` | – | Reload the window. Sessions keep running | Outside a terminal |
+| `Ctrl++`, `Ctrl+-`, `Ctrl+0` | | Zoom in, zoom out, normal size | Everywhere |
+| `F11` | `Ctrl+Cmd+F` | Full screen | Outside a terminal; Mac: everywhere |
+| `Ctrl+Shift+I` | `Option+Cmd+I` | Developer tools | Everywhere |
+| `Ctrl+Q` (Linux only) | `Cmd+Q` | Quit | Outside a terminal; Mac: everywhere |
+| – | `Cmd+H`, `Option+Cmd+H` | Hide the app, hide the others | Everywhere |
+| `Ctrl+F` | | Find | Terminal, editors, diffs, message history |
+| `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
+| `Shift+Enter` | same | New line | Terminal |
+| `Ctrl+Enter` | – | Send now, without waiting for the current turn. In a plain terminal: new line | Terminal |
+| `Ctrl+C` | | Copy the selected text. On Windows and Linux without a selection it goes to the program | Terminal |
+| `Ctrl+V` | | Paste text | Terminal |
+| `Esc`, `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
+| `Ctrl+G` | | Go to line | Editors, inline diff |
+| `Ctrl+S` | | Save | Editors, not diffs |
+| `Tab`, `Shift+Tab` | same | Indent more, less | Editors |
+| `Ctrl+Shift+[`, `Ctrl+Shift+]` | `Option+Cmd+[`, `Option+Cmd+]` | Fold, unfold | Editors, diffs |
+| `Ctrl+Alt+[`, `Ctrl+Alt+]` | `Ctrl+Option+[`, `Ctrl+Option+]` | Fold all, unfold all | Editors, diffs |
+| `Ctrl+Z`, `Ctrl+Y` | `Cmd+Z`, `Cmd+Shift+Z` | Undo, redo | Editors, text fields |
+| `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
+| `Up`, `Down` | same | Choose a row | Quick switcher, Git history |
+| `Home`, `End` | same | First, last loaded commit | Git history |
+| `Enter` | same | Open the chosen session; confirm; save a name | Quick switcher; dialogs; name fields |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog |
+| `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
+| `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Processes, Git history, dragging a session |
 
-| Shortcut | Action |
-|----------|--------|
-| `Shift+Enter` | New line |
-| `Ctrl+Enter` (Windows, Linux) | Send now, without waiting for the current turn |
+An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 
 ## Download
 
@@ -89,28 +143,25 @@ Grab the latest release for your platform:
 
 ## Prerequisites
 
-- **Node.js** 20+
+- **Node.js** 22.12+
 - **npm** 10+
 - Platform build tools for native modules:
   - **macOS**: Xcode Command Line Tools (`xcode-select --install`)
   - **Linux**: `build-essential`, `python3` (`sudo apt install build-essential python3`)
-  - **Windows**: Visual Studio Build Tools or `npm install -g windows-build-tools`
+  - **Windows**: Visual Studio Build Tools with the C++ tools, and Python
 
 ## Development Setup
 
 ```bash
-# Install dependencies (runs postinstall automatically)
-npm install
-
-# Start the app
-npm start
+npm install        # also builds the native modules for Electron
+npm start          # bundles CodeMirror and Mermaid and starts the app
+npm test           # unit tests
+npm run smoke      # starts the real app and checks the main things
 ```
 
-`npm start` bundles CodeMirror and Mermaid and launches Electron. For faster iteration after the first run:
-
-```bash
-npm run electron
-```
+- `npm run smoke` works on Windows and Linux. It uses temporary folders, invented sessions and a stand-in for Claude, and leaves screenshots. On Linux without a screen: `xvfb-run -a npm run smoke`.
+- `npm run electron-dev` keeps its data in `~/.switchboard-dev`, apart from the installed app. It needs a Unix shell. Elsewhere, set `SWITCHBOARD_DATA_DIR` yourself.
+- `SWITCHBOARD_HOT_RELOAD=1` reloads the app when a file changes. A change to `main.js` restarts the app and ends its sessions.
 
 ## Building
 
@@ -121,9 +172,10 @@ All build commands bundle CodeMirror and Mermaid first, then invoke electron-bui
 npm run build
 
 # Platform-specific
-npm run build:mac     # DMG + zip (arm64 + x64)
-npm run build:win     # NSIS installer (x64 + arm64)
-npm run build:linux   # AppImage + deb + pacman (x64 + arm64)
+npm run build:mac         # DMG + zip (arm64 + x64)
+npm run build:mac:arm64   # the same, arm64 only
+npm run build:win         # NSIS installer (x64 + arm64)
+npm run build:linux       # AppImage + deb + pacman (architecture of this computer)
 ```
 
 Output goes to `dist/`.
@@ -156,27 +208,27 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The GitHub Actions workflow builds for all platforms and publishes to GitHub Releases. You can also release locally:
+The GitHub Actions workflow builds for all platforms and creates a draft release on GitHub. Publish the draft by hand. You can also release from your computer:
 
 ```bash
-npm run release   # builds + publishes to GitHub Releases
+npm run release   # builds + uploads to GitHub Releases
 ```
 
 Set `GH_TOKEN` in your environment (a GitHub personal access token with `repo` scope).
 
 ## Auto-Updates
 
-The app uses `electron-updater` to check for updates from GitHub Releases on launch and every 4 hours. Updates are only checked in packaged builds (not during development). The flow:
+The installed app uses `electron-updater` to check the GitHub Releases of the repository named under `build.publish` in `package.json`, shortly after launch and every 4 hours. **Check for Updates** in **Global Settings** checks at once.
 
-1. App auto-downloads updates in the background
-2. A toast notification appears when the update is ready
-3. User can restart immediately or dismiss (installs on next quit)
+1. The app downloads an update in the background
+2. A message appears when it is ready
+3. **Restart** installs it now, **Later** at the next quit
 
 ## Code Signing
 
 For distribution, set these environment variables:
 
-- **macOS**: `CSC_LINK` (p12 certificate) and `CSC_KEY_PASSWORD`, or sign via Keychain
+- **macOS**: `CSC_LINK` (p12 certificate) and `CSC_KEY_PASSWORD`, or sign via Keychain. For notarization: `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`
 - **Windows**: `CSC_LINK` and `CSC_KEY_PASSWORD` for EV/OV code signing
 - Set `CSC_IDENTITY_AUTO_DISCOVERY=false` to skip signing (CI artifact builds)
 
@@ -188,8 +240,14 @@ The macOS build uses custom entitlements (`build/entitlements.mac.plist`) to all
 main.js            Electron main process
 preload.js         Context bridge (IPC bindings)
 db.js              SQLite session cache & metadata
+*.js               Other main process modules: sessions, windows, Git, schedules, tasks, tokens
+harnesses/         What is specific to the Claude CLI: launch flags, transcripts, notifications
+workers/           Worker threads that read transcripts and count tokens
 public/            Renderer (HTML/CSS/JS)
-scripts/           Build & postinstall scripts
-build/             Icons, entitlements, builder resources
-.github/workflows/ CI/CD
+scripts/           Build & postinstall scripts, smoke check, development tools
+test/              Unit tests
+test-support/      Helpers for the tests
+docs/              Guides and examples
+build/             Icons, entitlements, screenshots
+.github/workflows/ Tests, builds and releases
 ```

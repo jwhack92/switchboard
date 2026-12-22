@@ -413,6 +413,7 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     console: { warn: (...a) => calls.warns.push(a), error() {}, log() {} },
     encodeProjectPath: (p) => 'enc:' + p,
     pendingSessions: new Map(),
+    RelaunchOptions: require('../public/relaunch-options'),
     sessionMap: new Map(),
     cachedProjects: [],
     cachedAllProjects: [],
@@ -470,6 +471,13 @@ test('launchNewSession: the name is trimmed, and a scheduled launch can carry on
   assert.equal(app.ctx.sessionMap.get(id).name, 'Nightly');
   assert.deepEqual(app.calls.renames, [[id, 'Nightly']]);
   assert.deepEqual(app.calls.shown, []);
+});
+
+test('launchNewSession: a refused launch leaves a row that does not count as running, and draws it again', async () => {
+  const app = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
+  await app.ctx.launchNewSession(TARGET);
+  assert.equal(app.ctx.pendingSessions.get('new-session-1').exited, true);
+  assert.equal(app.calls.namesAtRefresh.length, 2);
 });
 
 // A limit, because the failure this guards against is a launch that waits
@@ -536,8 +544,8 @@ function bootForked({ session = {}, rename = async () => ({}), names } = {}) {
     openSessions: new Map([['old-id', { session: row }]]),
     pendingSessions: new Map(),
     sessionMap: new Map([['old-id', row]]),
-    activeSessionId: null,
-    setActiveSession() {},
+    activeSessionId: 'old-id',
+    setActiveSession(id) { ctx.activeSessionId = id; },
     rekeySessionMaps() {},
     terminalHeaderId: { textContent: '' },
     terminalHeaderName: { textContent: '' },
@@ -655,7 +663,7 @@ function bootRekey({ session = {}, rename = async () => ({}), names = createStor
     sessionMap,
     activeSessionId: active,
     // The view moves: recorded with how often the rule had been asked by then.
-    setActiveSession: (id) => { calls.order.push('active'); calls.active.push([id, calls.asked.length]); },
+    setActiveSession: (id) => { calls.order.push('active'); calls.active.push([id, calls.asked.length]); ctx.activeSessionId = id; },
     rekeySessionMaps() {},
     terminalHeaderId: { textContent: '' },
     terminalHeaderName: { textContent: '' },
@@ -757,7 +765,7 @@ test('session id change (clear): the header id moves, the header title is not wr
     [{ names: brokenStore, rule: () => 'Relaunch work 2' }, 0],
   ];
   for (const [has, warnings] of ways) {
-    const app = bootRekey({ session: { name: 'Relaunch work' }, ...has });
+    const app = bootRekey({ session: { name: 'Relaunch work' }, active: 'old-id', ...has });
     assert.doesNotThrow(() => app.rekey('old-id', 'new-id', ...CLEAR));
     await settle();
     assert.equal(app.ctx.sessionMap.get('new-id'), app.row);
@@ -772,7 +780,7 @@ test('session id change (clear): the header id moves, the header title is not wr
   assert.doesNotMatch(REKEY, /terminalHeaderName\.textContent\s*=/);
 });
 
-// The cleared session is the one in view: every boot above has no session in view.
+// The cleared session is the one in view.
 test('session id change (clear): the session in view moves to the new id once, after the rule was asked under the old id and before the lists are read again', async () => {
   const app = bootRekey({ session: { name: 'Relaunch work' }, active: 'old-id' });
   app.rekey('old-id', 'new-id', ...CLEAR);

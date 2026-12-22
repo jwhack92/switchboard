@@ -80,12 +80,10 @@ async function openPlan(plan) {
   currentPlanFilePath = result.filePath;
   currentPlanFilename = plan.filename;
 
-  // Hide terminal area and placeholder, show plan viewer
+  // Hide everything else, the message history of a session too, show plan viewer
+  hideAllViewers();
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
-  statsViewer.style.display = 'none';
-  memoryViewer.style.display = 'none';
-  settingsViewer.style.display = 'none';
   planViewer.style.display = 'flex';
 
   planPanel.open(plan.title, currentPlanFilePath, currentPlanContent, { notUtf8: result.notUtf8 });
@@ -273,11 +271,9 @@ async function openMemory(file) {
   currentMemoryContent = content;
 
   // Show memory viewer in main area
+  hideAllViewers();
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
-  planViewer.style.display = 'none';
-  statsViewer.style.display = 'none';
-  settingsViewer.style.display = 'none';
   memoryViewer.style.display = 'flex';
 
   memoryPanel.open(file.filename, file.filePath, content, { notUtf8 });

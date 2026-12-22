@@ -32,8 +32,17 @@
     try { window.localStorage.setItem(key, JSON.stringify(value)); } catch {}
   }
 
+  /** The mute list as it is stored now. With nothing readable there, ours stays. */
+  function readMuted() {
+    const stored = readStore(STORE_MUTED, null);
+    if (!Array.isArray(stored)) return;
+    muted.clear();
+    for (const id of stored) muted.add(id);
+  }
+
   let enabled = readStore(STORE_ENABLED, false) === true;
-  const muted = new Set(Array.isArray(readStore(STORE_MUTED, [])) ? readStore(STORE_MUTED, []) : []);
+  const muted = new Set();
+  readMuted();
 
   const spokenBytes = new Map();   // sessionId -> byte offset already spoken
   const turnToken = new Map();     // sessionId -> generation, to drop stale summaries
@@ -75,8 +84,12 @@
   function isMuted(sessionId) { return muted.has(sessionId); }
 
   function toggleMuted(sessionId) {
-    if (muted.has(sessionId)) muted.delete(sessionId);
-    else { muted.add(sessionId); cancel(); }
+    // What the button showed here decides, not what another window made of it since.
+    const mute = !muted.has(sessionId);
+    // Every window writes the whole list: without this, ours erases a mute set in another.
+    readMuted();
+    if (mute) { muted.add(sessionId); cancel(); }
+    else muted.delete(sessionId);
     writeStore(STORE_MUTED, [...muted]);
     return muted.has(sessionId);
   }
@@ -232,6 +245,15 @@
     window.api.speechWarmUp().catch(() => {});
   }
 
+  /** The session goes on under a new id: it stays muted, and its reply stays its own.
+   *  Not its offset, which is a place in the old transcript. */
+  function rekey(oldId, newId) {
+    if (oldId === newId) return;
+    readMuted(); // as in toggleMuted
+    if (muted.delete(oldId)) { muted.add(newId); writeStore(STORE_MUTED, [...muted]); }
+    if (replyOf === oldId) replyOf = newId;
+  }
+
   /** Forget a session's offset, so a re-opened session re-baselines. */
   function forget(sessionId) {
     spokenBytes.delete(sessionId);
@@ -248,6 +270,7 @@
     isReadingReply,
     warmUp,
     forget,
+    rekey,
     isEnabled,
     setEnabled,
     isMuted,

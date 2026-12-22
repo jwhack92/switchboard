@@ -60,6 +60,17 @@ test('the console list is the shell pid, after 5000 ms on an unref\'d timer', as
   assert.deepEqual(await term.list, [42]);
 });
 
+test('a shell that ended in the meantime, or has no pid: nothing is ended', async () => {
+  for (const fields of [{ _exitCode: 0 }, { _exitCode: 1 }, { _innerPid: 0 }, { _innerPid: undefined }]) {
+    const t = timers();
+    const { term } = conptyTerminal();
+    closePty(term, { setTimer: t.setTimer, platform: 'win32' });
+    Object.assign(term._agent, fields);
+    t.made[0].fn();
+    assert.deepEqual(await term.list, [], JSON.stringify(fields));
+  }
+});
+
 test('a kill queued before the terminal is ready still skips the fork', async () => {
   const t = timers();
   const { term, original } = conptyTerminal();
@@ -156,6 +167,7 @@ test('node-pty shape (installed): the private names the fast path rests on are t
   assert.ok(killStart >= 0);
   const killText = agent.slice(killStart, agent.indexOf('WindowsPtyAgent.prototype.', killStart + 1));
   assert.ok(killText.includes('this._getConsoleProcessList().then('));
+  assert.ok(agent.includes('this._exitCode = exitCode;'));
   const terminal = fs.readFileSync(path.join(root, 'lib', 'windowsTerminal.js'), 'utf8');
   const termKillStart = terminal.indexOf('WindowsTerminal.prototype.kill = ');
   assert.ok(termKillStart >= 0);
