@@ -787,6 +787,36 @@ if (typeof document !== 'undefined' && document.addEventListener) {
 
 // --- Terminal lifecycle helpers ---
 
+// The search addon marks no more matches than this, and then does not say which one is selected.
+const MAX_MATCHES = 1000;
+
+function matchCountText(term, index, count) {
+  if (!term) return '';
+  if (!count) return 'No matches';
+  if (count >= MAX_MATCHES) return `${MAX_MATCHES}+`;
+  return index < 0 ? `${count}` : `${index + 1} of ${count}`;
+}
+
+/**
+ * Colours the match that Next and Previous went to. The search addon selects it
+ * and puts its colour below the selection, so the one match that counts was the
+ * hardest to see. Returns what takes the colour away again.
+ */
+function markCurrentMatch(terminal) {
+  const at = terminal.getSelectionPosition();
+  const { active } = terminal.buffer;
+  const marks = [];
+  for (let y = at ? at.start.y : 1; y <= (at ? at.end.y : 0); y++) {
+    const x = y === at.start.y ? at.start.x : 0;
+    const width = (y === at.end.y ? at.end.x : terminal.cols) - x;
+    const marker = width > 0 && terminal.registerMarker(y - active.baseY - active.cursorY);
+    if (!marker) continue;
+    // The marker last: xterm finds a decoration by its line, and a marker that is gone has none.
+    marks.push(terminal.registerDecoration({ marker, x, width, layer: 'top', backgroundColor: '#EAA549', foregroundColor: '#1a1a1a' }), marker);
+  }
+  return () => marks.forEach((mark) => mark?.dispose());
+}
+
 // Create an xterm instance, wire up IPC, and register in openSessions.
 // Returns the entry. Does NOT make it visible or fit it — call showSession() for that.
 function createTerminalEntry(session) {
@@ -917,7 +947,7 @@ function createTerminalEntry(session) {
     hover: linkHandler.hover,
     leave: linkHandler.leave,
   }));
-  const searchAddon = new SearchAddon.SearchAddon();
+  const searchAddon = new SearchAddon.SearchAddon({ highlightLimit: MAX_MATCHES });
   terminal.loadAddon(searchAddon);
   // Used to hand a session's full scrollback to another window when it is torn
   // off. Main's own replay buffer is a 256KB tail, so relying on it would
@@ -935,7 +965,7 @@ function createTerminalEntry(session) {
   searchBar.style.display = 'none';
   searchBar.innerHTML = `
     <input type="text" class="terminal-search-input" placeholder="Find..." />
-    <span class="terminal-search-count"></span>
+    <span class="terminal-search-count" role="status"></span>
     <button class="terminal-search-prev" title="Previous (Shift+Enter)">&#x25B2;</button>
     <button class="terminal-search-next" title="Next (Enter)">&#x25BC;</button>
     <button class="terminal-search-close" title="Close (Escape)">&times;</button>
@@ -945,6 +975,14 @@ function createTerminalEntry(session) {
   const searchCount = searchBar.querySelector('.terminal-search-count');
   const searchOpts = { decorations: { matchBackground: '#515C6A', activeMatchBackground: '#EAA549', matchOverviewRuler: '#515C6A', activeMatchColorOverviewRuler: '#EAA549' } };
 
+  let unmarkMatch = () => {};
+  searchAddon.onDidChangeResults(({ resultIndex, resultCount }) => {
+    unmarkMatch();
+    if (searchBar.style.display === 'none') return;
+    if (resultCount) unmarkMatch = markCurrentMatch(terminal);
+    searchCount.textContent = matchCountText(searchInput.value, resultIndex, resultCount);
+  });
+
   function openSearchBar() {
     searchBar.style.display = 'flex';
     searchInput.focus();
@@ -953,6 +991,7 @@ function createTerminalEntry(session) {
   }
   function closeSearchBar() {
     searchBar.style.display = 'none';
+    unmarkMatch();
     searchAddon.clearDecorations();
     searchInput.value = '';
     searchCount.textContent = '';
@@ -960,7 +999,7 @@ function createTerminalEntry(session) {
   }
   searchInput.addEventListener('input', () => {
     const q = searchInput.value;
-    if (q) { searchAddon.findNext(q, searchOpts); } else { searchAddon.clearDecorations(); searchCount.textContent = ''; }
+    if (q) { searchAddon.findNext(q, searchOpts); } else { unmarkMatch(); searchAddon.clearDecorations(); searchCount.textContent = ''; }
   });
   searchInput.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { closeSearchBar(); e.preventDefault(); }
