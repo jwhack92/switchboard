@@ -198,6 +198,7 @@ function refreshNow(folder, changedIds = null) {
   const searchEntriesToUpsert = [];
   const namesToSet = [];
   const sessionsToDelete = [];
+  let unread = false;
 
   for (const [sessionId, fileMtime] of fileMtimes) {
     if (cachedMap.has(sessionId) && cachedMap.get(sessionId) === fileMtime) {
@@ -209,7 +210,11 @@ function refreshNow(folder, changedIds = null) {
     // the whole file. Fetched per changed session on purpose: a folder holds
     // many sessions and only a couple change per flush.
     const prev = cachedRows.has(sessionId) ? cachedRows.get(sessionId) : getCachedSession(sessionId);
-    const s = readSessionFile(path.join(folderPath, sessionId + '.jsonl'), folder, projectPath, prev);
+    // Not read: the folder stays older than this transcript, so that the next check comes back to it.
+    const s = readSessionFile(path.join(folderPath, sessionId + '.jsonl'), folder, projectPath, prev, () => {
+      unread = true;
+      indexMtimeMs = Math.min(indexMtimeMs, Date.parse(fileMtime) - 1);
+    });
     if (s) {
       s.projectPath = pick(s.cwd);
       sessionsToUpsert.push(s);
@@ -270,7 +275,7 @@ function refreshNow(folder, changedIds = null) {
 
   if (!partial) setFolderMeta(folder, projectPath, indexMtimeMs, nowEmpty);
   else if (projectPath !== knownPath || !sameEmpty) setFolderMeta(folder, projectPath, known.indexMtimeMs, nowEmpty);
-  if (projectPath) checkedTimes.set(folder, partial ? Math.max(indexMtimeMs, checkedTimes.get(folder)) : indexMtimeMs);
+  if (projectPath && !unread) checkedTimes.set(folder, partial ? Math.max(indexMtimeMs, checkedTimes.get(folder)) : indexMtimeMs);
   else checkedTimes.delete(folder);
   return changed;
 }

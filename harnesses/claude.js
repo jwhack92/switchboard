@@ -194,8 +194,12 @@ function messageText(entry) {
  * Head changes, replacement, truncation, or a changed file with no growth reset
  * the accumulator. In-place edits beyond the head while also growing the file
  * are outside this append-only contract; a full re-index is needed for those.
+ *
+ * Null is also the answer for a transcript without a conversation. onUnread() is
+ * called when it means that the file is there and could not be read, because
+ * another program holds it for one: then it has to be looked at again.
  */
-function readSessionFile(filePath, folder, projectPath, prev = null) {
+function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = () => {}) {
   const sessionId = path.basename(filePath, '.jsonl');
   let fd = null;
   try {
@@ -233,7 +237,8 @@ function readSessionFile(filePath, folder, projectPath, prev = null) {
       indexedBytes: tail ? 0 : consumed,
       bytesRead: read + Math.min(HEAD_BYTES, stat.size),
     };
-  } catch {
+  } catch (err) {
+    if (err.code !== 'ENOENT') onUnread();
     return null;
   } finally {
     if (fd !== null) { try { fs.closeSync(fd); } catch {} }
