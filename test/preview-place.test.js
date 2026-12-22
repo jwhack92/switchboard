@@ -76,3 +76,31 @@ test('when the preview is made of other blocks nothing is guessed', () => {
   assert.equal(PreviewPlace.showLine(el, [{ line: 1, end: 2 }], 5), false);
   assert.equal(el.scrollTop, 0);
 });
+
+test('the menu of a very long file has the headings around the one that is read, and says how many more there are', (t) => {
+  const names = ['marked', 'maskRawHtml', 'splitFrontMatter', 'showContextMenu'];
+  const before = names.map((name) => globalThis[name]);
+  t.after(() => names.forEach((name, i) => { globalThis[name] = before[i]; }));
+  let items;
+  let focused = null;
+  Object.assign(globalThis, { marked, maskRawHtml, splitFrontMatter, showContextMenu: (given) => {
+    items = given;
+    const rows = given.filter((item) => item.label).map((item) => {
+      const label = { style: {} };
+      return { label, item, attributes: {}, querySelector: () => label, setAttribute(name, value) { this.attributes[name] = value; }, focus() { focused = this; } };
+    });
+    return { classList: { add() {} }, querySelectorAll: () => rows };
+  } });
+  const COUNT = 150_000; // so many are also too many for the arguments of one call
+  const text = Array.from({ length: COUNT }, (_, i) => `# h${i}\n`).join('');
+  const at = (line) => {
+    const went = [];
+    const view = { scrollDOM: { scrollTop: 10 }, documentPadding: { top: 0 }, lineBlockAtHeight: () => ({ from: 0, top: 10, height: 0 }), state: { doc: { lineAt: () => ({ number: line }) } } };
+    PreviewPlace.openOutline({ view, text, inPreview: false, goTo: (to) => went.push(to) }, null);
+    focused.item.onClick();
+    return [items.filter((item) => item.label).length, items.filter((item) => item.head).map((item) => item.head), focused.label.textContent, went];
+  };
+  assert.deepEqual(at(1), [1000, ['Headings', '149,000 more below'], 'h0', [1]]);
+  assert.deepEqual(at(5001), [1000, ['Headings', '4,500 more above', '144,500 more below'], 'h5000', [5001]]);
+  assert.deepEqual(at(COUNT), [1000, ['Headings', '149,000 more above'], 'h149999', [COUNT]]);
+});

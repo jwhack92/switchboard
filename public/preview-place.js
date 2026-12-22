@@ -148,13 +148,24 @@
   }
 
   const STEP_PX = 14;
+  const MOST = 1000; // rows of the menu; 20,000 held the page for two seconds
+
+  /** The headings the menu has: all, or those around the current one, and how many are left out on each side. */
+  function menuPart(headings, current) {
+    const from = Math.max(0, Math.min(current - MOST / 2, headings.length - MOST));
+    const shown = headings.slice(from, from + MOST);
+    return { shown, before: from, after: headings.length - from - shown.length };
+  }
 
   /** goTo(line): in the editor. */
   function openOutline({ view, previewEl, text, inPreview, goTo }, anchor) {
-    const headings = outline(text);
-    if (!headings.length) return root.showContextMenu([{ label: 'This file has no headings', disabled: true }], { anchor });
+    const all = outline(text);
+    if (!all.length) return root.showContextMenu([{ label: 'This file has no headings', disabled: true }], { anchor });
     const now = (inPreview ? lineAt(previewEl, blocksOf(text)) : editorLine(view)) ?? 1;
-    const current = Math.max(0, headings.findLastIndex((heading) => heading.line <= now + 0.5));
+    const at = Math.max(0, all.findLastIndex((heading) => heading.line <= now + 0.5));
+    const { shown: headings, before, after } = menuPart(all, at);
+    const current = at - before;
+    const more = (count, where) => (count ? [{ head: `${count.toLocaleString('en-US')} more ${where}` }] : []);
     const go = ({ line, index }) => {
       if (!inPreview) { goTo(line); return; }
       if (!showLine(previewEl, blocksOf(text), line)) previewEl.children[index]?.scrollIntoView({ block: 'nearest' });
@@ -162,7 +173,7 @@
     };
     const top = Math.min(...headings.map((heading) => heading.depth));
     // Filled below: a heading goes in as text, never as markup.
-    const menu = root.showContextMenu([{ head: 'Headings' }, ...headings.map((heading) => ({ label: ' ', onClick: () => go(heading) }))], { anchor });
+    const menu = root.showContextMenu([{ head: 'Headings' }, ...more(before, 'above'), ...headings.map((heading) => ({ label: ' ', onClick: () => go(heading) })), ...more(after, 'below')], { anchor });
     menu.classList.add('outline-menu');
     const rows = [...menu.querySelectorAll('.ctx-item')];
     rows.forEach((row, i) => {
@@ -178,7 +189,7 @@
     return menu;
   }
 
-  const api = { blocksOf, outline, lineAt, showLine, editorLine, showInEditor, follow, openOutline, read };
+  const api = { blocksOf, outline, lineAt, showLine, editorLine, showInEditor, follow, openOutline, menuPart, read };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PreviewPlace = api;
 })(typeof window !== 'undefined' ? window : globalThis);
