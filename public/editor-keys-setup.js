@@ -63,6 +63,7 @@ export function toggleCursor(selection, pos) {
 
 const altMouse = EditorView.mouseSelectionStyle.of((view, event) => {
   if (!event.altKey || event.button !== 0 || event.ctrlKey || event.metaKey) return null;
+  event.preventDefault(); // begun in a selection, the browser would drag its text away
   let before = view.state.selection;
   let start = pointOf(view, event);
   let moved = false;
@@ -122,6 +123,7 @@ let tabbed = false; // the last thing done in this window was a Tab
 if (typeof document !== 'undefined') {
   document.addEventListener('keydown', (event) => { tabbed = event.key === 'Tab'; }, true);
   document.addEventListener('mousedown', () => { tabbed = false; }, true);
+  window.addEventListener('blur', () => { tabbed = false; }); // the editor has it again when the window comes back
 }
 
 const tabGoesOn = ViewPlugin.fromClass(class {
@@ -151,8 +153,6 @@ const tabGoesOn = ViewPlugin.fromClass(class {
 export const editorKeys = (doc) => [
   EditorState.allowMultipleSelections.of(true),
   altMouse,
-  // Else Alt in a selection drags its text away.
-  EditorView.dragMovesSelection.of((event) => !event.altKey && !event.ctrlKey),
   crosshairCursor(),
   tabGoesOn,
   indentUnit.of(indentOf(EditorState.create({ doc }).doc)),
