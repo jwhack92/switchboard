@@ -93,6 +93,25 @@ test('the first one meets a limit again: the others get nothing, and it is said 
   assert.deepEqual(ids(h), ['a']);
 });
 
+test('"met again" goes when it holds for no session any more, and never hides that a later limit is over', async () => {
+  const h = await stopped(['a']);
+  await h.goTo(OVER);
+  goAll(h);
+  await goesOn(h);
+  await h.stopAt('a', T0 + 40 * HOUR, 'week');
+  assert.equal(noticeOf(h).kind, 'again');
+  const other = h.T;
+  h.add('b');
+  await h.stopAt('b', other + 5 * MIN);
+  assert.equal(noticeOf(h).kind, 'again');
+  await h.goTo(other + 5 * MIN + AFTER_MS + 300);
+  assert.deepEqual(noticeOf(h), { kind: 'over', count: 1 });
+  h.busy('b', true);
+  assert.equal(noticeOf(h).kind, 'again');
+  h.busy('a', true); // the user went on by hand
+  assert.equal(noticeOf(h), null);
+});
+
 test('one that is refused is no proof: the next one is the first', async () => {
   const h = await stopped(['a', 'b', 'c']);
   await h.goTo(OVER);
