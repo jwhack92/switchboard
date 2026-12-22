@@ -4,4 +4,4 @@
 
 /* The ID tells nobody anything until it is looked for: its first part, and all of it under
    the pointer. Beside the log of a task a folder stands here, which is not cut. */
-.of-session #terminal-header-id:not(:hover) { max-width: 8ch; text-overflow: clip; }
+.of-session #terminal-header-id:not(:hover) { max-width: 9ch; }
