@@ -448,6 +448,9 @@ sessionAside = require('./session-aside').createSessionAside({
   errorOf: (id) => errorWord(sessionSignals.entry(id)),
   changed: (id) => sessionSignals.changed(id),
 });
+const settingsNow = () => ({ ...SETTING_DEFAULTS, ...getSetting('global') });
+const isAside = (id) => isSetAside({ aside: sessionAside.of(id) });
+const runningIds = () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key);
 const titleOf = (id) => {
   const cached = getCachedSession(id);
   return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
@@ -475,7 +478,7 @@ const quitQuestion = require('./quit-wiring').askBeforeQuit({
   tasks: () => [...taskManager.running(), ...gitLand.running()],
   custody,
   titleOf,
-  settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
+  settings: settingsNow,
   ending: () => sessionRestore.isFrozen(),
   openSession: (id) => sessionOutside.open(id),
 });
@@ -487,14 +490,14 @@ const sessionOutside = require('./session-outside').createSessionOutside({
   electron: { app, ipcMain, Notification }, registry, log,
   findSession: resolveLiveSession,
   waitingIds: () => sessionSignals.waitingIds(),
-  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }),
+  isAside,
   settings: () => resolveEffectiveSettings(SETTING_DEFAULTS, getSetting('global') || {}),
 });
 // The computer stays awake while a session works, if the user wants that.
 const keepAwake = require('./keep-awake').createKeepAwake({
   electron: { app, ipcMain, powerSaveBlocker }, registry, log,
   signals: () => sessionSignals.snapshot(),
-  settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
+  settings: settingsNow,
 });
 // "Needs you": the open questions, and an answer from any window.
 const sessionAnswer = require('./session-answer').createSessionAnswer({
@@ -528,7 +531,7 @@ const fromAnywhere = require('./from-anywhere').createFromAnywhere({
   electron: { app, ipcMain, globalShortcut, Menu, nativeImage, Tray }, registry, log, titleOf, makeImage,
   findSession: resolveLiveSession,
   snapshot: () => sessionSignals.snapshot(),
-  settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
+  settings: settingsNow,
   ending: () => sessionRestore.isFrozen(),
   newWindow: () => createWindow(),
 });
@@ -613,7 +616,7 @@ app.on('before-quit', (e) => { if (!e.defaultPrevented) agentsPage.shutdown(); }
 // --- "Since you were away": what each session did since the user last looked at it ---
 whileAway = require('./while-away').createWhileAway({
   activeSessions, registry, findSession: resolveLiveSession, waitingIds: () => sessionSignals.waitingIds(),
-  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }),
+  isAside,
   readAway: (id, since) => sessionFiles.away(id, since),
 });
 whileAway.registerIpc(ipcMain);
@@ -625,15 +628,12 @@ planUse = require('./plan-use').createPlanUse({
   noteLimit: (session, id, limit) => sessionSignals.noteLimit(session, id, limit),
   readLimit: (id) => sessionFiles.limit(id),
   lastDone: (id) => sessionFiles.lastDone(id),
-  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }) || !!getMeta(id)?.archived, // put away for good
-  autoOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).goOnAfterLimit === true,
+  isAside: (id) => isAside(id) || !!getMeta(id)?.archived, // put away for good
+  autoOn: () => settingsNow().goOnAfterLimit === true,
   lastUsage: () => usageSource.lastKnown(),
   recent: (q) => tokenUsage.recent(q),
-  titleOf: (id) => {
-    const cached = getCachedSession(id);
-    return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
-  },
-  noticeOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).planNotice === true,
+  titleOf,
+  noticeOn: () => settingsNow().planNotice === true,
   programId: (session) => cliStatus.idInProgram(session),
   halted: () => { const stop = driverStore.isHalted(); return stop.halted ? stop.reason || 'the global stop is on' : ''; },
 });
@@ -643,7 +643,7 @@ app.on('before-quit', (e) => { if (!e.defaultPrevented) planUse.shutdown(); });
 // --- How the pull requests of the sessions stand, asked of the user's own gh ---
 pullChecks = require('./pull-checks').createPullChecks({
   ipcMain, registry, log, home: os.homedir(),
-  isOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).pullChecks,
+  isOn: () => settingsNow().pullChecks,
   pullsOf: (id) => require('./public/pull-requests').linksOf(getCachedSession(id)?.pulls).map(({ url }) => url),
   pushedSince: (id, ms) => sessionFiles.pushed(id, ms),
   load: () => getSetting('pullChecksSeen'), save: (list) => setSetting('pullChecksSeen', list),
@@ -664,16 +664,7 @@ function storeWindowLayout(layout) {
 
 function saveWindowLayout() {
   if (layoutTimer) clearTimeout(layoutTimer);
-  layoutTimer = setTimeout(() => {
-    layoutTimer = null;
-    const layout = registry.allWindows()
-      .filter(w => !w.isMinimized())
-      .map(w => {
-        const b = w.getBounds();
-        return { x: b.x, y: b.y, width: b.width, height: b.height };
-      });
-    storeWindowLayout(layout);
-  }, 500);
+  layoutTimer = setTimeout(flushWindowLayout, 500);
 }
 
 function flushWindowLayout() {
@@ -1169,7 +1160,7 @@ app.whenReady().then(pastedPictures.clean).then((n) => { if (n) log.info(`[paste
 require('./changed-by').createChangedBy({
   projectsDir: PROJECTS_DIR, registry, log, sessionFiles, git: require('./git'), allSessions: getAllCached,
   projectFolder: (id, folderPath) => projects.attachedFolder(id, folderPath).path,
-  runningIds: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key),
+  runningIds,
   projectOf: (id) => getMeta(id)?.projectId || null,
   allFolders: () => dbModule.listAllProjectFolders(),
 }).registerIpc(ipcMain);
@@ -1178,7 +1169,7 @@ require('./changed-by').createChangedBy({
 require('./work-page').createWorkPage({
   projectsDir: PROJECTS_DIR, log, sessionFiles, folderOf: getCachedFolder, allSessions: getAllCached,
   cachedPath: (id) => getCachedSession(id)?.projectPath, livePath: (id) => resolveLiveSession(id).session?.projectPath,
-  runningIds: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key),
+  runningIds,
 }).registerIpc(ipcMain);
 
 // --- Branches with work that is not merged, for a project's page ---
