@@ -350,7 +350,15 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
     authToken,
   });
   // Create lockfile only readable by user (it contains the MCP auth token)
-  fs.writeFileSync(lockFilePath, lockData, { encoding: 'utf8', mode: 0o600 });
+  try {
+    fs.writeFileSync(lockFilePath, lockData, { encoding: 'utf8', mode: 0o600 });
+  } catch (err) {
+    // Nobody gets to know this server, so nobody would ever end it.
+    wss.on('error', () => {});
+    wss.close();
+    try { fs.unlinkSync(lockFilePath); } catch {}
+    throw err;
+  }
 
   const entry = {
     sessionId,

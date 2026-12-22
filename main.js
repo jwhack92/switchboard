@@ -508,6 +508,7 @@ function recoverFromCrashes(win) {
   // It may only be busy, and a reload would lose what is typed in it.
   win.on('unresponsive', () => log.warn(`[window] window ${id} does not respond`));
   win.on('close', () => { closing = true; });
+  win.webContents.on('will-prevent-unload', () => { closing = false; });
   win.on('closed', () => crashedWindows.delete(id));
 }
 
@@ -540,6 +541,7 @@ function createWindow(opts = {}) {
     },
   });
   registry.register(win);
+  sessionRestore.letGo(); // the others may all be closing, but this one stays
 
   // Set position after creation to prevent macOS from clamping size
   if (hasPosition) {
@@ -639,15 +641,23 @@ function createWindow(opts = {}) {
   win.on('close', () => {
     // Closing the last window quits the app (window-all-closed). The record is
     // made here, because 'closed' below takes this window's sessions from it.
-    if (process.platform !== 'darwin' && registry.windowCount() === 1) {
+    // Several can be closing at once ("Close all windows" of the taskbar), and
+    // then none of them is alone at its 'close': the last one asked makes it.
+    registry.noteClosing(win.id);
+    if (process.platform !== 'darwin' && registry.allClosing()) {
       sessionRestore.flush();
-      sessionRestore.freeze();
+      sessionRestore.hold();
       // The drag ghost is a window too, hidden but alive after the first drag.
       // With it window-all-closed never comes, and the app would live on with
       // no window and a frozen record.
       dragProxy.destroy();
     }
     flushWindowLayout();
+  });
+  // Its page keeps it open after all.
+  win.webContents.on('will-prevent-unload', () => {
+    registry.cancelClosing(win.id);
+    sessionRestore.letGo();
   });
   // Windows is shutting down or logging off: no quit event follows.
   win.on('session-end', () => {
@@ -2181,8 +2191,13 @@ ipcMain.handle('read-session-agent', (_event, sessionId, key, before) => {
 
 // --- IPC: open-terminal ---
 ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, sessionOptions) => {
+  // It is being started this moment, by another window for one. A second start
+  // would be a second program on the same conversation: attach to the first.
+  while (sessionRestore.whenStarted(sessionId)) await sessionRestore.whenStarted(sessionId);
+
   const win = registry.windowOf(event);
   if (!win) return { ok: false, error: 'no window' };
+  const windowId = win.id;
 
   // An adopt that lost its session must never become a spawn. `adopt` means
   // "attach to something that already exists" — if it no longer exists,
@@ -2461,8 +2476,11 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     return { ok: false, error: `Error spawning PTY: ${err.message}` };
   }
 
+  // The window can have closed while the MCP server started. The session then
+  // runs on without one, like those the window showed, for any window to open.
+  const isShown = !!registry.windowById(windowId);
   const session = {
-    pty: ptyProcess, rendererAttached: true, exited: false,
+    pty: ptyProcess, rendererAttached: isShown, exited: false,
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
@@ -2514,7 +2532,11 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // and the next start of the app catches it up.
   if (startFresh && !isPlainTerminal && sessionOptions?.scheduleId) {
     ptyLaunches.onStarted(ptyProcess, (started) => {
-      if (!started) return;
+      if (!started) {
+        // Too late for the answer below, and nobody looks at a terminal that opened unseen.
+        if (!session.stopRequested && !sessionRestore.isFrozen()) mainFaults.report('schedule', 'A scheduled task was not started. Its terminal shows why.', { sessionId });
+        return;
+      }
       try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {
         log.error('[schedule] could not record the run', err);
       }
@@ -2529,10 +2551,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // The window that spawned it owns it. Without this a brand-new session has no
   // owner, and since every push goes through sendToOwner that means its PTY
   // output is delivered nowhere — the terminal opens and stays blank.
-  registry.setOwner(sessionId, win.id);
+  if (isShown) registry.setOwner(sessionId, windowId);
   const undoOpened = sessionRestore.noteOpened(sessionId);
   ptyLaunches.onStarted(ptyProcess, (started) => { if (!started && !session.stopRequested) undoOpened(); });
-  registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
+  registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 
   ptyProcess.onData(data => {
     const currentId = session.realSessionId || sessionId;
@@ -3358,7 +3380,7 @@ if (!gotSingleInstanceLock) {
     scheduleIpc.ensureScheduleCreatorCommand();
 
     // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string.
-    // Returns null when the run has started, else the reason, for whoever asked for it.
+    // Returns null when the run has started, else the reason, or a promise of it, for whoever asked for it.
     const { spawn: cpSpawn } = require('child_process');
     function runScheduleCommand(claudeArgv, cwd, name, onDone) {
       const globalSettings = getSetting('global') || {};
@@ -3396,13 +3418,16 @@ if (!gotSingleInstanceLock) {
       });
 
       // First of all: a program that cannot be started reports it here, a moment
-      // later, and without a listener that is an uncaught error.
+      // later, and without a listener that is an uncaught error. The caller waits for the reason.
+      let sayWhy = () => {};
+      const reason = new Promise((resolve) => { sayWhy = resolve; });
       child.on('error', (err) => {
         if (child.pid !== undefined) custody.unregister(child.pid);
         log.error(`[schedule] ${name} error:`, err.message);
         if (onDone) onDone();
+        sayWhy(`${plan.file} could not be started: ${err.message}`);
       });
-      if (child.pid === undefined) return `${plan.file} could not be started. The log says why.`;
+      if (child.pid === undefined) return reason;
 
       // Take custody BEFORE anything else. Until this write lands there is no
       // record of the child, so nothing could stop it: the registry is what

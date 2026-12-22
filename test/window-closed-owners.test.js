@@ -49,7 +49,7 @@ test('page: the sidebar is drawn again, once, when sessions come to or leave ano
         window: { api: { onSessionOwnerChanged: (fn) => { owner = fn; } } },
         setTimeout: (fn) => { timers.set(++ids, fn); return ids; },
         clearTimeout: (id) => { timers.delete(id); },
-        projectsLoadedOnce: true, updateRunningIndicators() {}, clearNotifications() {}, sessionRestore: { check() {} },
+        projectsLoadedOnce: true, listReleasedSession() {}, updateRunningIndicators() {}, clearNotifications() {}, sessionRestore: { check() {} },
         refreshSidebar: (how) => { draws.push({ ...how }); },
       },
     });
@@ -79,4 +79,29 @@ test('page: the sidebar is drawn again, once, when sessions come to or leave ano
   page.projectsLoadedOnce = false;
   owner({ sessionId: 'a', windowId: 2 });
   assert.equal(pass(), 0, 'before the first load there is only an empty list to draw');
+});
+
+test('page: a session without a row whose window closed gets one; one that ended, is shown or is known does not', async () => {
+  const meta = { sessionId: 'new', projectPath: '/p', isPlainTerminal: false, exited: false, ownerWindowId: null };
+  const run = async (answer, known = []) => {
+    let loads = 0;
+    const sessionMap = new Map(known.map((id) => [id, {}]));
+    const pendingSessions = new Map();
+    const page = load(cut('public/released-sessions.js', 'async function listReleasedSession(', null), {
+      file: 'public/released-sessions.js',
+      globals: {
+        sessionMap, pendingSessions, encodeProjectPath: (p) => 'folder of ' + p, loadProjects: () => { loads++; },
+        window: { api: { getSessionMeta: async () => answer } },
+      },
+    });
+    await page.listReleasedSession('new');
+    return { loads, rows: [...pendingSessions.values()].map((p) => [p.session.sessionId, p.projectPath, p.folder]) };
+  };
+  assert.deepEqual(await run(meta), { loads: 1, rows: [['new', '/p', 'folder of /p']] });
+  assert.deepEqual(await run({ ...meta, isPlainTerminal: true }), { loads: 1, rows: [] }, 'main lists it');
+  const nothing = { loads: 0, rows: [] };
+  assert.deepEqual(await run(null), nothing);
+  assert.deepEqual(await run({ ...meta, exited: true }), nothing);
+  assert.deepEqual(await run({ ...meta, ownerWindowId: 3 }), nothing);
+  assert.deepEqual(await run(meta, ['new']), nothing);
 });

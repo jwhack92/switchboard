@@ -52,9 +52,9 @@ async function runChecks(run, out, results) {
   let second = null;
   let due = 0; // when the schedule runs
   let scheduled = null; // the row of the session it started
-  const start = async () => {
+  const start = async (options) => {
     if (run.over) throw new Error('the run is over');
-    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log') });
+    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), ...options });
     [page] = await app.windows(1);
     for (const session of Object.values(SESSIONS)) await page.waitFor(`"${session.title}" in the list`, shown(row(session)), 15000);
   };
@@ -78,6 +78,13 @@ async function runChecks(run, out, results) {
     await says(page, session.id, 'stand-in ready');
     await hasKeyboard(page, session.id);
     return programOf(run, session.id);
+  };
+  const openSecond = async () => {
+    const before = [...app.pages];
+    await page.click('#new-window-btn', 'the button for a new window');
+    const other = (await app.windows(before.length + 1)).find((p) => !before.includes(p));
+    await other.waitFor('the list in the second window', `window._getMyWindowId() != null && (${shown(row(SESSIONS.main))})`, 15000);
+    return other;
   };
   const startsOf = (id) => programs(run).filter((p) => p.sessionId === id).length;
   const sameFolder = (a, b) => fs.realpathSync.native(a) === fs.realpathSync.native(b);
@@ -441,6 +448,49 @@ async function runChecks(run, out, results) {
   });
 
   if (!early) { await scheduleRuns(); await scheduleClock(); }
+
+  // Closed from the main process: only that does what the title bar's button does. Page.close skips the 'close' event.
+  const closeLikeTheButton = async (main, which) => {
+    const { exceptionDetails: thrown } = await main.send('Runtime.evaluate', {
+      expression: `process.mainModule.require('electron').BrowserWindow.getAllWindows().filter(${which}).forEach((w) => w.close())`,
+    });
+    if (thrown) throw new Error(thrown.exception.description);
+  };
+  const { main: here, words: there } = SESSIONS;
+
+  await check('a new session whose window closes can be opened in the other window', async () => {
+    await quit();
+    await start({ inspect: true });
+    if (await page.eval(shown('.restore-bar-btn--primary'))) await page.eval('window.api.restoreDismiss()');
+    const other = await openSecond();
+    const id = await other.eval(`launchNewSession({ projectPath: ${JSON.stringify(run.harbor)} }, null)`);
+    await says(other, id, 'stand-in ready');
+    const gone = await other.eval('window._getMyWindowId()');
+    const main = await app.main();
+    await closeLikeTheButton(main, `(w) => w.id === ${gone}`);
+    main.ws.terminate();
+    await app.windows(1).catch(() => {});
+    app.pages = [page];
+    const item = `.session-item[data-session-id="${id}"]`;
+    await page.click(`${item} .session-time`, 'its row in the window that is left');
+    await says(page, id, 'stand-in ready');
+    if (startsOf(id) !== 1) throw new Error('it was started again');
+  });
+
+  await check('two windows closed together come back as two', async () => {
+    const other = await openSecond();
+    for (const [where, session] of [[page, here], [other, there]]) {
+      await where.click(`${row(session)} .session-time`, `the row of "${session.title}"`);
+      await says(where, session.id, 'stand-in ready');
+    }
+    await picture(other);
+    const main = await app.main();
+    await closeLikeTheButton(main, '() => true');
+    main.ws.terminate(); // the app does not end while a debugger is connected
+    await waitFor('the process of the app to end', () => app.exit, 15000);
+    await start();
+    await page.waitFor('the offer of two windows', 'document.querySelector(".restore-bar-text")?.textContent.includes("in 2 windows")', 15000);
+  });
 }
 
 // Its time allows for the minute a late schedule takes more.

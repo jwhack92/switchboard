@@ -152,7 +152,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       ResizeObserver: class { constructor(cb) { listeners.resized = cb; } observe() {} },
       terminalArea: {},
       openSessions: new Map([[onScreen, terminal]]),
-      sessionMap,
+      sessionMap, listReleasedSession() {},
       activeSessionId: onScreen,
       // Named by the release and re-key code only.
       gridCards: new Map(), terminalWriteBuffers: new Map(), gridFocusedSessionId: null,

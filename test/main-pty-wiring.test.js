@@ -217,7 +217,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionWaiting: createSessionWaiting({ activeSessions, broadcast: registry.broadcast }),
     cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
-    sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened: () => () => {} },
+    sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, whenStarted: () => null, isFrozen: () => false, noteOpened: () => () => {} },
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },
     ...globals,
   };
@@ -1393,6 +1393,67 @@ test('main pty wiring: a terminal that cannot be started leaves no MCP server be
   assert.equal(answer.error, 'Error spawning PTY: no such program');
   assert.deepEqual(env.mcpStarted, ['s1']);
   assert.deepEqual(env.mcpShutdowns, ['s1']);
+});
+
+/** open-terminal with the real wait of session-restore.js, and an MCP server that starts when the test says so. */
+function slowStarts() {
+  const env = spawnFakes();
+  const ready = [];
+  env.globals.startMcpServer = (id) => { env.mcpStarted.push(id); return new Promise((resolve) => { ready.push(() => resolve({ port: 4001 })); }); };
+  const sessionRestore = require('../session-restore').createRestoreController({
+    readSnapshot: () => null, writeSnapshot() {}, collect: () => ({ windows: [], sessions: [] }), transcriptExists: () => true,
+    setTimeout: () => 1, clearTimeout() {}, nowIso: () => 'now', onError: (err) => { throw err; },
+  });
+  return { env, ready, h: boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, sessionRestore } }) };
+}
+
+test('main pty wiring: a window that closes while its session starts: the session runs on without a window, and any other can open it', async () => {
+  const { env, ready, h } = slowStarts();
+  const [a, b] = [h.window(), h.window()];
+  const answer = h.invoke('open-terminal', a, 's1', PROJECT, true, undefined);
+  a.destroy();
+  h.registry.releaseWindow(a.id);
+  ready[0]();
+  assert.equal((await answer).ok, true);
+  assert.equal(h.registry.ownerId('s1'), null, 'not of a window that is gone');
+  assert.deepEqual(got(b, 'session-owner-changed'), [['session-owner-changed', { sessionId: 's1', windowId: null }]]);
+  env.spawned[0].emitData('hello');
+  assert.equal((await h.invoke('open-terminal', b, 's1', PROJECT, false, undefined)).reattached, true);
+  assert.equal(h.registry.ownerId('s1'), b.id);
+  assert.match(got(b, 'terminal-data').map((m) => m[2]).join(''), /hello/);
+  assert.equal(env.spawned.length, 1);
+});
+
+test('main pty wiring: a session opened in two windows at once is started once, with one MCP server; the second attaches', async () => {
+  const { env, ready, h } = slowStarts();
+  const [a, b] = [h.window(), h.window()];
+  const first = h.invoke('open-terminal', a, 's1', PROJECT, false, undefined);
+  const second = h.invoke('open-terminal', b, 's1', PROJECT, false, undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(env.mcpStarted, ['s1']);
+  ready[0]();
+  assert.equal((await first).reattached, false);
+  assert.deepEqual(got(a, 'release-session'), [], 'told only once it has its answer');
+  assert.equal((await second).reattached, true);
+  assert.equal(env.spawned.length, 1);
+  assert.equal(h.registry.ownerId('s1'), b.id);
+  assert.deepEqual(got(a, 'release-session'), [['release-session', 's1']]);
+});
+
+test('main pty wiring: when the first start is refused, the one that waited for it tries for itself', async () => {
+  const { env, ready, h } = slowStarts();
+  const [a, b] = [h.window(), h.window()];
+  const spawn = env.globals.pty.spawn;
+  env.globals.pty.spawn = () => { throw new Error('refused'); };
+  const first = h.invoke('open-terminal', a, 's1', PROJECT, false, undefined);
+  const second = h.invoke('open-terminal', b, 's1', PROJECT, false, undefined);
+  ready[0]();
+  assert.match((await first).error, /refused/);
+  env.globals.pty.spawn = spawn;
+  for (let i = 0; i < 10 && !ready[1]; i++) await new Promise((resolve) => setImmediate(resolve));
+  ready[1]();
+  assert.equal((await second).ok, true);
+  assert.deepEqual([env.mcpStarted, env.mcpShutdowns], [['s1', 's1'], ['s1']]);
 });
 
 // --- Pin 6: the exit report ---
@@ -3430,7 +3491,7 @@ test('main-pty-wiring: the open-terminal handler asks launch-plan.js for the com
 test('main-pty-wiring: open-terminal tells the saved record which session runs again: after a start and after a reattach, not after a start that failed', async () => {
   const opened = [];
   const env = spawnFakes();
-  const sessionRestore = { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened: (id) => { opened.push(id); return () => { opened.push('undo ' + id); }; } };
+  const sessionRestore = { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, whenStarted: () => null, isFrozen: () => false, noteOpened: (id) => { opened.push(id); return () => { opened.push('undo ' + id); }; } };
   const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, sessionRestore } });
   const a = h.window();
   await start(h, env, a, 's1', { isNew: false, options: { hasTranscript: true } });
@@ -3449,7 +3510,7 @@ test('main-pty-wiring: a program that did not start is no reopened session and n
     blocks: ['resolve', 'open'],
     globals: {
       ...env.globals,
-      sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened: (id) => () => { said.push('undo ' + id); } },
+      sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, whenStarted: () => null, isFrozen: () => false, noteOpened: (id) => () => { said.push('undo ' + id); } },
       projects: { ...env.globals.projects, recordScheduleRun: (scheduleId, id) => { said.push(`run ${scheduleId} ${id}`); } },
       ptyLaunches: { onStarted: (term, fn) => { tell.set(term, [...(tell.get(term) || []), fn]); } },
     },
@@ -3465,6 +3526,8 @@ test('main-pty-wiring: a program that did not start is no reopened session and n
   stopped.session.stopRequested = true;
   answer(stopped, false);
   assert.deepEqual(said, ['run n1 s1', 'undo s2']);
+  assert.deepEqual(h.globals.mainFaults.calls.map(([, kind, text, info]) => [kind, text, info.sessionId]),
+    [['schedule', 'A scheduled task was not started. Its terminal shows why.', 's2']]);
 });
 
 test('main pty wiring: "Starting..." is shown once a program has taken 400 ms to create, to the window that shows it, and is not kept for a replay', async () => {
