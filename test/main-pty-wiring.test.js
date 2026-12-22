@@ -226,6 +226,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionRestore: { schedule() {}, flush() {}, freeze() {}, isFrozen: () => false, noteOpened: () => () => {} },
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },
     sessionPaste: require('../session-paste'),
+    consoleLimitReason: require('../console-limit').consoleLimitReason,
     ...globals,
   };
   // The open-terminal block asks for one module by name: a Claude terminal's
@@ -241,7 +242,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     contexts.resolve = load(block('resolve'), { file: BLOCKS.resolve.file, globals: shared, modules });
     shared.resolveLiveSession = contexts.resolve.resolveLiveSession;
   }
-  contexts.guard = load(block('guard'), { file: BLOCKS.guard.file, globals: shared, modules: { './pty-guard': null, './pty-close': null, './paste-lines': null, ...modules } });
+  contexts.guard = load(block('guard'), { file: BLOCKS.guard.file, globals: shared, modules: { './pty-guard': null, './pty-close': null, './paste-lines': null, './console-limit': null, ...modules } });
   shared.ptyGuard = peek(contexts.guard, 'ptyGuard');
   for (const name of blocks) {
     assert.notEqual(name, 'registry', 'the registry is always loaded; name only blocks of main.js');

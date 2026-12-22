@@ -87,6 +87,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     dragProxy: { destroy() { steps.push('ghost'); } },
     sessionHandover: createSessionHandover(),
     taskbar: { noteWindow() {} },
+    consoleLimitReason: () => null,
   };
   const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './window-return': null });
   shared.windowReturn = peek(controller, 'windowReturn');

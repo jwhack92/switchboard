@@ -232,7 +232,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-detected', (_event, tempId, realId) => callback(tempId, realId));
   },
   onProcessExited: (callback) => {
-    // `startError`: only when Windows refused to start the program.
+    // `startError`: only when the program could not start: Windows refused it, or Git Bash had no console left.
     ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped, startError) =>
       callback(sessionId, exitCode, signal, userStopped, startError));
   },
