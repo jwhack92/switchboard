@@ -399,6 +399,27 @@ test('a session that has ended is let go of, and its copies keep their id', () =
   assert.equal(r.asked.includes(r.a), false);
 });
 
+test('the window that types is closed or loaded again: the list says at once what is known, and the session is free', () => {
+  const calls = [];
+  const turns = { take: () => true, give: (_session, _who, how) => calls.push(how) };
+  const before = rig({ turns });
+  before.send('first message');
+  before.send('second message');
+  before.offer();
+  before.all.pageGone(2);
+  assert.deepEqual(before.states(), ['sending', 'waiting'], 'it was another window');
+  before.all.pageGone(1);
+  assert.deepEqual(before.copies().map((c) => [c.state, c.reason]), [['dropped', 'unsent'], ['waiting', null]]);
+  assert.deepEqual(calls, [{ sent: false }]);
+  assert.equal(before.changes.at(-1).list[0].copies[0].state, 'dropped', 'the other windows are told');
+
+  const after = rig();
+  after.send();
+  after.enter(after.offer().copyId);
+  after.all.pageGone(1);
+  assert.deepEqual([after.one().state, after.one().reason], ['dropped', 'lost']);
+});
+
 test('a window that does not answer', () => {
   const r = rig();
   r.send();

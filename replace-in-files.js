@@ -36,8 +36,9 @@ function cleanReplace(request) {
   return { id, root, words, regex, matchCase, whole, by, files: files.map(({ path: file, sum, nth }) => ({ path: file, sum, nth })) };
 }
 
+/** told(event, folder): other windows read again what they show of it (folder-told.js) */
 function createReplaceInFiles({
-  log = console, windows, createWorker = () => new Worker(path.join(__dirname, 'workers', 'replace-in-files.js')),
+  log = console, windows, told = () => {}, createWorker = () => new Worker(path.join(__dirname, 'workers', 'replace-in-files.js')),
   setTimer = setTimeout, clearTimer = clearTimeout, fileMs = FILE_MS, stopMs = STOP_MS, windowMs = WINDOW_MS,
 }) {
   const undos = new Map(); // page -> [{ id, root, files }], the last one at the end
@@ -202,14 +203,19 @@ function createReplaceInFiles({
   const stop = (page, id) => jobs.get(page)?.get(id)?.();
 
   function registerIpc(ipcMain) {
-    const answered = (act) => async (event, asked) => {
-      try { return await act(event.sender, asked); } catch (err) {
+    const answered = (act, rootOf) => async (event, asked) => {
+      const root = rootOf(event.sender, asked);
+      try {
+        const answer = await act(event.sender, asked);
+        if (answer.files.some(({ state }) => state === 'done')) told(event, root);
+        return answer;
+      } catch (err) {
         log.warn('[replace-in-files]', err.message);
         return { error: err.message, files: [] };
       }
     };
-    ipcMain.handle('replace-in-files', answered(replace));
-    ipcMain.handle('replace-in-files-undo', answered(undo));
+    ipcMain.handle('replace-in-files', answered(replace, (_page, asked) => asked?.root));
+    ipcMain.handle('replace-in-files-undo', answered(undo, (page, id) => undos.get(page)?.find((one) => one.id === id)?.root));
     ipcMain.on('replace-in-files-stop', (event, id) => stop(event.sender, id));
     ipcMain.on('replace-in-editors-answer', (event, token, answer) => {
       const question = questions.get(token);

@@ -383,7 +383,7 @@ test('only a folder attached to the project, and both ends offer the calls', nee
   assert.equal((await projects.projectGitLastCommit('p1', repo)).commit.subject, 'm');
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   for (const [channel, name] of [['commit', 'Commit'], ['commit-stop', 'CommitStop'], ['last-commit', 'LastCommit'], ['discard', 'Discard']]) {
-    assert.match(read('main.js'), new RegExp(`ipcMain\\.handle\\('project-git-${channel}', guarded\\(\\(id, folderPath[^)]*\\) => projects\\.projectGit${name}\\(id, folderPath`));
+    assert.match(read('main.js'), new RegExp(`ipcMain\\.handle\\('project-git-${channel}', (?:folderTold\\.after\\()?guarded\\(\\(id, folderPath[^)]*\\) => projects\\.projectGit${name}\\(id, folderPath`));
     assert.match(read('preload.js'), new RegExp(`projectGit${name}: \\(id, folderPath[^)]*\\) => ipcRenderer\\.invoke\\('project-git-${channel}', id, folderPath`));
   }
 });

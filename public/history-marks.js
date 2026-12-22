@@ -97,7 +97,14 @@ const HistoryMarks = (() => {
     button.title = mark ? 'Remove the bookmark (B)' : 'Bookmark this message (B)';
     el.classList.toggle('jsonl-marked', !!mark);
     let note = el.querySelector(':scope > .jsonl-note');
-    if (!mark) { note?.remove(); return; }
+    const typed = note?.firstElementChild.value.trim();
+    const isTyping = !!note && note.firstElementChild === document.activeElement && typed !== note.dataset.saved;
+    if (!mark) {
+      if (isTyping) lastNotes.set(ofElement.get(el).id, typed); // removed in another window: marked again, it has what was typed
+      if (note?.contains(document.activeElement)) stand(el);
+      note?.remove();
+      return;
+    }
     if (!note) {
       note = document.createElement('div');
       note.className = 'jsonl-note';
@@ -110,7 +117,7 @@ const HistoryMarks = (() => {
       el.prepend(note);
     }
     // What is being typed stays: it is saved, or taken back, when the keyboard leaves.
-    if (note.firstElementChild !== document.activeElement) note.firstElementChild.value = mark.note;
+    if (!isTyping) note.firstElementChild.value = note.dataset.saved = mark.note;
   }
 
   /** Any window has set, changed or removed one: this one must not go by what was before, and write over a note. */

@@ -387,7 +387,7 @@ test('a repository that git refuses to open says why; a folder that is none does
 
 test('main.js and preload.js offer the call', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-  assert.match(read('main.js'), /ipcMain\.handle\('project-git-ignore', guarded\(\(id, folderPath, filePath\) => projects\.projectGitIgnore\(id, folderPath, filePath\)\)\)/);
+  assert.match(read('main.js'), /ipcMain\.handle\('project-git-ignore', folderTold\.after\(guarded\(\(id, folderPath, filePath\) => projects\.projectGitIgnore\(id, folderPath, filePath\)\)\)\)/);
   assert.match(read('preload.js'), /projectGitIgnore: \(id, folderPath, filePath\) => ipcRenderer\.invoke\('project-git-ignore', id, folderPath, filePath\)/);
 });
 

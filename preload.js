@@ -92,7 +92,7 @@ contextBridge.exposeInMainWorld('api', {
   setKeepCopy: (id, on) => ipcRenderer.invoke('set-keep-copy', id, on),
   putSessionBack: (id) => ipcRenderer.invoke('put-session-back', id),
   deleteSessionCopy: (id) => ipcRenderer.invoke('delete-session-copy', id),
-  setSessionLabels: (id, labels) => ipcRenderer.invoke('set-session-labels', id, labels),
+  setSessionLabels: (id, labels, before) => ipcRenderer.invoke('set-session-labels', id, labels, before),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   setSessionColor: (id, color) => ipcRenderer.invoke('set-session-color', id, color),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
@@ -649,6 +649,8 @@ contextBridge.exposeInMainWorld('api', {
   // `value` is what the action needs besides the path.
   manageProjectEntry: (projectPath, relativePath, action, value) =>
     ipcRenderer.invoke('manage-project-entry', projectPath, relativePath, action, value),
+  // Another window changed something in a folder: { path, wide } (folder-told.js).
+  onFolderChangedElsewhere: (callback) => ipcRenderer.on('folder-changed-elsewhere', (_event, place) => callback(place)),
   // Another window renamed something: the same object manageProjectEntry answers there.
   onProjectEntryRenamed: (callback) => ipcRenderer.on('project-entry-renamed', (_event, change) => callback(change)),
 

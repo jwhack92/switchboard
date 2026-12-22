@@ -390,9 +390,11 @@ function createNextMessages({
       commit(id, list, { items, ...(!isLive(session) && !list.paused && { paused: true, why: WHY.resting }) });
       return { itemId: item.id };
     },
-    edit(anyId, itemId, text) {
+    /** was: the text the edit began with. Another window can have changed it since. */
+    edit(anyId, itemId, text, was) {
       const { id, list } = listFor(anyId);
       const at = placeOf(list, itemId);
+      if (was !== undefined && list.items[at].text !== was) throw new Refusal('This message was changed in another window in the meantime. Copy your text, cancel, and edit it again.');
       commit(id, list, { items: list.items.with(at, { id: itemId, text: validText(text) }) });
     },
     /** One place up (-1) or down (1). */

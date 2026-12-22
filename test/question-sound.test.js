@@ -8,8 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const { load, ROOT } = require('../test-support/source-cut');
 
-async function boot(settings = { questionSound: true }) {
-  const page = { now: 0, played: 0, closed: 0, notes: 0, tell: null };
+async function boot(settings = { questionSound: true }, store = new Map()) {
+  const page = { now: 1e6, played: 0, closed: 0, notes: 0, tell: null };
   class AudioContext {
     constructor() { page.played += 1; Object.assign(this, { currentTime: 5, destination: {} }); }
     createOscillator() { const tone = { frequency: {}, connect: (next) => next, start: () => { page.notes += 1; }, stop: () => { page.last = tone; } }; return tone; }
@@ -17,7 +17,8 @@ async function boot(settings = { questionSound: true }) {
     close() { page.closed += 1; }
   }
   const window = { api: { getSetting: async () => settings, onSettingsChanged: (fn) => { page.tell = fn; } } };
-  load(fs.readFileSync(path.join(ROOT, 'public/question-sound.js'), 'utf8'), { file: 'public/question-sound.js', globals: { window, AudioContext, Date: { now: () => page.now }, console } });
+  load(fs.readFileSync(path.join(ROOT, 'public/question-sound.js'), 'utf8'), { file: 'public/question-sound.js', globals: { window, AudioContext, Date: { now: () => page.now }, console,
+    localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) } } });
   await new Promise(setImmediate);
   const { ask, waitingChanged } = window.questionSound;
   return Object.assign(page, { waitingChanged, ask: (id, how) => { page.now += 5000; ask(id, how); return page.played; } });
@@ -51,6 +52,17 @@ test('not when the voice says it, also when it is told again; two at once are on
   page.ask('b');
   page.now -= 5000; // within the same second
   assert.equal(page.ask('c'), 1);
+});
+
+test('two sessions in two windows that ask at once are one sound too', async () => {
+  const store = new Map();
+  const [one, two] = [await boot(undefined, store), await boot(undefined, store)];
+  assert.equal(one.ask('a'), 1);
+  two.now = one.now - 5000 + 300; // ask() adds five seconds
+  assert.equal(two.ask('b'), 0);
+  assert.equal(two.ask('c'), 1, 'later it is one of its own');
+  two.now = 100000;
+  assert.equal(two.ask('d'), 2, 'the clock was set back');
 });
 
 test('nothing of it stays when it is over', async () => {
