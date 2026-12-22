@@ -2391,8 +2391,12 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // which the CLI refuses outright: "Session ID <id> is already in use."
   // (verified against claude 2.x on this machine). A caller that knows it laid
   // the transcript down says so, and --resume is used instead.
+  //
+  // It is wrong as well while the first scan after an update runs, which takes
+  // minutes: the cache is empty then. So the disk is asked before a new start.
   let startFresh = isNew;
-  if (!isNew && !isPlainTerminal && !sessionOptions?.hasTranscript && !getCachedSession(sessionId)) {
+  if (!isNew && !isPlainTerminal && !sessionOptions?.hasTranscript && !getCachedSession(sessionId)
+      && !sessionRelaunch.hasTranscript(sessionId, PROJECTS_DIR)) {
     log.info(`[open-terminal] ${sessionId} has no transcript; starting a new session instead of resuming`);
     startFresh = true;
   }
