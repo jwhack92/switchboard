@@ -734,6 +734,7 @@ function writeHistory(result, agents, read) {
     if (page.failed) {
       row.querySelector('.jsonl-earlier-text').textContent = 'Earlier messages could not be loaded: ' + page.failed;
       row.querySelector('.jsonl-earlier-start').remove();
+      row.className += ' failed';
       return;
     }
     if (row) row.remove();
@@ -742,18 +743,18 @@ function writeHistory(result, agents, read) {
   });
 }
 
-/** The row above the first message while there are earlier ones. */
+/** The row at the top of the view while there are earlier messages. */
 function buildJsonlEarlierRow(goToStart) {
   const row = document.createElement('div');
   row.className = 'jsonl-earlier';
   const text = document.createElement('span');
   text.className = 'jsonl-earlier-text';
-  text.textContent = 'Loading earlier messages\u2026';
   const button = document.createElement('button');
   button.className = 'jsonl-earlier-start';
   button.textContent = 'Go to the first message';
   button.onclick = () => {
     button.disabled = true;
+    button.textContent = 'Loading earlier messages\u2026';
     goToStart();
   };
   row.appendChild(text);
