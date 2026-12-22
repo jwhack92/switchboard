@@ -31,7 +31,7 @@ const REQUIRE_BLOCK = between('const TOKEN_USAGE_METHODS =', '// MUST run at mod
 const HANDLER_BLOCK = between('function guardedTokens(fn) {', '// --- IPC: refresh-stats');
 const INIT_BLOCK = between('tokenUsageInitTimer = setTimeout(() => {', '// Memory written while the app was closed');
 
-const METHODS = ['init', 'noteChanged', 'flush', 'rescan', 'disable', 'enable', 'shutdown', 'close',
+const METHODS = ['init', 'noteChanged', 'catchUp', 'flush', 'rescan', 'disable', 'enable', 'shutdown', 'close',
   'status', 'summary', 'models', 'daily', 'sessions', 'context'];
 const STUB_ERROR = { error: 'Token store unavailable: load failed' };
 const SID = 'aaaaaaaa-1111-2222-3333-444444444444';
@@ -96,6 +96,7 @@ test('main wiring: the real token-usage.js passes the check, and before init not
   // calls that can arrive first. None may throw; none opens anything.
   assert.equal(typeof loaded.noteChanged('proj/' + SID + '.jsonl').error, 'string');
   assert.equal(typeof loaded.noteChanged(undefined).error, 'string');
+  assert.equal(typeof loaded.catchUp().error, 'string');
   // The queries answer through a Promise (they run in the query worker); it
   // resolves to { error } and never rejects, which is what guardedTokens awaits.
   for (const name of ['summary', 'models', 'daily', 'sessions', 'context']) {
@@ -398,11 +399,15 @@ test('main wiring: init is deferred 3 s and is handed the contract\'s ctx', () =
   assert.equal(vm.runInContext('tokenUsageInitTimer', h.context), null);
   assert.equal(h.inits.length, 1);
   const ctx = h.inits[0];
-  assert.deepEqual(Object.keys(ctx).sort(), ['appVersion', 'broadcast', 'folderMeta', 'isRunning', 'log', 'projectsDir', 'sessionInfo', 'workerPath']);
+  assert.deepEqual(Object.keys(ctx).sort(), ['appVersion', 'broadcast', 'folderMeta', 'isRunning', 'log', 'projectsDir', 'sessionInfo', 'watching', 'workerPath']);
   assert.equal(ctx.log, h.log);
   assert.equal(typeof ctx.broadcast, 'function');
   assert.equal(ctx.projectsDir, 'C:\\Users\\x\\.claude\\projects');
   assert.equal(ctx.appVersion, '9.9.9');
+  for (const [watcher, answer] of [[null, false], [{ running: () => false }, false], [{ running: () => true }, true]]) {
+    h.context.projectsWatcher = watcher;
+    assert.equal(ctx.watching(), answer);
+  }
   assert.equal(ctx.workerPath, path.join('C:\\app', 'workers', 'scan-tokens.js'));
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'workers', 'scan-tokens.js')), 'the worker file main points at exists');
   assert.deepEqual(h.log.lines, []);
@@ -470,9 +475,8 @@ test('main wiring: nothing in the deferred init can throw out of the timer', () 
 // --- The lines that sit inside existing functions ---
 
 test('main wiring: the watcher line, the quit lines and the placement after the reloader line are as designed', () => {
-  // The watcher callback has no try/catch of its own, so the call carries one.
-  const watcher = between('} else if (basename.endsWith(\'.jsonl\')) {', '} else if (basename.endsWith(\'.md\')) {');
-  assert.match(watcher, /pendingFolders\.add\(folder\);\s+try \{ tokenUsage\.noteChanged\(filename\); \} catch \{\}/);
+  const watcher = between('function startProjectsWatcher() {', '// --- IPC: app version ---');
+  assert.match(watcher, /noteTranscript: \(filename\) => tokenUsage\.noteChanged\(filename\),/);
   assert.equal(SRC.split('tokenUsage.noteChanged(').length - 1, 1, 'called from one place');
 
   const beforeQuit = between("app.on('before-quit', () => {", "app.on('will-quit', () => {");

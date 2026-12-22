@@ -65,6 +65,74 @@ test('an entry that cannot be rendered does not end the page', () => {
   assert.equal(s.shown().length, 19);
 });
 
+/** Pages of 10 entries with the numbers 0 to 29, the last one at once. */
+function paged({ fail = false } = {}) {
+  const head = { kids: [{ entry: 'head' }], after(slice) { kids.splice(kids.indexOf(head) + 1, 0, slice); } };
+  const kids = [], later = [], frames = [];
+  const s = { asked: 0, near: false, all: false };
+  let first = 20, open;
+  const page = createHistoryPage({
+    total: 10, head, render: (i) => ({ entry: first + i }),
+    earlier: () => { s.asked++; return new Promise((resolve) => { open = () => { first -= 10; resolve({ total: 10, more: first > 0 }); }; }); },
+    near: () => s.near, all: () => s.all,
+    make: () => ({ kids: [], style: {}, append(...k) { this.kids.push(...k); } }), now: () => 0,
+    later: (fn) => later.push(fn), afterFrame: (fn) => frames.push(fn), beforeAdd() {}, isTall: () => true,
+  });
+  page.el.kids = kids;
+  kids.push(head);
+  page.start();
+  const run = async () => { do { while (later.length) later.shift()(); await new Promise(setImmediate); } while (later.length); };
+  return Object.assign(s, { page, run, frame: () => { frames.splice(0).forEach((fn) => fn()); return run(); }, answer: () => { open(); return run(); }, shown: () => kids.flatMap((k) => k.kids.map((el) => el.entry)) });
+}
+const numbers = (from, to) => Array.from({ length: to - from }, (_, i) => from + i);
+
+test('an earlier page is read when the reader is near the top after the browser has drawn, one at a time', async () => {
+  const s = paged();
+  await s.run();
+  s.page.readOn();
+  await s.frame();
+  assert.equal(s.asked, 0, 'not near the top');
+  s.near = true;
+  s.page.readOn();
+  s.page.readOn();
+  await s.run();
+  assert.equal(s.asked, 1);
+  await s.answer();
+  assert.deepEqual(s.shown(), ['head', ...numbers(10, 30)]);
+  assert.equal(s.asked, 1, 'where the reader is now is only known after the next frame');
+  s.near = false;
+  await s.frame();
+  assert.equal(s.asked, 1);
+  assert.equal(s.page.loading, true, 'not the whole conversation yet');
+});
+
+test('when all is wanted the pages follow each other, and it is complete with the first one', async () => {
+  const s = paged();
+  let done = 0;
+  s.page.whenDone(() => done++);
+  await s.run();
+  s.all = true;
+  s.page.readOn();
+  await s.answer();
+  assert.deepEqual([s.asked, done], [2, 0]);
+  await s.answer();
+  assert.deepEqual(s.shown(), ['head', ...numbers(0, 30)]);
+  assert.deepEqual([s.asked, done, s.page.loading], [2, 1, false]);
+  s.page.readOn();
+  assert.equal(s.asked, 2, 'nothing is asked for past the beginning');
+});
+
+test('a page that arrives after the history was left is not written', async () => {
+  const s = paged();
+  s.all = true;
+  s.page.whenDone(() => assert.fail('called'));
+  await s.run();
+  s.page.stop();
+  await s.answer();
+  await s.frame();
+  assert.deepEqual([s.shown(), s.asked], [['head', ...numbers(20, 30)], 1]);
+});
+
 const use = (id) => ({ type: 'tool_use', id });
 const result = (id, content) => ({ type: 'tool_result', tool_use_id: id, content });
 const entry = (...content) => ({ message: { content } });
@@ -79,4 +147,20 @@ test('a result belongs to the first call with its id, whichever is rendered firs
   assert.equal(r.shownWithCall(result('1')), true);
   assert.equal(r.shownWithCall(result('9')), false);
   assert.equal(r.shownWithCall({ type: 'tool_result' }), false);
+});
+
+test('a result shown by itself goes under its call when an earlier page has it; of several the last counts', () => {
+  const loose = new Map();
+  const alone = () => { const entry = { children: [], remove() { this.gone = true; } }; const el = { parentElement: entry, remove() { entry.children.length = 0; } }; entry.children.push(el); return el; };
+  const later = historyResults([entry(result('1', 'new')), entry(result('2', 'two'))], loose);
+  const first = alone(), second = alone(), other = alone();
+  later.shownAlone(result('1', 'new'), first);
+  later.shownAlone(result('2', 'two'), other);
+  historyResults([entry(result('1', 'old'))], loose).shownAlone(result('1', 'old'), second);
+  const call = use('1');
+  const r = historyResults([entry(call)], loose);
+  assert.deepEqual([r.has(call), r.of(call)], [true, 'new']);
+  r.joined(call);
+  assert.deepEqual([first, second, other].map((el) => !!el.parentElement.gone), [true, true, false]);
+  assert.deepEqual([...loose.keys()], ['2']);
 });

@@ -130,6 +130,17 @@ test('main-launch-wiring: the scheduler asks launch-plan.js; the HALT gate decid
     assert.ok(Array.isArray(s.spawns[0].args), 'an array, so .join and child_process both hold');
   });
 
+  await t.test('on Windows with only claude.cmd and a cmd profile: the command is one element, passed on as it stands', () => {
+    const profile = { id: 'cmd', path: 'C:\\Windows\\System32\\cmd.exe', args: [] };
+    const s = bootScheduler({ host: { platform: 'win32', fs: windowsFs(CLAUDE_CMD), gitBash: null }, profile });
+    s.run(['-p', 'two words']);
+    assert.deepEqual([...s.spawns[0].args], ['/s /c "claude ^"-p^" ^"two words^""']);
+    assert.equal(s.spawns[0].options.windowsVerbatimArguments, true);
+    const direct = bootScheduler({ host: { platform: 'win32', fs: windowsFs(CLAUDE_EXE), gitBash: null }, profile });
+    direct.run();
+    assert.equal(direct.spawns[0].options.windowsVerbatimArguments, false, 'claude.exe itself is started as before');
+  });
+
   await t.test('on linux: cpSpawn(shell, shellArgs(...)) as today', () => {
     const profile = { id: 'bash', path: '/bin/bash', args: [] };
     const s = bootScheduler({ host: { platform: 'linux', fs: null, gitBash: null }, profile, cleanPtyEnv: { PATH: '/usr/bin' } });

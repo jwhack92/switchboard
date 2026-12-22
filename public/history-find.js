@@ -1,8 +1,8 @@
 // history-find.js: Ctrl+F (Cmd+F) in the message history (jsonl-viewer.js).
 //
-// The page holds the whole transcript, so the search works on one text made of
-// all its text nodes, built when the first search needs it and dropped when the
-// bar closes. Matches are offsets in that text. They are marked with the CSS
+// The search works on one text made of all text nodes of the page, built when
+// the first search needs it and dropped when the bar closes. A search has the
+// rest of the transcript loaded first: until then it says that it is loading. Matches are offsets in that text. They are marked with the CSS
 // Custom Highlight API, which leaves the page as it is, and only the ones near
 // what can be seen: a short word can have a hundred thousand of them.
 //
@@ -92,7 +92,7 @@ function historyIndexOf(root) {
   // The time of a message is only shown under the pointer.
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
     if (node.nodeType === Node.TEXT_NODE || node.tagName === 'BR') return NodeFilter.FILTER_ACCEPT;
-    return node.classList.contains('jsonl-ts-msg') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    return node.classList.contains('jsonl-ts-msg') || node.classList.contains('jsonl-earlier') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
   });
   const parts = [];
   let parent = null, block = null;
@@ -112,6 +112,8 @@ const historyFind = (() => {
   let picked = null; // { node, offset }: what was selected, and in view, when the bar opened
 
   const isOpen = () => !!bar && !bar.hidden;
+  /** Whether a search waits for all of this page (jsonl-viewer.js reads on while it does). */
+  const needs = (page) => isOpen() && page === historyPage && !!input.value.trim();
 
   function build() {
     bar = document.createElement('div');
@@ -199,11 +201,12 @@ const historyFind = (() => {
     typing = null;
     if (historyPage && historyPage.loading) {
       if (!input.value.trim()) { count.textContent = ''; return; }
-      // A number that is not the whole number would mislead. It takes a second or so.
+      // A number that is not the whole number would mislead.
       const page = historyPage;
       count.textContent = 'Loading\u2026';
       if (waitsFor !== page) page.whenDone(() => { waitsFor = null; if (isOpen() && historyPage === page) search(); });
       waitsFor = page;
+      page.readOn();
       return;
     }
     if (!index) index = historyIndexOf(jsonlViewerBody);
@@ -222,6 +225,7 @@ const historyFind = (() => {
   function go(at) {
     now = at;
     count.textContent = !input.value.trim() ? '' : at < 0 ? 'No results' : `${at + 1} of ${matches.starts.length}`;
+    if (count.textContent && historyPage && historyPage.failed) count.textContent += ', not all loaded';
     if (at < 0) { mark(0); return; }
     const range = rangeOf(at);
     show(range);
@@ -314,7 +318,7 @@ const historyFind = (() => {
   if (isMac) button.title = 'Find in the message history (Cmd+F)';
   button.addEventListener('click', open);
 
-  return { open, close, reset };
+  return { open, close, reset, needs };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

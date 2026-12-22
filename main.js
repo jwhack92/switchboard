@@ -15,6 +15,8 @@ const registry = require('./window-registry');
 const clipboard = require('./clipboard-write').checkedClipboard(electronClipboard);
 const dragProxy = require('./drag-proxy');
 const sessionMove = require('./session-move');
+const windowPlace = require('./window-place');
+const sessionHandover = require('./session-handover').createSessionHandover();
 
 // SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
 // db.js puts switchboard.db under it, and pointing userData there gives the
@@ -178,7 +180,7 @@ const { createFileWatchers } = require('./file-watch');
 // export in any of its modules costs the Tokens tab, nothing else. Hence the
 // guarded require and a stand-in with the same method names. On this side of
 // the reloader line for the same reason as the block above.
-const TOKEN_USAGE_METHODS = ['init', 'noteChanged', 'flush', 'rescan', 'disable', 'enable', 'shutdown', 'close',
+const TOKEN_USAGE_METHODS = ['init', 'noteChanged', 'catchUp', 'flush', 'rescan', 'disable', 'enable', 'shutdown', 'close',
   'status', 'summary', 'models', 'daily', 'sessions', 'context'];
 let tokenUsage;
 let tokenUsageInitTimer = null;
@@ -214,7 +216,7 @@ const panelPaths = createPanelPathGuard({ log });
 //
 // A SEPARATE set, deliberately: previewing a .md in the file browser must not
 // make it a memory file, and a memory file must not become panel-savable. The
-// only seeder is collectAndIndexMemories -- main's own scan of the memory
+// only seeder is memory-index.js -- main's own scan of the memory
 // locations -- so "savable" means "the Memory tab listed this", which is
 // precisely the set of files the editor can open.
 //
@@ -264,9 +266,9 @@ const {
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
-  upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, deleteSearchType,
+  upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType,
   searchByType, searchSessionIds, isSearchIndexPopulated, searchFtsRecreated,
-  getSetting, setSetting, mergeSetting, deleteSetting,
+  getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   // A session whose id changes (fork, plan-accept, /clear) has to take its filing
   // with it. Upstream also destructures `moveSessionAssignment`, for the
   // temp-id launch of a harness that only learns its id from its
@@ -437,8 +439,11 @@ function nextWindowBounds() {
   // Legacy single-slot key from before multi-window.
   const legacy = global.windowBounds ? [global.windowBounds] : [];
   const saved = (layout.length ? layout : legacy)[registry.windowCount()];
+  const open = registry.allWindows().map(w => w.isMinimized() ? w.getNormalBounds() : w.getBounds());
 
-  if (saved && saved.width && saved.height) {
+  // The layout is saved while a closing window is still there, so after a close
+  // this slot can be where the window that stayed is.
+  if (saved && saved.width && saved.height && !windowPlace.isTaken(saved, open)) {
     const bounds = { width: saved.width, height: saved.height };
     if (saved.x != null && saved.y != null && isOnSomeDisplay(saved.x, saved.y)) {
       bounds.x = saved.x;
@@ -449,18 +454,53 @@ function nextWindowBounds() {
 
   // No saved slot for this index: cascade off the focused window so a new
   // window never lands exactly on top of an existing one.
-  const anchor = registry.allWindows().find(w => w.isFocused()) || registry.allWindows()[0];
-  if (anchor) {
-    const b = anchor.getBounds();
-    const wa = screen.getDisplayNearestPoint({ x: b.x, y: b.y }).workArea;
-    return {
-      x: Math.min(b.x + 40, wa.x + wa.width - 900),
-      y: Math.min(b.y + 40, wa.y + wa.height - 600),
-      width: b.width,
-      height: b.height,
-    };
-  }
+  const anchor = open[Math.max(0, registry.allWindows().findIndex(w => w.isFocused()))];
+  if (anchor) return windowPlace.cascade(anchor, screen.getDisplayNearestPoint({ x: anchor.x, y: anchor.y }).workArea, open);
   return { width: 1400, height: 900 };
+}
+
+// A window whose page crashed loads it again by itself. The sessions live in
+// this process and the window stays their owner, so the new page only has to
+// attach to them (restore-after-crash).
+const CRASH_LIMIT = 3;
+const CRASH_SPAN_MS = 2 * 60 * 1000;
+const crashedWindows = new Set(); // ids of windows whose new page has not asked for its sessions yet
+
+function recoverFromCrashes(win) {
+  const id = win.id; // cannot be read any more once the window is destroyed
+  let crashes = [];  // when, within the last CRASH_SPAN_MS
+  let gaveUp = false;
+  let closing = false;
+  // Frozen: the app is quitting, or the computer is shutting down.
+  const isEnding = () => closing || win.isDestroyed() || sessionRestore.isFrozen();
+  const show = (page) => win.loadFile(path.join(__dirname, 'public', page))
+    .catch((err) => log.error(`[window] window ${id} could not load ${page}:`, err));
+
+  win.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
+    if (reason === 'clean-exit') return;
+    const now = Date.now();
+    crashes = [...crashes.filter((at) => now - at < CRASH_SPAN_MS), now];
+    // The message itself crashed: loading it again could go on for ever.
+    const leave = isEnding() || gaveUp;
+    gaveUp = gaveUp || crashes.length >= CRASH_LIMIT;
+    const next = leave ? 'left as it is' : gaveUp ? 'not reloaded, it crashes too often' : 'reloading';
+    log.error(`[window] the page of window ${id} crashed: reason=${reason} exitCode=${exitCode}, ${next}`);
+    if (leave) return;
+    crashedWindows.add(id);
+    // Not from inside the event: Electron is still clearing the old page away.
+    setImmediate(() => { if (!isEnding()) show(gaveUp ? 'window-down.html' : 'index.html'); });
+  });
+  // The Reload button of window-down.html.
+  win.webContents.ipc.on('reload-after-crash', () => {
+    if (!gaveUp) return;
+    gaveUp = false;
+    crashes = [];
+    show('index.html');
+  });
+  // It may only be busy, and a reload would lose what is typed in it.
+  win.on('unresponsive', () => log.warn(`[window] window ${id} does not respond`));
+  win.on('close', () => { closing = true; });
+  win.on('closed', () => crashedWindows.delete(id));
 }
 
 /**
@@ -473,8 +513,6 @@ function nextWindowBounds() {
  *
  * @param {object} [opts]
  * @param {object} [opts.bounds] explicit geometry (a tear-off drop point)
- * @param {object} [opts.adopt]  { sessionId, serialized, projectPath } to take
- *                               over as soon as the renderer is ready
  */
 function createWindow(opts = {}) {
   const bounds = opts.bounds || nextWindowBounds();
@@ -515,6 +553,16 @@ function createWindow(opts = {}) {
   });
   // The crash guard needs to know when a window has finished loading, and when Windows ends the session.
   mainFaults.noteWindow(win);
+  recoverFromCrashes(win);
+  // The page this window had is gone: it crashed, or another one took its place
+  // (a reload). did-navigate and not did-start-navigation, which also comes for
+  // a link click that will-navigate above refuses.
+  const pageGone = () => {
+    sessionMove.cancelFrom(win.id);
+    sessionHandover.pageGone(win.id, registry.sessionsOwnedBy(win.id).map(id => activeSessions.get(id)));
+  };
+  win.webContents.on('render-process-gone', pageGone);
+  win.webContents.on('did-navigate', pageGone);
   // Override window.open so xterm WebLinksAddon's default handler (which does
   // window.open() then sets location.href) routes through our IPC instead of
   // creating a child BrowserWindow.
@@ -535,43 +583,11 @@ function createWindow(opts = {}) {
       void 0;
     `).catch(() => {});
 
-    // A torn-off window is told what to adopt only once its renderer exists.
-    // Ownership was already flipped to this window by session-move, so the
-    // source window's release cannot detach it from under us.
-    //
-    // Liveness is re-checked HERE, not at tear-off time, because this send is
-    // the far side of a real gap: session-move flips ownership synchronously,
-    // but did-finish-load lands whole window-creation later. A session that
-    // exits inside that gap broadcasts 'process-exited' to every registered
-    // window, and this window IS already registered (registry.register at
-    // main.js:303 runs before loadFile at :310) — but its renderer has not
-    // loaded, so no listener is attached and the message is simply dropped.
-    // The adopting renderer is therefore the one participant that never
-    // hears it. (Registering later would not help: then it would miss the
-    // broadcast for the other reason.) Without this check it then adopts a
-    // session main has already forgotten (activeSessions.delete in onExit),
-    // which no longer takes the reattach branch in 'open-terminal' and so
-    // falls through to the spawn path: a brand-new billed process the user
-    // never asked for, in a window they believe is just showing a moved
-    // session. Sending exited:true keeps the torn-off scrollback visible
-    // behind the normal exit banner instead.
-    if (opts.adopt && opts.adopt.sessionId) {
-      // A missing key does NOT prove the session died. A fork or a plan-accept
-      // re-keys a LIVE session and deletes the old key
-      // (session-transitions.js), so follow the re-key before concluding
-      // anything — otherwise the window is told "session exited during move"
-      // about a session that is alive and still billing, and clicking that
-      // corpse would resume the old id alongside the process still running.
-      const { id: adoptId, session: adopted } = resolveLiveSession(opts.adopt.sessionId);
-      win.webContents.send('adopt-session', {
-        sessionId: adoptId,
-        serialized: opts.adopt.serialized || '',
-        projectPath: opts.adopt.projectPath,
-        isPlainTerminal: !!opts.adopt.isPlainTerminal,
-        exited: !adopted || !!adopted.exited,
-      });
-      opts.adopt = null;
-    }
+    // A session that was moved to this window is told to its page only now: a
+    // page that is still loading has no listener. The session can have ended or
+    // been re-keyed since. The page takes it over with `adopt`, and
+    // open-terminal answers that, so it never becomes a new process.
+    for (const adopt of sessionHandover.pageLoaded(win.id)) win.webContents.send('adopt-session', adopt);
   });
 
   // Surface renderer errors in the main log. Renderer console output otherwise
@@ -635,6 +651,7 @@ function createWindow(opts = {}) {
     // old code killed every session in the app here, which with more than one
     // window would destroy the other windows' work.
     const released = registry.releaseWindow(win.id);
+    sessionHandover.windowGone(win.id);
     releaseFileWatchers(win.id);
     // Tell the survivors, so their sidebars stop showing this window as a
     // "move to" target and re-render the released sessions as unowned.
@@ -702,6 +719,8 @@ function buildMenu() {
 // --- Session cache helpers ---
 
 const { deriveProjectPath } = require('./derive-project-path');
+const { folderHasProject } = require('./folder-projects');
+const { worktreeTranscripts } = require('./worktree-folder');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
@@ -713,11 +732,11 @@ sessionCache.init({
   db: {
     deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession,
     deleteSearchFolder, deleteSearchSession, upsertSearchEntries,
-    setFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName,
+    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName, getWriteCount,
   },
 });
 const { readSessionFile, readFolderFromFilesystem, refreshFolder, reconcileCacheFromFilesystem,
-        buildProjectsFromCache, notifyRendererProjectsChanged, sendStatus, populateCacheViaWorker } = sessionCache;
+        notifyRendererProjectsChanged, sendStatus, populateCacheViaWorker } = sessionCache;
 
 // --- Projects (a piece of work with a folder on disk) ---
 //
@@ -736,7 +755,6 @@ const projects = require('./projects');
 projects.init({
   db: dbModule,
   log,
-  buildProjectsFromCache,
   notifyRendererProjectsChanged,
   // The whole of decision D5 (Claude only) inside projects.js is this one
   // function. It must come from the harness registry, never `() => true`:
@@ -852,7 +870,7 @@ ipcMain.handle('add-project', (_event, typedPath) => {
     // fabricated title for good. Carrying only `cwd` keeps deriveProjectPath
     // working while readSessionFile correctly yields no session.
     let seeded = false;
-    if (!fs.readdirSync(folderPath).some(f => f.endsWith('.jsonl'))) {
+    if (!folderHasProject(folderPath, isThisProject)) {
       seeded = true;
       const seedFile = path.join(folderPath, require('crypto').randomUUID() + '.jsonl');
       const line = JSON.stringify({
@@ -889,10 +907,8 @@ ipcMain.handle('remove-project', (_event, projectPath) => {
     global.hiddenProjects = hidden;
     setSetting('global', global);
 
-    // Clean up DB cache and search index for this folder
-    const folder = encodeProjectPath(projectPath);
-    deleteCachedFolder(folder);
-    deleteSearchFolder(folder);
+    // The cached rows stay. The list leaves hidden projects out, and the folder
+    // can hold another project whose name encodes the same.
     deleteSetting('project:' + projectPath);
 
     notifyRendererProjectsChanged();
@@ -920,12 +936,6 @@ function guarded(fn) {
     }
   };
 }
-ipcMain.handle('get-project-tree', guarded((showArchived) => {
-  // Mirrors get-projects: until the cache is populated there is nothing to
-  // file, and the renderer is told via projects-changed once there is.
-  if (!isCachePopulated() || !isSearchIndexPopulated()) return { projects: [] };
-  return projects.buildProjectTree(!!showArchived);
-}));
 ipcMain.handle('create-project', guarded((spec) => projects.createProject(spec || {})));
 ipcMain.handle('update-project', guarded((id, patch) => projects.updateProject(id, patch || {})));
 ipcMain.handle('delete-project', guarded((id) => projects.deleteProject(id)));
@@ -977,6 +987,7 @@ ipcMain.handle('get-projects-root', guarded(() => projects.projectsRoot()));
 ipcMain.handle('get-project-git-status', guarded((id, opts) => projects.folderGitStatus(id, opts || {})));
 ipcMain.handle('get-project-git-info', guarded((id) => projects.projectGitInfo(id)));
 ipcMain.handle('get-project-git-diff', guarded((id, folderPath, filePath) => projects.projectGitDiff(id, folderPath, filePath)));
+ipcMain.handle('project-git-ignore', guarded((id, folderPath, filePath) => projects.projectGitIgnore(id, folderPath, filePath)));
 ipcMain.handle('get-folder-git-status', guarded((folderPath) => projects.folderGitInfo(String(folderPath || ''))));
 // The .env files a folder has, and the ones the dialog ticks by default,
 // so a new worktree can be offered its repository's local environment.
@@ -1076,7 +1087,7 @@ ipcMain.handle('open-path', async (_event, target) => {
   }
 });
 
-// --- IPC: get-projects ---
+// --- IPC: get-project-lists ---
 ipcMain.handle('open-external', (_event, url) => {
   log.info('[open-external IPC]', url);
   if (/^https?:\/\//i.test(url)) return shell.openExternal(url);
@@ -1358,25 +1369,19 @@ function releaseFileWatchers(windowId) {
   fileWatchers.release(windowId);
 }
 
-ipcMain.handle('get-projects', (_event, showArchived) => {
-  try {
-    const needsPopulate = !isCachePopulated() || !isSearchIndexPopulated();
-
-    if (needsPopulate) {
-      populateCacheViaWorker();
-      return [];
-    }
-
-    // Pick up folders changed while the app was closed, or never indexed by an
-    // older build, so sessions/worktrees don't silently go missing. Stat-gated,
-    // so it's cheap when nothing has changed.
-    reconcileCacheFromFilesystem();
-    return buildProjectsFromCache(showArchived);
-  } catch (err) {
-    console.error('Error listing projects:', err);
-    return [];
-  }
+// The first read also picks up folders changed while the app was closed, or never
+// indexed by an older build, so sessions and worktrees don't silently go missing.
+const projectLists = require('./project-lists').createProjectLists({
+  log,
+  indexed: () => isCachePopulated() && isSearchIndexPopulated(),
+  populate: populateCacheViaWorker,
+  reconcile: reconcileCacheFromFilesystem,
+  watching: () => !!projectsWatcher?.running(),
+  stamp: sessionCache.listStamp,
+  buildLists: sessionCache.buildProjectLists,
+  buildTrees: projects.buildProjectTrees,
 });
+ipcMain.handle('get-project-lists', () => projectLists.read());
 
 // --- IPC: get-plans ---
 ipcMain.handle('get-plans', () => {
@@ -1400,8 +1405,7 @@ ipcMain.handle('get-plans', () => {
 
     // Index plans for FTS
     try {
-      deleteSearchType('plan');
-      upsertSearchEntries(plans.map(p => ({
+      syncSearchType('plan', plans.map(p => ({
         id: p.filename, type: 'plan', folder: null,
         title: p.title,
         body: fs.readFileSync(path.join(PLANS_DIR, p.filename), 'utf8'),
@@ -1726,171 +1730,20 @@ try {
 }
 
 // --- IPC: get-memories ---
-function folderToShortPath(folder) {
-  // Convert "-Users-home-dev-MyClaude" → "dev/MyClaude"
-  const parts = folder.replace(/^-/, '').split('-');
-  const meaningful = parts.filter(Boolean);
-  return meaningful.slice(-2).join('/');
-}
-
-/** Scan a directory for .md files (non-recursive). Returns array of { filename, filePath, modified }. */
-function scanMdFiles(dir) {
-  const results = [];
-  try {
-    if (!fs.existsSync(dir)) return results;
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
-    for (const e of entries) {
-      if (e.isFile() && e.name.endsWith('.md')) {
-        const fp = path.join(dir, e.name);
-        const content = fs.readFileSync(fp, 'utf8').trim();
-        if (content) {
-          const stat = fs.statSync(fp);
-          results.push({ filename: e.name, filePath: fp, modified: stat.mtime.toISOString() });
-        }
-      }
-    }
-  } catch {}
-  return results;
-}
-
-/**
- * Scan every memory/notes file and rebuild the FTS index from it.
- *
- * Called from three places, which is the point: the Memory tab (so it is
- * fresh when read), app startup (so files written while the app was closed
- * are findable), and the projects watcher (so files written while it is open
- * are too). It used to be called from the tab alone, which made the index a
- * snapshot of the last time someone happened to look at it.
- */
-function collectAndIndexMemories() {
-  const global = getSetting('global') || {};
-  const hiddenProjects = new Set(global.hiddenProjects || []);
-
-  // --- Global files ---
-  const globalFiles = scanMdFiles(CLAUDE_DIR).map(f => ({ ...f, displayPath: '~/.claude' }));
-
-  // --- Per-project files ---
-  const projects = [];
-  try {
-    if (fs.existsSync(PROJECTS_DIR)) {
-      const folders = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true })
-        .filter(d => d.isDirectory() && d.name !== '.git')
-        .map(d => d.name);
-
-      for (const folder of folders) {
-        const folderPath = path.join(PROJECTS_DIR, folder);
-        const projectPath = deriveProjectPath(folderPath, folder);
-        if (projectPath && hiddenProjects.has(projectPath)) continue;
-
-        // Use same 2-deep short path as Sessions tab (e.g. "dev/MyClaude")
-        // Splits on both separators — `cwd` is backslash-separated on Windows,
-        // where splitting on '/' alone left the whole path as one segment.
-        const shortName = projectPath
-          ? projectPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/')
-          : folderToShortPath(folder);
-        const files = [];
-        const seenPaths = new Set();
-
-        // 1. ~/.claude/projects/{folder}/ — claude-home .md files
-        const claudeHomeFiles = scanMdFiles(folderPath);
-        for (const f of claudeHomeFiles) {
-          files.push({ ...f, displayPath: '~/.claude', source: 'claude-home' });
-          seenPaths.add(f.filePath);
-        }
-        // memory/MEMORY.md
-        const memoryDir = path.join(folderPath, 'memory');
-        const memoryFiles = scanMdFiles(memoryDir);
-        for (const f of memoryFiles) {
-          files.push({ ...f, displayPath: '~/.claude', source: 'claude-home' });
-          seenPaths.add(f.filePath);
-        }
-
-        // 2. {projectPath}/ — project root CLAUDE.md, agents.md
-        if (projectPath) {
-          for (const name of ['CLAUDE.md', 'GEMINI.md', 'agents.md']) {
-            const fp = path.join(projectPath, name);
-            try {
-              if (fs.existsSync(fp)) {
-                const content = fs.readFileSync(fp, 'utf8').trim();
-                if (content && !seenPaths.has(fp)) {
-                  const stat = fs.statSync(fp);
-                  files.push({ filename: name, filePath: fp, modified: stat.mtime.toISOString(), displayPath: shortName + '/', source: 'project' });
-                  seenPaths.add(fp);
-                }
-              }
-            } catch {}
-          }
-
-          // 3. {projectPath}/.claude/ — commands/*.md and other .md files
-          const dotClaudeDir = path.join(projectPath, '.claude');
-          const dotClaudeFiles = scanMdFiles(dotClaudeDir);
-          for (const f of dotClaudeFiles) {
-            if (!seenPaths.has(f.filePath)) {
-              files.push({ ...f, displayPath: shortName + '/.claude/', source: 'project' });
-              seenPaths.add(f.filePath);
-            }
-          }
-          // commands/*.md
-          const commandsDir = path.join(dotClaudeDir, 'commands');
-          const commandFiles = scanMdFiles(commandsDir);
-          for (const f of commandFiles) {
-            if (!seenPaths.has(f.filePath)) {
-              files.push({ ...f, displayPath: shortName + '/.claude/commands/', source: 'project' });
-              seenPaths.add(f.filePath);
-            }
-          }
-        }
-
-        if (files.length > 0) {
-          projects.push({ folder, projectPath: projectPath || '', shortName, files });
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Error scanning memories:', err);
-  }
-
-  // Sort projects by most recent file modified date
-  projects.sort((a, b) => {
-    const aMax = Math.max(...a.files.map(f => new Date(f.modified).getTime()));
-    const bMax = Math.max(...b.files.map(f => new Date(f.modified).getTime()));
-    return bMax - aMax;
-  });
-
-  const result = { global: { files: globalFiles }, projects };
-
-  // Every file this scan found is one main is about to offer the user in the
-  // Memory tab, so it is one the memory editor may write back. Nothing else is:
-  // see memoryPaths above, and `save-memory`.
-  //
-  // Recording must never cost the scan (save-containment.js makes the same
-  // call for its own recording): a throw here would reject `get-memories` and
-  // leave the tab empty, where not recording only degrades to a refused save.
-  try {
-    for (const f of globalFiles) memoryPaths.surface(f.filePath);
-    for (const p of projects) for (const f of p.files) memoryPaths.surface(f.filePath);
-  } catch (err) {
-    log.warn('[memory] could not record the scanned files as savable: ' + err.message);
-  }
-
-  // Index all files for FTS
-  try {
-    deleteSearchType('memory');
-    const allFiles = [
-      ...globalFiles.map(f => ({ ...f, label: 'Global' })),
-      ...projects.flatMap(p => p.files.map(f => ({ ...f, label: p.shortName }))),
-    ];
-    upsertSearchEntries(allFiles.map(f => ({
-      id: f.filePath, type: 'memory', folder: null,
-      title: f.label + ' ' + f.filename,
-      body: fs.readFileSync(f.filePath, 'utf8'),
-    })));
-  } catch {}
-
-  return result;
-}
-
-ipcMain.handle('get-memories', () => collectAndIndexMemories());
+// The scan and its search rows → memory-index.js. Read by the Memory tab, once at the start (files
+// written while the app was closed) and by the projects watcher (files written while it is open).
+const memoryIndex = require('./memory-index').createMemoryIndex({
+  claudeDir: CLAUDE_DIR,
+  projectsDir: PROJECTS_DIR,
+  hiddenProjects: () => new Set((getSetting('global') || {}).hiddenProjects || []),
+  folderMeta: getAllFolderMeta,
+  deriveProjectPath,
+  surface: (filePath) => memoryPaths.surface(filePath),
+  keepRows: (ids) => dbModule.keepSearchEntries('memory', ids),
+  writeRows: upsertSearchEntries,
+  log,
+});
+ipcMain.handle('get-memories', () => memoryIndex.list());
 
 // --- IPC: read-memory ---
 // Contained like `save-memory` below: only a file the Memory tab listed
@@ -1899,7 +1752,7 @@ ipcMain.handle('read-memory', (_event, filePath) => readMemoryFile(filePath, { a
 
 // --- IPC: save-memory ---
 // Contained to the files the Memory tab itself listed (memoryPaths, seeded by
-// collectAndIndexMemories). The extension check stays, but it was never the
+// memory-index.js). The extension check stays, but it was never the
 // protection it looked like: "ends in .md and exists" is true of every CLAUDE.md
 // on the machine, which is the one kind of file worth overwriting if you can get
 // script into the renderer.
@@ -2231,62 +2084,33 @@ ipcMain.handle('rename-session', (_event, sessionId, name) => {
   return { name: name || null };
 });
 
-// The text of the last thing the assistant actually said, for the project
-// page's turn preview. Tool calls and thinking blocks are skipped: the hover
-// is a preview of the reply, not of the work.
-//
-// Upstream keeps this rule in its own module (session-preview.js,
-// `lastAssistantMessage`) which this fork has not ported. It is inlined here
-// rather than left unimplemented because the call site
-// (public/projects-view.js:169) swallows a missing channel in a bare
-// `catch { return; }` -- the preview would simply never appear, with nothing
-// anywhere saying why. If session-preview.js is ever ported, delete this and
-// require it: two copies of one rule is how they drift.
-const LAST_MESSAGE_MAX = 4000;
-ipcMain.handle('get-session-last-message', (_event, sessionId) => {
+// --- IPC: transcripts, read from the end (transcript-tail.js) ---
+const { readTranscriptPage, lastAssistantMessage } = require('./transcript-tail');
+
+/** What `read(path)` answers about a session's transcript, or { error }. */
+async function readTranscript(sessionId, read) {
   const folder = getCachedFolder(sessionId);
   if (!folder) return { error: 'Session not found in cache' };
   try {
-    const content = fs.readFileSync(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl'), 'utf-8');
-    const lines = content.split('\n');
-    for (let i = lines.length - 1; i >= 0; i--) {
-      if (!lines[i].trim()) continue;
-      let entry;
-      try { entry = JSON.parse(lines[i]); } catch { continue; }
-      if (!entry || (entry.type !== 'assistant' && entry.message?.role !== 'assistant')) continue;
-      const body = entry.message?.content;
-      let text = '';
-      if (typeof body === 'string') text = body;
-      else if (Array.isArray(body)) {
-        text = body.filter(b => b && b.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n\n');
-      }
-      text = text.replace(/\r\n?/g, '\n').trim();
-      if (!text) continue;
-      if (text.length <= LAST_MESSAGE_MAX) return { text, truncated: false };
-      return { text: text.slice(0, LAST_MESSAGE_MAX).trimEnd(), truncated: true };
-    }
-    return { text: '', truncated: false };
+    return await read(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl'));
   } catch (err) {
     return { error: err.message };
   }
-});
+}
+
+// The project page's turn preview.
+ipcMain.handle('get-session-last-message', (_event, sessionId) => readTranscript(sessionId, lastAssistantMessage));
+
+// One page for the message viewer: the last one, or the one that ends at byte `before`.
+const pageEnd = (before) => (Number.isSafeInteger(before) && before >= 0 ? before : undefined);
+ipcMain.handle('read-session-jsonl', (_event, sessionId, before) => (
+  readTranscript(sessionId, (file) => readTranscriptPage(file, { before: pageEnd(before) }))));
 
 // --- IPC: archive-session ---
-ipcMain.handle('read-session-jsonl', (_event, sessionId) => {
-  const folder = getCachedFolder(sessionId);
-  if (!folder) return { error: 'Session not found in cache' };
-  const jsonlPath = path.join(PROJECTS_DIR, folder, sessionId + '.jsonl');
-  try {
-    const content = fs.readFileSync(jsonlPath, 'utf-8');
-    const entries = [];
-    for (const line of content.split('\n')) {
-      if (!line.trim()) continue;
-      try { entries.push(JSON.parse(line)); } catch {}
-    }
-    return { entries };
-  } catch (err) {
-    return { error: err.message };
-  }
+ipcMain.handle('archive-session', (_event, sessionId, archived) => {
+  const val = archived ? 1 : 0;
+  setArchived(sessionId, val);
+  return { archived: val };
 });
 
 // --- IPC: the conversations of a session's agents (session-agents.js) ---
@@ -2299,15 +2123,9 @@ ipcMain.handle('list-session-agents', (_event, sessionId) => {
   const dir = sessionDirOf(sessionId);
   return dir ? listSessionAgents(dir) : [];
 });
-ipcMain.handle('read-session-agent', (_event, sessionId, key) => {
+ipcMain.handle('read-session-agent', (_event, sessionId, key, before) => {
   const dir = sessionDirOf(sessionId);
-  return dir ? readSessionAgent(dir, key) : { error: 'Session not found in cache' };
-});
-
-ipcMain.handle('archive-session', (_event, sessionId, archived) => {
-  const val = archived ? 1 : 0;
-  setArchived(sessionId, val);
-  return { archived: val };
+  return dir ? readSessionAgent(dir, key, pageEnd(before)) : { error: 'Session not found in cache' };
 });
 
 // --- IPC: open-terminal ---
@@ -2318,23 +2136,15 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // An adopt that lost its session must never become a spawn. `adopt` means
   // "attach to something that already exists" — if it no longer exists,
   // launching a replacement is never the right answer, and silently starting
-  // a billed process is the worst of the wrong answers. This is the
-  // authoritative guard: the delivery-time check in createWindow closes the
-  // common case, but it cannot close the gap between that check and this
-  // call, and only main knows the truth here.
-  //
-  // Keyed on `adopt`, NOT on skipReplay. skipReplay only means "I brought my
-  // own scrollback", and an adopt brings none whenever the moving window was
-  // not displaying the session — serializeSession returns '' with no local
-  // entry (public/terminal-manager.js:774), and dragging a session that
-  // another window owns is an ordinary supported gesture (the handle is on
-  // every row, public/sidebar.js:941; canDrag needs only a live pty,
-  // public/session-drag.js:55). An earlier version of this guard keyed on
-  // skipReplay and left exactly that path still falling through to pty.spawn.
+  // a billed process is the worst of the wrong answers. Only main knows the
+  // truth here, so this is the one place that decides it.
   if (sessionOptions && sessionOptions.adopt) {
     const { id: liveId, session: adoptTarget } = resolveLiveSession(sessionId);
     if (!adoptTarget || adoptTarget.exited) {
-      return { ok: false, error: 'session ended before it could be adopted', exited: true };
+      return {
+        ok: false, error: 'session ended before it could be adopted', exited: true,
+        history: sessionHandover.lastOutput(sessionId, win.id),
+      };
     }
     // Alive, but re-keyed since the adopt payload was built. Attaching under
     // the id the caller asked for would bind buffers and ownership to a key
@@ -2348,7 +2158,6 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // Reattach to existing session
   if (activeSessions.has(sessionId)) {
     const session = activeSessions.get(sessionId);
-    session.rendererAttached = true;
     session.firstResize = !session.isPlainTerminal;
 
     // Claim it for the asking window. If another window was showing it, that
@@ -2366,37 +2175,15 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     // else about the window is forwarded untouched (save-containment.js).
     setMcpWindow(session.realSessionId || sessionId, panelPaths.watchWindow(win));
 
-    // A window that brought its own serialized scrollback (a tear-off) does not
-    // want main's 256KB tail replayed on top of it — that would duplicate the
-    // most recent output. It still needs the alt-screen re-entry below.
-    const skipReplay = !!(sessionOptions && sessionOptions.skipReplay);
-
-    // If TUI is in alternate screen mode, send escape to switch into it.
-    // Skipped when the caller brought its own serialized buffer: that buffer
-    // already contains the mode switch, and doing it twice can leave the TUI
-    // painting over a saved screen.
-    if (session.altScreen && !session.isPlainTerminal && !skipReplay) {
-      win.webContents.send('terminal-data', sessionId, '\x1b[?1049h');
-    }
-
-    if (!skipReplay) {
-      // Send buffered output for reattach
-      for (const chunk of session.outputBuffer) {
-        win.webContents.send('terminal-data', sessionId, chunk);
-      }
-    }
-
-    if (!session.isPlainTerminal) {
-      // Hide cursor after buffer replay — the live PTY stream or resize nudge
-      // will re-show it at the correct position, avoiding a stale cursor artifact
-      win.webContents.send('terminal-data', sessionId, '\x1b[?25l');
-    }
+    // What it printed so far, and for a session that was moved the text of the
+    // terminal it was moved from.
+    for (const message of sessionHandover.attach(session)) win.webContents.send('terminal-data', sessionId, ...message);
 
     registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
     // The busy state is sent only when it changes, so the new window is told of a turn that
     // is under way, and since when. Never of an idle session: "not busy" is what a page announces as finished.
     if (session._cliBusy) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true, session._busySince);
-    return { ok: true, reattached: true, mcpActive: !!session.mcpServer, skippedReplay: skipReplay };
+    return { ok: true, reattached: true, mcpActive: !!session.mcpServer };
   }
 
   // Spawn new PTY
@@ -2496,19 +2283,11 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         );
       } catch {}
     }
+    if (isNew && sessionOptions?.worktree) for (const f of worktreeTranscripts(PROJECTS_DIR, projectFolder)) knownJsonlFiles.add(f);
 
-    // Read slug from the session's jsonl file (for plan-accept detection)
-    if (!startFresh) {
-      try {
-        const jsonlPath = path.join(claudeProjectDir, sessionId + '.jsonl');
-        const head = fs.readFileSync(jsonlPath, 'utf8').slice(0, 8000);
-        const firstLines = head.split('\n').filter(Boolean);
-        for (const line of firstLines) {
-          const entry = JSON.parse(line);
-          if (entry.slug) { sessionSlug = entry.slug; break; }
-        }
-      } catch {}
-    }
+    // The slug the session's transcript carries (for plan-accept detection), as indexed: opening
+    // the transcript here would hold up every terminal, and the largest reach tens of MB.
+    if (!startFresh) sessionSlug = getCachedSession(sessionId)?.slug || null;
   }
 
   let ptyProcess;
@@ -2594,7 +2373,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       hostToken = require('crypto').randomUUID();
       ptyEnv.SWITCHBOARD_TERMINAL_ID = hostToken;
 
-      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty' });
+      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty', texts: [sessionOptions?.initialPrompt, sessionOptions?.appendSystemPrompt], cwd: projectPath });
       if (plan.how === 'none') {
         if (mcpServer) shutdownMcpServer(sessionId);
         return { ok: false, error: plan.error };
@@ -2605,7 +2384,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         cols: 120,
         rows: 30,
         cwd: isWsl ? os.homedir() : projectPath,
-        env: ptyEnv,
+        env: plan.env || ptyEnv,
       });
       log.info(`[terminal-tag] session=${sessionId} tag=${hostToken.slice(0, 8)}`);
       log.info(launchLogLine({ kind: 'session', id: sessionId, plan }, LAUNCH_HOST.fs));
@@ -2620,7 +2399,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
-    isPlainTerminal, forkFrom: sessionOptions?.forkFrom || null,
+    // A fork in a worktree is told its id at launch (buildLaunchArgs): it waits for no other.
+    isPlainTerminal, forkFrom: (!(isNew && sessionOptions?.worktree) && sessionOptions?.forkFrom) || null,
+    worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
   };
@@ -2831,8 +2612,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       }
     }
 
-    // Only the window displaying this session receives its output.
-    registry.sendToOwner(currentId, 'terminal-data', currentId, data);
+    // Only the window displaying this session receives its output, and only once
+    // it has opened it: until then the output is held for it (session-handover.js).
+    const mark = sessionHandover.note(session, data);
+    if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
   });
 
   // A terminal's own connection can report an error. After a Stop or an exit
@@ -2941,6 +2724,19 @@ ipcMain.handle('restore-forget', (event) => {
 
 ipcMain.handle('restore-take', (event) => sessionRestore.take(registry.windowIdOf(event)));
 
+// What a page that replaces a crashed one attaches to: the sessions this window
+// still shows. Null for every other page.
+ipcMain.handle('restore-after-crash', (event) => {
+  const windowId = registry.windowIdOf(event);
+  if (!crashedWindows.delete(windowId)) return null;
+  const sessions = registry.sessionsOwnedBy(windowId).flatMap((sessionId) => {
+    const session = activeSessions.get(sessionId);
+    if (!session || session.exited) return [];
+    return [{ sessionId, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined, running: true }];
+  });
+  return { sessions, activeSessionId: sessionRestore.activeIn(windowId) };
+});
+
 ipcMain.on('restore-note-active', (event, sessionId) => {
   const windowId = registry.windowIdOf(event);
   if (windowId != null) sessionRestore.noteActive(windowId, sessionId || null);
@@ -2971,16 +2767,25 @@ ipcMain.handle('get-session-meta', (_event, sessionId) => {
   };
 });
 
+// A page is about to take the snapshot for a move (public/session-snapshot.js).
+ipcMain.handle('hold-output', (_event, sessionId) => {
+  const { session } = resolveLiveSession(sessionId);
+  if (session) sessionHandover.hold(session);
+});
+
 // Move without dragging: the context-menu / keyboard path. targetWindowId null
 // means "tear off into a new window".
-ipcMain.handle('move-session', (event, { sessionId, targetWindowId, serialized }) => {
+// `snapshot` is the page's text of the terminal (public/session-snapshot.js), or
+// null when it does not show the session; `point` is where a drag was dropped.
+ipcMain.handle('move-session', (event, { sessionId, targetWindowId, snapshot, point }) => {
   const sourceWindowId = registry.windowIdOf(event);
   if (sourceWindowId == null) return { ok: false, error: 'no window' };
   return sessionMove.moveSession({
     sessionId,
     targetWindowId: targetWindowId == null ? null : targetWindowId,
-    serialized: serialized || '',
+    snapshot,
     sourceWindowId,
+    point,
   });
 });
 
@@ -2994,8 +2799,7 @@ ipcMain.handle('session-drag-start', (event, { sessionId, label, subtitle }) => 
   return sessionMove.dragStart({ sessionId, sourceWindowId, label, subtitle });
 });
 
-ipcMain.handle('session-drag-end', (_event, { serialized } = {}) =>
-  sessionMove.dragEnd({ serialized: serialized || '' }));
+ipcMain.handle('session-drag-end', () => sessionMove.dragEnd());
 
 ipcMain.handle('session-drag-cancel', () => sessionMove.dragCancel());
 
@@ -3124,85 +2928,30 @@ log.info(`[clear-detect] notes dir=${claudeCtxDir()}`);
 const { detectSessionTransitions } = sessionTransitions;
 
 // --- fs.watch on projects directory ---
+const { watchProjects } = require('./projects-watcher');
 let projectsWatcher = null;
 
 function startProjectsWatcher() {
-  if (!fs.existsSync(PROJECTS_DIR)) return;
-
-  const pendingFolders = new Set();
-  // Memory files do not affect the session cache, so they are tracked
-  // separately from the folders queued for re-indexing.
-  let memoryDirty = false;
-  let debounceTimer = null;
-
-  function flushChanges() {
-    debounceTimer = null;
-    const folders = new Set(pendingFolders);
-    pendingFolders.clear();
-
-    let changed = false;
-    for (const folder of folders) {
-      const folderPath = path.join(PROJECTS_DIR, folder);
-      if (fs.existsSync(folderPath)) {
-        detectSessionTransitions(folder);
-        refreshFolder(folder);
-      } else {
-        deleteCachedFolder(folder);
+  projectsWatcher = watchProjects({
+    dir: PROJECTS_DIR,
+    log,
+    report: (err) => mainFaults.report('internal', err),
+    hasProjectPath: (folder) => !!getFolderMeta(folder)?.projectPath,
+    noteTranscript: (filename) => tokenUsage.noteChanged(filename),
+    refresh: (folder, sessionIds) => {
+      detectSessionTransitions(folder);
+      return refreshFolder(folder, sessionIds);
+    },
+    notify: notifyRendererProjectsChanged,
+    reindexMemory: memoryIndex.refresh,
+    recover: () => {
+      tokenUsage.catchUp();
+      for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
+        if (folder) detectSessionTransitions(folder);
       }
-      changed = true;
-    }
-
-    if (changed) {
-      notifyRendererProjectsChanged();
-    }
-
-    if (memoryDirty) {
-      memoryDirty = false;
-      // Rebuilt whole rather than per-file: there are ~130 small files, and a
-      // partial update would have to track deletions across five scan roots.
-      // The debounce above already collapses a burst into one rebuild.
-      try {
-        collectAndIndexMemories();
-      } catch (err) {
-        log.error('[memory] reindex failed:', err.message);
-      }
-    }
-  }
-
-  try {
-    projectsWatcher = fs.watch(PROJECTS_DIR, { recursive: true }, (_eventType, filename) => {
-      if (!filename) return;
-
-      // filename is relative, e.g. "folder-name/sessions-index.json" or "folder-name/abc.jsonl"
-      const parts = filename.split(path.sep);
-      const folder = parts[0];
-      if (!folder || folder === '.git') return;
-
-      // Only care about .jsonl changes or top-level folder add/remove
-      const basename = parts[parts.length - 1];
-      if (parts.length === 1) {
-        pendingFolders.add(folder);
-      } else if (basename.endsWith('.jsonl')) {
-        pendingFolders.add(folder);
-        try { tokenUsage.noteChanged(filename); } catch {} // full relative path; this callback has no try/catch of its own
-      } else if (basename.endsWith('.md')) {
-        // A memory or notes file. No folder is queued — the session cache is
-        // unaffected — but the memory index now needs rebuilding.
-        memoryDirty = true;
-      } else {
-        return;
-      }
-
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(flushChanges, 500);
-    });
-
-    projectsWatcher.on('error', (err) => {
-      console.error('Projects watcher error:', err);
-    });
-  } catch (err) {
-    console.error('Failed to start projects watcher:', err);
-  }
+      return reconcileCacheFromFilesystem({ recheck: true });
+    },
+  });
 }
 
 // --- IPC: app version ---
@@ -3265,8 +3014,9 @@ function isSessionBusy(sessionId) {
 function scheduleHostWindow() {
   const windows = registry.allWindows().filter(w => {
     // A crashed renderer leaves the BrowserWindow alive with a dead
-    // webContents; anything sent at it is dropped in silence.
-    try { return !w.webContents.isDestroyed() && !w.webContents.isLoading(); } catch { return false; }
+    // webContents; anything sent at it is dropped in silence. A window that
+    // shows the crash message, or whose page is not back yet, starts nothing.
+    try { return !crashedWindows.has(w.id) && !w.webContents.isDestroyed() && !w.webContents.isLoading(); } catch { return false; }
   });
   if (!windows.length) return null;
   return windows.reduce((lowest, w) => (w.id < lowest.id ? w : lowest));
@@ -3426,10 +3176,10 @@ if (!gotSingleInstanceLock) {
       dragProxy,
       log,
       createWindow,
-      getSessionMeta: (sessionId) => {
+      handover: sessionHandover,
+      getLiveSession: (sessionId) => {
         const session = activeSessions.get(sessionId);
-        if (!session || session.exited) return null;
-        return { projectPath: session.projectPath, isPlainTerminal: !!session.isPlainTerminal };
+        return session && !session.exited ? session : null;
       },
     });
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
@@ -3442,7 +3192,7 @@ if (!gotSingleInstanceLock) {
     startProjectsWatcher();
 
     // Token store: opened 3 s later so it does not compete with the first
-    // window's get-projects and with every session resuming after a relaunch.
+    // window's project lists and with every session resuming after a relaunch.
     // Watcher events before then are dropped by noteChanged (the store is not
     // open yet); its startup walk picks those files up.
     tokenUsageInitTimer = setTimeout(() => {
@@ -3453,6 +3203,7 @@ if (!gotSingleInstanceLock) {
           broadcast: registry.broadcast,
           projectsDir: PROJECTS_DIR,
           appVersion: app.getVersion(),
+          watching: () => !!projectsWatcher?.running(),
           workerPath: path.join(__dirname, 'workers', 'scan-tokens.js'),
           // Title precedence as the sidebar: user rename > custom-title >
           // ai-title > summary (session-cache.js, the search-title comment).
@@ -3483,12 +3234,9 @@ if (!gotSingleInstanceLock) {
     }, 3000);
 
     // Memory written while the app was closed would otherwise stay out of
-    // search until someone opened the Memory tab.
-    try {
-      collectAndIndexMemories();
-    } catch (err) {
-      log.error('[memory] startup index failed:', err.message);
-    }
+    // search until someone opened the Memory tab. This pass reads every file, so
+    // it waits until the first window is there.
+    firstWindow.webContents.once('did-finish-load', memoryIndex.refresh);
     scheduleIpc.ensureScheduleCreatorCommand();
 
     // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string
@@ -3525,6 +3273,7 @@ if (!gotSingleInstanceLock) {
         cwd,
         stdio: ['ignore', 'ignore', 'pipe'],
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
+        windowsVerbatimArguments: !!plan.verbatim,
       });
 
       // Take custody BEFORE anything else. Until this write lands there is no
@@ -3618,8 +3367,10 @@ if (!gotSingleInstanceLock) {
     if (lock.ok) startScheduleTicker();
     else log.warn('[schedule] ticker not started - another instance holds the driver lock');
 
-    // Re-index search if FTS table was recreated (e.g. tokenizer config change)
-    if (searchFtsRecreated) populateCacheViaWorker();
+    // Re-index search if FTS table was recreated (e.g. tokenizer config change).
+    // The same for a cache that an update emptied, before the watcher has filled
+    // in one folder: from then on every transcript is read on the main thread.
+    if (searchFtsRecreated || !isCachePopulated()) populateCacheViaWorker();
 
     // Check for updates after launch
     if (autoUpdater) {
@@ -3663,6 +3414,7 @@ app.on('before-quit', () => {
     projectsWatcher.close();
     projectsWatcher = null;
   }
+  memoryIndex.close();
 
   // Token store: stop the scanner and its timers (and an init that has not run
   // yet). Not relied on for correctness -- a reloader relaunch (only when hot

@@ -1,5 +1,6 @@
-// Read-only Git tab for a project. Repositories are the folders attached to
-// the project; all commands run in main and the renderer only receives data.
+// Git tab for a project. Repositories are the folders attached to the project;
+// all commands run in main and the renderer only receives data. Read only, but
+// for "Add to .gitignore" on an untracked file.
 // The tab has two views: Changes, here, and History (git-graph-panel.js).
 
 const projectGitTabState = new Map();
@@ -207,6 +208,24 @@ function paintGitDiff(project, state, repo, body, change) {
     : `<div class="git-diff-title mono">${escapeHtml(change.path)}</div><div class="git-diff-empty">No textual diff is available.</div>`;
 }
 
+/** Add an untracked file to .gitignore, then read the list again. */
+async function addGitIgnore(project, repo, change, button) {
+  button.disabled = true;
+  let error;
+  try {
+    const result = await window.api.projectGitIgnore(project.id, repo.path, change.path);
+    if (!result?.ok) error = result?.error || 'Could not change .gitignore.';
+  } catch (err) {
+    error = err?.message || 'Could not change .gitignore.';
+  }
+  if (error) await alertDialog(error, { title: 'Add to .gitignore' });
+  // The page may have been built again meanwhile: refresh the one on screen.
+  const body = document.getElementById('git-workspace-view');
+  if (body && selectedProject()?.id === project.id && projectTab(project) === 'git' && projectGitView(project) === 'changes') {
+    renderProjectGitTab(project, body);
+  }
+}
+
 function paintGitChanges(project, state, repo, body) {
   const list = body.querySelector('#git-file-list');
   if (!list) return;
@@ -241,7 +260,20 @@ function paintGitChanges(project, state, repo, body) {
         list.querySelectorAll('.git-file-row').forEach(el => el.classList.toggle('selected', el === row));
         paintGitDiff(project, state, repo, body, change);
       };
-      list.appendChild(row);
+      if (change.status !== 'untracked') {
+        list.appendChild(row);
+        continue;
+      }
+      // Beside the row, not in it: a button cannot hold another one.
+      const line = document.createElement('div');
+      line.className = 'git-file-line';
+      const ignore = document.createElement('button');
+      ignore.type = 'button';
+      ignore.className = 'git-file-ignore';
+      ignore.textContent = 'Add to .gitignore';
+      ignore.onclick = () => addGitIgnore(project, repo, change, ignore);
+      line.append(row, ignore);
+      list.appendChild(line);
     }
   }
   paintGitDiff(project, state, repo, body, selected);
@@ -274,7 +306,7 @@ function paintGitRepository(project, state, body) {
     const changed = repo.changes.length;
     body.innerHTML = `
       <div class="git-tab-shell">
-        <div class="git-tab-top"><div><div class="git-tab-title">${escapeHtml(gitRepoName(repo))}</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div><span class="git-readonly">Read only</span></div>
+        <div class="git-tab-top"><div><div class="git-tab-title">${escapeHtml(gitRepoName(repo))}</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div></div>
         ${picker}
         ${gitOverviewHtml(repo)}
         <section class="git-section">

@@ -343,8 +343,8 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // on to the next checkout, the new project opens its session. Each of the
   // three only after the message was dismissed; a fourth belongs here.
   // The History button and a schedule file's Run now have nothing after their
-  // message.
-  assert.deepEqual(files(uses.awaited), ['git-graph-panel.js', 'plans-memory-view.js', 'projects-view.js', 'projects-view.js', 'projects-view.js']);
+  // message. "Add to .gitignore" reads the list again after it.
+  assert.deepEqual(files(uses.awaited), ['git-graph-panel.js', 'plans-memory-view.js', 'project-git-view.js', 'projects-view.js', 'projects-view.js', 'projects-view.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

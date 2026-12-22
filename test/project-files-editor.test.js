@@ -44,7 +44,7 @@ function filesTab() {
   page.window.filePanelState = new Map();
   const run = (block) => vm.runInContext(block, page.window, { filename: 'projects-view.js' });
   run(cut('public/projects-view.js', '// --- Files tab: the project folder', '/** True when plan.md holds more'));
-  run(cut('public/projects-view.js', 'function editingInPage() {', '/** The session ids and states a track card'));
+  run(cut('public/projects-view.js', 'function editingInPage() {', '/** What a track card is currently showing of it'));
   page.render = async () => {
     const body = new page.El();
     page.window.projectViewer.replaceChildren(body);

@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { listSessionAgents, readSessionAgent } = require('../session-agents');
+const { cut, load } = require('../test-support/source-cut');
 
 function session(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-agents-'));
@@ -47,7 +48,21 @@ test('no folder, no agents; a missing, broken or odd meta file costs only its te
 test('it reads the one that was listed, and skips a line that is not complete yet', async (t) => {
   const s = session(t);
   s.put('subagents/workflows/wf_1/agent-b2.jsonl', '{"n":1}\n\n{"n":2}\n{"n":');
-  assert.deepEqual(await readSessionAgent(s.dir, 'wf_1/agent-b2'), { entries: [{ n: 1 }, { n: 2 }] });
+  assert.deepEqual(await readSessionAgent(s.dir, 'wf_1/agent-b2'), { entries: [{ n: 1 }, { n: 2 }], start: 0 });
+});
+
+test('a long conversation comes in pages from its end, none of it read at once', async (t) => {
+  const s = session(t);
+  const entries = Array.from({ length: 5 }, (_, n) => ({ n, text: 'x'.repeat(600 * 1024) }));
+  s.put('subagents/agent-a1.jsonl', entries.map((e) => JSON.stringify(e) + '\n').join(''));
+  const pages = [];
+  for (let before; before !== 0;) {
+    const page = await readSessionAgent(s.dir, 'agent-a1', before);
+    pages.unshift(page.entries);
+    before = page.start;
+  }
+  assert.deepEqual(pages.map((p) => p.length), [1, 2, 2]);
+  assert.deepEqual(pages.flat(), entries);
 });
 
 test('a key that is not in the list reads nothing, whatever it points at', async (t) => {
@@ -82,14 +97,16 @@ test('only a few files are open at a time, and reading one opens no meta file', 
   for (let i = 0; i < 200; i++) { s.put(`subagents/agent-a${i}.jsonl`, '{"n":1}\n'); s.put(`subagents/agent-a${i}.meta.json`, { description: 'd' + i }); }
   const fsp = require('fs/promises');
   const real = fsp.readFile;
+  const opened = [], realOpen = fsp.open;
+  t.mock.method(fsp, 'open', (file, ...a) => { opened.push(path.basename(file)); return realOpen(file, ...a); });
   let open = 0, most = 0, reads = 0;
   t.mock.method(fsp, 'readFile', async (...a) => { reads++; most = Math.max(most, ++open); try { return await real(...a); } finally { open--; } });
   const list = await listSessionAgents(s.dir);
   assert.ok(list.length === 200 && list.every((a) => a.description === 'd' + a.agentId.slice(1)));
   assert.ok(most <= 64, String(most));
-  reads = 0;
-  assert.deepEqual(await readSessionAgent(s.dir, 'agent-a7'), { entries: [{ n: 1 }] });
-  assert.equal(reads, 1);
+  reads = opened.length = 0;
+  assert.deepEqual(await readSessionAgent(s.dir, 'agent-a7'), { entries: [{ n: 1 }], start: 0 });
+  assert.deepEqual([reads, opened], [0, ['agent-a7.jsonl']]);
 });
 
 test('a link in the folder is not followed', async (t) => {
@@ -101,4 +118,24 @@ test('a link in the folder is not followed', async (t) => {
   fs.mkdirSync(path.join(s.dir, 'subagents/workflows'));
   fs.symlinkSync(other, path.join(s.dir, 'subagents/workflows/wf_link'), 'junction');
   assert.deepEqual((await listSessionAgents(s.dir)).map((a) => a.key), ['agent-a1']);
+});
+
+test('main.js hands the page asked for to the reader, and takes only a byte offset for it', async (t) => {
+  const s = session(t);
+  const line = JSON.stringify({ text: 'x'.repeat(1024 * 1024) }) + '\n';
+  s.put('subagents/agent-a1.jsonl', line + line);
+  const handlers = {};
+  load(cut('main.js', 'const pageEnd = ', '// --- IPC: open-terminal ---'), {
+    file: 'main.js',
+    globals: { path, PROJECTS_DIR: s.root, getCachedFolder: (id) => (id === 'session' ? '.' : null), ipcMain: { handle: (name, fn) => { handlers[name] = fn; } } },
+    modules: { './session-agents': undefined },
+  });
+  const read = (...a) => handlers['read-session-agent']({}, ...a);
+  assert.deepEqual((await handlers['list-session-agents']({}, 'session')).map((a) => a.key), ['agent-a1']);
+  const last = await read('session', 'agent-a1');
+  assert.deepEqual([last.entries.length, last.start], [1, line.length]);
+  const first = await read('session', 'agent-a1', last.start);
+  assert.deepEqual([first.entries.length, first.start], [1, 0]);
+  for (const bad of [-1, 1.5, '7', NaN, null]) assert.equal((await read('session', 'agent-a1', bad)).start, last.start);
+  assert.ok((await read('unknown', 'agent-a1')).error);
 });

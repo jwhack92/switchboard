@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld('api', {
   getMemories: () => ipcRenderer.invoke('get-memories'),
   readMemory: (filePath) => ipcRenderer.invoke('read-memory', filePath),
   saveMemory: (filePath, content, base) => ipcRenderer.invoke('save-memory', filePath, content, base),
-  getProjects: (showArchived) => ipcRenderer.invoke('get-projects', showArchived),
+  getProjectLists: () => ipcRenderer.invoke('get-project-lists'),
   // Which CLIs this build can drive, as [{ id, label, enabled }]. One row
   // (Claude) in this fork; the schedule dialog still asks, so that a build
   // that registers more needs no renderer change.
@@ -51,10 +51,11 @@ contextBridge.exposeInMainWorld('api', {
   // Project-scoped search: which of THESE session ids match. Returns an
   // array of ids (empty on a malformed request), never an { error } object.
   searchSessionIds: (query, sessionIds) => ipcRenderer.invoke('search-session-ids', query, sessionIds),
-  readSessionJsonl: (sessionId) => ipcRenderer.invoke('read-session-jsonl', sessionId),
-  // The agents of a session; `key` is one of the list's.
+  // One page, { entries, start }: the last one, or the one in front of it with `before` = its start.
+  readSessionJsonl: (sessionId, before) => ipcRenderer.invoke('read-session-jsonl', sessionId, before),
+  // The agents of a session; `key` is one of the list's. Pages as above.
   listSessionAgents: (sessionId) => ipcRenderer.invoke('list-session-agents', sessionId),
-  readSessionAgent: (sessionId, key) => ipcRenderer.invoke('read-session-agent', sessionId, key),
+  readSessionAgent: (sessionId, key, before) => ipcRenderer.invoke('read-session-agent', sessionId, key, before),
   // { text, truncated } for the project page's turn preview, or { error }.
   getSessionLastMessage: (sessionId) => ipcRenderer.invoke('get-session-last-message', sessionId),
 
@@ -95,7 +96,6 @@ contextBridge.exposeInMainWorld('api', {
   // ── Projects (a piece of work with a folder on disk; see projects.js) ─
   // Every one of these goes through main's `guarded` wrapper, so a failure
   // arrives as a resolved { error: message } rather than a rejected promise.
-  getProjectTree: (showArchived) => ipcRenderer.invoke('get-project-tree', showArchived),
   createProject: (spec) => ipcRenderer.invoke('create-project', spec),
   updateProject: (id, patch) => ipcRenderer.invoke('update-project', id, patch),
   deleteProject: (id) => ipcRenderer.invoke('delete-project', id),
@@ -109,6 +109,7 @@ contextBridge.exposeInMainWorld('api', {
   getProjectGitStatus: (id, opts) => ipcRenderer.invoke('get-project-git-status', id, opts),
   getProjectGitInfo: (id) => ipcRenderer.invoke('get-project-git-info', id),
   getProjectGitDiff: (id, folderPath, filePath) => ipcRenderer.invoke('get-project-git-diff', id, folderPath, filePath),
+  projectGitIgnore: (id, folderPath, filePath) => ipcRenderer.invoke('project-git-ignore', id, folderPath, filePath),
   getFolderGitStatus: (folderPath) => ipcRenderer.invoke('get-folder-git-status', folderPath),
   // Git history (read only; see git-graph-ipc.js). `source` is { sessionId } or { projectId, folderPath }.
   gitGraphLog: (source, opts) => ipcRenderer.invoke('git-graph-log', source, opts),
@@ -181,7 +182,8 @@ contextBridge.exposeInMainWorld('api', {
 
   // Listeners (main → renderer)
   onTerminalData: (callback) => {
-    ipcRenderer.on('terminal-data', (_event, sessionId, data) => callback(sessionId, data));
+    // `mark`: the number of the last piece of output in it (session-handover.js).
+    ipcRenderer.on('terminal-data', (_event, sessionId, data, mark) => callback(sessionId, data, mark));
   },
   onSessionDetected: (callback) => {
     ipcRenderer.on('session-detected', (_event, tempId, realId) => callback(tempId, realId));
@@ -208,7 +210,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-forked', (_event, oldId, newId, reason, info) => callback(oldId, newId, reason, info));
   },
   onProjectsChanged: (callback) => {
-    ipcRenderer.on('projects-changed', () => callback());
+    ipcRenderer.on('projects-changed', (_event, reason) => callback(reason));
   },
   onStatusUpdate: (callback) => {
     ipcRenderer.on('status-update', (_event, text, type) => callback(text, type));
@@ -234,6 +236,10 @@ contextBridge.exposeInMainWorld('api', {
   restoreTake: () => ipcRenderer.invoke('restore-take'),
   // Drops what did not reopen in this window.
   restoreForget: () => ipcRenderer.invoke('restore-forget'),
+  // After a crash of this window's page: { sessions, activeSessionId }, the running sessions it showed. Else null.
+  restoreAfterCrash: () => ipcRenderer.invoke('restore-after-crash'),
+  // The button of window-down.html.
+  reloadAfterCrash: () => ipcRenderer.send('reload-after-crash'),
   noteActiveSession: (sessionId) => ipcRenderer.send('restore-note-active', sessionId),
 
   getSessionOwners: () => ipcRenderer.invoke('get-session-owners'),
@@ -243,14 +249,17 @@ contextBridge.exposeInMainWorld('api', {
   onShowSession: (callback) => {
     ipcRenderer.on('show-session', (_event, sessionId) => callback(sessionId));
   },
-  // targetWindowId null → tear off into a new window.
-  moveSession: (sessionId, targetWindowId, serialized) =>
-    ipcRenderer.invoke('move-session', { sessionId, targetWindowId, serialized }),
+  // Asked before the snapshot for a move is taken: main keeps more output from then on.
+  holdOutput: (sessionId) => ipcRenderer.invoke('hold-output', sessionId),
+  // targetWindowId null → tear off into a new window. Pages use moveSessionTo (session-snapshot.js).
+  moveSession: (sessionId, targetWindowId, snapshot, point) =>
+    ipcRenderer.invoke('move-session', { sessionId, targetWindowId, snapshot, point }),
   // The drag is driven from main (cursor tracking + a floating ghost window),
   // because HTML5 drag-and-drop cannot cross BrowserWindows.
   sessionDragStart: (sessionId, label, subtitle) =>
     ipcRenderer.invoke('session-drag-start', { sessionId, label, subtitle }),
-  sessionDragEnd: (serialized) => ipcRenderer.invoke('session-drag-end', { serialized }),
+  // Answers where it was dropped: { ok, targetWindowId, point }, or noop.
+  sessionDragEnd: () => ipcRenderer.invoke('session-drag-end'),
   sessionDragCancel: () => ipcRenderer.invoke('session-drag-cancel'),
 
   // Take over a session another window (or no window) is holding.

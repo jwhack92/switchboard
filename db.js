@@ -62,7 +62,8 @@ db.exec(`
     headHash TEXT,
     indexedBytes INTEGER DEFAULT 0,
     firstTimestamp TEXT,
-    lastTimestamp TEXT
+    lastTimestamp TEXT,
+    cwd TEXT
   )
 `);
 
@@ -70,7 +71,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS cache_meta (
     folder TEXT PRIMARY KEY,
     projectPath TEXT,
-    indexMtimeMs REAL
+    indexMtimeMs REAL,
+    emptyPaths TEXT
   )
 `);
 
@@ -165,6 +167,20 @@ if (migrations.length > currentDbVersion) {
     'indexedBytes INTEGER DEFAULT 0', 'firstTimestamp TEXT', 'lastTimestamp TEXT',
   ]) {
     if (!cols.has(col.split(' ')[0])) db.exec(`ALTER TABLE session_cache ADD COLUMN ${col}`);
+  }
+  // cwd: the directory a session ran in. projectPath is made from it since two
+  // projects can share one folder (folder-projects.js). Rows from before that
+  // may name the other project, and a dormant one would never be read again, so
+  // the cache is emptied: the next get-projects has the worker read everything.
+  // In one transaction, or a crash in between would keep those rows for good.
+  // cache_meta keeps its folder names, by which reconcile finds a deleted one.
+  ensureColumns('cache_meta', ['emptyPaths TEXT']);
+  if (!cols.has('cwd')) {
+    db.transaction(() => {
+      db.exec('ALTER TABLE session_cache ADD COLUMN cwd TEXT');
+      db.exec('DELETE FROM session_cache');
+      db.exec('UPDATE cache_meta SET indexMtimeMs = 0');
+    })();
   }
 }
 
@@ -556,8 +572,8 @@ const stmts = {
     FROM session_cache
   `),
   cacheUpsert: db.prepare(`
-    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp, cwd)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET
       folder = excluded.folder, projectPath = excluded.projectPath,
       summary = excluded.summary, firstPrompt = excluded.firstPrompt,
@@ -566,9 +582,10 @@ const stmts = {
       aiTitle = excluded.aiTitle, fileMtime = excluded.fileMtime,
       customTitle = excluded.customTitle, textContent = excluded.textContent,
       headHash = excluded.headHash, indexedBytes = excluded.indexedBytes,
-      firstTimestamp = excluded.firstTimestamp, lastTimestamp = excluded.lastTimestamp
+      firstTimestamp = excluded.firstTimestamp, lastTimestamp = excluded.lastTimestamp,
+      cwd = excluded.cwd
   `),
-  cacheGetByFolder: db.prepare('SELECT sessionId, fileMtime FROM session_cache WHERE folder = ?'),
+  cacheGetByFolder: db.prepare('SELECT sessionId, fileMtime, projectPath FROM session_cache WHERE folder = ?'),
   cacheGetFolder: db.prepare('SELECT folder FROM session_cache WHERE sessionId = ?'),
   cacheGetSession: db.prepare('SELECT * FROM session_cache WHERE sessionId = ?'),
   cacheDeleteSession: db.prepare('DELETE FROM session_cache WHERE sessionId = ?'),
@@ -577,10 +594,11 @@ const stmts = {
   metaGet: db.prepare('SELECT * FROM cache_meta WHERE folder = ?'),
   metaGetAll: db.prepare('SELECT * FROM cache_meta'),
   metaUpsert: db.prepare(`
-    INSERT INTO cache_meta (folder, projectPath, indexMtimeMs)
-    VALUES (?, ?, ?)
+    INSERT INTO cache_meta (folder, projectPath, indexMtimeMs, emptyPaths)
+    VALUES (?, ?, ?, ?)
     ON CONFLICT(folder) DO UPDATE SET
-      projectPath = excluded.projectPath, indexMtimeMs = excluded.indexMtimeMs
+      projectPath = excluded.projectPath, indexMtimeMs = excluded.indexMtimeMs,
+      emptyPaths = excluded.emptyPaths
   `),
   metaDelete: db.prepare('DELETE FROM cache_meta WHERE folder = ?'),
   // FTS search statements
@@ -588,11 +606,11 @@ const stmts = {
   searchMapDeleteBySession: db.prepare('DELETE FROM search_map WHERE type = \'session\' AND id = ?'),
   searchDeleteByFolder: db.prepare('DELETE FROM search_fts WHERE rowid IN (SELECT rowid FROM search_map WHERE type = \'session\' AND folder = ?)'),
   searchMapDeleteByFolder: db.prepare('DELETE FROM search_map WHERE type = \'session\' AND folder = ?'),
-  searchDeleteByType: db.prepare('DELETE FROM search_fts WHERE rowid IN (SELECT rowid FROM search_map WHERE type = ?)'),
-  searchMapDeleteByType: db.prepare('DELETE FROM search_map WHERE type = ?'),
+  searchMapByType: db.prepare('SELECT rowid, id FROM search_map WHERE type = ?'),
   searchInsertFts: db.prepare('INSERT OR REPLACE INTO search_fts(rowid, title, body) VALUES (?, ?, ?)'),
   searchInsertMap: db.prepare('INSERT OR REPLACE INTO search_map(id, type, folder) VALUES (?, ?, ?)'),
-  searchMapLookup: db.prepare('SELECT rowid FROM search_map WHERE id = ? AND type = ?'),
+  searchMapLookup: db.prepare('SELECT rowid, folder FROM search_map WHERE id = ? AND type = ?'),
+  searchContent: db.prepare('SELECT title, body FROM search_fts WHERE rowid = ?'),
   searchUpdateTitle: db.prepare('UPDATE search_fts SET title = ? WHERE rowid = (SELECT rowid FROM search_map WHERE id = ? AND type = ?)'),
   searchDeleteByRowid: db.prepare('DELETE FROM search_fts WHERE rowid = ?'),
   searchMapDeleteByRowid: db.prepare('DELETE FROM search_map WHERE rowid = ?'),
@@ -736,7 +754,7 @@ const upsertCachedSessionsBatch = db.transaction((sessions) => {
       s.firstPrompt, s.created, s.modified, s.messageCount || 0,
       s.slug || null, s.aiTitle || null, s.fileMtime || null,
       s.customTitle || null, s.textContent || null, s.headHash || null,
-      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null
+      s.indexedBytes || 0, s.firstTimestamp || null, s.lastTimestamp || null, s.cwd || null
     );
   }
 });
@@ -762,27 +780,39 @@ function deleteCachedSession(sessionId) {
   stmts.cacheDeleteSession.run(sessionId);
 }
 
+// Its search entries go too: one that is left is still found, and takes one of
+// the places in the limited list of hits.
 function deleteCachedFolder(folder) {
   stmts.cacheDeleteFolder.run(folder);
   stmts.metaDelete.run(folder);
+  deleteSearchFolder(folder);
 }
 
+const folderMetaOf = (row) => ({ ...row, emptyPaths: row.emptyPaths ? JSON.parse(row.emptyPaths) : [] });
+
 function getFolderMeta(folder) {
-  return stmts.metaGet.get(folder) || null;
+  const row = stmts.metaGet.get(folder);
+  return row ? folderMetaOf(row) : null;
 }
 
 function getAllFolderMeta() {
-  const rows = stmts.metaGetAll.all();
-  const map = new Map();
-  for (const row of rows) map.set(row.folder, row);
-  return map;
+  return new Map(stmts.metaGetAll.all().map((row) => [row.folder, folderMetaOf(row)]));
 }
 
-function setFolderMeta(folder, projectPath, indexMtimeMs) {
-  stmts.metaUpsert.run(folder, projectPath, indexMtimeMs);
+/** emptyPaths: projects in this folder that have no session yet. */
+function setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths = []) {
+  stmts.metaUpsert.run(folder, projectPath, indexMtimeMs, emptyPaths.length ? JSON.stringify(emptyPaths) : null);
 }
 
 // --- FTS search functions ---
+
+/** Whether the row already holds this entry. An FTS5 trigram rewrite costs tens of milliseconds, this read next to nothing. */
+function searchContentMatches(existing, e) {
+  if (existing.folder !== (e.folder || null)) return false;
+  const row = stmts.searchContent.get(existing.rowid);
+  // toWellFormed: half a surrogate pair (text cut at a length cap) is stored as U+FFFD.
+  return !!row && row.title === (e.title || '').toWellFormed() && row.body === (e.body || '').toWellFormed();
+}
 
 const upsertSearchEntriesBatch = db.transaction((entries) => {
   for (const e of entries) {
@@ -793,6 +823,7 @@ const upsertSearchEntriesBatch = db.transaction((entries) => {
     // unbounded FTS table growth.
     const existing = stmts.searchMapLookup.get(e.id, e.type);
     if (existing) {
+      if (searchContentMatches(existing, e)) continue;
       stmts.searchDeleteByRowid.run(existing.rowid);
       stmts.searchMapDeleteByRowid.run(existing.rowid);
     }
@@ -811,10 +842,22 @@ function deleteSearchFolder(folder) {
   stmts.searchMapDeleteByFolder.run(folder);
 }
 
-function deleteSearchType(type) {
-  stmts.searchDeleteByType.run(type);
-  stmts.searchMapDeleteByType.run(type);
-}
+/** Drops the search rows of one type whose id is not in `ids`. */
+const keepSearchEntries = db.transaction((type, ids) => {
+  const keep = new Set(ids);
+  for (const { rowid, id } of stmts.searchMapByType.all(type)) {
+    if (keep.has(id)) continue;
+    stmts.searchDeleteByRowid.run(rowid);
+    stmts.searchMapDeleteByRowid.run(rowid);
+  }
+});
+
+/** Makes the search rows of one type exactly `entries`, writing only what differs. Of two entries with one id the last counts. */
+const syncSearchType = db.transaction((type, entries) => {
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  keepSearchEntries(type, byId.keys());
+  upsertSearchEntriesBatch([...byId.values()]);
+});
 
 function upsertSearchEntries(entries) {
   upsertSearchEntriesBatch(entries);
@@ -1162,6 +1205,12 @@ function moveSessionAssignment(fromId, toId) {
   return copied;
 }
 
+const writeCount = db.prepare('SELECT total_changes()').pluck();
+/** Rows written through this connection so far: the same number means that nothing here was written since. */
+function getWriteCount() {
+  return writeCount.get();
+}
+
 function closeDb() {
   try { db.close(); } catch {}
 }
@@ -1171,9 +1220,9 @@ module.exports = {
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
-  upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, deleteSearchType,
+  upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
   searchByType, searchSessionIds, isSearchIndexPopulated, searchFtsRecreated,
-  getSetting, setSetting, mergeSetting, deleteSetting,
+  getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   listProjects, getProject, getProjectBySlug, insertProject, updateProject, deleteProject,
   listProjectFolders, listAllProjectFolders, upsertProjectFolder, deleteProjectFolder,
   listTracks, listAllTracks, getTrack, insertTrack, updateTrack, deleteTrack,

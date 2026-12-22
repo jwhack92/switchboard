@@ -9,18 +9,23 @@
 //   1. registry.setOwner(session → target)      ownership flips FIRST, so the
 //                                               source's teardown is a no-op
 //                                               (clearOwner is owner-guarded)
-//   2. target renderer: 'adopt-session'         builds a fresh xterm, writes the
-//                                               serialized scrollback, then
-//                                               attaches with skipReplay
-//   3. source renderer: 'release-session'       disposes its xterm WITHOUT
+//   2. handover.begin()                         keeps the snapshot and holds the
+//                                               output until the target opened
+//                                               the session
+//   3. target renderer: 'adopt-session'         builds a fresh xterm and opens
+//                                               the session; main sends the
+//                                               snapshot and what came after it
+//   4. source renderer: 'release-session'       disposes its xterm WITHOUT
 //                                               sending close-terminal
 //
 // A DOM node cannot cross BrowserWindows, so the terminal is genuinely rebuilt
 // in the destination. Continuity comes from the source serializing its xterm
 // buffer (all 10k lines of scrollback) and handing it over — main's own
-// outputBuffer is a 256KB tail and would visibly truncate history.
+// outputBuffer is a 256KB tail and would visibly truncate history. How that
+// joins up with the output of the meantime: session-handover.js.
 
 const { screen } = require('electron');
+const windowPlace = require('./window-place');
 
 const POLL_MS = 30;
 
@@ -28,7 +33,8 @@ let registry = null;
 let dragProxy = null;
 let log = console;
 let createWindow = null;
-let getSessionMeta = null;
+let getLiveSession = null;
+let handover = null;
 
 // The in-flight drag, or null. Only one at a time — a second pointer-down
 // while dragging is ignored by the renderer, and defensively here too.
@@ -40,7 +46,8 @@ function init(ctx) {
   dragProxy = ctx.dragProxy;
   log = ctx.log || console;
   createWindow = ctx.createWindow;
-  getSessionMeta = ctx.getSessionMeta;
+  getLiveSession = ctx.getLiveSession;
+  handover = ctx.handover;
 }
 
 /**
@@ -71,66 +78,54 @@ function releaseDisplacedOwner(prevOwner, sourceWindowId, sessionId) {
  * @param {object} p
  * @param {string} p.sessionId
  * @param {number|null} p.targetWindowId  null → tear off into a new window
- * @param {string} p.serialized           xterm buffer from the source window
+ * @param {{text:string,mark:number}|null} p.snapshot
+ *        the source window's terminal, null when it does not show the session
  * @param {number} p.sourceWindowId
- * @param {{x:number,y:number}} [p.point] cursor position, to place a new window
+ * @param {{x:number,y:number}} [p.point] where it was dropped, to place a new window
  */
-function moveSession({ sessionId, targetWindowId, serialized, sourceWindowId, point }) {
-  const meta = getSessionMeta ? getSessionMeta(sessionId) : null;
-  if (!meta) return { ok: false, error: 'session is not running' };
+function moveSession({ sessionId, targetWindowId, snapshot, sourceWindowId, point }) {
+  const session = getLiveSession(sessionId);
+  if (!session) return { ok: false, error: 'session is not running' };
 
   let target = targetWindowId == null ? null : registry.windowById(targetWindowId);
 
   if (target && target.id === sourceWindowId) {
     return { ok: false, error: 'already in that window', noop: true };
   }
-
-  if (!target) {
-    // Tear off: a new window, positioned where it was dropped so it lands under
-    // the cursor rather than on top of the window it came from.
-    target = createWindow({
-      bounds: newWindowBoundsAt(point),
-      // isPlainTerminal is captured HERE, while the session is still alive.
-      // If it dies before the adopt is delivered main can no longer answer
-      // what kind of session it was, and the destination needs that to know
-      // whether relaunching it means `claude` or a bare shell.
-      adopt: { sessionId, serialized, projectPath: meta.projectPath, isPlainTerminal: !!meta.isPlainTerminal },
-    });
-    if (!target) return { ok: false, error: 'could not create a window' };
-    // Ownership flips now; the adopt payload is delivered on did-finish-load.
-    const prevOwner = registry.setOwner(sessionId, target.id);
-    registry.sendTo(sourceWindowId, 'release-session', sessionId);
-    releaseDisplacedOwner(prevOwner, sourceWindowId, sessionId);
-    log.info(`[move] ${sessionId}: window ${sourceWindowId} → new window ${target.id}`);
-    return { ok: true, targetWindowId: target.id, created: true };
+  // Dragged by its row in one window onto the window that shows it.
+  if (target && registry.ownerId(sessionId) === target.id) {
+    registry.focusSession(sessionId);
+    return { ok: true, targetWindowId: target.id, noop: true };
   }
 
-  // Existing window. Flip ownership before telling anyone, so the source's
-  // release cannot detach a session the target is about to display.
+  const created = !target;
+  if (created) {
+    // Tear off: a new window, positioned where it was dropped so it lands under
+    // the cursor rather than on top of the window it came from.
+    target = createWindow({ bounds: newWindowBoundsAt(point) });
+    if (!target) return { ok: false, error: 'could not create a window' };
+  }
+
+  // Flip ownership before telling anyone, so the source's release cannot detach
+  // a session the target is about to display.
   const prevOwner = registry.setOwner(sessionId, target.id);
-  registry.sendTo(target.id, 'adopt-session', {
-    sessionId,
-    serialized: serialized || '',
-    projectPath: meta.projectPath,
-    isPlainTerminal: !!meta.isPlainTerminal,
-  });
+  const adopt = handover.begin(session, { sessionId, windowId: target.id, snapshot });
+  // Null while the page of the target is loading: it is told when it has loaded.
+  if (adopt) registry.sendTo(target.id, 'adopt-session', adopt);
   registry.sendTo(sourceWindowId, 'release-session', sessionId);
   releaseDisplacedOwner(prevOwner, sourceWindowId, sessionId);
-  if (target.isMinimized()) target.restore();
-  target.focus();
-  log.info(`[move] ${sessionId}: window ${sourceWindowId} → window ${target.id}`);
-  return { ok: true, targetWindowId: target.id, created: false };
+  if (!created) {
+    if (target.isMinimized()) target.restore();
+    target.focus();
+  }
+  log.info(`[move] ${sessionId}: window ${sourceWindowId} → ${created ? 'new ' : ''}window ${target.id}`);
+  return { ok: true, targetWindowId: target.id, created };
 }
 
-/** Centre a new window on the drop point, clamped to that display's work area. */
+/** Bounds for a torn-off window: at the drop point, or anywhere without one. */
 function newWindowBoundsAt(point) {
-  const width = 1100;
-  const height = 760;
-  if (!point) return { width, height };
-  const wa = screen.getDisplayNearestPoint(point).workArea;
-  const x = Math.min(Math.max(Math.round(point.x - width / 2), wa.x), wa.x + wa.width - width);
-  const y = Math.min(Math.max(Math.round(point.y - 40), wa.y), wa.y + wa.height - height);
-  return { x, y, width: Math.min(width, wa.width), height: Math.min(height, wa.height) };
+  if (!point) return { width: windowPlace.WIDTH, height: windowPlace.HEIGHT };
+  return windowPlace.boundsAtDrop(point, screen.getDisplayNearestPoint(point).workArea);
 }
 
 // --- the drag gesture ----------------------------------------------------
@@ -140,13 +135,16 @@ function dragStart({ sessionId, sourceWindowId, label, subtitle }) {
   const point = screen.getCursorScreenPoint();
   drag = { sessionId, sourceWindowId, label, subtitle, hoverWindowId: null };
   dragProxy.show(label, subtitle, point);
-  tick();
   pollTimer = setInterval(tick, POLL_MS);
+  tick();
   return { ok: true };
 }
 
 function tick() {
   if (!drag) return;
+  // Only the page the drag came from can end it. Without its window the ghost
+  // would follow the cursor for good.
+  if (!registry.windowById(drag.sourceWindowId)) { dragCancel(); return; }
   const point = screen.getCursorScreenPoint();
   dragProxy.move(point);
 
@@ -186,11 +184,16 @@ function dragCancel() {
   return { ok: true };
 }
 
+/** The page of a window has crashed or was replaced by a reload: a drag it began can't end any more. */
+function cancelFrom(windowId) {
+  if (drag && drag.sourceWindowId === windowId) dragCancel();
+}
+
 /**
- * Pointer released. `serialized` is the source window's xterm buffer, captured
- * at release rather than at drag start so nothing printed mid-drag is lost.
+ * Pointer released. Answers where: the page then takes the snapshot, which can
+ * need a moment, and asks for the move. The cursor may be elsewhere by then.
  */
-function dragEnd({ serialized }) {
+function dragEnd() {
   if (!drag) return { ok: false, error: 'no drag in progress' };
   const { sessionId, sourceWindowId, hoverWindowId } = drag;
   const point = screen.getCursorScreenPoint();
@@ -200,18 +203,11 @@ function dragEnd({ serialized }) {
 
   // Dropped back on its own window: nothing to do.
   if (hoverWindowId === sourceWindowId) return { ok: true, noop: true };
-
-  return moveSession({
-    sessionId,
-    targetWindowId: hoverWindowId,
-    serialized,
-    sourceWindowId,
-    point,
-  });
+  return { ok: true, targetWindowId: hoverWindowId, point };
 }
 
 function isDragging() {
   return !!drag;
 }
 
-module.exports = { init, moveSession, dragStart, dragEnd, dragCancel, isDragging, newWindowBoundsAt };
+module.exports = { init, moveSession, dragStart, dragEnd, dragCancel, cancelFrom, isDragging, newWindowBoundsAt };

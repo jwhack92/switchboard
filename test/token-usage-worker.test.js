@@ -6,6 +6,7 @@ const path = require('path');
 const { Worker } = require('worker_threads');
 const { PARSE_VERSION, scanTranscript } = require('../token-usage-parse');
 const { createScanner, CHUNK_MAX } = require('../workers/scan-tokens');
+const { createProbe, ANSWER } = require('../test-support/worker-probe');
 
 // Plain node, no database. Every test builds its own projects tree in a temp
 // dir (never the real ~/.claude/projects) with synthetic lines. Most tests run
@@ -21,6 +22,19 @@ const S3 = 'bbbbbbbb-0000-4000-8000-000000000003';
 const BASE_TS = Date.parse('2026-09-01T12:00:00.000Z');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+let clockFile = null;
+/**
+ * Resolves once a file created now gets a later birth time, in whole
+ * milliseconds, than every file made so far: the walk goes by that number. The
+ * clock is that of the file system, which can be coarser than Date.now.
+ */
+async function laterBirth() {
+  if (!clockFile) clockFile = path.join(projectsDir(), 'clock');
+  const now = () => { fs.writeFileSync(clockFile, 'x'); return Math.floor(fs.statSync(clockFile).mtimeMs); };
+  const from = now();
+  await until(() => now() > from);
+}
 
 const roots = [];
 const workers = [];
@@ -74,9 +88,14 @@ const wfRel = (sid, wf, agent) => `${SLUG}/${sid}/subagents/workflows/${wf}/agen
 
 /** A real worker thread plus a pull-style reader of what it posts. */
 function start(dir, gen = 1) {
-  const w = new Worker(WORKER, { workerData: { projectsDir: dir, gen } });
+  const probe = createProbe();
+  const w = new Worker(WORKER, {
+    workerData: { projectsDir: dir, gen, probe: probe.port }, transferList: [probe.port], execArgv: probe.execArgv,
+  });
   workers.push(w);
   const inbox = [];
+  const asked = new Map();      // probe questions without an answer yet
+  let questions = 0;
   let wake = null;
   const h = {
     w,
@@ -106,10 +125,21 @@ function start(dir, gen = 1) {
         skipped.push(m);
       }
     },
-    /** True when nothing at all arrives for `ms`. */
-    async quiet(ms = 300) {
-      await sleep(ms);
-      return inbox.length === 0;
+    /**
+     * True when the worker has dealt with everything sent to it, has posted
+     * nothing and has no timer that could still make it post. Not a wait for
+     * some time: the worker itself answers (test-support/worker-probe.js). A
+     * worker that ends instead of answering is an error.
+     */
+    async quiet() {
+      const timers = await new Promise((resolve, reject) => {
+        if (h.exitCode !== undefined) { reject(new Error('the worker has ended')); return; }
+        const id = ++questions;
+        asked.set(id, { resolve, reject });
+        setTimeout(() => reject(new Error('the worker did not answer within 10 s')), 10000).unref();
+        probe.ask(id);
+      });
+      return inbox.length === 0 && timers === 0;
     },
     ack(chunk, extra) {
       w.postMessage({ type: 'ack', gen: chunk.gen, rel_path: chunk.rel_path, seq: chunk.seq, ...(extra || {}) });
@@ -128,9 +158,17 @@ function start(dir, gen = 1) {
       }
     },
   };
-  w.on('message', (m) => { inbox.push(m); if (wake) { const f = wake; wake = null; f(); } });
+  w.on('message', (m) => {
+    if (m && m.type === ANSWER) { asked.get(m.id).resolve(m.timers); asked.delete(m.id); return; }
+    inbox.push(m);
+    if (wake) { const f = wake; wake = null; f(); }
+  });
   w.on('error', (e) => { h.error = e; if (wake) { const f = wake; wake = null; f(); } });
-  w.on('exit', (code) => { h.exitCode = code; });
+  w.on('exit', (code) => {
+    h.exitCode = code;
+    for (const { reject } of asked.values()) reject(new Error('the worker ended (code ' + code + ')'));
+    asked.clear();
+  });
   return h;
 }
 
@@ -185,7 +223,7 @@ test('hello carries PARSE_VERSION and the generation', async () => {
   const hello = await h.next();
   assert.deepStrictEqual(hello, { type: 'hello', gen: 7, parseVersion: PARSE_VERSION });
   assert.ok(Number.isInteger(hello.parseVersion));
-  assert.ok(await h.quiet(150), 'nothing is scanned before a request');
+  assert.ok(await h.quiet(), 'nothing is scanned before a request');
 });
 
 // ------------------------------------------------------------------- walk ----
@@ -194,9 +232,9 @@ test('walk: every matched file is posted and seen, in main / subagent / workflow
   const dir = projectsDir();
   // Created in an order that is NOT the name order, so birthtime decides.
   place(dir, mainRel(S3), usageLines('m3', S3, 2));
-  await sleep(25);
+  await laterBirth();
   place(dir, mainRel(S1), usageLines('m1', S1, 3));
-  await sleep(25);
+  await laterBirth();
   place(dir, mainRel(S2), usageLines('m2', S2, 1));
   place(dir, wfRel(S1, 'wf_one', 'w1'), usageLines('w1', S1, 2));
   place(dir, subRel(S1, 'a1'), usageLines('a1', S1, 2));
@@ -214,7 +252,8 @@ test('walk: every matched file is posted and seen, in main / subagent / workflow
   const r = await h.toDone();
 
   const expectSeen = [mainRel(S1), mainRel(S2), mainRel(S3), subRel(S1, 'a1'), subRel(S2, 'a2'), wfRel(S1, 'wf_one', 'w1')];
-  assert.deepStrictEqual(r.done.seen.slice().sort(), expectSeen.slice().sort());
+  assert.strictEqual(r.done.seen, expectSeen.length);
+  assert.deepStrictEqual(r.chunks.map(c => c.rel_path).sort(), expectSeen.slice().sort());
   assert.deepStrictEqual(r.done.missing, []);
   assert.strictEqual(r.done.mode, 'backfill');
 
@@ -252,7 +291,7 @@ test('walk over an empty projects dir posts done with nothing seen', async () =>
   const h = await started(dir);
   h.walk('catchup', []);
   const r = await h.toDone();
-  assert.deepStrictEqual(r.done, { type: 'done', gen: 1, mode: 'catchup', seen: [], missing: [] });
+  assert.deepStrictEqual(r.done, { type: 'done', gen: 1, mode: 'catchup', seen: 0, missing: [] });
   assert.strictEqual(r.chunks.length, 0);
 });
 
@@ -285,28 +324,28 @@ test('progress is posted at least every 10 scanned files', async () => {
 test('the worker waits for the ack of each chunk before posting anything else', async () => {
   const dir = projectsDir();
   place(dir, mainRel(S1), usageLines('m1', S1, 2));
-  await sleep(25);
+  await laterBirth();
   place(dir, mainRel(S2), usageLines('m2', S2, 2));
   const h = await started(dir);
   h.walk('backfill', []);
 
   const c1 = await h.nextOf('chunk');
   assert.strictEqual(c1.rel_path, mainRel(S1));
-  assert.ok(await h.quiet(400), 'no chunk, progress or done while the ack is withheld');
+  assert.ok(await h.quiet(), 'no chunk, progress or done while the ack is withheld');
 
   // An ack for something else does not release it.
   h.w.postMessage({ type: 'ack', gen: 1, rel_path: mainRel(S2), seq: 0 });
   h.w.postMessage({ type: 'ack', gen: 1, rel_path: mainRel(S1), seq: 1 });
   h.w.postMessage({ type: 'ack', gen: 99, rel_path: mainRel(S1), seq: 0 });
-  assert.ok(await h.quiet(300), 'a non-matching ack is ignored');
+  assert.ok(await h.quiet(), 'a non-matching ack is ignored');
 
   h.ack(c1);
   const c2 = await h.nextOf('chunk');
   assert.strictEqual(c2.rel_path, mainRel(S2));
-  assert.ok(await h.quiet(300));
+  assert.ok(await h.quiet());
   h.ack(c2);
   const done = await h.nextOf('done');
-  assert.deepStrictEqual(done.seen.slice().sort(), [mainRel(S1), mainRel(S2)]);
+  assert.strictEqual(done.seen, 2);
 });
 
 test('a file with more than 500 responses is posted in seq order, at most 500 per chunk, last on the final one', async () => {
@@ -323,7 +362,7 @@ test('a file with more than 500 responses is posted in seq order, at most 500 pe
     chunks.push(c);
     assert.ok(c.candidates.length <= 500, 'chunk of ' + c.candidates.length);
     if (c.last) break;
-    assert.ok(await h.quiet(200), 'seq ' + (c.seq + 1) + ' waits for the ack of seq ' + c.seq);
+    assert.ok(await h.quiet(), 'seq ' + (c.seq + 1) + ' waits for the ack of seq ' + c.seq);
     h.ack(c);
   }
   assert.deepStrictEqual(chunks.map(c => c.seq), [0, 1, 2]);
@@ -341,13 +380,13 @@ test('a file with more than 500 responses is posted in seq order, at most 500 pe
     assert.strictEqual(c.lines_skipped, 0);
   }
   h.ack(chunks[2]);
-  assert.ok(await h.quiet(200), 'a scan request posts no done');
+  assert.ok(await h.quiet(), 'a scan request posts no done');
 });
 
 test('a walk also splits a big file, and a dropped ack ends that file\'s pass', async () => {
   const dir = projectsDir();
   place(dir, mainRel(S1), usageLines('big', S1, 1100));
-  await sleep(25);
+  await laterBirth();
   place(dir, mainRel(S2), usageLines('m2', S2, 1));
   const h = await started(dir);
   h.walk('backfill', []);
@@ -359,7 +398,7 @@ test('a walk also splits a big file, and a dropped ack ends that file\'s pass', 
   assert.deepStrictEqual([c1.rel_path, c1.seq, c1.last], [mainRel(S2), 0, true]);
   h.ack(c1);
   const done = await h.nextOf('done');
-  assert.strictEqual(done.seen.length, 2);
+  assert.strictEqual(done.seen, 2);
 
   // The refused row was not remembered: a scan with no prev reads from byte 0.
   h.scan([{ rel_path: mainRel(S1), prev: null }]);
@@ -389,7 +428,7 @@ test('done.missing lists only known paths that are not on disk', async () => {
   const h = await started(dir);
   h.walk('catchup', known);
   const r = await h.toDone();
-  assert.deepStrictEqual(r.done.seen.slice().sort(), [mainRel(S1), subRel(S1, 'a1')].sort());
+  assert.strictEqual(r.done.seen, 2);
   assert.deepStrictEqual(r.done.missing.slice().sort(),
     [mainRel(S2), subRel(S2, 'gone'), `gone-slug/${S3}.jsonl`, mainRel(S3)].sort());
 });
@@ -442,7 +481,7 @@ test('a marked file that is back on disk is scanned, even with the same size and
   assert.deepStrictEqual(chunks[0].candidates, []);
   assert.strictEqual(chunks[0].last, true);
   assert.deepStrictEqual(done.missing, []);
-  assert.ok(done.seen.includes(mainRel(S1)));
+  assert.strictEqual(done.seen, 2);
 });
 
 test('EACCES and EBUSY never count as gone; a file that cannot be stat\'ed is still seen', async () => {
@@ -471,7 +510,7 @@ test('EACCES and EBUSY never count as gone; a file that cannot be stat\'ed is st
   t.scanner.handle({ type: 'walk', gen: 1, mode: 'catchup', known: [row(mainRel(S1)), row(mainRel(S2)), row(mainRel(S3)), row(subRel(S1, 'zz')), row(subRel(S1, 'really-gone'))] });
   const done = await t.finished;
   // S2 is in the listing but its stat failed: seen, warned about, not scanned.
-  assert.deepStrictEqual(done.seen.slice().sort(), [mainRel(S1), mainRel(S2)]);
+  assert.strictEqual(done.seen, 2);
   assert.deepStrictEqual(done.missing, [subRel(S1, 'really-gone')], 'only the ENOENT path');
   const warns = t.posted.filter(m => m.type === 'progress' && m.warn);
   assert.deepStrictEqual(warns.map(w => [w.rel_path, w.code]), [[mainRel(S2), 'EACCES']]);
@@ -499,7 +538,7 @@ test('a readdir that fails is a progress warn, and nothing under that folder is 
   const t = inThread(dir, { fs: io });
   t.scanner.handle({ type: 'walk', gen: 1, mode: 'catchup', known: [row(`${OTHER}/${S2}.jsonl`), row(`${OTHER}/${S3}.jsonl`), row(mainRel(S3))] });
   const done = await t.finished;
-  assert.deepStrictEqual(done.seen, [mainRel(S1)]);
+  assert.strictEqual(done.seen, 1);
   assert.deepStrictEqual(done.missing, [mainRel(S3)]);
   const warns = t.posted.filter(m => m.type === 'progress' && m.warn);
   assert.strictEqual(warns.length, 1);
@@ -518,7 +557,7 @@ test('a projects dir that cannot be listed reports nothing as gone', async () =>
     const t = inThread(dir, { fs: io });
     t.scanner.handle({ type: 'walk', gen: 1, mode: 'catchup', known: [row(mainRel(S1)), row(subRel(S1, 'a'))] });
     const done = await t.finished;
-    assert.deepStrictEqual([done.seen, done.missing], [[], []], code);
+    assert.deepStrictEqual([done.seen, done.missing], [0, []], code);
     assert.strictEqual(t.posted.filter(m => m.type === 'progress' && m.warn).length, 1, code);
   }
 });
@@ -528,7 +567,7 @@ test('a projects dir that cannot be listed reports nothing as gone', async () =>
 test('a scan sent during a walk is answered before the walk\'s next file, and the walk then resumes it from the worker\'s own row', async () => {
   const dir = projectsDir();
   place(dir, mainRel(S1), usageLines('m1', S1, 2));
-  await sleep(25);
+  await laterBirth();
   place(dir, mainRel(S2), usageLines('m2', S2, 2));
   place(dir, wfRel(S1, 'wf_one', 'late'), PAD + usageLines('wf', S1, 4));
   const h = await started(dir);
@@ -559,7 +598,7 @@ test('a scan sent during a walk is answered before the walk\'s next file, and th
   assert.strictEqual(c4.fileRow.indexed_bytes, c2.fileRow.indexed_bytes);
   h.ack(c4);
   const done = await h.nextOf('done');
-  assert.strictEqual(done.seen.length, 3);
+  assert.strictEqual(done.seen, 3);
 });
 
 test('a scan request overtakes a catch-up walk that never waits for an ack', async () => {
@@ -603,7 +642,7 @@ test('a scan request overtakes a catch-up walk that never waits for an ack', asy
   });
   scanner.handle({ type: 'walk', gen: 1, mode: 'catchup', known });
   const done = await finished;
-  assert.strictEqual(done.seen.length, 6);
+  assert.strictEqual(done.seen, 6);
   const types = posted.map(m => m.type);
   assert.deepStrictEqual(posted.filter(m => m.type === 'chunk').map(c => c.rel_path), [mainRel(sids[5])]);
   assert.ok(types.indexOf('chunk') < types.indexOf('done'));
@@ -616,7 +655,7 @@ test('a scan request overtakes a catch-up walk that never waits for an ack', asy
 test('catchup skips files whose size and mtime match the known list, and scans the rest', async () => {
   const dir = projectsDir();
   place(dir, mainRel(S1), PAD + usageLines('m1', S1, 3));
-  await sleep(25);
+  await laterBirth();
   place(dir, mainRel(S2), PAD + usageLines('m2', S2, 2));
   place(dir, subRel(S1, 'a1'), PAD + usageLines('a1', S1, 2));
 
@@ -633,7 +672,7 @@ test('catchup skips files whose size and mtime match the known list, and scans t
   h.walk('catchup', known);
   const r2 = await h.toDone();
   assert.strictEqual(r2.chunks.length, 0, 'nothing changed, nothing posted');
-  assert.deepStrictEqual(r2.done.seen.slice().sort(), known.map(k => k.rel_path).sort());
+  assert.strictEqual(r2.done.seen, known.length);
   assert.deepStrictEqual(r2.done.missing, []);
   assert.strictEqual(r2.done.mode, 'catchup');
 
@@ -759,7 +798,7 @@ test('whose row wins: the worker\'s own for a request sent before its ack, the s
   const b = await h.nextOf('chunk');
   assert.deepStrictEqual([b.candidates.length, b.resumed_from], [0, a.fileRow.indexed_bytes], 'resumed from the worker\'s own row');
   h.ack(b);
-  assert.ok(await h.quiet(150));
+  assert.ok(await h.quiet());
 
   // A request sent after the ack was read from a store that held the row. If
   // the store now says "no row" (a reset), the store is right.
@@ -772,7 +811,7 @@ test('whose row wins: the worker\'s own for a request sent before its ack, the s
 test('the same path queued twice before it is served is scanned once, with the later row', async () => {
   const dir = projectsDir();
   place(dir, mainRel(S1), PAD + usageLines('m1', S1, 3));
-  await sleep(25);
+  await laterBirth();
   place(dir, mainRel(S2), PAD + usageLines('m2', S2, 2));
   const h = await started(dir);
   h.scan([{ rel_path: mainRel(S1), prev: null }]);
@@ -784,7 +823,7 @@ test('the same path queued twice before it is served is scanned once, with the l
   const b = await h.nextOf('chunk');
   assert.strictEqual(b.rel_path, mainRel(S2));
   h.ack(b);
-  assert.ok(await h.quiet(300), 'no second pass over the same path');
+  assert.ok(await h.quiet(), 'no second pass over the same path');
 });
 
 // ----------------------------------------------------------------- errors ----
@@ -796,7 +835,7 @@ test('a file that cannot be scanned is reported and the worker carries on', asyn
   const h = await started(dir);
   h.scan([
     { rel_path: mainRel(S3), prev: null },                 // a transcript path with no file behind it
-    { rel_path: `${SLUG}/notes.jsonl`, prev: null },       // not a transcript: ignored without a word
+    { rel_path: `${SLUG}/notes.jsonl`, prev: null },       // not a transcript: said to be ignored, not scanned
     { rel_path: 'stray.jsonl', prev: null },
     { rel_path: `${SLUG}/${S1}/subagents/workflows/../agent-x.jsonl`, prev: null },
     { rel_path: 12345, prev: null },
@@ -807,10 +846,14 @@ test('a file that cannot be scanned is reported and the worker carries on', asyn
     { type: warn.type, gen: warn.gen, rel_path: warn.rel_path, code: warn.code },
     { type: 'progress', gen: 1, rel_path: mainRel(S3), code: 'ENOENT' });
   assert.match(warn.warn, /cannot scan .*: ENOENT$/);
+  // Answered, because the store takes a worker that never answers for dead.
+  for (const rel of [`${SLUG}/notes.jsonl`, 'stray.jsonl', `${SLUG}/${S1}/subagents/workflows/../agent-x.jsonl`]) {
+    assert.deepStrictEqual(await h.next(), { type: 'ignored', gen: 1, rel_path: rel });
+  }
   const c = await h.next();
   assert.deepStrictEqual([c.type, c.rel_path, c.candidates.length], ['chunk', mainRel(S1), 2]);
   h.ack(c);
-  assert.ok(await h.quiet(200));
+  assert.ok(await h.quiet());
   assert.strictEqual(h.exitCode, undefined, 'still running');
 
   // Malformed requests do not kill it either.
@@ -829,9 +872,9 @@ test('a file that cannot be scanned is reported and the worker carries on', asyn
 test('an exception in the scan of one file does not stop the walk', async () => {
   const dir = projectsDir();
   place(dir, mainRel(S1), usageLines('m1', S1, 1));
-  await sleep(25);
+  await laterBirth();
   place(dir, mainRel(S2), usageLines('m2', S2, 1));
-  await sleep(25);
+  await laterBirth();
   place(dir, mainRel(S3), usageLines('m3', S3, 1));
   const bad = under(dir, mainRel(S2));
   const t = inThread(dir, {
@@ -842,7 +885,7 @@ test('an exception in the scan of one file does not stop the walk', async () => 
   });
   t.scanner.handle({ type: 'walk', gen: 1, mode: 'backfill', known: [] });
   const done = await t.finished;
-  assert.deepStrictEqual(done.seen.slice().sort(), [mainRel(S1), mainRel(S2), mainRel(S3)]);
+  assert.strictEqual(done.seen, 3);
   assert.deepStrictEqual(t.posted.filter(m => m.type === 'chunk').map(c => c.rel_path), [mainRel(S1), mainRel(S3)]);
   const warns = t.posted.filter(m => m.type === 'progress' && m.warn);
   assert.strictEqual(warns.length, 1);
@@ -869,7 +912,7 @@ test('a walk that hits a bug still posts done, with nothing reported gone', asyn
   const t = inThread(dir, { fs: io });
   t.scanner.handle({ type: 'walk', gen: 1, mode: 'backfill', known: [{ rel_path: mainRel(S2), size: 1, mtime_ms: 1, head_hash: 'v1:x', indexed_bytes: 1, tail_hash: 'y' }] });
   const done = await t.finished;
-  assert.deepStrictEqual(done, { type: 'done', gen: 1, mode: 'backfill', seen: [], missing: [] });
+  assert.deepStrictEqual(done, { type: 'done', gen: 1, mode: 'backfill', seen: 0, missing: [] });
   const warns = t.posted.filter(m => m.type === 'progress' && m.warn);
   assert.strictEqual(warns.length, 1);
   assert.match(warns[0].warn, /^walk stopped early: TypeError/);
@@ -932,13 +975,13 @@ test('compactions travel with seq 0 and lines_skipped with every chunk', async (
 test('a request of an older generation is ignored; a newer one drops the work in flight and its rows', async () => {
   const dir = projectsDir();
   place(dir, mainRel(S1), PAD + usageLines('m1', S1, 2));
-  await sleep(25);
+  await laterBirth();
   place(dir, mainRel(S2), PAD + usageLines('m2', S2, 2));
   const h = await started(dir, 5);
 
   h.walk('backfill', [], 4);
   h.scan([{ rel_path: mainRel(S1), prev: null }], 4);
-  assert.ok(await h.quiet(300), 'generation 4 is over');
+  assert.ok(await h.quiet(), 'generation 4 is over');
 
   h.walk('backfill', [], 5);
   const c1 = await h.nextOf('chunk');
@@ -953,7 +996,7 @@ test('a request of an older generation is ignored; a newer one drops the work in
 
   // A late ack of the old generation does nothing.
   h.ack(c1);
-  assert.ok(await h.quiet(200));
+  assert.ok(await h.quiet());
 });
 
 // -------------------------------------------------------------- lifetime ----
@@ -966,7 +1009,7 @@ test('the worker stays alive until terminate()', async () => {
   const r = await h.toDone();
   assert.strictEqual(r.chunks.length, 1);
 
-  await sleep(500);
+  assert.ok(await h.quiet(), 'it answers, so it is running, and posts nothing by itself');
   assert.strictEqual(h.exitCode, undefined, 'no exit after done');
   assert.strictEqual(h.error, null);
 
@@ -974,7 +1017,7 @@ test('the worker stays alive until terminate()', async () => {
   h.scan([{ rel_path: mainRel(S1), prev: r.chunks[0].fileRow }]);
   const c = await h.nextOf('chunk');
   h.ack(c);
-  await sleep(200);
+  assert.ok(await h.quiet());
   assert.strictEqual(h.exitCode, undefined);
 
   const exited = new Promise(res => h.w.once('exit', res));

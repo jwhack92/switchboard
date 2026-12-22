@@ -972,6 +972,8 @@ test('index.html loads the files in order, after the header and the dialogs', ()
   assert.ok(html.indexOf('href="git-graph.css"') > html.indexOf('href="style.css"'));
   assert.match(read('git-graph.css'), /\.gg-row \{[^}]*height: 28px/);
   assert.match(read('projects-view.js'), /tabName === 'git'\) renderProjectGitWorkspace\(project, body\)/);
+  // A session that moved reads Changes again, inside the tab's two views, and leaves History alone.
+  assert.match(read('projects-view.js'), /if \(projectGitView\(project\) === 'changes'\) renderProjectGitTab\(project, projectViewer\.querySelector\('#git-workspace-view'\)\);/);
 });
 
 test('the lanes of the rows as the view builds them: an open change and a stash need no special case', () => {

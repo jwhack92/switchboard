@@ -30,6 +30,13 @@ test('a workflow call leads to all agents of its run, also when a later result n
   assert.deepEqual(look({ id: 't3' }), []);
 });
 
+test('a result on a later page still says which agent the call started, and the later one counts', () => {
+  const facts = new Map();
+  historyAgentLookup([agent('a'), agent('b')], [result('t1', { agentId: 'a' })], facts);
+  const look = historyAgentLookup([agent('a'), agent('b')], [result('t1', { agentId: 'b' }), result('t2', { agentId: 'b' })], facts);
+  assert.deepEqual([ids(look({ id: 't1' })), ids(look({ id: 't2' }))], [['a'], ['b']]);
+});
+
 test('entries of any shape are passed over', () => {
   assert.doesNotThrow(() => historyAgentLookup([], [null, {}, { message: null }, { toolUseResult: { agentId: 'a' }, message: { content: 'text' } }, { toolUseResult: { agentId: 'a' }, message: { content: [null, 'x'] } }]));
 });

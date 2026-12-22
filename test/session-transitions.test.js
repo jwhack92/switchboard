@@ -249,7 +249,7 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
     assert.equal(h.effects.length, 3);
   });
 
-  await t.test('fork by forkedFrom: a session started as a fork that has already moved is moved again by a fork of the id it has now, and today by a later fork of its source as well', () => {
+  await t.test('fork by forkedFrom: a session started as a fork that has already moved is moved again by a fork of the id it has now, and not by a later fork of its source', () => {
     const start = () => {
       const h = boot();
       h.write(SOURCE, [userLine(SOURCE)]);
@@ -265,22 +265,37 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
     assert.deepEqual(own.record.priorIds, [TEMP, LIVE]);
     assert.equal(own.h.effects.length, 3);
 
-    // Recorded as it is: forkFrom stays on the record for good and is asked without "has it moved
-    // yet", so a later transcript forked from the source moves this session a second time...
-    const bySource = start();
-    bySource.h.write(NEW, forkOf(SOURCE, NEW));
-    bySource.h.pass();
-    assertMoved(bySource.h, bySource.record, LIVE, NEW);
-    assert.deepEqual(bySource.record.priorIds, [TEMP, LIVE]);
-    assert.equal(bySource.h.effects.length, 3);
+    // Changed on purpose: forkFrom stays on the record for good, so a later fork of the source, or a
+    // --fork-session copy of it, used to move this session a second time. It has its fork already.
+    for (const [what, lines] of [
+      ['a transcript forked from the source:', forkOf(SOURCE, NEW)],
+      ['a --fork-session copy of the source:', [userLine(SOURCE)]],
+    ]) {
+      const { h, record } = start();
+      h.write(NEW, lines);
+      h.pass();
+      assertNotMovedAgain(h, record, LIVE, [TEMP], what);
+      assert.equal(knows(record, NEW), true, what + ' the transcript is taken as known');
+    }
+  });
 
-    // ...and so does a later --fork-session copy of the source.
-    const byCopy = start();
-    byCopy.h.write(NEW, [userLine(SOURCE)]);
-    byCopy.h.pass();
-    assertMoved(byCopy.h, byCopy.record, LIVE, NEW);
-    assert.deepEqual(byCopy.record.priorIds, [TEMP, LIVE]);
-    assert.equal(byCopy.h.effects.length, 3);
+  await t.test('fork by forkedFrom: two forks of the same source, one after the other: each session keeps its own transcript', () => {
+    for (const fork of [(id) => forkOf(SOURCE, id), () => [userLine(SOURCE)]]) {
+      const h = boot();
+      h.write(SOURCE, [userLine(SOURCE)]);
+      const first = h.session(TEMP, { forkFrom: SOURCE });
+      h.write(NEW, fork(NEW));
+      h.pass();
+      assertMoved(h, first, TEMP, NEW);
+
+      const second = h.session(TEMP_B, { forkFrom: SOURCE });
+      h.write(NEW2, fork(NEW2));
+      h.pass();
+      assertMoved(h, second, TEMP_B, NEW2, 3);
+      assert.equal(h.sessions.get(NEW), first);
+      assert.deepEqual(first.priorIds, [TEMP]);
+      assert.equal(h.effects.length, 6, 'two moves in all');
+    }
   });
 
   await t.test('fork by forkedFrom: a transcript forked from an id the session used to have moves nothing', () => {
@@ -1887,6 +1902,90 @@ test('detector: a copyHandoffOff that throws stops nothing and is logged once', 
   assert.deepEqual(h.calls, moveCallsWithHandoffOff(LIVE, NEW, { windowId: 7 }), 'the send and both broadcasts still follow');
   assert.deepEqual(h.lines('warn', 'follow-up failed'),
     [`warn [session-transition] follow-up failed name=copyHandoffOff old=${LIVE} new=${NEW} error=copyHandoffOff failed`]);
+});
+
+// --- a first message larger than one block of the reader (512 KB): a pasted screenshot ---
+
+const picture = (length) => ({ message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(length) } }] } });
+
+test('detector: a fork whose first message holds a large picture is followed, in every shape a fork file has', async (t) => {
+  const big = picture(700000);
+  // forkedFrom stands after the message in the line, as a program writes a field it adds to a copy.
+  for (const [what, lines] of [
+    ['forkedFrom on the large line itself', [{ ...userLine(NEW), ...big, forkedFrom: { sessionId: SOURCE, messageUuid: 'u-0' } }]],
+    ['a mode record with its own id, a snapshot, the large line', [MODE(NEW), snapshotLine(1), userLine(NEW, big)]],
+    ["the source's own id on the large line", [userLine(SOURCE, big)]],
+    ['a picture of 6 MB', [{ ...userLine(NEW), ...picture(6000000), forkedFrom: { sessionId: SOURCE, messageUuid: 'u-0' } }]],
+  ]) {
+    await t.test(what, () => {
+      const { h, a } = waitingFork(lines);
+      assert.equal(h.sessions.get(NEW), a, what);
+      assert.deepEqual(h.calls, moveCalls(TEMP, NEW), what);
+    });
+  }
+
+  await t.test('while the large line is still being written the file is held back, then followed', () => {
+    const h = clearBoot();
+    h.write(SOURCE, [userLine(SOURCE)]);
+    const a = h.session(TEMP, { forkFrom: SOURCE });
+    const whole = [MODE(NEW), snapshotLine(1), userLine(NEW, big)].map((line) => JSON.stringify(line) + '\n').join('');
+    h.write(NEW, whole.slice(0, 600000));
+    h.pass();
+    assertNeverMoved(h, a, TEMP);
+    assert.equal(knows(a, NEW), false, 'read again on the next pass');
+    h.write(NEW, whole);
+    h.pass();
+    assert.equal(h.sessions.get(NEW), a);
+  });
+
+  await t.test('a large line after the first message is not read to its end', () => {
+    const { h, a } = waitingFork([...forkOf(SOURCE, NEW), userLine(NEW, big)]);
+    assert.equal(h.sessions.get(NEW), a);
+  });
+});
+
+// --- one folder, two spellings: "c--work-demo" on disk, "C--work-demo" worked out at launch ---
+
+/** A pass over the folder under another spelling, which it has on disk from then on (so this holds on any file system). */
+function renamedPass(h, folder) {
+  const root = path.dirname(h.dir);
+  const [now] = fs.readdirSync(root);
+  if (now !== folder) fs.renameSync(path.join(root, now), path.join(root, folder));
+  h.pass(folder);
+}
+
+test('detector: on Windows a fork and a /clear are followed when the folder on disk is spelled with other capitals than the session has; elsewhere those are two folders', async (t) => {
+  for (const [platform, follows] of [['win32', true], ['linux', false]]) {
+    await t.test(`${platform}: a fork`, () => {
+      const h = clearBoot({ platform });
+      h.write(SOURCE, [userLine(SOURCE)]);
+      const a = h.session(TEMP, { forkFrom: SOURCE, projectFolder: 'C--work-demo' });
+      h.write(NEW, forkOf(SOURCE, NEW));
+      renamedPass(h, 'c--work-demo');
+      assert.equal(h.sessions.get(follows ? NEW : TEMP), a);
+    });
+    await t.test(`${platform}: a /clear whose note comes late, seen under both spellings`, () => {
+      const h = clearBoot({ platform });
+      h.write(LIVE_B, [userLine(LIVE_B)]);
+      const b = h.session(LIVE_B, { hostToken: TAG_B, projectFolder: 'C--work-demo' });
+      h.write(NEW, clearHead(NEW));
+      renamedPass(h, 'c--work-demo');
+      assert.equal(h.sessions.get(LIVE_B), b, 'no note yet');
+      assert.deepEqual(h.waiting(), follows ? [2000] : []);
+      renamedPass(h, 'C--work-demo');
+      assert.deepEqual(h.waiting(), [2000], 'one folder, one timer');
+      h.notes.set(NEW, note(NEW, TAG_B, LIVE_B));
+      renamedPass(h, 'c--work-demo');
+      assert.equal(h.sessions.get(follows ? NEW : LIVE_B), b);
+    });
+  }
+
+  await t.test('a plain terminal, which has no folder, is still passed over', () => {
+    const h = clearBoot({ platform: 'win32' });
+    const plain = h.session(LIVE, { isPlainTerminal: true, projectFolder: null });
+    assert.doesNotThrow(() => h.pass());
+    assert.equal(h.sessions.get(LIVE), plain);
+  });
 });
 
 test('a fork move keeps the signals the record carried', () => {

@@ -117,6 +117,12 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     schedule();
   }
 
+  /** The session a window shows. Until it has shown one, that is the one it showed last time. */
+  function activeIn(windowId) {
+    if (activeByWindow.has(windowId)) return activeByWindow.get(windowId);
+    return planned.find((_w, i) => windowIds.get(i) === windowId)?.activeSessionId || null;
+  }
+
   /**
    * Its terminal is being started, which main has to wait for. Until the
    * returned function is called take() leaves it out: a window that reloads in
@@ -203,7 +209,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   }
 
   return {
-    schedule, flush, freeze, isFrozen: () => frozen, noteActive, noteStarting, noteOpened,
+    schedule, flush, freeze, isFrozen: () => frozen, noteActive, activeIn, noteStarting, noteOpened,
     startup, status, accept, assign, take, forget, dismiss,
   };
 }

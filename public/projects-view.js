@@ -55,7 +55,8 @@
 //   resolveSnoozePresets, snoozeWakeDescription, toLocalInputValue
 // schedules.js: schedulesForProject, showProjectScheduleMenu,
 //   showScheduleDialog, scheduleChipHtml
-// project-git-view.js: renderProjectGitWorkspace
+// project-git-view.js: renderProjectGitWorkspace,
+//   renderProjectGitTab, projectGitView
 // file-actions.js: bindFileEntryMenu, openUnsupportedFile,
 //   remapFileActionPath, remapFileActionRelative
 // vendor: morphdom
@@ -1021,7 +1022,10 @@ function refreshProjectViews({ reason = 'project' } = {}) {
   } else if (projectViewer && projectViewer.style.display !== 'none') {
     const project = selectedProject();
     if (!project) { projectViewer.style.display = 'none'; placeholder.style.display = ''; }
-    else if (reason === 'sessions' || editingInPage()) applySessionStatus(project);
+    else if (reason === 'sessions' || editingInPage()) {
+      applySessionStatus(project);
+      refreshSideData(project);
+    }
     else {
       // A save re-renders the page; keep the field the user is in.
       const active = document.activeElement;
@@ -1097,16 +1101,45 @@ function editingInPage() {
     || !!active.closest('.viewer-panel-editor');
 }
 
-/** The session ids and states a track card is currently showing. */
+/** What a track card is currently showing of its sessions. */
 function cardSessionKey(sessions) {
-  return sessions.map(s => s.sessionId + ':' + sessionState(s)).join('|');
+  return sessions.map(s => [s.sessionId, sessionState(s), sessionTitle(s),
+    formatDate(new Date(s.modified || sessionEventTime(s))), s.messageCount || 0].join(':')).join('|');
+}
+
+/**
+ * What a session changes besides its transcript: files, git state, the plan.
+ * Only the open tab is read again, and only what holds no input is drawn again.
+ */
+function refreshSideData(project) {
+  const shown = () => selectedProject()?.id === project.id;
+  loadProjectGit(project).then(changed => { if (changed && shown()) applyGitStatus(project); });
+  const tab = projectTab(project);
+  if (tab === 'git') {
+    // History watches its repository itself.
+    if (projectGitView(project) === 'changes') renderProjectGitTab(project, projectViewer.querySelector('#git-workspace-view'));
+  } else if (tab === 'files') {
+    const list = projectViewer.querySelector('#ws-files-list');
+    if (list) renderFileTree(project, list, filesState(project));
+  }
+  if (tab !== 'overview') return;
+  const side = projectViewer.querySelector('#ws-side');
+  if (!side) return;
+  bindRecentFilesCard(project, side);
+  loadProjectFiles(project).then(() => {
+    if (side.isConnected && shown() && !editingInPage() && side._shown !== sideCardsKey(project)) renderSideCards(project, side);
+  });
+}
+
+function sideCardsKey(project) {
+  return JSON.stringify([...['plan-tracker.md', 'plan.md', 'todos.md'].map(name => fileContent(project, name)), project.addedFiles]);
 }
 
 /**
  * Patch the project page for a session change: the header dot and task badge,
  * and any track card whose sessions moved. Everything else — the tracks
- * section, the side cards, the Plan tab, the Files tab — is left alone, in the
- * same spirit as applyGitStatus. updateProjectStatusDots does the dots
+ * section, the Plan tab, the editor — is left alone, in the same spirit as
+ * applyGitStatus, or patched by refreshSideData. updateProjectStatusDots does the dots
  * themselves right after this.
  */
 function applySessionStatus(project) {
@@ -1122,12 +1155,14 @@ function applySessionStatus(project) {
 
   // Only the Overview tab shows sessions; the others do not care.
   if (projectTab(project) !== 'overview') return;
+  if (project.sessions.length) projectViewer.querySelector('.ws-hint')?.remove();
   for (const card of projectViewer.querySelectorAll('.tcard[data-track-key]')) {
     const key = card.dataset.trackKey;
     const track = key === 'general' ? null : (project.tracks || []).find(t => t.id === key);
     if (key !== 'general' && !track) continue;
     const next = cardSessionKey(sessionsOfTrack(project, key));
     if (next === card.dataset.sessionKey) continue;
+    hideSessionHoverPreview();
     card.replaceWith(buildTrackCard(project, track));
   }
 }
@@ -1389,7 +1424,7 @@ function renderOverview() {
     tab.onclick = () => { setProjectTab(project, tab.dataset.tab); renderOverview(); };
   });
   projectViewer.querySelector('#ws-new').onclick = (e) => showNewSessionMenu(project, null, e.currentTarget);
-  projectViewer.querySelector('#ws-more').onclick = (e) => showContextMenu(projectMenuItems(project, { fromPage: true }), { anchor: e.currentTarget });
+  projectViewer.querySelector('#ws-more').onclick = (e) => showContextMenu(projectMenuItems(findTreeProject(project.id) || project, { fromPage: true }), { anchor: e.currentTarget });
   projectViewer.querySelector('#ws-tasks').onclick = (e) => showTaskPopover(taskPseudoProject(project), e.currentTarget);
   projectViewer.querySelector('#ws-schedules').onclick = (e) => showProjectScheduleMenu(project, e.currentTarget);
   projectViewer.querySelector('#ws-add-folder').onclick = () => attachFolderAsk(project);
@@ -2359,6 +2394,7 @@ function renderSideCards(project, side) {
   const doneTodos = todos.length - open.length;
   const pct = plan.phases.length ? Math.round((plan.done / plan.phases.length) * 100) : 0;
   const addedFiles = project.addedFiles || [];
+  side._shown = sideCardsKey(project);
 
   side.innerHTML = `
     <div class="ws-card">
@@ -3467,7 +3503,9 @@ async function offerWorktreeRemoval(project, worktrees) {
  * running, so the user is asked first.
  */
 function runningWorkInProject(project) {
-  const sessions = projectSessionsAll(project).filter(s => isSessionRunning(s.sessionId));
+  // A page or menu keeps the project it was drawn from, and session reloads do not draw it again.
+  const current = (cachedProjectTreeAll?.projects || []).find(p => p.id === project.id) || project;
+  const sessions = projectSessionsAll(current).filter(s => isSessionRunning(s.sessionId));
   const pseudo = typeof taskPseudoProject === 'function' ? taskPseudoProject(project) : null;
   const tasks = (pseudo?.tasks || []).filter(t => t.run?.running);
   // Mid-turn sessions are the ones where stopping interrupts real work, so

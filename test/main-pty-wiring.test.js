@@ -55,6 +55,7 @@ const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
 const { createSessionWaiting } = require('../session-waiting');
+const { createSessionHandover } = require('../session-handover');
 const { peek } = require('../test-support/source-cut');
 
 /** The blocks, each cut by two marker strings that are in the file once. No line numbers. */
@@ -209,6 +210,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     // open-terminal's reattach path
     setMcpWindow: (id, win) => { mcpWindows.push([id, win]); },
     panelPaths: { watchWindow: (win) => win },
+    sessionHandover: createSessionHandover(),
     mainFaults,
     sessionTransitions,
     sessionSignals,
@@ -1269,7 +1271,7 @@ test("main pty wiring (pin): close-terminal detaches and broadcasts only for the
 
 // main.js's wrapper of the project handlers: it awaits the handler and turns
 // a throw into { error }. delete-track is registered through it.
-BLOCKS.guarded = { file: 'main.js', start: 'function guarded(fn) {', end: "ipcMain.handle('get-project-tree', guarded((showArchived) => {", gives: ['guarded'] };
+BLOCKS.guarded = { file: 'main.js', start: 'function guarded(fn) {', end: "ipcMain.handle('create-project', guarded(", gives: ['guarded'] };
 BLOCKS.deleteTrack = { file: 'main.js', start: "ipcMain.handle('delete-track', guarded((id, options = {}) => {", end: "ipcMain.handle('get-projects-root'" };
 // The two markers test/main-token-wiring.test.js cuts the same block by.
 BLOCKS.beforeQuit = { file: 'main.js', start: "app.on('before-quit', () => {", end: "app.on('will-quit', () => {" };
@@ -1555,7 +1557,7 @@ test('main pty wiring (pin, second case changed by the crash guard): the exit re
     const from = [a.sent.length, b.sent.length];
     second.proc.emitData('after');
     assert.deepEqual(a.sent.slice(from[0]), []);
-    assert.deepEqual(b.sent.slice(from[1]), [['terminal-data', 'id-1', 'after']], 'its output still reaches its window');
+    assert.deepEqual(b.sent.slice(from[1]), [['terminal-data', 'id-1', 'after', 1]], 'its output still reaches its window');
     const answer = await h.invoke('stop-session', b, 'id-1');
     assert.equal(answer.ok, true);
     assert.deepEqual(second.proc.calls.map((c) => c.op), ['kill']);
@@ -1851,7 +1853,7 @@ test('main pty wiring (pin): delete-track with archive marks and kills each live
 // --- Pin 8: before-quit ---
 
 /** The steps of before-quit that the fakes below note, in today's order, on each side of the terminal kills. */
-const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'tokenUsage.shutdown'];
+const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'memoryIndex.close', 'tokenUsage.shutdown'];
 const AFTER_THE_KILLS = ['pty.closeAll', 'projects.stopPlanWatchers', 'scheduleTickerStop', 'custody.reap', 'driverStore.releaseLock'];
 
 /**
@@ -1875,6 +1877,7 @@ function quitFakes({ failing = [] } = {}) {
     sessionMove: { dragCancel: step('sessionMove.dragCancel') },
     dragProxy: { destroy: step('dragProxy.destroy') },
     projectsWatcher: { close: step('projectsWatcher.close') },
+    memoryIndex: { close: step('memoryIndex.close') },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: step('tokenUsage.shutdown') },
     pty: { closeAll: step('pty.closeAll') },
@@ -2052,7 +2055,6 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     const answer = await reattach(h, b, 's1');
     assert.equal(answer.ok, true);
     assert.equal(answer.reattached, true);
-    assert.equal(answer.skippedReplay, false);
     assert.equal(h.registry.ownerId('s1'), b.id);
     assert.deepEqual(a.sent, [['release-session', 's1'], ownerIs('s1', b)]);
     assert.deepEqual(b.sent, [...data('s1', 'one', 'two', 'three', HIDE_CURSOR), ownerIs('s1', b)]);
@@ -2109,21 +2111,50 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.deepEqual(a.sent, [['release-session', 't1'], ownerIs('t1', b)]);
   });
 
-  await t.test('a window that brought its own scrollback (skipReplay): no switch and no replay, the cursor is still hidden, the rest as usual', async () => {
-    const { h } = bootOpen();
+  await t.test('a session that was moved here: one message with the snapshot and all that was printed since, no replay of the buffer; the number of the last piece is in the last message', async () => {
+    const { env, h } = bootOpen();
     const a = h.window();
     const b = h.window();
-    h.session('s1', { owner: a, altScreen: true, outputBuffer: ['frame'] });
-    h.session('t1', { owner: a, isPlainTerminal: true, outputBuffer: ['$ '] });
-    const answer = await reattach(h, b, 's1', { skipReplay: true });
-    assert.equal(answer.ok, true);
-    assert.equal(answer.reattached, true);
-    assert.equal(answer.skippedReplay, true);
-    assert.deepEqual(b.sent, [...data('s1', HIDE_CURSOR), ownerIs('s1', b)]);
-    assert.deepEqual(a.sent, [['release-session', 's1'], ownerIs('s1', b)]);
-    const from = b.sent.length;
-    await reattach(h, b, 't1', { type: 'terminal', skipReplay: true });
-    assert.deepEqual(b.sent.slice(from), [ownerIs('t1', b)], 'a plain terminal gets nothing but the owner news');
+    const { sessionHandover } = h.globals;
+    const terminal = await start(h, env, a, 't1', { options: { type: 'terminal' } });
+    const claude = await start(h, env, a, 's1');
+    for (const [id, { session, proc }] of [['t1', terminal], ['s1', claude]]) {
+      session.altScreen = true;
+      proc.emitData('one ');
+      proc.emitData('two ');
+      const from = a.sent.length;
+      // The page of a took its snapshot before 'three ' had reached it.
+      proc.emitData('three ');
+      h.registry.setOwner(id, b.id);
+      assert.equal(sessionHandover.begin(session, { sessionId: id, windowId: b.id, snapshot: { text: 'SNAPSHOT ', mark: 2 } }), null, 'the page of b is loading');
+      proc.emitData('four ');
+      proc.emitData('five');
+      assert.deepEqual(got(b, 'terminal-data').filter((m) => m[1] === id), [], 'nothing is sent to a page that has not opened the session');
+      assert.deepEqual(got(a, 'terminal-data', from), [['terminal-data', id, 'three ', 3]]);
+      const answer = await reattach(h, b, id, { adopt: true });
+      assert.equal(answer.ok, true);
+      proc.emitData('live');
+      const text = 'SNAPSHOT three four five';
+      assert.deepEqual(got(b, 'terminal-data').filter((m) => m[1] === id), [
+        ...(id === 't1' ? [['terminal-data', id, text, 5]] : [['terminal-data', id, text], ['terminal-data', id, HIDE_CURSOR, 5]]),
+        ['terminal-data', id, 'live', 6],
+      ]);
+    }
+  });
+
+  await t.test('the page of the window reloads: its sessions get no live output until they are opened again, and then all of it once', async () => {
+    const { env, h } = bootOpen();
+    const a = h.window();
+    const { session, proc } = await start(h, env, a, 't1', { options: { type: 'terminal' } });
+    proc.emitData('one ');
+    h.globals.sessionHandover.pageGone(a.id, h.registry.sessionsOwnedBy(a.id).map((id) => h.activeSessions.get(id)));
+    const from = a.sent.length;
+    proc.emitData('two ');
+    assert.deepEqual(got(a, 'terminal-data', from), []);
+    await reattach(h, a, 't1');
+    proc.emitData('three');
+    assert.deepEqual(got(a, 'terminal-data', from).map((m) => m[2]), ['one ', 'two ', 'three']);
+    assert.equal(session.rendererAttached, true);
   });
 
   await t.test('the session is marked attached again and its MCP window follows; the pty is not touched and no process is started', async () => {
@@ -2277,12 +2308,12 @@ test('main pty wiring (pin): an adopt of a session that is gone answers exited, 
     assert.deepEqual(env.mcpStarted, [], 'no MCP server was started');
   };
 
-  await t.test('nothing is stored under the id: ok false and exited true, with or without the window\'s own scrollback; no process, no record, no owner, no message', async () => {
+  await t.test('nothing is stored under the id: ok false and exited true, whatever else is asked; no process, no record, no owner, no message', async () => {
     const { env, h } = bootOpen();
     const a = h.window();
     const b = h.window();
     const live = h.session('s-live', { owner: a });
-    for (const more of [{ skipReplay: true }, { skipReplay: false }, {}]) {
+    for (const more of [{ type: 'terminal' }, {}]) {
       const answer = await adopt(h, b, 's-gone', more);
       assert.equal(answer.ok, false, JSON.stringify(more));
       assert.equal(answer.exited, true, JSON.stringify(more));
@@ -2314,13 +2345,31 @@ test('main pty wiring (pin): an adopt of a session that is gone answers exited, 
     assert.deepEqual(b.sent, [], 'nothing was replayed');
   });
 
+  await t.test('a session that ended on its way to this window: exited, with all it printed, once; the snapshot is not lost with it', async () => {
+    const { env, h } = bootOpen();
+    const a = h.window();
+    const b = h.window();
+    const { session, proc } = await start(h, env, a, 't1', { options: { type: 'terminal' } });
+    proc.emitData('one ');
+    h.registry.setOwner('t1', b.id);
+    h.globals.sessionHandover.begin(session, { sessionId: 't1', windowId: b.id, snapshot: { text: 'HISTORY one ', mark: 1 } });
+    proc.emitData('error: last words');
+    proc.emitExit({ exitCode: 1, signal: undefined });
+    assert.equal(h.activeSessions.has('t1'), false);
+    const answer = await adopt(h, b, 't1');
+    assert.equal(answer.exited, true);
+    assert.equal(answer.history, 'HISTORY one error: last words');
+    assert.equal((await adopt(h, b, 't1')).history, '');
+    assert.equal(env.spawned.length, 1, 'no second process');
+  });
+
   await t.test('a session that lives under a new id: ok false and rekeyedTo the id it lives under now, for each of its earlier ids; nothing is attached under either id', async () => {
     const { env, h } = bootOpen();
     const a = h.window();
     const b = h.window();
     const s = h.session('s-now', { owner: a, realSessionId: 's-now', priorIds: ['s-first', 's-second'], rendererAttached: false, firstResize: false, outputBuffer: ['x'] });
     for (const earlier of ['s-first', 's-second']) {
-      const answer = await adopt(h, b, earlier, { skipReplay: true });
+      const answer = await adopt(h, b, earlier);
       assert.equal(answer.ok, false, earlier);
       assert.equal(answer.rekeyedTo, 's-now', earlier);
       assert.notEqual(answer.exited, true, 'alive, so not reported as ended: ' + earlier);
@@ -2355,7 +2404,7 @@ test('main pty wiring (pin): an adopt of a session that is gone answers exited, 
     const a = h.window();
     const b = h.window();
     const s = h.session('s1', { owner: a, outputBuffer: ['x'] });
-    const answer = await adopt(h, b, 's1', { skipReplay: true });
+    const answer = await adopt(h, b, 's1');
     assert.equal(answer.ok, true);
     assert.equal(answer.reattached, true);
     assert.equal(h.registry.ownerId('s1'), b.id);
@@ -2366,7 +2415,7 @@ test('main pty wiring (pin): an adopt of a session that is gone answers exited, 
   await t.test('the rule is the adopt flag alone: the same call without it, for the same id that is gone, does start a process', async () => {
     const { env, h } = bootOpen();
     const b = h.window();
-    const answer = await h.invoke('open-terminal', b, 's-gone', PROJECT, false, { skipReplay: true });
+    const answer = await h.invoke('open-terminal', b, 's-gone', PROJECT, false, {});
     assert.equal(answer.ok, true);
     assert.equal(answer.reattached, false);
     assert.equal(env.spawned.length, 1, 'so the count above would have seen a start');
@@ -3290,6 +3339,22 @@ test('main-pty-wiring: on Windows a session starts claude.exe directly, a missin
     assert.deepEqual([...proc.args], ['-l', '-i', '-c', "aws-vault exec p -- claude '--session-id' 's1' --ide"]);
   });
 
+  await t.test('a pre-launch .cmd in the project folder, on cmd: it is found there, and a quote is escaped for its second reading', async () => {
+    const { env, h, a } = onWindows({ files: [CLAUDE_EXE, PROJECT + '\\wrap.cmd'], profile: { id: 'cmd', path: 'C:\\Windows\\System32\\cmd.exe', args: [] } });
+    env.globals.claudeHarness.buildLaunchArgs = require('../harnesses/claude').buildLaunchArgs;
+    const { proc } = await start(h, env, a, 's1', { options: { preLaunchCmd: 'wrap --', initialPrompt: 'a"b' } });
+    assert.ok(proc.args.includes('wrap -- claude '), proc.args);
+    assert.ok(proc.args.includes('^^^"a\\^^^"b^^^"'), proc.args);
+  });
+
+  await t.test('a first prompt that starts with a slash, through Git Bash: the terminal\'s environment keeps MSYS from making a path of it', async () => {
+    const { env, h, a } = onWindows({ gitBash: GIT_BASH });
+    env.globals.claudeHarness.buildLaunchArgs = require('../harnesses/claude').buildLaunchArgs;
+    const { session, proc } = await start(h, env, a, 's1', { options: { preLaunchCmd: 'aws-vault exec p --', initialPrompt: '/daily now', appendSystemPrompt: '/brief' } });
+    assert.equal(proc.options.env.MSYS2_ARG_CONV_EXCL, '/daily now;/brief');
+    assert.equal(proc.options.env.SWITCHBOARD_TERMINAL_ID, session.hostToken, 'the rest of the environment is there');
+  });
+
   await t.test('a plain terminal whose profile is pwsh: -NoProfile -NoExit, and nothing typed at 300 ms', async () => {
     const { env, h, a } = onWindows({ profile: { id: 'pwsh', path: 'C:\\pwsh\\pwsh.exe', args: [] } });
     const { proc } = await start(h, env, a, 't1', { options: { type: 'terminal' } });
@@ -3342,6 +3407,26 @@ test('main-pty-wiring: open-terminal tells the saved record which session runs a
   assert.deepEqual(opened, ['s1', 's1']);
   assert.equal((await h.invoke('open-terminal', a, 's2', 'C:\\no-such-folder', false)).ok, false);
   assert.deepEqual(opened, ['s1', 's1']);
+});
+
+test('main-pty-wiring: open-terminal notes a launch with --worktree on the record, and the transcripts its worktrees hold already', async () => {
+  const env = spawnFakes();
+  const asked = [];
+  const worktreeTranscripts = (...args) => { asked.push(args); return ['old.jsonl']; };
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, worktreeTranscripts } });
+  const a = h.window();
+  const tree = await start(h, env, a, 's1', { options: { worktree: true } });
+  assert.equal(tree.session.worktreeLaunch, true);
+  assert.deepEqual([...tree.session.knownJsonlFiles], ['old.jsonl']);
+  assert.deepEqual(asked, [['C:\\nowhere\\projects', tree.session.projectFolder]]);
+  // A resume passes no --worktree (harnesses/claude.js), so it has no other folder.
+  const resumed = await start(h, env, a, 's2', { isNew: false, options: { worktree: true } });
+  assert.equal(resumed.session.worktreeLaunch, false);
+  assert.equal((await start(h, env, a, 's3')).session.worktreeLaunch, false);
+  assert.equal(asked.length, 1);
+  // A fork in a worktree has its own id from the start and does not wait for another.
+  assert.equal((await start(h, env, a, 's4', { options: { worktree: true, forkFrom: 's0' } })).session.forkFrom, null);
+  assert.equal((await start(h, env, a, 's5', { options: { forkFrom: 's0' } })).session.forkFrom, 's0');
 });
 
 // --- The session signals ---

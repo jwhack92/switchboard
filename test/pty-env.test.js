@@ -357,3 +357,18 @@ test('pty-env: with facts off win32 nothing is filled', () => {
   }
   assert.deepEqual(buildPtyEnv({ PATH: '/usr/bin' }, 'linux', FACTS), { PATH: '/usr/bin' });
 });
+
+test('pty-env: slashTextEnv exempts a text with a slash in its first word from the path conversion, and leaves every other text alone', () => {
+  const { slashTextEnv } = require('../pty-env');
+  const base = Object.freeze({ PATH: 'x' });
+  const excl = (prompt, env = base) => slashTextEnv(env, prompt).MSYS2_ARG_CONV_EXCL;
+  assert.equal(excl('/daily-report now'), '/daily-report now');
+  assert.equal(excl('/daily-report now', { MSYS2_ARG_CONV_EXCL: '/foo' }), '/foo;/daily-report now', 'what is held stays');
+  assert.equal(excl('/go a;b'), '/go a', 'a ; ends an entry');
+  assert.equal(excl('/go a\nb'), '/go a');
+  assert.equal(excl('/' + 'x'.repeat(5000)).length, 200);
+  for (const text of ['@/c/x fix', '(/c/x)', 'see=/c/x now', '/ x']) assert.equal(excl(text), text);
+  for (const prompt of ['do the thing', '', undefined, null, '/', '/;x', ' /x', 'fix /c/x now', 'a;/c/x', 'and/', 'x\n/c/x']) {
+    assert.equal(slashTextEnv(base, prompt), base, JSON.stringify(prompt));
+  }
+});
