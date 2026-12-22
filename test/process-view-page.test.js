@@ -340,3 +340,13 @@ test('index.html: the button in the status bar, the script after the dialogs and
   const layer = Number(/\.process-view-overlay\s*\{[^}]*z-index:\s*(\d+)/.exec(read('public/process-view.css'))[1]);
   assert.ok(layer < 99000);
 });
+
+test('opened while the page still loads, a session has its id for a name until app.js is there', () => {
+  const src = read('public/process-view.js');
+  const cut = src.slice(src.indexOf('function processViewName('), src.indexOf('function processViewNote('));
+  const page = vm.createContext({ cleanDisplayName: (name) => name });
+  vm.runInContext(cut, page);
+  assert.equal(vm.runInContext("processViewName({ sessionId: 'f0000000-1' })", page), 'Session f0000000');
+  vm.runInContext("var sessionMap = new Map([['f0000000-1', { name: 'Boat' }]])", page);
+  assert.equal(vm.runInContext("processViewName({ sessionId: 'f0000000-1' })", page), 'Boat');
+});

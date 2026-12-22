@@ -26,7 +26,8 @@ function formatProcessCpu(percent) {
 }
 
 function processViewName(item) {
-  const session = sessionMap.get(item.sessionId);
+  // Opened while the page still loads: app.js, which has the sessions, comes later. The next reading has the names.
+  const session = typeof sessionMap === 'undefined' ? null : sessionMap.get(item.sessionId);
   const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
   return name || (item.isPlainTerminal ? 'Terminal' : 'Session ' + item.sessionId.slice(0, 8));
 }
