@@ -82,11 +82,11 @@ function createCMSearchBar(parent, view) {
   bar.className = 'terminal-search-bar';
   bar.style.display = 'none';
   bar.innerHTML = `
-    <input type="text" class="terminal-search-input" placeholder="Find..." />
-    <span class="terminal-search-count"></span>
-    <button class="terminal-search-prev" title="Previous (Shift+Enter)">&#x25B2;</button>
-    <button class="terminal-search-next" title="Next (Enter)">&#x25BC;</button>
-    <button class="terminal-search-close" title="Close (Escape)">&times;</button>
+    <input type="text" class="terminal-search-input" aria-label="Find in the file" placeholder="Find..." />
+    <span class="terminal-search-count" role="status"></span>
+    <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
+    <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>
+    <button class="terminal-search-close" aria-label="Close" title="Close (Escape)">&times;</button>
   `;
   parent.style.position = 'relative';
   parent.appendChild(bar);
@@ -206,9 +206,9 @@ function createGotoLineBar(parent, view) {
   bar.className = 'terminal-search-bar';
   bar.style.display = 'none';
   bar.innerHTML = `
-    <input type="text" class="terminal-search-input" placeholder="Go to line..." style="width:120px" />
-    <span class="terminal-search-count"></span>
-    <button class="terminal-search-close" title="Close (Escape)">&times;</button>
+    <input type="text" class="terminal-search-input" aria-label="Go to line" placeholder="Go to line..." style="width:120px" />
+    <span class="terminal-search-count" role="status"></span>
+    <button class="terminal-search-close" aria-label="Close" title="Close (Escape)">&times;</button>
   `;
   parent.style.position = 'relative';
   parent.appendChild(bar);
