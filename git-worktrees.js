@@ -115,7 +115,7 @@ async function some(items, atOnce, work) {
 
 /**
  * git                    git.js
- * uses()                 [{ folder, running, at }] of every session the app knows; at: when it was used last, in ms
+ * uses()                 [{ folder, running, working, at }] of every session the app knows; at: when it was used last, in ms
  * tasks()                [{ label, projectPath }] of the tasks that run
  * withoutWatches(top, act)   runs act() while the app watches nothing below `top` (file-watch.js)
  * onRemoved(path)        a worktree is gone
@@ -178,11 +178,12 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       const key = keyOf(folder);
       return places.find((place) => key === place.key || (key.startsWith(place.key) && /[\\/]/.test(key[place.key.length])))?.entry.sessions;
     };
-    for (const { folder, running: runs, at } of uses()) {
+    for (const { folder, running: runs, working, at } of uses()) {
       const sessions = placeOf(folder);
       if (!sessions) continue;
       sessions.count += 1;
       if (runs) sessions.running += 1;
+      if (working) sessions.working = (sessions.working || 0) + 1; // for git-land.js: one that rests at its prompt writes nothing
       sessions.at = Math.max(sessions.at, at || 0);
     }
     for (const { label, projectPath } of tasks()) placeOf(projectPath)?.tasks.push(label);
@@ -218,7 +219,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   // --- One of them ---
 
-  /** Its files, as "git status" tells of them. ignored: those too that git was told to ignore. */
+  /** Its files, as "git status" tells of them. ignored: those too that git was told to ignore. names: all that are not committed. */
   async function filesOf(dir, { ignored = false } = {}) {
     const off = await filterArgs(read, dir);
     // With core.ignorecase from a repository that came from Windows, git takes a new A.txt for a.txt and tells nothing of it.
@@ -235,7 +236,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const [changed, untracked, given] = [names(({ code }) => code !== '??' && code !== '!!'), names(({ code }) => code === '??'), names(({ code }) => code === '!!')];
     const left = ignoredOnes(given);
     return {
-      changed: changed.length, changedNames: changed.slice(0, NAMED), untracked: untracked.length, untrackedNames: untracked.slice(0, NAMED),
+      names: [...changed, ...untracked], changed: changed.length, changedNames: changed.slice(0, NAMED), untracked: untracked.length, untrackedNames: untracked.slice(0, NAMED),
       ignored: left.length, ignoredNames: left.slice(0, IGNORED_NAMED), ignoredAll: left, cut: out.truncated,
     };
   }
@@ -278,7 +279,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     if (entry.foreign || entry.absent || entry.bare) return { changed: 0, untracked: 0, only: null };
     const only = onlyHere(entry, cwd).catch(() => null);
     try {
-      const files = entry.gone ? { changed: 0, untracked: 0 } : await filesOf(entry.path, options);
+      const { names, ...files } = entry.gone ? { changed: 0, untracked: 0 } : await filesOf(entry.path, options);
       return { ...files, only: await only, ...entry.gone && toldOf(await lostWith(entry, main)) };
     } catch (err) {
       return { error: err.message, only: await only };
@@ -576,7 +577,10 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return '';
   }
 
-  return { list, details, size, check, remove, mergedOnes, prune, plan, add, stop, knows };
+  return {
+    list, details, size, check, remove, mergedOnes, prune, plan, add, stop, knows,
+    read, text, entriesOf, refsOf, filesOf, unwatchedFiles, inTurn, // for git-land.js
+  };
 }
 
-module.exports = { createGitWorktrees, parseList, reasonsToStay };
+module.exports = { createGitWorktrees, parseList, reasonsToStay, count, named, OPERATIONS };

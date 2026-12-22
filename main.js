@@ -1135,11 +1135,18 @@ require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModu
 require('./session-bookmarks').registerBookmarks({ ipcMain, log, db: dbModule, changed: () => registry.broadcast('bookmarks-changed') });
 
 // --- The worktrees of a repository (git-worktrees.js) ---
+const { doingOf } = require('./quit-work');
 const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   ipcMain, log, projects, allFolders: () => dbModule.listAllProjectFolders(), projectName: (id) => dbModule.getProject(id)?.name || '',
   allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => taskManager.running(),
-  liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath })),
+  liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath, working: !!doingOf(session, sessionSignals.entry(key)) })),
   withoutWatches: (top, act) => fileWatchers.without(top, act),
+});
+
+// --- A branch is merged into another one (git-land.js) ---
+require('./git-land-ipc').registerGitLandIpc({
+  ipcMain, log, projects, worktrees: gitWorktrees.worktrees,
+  sessionFolders: () => [...getAllCached(), ...activeSessions.values()].map((session) => session.projectPath),
 });
 
 // --- Git history (read only) ---

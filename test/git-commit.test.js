@@ -291,7 +291,7 @@ test('only a folder attached to the project, and both ends offer the calls', nee
   gitIn(repo, 'add', 'a.txt');
   projects.init({ db: { getProject: (id) => (id === 'p1' ? { id } : null), listProjectFolders: () => [{ path: repo }] }, log: {} });
   const request = { message: 'm', seen: await seenIn(repo) };
-  await assert.rejects(projects.projectGitCommit('p2', repo, request), /Project not found/);
+  await assert.rejects(projects.projectGitCommit('p2', repo, request), /This project is not there any more/);
   await assert.rejects(projects.projectGitCommit('p1', path.dirname(repo), request), /not attached/);
   await assert.rejects(projects.projectGitCommitStop('p1', path.dirname(repo)), /not attached/);
   await assert.rejects(projects.projectGitLastCommit('p1', path.dirname(repo)), /not attached/);
