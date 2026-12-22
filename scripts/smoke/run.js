@@ -466,6 +466,8 @@ async function runChecks(run, out, results) {
       return wrong;
     })()`);
     if (moved.length) throw new Error(`text moved: ${moved.slice(0, 3).join(', ')}`);
+    // The last one was under the view, unless it was drawn before the page was scrolled to the one above it.
+    await page.eval('jsonlViewerBody.scrollTop = jsonlViewerBody.scrollHeight');
     await page.waitFor('every one to be drawn by now', `${drawn} === ${all}`);
     // Ctrl+F finds the text of a diagram, and shows it.
     await page.key('f', { code: 'KeyF', keyCode: 70, modifiers: 2 });
