@@ -140,6 +140,18 @@ test('of the folders in the temporary one only those go whose app has ended', as
   assert.deepEqual(fs.readdirSync(at('temp')).sort(), ['other', 'switchboard-lfs-12-abcdef', 'switchboard-lfs-abcdef', 'switchboard-smoke-abcdef']);
 });
 
+test('a discard that cannot make its copy leaves no note', async (t) => {
+  const { at, left } = rig(t);
+  const { repoWith } = require('../test-support/git-repo');
+  const repo = repoWith({ 'a.txt': 'one\n' }, at('repo'));
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'two\n');
+  fs.writeFileSync(path.join(repo, '.git', 'switchboard-discarded'), 'a file where the folder should be');
+  const { changes } = await require('../git').changedFiles(repo);
+  await assert.rejects(require('../git-discard').discard(repo, changes, { trash: async () => {} }), /nothing was discarded/);
+  assert.deepEqual(left(), []);
+  assert.equal(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8'), 'two\n');
+});
+
 test('of the lock files for Claude Code only our own go, and only of a process that has ended', async (t) => {
   const { dir, at } = rig(t);
   const ide = at('.claude', 'ide');

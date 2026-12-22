@@ -121,10 +121,10 @@ async function copyToBin(root, names, { trash, now }) {
   const base = path.join((await git.placeOf(root)).gitDir, 'switchboard-discarded');
   const own = path.join(base, `copy-${randomUUID()}`);
   const end = begin([own]);
-  await fsp.mkdir(own, { recursive: true });
   const { name, ext } = path.parse(there[0]);
   const label = there.length === 1 ? `${name} (discarded ${timeText(now)})${ext}` : `${path.basename(root)} (discarded ${timeText(now)})`;
   try {
+    await fsp.mkdir(own, { recursive: true });
     const item = path.join(own, label);
     for (const file of there) await copyOf(path.join(root, file), there.length === 1 ? item : path.join(item, file));
     await trash(item);
