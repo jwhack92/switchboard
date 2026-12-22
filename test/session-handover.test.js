@@ -129,13 +129,14 @@ function page({ cols = 150, rows = 30 } = {}) {
   let onData = null;
   const context = load(
     cut('public/terminal-manager.js', '// --- Terminal write buffering ---', '// --- Raw output recorder')
-      + cut('public/terminal-manager.js', 'function scheduleFlush(sessionId, buf) {', '// --- Terminal lifecycle helpers ---')
+      + cut('public/terminal-manager.js', 'function windowIsHidden() {', '// --- Terminal lifecycle helpers ---')
       + cut('public/terminal-manager.js', 'function fitForHistory(entry) {', '// --- Stale-row repaint ---')
       + cut('public/app.js', 'window.api.onTerminalData(', "// A session's id can change under us")
       + read('public/session-snapshot.js'),
     { file: 'public/session-snapshot.js', globals: {
       console, setTimeout, clearTimeout,
-      openSessions: sessions, activeSessionId: null,
+      openSessions: sessions, activeSessionId: null, gridViewActive: false,
+      document: { visibilityState: 'visible', hidden: false, addEventListener() {} },
       isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {},
       requestAnimationFrame: (fn) => setTimeout(fn, 1), cancelAnimationFrame: clearTimeout,
       window: { api: { onTerminalData: (fn) => { onData = fn; }, holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },

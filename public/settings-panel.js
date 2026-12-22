@@ -94,6 +94,8 @@
     // switch the user's theme out from under them.
     const themeValue = fieldValue('terminalTheme',
       typeof currentThemeName === 'string' ? currentThemeName : 'switchboard');
+    const fontFamilyValue = fieldValue('terminalFontFamily', '');
+    const fontSizeValue = fieldValue('terminalFontSize', 12);
     const uiScaleValue = fieldValue('uiScale', 1);
     const projectBaseValue = fieldValue('projectBaseDir', '');
     const mcpEmulationValue = fieldValue('mcpEmulation', true);
@@ -120,6 +122,8 @@
       visibleSessionCount: visCountValue,
       sessionMaxAgeDays: maxAgeValue,
       terminalTheme: themeValue,
+      terminalFontFamily: fontFamilyValue,
+      terminalFontSize: fontSizeValue,
       uiScale: uiScaleValue,
       projectBaseDir: projectBaseValue,
       mcpEmulation: mcpEmulationValue,
@@ -325,6 +329,27 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
+            <span class="settings-label">Terminal Font</span>
+            <div class="settings-description">An installed monospaced font, or several separated by commas. Leave empty for the built-in list.</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="text" class="settings-input" id="sv-terminal-font" placeholder="built-in"
+                   value="${escapeHtml(String(fontFamilyValue || ''))}">
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Terminal Font Size</span>
+            <div class="settings-description">8 to 32. Ctrl+mouse wheel over a terminal changes it too, in every window.</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="number" class="settings-input settings-input-compact" id="sv-terminal-font-size" min="8" max="32" step="1" value="${escapeHtml(String(fontSizeValue))}">
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
             <span class="settings-label">Shell Profile</span>
             <div class="settings-description">Shell for plain terminals, shell tasks and pre-launch commands. On Windows, Claude sessions start claude.exe directly, and PowerShell profiles are not loaded.</div>
           </div>
@@ -517,6 +542,8 @@
         settings.visibleSessionCount = parseInt(settingsViewerBody.querySelector('#sv-visible-count').value) || 10;
         settings.sessionMaxAgeDays = parseInt(settingsViewerBody.querySelector('#sv-max-age').value) || 3;
         settings.terminalTheme = settingsViewerBody.querySelector('#sv-terminal-theme').value || 'switchboard';
+        settings.terminalFontFamily = settingsViewerBody.querySelector('#sv-terminal-font').value.trim();
+        settings.terminalFontSize = clampNum(parseInt(settingsViewerBody.querySelector('#sv-terminal-font-size').value), 8, 32, 12);
         settings.uiScale = parseFloat(settingsViewerBody.querySelector('#sv-ui-scale').value) || 1;
         settings.projectBaseDir = settingsViewerBody.querySelector('#sv-project-base').value.trim();
         settings.mcpEmulation = settingsViewerBody.querySelector('#sv-mcp-emulation').checked;
@@ -539,6 +566,11 @@
           if (current[key] === undefined && unchanged(settings[key], renderedValues[key])) {
             delete settings[key];
           }
+        }
+        // Ctrl+wheel saves the size while this panel is open somewhere, so an
+        // unedited field here can be out of date and must not be written back.
+        for (const key of ['terminalFontFamily', 'terminalFontSize']) {
+          if (unchanged(settings[key], renderedValues[key])) delete settings[key];
         }
       }
 
