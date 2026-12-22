@@ -225,6 +225,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
   try {
     fd = fs.openSync(filePath, 'r');
     const stat = fs.fstatSync(fd);
+    if (stat.isDirectory()) throw new Error('a folder has the name of a transcript'); // Windows would call it empty
     const fileMtime = stat.mtime.toISOString();
     const headHash = hashHead(fd, stat);
     const canResume = !!prev && !!headHash

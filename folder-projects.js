@@ -81,17 +81,19 @@ function* readShared({ projectsDir, files, times, counts }) {
 }
 
 /** Everything the cache keeps of one folder. times: those of its files; transcripts: what readShared yielded. */
-function folderResult({ folder, projectPath, folderMtimeMs }, times, transcripts) {
+function folderResult({ folder, projectPath, folderMtimeMs, files }, times, transcripts) {
   const pick = projectPathPicker(folder, projectPath);
   const sessions = [];
   const emptyPaths = new Set();
+  const unread = []; // sessions whose transcript is there and could not be read
   let indexMtimeMs = times.reduce((newest, ms) => Math.max(newest, notAhead(ms)), notAhead(folderMtimeMs));
-  for (const { session, emptyCwd, notAfter } of transcripts) {
+  for (const [n, { session, emptyCwd, notAfter }] of transcripts.entries()) {
+    if (notAfter !== Infinity) unread.push(path.basename(files[n], '.jsonl'));
     indexMtimeMs = Math.min(indexMtimeMs, notAfter);
     if (session) sessions.push({ ...session, projectPath: pick(session.cwd) });
     else if (belongsToFolder(emptyCwd, folder)) emptyPaths.add(pick(emptyCwd));
   }
-  return { folder, projectPath, sessions, indexMtimeMs, emptyPaths: [...emptyPaths] };
+  return { folder, projectPath, sessions, indexMtimeMs, emptyPaths: [...emptyPaths], unread };
 }
 
 /** Whether a transcript in this folder started in the project `isThisProject` tells. */

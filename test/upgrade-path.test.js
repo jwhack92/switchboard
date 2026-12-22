@@ -179,6 +179,21 @@ test('the rows that are written now have the tag of this version', withDir(async
   try { assert.ok(hashHead(fd, fs.fstatSync(fd)).startsWith(ROW_TAG)); } finally { fs.closeSync(fd); }
 }));
 
+test('an old version that ran while search entries were missing: its rows hold no text for them, so the scan is made again', withDir(async (dir) => {
+  const row = (id, more) => ({ sessionId: id, folder: 'F', projectPath: '/p', cwd: '/p', summary: 'q', firstPrompt: 'q', created: 'c', messageCount: 1,
+    textContent: 'q', headHash: ROW_TAG + 'x', indexedBytes: 1, fileMtime: '2026-01-02T00:00:00.000Z', ...more });
+  const mine = [row('s1', { lastTimestamp: '2026-01-01T00:00:00.000Z', modified: '2026-01-01T00:00:00.000Z' }), row('s8', { modified: '2026-01-02T00:00:00.000Z' })];
+  await inFolder(dir, `const db = start(); db.upsertCachedSessions(${JSON.stringify(mine)}); db.setSetting('sessionScanWanted', 'search'); db.closeDb();`);
+  const wanted = "const db = start(); out(db.getSetting('sessionScanWanted')); db.closeDb();";
+  assert.equal(await inFolder(dir, wanted), 'search', 'rows of this version are right');
+  // The released version: a session that went on, and a new one.
+  await inFolder(dir, `{ const db = open(); db.prepare("UPDATE session_cache SET modified = '2026-01-03T00:00:00.000Z', fileMtime = '2026-01-03T00:00:01.000Z' WHERE sessionId = 's1'").run(); db.close(); }`);
+  assert.equal(await inFolder(dir, wanted), true, 'went on');
+  await inFolder(dir, `const db = start(); db.upsertCachedSessions(${JSON.stringify(mine)}); db.setSetting('sessionScanWanted', 'search'); db.closeDb();
+    { const db = open(); db.prepare("INSERT INTO session_cache (sessionId, folder, projectPath, summary, modified, fileMtime) VALUES ('s9', 'F', '/p', 'q', 'm', 'm')").run(); db.close(); }`);
+  assert.equal(await inFolder(dir, wanted), true, 'new');
+}));
+
 test('a table of a newer version: its rows are in the backup, and a recovery without the table says so', withDir(async (dir) => {
   const prompt = { id: 'x1', projectPath: null, name: 'Review', text: 'Look at it', sortOrder: 0, created: 'c', modified: 'm' };
   const TABLE = 'CREATE TABLE IF NOT EXISTS saved_prompts (id TEXT PRIMARY KEY, projectPath TEXT, name TEXT NOT NULL, text TEXT NOT NULL, sortOrder INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, modified TEXT NOT NULL)';

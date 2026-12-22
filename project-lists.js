@@ -11,6 +11,8 @@
 const CHECK_EVERY_MS = 30000;
 // The trees also hold what is on disk in a project folder, which no stamp covers.
 const SHARE_MS = 2000;
+// A disk that does not answer must not keep the list empty: the index holds what was there last.
+const CHECK_WAIT_MS = 10000;
 
 const empty = () => ({ projects: [], allProjects: [], tree: { projects: [] }, treeAll: { projects: [] } });
 
@@ -24,8 +26,17 @@ const empty = () => ({ projects: [], allProjects: [], tree: { projects: [] }, tr
  * buildLists()    { projects, allProjects }: without and with the archived sessions
  * buildTrees(l)   one project tree for each list in l
  */
-function createProjectLists({ indexed, populate, reconcile, recheck, checkedAt, watching, stamp, buildLists, buildTrees, log, now = () => performance.now() }) {
+function createProjectLists({ indexed, populate, reconcile, recheck, checkedAt, watching, stamp, buildLists, buildTrees, log, now = () => performance.now(), waitMs = CHECK_WAIT_MS }) {
   let last = null; // { at, stamp, answer }
+  let late = false; // a check took longer than anybody waits
+
+  /** Waits for the check. One that takes too long goes on, and tells the windows what it finds. */
+  async function checkFirst() {
+    let timer;
+    const tooLong = new Promise((resolve) => { timer = setTimeout(resolve, waitMs, true); });
+    try { late = (await Promise.race([reconcile().then(() => false), tooLong])); } finally { clearTimeout(timer); }
+    if (late) recheck();
+  }
 
   function trees(lists) {
     try { return buildTrees(lists); } catch (err) {
@@ -44,8 +55,8 @@ function createProjectLists({ indexed, populate, reconcile, recheck, checkedAt, 
       const isWatched = watching();
       if (now() - checkedAt() >= (isWatched ? CHECK_EVERY_MS : SHARE_MS)) {
         // The first answer has to be right. Later the check is a safety net, and nobody waits for it.
-        if (isWatched && checkedAt() > -Infinity) recheck();
-        else await reconcile();
+        if (late || (isWatched && checkedAt() > -Infinity)) recheck();
+        else await checkFirst();
       }
       if (last && last.stamp === stamp() && now() - last.at < SHARE_MS) return last.answer;
       const { projects, allProjects } = buildLists();

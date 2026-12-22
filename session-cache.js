@@ -104,6 +104,17 @@ function nameOnDisk(folder) {
 
 /** The whole projects folder is not there, on a drive that went away: that no folder and no file is found says nothing. */
 const isAway = () => !fs.existsSync(PROJECTS_DIR);
+/** The other folders that hold a transcript of one of these sessions: a copy, whose row was not kept. */
+function foldersWithCopies(folder, sessionIds) {
+  if (!sessionIds.length) return [];
+  const files = new Set(sessionIds.map((id) => id + '.jsonl'));
+  try {
+    return fs.readdirSync(PROJECTS_DIR).filter((name) => {
+      if (name === folder || name === '.git') return false;
+      try { return fs.readdirSync(path.join(PROJECTS_DIR, name)).some((file) => files.has(file)); } catch { return false; }
+    });
+  } catch { return []; }
+}
 
 /** The folder is gone from disk. What the user gave its sessions (name, pin) stays, in case it comes back. */
 function forgetFolder(folder) {
@@ -147,8 +158,10 @@ function refreshNow(folder, changedIds = null) {
   const known = getFolderMeta(folder);
   if (!fs.existsSync(folderPath)) {
     if (isAway()) return false;
-    const wasListed = !!known?.projectPath || getCachedByFolder(folder).length > 0;
+    const rows = getCachedByFolder(folder);
+    const wasListed = !!known?.projectPath || rows.length > 0;
     forgetFolder(folder);
+    for (const other of foldersWithCopies(folder, rows.map((row) => row.sessionId))) refreshNow(other);
     return wasListed;
   }
 
@@ -243,6 +256,9 @@ function refreshNow(folder, changedIds = null) {
     // the whole file. Fetched per changed session on purpose: a folder holds
     // many sessions and only a couple change per flush.
     const prev = cachedRows.has(sessionId) ? cachedRows.get(sessionId) : getCachedSession(sessionId);
+    // A copy in another folder is newer: the session went on there.
+    if (prev && prev.folder !== folder && prev.fileMtime >= fileMtime
+      && fs.existsSync(path.join(PROJECTS_DIR, prev.folder, sessionId + '.jsonl'))) continue;
     // Not read: the folder stays older than this transcript, so that the next check comes back to it.
     let wasRead = true;
     const s = readSessionFile(path.join(folderPath, sessionId + '.jsonl'), folder, projectPath, prev, () => {
@@ -283,6 +299,8 @@ function refreshNow(folder, changedIds = null) {
 
   // Batch all DB writes to reduce lock contention. The cached rows come last: they say that a
   // transcript is indexed and its title known. Should a write before them fail, it is all done again.
+  // The folder comes first: rows of one nobody knows would stay for good if it were deleted after a crash here.
+  if (!known && sessionsToUpsert.length > 0) setFolderMeta(folder, null, 0);
   for (const { id, name } of namesToSet) {
     setName(id, name);
   }
@@ -312,6 +330,7 @@ function refreshNow(folder, changedIds = null) {
   else if (projectPath !== knownPath || !sameEmpty) setFolderMeta(folder, projectPath, known.indexMtimeMs, nowEmpty);
   if (projectPath && !unread) checkedTimes.set(folder, partial ? Math.max(indexMtimeMs, checkedTimes.get(folder)) : indexMtimeMs);
   else checkedTimes.delete(folder);
+  for (const other of foldersWithCopies(folder, sessionsToDelete)) refreshNow(other);
   return changed;
 }
 
@@ -659,8 +678,10 @@ function* writeRows(results) {
   // Asked before the cached rows go: they say which titles are new.
   const typedTitles = new Map(); // sessionId → { title, before }: the name it had then
   const storedName = (sessionId) => getMeta(sessionId)?.name || null;
+  const newest = new Map(); // sessionId → the one to keep, when two folders hold a copy
   for (const { sessions } of results) {
     for (const s of sessions) {
+      if (!(newest.get(s.sessionId)?.fileMtime >= s.fileMtime)) newest.set(s.sessionId, s);
       if (!s.customTitle) continue;
       const before = storedName(s.sessionId);
       typedTitles.set(s.sessionId, { title: titleToStore(s, getCachedSession(s.sessionId), before), before });
@@ -670,8 +691,9 @@ function* writeRows(results) {
 
   // From here on the note has to be there: a quit on the way would leave rows nobody goes on with.
   if (!getSetting(SCAN_WANTED)) noteScan();
-  for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths } of results) {
+  for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths, unread } of results) {
     const gone = new Set(getCachedByFolder(folder).map((row) => row.sessionId));
+    if (!getFolderMeta(folder)) setFolderMeta(folder, projectPath, 0); // before its rows: see refreshNow
     for (let i = 0; i < sessions.length; i += ROWS_AT_ONCE) {
       const some = sessions.slice(i, i + ROWS_AT_ONCE);
       for (const { sessionId } of some) {
@@ -683,8 +705,12 @@ function* writeRows(results) {
         const typed = typedTitles.get(sessionId);
         if (typed?.title && typed.before === storedName(sessionId)) setName(sessionId, typed.title);
       }
-      upsertCachedSessions(some);
+      upsertCachedSessions(some.filter((s) => newest.get(s.sessionId) === s));
       yield;
+    }
+    for (const sessionId of unread) {
+      // Its old row stays, without the time that would say it is up to date.
+      if (gone.delete(sessionId)) upsertCachedSessions([{ ...getCachedSession(sessionId), fileMtime: null }]);
     }
     for (const sessionId of gone) deleteCachedSession(sessionId);
     setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths);
@@ -746,6 +772,8 @@ function later(ms, run) {
 /** The way is open for another scan, and one is made after that time. A window that asks for the list may be quicker. */
 function scanLater(ms) {
   populatingCache = false;
+  // What changed during the scan was left to it. Of a first list there is nothing yet to bring up to date.
+  try { if (getSetting(SCAN_WANTED) !== 'list') reconcileInBackground(); } catch {}
   later(ms, async () => {
     await checking?.catch(() => {}); // it may be reading every folder itself
     if (!scanned && !closed) populateCacheViaWorker();
@@ -766,7 +794,7 @@ function populateCacheViaWorker() {
   });
 
   let againMs = null; // set once this scan has failed
-  const fail = (why) => { if (againMs === null && !closed) againMs = sayScanFailed(why); };
+  const fail = (why) => { if (againMs === null && !answered && !closed) againMs = sayScanFailed(why); };
   let silent = null;
   const heard = () => {
     clearTimeout(silent);
@@ -780,7 +808,7 @@ function populateCacheViaWorker() {
 
   const results = [];
   worker.on('message', async (msg) => {
-    if (againMs !== null) return;
+    if (againMs !== null || answered) return;
     heard();
     if (msg.type === 'alive') return;
     if (msg.type === 'progress') {

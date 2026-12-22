@@ -116,6 +116,16 @@ test('a first check that fails leaves the last answer, and the next read checks 
   assert.deepEqual(h.calls, ['reconcile']);
 });
 
+test('a first check that does not end shows what the index holds, and nobody waits for it again', async () => {
+  const h = boot({ waitMs: 20, reconcile: () => { h.calls.push('reconcile'); return new Promise(() => {}); } });
+  assert.deepEqual((await h.read()).projects, ['a']);
+  assert.deepEqual(h.calls, ['reconcile', 'recheck', 'lists', 'trees'], 'the check goes on, and tells when it finds something');
+  h.checkedAt = -Infinity;
+  h.stamp = 'b';
+  assert.deepEqual((await h.read()).projects, ['b']);
+  assert.deepEqual(h.calls, ['recheck', 'lists', 'trees']);
+});
+
 /** session-cache.js on given rows. counts: how often each table was read. */
 function cacheOf(t, { rows = [], metas = [], folders = [], hidden = [], terminals = [] }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-lists-'));
