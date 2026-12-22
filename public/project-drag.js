@@ -1,28 +1,38 @@
-// Dragging a project's header to another place in the Sessions list. It stays
-// inside this window, so the browser's own drag and drop does it (session-drag.js
-// says why a session needs more). Main keeps the order (project-order.js), and
-// every window follows it.
-// Depends on: SidebarMotion, and ListHand (list-hand.js), which moves it
+// Dragging a header of the Sessions list: a project to another place, into a group of
+// folders, or onto another project to make a group; a group of folders to another place.
+// It stays inside this window, so the browser's own drag and drop does it (session-drag.js
+// says why a session needs more). Main keeps the order (project-order.js) and the groups
+// (folder-groups.js), and every window follows them.
+// Depends on: SidebarMotion, FolderGroups, and ListHand (list-hand.js), which moves it
 (function () {
   'use strict';
 
   const list = document.getElementById('sidebar-content');
-  let dragged = null;    // the group of the header that is dragged
+  const MARKS = { before: 'drop-before', after: 'drop-after', into: 'drop-into' };
+  let dragged = null;    // the project-group or folder-group of the header that is dragged
 
   function markDrop(drop) {
-    for (const el of list.querySelectorAll('.project-group')) {
-      el.classList.toggle('drop-before', el === drop?.group && !drop.after);
-      el.classList.toggle('drop-after', el === drop?.group && drop.after);
+    for (const el of list.querySelectorAll('.project-group, .folder-group')) {
+      for (const [mark, name] of Object.entries(MARKS)) el.classList.toggle(name, el === drop?.el && mark === drop.mark);
     }
   }
 
-  /** Where it would go. Those with a star stand first, then the open ones, whatever the order, so each stays among its own. */
-  const partOf = (group) => (ProjectStars.has(group.dataset.projectPath) ? 'starred' : group.classList.contains('closed') ? 'closed' : 'open');
+  /** Where it would go: { el, mark }, or null. Where the list goes by state, it shows no groups, and none is changed unseen. */
   function dropAt(e) {
-    const group = dragged && e.target.closest('.project-group');
-    if (!group || group === dragged || partOf(group) !== partOf(dragged)) return null;
-    const box = group.getBoundingClientRect();
-    return { group, after: e.clientY > box.top + box.height / 2 };
+    if (!dragged) return null;
+    const { isGroup, partOf, canMeet } = ListHand;
+    const group = e.target.closest('.folder-group');
+    const folder = e.target.closest('.project-group[data-project-path]');
+    const el = isGroup(dragged) ? group || folder : folder || group;
+    if (!el || el === dragged || !canMeet(dragged, el)) return null;
+    const box = el.getBoundingClientRect();
+    const mark = FolderGroups.dropMark({
+      y: e.clientY - box.top, height: box.height, headHeight: el.firstElementChild.getBoundingClientRect().height,
+      over: isGroup(el) ? 'group' : 'folder', moves: isGroup(dragged) ? 'group' : 'folder',
+      together: ListHand.isTogether(dragged, el),
+      folded: el.firstElementChild.classList.contains('collapsed'), sameKind: partOf(el) === partOf(dragged),
+    });
+    return mark && { el, mark };
   }
 
   function stop() {
@@ -34,13 +44,13 @@
   }
 
   list.addEventListener('dragstart', (e) => {
-    const header = e.target.closest?.('.project-header');
+    const header = e.target.closest?.('.project-header, .folder-group-header');
     if (!header) return;
     dragged = header.parentElement;
     dragged.classList.add('dragging');
     e.dataTransfer.effectAllowed = 'move';
     // A type of its own: as text the path could be dropped into a text box.
-    e.dataTransfer.setData('application/x-switchboard-project', dragged.dataset.projectPath);
+    e.dataTransfer.setData('application/x-switchboard-project', dragged.dataset.projectPath || dragged.dataset.groupId);
     SidebarMotion.setDragging(true);
   });
 
@@ -60,10 +70,9 @@
     const drop = dropAt(e);
     if (!drop) return;
     e.preventDefault();
-    const from = dragged.dataset.projectPath;
-    const over = drop.group.dataset.projectPath;
+    const what = dragged;
     stop();
-    await ListHand.dropFolder(from, over, drop.after);
+    await ListHand.dropFolder(what, drop);
   });
 
   list.addEventListener('dragend', stop);

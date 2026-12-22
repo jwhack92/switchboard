@@ -82,7 +82,7 @@ function dismissAlarm(sessionId) {
 
 /** The closed headers that hide a row, the outermost first. */
 function closedHeadersOver(row) {
-  const GROUP = '.project-group, .worktree-group';
+  const GROUP = '.project-group, .worktree-group, .folder-group';
   const headers = [];
   for (let group = row.closest(GROUP); group; group = group.parentElement.closest(GROUP)) {
     if (group.firstElementChild.classList.contains('collapsed')) headers.unshift(group.firstElementChild);
@@ -162,7 +162,10 @@ function jumpToAlarm(kind, edge) {
   if (at < 0) return;
   const { row } = items[at];
   jumpedToId = row.id;
-  for (const header of closedHeadersOver(row)) header.classList.remove('collapsed');
+  for (const header of closedHeadersOver(row)) {
+    header.classList.remove('collapsed');
+    if (header.matches('.folder-group-header')) FolderGroupsView.opened(header);
+  }
   fitRows();    // the rows just shown may lower all of them, so before the scroll
   row.scrollIntoView({ block: 'center' });
   updateEdgeChips();
@@ -186,7 +189,7 @@ function fitRows({ hold = false } = {}) {
   let headers = 0;
   let foldsPx = 0;
   let headersSoFar = 0;
-  for (const el of SidebarMotion.outline(sidebarList, '.project-header, .worktree-header, .rowless-header, .older-fold-head, .session-item')) {
+  for (const el of SidebarMotion.outline(sidebarList, '.folder-group-header, .project-header, .worktree-header, .rowless-header, .older-fold-head, .session-item')) {
     // First, for it asks nothing of the layout: a row in the Older fold counts for nothing.
     const isRow = el.classList.contains('session-item');
     if (isRow && el.closest('#older-fold')) continue;
@@ -214,7 +217,7 @@ function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.p
 
 // Bound once on the list: its content is patched on every render.
 const JUMP = '.edge-chip, #sidebar-countline button';
-const GAPS = '#sidebar-content, #older-fold, .older-folders, .older-folder, .sessions-older, .project-group, .project-sessions, .worktree-group, .worktree-sessions, .slug-group, .slug-group-sessions, .slug-group-older';
+const GAPS = '#sidebar-content, .folder-group, .folder-group-folders, #older-fold, .older-folders, .older-folder, .sessions-older, .project-group, .project-sessions, .worktree-group, .worktree-sessions, .slug-group, .slug-group-sessions, .slug-group-older';
 // The keyboard stays where it is, also after a click where no row is. That click still ends the typing of a name.
 sidebarList.addEventListener('mousedown', (e) => {
   if (e.target.closest(JUMP) || (e.target.matches(GAPS) && !document.activeElement?.matches('.session-rename-input'))) e.preventDefault();

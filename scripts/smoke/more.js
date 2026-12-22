@@ -33,6 +33,7 @@ const { checkMessageAll } = require('./message-all');
 const { checkTasks, tasksStill, tasksHidden } = require('./tasks');
 const { checkOneThread } = require('./one-thread');
 const { checkListViews } = require('./list-views');
+const { checkFolderGroups } = require('./folder-groups');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
@@ -1015,6 +1016,10 @@ async function runChecks(run, out, results) {
     await page.click(`${row(SESSIONS.main)} .session-summary`, 'an open session');
     await hasKeyboard(page, SESSIONS.main.id);
   });
+
+  await check('folders get a group in every window, one that asks is seen on it, and it is dissolved and brought back', () => checkFolderGroups({
+    page, second, open, picture, headerOf, folders: [run.spaced, run.dashed], asks: SESSIONS.dashed, quiet: SESSIONS.spaced,
+  }));
 
   await check('a page that crashes comes back with its sessions', async () => {
     const mine = [SESSIONS.special, SESSIONS.spaced, SESSIONS.dashed];

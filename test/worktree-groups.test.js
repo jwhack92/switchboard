@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { nestWorktrees, worktreeName, hiddenTest } = require('../public/worktree-groups');
+const { nestWorktrees, worktreeName, repositoryOf, hiddenTest } = require('../public/worktree-groups');
 const { projectsFolder } = require('../test-support/projects-folder');
 const { cut, load } = require('../test-support/source-cut');
 
@@ -36,6 +36,12 @@ test('worktreeName', () => {
   assert.equal(worktreeName('C:\\w\\shop\\.claude\\worktrees\\fix-1'), 'fix-1');
   assert.equal(worktreeName('/w/shop/.claude/worktrees/fix-1/'), 'fix-1');
   assert.equal(worktreeName('C:\\w\\shop'), 'shop');
+});
+
+test('repositoryOf: a worktree, one made in another, and any other folder', () => {
+  assert.equal(repositoryOf('C:\\w\\shop\\.claude\\worktrees\\fix-1'), 'C:\\w\\shop');
+  assert.equal(repositoryOf('/w/a/.claude/worktrees/x/.claude/worktrees/y'), '/w/a');
+  assert.equal(repositoryOf('/w/a/src'), '/w/a/src');
 });
 
 test('hiddenTest: a hidden project takes its worktrees with it', () => {
@@ -92,6 +98,7 @@ function render(projects, globals = {}) {
       ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold() {} }, SidebarDetails: { refresh() {} },
       SidebarKeys: { remember: () => () => false, dress() {}, sync() {} },
       morphdom: (_from, to) => { page = to; }, rebindSidebarEvents() {}, layoutSidebar() {},
+      FolderGroupsView: { folderBlocks: (placed, draw) => placed.map(draw), seat() {} },
       nestWorktrees, worktreeName, ...globals,
     },
   });

@@ -31,7 +31,7 @@ const startsAWord = (text, word) => text.split(/[^\p{L}\p{N}]+/u).some((part) =>
 
 /** One word has to be of the project itself, or "new" would list them all. */
 function matchesProject(project, words) {
-  const text = `${project.name}\n${project.where}`.toLowerCase().replace(/\\/g, '/');
+  const text = `${project.name}\n${project.where}\n${project.group || ''}`.toLowerCase().replace(/\\/g, '/');
   return words.some((word) => text.includes(word))
     && words.every((word) => text.includes(word) || startsAWord('new session in', word));
 }
@@ -83,6 +83,7 @@ function switcherProjects() {
   const entry = (key, name, target, sessions, runtime) => ({
     type: 'project', key, name, time: newest(sessions), target, runtime, sessions: sessions || [], // the last three for start-box.js
     where: shortProjectPath(target.projectPath),
+    group: FolderGroups.nameOf(target.projectPath),
     run: () => launchInView(() => openFirstSession(target, { runtime })),
     configure: () => showNewSessionDialog(target, { launch: (at, options) => launchInView(() => launchNewSession(at, options)) }),
   });

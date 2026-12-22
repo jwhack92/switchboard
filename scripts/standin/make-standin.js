@@ -68,7 +68,18 @@ function makeStandin(src, out) {
   }
   fs.writeFileSync(indexPath, rewriteIndex(html));
   for (const file of HARNESS_FILES) fs.copyFileSync(path.join(__dirname, file), path.join(publicOut, file));
+  if (fs.existsSync(path.join(src, 'folder-groups.js'))) fs.appendFileSync(path.join(publicOut, 'scenarios.js'), mainModules(src));
   return indexPath;
+}
+
+/** What main keeps of the order and the groups of the folders, as it is, for stub-api.js. */
+function mainModules(src) {
+  const module = (file, given) => `((require) => { const module = { exports: {} }; ${fs.readFileSync(path.join(src, file), 'utf8')}\nreturn module.exports; })(${given})`;
+  return `\nwindow.STANDIN_MAIN = () => {
+  const worktrees = ${module('public/worktree-groups.js', 'null')};
+  const parts = { crypto: { randomUUID: () => crypto.randomUUID() }, './public/worktree-groups': worktrees };
+  return { ...${module('project-order.js', 'null')}, ...${module('folder-groups.js', '(name) => parts[name]')} };
+};\n`;
 }
 
 function parseArgs(argv) {

@@ -59,7 +59,13 @@ function createProjectOrder({ getSetting, setSetting, broadcast }) {
     return after;
   }
 
-  return { get, sync, move };
+  /** For folder-groups.js, which moves several at once: the order with these folders in it, not yet saved, and the saving. */
+  const merge = (folders) => mergeFolders(get(), folders).order;
+  function set(order) {
+    if (order.join('\n') !== get().join('\n')) save(order);
+  }
+
+  return { get, sync, move, merge, set };
 }
 
 module.exports = { mergeFolders, moveFolder, createProjectOrder };

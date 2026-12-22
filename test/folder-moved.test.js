@@ -90,6 +90,21 @@ test('everything that is kept by path goes along, and the sessions stay', { skip
   });
 });
 
+test('a folder of a group stays in it under its new path, with the old one beside it for its sessions', async () => {
+  const { counted, groups } = await inDb(`
+    const group = (id, folders) => ({ id, name: id, folders, folded: id === 'a' });
+    db.setSetting('folderGroups', { v: 1, groups: [group('a', ['/z', '/w/old', '/w/old/sub']), group('b', ['/w/new', '/w/older']), group('c', ['/w/new/sub'])] });
+    const before = JSON.stringify(db.getSetting('folderGroups'));
+    db.moveFolderData('/w/old', '/w/new', { countOnly: true });
+    const counted = JSON.stringify(db.getSetting('folderGroups')) === before;
+    db.moveFolderData('/w/old', '/w/new');
+    return { counted, groups: db.getSetting('folderGroups').groups };`);
+  assert.equal(counted, true, 'counting writes nothing');
+  assert.deepEqual(groups, [
+    { id: 'a', name: 'a', folders: ['/z', '/w/new', '/w/old', '/w/new/sub', '/w/old/sub'], folded: true },
+    { id: 'b', name: 'b', folders: ['/w/older'], folded: false }]);
+});
+
 test('when one part cannot be written, nothing is', { skip: process.platform === 'win32' && 'the paths are those of Linux' }, async () => {
   const { error, same } = await inDb(`
     const Database = require('better-sqlite3');
@@ -161,16 +176,16 @@ test('what is told after the move can fail: the folder was changed all the same'
   assert.equal(errors.length, 1);
 });
 
-test('after a move every window hears of the saved prompts too', async () => {
+test('after a move every window hears of the saved prompts and the groups too', async () => {
   const sent = [];
   let wired = null;
   load(cut('main.js', "require('./folder-moved').registerFolderMoved({", '// Asked before a session is started there'), { file: 'main.js', globals: {
     require: (name) => (name === './folder-moved' ? { registerFolderMoved: (deps) => { wired = deps; } } : {}),
     ipcMain: {}, log: {}, projects: { refreshPlanWatchers() {}, syncAllProjectBriefs: async () => {} }, projectOrder: { get: () => ['/w/new'] },
-    registry: { broadcast: (...args) => sent.push(args) }, notifyRendererProjectsChanged: () => sent.push(['projects']),
+    folderGroups: { get: () => ['groups'] }, registry: { broadcast: (...args) => sent.push(args) }, notifyRendererProjectsChanged: () => sent.push(['projects']),
   } });
   await wired.done('/w/old', '/w/new');
-  assert.deepEqual(sent, [['project-order', ['/w/new']], ['saved-prompts-changed'], ['projects']]);
+  assert.deepEqual(sent, [['project-order', ['/w/new']], ['saved-prompts-changed'], ['folder-groups', ['groups']], ['projects']]);
 });
 
 test('the question says that the sessions still need the old folder, and that there is no way back', () => {
