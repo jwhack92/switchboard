@@ -16,6 +16,10 @@
 //
 // A day with 30 sessions, and how long each click took (day.js).
 //
+//   npm run smoke -- --page-speed [--out <dir>]
+//
+// The page with 1,100 sessions: how long its parts take, also slowed four times (page-speed.js).
+//
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
 // A built app instead of this folder, in a copy without resources/app-update.yml:
@@ -41,6 +45,7 @@ const more = require('./more');
 const firstStart = require('./first-start');
 const endurance = require('./endurance');
 const day = require('./day');
+const pageSpeed = require('./page-speed');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { checkNarrow } = require('./looks');
@@ -714,6 +719,7 @@ async function main() {
     if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
     await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
+  else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
