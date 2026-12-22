@@ -1853,7 +1853,7 @@ ipcMain.handle('get-memories', () => collectAndIndexMemories());
 
 // --- IPC: read-memory ---
 // Contained like `save-memory` below: only a file the Memory tab listed
-// (memoryPaths) is read; anything else is '' and a warn. See memory-read.js.
+// (memoryPaths) is read; anything else is empty and a warn. See memory-read.js.
 ipcMain.handle('read-memory', (_event, filePath) => readMemoryFile(filePath, { allows: (p) => memoryPaths.allows(p), log }));
 
 // --- IPC: save-memory ---

@@ -381,6 +381,26 @@ test('a file that is not UTF-8 is shown, and can be neither edited nor saved', a
   }
 });
 
+test('the Plans and the Memory tab hand on that a file is not UTF-8', async () => {
+  const { page, panel } = opened();
+  const view = () => ({ style: {}, querySelector: () => null, querySelectorAll: () => [] });
+  Object.assign(page.window, {
+    CSS: { escape: String }, planPanel: panel, memoryPanel: panel,
+    ...Object.fromEntries(['plansContent', 'memoryContent', 'placeholder', 'terminalArea', 'planViewer', 'statsViewer', 'settingsViewer', 'memoryViewer'].map((name) => [name, view()])),
+  });
+  const source = 'public/plans-memory-view.js';
+  page.eval(cut(source, 'async function openPlan(', 'function hideAllViewers('));
+  page.eval(cut(source, 'async function openMemory('));
+  page.api.readPlan = async () => ({ content: 'F\uFFFD\n', notUtf8: true, filePath: A });
+  page.api.readMemory = async () => ({ content: 'F\uFFFD\n', notUtf8: true });
+  for (const open of ["openPlan({ filename: 'a.md', title: 'a' })", "openMemory({ filename: 'a.md', filePath: 'C:/w/m.md' })"]) {
+    panel.open('b.md', B, 'two\n');
+    await page.eval(open);
+    assert.equal(notice(panel), 'readOnly', open);
+    assert.equal(panel.getContent(), 'F\uFFFD\n');
+  }
+});
+
 test('the file becomes UTF-8 while it is open: it can be edited then', async () => {
   const { page, panel } = opened();
   panel.open('a.md', A, 'F\uFFFD\n', { notUtf8: true });
