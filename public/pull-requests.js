@@ -90,6 +90,7 @@
   };
 
   api.linksFor = of;
+  api.open = open;
   /** All of them, from the mark in the row. */
   api.openMenu = (id, anchor) => showContextMenu(menuItems(id), { anchor });
 

@@ -84,6 +84,7 @@ The sessions stand at the top of the list under the name of the task, with what 
 **Merge into…** is at each worktree in the Worktrees view, and in the menu of a worktree in the list of sessions. The main branch is chosen first. It takes Git 2.38 or newer.
 
 - Before anything is done you see the commits, the files with + and −, and whether the branch fits. This look changes nothing in the repository. **Add a branch…** takes more branches along, in the order you give them, and says which one does not fit with which. One that does not fit is left out.
+- For several, choose them in the Worktrees view and press **Merge several…** above the list. The same dialog opens with all of them, in the order of the list; the arrows change it. They are merged one after the other. If one fails, or you press **Stop**, the rest is not tried. At the end each branch has a line: merged, not merged, not tried, or left out and why.
 - You choose between a merge commit, whose message you can edit, and a fast-forward where that is possible. Several branches get a merge commit each.
 - Where the target is checked out, the merge runs in that folder. Your hooks and your signing run as in a terminal, and **Stop** ends them. Nothing is merged while that folder has files that are not committed, while a session or a task works in it, or when a file that Git ignores would be written over. A session that rests at its prompt is not in the way. Switchboard cannot see what you do in a plain terminal there.
 - Where the target is checked out nowhere, no file on disk changes. Your signing is used, but the hooks do not run.
@@ -118,3 +119,9 @@ While your sessions work, the main branch goes on. Switchboard says how many com
 This is off at first: turn on **State of pull requests** in **Global settings**. The row of a session, its menu and the terminal header then say whether its pull requests on GitHub are open or merged, what their checks say, and how many comments are new.
 
 When checks failed, **Ask the session to repair it** puts a message at its prompt; you send it. **Show the log**, below it, shows what the failed steps printed, for checks that run in GitHub Actions. **Ask the session to repair it** there puts the part around the failure into the message, marked as output of a program. Only github.com is asked, through [gh](https://cli.github.com), the program of GitHub, with your own sign-in.
+
+The Worktrees view shows the pull request of a branch beside its name, also when the session that opened it has ended. A click opens it in the browser. GitHub is not asked for this: it is what was seen last, with the time when that is long ago. The app looks only at the pull requests of sessions you have on screen, so one whose session is deleted keeps its last state.
+
+- With **State of pull requests** off there is only the number.
+- “Other commits here since”, at one that is merged or closed, means that the branch has moved on: look before you remove the worktree.
+- One whose branch the app has not learned yet is shown when a session in that folder opened it. Rest the pointer on it, and it says so.

@@ -156,7 +156,7 @@ async function runChecks(run, out, results) {
     await showGit(project);
     await page.click('#git-workspace-worktrees-tab', 'Worktrees');
     await saysIn('how many are behind', '.wt-base', '4 worktrees are behind origin/main');
-    await page.eval(`(() => { const box = document.querySelector('[aria-label="Choose crane, to bring it up to date"]'); box.focus(); box.click(); })()`);
+    await page.eval(`(() => { const box = document.querySelector('[aria-label="Choose crane"]'); box.focus(); box.click(); })()`);
     await saysIn('one that is chosen', '.wt-base', 'Bring main into 1…');
     await press('Choose all 4 worktrees that are behind');
     await pictures('list');

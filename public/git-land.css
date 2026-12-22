@@ -35,6 +35,10 @@
 .gl-minus { color: var(--c-failed-84); }
 .gl-more { color: var(--c-quiet-69b); }
 
+.gl-ends { box-sizing: border-box; width: 100%; max-height: none; }
+.gl-ends li { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 5px 0; border-top: 1px solid rgb(var(--c-veil) / 0.055); }
+.gl-ends .gl-verdict { flex: 2; min-width: 180px; }
+
 .gl-message .new-project-label { margin-top: 2px; }
 .gl-text { box-sizing: border-box; width: 100%; resize: vertical; border: 1px solid rgb(var(--c-veil) / 0.1); border-radius: 6px; padding: 7px 9px; background: rgb(var(--c-veil) / 0.05); color: var(--c-text-86b); font: inherit; font-size: 12.5px; line-height: 1.45; }
 .gl-how { margin: 0; border: 0; padding: 0; }
