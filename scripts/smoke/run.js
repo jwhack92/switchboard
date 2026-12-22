@@ -21,7 +21,8 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
-const { realFolders, refuseFolders, smokeEnv, accountHomes } = require('./folders');
+const { smokeEnv } = require('./folders');
+const { makeRunFolder, isAlive, programs, cleanUp } = require('./run-folder');
 const { SESSIONS, AGENT, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 
@@ -38,26 +39,11 @@ const screenOf = (id) => `(() => {
   return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
 })()`;
 
-function isAlive(pid) {
-  try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
-}
-
-/** Everything of one run in one temporary folder. Refuses before it writes anything into it. */
-function setUp() {
-  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'switchboard-smoke-'));
-  const at = (...parts) => path.join(root, ...parts);
-  const folders = {
-    home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'),
-    harbor: at('work', 'harbor'), lighthouse: at('work', 'lighthouse'),
-  };
-  const why = refuseFolders(root, folders, realFolders(process.env, accountHomes()));
-  if (why) {
-    fs.rmdirSync(root);
-    throw new Error(`refused: ${why}`);
-  }
-  for (const dir of Object.values(folders)) fs.mkdirSync(dir, { recursive: true });
-  return { root, ...folders };
-}
+/** Everything of one run in one temporary folder. */
+const setUp = () => makeRunFolder('switchboard-smoke-', (at) => ({
+  home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'),
+  harbor: at('work', 'harbor'), lighthouse: at('work', 'lighthouse'),
+}));
 
 function fill(run) {
   fs.writeFileSync(path.join(run.harbor, 'README.md'), '# Harbor\n\nAn invented project.\n');
@@ -68,10 +54,6 @@ function fill(run) {
   git('commit', '-q', '-m', 'Open the harbor');
   writeTranscripts(run.home, run, Date.now());
 }
-
-/** What the stand-in left behind for each start (claude-standin.js). */
-const programs = (run) => fs.readdirSync(run.runDir).filter((f) => f.endsWith('.json'))
-  .map((f) => JSON.parse(fs.readFileSync(path.join(run.runDir, f), 'utf8')));
 
 const programOf = (run, sessionId) => waitFor(`the program of session ${sessionId.slice(0, 8)}`,
   () => programs(run).find((p) => p.sessionId === sessionId && isAlive(p.pid)));
@@ -335,18 +317,6 @@ async function runChecks(run, out) {
 
   await check('the second quit ends everything too', quit);
   return results;
-}
-
-async function cleanUp(run) {
-  run.over = true;
-  if (run.app) await run.app.kill().catch((err) => console.log(`NOTE ${err.message}`));
-  // A stand-in that is left ends when its record goes. No kill by pid: Windows gives those out again soon.
-  fs.rmSync(run.runDir, { recursive: true, force: true });
-  // A program that has just ended can still hold a file (Windows) or write one.
-  await waitFor('the temporary folder to be removable', () => {
-    fs.rmSync(run.root, { recursive: true, force: true });
-    return !fs.existsSync(run.root);
-  }).catch((err) => console.log(`NOTE ${err.message}: ${run.root}`));
 }
 
 async function main() {

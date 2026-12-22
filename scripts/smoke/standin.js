@@ -13,8 +13,7 @@ const slashes = (file) => file.replace(/\\/g, '/');
 const shQuote = (text) => `'${text.replace(/'/g, `'\\''`)}'`;
 
 /** bin has to be a folder `name` directly in the home: the login file names it from there. */
-function writeStandin({ home, bin, runDir, word }) {
-  const program = path.join(__dirname, 'claude-standin.js');
+function writeStandin({ home, bin, runDir, word, program = path.join(__dirname, 'claude-standin.js') }) {
   const command = [process.execPath, program, runDir, word];
   fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec ${command.map((c) => shQuote(slashes(c))).join(' ')} "$@"\n`, { mode: 0o755 });
   if (isWindows) fs.writeFileSync(path.join(bin, 'claude.cmd'), `@echo off\r\n${command.map((c) => `"${c}"`).join(' ')} %*\r\n`);
@@ -28,10 +27,10 @@ function pathDirs(pathValue, bin) {
   return [bin, ...String(pathValue || '').split(path.delimiter).filter((dir) => dir && (!has(dir, 'claude') || has(dir, 'git')))];
 }
 
-/** Throws unless `claude` is the stand-in. It is only looked up first: a wrong one is never run. */
-function proveStandin({ env, bin, word }) {
+/** Throws unless `claude` is the stand-in. It is only looked up first: a wrong one is never run. appDir: the app's folder. */
+function proveStandin({ env, bin, word, appDir = path.join(__dirname, '..', '..') }) {
   const ask = (what) => {
-    const run = spawnSync(process.execPath, [__filename, what], {
+    const run = spawnSync(process.execPath, [__filename, what, appDir], {
       // Its own session: an interactive shell would otherwise take the terminal from this run.
       env, encoding: 'utf8', timeout: 20000, detached: !isWindows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -48,10 +47,10 @@ function proveStandin({ env, bin, word }) {
 }
 
 // Runs in the environment of the app, with the app's own modules.
-function asTheAppWould(what) {
-  const { buildPtyEnv } = require('../../pty-env');
-  const { windowsEnvFacts, resolveShell } = require('../../shell-profiles');
-  const { planLaunch } = require('../../launch-plan');
+function asTheAppWould(what, appDir) {
+  const { buildPtyEnv } = require(path.join(appDir, 'pty-env'));
+  const { windowsEnvFacts, resolveShell } = require(path.join(appDir, 'shell-profiles'));
+  const { planLaunch } = require(path.join(appDir, 'launch-plan'));
   const facts = windowsEnvFacts();
   const env = buildPtyEnv(process.env, process.platform, facts);
   const where = isWindows ? 'echo "claude is $(cygpath -m "$(command -v claude)")"' : 'echo "claude is $(command -v claude)"';
@@ -66,4 +65,4 @@ function asTheAppWould(what) {
 
 module.exports = { writeStandin, pathDirs, proveStandin };
 
-if (require.main === module) asTheAppWould(process.argv[2]);
+if (require.main === module) asTheAppWould(process.argv[2], process.argv[3]);

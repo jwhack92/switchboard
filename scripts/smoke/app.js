@@ -78,11 +78,14 @@ class Page {
   }
 
   /** The value of an expression in the page, where the names of its scripts are known. */
-  async eval(expression) {
-    const { result, exceptionDetails: thrown } = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  async eval(expression, ms, awaitPromise = true) {
+    const { result, exceptionDetails: thrown } = await this.send('Runtime.evaluate', { expression, awaitPromise, returnByValue: true }, ms);
     if (thrown) throw new Error((thrown.exception && thrown.exception.description) || thrown.text);
     return result.value;
   }
+
+  /** The same for what is no promise. Waiting for one can fail while the page cleans up a lot of memory. */
+  value(expression, ms) { return this.eval(expression, ms, false); }
 
   waitFor(what, expression, ms) {
     return waitFor(what, () => this.eval(expression), ms);
@@ -133,14 +136,17 @@ class Page {
   }
 }
 
-/** One start of the app. errors: what its windows reported since they were last taken. */
+/**
+ * One start of the app. errors: what its windows reported since they were last taken.
+ * appDir: the folder of the app, with its own Electron. extraArgs: switches for Electron itself.
+ */
 class App {
-  constructor({ env, userData, logFile }) {
+  constructor({ env, userData, logFile, appDir = repo, extraArgs = [] }) {
     this.pages = [];
     this.errors = [];
     this.exit = null; // { code, signal } once the process has ended
     const args = [
-      repo, `--user-data-dir=${userData}`,
+      ...extraArgs, appDir, `--user-data-dir=${userData}`,
       '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', // 0: a free port, which it prints
       // Chromium asks for updates and dictionaries on its own; a check needs no network.
       '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
@@ -150,7 +156,8 @@ class App {
     // Neither root nor the runners of GitHub can use Chromium's sandbox on Linux.
     if (process.platform === 'linux') args.push('--no-sandbox');
     // On Linux a process group of its own, so that kill() reaches Chromium's helpers too.
-    this.child = spawn(require('electron'), args, { env, cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+    const electron = require(require.resolve('electron', { paths: [appDir] }));
+    this.child = spawn(electron, args, { env, cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     this.child.on('error', (err) => { this.exit = { code: null, signal: err.message }; });
     this.child.on('exit', (code, signal) => { this.exit = { code, signal }; });
     const log = fs.createWriteStream(logFile, { flags: 'a' });
@@ -160,6 +167,7 @@ class App {
         log.write(chunk);
         if (this.port) return;
         printed += chunk;
+        this.onPrinted?.(printed);
         const found = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(printed);
         if (found) this.port = Number(found[1]);
       });
@@ -212,4 +220,4 @@ class App {
   }
 }
 
-module.exports = { App, waitFor, sleep };
+module.exports = { App, Page, waitFor, sleep };
