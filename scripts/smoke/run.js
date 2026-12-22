@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), a first start (first-start.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), a first start (first-start.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
@@ -19,6 +19,10 @@
 //   npm run smoke -- --page-speed [--out <dir>]
 //
 // The page with 1,100 sessions: how long its parts take, also slowed four times (page-speed.js).
+//
+//   npm run smoke -- --tour [--out <dir>]
+//
+// Every view, menu and dialog opened once, and what the app says to that (tour.js).
 //
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
@@ -47,6 +51,7 @@ const firstStart = require('./first-start');
 const endurance = require('./endurance');
 const day = require('./day');
 const pageSpeed = require('./page-speed');
+const tour = require('./tour');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { checkNarrow, checkLook, checkPressable } = require('./looks');
@@ -776,11 +781,13 @@ async function main() {
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
   else if (process.argv.includes('--keep-history')) await runSet(SETS.keepHistory, out, results);
   else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
+  else if (process.argv.includes('--tour')) await runSet(tour, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
     await runSet(SETS.keepHistory, out, results);
     await runSet(SETS.firstStart, out, results);
+    await runSet(tour, out, results);
     if (process.platform === 'linux' && !process.argv.includes('--program')) results.push(await randomUser(out));
   }
   const count = (outcome) => results.filter((r) => r.outcome === outcome).length;

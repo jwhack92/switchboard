@@ -42,6 +42,9 @@ fs.promises.copyFile = async (...args) => {
 
 // The browser: a run opens none.
 electron.shell.openExternal = async (url) => { note('opened', { url }); };
+// Nor the program for a file or a folder.
+electron.shell.openPath = async (file) => { note('opened path', { file }); return ''; };
+electron.shell.showItemInFolder = (file) => { note('shown in folder', { file }); };
 
 // The key that works everywhere: a run takes none from the system, and a file `key`
 // is a press of it. One key is another program's.

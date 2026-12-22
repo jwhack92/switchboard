@@ -963,6 +963,7 @@ function bindProjectList() {
 }
 
 function selectProject(id, { tab } = {}) {
+  globalThis.takeViewTurn?.(); // a session that opens late stays behind this
   // Moving to another project drops the session that was open: it belongs to
   // the project you left, so it must not stay focused in the one you opened.
   const active = activeSessionId ? sessionMap.get(activeSessionId) : null;

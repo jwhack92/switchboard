@@ -35,6 +35,7 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
   return [
     ['an archived session is deleted for good: asked for, and into the recycle bin', async (picture) => {
       const page = now();
+      const earlier = outside().length;
       await tab('sessions');
       const file = path.join(projects, encodeProjectPath(run.harbor), `${DOOMED.id}.jsonl`);
       fs.writeFileSync(file, makeTranscript({ sessionId: DOOMED.id, cwd: run.harbor, title: DOOMED.title, startMs: Date.now() - 60000 }));

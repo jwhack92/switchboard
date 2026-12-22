@@ -95,6 +95,8 @@ test('the task menu answers the keyboard: Enter on a row, Escape to close', () =
   let held = 0;
   let first = 0;
   let withKey = false;
+  const back = [];
+  const row2 = { row: 'the one the keyboard was on' };
   const body = { appendChild() {} };
   const menu = load('let openTaskPopover = null;\n' + cut(FILE, 'function closeTaskPopover() {', 'function taskStateText(run) {')
     + cut(FILE, 'function showTaskPopover(project, anchor) {', 'function dismissTaskPopover(event) {'), {
@@ -103,7 +105,9 @@ test('the task menu answers the keyboard: Enter on a row, Escape to close', () =
       document: {
         createElement: () => ({ style: {}, offsetHeight: 10, contains: () => false, remove() { this.gone = true; }, querySelector: () => ({ focus: () => { first++; } }) }), body,
         addEventListener: (type, fn) => { listeners[type] = fn; }, removeEventListener: (type) => { delete listeners[type]; },
+        activeElement: row2,
       },
+      restoreFocusAfterAppDialog: (previous) => back.push(previous),
       window: { innerWidth: 800, innerHeight: 600 }, setTimeout() {}, renderTaskPopover() {}, dismissTaskPopover() {},
       ignoreHeldKey: () => { held++; },
     },
@@ -123,6 +127,13 @@ test('the task menu answers the keyboard: Enter on a row, Escape to close', () =
   withKey = true;
   menu.showTaskPopover({ projectPath: 'p' }, anchor);
   assert.deepEqual([first, held], [1, 1], 'opened with a key it starts in the menu, and the held key starts no task');
+
+  // From the menu of a folder there is a place on the screen and no button (openHeaderMenu in sidebar.js).
+  const { focus, ...place } = anchor;
+  menu.showTaskPopover({ projectPath: 'p' }, place);
+  escape(body);
+  assert.equal(peek(menu, 'openTaskPopover'), null);
+  assert.deepEqual(back, [row2], 'the keyboard goes back to where it was');
 });
 
 test('an open task menu closes for a changed list, not for a second word of the same one', async () => {

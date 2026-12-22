@@ -759,6 +759,7 @@ let historySessionId = null; // the session whose messages the view holds
 
 /** at: { uuid, find } of a search result, to open the history there. */
 async function showJsonlViewer(session, at = null) {
+  globalThis.takeViewTurn?.(); // a session that opens late stays behind this
   const mine = ++historyRequest, before = historyScreen();
   const read = (end) => window.api.readSessionJsonl(session.sessionId, end);
   const [result, agents, useMarks] = await Promise.all([

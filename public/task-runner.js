@@ -141,12 +141,14 @@ function closeTaskPopover() {
 /** Escape closes the menu, unless it was pressed in a terminal or a dialog. */
 function onTaskPopoverKey(event) {
   if (event.key !== 'Escape' || !openTaskPopover) return;
-  const { element, anchor } = openTaskPopover;
+  const { element, anchor, previous } = openTaskPopover;
   if (event.target !== document.body && !element.contains(event.target) && !anchor.contains(event.target)) return;
   event.preventDefault();
   event.stopPropagation();
   closeTaskPopover();
-  anchor.focus();
+  // From the menu of a folder the anchor is only a place, with no button there (sidebar.js).
+  if (anchor.focus) anchor.focus();
+  else restoreFocusAfterAppDialog(previous);
 }
 
 function taskStateText(run) {
@@ -510,6 +512,7 @@ function renderTaskPopover(project, popover) {
 
 function showTaskPopover(project, anchor) {
   closeTaskPopover();
+  const previous = document.activeElement;
   const popover = document.createElement('div');
   popover.className = 'task-popover';
   document.body.appendChild(popover);
@@ -526,7 +529,7 @@ function showTaskPopover(project, anchor) {
   popover.style.left = `${left}px`;
   popover.style.top = `${top}px`;
   openTaskPopover = {
-    projectPath: project.projectPath, element: popover, anchor,
+    projectPath: project.projectPath, element: popover, anchor, previous,
     projectPaths: project.projectPaths || null, projectId: project.id || null,
   };
   document.addEventListener('keydown', onTaskPopoverKey, true);

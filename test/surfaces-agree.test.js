@@ -7,6 +7,7 @@
 // are the pages' own functions.
 
 const test = require('node:test');
+const { after } = test;
 const assert = require('node:assert/strict');
 const { cut, load, peek } = require('../test-support/source-cut');
 const S = require('../public/session-state.js');
@@ -18,6 +19,10 @@ const { createQuitWork } = require('../quit-work');
 const { overlayMark } = require('../taskbar');
 
 const NOW = new Date(2026, 11, 22, 10, 0).getTime();
+// session-state.js asks the clock itself. With the real one these tests would
+// fail from the hour on until which a session is set aside.
+const realNow = Date.now;
+after(() => { Date.now = realNow; });
 const HOUR = 3600000;
 const HOLD_MS = 7000;
 
