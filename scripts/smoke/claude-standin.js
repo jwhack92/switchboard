@@ -13,7 +13,8 @@
 //   run, halt         prints numbered lines, and stops
 //   fail    prints a reason and ends by itself with code 3
 //   box     from then on it draws its input box as Claude Code does, and takes
-//           pastes. There "menu" puts a question on the screen, any key takes it off
+//           pastes. There "menu" puts a question on the screen, any key takes it off,
+//           and "unbox" ends it
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
 
 const fs = require('fs');
@@ -61,7 +62,10 @@ if (isStats) {
   let lines = 0;
   let box = null;
   process.stdin.on('data', (chunk) => {
-    if (box) { box(String(chunk)); return; }
+    if (box) {
+      if (box(String(chunk))) { box = null; process.stdout.write('\x1b[?2004l\x1b[2J\x1b[Hstand-in ready\r\n> '); }
+      return;
+    }
     for (const ch of String(chunk)) {
       if (ch !== '\r') { typed += ch; process.stdout.write(ch); continue; }
       process.stdout.write(`\r\nheard: ${typed}\r\n> `);
@@ -82,7 +86,7 @@ if (isStats) {
   });
 }
 
-/** The screen of the program with its input box. Returns what takes its input. */
+/** The screen of the program with its input box. Returns what takes its input, and answers true once "unbox" was typed. */
 function drawBox() {
   const rule = '\u2500'.repeat(40);
   const heard = [];
@@ -101,17 +105,19 @@ function drawBox() {
   process.stdout.write('\x1b[?2004h');
   draw();
   return (input) => {
-    if (menu) { menu = false; heard.push(`menu got ${input}`); draw(); return; }
+    if (menu) { menu = false; heard.push(`menu got ${input}`); draw(); return false; }
     // A paste goes into the box whole, its line ends too. Else Enter sends.
     for (const part of input.split(/(\x1b\[200~[^]*?\x1b\[201~)/)) {
       if (part.startsWith('\x1b[200~')) { draft += part.slice(6, -6); continue; }
       for (const ch of part) {
         if (ch !== '\r') { draft += ch; continue; }
+        if (draft === 'unbox') return true;
         if (draft === 'menu') menu = true; else heard.push(draft);
         draft = '';
       }
     }
     draw();
+    return false;
   };
 }
 

@@ -455,6 +455,8 @@ async function runChecks(run, out, results) {
     await never('menu got');
     await page.typeLine('y');
     await onScreen('the box again', 'menu got y');
+    await page.typeLine('unbox'); // the session is used again
+    await onScreen('the plain prompt', 'stand-in ready');
   });
 
   await check('a new session starts with a saved prompt', async () => {
