@@ -33,8 +33,8 @@ function boot({ waiting = ['a'], rows = [question('a')], reply = { ok: true } } 
     answerQuestion: async (wanted) => { at.sent.push(wanted); return reply; }, onQuestionsChanged: (fn) => { at.changed = fn; },
   };
   const globals = {
-    ...page.globals, window, console, Date: { now: () => at.now }, setTimeout: (fn) => at.timers.push(fn), clearTimeout() {}, ResizeObserver: class { constructor(fn) { at.resized = fn; } observe() {} }, gridCards: cards,
-    sessionNeedsYou: (id) => at.waiting.has(id), isSessionSetAside: () => false, showStatusNote: (note) => at.notes.push(note),
+    ...page.globals, window, console, Date: { now: () => at.now }, setTimeout: (fn) => at.timers.push(fn), clearTimeout() {}, ResizeObserver: class { constructor(fn) { at.resized = fn; } observe() {} }, MutationObserver: class { constructor(fn) { at.cardsMoved = fn; } observe() {} }, gridCards: cards,
+    sessionNeedsYou: (id) => at.waiting.has(id), isSessionSetAside: () => false, showStatusNote: (note) => at.notes.push(note), clearStatusNote: (key) => { at.notes = at.notes.filter((note) => note.key !== key); },
   };
   const shared = load(`const SETTLE_MS = 600; const SENT_MS = 1500;\n${MAKE}\n${SHARED}\nthis.shared = { choicesOf, sendChoice, sentLeft, isCurrent };`, { file: 'public/answer-outside.js', globals }).shared;
   at.context = load(fs.readFileSync(path.join(ROOT, 'public/grid-answers.js'), 'utf8'), { file: 'public/grid-answers.js', globals: { ...globals, AnswerOutside: shared, gridViewActive: true } });
@@ -121,4 +121,20 @@ test('the same question asked once more is a new one, with its answers', async (
   at.rows = [question('a')]; // main: no longer the one that was answered
   await at.refresh();
   assert.equal(at.buttons('a').length, 2);
+});
+
+test('when the cards have moved, a press on what came under the pointer counts only after a moment', async () => {
+  const at = boot();
+  await at.refresh();
+  at.now += 5000;
+  at.cardsMoved(); // a card came or went
+  await at.press(at.buttons('a')[0]);
+  assert.deepEqual(at.sent, []);
+  at.now += 700;
+  at.resized(); // other columns
+  await at.press(at.buttons('a')[0]);
+  assert.deepEqual(at.sent, []);
+  at.now += 700;
+  await at.press(at.buttons('a')[0]);
+  assert.equal(at.sent.length, 1);
 });

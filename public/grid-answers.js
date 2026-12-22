@@ -108,9 +108,16 @@
     refresh();
   }
 
-  // Another page lay over it and went.
+  /** The buttons can be under the pointer in another place, or be those of another session. */
+  function moved() {
+    for (const bar of bars.values()) bar.movedAt = Date.now();
+  }
+  new MutationObserver(moved).observe(grid, { childList: true }); // a card came or went
+
+  // Other columns, or another page lay over it and went.
   let isShown = false;
   new ResizeObserver(() => {
+    moved();
     const now = grid.clientHeight > 0;
     if (now && !isShown) refresh();
     isShown = now;
