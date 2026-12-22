@@ -15,8 +15,12 @@
 // in session.ptyGate, and goes where the record goes. Every wait goes through
 // the handed-in setTimer. Loading this file has no side effect.
 
-/** Errors of a terminal's connection that are ordinary while it goes away. */
-const BENIGN_CODES = ['EPIPE', 'EOF', 'ECONNRESET', 'ERR_STREAM_DESTROYED'];
+/**
+ * Errors of a terminal's connection that are ordinary while it goes away.
+ * EIO is how Linux says that the last program on it has ended, and it comes
+ * before the exit does: a session that ends by itself is no fault.
+ */
+const BENIGN_CODES = ['EPIPE', 'EOF', 'ECONNRESET', 'ERR_STREAM_DESTROYED', 'EIO'];
 
 const messageOf = (error) => String(error && error.message !== undefined ? error.message : error);
 
