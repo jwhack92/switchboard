@@ -159,7 +159,7 @@ function createTidySessions({ db, claudeDir, projectsDir, runsHere, elsewhere, a
       try {
         if (typeof id !== 'string' || !db.getCachedFolder(id)) { left.push({ id, why: GONE }); continue; }
         if (!!db.getMeta(id)?.archived === !!archived) continue;
-        const why = runs(id);
+        const why = archived ? runs(id) : null; // out of it any can come, as when one is opened
         if (why) { left.push({ id, why }); continue; }
         db.setArchived(id, archived ? 1 : 0);
         done.push(id);

@@ -77,6 +77,11 @@ test('archive: those that can be, and why the others not; one that is so already
   assert.deepEqual(tidy.archive('all', true), { done: [], left: [] });
 });
 
+test('one that runs again can be taken out of the archive: Undo must not leave it there', () => {
+  const { tidy } = main({ metas: { 1: { archived: 1 }, 2: { archived: 1 } }, runs: [1], elsewhere: { 2: true } });
+  assert.deepEqual(tidy.archive([id(1), id(2)], false), { done: [id(1), id(2)], left: [] });
+});
+
 test('archive: an error of the database is the reason of one session, and the next is done', () => {
   let first = true;
   const { tidy } = main({ setArchived: () => { if (first) { first = false; throw new Error('database is locked'); } } });
