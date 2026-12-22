@@ -20,7 +20,7 @@
 // not show the session (terminal-input).
 //
 // Reads when called: openSessions, isOwnedElsewhere, sessionOnScreen
-// (app.js, quick-switcher.js), handoffInputs, handoffScreenRead, typingGate
+// (app.js, quick-switcher.js), handoffInputs, handoffLookAgain, handoffScreenRead, typingGate
 // (ctx-handoff.js), catchUpTerminal (terminal-manager.js), PromptScreen,
 // PromptText, TypingTurn and sessionSignals (signals-client.js).
 
@@ -65,8 +65,11 @@
   /**
    * Waits until xterm has drawn all output that arrived, or the screen is
    * older than what the program shows. False when it does not come to rest.
+   * Whether the session is at work is asked for again too.
    */
   async function settled(target) {
+    const now = liveIdOf(target);
+    if (now) await handoffLookAgain(now);
     for (let i = 0; i < SETTLE_TRIES; i++) {
       const id = liveIdOf(target);
       if (!id) return true; // whyNot says it

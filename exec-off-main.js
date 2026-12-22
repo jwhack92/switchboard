@@ -12,10 +12,10 @@ const { Worker } = require('worker_threads');
 
 const WORKER_FILE = path.join(__dirname, 'workers', 'exec-file.js');
 
-/** execOffMain(file, args, { timeout }) => Promise of stdout as a Buffer. It rejects when the program cannot start, fails or runs out of time. */
-function execOffMain(file, args = [], { timeout = 30000 } = {}) {
+/** execOffMain(file, args, { timeout, env }) => Promise of stdout as a Buffer. It rejects when the program cannot start, fails or runs out of time. */
+function execOffMain(file, args = [], { timeout = 30000, env } = {}) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(WORKER_FILE, { workerData: { file, args, timeout } });
+    const worker = new Worker(WORKER_FILE, { workerData: { file, args, timeout, env } });
     worker.once('message', (answer) => {
       if (answer.error !== undefined) reject(new Error(answer.error));
       else resolve(Buffer.from(answer.stdout));

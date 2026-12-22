@@ -356,6 +356,7 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
     sessionFiles: { noteTranscript: note('noteTranscript'), recheck: note('recheck') },
     sessionWork: { noteTranscript() {}, recheck() {} }, sessionKeep: { noteTranscript() {} }, sessionTasks: { noteTranscript() {}, recheck() {} }, agentsPage: { noteTranscript() {}, recheck() {} }, sessionModel: { noteTranscript() {} },
     sessionLinks: { changed: (ids) => calls.push(['links', ids]) }, getCachedSession() {},
+    workflowScanner: { noteChanged: note('workflows') },
     detectSessionTransitions: note('detect'), refreshFolder: note('refreshFolder', true),
     notifyRendererProjectsChanged: note('notify'), memoryIndex: { refresh: note('memories') },
     reconcileCacheFromFilesystem: note('reconcile', true),
@@ -371,8 +372,8 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
   assert.equal(options.recover(), true);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     ['searchChanged', 'F', {}], ['detect', 'F'], ['refreshFolder', 'F', {}], ['links', {}],
-    ['noteChanged', 'F/s1.jsonl'], ['noteTranscript', 'F/s1.jsonl'],
-    ['searchCheck'], ['catchUp'], ['recheck'], ['detect', 'F'], ['detect', 'G'], ['reconcile', { recheck: true }],
+    ['workflows', 'F/s1.jsonl'], ['noteChanged', 'F/s1.jsonl'], ['noteTranscript', 'F/s1.jsonl'],
+    ['workflows', null], ['searchCheck'], ['catchUp'], ['recheck'], ['detect', 'F'], ['detect', 'G'], ['reconcile', { recheck: true }],
   ]);
   assert.equal(calls[0][2], ids);
   assert.equal(calls[2][2], ids);

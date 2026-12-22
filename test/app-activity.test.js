@@ -163,7 +163,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       projectsLoadedOnce: false, sessionRestore: { check() {} },
       setActiveSession: (id) => { ctx.activeSessionId = id; },
       stateForId: (id) => ({ agents: agents[id] || 0 }),
-      releaseSessionView() {}, refreshSidebar() {}, updateRunningIndicators() {},
+      releaseSessionView() {}, refreshSidebar() {}, updateRunningIndicators() {}, checkSessionsSoon() {},
       gridViewActive: true,
       terminalHeaderPtyTitle: header,
       refreshProjectViews: (how) => { refreshes.push({ ...how }); },

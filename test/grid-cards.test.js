@@ -93,6 +93,16 @@ test('a click on the header or the footer of a card leaves the keyboard in its t
   }
 });
 
+test('a card is up to date when it is made: what waited for the slow timer is written, half a synchronized update is not', () => {
+  const { page } = boot();
+  const written = [];
+  page.terminalWriteBuffers = new Map([['a', { syncDepth: 0 }], ['b', { syncDepth: 1 }]]);
+  page.flushTerminalBuffer = (id) => written.push(id);
+  page.wrapInGridCard('a');
+  page.wrapInGridCard('b');
+  assert.deepEqual(written, ['a']);
+});
+
 test('the grid shows every open session, also one that a search or a filter leaves out of the list', () => {
   const { page, openSessions } = boot();
   page.sidebarContent.querySelectorAll = () => [{ dataset: { sessionId: 'b' } }];
@@ -146,13 +156,30 @@ test('the columns of the overview: as many as have room for a card, never more t
     const terminalsEl = { clientWidth: width, style: {}, children: [], classList: { toggle() {} }, querySelectorAll: () => ({ length: cards }) };
     load(cut('public/grid-view.js', 'function updateGridColumns() {', '// initGridObservers is called'), {
       file: 'public/grid-view.js',
-      globals: { gridViewActive: true, terminalsEl, getComputedStyle: () => ({ paddingLeft: '14px', paddingRight: '20px' }) },
+      globals: { gridViewActive: true, gridCards: new Map(), gridFocusedSessionId: null, activeSessionId: null, terminalsEl, getComputedStyle: () => ({ paddingLeft: '14px', paddingRight: '20px' }) },
     }).updateGridColumns();
     return Number(/repeat\((\d+),/.exec(terminalsEl.style.gridTemplateColumns)[1]);
   };
   // 1043 px is what a 1400 px window has left at 125 % beside the sidebar.
   assert.deepEqual([400, 1007, 1008, 1043, 1501, 1502].map((width) => columns(width, 7)), [1, 1, 2, 2, 2, 3]);
   assert.deepEqual([0, 1, 2].map((cards) => columns(2600, cards)), [1, 1, 2]);
+});
+
+test('when the columns change the card with the keyboard stays in view, but only if it was', () => {
+  const change = (top, { from = 'repeat(3, 1fr)', width = 700 } = {}) => {
+    const moves = [];
+    const card = { getBoundingClientRect: () => ({ top, bottom: top + 450 }), scrollIntoView: (how) => moves.push(how) };
+    const terminalsEl = { clientWidth: width, style: { gridTemplateColumns: from }, children: [], classList: { toggle() {} }, querySelectorAll: () => ({ length: 7 }), getBoundingClientRect: () => ({ top: 100, bottom: 900 }) };
+    load(cut('public/grid-view.js', 'function updateGridColumns() {', '// initGridObservers is called'), {
+      file: 'public/grid-view.js',
+      globals: { gridViewActive: true, gridCards: new Map([['a', card]]), gridFocusedSessionId: 'a', activeSessionId: null, terminalsEl, getComputedStyle: () => ({ paddingLeft: '14px', paddingRight: '20px' }) },
+    }).updateGridColumns();
+    return { moves: moves.length, columns: terminalsEl.style.gridTemplateColumns };
+  };
+  assert.deepEqual(change(300), { moves: 1, columns: 'repeat(1, 1fr)' });
+  assert.deepEqual(change(300, { from: 'repeat(1, 1fr)' }), { moves: 0, columns: 'repeat(1, 1fr)' });
+  assert.deepEqual(change(2000), { moves: 0, columns: 'repeat(1, 1fr)' }, 'the user has scrolled away from it');
+  assert.deepEqual(change(300, { width: 0 }), { moves: 0, columns: 'repeat(3, 1fr)' }, 'another page is in front');
 });
 
 test('the headings of the projects are shown unless they cost a row of cards', () => {

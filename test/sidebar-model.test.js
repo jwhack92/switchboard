@@ -365,7 +365,7 @@ test('app.js repaints the row wherever it changes whether a turn was read', () =
 
 test('the row label ticker writes the short age', () => {
   const ticker = cut('public/app.js', '// Refresh sidebar timeago labels every 30s', '}, 30000);');
-  assert.match(ticker, /timeEl\.textContent = SidebarModel\.ageText\(/);
+  assert.match(ticker, /text = SidebarModel\.ageText\([\s\S]*timeEl\.textContent = text;/);
   assert.ok(!ticker.includes('messageCount'));
 });
 

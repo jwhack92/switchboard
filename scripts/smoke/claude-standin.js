@@ -30,7 +30,7 @@
 //           "limit" ends the turn at a limit of the plan that was over 50 seconds ago, "limit 3600" at one
 //           that is over in an hour; the next line after it is a turn that works.
 //           After "turns" each message is a turn: it works for a moment and writes it down;
-//           one with "limit" in it ends at a usage limit. "unbox" ends the box
+//           one with "limit" in it ends at a usage limit. "plain" ends the box and says again that it is ready
 // Started with --cloud and a text it prints the address of a cloud session, as the
 // documentation has it, and ends. With the ID of one it stays attached to it, but to one
 // with "Refused" in it not. With --teleport it is a session under an id of its own.
@@ -302,7 +302,6 @@ function drawBox(ended) {
         else if (/^limit( \d+)?$/.test(draft)) { meetLimit(Number(draft.split(' ')[1] || -50)); stopped = true; }
         else if (/^\/(model|effort) /.test(draft)) answer = [`\u276f ${draft}`, `  \u23bf  ${changeModel(draft)}`];
         else if (draft === 'busy' || draft === 'idle') tellStatus(draft);
-        else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(rest()); return; }
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
         if (turns || (stopped && !/^(?:limit|busy$|idle$|\/)/.test(draft))) { takeTurn(draft); stopped = false; }

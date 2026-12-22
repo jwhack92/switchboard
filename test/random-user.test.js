@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { makeSteps, shortest, parseKey, KEYS, KINDS } = require('../scripts/random-user/steps');
-const { judge, judgeTyped, typedIn } = require('../scripts/random-user/rules');
+const { createLasting, judge, judgeTyped, typedIn } = require('../scripts/random-user/rules');
 const { takeMessages, judgePrograms, judgeStarts, judgeNexts, createWatch } = require('../scripts/random-user/watch');
 
 test('a seed always gives the same steps, another one others, and more steps begin the same', () => {
@@ -142,14 +142,21 @@ test('a model that is chosen twice may be typed twice, and what waits at a promp
 test('a next message is in its list until its session has got it', () => {
   const messages = new Map([['one', { to: ['a'], got: new Map(), most: new Map() }]]);
   const next = { text: 'one', id: 'a', added: true };
-  const found = (texts, more, sending) => judgeNexts([{ ...next, ...more }], { a: { texts, sending } }, messages).map(({ rule }) => rule);
+  const found = (texts, more, why = '') => judgeNexts([{ ...next, ...more }], { a: { texts, why } }, messages).map(({ rule }) => rule);
   assert.deepEqual([found(['one']), found([]), found([], { deleted: true }), found([], { added: false })], [[], ['next message is lost'], [], []]);
   assert.deepEqual(judgeNexts([next], null, messages), []);
   messages.get('one').got.set('a', 1);
   assert.deepEqual(found([]), [], 'it came');
-  found(['one'], {}, 'one');
-  assert.equal(messages.get('one').most.size, 0, 'its Enter is on the way');
   found(['one']);
+  assert.equal(messages.get('one').most.size, 0, 'sent, and it still waits: a second one is a fault');
+  const { WHY } = require('../next-messages');
+  for (const why of ['held', 'entered', 'lost', 'reloaded', 'refused']) {
+    messages.get('one').most.clear();
+    found(['one'], {}, WHY[why]);
+    assert.equal(messages.get('one').most.get('a'), 2, why);
+  }
+  messages.get('one').most.clear();
+  found(['one'], {}, 'The message stands at the prompt, but Enter was not pressed: the box does not show just this text.');
   assert.equal(messages.get('one').most.get('a'), 2, 'typed without Enter: the user can send it again');
 });
 
@@ -169,6 +176,16 @@ test('several programs can be started with one text, and a kind of step can come
   assert.deepEqual([of(2, 60000), of(1, 1000), of(1, 60000), of(3, 1)], [[], [], ['first message is lost'], ['started twice']]);
   const merges = (often) => makeSteps(1, 400, often).filter(({ kind }) => kind === 'merge').length;
   assert.ok(merges(['merge']) > 3 * merges([]));
+});
+
+test('what is wrong for a moment, again and again, is not what stays wrong', () => {
+  const lasting = createLasting();
+  const row = { rule: 'states differ', text: 'a' }, other = { rule: 'states differ', text: 'b' };
+  const at = (now, ...found) => lasting(found, now).map(({ text, forMs }) => `${text} ${forMs}`);
+  assert.deepEqual(at(0, row), ['a 0']);
+  assert.deepEqual(at(1000, row, other), ['a 1000', 'b 0']);
+  assert.deepEqual(at(2000, other), ['b 1000']);
+  assert.deepEqual(at(3500, row, other), ['a 0', 'b 2500'], 'it was right in between');
 });
 
 test('two dialogs are not open together, but a question can stand over one', () => {

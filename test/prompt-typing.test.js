@@ -35,6 +35,7 @@ function setup({ screen = BOX(''), onInput } = {}) {
     sessionOnScreen: () => (page.covered ? null : page.shown),
     isOwnedElsewhere: (id) => page.owned.has(id),
     handoffInputs: (id) => ({ running: false, pendingRow: true, busy: false, screen: PromptScreen.promptScreen(page.openSessions.get(id).screen), request: { phase: 'idle', atMs: 0 }, ...page.inputs[id] }),
+    handoffLookAgain: async (id) => page.lookAgain?.(id),
     handoffScreenRead: (id) => page.openSessions.get(id)?.screen || null,
     typingGate,
     catchUpTerminal: (id) => { page.flushed?.(id); return !page.waiting.has(id); },
@@ -65,6 +66,13 @@ test('the text goes to the prompt as one paste, and no Enter with it', async () 
   const page = setup();
   assert.equal((await choose(page, undefined, 'fix\nthis')).typed, true);
   assert.deepEqual(page.sent, [['one', paste('fix\rthis')]]);
+});
+
+test('a session that has stopped to work since it was read last is typed into', async () => {
+  const page = setup();
+  page.inputs.one = { busy: true, busyKnown: true };
+  page.lookAgain = (id) => { page.inputs[id].busy = false; };
+  assert.equal((await choose(page)).typed, true);
 });
 
 test('a new session that is still "starting" is typed into once it shows its prompt', async () => {

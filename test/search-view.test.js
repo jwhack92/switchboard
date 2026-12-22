@@ -147,6 +147,19 @@ test('a late answer is dropped', async () => {
   assert.deepEqual(asked.map((a) => a.args), [['session', 'a', false, undefined], ['session', 'ab', false, undefined]]);
 });
 
+test('what another text found is shown from its top, and the same search again leaves the place', async () => {
+  const sidebarContent = { scrollTop: 700 };
+  let last = null;
+  const ListPlace = { searchBegins: (text) => { const isOther = text !== last; last = text; return isOther; } };
+  // The browser holds on to a row that both lists have.
+  const { search } = searchPage({ sidebarContent, ListPlace, refreshSidebar: () => { sidebarContent.scrollTop = 5377; } });
+  for (const [text, top] of [['pier', 0], ['pier', 5377], ['pier 2', 0]]) {
+    search(text).resolve(['1']);
+    await nextTurn();
+    assert.equal(sidebarContent.scrollTop, top, text);
+  }
+});
+
 test('an answer after clearing filters nothing', async () => {
   const { page, search, line } = searchPage();
   const one = search('a');

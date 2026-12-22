@@ -30,6 +30,7 @@ const APP = 'public/app.js';
 const RUNNING_CHECK = cut(APP, 'const POLL_FAST_MS = 3000;',
   "const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');");
 const { dropEndedMarks, dropGoneSessions } = require('../public/session-marks');
+const SessionCheck = require('../public/session-check');
 
 // The header status alone (the last function of the block above).
 const HEADER_STATUS = cut(APP, 'function updateTerminalHeader() {',
@@ -354,6 +355,7 @@ function bootRunningCheck({ running = [], active = 'row-a', api = true } = {}) {
       unreadByHand: new Set(),
       openSessions: new Map(),
       dropEndedMarks,
+      SessionCheck,
       gridCards: new Map([['row-a', card]]),
       updateProjectStatusDots: () => { seen.projectDots++; },
       terminalHeaderStatus: header.status,
@@ -706,6 +708,7 @@ function bootTypedName() {
       finishedAway: new Set(),
       unreadByHand: new Set(),
       dropEndedMarks,
+      SessionCheck,
       dropGoneSessions,
       sessionEventTimes: new Map(),
       gridCards: new Map(),
@@ -1101,6 +1104,7 @@ function bootStatusCheck({ loaded = true, running = [], all = [], info } = {}) {
       unreadByHand: new Set(),
       openSessions: new Map(),
       dropEndedMarks,
+      SessionCheck,
       gridCards: new Map(),
       terminalHeaderStatus: header.status,
       terminalStopBtn: header.stop,

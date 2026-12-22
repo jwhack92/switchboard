@@ -5,8 +5,8 @@
 const { parentPort, workerData } = require('worker_threads');
 const { execFile } = require('child_process');
 
-const { file, args, timeout } = workerData;
-const child = execFile(file, args, { timeout, windowsHide: true, encoding: 'buffer' }, (error, stdout) => {
+const { file, args, timeout, env } = workerData;
+const child = execFile(file, args, { timeout, env, windowsHide: true, encoding: 'buffer' }, (error, stdout) => {
   if (!error) parentPort.postMessage({ stdout });
   else parentPort.postMessage({ error: (error.killed ? `ended after ${timeout} ms: ` : '') + error.message });
 });

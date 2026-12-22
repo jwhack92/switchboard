@@ -26,6 +26,8 @@ const KNOWN = new Map([['busy', 'busy'], ['waiting', 'waiting'], ['idle', 'idle'
 const OWN_MENU = 'dialog open';
 const START_SLACK_MS = 100; // the two times of one launch are read by two programs
 const HALF_WRITTEN_MS = 100;
+const TREE_TRIES = 3; // the list of processes cannot be read on some computers, and the question costs
+const TREE_AGAIN_MS = 1000;
 const LOCKED_TRIES = 10; // a virus scanner lets go of a file within some hundred ms
 
 /** Busy, waiting, idle, or null when the file does not say so in a word this app knows. */
@@ -41,13 +43,15 @@ const inBackground = ({ kind }) => typeof kind === 'string' && kind !== 'interac
  * onMoved(record, id, sinceMs)   the program in this terminal went on to another session. sinceMs: when, or undefined
  * onRemote(id, record, remote)   the id of its Remote Control session, or null when it is not connected (any more)
  * onId(id, record, sessionId)   the session id its program says it has
+ * pidsInTerminal(pid)   a promise of the Set of processes in the terminal that began with this one. Only takenOver() asks.
  * onOutsiders()   what outsiders() answers may have changed (session-elsewhere.js)
  */
-function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, onRemote = () => {}, onId = () => {}, onOutsiders = () => {}, log, fs = require('fs'), setTimeout: later = setTimeout }) {
+function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, onRemote = () => {}, onId = () => {}, onOutsiders = () => {}, pidsInTerminal = null, log, fs = require('fs'), setTimeout: later = setTimeout }) {
   let watcher = null;
   const files = new Map();   // pid -> what its file said last
   const owners = new Map();  // pid -> the record of its terminal
   const reading = new Map(); // pid -> whether to read once more after this
+  const asked = new Map();   // pid -> { startedAt, tries, done } of a process takenOver() looks for
   const wereOurs = new Map(); // pid -> startedAt of a process that had a terminal here. Its file can outlive it.
 
   const isLive = (record) => !!record && !record.exited && !record.isPlainTerminal;
@@ -91,7 +95,7 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
       reading.set(pid, false);
       let text = null;
       try { text = await fs.promises.readFile(path.join(dir, pid + '.json'), 'utf8'); } catch (err) {
-        if (err.code === 'ENOENT') { files.delete(pid); wereOurs.delete(pid); release(pid); onOutsiders(); }
+        if (err.code === 'ENOENT') { files.delete(pid); wereOurs.delete(pid); asked.delete(pid); release(pid); onOutsiders(); }
         // Another program holds it. The write is over, so no event says that it is free.
         else if (!reading.get(pid) && locked < LOCKED_TRIES) later(() => read(pid, { isRetry, locked: locked + 1 }), HALF_WRITTEN_MS);
       }
@@ -129,20 +133,69 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
     if (record && !isLive(record)) release(pid);
     if (!owners.has(pid)) {
       const mine = recordOf(pid, data);
-      if (!mine) return;
-      owners.set(pid, mine);
-      wereOurs.set(pid, data.startedAt);
-      onOutsiders();
-      mine._cli = { pid, status: null, at: null, on: null, shared: false };
+      if (!mine) { takenOver(pid, data); return; }
+      own(pid, mine, data);
     }
+    follow(pid, data);
+  }
+
+  function own(pid, record, data) {
+    owners.set(pid, record);
+    wereOurs.set(pid, data.startedAt);
+    onOutsiders();
+    record._cli = { pid, status: null, at: null, on: null, shared: false };
+  }
+
+  function follow(pid, data) {
     tellId(owners.get(pid), data.sessionId);
     noteSession(owners.get(pid), data);
     tellRemote(owners.get(pid), data.bridgeSessionId);
     tell(owners.get(pid), data);
   }
 
+  const canBeIn = (record, { startedAt }) => isLive(record) && !record._cli && startedAt >= record._openedAt - START_SLACK_MS;
+
+  /**
+   * A session taken over from the cloud gets an id nobody here knows, and with a shell
+   * between the terminal and claude (claude.cmd in Git Bash) the process is another one
+   * too. Then only the processes in the terminal say whose file this is.
+   */
+  async function takenOver(pid, data) {
+    const last = asked.get(pid)?.startedAt === data.startedAt ? asked.get(pid) : null;
+    if (!pidsInTerminal || inBackground(data) || last?.done) return;
+    const waiting = [...sessions.values()].filter((record) => record.takesOver && record.pty?.pid && canBeIn(record, data));
+    if (!waiting.length) return;
+    const look = { startedAt: data.startedAt, tries: (last?.tries || 0) + 1, done: true };
+    asked.set(pid, look);
+    let unread = false;
+    for (const record of waiting) {
+      let inside;
+      try { inside = await pidsInTerminal(record.pty.pid); } catch (err) {
+        log.warn(`[cli-status] pid=${pid} the processes of a terminal could not be read: ${err.message}`);
+        unread = true;
+        continue;
+      }
+      if (files.get(pid)?.startedAt !== data.startedAt || owners.has(pid)) return; // it ended meanwhile, or was found
+      if (!inside.has(pid)) continue;
+      // Claude can start another one in its terminal: the first of them is the one that was taken over.
+      const [first] = [...files].filter(([one, file]) => inside.has(one) && !owners.has(one) && !inBackground(file) && canBeIn(record, file))
+        .sort((a, b) => a[1].startedAt - b[1].startedAt);
+      if (!first) continue;
+      own(first[0], record, first[1]);
+      follow(...first);
+      return;
+    }
+    if (!unread || look.tries >= TREE_TRIES) return;
+    later(() => {
+      if (asked.get(pid) !== look) return;
+      look.done = false;
+      const now = files.get(pid);
+      if (now && !owners.has(pid)) takenOver(pid, now);
+    }, TREE_AGAIN_MS);
+  }
+
   function recordOf(pid, { sessionId, startedAt }) {
-    const fits = (record) => isLive(record) && !record._cli && startedAt >= record._openedAt - START_SLACK_MS;
+    const fits = (record) => canBeIn(record, { startedAt });
     if (fits(sessions.get(sessionId))) return sessions.get(sessionId);
     // A terminal that has moved to a new id is listed under it. One that is
     // waiting for its fork is not: only the process says whose file this is.

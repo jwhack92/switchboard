@@ -1706,6 +1706,12 @@ body { display: flex; flex-direction: column; }
   outline-offset: -2px;
 }
 
+/* xterm types into a field with opacity 0. Its caret blinked twice a second,
+   unseen, and each time the window worked out a frame. */
+.terminal-container .xterm-helper-textarea {
+  caret-animation: manual;
+}
+
 /* Prevent terminal content from rendering under xterm's scrollbar */
 .terminal-container .xterm-viewport {
   scrollbar-width: thin;

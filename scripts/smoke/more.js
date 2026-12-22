@@ -45,6 +45,7 @@ const { checkNextMessages, nextOverQuit, nextStill } = require('./next-messages'
 const { checkSettingsCarry } = require('./settings-carry');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
+const { checkFoundRows, checkGridPlace } = require('./found-rows');
 const { writeFolded, checkFolded } = require('./folded');
 const { checkTextLinks } = require('./text-links');
 const { checkReplace } = require('./replace');
@@ -301,6 +302,8 @@ async function runChecks(run, out, results) {
     await page.click('#search-clear', 'Clear');
     await page.waitFor('the others to be back', shown(row(SESSIONS.main)));
   });
+
+  await check('a found row out of view has the height it has in view', () => checkFoundRows({ page, picture }));
 
   await check('the message history finds a word', async () => {
     await viewMessages(page, SESSIONS.words);
@@ -583,9 +586,7 @@ async function runChecks(run, out, results) {
   for (const [name, body] of smallGets4({ run, SESSIONS, headerOf, tab, open, page: () => page })) await check(name, () => body(picture));
 
   await check('cloud sessions are started, attached to, opened, taken over and removed', () => checkCloudSessions({
-    page, run, out, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }),
-  // claude.cmd is started by Git Bash, and only by the process number is the terminal found for an id nobody knows (cli-status.js).
-  { known: process.platform === 'win32' ? 'its terminal under its own id' : undefined });
+    page, run, out, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }));
 
   await check('many old sessions are archived, taken back and deleted at a time', () => checkTidySessions({ run, out, outside, outsideDir, page, picture }));
   await check('what is staged is committed with the hooks, and changes are taken back into the recycle bin', () => checkGitCommit({ page, run, out, tab, picture }));
@@ -958,6 +959,7 @@ async function runChecks(run, out, results) {
     await page.eval('toggleGridView()');
     await sleep(1000);
     await picture();
+    await checkGridPlace({ page, waitFor });
     await page.eval('toggleGridView()');
     await sleep(500);
     await type('halt');

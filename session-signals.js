@@ -36,6 +36,8 @@ const ENTER_READ_MS = 1500;
  */
 const ANSWER_KEY = /^[\r\x1b\x03\d]$/;
 const DISMISS_KEY = /^[\x1b\x03]$/;
+/** A marker nobody has said a word about is read again after this long all the same. */
+const MARKER_RECHECK_MS = 60000;
 
 /** Same rule as wasIntentionalExit in public/terminal-manager.js. */
 function isIntentionalExit({ exitCode, signal, stopRequested }) {
@@ -72,7 +74,10 @@ function turnLagMs() {
 
 function sigOf(session) {
   if (!session.sig) {
-    session.sig = { busy: false, busySinceMs: null, needsYou: false, needsYouSinceMs: null, movedOn: true, turn: null, lastReadAtMs: null, enterTimer: null };
+    session.sig = {
+      busy: false, busySinceMs: null, needsYou: false, needsYouSinceMs: null, movedOn: true, turn: null, lastReadAtMs: null, readId: null,
+      markerChanged: true, enterTimer: null,
+    };
   }
   return session.sig;
 }
@@ -206,6 +211,8 @@ function createSessionSignals({
     try { read = readTurnMarker(id); } catch { read = { ok: false }; }
     const at = now();
     sig.lastReadAtMs = at;
+    sig.readId = id;
+    sig.markerChanged = !read.ok;
     if (!read.ok) return false;                    // keep the last good marker
     const before = sig.turn;
     const marker = read.marker;
@@ -225,6 +232,30 @@ function createSessionSignals({
     for (const [key, session] of activeSessions) {
       if (readable(session) && refreshTurn(key, session)) changed(key);
     }
+  }
+
+  /** Whether a read could bring something new. */
+  function turnDue(key, session) {
+    const sig = sigOf(session);
+    if (sig.markerChanged || sig.lastReadAtMs === null || sig.readId !== currentId(session, key)) return true;
+    // A busy title newer than the marker is settled by the first read after the lag.
+    if (sig.busy && sig.lastReadAtMs < sig.busySinceMs + turnLagMs()) return true;
+    const since = now() - sig.lastReadAtMs;
+    return since < 0 || since >= MARKER_RECHECK_MS;
+  }
+
+  function refreshDueTurns() {
+    for (const [key, session] of activeSessions) {
+      if (readable(session) && turnDue(key, session) && refreshTurn(key, session)) changed(key);
+    }
+  }
+
+  /** The hook has written the state files of these ids; null: of any. */
+  function noteMarkers(ids) {
+    for (const [key, session] of activeSessions) {
+      if (readable(session) && (!ids || ids.includes(currentId(session, key)))) sigOf(session).markerChanged = true;
+    }
+    refreshDueTurns();
   }
 
   function keyOfRecord(session) {
@@ -410,7 +441,7 @@ function createSessionSignals({
 
   return {
     noteSpawn, noteBusy, noteWork, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteLimit, noteInput, noteExit, dismissExit, waitingIds,
-    refreshTurns, changed, entry, snapshot,
+    refreshTurns, refreshDueTurns, noteMarkers, changed, entry, snapshot,
   };
 }
 
