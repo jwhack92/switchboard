@@ -178,6 +178,13 @@ async function apply(dir, files, { trash, now = new Date(), ...options }) {
       break;
     }
   }
+  // Once more: the bin takes its time for many new files, and what is written from here on is written over.
+  const later = await changedSince(root, wanted.filter(({ binned }) => !binned).map(({ file }) => file));
+  leave(({ change, binned }) => !binned && later.has(change.path), CHANGED);
+  for (const { change } of wanted.filter(({ kind }) => kind === 'renamed')) {
+    if (await wayIsClear(root, change.oldPath) && !await statOf(path.join(root, change.oldPath))) continue;
+    leave(one => one.change === change, `${IN_THE_WAY}: ${change.oldPath}. What it held is in the recycle bin`);
+  }
 
   let error = null;
   try {
