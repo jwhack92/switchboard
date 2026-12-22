@@ -29,9 +29,11 @@
     return found ? { number: Number(found[3]), url, repo: found[2].replace(/(?:\/-)?\/$/, '') } : null;
   }
 
-  /** The kept addresses as one text, with that of a line of the transcript as the newest. Unchanged for any other line. */
-  function withLine(kept, entry) {
-    const link = entry?.type === 'pr-link' && linkOf(entry.prUrl);
+  /** The kept addresses as one text, with that of a line of the transcript of `ownId` as the newest. Unchanged for any other line. */
+  function withLine(kept, entry, ownId) {
+    // A fork begins with the lines of its source, which name that session.
+    const copied = ownId && typeof entry?.sessionId === 'string' && entry.sessionId !== ownId;
+    const link = entry?.type === 'pr-link' && !copied && linkOf(entry.prUrl);
     if (!link) return kept;
     return JSON.stringify([...addresses(kept).filter((url) => url !== link.url), link.url].slice(-KEPT));
   }

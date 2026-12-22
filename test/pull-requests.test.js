@@ -110,3 +110,12 @@ test('an address names the place it leads to: another site is said, and none lea
   const two = page(JSON.stringify([ONE, ONE.replace('github.com', 'git.example.com')]));
   assert.deepEqual([...two.api.menuItems('a')[0].submenu.map((item) => item.hint)], ['acme/boats on git.example.com', 'acme/boats']);
 });
+
+test('a fork has the lines of its source as well: those are not of its own pull requests', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-pulls-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'fork.jsonl');
+  const user = { type: 'user', sessionId: 'fork', cwd: '/w', timestamp: '2026-12-01T10:00:00.000Z', message: { role: 'user', content: 'x' } };
+  fs.writeFileSync(file, [user, line(ONE), line(TWO, { sessionId: 'fork' })].map((one) => JSON.stringify(one) + '\n').join(''));
+  assert.deepEqual(P.linksOf(claude.readSessionFile(file, 'f', '/w').pulls).map((l) => l.number), [130]);
+});
