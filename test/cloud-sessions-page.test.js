@@ -146,3 +146,24 @@ test('when one was looked at is a time that is still true when the page stays op
   await settle();
   assert.equal(h.text('.cs-seen'), `Added by its link \u00b7 Last looked at here: ${new Intl.DateTimeFormat([], { dateStyle: 'medium', timeStyle: 'short' }).format(at)}`);
 });
+
+test('nothing is asked before the page is open, while its window is hidden, or after it is closed', async () => {
+  let asked = 0;
+  const h = page({ api: { cloudSessions: async () => { asked++; return []; } } });
+  h.changed();
+  await settle();
+  assert.equal(asked, 0);
+  h.api.open();
+  await settle();
+  assert.equal(asked, 1);
+  assert.equal(h.text('.cs-note'), 'None yet. Start one, or add one by its link.');
+  h.ctx.document.hidden = true;
+  for (let i = 0; i < 5; i++) h.changed();
+  await settle();
+  assert.equal(asked, 1);
+  h.ctx.document.hidden = false;
+  h.ctx.historyPanel = null;
+  h.changed();
+  await settle();
+  assert.equal(asked, 1);
+});
