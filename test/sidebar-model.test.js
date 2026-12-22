@@ -195,7 +195,7 @@ function bootRow(states, counted = Object.values(states)) {
   const ctx = load(read('public/sidebar-row.js'), {
     file: 'public/sidebar-row.js',
     globals: {
-      SidebarModel: M, SessionState: S, isMac: false,
+      SidebarModel: M, SessionState: S, isMac: false, stampHtml: (el, html) => { el.innerHTML = html; },
       stateForId: (id) => states[id],
       countedStates: () => counted.map((st, i) => ({ id: String(i), st })),
       document: {

@@ -4,7 +4,7 @@
 // searchMatchProjectPaths, showStarredOnly, showRunningOnly, showTodayOnly,
 // visibleSessionCount, sessionMaxAgeDays, attentionSessions, responseReadySessions,
 // sessionBusyState, cachedProjects, cachedAllProjects, gridCards, gridViewActive (app.js)
-// Depends on: cleanDisplayName, escapeHtml (utils.js), ICONS (icons.js),
+// Depends on: cleanDisplayName, escapeHtml (utils.js), ICONS (icons.js), stampHtml (stamp-html.js),
 // folderDisplayName, isScratchFolder (scratch-session.js),
 // SidebarModel (sidebar-model.js), the row's state and the count line (sidebar-row.js),
 // roll-ups, edge chips, rows of unlisted alarms and the row height (sidebar-layout.js),
@@ -105,7 +105,7 @@ function buildSlugGroup(fId, slug, sessions) {
   const archiveSlugBtn = document.createElement('button');
   archiveSlugBtn.className = 'slug-group-archive-btn';
   archiveSlugBtn.title = 'Archive all sessions in group';
-  archiveSlugBtn.innerHTML = ICONS.archive(14);
+  stampHtml(archiveSlugBtn, ICONS.archive(14));
 
   info.appendChild(nameEl);
   info.appendChild(meta);
@@ -184,7 +184,7 @@ function addHeaderButtons(header, project, { worktree = false } = {}) {
     btn.className = className;
     btn.title = title;
     btn.setAttribute('aria-label', title);
-    btn.innerHTML = html;
+    stampHtml(btn, html);
     header.appendChild(btn);
   };
   button('project-new-btn', worktree ? 'New session in worktree' : 'New session', PICONS.plus(13));
@@ -261,7 +261,7 @@ function buildOlderFolder({ path, name, project, sessions, preview, total }) {
     archiveBtn.className = 'sessions-older-archive-btn';
     archiveBtn.title = 'Archive older sessions of this folder';
     archiveBtn.setAttribute('aria-label', archiveBtn.title);
-    archiveBtn.innerHTML = ICONS.archive(14);
+    stampHtml(archiveBtn, ICONS.archive(14));
     line.append(archiveBtn);
   }
   folder.append(line, list);
@@ -941,7 +941,10 @@ function buildRowActions(session) {
   });
   for (const action of shown) {
     const button = document.createElement('button');
-    [button.className, button.title, button.innerHTML] = looks[action];
+    const [className, title, html] = looks[action];
+    button.className = className;
+    button.title = title;
+    stampHtml(button, html);
     actions.append(button);
   }
   return actions;
@@ -1058,7 +1061,7 @@ function buildSessionItem(session) {
   dragHandle.className = 'session-drag-handle';
   dragHandle.title = 'Drag to another window, or out to tear off';
   dragHandle.setAttribute('aria-hidden', 'true');    // for the pointer; the menu moves a session too
-  dragHandle.innerHTML = '<svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor"><circle cx="2" cy="2" r="1.1"/><circle cx="6" cy="2" r="1.1"/><circle cx="2" cy="7" r="1.1"/><circle cx="6" cy="7" r="1.1"/><circle cx="2" cy="12" r="1.1"/><circle cx="6" cy="12" r="1.1"/></svg>';
+  stampHtml(dragHandle, '<svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor"><circle cx="2" cy="2" r="1.1"/><circle cx="6" cy="2" r="1.1"/><circle cx="2" cy="7" r="1.1"/><circle cx="6" cy="7" r="1.1"/><circle cx="2" cy="12" r="1.1"/><circle cx="6" cy="12" r="1.1"/></svg>');
 
   // Marks a session that is running and displayed in a DIFFERENT window, so
   // clicking it here is understood as "bring it to this window".
