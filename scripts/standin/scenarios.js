@@ -792,6 +792,8 @@
         ].map(([step, equals]) => ({ ...text('#said', equals), before: [step, { action: 'wait', ms: 300 }, { action: 'inject', code: ORDER }] })),
         // The keyboard goes with it.
         { ...text('#said', 'fgh-list-shop'), before: [{ action: 'inject', code: PRESS('fgh-list-shop', 'ArrowDown') }, { action: 'wait', ms: 300 }, { action: 'inject', code: say('document.activeElement.id') }] },
+        // Put into a group that is folded, the keyboard is on the header it went under.
+        { ...text('#said', 'fgh-list-shop'), before: [{ action: 'inject', code: CLICK_SHOP + FOCUS('ph-' + folderKey(1)) + `void FolderGroups.put(['${DIRS[1]}'], { id: 'shop' });` }, { action: 'wait', ms: 300 }, { action: 'inject', code: FOCUSED }] },
         // In the Projects tab it stays with what moved, and after dissolving goes to what stands there now.
         ...[['proj-p2', `void FolderGroups.put(['${DIRS[6]}'], { id: 'shop' });`, 'proj-p2'], ['fgh-projects-shop', "void FolderGroups.dissolve('shop');", 'proj-p1']]
           .map(([id, then, equals]) => ({ ...text('#said', equals), before: [{ action: 'inject', code: `document.querySelector('[data-tab=projects]').click(); ${FOCUS(id)} ${then}` }, { action: 'wait', ms: 300 }, { action: 'inject', code: FOCUSED }] })),
