@@ -627,3 +627,15 @@ test('${env:PATH} finds Path on Windows, and only there', () => {
   assert.equal(pathOn('win32'), 'bin;C:\\Windows');
   assert.equal(pathOn('linux'), 'bin;');
 });
+
+test('an env file that is not there stops its own task, not every task of the file', () => {
+  const tasks = load({
+    tasks: [
+      { label: 'serve', type: 'shell', command: 'serve', options: { envFile: '.env.not-there' } },
+      { label: 'lint', type: 'shell', command: 'eslint .' },
+    ],
+  });
+  assert.equal(byLabel(tasks, 'serve').supported, false);
+  assert.match(byLabel(tasks, 'serve').error, /Could not read task env file .*\.env\.not-there/);
+  assert.equal(byLabel(tasks, 'lint').supported, true);
+});

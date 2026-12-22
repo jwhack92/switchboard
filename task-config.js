@@ -568,7 +568,7 @@ function loadTasksFromText(text, options) {
     } catch (error) {
       const label = rawTask?.label || rawTask?.taskName;
       // Without a label there is no row to degrade into, so let it fail the file.
-      if (!error?.unsupportedVariable || !label || typeof label !== 'string') throw error;
+      if (!(error?.unsupportedVariable || error?.envFileUnreadable) || !label || typeof label !== 'string') throw error;
       return unsupportedTask(rawTask, label, workspaceFolder, error.message);
     }
   });
