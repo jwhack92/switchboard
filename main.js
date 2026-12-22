@@ -2689,8 +2689,11 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     if (startIdIsOurs) activeSessions.delete(sessionId);
     sessionSignals.noteExit(session, realId !== sessionId && startIdIsOurs ? [realId, sessionId] : [realId],
       { exitCode, signal, stopRequested });
-    registry.clearOwner(realId);
-    if (startIdIsOurs) registry.clearOwner(sessionId);
+    // Told like every other change of owner: each window keeps a list of who
+    // shows what, and an ended session would stay "open in another window" in it.
+    for (const id of startIdIsOurs ? [realId, sessionId] : [realId]) {
+      if (registry.clearOwner(id)) registry.broadcast('session-owner-changed', { sessionId: id, windowId: null });
+    }
   });
 
   if (sessionOptions?.forkFrom) {
