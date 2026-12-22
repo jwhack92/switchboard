@@ -1648,6 +1648,7 @@ async function loadProjectsNow({ resort, reason }) {
  */
 async function launchNewSession(project, sessionOptions, { focus = true, name = null } = {}) {
   const sessionId = crypto.randomUUID();
+  const stillWanted = focus && takeViewTurn();
   const projectPath = project.projectPath;
   const options = { ...(sessionOptions || {}) };
   const givenName = typeof name === 'string' && name.trim() ? name.trim() : null;
@@ -1714,7 +1715,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   // empty object: main treats a present options object as an explicit config.
   const result = await askForTerminal(sessionId, projectPath, true, Object.keys(options).length ? options : null);
   if (!result.ok) {
-    sessionOpenFailed(entry, result.error, { focus });
+    sessionOpenFailed(entry, result.error, { focus: focus && stillWanted() });
     return null;
   }
   RelaunchOptions.started(launch);
@@ -1722,7 +1723,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
 
   // A scheduled launch runs in the background: it shows up in the lists like
   // any session, but does not take over whatever the user is looking at.
-  if (focus) showSession(sessionId);
+  if (focus) placeOpened(entry, stillWanted());
   pollActiveSessions();
   return sessionId;
 }
@@ -1865,6 +1866,7 @@ function onTaskLogShown() {
  */
 async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath, restored = null } = {}) {
   const { sessionId } = session;
+  const stillWanted = focus && takeViewTurn();
 
   // If already open, handle closed-session cleanup or just show it
   if (openSessions.has(sessionId)) {
@@ -1895,7 +1897,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
     result = await askForTerminal(sessionId, projectPath, false, options);
   }
   if (!result.ok) {
-    sessionOpenFailed(entry, result.error, { ...entry.startedWith, focus });
+    sessionOpenFailed(entry, result.error, { ...entry.startedWith, focus: focus && (stillWanted() || activeSessionId === sessionId) });
     return result;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
@@ -1905,7 +1907,14 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (pending) pending.exited = false;
   if (pending?.launch) RelaunchOptions.started(pending.launch);
 
-  if (focus) {
+  placeOpened(entry, focus && stillWanted());
+  pollActiveSessions();
+}
+
+/** A session that has just opened comes on screen, or, when not `show`, waits behind what is there. */
+function placeOpened(entry, show) {
+  const { sessionId } = entry.session;
+  if (show) {
     showSession(sessionId);
   } else if (activeSessionId === sessionId || gridCards.has(sessionId)) {
     // Shown while it was opening, so it was fitted before there was a PTY to
@@ -1918,7 +1927,6 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   } else {
     fitUnseen(entry);
   }
-  pollActiveSessions();
 }
 
 // --- The sessions of the last run ---

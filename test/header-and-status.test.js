@@ -724,7 +724,7 @@ function bootTypedName() {
         openSessions.set(session.sessionId, entry);
         return entry;
       },
-      showSession: (id) => pane.showSession(id),
+      showSession: (id) => pane.showSession(id), takeViewTurn: () => () => true, placeOpened: (entry) => pane.showSession(entry.session.sessionId),
     },
   });
 
