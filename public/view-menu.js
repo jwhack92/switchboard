@@ -21,6 +21,8 @@
   const WINDOW_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"/><path d="M8 21h11a2 2 0 0 0 2-2V9"/></svg>';
   const RESORT_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>';
 
+  const TIDY_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M12 6h8M12 12h8M12 18h8"/></svg>';
+
   const shortcut = (letter, mac) => `${mac ? 'Cmd' : 'Ctrl'}+Shift+${letter}`;
 
   /**
@@ -36,6 +38,7 @@
       { label: 'Session grid', icon: GRID_ICON, hint: shortcut('G', mac), onClick: () => act.overview() },
       { label: 'New window', icon: WINDOW_ICON, hint: shortcut('N', mac), onClick: () => act.newWindow() },
       { label: 'Re-sort now', icon: RESORT_ICON, onClick: () => act.resort() },
+      { label: 'Tidy up sessions…', icon: TIDY_ICON, onClick: () => act.tidy() },
     ];
   }
 
@@ -124,6 +127,7 @@
         window.SidebarMotion?.letGo();    // the pointer is over the sidebar
         loadProjects({ resort: true });
       },
+      tidy: () => window.TidySessions.open(),
     }, { mac: isMac, scripted: scriptedNow() }), { anchor: viewBtn });
     if (ticked) [...menu.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === ticked)?.focus({ preventScroll: true });
   }

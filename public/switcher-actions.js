@@ -165,6 +165,7 @@ function switcherActions(here) {
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
   add(!processView, 'processes', 'Show processes', onPage(openProcessView), { also: 'memory cpu' });
   add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedule cron missed results' });
+  add(!window.TidySessions.isOpen(), 'tidy', 'Tidy up sessions', () => window.TidySessions.open(), { also: 'old archive delete many clean disk size' });
   add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: 'F1' });
   add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: shortcut('H') });
   add(ClosedWindow.canReopen(), 'reopen-window', 'Open the closed window again', ClosedWindow.reopen, { also: 'restore sessions last' });

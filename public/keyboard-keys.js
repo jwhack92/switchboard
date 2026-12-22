@@ -66,6 +66,11 @@
       { id: 'my-messages', key: '`Alt+Up`, `Alt+Down`', mac: '`Option+Up`, `Option+Down`', what: 'Previous, next message you wrote. With `Shift`: select up to there', where: 'Message history', from: ['history-jump: ArrowUp ArrowDown'] },
       { id: 'select-messages', key: '`Ctrl+A`', mac: '', what: 'Select all loaded messages', where: 'Message history', from: ['history-jump: a'] },
     ] },
+    { place: 'Tidy up sessions', keys: [
+      { id: 'tidy-row', key: '`Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown`', mac: 'same', what: 'Go to a row. With `Shift`: choose up to there', where: 'Tidy up sessions', from: ['tidy-sessions: ArrowUp ArrowDown Home End PageUp PageDown'] },
+      { id: 'tidy-choose', key: '`Space`', mac: 'same', what: 'Choose the session, or not', where: 'Tidy up sessions', from: ['tidy-sessions: Space'] },
+      { id: 'tidy-all', key: '`Ctrl+A`', mac: '', what: 'Choose all sessions that are shown, but none with a mark', where: 'Tidy up sessions', from: ['tidy-sessions: KeyA'] },
+    ] },
     { place: 'Files', keys: [
       { id: 'file-row', key: '`Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown`', mac: 'same', what: 'Choose a file or folder. Typed letters go to a name', where: 'The Files panel next to a terminal', from: ['file-browser: ArrowUp ArrowDown Home End PageUp PageDown'] },
       { id: 'file-open', key: '`Enter`, `Right`', mac: 'same', what: 'Open it. `Right`: folders only', where: 'The Files panel next to a terminal', from: ['file-browser: Enter ArrowRight'] },
