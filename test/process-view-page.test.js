@@ -329,7 +329,7 @@ test('a main process that does not know the view: it says so', async () => {
 
 test('index.html: the button in the status bar, the script after the dialogs and before app.js, its own stylesheet', () => {
   const html = read('public/index.html');
-  const bar = /<div id="status-bar">.*<\/div>/.exec(html)[0];
+  const bar = /<div id="status-bar"[^>]*>.*<\/div>/.exec(html)[0];
   assert.match(bar, /<button id="process-view-btn"[^>]*>Processes<\/button>/);
   const at = (s) => { assert.equal(html.split(s).length, 2, s); return html.indexOf(s); };
   assert.ok(at('id="process-view-btn"') < at('<script defer src="process-view.js">'));
