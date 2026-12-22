@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, screen, shell } = require('electron');
+const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, protocol, screen, shell } = require('electron');
 const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
@@ -13,6 +13,7 @@ const usageSource = require('./usage-source');
 const driverStore = require('./driver-store');
 const custody = require('./driver-custody');
 const registry = require('./window-registry');
+const clipboard = require('./clipboard-write').checkedClipboard(electronClipboard);
 const dragProxy = require('./drag-proxy');
 const sessionMove = require('./session-move');
 
