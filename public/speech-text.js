@@ -50,6 +50,23 @@
   }
 
   /**
+   * Keys and passwords: others may be in the room, and the text also goes to the
+   * summarizer. A link goes too, it can hold one and is unbearable to hear.
+   */
+  function stripSecrets(text) {
+    return text
+      .replace(/-----BEGIN [A-Z ]*KEY-----[\s\S]*?(-----END [A-Z ]*KEY-----|$)/g, ' that key ')
+      .replace(/\b[a-z][a-z\d+.-]*:\/\/\S*[^\s.,;:!?()[\]{}"'<>]/gi, ' that link ')
+      // NAME=value and "name": "value". With a digit in it, for "the token: a word" is prose.
+      .replace(/([\w-]{0,40}(?:password|passwd|secret|token|api[_-]?key))["']?\s*[:=]\s*["']?(?=\S*\d)[^\s"',;]{6,}["']?/gi, '$1')
+      .replace(/\b(?:sk|pk|rk|ghp|gho|ghu|ghs|ghr|github_pat|glpat|npm|xox[a-z])[-_][\w-]{16,}/g, ' that key ')
+      .replace(/\bAKIA[A-Z\d]{16}\b/g, ' that key ')
+      .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, ' that key ')
+      // Anything long and mixed: a hash, an id, a key of a kind not named above.
+      .replace(/[\w+/-]{24,}={0,2}/g, (word) => (/[A-Za-z]/.test(word) && word.replace(/\D/g, '').length > 2 ? ' that code ' : word));
+  }
+
+  /**
    * Strip what should not be read aloud.
    *
    * Fenced code goes entirely — a spoken code block is unintelligible and long.
@@ -60,7 +77,10 @@
     if (typeof text !== 'string' || !text) return '';
     let out = text;
 
-    out = out.replace(/```[\s\S]*?```/g, ' ');       // fenced blocks
+    // Fenced blocks. The end has the marks of the beginning: a longer fence
+    // holds shorter ones, and tildes make one too.
+    out = out.replace(/^[ \t>]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t>]*\1[`~]*\s*?$|$(?![\s\S]))/gm, ' ');
+    out = out.replace(/```[\s\S]*?```/g, ' ');       // one that begins inside a line
     out = out.replace(/```[\s\S]*$/g, ' ');          // unterminated fence (streaming)
     out = out.replace(/`([^`\n]*)`/g, ' $1 ');       // inline code keeps its words
     // Indented code blocks. [ \t] and not \s: \s matches newlines, so `\s{4,}`
@@ -73,6 +93,8 @@
     out = out.replace(/\*\*([^*]+)\*\*/g, '$1');     // bold
     out = out.replace(/(^|\W)\*([^*\n]+)\*/g, '$1$2'); // italic
     out = out.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1'); // links keep their label
+
+    out = stripSecrets(out);
 
     // A path or a file:line reference read character by character is unbearable.
     out = out.replace(/\b[A-Za-z]:\\[^\s]+/g, ' that path ');     // C:\...
