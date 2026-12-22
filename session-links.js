@@ -6,7 +6,7 @@
 //   /clear     the terminal moved on to the new id (session-transitions.js), or the
 //              note of the hook, <id>.origin.json, says which session was cleared
 //   handoff    "Continue in new session" says it at the start. For older ones: the first
-//              message names a handoff file, and one session has written that file
+//              message names a handoff file, and one session wrote it last before that
 //   plan       a plan accepted with a new context, seen as it happens
 // A fork is a branch and goes on from nothing here. So is a copy that does not say it is
 // one: it has the first message of another session, sent at the same moment. A compaction
@@ -35,6 +35,9 @@ const HEAD_BLOCK = 64 * 1024;
 const HEAD_MOST = 4 * 1024 * 1024;
 const SMALL_FILE = 1024 * 1024;
 const WRITERS_READ = 30; // transcripts read for one handoff file that no note names
+
+/** written_at of a note, seconds as the hook writes them, in milliseconds. 0: it does not say. */
+const noteTime = (value) => (Number.isFinite(value) && value > 0 ? (value < 1e12 ? value * 1000 : value) : 0);
 
 /** The handoff file a first message asks to be read, or null. */
 const requestedFile = (text) => REQUEST.exec(String(text || '').trim())?.[1] || null;
@@ -150,33 +153,43 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
 
   /** What the hook has written down: handoff file -> the sessions that wrote it. */
   async function writersByNotes(names) {
-    const writers = new Map();
-    const add = (file, id) => {
+    const writers = new Map(); // file -> Map of session id -> when it wrote it, the first time noted; 0: not said
+    const add = (file, id, writtenAt) => {
       if (typeof file !== 'string' || !file || !isId(id)) return;
       const key = sameFile(file);
-      if (!writers.has(key)) writers.set(key, new Set());
-      writers.get(key).add(id);
+      if (!writers.has(key)) writers.set(key, new Map());
+      const at = noteTime(writtenAt), before = writers.get(key).get(id);
+      writers.get(key).set(id, before === undefined ? at : Math.min(before, at));
     };
     for (const name of names) {
       if (closed) return writers;
-      if (name.endsWith('.state.json')) add((await readSmall(path.join(notesDir(), name)))?.handoff_path, name.slice(0, -'.state.json'.length));
+      if (name.endsWith('.state.json')) {
+        const state = await readSmall(path.join(notesDir(), name));
+        add(state?.handoff_path, name.slice(0, -'.state.json'.length), state?.written_at);
+      }
     }
     const latest = path.join(handoffsDir, 'latest');
     for (const name of await namesIn(latest)) {
       if (closed || !name.endsWith('.json')) continue;
       const list = await readSmall(path.join(latest, name));
-      for (const one of [list?.entries, list].find(Array.isArray) || []) add(one?.path, one?.session_id);
+      for (const one of [list?.entries, list].find(Array.isArray) || []) add(one?.path, one?.session_id, one?.written_at);
     }
     return writers;
   }
 
-  /** The session whose transcript has the call that wrote this file, before `row` began. */
+  /**
+   * The session whose transcript has the last call that wrote this file before `row` began: a name
+   * like HANDOFF.md is written again by one session after the other. Null too when too many could have.
+   */
   async function writerByTranscripts(file, row, rows) {
     const wanted = sameFile(file), name = JSON.stringify(path.posix.basename(file.replace(/\\/g, '/'))).slice(1, -1);
     const candidates = rows
       .filter((one) => one.projectPath === row.projectPath && one.sessionId !== row.sessionId && one.created < row.created)
-      .sort((a, b) => (a.modified < b.modified ? 1 : -1)).slice(0, WRITERS_READ);
-    for (const one of candidates) {
+      .sort((a, b) => (a.modified < b.modified ? 1 : -1));
+    let last = null; // { id, at }
+    for (const [i, one] of candidates.entries()) {
+      if (last && one.modified <= last.at) break; // it ended before that, and so did all that follow
+      if (i === WRITERS_READ) return null;
       try {
         for await (const { line } of linesFromEnd(path.join(projectsDir, one.folder, `${one.sessionId}.jsonl`))) {
           if (closed) return null;
@@ -185,11 +198,14 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
           try { entry = JSON.parse(line); } catch { continue; }
           const content = entry?.type === 'assistant' && entry.timestamp <= row.created ? entry.message?.content : null;
           if (Array.isArray(content) && content.some((b) => b?.type === 'tool_use' && b.name === 'Write'
-            && typeof b.input?.file_path === 'string' && sameFile(b.input.file_path) === wanted)) return one.sessionId;
+            && typeof b.input?.file_path === 'string' && sameFile(b.input.file_path) === wanted)) {
+            if (!last || entry.timestamp > last.at) last = { id: one.sessionId, at: entry.timestamp };
+            break;
+          }
         }
       } catch {} // gone meanwhile, or not to be read: it is no witness
     }
-    return null;
+    return last && last.id;
   }
 
   async function byHandoffs(names, linked) {
@@ -215,8 +231,10 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
       try { file = handoffFileOf(path.join(projectsDir, row.folder, `${id}.jsonl`)); } catch { continue; } // looked at again with the next start
       if (!file || beginnings.get(beginning(row)) > 1) { none(); continue; }
       writers ||= await writersByNotes(names);
-      const known = [...writers.get(sameFile(file)) || []].filter((one) => one !== id && !(byId.get(one)?.created > row.created));
-      const from = known.length > 1 ? null : known[0] || await writerByTranscripts(file, row, rows);
+      const known = [...writers.get(sameFile(file)) || []].filter(([one]) => one !== id && !(byId.get(one)?.created > row.created));
+      // Written after this one began, it is not what this one has read: the note is of a later handoff in the same file.
+      const isLater = known.length === 1 && known[0][1] > Date.parse(row.created);
+      const from = known.length > 1 ? null : known.length && !isLater ? known[0][0] : await writerByTranscripts(file, row, rows);
       if (closed) return [];
       if (from) links.push({ id, from, kind: 'handoff' }); else none();
     }

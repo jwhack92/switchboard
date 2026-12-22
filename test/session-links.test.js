@@ -89,6 +89,37 @@ test('a handoff that no note names: the transcript with the call that wrote the 
   assert.equal(h.known()[D], 'none null');
 });
 
+test('one handoff file that is written again and again: the session goes on from the one that wrote it last before', async (t) => {
+  const h = boot(t);
+  h.session(A, [1, 9], 'First', [writes('/h/HANDOFF.md', 2), says('user', 'more', 9)]); // used longest, and written first
+  h.session(B, [1, 5], 'Second', [writes('/h/HANDOFF.md', 4)]);
+  h.session(C, [6, 7], asks('/h/HANDOFF.md'));
+  h.session(D, [3, 4], asks('/h/HANDOFF.md'));
+  await h.links.look();
+  assert.deepEqual(h.known(), { [C]: `handoff ${B}`, [D]: `handoff ${A}` });
+});
+
+test('a note of a handoff that was written after the session began says nothing about it', async (t) => {
+  const h = boot(t);
+  const seconds = (hour) => Date.parse(at(hour)) / 1000;
+  h.session(A, [1, 3], 'First', [writes('/h/HANDOFF.md', 2)]);
+  h.session(B, [1, 8], 'Second', [writes('/h/HANDOFF.md', 7)]);
+  h.note(B + '.state.json', { handoff_path: '/h/HANDOFF.md', written_at: seconds(7) });
+  h.session(C, [4, 5], asks('/h/HANDOFF.md'));
+  h.session(D, [8, 9], asks('/h/HANDOFF.md'));
+  await h.links.look();
+  assert.deepEqual(h.known(), { [C]: `handoff ${A}`, [D]: `handoff ${B}` });
+});
+
+test('with more sessions than are read, one that may have written later leaves it open', async (t) => {
+  const h = boot(t);
+  h.session(A, [1, 20], 'First', [writes('/h/HANDOFF.md', 2)]);
+  for (let n = 10; n < 41; n++) h.session(id(n), [1, 19], 'Other');
+  h.session(C, [21, 22], asks('/h/HANDOFF.md'));
+  await h.links.look();
+  assert.deepEqual(h.known(), { [C]: 'none null' });
+});
+
 test('not sure is no link: two that wrote the file, a name alone, a fork, and a copy that does not say it is one', async (t) => {
   const h = boot(t);
   h.session(A, [1, 2], 'Mend the lamp');
