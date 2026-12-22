@@ -488,3 +488,9 @@ test('the check in a worker finds what the one on the main thread finds, and who
   assert.deepEqual([...h.cache.values()].map((s) => [s.sessionId, s.slug]), [['s2', 'new']]);
   assert.ok(sessionCache.checkedAt() > 0);
 });
+
+test('at a start the watch comes first, then the check, then the window', () => {
+  const start = require('../test-support/source-cut').cut('main.js', '    log.info(`[startup] Switchboard', '    // Token store: opened 3 s later');
+  const at = ['startProjectsWatcher();', 'sessionCache.startIndexing(', 'createWindow('].map((step) => start.indexOf(step));
+  assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], String(at));
+});
