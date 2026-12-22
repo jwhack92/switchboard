@@ -13,8 +13,8 @@ const CTRL = 2;
 const FILES = { 'notes.md': 'one\n', 'two words.md': 'two\n', 'docs/a.md': 'a\n', 'docs/sub/b.md': 'b\n', 'docs/sub/c.md': 'c\n' };
 const RENAMED = 'Größe 🚢 neu.md';
 
-/** The page has a project; its folder is one of the run's. `binned()`: what went to the recycle bin. */
-async function checkByHand({ page, outsideFolder, tab, picture, binned }) {
+/** The page has a project; its folder is one of the run's. `binned()`: what went to the recycle bin. `hold(on)`: no copy ends until it is off. */
+async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) {
   const root = await page.eval('cachedProjectTree.projects[0].root');
   const at = (...rel) => path.join(root, ...rel);
   const is = (...rel) => fs.existsSync(at(...rel));
@@ -159,6 +159,25 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned }) {
   await said('Moved “docs” to the');
   await page.waitFor('the keyboard in the list', 'document.activeElement?.matches(".ws-file-row")');
   await page.waitFor('the editor to let go of it', '!document.querySelector("#ws-editor .cm-content")');
+
+  // From here on in a folder of its own.
+  const calm = { ' first.md': 'first\n', 'one.md': 'one\n', 'cut.md': 'mine\n', 'to/x.md': '' };
+  for (const [file, text] of Object.entries(calm)) {
+    fs.mkdirSync(path.dirname(at('calm', file)), { recursive: true });
+    fs.writeFileSync(at('calm', file), text);
+  }
+  await page.click('#ws-files-refresh', 'Refresh files');
+  await hasRow('calm');
+  await page.click(rowOf('calm'), 'the folder calm');
+
+  // A name with a space in front, looked at and left as it is.
+  await hasRow('calm', ' first.md');
+  await focus('calm', ' first.md');
+  await f2();
+  await field();
+  await page.enter();
+  await focused('calm', ' first.md');
+  if (!is('calm', ' first.md')) throw new Error('F2 and Enter renamed a file');
 
   await page.click('.ws-tab[data-tab="git"]', 'the tab Git, where the next checks begin');
   await tab('sessions');

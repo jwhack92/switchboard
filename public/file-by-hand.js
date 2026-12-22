@@ -126,6 +126,7 @@
 
     let timer = 0;
     let working = false;
+    let start = '';   // what the field made of the old name: it has no line breaks
     const tell = (text) => {
       clearTimeout(timer);
       if (problem.textContent !== text) problem.textContent = text;
@@ -159,7 +160,7 @@
     async function done({ left = false } = {}) {
       if (working || field !== mine) return;
       const name = typed();
-      if (!name || name === value) { await leave({ keyboard: !left }); return; }
+      if (!name || input.value === start) { await leave({ keyboard: !left }); return; }
       const bad = wrong();
       if (bad) {
         if (!left) { tell(bad.text); return; }
@@ -203,6 +204,7 @@
     // The ending mostly stays.
     const dot = row && !isFolder(row) ? value.lastIndexOf('.') : -1;
     input.setSelectionRange(0, dot > 0 ? dot : value.length);
+    start = input.value;
     el.scrollIntoView({ block: 'nearest' });
   }
 
