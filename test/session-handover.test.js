@@ -270,6 +270,25 @@ test('a snapshot that ends inside an escape sequence: the new window gets the wh
   }
 });
 
+test('a Claude session opened while a sequence is half printed: the hidden cursor does not cut it in two', async () => {
+  for (const moved of [true, false]) {
+    const h = createSessionHandover();
+    const s = { ...plainTerminal(), isPlainTerminal: false };
+    print(h, s, 'ok ');
+    if (moved) h.begin(s, { sessionId: 's', windowId: 2, snapshot: { text: 'ok ', mark: 1 } });
+    print(h, s, '\x1b', '[3');
+    const to = page();
+    to.open('s');
+    const sent = h.attach(s);
+    assert.ok(texts(sent).join('').includes('\x1b[?25l'));
+    assert.deepEqual(marks(sent).filter(Boolean), [3]);
+    assert.equal(sent.at(-1)[1], 3);
+    print(h, s, '1mRED');
+    for (const [data, mark] of [...sent, ['1mRED', 4]]) to.receive('s', data, mark);
+    assert.deepEqual(await to.lines('s'), ['ok RED'], 'moved: ' + moved);
+  }
+});
+
 test('the start of a sequence is not put before output that no longer follows it', () => {
   const h = createSessionHandover();
   const s = plainTerminal();
@@ -320,8 +339,9 @@ test('every line is there once and in order, however the moves, slow pages, relo
   for (let seed = 1; seed <= 25; seed++) {
     const roll = dice(seed);
     const h = createSessionHandover();
-    const s = plainTerminal();
+    const s = { ...plainTerminal(), isPlainTerminal: seed % 3 > 0 };
     let printed = 0;
+    let rest = ''; // of a line that was cut in two, anywhere
     let snapshots = 0;
     let shownIn = null; // the window main sends the output to
     // One window: its page, and the messages on their way to it.
@@ -337,7 +357,9 @@ test('every line is there once and in order, however the moves, slow pages, relo
       if (roll(4)) deliver(win, Infinity);
     };
     const output = () => {
-      const data = `line ${++printed}\r\n`;
+      const line = rest || `\x1b[1;31mline ${++printed}\x1b[0m\r\n`;
+      const data = rest || line.slice(0, 1 + roll(line.length));
+      rest = rest ? '' : line.slice(data.length);
       const mark = h.note(s, data);
       s.outputBuffer.push(data);
       if (s.rendererAttached) send(shownIn, [data, mark]);
@@ -379,6 +401,7 @@ test('every line is there once and in order, however the moves, slow pages, relo
         attach(shownIn);
       }
     }
+    if (rest) output();
     deliver(shownIn, Infinity);
     assert.ok(snapshots > 0);
     const wanted = Array.from({ length: printed }, (_, i) => `line ${i + 1}`);

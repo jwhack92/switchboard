@@ -108,7 +108,7 @@ function createSessionHandover() {
    */
   function attach(session) {
     const moved = movedText(session);
-    const chunks = [];
+    let chunks = [];
     if (moved !== null) {
       chunks.push(moved); // it has the switch to the alternate screen in it
     } else {
@@ -116,7 +116,13 @@ function createSessionHandover() {
       chunks.push(...session.outputBuffer);
     }
     // The live output or the resize nudge shows it again at the right place.
-    if (!session.isPlainTerminal) chunks.push(HIDE_CURSOR);
+    // Before a sequence that is only half there: its other half comes next.
+    if (!session.isPlainTerminal) {
+      const text = chunks.join('');
+      const begun = unfinishedEscape(text);
+      if (begun) chunks = [text.slice(0, -begun.length), HIDE_CURSOR + begun];
+      else chunks.push(HIDE_CURSOR);
+    }
     if (session.move) moves.delete(session.move);
     session.move = null;
     session.rendererAttached = true;
