@@ -69,6 +69,7 @@ function* listSteps(db, runs) {
       archived: !!meta?.archived,
       byProgram: row.scripted === 1 || !!meta?.scheduleId,
       marks: [...marks],
+      fileMs: Date.parse(row.fileMtime) || 0, // the time of its transcript when the lists read it
     });
     yield;
   }

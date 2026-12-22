@@ -44,12 +44,12 @@ function main({ rows = [1, 2, 3], metas = {}, runs = [], elsewhere = {}, ...db }
 
 test('the list: a name, what the row shows, and none that runs here or in another program', async () => {
   const { tidy, page } = main({
-    rows: [1, 2, 3, { sessionId: id(4), summary: 'sum', aiTitle: 'ai', scripted: 1 }], runs: [2], elsewhere: { 3: true }, metas: { 1: { name: 'Mine', archived: 1, scheduleId: 's' } },
+    rows: [1, 2, 3, { sessionId: id(4), summary: 'sum', aiTitle: 'ai', scripted: 1, fileMtime: '2026-01-03T00:00:00Z' }], runs: [2], elsewhere: { 3: true }, metas: { 1: { name: 'Mine', archived: 1, scheduleId: 's' } },
   });
   const { sessions, running } = await tidy.open(page);
   assert.deepEqual(sessions, [
-    { id: id(1), name: 'Mine', folder: '/w', used: Date.parse('2026-01-02T00:00:00Z'), messages: 1, archived: true, byProgram: true, marks: [] },
-    { id: id(4), name: 'ai', folder: '', used: 0, messages: 0, archived: false, byProgram: true, marks: [] },
+    { id: id(1), name: 'Mine', folder: '/w', used: Date.parse('2026-01-02T00:00:00Z'), messages: 1, archived: true, byProgram: true, marks: [], fileMs: 0 },
+    { id: id(4), name: 'ai', folder: '', used: 0, messages: 0, archived: false, byProgram: true, marks: [], fileMs: Date.parse('2026-01-03T00:00:00Z') },
   ]);
   assert.deepEqual(running, [id(2), id(3)], 'what their histories name still counts');
 });
@@ -258,6 +258,17 @@ test('a mark that comes later takes a session out of what was swept up, and not 
   const alone = model([session('a'), session('b')]);
   alone.toggle('a');
   assert.equal(alone.choice().marksWait, false, 'one chosen by hand waits for nobody');
+});
+
+test('one that was used after the list was read shows that, and leaves a filter for old ones', () => {
+  const old = NOW - 400 * DAY;
+  const m = model([session('a', { used: old, fileMs: old }), session('b', { used: old, fileMs: old })]);
+  m.setFilter({ months: 12 });
+  m.chooseAll();
+  m.addSizes([{ id: 'a', bytes: 1, usedMs: NOW, points: [] }, { id: 'b', bytes: 1, usedMs: old + 0.4, points: [] }]);
+  assert.equal(names(m), 'a b', 'no row moves while others are read');
+  m.settle();
+  assert.deepEqual([names(m), chosen(m), m.get('a').used], ['b', 'b', NOW]);
 });
 
 test('what a filter hides is not chosen any more', () => {

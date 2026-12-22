@@ -392,8 +392,8 @@
         const got = new Map(answer.sizes.map((one) => [one.id, one]));
         for (const id of ids) readIds.add(id);
         model.addSizes(ids.map((id) => got.get(id) || { id, bytes: null, usedMs: null, points: [] }));
-        // By size the rows find their places at the end: until then they would run away under the pointer.
-        if (model.reading().isDone && model.sort.by === 'size') keepPlace(model.refresh);
+        // The rows find their places at the end: until then they would run away under the pointer.
+        if (model.reading().isDone) keepPlace(model.settle);
         draw();
       }
       reading = false;
