@@ -342,7 +342,8 @@ async function runChecks(run, out, results) {
     took['the message to go on'] = `${Math.round((Date.now() - from) / 1000)} s after its limit`;
     console.log(`     ${Object.entries(took).map(([what, ms]) => `${what}: ${ms}`).join(', ')}`);
     // Back in sight: the first picture is right already, nothing old flashes by.
-    const rows = `[...document.querySelectorAll('#sidebar-content .session-item')].map((el) => [el.dataset.sessionId.slice(0, 4), el.querySelector('.session-state').title, el.querySelector('.pill-text').textContent, el.classList.contains('has-running-pty')].join(' ')).sort()`;
+    // Not the mark of a finished turn: it goes because the user looks at the session now.
+    const rows = `[...document.querySelectorAll('#sidebar-content .session-item')].map((el) => [el.dataset.sessionId.slice(0, 4), el.querySelector('.session-state').title.replace('Finished, not read yet', 'Idle'), el.querySelector('.pill-text').textContent, el.classList.contains('has-running-pty')].join(' ')).sort()`;
     for (const page of pages) await page.eval(`document.addEventListener('visibilitychange', () => requestAnimationFrame(() => { window.smokeFirst = ${rows}; }), { once: true })`);
     for (const page of pages) await put(page, 'show');
     const back = await rightWithin(RIGHT_AFTER_MS * PATIENCE + 700);
