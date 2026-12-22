@@ -1858,13 +1858,6 @@ function onTaskLogShown() {
 
 // Terminal lifecycle (createTerminalEntry, destroySession, showSession, setupDragAndDrop) → terminal-manager.js
 
-/**
- * focus: false opens it behind whatever is on screen. projectPath: start it
- * there and not in the session's own directory.
- * restored: only for a session of the last run, what Retry tells main on top of
- * the settings of that moment (open-failure.js).
- * Resolves to main's refusal when the terminal could not be opened.
- */
 /** Takes away the terminal of a session main did not open. A second click may have shown it by now. */
 function dropUnopened(sessionId) {
   destroySession(sessionId);
@@ -1875,6 +1868,13 @@ function dropUnopened(sessionId) {
   placeholder.style.display = '';
 }
 
+/**
+ * focus: false opens it behind whatever is on screen. projectPath: start it
+ * there and not in the session's own directory.
+ * restored: only for a session of the last run, what Retry tells main on top of
+ * the settings of that moment (open-failure.js).
+ * Resolves to main's refusal when the terminal could not be opened.
+ */
 async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath, restored = null } = {}) {
   const { sessionId } = session;
 
