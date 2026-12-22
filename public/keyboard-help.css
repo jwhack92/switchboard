@@ -1,0 +1,77 @@
+/* The list of keys (keyboard-help.js). */
+.keys-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0,0,0,0.6);
+}
+.keys-box {
+  display: flex;
+  flex-direction: column;
+  width: 760px;
+  max-width: 100%;
+  height: 680px; /* it keeps its size while the filter shortens the list */
+  max-height: 100%;
+  padding: 16px 0 10px;
+  background: #1e1e2a;
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 12px;
+  box-shadow: 0 16px 48px rgba(0,0,0,0.4);
+  color: #d0d0e8;
+  font-size: 12.5px;
+}
+.keys-head { display: flex; align-items: center; justify-content: space-between; padding: 0 20px 10px; }
+.keys-title { font-size: 15px; font-weight: 600; }
+.keys-close {
+  padding: 5px 14px;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 7px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.keys-close:hover { background: rgba(255,255,255,0.12); }
+.keys-filter {
+  margin: 0 20px 10px;
+  padding: 8px 12px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 7px;
+  color: inherit;
+  font: inherit;
+}
+.keys-close:focus-visible, .keys-filter:focus, .keys-list:focus-visible { outline: 2px solid #8ccbff; outline-offset: -1px; }
+.keys-list {
+  flex: 1;
+  min-height: 60px;
+  padding: 0 20px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,0.2) transparent;
+  border-top: 1px solid rgba(255,255,255,0.08);
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+.keys-place { padding: 14px 0 4px; color: #8ccbff; font-size: 12px; font-weight: 600; }
+.keys-group table { width: 100%; border-collapse: collapse; }
+.keys-group tr + tr { border-top: 1px solid rgba(255,255,255,0.05); }
+.keys-group th, .keys-group td { padding: 6px 0; text-align: left; vertical-align: top; font-weight: 400; line-height: 1.45; }
+.keys-key { width: 250px; padding-right: 16px !important; color: #a8a8b8; }
+.keys-where { color: #a0a0b2; font-size: 11.5px; }
+.keys-box kbd {
+  display: inline-block;
+  padding: 0 6px;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.16);
+  border-radius: 4px;
+  color: #e4e4f2;
+  font: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.keys-note { padding: 9px 20px 0; color: #a0a0b2; font-size: 11.5px; }

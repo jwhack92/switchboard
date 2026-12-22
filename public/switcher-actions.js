@@ -131,7 +131,7 @@ function switcherActions(here) {
     add(handoff && handoff.style.display !== 'none' && handoff.getAttribute('aria-disabled') !== 'true',
       'handoff', handoff?.textContent, () => handoff.click(), { also: 'handoff' });
     add(true, 'rename', 'Rename this session', () => askSessionName(session), { also: 'name title' });
-    add(true, 'star', session.starred ? 'Remove the star of this session' : 'Star this session', () => toggleSessionStar(session), { also: 'pin unpin unstar' });
+    add(true, 'star', session.starred ? 'Unpin this session' : 'Pin this session', () => toggleSessionStar(session), { also: 'star unstar' });
     add(canSpeak, 'mute', muted ? 'Let this session speak' : 'Mute this session', () => toggleSessionMute(session), { also: 'voice unmute' });
     add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(session), { also: 'view transcript conversation' });
     add(!!session.projectPath, 'git', 'Git history of this session', () => openSessionHistory(here), { also: 'commits log project' });
@@ -141,9 +141,10 @@ function switcherActions(here) {
   // The key only switches the grid itself: behind a page it would not be seen.
   else add([...openSessions.values()].some((e) => !e.closed), 'grid', 'Show the grid', onPage(() => showGrid(openSessions.has(activeSessionId) ? activeSessionId : null)),
     { also: 'overview', shortcut: view === 'session' && !covered ? shortcut('G') : '' });
-  add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
+  add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global Settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
   add(!processView, 'processes', 'Show processes', onPage(openProcessView), { also: 'memory cpu' });
+  add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.KeyboardHelp.open()), { also: 'keys help hotkeys', shortcut: shortcut('H') });
   add(true, 'window', 'New window', WINDOW_SHORTCUTS.KeyN, { also: 'open', shortcut: shortcut('N') });
   return list;
 }

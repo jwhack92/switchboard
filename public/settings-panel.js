@@ -508,6 +508,18 @@
       </div>` : ''}
 
       ${!isProject ? `<div class="settings-section">
+        <div class="settings-section-title">Help</div>
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Keyboard Shortcuts</span>
+            <div class="settings-description">Every key of the app, by place, with a filter</div>
+          </div>
+          <div class="settings-field-control">
+            <button type="button" class="settings-check-updates-btn" id="sv-keys-btn">Keyboard shortcuts</button>
+          </div>
+        </div>
+      </div>
+      <div class="settings-section">
         <div class="settings-section-title">Updates</div>
         <div class="settings-field">
           <div class="settings-field-info">
@@ -721,6 +733,8 @@
     settingsViewerBody.querySelector('#sv-cancel-btn').addEventListener('click', () => {
       closeSettingsViewer();
     });
+
+    settingsViewerBody.querySelector('#sv-keys-btn')?.addEventListener('click', () => window.KeyboardHelp.open());
 
     // Check for updates button + current version + inline status
     const checkUpdatesBtn = settingsViewerBody.querySelector('#sv-check-updates-btn');
