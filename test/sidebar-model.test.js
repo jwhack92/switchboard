@@ -342,6 +342,16 @@ test('an alarm with no row gets one under "Not listed here", with its name when 
   assert.deepEqual(calls, [['exit', '0a1b2c3d-dead'], ['fault', 'f1']]);
 });
 
+test('one that is pinned has its color there too, with the words for it', () => {
+  const { ctx } = bootAlarms({ signals: { asks: { needsYou: true }, plain: { needsYou: true } }, sessions: [
+    { sessionId: 'asks', name: 'Fix the total', projectPath: 'C:/w', starred: 1, color: 'red' }, { sessionId: 'plain', name: 'B', projectPath: 'C:/w' }] });
+  ctx.window.PinColors = { dressRow: (row, session) => { if (session.starred) row.dataset.pinColor = session.color; }, ofSession: (session) => session.color, pinText: () => 'Pinned, red' };
+  const [, asks, plain] = ctx.buildRowlessGroup(new Set()).children;
+  assert.equal(asks.dataset.pinColor, 'red');
+  assert.equal(asks.children[0].children[1].title, 'C:/w\nPinned, red');
+  assert.deepEqual([plain.dataset.pinColor, plain.children[0].children[1].title], [undefined, 'C:/w']);
+});
+
 test('one without a conversation is called what main says: its name, or its folder', () => {
   const signals = {
     named: { needsYou: true, title: { name: 'Mend the pier', projectPath: '/work/harbor' } },
