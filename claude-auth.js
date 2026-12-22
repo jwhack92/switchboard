@@ -6,6 +6,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { two } = require('./values');
 
 function getConfigDir() {
   return (process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'));
@@ -65,7 +66,7 @@ function formatResetTime(value, now = new Date()) {
   if (!Number.isFinite(ms)) return null;
   // The API says 13:59:59.9 for 14:00.
   const reset = new Date(Math.round(ms / 60000) * 60000);
-  const time = [reset.getHours(), reset.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+  const time = [reset.getHours(), reset.getMinutes()].map(two).join(':');
   // Days of the calendar: one with a change of the clock has 23 or 25 hours.
   const dayOf = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
   const days = dayOf(reset) - dayOf(now);

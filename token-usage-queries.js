@@ -3,6 +3,7 @@ const os = require('os');
 const path = require('path');
 const ctxLimits = require('./ctx-limits');
 const recentPart = require('./token-usage-recent');
+const { two } = require('./values');
 
 /**
  * Read-only queries behind the Tokens tab (design section 4; build contract 6.4).
@@ -209,12 +210,8 @@ function num(n) {
   return typeof n === 'number' && Number.isFinite(n) ? n : 0;
 }
 
-function pad2(n) {
-  return n < 10 ? '0' + n : String(n);
-}
-
 function fmtDay(y, m, d) {
-  return String(y).padStart(4, '0') + '-' + pad2(m) + '-' + pad2(d);
+  return String(y).padStart(4, '0') + '-' + two(m) + '-' + two(d);
 }
 
 /**

@@ -21,6 +21,7 @@ const { deriveProjectPath, resolveWorktreePath } = require('../derive-project-pa
 const { withLine } = require('../public/pull-requests');
 const { sourceOf } = require('../public/session-origin');
 const CloudLink = require('../public/cloud-link');
+const { messageWords } = require('../values');
 
 const id = 'claude';
 const label = 'Claude';
@@ -240,10 +241,7 @@ function applyEntry(entry, st, folder, sessionId) {
 function messageText(entry) {
   const role = entry?.type === 'message' ? entry.role : entry?.type;
   if (role !== 'user' && role !== 'assistant') return '';
-  const content = entry.message?.content || entry.content;
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
+  return messageWords(entry.message?.content || entry.content);
 }
 
 /**

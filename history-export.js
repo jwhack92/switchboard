@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const fsp = require('fs/promises');
 const path = require('path');
 const { withoutFolders } = require('./log-detail');
+const { two } = require('./values');
 const {
   historyBlocks, historyMarkdownOf, historyRole, historyTyped, historyWithoutTags,
 } = require('./public/history-text');
@@ -79,11 +80,10 @@ function toolCall({ name, input }) {
   return `${title}\n\n${fenced(JSON.stringify(input ?? {}, null, 2), 'json')}`;
 }
 
-const pad = (n) => String(n).padStart(2, '0');
 function timeOf(timestamp) {
   const d = new Date(timestamp);
   if (!timestamp || isNaN(d)) return '';
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
 /**

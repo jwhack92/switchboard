@@ -4,6 +4,7 @@
 
 const { linesFromEnd } = require('./transcript-tail');
 const { plainLine } = require('./session-notify');
+const { messageWords } = require('./values');
 
 const REPLY_MAX = 200;
 const MAX_LINES = 400;
@@ -14,12 +15,7 @@ function firstLineOf(text) {
   return plainLine(line.replace(/^[\s>#]+/, '').replace(/^[-*+]\s+/, '').replace(/\*\*|`/g, ''), REPLY_MAX);
 }
 
-const textOf = (entry) => {
-  const body = entry.message?.content;
-  if (typeof body === 'string') return body;
-  if (!Array.isArray(body)) return '';
-  return body.filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block.text).join('\n');
-};
+const textOf = (entry) => messageWords(entry.message?.content);
 
 /**
  * { state, reply }.

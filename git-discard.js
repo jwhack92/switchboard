@@ -28,6 +28,7 @@ const git = require('./git');
 const { changedSince } = require('./git-stamps');
 const { inTurn, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME } = require('./git-stage');
 const { gitDiscardKind } = require('./public/git-discard');
+const { two } = require('./values');
 
 const TIMEOUT_MS = 10 * 60_000;
 const NOT_DONE = 'nothing was discarded';
@@ -99,7 +100,6 @@ async function sortOut(root, changes, files) {
 
 /** 2026-12-22 15.04.05, as a file name on every system. */
 function timeText(now) {
-  const two = (value) => String(value).padStart(2, '0');
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}`;
 }
 
