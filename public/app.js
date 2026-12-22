@@ -1174,8 +1174,10 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
 // While the conversations are read for the first time: count on, and search again when all are there.
 window.api.onSearchState(({ ready, failed, done, files }) => {
   if (!searchReading) return;
-  if (ready || failed) runSearch();
-  else if (searchShown) {
+  if (ready || failed) {
+    searchReading = false;   // once: more states come while that search runs
+    runSearch();
+  } else if (searchShown) {
     Object.assign(searchShown, { done, files });
     showSessionsFound();
   }
