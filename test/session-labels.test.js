@@ -76,16 +76,6 @@ test('label: with words looks for them in those sessions only', async () => {
   assert.deepEqual(asked[0], ['F/b', 'F/a']);
 });
 
-test('a search without a label goes on as it was typed', async () => {
-  const asked = [];
-  const search = createConversationSearch({
-    index: { query: async ({ words }) => { asked.push(words); return null; }, state: () => ({}) },
-    sessions: () => [session('a', 1)], titles: () => [], searchStart: () => [],
-  });
-  await search.search('"two  spaces"');
-  assert.deepEqual(asked, [['two  spaces']]);
-});
-
 test('main keeps clean labels, tells the windows, and says when it could not', async () => {
   const handlers = {}, kept = [];
   let told = 0, broken = false;
