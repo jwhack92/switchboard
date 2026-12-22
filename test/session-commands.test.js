@@ -141,6 +141,18 @@ test('a name with a letter that shows nothing is not offered: it looks like anot
   assert.deepEqual(await f.texts('work'), ['/deploy']);
 });
 
+test('on Windows a link of a repository to another computer is not followed', { skip: process.platform === 'win32' && 'links need a right there' }, async (t) => {
+  const f = folders(t, { 'work/.git/HEAD': '', 'work/.claude/skills/near/SKILL.md': md({ description: 'Near' }), 'work/more/SKILL.md': md({ description: 'More' }) });
+  fs.symlinkSync('\\\\elsewhere\\share', f.at('work/.claude/skills/far'));
+  fs.symlinkSync('../../more', f.at('work/.claude/skills/more'));
+  fs.symlinkSync('\\\\elsewhere\\share', f.at('work/.claude/agents'));
+  const asked = [];
+  const spied = Object.fromEntries(['stat', 'lstat', 'open', 'readdir', 'readlink'].map((name) => [name, (...args) => { if (name !== 'readlink') asked.push(args[0]); return fs.promises[name](...args); }]));
+  const found = await createSessionCommands({ configDir: f.at('home'), fs: spied, platform: 'win32' }).read(f.at('work'));
+  assert.deepEqual(found.filter((one) => one.from !== 'Claude Code').map((one) => one.text), ['/more', '/near']);
+  assert.deepEqual(asked.filter((one) => one.startsWith(f.at('work')) && /far|agents/.test(one)), []);
+});
+
 test('the own commands of Claude Code are whole, and each is there once', () => {
   assert.ok(COMMANDS.length > 60);
   assert.equal(new Set(COMMANDS.map(([name]) => name)).size, COMMANDS.length);

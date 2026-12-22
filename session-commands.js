@@ -12,7 +12,8 @@
 //
 // These files are read when the list is asked for, and only their beginning. They come from
 // repositories and strangers: a name that is not plain letters is left out, for it is typed
-// into a terminal, and a description is one line of text.
+// into a terminal, and a description is one line of text. A link of theirs that leads to
+// another computer is not followed.
 //
 // A drive that does not answer holds the thread of each call, of four that all of main
 // shares: so only AT_ONCE calls are under way, whatever is asked, and nobody waits longer
@@ -27,6 +28,7 @@ const HEAD_BYTES = 16 * 1024;     // the block at the top of a file
 const JSON_BYTES = 4 * 1024 * 1024;
 const MOST_FILES = 1000;          // of one folder with everything in it
 const MOST_ENTRIES = 5000;        // looked at for them
+const LINKS = 20;                 // one after the other
 const DEEPEST = 5;
 const AT_ONCE = 2;
 const LONGEST_MS = 5000;
@@ -76,7 +78,7 @@ const BUILT_IN = [
 ];
 
 /** configDir: ~/.claude. */
-function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), fs = nodeFs.promises } = {}) {
+function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), fs = nodeFs.promises, platform = process.platform } = {}) {
   let running = 0;
   const waiting = [];
   /** At most AT_ONCE files are open together. */
@@ -85,10 +87,28 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
     try { return await work(); } finally { if (waiting.length) waiting.shift()(); else running--; }
   }
 
+  const links = new Map(); // path → whether it leads to another computer, while read() runs
+  /** Does a link on the way to this path lead to another computer? To ask Windows about such a path is to sign in there. */
+  async function leadsAway(at, followed = 0) {
+    if (platform !== 'win32') return false;
+    if (links.has(at)) return links.get(at);
+    const parent = path.dirname(at);
+    let away = parent !== at && await leadsAway(parent, followed);
+    if (!away) {
+      const to = await fs.readlink(at).catch(() => null);
+      if (to !== null) away = followed >= LINKS || /^[\\/]{2}(?![?.][\\/][a-z]:)/i.test(to) || await leadsAway(path.resolve(parent, to), followed + 1);
+    }
+    links.set(at, away);
+    return away;
+  }
+  /** The user's own folder may have such links. */
+  const isMine = (at) => at.startsWith(configDir + path.sep);
+
   /** The beginning of a file, or null: none, no plain file (a pipe would never end), not readable. */
   const beginning = (file, most) => inTurn(async () => {
     let handle;
     try {
+      if (!isMine(file) && await leadsAway(file)) return null;
       if (!(await fs.stat(file)).isFile()) return null;
       handle = await fs.open(file, 'r');
       const buffer = Buffer.alloc(most);
@@ -100,7 +120,7 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
   async function json(file) {
     try { const value = JSON.parse(await beginning(file, JSON_BYTES)); return value && typeof value === 'object' ? value : {}; } catch { return {}; }
   }
-  const entries = (dir) => inTurn(() => fs.readdir(dir, { withFileTypes: true }).catch(() => []));
+  const entries = (dir) => inTurn(async () => (!isMine(dir) && await leadsAway(dir) ? [] : fs.readdir(dir, { withFileTypes: true }).catch(() => [])));
 
   /** Every .md under a folder: [{ file, parts: ['frontend', 'component'] }]. Links to folders are not followed: they can go round. */
   async function markdownIn(dir) {
@@ -227,6 +247,7 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
    * → [{ kind: 'command' | 'skill' | 'agent', text: what is typed, takes, what, from }], each text once.
    */
   async function read(folder) {
+    links.clear();
     const folders = folder && path.isAbsolute(folder) ? await foldersUp(folder) : [];
     const own = folders.map((one) => path.join(one, '.claude')).filter((one) => path.resolve(one) !== path.resolve(configDir));
     const settings = await Promise.all([path.join(configDir, 'settings.json'),
