@@ -208,7 +208,8 @@ function createNextMessages({
     if (list.stop && !(turn?.end === 'done' && turn.atMs > list.stop.atMs)) { pause(id, list, `The last turn was stopped with ${list.stop.key}.`); return; }
     list.stop = null;
     // A turn ran, and the transcript has none since: after /resume the session writes another one.
-    const isUnknown = !!list.turn?.began && !list.turn.command && !(turn?.atMs >= list.turn.atMs);
+    // Without any transcript (one in WSL, for example) nothing can be told, and the keys alone stop the list.
+    const isUnknown = !!turn && !!list.turn?.began && !list.turn.command && turn.atMs < list.turn.atMs;
     if (isUnknown || (turn && turn.atMs > list.fromMs && turn.end !== 'done')) {
       // The program may be writing its answer still: one more look.
       if ((isUnknown || turn.end === 'open') && !list.openSeen) { list.openSeen = true; look(id, list, 2 * QUIET_MS); return; }

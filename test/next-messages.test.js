@@ -449,6 +449,18 @@ test('a turn the transcript knows nothing of is not taken for a good one', async
   assert.deepEqual(h.texts(), ['one', 'two'], 'the user has looked');
 });
 
+test('a session whose transcript is out of reach goes on: nothing says that a turn ended badly', async () => {
+  const h = rig();
+  await h.add('one', 'two');
+  await h.pass(1100);
+  h.done('sent');
+  h.busy(true);
+  await h.pass(20000);
+  h.busy(false);
+  await h.pass(1100);
+  assert.deepEqual(h.texts(), ['one', 'two']);
+});
+
 test('the computer slept while it was typed: an answer that comes late still counts, and it is not sent again', async () => {
   const h = rig();
   await h.add('one', 'two');
