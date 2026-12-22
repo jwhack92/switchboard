@@ -74,4 +74,7 @@ test('after a press the rows keep their places as long as a second click can fol
   assert.deepEqual([M.isHeld(), drawn], [true, 0]);
   t.mock.timers.tick(600);
   assert.deepEqual([M.isHeld(), drawn], [false, 1]);
+  M.press();
+  M.letGo(); // a session is started right after a click
+  assert.equal(M.isHeld(), false);
 });

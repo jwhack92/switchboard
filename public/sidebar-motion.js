@@ -153,6 +153,8 @@
   /** For a change asked for from the sidebar itself: nothing is held until the pointer comes back to the list. */
   function letGo() {
     over = false;
+    clearTimeout(pressed);
+    pressed = null;
   }
 
   // --- the slide ---
