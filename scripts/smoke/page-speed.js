@@ -1,6 +1,6 @@
 'use strict';
 
-// `npm run smoke -- --page-speed [--parts start,fast,slow,memory] [--profile] [--out <dir>]`: how long the page
+// `npm run smoke -- --page-speed [--parts start,fast,slow,older,memory] [--profile] [--out <dir>]`: how long the page
 // takes with the history of a heavy user: 1,100 sessions in 54 projects, one of them with 420, a
 // transcript of 100 MB, and 12 open sessions that work (claude-live.js). Not part of CI: it has no
 // limits and says nothing about right or wrong, it prints a table and writes page-speed.json.
@@ -20,7 +20,7 @@ const { makeTranscript } = require('./transcripts');
 const option = (name, otherwise) => { const at = process.argv.indexOf(name); return at > 0 ? Number(process.argv[at + 1]) : otherwise; };
 const ROUNDS = option('--rounds', 3);
 const QUIET_S = option('--quiet', 12);
-const PARTS = process.argv.includes('--parts') ? process.argv[process.argv.indexOf('--parts') + 1].split(',') : ['start', 'fast', 'slow', 'memory'];
+const PARTS = process.argv.includes('--parts') ? process.argv[process.argv.indexOf('--parts') + 1].split(',') : ['start', 'fast', 'slow', 'older', 'memory'];
 const PROFILE = process.argv.includes('--profile');
 const WAIT_MS = 60000;
 const HOUR = 3600 * 1000;
@@ -113,11 +113,12 @@ async function runChecks(run, out, results) {
     await act();
     note(name, await page.eval('seen', WAIT_MS));
   };
+  const gridKey = () => page.key('G', { code: 'KeyG', keyCode: 71, modifiers: 10 });
   const switcherKey = () => page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
   const isListed = 'projectsLoadedOnce && !!document.querySelector("#sidebar-content :is(.project-group, #older-fold)")';
-  // What does not run is behind the Older line, and most of that behind "show all" of its folder.
   // Under the pointer the rows keep their places, so it goes away before the list is looked at.
   const pointerAway = () => page.eval('innerWidth').then((x) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x - 5, y: 300 }, WAIT_MS));
+  // What does not run is behind the Older line, and most of that behind "show all" of its folder.
   const setFold = (open) => page.eval(`void (!!document.querySelector('.older-fold-head.collapsed') === ${open} && document.querySelector('.older-fold-head').click())`, WAIT_MS);
   const setShowAll = (all) => page.eval(`void document.querySelectorAll('.sessions-more-toggle${all ? ':not(.expanded)' : '.expanded'}:has(.sessions-more-label)').forEach((el) => el.click())`, WAIT_MS);
   const ready = async () => {
@@ -166,6 +167,7 @@ async function runChecks(run, out, results) {
   });
 
   if (PARTS.some((part) => part !== 'start')) await check('12 sessions are open', async () => {
+    await page.eval(`void (window.smokeDraws ??= (() => { const draw = renderProjects; renderProjects = (...args) => { window.smokeDraws++; return draw(...args); }; return 0; })())`, WAIT_MS);
     await setFold(true);
     await setShowAll(true);
     for (const session of OPEN) {
@@ -179,40 +181,47 @@ async function runChecks(run, out, results) {
     await picture();
   });
 
+  const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
+
+  // One redraw: the work of the script, then what the browser makes of it.
+  const redraw = (what, change = '', resort = false) => profiled(`redraw-${what.replace(/\W+/g, '-')}`, async () => {
+    const times = await page.eval(`(async () => {
+      const times = [];
+      for (let i = 0; i < 9; i++) {
+        ${change}
+        const from = performance.now();
+        refreshSidebar({ resort: ${resort}, reason: 'sessions' });
+        void sidebarContent.offsetHeight;
+        times.push(performance.now() - from);
+        await new Promise((done) => setTimeout(done, 20));
+      }
+      return times;
+    })()`, WAIT_MS);
+    note(`redraw the list: ${what}`, middle(times));
+  });
+
+  const quiet = (what) => profiled(`quiet-${what.replace(/\W+/g, '-')}`, async () => {
+    await pointerAway();
+    await sleep(500);
+    const from = Date.now();
+    const draws = await page.eval('window.smokeDraws', WAIT_MS);
+    const before = await metrics();
+    await sleep(QUIET_S * 1000);
+    const after = await metrics();
+    const perMinute = 60000 / ((Date.now() - from) / 1000);
+    // Not ScriptDuration: it leaves out what main's messages start, which is most of it.
+    for (const [name, key] of [['busy', 'TaskDuration'], ['layout and style', null]]) {
+      const spent = key ? after[key] - before[key] : after.LayoutDuration - before.LayoutDuration + after.RecalcStyleDuration - before.RecalcStyleDuration;
+      note(`12 work, per minute, ${what}: ${name}`, spent * perMinute);
+    }
+    note(`12 work, per minute, ${what}: redraws (a number)`, (await page.eval('window.smokeDraws', WAIT_MS) - draws) * perMinute / 1000);
+  });
+
   const steps = async () => {
-    // One redraw: the work of the script, then what the browser makes of it.
-    const redraw = (what, change = '', resort = false) => profiled(`redraw-${what.replace(/\W+/g, '-')}`, async () => {
-      const times = await page.eval(`(async () => {
-        const times = [];
-        for (let i = 0; i < 9; i++) {
-          ${change}
-          const from = performance.now();
-          refreshSidebar({ resort: ${resort}, reason: 'sessions' });
-          void sidebarContent.offsetHeight;
-          times.push(performance.now() - from);
-          await new Promise((done) => setTimeout(done, 20));
-        }
-        return times;
-      })()`, WAIT_MS);
-      note(`redraw the list: ${what}`, middle(times));
-    });
     await pointerAway();
     await redraw('nothing changed');
     await redraw('one row changed', `sessionMap.get('${OPEN[3].id}').messageCount++;`);
     await redraw('sorted anew', '', true);
-    await timed('the Older line opens', shown('#older-fold .session-item'), () => page.click('.older-fold-head', 'the Older line'));
-    await pointerAway();
-    await redraw('Older open');
-    const folder = `#${await page.eval(`'older-' + folderId(${JSON.stringify(run[NAMES[0]])})`)}`;
-    await page.eval(`document.querySelector('${folder}').scrollIntoView({ block: 'center' })`, WAIT_MS);
-    await timed('show all of a folder with 400', `[...document.querySelector('${folder}').nextElementSibling.children].filter((el) => el.getClientRects().length).length > 200`, () => page.click(`${folder} .sessions-more-label`, 'show all'));
-    await pointerAway();
-    await redraw('Older open, one folder with all 400');
-    await setShowAll(true);
-    await redraw('Older open, all shown');
-    await setShowAll(false);
-    await setFold(false);
-    await page.eval('sidebarContent.scrollTop = 0', WAIT_MS);
     await profiled('reload', async () => {
       const before = await metrics();
       for (let i = 0; i < 5; i++) await page.eval('loadProjects({ reason: "sessions" })', WAIT_MS);
@@ -248,7 +257,6 @@ async function runChecks(run, out, results) {
       await timed('settings open', shown('#settings-viewer #sv-save-btn'), () => page.click('#global-settings-btn', 'Settings'));
       await page.click('#sv-cancel-btn', 'Cancel');
     });
-    const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
     await profiled('stats', async () => {
       await timed('stats open', shown('#stats-viewer-body'), () => tab('stats'));
       await sleep(500);
@@ -260,52 +268,53 @@ async function runChecks(run, out, results) {
       await timed('back to the list', shown(row(OPEN[0])), () => tab('sessions'));
     });
     await profiled('history', async () => {
-      await setFold(true);
-      await setShowAll(true);
+      await setFold(true); // it is new enough to be among those its folder shows
       await page.eval(`document.querySelector(${JSON.stringify(row(BIG))}).scrollIntoView({ block: 'center' })`, WAIT_MS);
       await timed('message history of 100 MB', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-slice > *').length > 5`, () => viewMessages(page, BIG));
       await sleep(300);
-      await setShowAll(false);
       await setFold(false);
       await pointerAway();
       await page.eval('sidebarContent.scrollTop = 0', WAIT_MS);
       await page.click(`${row(OPEN[0])} .session-summary`, 'the row');
     });
     await profiled('grid', async () => {
-      await timed('the grid with 12 cards', 'document.querySelectorAll(".grid-card").length === 12', () => page.click('#grid-toggle-btn', 'the grid button'));
+      await timed('the grid with 12 cards', 'document.querySelectorAll(".grid-card").length === 12', gridKey);
       if (rate === 1) { await sleep(500); await picture(); }
-      await timed('leave the grid', '!document.querySelector(".grid-card")', () => page.click('#grid-toggle-btn', 'the grid button'));
+      await timed('leave the grid', '!document.querySelector(".grid-card")', gridKey);
     });
     await page.click(`${row(OPEN[11])} .session-summary`, 'the row');
     await sleep(1500);
-    const quiet = (what) => profiled(`quiet-${what.replace(/\W+/g, '-')}`, async () => {
-      await pointerAway();
-      await sleep(500);
-      const from = Date.now();
-      const draws = await page.eval('window.smokeDraws', WAIT_MS);
-      const before = await metrics();
-      await sleep(QUIET_S * 1000);
-      const after = await metrics();
-      const perMinute = 60000 / ((Date.now() - from) / 1000);
-      // Not ScriptDuration: it leaves out what main's messages start, which is most of it.
-      for (const [name, key] of [['busy', 'TaskDuration'], ['layout and style', null]]) {
-        const spent = key ? after[key] - before[key] : after.LayoutDuration - before.LayoutDuration + after.RecalcStyleDuration - before.RecalcStyleDuration;
-        note(`12 work, per minute, ${what}: ${name}`, spent * perMinute);
-      }
-      note(`12 work, per minute, ${what}: redraws (a number)`, (await page.eval('window.smokeDraws', WAIT_MS) - draws) * perMinute / 1000);
-    });
-    await page.eval(`void (window.smokeDraws ??= (() => { const draw = renderProjects; renderProjects = (...args) => { window.smokeDraws++; return draw(...args); }; return 0; })())`, WAIT_MS);
     await quiet('list on screen');
-    await setFold(true);
-    await quiet('Older open');
-    await setFold(false);
     await tab('stats');
     await quiet('Stats in front');
     await tab('sessions');
   };
 
+  // What does not run, opened: hundreds of sessions in all folders. In a check of
+  // its own: slowed four times an earlier version of the page did nothing but draw, and answered no more.
+  const olderSteps = async () => {
+    await timed('the Older line opens', shown('#older-fold .session-item'), () => page.click('.older-fold-head', 'the Older line'));
+    await pointerAway();
+    await redraw('Older open');
+    await quiet('Older open');
+    if (rate > 1) { await setFold(false); return; } // a thousand rows at a quarter of the speed: nothing else would get a turn
+    const folder = `#${await page.eval(`'older-' + folderId(${JSON.stringify(run[NAMES[0]])})`)}`;
+    await page.eval(`document.querySelector('${folder}').scrollIntoView({ block: 'center' })`, WAIT_MS);
+    await timed('show all of a folder with 400', `[...document.querySelector('${folder}').nextElementSibling.children].filter((el) => el.getClientRects().length).length > 200`, () => page.click(`${folder} .sessions-more-label`, 'show all'));
+    await pointerAway();
+    await redraw('Older open, one folder with all 400');
+    await setShowAll(true);
+    await redraw('Older open, all shown');
+    await setShowAll(false);
+    await setFold(false);
+    await page.eval('sidebarContent.scrollTop = 0', WAIT_MS);
+  };
+
   if (PARTS.includes('fast')) await check('each step as fast as it goes', steps);
   if (PARTS.includes('slow')) await check('each step slowed four times', async () => { await slow(4); try { await steps(); } finally { await slow(1); } });
+
+  if (PARTS.includes('older')) await check('the Older fold, as fast as it goes', olderSteps);
+  if (PARTS.includes('older')) await check('the Older fold, slowed four times', async () => { await slow(4); try { await olderSteps(); } finally { await slow(1); } });
 
   if (PARTS.includes('memory')) await check(`what ${RELOADS} reloads of the lists leave behind`, async () => {
     const weigh = async () => {
@@ -333,4 +342,4 @@ async function runChecks(run, out, results) {
   fs.writeFileSync(path.join(out, 'page-speed.json'), JSON.stringify(Object.fromEntries(table), null, 1));
 }
 
-module.exports = { projects: Object.fromEntries(NAMES.map((name) => [name, name])), fill, runChecks, totalMs: 600000 };
+module.exports = { projects: Object.fromEntries(NAMES.map((name) => [name, name])), fill, runChecks, totalMs: 900000 };
