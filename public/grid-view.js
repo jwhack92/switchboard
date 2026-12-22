@@ -26,6 +26,8 @@ function wrapInGridCard(sessionId) {
   const card = document.createElement('div');
   card.className = 'grid-card';
   card.dataset.sessionId = sessionId;
+  // The card outlives the id: a new one is written on it (app.js rekeySessionMaps).
+  const currentId = () => card.dataset.sessionId;
 
   // Header
   const header = document.createElement('div');
@@ -49,7 +51,7 @@ function wrapInGridCard(sessionId) {
   stopBtn.style.display = activePtyIds.has(sessionId) ? '' : 'none';
   stopBtn.onclick = (e) => {
     e.stopPropagation();
-    confirmAndStopSession(sessionId);
+    confirmAndStopSession(currentId());
   };
   header.appendChild(stopBtn);
 
@@ -116,17 +118,17 @@ function wrapInGridCard(sessionId) {
   // Click header or footer to focus
   header.addEventListener('mousedown', (e) => {
     e.stopPropagation();
-    focusGridCard(sessionId);
+    focusGridCard(currentId());
   });
   // Double-click header to switch to full terminal view
   header.addEventListener('dblclick', (e) => {
     e.stopPropagation();
-    gridFocusedSessionId = sessionId;
+    gridFocusedSessionId = currentId();
     toggleGridView();
   });
   footer.addEventListener('mousedown', (e) => {
     e.stopPropagation();
-    focusGridCard(sessionId);
+    focusGridCard(currentId());
   });
 
   // Clicking/focusing the terminal area also selects the card.
