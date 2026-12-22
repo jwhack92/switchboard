@@ -659,6 +659,7 @@ async function runChecks(run, out, results) {
 
   await check('a change that the database does not take is said', async () => {
     const held = await holdDatabase();
+    app.expects = /database is locked/;
     try {
       await page.eval(`window.api.setSetting('smoke', 1).then(() => 'saved', () => 'refused')`, 20000);
       await page.waitFor('the notice', 'document.getElementById("main-fault-notice")?.textContent.includes("Another program is using the database")');
@@ -733,6 +734,12 @@ async function runSet(set, out, results, options) {
       for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop); // the folder has to go then too
     });
     await Promise.race([set.runChecks(run, out, results), cutOff]);
+    // What came after the last check, a fault of the quit for one.
+    const late = run.app ? run.app.takeErrors() : [];
+    if (late.length) {
+      results.push({ name: 'the end of the app', outcome: 'FAIL' });
+      console.log(`FAIL the end of the app: ${late.join(' | ').replace(/\s*\n\s*/g, ' ')}`);
+    }
   } finally {
     clearTimeout(timer);
     await cleanUp(run);
