@@ -66,11 +66,9 @@
       }
     } catch { appDefaults = {}; }
 
-    const shortName = isProject
-      ? shortProjectPath(projectPath)
-      : 'Global';
+    const shortName = isProject ? shortProjectPath(projectPath) : '';
 
-    settingsViewerTitle.textContent = (isProject ? 'Project Settings — ' : 'Global Settings — ') + shortName;
+    settingsViewerTitle.textContent = isProject ? 'Project Settings — ' + shortName : 'Global Settings';
 
     // Show settings viewer, hide others
     if (settingsViewer.style.display === 'none') covered = window.ViewReturn.coveredViews(displayOf);

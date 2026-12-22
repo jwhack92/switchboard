@@ -279,8 +279,9 @@ function showGridView() {
 
 function updateGridColumns() {
   if (!gridViewActive) return;
-  const width = terminalsEl.clientWidth;
-  const minCardWidth = 560;
+  const { paddingLeft, paddingRight } = getComputedStyle(terminalsEl);
+  const width = terminalsEl.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+  const minCardWidth = 480; // about 60 characters
   const gap = 14;
   const fitCols = Math.max(1, Math.floor((width + gap) / (minCardWidth + gap)));
   const cardCount = terminalsEl.querySelectorAll('.grid-card').length;
