@@ -1020,6 +1020,8 @@ test('index.html loads the files in order, after the header and the dialogs', ()
   assert.ok(order.every((at, i) => at > (i ? order[i - 1] : 0)), String(order));
   assert.ok(html.indexOf('href="git-graph.css"') > html.indexOf('href="style.css"'));
   assert.match(read('git-graph.css'), /\.gg-row \{[^}]*height: 28px/);
+  // Chromium shares a lack of room by width, so without this a long subject cuts the names of the branches away.
+  assert.match(read('git-graph.css'), /\.gg-subject \{ flex: 0 1000 auto;/);
   assert.match(read('projects-view.js'), /tabName === 'git'\) renderProjectGitWorkspace\(project, body\)/);
   // A session that moved reads Changes again, inside the tab's two views, and leaves History alone.
   assert.match(read('projects-view.js'), /if \(projectGitView\(project\) === 'changes'\) renderProjectGitTab\(project, projectViewer\.querySelector\('#git-workspace-view'\)\);/);
