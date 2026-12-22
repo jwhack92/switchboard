@@ -11,9 +11,9 @@
 // in the minute containing now" once a minute and keeps no memo at all.
 (function (root) {
   const MINUTE_MS = 60 * 1000;
-  // How far `nextDueAt` looks before giving up: a weekly schedule is at most
-  // seven days out, and a cron with an impossible date never fires.
-  const LOOKAHEAD_MINUTES = 8 * 24 * 60;
+  // How far `nextDueAt` looks before giving up: far enough for a cron that names
+  // February 29. One with an impossible date never fires.
+  const LOOKAHEAD_MS = 4 * 366 * 24 * 60 * MINUTE_MS;
 
   /** The choices the dialog offers. `every = 'cron'` is never offered: it only comes from an imported file. */
   const PRESETS = [
@@ -323,14 +323,23 @@
 
   /**
    * The first due minute strictly after `fromMs`, as ms, or null when none is
-   * found within the lookahead. Walks minute by minute so it can never
-   * disagree with `dueThisMinute`.
+   * found within the lookahead. Asks `dueThisMinute` so it can never disagree
+   * with it, and walks minute by minute, except over the days and hours a cron
+   * does not name: a monthly one is weeks away.
    */
   function nextDueAt(schedule, fromMs) {
     if (!schedule || !EVERY_VALUES.has(schedule.every)) return null;
+    const parts = schedule.every === 'cron' ? String(schedule.cron || '').trim().split(/\s+/) : null;
+    if (parts && (parts.length !== 5 || !Array.from({ length: 60 }, (_, m) => m).some(m => cronFieldMatches(parts[0], m)))) return null;
+    const end = fromMs + LOOKAHEAD_MS;
     let t = nextMinuteStart(fromMs);
-    for (let i = 0; i < LOOKAHEAD_MINUTES; i++, t += MINUTE_MS) {
-      if (dueThisMinute(schedule, new Date(t))) return t;
+    while (t <= end) {
+      const date = new Date(t);
+      if (dueThisMinute(schedule, date)) return t;
+      let next = t + MINUTE_MS;
+      if (parts && !cronDayMatches(parts, date)) next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+      else if (parts && !cronFieldMatches(parts[1], date.getHours())) next = t + (60 - date.getMinutes()) * MINUTE_MS;
+      t = Math.max(next, t + MINUTE_MS);
     }
     return null;
   }

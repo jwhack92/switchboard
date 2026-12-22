@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { nextDueAt, cronMatches } = require('../public/schedule-time');
+const { nextDueAt, missedRun, cronMatches } = require('../public/schedule-time');
 
 const NOON = new Date(2026, 11, 2, 12, 0).getTime(); // a Wednesday
 const cron = (line, more = {}) => ({ every: 'cron', cron: line, ...more });
@@ -34,4 +34,17 @@ test('a field that is not understood is never due, not due at the number it star
   for (const line of ['0 9 * * 1#1', '0 9 15W * *', '0 9 * * 5L', '61 9 * * *', '0 25 * * *', '0 9 31 2 *', '*/0 * * * *']) {
     assert.equal(next(line), null, line);
   }
+});
+
+test('the next run of a monthly or yearly schedule is found', () => {
+  assert.deepEqual(next('0 9 1 * *'), [1, 1, 9, 0]);
+  assert.deepEqual(next('30 6 31 * *'), [12, 31, 6, 30]);
+  assert.deepEqual(next('0 0 1 7 *'), [7, 1, 0, 0]);
+  assert.equal(new Date(nextDueAt(cron('0 9 29 2 *'), NOON)).getFullYear(), 2028);
+});
+
+test('a monthly run that was missed is caught up', () => {
+  const lastRunAt = new Date(2026, 10, 1, 9, 0, 5).toISOString();
+  assert.equal(missedRun(cron('0 9 1 * *', { catchUp: true, lastRunAt }), NOON), true);
+  assert.equal(missedRun(cron('0 9 3 * *', { catchUp: true, lastRunAt: new Date(2026, 10, 3, 9, 0, 5).toISOString() }), NOON), false);
 });
