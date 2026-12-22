@@ -1141,6 +1141,28 @@ body { display: flex; flex-direction: column; }
 .session-pill.long { border-color: #f0a050; color: #f0a050; }
 .session-pill.workflow { background: rgba(140,150,255,0.16); color: #bcc2ff; }
 
+/* ---- Details card beside the row under the pointer (sidebar-details.js) ---- */
+#sidebar-details-card {
+  position: fixed;
+  z-index: 10030;    /* under the row's menu */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 12px;
+  max-width: 420px;
+  padding: 9px 12px;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 9px;
+  background: #1b1b26;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.48);
+  color: #d0d0dd;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+#sidebar-details-card[hidden] { display: none; }
+#sidebar-details-card > :nth-child(odd) { color: #9a9aab; white-space: nowrap; }
+
 /* ---- Sidebar at its narrowest: about 250 to 270 px on screen at a UI scale of 135% ----
    What the rows and headers can spare makes room for the names. An alarm pill
    keeps its color and shape, its word is in the tooltip; a long turn keeps its

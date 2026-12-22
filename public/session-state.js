@@ -45,6 +45,11 @@
     return '';
   }
 
+  /** The state in words: "Working", "Error: exited 1". */
+  function stateText(st) {
+    return (STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '');
+  }
+
   function sessionStateOf({ signals, alive, responseReady, nowMs }) {
     // The renderer can see a resumed session running before main's next
     // snapshot drops the kept exit.
@@ -136,7 +141,7 @@
 
   const api = {
     LONG_TURN_MS, TURN_LAG_MS, STATE_ORDER, STATE_LABEL,
-    turnOf, sessionStateOf, errorWord, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
+    turnOf, sessionStateOf, errorWord, stateText, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
   };
 
   if (typeof window !== 'undefined') window.SessionState = api;

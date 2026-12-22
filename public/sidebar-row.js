@@ -55,7 +55,7 @@ function fillAlarmPill(pill, st) {
 function showSessionState(item, st) {
   item.dataset.state = st.state;
   const symbol = item.querySelector('.session-state');
-  const word = (SessionState.STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '');
+  const word = SessionState.stateText(st);
   symbol.innerHTML = SidebarModel.stateSymbol(st.state);
   symbol.title = word;
   symbol.setAttribute('aria-label', word);

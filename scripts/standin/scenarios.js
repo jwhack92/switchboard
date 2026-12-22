@@ -180,6 +180,8 @@
         { ...visible(`#si-${sid(1)} .session-data`, { equals: 0 }), before: hoverRow(1) },
         { ...text('.ctx-menu .ctx-item', 'Stop'),
           before: [...hoverRow(1), { action: 'inject', code: `document.querySelector('#si-${sid(1)} .session-more-btn').click()` }] },
+        { ...visible('#sidebar-details-card', { equals: 1 }), before: [...hoverRow(4), { action: 'wait', ms: 600 }] },
+        { ...visible('#sidebar-details-card', { equals: 0 }), before: [...hoverRow(4), { action: 'wait', ms: 600 }, { action: 'hover', selector: '#search-input' }] },
         // Only the text box while a name is edited.
         { ...visible(actionsOf(1), { equals: 0 }),
           before: [{ action: 'inject', code: `document.querySelector('#si-${sid(1)} .session-summary').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))` },

@@ -9,6 +9,7 @@
 // roll-ups, edge chips, rows of unlisted alarms and the row height (sidebar-layout.js),
 // SidebarMenu: a row's menu and buttons (sidebar-menu.js); showContextMenu,
 // sessionMoveItems and PICONS (projects-view.js), openMoveMenu (session-drag.js),
+// SidebarDetails: the card beside a row (sidebar-details.js),
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // stateForSession (signals-client.js),
 // showSession (terminal-manager.js), confirmAndStopSession, pollActiveSessions,
@@ -520,6 +521,7 @@ function renderProjects(projects, resort) {
 
   rebindSidebarEvents(projects);
   layoutSidebar({ hold, before });
+  SidebarDetails.refresh();
 
   // Restore terminal focus after morphdom DOM updates, but not if the user is
   // interacting with an input/textarea (search box, rename input, dialogs, etc.)
