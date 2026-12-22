@@ -74,3 +74,16 @@ test('syncSearchType: the rows of one type become the given list; unchanged rows
   assert.deepEqual(out.end, ['plan']);
   assert.deepEqual(out.counts, [1, 1]);
 });
+
+test('deleteSearchEntries: only the rows named, of one type; an id that is not there is no error', () => {
+  const out = inDb(`
+    const e = (type, id) => ({ id, type, folder: null, title: id, body: 'tide table' });
+    db.upsertSearchEntries([e('kb', 'a'), e('kb', 'a\\u001f1'), e('kb', 'b'), e('handoff', 'a'), e('memory', 'a')]);
+    const ids = db.searchEntryIds('kb');
+    db.deleteSearchEntries('kb', ['a', 'a\\u001f1', 'none']);
+    return { ids, left: rows().map((r) => [r.type, r.id]), counts: counts(), found: ['kb', 'handoff'].map((t) => db.searchByType(t, 'tide').map((r) => r.id)) };`);
+  assert.deepEqual(out.ids, ['a', 'a\u001f1', 'b']);
+  assert.deepEqual(out.left, [['handoff', 'a'], ['kb', 'b'], ['memory', 'a']]);
+  assert.deepEqual(out.counts, [3, 3]);
+  assert.deepEqual(out.found, [['b'], ['a']]);
+});

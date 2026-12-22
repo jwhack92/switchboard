@@ -258,7 +258,7 @@
   function noteTitle(text) {
     const at = frontmatter(text)[1];
     let fence = '';
-    for (const line of text.slice(at, at + 20000).split(/\r?\n/)) {
+    for (const line of text.slice(at, at + 20000).replace(/^\uFEFF/, '').split(/\r?\n/)) {
       const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line);
       if (mark && (!fence || mark[1].startsWith(fence))) fence = fence ? '' : mark[1];
       const found = fence ? null : /^#{1,6}[ \t]+(.*)$/.exec(line);
