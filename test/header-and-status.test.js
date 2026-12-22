@@ -29,6 +29,7 @@ const APP = 'public/app.js';
 // the block arms nothing.
 const RUNNING_CHECK = cut(APP, 'const POLL_FAST_MS = 3000;',
   "const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');");
+const { dropEndedMarks } = require('../public/session-marks');
 
 // The header status alone (the last function of the block above).
 const HEADER_STATUS = cut(APP, 'function updateTerminalHeader() {',
@@ -355,6 +356,9 @@ function bootRunningCheck({ running = [], active = 'row-a', api = true } = {}) {
       attentionSessions: new Set(),
       responseReadySessions: new Set(),
       sessionBusyState: new Map(),
+      finishedAway: new Set(),
+      openSessions: new Map(),
+      dropEndedMarks,
       gridCards: new Map([['row-a', card]]),
       updateProjectStatusDots: () => { seen.projectDots++; },
       terminalHeaderStatus: header.status,
@@ -473,6 +477,21 @@ test('header-and-status (pin): the running check replaces the set with a new Set
     assert.deepEqual(marks(page.rows[0]), []);
     assert.deepEqual(kept(), [[], [], []]);
     assert.equal(page.card.dot.className, 'grid-card-dot stopped', 'a card whose session stopped is not left busy');
+  });
+
+  await t.test('a session that ended without a row in the list (a filter hides it) is forgotten too; one that runs is not', async () => {
+    const page = bootRunningCheck({ running: ['hidden', 'opening', 'works'] });
+    const collections = ['attentionSessions', 'responseReadySessions', 'finishedAway'];
+    for (const id of ['hidden', 'opening', 'works']) {
+      for (const name of collections) page.ctx[name].add(id);
+      page.ctx.sessionBusyState.set(id, true);
+    }
+    // On its way: main's answer is from just before it started, or got a new id.
+    page.ctx.openSessions.set('opening', { closed: false });
+    page.ctx.openSessions.set('hidden', { closed: true });
+    page.answer = async () => ['works'];
+    await page.ctx.pollActiveSessions();
+    for (const name of [...collections, 'sessionBusyState']) assert.deepEqual([...page.ctx[name].keys()], ['opening', 'works'], name);
   });
 
   await t.test('the header follows the answer', async () => {
@@ -659,6 +678,8 @@ function bootTypedName() {
       attentionSessions: new Set(),
       responseReadySessions: new Set(),
       sessionBusyState: new Map(),
+      finishedAway: new Set(),
+      dropEndedMarks,
       gridCards: new Map(),
       // The page's elements.
       document: { querySelectorAll: () => [], querySelector: () => null },
@@ -1033,6 +1054,9 @@ function bootStatusCheck({ loaded = true, running = [], all = [], info } = {}) {
       attentionSessions: new Set(),
       responseReadySessions: new Set(),
       sessionBusyState: new Map(),
+      finishedAway: new Set(),
+      openSessions: new Map(),
+      dropEndedMarks,
       gridCards: new Map(),
       terminalHeaderStatus: header.status,
       terminalStopBtn: header.stop,

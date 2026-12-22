@@ -1275,15 +1275,17 @@ function updateGridCardDots() {
 }
 
 function updateRunningIndicators() {
+  // One that is just starting or has got a new id is not in the set yet (session-marks.js).
+  const isAlive = (id) => activePtyIds.has(id) || openSessions.get(id)?.closed === false;
+  dropEndedMarks({ attention: attentionSessions, busy: sessionBusyState, away: finishedAway, ready: responseReadySessions }, isAlive);
   document.querySelectorAll('.session-item').forEach(item => {
     const id = item.dataset.sessionId;
     const running = activePtyIds.has(id);
     item.classList.toggle('has-running-pty', running);
     if (!running) {
-      item.classList.remove('needs-attention', 'response-ready', 'cli-busy');
-      attentionSessions.delete(id);
-      responseReadySessions.delete(id);
-      sessionBusyState.delete(id);
+      item.classList.toggle('needs-attention', attentionSessions.has(id));
+      item.classList.toggle('response-ready', responseReadySessions.has(id));
+      item.classList.toggle('cli-busy', sessionBusyState.get(id) === true);
     }
     const dot = item.querySelector('.session-status-dot');
     if (dot) dot.classList.toggle('running', running);
