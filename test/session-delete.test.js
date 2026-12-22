@@ -88,6 +88,14 @@ test('what the bin does not take is not deleted: without the transcript nothing 
   assert.ok(fs.existsSync(path.join(s.claudeDir, 'file-history', ID)));
 });
 
+test('a project folder that is a link to another one: none of its files is said to be still there', { skip: process.platform === 'win32' && 'links need rights there' }, async (t) => {
+  const s = setUp(t);
+  fs.symlinkSync(path.join(s.claudeDir, 'projects', 'one'), path.join(s.claudeDir, 'projects', 'link'));
+  const found = await s.look(ID);
+  assert.deepEqual(await s.remove(ID, found.usedMs), { ok: true, left: [] });
+  assert.deepEqual(s.state.deleted.map(([id, folders]) => [id, folders.sort()]), [[ID, ['link', 'one']]], 'whichever of them the lists know it by');
+});
+
 test('an id that is none reaches no file', async (t) => {
   const s = setUp(t);
   for (const id of ['', '..', '../projects', `${ID}/..`, null, { toString: () => ID }]) {

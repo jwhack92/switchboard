@@ -96,6 +96,11 @@ function createSessionDelete({ claudeDir, projectsDir, trash, isArchived, runsHe
         await trash(file);
         if (transcripts.includes(file)) gone.push(path.basename(path.dirname(file)));
       } catch (err) {
+        // It went with one before it: a project folder can be a link to another one.
+        if (gone.length && !await exists(file)) {
+          if (transcripts.includes(file)) gone.push(path.basename(path.dirname(file)));
+          continue;
+        }
         log.warn(`[session-delete] ${id}: the recycle bin did not take ${path.basename(path.dirname(file))}/${path.basename(file)}: ${err.message}`);
         if (transcripts.includes(file) && !gone.length) return { error: `It could not be put in the recycle bin, so nothing was deleted. ${err.message}` };
         left.push(file);
