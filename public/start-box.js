@@ -273,8 +273,10 @@
         }
         if (left) return;
         const there = !!stillWanted?.();
-        Object.assign(draft, { text: '', key: null });
-        field.value = '';
+        // Nobody could type meanwhile, but a text that no session took can have come back below this one (keepUnsent).
+        const rest = draft.text.startsWith(text) ? draft.text.slice(text.length).trimStart() : '';
+        Object.assign(draft, { text: rest, key: rest ? draft.key : null });
+        field.value = rest;
         rememberPick(localStorage, item.key, Date.now());
         onStart(there);
         launch(item, options, text, there, send);

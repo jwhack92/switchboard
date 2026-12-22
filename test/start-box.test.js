@@ -344,3 +344,26 @@ test('a text that could not be put at the prompt is in the field again, below wh
   await settle();
   assert.equal(later.text(), 'two\n\none');
 });
+
+test('a text that comes back while the next one is about to start is not lost with it', async () => {
+  let failed;
+  let there;
+  const at = boot({ ready: new Promise((resolve) => { failed = resolve; }), exists: () => new Promise((resolve) => { there = resolve; }) });
+  at.box.open();
+  at.type('mend the net');
+  at.press('Enter', { altKey: true });
+  await settle();
+  there(true);
+  await settle();
+  at.box.open();
+  at.type('paint the boat');
+  at.press('Enter');
+  await settle();
+  failed({ typed: false, why: 'The session has ended.' }); // the look at the folder of the second is not over
+  await settle();
+  there(true);
+  await settle();
+  assert.equal(at.launches().at(-1)[2].initialPrompt, 'paint the boat');
+  at.box.open();
+  assert.equal(at.text(), 'mend the net');
+});
