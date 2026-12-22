@@ -70,10 +70,9 @@ async function launchScheduleCreator(project) {
   // exists — which the CLI rejects with "Session ID … is already in use".
   options.hasTranscript = true;
   options.appendSystemPrompt = result.systemPrompt;
-  const openResult = await window.api.openTerminal(result.sessionId, project.projectPath, false, options);
+  const openResult = await askForTerminal(result.sessionId, project.projectPath, false, options);
   if (!openResult.ok) {
-    entry.terminal.write(`\r\nError: ${openResult.error}\r\n`);
-    entry.closed = true;
+    sessionOpenFailed(entry, openResult.error, { options });
     return;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(result.sessionId, !!openResult.mcpActive);
@@ -163,10 +162,9 @@ async function launchTerminalSession(project) {
 
   const entry = createTerminalEntry(session);
 
-  const result = await window.api.openTerminal(sessionId, projectPath, true, { type: 'terminal' });
+  const result = await askForTerminal(sessionId, projectPath, true, { type: 'terminal' });
   if (!result.ok) {
-    entry.terminal.write(`\r\nError: ${result.error}\r\n`);
-    entry.closed = true;
+    sessionOpenFailed(entry, result.error, { isNew: true, options: { type: 'terminal' } });
     return;
   }
 

@@ -670,6 +670,7 @@ function bootTypedName() {
       terminalHeaderStatus: header.status,
       terminalStopBtn: header.stop,
       // The rest of the page.
+      askForTerminal: (...args) => app.window.api.openTerminal(...args),
       encodeProjectPath: helpers.encodeProjectPath,
       cleanDisplayName: helpers.cleanDisplayName,
       updatePtyTitle: () => {},

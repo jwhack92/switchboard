@@ -1465,11 +1465,10 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
 
   // Open terminal in main process with session options. `null` rather than an
   // empty object: main treats a present options object as an explicit config.
-  const result = await window.api.openTerminal(
-    sessionId, projectPath, true, Object.keys(options).length ? options : null);
+  const sent = Object.keys(options).length ? options : null;
+  const result = await askForTerminal(sessionId, projectPath, true, sent);
   if (!result.ok) {
-    entry.terminal.write(`\r\nError: ${result.error}\r\n`);
-    entry.closed = true;
+    sessionOpenFailed(entry, result.error, { isNew: true, options: sent, focus });
     return null;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
@@ -1613,6 +1612,10 @@ async function openSession(session, customOptions) {
   // If already open, handle closed-session cleanup or just show it
   if (openSessions.has(sessionId)) {
     const entry = openSessions.get(sessionId);
+    if (entry.openFailure) {
+      await showOpenFailure(entry, customOptions);
+      return;
+    }
     if (entry.closed) {
       destroySession(sessionId);
       if (session.type === 'terminal') {
@@ -1630,10 +1633,9 @@ async function openSession(session, customOptions) {
 
   // Open terminal in main process
   const resumeOptions = customOptions || await resolveDefaultSessionOptions({ projectPath });
-  const result = await window.api.openTerminal(sessionId, projectPath, false, resumeOptions);
+  const result = await askForTerminal(sessionId, projectPath, false, resumeOptions);
   if (!result.ok) {
-    entry.terminal.write(`\r\nError: ${result.error}\r\n`);
-    entry.closed = true;
+    sessionOpenFailed(entry, result.error, { options: customOptions });
     return;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
@@ -1810,11 +1812,7 @@ initGridObservers();
     // Save sidebar width to settings
     const width = parseInt(sidebar.style.width);
     if (width) {
-      window.api.getSetting('global').then(g => {
-        const global = g || {};
-        global.sidebarWidth = width;
-        window.api.setSetting('global', global);
-      });
+      window.api.mergeSetting('global', { sidebarWidth: width });
     }
   });
 }
@@ -2164,9 +2162,19 @@ function billingChips(usage) {
   return chips;
 }
 
+// A sign-in that is missing or was refused usually clears within a minute, when
+// the CLI has written a new token, so it is looked at again before the next poll.
+const USAGE_SIGN_IN_RECHECK_MS = 45 * 1000;
+let usageRecheckTimer = null;
+
+const isUsageSignInReason = (reason) => reason === 'http_401' || reason === 'no_token';
+
 async function refreshQuotaGauge() {
+  clearTimeout(usageRecheckTimer);
   try {
     const usage = await window.api.getUsage();
+    clearTimeout(usageRecheckTimer);
+    if (isUsageSignInReason(usage?._reason)) usageRecheckTimer = setTimeout(refreshQuotaGauge, USAGE_SIGN_IN_RECHECK_MS);
     // Prefer the API's self-describing rows; fall back to the flat 5-hour keys.
     const rows = Array.isArray(usage?.limits) && usage.limits.length
       ? usage.limits
@@ -2212,7 +2220,9 @@ function showQuotaUnavailable(usage) {
     'Usage could not be read, so no number is shown rather than a stale one.',
     usage && usage._reason ? 'Reason: ' + usage._reason + '.' : '',
     usage && usage._detail ? usage._detail + '.' : '',
-    retry ? 'Retrying in about ' + retry + 's.' : 'Retries every 5 minutes.',
+    retry ? 'Retrying in about ' + retry + 's.'
+      : isUsageSignInReason(usage && usage._reason) ? 'Looks for a new sign-in every 45 seconds.'
+      : 'Retries every 5 minutes.',
   ].filter(Boolean).join(' ');
 
   quotaGaugeEl.replaceChildren(buildStateChip({

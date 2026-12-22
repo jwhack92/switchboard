@@ -55,15 +55,25 @@
     document.getElementById('jsonl-viewer').style.display = 'none';
     settingsViewer.style.display = 'flex';
 
+    // The permission picker is one control over two keys, and "Default (none)"
+    // is saved as permissionMode null, so for it the project's own choice is
+    // "either key is stored", whatever the value.
+    function usesGlobal(fieldName) {
+      if (fieldName === 'permissionMode') {
+        return current.permissionMode === undefined && current.dangerouslySkipPermissions === undefined;
+      }
+      return current[fieldName] === undefined || current[fieldName] === null;
+    }
+
     function useGlobalCheckbox(fieldName) {
       if (!isProject) return '';
-      const useGlobal = current[fieldName] === undefined || current[fieldName] === null;
+      const useGlobal = usesGlobal(fieldName);
       return `<label class="settings-use-global"><input type="checkbox" data-field="${fieldName}" class="use-global-cb" ${useGlobal ? 'checked' : ''}> Use global default</label>`;
     }
 
     function fieldValue(fieldName, fallback) {
       const base = appDefaults[fieldName] !== undefined ? appDefaults[fieldName] : fallback;
-      if (isProject && (current[fieldName] === undefined || current[fieldName] === null)) {
+      if (isProject && (fieldName === 'permissionMode' ? current[fieldName] === undefined : usesGlobal(fieldName))) {
         return globalSettings[fieldName] !== undefined ? globalSettings[fieldName] : base;
       }
       return current[fieldName] !== undefined ? current[fieldName] : base;
@@ -71,7 +81,7 @@
 
     function fieldDisabled(fieldName) {
       if (!isProject) return '';
-      return (current[fieldName] === undefined || current[fieldName] === null) ? 'disabled' : '';
+      return usesGlobal(fieldName) ? 'disabled' : '';
     }
 
     // Sentinel for the --dangerously-skip-permissions option in the Permission
@@ -464,6 +474,9 @@
     // Save button
     settingsViewerBody.querySelector('#sv-save-btn').addEventListener('click', async () => {
       let settings = {};
+      // A ticked "Use global default" takes the project's stored key away.
+      // Leaving it out of the patch would keep the old override in force.
+      const unset = [];
 
       if (isProject) {
         // Only save fields where "use global" is unchecked
@@ -479,6 +492,8 @@
               addDirs: () => settingsViewerBody.querySelector('#sv-add-dirs').value.trim(),
             };
             if (fieldMap[field]) settings[field] = fieldMap[field]();
+          } else {
+            unset.push(cb.dataset.field);
           }
         });
         // permissionMode and dangerouslySkipPermissions are one choice in the
@@ -488,6 +503,8 @@
           const pm = settingsViewerBody.querySelector('#sv-perm-mode').value;
           settings.dangerouslySkipPermissions = pm === DANGEROUS_SKIP;
           settings.permissionMode = pm === DANGEROUS_SKIP ? null : (pm || null);
+        } else if (pmCb) {
+          unset.push('dangerouslySkipPermissions');
         }
       } else {
         const pm = settingsViewerBody.querySelector('#sv-perm-mode').value;
@@ -530,7 +547,7 @@
       // second window wrote in between, which is how a tightened setting could
       // silently revert to its default.
       if (typeof window.api.mergeSetting === 'function') {
-        await window.api.mergeSetting(settingsKey, settings);
+        await window.api.mergeSetting(settingsKey, settings, unset);
       } else {
         if (!isProject) {
           const existing = (await window.api.getSetting('global')) || {};

@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('api', {
   readPlan: (filename) => ipcRenderer.invoke('read-plan', filename),
   savePlan: (filePath, content) => ipcRenderer.invoke('save-plan', filePath, content),
   getStats: () => ipcRenderer.invoke('get-stats'),
-  refreshStats: () => ipcRenderer.invoke('refresh-stats'),
+  refreshStats: (options) => ipcRenderer.invoke('refresh-stats', options),
   getUsage: () => ipcRenderer.invoke('get-usage'),
   // Token analytics (Stats > Tokens). Each resolves to its result or to
   // { error }; with an OLD main process (no handler yet) the invoke rejects,
@@ -56,7 +56,8 @@ contextBridge.exposeInMainWorld('api', {
   deleteSetting: (key) => ipcRenderer.invoke('delete-setting', key),
   // Atomic merge — use this, not setSetting, for any partial update, or a
   // concurrent save from another window silently reverts your keys.
-  mergeSetting: (key, patch) => ipcRenderer.invoke('merge-setting', key, patch),
+  // `unset`: keys to remove in the same write.
+  mergeSetting: (key, patch, unset) => ipcRenderer.invoke('merge-setting', key, patch, unset),
   // Global stop
   getDriverStatus: () => ipcRenderer.invoke('driver-status'),
   haltDriver: (reason) => ipcRenderer.invoke('driver-halt', reason),

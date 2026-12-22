@@ -132,7 +132,19 @@ function launchLogLine({ kind, id, name, plan }, fs) {
   return line;
 }
 
-function planLaunch({ platform, fs, gitBash, binary, args, flags = [], preLaunchCmd = '', profile, env, target = 'pty', shellCommand }) {
+/**
+ * The harness ends its arguments with '--', prompt when the prompt starts with
+ * '-'. A flag added after that '--' would be read as text, so the flags go in
+ * front of it; every other argument list is left alone.
+ */
+function placeFlags(args, flags) {
+  const at = args.length - 2;
+  if (!flags.length || at < 0 || args[at] !== '--') return { args, flags };
+  return { args: [...args.slice(0, at), ...flags, ...args.slice(at)], flags: [] };
+}
+
+function planLaunch({ platform, fs, gitBash, binary, args: givenArgs, flags: givenFlags = [], preLaunchCmd = '', profile, env, target = 'pty', shellCommand }) {
+  const { args, flags } = placeFlags(givenArgs, givenFlags);
   const flagText = flags.map((f) => ' ' + f).join('');
   const todayCommand = (shellPath) => shellCommand
     || (preLaunchCmd ? preLaunchCmd + ' ' : '') + binary + ' ' + quoteArgvForShell(shellPath, args) + flagText;

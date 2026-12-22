@@ -203,7 +203,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
   // tag is require('crypto').randomUUID(). A module goes through `modules`,
   // never as a `require` among the globals (that would replace the helper's
   // own require in every block of the boot, the guard block among them).
-  modules = { crypto: require('crypto'), ...modules };
+  modules = { crypto: require('crypto'), './launch-gate': null, ...modules };
   // From the crash guard on, two blocks of main.js are loaded in every boot,
   // before the named ones. 'resolve' (unless the test names it): stop-session
   // asks resolveLiveSession. 'guard': main.js's own lines make the REAL
@@ -2979,6 +2979,57 @@ test('main-pty-wiring: a terminal started again under the id of one that ended g
   });
 });
 
+test('main-pty-wiring: two windows opening the same stopped session at once start one process, and the second attaches', async (t) => {
+  /** spawnFakes with an MCP server that starts when the test says so. */
+  const slowMcp = () => {
+    const env = spawnFakes();
+    const waiting = [];
+    env.globals.startMcpServer = (id) => { env.mcpStarted.push(id); return new Promise((resolve) => waiting.push(() => resolve({ port: 4001 }))); };
+    return { env, ready: () => waiting.shift()() };
+  };
+
+  await t.test('the second window waits for the first, then owns the one terminal; the first is told to let go after it was answered', async () => {
+    const { env, ready } = slowMcp();
+    const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+    const a = h.window();
+    const b = h.window();
+    const order = [];
+    const send = a.webContents.send;
+    a.webContents.send = (channel, ...args) => { if (channel === 'release-session') order.push('release'); send(channel, ...args); };
+    const first = h.invoke('open-terminal', a, 's1', PROJECT, false, undefined).then((r) => { order.push('answer'); return r; });
+    const second = h.invoke('open-terminal', b, 's1', PROJECT, false, undefined);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(env.mcpStarted, ['s1'], 'one launch is on its way');
+    ready();
+    const [one, two] = await Promise.all([first, second]);
+    assert.equal(one.ok, true);
+    assert.equal(one.reattached, false);
+    assert.equal(two.ok, true);
+    assert.equal(two.reattached, true);
+    assert.equal(env.spawned.length, 1, 'one process');
+    assert.equal(h.registry.isOwner('s1', b.id), true);
+    assert.deepEqual(order, ['answer', 'release']);
+  });
+
+  await t.test('when the first launch fails the second makes its own try', async () => {
+    const { env, ready } = slowMcp();
+    const spawn = env.globals.pty.spawn;
+    let tries = 0;
+    env.globals.pty = { spawn: (...args) => { tries++; if (tries === 1) throw new Error('no pty'); return spawn(...args); } };
+    const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+    const first = h.invoke('open-terminal', h.window(), 's1', PROJECT, false, undefined);
+    const second = h.invoke('open-terminal', h.window(), 's1', PROJECT, false, undefined);
+    ready();
+    assert.equal((await first).ok, false);
+    while (env.mcpStarted.length < 2) await new Promise((resolve) => setImmediate(resolve));
+    ready();
+    const two = await second;
+    assert.equal(two.ok, true);
+    assert.equal(two.reattached, false);
+    assert.equal(env.spawned.length, 1);
+  });
+});
+
 // --- /clear re-key: typing and resize follow a re-key for 5 seconds ---
 
 const NOW_MS = 1800000000000;
@@ -3250,4 +3301,53 @@ test('main-pty-wiring: the open-terminal handler asks launch-plan.js for the com
   assert.equal(count('planTerminal('), 1);
   assert.equal(count('shellArgs('), 0);
   assert.equal(count('quoteArgvForShell('), 0);
+});
+
+test('open-terminal: starting an archived session takes it out of the archive, once it has started', async (t) => {
+  /** A world in which `archived` ids are archived; `marks` is what was saved, `told` counts the list refreshes. */
+  function world({ archived = [], setArchived } = {}) {
+    const env = spawnFakes();
+    const marks = [];
+    const told = { count: 0 };
+    const h = boot({ blocks: ['resolve', 'open'], globals: {
+      ...env.globals,
+      getMeta: (id) => ({ archived: archived.includes(id) ? 1 : 0 }),
+      setArchived: setArchived || ((id, value) => { marks.push([id, value]); }),
+      notifyRendererProjectsChanged: () => { told.count++; },
+    } });
+    return { env, h, marks, told, win: h.window() };
+  }
+
+  await t.test('resumed: the mark is off and the lists are refreshed', async () => {
+    const w = world({ archived: ['s1'] });
+    await start(w.h, w.env, w.win, 's1', { isNew: false });
+    assert.deepEqual(w.marks, [['s1', 0]]);
+    assert.equal(w.told.count, 1);
+  });
+
+  await t.test('a session that was not archived: nothing is written', async () => {
+    const w = world();
+    await start(w.h, w.env, w.win, 's1', { isNew: false });
+    assert.deepEqual(w.marks, []);
+    assert.equal(w.told.count, 0);
+  });
+
+  await t.test('a start that failed leaves it archived', async () => {
+    const w = world({ archived: ['s1'] });
+    const answer = await w.h.invoke('open-terminal', w.win, 's1', 'C:\\gone', false, null);
+    assert.equal(answer.ok, false);
+    assert.deepEqual(w.marks, []);
+  });
+
+  await t.test('a fork leaves the session it came from archived', async () => {
+    const w = world({ archived: ['s1'] });
+    await start(w.h, w.env, w.win, 's2', { options: { forkFrom: 's1' } });
+    assert.deepEqual(w.marks, []);
+  });
+
+  await t.test('a database that refuses does not fail the start', async () => {
+    const w = world({ archived: ['s1'], setArchived: () => { throw new Error('locked'); } });
+    await start(w.h, w.env, w.win, 's1', { isNew: false });
+    assert.equal(w.h.log.lines.filter((line) => line.includes('[archive]')).length, 1);
+  });
 });

@@ -180,6 +180,14 @@ test('initialPrompt is the last positional argument for a fresh session only', (
   assert.ok(!forked.includes('x'), 'a fork carries its parent prompt');
 });
 
+test("a first prompt that starts with '-' comes after a '--', and no other prompt does", () => {
+  const argsFor = (initialPrompt) => claude.buildLaunchArgs({ sessionId: 'abc', isNew: true, options: { model: 'opus', initialPrompt } });
+  for (const prompt of ['- fix the tests\n- then the docs', '--help', '-']) {
+    assert.deepEqual(argsFor(prompt), ['--session-id', 'abc', '--model', 'opus', '--', prompt]);
+  }
+  assert.deepEqual(argsFor('fix it - now'), ['--session-id', 'abc', '--model', 'opus', 'fix it - now']);
+});
+
 // ------------------------------------------------------------------ worktree
 
 test('--worktree is dropped on resume, kept on a new session', () => {

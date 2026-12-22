@@ -403,7 +403,7 @@ const LAUNCH = cut(fs.readFileSync(APP, 'utf8'), 'async function launchNewSessio
  */
 function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
   let n = 0;
-  const calls = { order: [], renames: [], opens: [], warns: [], shown: [], namesAtRefresh: [], namesAtInject: [] };
+  const calls = { order: [], renames: [], opens: [], warns: [], shown: [], failed: [], namesAtRefresh: [], namesAtInject: [] };
   const api = {
     openTerminal: async (...args) => { calls.order.push('open'); calls.opens.push(args); return open; },
   };
@@ -421,6 +421,8 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     createTerminalEntry: () => ({ terminal: { write() {} }, closed: false }),
     showSession: (id) => { calls.shown.push(id); },
     pollActiveSessions() {},
+    askForTerminal: (...args) => api.openTerminal(...args),
+    sessionOpenFailed: (entry, error, how) => { calls.failed.push({ error, ...how }); },
     window: { api },
   };
   vm.createContext(ctx);
@@ -501,12 +503,18 @@ test('launchNewSession: a save that fails is a warning, never a failed launch', 
   }
 });
 
-test('launchNewSession: a terminal that cannot be opened answers null', async () => {
+const plainCopy = (value) => JSON.parse(JSON.stringify(value));
+
+test('launchNewSession: a terminal that cannot be opened answers null and hands the launch to the failure panel', async () => {
   const app = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
   assert.equal(await app.ctx.launchNewSession(TARGET, null, { name: 'Relaunch work 2' }), null);
   assert.deepEqual(app.calls.shown, []);
   const plain = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
   assert.equal(await plain.ctx.launchNewSession(TARGET), null);
+  assert.deepEqual(plain.calls.failed, [{ error: 'folder is gone', isNew: true, options: null, focus: true }]);
+  const scheduled = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
+  await scheduled.ctx.launchNewSession(TARGET, { scheduleId: 'n1', initialPrompt: 'go' }, { focus: false });
+  assert.deepEqual(plainCopy(scheduled.calls.failed), [{ error: 'folder is gone', isNew: true, options: { scheduleId: 'n1', initialPrompt: 'go' }, focus: false }]);
 });
 
 // --- A session whose id changes (public/app.js, the session-forked listener) ---

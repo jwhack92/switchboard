@@ -1,0 +1,258 @@
+'use strict';
+// A session whose terminal could not be opened: what the window shows and what
+// Retry asks for (public/open-failure.js, with openSession of public/app.js and
+// the status bar line of public/status-note.js). The archive's Undo line
+// (public/archive-undo.js) is tested here too: it uses the same page.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { cut, load, peek } = require('../test-support/source-cut');
+
+const OPEN_SESSION = cut('public/app.js', 'async function openSession(session, customOptions) {', '// Handle window resize');
+const MODULES = ['public/status-note.js', 'public/open-failure.js', 'public/archive-undo.js'];
+
+class El {
+  constructor(tag) { Object.assign(this, { tagName: tag, className: '', id: '', style: {}, attrs: {}, kids: [], heard: {}, text: '', disabled: false, parent: null }); }
+  get textContent() { return this.text + this.kids.map((k) => k.textContent).join(''); }
+  set textContent(value) { this.text = String(value); this.kids = []; }
+  set innerHTML(_value) { throw new Error('no markup from a message'); }
+  setAttribute(name, value) { this.attrs[name] = value; }
+  appendChild(kid) { kid.parent = this; this.kids.push(kid); return kid; }
+  replaceChildren(...kids) { this.kids = kids; }
+  insertAdjacentElement(_where, el) { this.after = el; }
+  remove() { if (this.parent) this.parent.kids.splice(this.parent.kids.indexOf(this), 1); this.parent = null; }
+  addEventListener(type, fn) { this.heard[type] = fn; }
+  focus() { El.focused = this; }
+  all(want, out = []) { for (const k of this.kids) { if (want(k)) out.push(k); k.all(want, out); } return out; }
+  querySelectorAll(tag) { return this.all((k) => k.tagName === tag); }
+  querySelector(cls) { return this.all((k) => k.className === cls.slice(1))[0] || null; }
+  button(label) { return this.querySelectorAll('button').find((b) => b.textContent === label); }
+  labels() { return this.querySelectorAll('button').map((b) => b.textContent); }
+}
+
+/** answers: what open-terminal says, call by call; a function may throw. The last one repeats. */
+function boot({ answers = [{ ok: true }], sessions = [], pending = [] } = {}) {
+  const info = new El('span');
+  const timers = [];
+  const calls = { resized: [], opens: [], shown: [], destroyed: [], archived: [], dialogs: [], messages: [], polls: 0, reloads: 0 };
+  const openSessions = new Map();
+  const page = { calls, info, timers, openSessions };
+  const globals = {
+    document: { createElement: (tag) => new El(tag), getElementById: () => info },
+    setTimeout: (fn, ms) => timers.push({ fn, ms }),
+    clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = () => {}; },
+    console: { error() {} },
+    window: { api: {
+      openTerminal: async (...args) => {
+        calls.opens.push(JSON.parse(JSON.stringify(args)));
+        const answer = answers.length > 1 ? answers.shift() : answers[0];
+        return typeof answer === 'function' ? answer() : answer;
+      },
+      resizeTerminal: (...args) => { calls.resized.push([...args, calls.shown.length]); },
+      archiveSession: async (id, value) => { calls.archived.push([id, value]); },
+    } },
+    openSessions,
+    sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),
+    pendingSessions: new Map(pending.map((id) => [id, {}])),
+    sessionBusyState: new Map(),
+    activePtyIds: new Set(),
+    activeSessionId: null,
+    gridViewActive: false,
+    cleanDisplayName: (name) => name,
+    createTerminalEntry: (session) => {
+      const entry = { session, closed: false, element: new El('div'), terminal: { cols: 97, rows: 41 } };
+      openSessions.set(session.sessionId, entry);
+      return entry;
+    },
+    destroySession: (id) => { calls.destroyed.push(id); openSessions.delete(id); },
+    resolveDefaultSessionOptions: async () => ({ permissionMode: 'plan' }),
+    showSession: (id) => { calls.shown.push(id); page.ctx.activeSessionId = id; },
+    showResumeSessionDialog: (session) => { calls.dialogs.push(session.sessionId); },
+    showJsonlViewer: (session) => { calls.messages.push(session.sessionId); },
+    launchTerminalSession: () => { throw new Error('not expected here'); },
+    setSessionMcpActive: () => {},
+    refreshSidebar: () => {},
+    loadProjects: () => { calls.reloads++; },
+    pollActiveSessions: () => { calls.polls++; },
+  };
+  const source = MODULES.map((file) => cut(file, '// ' + file.slice('public/'.length))).join('\n');
+  page.ctx = load(source + '\n' + OPEN_SESSION, { file: 'public/open-failure.js', globals });
+  page.panel = (id) => openSessions.get(id).element.kids.find((k) => k.className === 'open-failure') || null;
+  page.note = () => (info.after && info.after.style.display !== 'none' ? info.after : null);
+  page.press = async (el) => { el.heard.click(); await settle(); };
+  return page;
+}
+const settle = async () => { for (let i = 0; i < 10; i++) await null; };
+
+const S1 = { sessionId: 's1', projectPath: 'C:\\work\\alpha', name: 'Alpha' };
+const GONE = { ok: false, error: 'project directory no longer exists: C:\\work\\alpha' };
+
+test('open failure: a session that does not open is shown with the reason, Retry, settings and messages', async () => {
+  const page = boot({ answers: [GONE] });
+  await page.ctx.openSession(S1);
+  assert.deepEqual(page.calls.shown, ['s1']);
+  const panel = page.panel('s1');
+  assert.equal(panel.querySelector('.open-failure-reason').textContent, 'The folder C:\\work\\alpha no longer exists.');
+  assert.deepEqual(panel.labels(), ['Retry', 'Change settings…', 'View messages']);
+  assert.equal(El.focused, panel, 'the panel has the keyboard, not the dead terminal');
+  await page.press(panel.button('Change settings…'));
+  await page.press(panel.button('View messages'));
+  assert.deepEqual([page.calls.dialogs, page.calls.messages], [['s1'], ['s1']]);
+});
+
+test('open failure: a call that rejects is shown like one that is refused', async () => {
+  const page = boot({ answers: [() => { throw new Error("Error invoking remote method 'open-terminal': Error: no server"); }] });
+  await page.ctx.openSession(S1);
+  assert.equal(page.panel('s1').querySelector('.open-failure-reason').textContent, 'no server');
+});
+
+test('open failure: Retry opens the same session with the settings of that moment, and the panel goes', async () => {
+  const page = boot({ answers: [GONE, { ok: true }] });
+  await page.ctx.openSession(S1);
+  const entry = page.openSessions.get('s1');
+  await page.press(page.panel('s1').button('Retry'));
+  assert.deepEqual(page.calls.opens[1], ['s1', 'C:\\work\\alpha', false, { permissionMode: 'plan' }]);
+  assert.equal(page.panel('s1'), null);
+  assert.equal(page.openSessions.get('s1'), entry, 'the same terminal, which has been getting the output');
+  assert.equal(entry.closed, false);
+  assert.equal(entry.openFailure, null);
+  assert.deepEqual(page.calls.shown, ['s1', 's1']);
+  assert.equal(page.calls.polls, 1);
+});
+
+test('open failure: a terminal opened by Retry is told the size of the pane, which was fitted while there was none', async () => {
+  const page = boot({ answers: [GONE, GONE, { ok: true }] });
+  await page.ctx.openSession(S1);
+  await page.press(page.panel('s1').button('Retry'));
+  assert.deepEqual(page.calls.resized, [], 'nothing to size yet');
+  await page.press(page.panel('s1').button('Retry'));
+  assert.deepEqual(page.calls.resized, [['s1', 97, 41, page.calls.shown.length]], 'after it is shown, which may fit it');
+});
+
+test('open failure: a click on a session that has since been opened elsewhere attaches to it instead of showing the old reason', async () => {
+  const page = boot({ answers: [GONE, { ok: true }] });
+  await page.ctx.openSession(S1);
+  peek(page.ctx, 'activePtyIds').add('s1');
+  await page.ctx.openSession(S1);
+  assert.equal(page.calls.opens.length, 2);
+  assert.equal(page.panel('s1'), null);
+  assert.equal(page.openSessions.get('s1').closed, false);
+});
+
+test('open failure: a second Retry while one is under way asks nothing, and a failed one shows the new reason', async () => {
+  let answer;
+  const page = boot({ answers: [GONE, () => new Promise((resolve) => { answer = resolve; }), { ok: true }] });
+  await page.ctx.openSession(S1);
+  const retry = page.panel('s1').button('Retry');
+  await page.press(retry);
+  assert.equal(retry.disabled, true);
+  await page.press(retry);
+  assert.equal(page.calls.opens.length, 2);
+  answer({ ok: false, error: 'Error spawning PTY: access denied' });
+  await settle();
+  assert.equal(page.panel('s1').querySelector('.open-failure-reason').textContent, 'The terminal could not be started: access denied');
+  assert.equal(page.openSessions.get('s1').element.kids.length, 1, 'one panel, not two');
+  await page.press(page.panel('s1').button('Retry'));
+  assert.equal(page.panel('s1'), null);
+});
+
+test('open failure: a retry that ends after the user went to another session leaves the view there', async () => {
+  let answer;
+  const page = boot({ answers: [GONE, () => new Promise((resolve) => { answer = resolve; })] });
+  await page.ctx.openSession(S1);
+  await page.press(page.panel('s1').button('Retry'));
+  page.ctx.activeSessionId = 's2';
+  answer({ ok: true });
+  await settle();
+  assert.deepEqual(page.calls.shown, ['s1']);
+  assert.equal(page.panel('s1'), null);
+});
+
+test('open failure: a click on the row shows the panel again and asks nothing; Resume with config is a retry', async () => {
+  const page = boot({ answers: [GONE, { ok: true }] });
+  const entry = page.ctx.createTerminalEntry(S1);
+  page.ctx.sessionOpenFailed(entry, 'x', { isNew: true, options: { forkFrom: 'old', initialPrompt: 'go', model: 'a' } });
+  await page.ctx.openSession(S1);
+  assert.equal(page.calls.opens.length, 0);
+  assert.deepEqual(page.calls.destroyed, []);
+  page.ctx.window.api.openTerminal = async (...args) => { page.calls.opens.push(JSON.parse(JSON.stringify(args))); return { ok: true }; };
+  await page.ctx.openSession(S1, { model: 'b' });
+  assert.deepEqual(page.calls.opens, [['s1', S1.projectPath, true, { forkFrom: 'old', initialPrompt: 'go', model: 'b' }]], 'the fork and the prompt are still part of the launch');
+});
+
+test('open failure: a scheduled launch leaves the view alone and says it in the status bar until it is looked at', async () => {
+  const page = boot({ pending: ['s1'] });
+  const session = { ...S1, scheduleId: 'n1' };
+  const entry = page.ctx.createTerminalEntry(session);
+  page.ctx.sessionOpenFailed(entry, 'claude was not found on PATH', { isNew: true, options: { scheduleId: 'n1' }, focus: false });
+  assert.deepEqual(page.calls.shown, []);
+  assert.equal(peek(page.ctx, 'pendingSessions').get('s1').exited, true, 'the row no longer counts as starting');
+  assert.match(page.note().textContent, /^A scheduled session did not start: claude was not found on PATH/);
+  assert.equal(page.note().className, 'error');
+  assert.equal(page.timers.length, 0, 'it does not go away by itself');
+  await page.press(page.note().button('Show'));
+  assert.deepEqual(page.calls.shown, ['s1']);
+  assert.equal(page.note(), null);
+  assert.deepEqual(page.panel('s1').labels(), ['Retry', 'Change settings…'], 'there are no messages yet');
+});
+
+test('open failure: a plain terminal offers Retry only, and a session dismissed meanwhile shows nothing', () => {
+  const page = boot();
+  const entry = page.ctx.createTerminalEntry({ sessionId: 't1', projectPath: 'C:\\x', type: 'terminal' });
+  page.ctx.sessionOpenFailed(entry, 'x', { isNew: true, options: { type: 'terminal' } });
+  assert.deepEqual(page.panel('t1').labels(), ['Retry']);
+  const gone = page.ctx.createTerminalEntry(S1);
+  page.openSessions.delete('s1');
+  page.ctx.sessionOpenFailed(gone, 'x');
+  assert.equal(gone.element.kids.length, 0);
+  assert.deepEqual(page.calls.shown, ['t1']);
+});
+
+test('status note: a timed note gives way to the one before it, waits while the mouse is on it, and is replaced by its own key', async () => {
+  const page = boot();
+  page.ctx.showStatusNote({ key: 'a', text: 'stays' });
+  page.ctx.showStatusNote({ key: 'b', text: 'first', ms: 6000 });
+  page.ctx.showStatusNote({ key: 'b', text: 'second', ms: 6000 });
+  assert.equal(page.note().textContent, 'second');
+  page.info.after.heard.mouseenter();
+  page.timers.at(-1).fn();
+  assert.equal(page.note().textContent, 'second', 'not from under the mouse');
+  page.info.after.heard.mouseleave();
+  page.timers.at(-1).fn();
+  assert.equal(page.note().textContent, 'stays\u00d7');
+  await page.press(page.note().button('\u00d7'));
+  assert.equal(page.note(), null);
+});
+
+test('archive undo: the line says what was archived and stopped, and Undo takes it back and opens the one that was on screen', async () => {
+  const row = { ...S1, archived: 1 };
+  const other = { sessionId: 's2', projectPath: 'C:\\work\\beta', name: 'Beta', archived: 1 };
+  const page = boot({ sessions: [row, other] });
+  page.ctx.noteArchived([other]);
+  assert.match(page.note().textContent, /^Archived “Beta”Undo$/);
+  assert.equal(page.timers.at(-1).ms, 6000);
+  page.ctx.noteArchived([row, other], { stopped: [row], shown: row });
+  assert.match(page.note().textContent, /^Archived 2 sessions, 1 of them stoppedUndo$/);
+  await page.press(page.note().button('Undo'));
+  assert.deepEqual(page.calls.archived, [['s1', 0], ['s2', 0]]);
+  assert.deepEqual([row.archived, other.archived], [0, 0]);
+  assert.equal(page.calls.reloads, 1);
+  assert.deepEqual(page.calls.opens.map((args) => args[0]), ['s1'], 'only the one that was on screen');
+});
+
+test('archive undo: a stopped session with no transcript has lost its row and is not opened again; nothing archived is no line', async () => {
+  const page = boot();
+  page.ctx.noteArchived([]);
+  assert.equal(page.note(), null);
+  page.ctx.noteArchived([S1], { stopped: [S1], shown: S1 });
+  assert.match(page.note().textContent, /^Archived “Alpha” and stopped it/);
+  await page.press(page.note().button('Undo'));
+  assert.equal(page.calls.opens.length, 0);
+});
+
+test('archive undo: the question for one running session says that a turn under way ends', () => {
+  const page = boot();
+  assert.equal(page.ctx.archiveRunningQuestion(S1), 'Archive “Alpha”?\n\nIt is running and will be stopped first.');
+  page.ctx.sessionBusyState.set('s1', true);
+  assert.match(page.ctx.archiveRunningQuestion(S1), /working right now, and what it is doing ends unfinished\.$/);
+});

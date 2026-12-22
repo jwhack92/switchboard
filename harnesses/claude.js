@@ -423,8 +423,13 @@ function buildLaunchArgs({ sessionId, isNew, startFresh = isNew, options }) {
 
   // A first prompt, as the positional argument. Only for a brand-new session:
   // a resume continues where it was, and a fork carries its parent's prompt.
+  // One that starts with '-' ("- fix the tests") would be read as an option and
+  // the launch refused, so a '--' goes before it. launch-plan.js puts main's own
+  // flags ahead of that '--'.
   if (startFresh && !options?.forkFrom && options?.initialPrompt) {
-    args.push(String(options.initialPrompt));
+    const prompt = String(options.initialPrompt);
+    if (prompt.startsWith('-')) args.push('--');
+    args.push(prompt);
   }
 
   return args;

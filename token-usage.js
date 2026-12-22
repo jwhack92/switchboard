@@ -44,6 +44,7 @@ const KEPT_MARK = '.before-rebuild-';   // token-usage.db.before-rebuild-<epoch 
 const QUIET_MS = 3000;                  // flush after 3 s without a new event ...
 const MAX_WAIT_MS = 10000;              // ... or 10 s after the first pending event
 const CATCHUP_EVERY_MS = 10 * 60 * 1000;
+const SLOW_CATCHUP_LOG_MS = 30 * 1000;  // a routine catch-up walk is logged from this length on
 const CATCHUP_ON_OPEN_MS = 60 * 1000;   // Tokens tab opened: walk if the last one is older
 const DEFERRED_START_MS = 10000;        // zone recompute + startup walk, after init
 const PENDING_MAX = 10000;
@@ -263,7 +264,7 @@ let unansweredSinceMs = null; // when the oldest walk or scan was posted that no
 let respawnTimes = [];
 let walk = null;              // { mode, startedMs, level } while a walk is running
 let walkWanted = false;
-let walkDoneSinceOpen = false; // a walk has finished since init: later catch-up walks log at debug
+let walkDoneSinceOpen = false; // a walk has finished since init: later catch-up walks are logged only when slow
 let rescanRunning = false;
 let phase = 'idle';
 let progressDone = 0;
@@ -1460,7 +1461,7 @@ function requestWalk() {
   progressDone = 0;
   progressTotal = 0;
   if (mode === 'backfill' && !getMeta('backfill_started')) setMeta('backfill_started', iso(Date.now()));
-  logAt(walk.level, '[token-usage] ' + walkName(mode) + ' started');
+  if (walk.level === 'info') logAt('info', '[token-usage] ' + walkName(mode) + ' started');
   scheduleBroadcast();
   return true;
 }
@@ -1470,9 +1471,9 @@ function walkName(mode) { return mode === 'backfill' ? 'backfill' : 'catch-up'; 
 // Where a walk's two lines go. Every backfill, and every walk until one has
 // finished since the store was opened, is at info: those are the lines to look
 // for after a relaunch. The catch-up walks after that run every 10 minutes for
-// as long as the app is open (about 290 lines a day at info), so they say the
-// same at debug. "Until one has finished", not "the first one": a first walk
-// whose worker died leaves the next walk at info too.
+// as long as the app is open (about 290 lines a day), so only a slow one is
+// logged, one line at debug. "Until one has finished", not "the first one": a
+// first walk whose worker died leaves the next walk at info too.
 function walkLogLevel(mode) {
   return mode === 'backfill' || !walkDoneSinceOpen ? 'info' : 'debug';
 }
@@ -1499,8 +1500,11 @@ function onDone(msg) {
   setMeta('last_catchup', stamp);
   if (mode === 'backfill') setMeta('backfill_done', stamp);
   if (getMeta('indexes_built') !== '1') startIndexBuild();
-  logAt(walk ? walk.level : walkLogLevel(mode), '[token-usage] ' + walkName(mode) + ' done ' + fileCount() + ' files'
-    + (walk ? ' in ' + (Math.max(0, clock.now() - walk.startedMs) / 1000).toFixed(1) + ' s' : ''));
+  const level = walk ? walk.level : walkLogLevel(mode);
+  const tookMs = walk ? Math.max(0, clock.now() - walk.startedMs) : 0;
+  if (level === 'info' || tookMs >= SLOW_CATCHUP_LOG_MS) {
+    logAt(level, '[token-usage] ' + walkName(mode) + ' done ' + fileCount() + ' files' + (walk ? ' in ' + (tookMs / 1000).toFixed(1) + ' s' : ''));
+  }
   walkDoneSinceOpen = true;
   walk = null;
   phase = 'idle';

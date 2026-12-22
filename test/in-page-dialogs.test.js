@@ -275,6 +275,7 @@ const QUESTIONS = {
     "&& (await confirmDialog(…, { confirm: 'Type it anyway' })) === true;",      // Hand off, Update and Ultracode: the one box
   ],
   'projects-view.js': [
+    "&& !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",                // a running session, from its row on either tab
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
     "if (!await confirmDialog(…, { confirm: 'Detach' })) return;",                             // a folder out of its project
     "opts = { removeWorktree: await confirmDialog(…, { confirm: 'Remove checkout', cancel: 'Keep on disk', danger: true }) };",
@@ -290,6 +291,7 @@ const QUESTIONS = {
     // Red when running sessions are stopped first: archiveQuestion, tested below.
     "if (!await confirmDialog(…, { confirm: 'Archive', danger: question.danger })) return;",
     "if (!await confirmDialog(…, { confirm: 'Hide' })) return;",
+    "if (question.danger && !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",   // a group: asked only when something runs
     "if (!await confirmDialog(…, { confirm: 'Archive', danger: question.danger })) return;",
   ],
   // tokConfirm hands its label on, and answers yes for an explicit true only.
@@ -311,11 +313,13 @@ test('each question names its action on the confirm button, is red where the act
 
 test('the archive question says how many running sessions will be stopped, and is red only when there are any', () => {
   const code = cut('sidebar.js', 'function archiveQuestion(sessions, lead) {', 'function rebindSidebarEvents(projects) {');
-  const ask = (running, lead = 'Archive all 3 sessions in tools?') => {
-    const ctx = { activePtyIds: new Set(running) };
+  const ask = (running, lead = 'Archive all 3 sessions in tools?', busy = []) => {
+    const ctx = { activePtyIds: new Set(running), sessionBusyState: new Map(busy.map((id) => [id, true])) };
     vm.createContext(ctx);
     vm.runInContext(code, ctx, { filename: path.join(PUBLIC, 'sidebar.js') });
-    return plain(ctx.archiveQuestion([{ sessionId: 'a' }, { sessionId: 'b' }, { sessionId: 'c' }], lead));
+    const { asked, ...question } = plain(ctx.archiveQuestion([{ sessionId: 'a' }, { sessionId: 'b' }, { sessionId: 'c' }], lead));
+    assert.deepEqual(asked.map((session) => session.sessionId), ['a', 'b', 'c']);
+    return question;
   };
   assert.deepEqual(ask([]), { message: 'Archive all 3 sessions in tools?', danger: false });
   // A session of some other project is running: not one of these.
@@ -323,6 +327,9 @@ test('the archive question says how many running sessions will be stopped, and i
   assert.deepEqual(ask(['b', 'z']), { message: 'Archive all 3 sessions in tools?\n\n1 running session will be stopped first.', danger: true });
   assert.deepEqual(ask(['a', 'c'], 'Archive all 3 older sessions?'), { message: 'Archive all 3 older sessions?\n\n2 running sessions will be stopped first.', danger: true });
   assert.deepEqual(ask(['a', 'b', 'c']).danger, true);
+  // One in the middle of a turn is named: Undo cannot bring that turn back.
+  assert.equal(ask(['a', 'c'], 'Archive?', ['c', 'b']).message, 'Archive?\n\n2 running sessions will be stopped first. 1 of them is working right now, and what it is doing ends unfinished.');
+  assert.equal(ask(['a', 'c'], 'Archive?', ['a', 'c']).message, 'Archive?\n\n2 running sessions will be stopped first. 2 of them are working right now, and what they are doing ends unfinished.');
   // Both buttons ask through it, with their own first line.
   const sidebar = fs.readFileSync(path.join(PUBLIC, 'sidebar.js'), 'utf8');
   assert.equal(sidebar.split('const question = archiveQuestion(sessions, `Archive all ${sessions.length} ').length - 1, 2);
