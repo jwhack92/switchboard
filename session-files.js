@@ -209,6 +209,18 @@ function createSessionFiles({
     return dir ? ask({ type: 'attempt', id: sessionId, dir }) : Promise.resolve(null);
   }
 
+  /** What a session was at when a limit stopped it, as plain text: '' or null when that is not known. */
+  function lastDone(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'last-done', id: sessionId, dir }) : Promise.resolve(null);
+  }
+
+  /** Whether a session pushed since then (session-pushed-read.js). */
+  function pushed(sessionId, since) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'pushed', id: sessionId, dir, since }) : Promise.resolve(false);
+  }
+
   /**
    * The Changes view of a window, or null when it is closed.
    *   ids, outside  the sessions its answer came from, and those known to belong elsewhere
@@ -245,7 +257,7 @@ function createSessionFiles({
   }
 
   return {
-    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, limit, attempt, setRepoView,
+    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, limit, attempt, lastDone, pushed, setRepoView,
     runningChanged: update,
     shutdown() { closed = true; stop(); },
   };

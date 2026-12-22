@@ -25,10 +25,14 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '22 December 2026, 20:00', entries: [
+    { id: 'model', group: 'sessions', text: 'See the model and the effort of a session, and change them with a click, also while it works.', where: 'The button in the terminal header, and More in the menu of a session' },
+  ] },
   { title: '22 December 2026', entries: [
     { id: 'switcher', group: 'sessions', text: 'Go to any session, start one in any folder, or run an action such as Rename, by typing a part of its name.', where: 'Quick switcher, in the View menu', key: 'switcher', show: 'switcher' },
     { id: 'older', group: 'sessions', text: 'See what runs, needs you or is pinned, with all other sessions by folder behind one line.', where: 'Older, at the end of the list of sessions' },
     { id: 'tidy', group: 'sessions', text: 'Archive or delete many old sessions at a time, sorted by last use or size, with a filter for those of no use.', where: 'More in the View menu, Tidy up sessions', show: 'action:tidy' },
+    { id: 'cloud', group: 'sessions', text: 'Start a cloud session of Claude Code, and open, attach to or take over those you have.', where: 'New cloud session, beside the +. More in the View menu, Cloud sessions', show: 'action:cloud' },
     { id: 'start-field', group: 'sessions', text: 'Start a session by typing what it is to do, with the folder beside it.', where: 'New session with a first message, beside the +. Alt+Enter leaves the text unsent', key: 'start', show: 'action:start' },
     { id: 'message-all', group: 'sessions', text: 'Send one message to all running sessions, each when it can take it: not into an open question or a line half written.', where: 'Message all sessions, beside the +', key: 'message-all', show: 'action:message-all' },
     { id: 'one-row', group: 'sessions', text: 'See work that went on after /clear or a handoff as one row, with its earlier sessions to read.', where: 'The small number in the row, and All parts, under More in its menu' },
@@ -46,7 +50,7 @@ const HELP_NEWS = [
     { id: 'tasks', group: 'sessions', text: 'See how far a session is with its own list of tasks, and which one it works on.', where: 'The count in the terminal header, the card beside the row, and the cards of the grid' },
     { id: 'agents', group: 'sessions', text: 'See what each agent of a session does, also after its turn is over, which hang or failed, and what they answered.', where: 'Agents in the terminal header, and under More in the menu of a session', key: 'agents', show: 'action:agents' },
     { id: 'agents-behind', group: 'sessions', text: 'See when agents or shells go on after the turn of a session is over, and which.', where: 'The row of the session, and the card beside it' },
-    { id: 'processes', group: 'sessions', text: 'See how much memory and CPU each running session uses, and stop one there.', where: 'Processes in the status bar', show: 'action:processes' },
+    { id: 'processes', group: 'safety', text: 'See how much memory and CPU each running session uses, and stop one there.', where: 'Processes in the status bar', show: 'action:processes' },
 
     { id: 'file-links', group: 'files', text: 'Open a file named in a terminal, a message or a note with a click, next to the terminal and in tabs.', where: 'File names in a terminal, a message, a plan or a preview' },
     { id: 'complete-paths', group: 'files', text: 'Type @ to pick a file or folder by a few letters, and / at the start to pick a command or skill.', where: 'New session field, first message, saved prompts, Next messages; @ also in Message all sessions' },
@@ -81,6 +85,9 @@ const HELP_NEWS = [
     { id: 'taskbar', group: 'alerts', text: 'See on the taskbar button how many sessions need you.', where: 'Settings: Count on the taskbar button', show: 'setting:sv-taskbarCount' },
 
     { id: 'plan-use', group: 'alerts', text: 'See if your plan lasts and which sessions use it, and let those that met a limit go on after it.', where: 'Click the usage in the status bar', show: 'action:plan-use' },
+
+    { id: 'after-limit', group: 'alerts', text: 'Continue the sessions a usage limit stopped, all at once or by themselves when it is over.', where: 'The notice when the limit is over, the menu of a session, and Settings. By itself is off at first', show: 'setting:sv-go-on-after-limit' },
+    { id: 'pull-checks', group: 'alerts', text: 'See at a session if checks of its pull request failed, or if it was merged, and ask the session to repair it.', where: 'Settings: State of pull requests. It is off at first, and needs gh, the program of GitHub', show: 'setting:sv-pullChecks' },
 
     { id: 'everywhere', group: 'keyboard', text: 'Come from any program to the next session that needs you, with a key you choose or an icon beside the clock.', where: 'Settings: From other programs. Both are off at first', show: 'setting:sv-everywhereKey' },
     { id: 'next-waiting', group: 'keyboard', text: 'Go straight to the next session that needs you.', where: 'The count above the list of sessions', key: 'next-waiting' },

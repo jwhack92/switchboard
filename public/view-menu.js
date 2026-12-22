@@ -5,7 +5,7 @@
 // startScratchSession, startScratchTerminal (scratch-session.js), openMessageAll (message-all-view.js),
 // showNewSessionPopover, showAddProjectDialog (dialogs.js), toggleGridView
 // and WINDOW_SHORTCUTS (grid-view.js), openQuickSwitcher (quick-switcher.js), goInViewHistory (view-history.js),
-// StartBox (start-box.js), StartSets (start-sets.js), SchedulesPage (schedules-page.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), AppKeys (app-keys.js),
+// StartBox (start-box.js), StartSets (start-sets.js), CloudSessions (cloud-sessions.js), SchedulesPage (schedules-page.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), AppKeys (app-keys.js),
 // isListedAbove, listedFolderName (sidebar.js),
 // and app.js: the show* flags, sortedOrder, cachedAllProjects, refreshSidebar, loadProjects, scriptedRuns
 (function () {
@@ -79,6 +79,7 @@
         { label: 'Back', hint: keys.back, onClick: () => act.back() },
         { label: 'Forward', hint: keys.forward, onClick: () => act.forward() },
         { sep: true },
+        { label: 'Cloud sessions', onClick: () => act.cloud() },
         { label: 'Scheduled tasks', onClick: () => act.schedules() },
         { label: 'Tidy up sessions…', icon: TIDY_ICON, onClick: () => act.tidy() },
         { sep: true },
@@ -103,6 +104,7 @@
       { label: 'New session with a first message…', hint: keys.start, onClick: () => act.startField() },
       { label: 'New session in a folder…', onClick: () => act.pickFolder() },
       { label: 'Several attempts…', onClick: () => act.attempts() },
+      { label: 'New cloud session…', onClick: () => act.cloudSession() },
       { label: 'New terminal', onClick: () => act.terminal() },
       ...(sets ? [{ sep: true }, { label: 'Start sets', title: 'Sessions that start together', submenu: sets }] : []),
       { sep: true },
@@ -183,6 +185,7 @@
       away: WINDOW_SHORTCUTS.away,
       back: () => goInViewHistory(-1),
       forward: () => goInViewHistory(1),
+      cloud: () => window.CloudSessions.open(),
       schedules: () => window.SchedulesPage.open(),
       resort: () => {
         window.SidebarMotion?.letGo();    // the pointer is over the sidebar
@@ -222,6 +225,7 @@
       startField: () => window.StartBox.open(),
       pickFolder: () => showContextMenu(folderItems(foldersInOrder(), Date.now(), ({ project }) => showNewSessionPopover(project, newBtn)), { anchor: newBtn }),
       attempts: () => window.AttemptsStart.open(),
+      cloudSession: () => window.CloudSessions.startNew(),
       terminal: startScratchTerminal,
       addFolder: showAddProjectDialog,
       messageAll: openMessageAll,

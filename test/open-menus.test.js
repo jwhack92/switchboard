@@ -21,7 +21,7 @@ function boot() {
   const app = load(SOURCE, {
     file: 'public/dialogs.js',
     globals: {
-      ...page.globals, setTimeout: (cb) => cb(), ICONS: { claude: () => '' }, PICONS: { fork: () => '' },
+      ...page.globals, setTimeout: (cb) => cb(), ICONS: { claude: () => '', cloud: () => '' }, PICONS: { fork: () => '' },
       ignoreHeldKey() {}, restoreFocusAfterAppDialog: (previous) => previous.focus(),
       closeContextMenu: () => calls.push('context'), closeTaskPopover: () => calls.push('tasks'), closeMoveMenu: () => calls.push('move'),
       launchTerminalSession: () => calls.push('terminal'),

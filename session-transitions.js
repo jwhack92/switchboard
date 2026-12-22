@@ -231,7 +231,8 @@ function rekey(session, oldId, newId, kind, signals) {
     ['rekeyNext', rekeyNext],
     ['copyStartOptions', copyStartOptions],
     ['copyHandoffOff', copyHandoffOff],
-    ['linkParts', (from, to) => linkParts(from, to, kind)],
+    // One that was taken over from the cloud goes on from nothing that is here.
+    ...(kind === 'teleport' ? [] : [['linkParts', (from, to) => linkParts(from, to, kind)]]),
   ];
   for (const [name, followUp] of followUps) {
     try {
@@ -251,6 +252,18 @@ function rekey(session, oldId, newId, kind, signals) {
   broadcast('session-owner-changed', { sessionId: oldId, windowId: null });
   waitingRekeyed(session);
   return true;
+}
+
+/**
+ * A session taken over from the cloud has the id that teleport gave it, and its
+ * terminal was started under one of ours, which no conversation ever had: so the
+ * new one goes on from nothing (cloud-sessions.js).
+ */
+function followTeleport(session, oldId, newId) {
+  if (!activeSessions || activeSessions.get(oldId) !== session) return false;
+  let currentFiles = [];
+  try { currentFiles = fs.readdirSync(path.join(PROJECTS_DIR, session.projectFolder)).filter((f) => f.endsWith('.jsonl')); } catch {}
+  return rekey(session, oldId, newId, 'teleport', { currentFiles });
 }
 
 function clearNoteMemo() {
@@ -607,4 +620,4 @@ function resolveInputSession(sessionId, nowMs) {
 }
 
 
-module.exports = { init, detectSessionTransitions, followProgram, keyOf, forgetPriorId, resolveInputSession };
+module.exports = { init, detectSessionTransitions, followProgram, followTeleport, keyOf, forgetPriorId, resolveInputSession };

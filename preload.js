@@ -44,6 +44,10 @@ contextBridge.exposeInMainWorld('api', {
   reportPromptScreen: (id, state) => ipcRenderer.invoke('report-prompt-screen', id, state),
   // part: 'hints', 'top' or 'choices' (question-screen.js)
   reportUnknownQuestion: (id, part) => ipcRenderer.send('unknown-question', id, part),
+  // The model and the effort of a session (session-model.js). choice: { what: 'model' | 'effort', value }
+  sessionModelUse: (id) => ipcRenderer.invoke('session-model-use', id),
+  sessionModelNames: () => ipcRenderer.invoke('session-model-names'),
+  sessionModelChoose: (choice, ids) => ipcRenderer.invoke('session-model-choose', choice, ids),
   // Remote Control of a session (remote-link.js). remote: { address, cols } or null
   reportRemoteLink: (id, remote) => ipcRenderer.invoke('report-remote-link', id, remote),
   openRemoteLink: (id) => ipcRenderer.invoke('open-remote-link', id),
@@ -72,7 +76,7 @@ contextBridge.exposeInMainWorld('api', {
   // mark: the last piece of output on the screen that was read (terminal-data)
   messageAllOffer: (sessionId, screen, mark) => ipcRenderer.invoke('message-all-offer', sessionId, screen, mark),
   messageAllEnter: (copyId, mark) => ipcRenderer.invoke('message-all-enter', copyId, mark),
-  messageAllDone: (copyId, outcome) => ipcRenderer.invoke('message-all-done', copyId, outcome),
+  messageAllDone: (copyId, outcome, said) => ipcRenderer.invoke('message-all-done', copyId, outcome, said),
   messageAllWait: (ms) => ipcRenderer.invoke('message-all-wait', ms),
   // look: read the sessions of this window now
   onMessageAllChanged: (callback) => {
@@ -99,6 +103,13 @@ contextBridge.exposeInMainWorld('api', {
   // An archived one: { bytes, usedMs }, then with that usedMs to the recycle bin: { ok, left }. Or { error }.
   lookAtSessionToDelete: (id) => ipcRenderer.invoke('session-delete-look', id),
   deleteSession: (id, usedMs) => ipcRenderer.invoke('session-delete', id, usedMs),
+  // Cloud sessions of Claude Code (cloud-sessions.js)
+  cloudSessions: () => ipcRenderer.invoke('cloud-sessions'),
+  addCloudSession: (link, name, folder) => ipcRenderer.invoke('cloud-session-add', link, name, folder),
+  removeCloudSession: (id) => ipcRenderer.invoke('cloud-session-remove', id),
+  putBackCloudSession: (id) => ipcRenderer.invoke('cloud-session-put-back', id),
+  openCloudSession: (id) => ipcRenderer.invoke('cloud-session-open', id),
+  onCloudSessionsChanged: (callback) => ipcRenderer.on('cloud-sessions-changed', () => callback()),
   // "Tidy up sessions" (tidy-sessions.js), while its page is open.
   openTidySessions: () => ipcRenderer.invoke('tidy-sessions-open'),
   measureSessions: (ids) => ipcRenderer.invoke('tidy-sessions-measure', ids),
@@ -183,6 +194,14 @@ contextBridge.exposeInMainWorld('api', {
   // Outside the app: a session needs an answer or has finished (session-outside.js)
   sessionAlert: (alert) => ipcRenderer.send('session-alert', alert),
   sessionAlertSeen: (sessionId) => ipcRenderer.send('session-alert-seen', sessionId),
+  // How the pull requests of the sessions stand (pull-checks.js): which sessions this window shows, one that was
+  // opened from here, whether gh is there; onPullChecksNews: checks failed, or it was merged.
+  pullChecks: () => ipcRenderer.invoke('pull-checks'),
+  pullChecksGh: () => ipcRenderer.invoke('pull-checks-gh'),
+  pullChecksWatch: (sessionIds) => ipcRenderer.send('pull-checks-watch', sessionIds),
+  pullChecksOpened: (url) => ipcRenderer.send('pull-checks-opened', url),
+  onPullChecks: (callback) => ipcRenderer.on('pull-checks', (_event, news) => callback(news)),
+  onPullChecksNews: (callback) => ipcRenderer.on('pull-checks-news', (_event, sessionId, kind, text) => callback(sessionId, kind, text)),
   onUnshownSessionAsks: (callback) => {
     ipcRenderer.on('unshown-session-asks', (_event, sessionId, text) => callback(sessionId, text));
   },
@@ -379,6 +398,12 @@ contextBridge.exposeInMainWorld('api', {
   onPlanGoOn: (callback) => ipcRenderer.on('plan-go-on', (_event, request, sessionId, text, untilMs) => callback(request, sessionId, text, untilMs)),
   onPlanUseChanged: (callback) => ipcRenderer.on('plan-use-changed', () => callback()),
   onPlanUseEarly: (callback) => ipcRenderer.on('plan-use-early', (_event, early) => callback(early)),
+  // The notice when a limit is over (public/after-limit.js): { kind, count, ... } or null, the same in every window.
+  afterLimit: () => ipcRenderer.invoke('after-limit'),
+  afterLimitList: () => ipcRenderer.invoke('after-limit-list'),
+  afterLimitContinue: (ids) => ipcRenderer.invoke('after-limit-continue', ids),
+  afterLimitDismiss: () => ipcRenderer.invoke('after-limit-dismiss'),
+  onAfterLimit: (callback) => ipcRenderer.on('after-limit', (_event, notice) => callback(notice)),
   onPlanUseNotSent: (callback) => ipcRenderer.on('plan-use-not-sent', (_event, title, why, more) => callback(title, why, more)),
   onAwayNoteOver: (callback) => ipcRenderer.on('away-note-over', () => callback()),
   onCliBusyState: (callback) => {

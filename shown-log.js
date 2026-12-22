@@ -13,7 +13,7 @@ const KINDS = new Set([
   // Questions: something waits for the answer.
   'question', 'question before something is stopped or lost', 'question before a quit',
   // Said, with nothing to decide.
-  'message', 'status line', 'status line, an error', 'notice in a file', 'notice of an update',
+  'message', 'status line', 'status line, an error', 'notice in a file', 'notice of an update', 'notice of a limit',
 ]);
 // The notices in the corner are named after the kind of their fault (main-faults.js).
 const FAULT_KIND = /^fault notice [a-z][a-z-]{0,29}$/;

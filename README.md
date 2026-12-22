@@ -41,10 +41,12 @@ More to read:
 - **Commands, skills and agents** — The same list has what can be typed into the session on screen: the commands of Claude Code, and the commands, skills and agents of you, of the project and of the plugins that are on, each with its description. Any word of it finds one; `/` shows only commands and skills, `@` only agents. `Enter` puts it at the prompt if nothing stands there and no question is open, and never sends it. The files are read each time the list opens. The commands of Claude Code itself come from its documentation of December 2026, so another version may not know each of them.
 - **Menu of the terminal** — A right click, or `Shift+F10`, offers what can be done now: copy, copy without the line breaks a program made at the edge, paste, find, search the selection in all sessions, open the link or file under the pointer, put the selection at the prompt of another session in this window, scroll to the end, and clear the scrollback. A program that uses the mouse gets the right click itself, and with `Shift` held nothing opens; the keys work there too.
 - **Suggested commands** — When Claude suggests a command such as `! gcloud auth login`, it is a link in the terminal. A click puts it at the prompt and does not send it: read it, then press `Enter`. `Ctrl+click` sends it too, if it stands on one row. **Put the suggested command at the prompt** in the quick switcher does the same with the keyboard. In the message history, code blocks of a shell language have a **Put at the prompt** button. A command with several lines or hidden characters is refused, and a note says why.
+- **Model and effort** — a button in the terminal header says which model and effort a session uses. A click changes them: choose a model by its short name, by the exact name of one you have used, or type another. It is also under **More** in the menu of a session (on a card of the grid, behind **…** or a right click), in the quick switcher (`Model: Opus`), and in **Message all sessions** for the ticked ones. Switchboard types `/model` or `/effort` for you, only at an empty prompt; while the session works the choice waits until its turn has ended, and the same menu takes it back. Then it says whether Claude Code took it. Claude Code keeps the choice as the default for new sessions too, except **Max**. The effort is shown only when it was chosen at the start of the session or with `/effort` since.
 - **Remote Control** — **Turn on Remote Control** under **More** in the menu of a session, or in the quick switcher, puts `/remote-control` at its prompt; `Enter` sends it. While Claude Code shows the session as connected, its row and the terminal header have a mark, and the menus offer **Open in the browser** and **Copy link**. The mark is read from the line under the input box, within some seconds and while the session does not work. In the fullscreen mode of Claude Code that line is not there, so no mark is shown.
 - **Message history** — **Message history** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns. A button on each message and code block copies it, **My messages** lists what you wrote, and **Export** saves the conversation or the selected part as a Markdown file. Mermaid diagrams are drawn, here and in the preview of Markdown files. **B** sets a bookmark on a message, with a note if you want one; **Bookmarks** lists them.
 - **Changed files** — A button in the terminal header, and in the right-click menu of a session, lists the files the session and its agents changed or read. When a turn changed files, the header says how many. [More about it](docs/reviewing-changes.md)
 - **Work of this session** — **Work** in the terminal header, and the menu of a session, open one page about what the session left behind: whether anything is only on this computer, its commits, files and branches in each repository, its pull requests, open tasks and agents, and what it said last. **Copy as text** gives the same as short Markdown. [More about it](docs/reviewing-changes.md#one-session-what-it-left-behind)
+- **State of pull requests** — Off at first: turn on **State of pull requests** in **Global settings**. The row of a session, its menu and the terminal header then say whether its pull requests on GitHub are open or merged, what their checks say, and how many comments are new. When checks failed, **Ask the session to repair it** puts a message at its prompt; you send it. It is asked through [gh](https://cli.github.com), the program of GitHub, with your own sign-in.
 - **Context handoff** — A meter in the terminal header shows how full the context of a session is. **Hand off** asks the session to write down what the next one has to know, and **Continue in new session** starts one that reads it. This needs a hook for Claude Code, `ctx-handoff`, which is not part of this repository. Its limits are in **Folder settings**.
 - **Runs elsewhere** — A session that runs in another terminal or editor has the mark **elsewhere**, and one in the background service of Claude Code the mark **background**. Switchboard asks before it opens such a session a second time.
 - **Labels** — **Labels…** under **More** in the menu of a session gives it a few short words. `label:word` in the search box finds them, and so does **Labels** under **More** in the View menu.
@@ -64,6 +66,18 @@ The Projects tab puts folders, sessions, a plan, files and Git of one project on
 What you choose for a session in the start dialog, such as the permission mode, the model or more folders, is used again when you start it from its row. **Started with** in its menu shows it, and **Resume with options…** changes it. Everything you did not choose follows the settings.
 
 **Delete for good…** in the menu of an archived session moves its conversation to the recycle bin. Your project files stay.
+
+## Cloud sessions
+
+**New cloud session…**, in the menu beside the **+** above the session list and behind the **+** of a folder, starts a [cloud session of Claude Code](https://code.claude.com/docs/en/claude-code-on-the-web) with your text, on the repository of that folder. If Claude Code cannot get the repository from GitHub, it uploads it from your computer, with changes to tracked files that are not committed.
+
+**Cloud sessions**, under **More** in the View menu or in the quick switcher, lists those the app knows: started or attached to here, added by a link, or reported in a session by a tool of Claude Code. Claude Code has no command that lists all of them with their state; a button opens claude.ai/code, where they are.
+
+- **Attach** shows one in a terminal here. Claude Code offers that only to some accounts, and says so in the terminal.
+- **Take it over here…** goes on with a copy of the conversation in a new session on your computer. The folder has to be a clone of the same repository, without uncommitted changes.
+- **Remove from this list** leaves the session itself alone.
+
+This needs Claude Code signed in with a claude.ai account.
 
 ## Tidy up sessions
 
@@ -141,6 +155,7 @@ This is off by default: turn on **IDE emulation** in **Global settings**. It app
 - **Plans** — View and edit the plan files in `~/.claude/plans`.
 - **Agent files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder.
 - **Plan usage** — Click the usage in the status bar: both limits of your plan, whether they last at your pace, and which sessions used the tokens. Sessions that stopped at a limit are listed there and can go on by themselves when it is over.
+- **After a usage limit** — When the limit is over, a notice says how many sessions it stopped, with **Continue all** and **Choose…**. One session gets “continue” first, and the others follow when it works. To let a session go on by itself, use **Go on after** in its menu, or turn on **Go on by itself after a usage limit** in Settings for all of them. A click on the mark in its row takes that back.
 - **Stats** — **Activity** shows a heatmap of your activity and your usage limits. **Tokens** counts tokens per folder and day, per model and per session. Click a session to see how its context grew.
 
 ## Processes
@@ -287,6 +302,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Enter` | same | Save the set, or its new name | Start sets |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send it too. In the list for a new session: show the options first | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit, Next messages |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Start it. `Enter` makes a new line | New cloud session |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send the message to the ticked sessions | Message all sessions |
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
 | `Up`, `Down` | same | Previous, next session. `Tab` goes to its buttons | Needs you, Since you were away |

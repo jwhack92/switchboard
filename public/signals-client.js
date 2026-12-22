@@ -92,6 +92,7 @@ function redrawIfStateChanged() {
   if (typeof gitCommit !== 'undefined') gitCommit.sessionsChanged();
   if (typeof updateGridCardDots === 'function') updateGridCardDots();
   if (typeof activeSessionId !== 'undefined') window.RemoteLink?.showInHeader(activeSessionId);
+  if (typeof activeSessionId !== 'undefined') window.ModelChoice?.showInHeader(activeSessionId);
   if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;
   const alarms = countedStates().filter(({ st }) => st.alarm).map(({ id, st }) => `${id},${st.state},${st.word}`).sort().join('|');
   const atOnce = alarms !== alarmsDrawnKey;

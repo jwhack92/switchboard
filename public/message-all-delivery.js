@@ -59,10 +59,10 @@ async function deliverMessageCopy(view) {
   const offer = await window.api.messageAllOffer(view.session.sessionId, read ? messageScreenState(read.screen) : 'unknown', read?.mark);
   if (!offer || offer.typed !== true) return;
 
-  const { copyId, text } = offer;
+  const { copyId, text, isCommand } = offer;
   const held = async () => {
     const now = await settledMessageScreen(view);
-    return now ? { box: window.PromptScreen.boxState(now.screen, text), mark: now.mark } : { box: 'unreadable' };
+    return now ? { box: window.PromptScreen.boxState(now.screen, text), mark: now.mark, screen: now.screen } : { box: 'unreadable' };
   };
   let startMs = Date.now();
   // On main's clock: a hidden window's own timers can run up to a minute late.
@@ -81,17 +81,22 @@ async function deliverMessageCopy(view) {
 
   startMs = Date.now();
   let last = 'ours';
+  let said = '';
   for (const ms of MESSAGE_AFTER_MS) {
     await at(ms);
-    last = (await held()).box;
-    if (last === 'empty') break;
+    const now = await held();
+    last = now.box;
+    if (last !== 'empty') continue;
+    // The answer to /model or /effort comes a moment after the box is empty.
+    if (isCommand) said = window.ModelWords.answerOn(now.screen.rows, text);
+    if (!isCommand || said) break;
   }
   // The screen was never read: main says after a while that it is not known.
   if (last === 'unreadable') return;
   // 'none': a question or another screen has the box's place. The text was sent before it
   // opened, or the Enter went into it. 'other': Enter can also have picked from a completion
   // menu and sent nothing.
-  await window.api.messageAllDone(copyId, last === 'empty' ? 'sent' : last === 'none' ? 'unclear' : 'stuck');
+  await window.api.messageAllDone(copyId, last === 'empty' ? 'sent' : last === 'none' ? 'unclear' : 'stuck', ...(said ? [said] : []));
 }
 
 /** Offers every session of this window that has a copy waiting. */
@@ -114,6 +119,7 @@ function applyMessageAll(list, look) {
   if (!Array.isArray(list)) return;
   messageAllList = list;
   if (typeof paintMessageAll === 'function') paintMessageAll();
+  window.ModelChoice?.listChanged();
   if (look === true) deliverMessages();
 }
 

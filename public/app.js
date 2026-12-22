@@ -90,6 +90,7 @@ function setActiveSession(id) {
   window.AgentsPage?.showButton(id);
   if (!id && typeof showElsewhereNote === 'function') showElsewhereNote(null); // for a session: updateTerminalHeader
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(id);
+  if (typeof ModelChoice !== 'undefined') ModelChoice.showInHeader(id);
   if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(id);
   if (typeof TaskList !== 'undefined') TaskList.showInHeader(id);
   if (typeof NextMessages !== 'undefined') NextMessages.showInHeader(id);
@@ -635,7 +636,8 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
   // error is readable. Cleanup is deferred to openSession, which destroys the
   // closed entry when the user re-clicks the session. The sidebar row stays
   // put too, so there's somewhere to relaunch from.
-  if (session?.type !== 'terminal' && !intentional) {
+  // So does the terminal of a cloud session, whatever its end: it says why it could not attach, or where the new session is.
+  if ((session?.type !== 'terminal' && !intentional) || (session?.cloud && entry && !userStopped)) {
     if (entry) {
       try {
         // The last output waits for the next frame, and what the banner is there
@@ -644,7 +646,7 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
         const reason = signal ? `signal ${signal}` : `code ${exitCode}`;
         // First the mouse, which a program that dies does not give back: without it
         // the error it left can't be selected. Also in ADOPT_EXIT_BANNER below.
-        entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
+        entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── ${session?.cloud ? 'this terminal has ended' : 'session exited'} (${reason}) ──\x1b[0m\r\n`;
         // What a shell answers when there is no such program: Claude Code itself, or one of the pre-launch command.
         if (exitCode === 127) entry.exitBanner += '\x1b[33mA program was not found. If it is claude: install Claude Code, then click the session again.\x1b[0m\r\n';
         entry.terminal.write(entry.exitBanner);
@@ -1523,6 +1525,7 @@ function updateTerminalHeader() {
   updatePtyTitle();
   if (typeof showElsewhereNote === 'function') showElsewhereNote(activeSessionId);
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(activeSessionId);
+  if (typeof ModelChoice !== 'undefined') ModelChoice.showInHeader(activeSessionId);
   if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId);
   if (typeof TaskList !== 'undefined') TaskList.showInHeader(activeSessionId);
   if (typeof NextMessages !== 'undefined') NextMessages.showInHeader(activeSessionId);
@@ -1985,6 +1988,8 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (openSessions.has(sessionId)) {
     const entry = openSessions.get(sessionId);
     if (entry.openFailure) return focus ? showOpenFailure(entry, customOptions) : retryOpen(entry, customOptions);
+    // To be read. Started again, it could make a second cloud session: that is done on the page of them.
+    if (entry.closed && session.cloud) { if (focus) showSession(sessionId); return; }
     if (entry.closed) {
       destroySession(sessionId);
       if (session.type === 'terminal') {

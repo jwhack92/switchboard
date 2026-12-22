@@ -8,6 +8,7 @@ const NOTIFY_FIELDS = [
   { key: 'questionSound', label: 'Sound when a session needs you', text: 'Play a short sound when a session asks you something and you are not looking at it. It is not played when the voice says it.' },
   { key: 'taskbarCount', label: 'Count on the taskbar button', text: 'Show on the app’s icon how many sessions need you.', on: true },
   { key: 'planNotice', label: 'Note when a limit will be met early', text: 'One line in the status bar when, at your pace, a limit of your plan is met more than 45 minutes before it begins anew.', on: true },
+  { key: 'pullChecks', label: 'State of pull requests', text: 'Show at a session whether its pull requests on GitHub are open or merged, what their checks say, and new comments. Asked through gh, the program of GitHub, with your own sign-in, every five minutes for the sessions on screen. The two notifications at the top tell of failed checks and of a merge.' },
 ];
 const NOTIFY_REFUSED = 'The system does not allow notifications from Switchboard: allow them in its notification settings.';
 const NOTIFY_ANSWERS = {
@@ -49,6 +50,7 @@ const notifySettings = {
 
   /** Main is asked once, when the settings open, and at each press of the button. */
   wire(root) {
+    globalThis.window?.PullChecks?.inSettings(root.querySelector('#sv-pullChecks-text'));
     const button = root.querySelector('#sv-notify-example');
     const answer = root.querySelector('#sv-notify-answer');
     if (!button || !answer) return;

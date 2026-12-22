@@ -25,9 +25,15 @@
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so.
-//           "limit" ends the turn at a limit of the plan that was over 50 seconds ago.
+//           "/model <name>" and "/effort <level>" are answered as Claude Code does, and written to
+//           the transcript; "busy" and "idle" say so in the status file.
+//           "limit" ends the turn at a limit of the plan that was over 50 seconds ago, "limit 3600" at one
+//           that is over in an hour; the next line after it is a turn that works.
 //           After "turns" each message is a turn: it works for a moment and writes it down;
 //           one with "limit" in it ends at a usage limit. "unbox" ends the box
+// Started with --cloud and a text it prints the address of a cloud session, as the
+// documentation has it, and ends. With the ID of one it stays attached to it, but to one
+// with "Refused" in it not. With --teleport it is a session under an id of its own.
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
@@ -68,12 +74,23 @@ if (args[0] === 'agents') {
 }
 const isStats = args.includes('/stats');
 // A fork has both, and is the second one.
-const startId = after('--session-id') || after('--resume') || after('attach');
+const startId = after('--session-id') || after('--resume') || after('attach') || (args[0] === '--teleport' ? randomUUID() : null);
 let sessionId = startId;
 // Written whole or not at all: the run may read it at any moment.
 const record = path.join(runDir, `${process.pid}.json`);
 fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));
 fs.renameSync(record + '.part', record);
+
+if (args[0] === '--cloud') {
+  const id = /^session_\w+$/.test(args[1]) ? args[1] : null;
+  if (!id) {
+    const made = `session_smoke${process.pid}`;
+    console.log(`Created cloud session: ${args[1].split('\n')[0]}\nView: https://claude.ai/code/${made}?from=cli&m=0\nResume with: claude --teleport ${made}`);
+    process.exit(0);
+  }
+  if (id.includes('Refused')) { console.log('Error: Attaching to an existing cloud session is not enabled for your account.'); process.exit(1); }
+  process.stdout.write('attached to the cloud session\r\n');
+}
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 const startedAt = Date.now() - Math.round(process.uptime() * 1000);
@@ -103,6 +120,7 @@ if (isStats) {
   require('./claude-live').live({ word, sessionId, remember, tellStatus });
 } else {
   process.stdout.write(`\x1b]0;\u2733 Stand-in\x07stand-in ready ${word}\r\n> `);
+  if (args[0] === '--teleport') { remember('from the cloud'); fs.mkdirSync(path.join(os.homedir(), '.claude', 'sessions'), { recursive: true }); tellStatus('idle'); }
   // A prompt it was started with is a turn, and the transcript begins with it.
   const prompt = args.length > 1 && !args.at(-1).startsWith('-') && !args.at(-2).startsWith('--') ? args.at(-1) : null;
   if (prompt) { process.stdout.write(`${prompt}\r\nheard: ${prompt}\r\n> `); remember(prompt); }
@@ -225,6 +243,7 @@ function drawBox(done) {
   let answer = [];
   let remote = '';
   let turns = false;
+  let stopped = false; // at a limit
   const draw = () => {
     const head = [...heard.slice(-6).map((text) => `heard: ${JSON.stringify(text)}`), ...answer];
     if (menu) {
@@ -258,11 +277,13 @@ function drawBox(done) {
           waits = draft === 'permit';
           if (waits) tellStatus('waiting', 'permission prompt');
         } else if (draft === 'suggest') answer = suggestion();
-        else if (draft === 'limit') meetLimit();
+        else if (/^limit( \d+)?$/.test(draft)) { meetLimit(Number(draft.split(' ')[1] || -50)); stopped = true; }
+        else if (/^\/(model|effort) /.test(draft)) answer = [`\u276f ${draft}`, `  \u23bf  ${changeModel(draft)}`];
+        else if (draft === 'busy' || draft === 'idle') tellStatus(draft);
         else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(); return; }
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
-        if (turns) takeTurn(draft);
+        if (turns || (stopped && !/^(?:limit|busy$|idle$|\/)/.test(draft))) { takeTurn(draft); stopped = false; }
         if (draft === 'turns') turns = true;
         draft = '';
         shell = false;
@@ -298,14 +319,26 @@ function remember(text, id = sessionId, atLimit = false) {
       { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }, atLimit && { isApiErrorMessage: true, error: 'rate_limit' }));
 }
 
+/** What Claude Code says to /model and /effort. /effort reports a progress and has no turn: the app once took that for work without an end. */
+function changeModel(line) {
+  const [command, name] = line.split(' ');
+  const said = command === '/effort' ? `Set effort level to ${name} (saved as your default for new sessions)`
+    : name === 'nowhere-1' ? `Model '${name}' not found` : `Set model to ${name[0].toUpperCase()}${name.slice(1)} 5.5 and saved as your default for new sessions`;
+  if (command === '/effort') process.stdout.write('\x1b]9;4;3;\x07\x1b]9;4;0;\x07');
+  const file = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()), `${sessionId}.jsonl`);
+  const entry = (content) => JSON.stringify({ type: 'user', sessionId, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: 'user', content } }) + '\n';
+  if (fs.existsSync(file)) fs.appendFileSync(file, entry(`<command-name>${command}</command-name>`) + entry(`<local-command-stdout>${said}</local-command-stdout>`));
+  return said;
+}
+
 /** The turn ends at a limit of the plan: the line of Claude Code about it, in the form that names the second. */
-function meetLimit() {
+function meetLimit(inSeconds) {
   tellStatus('busy');
   remember('limit');
   const file = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()), `${sessionId}.jsonl`);
   fs.appendFileSync(file, JSON.stringify({
     type: 'assistant', isApiErrorMessage: true, error: 'rate_limit', sessionId, cwd: process.cwd(), timestamp: new Date().toISOString(),
-    message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: `Claude AI usage limit reached|${Math.round(Date.now() / 1000) - 50}` }] },
+    message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: `Claude AI usage limit reached|${Math.round(Date.now() / 1000) + inSeconds}` }] },
   }) + '\n');
   setTimeout(() => tellStatus('idle'), 300);
 }

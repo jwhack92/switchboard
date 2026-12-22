@@ -7,7 +7,8 @@
 // window's copy in messageAllList. Loaded before app.js; the globals of other
 // scripts are looked up only when the box opens or something is drawn.
 //
-// Reads when called: messageAllList (message-all-delivery.js), sessionSignals
+// Reads when called: messageAllList (message-all-delivery.js), ModelChoice
+// (model-choice.js), sessionSignals
 // (signals-client.js), sessionMap, isMac (app.js), cleanDisplayName,
 // shortProjectPath (utils.js), holdDialogKeys (dialog-keys.js), CompletePaths, FieldFiles.
 
@@ -27,18 +28,25 @@ const MESSAGE_WAIT_TEXT = {
   hidden: 'no window shows it: open it to send',
   silent: 'its window does not answer',
   changing: 'its screen is changing',
+  turn: 'until its turn has ended',
+  other: 'something else is being typed into it',
 };
 const MESSAGE_DROP_TEXT = {
   ended: 'Not sent: the session ended',
+  left: 'Not sent: its terminal went on to another session',
   unsent: 'Typed but not sent: look at its input box',
   stuck: 'Typed, but Enter did not send it: look at its input box',
   lost: 'Typed, but not confirmed: look at the session',
+  asks: 'Claude Code asks about it: answer in the session',
 };
 
 /** What the list says about one copy. */
-function messageCopyText({ state, reason }) {
+function messageCopyText({ state, reason, took, said }) {
   if (state === 'waiting') return MESSAGE_WAIT_TEXT[reason] ? 'Waiting: ' + MESSAGE_WAIT_TEXT[reason] : 'Waiting';
   if (state === 'sending') return 'Typing it now';
+  if (state === 'sent' && took === true) return 'Changed';
+  if (state === 'sent' && took === false) return `Not changed: ${said}`;
+  if (state === 'sent' && took === null) return said ? `Claude Code says: ${said}` : 'Sent, but Claude Code did not confirm it: look at the session';
   if (state === 'sent') return 'Sent';
   if (state === 'canceled') return 'Canceled';
   return MESSAGE_DROP_TEXT[reason] || 'Not sent';
@@ -128,6 +136,9 @@ function openMessageAll() {
   });
   if (!ticks.length) make('div', 'message-all-none', recipients, 'No Claude session is running.');
 
+  const model = window.ModelChoice?.buildPicker((choice) => submitModel(choice));
+  if (model) box.append(model.el);
+
   const error = make('div', 'message-all-error', box);
   error.setAttribute('role', 'alert');
   const actions = make('div', 'message-all-actions', box);
@@ -153,6 +164,7 @@ function openMessageAll() {
     const n = chosen().length;
     send.textContent = n === 1 ? 'Send to 1 session' : `Send to ${n} sessions`;
     send.disabled = messageAllSending || n === 0 || !field.value.trim();
+    model?.update(messageAllSending ? 0 : n);
     error.textContent = '';
   }
 
@@ -171,6 +183,19 @@ function openMessageAll() {
     const words = replyText(reply, ids.length);
     if (messageAllBox) messageAllBox.settle(reply && reply.ok ? text : null, words);
     else messageAllError = words;
+  }
+
+  /** The model or the effort of the ticked sessions, each once its turn has ended. */
+  async function submitModel(choice) {
+    const ids = chosen();
+    if (messageAllSending || !ids.length) return;
+    messageAllSending = true;
+    update();
+    let reply;
+    try { reply = await window.api.sessionModelChoose(choice, ids); } catch { reply = null; }
+    messageAllSending = false;
+    if (messageAllBox) messageAllBox.settle(null, replyText(reply, ids.length));
+    else messageAllError = replyText(reply, ids.length);
   }
 
   /** What there is to say about main's answer to a message for `asked` sessions, or ''. */
@@ -211,7 +236,7 @@ function openMessageAll() {
       else cancelAll.remove();
       for (const [i, copy] of message.copies.entries()) {
         const { row, name, state, cancel } = rows[i];
-        row.className = 'message-all-copy is-' + copy.state;
+        row.className = 'message-all-copy is-' + (copy.state === 'sent' && copy.took === false ? 'dropped' : copy.state);
         name.textContent = messageSessionName(copy.sessionId).name;
         state.textContent = messageCopyText(copy);
         if (copy.state === 'waiting') cancel.setAttribute('aria-label', `Cancel the message to ${name.textContent}`);

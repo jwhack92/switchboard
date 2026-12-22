@@ -27,12 +27,12 @@ test('View menu: four checkboxes, how the list is put together, the grid and the
   assert.deepEqual(V.items({ ...OFF, today: true }, act([])).slice(0, 6).map((item) => item.checked), [false, false, true, false, undefined, undefined]);
   assert.deepEqual(labels(behind(items, 'Group and order')), ['Group by', 'Folder', 'State', 'Nothing', 'Order', 'Last used', 'Name', 'By hand', '-', 'One row for work that goes on in a new session']);
   const more = behind(items, 'More');
-  assert.deepEqual(labels(more), ['Back', 'Forward', '-', 'Scheduled tasks', 'Tidy up sessions…', '-', 'Sort the list now', 'Fold all groups', 'Unfold all groups']);
+  assert.deepEqual(labels(more), ['Back', 'Forward', '-', 'Cloud sessions', 'Scheduled tasks', 'Tidy up sessions…', '-', 'Sort the list now', 'Fold all groups', 'Unfold all groups']);
   assert.deepEqual(more.filter((item) => item.hint).map((item) => item.hint), ['Alt+Left', 'Alt+Right']);
   for (const item of all(items)) item.onClick?.();
   assert.deepEqual(calls, ['toggle running', 'toggle pinned', 'toggle today', 'toggle archived', 'choose group folder', 'choose group state', 'choose group none',
     'choose order used', 'choose order name', 'choose order hand', 'oneRow', 'overview', 'newWindow', 'switcher', 'needsYou', 'away',
-    'back', 'forward', 'schedules', 'tidy', 'resort', 'fold true', 'fold false']);
+    'back', 'forward', 'cloud', 'schedules', 'tidy', 'resort', 'fold true', 'fold false']);
   const disabled = (groups) => behind(V.items(OFF, {}, { groups }), 'More').slice(-2).map((item) => item.disabled);
   assert.deepEqual([disabled({ open: true, folded: false }), disabled({ open: true, folded: true })], [[false, true], [false, false]]);
 });
@@ -94,10 +94,10 @@ test('plus menu: a session with a first message, in a folder, a terminal; then a
   const sets = [{ label: 'Save as a set…' }];
   const items = V.plusItems(act(calls), { keys: { start: 'Ctrl+Shift+B', messageAll: 'Ctrl+Shift+Y' }, sets });
   assert.equal(items.find((item) => item.label === 'Start sets').submenu, sets);
-  assert.deepEqual(labels(items), ['New session with a first message…', 'New session in a folder…', 'Several attempts…', 'New terminal', '-', 'Start sets', '-', 'Add folder…', '-', 'Message all sessions…']);
+  assert.deepEqual(labels(items), ['New session with a first message…', 'New session in a folder…', 'Several attempts…', 'New cloud session…', 'New terminal', '-', 'Start sets', '-', 'Add folder…', '-', 'Message all sessions…']);
   assert.deepEqual([items[0].hint, items.at(-1).hint], ['Ctrl+Shift+B', 'Ctrl+Shift+Y']);
   for (const item of items) item.onClick?.();
-  assert.deepEqual(calls, ['startField', 'pickFolder', 'attempts', 'terminal', 'addFolder', 'messageAll']);
+  assert.deepEqual(calls, ['startField', 'pickFolder', 'attempts', 'cloudSession', 'terminal', 'addFolder', 'messageAll']);
 });
 
 test('the folder list: the open ones in their order, the recent ones newest first, the rest behind "Other folders"', () => {

@@ -27,12 +27,28 @@ test('session menu of a live Claude session: reading first, stopping and archivi
   assert.deepEqual(names(more(items)), ['Agents', 'Work of this session', '-', 'Labels…', 'Mute', 'Keep a copy', '-', 'Copy session ID']);
 });
 
+test('the model is changed only where a program runs that takes it', () => {
+  const has = (facts) => labels(more(M.sessionItems(s, { ...live, ...facts }, { ...act, model() {} }))).includes('Model and effort\u2026');
+  assert.deepEqual([has({}), has({ alive: false }), has({ isTerminal: true })], [true, false, false]);
+});
+
 test('no more than ten entries come before "More", whatever the session is', () => {
   const moves = { label: 'Move to project', items: [{ label: 'Tide' }] };
   for (const facts of [live, { ...live, alive: false, dismissible: true }, { ...live, aside: 'until 3:00 PM', canSetAside: true }, { ...live, alive: false, aside: 'set aside' }]) {
     const l = labels(M.sessionItems(s, facts, act, { moves, parts: [{ label: '1' }, { label: '2' }] }));
     assert.ok(l.indexOf('More') <= 10, l.join());
   }
+});
+
+test('one that stopped at a limit has an entry to go on, and what it was started with is behind "More" then', () => {
+  globalThis.StartOptions = { describe: () => ({ short: 'Opus', long: 'Model: Opus' }) };
+  try {
+    const items = M.sessionItems(s, { ...live, aside: '', canSetAside: true, afterLimit: { label: 'Go on after 3:00 PM' } }, act, { moves: { label: 'Move to project', items: [{ label: 'Tide' }] } });
+    const l = labels(items);
+    assert.ok(l.includes('Go on after 3:00 PM') && l.indexOf('More') <= 10, l.join());
+    assert.ok(!l.includes('Started with: Opus') && labels(more(items)).includes('Started with: Opus'));
+    assert.ok(labels(M.sessionItems(s, live, act)).includes('Started with: Opus'));
+  } finally { delete globalThis.StartOptions; }
 });
 
 test('an entry has the same place whether the session runs or not', () => {

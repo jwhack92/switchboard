@@ -22,12 +22,16 @@ const { gaps } = require('./gaps');
 const { smallGets: smallGets3 } = require('./small-gets-3');
 const { checkTidySessions } = require('./tidy-sessions');
 const { checkWorkPage } = require('./work-page');
+const { checkCloudSessions } = require('./cloud-sessions');
 const { checkRemoteLink } = require('./remote-link');
+const { checkModelChoice } = require('./model-choice');
+const { checkPullChecks } = require('./pull-checks');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
 const { checkFromAnywhere } = require('./from-anywhere');
 const { checkPlanUse } = require('./plan-use');
+const { checkAfterLimit } = require('./after-limit');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
 const { checkMessageAll } = require('./message-all');
@@ -569,6 +573,9 @@ async function runChecks(run, out, results) {
   for (const [name, body] of gaps({ run, SESSIONS, tab, open, sleep, page: () => page })) await check(name, () => body(picture));
   for (const [name, body] of smallGets3({ run, out, outsideDir, outside, SESSIONS, tab, open, page: () => page, git: (...args) => inHarbor(run, ...args) })) await check(name, () => body(picture));
 
+  await check('cloud sessions are started, attached to, opened, taken over and removed', () => checkCloudSessions({
+    page, run, out, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }));
+
   await check('many old sessions are archived, taken back and deleted at a time', () => checkTidySessions({ run, out, outside, outsideDir, page, picture }));
   await check('what is staged is committed with the hooks, and changes are taken back into the recycle bin', () => checkGitCommit({ page, run, out, tab, picture }));
   await check('the work of a session is on one page, follows it, is copied as text and leads to its diffs', () => checkWorkPage({ run, out, page, picture, open, tab, SESSIONS, git: (...args) => String(inHarbor(run, ...args)).trim() }));
@@ -711,6 +718,12 @@ async function runChecks(run, out, results) {
 
   await check('a session connected to Remote Control is marked, and its link is opened and copied', () => checkRemoteLink({
     page, run, session: SESSIONS.words, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }));
+
+  await check('the model and the effort of a session are changed with a click, when its turn has ended', () => checkModelChoice({
+    page, session: SESSIONS.words, sleep, picture }));
+
+  await check('a pull request whose check failed is marked, and the session is asked with a message that is not sent', () => checkPullChecks({
+    page, run, out, session: SESSIONS.words, waitFor, picture }));
 
   await check('the computer is kept awake while a session works, once that is wanted', () => checkKeepAwake({
     page, session: SESSIONS.special, waitFor, picture, last: () => outside().filter(({ what }) => what === 'awake' || what === 'asleep').at(-1)?.what }));
@@ -1062,6 +1075,10 @@ async function runChecks(run, out, results) {
 
   await check('a session that stopped at a limit goes on by itself, and one with text at its prompt does not', () => checkPlanUse({
     page, open, picture, goes: SESSIONS.spaced, typing: SESSIONS.dashed,
+  }));
+
+  await check('a notice in both windows says that the limit is over, and the sessions go on one after the other', () => checkAfterLimit({
+    page, second, open, picture, stopped: [SESSIONS.spaced, SESSIONS.dashed],
   }));
 
   await check('the tasks a session keeps for itself are counted in the header, the card and the grid, and their panel follows', async () => {
