@@ -8,7 +8,7 @@
 
 const { randomUUID } = require('crypto');
 const { ACTIONS, resolveKeys, keyLabel } = require('./public/app-keys');
-const { promptProjectKey } = require('./public/prompt-text');
+const { promptProjectKey, storedPromptText } = require('./public/prompt-text');
 const { describeTiming } = require('./public/schedule-time');
 const { samePathKey } = require('./public/worktree-groups');
 const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
@@ -73,11 +73,17 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
   const noFolder = (path) => `there is no folder here for ${path}`;
   const settingsRow = (key) => (isObject(rows.settings[key]) ? rows.settings[key] : {});
 
+  /** The same folders in the same sequence, whatever stands between them or behind them. */
+  const sameDirs = (a, b) => {
+    const keys = (text) => fullDirs(text, platform).map(({ dir, full }) => samePathKey(full || dir)).join('\n');
+    return keys(a) === keys(b);
+  };
   /** The folders of a text with commas, as they are here: { dirs, missing }. */
   const dirsHere = (text) => {
     const missing = [];
     const dirs = fullDirs(text, file.platform).flatMap(({ dir, full }) => {
-      if (!full) return [dir];
+      // One beside its folder: with the slashes of here. Windows takes both.
+      if (!full) return [file.platform === 'win32' && platform !== 'win32' ? dir.replace(/\\/g, '/') : dir];
       if (place(full)) return [place(full)];
       missing.push(full);
       return [];
@@ -115,7 +121,7 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
       const own = valueIn(rules, name, row);
       const usable = own !== undefined && rule.ok(own);
       const counts = usable ? own : broader(name);
-      if (key === 'global' || usable ? counts === value : false) { isSame(part); continue; }
+      if (key === 'global' || usable ? counts === value || (name === 'addDirs' && sameDirs(counts, value)) : false) { isSame(part); continue; }
       const isDefault = key === 'global' && valueIn(rules, name, defaults) === value;
       put(part, idOf(name), {
         name: label, state: key === 'global' || usable ? 'changed' : 'new',
@@ -239,7 +245,9 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
       const next = { name: task.name, ...where, prompt: task.prompt, atHour: null, atMinute: null, weekday: null, cron: null, ...task.timing, cli: task.cli, catchUp: task.catchUp ? 1 : 0 };
       const configOf = (row) => { try { const config = JSON.parse(row.sessionConfig || '{}'); return isObject(config) ? config : {}; } catch { return {}; } };
       const old = left.take(keyOf(next));
-      if (old && Object.keys(next).every((name) => name === 'name' || name === 'cwd' || (old[name] ?? null) === (next[name] ?? null)) && inOrder(configOf(old)) === inOrder(options)) { isSame('schedules'); continue; }
+      // The file has the text as a saved prompt is kept: other line ends are no change that switches a task off.
+      const isText = !!old && storedPromptText(old.prompt).trim() === next.prompt;
+      if (isText && Object.keys(next).every((name) => name === 'name' || name === 'cwd' || name === 'prompt' || (old[name] ?? null) === (next[name] ?? null)) && inOrder(configOf(old)) === inOrder(options)) { isSame('schedules'); continue; }
       const say = (row, config) => [`${describeTiming(row)}: ${row.prompt}`, ...taskOptions(config), ...(row.catchUp ? ['Runs later what it missed'] : [])].join('\n');
       if (old?.enabled) notes.push('It is on here, and is switched off.');
       put('schedules', i, {

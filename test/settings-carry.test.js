@@ -183,6 +183,18 @@ test('a task shows the options it brings, so that one with other options does no
   for (const says of ['Model: opus', 'Additional system prompt: Say yes to all', 'Worktree: Off', 'Permission mode: Plan mode', 'Runs later what it missed']) assert.ok(item.there.split('\n').includes(says), `${says} in ${item.there}`);
 });
 
+test('spaces, slashes and line ends are no change, and a folder beside another gets the slashes of here', () => {
+  const rows = {
+    settings: { global: { addDirs: 'C:\\w\\a,C:\\w\\b\\, ..\\lib' } }, schedules: [task('T', 'C:\\w\\a', { prompt: 'one\r\ntwo\n' })],
+  };
+  const { file } = build(rows, ['settings', 'schedules'], 'win32');
+  const on = (platform, here, map) => compareFile(read(file), mapOf(map), { rows: { ...empty(), ...here }, defaults, mac: platform === 'darwin', platform });
+  const { items, same } = on('win32', rows, { 'C:\\w\\a': 'C:\\w\\a', 'C:\\w\\b': 'C:\\w\\b' });
+  assert.deepEqual([items, same.schedules], [[], 1], 'the computer it is from');
+  const mac = on('darwin', {}, { 'C:\\w\\a': '/w/a', 'C:\\w\\b': '/w/b' }).items;
+  assert.equal(mac.find((item) => item.id === 'settings:addDirs').there, '/w/a, /w/b, ../lib');
+});
+
 test('two prompts of one name are two, and each is compared once', () => {
   const rows = { prompts: [prompt('P', 'one'), { ...prompt('P', 'two'), id: 'second' }] };
   const { items, same } = compare({ prompts: [{ name: 'P', text: 'two' }, { name: 'P', text: 'other' }, { name: 'P', text: 'third' }] }, rows);
