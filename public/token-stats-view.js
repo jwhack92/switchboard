@@ -344,12 +344,7 @@ let tokStartTimer = null;        // the wait before a starting store is asked ag
 
 // ── DOM helpers ─────────────────────────────────────────────────────────────
 
-function tokEl(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined && text !== null) node.textContent = String(text);
-  return node;
-}
+const tokEl = (...args) => makeEl(...args); // utils.js
 
 function tokSvg(tag, attrs, text) {
   const node = document.createElementNS(TOK_SVG_NS, tag);
@@ -444,7 +439,6 @@ function tokBuildSkeleton(body) {
   chips.setAttribute('aria-label', 'Date range');
   for (const [key, label] of [['7d', '7d'], ['30d', '30d'], ['90d', '90d'], ['all', 'All'], ['custom', 'Custom']]) {
     const chip = tokEl('button', 'token-chip', label);
-    chip.type = 'button';
     chip.addEventListener('click', () => tokPickRange(key));
     ui.chips[key] = chip;
     chips.appendChild(chip);
@@ -477,7 +471,6 @@ function tokBuildSkeleton(body) {
   measure.setAttribute('aria-label', 'Chart measure');
   for (const [key, label] of [['weighted', 'Weighted'], ['raw', 'Raw']]) {
     const chip = tokEl('button', 'token-chip', label);
-    chip.type = 'button';
     chip.addEventListener('click', () => {
       if (tokMeasure === key) return;
       tokMeasure = key;
@@ -497,13 +490,11 @@ function tokBuildSkeleton(body) {
   bar.appendChild(ui.status);
 
   ui.rebuild = tokEl('button', 'token-btn', 'Rebuild');
-  ui.rebuild.type = 'button';
   ui.rebuild.title = 'Set the token store aside and rescan every transcript';
   ui.rebuild.addEventListener('click', tokRebuild);
   bar.appendChild(ui.rebuild);
 
   ui.disable = tokEl('button', 'token-btn token-btn-quiet', 'Disable');
-  ui.disable.type = 'button';
   ui.disable.title = 'Stop counting tokens. What was counted is kept.';
   ui.disable.addEventListener('click', tokDisable);
   bar.appendChild(ui.disable);
@@ -718,7 +709,6 @@ function tokRenderOff(body, outcome, note) {
   notice.appendChild(tokEl('span', '', outcome.text));
   const action = outcome.action || (outcome.killSwitch ? 'enable' : 'retry');
   const btn = tokEl('button', 'token-btn', action === 'enable' ? 'Enable' : 'Try again');
-  btn.type = 'button';
   if (action === 'enable') btn.addEventListener('click', tokEnable);
   else btn.addEventListener('click', () => tokRetry(body, notice, btn, outcome));
   notice.appendChild(btn);
@@ -1200,7 +1190,6 @@ function tokRenderSessions(container, outcome) {
     if (col.sort) {
       const active = tokSort === col.sort;
       const btn = tokEl('button', 'token-sort' + (active ? ' active' : ''), col.label + (active ? ' ▾' : ''));
-      btn.type = 'button';
       btn.addEventListener('click', () => {
         if (tokSort === col.sort) return;
         tokSort = col.sort;
@@ -1260,7 +1249,6 @@ function tokRenderSessions(container, outcome) {
 
   if (rows.length < total && tokLimit < TOK_MAX_LIMIT) {
     const more = tokEl('button', 'token-btn token-more', 'Show more');
-    more.type = 'button';
     more.addEventListener('click', () => {
       tokLimit = Math.min(TOK_MAX_LIMIT, tokLimit + TOK_PAGE);
       more.disabled = true;
@@ -1498,7 +1486,7 @@ if (typeof window !== 'undefined' && window.api && typeof window.api.onTokenStat
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     TOK_NEEDS_RESTART, TOK_ALL_FROM,
-    formatTokens, tokNum, tokDayKey, tokParseDay, tokDayLabel, tokRangeFor, tokOutcome, tokOffAction, tokFileCount,
-    tokNearestIndex, tokStepPath, tokBucketDays, tokYTicks, tokXTicks, tokCounterValue, tokUsd, tokRatioSentence,
+    formatTokens, tokDayKey, tokParseDay, tokDayLabel, tokRangeFor, tokOutcome, tokOffAction, tokFileCount,
+    tokNearestIndex, tokStepPath, tokBucketDays, tokYTicks, tokUsd, tokRatioSentence,
   };
 }

@@ -7,7 +7,7 @@ const vm = require('vm');
 const git = require('../git');
 const { createGitGraphService } = require('../git-graph-service');
 const { gitIn, initRepo, commitAll } = require('../test-support/git-repo');
-const { gitIsPicture, gitPictureBytes, readGitPictures } = require('../public/git-pictures');
+const { gitIsPicture, readGitPictures } = require('../public/git-pictures');
 
 // A changed picture, before and after, as the Changes view and the History view get it.
 
@@ -92,10 +92,9 @@ test('in the history: between two commits, the first commit, against the disk, a
 
 // --- The page ---
 
-test('which files, and their sizes in words', () => {
+test('which files are pictures', () => {
   for (const name of ['a.png', 'b/C.JPEG', 'x.svg', 'x.ico']) assert.ok(gitIsPicture(name), name);
   for (const name of ['a.png.txt', 'png', 'a.pdf', 'a.pngx']) assert.ok(!gitIsPicture(name), name);
-  assert.deepEqual([12, 1536, 20480, 3 * 1048576].map(gitPictureBytes), ['12 bytes', '1.5 KB', '20 KB', '3.0 MB']);
 });
 
 test('the page asks for pictures only, and a failure is said', async () => {
@@ -112,7 +111,7 @@ test('side by side with names and sizes, one alone for a new or deleted one, and
     append(...kids) { this.children.push(...kids); }, addEventListener(name, fn) { this.listeners[name] = fn; },
     replaceWith(other) { this.replaced = other; },
   });
-  const context = vm.createContext({ document: { createElement: make } });
+  const context = vm.createContext({ document: { createElement: make }, FileBrowser: require('../public/file-browser') });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'git-pictures.js'), 'utf8'), context);
   const side = { mimeType: 'image/png', bytes: 2048, base64: 'AAAA' };
   const el = context.gitPicturesEl('<b>.png', { before: side, after: { error: '<i>no</i>' } });

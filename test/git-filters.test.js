@@ -84,6 +84,8 @@ test('one command for several repositories', () => {
   assert.deepEqual(plan([user('a'), long(false)]), [emptied, ['z']], 'an empty "process" would keep "clean" from running');
   assert.deepEqual(plan([{ user: true, key: 'filter.a=b.clean', value: 'x' }]), [[], []]);
   assert.throws(() => plan([{ user: false, key: 'filter.a=b.clean', value: 'x' }]), /cannot be switched off/);
+  assert.throws(() => plan([{ user: false, key: 'filter.\ufffdA.clean', value: 'x' }]), /cannot be switched off/);
+  assert.deepEqual(plan([{ user: true, key: 'filter.\ufffdA.clean', value: 'x' }]), [[], []]);
 });
 
 test('a filter that fails is a message, not a clean tree', needsGit, async () => {

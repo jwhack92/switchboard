@@ -20,33 +20,32 @@
     let saved = SessionConfig.normalizeOverrides(runtime, overrides);
     let values = SessionConfig.resolveOptions(runtime, defaults, saved);
     const fields = SessionConfig.fieldsFor(runtime).filter(f => !f.hidden);
-    const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const listId = field => `session-config-${uid}-${field.key}`;
     const keys = field => field.type === 'permission' ? [field.key, 'dangerouslySkipPermissions'] : [field.key];
     function permissionButtons(field) {
-      return field.choices.map(c => `<button type="button" class="permission-option${!values.dangerouslySkipPermissions && values[field.key] === c.value ? ' selected' : ''}" aria-pressed="${!values.dangerouslySkipPermissions && values[field.key] === c.value}" data-permission="${esc(c.value ?? '')}"><span class="perm-name">${esc(c.label)}</span><span class="perm-desc">${esc(c.desc)}</span></button>`).join('') +
+      return field.choices.map(c => `<button type="button" class="permission-option${!values.dangerouslySkipPermissions && values[field.key] === c.value ? ' selected' : ''}" aria-pressed="${!values.dangerouslySkipPermissions && values[field.key] === c.value}" data-permission="${escapeHtml(c.value ?? '')}"><span class="perm-name">${escapeHtml(c.label)}</span><span class="perm-desc">${escapeHtml(c.desc)}</span></button>`).join('') +
         `<button type="button" class="permission-option dangerous${values.dangerouslySkipPermissions ? ' selected' : ''}" aria-pressed="${!!values.dangerouslySkipPermissions}" data-permission="dangerous-skip"><span class="perm-name">Dangerous Skip</span><span class="perm-desc">Never asks for permission (--dangerously-skip-permissions)</span></button>`;
     }
     function control(field) {
       const value = values[field.key];
-      if (field.type === 'permission') return `<div class="permission-grid" role="group" aria-label="${esc(field.label)}">${permissionButtons(field)}</div>`;
-      if (field.type === 'boolean') return `<label class="settings-toggle"><input type="checkbox" data-config-input ${value ? 'checked' : ''} aria-label="${esc(field.label)}"><span class="settings-toggle-slider"></span></label>`;
-      if (field.type === 'select') return `<select class="settings-select" data-config-input aria-label="${esc(field.label)}">${field.choices.map(c => `<option value="${esc(c.value)}" ${c.value === value ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select>`;
-      if (field.type === 'textarea') return `<textarea class="settings-input" rows="3" data-config-input aria-label="${esc(field.label)}">${esc(value)}</textarea>`;
+      if (field.type === 'permission') return `<div class="permission-grid" role="group" aria-label="${escapeHtml(field.label)}">${permissionButtons(field)}</div>`;
+      if (field.type === 'boolean') return `<label class="settings-toggle"><input type="checkbox" data-config-input ${value ? 'checked' : ''} aria-label="${escapeHtml(field.label)}"><span class="settings-toggle-slider"></span></label>`;
+      if (field.type === 'select') return `<select class="settings-select" data-config-input aria-label="${escapeHtml(field.label)}">${field.choices.map(c => `<option value="${escapeHtml(c.value)}" ${c.value === value ? 'selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}</select>`;
+      if (field.type === 'textarea') return `<textarea class="settings-input" rows="3" data-config-input aria-label="${escapeHtml(field.label)}">${escapeHtml(value)}</textarea>`;
       // Suggestions offer known names without limiting the field to them.
       const suggest = field.suggestions;
-      return `<input type="text" class="settings-input" data-config-input aria-label="${esc(field.label)}" placeholder="${esc(field.placeholder || '')}" value="${esc(value)}"${suggest ? ` list="${listId(field)}"` : ''}>` +
-        (suggest ? `<datalist id="${listId(field)}">${suggest.map(name => `<option value="${esc(name)}"></option>`).join('')}</datalist>` : '');
+      return `<input type="text" class="settings-input" data-config-input aria-label="${escapeHtml(field.label)}" placeholder="${escapeHtml(field.placeholder || '')}" value="${escapeHtml(value)}"${suggest ? ` list="${listId(field)}"` : ''}>` +
+        (suggest ? `<datalist id="${listId(field)}">${suggest.map(name => `<option value="${escapeHtml(name)}"></option>`).join('')}</datalist>` : '');
     }
     const fieldRow = field => `<div class="settings-field${field.wide || field.type === 'permission' ? ' settings-field-wide' : ''}" data-config-field="${field.key}">
-      <div class="settings-field-info"><span class="settings-label">${esc(field.label)}</span>${field.description ? `<div class="settings-description">${esc(field.description)}</div>` : ''}${inherit ? '<div class="session-config-inheritance"></div>' : ''}</div>
+      <div class="settings-field-info"><span class="settings-label">${escapeHtml(field.label)}</span>${field.description ? `<div class="settings-description">${escapeHtml(field.description)}</div>` : ''}${inherit ? '<div class="session-config-inheritance"></div>' : ''}</div>
       <div class="settings-field-control">${control(field)}</div></div>`;
     // Optional settings without a value wait behind "More options". Revealing
     // them is one-way, so a field typed into can never be tucked away again.
     const behindMore = new Set(SessionConfig.fieldsBehindMore(runtime, values));
     const tucked = fields.filter(f => behindMore.has(f.key));
     container.innerHTML = fields.filter(f => !behindMore.has(f.key)).map(fieldRow).join('') + (tucked.length
-      ? `<button type="button" class="session-config-more-toggle"><span class="session-config-more-label">More options</span><span class="session-config-more-names">${esc(tucked.map(f => f.label).join(', '))}</span></button>` +
+      ? `<button type="button" class="session-config-more-toggle"><span class="session-config-more-label">More options</span><span class="session-config-more-names">${escapeHtml(tucked.map(f => f.label).join(', '))}</span></button>` +
         `<div class="session-config-more" hidden>${tucked.map(fieldRow).join('')}</div>`
       : '');
     const moreToggle = container.querySelector('.session-config-more-toggle');

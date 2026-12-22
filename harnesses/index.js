@@ -43,11 +43,6 @@ function allHarnesses() {
   return Object.values(HARNESSES);
 }
 
-/** Harnesses that can actually be used on this machine. */
-function availableHarnesses() {
-  return allHarnesses().filter(h => h.available());
-}
-
 
 /**
  * What an OSC 9;4 progress report means for a session's busy state.
@@ -81,5 +76,5 @@ function titleLogDue({ state, previous, codePoint, seen }) {
   return { due, remember };
 }
 
-module.exports = { HARNESSES, DEFAULT_HARNESS, getHarness, allHarnesses, availableHarnesses,
+module.exports = { HARNESSES, DEFAULT_HARNESS, getHarness, allHarnesses,
   progressBusyState, titleLogDue };

@@ -88,7 +88,7 @@ function renderProjectHistoryTab(project, body) {
 }
 
 function gitRepoName(repo) {
-  return pathBasename(repo.path) || repo.path;
+  return pathBasename(repo.path);
 }
 
 function gitRelativeTime(value) {

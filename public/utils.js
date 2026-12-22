@@ -76,6 +76,15 @@ function formatDate(date) {
   return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
 }
 
+/** A new element. The text is only ever text, and a button never sends a form. */
+function makeEl(tag, className, text) {
+  const el = document.createElement(tag);
+  if (tag === 'button') el.type = 'button';
+  if (className) el.className = className;
+  if (text || text === 0) el.textContent = text;
+  return el;
+}
+
 function escapeHtml(str) {
   const div = document.createElement('div');
   div.textContent = str;

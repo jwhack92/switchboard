@@ -101,3 +101,30 @@ test('the task menu answers the keyboard: Enter on a row, Escape to close', () =
   menu.showTaskPopover({ projectPath: 'p' }, anchor);
   assert.deepEqual([first, held], [1, 1], 'opened with a key it starts in the menu, and the held key starts no task');
 });
+
+test('an open task menu closes for a changed list, not for a second word of the same one', async () => {
+  const listeners = {};
+  let answer = { tasks: [{ label: 'lamp', command: 'light', run: { running: true } }], error: null };
+  let closed = 0;
+  let drawn = 0;
+  load(cut(FILE, '/** What an open task menu was drawn from.', '// #terminal-stop-btn already carries'), {
+    file: FILE,
+    globals: {
+      registerTaskListener: (name, fn) => { listeners[name] = fn; },
+      window: { api: { listProjectTasks: async () => answer } },
+      tasksByPath: new Map(), cachedProjects: [], cachedAllProjects: [],
+      closeTaskPopover: () => { closed++; }, refreshSidebar: () => { drawn++; },
+    },
+  });
+  await listeners.onProjectTasksChanged('p');
+  assert.equal(closed, 1, 'nothing is known of the list the menu shows');
+  answer = { ...answer, tasks: [{ label: 'lamp', command: 'light', run: { running: false } }] };
+  await listeners.onProjectTasksChanged('p');
+  assert.equal(closed, 1, 'only the run is another, and that has its own event');
+  answer = { ...answer, tasks: [{ label: 'lamp', command: 'put out', run: null }] };
+  await listeners.onProjectTasksChanged('p');
+  assert.equal(closed, 2);
+  answer = { tasks: [], error: 'cannot be read' };
+  await listeners.onProjectTasksChanged('p');
+  assert.deepEqual([closed, drawn], [3, 4]);
+});

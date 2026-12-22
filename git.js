@@ -501,6 +501,8 @@ async function submodulesOf(root) {
   if (truncated) throw new Error('Too many files to look for submodules');
   const links = stdout.split('\0').filter(entry => entry.startsWith('160000 '))
     .map(entry => path.join(root, entry.slice(entry.indexOf('\t') + 1)));
+  // Bytes that are not UTF-8 have become U+FFFD: the folder is there under another name.
+  if (links.some(folder => path.relative(root, folder).includes('\ufffd'))) throw new Error('The name of a submodule cannot be read');
   const there = await Promise.all(links.map(folder => fsp.lstat(path.join(folder, '.git')).then(() => true, () => false)));
   return links.filter((_, i) => there[i]);
 }
@@ -528,7 +530,8 @@ async function checkoutArgs(root) {
           const real = await fsp.realpath(folder);
           if (seen.has(real)) return;
           seen.add(real);
-          const [filters, below] = await Promise.all([readFilters(read, folder), submodulesOf(folder)]);
+          const [filters, below, elsewhere] = await Promise.all([readFilters(read, folder), submodulesOf(folder), ask(['rev-parse', '--show-cdup'], folder)]);
+          if (elsewhere) throw new Error('The files of this submodule are not in its folder'); // `below` is not all of them then
           planFilters([filters]); // throws when one cannot be switched off
           found.push({ folder, filters });
           next.push(...below);
@@ -610,15 +613,24 @@ async function topOf(dir) {
   return path.resolve(stdout.replace(/\r?\n$/, ''));
 }
 
+const gitDirOf = async (dir) => fsp.realpath(await ask(['rev-parse', '--absolute-git-dir'], dir));
+
 /**
  * topOf, and checkoutArgs for it. Both at once: a folder is mostly the top
  * itself, and only then is what was read for the folder the answer.
+ *
+ * A folder can also be a git folder itself, and name the folder above it as its
+ * files. A command run there has another config than one run at the top, so what
+ * is read for the top does not hold for it: such a folder is not looked at.
  */
 async function openCheckout(dir) {
   const early = checkoutArgs(dir);
   early.catch(() => {}); // it is awaited below, or not needed
   const root = await topOf(dir);
-  return { root, checkout: await (path.relative(root, dir) ? checkoutArgs(root) : early) };
+  if (!path.relative(root, dir)) return { root, checkout: await early };
+  const [checkout, own, top] = await Promise.all([checkoutArgs(root), gitDirOf(dir), gitDirOf(root).catch(() => null)]);
+  if (own !== top) throw new Error('This folder is the git folder of another repository than the one its files are in, so they are not read');
+  return { root, checkout };
 }
 
 /** Return a read-only unified diff for one currently changed file. */

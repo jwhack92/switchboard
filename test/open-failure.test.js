@@ -45,6 +45,7 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
   const globals = {
     document: { createElement: (tag) => new El(tag), getElementById: () => info, get activeElement() { return El.focused; }, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] },
     flushTerminalBuffer: () => {},
+    pathBasename: load(cut('public/projects-view.js', 'function pathBasename(', 'function isPathInside('), { file: 'public/projects-view.js' }).pathBasename,
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
     clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = () => {}; },
     console: { error() {} },

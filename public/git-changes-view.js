@@ -52,16 +52,10 @@ function mountGitChanges(project, repo, host) {
   gitChanges.view.mount(host);
 }
 
-function gitEl(tag, className, text) {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
+const gitEl = (...args) => makeEl(...args); // utils.js
 
 function gitButton(className, text, title) {
   const button = gitEl('button', className, text);
-  button.type = 'button';
   if (title) button.title = title;
   return button;
 }

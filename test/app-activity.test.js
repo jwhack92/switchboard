@@ -28,7 +28,7 @@ const NOTIFICATION = cut(APP, 'window.api.onTerminalNotification((sessionId, mes
 const RELEASE = cut(APP, 'window.api.onReleaseSession((sessionId) => {', 'window.api.onSessionOwnerChanged(');
 const OWNERS = cut(APP, 'let myWindowId = null;', '// Bridge functions for settings-panel.js');
 const OWNER_LISTENER = cut(APP, 'window.api.onSessionOwnerChanged(', 'window.api.onWindowsChanged(');
-const REKEY = cut(APP, 'function rekeySessionMaps(oldId, newId) {', 'window.api.onSessionDetected(');
+const REKEY = cut(APP, 'function rekeySessionMaps(oldId, newId) {', 'window.api.onSessionForked(');
 const BUSY_LISTENER = cut(APP, 'window.api.onCliBusyState((sessionId, busy) => {', '// --- Single entry point for all sidebar renders ---');
 const CLEAN_NAME = cut('public/utils.js', 'function cleanDisplayName(name) {', 'function formatDate(date) {');
 const PAGE = [OWNERS, ACTIVITY, CLEAN_NAME, SPOKEN_NAME, NOTIFICATION, BUSY_LISTENER, RELEASE, OWNER_LISTENER, REKEY].join('\n');

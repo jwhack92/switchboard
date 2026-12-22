@@ -279,4 +279,4 @@ function startViewHistory() {
   }, true);
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { createViewHistory, createSideButtons, viewHistoryStep, VIEW_HISTORY_MAX, VIEW_SETTLE_MS };
+if (typeof module !== 'undefined' && module.exports) module.exports = { createViewHistory, createSideButtons, viewHistoryStep, VIEW_HISTORY_MAX };

@@ -363,8 +363,6 @@
     setEnabled,
     isMuted,
     toggleMuted,
-    shouldSpeakFor,
-    stateFromMessage,
     announceAttention,
     announceFinished,
     dropAlert,

@@ -56,4 +56,4 @@ async function readRunEnd(file) {
   return { state: 'none', reply: '' };
 }
 
-module.exports = { readRunEnd, firstLineOf, REPLY_MAX };
+module.exports = { readRunEnd };

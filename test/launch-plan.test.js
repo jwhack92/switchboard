@@ -396,28 +396,20 @@ test('launch-plan: planLaunch on win32 starts a claude found as .exe or .com dir
   assert.equal(win({ args: ['say "two words"', 'C:\\dir\\'] }).args, windowsCommandLine(['say "two words"', 'C:\\dir\\', '--ide']));
 });
 
-test('launch-plan: planLaunch on win32 sends a claude found only as .cmd to a Git Bash login, else through the profile as today', () => {
+test('launch-plan: planLaunch on win32 sends a claude found only as .cmd to a Git Bash login, else to cmd by its path, from PowerShell too', () => {
   assert.deepEqual(win({ fs: CMD_FS }), {
     how: 'shell', reason: 'cmd-shim', file: GIT_BASH, args: ['-l', '-i', '-c', BASH_TEXT], shell: GIT_BASH, error: null,
   });
-  assert.deepEqual(win({ fs: CMD_FS, gitBash: null }), {
-    how: 'shell', reason: 'cmd-shim', file: PWSH7,
-    args: windowsCommandLine(shellProfiles.shellArgs(PWSH7, BASH_TEXT, [], 'win32')),
-    shell: PWSH7, error: null,
-  });
-  const child = win({ fs: CMD_FS, gitBash: null, profile: P_PWSH, target: 'child' });
-  assert.ok(Array.isArray(child.args));
-  assert.deepEqual(child.args, shellProfiles.shellArgs(PWSH7, BASH_TEXT, [], 'win32'));
-  assert.equal(child.args[child.args.length - 1], BASH_TEXT, 'the -Command text is one element');
-  assert.equal(child.args[child.args.length - 2], '-Command');
-  assert.deepEqual(win({ fs: CMD_FS, gitBash: null, profile: P_CMD }), {
-    how: 'shell', reason: 'cmd-shim', file: CMD,
-    args: '/s /c "claude ^"--session-id^" ^"id-1^" --ide"', shell: CMD, error: null,
-  });
-  assert.deepEqual(win({ fs: CMD_FS, gitBash: null, profile: P_CMD, target: 'child' }), {
-    how: 'shell', reason: 'cmd-shim', file: CMD,
-    args: ['/s /c "claude ^"--session-id^" ^"id-1^" --ide"'], shell: CMD, error: null, verbatim: true,
-  });
+  const line = '/s /c "C:\\bin\\claude.cmd ^"--session-id^" ^"id-1^" --ide"';
+  for (const profile of [AUTO_PWSH, P_PWSH, P_PS51, P_CMD]) {
+    const env = { ...WIN_ENV, ComSpec: CMD };
+    assert.deepEqual(win({ fs: CMD_FS, gitBash: null, profile, env }), {
+      how: 'shell', reason: 'cmd-shim', file: CMD, args: line, shell: CMD, error: null,
+    }, profile.id);
+    assert.deepEqual(win({ fs: CMD_FS, gitBash: null, profile, env, target: 'child' }), {
+      how: 'shell', reason: 'cmd-shim', file: CMD, args: [line], shell: CMD, error: null, verbatim: true,
+    }, profile.id);
+  }
 });
 
 test('launch-plan: planLaunch on win32 spawns nothing when claude is not found and names PATH in the error', () => {

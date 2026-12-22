@@ -34,3 +34,18 @@ test('a day with 23 or 25 hours is still one day', () => {
   assert.equal(out.trim(), 'tomorrow,yesterday,today;tomorrow,yesterday,today');
   assert.match(runTime(at(1, 9), NOW), /1/);
 });
+
+test('the next run, the end of a snooze and a run are written alike, also where the day has 24 hours and on the day the clock changes', () => {
+  const code = `const { runTime, clockTime } = require('./public/schedule-run-text');
+    const { describeNextRun, describeTiming } = require('./public/schedule-time');
+    const { snoozeWakeDescription } = require('./public/snooze');
+    const now = new Date(2026, 2, 8, 0, 30).getTime(), nine = new Date(2026, 2, 9, 9).getTime(), late = new Date(2026, 2, 8, 23, 30);
+    console.log([runTime(nine, now), describeNextRun(nine, now), snoozeWakeDescription(new Date(nine).toISOString(), new Date(now)),
+      snoozeWakeDescription(late.toISOString(), new Date(now)), describeTiming({ every: 'day', atHour: 9, atMinute: 0 }), clockTime(new Date(nine)), clockTime(late)].join('|'));`;
+  const out = execFileSync(process.execPath, ['-e', code], { cwd: path.join(__dirname, '..'), env: { ...process.env, TZ: 'America/Los_Angeles', LC_ALL: 'de_DE.UTF-8' }, encoding: 'utf8' });
+  const said = out.trim().split('|');
+  const [morning, night] = said.splice(5);
+  // Windows does not take the language from the environment: there the times are written as on this computer.
+  if (process.platform !== 'win32') assert.deepEqual([morning, night], ['09:00', '23:30']);
+  assert.deepEqual(said, [`tomorrow ${morning}`, `tomorrow ${morning}`, `tomorrow ${morning}`, night, `every day at ${morning}`]);
+});

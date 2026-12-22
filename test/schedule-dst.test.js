@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { cronMatches, localSlotKey } = require('../schedule-runner');
+const { cronMatches, localSlotKey } = require('../public/schedule-time');
 
 // cronMatches compares local getHours()/getMinutes() and keeps no memo of what
 // already fired. On a DST fall-back the same wall-clock minute occurs twice, 60

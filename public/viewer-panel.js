@@ -253,17 +253,14 @@ class ViewerPanel {
     }
 
     if (toolbar.copyPathBtn) {
-      toolbar.copyPathBtn.addEventListener('click', () => {
-        navigator.clipboard.writeText(this.filePath);
-        toolbar.flashCopyPath();
+      toolbar.copyPathBtn.addEventListener('click', async () => {
+        if (await copyText(this.filePath)) toolbar.flashCopyPath(); // copy-text.js says it when not
       });
     }
 
     if (toolbar.copyContentBtn) {
-      toolbar.copyContentBtn.addEventListener('click', () => {
-        const content = this.getContent();
-        navigator.clipboard.writeText(content);
-        toolbar.flashCopyContent();
+      toolbar.copyContentBtn.addEventListener('click', async () => {
+        if (await copyText(this.getContent())) toolbar.flashCopyContent();
       });
     }
   }

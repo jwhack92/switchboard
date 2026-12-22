@@ -60,4 +60,4 @@ function listedOf({ root, files, paths, keyOf }) {
   return files.filter((file) => [file.path, file.oldPath].some((name) => name && keys.has(keyOf(path.join(root, name))))).map((file) => file.path);
 }
 
-module.exports = { SESSIONS_MAX, sessionsNear, changedByOf, listedOf };
+module.exports = { sessionsNear, changedByOf, listedOf };

@@ -201,4 +201,4 @@ function registerHistoryExport({ ipcMain, dialog, registry, log, sourceOf }) {
   });
 }
 
-module.exports = { createHistoryExport, writeHistoryExport, exportFileName, registerHistoryExport };
+module.exports = { writeHistoryExport, exportFileName, registerHistoryExport };

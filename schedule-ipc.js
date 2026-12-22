@@ -126,17 +126,6 @@ function init(log, runCommand) {
   const { parseFrontmatter, createScheduleSession, buildScheduleCommand } = require('./schedule-runner');
   const running = new Set(); // the files whose run has not ended
 
-  ipcMain.handle('get-schedule-creator-command', () => {
-    try {
-      const commandPath = path.join(SCHEDULE_COMMANDS_DIR, 'create-switchboard-schedule.md');
-      ensureScheduleCreatorCommand();
-      return fs.readFileSync(commandPath, 'utf8');
-    } catch (err) {
-      log.error('[schedule] Failed to read schedule command:', err);
-      return null;
-    }
-  });
-
   ipcMain.handle('create-schedule-session', (_event, projectPath) => {
     try {
       ensureScheduleCreatorCommand();
