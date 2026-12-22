@@ -89,7 +89,7 @@ This is off by default: turn on **IDE Emulation** in **Global Settings**. It app
 
 ## Git
 
-- **Changes** — On the Git tab of a project: the branch, the changed files and their diffs, and which session changed each file. A file can be staged, and marked as reviewed. [More about it](docs/reviewing-changes.md)
+- **Changes** — On the Git tab of a project: the branch, the changed files and their diffs, and which session changed each file. A file can be staged, taken back, and marked as reviewed, and what is staged can be committed. [More about it](docs/reviewing-changes.md)
 - **History** — The other half of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
 - **In the browser** — A right-click on a project, or on a folder in the Sessions tab, opens the repository in the browser when its origin is on GitHub, GitLab or Bitbucket.
 
@@ -197,6 +197,8 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `O` | same | Open the file at this change | Changes, on the Git tab of a project |
 | `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
 | `S` | same | Stage the file; take it out of the index again | Changes, on the Git tab of a project |
+| `Ctrl+Enter` | | Commit what is staged | Commit message in Changes |
+| `Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Ctrl+A` | `Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Cmd+A` | Select up to a file, one more, all. `Escape` selects none | List of files in Changes |
 | `Up`, `Down`, `Home`, `End` | same | Go through the files and folders. `Enter` shows a file | List of files in Changes |
 | `Right`, `Left` | same | Open, close a folder; `Left` on a file goes to its folder | List of files in Changes, by folder |
 | `Up`, `Down` | same | Choose a commit | Git history |

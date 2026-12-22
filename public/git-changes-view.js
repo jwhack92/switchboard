@@ -23,7 +23,9 @@
 // and the list on the left is project-git-view.js's. Which session changed what
 // is changed-by.js's: `files` are all changes, `listed` those that are shown.
 // The tree of folders is git-file-tree.js's, staging git-stage.js's, and
-// lines that do not wrap git-diff-wrap.js's.
+// lines that do not wrap git-diff-wrap.js's. Several files at once and the menu of
+// one are git-picked.js's, the box for a commit git-commit.js's, and to take changes
+// back git-discard.js's.
 
 const GIT_LAYOUT_KEY = 'gitDiffLayout'; // 'unified' | 'split'
 const GIT_SCOPE_KEY = 'gitDiffScope';   // 'one' | 'all'
@@ -148,7 +150,14 @@ function createGitChangesView(firstProject, firstRepo) {
     seen: (change) => byPath.get(change.path)?.seenStamp || change.stamp,
     done: (changes, text) => { spoken.textContent = text; showGitChanges(project, repo.path, changes); },
   });
-  side.append(stage.el, hint, list);
+  const discard = createGitDiscard({
+    ask: (files) => window.api.projectGitDiscard(project.id, repo.path, files),
+    seen: (change) => byPath.get(change.path)?.seenStamp || change.stamp,
+    done: (changes, text) => { gitCommit.say(repo.root, text); showGitChanges(project, repo.path, changes); },
+  });
+  const picked = createGitPicked({ list, listed: () => listed.map(file => file.change), onDiscard: discard.discard, items: (changes) => menuItems(changes) });
+  const commitSlot = gitEl('div', 'gd-commit-slot');
+  side.append(stage.el, picked.el, hint, list, commitSlot);
   main.append(side, pane);
   const who = createChangedBy({ projectId: project.id, folderPath: repo.path, onChange: whoChanged });
   const paintWrap = () => {
@@ -158,6 +167,20 @@ function createGitChangesView(firstProject, firstRepo) {
   paintWrap();
   const unfolded = new Set(); // paths whose other sessions are shown
   el.append(bar, main);
+
+  /** The menu of one file, or of those that are selected. */
+  function menuItems(changes) {
+    const files = changes.length === 1 ? '' : ` ${changes.length} files`;
+    const file = byPath.get(changes[0].path);
+    const [stageable, staged, undoable] = [gitCanStage, gitCanUnstage, gitCanDiscard].map(can => changes.filter(can));
+    return [
+      !files && canOpen(file) && { label: 'Open file', onClick: () => openFile(file) },
+      { label: `Stage${files}`, disabled: !stageable.length, onClick: () => stage.run(stageable, true) },
+      { label: `Unstage${files}`, disabled: !staged.length, onClick: () => stage.run(staged, false) },
+      { sep: true },
+      { label: files ? `Discard changes of${files}…` : 'Discard changes…', danger: true, disabled: !undoable.length, onClick: () => discard.discard(undoable) },
+    ];
+  }
 
   function switchOf(label, choices, chosen, choose) {
     const group = gitEl('span', 'gd-switch');
@@ -195,9 +218,11 @@ function createGitChangesView(firstProject, firstRepo) {
   });
 
   function onScroll() {
+    // The way to a file that was chosen (scrollBy) is no reason to choose another one: near the end of the page it does not get to the top.
+    const byHand = scroller.scrollTop !== lastTop;
     // Hidden, or while the page is built again, it says 0.
     if (scroller.clientHeight) lastTop = scroller.scrollTop;
-    if (scope === 'all') followSoon();
+    if (scope === 'all' && byHand) followSoon();
   }
 
   function mount(host) {
@@ -401,8 +426,12 @@ function createGitChangesView(firstProject, firstRepo) {
       open.onclick = () => openFile(file);
       const by = gitEl('span', 'gd-head-by');
       const staging = stage.buttons(change);
+      const more = gitButton('gd-btn gd-more', '⋯', 'More: Discard changes…');
+      more.setAttribute('aria-label', `More for ${file.path}`);
+      more.setAttribute('aria-haspopup', 'menu');
+      more.onclick = () => showContextMenu(menuItems([file.change]), { anchor: more });
       file.parts = { fold, code, path, since, lines, box, open, by, stage: staging };
-      file.head.append(fold, by, since, lines, reviewed, staging.stage, staging.unstage, open);
+      file.head.append(fold, by, since, lines, reviewed, staging.stage, staging.unstage, open, more);
       paintBy(file);
     }
     const { fold, code, path, since, lines, box, open } = file.parts;
@@ -758,6 +787,7 @@ function createGitChangesView(firstProject, firstRepo) {
     const reviewed = listed.filter(file => file.mark).length;
     count.textContent = `${reviewed} of ${listed.length} reviewed`;
     stage.paintAll();
+    gitCommit.place(commitSlot, project, repo, gitStaged(listed.map(file => file.change)).length);
     for (const [path, row] of rows) row.classList.toggle('reviewed', !!byPath.get(path)?.mark);
     markRow();
   }
@@ -814,6 +844,7 @@ function createGitChangesView(firstProject, firstRepo) {
       if (line) (line.parentElement.className === 'git-file-line' && line.parentElement.querySelector(`.${kind}`) || line).focus({ preventScroll: true });
       back(); // the file is not in the list any more
     }
+    picked.paint();
     paintCounts();
   }
 

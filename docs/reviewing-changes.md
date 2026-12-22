@@ -21,4 +21,11 @@ The Git tab of a project has two halves, **Changes** and **History**. **Changes*
 - **By session** groups the list by session, **By folder** shows it as a tree of folders. When you come from the **Changed files** of a session, only its changes are shown.
 - **Stage** and **Unstage**, or `S`, put a file into the index or take it out again; **Stage all** and **Unstage all** do it for the files in the list. A file with a conflict is left to you. While another Git command changes the repository, nothing is done.
 
-Looking changes nothing in the repository. Staging does, and so do **Add to .gitignore** and saving a file you opened. Switchboard never commits or pushes.
+- **Commit**, below the list, commits what is staged. `Ctrl+Enter` in the message does the same. Your hooks and your signing run as in a terminal, and **Stop** ends them. When one refuses, you see what it printed. If the index is not what the list showed, nothing is committed.
+- A message you have not committed stays, also after a restart.
+- **Amend the last commit** is there while no remote branch has that commit.
+- **Discard changes…** is in the menu of a file: a right-click, or `⋯` beside its diff. Select several files with `Ctrl`+click or `Shift`+click. A changed file goes back to what is staged, or else to the last commit; a new file goes to the recycle bin. What a changed file held goes to the recycle bin first. If the bin does not take it, nothing is discarded.
+
+A few things need a terminal, or Claude: a key that asks for a passphrase, a merge or rebase in progress, and a repository that sets up a filter of its own together with a hook that runs before a commit.
+
+Looking changes nothing in the repository. Staging, committing and discarding do, and so do **Add to .gitignore** and saving a file you opened. Switchboard never pushes, pulls or fetches.
