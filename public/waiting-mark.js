@@ -28,7 +28,8 @@ function applyWaitingSessions(ids) {
   document.querySelectorAll('.waiting-chip').forEach((chip) => {
     fillWaitingChip(chip, chip.closest('[data-session-id]')?.dataset.sessionId);
   });
-  if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+  // It reads what app.js makes, and main can send this before that has loaded.
+  if (typeof activePtyIds !== 'undefined') updateProjectStatusDots();
 }
 
 window.api.onWaitingSessions(applyWaitingSessions);
