@@ -32,6 +32,23 @@ function readTextFile(filePath) {
   return decodeText(fs.readFileSync(filePath));
 }
 
+/**
+ * decodeText of the last `bytes` of a file of `size` bytes, from the start of a
+ * line on. In one line longer than that, from the start of a letter on.
+ */
+function readTextEnd(filePath, size, bytes) {
+  const buffer = Buffer.alloc(Math.min(size, bytes));
+  const fd = fs.openSync(filePath, 'r');
+  let read;
+  try { read = fs.readSync(fd, buffer, 0, buffer.length, size - buffer.length); } finally { fs.closeSync(fd); }
+  let start = 0;
+  if (buffer.length < size) {
+    start = buffer.indexOf(10) + 1;
+    if (!start || start === read) for (start = 0; start < 4 && (buffer[start] & 0xC0) === 0x80;) start++;
+  }
+  return decodeText(buffer.subarray(start, read));
+}
+
 /** The file as it is now, or null when there is none. */
 function currentText(filePath) {
   try { return readTextFile(filePath); } catch (err) {
@@ -63,4 +80,4 @@ function saveTextFile(filePath, content, base) {
   return { ok: true };
 }
 
-module.exports = { NOT_UTF8, decodeText, readTextFile, refuseTextSave, saveTextFile };
+module.exports = { NOT_UTF8, decodeText, readTextFile, readTextEnd, refuseTextSave, saveTextFile };

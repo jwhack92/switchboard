@@ -103,6 +103,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Shift+J` | | Go to the next session that needs you | Everywhere, but not over a dialog |
 | `Ctrl+Shift+E` | | Open the saved prompts; close them again | Everywhere, but not over a dialog |
 | `Ctrl+Shift+G` | | Show or leave the grid | Everywhere, but not over a dialog |
+| `Ctrl+Shift+L` | | Open or close the list of the files last opened in this session | Everywhere, but not over a dialog |
 | `Ctrl+Shift+N` | | New window | Everywhere, but not over a dialog |
 | `Ctrl+Shift+O` | | Move the current session to a new window | Everywhere, but not over a dialog |
 | `Ctrl+Shift+[`, `Ctrl+Shift+]` | | Previous, next open session | Everywhere except the editors, where they fold |

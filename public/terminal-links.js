@@ -187,6 +187,7 @@
 
   function formatTarget(target) {
     if (target.choices) return target.choices.map(formatTarget).join('\n');
+    if (target.directory) return target.filePath.replace(/[\\/]?$/, target.filePath.includes('\\') ? '\\' : '/');
     if (!target.line) return target.filePath;
     const range = target.endLine > target.line;
     // A range without a column of its own reads `:300-320`.

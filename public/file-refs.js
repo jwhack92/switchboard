@@ -11,6 +11,13 @@
     return rect ? { x: rect.left, y: rect.bottom + 4 } : { x: 20, y: 20 };
   }
 
+  function headOf(answer, choices) {
+    if (answer.guessed) return 'Guessed from recent projects';
+    if (answer.worktrees) return 'Only in another worktree';
+    const kind = choices.every(choice => choice.directory) ? 'folder' : 'file';
+    return choices.length > 1 ? `Open which ${kind}?` : `Open this ${kind}?`;
+  }
+
   /**
    * The list for an answer with `choices` (terminal-file-links.js). `open` is
    * called with the picked choice and never before. `ui` stands in for the page
@@ -32,7 +39,7 @@
     ].filter(Boolean).join('. ');
     const position = menuPosition(event);
     const menu = show([
-      { head: answer.guessed ? 'Guessed from recent projects' : choices.length > 1 ? 'Open which file?' : 'Open this file?' },
+      { head: headOf(answer, choices) },
       // Empty here and filled below: a path goes in as text, never as markup.
       ...choices.map(choice => ({ label: '', hint: ' ', onClick: () => { restore(); open(choice); } })),
       ...(left ? [{ label: left, disabled: true }] : []),
@@ -201,10 +208,11 @@
    * which is what bounds a long transcript.
    *
    * `getContext(element)` is the context main resolves against, `open(target,
-   * element)` opens one file, `anchorScope(element)` is what a `#heading` link
+   * element)` opens one file, `openFolder(target, element)` one folder, else the
+   * system's file manager shows it. `anchorScope(element)` is what a `#heading` link
    * searches. `ui` stands in for the page and main in tests.
    */
-  function attach(container, { getContext = () => ({}), open, notice = () => {}, anchorScope = () => container, ui = {} }) {
+  function attach(container, { getContext = () => ({}), open, openFolder, notice = () => {}, anchorScope = () => container, ui = {} }) {
     const resolve = ui.resolve || askMain;
     const choose = ui.chooseFile || chooseFile;
     const Observer = ui.IntersectionObserver || root.IntersectionObserver;
@@ -297,8 +305,10 @@
       const target = reply[0];
       if (unfinished(target)) { notice(`The search stopped early and did not find: ${reference}`); return; }
       if (!target?.filePath && !target?.choices?.length) { notice(`No longer there: ${reference}`); return; }
-      const go = ({ label: _label, ...picked }) =>
-        open({ ...picked, ...location, ...(anchor ? { anchor } : {}) }, element);
+      const go = ({ label: _label, ...picked }) => {
+        if (!picked.directory) return open({ ...picked, ...location, ...(anchor ? { anchor } : {}) }, element);
+        return openFolder ? openFolder(picked, element) : root.FileMenu.openFolder(picked.filePath);
+      };
       if (target.choices) choose(event, target, go);
       else go(target);
     }

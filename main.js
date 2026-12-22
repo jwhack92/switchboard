@@ -189,6 +189,7 @@ const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
 const { readTextFile, saveTextFile } = require('./text-file');
 const { createFileWatchers } = require('./file-watch');
+const { registerOpenOutside } = require('./open-outside');
 
 // The stall log (main-stall.js): what held this thread when it stood still.
 // Every IPC handler registered below is timed under its channel; other calls
@@ -1487,7 +1488,7 @@ ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) =>
   try {
     const result = readProjectFile(projectPath, relativePath);
     // Main read it and is about to show it, so the panel may write it back.
-    panelPaths.surface(result.filePath);
+    if (!result.tail) panelPaths.surface(result.filePath);
     return { ok: true, ...result };
   } catch (err) {
     // err.code carries PREVIEW_UNAVAILABLE, which means "a real file, just not
@@ -1503,7 +1504,8 @@ ipcMain.handle('read-file-for-panel', async (_event, filePath, options) => {
   try {
     const result = readPreviewFile(filePath, undefined, { asText: options?.asText === true });
     // A view is read-only in the window, so it does not make the path savable.
-    if (options?.view !== true) panelPaths.surface(result.filePath);
+    // The end of a long text must not either: it would replace the whole.
+    if (options?.view !== true && !result.tail) panelPaths.surface(result.filePath);
     return { ok: true, ...result };
   } catch (err) {
     return { ok: false, error: err.message, code: err.code };
@@ -1530,7 +1532,7 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) =>
 });
 
 // ── File Watching (for viewer panels) ────────────────────────────────
-const fileWatchers = createFileWatchers({ send: (windowId, filePath) => registry.sendTo(windowId, 'file-changed', filePath) });
+const fileWatchers = createFileWatchers({ send: (windowId, ...change) => registry.sendTo(windowId, 'file-changed', ...change) });
 ipcMain.handle('watch-file', (event, filePath) => fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event)));
 ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.resolve(filePath), registry.windowIdOf(event)));
 
@@ -1538,6 +1540,9 @@ ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.re
 function releaseFileWatchers(windowId) {
   fileWatchers.release(windowId);
 }
+
+// A file of the viewer in its default program or the file manager.
+registerOpenOutside(ipcMain, { shell });
 
 // The first read also picks up folders changed while the app was closed, or never
 // indexed by an older build, so sessions and worktrees don't silently go missing.

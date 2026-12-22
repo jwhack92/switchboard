@@ -18,6 +18,7 @@
       ['`Ctrl+Shift+J`', '', 'Go to the next session that needs you', NOT_OVER_A_DIALOG],
       ['`Ctrl+Shift+E`', '', 'Open the saved prompts; close them again', NOT_OVER_A_DIALOG],
       ['`Ctrl+Shift+G`', '', 'Show or leave the grid', NOT_OVER_A_DIALOG],
+      ['`Ctrl+Shift+L`', '', 'Open or close the list of the files last opened in this session', NOT_OVER_A_DIALOG],
       ['`Ctrl+Shift+N`', '', 'New window', NOT_OVER_A_DIALOG],
       ['`Ctrl+Shift+O`', '', 'Move the current session to a new window', NOT_OVER_A_DIALOG],
       ['`Ctrl+Shift+[`, `Ctrl+Shift+]`', '', 'Previous, next open session', 'Everywhere except the editors, where they fold'],

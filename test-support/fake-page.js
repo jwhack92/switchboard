@@ -82,6 +82,7 @@ function editorState(text, history = [], selection = { anchor: 0, head: 0 }) {
   const lines = text.split('\n');
   return {
     text, history, selection,
+    changes: spec => spec,
     doc: {
       toString: () => text, length: text.length, lines: lines.length,
       line: n => {
@@ -101,8 +102,11 @@ function fakeEditor(parent, content, options) {
     dispatch(spec) {
       made.dispatched.push(spec);
       if (spec.changes) {
-        const { from, to = from, insert } = spec.changes;
-        const text = made.state.text.slice(0, from) + insert.replace(/\r\n?/g, '\n') + made.state.text.slice(to);
+        let { text } = made.state;
+        // From the last to the first: their places are those of the text before.
+        for (const { from, to = from, insert } of [spec.changes].flat().reverse()) {
+          text = text.slice(0, from) + insert.replace(/\r\n?/g, '\n') + text.slice(to);
+        }
         made.state = editorState(text, [...made.state.history, made.state.text]);
       }
       if (spec.selection) made.state = { ...made.state, selection: { head: spec.selection.anchor, ...spec.selection } };

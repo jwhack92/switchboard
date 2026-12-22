@@ -19,7 +19,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   const page = {
     files, reads: [], saves: [], responses: [], questions: [], answer: true, held: new Map(),
     watched: watchList(), saveAnswer: { ok: true }, listings: { '': [] }, mcp: {}, keys: [],
-    roots: [], menus: [], searched: [], drafts: [],
+    roots: [], menus: [], copied: [], alerts: [], outside: [], opens: false, searched: [], drafts: [],
   };
   const byId = new Map();
   const make = (tag, id) => { const el = new Element(tag); if (id) { el.id = id; byId.set(id, el); } return el; };
@@ -53,6 +53,10 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
     api: {
       platform: 'win32',
       getSessionFileRoots: async () => page.roots,
+      canOpenInDefaultProgram: async () => page.opens,
+      openInDefaultProgram: async filePath => { page.outside.push(['open', filePath]); return { ok: false, error: 'No program is set.' }; },
+      showFileInFolder: async filePath => { page.outside.push(['show', filePath]); return { ok: true }; },
+      openPath: async folder => { page.outside.push(['folder', folder]); return { ok: true }; },
       readFileForPanel: (filePath, options) => {
         page.reads.push(filePath);
         const held = page.held.get(filePath);
@@ -95,21 +99,27 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
       },
       getElementById: id => byId.get(id) || root.querySelector('#' + id),
       addEventListener: (type, fn) => { if (type === 'keydown') page.keys.push(fn); },
+      hidden: false,
       removeEventListener() {},
     },
     navigator: { platform: 'Win32', clipboard: { writeText() {} } },
     localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, String(value)) },
     renderMarkdownSafe: text => `<p>${text}</p>`,
     requestAnimationFrame: fn => fn(),
-    setTimeout: fn => fn(),
+    // At once, but for the time limit of an answer of main (file-menu.js).
+    setTimeout: (fn, ms) => { if (ms !== 400) fn(); },
+    clearTimeout() {},
+    ignoreHeldKey() {},
     sessionMap: new Map([['A', { projectPath: 'C:\\work\\app' }], ['B', { projectPath: 'C:\\work\\other' }]]),
     confirmDialog: async (message, options) => { page.questions.push({ message, ...options }); return page.answer; },
     URL, Blob, atob,
     CustomEvent: class {},
+    copyText: async text => { page.copied.push(text); return true; },
+    alertDialog: async message => { page.alerts.push(message); },
     // The shared menu, as far as the panel reaches into it.
     showContextMenu: items => {
       const menu = new Element();
-      for (const item of items.filter(one => !one.head)) {
+      for (const item of items.filter(one => one && !one.head && !one.sep)) {
         const row = menu.appendChild(new Element());
         row.className = 'ctx-item';
         row.pick = item.onClick;
@@ -126,6 +136,8 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('viewer-toolbar.js');
   context.toggleMarkdownPreview = window.toggleMarkdownPreview;
   run('text-base.js');
+  run('text-changes.js');
+  run('viewer-follow.js');
   run('viewer-notice.js');
   context.TextBase = window.TextBase;
   run('viewer-panel.js');
@@ -135,6 +147,8 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('panel-tabs.js');
   run('find-matches.js');
   run('file-browser.js');
+  run('file-menu.js');
+  run('recent-files.js');
   run('file-panel.js');
   context.initFilePanel();
 
@@ -195,7 +209,7 @@ test('a file that cannot be read gets an error tab, and Retry reads it again', a
   await page.open('A', A);
   assert.equal(page.visible(), true);
   assert.equal(page.shown('file-panel-viewer'), false);
-  assert.match(page.messageText()[0], /ENOENT/);
+  assert.equal(page.messageText()[0], 'There is no file here (any more).');
   const retry = page.message().querySelector('.fp-message-retry');
   assert.equal(retry.textContent, 'Retry');
 
@@ -425,6 +439,82 @@ test('the tab strip shows from two tabs on, and equal names show their folder', 
   assert.equal(page.text(), 'alpha');
 });
 
+const rowsOf = page => Array.from(page.menus.at(-1).items).filter(item => item && !item.sep);
+const labelsOf = page => rowsOf(page).map(item => item.label);
+const choose = async (page, label) => { rowsOf(page).find(item => item.label === label).onClick(); await tick(); await tick(); };
+
+test('the menu of the toolbar: outside the app only what main allows, and both ways to copy the path', async () => {
+  const file = 'C:\\work\\app\\docs\\a.md';
+  const page = panelPage({ files: { [file]: 'alpha', 'D:\\else\\x.bin': 'x' } });
+  page.show('A');
+  await page.open('A', file);
+  const more = async () => { page.viewer.toolbar.moreBtn.click(); await tick(); await tick(); };
+  await more();
+  assert.deepEqual(labelsOf(page), ['Find', 'Go to line', 'Wrap lines', 'Show in folder', 'Copy path', 'Copy relative path', 'Recent files...']
+    .map(label => (label === 'Wrap lines' ? 'Do not wrap lines' : label)));
+  await choose(page, 'Copy relative path');
+  await choose(page, 'Copy path');
+  assert.deepEqual(page.copied, ['docs\\a.md', file]);
+  await choose(page, 'Show in folder');
+  page.opens = true;
+  await more();
+  await choose(page, 'Open in the default program');
+  assert.deepEqual(page.outside, [['show', file], ['open', file]]);
+  assert.deepEqual(page.alerts, ['No program is set.'], 'only the one that failed is said');
+
+  await page.open('A', 'D:\\else\\x.bin');
+  await more();
+  assert.equal(labelsOf(page).includes('Copy relative path'), false, 'outside the folders of the session');
+});
+
+test('the menu of a tab closes it, or the others that lose nothing', async () => {
+  const C = 'C:\\work\\app\\c.js';
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta', [C]: 'gamma' } });
+  page.show('A');
+  await page.open('A', A);
+  page.type('mine ');
+  await page.open('A', B);
+  await page.open('A', C);
+  const menuOf = async index => { page.stripTabs()[index].emit('contextmenu', { clientX: 5, clientY: 5, preventDefault() {} }); await tick(); await tick(); };
+  await menuOf(2);
+  assert.deepEqual(labelsOf(page).slice(-2), ['Close', 'Close the others']);
+  await choose(page, 'Close the others');
+  assert.deepEqual(page.stripNames(), ['a.md *', 'c.js']);
+  assert.deepEqual(page.questions, []);
+  await menuOf(1);
+  await choose(page, 'Close');
+  assert.deepEqual(Array.from(page.tabs('A'), tab => tab.filePath), [A]);
+});
+
+test('files are remembered for the list once they are shown, and follow a rename and a new id', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  const recent = id => Array.from(JSON.parse(page.storage.get('recentFiles') || '[]').find(one => one.id === id)?.files || []);
+  page.show('A');
+  await page.open('A', A);
+  await page.open('A', B);
+  await page.open('A', 'C:\\work\\app\\missing.js');
+  assert.deepEqual(recent('A'), [B, A], 'one that could not be read is not in it');
+  page.stripTabs()[0].click();
+  await tick();
+  assert.deepEqual(recent('A'), [A, B]);
+  page.context.moveTabs(filePath => (filePath === B ? 'C:\\work\\app\\c.js' : filePath));
+  assert.deepEqual(recent('A'), [A, 'C:\\work\\app\\c.js']);
+  page.context.rekeyFilePanelState('A', 'A2');
+  assert.deepEqual([recent('A'), recent('A2').length], [[], 2]);
+});
+
+test('the menu of a folder opens and copies that folder', async () => {
+  const page = panelPage();
+  page.show('A');
+  await page.open('A', 'C:\\work\\app\\src\\lib', { directory: true });
+  page.context.document.getElementById('file-panel-browser').querySelector('.viewer-more-btn').click();
+  await tick();
+  await choose(page, 'Open this folder outside');
+  await choose(page, 'Copy relative path');
+  assert.deepEqual(page.outside, [['folder', 'C:\\work\\app\\src\\lib']]);
+  assert.deepEqual(page.copied, ['src\\lib']);
+});
+
 test('closing a tab with edits asks first; the close button and the middle click close', async () => {
   const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
   page.show('A');
@@ -494,6 +584,18 @@ test('with nothing open, Files lists the launch folder; a file from it opens in 
   assert.equal(page.text(), 'alpha');
   assert.equal(page.viewer.filePath, A);
   assert.equal(page.tabs('A').length, 2);
+});
+
+test('a reference to a folder lists it, below the session folder or on its own', async () => {
+  const page = panelPage();
+  page.show('A');
+  await page.open('A', 'C:\\work\\app\\src\\lib', { directory: true });
+  const folder = () => { const { type, root, path } = page.state('A').tabs.active; return { type, root, path }; };
+  assert.deepEqual(folder(), { type: 'folder', root: 'C:\\work\\app', path: 'src/lib' });
+  await page.open('A', 'C:\\work\\app', { directory: true });
+  assert.deepEqual(folder(), { type: 'folder', root: 'C:\\work\\app', path: '' });
+  await page.open('A', 'D:\\else', { directory: true });
+  assert.deepEqual(folder(), { type: 'folder', root: 'D:\\else', path: '' });
 });
 
 test('the folder button opens the folder of the file on screen', async () => {
@@ -888,8 +990,8 @@ test('when the session is gone its unedited files keep only their path', async (
 });
 
 test('an error names its path once', async () => {
-  const page = panelPage();
+  const page = panelPage({ files: { [A]: { ok: false, error: `EACCES: permission denied, open '${A}'` } } });
   page.show('A');
   await page.open('A', A);
-  assert.deepEqual(page.messageText(), ['ENOENT: no such file', A]);
+  assert.deepEqual(page.messageText(), ['EACCES: permission denied', A]);
 });
