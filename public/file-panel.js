@@ -202,9 +202,8 @@ async function handleDiffSave() {
   // The left side of the diff is the file as it was when the diff came in.
   let result = await window.api.saveFileForPanel(tab.filePath, content, tab.savedContent ?? tab.oldContent);
   if (result.code === 'CONFLICT') {
-    const replace = await confirmDialog('This file changed on disk after the diff was opened. Replace it with the text of the diff?',
-      { title: 'File changed', confirm: 'Replace the file', danger: true });
-    if (!replace) return;
+    const question = 'This file changed on disk after the diff was opened. Replace it with the text of the diff?';
+    if (!await confirmDialog(question, { title: 'File changed', confirm: 'Replace the file', danger: true })) return;
     result = await window.api.saveFileForPanel(tab.filePath, content, result.disk);
   }
   if (!result.ok) {

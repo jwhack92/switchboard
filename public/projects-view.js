@@ -2419,10 +2419,10 @@ function renderSideCards(project, side) {
   });
   // Same Start as the Plan tab: the todo becomes the session's first prompt.
   side.querySelectorAll('.ws-todo .ws-item-start').forEach(btn => {
+    const item = open.find(t => t.line === Number(btn.dataset.line));
     btn.onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const item = open.find(t => t.line === Number(btn.dataset.line));
       if (!item) return;
       const todosPath = project.root + '/todos.md';
       showStartItemMenu(project, 'todos', item.text, todoPrompt({ todosPath }, item), btn);
