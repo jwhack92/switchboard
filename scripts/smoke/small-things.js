@@ -69,9 +69,17 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
       const page = now();
       git('init', '-q');
       git('remote', 'add', 'origin', 'https://smoke:ghp_invented@github.com/example/harbor.git');
-      const header = await page.eval(`(() => {
-        const el = [...document.querySelectorAll('.project-header')].find((h) => h.title === ${JSON.stringify(run.dashed)});
-        el.scrollIntoView({ block: 'center' });
+      const header = await page.eval(`(async () => {
+        const find = () => [...document.querySelectorAll('.project-header')].find((h) => h.title === ${JSON.stringify(run.dashed)});
+        find().scrollIntoView({ block: 'center' });
+        // The session that was stopped just now leaves the list, and the folders slide into its place.
+        for (let still = 0, top = null; still < 5;) {
+          await new Promise(requestAnimationFrame);
+          const now = find().getBoundingClientRect().top;
+          still = now === top ? still + 1 : 0;
+          top = now;
+        }
+        const el = find();
         const box = el.querySelector('.project-name').getBoundingClientRect();
         return { x: box.left + 5, y: box.top + box.height / 2 };
       })()`);
