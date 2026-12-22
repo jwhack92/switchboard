@@ -198,6 +198,19 @@ function releaseWindow(windowId) {
   return released;
 }
 
+/**
+ * Bring the window that shows this session to the front and have it show the
+ * session. The session stays where it is. False when no window shows it.
+ */
+function focusSession(sessionId) {
+  const w = ownerWindow(sessionId);
+  if (!w) return false;
+  if (w.isMinimized()) w.restore();
+  w.show();
+  w.focus();
+  return sendTo(w.id, 'show-session', sessionId);
+}
+
 /** Snapshot for the "move to window…" menu and for drag hit-testing. */
 function describeWindows() {
   return allWindows().map(w => ({
@@ -233,7 +246,7 @@ module.exports = {
   allWindows, windowById, windowOf, windowIdOf, windowCount,
   broadcast, sendTo, sendToOwner,
   ownerId, ownerWindow, setOwner, clearOwner, isOwner, rekeyOwner,
-  sessionsOwnedBy, releaseWindow, onOwnersChanged,
+  sessionsOwnedBy, releaseWindow, onOwnersChanged, focusSession,
   describeWindows, windowAtPoint,
   _owners: owners,
 };

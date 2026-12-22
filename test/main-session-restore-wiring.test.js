@@ -236,6 +236,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     scheduleTickerStop: null,
     custody: { reap: () => ({ degraded: false }) },
     driverStore: { releaseLock: noop },
+    pty: { closeAll: () => h.steps.push('close the rest') },
     ptyGuard: {
       // A terminal can end while the loop runs: the exit takes its session off the books.
       kill(session, _tag, { sessionId }) {
@@ -247,7 +248,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
   });
   quit({});
   h.advance(60000);
-  assert.deepEqual(h.steps, ['write', 'mcp', 'kill a', 'kill b']);
+  assert.deepEqual(h.steps, ['write', 'mcp', 'kill a', 'kill b', 'close the rest']);
   assert.deepEqual(h.savedIds(), [['a', 'b']]);
 });
 

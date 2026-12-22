@@ -2838,6 +2838,9 @@ ipcMain.handle('get-window-info', (event) => {
 
 ipcMain.handle('list-windows', () => registry.describeWindows());
 
+// Go to a session another window is showing, without moving it (quick-switcher.js).
+ipcMain.handle('focus-session', (_event, sessionId) => ({ ok: registry.focusSession(resolveLiveSession(sessionId).id) }));
+
 ipcMain.handle('new-window', () => {
   const win = createWindow();
   return { ok: true, windowId: win.id };

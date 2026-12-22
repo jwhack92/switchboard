@@ -1,0 +1,362 @@
+// --- Quick switcher ----------------------------------------------------------
+//
+// Cmd/Ctrl+Shift+P opens a list of every session over the page: type to filter
+// by session name, folder or project, arrows to choose, Enter to go there.
+// Cmd/Ctrl+Shift+J goes straight to the next session that needs you.
+//
+// A session another window is showing stays there: that window is brought to
+// the front (window-registry.js focusSession). A click in the sidebar pulls
+// such a session over instead; a switcher is for going to a session, not for
+// moving it.
+//
+// Classic script, loaded before app.js. The functions down to quickSwitchItems
+// are pure and take what they need, so node --test can run them. The rest
+// reads app.js's globals when it is called:
+//   cachedAllProjects, cachedProjectTreeAll, attentionSessions,
+//   responseReadySessions, sessionBusyState, sessionEventTime, activeSessionId,
+//   activePtyIds, openSessions, sessionMap, openSession, clearNotifications,
+//   isOwnedElsewhere, myWindowId, activeTab
+// and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
+// (restoreFocusAfterAppDialog), plans-memory-view.js (hideAllViewers),
+// projects-view.js (hideProjectChrome, onSessionShown).
+//
+// Names come from transcripts, folders and projects, so every text goes in
+// through textContent.
+
+/** Rows built at once. The rest is counted under the list: typing narrows it. */
+const QUICK_SWITCH_MAX_ROWS = 60;
+
+const QUICK_SWITCH_LABELS = { attention: 'Needs you', ready: 'Finished', working: 'Working' };
+const QUICK_SWITCH_ORDER = { attention: 0, ready: 1, working: 2 };
+
+/** Every dialog of the page. The switcher keeps out of their way. */
+const QUICK_SWITCH_DIALOGS = '.modal-overlay, .add-project-overlay, .new-session-overlay, .task-confirm-overlay';
+
+function isSessionRunning(sessionId) {
+  const entry = openSessions.get(sessionId);
+  return activePtyIds.has(sessionId) || !!(entry && !entry.closed);
+}
+
+/**
+ * What a session is doing: 'attention', 'ready' (finished, not looked at),
+ * 'working', or '' for anything else.
+ *
+ * The only place this file asks. These sets hold what THIS window was told,
+ * and main tells only the window that shows a session, so a session in another
+ * window has no status here. A mark can outlive its session (the sidebar
+ * clears it only on rows it shows), so one that does not run has none.
+ */
+function quickSwitchStatus(sessionId) {
+  if (!isSessionRunning(sessionId)) return '';
+  // waitingSessions covers every window and lasts until the question is answered.
+  if (attentionSessions.has(sessionId) || waitingSessions.has(sessionId)) return 'attention';
+  if (responseReadySessions.has(sessionId)) return 'ready';
+  if (sessionBusyState.get(sessionId) === true) return 'working';
+  return '';
+}
+
+/** Needs you, finished and unread, working, then the rest; newest first in each. */
+function rankQuickSwitchItems(items) {
+  const rank = (item) => QUICK_SWITCH_ORDER[item.status] ?? 3;
+  return [...items].sort((a, b) => rank(a) - rank(b) || b.time - a.time);
+}
+
+/** Every word of the query has to be in the name, the folder or the project. */
+function filterQuickSwitchItems(items, query) {
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return items;
+  return items.filter((item) => {
+    const text = `${item.name}\n${item.folder}\n${item.project}`.toLowerCase().replace(/\\/g, '/');
+    return words.every(word => text.includes(word.replace(/\\/g, '/')));
+  });
+}
+
+/** 'open' for Cmd/Ctrl+Shift+P, 'next' for Cmd/Ctrl+Shift+J, else null. */
+function quickSwitchKey(e, mac) {
+  // By code: the letter in e.key follows the keyboard layout and Caps Lock.
+  if (!(mac ? e.metaKey : e.ctrlKey) || !e.shiftKey || e.altKey) return null;
+  if (e.code === 'KeyP') return 'open';
+  if (e.code === 'KeyJ') return 'next';
+  return null;
+}
+
+/** Every session the switcher offers, ranked. An archived one only while it runs. */
+function quickSwitchItems() {
+  const projectNames = new Map();
+  const sessions = new Map();
+  const add = (list) => {
+    for (const s of list || []) {
+      if (s && s.sessionId && (!s.archived || isSessionRunning(s.sessionId))) sessions.set(s.sessionId, s);
+    }
+  };
+  for (const folder of cachedAllProjects || []) add(folder.sessions);
+  for (const project of cachedProjectTreeAll?.projects || []) {
+    for (const list of [project.sessions, ...(project.tracks || []).map(t => t.sessions)]) {
+      add(list);
+      for (const s of list || []) projectNames.set(s.sessionId, project.name);
+    }
+  }
+  return rankQuickSwitchItems([...sessions.values()].map(session => ({
+    session,
+    name: cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session',
+    folder: session.projectPath ? shortProjectPath(session.projectPath) : '',
+    project: projectNames.get(session.sessionId) || '',
+    running: isSessionRunning(session.sessionId),
+    status: quickSwitchStatus(session.sessionId),
+    time: sessionEventTime(session),
+  })));
+}
+
+/**
+ * Go to a listed session: here, or in the window that is showing it.
+ *
+ * The list may be a while old. A running session can have ended since, or
+ * have got a new id in another window (/clear, a plan accepted, a fork), and
+ * opening it under what the list knew would start a second Claude. So main is
+ * asked first, and one that was running is never started again from here.
+ */
+async function goToSession({ session, running }) {
+  const id = session.sessionId;
+  const entry = openSessions.get(id);
+  if (entry && !entry.closed) { await openSessionHere(session); return; }
+  const meta = await window.api.getSessionMeta(id).catch(() => null);
+  if (meta && !meta.exited) {
+    if (meta.ownerWindowId != null && meta.ownerWindowId !== myWindowId) {
+      const reply = await window.api.focusSession(meta.sessionId).catch(() => null);
+      if (reply && reply.ok) {
+        // Looked at over there, so whatever this window still held is old.
+        clearNotifications(id);
+        return;
+      }
+      // That window closed in the meantime; nobody shows the session now.
+    }
+    await openSessionHere(sessionMap.get(meta.sessionId) || { ...session, sessionId: meta.sessionId, projectPath: meta.projectPath });
+    return;
+  }
+  if (running) { showQuickSwitchNote('That session has ended'); return; }
+  await openSessionHere(session);
+}
+
+/** Open a session in this window and make sure it can be seen. */
+async function openSessionHere(session) {
+  // In grid view a session opens under whatever view is on top of the grid.
+  if (activeTab !== 'sessions' && activeTab !== 'projects') {
+    document.querySelector('.sidebar-tab[data-tab="sessions"]').click();
+  } else {
+    hideAllViewers();
+    if (activeTab === 'projects') hideProjectChrome();
+  }
+  await openSession(session);
+  if (activeTab === 'projects') onSessionShown(session.sessionId);
+}
+
+/** Main brought this window to the front for a session it shows. */
+function showFocusedSession(sessionId) {
+  if (quickSwitcher) quickSwitcher.close();
+  // The Enter that chose it may still be down, and now repeats in this window.
+  ignoreHeldKey();
+  const entry = openSessions.get(sessionId);
+  // An ended one stays as it is: openSession would start it again.
+  if (entry && entry.closed) return;
+  const session = sessionMap.get(sessionId) || (entry && entry.session);
+  if (session) openSessionHere(session);
+}
+
+let ignoringHeldKey = false;
+
+/**
+ * Drop the repeats of a key that is still down, until it comes up or another
+ * one goes down. The key that closes the list hands the keyboard to a terminal
+ * at once: a held Enter would go on to answer the prompt waiting there, and a
+ * held Escape would interrupt the session.
+ */
+function ignoreHeldKey() {
+  if (ignoringHeldKey) return;
+  ignoringHeldKey = true;
+  const onKey = (e) => {
+    if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+    if (e.type === 'keydown' && e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    ignoringHeldKey = false;
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('keyup', onKey, true);
+  };
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('keyup', onKey, true);
+}
+
+let quickSwitcher = null; // { close } while the list is on screen
+let quickSwitchNoteTimer = 0;
+
+// Looking at a session does not end its wait, so the shortcut remembers where it
+// has been. Without this it would go back and forth between the two newest.
+const jumpedTo = new Set();
+
+function goToNextNeedingYou() {
+  const waiting = quickSwitchItems().filter(i => i.status === 'attention');
+  const ids = new Set(waiting.map(i => i.session.sessionId));
+  for (const id of jumpedTo) if (!ids.has(id)) jumpedTo.delete(id);
+  const others = waiting.filter(i => i.session.sessionId !== activeSessionId);
+  if (!others.length) { showQuickSwitchNote('No session needs you'); return; }
+  let next = others.find(i => attentionSessions.has(i.session.sessionId))   // not looked at yet
+    || others.find(i => !jumpedTo.has(i.session.sessionId));
+  if (!next) { jumpedTo.clear(); next = others[0]; }
+  if (activeSessionId) jumpedTo.add(activeSessionId);
+  jumpedTo.add(next.session.sessionId);
+  if (quickSwitcher) quickSwitcher.close();
+  goToSession(next);
+}
+
+function showQuickSwitchNote(text) {
+  document.querySelector('.quick-switch-note')?.remove();
+  const note = document.createElement('div');
+  note.className = 'quick-switch-note';
+  note.setAttribute('role', 'status');
+  note.textContent = text;
+  document.body.appendChild(note);
+  clearTimeout(quickSwitchNoteTimer);
+  quickSwitchNoteTimer = setTimeout(() => note.remove(), 1500);
+}
+
+/**
+ * Both shortcuts. True when the key is one of them, so that a terminal keeps
+ * it from the shell; it acts on the first key-down only, not on repeats.
+ */
+function handleQuickSwitchKey(e) {
+  const action = quickSwitchKey(e, isMac);
+  if (!action) return false;
+  if (e.type === 'keydown') {
+    e._handled = true;
+    e.preventDefault();
+    // Not over a dialog: it is asking something, and its keys are its own.
+    if (!e.repeat && !document.querySelector(QUICK_SWITCH_DIALOGS)) {
+      ignoreHeldKey();
+      if (action === 'next') goToNextNeedingYou();
+      else if (quickSwitcher) quickSwitcher.close();
+      else openQuickSwitcher();
+    }
+  }
+  return true;
+}
+
+function openQuickSwitcher() {
+  if (quickSwitcher) return;
+  const previous = document.activeElement;
+  const items = quickSwitchItems();
+  let shown = [];
+  let selected = 0;
+
+  const make = (className, parent, tag = 'div') => {
+    const el = document.createElement(tag);
+    el.className = className;
+    if (parent) parent.appendChild(el);
+    return el;
+  };
+  const overlay = make('quick-switch-overlay');
+  const box = make('quick-switch', overlay);
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', 'Go to session');
+  const input = make('quick-switch-input', box, 'input');
+  input.type = 'text';
+  input.spellcheck = false;
+  input.placeholder = 'Go to session: name, folder or project';
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-expanded', 'true');
+  input.setAttribute('aria-controls', 'quick-switch-list');
+  const listEl = make('quick-switch-list', box);
+  listEl.id = 'quick-switch-list';
+  listEl.setAttribute('role', 'listbox');
+  const footer = make('quick-switch-footer', box);
+
+  function select(index) {
+    selected = index;
+    [...listEl.children].forEach((row, i) => {
+      row.classList.toggle('selected', i === index);
+      row.setAttribute('aria-selected', String(i === index));
+    });
+    const row = listEl.children[index];
+    if (row) {
+      input.setAttribute('aria-activedescendant', row.id);
+      row.scrollIntoView({ block: 'nearest' });
+    } else input.removeAttribute('aria-activedescendant');
+  }
+
+  function render() {
+    const found = filterQuickSwitchItems(items, input.value);
+    shown = found.slice(0, QUICK_SWITCH_MAX_ROWS);
+    listEl.replaceChildren(...shown.map((item, i) => {
+      const id = item.session.sessionId;
+      const row = make('quick-switch-row' + (item.status ? ' is-' + item.status : ''));
+      row.id = 'quick-switch-row-' + i;
+      row.setAttribute('role', 'option');
+      make('quick-switch-dot', row, 'span');
+      const text = make('quick-switch-text', row);
+      make('quick-switch-name', text).textContent = item.name;
+      make('quick-switch-where', text).textContent = [item.project, item.folder].filter(Boolean).join(' · ');
+      const state = id === activeSessionId ? 'Current' : QUICK_SWITCH_LABELS[item.status] || (item.time ? formatDate(new Date(item.time)) : '');
+      make('quick-switch-state', row, 'span').textContent = item.running && isOwnedElsewhere(id) ? `${state} · other window` : state;
+      row.addEventListener('click', () => go(i));
+      return row;
+    }));
+    footer.textContent = !found.length ? 'No session matches'
+      : found.length > shown.length ? `${found.length - shown.length} more: type to narrow the list`
+      : 'Enter opens · Esc closes';
+    // With nothing typed the session you are in is not where you want to go.
+    const skip = !input.value.trim() && shown.length > 1 && shown[0].session.sessionId === activeSessionId;
+    select(skip ? 1 : 0);
+  }
+
+  // A session that finishes opening behind the list takes the focus; the next
+  // letters would go to its shell. A dialog may have it.
+  function onFocusIn(e) {
+    if (!overlay.contains(e.target) && !e.target.closest(QUICK_SWITCH_DIALOGS)) input.focus();
+  }
+
+  function close() {
+    document.removeEventListener('focusin', onFocusIn, true);
+    overlay.remove();
+    quickSwitcher = null;
+    restoreFocusAfterAppDialog(previous);
+  }
+
+  function go(index) {
+    const item = shown[index];
+    if (!item) return;
+    // The terminal gets the keyboard first; a session opened here then takes it.
+    close();
+    goToSession(item);
+  }
+
+  input.addEventListener('input', render);
+  overlay.addEventListener('keydown', (e) => {
+    if (handleQuickSwitchKey(e)) { e.stopPropagation(); return; }
+    // Nothing typed here is a shortcut of the page underneath.
+    e.stopPropagation();
+    // Enter and the arrows belong to an input method while it composes.
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape') { e.preventDefault(); ignoreHeldKey(); close(); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) { ignoreHeldKey(); go(selected); } }
+    else if (e.key === 'Tab') e.preventDefault();
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && shown.length) {
+      e.preventDefault();
+      select((selected + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length);
+    }
+  });
+  overlay.addEventListener('mousedown', (e) => {
+    if (e.target === overlay) { e.preventDefault(); close(); }
+    else if (e.target !== input) e.preventDefault(); // the field keeps the keyboard
+  });
+
+  quickSwitcher = { close };
+  document.body.appendChild(overlay);
+  document.addEventListener('focusin', onFocusIn, true);
+  render();
+  input.focus();
+}
+
+if (typeof window !== 'undefined' && window.api && window.api.onShowSession) {
+  window.api.onShowSession(showFocusedSession);
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { rankQuickSwitchItems, filterQuickSwitchItems, quickSwitchKey, QUICK_SWITCH_MAX_ROWS };
+}
