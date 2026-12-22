@@ -1356,6 +1356,7 @@ ipcMain.handle('delete-track', guarded((id, options = {}) => {
   const result = projects.deleteTrack(id, { archiveSessions });
   if (result.error) return result;
   const affected = new Set(result.sessionIds);
+  if (archiveSessions) for (const sid of affected) sessionAside.takeBack(sid); // as in archive-session
   for (const [sid, session] of activeSessions) {
     if (session.trackId !== id && !affected.has(sid)) continue;
     session.trackId = null;
