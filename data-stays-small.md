@@ -1,0 +1,11 @@
+# Job: a gigabyte of data, and what the app does about it
+
+Start from `origin/integ/features-next`. Your branch: claude/data-stays-small.
+
+Measured on a user's real folder today: `switchboard.db` 289 MB, `token-usage.db` 811 MB, the folder 1.5 GB in all, after about three months. Nothing in the app says how large it is, nothing makes it smaller, and nothing says what the biggest part is. The search index, the kept copies of sessions and the backups come on top. This user sends the app to other people, and in a year those numbers are four times as large.
+
+1. **Find out where it goes.** Write a script (keep it, it is useful) that says per table and per index how many rows and how many bytes, for both databases, on data of that size that you make yourself (do not invent what the numbers are: measure what the app's own code writes). Say which of it the app still needs: a row per message, per turn, per day; rows of sessions that are long gone; the text of conversations that no longer exist; what a `VACUUM` would give back; how much the WAL grows between two starts.
+2. **Make the big ones smaller**, in this order, and only where nothing a user sees is lost: rows that are kept for no reader; numbers that could be a sum per day instead of per message, where nothing shows the message (say what a page would lose); rows of sessions whose transcript has been gone for months; an index that costs more than it earns. A `VACUUM` at a start, at most once a month, when more than a quarter would come back, and never while something writes.
+3. **Say it in the app**: in the settings, where the data folder is named, how large it is, with its biggest parts, and what the app did last (deleted, packed, given back). One line, no page of its own, no new setting. The rule of this line holds: rather take something away than add something.
+
+Rules: no row that a user can see goes without a word; everything that deletes has a test that proves what stays; nothing may make a start slower than 200 ms more, and a long piece of work must not hold the window. Measure the start before and after. Tests first, a smoke check that a start with a full database does not stall, and one paragraph in docs/settings.md. The report says what it was, what it is, and what you would do next.
