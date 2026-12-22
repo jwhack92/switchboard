@@ -205,7 +205,8 @@ class ViewerPanel {
 
     // Listen for file changes from main process
     this._onFileChanged = (changedPath, change) => {
-      if (changedPath !== this._watchedPath) return;
+      // Main says it in the system's spelling, the CLI may have written C:/work.
+      if (!this._watchedPath || samePathKey(changedPath) !== samePathKey(this._watchedPath)) return;
       if (change?.gone) this._fileGone();
       // Nobody sees it: once, when the window is looked at again.
       else if (document.hidden) this._stale = true;

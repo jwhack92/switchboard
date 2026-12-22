@@ -37,7 +37,7 @@ function scheduleById(id) {
 
 /** Folder schedules of a Sessions-tab folder. */
 function schedulesForFolder(projectPath) {
-  return cachedSchedules.filter(s => !s.projectId && s.cwd === projectPath);
+  return cachedSchedules.filter(s => !s.projectId && s.cwd && samePathKey(s.cwd) === samePathKey(projectPath));
 }
 
 /** A project's schedules, from the tree node when it has them, else the cache. */

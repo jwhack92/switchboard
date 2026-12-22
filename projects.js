@@ -519,7 +519,18 @@ function realOrResolved(p) {
   }
 }
 
-function isInside(child, parent) {
+/** As the disk compares names. Windows: a terminal of VS Code says c:\app, others C:\app. */
+const spelled = (p, platform = process.platform) => (platform === 'win32' ? p.toLowerCase() : p);
+
+/** Are these two one folder? By the disk too: git names the share behind a mapped drive. */
+function isSameFolder(a, b) {
+  if (spelled(realOrResolved(a)) === spelled(realOrResolved(b))) return true;
+  const [one, other] = [folderIdentity(a), folderIdentity(b)];
+  return one !== null && one === other;
+}
+
+function isInside(child, parent, platform = process.platform) {
+  [child, parent] = [spelled(child, platform), spelled(parent, platform)];
   if (child === parent) return true;
   return child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
 }
@@ -767,7 +778,7 @@ async function attachFolder(id, spec) {
   if (normalized.error) return { error: normalized.error };
   if (normalized.mode === 'worktree') return attachWorktree(row, normalized);
   const existing = db.listProjectFolders(id);
-  if (existing.some(f => f.path === normalized.path)) return { ok: true, project: loadProjectNode(id) };
+  if (existing.some(f => spelled(f.path) === spelled(normalized.path))) return { ok: true, project: loadProjectNode(id) };
   const sortOrder = existing.reduce((max, f) => Math.max(max, f.sortOrder || 0), -1) + 1;
   db.upsertProjectFolder({ projectId: id, path: normalized.path, mode: 'in-place', sortOrder });
   db.updateProject(id, { modified: new Date().toISOString() });
@@ -877,14 +888,14 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
   if (!source || !isDirectory(source)) return { error: `This folder does not exist: ${source || spec?.path}. Choose another one.` };
   let top;
   try { top = await git.repoRoot(source); } catch { return { error: `${source} is not inside a git repository` }; }
-  if (realOrResolved(top) !== realOrResolved(source)) {
+  if (!isSameFolder(top, source)) {
     return { error: `${source} is not the root of a git repository (${top} is)` };
   }
   const branch = worktreeBranchFor(project, spec.branch);
   if (!BRANCH_NAME_RE.test(branch)) return { error: badBranch(branch) };
 
   const existing = db.listProjectFolders(project.id);
-  if (existing.some(f => f.sourcePath === source)) return { error: 'This repository is attached already.' };
+  if (existing.some(f => f.sourcePath && spelled(f.sourcePath) === spelled(source))) return { error: 'This repository is attached already.' };
   const target = path.join(project.root, REPOS_DIR, path.basename(source));
   if (fs.existsSync(target)) return { error: `${target} already exists` };
   if (existing.some(f => f.path === target)) return { error: 'This folder is attached already.' };
@@ -1020,7 +1031,7 @@ function launchContext(projectId, cwd) {
   const addDirs = [];
   for (const p of candidates) {
     const realP = realOrResolved(p);
-    if (realP === real || isInside(realP, real)) continue;
+    if (isInside(realP, real)) continue;
     if (!addDirs.includes(p)) addDirs.push(p);
   }
   // Starting inside a project worktree: the caller must not ask the CLI for

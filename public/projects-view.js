@@ -371,6 +371,7 @@ function pathBasename(p) {
 
 function isPathInside(child, root) {
   if (!child || !root) return false;
+  [child, root] = [samePathKey(child), samePathKey(root)];
   if (child === root) return true;
   return child.startsWith(root + '/') || child.startsWith(root + '\\');
 }
@@ -382,7 +383,7 @@ function isPathInside(child, root) {
 function projectRootLabel(projectPath) {
   for (const project of cachedProjectTreeAll?.projects || []) {
     if (!isPathInside(projectPath, project.root)) continue;
-    if (projectPath === project.root) return project.name;
+    if (samePathKey(projectPath) === samePathKey(project.root)) return project.name;
     return `${project.name} · ${projectPath.slice(project.root.length + 1)}`;
   }
   return null;
@@ -391,7 +392,7 @@ function projectRootLabel(projectPath) {
 /** 'in-place' or 'worktree' for a folder some project attached, else null. */
 function projectFolderMode(projectPath) {
   for (const project of cachedProjectTreeAll?.projects || []) {
-    const folder = (project.folders || []).find(f => f.path === projectPath);
+    const folder = (project.folders || []).find(f => samePathKey(f.path) === samePathKey(projectPath));
     if (folder) return folder.mode;
   }
   return null;
@@ -1546,7 +1547,7 @@ function buildTrackCard(project, track) {
   // has to be rebuilt at all (applySessionStatus).
   card.dataset.sessionKey = cardSessionKey(sessions);
   const state = groupState(sessions);
-  const cwdLabel = track?.cwd ? (isPathInside(track.cwd, project.root) ? (track.cwd === project.root ? 'project folder' : track.cwd.slice(project.root.length + 1)) : pathBasename(track.cwd)) : (project.defaultCwd ? pathBasename(project.defaultCwd) : 'project folder');
+  const cwdLabel = track?.cwd ? (isPathInside(track.cwd, project.root) ? (samePathKey(track.cwd) === samePathKey(project.root) ? 'project folder' : track.cwd.slice(project.root.length + 1)) : pathBasename(track.cwd)) : (project.defaultCwd ? pathBasename(project.defaultCwd) : 'project folder');
   const head = document.createElement('div');
   head.className = 'tcard-h';
   const colors = trackColors(project, track);
@@ -2204,13 +2205,15 @@ async function saveProjectEditorFile(filePath, content, base) {
   return { ok: true, content: saved, note: result.note };
 }
 
-/** `file` relative to the project folder, or null when it is not inside it. */
+/** `file` relative to the project folder, as the rows of the tree have it, or null when it is not inside it. */
 function projectRelative(root, file) {
   const forward = value => value.replace(/\\/g, '/').replace(/\/+$/, '');
   const fold = value => (window.api.platform === 'win32' ? value.toLowerCase() : value);
   const base = forward(root) + '/';
   const target = forward(file);
-  return fold(target).startsWith(fold(base)) ? target.slice(base.length) : null;
+  if (!fold(target).startsWith(fold(base))) return null;
+  const relative = target.slice(base.length);
+  return window.api.platform === 'win32' ? relative.replace(/\//g, '\\') : relative;
 }
 
 // A link in a file of the project opens in the tree's editor. Anything else, and
@@ -2898,7 +2901,7 @@ function renderStrip(project) {
 function trackCwdLabel(project, track) {
   if (!track?.cwd) return '';
   if (!isPathInside(track.cwd, project.root)) return pathBasename(track.cwd);
-  return track.cwd === project.root ? 'project folder' : track.cwd.slice(project.root.length + 1);
+  return samePathKey(track.cwd) === samePathKey(project.root) ? 'project folder' : track.cwd.slice(project.root.length + 1);
 }
 
 const PANE_GROUP_LIMIT = 8;

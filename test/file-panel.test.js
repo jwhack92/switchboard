@@ -109,6 +109,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
       hidden: false,
       removeEventListener() {},
     },
+    samePathKey: require('../public/worktree-groups').samePathKey,
     navigator: { platform: 'Win32', clipboard: { writeText() {} } },
     localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, String(value)) },
     renderMarkdownSafe: text => `<p>${text}</p>`,

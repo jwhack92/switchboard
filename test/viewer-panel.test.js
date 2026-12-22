@@ -52,6 +52,7 @@ function viewerPage({ files = {}, fileRefs = true } = {}) {
     window,
     document: { createElement: tag => new Element(tag), addEventListener() {} },
     navigator: { platform: 'Win32' },
+    samePathKey: require('../public/worktree-groups').samePathKey,
     copyText: async (text) => { page.copied.push(text); return page.copyWorks; },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) },
     renderMarkdownDocument: text => `<p>${text}</p>`,
@@ -326,7 +327,7 @@ test('in the Files tab a link inside the project opens in its editor, anything e
   panel.isDirty = () => false;
   panel.viewingLink = () => true;
   context.openProjectLink({ filePath: 'C:\\work\\app\\y.md' });
-  assert.deepEqual(calls, [['p1', 'docs/x.md', 2], ['linked', 'C:\\work\\app2\\x.md'],
+  assert.deepEqual(calls, [['p1', 'docs\\x.md', 2], ['linked', 'C:\\work\\app2\\x.md'],
     ['linked', 'C:\\work\\app\\y.md'], ['linked', 'C:\\work\\app\\y.md']]);
 });
 
@@ -721,4 +722,13 @@ test('the copy buttons go through copyText, and only say Copied when it is true'
   page.copyWorks = false;
   await both();
   assert.deepEqual([page.copied.length, flashes.length], [4, 2]);
+});
+
+test('a file that was opened as C:/w/a.js hears of its changes, which main tells as C:\\w\\a.js', async () => {
+  const page = viewerPage({ files: { 'C:/w/a.js': 'new' } });
+  const panel = page.panel();
+  panel.open('A', 'C:/w/a.js', 'old');
+  page.changed('C:\\w\\a.js');
+  await tick();
+  assert.equal(panel.getContent(), 'new');
 });

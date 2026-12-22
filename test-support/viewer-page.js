@@ -155,6 +155,7 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
       activeElement: null,
     },
     navigator: { platform: 'Win32' },
+    samePathKey: require('../public/worktree-groups').samePathKey,
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
     renderMarkdownDocument: (text) => 'rendered:' + text,
     requestAnimationFrame: () => {},

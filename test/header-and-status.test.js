@@ -667,6 +667,7 @@ function bootTypedName() {
   app = load(RUNNING_CHECK + '\n' + LIST_AND_HEADER_TITLE, {
     file: APP,
     globals: {
+      samePathKey: require('../public/worktree-groups').samePathKey,
       setTimeout: clock.setTimeout,
       clearTimeout: clock.clearTimeout,
       console: { warn: (...args) => page.warns.push(args), error() {}, log() {} },

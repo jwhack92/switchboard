@@ -56,7 +56,7 @@ async function launchScheduleCreator(project) {
   pendingSessions.set(result.sessionId, { session, projectPath: project.projectPath, folder });
   sessionMap.set(result.sessionId, session);
   for (const projList of [cachedProjects, cachedAllProjects]) {
-    let proj = projList.find(p => p.projectPath === project.projectPath);
+    let proj = projList.find(p => samePathKey(p.projectPath) === samePathKey(project.projectPath));
     if (!proj) {
       proj = { folder, projectPath: project.projectPath, sessions: [] };
       projList.unshift(proj);
@@ -182,7 +182,7 @@ async function launchTerminalSession(project, { cloud = null } = {}) {
   // Inject into cached project data
   sessionMap.set(sessionId, session);
   for (const projList of [cachedProjects, cachedAllProjects]) {
-    let proj = projList.find(p => p.projectPath === projectPath);
+    let proj = projList.find(p => samePathKey(p.projectPath) === samePathKey(projectPath));
     if (!proj) {
       proj = { folder, projectPath, sessions: [] };
       projList.unshift(proj);
