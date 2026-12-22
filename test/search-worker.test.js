@@ -150,10 +150,11 @@ test('the thread, the file and the store together', async () => {
     const gone = await until(async () => await places(store, 'banana') === '');
     store.close();
     await wait(200);
+    // First these: on Windows they cannot go before the thread has let go of them. Only with recursive is it tried again.
+    for (const end of ['-wal', '-shm']) fs.rmSync(dbPath + end, { force: true, recursive: true, maxRetries: 20, retryDelay: 100 });
     const fd = fs.openSync(dbPath, 'r+');
     fs.writeSync(fd, Buffer.alloc(4096, 'x'), 0, 4096, 0);
     fs.closeSync(fd);
-    for (const end of ['-wal', '-shm']) fs.rmSync(dbPath + end, { force: true });
     store = open();
     const again = await until(() => store.state().ready);
     const second = [await places(store, 'apple'), await places(store, 'cherry')];
