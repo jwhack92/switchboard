@@ -3396,7 +3396,7 @@ if (!gotSingleInstanceLock) {
       const startedAtMs = Date.now();
       const child = cpSpawn(plan.file, plan.args, {
         cwd,
-        stdio: ['ignore', 'ignore', 'pipe'],
+        stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
         windowsVerbatimArguments: !!plan.verbatim,
       });
@@ -3432,6 +3432,9 @@ if (!gotSingleInstanceLock) {
       let stderr = '';
       // Only the end is kept: it goes into the log as it is.
       child.stderr.on('data', (data) => { stderr = (stderr + data).slice(-64 * 1024); });
+      // Its answer. The transcript has it too, but not the reason of a run that failed before it began.
+      let answer = '';
+      child.stdout?.on('data', (data) => { answer = (answer + data).slice(-4 * 1024); });
 
       child.on('exit', (code) => {
         custody.unregister(child.pid);
@@ -3439,7 +3442,8 @@ if (!gotSingleInstanceLock) {
         log.info(`[schedule] ${name} finished (exit ${code})`);
         // Without a code it was ended from outside, by the global stop for one.
         if (code && !driverStore.isHalted().halted) {
-          mainFaults.report('schedule', `${name}: Claude ended with code ${code}. ${stderr.trim().split('\n').pop()}`.trim());
+          if (!stderr.trim() && answer.trim()) log.error(`[schedule] ${name} said last:\n${answer.trim()}`);
+          mainFaults.report('schedule', `${name}: Claude ended with code ${code}. ${(stderr.trim() || answer.trim()).split('\n').pop()}`.trim());
         }
         if (onDone) onDone();
       });
