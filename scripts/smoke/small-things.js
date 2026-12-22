@@ -63,6 +63,11 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
       await toggleFilter(page, 'Archived');
       await page.waitFor('it in the list without the archive', `!showArchived && (${shown(row(SESSIONS.read))}) && !sessionMap.get(${JSON.stringify(id)}).archived`);
       await page.eval(`window.api.stopSession(${JSON.stringify(id)}, { wait: true })`);
+      // Its row goes to the older ones a moment later, and moves the folders the next check clicks on.
+      await page.waitFor('its row among the older ones', `(() => {
+        const row = document.querySelector(${JSON.stringify(row(SESSIONS.read))}), older = document.querySelector('.older-fold-head');
+        return !!row && !!older && !!(older.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
+      })()`);
     }],
 
     ['the menu of a folder leads to its repository, without the token of the remote', async (picture) => {
