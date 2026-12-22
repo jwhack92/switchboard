@@ -69,6 +69,7 @@ function fakeClock() {
     clearTimeout: (id) => { timers.delete(id); },
     count: () => timers.size,
     step() { const t = earliest(); if (!t) return false; fire(t); return true; },
+    stepDue(limit) { const t = earliest(limit); if (!t) return false; fire(t); return true; },
     advance(ms) {
       const target = now + ms;
       for (let t = earliest(target); t; t = earliest(target)) fire(t);
@@ -459,6 +460,42 @@ const SCENARIOS = {
     assert.equal(forward.filter((r) => r.session_id === SID_O).length, 3, 'a, b, c belong to the original');
   },
 
+  compactionOwner(H) {
+    // A fork that is writing when a new store starts is scanned before the
+    // original. The copied compaction stayed with the fork for good: the
+    // original showed 0 of them, and its context chart had no mark.
+    const { t } = H;
+    H.start();
+    const O = H.mainRow(SID_O, { birthtime_ms: 1000 });
+    const C = H.mainRow(SID_C, { birthtime_ms: 2000, slug: 'other', rel_path: 'other/' + SID_C + '.jsonl' });
+    const E = H.mainRow(SID_X, { birthtime_ms: 1000 });        // born in the same millisecond as O
+    const comp = (uuid, fr, o) => Object.assign({ uuid, session_id: fr.session_id, slug: fr.slug, ts_ms: T0, trigger: 'auto',
+      pre_tokens: 400000, post_tokens: 30000 }, o);
+    const scan = (fr, uuids, o) => H.apply(H.chunk(fr, [H.cand('own-' + fr.session_id, fr)],
+      Object.assign({ compactions: uuids.map((u) => comp(u, fr)) }, o)));
+    const owners = () => H.all('SELECT c.uuid, f.rel_path, c.session_id, c.slug, c.ts_ms, c.trigger, c.pre_tokens, c.post_tokens ' +
+      'FROM compactions c JOIN files f ON f.id = c.file_id ORDER BY c.uuid');
+    scan(O, ['u1']);
+    scan(C, ['u1', 'u2']);
+    const forward = owners();
+    assert.deepEqual(forward.map((r) => [r.uuid, r.rel_path, r.session_id, r.slug]),
+      [['u1', O.rel_path, SID_O, 'proj'], ['u2', C.rel_path, SID_C, 'other']]);
+
+    assert.deepEqual(t.rescan(), { ok: true });
+    scan(C, ['u1', 'u2']);
+    scan(O, ['u1']);
+    assert.deepEqual(owners(), forward, 'the original owns its compaction in either order');
+    scan(C, ['u1', 'u2']);
+    assert.deepEqual(owners(), forward, 'a later-born file never takes it back');
+    scan(E, ['u1']);
+    assert.deepEqual(owners(), forward, 'nor does one that is not older');
+
+    // The original no longer holds it (rewritten): the fork is the only owner left.
+    scan(O, [], { fullRescan: true });
+    scan(C, ['u1', 'u2'], { fullRescan: true });
+    assert.deepEqual(owners().map((r) => [r.uuid, r.session_id]), [['u1', SID_C], ['u2', SID_C]]);
+  },
+
   cascade(H) {
     const { t } = H;
     const { ctx, workers } = H.start({ worker: true });
@@ -540,7 +577,7 @@ const SCENARIOS = {
 
     // The walk's missing list is checked again here: only ENOENT counts.
     H.apply(H.chunk(G, [H.cand('g1', G)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: [C.rel_path],
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: 1,
       missing: [G.rel_path, C.rel_path, 'proj/never-indexed.jsonl', 42, '../outside.jsonl'] });
     assert.ok(H.file(G.rel_path).missing_since > 0, 'ENOENT: marked');
     assert.equal(H.file(C.rel_path).missing_since, null, 'still on disk: not marked, whatever the worker said');
@@ -911,7 +948,7 @@ const SCENARIOS = {
     const knownRow = (fr, o) => Object.assign({ rel_path: fr.rel_path, size: fr.size, mtime_ms: fr.mtime_ms, head_hash: fr.head_hash,
       indexed_bytes: fr.indexed_bytes, tail_hash: fr.tail_hash }, o);
     const known = () => w.of('walk').pop().known.slice().sort((a, b) => (a.rel_path < b.rel_path ? -1 : 1));
-    const done = (missing) => w.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: [O.rel_path], missing: missing || [] });
+    const done = (missing) => w.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: 1, missing: missing || [] });
 
     ctx.clock.advance(10000);
     assert.equal(w.of('walk').length, 1);
@@ -1264,14 +1301,14 @@ const SCENARIOS = {
     assert.deepEqual(info().slice(1), ['info: [token-usage] backfill started']);
     H.apply(H.chunk(O, [H.cand('m1', O)]));
     ctx.clock.advance(2500);
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     assert.deepEqual(info().slice(2), ['info: [token-usage] backfill done 1 files in 2.5 s']);
     // The routine catch-up walk (every 10 minutes, for as long as the app
     // runs) says the same at DEBUG: at info it was two lines every 10 minutes,
     // about 290 a day, around the few lines the post-relaunch check looks for.
     const debug = () => ctx.logs.filter((l) => l.startsWith('debug: '));
     const loud = () => ctx.logs.filter((l) => !l.startsWith('info: ') && !l.startsWith('debug: '));
-    const doneMsg = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode, seen: [], missing: [] });
+    const doneMsg = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode, seen: 0, missing: [] });
     ctx.clock.advance(600000 - 12500);      // the 10-minute tick
     ctx.clock.advance(300);
     doneMsg('catchup');
@@ -1492,7 +1529,7 @@ const SCENARIOS = {
     // What the terminated worker had already posted is dropped.
     first.emit('message', H.chunk(O, [H.cand('late', O)], { gen: oldGen }));
     first.emit('message', H.chunk(O, [H.cand('late', O)]));      // even with the current gen: wrong worker
-    first.emit('message', { type: 'done', gen: oldGen, mode: 'backfill', seen: [], missing: [] });
+    first.emit('message', { type: 'done', gen: oldGen, mode: 'backfill', seen: 0, missing: [] });
     assert.deepEqual(t.applyChunk(H.chunk(O, [H.cand('late', O)], { gen: oldGen })), { dropped: 'stale gen' });
     assert.equal(H.n('files'), 0, 'no files row with an offset from the old generation');
     assert.equal(H.meta('backfill_done'), '');
@@ -1510,7 +1547,7 @@ const SCENARIOS = {
     workers.last.emit('message', Object.assign(H.chunk(O, [H.cand('m1', O), H.cand('m2', O)])));
     assert.equal(H.n('responses'), 2);
     assert.equal(H.master().filter((r) => r.type === 'index' && r.name.startsWith('idx_')).length, 0);
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
     assert.ok(Date.parse(H.meta('backfill_done')) > 0);
     assert.equal(t.status().backfillDone, H.meta('backfill_done'));
     assert.equal(t.status().phase, 'idle');
@@ -1527,10 +1564,177 @@ const SCENARIOS = {
     assert.equal(next.mode, 'catchup');
     assert.deepEqual(next.known, [{ rel_path: O.rel_path, size: 5000, mtime_ms: O.mtime_ms, head_hash: O.head_hash,
       indexed_bytes: 5000, tail_hash: O.tail_hash }]);
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: 1, missing: [] });
     // And Rebuild is allowed again.
     assert.deepEqual(t.rescan(), { ok: true });
     assert.equal(workers.made.length, 3);
+  },
+
+  clockSetBack(H) {
+    // The wait before the next message was worked out from the wall clock with
+    // no upper limit: a clock set back by an hour kept every open Tokens tab
+    // still for that hour.
+    const { t } = H;
+    const { ctx } = H.start();
+    let back = 0;
+    const armed = [];
+    const real = ctx.clock;
+    // Only "now" moves: a timer runs on its own time, as Node's do.
+    t.close();
+    ctx.clock = {
+      now: () => real.now() - back,
+      setTimeout: (fn, ms) => { armed.push(ms); return real.setTimeout(fn, ms); },
+      clearTimeout: real.clearTimeout,
+    };
+    assert.deepEqual(t.init(ctx), { ok: true, state: 'ok' });
+    const O = H.mainRow(SID_O);
+    ctx.sent.length = 0;
+    H.apply(H.chunk(O, [H.cand('m1', O)]));
+    assert.equal(ctx.sent.length, 1);
+
+    back = 3600000;
+    armed.length = 0;
+    H.apply(H.chunk(O, [H.cand('m2', O)]));
+    assert.deepEqual(armed, [1000], 'one timer, no longer than the usual second');
+    real.advance(1000);
+    assert.equal(ctx.sent.length, 2);
+    assert.equal(ctx.sent[1].channel, 'token-stats-changed');
+    // And from there on as before: one message a second, not one per chunk.
+    H.apply(H.chunk(O, [H.cand('m3', O)]));
+    H.apply(H.chunk(O, [H.cand('m4', O)]));
+    assert.equal(ctx.sent.length, 2);
+    real.advance(1000);
+    assert.equal(ctx.sent.length, 3);
+  },
+
+  folderRenamed(H) {
+    // A transcript folder renamed on disk (the project was moved). Its files
+    // are the same files under a new path, but the store kept two rows for
+    // each: the history stayed under the old project and only new responses
+    // went to the new one, until a Rebuild.
+    const { t } = H;
+    const { ctx, workers } = H.start({ worker: true });
+    const N = 1203;                                  // more than two batches
+    const at = (slug, fr) => Object.assign({}, fr, { slug, rel_path: slug + fr.rel_path.slice(fr.rel_path.indexOf('/')) });
+    const O = at('old-app', H.mainRow(SID_O, { birthtime_ms: 1000 }));
+    const A = at('old-app', H.agentRow(SID_O, 'agent-a1'));
+    const O2 = at('new-app', Object.assign({}, O, { size: 5100, indexed_bytes: 5100, tail_hash: 'tail-2' }));
+    const A2 = at('new-app', A);
+    // A continuation in a folder that was not renamed, with one copied response.
+    const C = H.mainRow(SID_C, { birthtime_ms: 2000 });
+    const comp = (fr) => ({ uuid: 'u1', session_id: fr.session_id, slug: fr.slug, ts_ms: T0, trigger: 'auto', pre_tokens: 9, post_tokens: 1 });
+    const ids = Array.from({ length: N }, (_, i) => 'm' + i);
+    const oMsg = (fr, extra) => H.chunk(fr, ids.concat(extra || []).map((id) => H.cand(id, fr)), { compactions: [comp(fr)] });
+    const aMsg = (fr) => H.chunk(fr, [H.cand('s1', fr), H.cand('s2', fr)]);
+    const cMsg = () => H.chunk(C, [H.cand('m0', C), H.cand('c1', C)], { compactions: [comp(C)] });
+    // The rows with paths for file ids: a Rebuild numbers the files anew.
+    const state = () => ({
+      responses: H.all('SELECT r.*, f.rel_path AS file_id FROM responses r JOIN files f ON f.id = r.file_id ORDER BY r.message_id'),
+      sightings: H.all('SELECT s.message_id, f.rel_path FROM sightings s JOIN files f ON f.id = s.file_id ORDER BY 1, 2'),
+      compactions: H.all('SELECT c.*, f.rel_path AS file_id FROM compactions c JOIN files f ON f.id = c.file_id ORDER BY c.uuid'),
+      files: H.all('SELECT rel_path, slug, size, indexed_bytes, head_hash, missing_since FROM files ORDER BY rel_path'),
+    });
+    const bySlug = () => Object.fromEntries(H.all('SELECT slug, COUNT(*) AS n FROM responses GROUP BY slug').map((r) => [r.slug, r.n]));
+    const done = (missing) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: [], missing: missing || [] });
+    // Runs what is due now, one timer turn at a time.
+    const settle = () => { while (ctx.clock.stepDue(ctx.clock.now())); };
+    // A store whose indexes exist, as after any first walk.
+    const begin = () => {
+      assert.deepEqual(t.rescan(), { ok: true });
+      H.hello(workers.last);
+      done();
+      settle();
+      assert.equal(H.meta('indexes_built'), '1');
+      H.touch(C.rel_path);
+      H.touch(O2.rel_path);
+      H.touch(A2.rel_path);
+    };
+
+    begin();
+    for (const m of [oMsg(O2, ['new-1']), aMsg(A2), cMsg()]) H.apply(m);
+    const rebuilt = state();
+    assert.deepEqual(bySlug(), { 'new-app': N + 3, proj: 1 });
+
+    // Order 1: a walk scans the new paths, and marks the old ones at its end.
+    begin();
+    for (const m of [oMsg(O), aMsg(A), cMsg()]) H.apply(m);
+    for (const m of [oMsg(O2, ['new-1']), aMsg(A2)]) H.apply(m);
+    assert.deepEqual(bySlug(), { 'old-app': N + 2, 'new-app': 1, proj: 1 }, 'split until the old path is known to be gone');
+    ctx.sent.length = 0;
+    done([O.rel_path, A.rel_path]);
+    assert.equal(H.n('files'), 5, 'nothing is moved inside the done handler');
+    let turns = 0;
+    let most = 0;
+    for (let left = bySlug()['old-app']; left > 0; turns++) {
+      assert.equal(ctx.clock.stepDue(ctx.clock.now()), true);
+      checkInvariants(t._handle());
+      const now = bySlug()['old-app'] || 0;
+      most = Math.max(most, left - now);
+      left = now;
+      assert.equal(H.n('responses'), N + 4, 'no total moves on the way');
+    }
+    assert.ok(most <= 500, 'at most one chunk of rows per timer turn, got ' + most);
+    assert.ok(turns >= 4, 'got ' + turns);
+    settle();
+    assert.deepEqual(state(), rebuilt, 'the same as a Rebuild');
+    assert.equal(t.status().filesMissing, 0);
+    assert.equal(t.status().files, 3);
+    ctx.clock.advance(1000);
+    assert.ok(ctx.sent.some((m) => m.payload.changedSessions.includes(SID_O)), 'an open Tokens tab is told');
+    done();
+    assert.equal(ctx.clock.stepDue(ctx.clock.now()), false, 'the next walk finds nothing to do');
+
+    // Order 2: the old paths are marked before the new ones are scanned (also
+    // the state of a store in which this has already happened).
+    begin();
+    for (const m of [oMsg(O), aMsg(A), cMsg()]) H.apply(m);
+    done([O.rel_path, A.rel_path]);
+    settle();
+    assert.equal(t.status().filesMissing, 2, 'no new path yet: the history is kept as it is');
+    assert.deepEqual(bySlug(), { 'old-app': N + 2, proj: 1 });
+    for (const m of [oMsg(O2, ['new-1']), aMsg(A2)]) H.apply(m);
+    done();
+    settle();
+    assert.deepEqual(state(), rebuilt);
+
+    // Another file with the same name is not the same file: a copy has its own
+    // birth time and its own head hash.
+    for (const other of [{ birthtime_ms: 1001 }, { head_hash: 'v1:another' }]) {
+      begin();
+      H.apply(oMsg(O));
+      H.apply(oMsg(Object.assign({}, O2, other), ['new-1']));
+      done([O.rel_path]);
+      settle();
+      assert.equal(t.status().filesMissing, 1, JSON.stringify(other));
+      assert.equal(bySlug()['old-app'], N, JSON.stringify(other));
+    }
+
+    // The old path is there again half way: what is left of it stays its own.
+    begin();
+    H.apply(oMsg(O));
+    H.apply(oMsg(O2));
+    done([O.rel_path]);
+    assert.equal(ctx.clock.stepDue(ctx.clock.now()), true);
+    H.touch(O.rel_path);
+    settle();
+    assert.ok(H.file(O.rel_path), 'the row of a file that is on disk is not removed');
+    assert.equal(H.n('responses'), N);
+    H.remove(O.rel_path);
+    done();
+    settle();
+    assert.equal(H.file(O.rel_path), undefined, 'gone again: the next walk finishes it');
+    assert.deepEqual(bySlug(), { 'new-app': N });
+
+    // A Rebuild half way: no step of the old generation touches the new store.
+    begin();
+    H.apply(oMsg(O));
+    H.apply(oMsg(O2));
+    done([O.rel_path]);
+    assert.equal(ctx.clock.stepDue(ctx.clock.now()), true);
+    assert.deepEqual(t.rescan(), { ok: true });
+    H.apply(oMsg(O2));
+    settle();
+    assert.deepEqual([H.n('files'), H.n('responses')], [1, N]);
   },
 
   indexChain(H) {
@@ -1540,7 +1744,7 @@ const SCENARIOS = {
     const { t } = H;
     const { ctx, workers } = H.start({ worker: true });
     const idx = () => H.master().filter((r) => r.type === 'index' && r.name.startsWith('idx_')).map((r) => r.name);
-    const done = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: mode || 'backfill', seen: [], missing: [] });
+    const done = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: mode || 'backfill', seen: 0, missing: [] });
     const O = H.mainRow(SID_O);
     H.apply(H.chunk(O, [H.cand('m1', O), H.cand('m2', O)]));
     ctx.clock.advance(10000);
@@ -1615,7 +1819,7 @@ const SCENARIOS = {
     assert.equal(t.status().parseVersion, 1);
     const O = H.mainRow(SID_O);
     H.apply(H.chunk(O, [H.cand('m1', O)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     assert.ok(H.meta('backfill_done'));
     t.close();
 
@@ -1674,7 +1878,7 @@ const SCENARIOS = {
     H.apply(H.chunk(O, [H.cand('m1', O), H.cand('m2', O)]));
     // G's transcript is not on disk any more: its rows are history only the store has.
     H.apply(H.chunk(G, [H.cand('g1', G)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [G.rel_path] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [G.rel_path] });
     assert.equal(t.status().filesMissing, 1);
     assert.deepEqual(kept(), []);
 
@@ -1691,7 +1895,7 @@ const SCENARIOS = {
     // 2. A changed parser version at the worker's hello. Only the latest is kept.
     H.hello(workers.last, 1);
     H.apply(H.chunk(O, [H.cand('n1', O)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
     t.close();
     assert.deepEqual(t.init(ctx), { ok: true, state: 'ok' });
     H.hello(workers.last, 2);
@@ -1705,7 +1909,7 @@ const SCENARIOS = {
     H.hello(workers.last, 2);
     H.apply(H.chunk(O, [H.cand('s1', O), H.cand('s2', O)]));
     // Its backfill is finished: only such a store takes the kept copy's place (scenario rebuildBeforeBackfillDone).
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
     t._handle().prepare("UPDATE meta SET value = '999' WHERE key = 'schema_version'").run();
     t.close();
     assert.deepEqual(t.init(ctx), { ok: true, state: 'ok' });
@@ -1719,7 +1923,7 @@ const SCENARIOS = {
     // (the file is deleted), and one warn line says the store was not kept.
     H.hello(workers.last, 2);
     H.apply(H.chunk(O, [H.cand('f1', O)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
     const realRename = fs.renameSync;
     fs.renameSync = (from, to) => {
       if (String(to).includes('before-rebuild')) throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
@@ -1759,7 +1963,7 @@ const SCENARIOS = {
       }
     };
     const notKept = () => ctx.logs.filter((l) => l === 'info: [token-usage] rebuild: the store being replaced had not finished its first backfill; it is deleted, not kept');
-    const backfillDone = () => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+    const backfillDone = () => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     const O = H.mainRow(SID_O);
     H.touch(O.rel_path);
 
@@ -1913,7 +2117,7 @@ const SCENARIOS = {
     const { ctx, workers } = H.start({ worker: true });
     const O = H.mainRow(SID_O);
     H.apply(H.chunk(O, [H.cand('m1', O)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     ctx.clock.advance(0);
     assert.ok(H.meta('backfill_done'));
     assert.equal((await t.summary({})).handle, 1);
@@ -1994,7 +2198,7 @@ const SCENARIOS = {
     if (!second) {
       const O = H.mainRow(SID_O);
       H.apply(H.chunk(O, [H.cand('m1', O), H.cand('m2', O)]));
-      workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+      workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
       ctx.clock.advance(0);       // the index chain: one statement per timer turn
     }
     const out = {
@@ -2078,6 +2282,7 @@ function parentMain() {
     schemaBump: 'schema_version changed or missing: the store is rebuilt, backfill_done empty',
     upsertRules: 'the upsert: counter rule with the ts tie-break, independent ownership takeover, sightings, compactions',
     ownershipIsCommutative: 'ownership and counters are the same in either scan order',
+    compactionOwner: 'a compaction copied into a fork belongs to the earlier-born original in either scan order',
     cascade: 'cascade: scan O, scan C, full-rescan O, flush; totals equal a fresh rebuild; O marked missing keeps its rows',
     cascadeGuard: 'cascade guard: mutual owners are rescanned at most once per cycle',
     cascadeContinuationFirst: 'cascade: a continuation and then its original fully rescanned in one cycle end equal to a fresh rebuild',
@@ -2095,6 +2300,8 @@ function parentMain() {
     queriesFacade: 'a missing or broken queries module yields { error }; a working one is delegated to with scan added',
     rebuild: 'Rebuild: gen bump, worker replaced, store emptied, backfill walk, second request refused while running',
     parseVersion: 'parse_version comes from hello; a changed parser rebuilds the store',
+    folderRenamed: 'a transcript folder renamed on disk: its history follows to the new project in small steps, the same as after a Rebuild; a copy does not',
+    clockSetBack: 'a clock set back by an hour does not hold back token-stats-changed for more than a second',
     indexChain: 'the secondary indexes are built one per timer turn after a backfill; a Rebuild cancels the chain; the flag is set last',
     rebuildKeepsOld: 'a rebuild keeps the store it replaces as token-usage.db.before-rebuild-<ms>, the latest only; a failed rename falls back to a delete',
     rebuildBeforeBackfillDone: 'a rebuild of a store whose first backfill never finished deletes it and leaves the kept copy alone',

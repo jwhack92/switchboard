@@ -34,6 +34,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { isGone } = require('./token-usage-gone');
+const { prepareMoved, sameFile } = require('./token-usage-moved');   // no database is opened or loaded by it
 
 const SCHEMA_VERSION = 1;
 
@@ -44,7 +46,8 @@ const KEPT_MARK = '.before-rebuild-';   // token-usage.db.before-rebuild-<epoch 
 const QUIET_MS = 3000;                  // flush after 3 s without a new event ...
 const MAX_WAIT_MS = 10000;              // ... or 10 s after the first pending event
 const CATCHUP_EVERY_MS = 10 * 60 * 1000;
-const CATCHUP_ON_OPEN_MS = 60 * 1000;   // Tokens tab opened: walk if the last one is older
+const CATCHUP_WATCHED_MS = 60 * 60 * 1000; // ... but while the projects watcher runs, walk only when the last one is older
+const CATCHUP_ON_OPEN_MS = 60 * 1000;   // Tokens tab opened, or changes were missed: walk if the last one is older
 const DEFERRED_START_MS = 10000;        // zone recompute + startup walk, after init
 const PENDING_MAX = 10000;
 const TZ_BATCH = 5000;
@@ -263,6 +266,7 @@ let unansweredSinceMs = null; // when the oldest walk or scan was posted that no
 let respawnTimes = [];
 let walk = null;              // { mode, startedMs, level } while a walk is running
 let walkWanted = false;
+let walkOwed = false;         // something could not be read or stored: the next tick walks
 let walkDoneSinceOpen = false; // a walk has finished since init: later catch-up walks log at debug
 let rescanRunning = false;
 let phase = 'idle';
@@ -296,11 +300,13 @@ let quietTimer = null;
 let maxTimer = null;
 let deferredTimer = null;
 let catchupTimer = null;
+let missedTimer = null;       // the walk catchUp() asked for
 let respawnTimer = null;
 let helloTimer = null;        // armed at every scanner spawn, cancelled by its hello
 let broadcastTimer = null;
 let tzTimer = null;
 let indexTimer = null;        // the chain that builds the secondary indexes, one per timer turn
+let movedTimer = null;        // the chain that joins renamed files to their history, one step per timer turn
 let lastBroadcastMs = -Infinity;
 
 // ------------------------------------------------------- guards and logging ----
@@ -471,9 +477,16 @@ function prepareAll() {
   S.markMissing = db.prepare('UPDATE files SET missing_since = COALESCE(missing_since, ?) WHERE rel_path = ?');
   S.upsert = db.prepare(UPSERT_SQL);
   S.sighting = db.prepare('INSERT OR IGNORE INTO sightings (message_id, file_id) VALUES (?, ?)');
+  // The ownership rule of the responses (TAKEOVER), so the scan order does not
+  // decide here either: a fork that is writing when a new store starts is read
+  // before its original. A compaction has no birth time of its own; the files
+  // rows have it, and this file's row is written before its compactions.
   S.compaction = db.prepare(
-    'INSERT OR IGNORE INTO compactions (uuid, file_id, session_id, slug, ts_ms, trigger, pre_tokens, post_tokens)\n' +
-    'VALUES (@uuid, @file_id, @session_id, @slug, @ts_ms, @trigger, @pre_tokens, @post_tokens)');
+    'INSERT INTO compactions (uuid, file_id, session_id, slug, ts_ms, trigger, pre_tokens, post_tokens)\n' +
+    'VALUES (@uuid, @file_id, @session_id, @slug, @ts_ms, @trigger, @pre_tokens, @post_tokens)\n' +
+    'ON CONFLICT(uuid) DO UPDATE SET file_id = excluded.file_id, session_id = excluded.session_id, slug = excluded.slug\n' +
+    'WHERE EXISTS (SELECT 1 FROM files n JOIN files o ON o.id = compactions.file_id\n' +
+    "  WHERE n.id = excluded.file_id AND n.kind = 'main' AND o.kind = 'main' AND n.birthtime_ms < o.birthtime_ms)");
   S.cascadeAffected = db.prepare(
     'SELECT DISTINCT f.id AS id, f.rel_path AS rel_path FROM responses r\n' +
     'JOIN sightings s ON s.message_id = r.message_id\n' +
@@ -490,6 +503,7 @@ function prepareAll() {
   S.tzBatch = db.prepare('SELECT rowid AS rid, ts_ms FROM responses WHERE rowid > ? ORDER BY rowid LIMIT ?');
   S.tzUpdate = db.prepare('UPDATE responses SET local_day = ? WHERE rowid = ?');
 
+  S.moved = prepareMoved(db);
   S.applyTx = db.transaction(applyChunkRows);
   S.tzTx = db.transaction((rows) => {
     for (const r of rows) {
@@ -688,6 +702,7 @@ function initImpl(c) {
   catchupNeeded = false;
   rescanRunning = false;
   walkWanted = false;
+  walkOwed = false;
   walkDoneSinceOpen = false;
   tzPending = false;
   respawnTimes = [];
@@ -757,6 +772,7 @@ function dropInFlight() {
   catchupNeeded = false;
   cancel(respawnTimer); respawnTimer = null;
   cancel(indexTimer); indexTimer = null;    // the store it was building for is about to go
+  cancel(movedTimer); movedTimer = null;
   terminateWorker();
   walk = null;
   phase = 'idle';
@@ -768,6 +784,7 @@ function stopScanner() {
   dropInFlight();
   cancel(deferredTimer); deferredTimer = null;
   cancel(catchupTimer); catchupTimer = null;
+  cancel(missedTimer); missedTimer = null;
   cancel(broadcastTimer); broadcastTimer = null;
   cancel(tzTimer); tzTimer = null;
   changedSessions.clear();
@@ -1386,7 +1403,10 @@ function onWorkerMessage(w, msg) {
   if (msg.type === 'chunk') { applyChunkImpl(msg); return; }
   if (msg.gen !== gen) return;      // progress and done of an older generation
   if (msg.type === 'progress') {
-    if (msg.warn) logOnce('warn', '[token-usage] scanner: ' + String(msg.warn));
+    if (msg.warn) {
+      walkOwed = true;
+      logOnce('warn', '[token-usage] scanner: ' + String(msg.warn));
+    }
     if (Number.isFinite(msg.done)) progressDone = msg.done;
     if (Number.isFinite(msg.total)) progressTotal = msg.total;
     scheduleBroadcast();
@@ -1455,6 +1475,8 @@ function requestWalk() {
   if (!post({ type: 'walk', gen, mode, known: knownFiles() })) { walkWanted = true; return false; }
   walk = { mode, startedMs: now, level: walkLogLevel(mode) };
   walkWanted = false;
+  walkOwed = false;
+  cancel(missedTimer); missedTimer = null;    // this walk sees whatever was missed before it
   lastWalkMs = now;
   phase = mode;
   progressDone = 0;
@@ -1469,10 +1491,10 @@ function walkName(mode) { return mode === 'backfill' ? 'backfill' : 'catch-up'; 
 
 // Where a walk's two lines go. Every backfill, and every walk until one has
 // finished since the store was opened, is at info: those are the lines to look
-// for after a relaunch. The catch-up walks after that run every 10 minutes for
-// as long as the app is open (about 290 lines a day at info), so they say the
-// same at debug. "Until one has finished", not "the first one": a first walk
-// whose worker died leaves the next walk at info too.
+// for after a relaunch. The catch-up walks after that repeat for as long as the
+// app is open, so they say the same at debug. "Until one has finished", not
+// "the first one": a first walk whose worker died leaves the next walk at info
+// too.
 function walkLogLevel(mode) {
   return mode === 'backfill' || !walkDoneSinceOpen ? 'info' : 'debug';
 }
@@ -1485,13 +1507,13 @@ function fileCount() {
 
 function onDone(msg) {
   const mode = walk ? walk.mode : (msg.mode === 'backfill' ? 'backfill' : 'catchup');
-  // "Gone" means ENOENT and nothing else: the worker's list is checked again
-  // here, so an EACCES or EBUSY can never mark a file missing.
+  // "Gone" means what isGone says and nothing else: the worker's list is checked
+  // again here, so an EACCES or EBUSY can never mark a file missing.
   const gone = [];
   if (Array.isArray(msg.missing)) {
     for (const raw of msg.missing) {
       const rel = normRel(raw);
-      if (rel && statCode(rel) === 'ENOENT') gone.push(rel);
+      if (rel && isGone(fs, ctx.projectsDir, rel)) gone.push(rel);
     }
   }
   if (gone.length > 0) S.missingTx(gone, clock.now());
@@ -1499,6 +1521,7 @@ function onDone(msg) {
   setMeta('last_catchup', stamp);
   if (mode === 'backfill') setMeta('backfill_done', stamp);
   if (getMeta('indexes_built') !== '1') startIndexBuild();
+  else startMoves();        // needs the indexes; right after a backfill no file is missing yet
   logAt(walk ? walk.level : walkLogLevel(mode), '[token-usage] ' + walkName(mode) + ' done ' + fileCount() + ' files'
     + (walk ? ' in ' + (Math.max(0, clock.now() - walk.startedMs) / 1000).toFixed(1) + ' s' : ''));
   walkDoneSinceOpen = true;
@@ -1532,6 +1555,34 @@ function startIndexBuild() {
     setMeta('indexes_built', '1');
   };
   indexTimer = later(0, 'index build', () => step(0));
+}
+
+// Files whose folder was renamed: their history follows them to the new path
+// (token-usage-moved.js), one step per timer turn like the indexes above. Looked
+// for at the end of a walk, the one moment when both the new path has been
+// scanned and the old one marked missing. What a cancelled chain leaves is
+// found again after the next walk.
+function startMoves() {
+  if (movedTimer !== null) return;      // a chain is already running
+  const pairs = S.moved.pairs();
+  if (pairs.length === 0) return;
+  const forGen = gen;
+  const step = () => {
+    movedTimer = null;
+    if (forGen !== gen || state !== 'ok' || !db || stopped) return;
+    const pair = pairs[0];
+    // A path that is on disk again, or is just being read, is not a path that was
+    // left. Nor is one whose file is not the one at the new path.
+    const left = !passes.has(pair.oldRel) && isGone(fs, ctx.projectsDir, pair.oldRel)
+      && sameFile(pair, path.join(ctx.projectsDir, pair.newRel));
+    if (!left || S.moved.step(pair)) {
+      pairs.shift();
+      if (changedSessions.size < CHANGED_SESSIONS_MAX) changedSessions.add(pair.sessionId);
+      scheduleBroadcast();
+    }
+    if (pairs.length > 0) movedTimer = later(0, 'renamed files', step);
+  };
+  movedTimer = later(0, 'renamed files', step);
 }
 
 // --------------------------------------------------------------- write path ----
@@ -1732,6 +1783,7 @@ function ack(msg, dropped) {
 function dropProtocol(msg, rel, why) {
   passes.delete(rel);       // the rest of this pass has no pass to continue, so it is dropped too
   S.setScanError.run('protocol', rel);
+  walkOwed = true;
   logOnce('warn', '[token-usage] dropped a chunk for ' + rel + ': ' + why);
   ack(msg, true);
   return { dropped: 'protocol' };
@@ -1913,6 +1965,7 @@ function flushImpl() {
     const code = statCode(rel);
     if (code === 'ENOENT') { gone.push(rel); continue; }   // ENOENT only; decision: keep the rows, mark missing
     if (code !== null) {
+      walkOwed = true;
       logOnce('warn', '[token-usage] cannot stat ' + rel + ' (' + code + '); left for the next walk');
       continue;
     }
@@ -1934,7 +1987,30 @@ function armCatchupTimer() {
   catchupTimer = later(CATCHUP_EVERY_MS, 'catch-up', catchupTick);
 }
 
-// Every 10 minutes: this is what recovers a dropped watcher event or a dead watcher.
+// A walk checks every transcript there is, so while the watcher runs it is only
+// the net under it: about hourly. Without a watcher nothing else reports a
+// change, and with something owed there is a reason to look: then every tick.
+function walkDue(now) {
+  if (walkWanted || walkOwed) return true;
+  let watched = false;
+  try { watched = ctx.watching() === true; } catch { /* not known: as if it did not run */ }
+  return !watched || now - lastWalkMs >= CATCHUP_WATCHED_MS;
+}
+
+// The watcher missed changes (it failed and is running again, or an event came
+// without a name). A watch that keeps failing says so again and again, hence at
+// most one such walk a minute; the last one always runs.
+function catchUpImpl() {
+  if (state !== 'ok' || stopped) return unavailable();
+  // The startup walk is still to come and finds them.
+  if (missedTimer !== null || deferredTimer !== null || tzPending) return { ok: true };
+  const now = clock.now();
+  const wait = walk ? CATCHUP_ON_OPEN_MS : Math.max(0, lastWalkMs + CATCHUP_ON_OPEN_MS - now);
+  missedTimer = later(wait, 'missed changes', () => { missedTimer = null; requestWalk(); });
+  return { ok: true };
+}
+
+// Every 10 minutes: is the scanner alive, and is a walk due.
 function catchupTick() {
   catchupTimer = null;
   if (state !== 'ok' || stopped) return;
@@ -1948,12 +2024,12 @@ function catchupTick() {
   }
   // The same for a scan request, which has no `walk` state: a request was
   // posted, and since then the worker has sent nothing for 10 minutes. A
-  // healthy worker answers the walk of every tick, so this cannot age.
+  // healthy worker answers every request, so this cannot age.
   if (unansweredSinceMs !== null && now - unansweredSinceMs >= WORKER_SILENT_MS) {
     onWorkerGone(worker, 'no message for 10 minutes after a request');
     return;
   }
-  if (!walk) requestWalk();
+  if (!walk && walkDue(now)) requestWalk();
 }
 
 function deferredStart() {
@@ -1982,10 +2058,12 @@ function tzStep(afterRowid) {
   tzTimer = later(0, 'zone recompute', () => tzStep(next));
 }
 
-// At most one token-stats-changed per second.
+// At most one token-stats-changed per second. The wait is never longer than
+// that second: with the system clock set back, "one second after the last
+// message" is as far away as the clock was moved.
 function scheduleBroadcast() {
   if (broadcastTimer !== null) return;
-  const wait = lastBroadcastMs + BROADCAST_MIN_MS - clock.now();
+  const wait = Math.min(BROADCAST_MIN_MS, lastBroadcastMs + BROADCAST_MIN_MS - clock.now());
   if (!(wait > 0)) { sendBroadcast(); return; }
   broadcastTimer = later(wait, 'broadcast', () => {
     broadcastTimer = null;
@@ -2104,6 +2182,7 @@ module.exports = {
   // the store off (state 'disabled') instead of repeating on every event.
   init: guard('init', initImpl, true),
   noteChanged: guard('noteChanged', noteChangedImpl, false),
+  catchUp: guard('catchUp', catchUpImpl, false),
   flush: guard('flush', flushImpl, true),
   rescan: guard('rescan', rescanImpl, true),
   disable: guard('disable', disableImpl, true),

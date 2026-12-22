@@ -102,13 +102,15 @@ test('standin: the stub answers unknown calls with null, keeps listeners, and an
   assert.deepEqual(seen, ['a', 'b']);
   assert.equal(Object.keys(await win.api.getSetting('global')).length, 0);
   assert.equal((await win.api.getActiveSessions()).length, 12);
-  assert.equal((await win.api.getProjectTree()).projects.length, 0);
+  const lists = await win.api.getProjectLists();
+  assert.deepEqual([lists.tree.projects.length, lists.treeAll.projects.length], [0, 0]);
+  assert.equal(lists.projects.length, lists.allProjects.length);
   assert.equal(Object.keys(await win.api.getSessionSignals()).length, 12);
   const tasks = await win.api.listTasksForProjects(['a', 'b']);
   assert.deepEqual(Object.keys(tasks), ['a', 'b']);
   // Each call gets its own copy, as an IPC reply is: the page mutates what it is given.
-  (await win.api.getProjects(false))[0].sessions.length = 0;
-  assert.ok((await win.api.getProjects(false))[0].sessions.length > 0);
+  lists.projects[0].sessions.length = 0;
+  assert.ok((await win.api.getProjectLists()).projects[0].sessions.length > 0);
 });
 
 test('standin: two windows share the sessions, each owning its own half', async () => {

@@ -46,7 +46,7 @@ const TASKS_RELATIVE_PATH = path.join('.vscode', 'tasks.json');
 // Blank out // and /* */ comments IN PLACE (same length, newlines preserved)
 // so a JSON.parse error offset still points at the original text.
 function stripJsonComments(text, filePath) {
-  const out = Array.from(text);
+  const out = text.split(''); // by code unit, like the index below: an emoji is two
   let i = 0;
   const n = text.length;
   while (i < n) {
@@ -91,7 +91,7 @@ function stripJsonComments(text, filePath) {
 
 // Blank out a comma that is followed only by whitespace and a closer.
 function stripTrailingCommas(text) {
-  const out = Array.from(text);
+  const out = text.split('');
   let i = 0;
   const n = text.length;
   while (i < n) {
@@ -116,7 +116,7 @@ function stripTrailingCommas(text) {
 }
 
 function parseJsonc(text, filePath = 'tasks.json') {
-  const stripped = stripTrailingCommas(stripJsonComments(String(text), filePath));
+  const stripped = stripTrailingCommas(stripJsonComments(String(text).replace(/^\uFEFF/, ''), filePath));
   let document;
   try {
     document = JSON.parse(stripped);
@@ -229,6 +229,12 @@ function valueOf(value) {
   return value;
 }
 
+/** Windows has one variable for all spellings of its name (Path, PATH); the last one set is the one that counts. */
+function envValue({ env, windows }, name) {
+  if (!env || !windows) return env?.[name];
+  return env[Object.keys(env).findLast(key => key.toLowerCase() === name.toLowerCase())];
+}
+
 function expandString(value, context) {
   if (typeof value !== 'string') return value;
   const variables = {
@@ -242,7 +248,7 @@ function expandString(value, context) {
 
   return value.replace(/\$\{([^}]+)\}/g, (match, name) => {
     if (Object.prototype.hasOwnProperty.call(variables, name)) return variables[name];
-    if (name.startsWith('env:')) return context.env?.[name.slice(4)] ?? '';
+    if (name.startsWith('env:')) return envValue(context, name.slice(4)) ?? '';
     const error = new Error(`Unsupported task variable ${match}`);
     error.unsupportedVariable = true;
     throw error;
@@ -555,13 +561,14 @@ function loadTasksFromText(text, options) {
     fallbackWorkspaceFolder: options.fallbackWorkspaceFolder,
   };
   const key = platformKey(options.platform);
+  context.windows = key === 'windows';
   const tasks = root.tasks.map(rawTask => {
     try {
       return normalizeTask(rawTask, root, context, key);
     } catch (error) {
       const label = rawTask?.label || rawTask?.taskName;
       // Without a label there is no row to degrade into, so let it fail the file.
-      if (!error?.unsupportedVariable || !label || typeof label !== 'string') throw error;
+      if (!(error?.unsupportedVariable || error?.envFileUnreadable) || !label || typeof label !== 'string') throw error;
       return unsupportedTask(rawTask, label, workspaceFolder, error.message);
     }
   });

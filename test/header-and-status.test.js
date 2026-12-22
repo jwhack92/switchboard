@@ -29,6 +29,7 @@ const APP = 'public/app.js';
 // the block arms nothing.
 const RUNNING_CHECK = cut(APP, 'const POLL_FAST_MS = 3000;',
   "const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');");
+const { dropEndedMarks } = require('../public/session-marks');
 
 // The header status alone (the last function of the block above).
 const HEADER_STATUS = cut(APP, 'function updateTerminalHeader() {',
@@ -355,6 +356,10 @@ function bootRunningCheck({ running = [], active = 'row-a', api = true } = {}) {
       attentionSessions: new Set(),
       responseReadySessions: new Set(),
       sessionBusyState: new Map(),
+      finishedAway: new Set(),
+      unreadByHand: new Set(),
+      openSessions: new Map(),
+      dropEndedMarks,
       gridCards: new Map([['row-a', card]]),
       updateProjectStatusDots: () => { seen.projectDots++; },
       terminalHeaderStatus: header.status,
@@ -473,6 +478,36 @@ test('header-and-status (pin): the running check replaces the set with a new Set
     assert.deepEqual(marks(page.rows[0]), []);
     assert.deepEqual(kept(), [[], [], []]);
     assert.equal(page.card.dot.className, 'grid-card-dot stopped', 'a card whose session stopped is not left busy');
+  });
+
+  await t.test('a session that ended without a row in the list (a filter hides it) is forgotten too; one that runs is not', async () => {
+    const page = bootRunningCheck({ running: ['hidden', 'opening', 'works'] });
+    const collections = ['attentionSessions', 'responseReadySessions', 'finishedAway'];
+    for (const id of ['hidden', 'opening', 'works']) {
+      for (const name of collections) page.ctx[name].add(id);
+      page.ctx.sessionBusyState.set(id, true);
+    }
+    // On its way: main's answer is from just before it started, or got a new id.
+    page.ctx.openSessions.set('opening', { closed: false });
+    page.ctx.openSessions.set('hidden', { closed: true });
+    page.answer = async () => ['works'];
+    await page.ctx.pollActiveSessions();
+    for (const name of [...collections, 'sessionBusyState']) assert.deepEqual([...page.ctx[name].keys()], ['opening', 'works'], name);
+  });
+
+  await t.test('a stopped session marked unread by hand keeps its mark; the mark of a finished turn goes', async () => {
+    const page = bootRunningCheck({ running: ['row-c'] });
+    for (const row of page.rows.slice(0, 2)) {
+      row.classList.add('response-ready');
+      page.ctx.responseReadySessions.add(row.id);
+    }
+    page.ctx.unreadByHand.add('row-a');
+    page.answer = async () => ['row-c'];
+    for (const round of [1, 2]) {
+      await page.ctx.pollActiveSessions();
+      assert.deepEqual(page.rows.map((row) => row.classList.contains('response-ready')), [true, false, false], 'check ' + round);
+      assert.deepEqual([...page.ctx.responseReadySessions], ['row-a']);
+    }
   });
 
   await t.test('the header follows the answer', async () => {
@@ -602,7 +637,7 @@ const FOLDER_PATH = 'C:\\work\\demo';
  * launchNewSession and showTerminalHeader (public/app.js) with the real running
  * check behind them, and the real showSession (public/terminal-manager.js) in
  * between, in the single-terminal view.
- *   page.rows       what main's get-projects answers: () => [folder, ...]
+ *   page.rows       the folders main's get-project-lists answers: () => [folder, ...]
  *   page.running    the ids main reports as running
  *   page.titles     every text written to the header title, in order
  */
@@ -635,9 +670,10 @@ function bootTypedName() {
       crypto: { randomUUID: () => 'typed-' + (page.order.length + 1) },
       window: {
         api: {
-          // Each call answers objects of its own, as two IPC replies do.
-          getProjects: async () => JSON.parse(JSON.stringify(page.rows())),
-          getProjectTree: async () => ({ projects: [] }),
+          getProjectLists: async () => {
+            const rows = JSON.stringify(page.rows());
+            return { projects: JSON.parse(rows), allProjects: JSON.parse(rows), tree: { projects: [] }, treeAll: { projects: [] } };
+          },
           getActiveTerminals: async () => [],
           getActiveSessions: async () => [...page.running],
           renameSession: async (id, name) => { page.order.push('rename'); page.renames.push([id, name]); return { name }; },
@@ -646,12 +682,14 @@ function bootTypedName() {
           getShellProfiles: async () => [],
         },
       },
+      ProjectReload: require('../public/project-reload'),
       // The page's own state (declared above these blocks in public/app.js).
       cachedProjects: [],
       cachedAllProjects: [],
       cachedProjectTree: { projects: [] },
       cachedProjectTreeAll: { projects: [] },
       pendingSessions: new Map(),
+      RelaunchOptions: require('../public/relaunch-options'),
       activePtyIds: new Set(),
       activeSessionId: null,
       gridViewActive: false,
@@ -659,6 +697,9 @@ function bootTypedName() {
       attentionSessions: new Set(),
       responseReadySessions: new Set(),
       sessionBusyState: new Map(),
+      finishedAway: new Set(),
+      unreadByHand: new Set(),
+      dropEndedMarks,
       gridCards: new Map(),
       // The page's elements.
       document: { querySelectorAll: () => [], querySelector: () => null },
@@ -1033,6 +1074,10 @@ function bootStatusCheck({ loaded = true, running = [], all = [], info } = {}) {
       attentionSessions: new Set(),
       responseReadySessions: new Set(),
       sessionBusyState: new Map(),
+      finishedAway: new Set(),
+      unreadByHand: new Set(),
+      openSessions: new Map(),
+      dropEndedMarks,
       gridCards: new Map(),
       terminalHeaderStatus: header.status,
       terminalStopBtn: header.stop,
@@ -1295,7 +1340,7 @@ test('header-and-status: the session-forked listener writes no header title itse
       pendingSessions: new Map(),
       sessionMap: new Map([['old-id', record]]),
       activeSessionId: 'old-id',
-      setActiveSession: (id) => { order.push('active ' + id); },
+      setActiveSession: (id) => { order.push('active ' + id); ctx.activeSessionId = id; },
       rekeySessionMaps: () => {},
       terminalHeaderId: { textContent: '' },
       terminalHeaderName: { get textContent() { return ''; }, set textContent(value) { titles.push(value); } },
@@ -1375,7 +1420,7 @@ function bootForkOn(page, rowEl) {
       pendingSessions: page.app.pendingSessions,
       sessionMap: peek(page.app, 'sessionMap'),
       activeSessionId: null, // set from the page at the moment of the event, below
-      setActiveSession: (id) => { page.app.activeSessionId = id; },
+      setActiveSession: (id) => { page.app.activeSessionId = id; ctx.activeSessionId = id; },
       rekeySessionMaps: () => {},
       terminalHeaderId: page.headerId,
       terminalHeaderName: page.headerName,
@@ -1389,6 +1434,42 @@ function bootForkOn(page, rowEl) {
     forked(oldId, newId);
   };
 }
+
+test('header-and-status: a session that gets a new id in the background leaves the header and the highlighted row alone', async () => {
+  const DETECTED = cut(APP, 'window.api.onSessionDetected((tempId, realId) => {', 'window.api.onSessionForked(');
+  for (const [block, active] of [[FORK_LISTENER, 'other'], [DETECTED, 'other'], [FORK_LISTENER, 'old-id'], [DETECTED, 'old-id']]) {
+    let listener = null;
+    const rowEl = { classList: classes() };
+    const otherRow = { classList: classes(['active']) };
+    const record = { sessionId: 'old-id', name: 'Phase 7' };
+    const ctx = load(block, {
+      file: APP,
+      globals: {
+        console,
+        window: { api: { onSessionForked: (cb) => { listener = cb; }, onSessionDetected: (cb) => { listener = cb; }, renameSession: async () => ({}) } },
+        openSessions: new Map([['old-id', { session: record }]]),
+        pendingSessions: new Map(),
+        sessionMap: new Map([['old-id', record]]),
+        activeSessionId: active,
+        setActiveSession: (id) => { ctx.activeSessionId = id; },
+        rekeySessionMaps: () => {},
+        terminalHeaderId: { textContent: 'as it was' },
+        terminalHeaderName: { textContent: 'as it was' },
+        document: { querySelector: () => rowEl, querySelectorAll: () => [otherRow] },
+        loadProjects: async () => {},
+        pollActiveSessions: () => {},
+      },
+    });
+    listener('old-id', 'new-id');
+    await settled();
+    const mine = active === 'old-id';
+    assert.equal(ctx.openSessions.has('new-id'), true);
+    assert.equal(ctx.terminalHeaderId.textContent, mine ? 'new-id' : 'as it was');
+    if (!mine) assert.equal(ctx.terminalHeaderName.textContent, 'as it was');
+    assert.equal(rowEl.classList.contains('active'), mine);
+    assert.equal(otherRow.classList.contains('active'), !mine);
+  }
+});
 
 test('header-and-status: a fork or a plan-accept of the session on screen, through the real listener and the real reload: the title is the record\'s own under the new id, never the text of the sidebar row', async () => {
   const rowEl = {
@@ -1513,4 +1594,19 @@ test('header-and-status: a rename saved while a reload is on its way: header and
   await page.reload();
   assert.equal(page.session(id).name, 'New name');
   assert.equal(page.headerName.textContent, 'New name');
+});
+
+test('header-and-status: in a narrow header History and Files are icons with a name, and what does not fit wraps', () => {
+  const css = cut('public/style.css', '#terminal-header {', '#terminal-header-status {');
+  assert.match(css, /container: terminal-header \/ inline-size;/);
+  assert.match(css, /#terminal-header-controls \{[^}]*flex-wrap: wrap;/);
+  assert.doesNotMatch(css, /#terminal-header-controls \{[^}]*flex-shrink: 0/);
+  assert.match(css, /@container terminal-header \(max-width: \d+px\) \{\s*\.header-btn-label \{ display: none; \}/);
+  const history = cut('public/git-graph-panel.js', 'function addHistoryButton() {', 'addHistoryButton();\n\n');
+  const files = cut('public/file-panel.js', '  filesToggleEl = document.createElement(', '  controls.appendChild(filesToggleEl);');
+  for (const [name, code] of [['History', history], ['Files', files]]) {
+    assert.match(code, /header-btn-label/, name);
+    assert.match(code, new RegExp(`setAttribute\\('aria-label', '${name}'\\)`));
+    assert.match(code, /\.title = /);
+  }
 });

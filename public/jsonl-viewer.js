@@ -615,15 +615,15 @@ function renderJsonlEntry(entry, results, agentsOf) {
           toolEl.appendChild(contentEl);
         }
         renderToolResult(resultData, contentEl);
+        results.joined(block);
       }
       div.appendChild(toolEl);
     } else if (block.type === 'tool_result') {
       if (results.shownWithCall(block)) continue;
       const resultContent = block.content || block.output || '';
-      div.appendChild(makeCollapsible('jsonl-tool-result',
-        'Tool Result',
-        resultContent,
-        false));
+      const resultEl = makeCollapsible('jsonl-tool-result', 'Tool Result', resultContent, false);
+      results.shownAlone(block, resultEl);
+      div.appendChild(resultEl);
     }
   }
 
@@ -643,8 +643,9 @@ function historyScreen() {
 
 async function showJsonlViewer(session) {
   const mine = ++historyRequest, before = historyScreen();
+  const read = (end) => window.api.readSessionJsonl(session.sessionId, end);
   const [result, agents] = await Promise.all([
-    window.api.readSessionJsonl(session.sessionId),
+    read(),
     window.api.listSessionAgents(session.sessionId).catch(() => []),
   ]);
   if (mine !== historyRequest || historyScreen() !== before) return;
@@ -658,39 +659,107 @@ async function showJsonlViewer(session) {
   const displayName = session.name || session.aiTitle || session.summary || session.sessionId;
   jsonlViewerTitle.textContent = displayName;
   jsonlViewerSessionId.textContent = session.sessionId;
-  writeHistory(result, agents);
+  writeHistory(result, agents, read);
 }
 
 let historyPage = null; // the page that is shown (history-page.js), or null
 
-/** result: { entries } or { error }, of a session or of one of its agents. */
-function writeHistory(result, agents) {
+/**
+ * result: { entries, start } or { error }, the last page of a session or of one of its agents.
+ * read(before) gives the page in front of the byte `before`; start 0 means there is none.
+ */
+function writeHistory(result, agents, read) {
   historyPage = null;
+  const body = jsonlViewerBody;
+  body.onscroll = () => { if (historyPage) historyPage.readOn(); };
   if (result.error) {
-    jsonlViewerBody.innerHTML = '<div class="plans-empty">Error loading messages: ' + escapeHtml(result.error) + '</div>';
+    body.innerHTML = '<div class="plans-empty">Error loading messages: ' + escapeHtml(result.error) + '</div>';
     return;
   }
   entryTimeFormats = {};
 
-  // Merge consecutive local command entries (caveat + bash-input + stdout/stderr)
-  const entries = mergeLocalCommandEntries(result.entries || []);
-  const results = historyResults(entries);
-  const agentsOf = agents && agents.length ? historyAgentLookup(agents, entries) : null;
+  const loose = new Map(), facts = new Map(); // what the parts that are shown still wait for
+  let held = []; // entries at the edge that may belong to a local command begun on the page before
+  let start, entries, results, agentsOf;
+  /** What is rendered from here on: this page, which goes in front of what is shown. */
+  function take(part) {
+    start = part.start || 0;
+    let raw = (part.entries || []).concat(held);
+    held = [];
+    if (start > 0) {
+      const first = raw.findIndex(e => !/<bash-input>|<bash-stdout>|<bash-stderr>/.test(getEntryText(e) || ''));
+      held = raw.slice(0, first === -1 ? raw.length : first);
+      raw = raw.slice(held.length);
+    }
+    // Merge consecutive local command entries (caveat + bash-input + stdout/stderr)
+    entries = mergeLocalCommandEntries(raw);
+    results = historyResults(entries, loose);
+    agentsOf = agents && agents.length ? historyAgentLookup(agents, entries, facts) : null;
+    return { total: entries.length, more: start > 0 };
+  }
 
+  const { total, more } = take(result);
+  let toStart = false;
+  const row = more ? buildJsonlEarlierRow(() => { toStart = true; page.readOn(); }) : null;
   const page = historyPage = createHistoryPage({
-    total: entries.length,
-    render: (i) => renderJsonlEntry(entries[i], results, agentsOf),
-    isTall: () => page.el.offsetHeight > 2 * jsonlViewerBody.clientHeight,
-    // The browser keeps the view still when something is added above it, but not at the very top.
-    beforeAdd: () => { if (page.el.isConnected && page.count && jsonlViewerBody.scrollTop < 1) jsonlViewerBody.scrollTop = 1; },
+    total, head: row,
+    render: (i) => entries[i] && renderJsonlEntry(entries[i], results, agentsOf),
+    isTall: () => !page.el.isConnected || page.el.offsetHeight > 2 * body.clientHeight,
+    beforeAdd: () => {
+      if (!page.el.isConnected || !page.count || body.scrollTop >= 1) return null;
+      // Nothing to scroll yet: the newest message stays in view.
+      if (body.scrollHeight <= body.clientHeight) return () => { body.scrollTop = body.scrollHeight; };
+      // The browser keeps the view still when something is added above it, but not at the very top.
+      body.scrollTop = 1;
+      return null;
+    },
+    earlier: more ? async () => {
+      try {
+        const part = await read(start);
+        if (part.error) throw new Error(part.error);
+        return take(part);
+      } catch (err) {
+        page.failed = err.message;
+        return take({ entries: [] });
+      }
+    } : null,
+    near: () => page.el.isConnected && body.clientHeight > 0 && body.scrollTop < body.clientHeight,
+    all: () => toStart || historyFind.needs(page),
   });
-  jsonlViewerBody.replaceChildren(page.el);
+  body.replaceChildren(page.el);
   page.start();
   // Scroll to the bottom so the most recent messages are visible
-  jsonlViewerBody.scrollTop = jsonlViewerBody.scrollHeight;
+  body.scrollTop = body.scrollHeight;
   page.whenDone(() => {
+    if (page.failed) {
+      row.querySelector('.jsonl-earlier-text').textContent = 'Earlier messages could not be loaded: ' + page.failed;
+      row.querySelector('.jsonl-earlier-start').remove();
+      row.className += ' failed';
+      return;
+    }
+    if (row) row.remove();
     if (!page.count) page.el.innerHTML = '<div class="plans-empty">No messages found in this session.</div>';
+    else if (toStart && page.el.isConnected) body.scrollTop = 0;
   });
+}
+
+/** The row at the top of the view while there are earlier messages. */
+function buildJsonlEarlierRow(goToStart) {
+  const row = document.createElement('div');
+  row.className = 'jsonl-earlier';
+  const text = document.createElement('span');
+  text.className = 'jsonl-earlier-text';
+  const button = document.createElement('button');
+  button.className = 'jsonl-earlier-start';
+  button.textContent = 'Go to the first message';
+  button.onclick = () => {
+    button.disabled = true;
+    button.textContent = 'Loading earlier messages\u2026';
+    goToStart();
+  };
+  row.appendChild(text);
+  row.appendChild(button);
+  return row;
 }
 
 function showFullscreenImage(src) {

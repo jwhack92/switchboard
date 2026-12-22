@@ -135,7 +135,7 @@ class Page {
 
 /** One start of the app. errors: what its windows reported since they were last taken. */
 class App {
-  constructor({ env, userData, logFile }) {
+  constructor({ env, userData, logFile, switches = [] }) {
     this.pages = [];
     this.errors = [];
     this.exit = null; // { code, signal } once the process has ended
@@ -146,6 +146,7 @@ class App {
       '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
       // A covered window must keep drawing, or its screenshot never comes.
       '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+      ...switches,
     ];
     // Neither root nor the runners of GitHub can use Chromium's sandbox on Linux.
     if (process.platform === 'linux') args.push('--no-sandbox');

@@ -34,8 +34,13 @@ const HOLD_MS = 30 * 1000;
 const ALT_SCREEN = '\x1b[?1049h';
 const HIDE_CURSOR = '\x1b[?25l';
 
+// A program puts text on the clipboard with OSC 52.
+const COPY = /\x1b\]52;[^\x07\x1b]*(?:\x07|\x1b\\)/g;
+
 /** Numbers and keeps one piece of output. Returns the number. */
 function note(session, data) {
+  // No page gets it for now, so a copy in it is still to be made (replayed()).
+  if (session.move && !session._suppressBuffer) session.move.unseen++;
   session.outputMark = (session.outputMark || 0) + 1;
   const recent = session.recentOutput || (session.recentOutput = []);
   recent.push(data);
@@ -73,6 +78,20 @@ function movedText(session) {
   return snapshot.text + (from < 0 ? '' : snapshot.begun) + after;
 }
 
+/**
+ * Main's buffer, for a page that gets no snapshot, without the copies that were
+ * made when they were printed: again, an old text would replace what is on the
+ * clipboard now. Joined, as one can be spread over chunks. What was printed
+ * since the move began reached no page and stays as it is, and so does a
+ * sequence that is only half there: what comes next completes it.
+ */
+function replayed(session) {
+  const chunks = session.outputBuffer;
+  const from = Math.max(0, chunks.length - (session.move ? session.move.unseen : 0));
+  const seen = chunks.slice(0, from).join('');
+  return seen.includes('\x1b]52;') ? [seen.replace(COPY, ''), ...chunks.slice(from)] : chunks;
+}
+
 function createSessionHandover() {
   const readyPages = new Set(); // ids of the windows whose page listens
   const moves = new Set();      // the moves a window has yet to answer
@@ -95,6 +114,7 @@ function createSessionHandover() {
       isPlainTerminal: !!session.isPlainTerminal,
       // Moved on before anyone opened it: the snapshot of the first move holds.
       snapshot: isUsable(session, snapshot) ? { ...snapshot, begun: begunSequence(session, snapshot.mark) } : (before ? before.snapshot : null),
+      unseen: before ? before.unseen : 0, // pieces in main's buffer that no page was sent
     };
     moves.add(session.move);
     session.rendererAttached = false;
@@ -113,7 +133,7 @@ function createSessionHandover() {
       chunks.push(moved); // it has the switch to the alternate screen in it
     } else {
       if (session.altScreen && !session.isPlainTerminal) chunks.push(ALT_SCREEN);
-      chunks.push(...session.outputBuffer);
+      chunks.push(...replayed(session));
     }
     // The live output or the resize nudge shows it again at the right place.
     // Before a sequence that is only half there: its other half comes next.
@@ -136,7 +156,7 @@ function createSessionHandover() {
       const { session } = move;
       if (move.windowId !== windowId || !session.exited) continue;
       if (move.sessionId !== sessionId && session.realSessionId !== sessionId) continue;
-      const text = movedText(session) ?? session.outputBuffer.join('');
+      const text = movedText(session) ?? replayed(session).join('');
       moves.delete(move);
       session.move = null;
       return text;

@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld('api', {
   getMemories: () => ipcRenderer.invoke('get-memories'),
   readMemory: (filePath) => ipcRenderer.invoke('read-memory', filePath),
   saveMemory: (filePath, content, base) => ipcRenderer.invoke('save-memory', filePath, content, base),
-  getProjects: (showArchived) => ipcRenderer.invoke('get-projects', showArchived),
+  getProjectLists: () => ipcRenderer.invoke('get-project-lists'),
   // Which CLIs this build can drive, as [{ id, label, enabled }]. One row
   // (Claude) in this fork; the schedule dialog still asks, so that a build
   // that registers more needs no renderer change.
@@ -51,10 +51,11 @@ contextBridge.exposeInMainWorld('api', {
   // Project-scoped search: which of THESE session ids match. Returns an
   // array of ids (empty on a malformed request), never an { error } object.
   searchSessionIds: (query, sessionIds) => ipcRenderer.invoke('search-session-ids', query, sessionIds),
-  readSessionJsonl: (sessionId) => ipcRenderer.invoke('read-session-jsonl', sessionId),
-  // The agents of a session; `key` is one of the list's.
+  // One page, { entries, start }: the last one, or the one in front of it with `before` = its start.
+  readSessionJsonl: (sessionId, before) => ipcRenderer.invoke('read-session-jsonl', sessionId, before),
+  // The agents of a session; `key` is one of the list's. Pages as above.
   listSessionAgents: (sessionId) => ipcRenderer.invoke('list-session-agents', sessionId),
-  readSessionAgent: (sessionId, key) => ipcRenderer.invoke('read-session-agent', sessionId, key),
+  readSessionAgent: (sessionId, key, before) => ipcRenderer.invoke('read-session-agent', sessionId, key, before),
   // { text, truncated } for the project page's turn preview, or { error }.
   getSessionLastMessage: (sessionId) => ipcRenderer.invoke('get-session-last-message', sessionId),
 
@@ -71,6 +72,7 @@ contextBridge.exposeInMainWorld('api', {
   // Atomic merge — use this, not setSetting, for any partial update, or a
   // concurrent save from another window silently reverts your keys.
   mergeSetting: (key, patch) => ipcRenderer.invoke('merge-setting', key, patch),
+  onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop
   getDriverStatus: () => ipcRenderer.invoke('driver-status'),
   haltDriver: (reason) => ipcRenderer.invoke('driver-halt', reason),
@@ -95,7 +97,6 @@ contextBridge.exposeInMainWorld('api', {
   // ── Projects (a piece of work with a folder on disk; see projects.js) ─
   // Every one of these goes through main's `guarded` wrapper, so a failure
   // arrives as a resolved { error: message } rather than a rejected promise.
-  getProjectTree: (showArchived) => ipcRenderer.invoke('get-project-tree', showArchived),
   createProject: (spec) => ipcRenderer.invoke('create-project', spec),
   updateProject: (id, patch) => ipcRenderer.invoke('update-project', id, patch),
   deleteProject: (id) => ipcRenderer.invoke('delete-project', id),
@@ -162,6 +163,7 @@ contextBridge.exposeInMainWorld('api', {
   onScheduleDue: (callback) => {
     ipcRenderer.on('schedule-due', (_event, launch) => callback(launch));
   },
+  reportScheduleNotStarted: (name, error) => ipcRenderer.send('schedule-not-started', name, error),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   // Reveal a FOLDER in the OS file manager. Main refuses anything that is
   // not an existing directory, so this can never launch a file.
@@ -210,7 +212,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-forked', (_event, oldId, newId, reason, info) => callback(oldId, newId, reason, info));
   },
   onProjectsChanged: (callback) => {
-    ipcRenderer.on('projects-changed', () => callback());
+    ipcRenderer.on('projects-changed', (_event, reason) => callback(reason));
   },
   onStatusUpdate: (callback) => {
     ipcRenderer.on('status-update', (_event, text, type) => callback(text, type));
@@ -329,6 +331,8 @@ contextBridge.exposeInMainWorld('api', {
   mcpDiffResponse: (sessionId, diffId, action, editedContent) => {
     ipcRenderer.send('mcp-diff-response', sessionId, diffId, action, editedContent);
   },
+  // The text of an open diff the user has changed and not answered yet.
+  mcpDiffDraft: (sessionId, diffId, text) => ipcRenderer.send('mcp-diff-draft', sessionId, diffId, text),
   readFileForPanel: (filePath) => ipcRenderer.invoke('read-file-for-panel', filePath),
   // Main refuses a save to a file it never surfaced (save-containment.js), so
   // this fails with an explanatory error rather than writing an arbitrary path.
@@ -356,6 +360,8 @@ contextBridge.exposeInMainWorld('api', {
   // those rows back on.
   manageProjectEntry: (projectPath, relativePath, action, newName) =>
     ipcRenderer.invoke('manage-project-entry', projectPath, relativePath, action, newName),
+  // Another window renamed something: the same object manageProjectEntry answers there.
+  onProjectEntryRenamed: (callback) => ipcRenderer.on('project-entry-renamed', (_event, change) => callback(change)),
 
   // ── Terminal file links ──────────────────────────────────────────────
   // Batch-validates references scraped from terminal output. Main stats them;

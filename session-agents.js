@@ -13,6 +13,7 @@
 
 const fsp = require('fs/promises');
 const path = require('path');
+const { readTranscriptPage } = require('./transcript-tail');
 
 const AGENT_FILE = /^agent-([\w-]+)\.jsonl$/;
 const META_MAX_BYTES = 64 * 1024;
@@ -84,18 +85,12 @@ async function listSessionAgents(sessionDir) {
   return agents.sort((a, b) => order(a.run || '', b.run || '') || a.startedMs - b.startedMs || order(a.key, b.key));
 }
 
-/** { entries } like read-session-jsonl, or { error }. */
-async function readSessionAgent(sessionDir, key) {
+/** One page like read-session-jsonl, { entries, start }, or { error }. */
+async function readSessionAgent(sessionDir, key, before) {
   const found = (await filesOf(sessionDir)).find((agent) => agent.key === key);
   if (!found) return { error: 'This agent has no conversation in the folder of the session.' };
   try {
-    const entries = [];
-    for (const line of (await fsp.readFile(found.file, 'utf8')).split('\n')) {
-      if (!line.trim()) continue;
-      // The last line of an agent that is still working may be half written.
-      try { entries.push(JSON.parse(line)); } catch {}
-    }
-    return { entries };
+    return await readTranscriptPage(found.file, { before });
   } catch (err) {
     return { error: err.message };
   }

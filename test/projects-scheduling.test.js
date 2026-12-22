@@ -296,3 +296,28 @@ test('an explicit window still answers to the shared memo', () => {
   rows.push(mkRow({ id: 'reused', every: 'hour', atMinute: 0 }));
   assert.deepEqual(reask(), ['reused'], 'a recreated schedule starts with a clean memo');
 });
+
+test('a time that passed while the schedule was off, or had another time, was not missed', () => {
+  const day = 24 * 60 * MIN;
+  const row = () => mkRow({ every: 'day', atHour: 0, atMinute: 0, catchUp: 1, lastRunAt: new Date(Date.now() - 5 * day).toISOString() });
+  const missedAfter = (rows, patch, at = Date.now()) => {
+    withRows(rows);
+    projects.init({ db: { ...fakeDb(rows), updateSchedule: (id, p) => Object.assign(rows[0], p) }, log: {} });
+    if (patch) assert.equal(projects.updateSchedule('sched', patch).ok, true);
+    return projects.missedSchedules(new Date(at));
+  };
+  assert.deepEqual(missedAfter([row()]), ['sched'], 'the case itself: due every day, last run five days ago');
+  assert.deepEqual(missedAfter([{ ...row(), enabled: 0 }], { enabled: true }), [], 'turned on now');
+  assert.deepEqual(missedAfter([{ ...row(), atHour: 1 }], { every: 'day', atHour: 0, atMinute: 0 }), [], 'moved to another time now');
+  assert.deepEqual(missedAfter([{ ...row(), catchUp: 0 }], { catchUp: true }), [], 'asked to catch up now');
+  assert.deepEqual(missedAfter([{ ...row(), enabled: 0 }], { enabled: true }, Date.now() + 2 * day), ['sched'], 'missed after that');
+  // The dialog sends every field, also when only the name was changed.
+  assert.deepEqual(missedAfter([row()], { name: 'b', every: 'day', atHour: 0, atMinute: 0, weekday: null, cron: null, enabled: true, catchUp: true }), ['sched']);
+});
+
+test('a schedule whose folder is gone is refused with its name', () => {
+  withRows([mkRow({ name: 'Digest', cwd: path.join(__dirname, 'no-such-folder') })]);
+  const launch = projects.resolveScheduleLaunch('sched');
+  assert.equal(launch.name, 'Digest');
+  assert.match(launch.error, /Not a directory/);
+});

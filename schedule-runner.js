@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const { readHead } = require('./jsonl-scan');
 
 const CLAUDE_DIR = path.join(os.homedir(), '.claude');
 const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
@@ -17,6 +18,9 @@ const CLI_OPTIONS = new Set(['permission-mode', 'allowed-tools', 'max-budget-usd
 
 /** A key without quotes, dashes and capitals: `"cli"` and `- cli` give `cli`. */
 const bareKey = (key) => key.replace(/[^a-z]/gi, '').toLowerCase();
+
+/** YAML needs quotes around a value that starts with *, and allows them around any. */
+const unquote = (value) => value.replace(/^(?:"([^"]*)"|'([^']*)')$/, (_, double, single) => double ?? single);
 
 /**
  * Parse YAML-like frontmatter from a markdown file (simple key: value parser).
@@ -48,12 +52,12 @@ function parseFrontmatter(content) {
     if (/^\s*(?:#|$)/.test(line)) continue;
     if (currentKey && line.match(/^\s+/) && line.includes(':')) {
       const m = line.match(/^\s+([^:]+):\s*(.*)$/);
-      if (currentKey === 'cli' && !(m && CLI_OPTIONS.has(m[1].trim()) && /^[^#]/.test(m[2]))) lost = true;
+      if (currentKey === 'cli' && !(m && CLI_OPTIONS.has(m[1].trim()) && /^[^#]/.test(unquote(m[2].trim())))) lost = true;
       if (m) {
         const innerKey = m[1].trim();
         if (!UNSAFE_FRONTMATTER_KEYS.has(currentKey) && !UNSAFE_FRONTMATTER_KEYS.has(innerKey)) {
           if (!nested[currentKey]) nested[currentKey] = {};
-          nested[currentKey][innerKey] = m[2].trim();
+          nested[currentKey][innerKey] = unquote(m[2].trim());
         }
       }
       continue;
@@ -61,7 +65,8 @@ function parseFrontmatter(content) {
     const kv = line.match(/^([^:]+):\s*(.*)$/);
     if (kv) {
       const key = kv[1].trim();
-      const val = kv[2].trim();
+      // No cron field starts with #, so what follows one is a comment.
+      const val = unquote((key === 'cron' ? kv[2].replace(/\s#.*$/, '') : kv[2]).trim());
       if (key !== 'cli' && bareKey(key) === 'cli') lost = true;
       // Below `cli:` without an indent, so it was not read as part of it.
       if (currentKey === 'cli' && (key.startsWith('-') || (!nested.cli && CLI_OPTIONS.has(key)))) lost = true;
@@ -140,7 +145,7 @@ function readProjectPathFromJsonl(folderPath) {
   try {
     const jsonlFiles = fs.readdirSync(folderPath).filter(f => f.endsWith('.jsonl'));
     for (const jf of jsonlFiles) {
-      const head = fs.readFileSync(path.join(folderPath, jf), 'utf8').slice(0, 4000);
+      const head = readHead(path.join(folderPath, jf), 16000).slice(0, 4000);
       for (const line of head.split('\n').filter(Boolean)) {
         try {
           const entry = JSON.parse(line);

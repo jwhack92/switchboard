@@ -9,7 +9,8 @@
  *
  * Globals expected: window.api, window.ViewerPanel,
  *   window.createMergeViewer, window.createUnifiedMergeViewer,
- *   window.createViewerToolbar, openSessions (from app.js)
+ *   window.createViewerToolbar, DiffDraft (diff-draft.js),
+ *   openSessions (from app.js)
  */
 
 // ── Per-Session State ───────────────────────────────────────────────
@@ -195,12 +196,7 @@ async function handleDiffSave() {
   const tab = state?.currentTab;
   if (!tab || tab.type !== 'diff' || !tab.editorView || !tab.filePath) return;
 
-  let content;
-  if (tab._diffMode === 'inline') {
-    content = tab.editorView.state.doc.toString();
-  } else if (tab.editorView.b) {
-    content = tab.editorView.b.state.doc.toString();
-  }
+  const content = DiffDraft.diffText(tab);
   if (content == null) return;
 
   // The left side of the diff is the file as it was when the diff came in.
@@ -229,6 +225,7 @@ function handleDiffModeToggle() {
     const state = getSessionState(currentPanelSessionId);
     const tab = state.currentTab;
     if (tab && tab.type === 'diff') {
+      if (tab.lookForDraft) tab.lookForDraft();
       if (tab.editorView) { tab.editorView.destroy(); tab.editorView = null; }
       renderTabContent(currentPanelSessionId, tab);
     }
@@ -299,6 +296,8 @@ function openDiffTab(sessionId, diffId, data) {
     diffId,
     oldContent: data.oldContent,
     newContent: data.newContent,
+    // What the user had made of it in a page that is gone (diff-draft.js).
+    draft: data.draft,
     resolved: false,
     editorView: null,
   };
@@ -757,18 +756,20 @@ function renderDiffContent(sessionId, tab) {
   if (pathEl) pathEl.textContent = tab.filePath || '';
 
   if (!tab.editorView) {
+    const text = tab.draft ?? tab.newContent;
     if (diffMode === 'inline') {
       tab.editorView = window.createUnifiedMergeViewer(
-        diffBodyEl, tab.oldContent, tab.newContent, tab.filePath,
+        diffBodyEl, tab.oldContent, text, tab.filePath,
       );
       tab._diffMode = 'inline';
     } else {
       tab.editorView = window.createMergeViewer(
-        diffBodyEl, tab.oldContent, tab.newContent, tab.filePath,
+        diffBodyEl, tab.oldContent, text, tab.filePath,
       );
       tab._diffMode = 'side-by-side';
     }
     tab.editorView.dom.addEventListener('click', () => tab.editorView.dom.focus());
+    tab.lookForDraft = DiffDraft.watchDiffDraft(tab, (draft) => window.api.mcpDiffDraft(sessionId, tab.diffId, draft));
   } else {
     diffBodyEl.appendChild(tab.editorView.dom);
   }
@@ -802,17 +803,9 @@ function handleDiffAction(sessionId, tab, action) {
   tab.resolved = true;
 
   if (action === 'accept') {
-    let editedContent = null;
-    if (tab.editorView) {
-      if (tab._diffMode === 'inline') {
-        editedContent = tab.editorView.state.doc.toString();
-      } else if (tab.editorView.b) {
-        editedContent = tab.editorView.b.state.doc.toString();
-      }
-    }
-
     // The editor gives "\n" line ends only. Without this an accepted CRLF file
     // always counted as edited, and went back to the CLI with "\n".
+    let editedContent = DiffDraft.diffText(tab);
     if (editedContent) editedContent = window.TextBase.keepFileFormat(editedContent, tab.newContent);
     if (editedContent && editedContent !== tab.newContent) {
       window.api.mcpDiffResponse(sessionId, tab.diffId, 'accept-edited', editedContent);
@@ -837,9 +830,13 @@ function addMcpToggle() {
   // Entry point for the project file browser. Nothing else opens it — the
   // panel is otherwise only ever pushed open by the MCP bridge.
   filesToggleEl = document.createElement('button');
-  filesToggleEl.className = 'fp-toolbar-btn fp-files-btn';
+  filesToggleEl.className = 'fp-toolbar-btn header-icon-btn fp-files-btn';
   filesToggleEl.title = 'Browse project files';
-  filesToggleEl.textContent = 'Files';
+  filesToggleEl.setAttribute('aria-label', 'Files');
+  const label = document.createElement('span');
+  label.className = 'header-btn-label'; // hidden in a narrow header
+  label.textContent = 'Files';
+  filesToggleEl.appendChild(label);
   filesToggleEl.addEventListener('click', () => {
     if (!currentPanelSessionId) return;
     const tab = getSessionState(currentPanelSessionId).currentTab;

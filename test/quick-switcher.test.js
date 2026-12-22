@@ -106,8 +106,9 @@ const session = (id, more = {}) => ({ sessionId: id, summary: id, projectPath: '
 /**
  * `running`: ids that run. `live`: what main says about an id when it is asked,
  * by default what the list knew (owned ones are in window 2, this is window 1).
+ * `covered`: another view hides the active session. `openReply`: what opening answers.
  */
-function harness(sessions, { active = null, owned = {}, running = [], live = {}, focusReply = { ok: true }, projects = [], mac = false, tab = 'sessions' } = {}) {
+function harness(sessions, { active = null, owned = {}, running = [], live = {}, focusReply = { ok: true }, projects = [], mac = false, tab = 'sessions', covered = false, openReply } = {}) {
   const document = fakePage();
   const calls = [];
   let onShow = null;
@@ -123,7 +124,9 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     sessionEventTime: (s) => s.modified,
     isOwnedElsewhere: (id) => !!owned[id],
     cleanDisplayName: (n) => n, shortProjectPath: (p) => p.split('\\').slice(-2).join('/'), formatDate: () => 'then',
-    openSession: async (s) => { calls.push(['open', s.sessionId]); },
+    openSession: async (s) => { calls.push(['open', s.sessionId]); return openReply; },
+    setActiveSession: (id) => { calls.push(['active', id]); ctx.activeSessionId = id; },
+    isTerminalShown: (id) => id === ctx.activeSessionId && !covered && !ctx.historyPanel && !ctx.processView,
     hideAllViewers: () => { calls.push(['uncover']); }, hideProjectChrome: () => { calls.push(['hide project page']); }, onSessionShown: (id) => { calls.push(['project of', id]); },
     clearNotifications: (id) => { calls.push(['clear', id]); },
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); el.focus(); },
@@ -415,6 +418,64 @@ test('whatever covers the terminals is put away first', async () => {
   assert.deepEqual(await from('projects'), [['uncover'], ['hide project page'], ['open', 'a'], ['project of', 'a']]);
 });
 
+test('from another tab a session that is open here is the active one before the Sessions tab shows anything', async () => {
+  const h = harness([session('old'), session('a')], { active: 'old', tab: 'stats', covered: true });
+  h.openSessions.set('a', { closed: false });
+  h.press('KeyP'); h.typeText('a'); h.typeKey('Enter');
+  await h.settle();
+  assert.deepEqual(h.calls.slice(1), [['active', 'a'], ['sessions tab'], ['open', 'a']], 'or the tab shows the old one and clears its marks');
+  for (const entry of [undefined, { closed: true }]) {
+    const other = harness([session('old'), session('a')], { active: 'old', tab: 'stats' });
+    if (entry) other.openSessions.set('a', entry);
+    other.press('KeyP'); other.typeText('a'); other.typeKey('Enter');
+    await other.settle();
+    assert.deepEqual(other.calls.slice(1), [['sessions tab'], ['open', 'a']], 'until it is open the old terminal is on screen, and the header is its own');
+  }
+  const refused = harness([session('old'), session('a')], { active: 'old', tab: 'stats', openReply: { ok: false } });
+  refused.press('KeyP'); refused.typeText('a'); refused.typeKey('Enter');
+  await refused.settle();
+  assert.equal(refused.activeSessionId, 'old', 'one that cannot be opened does not take the header over');
+});
+
+test('a session that is active but not on screen can be gone to like any other', async () => {
+  const from = (covered) => harness([session('here', { modified: 9 }), session('other')], { active: 'here', running: ['here'], covered, tab: covered ? 'stats' : 'sessions' });
+  const h = from(true);
+  h.waitingSessions.add('here');
+  h.press('KeyP');
+  assert.deepEqual([h.states()[0], h.selected()], ['Needs you', 0], 'not "Current", and not skipped');
+  h.press('KeyP');
+  h.press('KeyJ');
+  await h.settle();
+  assert.deepEqual(h.calls.at(-1), ['open', 'here']);
+  assert.equal(h.byClass('quick-switch-note').length, 0);
+  const seen = from(false);
+  seen.waitingSessions.add('here');
+  seen.press('KeyJ');
+  assert.equal(seen.byClass('quick-switch-note')[0].textContent, 'No session needs you');
+});
+
+test('History and the process view close before a session is shown', async () => {
+  const cover = (h) => {
+    h.calls.length = 0;
+    for (const name of ['historyPanel', 'processView']) h[name] = { close: (how) => { h.calls.push([name, how.focus]); h[name] = null; } };
+  };
+  const h = harness([session('a'), session('ended')], { active: 'a' });
+  h.openSessions.set('a', { closed: false });
+  h.openSessions.set('ended', { closed: true });
+  cover(h);
+  h.showFromMain('a');
+  await h.settle();
+  const both = (focus) => [['historyPanel', focus], ['processView', focus]];
+  assert.deepEqual(h.calls, [...both(false), ['uncover'], ['open', 'a']], 'the focus goes to the session, not back');
+  cover(h);
+  h.showFromMain('ended');
+  assert.deepEqual(h.calls, both(true), 'nothing is opened: the keyboard goes back to where it was');
+  cover(h);
+  h.press('KeyP'); h.typeKey('Enter');
+  await h.settle();
+  assert.deepEqual(h.calls.slice(1), [...both(false), ['uncover'], ['open', 'a']]);
+});
+
 function registryWith(windows) {
   const load = Module._load;
   const file = require.resolve('../window-registry');
@@ -509,7 +570,7 @@ test('the terminal hands both shortcuts to the switcher and keeps them from the 
   const body = cut('public/terminal-manager.js', 'function setupTerminalKeyBindings(', "  terminal.attachCustomKeyEventHandler((e) => {");
   const seen = [];
   const ctx = {
-    isMac: false, isSessionNavKey: () => false, modifiedEnterSequence: () => null, shouldSendSpaceDirectly: () => false, window: {},
+    isMac: false, isSessionNavKey: () => false, handleWindowShortcut: () => false, isWordJumpKey: () => false, modifiedEnterSequence: () => null, shouldSendSpaceDirectly: () => false, window: {},
     handleQuickSwitchKey: (e) => { seen.push(e.code); return e.code === 'KeyP' || e.code === 'KeyJ'; },
   };
   vm.createContext(ctx);
@@ -519,6 +580,51 @@ test('the terminal hands both shortcuts to the switcher and keeps them from the 
   assert.equal(handleKey(key('KeyJ')), false);
   assert.equal(handleKey(key('KeyK')), true);
   assert.deepEqual(seen, ['KeyP', 'KeyJ', 'KeyK']);
+});
+
+test('the page\'s session keys leave the text cursor of a field and the folding of the editor alone, but not a terminal', () => {
+  const block = cut('public/app.js', '  // Global keyboard shortcuts (covers non-terminal focus)', '// Ctrl+wheel over a terminal');
+  let listener;
+  const moved = [];
+  let switched = 0;
+  const ctx = {
+    isDialogOpen: () => false,
+    isMac: false, handleQuickSwitchKey: (e) => { if (e.code === 'KeyP') switched++; return e.code === 'KeyP'; }, toggleGridView() {}, window: { api: {} },
+    document: { addEventListener: (_type, fn) => { listener = fn; } },
+    handleSessionNavKey: (e) => { moved.push(e.target.name); },
+  };
+  const nav = cut('public/grid-view.js', '// --- Session navigation (Cmd+Shift+[/], Cmd+Arrow) ---', undefined);
+  const go = ctx.handleSessionNavKey;
+  vm.runInNewContext(nav + '{' + block, ctx);
+  ctx.handleSessionNavKey = go;
+  // Sideways arrows are a word jump in a terminal (session-nav-keys.test.js).
+  const arrow = { key: 'ArrowUp' }, bracket = { key: '{', code: 'BracketLeft', shiftKey: true };
+  const press = (name, { tag = 'div', cls = '', editable = false, k = arrow } = {}) => listener({
+    ...k, ctrlKey: true, preventDefault() {},
+    target: { name, tagName: tag.toUpperCase(), isContentEditable: editable, classList: { contains: (c) => c === cls }, closest: (list) => (list.split(', ').includes(tag) ? {} : null) },
+  });
+  press('search', { tag: 'input' });
+  press('area', { tag: 'textarea' });
+  press('select', { tag: 'select' });
+  press('editor', { editable: true });
+  press('page');
+  press('terminal', { tag: 'textarea', cls: 'xterm-helper-textarea' });
+  assert.deepEqual(moved, ['page', 'terminal']);
+
+  moved.length = 0;
+  for (const tag of ['input', 'textarea', 'select']) press(tag, { tag, k: bracket });
+  press('editor', { editable: true, k: bracket });
+  press('terminal', { tag: 'textarea', cls: 'xterm-helper-textarea', k: bracket });
+  assert.deepEqual(moved, ['input', 'textarea', 'select', 'terminal']);
+
+  // With the focus on the page body the panel itself does not see the key.
+  moved.length = 0;
+  ctx.historyPanel = { close() {} };
+  press('page');
+  press('page', { k: bracket });
+  assert.deepEqual(moved, [], 'History is open: the session behind it stays');
+  press('page', { k: { key: 'P', code: 'KeyP', shiftKey: true } });
+  assert.equal(switched, 1);
 });
 
 test('page, preload and main are wired', () => {

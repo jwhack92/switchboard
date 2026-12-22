@@ -5,6 +5,11 @@
 //
 //   npm run smoke [-- --out <dir>]        on Linux without a screen: xvfb-run -a npm run smoke
 //
+// Anything after --electron goes to Electron, for another scaling for example:
+//   npm run smoke -- --electron --force-device-scale-factor=1.5
+// The folders are made in the system's temporary one: with TEMP (TMPDIR on Linux)
+// set to a folder with a long name or accents, everything runs in there.
+//
 // The unit tests cut blocks out of main.js and the pages, so none of them sees
 // a script tag in the wrong order, a missing preload call or a start that
 // fails. This does. It uses temporary folders only (folders.js) and invented
@@ -37,6 +42,9 @@ const screenOf = (id) => `(() => {
   const buffer = entry && entry.terminal.buffer.active;
   return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
 })()`;
+
+const at = process.argv.indexOf('--electron');
+const SWITCHES = at > 0 ? process.argv.slice(at + 1) : [];
 
 function isAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
@@ -84,7 +92,7 @@ async function runChecks(run, out) {
   let newId = null;
   const start = () => {
     if (run.over) throw new Error('the run is over'); // it was cut off, and is being cleaned up
-    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log') });
+    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), switches: SWITCHES });
   };
 
   /** One per check: a body calls it while what it opened is on screen, or it is taken at the end. */
@@ -182,8 +190,7 @@ async function runChecks(run, out) {
     const { pid } = await programOf(run, newId);
     const target = await second.eval('window._getMyWindowId()');
     // What the entry "Move session to > Window n" of the drag handle's menu does.
-    const moved = await page.eval(`window.api.moveSession(${JSON.stringify(newId)}, ${target}, serializeSession(${JSON.stringify(newId)}))`);
-    if (!moved.ok) throw new Error(`the move was refused: ${moved.error}`);
+    await page.eval(`moveSessionTo(${JSON.stringify(newId)}, ${target})`);
     await says(second, newId, 'heard: first words'); // what was on screen came along
     await page.waitFor('the first window to let go of it', `!window._openSessions.has(${JSON.stringify(newId)})`);
     await talk(second, newId, 'still here');
@@ -214,6 +221,8 @@ async function runChecks(run, out) {
   await check('the message history of the long transcript opens and closes', async () => {
     await page.click(`${row(SESSIONS.long)} .session-jsonl-btn`, 'View messages');
     await page.waitFor('the newest messages', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-slice > *').length > 5`);
+    // Main reads it in pages from the end: the earlier ones come when they are wanted.
+    await page.click('.jsonl-earlier-start', 'Go to the first message');
     await page.waitFor('all of the transcript', 'historyPage && !historyPage.loading && historyPage.count > 1000', 20000);
     await picture();
     await backToSession();

@@ -87,6 +87,7 @@ function fakePage() {
   const doc = {
     activeElement: null,
     hidden: false,
+    hasFocus: () => true,
     addEventListener(type, fn) { (heard[type] ||= []).push(fn); },
     removeEventListener(type, fn) { heard[type] = (heard[type] || []).filter(f => f !== fn); },
     listeners: () => Object.values(heard).flat().length,
@@ -177,6 +178,9 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
     cleanDisplayName: (n) => n, pathBasename: (p) => p.split('/').pop(),
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); if (el) el.focus(); },
     alertDialog: async (text) => { calls.push(['alert', text]); },
+    ignoreHeldKey: () => { calls.push(['ignore held key', !!ctx.document.body.all().find(el => el.classList.contains('gg-overlay'))]); },
+    handleQuickSwitchKey: (e) => e.code === 'KeyP',
+    sessionOnScreenSeen: () => { calls.push(['seen', vm.runInContext('historyPanel', ctx)]); },
     api: {
       gitGraphLog: answer('log', log),
       gitGraphCommit: answer('commit', api.commit || ((_s, h) => ({
@@ -924,6 +928,47 @@ test('the header button opens the session on screen, and Escape gives the keyboa
   assert.equal(page.document.listeners(), 0);
 });
 
+test('keys pressed in the panel do not reach the page, but Escape and the switcher\'s do', async () => {
+  const page = harness();
+  page.ctx.openSessionHistory('sess');
+  page.tell(true);
+  await page.settle();
+  const reached = [];
+  page.document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') reached.push(e.key); });
+  const nav = { ctrlKey: true };
+  page.byClass('gg-find')[0].fire('keydown', { key: 'ArrowLeft', ...nav });
+  page.byClass('gg-list')[0].fire('keydown', { key: 'ArrowDown', ...nav });
+  page.byClass('gg-list')[0].fire('keydown', { key: 'g', shiftKey: true, ...nav });
+  page.byClass('gg-list')[0].fire('keydown', { key: 'o', shiftKey: true, ...nav });
+  assert.deepEqual(reached, []);
+  assert.equal(page.byClass('gg-list')[0].fire('keydown', { key: 'P', code: 'KeyP', shiftKey: true, ...nav }).stopped, false);
+  page.byClass('gg-panel')[0].focus();
+  assert.equal(page.document.activeElement, page.byClass('gg-panel')[0], 'a click on its text leaves the keyboard in it');
+  page.byClass('gg-find')[0].fire('keydown', { key: 'Escape' });
+  assert.equal(page.byClass('gg-overlay').length, 0);
+});
+
+test('the key that closes the panel is held back from the session, which counts as seen again once the panel is gone', () => {
+  const page = harness();
+  page.ctx.openSessionHistory('sess');
+  page.document.activeElement.fire('keydown', { key: 'Escape' });
+  assert.deepEqual(page.named('ignore held key'), [[true]], 'before the panel goes');
+  assert.deepEqual(page.named('seen'), [[null]]);
+  page.ctx.openSessionHistory('sess');
+  vm.runInContext('historyPanel.close({ focus: false })', page.ctx);
+  assert.equal(page.named('seen').length, 1, 'not when the user goes on to another session');
+  assert.equal(page.named('ignore held key').length, 1);
+  page.ctx.openSessionHistory('sess');
+  page.byClass('gg-panel-top')[0].all().find((el) => el.tag === 'button').fire('click');
+  assert.deepEqual(page.named('ignore held key').at(-1), [true], 'also a held Enter on Close');
+  assert.equal(page.named('ignore held key').length, 2);
+  assert.equal(page.named('seen').length, 2);
+  page.document.hasFocus = () => false;
+  page.ctx.openSessionHistory('sess');
+  page.byClass('gg-overlay')[0].fire('mousedown');
+  assert.equal(page.named('seen').length, 2, 'nor when nobody is at the window');
+});
+
 test('the panel has the keyboard while it reads, and when there is only a message', async () => {
   let answer = null;
   const page = harness({ log: () => new Promise((resolve) => { answer = resolve; }) });
@@ -978,6 +1023,7 @@ test('another session on screen closes the panel and keeps the focus where the u
   page.terminal.fire('focusin');
   assert.equal(page.byClass('gg-overlay').length, 0);
   assert.equal(page.named('focus back').length, 0);
+  assert.equal(page.named('seen').length, 1, 'that session is on screen now');
 });
 
 test('opened twice there is one panel; a click on the backdrop closes it, one inside does not', () => {
@@ -1061,6 +1107,8 @@ test('index.html loads the files in order, after the header and the dialogs', ()
   assert.ok(html.indexOf('href="git-graph.css"') > html.indexOf('href="style.css"'));
   assert.match(read('git-graph.css'), /\.gg-row \{[^}]*height: 28px/);
   assert.match(read('projects-view.js'), /tabName === 'git'\) renderProjectGitWorkspace\(project, body\)/);
+  // A session that moved reads Changes again, inside the tab's two views, and leaves History alone.
+  assert.match(read('projects-view.js'), /if \(projectGitView\(project\) === 'changes'\) renderProjectGitTab\(project, projectViewer\.querySelector\('#git-workspace-view'\)\);/);
 });
 
 test('the lanes of the rows as the view builds them: an open change and a stash need no special case', () => {

@@ -297,6 +297,7 @@ function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok:
         document: { activeElement: { matches: (selector) => selector.split(', ').includes(focus) } },
         isOwnedElsewhere: (id) => ownedElsewhere.includes(id),
         resolveDefaultSessionOptions: async ({ projectPath }) => ({ from: projectPath }),
+        RelaunchOptions: require('../public/relaunch-options'),
         createTerminalEntry: (session) => {
           const made = { session, closed: false, terminal: { cols: 100, rows: 40, write: (text) => calls.push('write ' + text.trim()) } };
           openSessions.set(session.sessionId, made);
@@ -362,6 +363,13 @@ test('a restored session that is clicked while it opens stays on screen, and its
   const h = bootOpen({ sessions: [entry('a')], clicked: true });
   await h.ctx.openRestoredSession(entry('a'));
   assert.deepEqual(h.calls.slice(1), ['size a 100x40', 'poll']);
+});
+
+test('a session whose launch was refused counts as running again once a click has opened it', async () => {
+  const h = bootOpen({ sessions: [entry('a')], open: { a: { closed: true } } });
+  h.ctx.pendingSessions.set('a', { exited: true });
+  await h.ctx.openSession(entry('a'));
+  assert.equal(h.ctx.pendingSessions.get('a').exited, false);
 });
 
 test('openSession from a click is as it was: it shows the session, in its own directory', async () => {

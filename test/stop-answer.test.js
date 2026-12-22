@@ -92,6 +92,7 @@ function bootStop({ yes = true, answer = { ok: true }, grid = false, onScreen = 
       refreshSidebar: () => { seen.redraws++; seen.atRedraw.push({ inSet: activePtyIds.has('sess1'), shown: seen.shown.slice() }); },
       openSessions: new Map([['sess1', entry]]),
       sessionMap: new Map([['sess1', entry.session]]),
+      cleanDisplayName: (name) => name,
     },
   });
   return { ctx, seen, activePtyIds, terminalHeader, placeholder };
@@ -187,6 +188,19 @@ test("stop answer (pin): after a yes the id leaves the running set, the pane cle
       assertStopOrder(page, PANE_UNTOUCHED);
     });
   }
+
+  await t.test('the question names the session', async () => {
+    const asks = async (session) => {
+      const page = bootStop({ yes: false });
+      Object.assign(page.ctx.sessionMap.get('sess1'), session);
+      await page.ctx.confirmAndStopSession('sess1');
+      return page.seen.asked[0];
+    };
+    assert.equal(await asks({ name: 'Fix login', aiTitle: 'no' }), 'Stop "Fix login"?');
+    assert.equal(await asks({ aiTitle: 'Add tests', summary: 'no' }), 'Stop "Add tests"?');
+    assert.equal(await asks({ summary: 'word '.repeat(40) }), `Stop "${'word '.repeat(16).trim()}\u2026"?`);
+    assert.equal(await asks({}), 'Stop session sess1?');
+  });
 
   await t.test('without a yes nothing is stopped, cleared or redrawn', async () => {
     const page = bootStop({ yes: false });
@@ -537,9 +551,10 @@ const STOP_ALL = cut('public/projects-view.js', 'async function stopAllInProject
  * atPoll (when the running set was asked for). One call at a time, each
  * answered before the next goes out, reads { out: 0, most: 1, atPoll: 0 }.
  *   busy   ids of sessions in the middle of a turn
+ *   tree   the projects of the last reload
  * asked holds what the box was given: the ids and labels of the running work.
  */
-function bootStopWork({ running = [], busy = [], stop = () => ({ ok: true }), stopTask = () => ({ ok: true }), yes = true } = {}) {
+function bootStopWork({ running = [], busy = [], stop = () => ({ ok: true }), stopTask = () => ({ ok: true }), yes = true, tree = [] } = {}) {
   const log = [];
   const asked = [];
   const inSetAtStop = {};
@@ -559,7 +574,7 @@ function bootStopWork({ running = [], busy = [], stop = () => ({ ok: true }), st
   const ctx = load(`${STOP_WORK}\n${STOP_ALL}`, {
     file: 'public/projects-view.js',
     globals: {
-      activePtyIds,
+      activePtyIds, cachedProjectTreeAll: { projects: tree },
       window: {
         api: {
           stopSession: (...args) => later(
@@ -621,6 +636,15 @@ test("stop answer: 'stop all work' stops every session and task of a project and
     assert.deepEqual(page.asked, [{ sessions: ['s1', 's3'], tasks: ['build', 'serve'], busy: ['s3'] }], 'the box is told what runs, and which of it is in the middle of a turn');
     assert.deepEqual(page.inSetAtAnswer, { s1: true, s3: true }, 'each session is still in the running set when main answers its stop');
     assert.deepEqual(page.calls, ONE_CALL_AT_A_TIME, 'one call at a time, each answered before the next; the running set is asked for after the last answer');
+  });
+
+  await t.test("'Stop all' also stops a session that came with a reload after the page was drawn", async () => {
+    const drawn = { ...WORK_PROJECT(), tasks: [] };
+    const now = { ...drawn, sessions: [...drawn.sessions, { sessionId: 'later' }] };
+    const page = bootStopWork({ running: ['s1', 'later'], tree: [{ id: 'other', sessions: [] }, now] });
+    await page.ctx.stopAllInProject(drawn);
+    assert.deepEqual(page.asked, [{ sessions: ['s1', 'later'], tasks: [], busy: [] }]);
+    assert.deepEqual(page.log, ['ask', 'stop s1', 'stop later', 'poll', 'reload']);
   });
 
   await t.test("'Stop all' on a project with running tasks and no running session asks, then stops the tasks", async () => {

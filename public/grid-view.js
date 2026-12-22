@@ -400,6 +400,51 @@ function navigateGrid(direction) {
   }
 }
 
+// Ctrl+Left/Right moves the cursor by word in a terminal. (On the Mac the
+// session keys are Cmd+Arrow, and xterm has no use for those.)
+function isWordJumpKey(e) {
+  return !isMac && e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
+}
+
+function isTextEditingTarget(el) {
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable === true);
+}
+
+// Whether what has the focus uses this arrow key itself, so that session
+// navigation leaves it alone. A terminal gives up the up and down arrows, and in
+// the grid the sideways ones too. (Session terminals decide this in their own
+// key handler; a task log gets here.)
+function arrowBelongsToTarget(e) {
+  if (e.shiftKey || !isSessionNavKey(e)) return false;
+  if (e.target?.classList?.contains('xterm-helper-textarea')) return isWordJumpKey(e) && !gridViewActive;
+  return isTextEditingTarget(e.target);
+}
+
+// --- Window shortcuts: Ctrl+Shift+G, N and O (Cmd on the Mac) ---
+// By `code`, because with Shift held `key` is 'G' and not 'g'.
+const WINDOW_SHORTCUTS = {
+  KeyG: () => toggleGridView(),
+  KeyN: () => window.api.newWindow(),
+  // Tear the active session off into its own window.
+  KeyO: () => {
+    if (!activeSessionId || !openSessions.has(activeSessionId)) return;
+    moveSessionTo(activeSessionId, null);
+  },
+};
+
+/** Runs the shortcut on its first keydown. True for every event of the chord, so that nothing else acts on it. */
+function handleWindowShortcut(e) {
+  const mod = isMac ? e.metaKey : e.ctrlKey;
+  if (!mod || !e.shiftKey || e.altKey || !Object.hasOwn(WINDOW_SHORTCUTS, e.code)) return false;
+  // An open dialog keeps the keyboard: grid view would hand it to a terminal.
+  if (isDialogOpen()) return false;
+  if (e.type === 'keydown') {
+    e.preventDefault();
+    if (!e.repeat) WINDOW_SHORTCUTS[e.code]();
+  }
+  return true;
+}
+
 // Returns true if the key combo is a session nav shortcut (used by xterm to block without acting)
 function isSessionNavKey(e) {
   const mod = isMac ? e.metaKey : e.ctrlKey;
