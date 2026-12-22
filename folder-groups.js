@@ -38,6 +38,19 @@ function cleanGroups(stored) {
   return groups;
 }
 
+/**
+ * The order with the folders of each group together, where the first of them is. They can be
+ * apart: an older version of the app moves each by itself, and so does every window while a
+ * group is dissolved that Undo brings back.
+ */
+function together(order, groups) {
+  const groupAt = new Map(groups.flatMap((group) => group.folders.map((path) => [samePathKey(path), group])));
+  const members = new Map(groups.map((group) => [group, []]));
+  const its = order.map((path) => members.get(groupAt.get(samePathKey(path))));
+  order.forEach((path, i) => its[i]?.push(path));
+  return order.flatMap((path, i) => (!its[i] ? [path] : its[i][0] === path ? its[i] : []));
+}
+
 /** The order with `moved`, in the sequence given, at the place that `at(rest)` answers. */
 function moveTogether(order, moved, at) {
   const rest = order.filter((path) => !moved.includes(path));
@@ -89,14 +102,14 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
     const isNew = !!to && !target;
     if (isNew) groups.push(target = { id: newId(), name, folders: [], folded: false });
 
+    // One that no window has listed yet has no place in the order.
+    const order = together(projectOrder.merge(paths), groups);
     const keys = new Set(paths.map(samePathKey));
     const left = groups.find((group) => group !== target && group.folders.some((path) => samePathKey(path) === samePathKey(paths[0])));
     for (const group of groups) if (group !== target) group.folders = group.folders.filter((path) => !keys.has(samePathKey(path)));
     const had = new Set(target?.folders.map(samePathKey));
     target?.folders.push(...paths.filter((path) => !had.has(samePathKey(path))));
 
-    // One that no window has listed yet has no place in the order.
-    const order = projectOrder.merge(paths);
     projectOrder.set(moveTogether(order, paths, (rest) => {
       const beside = next && besides(next, groups, rest);
       if (Number.isInteger(beside)) return beside;
@@ -115,7 +128,9 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
     if (action.type === 'restore') {
       const [back] = cleanGroups({ v: 1, groups: [action.group] });
       if (!back || groups.some(({ id }) => id === back.id)) return { groups };
-      return { groups: save(cleanGroups({ v: 1, groups: [...groups, back] })) };
+      const all = cleanGroups({ v: 1, groups: [...groups, back] });
+      projectOrder.set(together(projectOrder.get(), all));
+      return { groups: save(all) };
     }
     if (!group) return { groups };
     if (action.type === 'move') return { groups: place({ folders: membersOf(group, projectOrder.get()), group: { id: group.id }, next: action.next }) };

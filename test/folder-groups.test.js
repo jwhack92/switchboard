@@ -16,7 +16,7 @@ function store(order = ['a', 'b', 'c', 'd', 'e']) {
   let n = 0;
   const groups = createFolderGroups({ ...parts, projectOrder, newId: () => 'g' + ++n });
   const put = (folders, group, next) => groups.change({ type: 'place', folders, group, next });
-  return { rows, sent, groups, put, change: groups.change,
+  return { rows, sent, groups, put, projectOrder, change: groups.change,
     order: () => projectOrder.get().join(''),
     has: () => groups.get().map(({ name, folders }) => `${name}: ${[...folders].sort().join('')}`).join(', ') };
 }
@@ -122,6 +122,21 @@ test('what changes nothing is neither saved nor told, and what comes damaged is 
   }
   const twice = cleanGroups({ v: 1, groups: [{ id: 'g', name: 'x', folders: ['C:\\w\\a', 'c:/w/A'] }, { id: 'h', name: 'y', folders: ['C:/w/a', 'b'] }] });
   assert.deepEqual(twice.map((group) => group.folders), [['C:\\w\\a'], ['b']]);
+});
+
+test('folders of a group that were moved apart, after dissolving it or in an older version of the app, stand together again', () => {
+  const s = store([...'abcdef']);
+  s.put(['a', 'b'], { name: 'Shop' });
+  const [before] = s.groups.get();
+  s.change({ type: 'dissolve', id: 'g1' });
+  s.projectOrder.move('b', null);
+  s.change({ type: 'restore', group: before });
+  assert.equal(s.order(), 'abcdef');
+  // An older version moves each folder by itself. What is dropped behind the group then lands right behind it.
+  s.projectOrder.move('b', null);
+  assert.equal(s.order(), 'acdefb');
+  s.put(['e'], null, { group: 'g1', after: true });
+  assert.equal(s.order(), 'abecdf');
 });
 
 test('a name is cut between two characters and has something to see, and the same letters are the same name', () => {
