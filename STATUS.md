@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 13:18
+Last round: 2026-12-22 13:34
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 13:34 preview 089487e0: what is pushed is what was seen; suite f16 running
 - 2026-12-22 13:18 Knowledge comes in, Electron 44 after the switch, 2 GB for kept copies
 - 2026-12-22 13:03 suite clean on c26bdcf4; preview 89276560; integ/features held at d502d45d
 - 2026-12-22 12:55 terminal fault A is old; the go for the switch stands
