@@ -1,0 +1,89 @@
+// The keyboard while a dialog of the page is open.
+//
+// The backdrop keeps the pointer out of the page behind, but nothing kept the
+// keyboard out: Tab went on into the sidebar under the backdrop, a terminal
+// that took the focus got the letters meant for the dialog, and a dialog that
+// closed left the keyboard nowhere.
+//
+//   const keys = holdDialogKeys(overlay);   once the overlay is on the page
+//   keys.release();                         when it is off the page again
+//   keys.release({ focus: false });         the same, when the user goes on to
+//                                           a session and not back
+//
+// It also tells a screen reader that this is a dialog, and its name, unless
+// the dialog says that itself. Escape and Enter stay with each dialog. The
+// app's own question (dialogs.js openAppDialog) has stricter rules and does
+// this by itself.
+//
+// Depends on globals, when a dialog closes: ignoreHeldKey (quick-switcher.js),
+// restoreFocusAfterAppDialog (dialogs.js).
+
+/** What can lie over the page. The last one on the page is the one on top. */
+const KEY_LAYERS = '.modal-overlay, .add-project-overlay, .new-session-overlay, .task-confirm-overlay, .gg-overlay, .ctx-menu';
+
+const KEY_STOPS = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
+
+let dialogNameId = 0;
+
+function holdDialogKeys(overlay, { box = overlay.firstElementChild } = {}) {
+  const previous = document.activeElement;
+  let last = null; // where the keyboard was in the dialog
+
+  if (!box.getAttribute('role')) box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  const title = box.querySelector('h3');
+  if (title && !box.getAttribute('aria-label') && !box.getAttribute('aria-labelledby')) {
+    if (!title.id) title.id = 'dialog-name-' + ++dialogNameId;
+    box.setAttribute('aria-labelledby', title.id);
+  }
+
+  function isOnTop() {
+    const layers = document.querySelectorAll(KEY_LAYERS);
+    return layers[layers.length - 1] === overlay;
+  }
+
+  /** What Tab stops at, in order. A radio group is one stop, which the browser finds: it is left as it is. */
+  function stops() {
+    return [...box.querySelectorAll(KEY_STOPS)]
+      .filter((el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0);
+  }
+
+  // Only the two ends are taken from the browser: in between it knows better.
+  function onTab(e) {
+    if (e.key !== 'Tab' || e.defaultPrevented || !isOnTop()) return;
+    const all = stops();
+    const at = document.activeElement;
+    const from = e.shiftKey ? all[0] : all[all.length - 1];
+    if (all.length && at !== from && at !== box && box.contains(at)) return;
+    e.preventDefault();
+    const to = e.shiftKey ? all[all.length - 1] : all[0];
+    if (to) to.focus();
+  }
+
+  // Code behind the dialog moves the focus too: a session that has finished
+  // opening takes it for its terminal.
+  function onFocusIn(e) {
+    if (box.contains(e.target)) { last = e.target; return; }
+    if (!isOnTop()) return;
+    const back = last && last.isConnected ? last : stops()[0];
+    if (back) back.focus({ preventScroll: true });
+  }
+
+  document.addEventListener('keydown', onTab, true);
+  document.addEventListener('focusin', onFocusIn, true);
+
+  let held = true;
+  function release({ focus = true } = {}) {
+    if (!held) return;
+    held = false;
+    document.removeEventListener('keydown', onTab, true);
+    document.removeEventListener('focusin', onFocusIn, true);
+    // The key that closed it may still be down, and the terminal is next.
+    ignoreHeldKey();
+    if (focus) restoreFocusAfterAppDialog(previous);
+  }
+
+  return { release };
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { holdDialogKeys };

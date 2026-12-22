@@ -302,6 +302,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
 
   overlay.appendChild(dialog);
   document.body.appendChild(overlay);
+  const keys = holdDialogKeys(overlay);
 
   const presetsEl = dialog.querySelector('#sd-presets');
   const whenDesc = dialog.querySelector('#sd-when-desc');
@@ -452,7 +453,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   weekdaySel.onchange = updateWhenDesc;
   renderPresets();
 
-  function close() { configVersion++; overlay.remove(); document.removeEventListener('keydown', onKey); }
+  function close() { configVersion++; overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); }
   function showError(msg) { errorEl.textContent = msg; errorEl.hidden = false; }
 
   let saving = false;

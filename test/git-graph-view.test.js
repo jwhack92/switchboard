@@ -178,6 +178,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
     cleanDisplayName: (n) => n, pathBasename: (p) => p.split('/').pop(),
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); if (el) el.focus(); },
     alertDialog: async (text) => { calls.push(['alert', text]); },
+    holdDialogKeys: () => ({ release() {} }), // public/dialog-keys.js, tested in dialog-keys.test.js
     ignoreHeldKey: () => { calls.push(['ignore held key', !!ctx.document.body.all().find(el => el.classList.contains('gg-overlay'))]); },
     handleQuickSwitchKey: (e) => e.code === 'KeyP',
     sessionOnScreenSeen: () => { calls.push(['seen', vm.runInContext('historyPanel', ctx)]); },

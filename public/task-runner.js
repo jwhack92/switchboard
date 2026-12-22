@@ -314,6 +314,7 @@ function confirmTaskRun(projectPath, confirmation) {
     function close(result) {
       overlay.remove();
       document.removeEventListener('keydown', onKey, true);
+      keys.release();
       resolve(result);
     }
     function onKey(event) {
@@ -324,6 +325,7 @@ function confirmTaskRun(projectPath, confirmation) {
     overlay.addEventListener('pointerdown', event => { if (event.target === overlay) close(false); });
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(overlay);
+    const keys = holdDialogKeys(overlay);
     // Cancel is focused, not Run: a stray Enter must not authorize a command.
     cancel.focus();
   });

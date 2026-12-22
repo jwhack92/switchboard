@@ -3223,13 +3223,15 @@ function askRepoMode(folderPath, info) {
         <div class="np-ask-opt"><button type="button" class="ws-btn np-ask-btn np-ask-btn--wt" data-mode="worktree">New worktree</button><div class="np-help">A worktree under the project on its branch. Your checkout is untouched.</div></div>
       </div>
       <div class="add-project-actions"><button class="add-project-cancel-btn" type="button">Cancel</button></div>`;
-    const done = (value) => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(value); };
+    const done = (value) => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(value); };
     function onKey(e) { if (e.key === 'Escape') done(null); }
     dialog.querySelectorAll('.np-ask-btn').forEach(btn => { btn.onclick = () => done(btn.dataset.mode); });
     dialog.querySelector('.add-project-cancel-btn').onclick = () => done(null);
     document.addEventListener('keydown', onKey);
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
+    const keys = holdDialogKeys(overlay);
+    dialog.querySelector('.np-ask-btn').focus();
   });
 }
 
@@ -3406,8 +3408,9 @@ function showPromptDialog({ title, label, value = '', placeholder = '', confirm 
       </div>`;
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
+    const keys = holdDialogKeys(overlay);
     const input = dialog.querySelector('#ws-prompt-input');
-    const finish = (result) => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(result); };
+    const finish = (result) => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(result); };
     const onKey = (e) => { if (e.key === 'Escape') finish(null); if (e.key === 'Enter' && !e.target.matches('button')) finish(input.value.trim() || null); };
     document.addEventListener('keydown', onKey);
     dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(null);
@@ -3493,12 +3496,13 @@ async function deleteTrackFlow(project, track) {
         <button class="add-project-cancel-btn" type="button">Cancel</button>
         <button class="add-project-add-btn" type="button">Delete track</button>
       </div>`;
-    const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(value); };
+    const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(value); };
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); finish(null); } };
     dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(null);
     dialog.querySelector('.add-project-add-btn').onclick = () => finish({ archiveSessions: dialog.querySelector('input').checked });
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
+    const keys = holdDialogKeys(overlay);
     document.addEventListener('keydown', onKey);
     dialog.querySelector('.add-project-cancel-btn').focus();
   });
@@ -3613,12 +3617,13 @@ function confirmStopWork(project, running, { schedules = [], markDone = false } 
         <button class="add-project-cancel-btn" type="button">Cancel</button>
         <button class="add-project-add-btn" type="button">${escapeHtml(confirmLabel)}</button>
       </div>`;
-    const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(value); };
+    const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(value); };
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); finish(false); } };
     dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(false);
     dialog.querySelector('.add-project-add-btn').onclick = () => finish(true);
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
+    const keys = holdDialogKeys(overlay);
     document.addEventListener('keydown', onKey);
     dialog.querySelector('.add-project-cancel-btn').focus();
   });
@@ -3883,6 +3888,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
   `;
   overlay.appendChild(dialog);
   document.body.appendChild(overlay);
+  const keys = holdDialogKeys(overlay);
 
   const q = (sel) => dialog.querySelector(sel);
   const nameInput = q('#np-name');
@@ -4089,9 +4095,10 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     errorEl.style.display = text ? 'block' : 'none';
   }
 
-  function close() {
+  function close(back) {
     overlay.remove();
     document.removeEventListener('keydown', onKey);
+    keys.release(back);
   }
 
   async function addFolder(folderPath) {
@@ -4166,7 +4173,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
       return;
     }
     if (!result || result.error) { creating = false; showError(result?.error || 'Could not create the project.'); return; }
-    close();
+    close({ focus: false });
     projectsUi.selectedProjectId = result.project?.id || null;
     setProjectTab(projectsUi.selectedProjectId, 'overview');
     saveProjectsUi();
