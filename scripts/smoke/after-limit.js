@@ -17,6 +17,8 @@ async function checkAfterLimit({ page, second, open, picture, stopped }) {
   const count = (id) => page.eval(`(${screen(id)}.match(/heard: "continue/g) || []).length`);
 
   for (const session of stopped) {
+    // The check before this one may have left it at work.
+    await page.waitFor(`"${session.title}" to rest`, `(({ limit, busy } = {}) => !limit && !busy)(sessionSignals.get(${JSON.stringify(session.id)}))`);
     await open(session);
     await page.typeLine('box');
     await page.waitFor('its input box', `window.PromptScreen.promptBox(handoffScreenRead(${JSON.stringify(session.id)})) === ''`);
