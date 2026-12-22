@@ -175,6 +175,9 @@ function openProcessView() {
 
   /** focus: false when the user goes on to a session, not back to where they were. */
   function close({ focus = true } = {}) {
+    // Held, the key that closes it would go on into the session: Escape
+    // interrupts it, and Enter on the Close button answers its question.
+    if (focus) ignoreHeldKey();
     processView = null;
     document.removeEventListener('focusin', onFocusIn, true);
     document.removeEventListener('visibilitychange', tell);
@@ -192,8 +195,7 @@ function openProcessView() {
   overlay.addEventListener('keydown', (e) => {
     // Nothing pressed here is a shortcut of the page underneath.
     e.stopPropagation();
-    // Held, it would go on into the session and interrupt it.
-    if (e.key === 'Escape') { e.preventDefault(); ignoreHeldKey(); close(); }
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
   });
 
   processView = { render, close };

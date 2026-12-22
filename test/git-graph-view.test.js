@@ -859,7 +859,7 @@ test('keys pressed in the panel do not reach the page, but Escape and the switch
   assert.equal(page.byClass('gg-overlay').length, 0);
 });
 
-test('Escape is held back from the session, which counts as seen again once the panel is gone', () => {
+test('the key that closes the panel is held back from the session, which counts as seen again once the panel is gone', () => {
   const page = harness();
   page.ctx.openSessionHistory('sess');
   page.document.activeElement.fire('keydown', { key: 'Escape' });
@@ -868,10 +868,16 @@ test('Escape is held back from the session, which counts as seen again once the 
   page.ctx.openSessionHistory('sess');
   vm.runInContext('historyPanel.close({ focus: false })', page.ctx);
   assert.equal(page.named('seen').length, 1, 'not when the user goes on to another session');
+  assert.equal(page.named('ignore held key').length, 1);
+  page.ctx.openSessionHistory('sess');
+  page.byClass('gg-panel-top')[0].all().find((el) => el.tag === 'button').fire('click');
+  assert.deepEqual(page.named('ignore held key').at(-1), [true], 'also a held Enter on Close');
+  assert.equal(page.named('ignore held key').length, 2);
+  assert.equal(page.named('seen').length, 2);
   page.document.hasFocus = () => false;
   page.ctx.openSessionHistory('sess');
   page.byClass('gg-overlay')[0].fire('mousedown');
-  assert.equal(page.named('seen').length, 1, 'nor when nobody is at the window');
+  assert.equal(page.named('seen').length, 2, 'nor when nobody is at the window');
 });
 
 test('the panel has the keyboard while it reads, and when there is only a message', async () => {

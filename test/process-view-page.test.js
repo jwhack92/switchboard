@@ -274,9 +274,8 @@ for (const [how, act] of [
     t.open();
     act(t);
     assert.equal(t.overlay(), null);
-    // A held Escape would go on into the terminal and interrupt the session.
-    const held = how === 'Escape' ? [['ignore held key']] : [];
-    assert.deepEqual(t.calls, [['watch', 'visible'], ...held, ['watch', 'closed'], ['focus back'], ['seen', null]]);
+    // A held Escape would go on into the terminal and interrupt the session, a held Enter answer it.
+    assert.deepEqual(t.calls, [['watch', 'visible'], ['ignore held key'], ['watch', 'closed'], ['focus back'], ['seen', null]]);
     assert.equal(t.document.activeElement, t.terminal);
     assert.deepEqual([t.document.heard.focusin, t.document.heard.visibilitychange], [[], []]);
     t.push(list([item('a', 30)]));

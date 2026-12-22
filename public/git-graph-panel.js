@@ -41,6 +41,9 @@ function openSessionHistory(sessionId) {
   function close({ focus = true } = {}) {
     if (closed) return;
     closed = true;
+    // Held, the key that closes it would go on into the session: Escape
+    // interrupts it, and Enter on the Close button answers its question.
+    if (focus) ignoreHeldKey();
     historyPanel = null;
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('focusin', onFocusIn);
@@ -55,8 +58,6 @@ function openSessionHistory(sessionId) {
     // A dialog opened over the panel has the focus, and this key is its own.
     if (document.activeElement !== document.body && !overlay.contains(document.activeElement)) return;
     e.preventDefault();
-    // Held, it would go on into the session and interrupt it.
-    ignoreHeldKey();
     close();
   }
   // The terminal behind takes the focus on its own, after a repaint of the
