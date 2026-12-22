@@ -19,6 +19,8 @@ const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
 const harnesses = require('../harnesses');
 const { createSessionWaiting } = require('../session-waiting');
+const { createCliStatus } = require('../cli-status');
+const oscText = require('../osc-text');
 
 // The markers are the first words of the comment that opens the block and of
 // the comment after it, the two the design names. The rest of either line may
@@ -60,6 +62,8 @@ const finished = (end) => title(`${IDLE} Fix the build`, end);
 // --- The fakes ---
 
 const SILENT_LOG = { debug() {}, info() {}, warn() {}, error() {} };
+// The real one, without a folder: a record has a status only where a test gives it one.
+const NO_FILES = createCliStatus({ dir: '', sessions: new Map(), log: SILENT_LOG, fs: { watch() { throw new Error('no folder'); } } });
 
 /** A session record with the fields main.js gives a new one. `ptyGate` is the crash guard's; nothing here reads it. */
 function sessionRecord(extra = {}) {
@@ -104,12 +108,14 @@ const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_S
     // Every name main.js can take off require('./harnesses'), and the harness
     // object it keeps.
     ...harnesses,
+    ...oscText,
     claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
     log: SILENT_LOG,
     sessionSignals,
     Date: FakeDate,
     flashUntilFocused: (win) => { reading.flashed.push(win); },
     sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
+    cliStatus: NO_FILES,
     registry: {
       // (ownerKey, channel, ...args): only the fields the page reads are kept.
       sendToOwner(ownerKey, channel, id, value, notice) {
@@ -180,12 +186,14 @@ function bootWithRules(rules) {
     file: 'main.js',
     globals: {
       ...harnesses,
+      ...oscText,
       ...rules,
       claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
       log: { debug: record, info: record, warn() {}, error() {} },
       sessionSignals: { noteBusy() {}, noteNeedsYou() {} },
       flashUntilFocused() {},
       sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
+    cliStatus: NO_FILES,
       registry: { sendToOwner(ownerKey, channel, id, value) { sink.events.push({ to: ownerKey, channel, id, value }); return true; }, ownerWindow: () => null },
     },
   });
@@ -852,6 +860,52 @@ test('main osc notifications: what a message means is worked out from the title 
   assert.deepEqual([old.kinds, old.flashed], [['attention', 'idle', null], ['window of sess-1']]);
 });
 
+test('main-osc-busy: a sequence that is split over two chunks counts as if it had come whole, and once', async (t) => {
+  const permission = 'Claude Code \u00b7 Fix the build: Claude needs your permission';
+  const signals = [];
+  for (const end of [BEL, ST]) {
+    signals.push(['a busy title', [], working(end)], ['an idle title', [working()], finished(end)],
+      ['a notification', [working()], osc9(permission, end)], ['a progress report', [], progress(3, ';', end)]);
+  }
+
+  await t.test('split at every character, between other output', () => {
+    for (const [what, before, signal] of signals) {
+      const whole = feed(boot(), ...before, `text${signal}more`);
+      assert.ok(whole.events.length > before.length, `${what} sends something`);
+      const text = `text${signal}more`;
+      for (let i = 1; i < text.length; i++) {
+        const split = feed(boot(), ...before, text.slice(0, i), text.slice(i), 'and more');
+        assert.deepEqual([split.events, split.kinds, split.flashed, split.session._cliBusy],
+          [whole.events, whole.kinds, whole.flashed, whole.session._cliBusy], `${what}, split at ${i}`);
+      }
+      const single = feed(boot(), ...before, ...text);
+      assert.deepEqual(single.events, whole.events, `${what}, one character at a time`);
+    }
+  });
+
+  await t.test('an unfinished sequence that goes on for too long is let go, and the next title is read', () => {
+    const h = boot();
+    feed(h, working(), osc(52, `c;${'A'.repeat(70000)}`, ''), 'A'.repeat(70000), 'AAAA' + BEL, finished());
+    assert.deepEqual(busyEvents(h), [true, false]);
+  });
+});
+
+test('main-osc-busy: a numbered OSC 9 command, such as the folder report of a Windows prompt, is no notification', () => {
+  for (const payload of ['9;C:\\work\\permission-service', '9;"C:\\needs your attention"', '9;C:\\work\\app', '1;500', '3;tab title', '12', '5']) {
+    for (const end of [BEL, ST]) {
+      const h = boot({ session: { isPlainTerminal: true } });
+      feed(h, osc9(payload, end));
+      assert.deepEqual([h.events, h.flashed], [[], []], payload);
+      assert.ok(!h.session._waiting, payload);
+    }
+  }
+  // A text that only holds or starts with a number is still one.
+  for (const payload of ['Claude needs your permission', 'Claude Code \u00b7 9;9 fix: Go on?', '12 tests failed', '13;x', '9 to go; wait']) {
+    assert.deepEqual(notices(feed(boot(), osc9(payload))), [payload]);
+  }
+  assert.deepEqual(busyEvents(feed(boot(), progress(1, ';40'))), [true]);
+});
+
 test('main-osc-busy (main.js source cut, run in a vm)', async (t) => {
   const line94 = (level, payload, wasBusy, titleNow) =>
     `[OSC 9;4] session=${FULL_ID} level=${level} payload="${payload}" wasBusy=${wasBusy} titleNow=${titleNow}`;
@@ -1058,4 +1112,19 @@ test('main-osc-busy: main.js asks progressBusyState and titleLogDue and keeps no
     for (let i = 0; i < 20; i++) quiet.feed(title(`${String.fromCodePoint(0x100 + i)} job`));
     assert.equal(quiet.session._titleSeen.size, 22, 'main.js has no cap of its own');
   });
+});
+
+// --- With a status file (cli-status.js) ---
+
+test('while the status file decides, titles, progress and questions of the terminal change nothing', () => {
+  const h = boot({ session: { _cliBusy: true, _cli: { pid: 7, status: 'waiting' } } });
+  feed(h, working(), finished(), progress(3, ';'), osc9('Claude needs your permission to use Bash'));
+  assert.deepEqual(busyEvents(h), []);
+  assert.equal(h.session._cliBusy, true);
+  assert.deepEqual(h.kinds, [null], 'the text still reaches the header, not the alert');
+  assert.deepEqual(h.flashed, []);
+  assert.equal(h.session._titleBusy, false, 'the title is remembered');
+  h.session._cli = null;
+  feed(h, finished());
+  assert.deepEqual(busyEvents(h), [false], 'without a file the title decides again');
 });

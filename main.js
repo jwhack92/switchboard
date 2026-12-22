@@ -153,6 +153,7 @@ const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDu
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { flashUntilFocused } = require('./window-flash');
 const { createSessionWaiting } = require('./session-waiting');
+const { isOsc9Command, takeOscText } = require('./osc-text');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -285,6 +286,17 @@ const MAX_BUFFER_SIZE = 256 * 1024;
 const activeSessions = new Map();
 const sessionWaiting = createSessionWaiting({ activeSessions, broadcast: (...args) => registry.broadcast(...args) });
 ipcMain.handle('get-waiting-sessions', () => sessionWaiting.ids());
+// Busy, waiting and idle from Claude Code's own files; the terminal's output is the second source.
+const { createCliStatus, createStatusEffects } = require('./cli-status');
+const cliStatus = createCliStatus({
+  dir: path.join(CLAUDE_DIR, 'sessions'), sessions: activeSessions, log,
+  idOf: (session) => sessionTransitions.keyOf(session),
+  onStatus: createStatusEffects({
+    waiting: sessionWaiting,
+    send: (id, ...args) => registry.sendToOwner(id, ...args),
+    flash: (id) => flashUntilFocused(registry.ownerWindow(id)),
+  }),
+});
 
 /**
  * Find a live session by an id that may be STALE.
@@ -620,10 +632,11 @@ function createWindow(opts = {}) {
     // adopt them by clicking them. PTYs are killed only in 'before-quit' — the
     // old code killed every session in the app here, which with more than one
     // window would destroy the other windows' work.
-    registry.releaseWindow(win.id);
+    const released = registry.releaseWindow(win.id);
     releaseFileWatchers(win.id);
     // Tell the survivors, so their sidebars stop showing this window as a
     // "move to" target and re-render the released sessions as unowned.
+    for (const sessionId of released) registry.broadcast('session-owner-changed', { sessionId, windowId: null });
     registry.broadcast('windows-changed', registry.describeWindows());
   });
 
@@ -2657,6 +2670,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   sessionTransitions.forgetPriorId(sessionId);
   activeSessions.set(sessionId, session);
   sessionSignals.noteSpawn(sessionId);
+  if (!isPlainTerminal) cliStatus.watch();
   // For zsh, ENV/BASH_ENV don't apply — write the function after shell starts.
   // Through the guard like every other write, and so below the record: nothing
   // is typed into a terminal that is stopping or has ended.
@@ -2717,8 +2731,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     // its OSC 9 texts. So a progress report is weighed against the last title
     // of its own chunk even when it was written ahead of that title, and a
     // busy event leaves before a notification written ahead of the title.
-    if (data.includes('\x1b]')) {
-      const oscMatches = data.matchAll(/\x1b\](\d+);([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
+    // A sequence the last chunk left unfinished is read with this one (osc-text.js).
+    const text = takeOscText(session, data);
+    if (text.includes('\x1b]')) {
+      const oscMatches = text.matchAll(/\x1b\](\d+);([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
       for (const m of oscMatches) {
         const code = m[1];
         const payload = m[2].slice(0, 120);
@@ -2756,6 +2772,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           if (titleLog.due) log.debug(`[OSC 0] session=${currentId} char=${cp} state=${titleNow} wasBusy=${!!session._cliBusy}`);
           if (titleLog.remember) titleSeen.add(cp);
           session._titleNow = titleNow;
+          if (titleState) cliStatus.titleSaid(session, titleState);
+          if (cliStatus.knows(session)) continue;
           if (isBusy && !session._cliBusy) {
             session._cliBusy = true;
             session._oscIdle = false;
@@ -2773,7 +2791,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         }
       }
       // Parse iTerm2 OSC 9 sequences (terminated by BEL \x07 or ST \x1b\\)
-      const osc9Matches = data.matchAll(/\x1b\]9;([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
+      const osc9Matches = text.matchAll(/\x1b\]9;([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
       for (const osc9 of osc9Matches) {
         const payload = osc9[1];
         // OSC 9;4 progress: 4;0; = clear/done, 4;1;N = running at N%, 4;2;N = error, 4;3; = indeterminate
@@ -2793,6 +2811,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           // plain terminal sends it (curl, npm, git clone), and "finished" is
           // spoken: the app would talk at you because a download finished.
           if (level === '0') continue;
+          if (cliStatus.knows(session)) continue;
           const titleIdle = session._titleNow === 'idle';
           if (progressBusyState({ level, titleIdle }) === 'busy') {
             if (!session._cliBusy) {
@@ -2806,11 +2825,13 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           } else if (titleIdle && progressBusyState({ level, titleIdle: false }) === 'busy') {
             log.debug(`[OSC 9;4] session=${currentId} level=${level} ignored: title says idle`);
           }
+        } else if (isOsc9Command(payload)) {
+          log.debug(`[OSC 9] session=${currentId} command=${payload.split(';')[0]} ignored`);
         } else {
           // Regular notification (attention, permission, etc.)
-          const notice = claudeHarness.classifyNotification(payload, {
+          const notice = cliStatus.weigh(session, claudeHarness.classifyNotification(payload, {
             title: session._titleText, titleBusy: session._titleBusy, idleMs: Date.now() - session._idleSince, asked: session._asked,
-          });
+          }));
           log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
           registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
           sessionWaiting.noticed(session, notice);
@@ -2823,7 +2844,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     }
 
     // Standalone BEL (not part of an OSC sequence)
-    if (data.includes('\x07') && !data.includes('\x1b]')) {
+    if (data.includes('\x07') && !text.includes('\x1b]')) {
       log.info(`[BEL] session=${currentId}`);
     }
 
@@ -2860,6 +2881,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     ptyGuard.noteExit(session);
     session.exited = true;
     sessionWaiting.ended(session);
+    cliStatus.ended(session);
     sessionRestore.schedule();
     // Clean up MCP server
     const mcpId = session.realSessionId || sessionId;
@@ -3031,7 +3053,8 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   sessionSignals.noteInput(session, liveId, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
-  sessionWaiting.typed(session, data);
+  // The file says at once what a key did. One that answers the first of two questions ends nothing.
+  if (!cliStatus.knows(session)) sessionWaiting.typed(session, data);
 });
 
 // --- IPC: terminal-resize (fire-and-forget) ---

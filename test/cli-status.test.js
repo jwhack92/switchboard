@@ -1,0 +1,241 @@
+'use strict';
+// The status files of Claude Code (cli-status.js), on a real folder with the real watcher.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createCliStatus, createStatusEffects } = require('../cli-status');
+const { createSessionWaiting } = require('../session-waiting');
+
+const LOG = { debug() {}, error(...a) { throw new Error(a.join(' ')); } };
+const until = async (fn, what) => {
+  for (const end = Date.now() + 5000; Date.now() < end;) { if (fn()) return; await new Promise((r) => setTimeout(r, 10)); }
+  assert.fail('timed out: ' + what);
+};
+const quiet = () => new Promise((r) => setTimeout(r, 250));
+
+function setup(t, { folder = true } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-status-'));
+  const dir = path.join(root, 'sessions');
+  if (folder) fs.mkdirSync(dir);
+  const sessions = new Map(), said = [];
+  const status = createCliStatus({
+    dir, sessions, log: LOG,
+    idOf: (record) => { for (const [id, r] of sessions) if (r === record) return id; return null; },
+    onStatus: (id, _record, state, why) => said.push([id, state, why].filter(Boolean).join(' ')),
+  });
+  t.after(() => { status.stop(); fs.rmSync(root, { recursive: true, force: true }); });
+  let at = 0;
+  return {
+    dir, sessions, said, status,
+    open: (id, extra) => { const r = { pty: { pid: 1 }, exited: false, isPlainTerminal: false, _openedAt: Date.now(), ...extra }; sessions.set(id, r); return r; },
+    put: (pid, sessionId, state, extra) => fs.writeFileSync(path.join(dir, pid + '.json'), JSON.stringify({ pid, sessionId, startedAt: Date.now(), status: state, statusUpdatedAt: ++at, ...extra })),
+    says: (what) => until(() => said.at(-1) === what, `${what}, had ${said}`),
+  };
+}
+
+test('busy, waiting and idle are told as they change, by the session id in the file', async (t) => {
+  const s = setup(t);
+  const a = s.open('A'), b = s.open('B');
+  s.status.watch();
+  s.put(700, 'A', 'idle'); await s.says('A idle');
+  s.put(701, 'B', 'busy'); await s.says('B busy');
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  s.put(700, 'A', 'waiting', { waitingFor: 'permission prompt' }); await s.says('A waiting permission prompt');
+  assert.ok(s.status.knows(a) && s.status.knows(b));
+  const n = s.said.length;
+  fs.writeFileSync(path.join(s.dir, '700.json'), fs.readFileSync(path.join(s.dir, '700.json')));
+  await quiet();
+  assert.equal(s.said.length, n, 'the same status again is no change');
+});
+
+test('a menu the user opened is no question', async (t) => {
+  const s = setup(t);
+  s.open('A');
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  s.put(700, 'A', 'waiting', { waitingFor: 'dialog open' }); await s.says('A idle dialog open');
+  s.put(700, 'A', 'waiting', { waitingFor: 'permission prompt' }); await s.says('A waiting permission prompt');
+});
+
+test('a turn that leaves a command running in the background is over', async (t) => {
+  const s = setup(t);
+  s.open('A', { _titleBusy: false });
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  s.put(700, 'A', 'shell'); await s.says('A idle');
+});
+
+test('a terminal that has ended is let go, though its file stays', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  a.exited = true; s.sessions.delete('A'); s.status.ended(a);
+  assert.equal(a._cli, null);
+  await new Promise((r) => setTimeout(r, 150));
+  const again = s.open('A');
+  s.status.titleSaid(again, 'busy'); await quiet();
+  assert.equal(s.status.knows(again), false, 'the file of the one before');
+  s.put(701, 'A', 'waiting'); await s.says('A waiting');
+});
+
+test('the folder is taken away and made again', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  fs.rmSync(s.dir, { recursive: true });
+  await quiet();
+  const cpu = process.cpuUsage(); await quiet();
+  assert.ok(process.cpuUsage(cpu).user < 150000, 'the watcher does not spin');
+  s.status.titleSaid(a, 'idle'); await until(() => !s.status.knows(a), 'file gone');
+  fs.mkdirSync(s.dir);
+  s.put(700, 'A', 'waiting'); s.status.titleSaid(a, 'idle'); await s.says('A waiting');
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+});
+
+test('/clear and a fork change the id in the file, and the terminal is still followed', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  s.put(700, 'NEW', 'idle'); await s.says('A idle');
+  s.sessions.delete('A'); s.sessions.set('NEW', a);
+  s.put(700, 'NEW', 'busy'); await s.says('NEW busy');
+});
+
+test('a fork that waits for its id is known by its process, or as soon as it has the id', async (t) => {
+  const s = setup(t);
+  s.open('tmp-1', { pty: { pid: 800 } });
+  const behindShell = s.open('tmp-2', { pty: { pid: 5 } });
+  s.status.watch();
+  s.put(800, 'F1', 'busy'); await s.says('tmp-1 busy');
+  s.put(801, 'F2', 'busy'); await quiet();
+  assert.equal(s.status.knows(behindShell), false);
+  behindShell.realSessionId = 'F2';
+  s.status.titleSaid(behindShell, 'busy');
+  await s.says('tmp-2 busy');
+});
+
+test('a file that a dead or a foreign process left marks nothing', async (t) => {
+  const s = setup(t);
+  s.put(700, 'A', 'waiting', { startedAt: Date.now() - 60000 });
+  s.put(701, 'nobody', 'waiting');
+  s.put(702, 'P', 'waiting');
+  s.put(703, 'E', 'waiting');
+  s.put(704, 'Q', 'waiting', { startedAt: undefined });
+  s.open('A'); s.open('P', { isPlainTerminal: true }); s.open('E', { exited: true }); s.open('Q', { pty: { pid: 704 } });
+  s.status.watch();
+  await quiet();
+  assert.deepEqual(s.said, []);
+  s.put(710, 'A', 'busy'); await s.says('A busy');
+  s.put(711, 'A', 'waiting'); await quiet();
+  assert.equal(s.said.at(-1), 'A busy', 'the same session started elsewhere does not speak for this terminal');
+});
+
+test('without a file, or with a status that is not known, the terminal decides', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  s.put(700, 'A', 'something new'); await s.says('A idle');
+  assert.equal(s.status.knows(a), false);
+  s.put(700, 'A', 'waiting'); await s.says('A waiting');
+  a._titleBusy = true;
+  s.put(700, 'A', 'something new'); await s.says('A busy');
+  a._titleBusy = false;
+  s.put(700, 'A', undefined); await quiet();
+  assert.equal(s.status.knows(a), false);
+  s.put(700, 'A', 'idle'); await s.says('A idle');
+  fs.rmSync(path.join(s.dir, '700.json')); await until(() => !s.status.knows(a), 'file gone');
+  s.put(705, 'A', 'busy'); await s.says('A busy');
+});
+
+test('a half written or broken file does no harm', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  fs.writeFileSync(path.join(s.dir, '700.json'), '{"pid":700,"ses'); await quiet();
+  assert.equal(s.status.knows(a), true);
+  for (const text of ['null', '[]', '7', '']) fs.writeFileSync(path.join(s.dir, '701.json'), text);
+  fs.writeFileSync(path.join(s.dir, 'x.json'), 'x');
+  s.put(700, 'A', 'idle'); await s.says('A idle');
+});
+
+test('the folder may come later, and a title is a reason to look', async (t) => {
+  const s = setup(t, { folder: false });
+  const a = s.open('A');
+  s.status.watch();
+  fs.mkdirSync(s.dir);
+  s.put(700, 'A', 'waiting');
+  s.status.titleSaid(a, 'idle');
+  await s.says('A waiting');
+});
+
+test('a title that contradicts the file has it read again', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-status-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  let event = null, reads = 0;
+  const deaf = { // a watcher that misses every change
+    watch: (_dir, fn) => { event = fn; return { on() {}, close() {} }; },
+    promises: { readdir: fs.promises.readdir, readFile: (...x) => { reads++; return fs.promises.readFile(...x); } },
+  };
+  const record = { pty: { pid: 1 }, _openedAt: 0 }, said = [];
+  const status = createCliStatus({ dir: root, sessions: new Map([['A', record]]), idOf: () => 'A', log: LOG, fs: deaf, onStatus: (_id, _r, state) => said.push(state) });
+  const put = (state, at) => fs.writeFileSync(path.join(root, '9.json'), JSON.stringify({ sessionId: 'A', startedAt: 5, status: state, statusUpdatedAt: at }));
+  put('busy', 1);
+  status.watch();
+  await until(() => said.length === 1, 'the first scan');
+  fs.writeFileSync(path.join(root, '8.json'), '{"broken');
+  event('change', '8.json');
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(reads, 3, 'a broken file is tried twice, not for ever');
+  reads = 1;
+  status.titleSaid(record, 'busy');
+  await quiet();
+  assert.equal(reads, 1, 'they agree, nothing is read');
+  put('idle', 2);
+  status.titleSaid(record, 'idle');
+  await until(() => said.at(-1) === 'idle', 'read again');
+  put('busy', 3);
+  for (let i = 0; i < 50; i++) event('change', '9.json');
+  await until(() => said.at(-1) === 'busy', 'events');
+  assert.ok(reads <= 5, `many events at once are few reads: ${reads}`);
+});
+
+// --- What a status does ---
+
+function effects() {
+  const record = {}, out = [];
+  const sessions = new Map([['A', record]]);
+  const waiting = createSessionWaiting({ activeSessions: sessions, broadcast: (_c, ids) => out.push('waiting:' + ids) });
+  const changed = createStatusEffects({ waiting, flash: () => out.push('flash'), send: (_id, channel, _same, value, notice) => out.push(channel === 'cli-busy-state' ? 'busy:' + value : `${notice.kind}:${value}`) });
+  return { out, record, to: (status, why) => { out.length = 0; changed('A', record, status, why); return out.slice(); } };
+}
+
+test('a question goes out ahead of the end of work, so it is not taken for a finished turn', () => {
+  const s = effects();
+  assert.deepEqual(s.to('busy'), ['busy:true']);
+  assert.deepEqual(s.to('waiting', 'permission prompt'), ['attention:Claude needs your permission', 'waiting:A', 'busy:false', 'flash']);
+  assert.deepEqual(s.to('busy'), ['waiting:', 'busy:true']);
+  assert.deepEqual(s.to('waiting', 'input needed'), ['attention:Claude has a question for you', 'waiting:A', 'busy:false', 'flash']);
+  assert.deepEqual(s.to('idle'), ['waiting:'], 'dismissed');
+  assert.deepEqual(s.to('busy'), ['busy:true']);
+  assert.deepEqual(s.to('idle'), ['busy:false']);
+  assert.equal(s.to('waiting', 'something new')[0], 'attention:Claude Code needs your attention');
+  assert.equal(s.record._cliBusy, false);
+});
+
+test('a text of the terminal is no second question while the file decides', () => {
+  const status = createCliStatus({ dir: 'none', sessions: new Map(), log: LOG });
+  const asks = { kind: 'attention', text: 'x' }, reminds = { kind: 'idle', text: 'y' };
+  assert.equal(status.weigh({ _cli: { status: 'idle' } }, asks).kind, null);
+  assert.equal(status.weigh({ _cli: { status: 'idle' } }, reminds).kind, 'idle');
+  assert.equal(status.weigh({ _cli: { status: 'busy' } }, reminds).kind, null, 'a late reminder does not end the next turn');
+  assert.equal(status.weigh({ _cli: { status: null } }, asks).kind, 'attention');
+  assert.equal(status.weigh({}, asks).kind, 'attention');
+});
