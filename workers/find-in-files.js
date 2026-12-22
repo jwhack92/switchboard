@@ -438,7 +438,7 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
     } catch (err) {
       items = [];
       error = err === STOPPED ? 'The folder has too many files, or does not answer.'
-        : err.code === 'ENOENT' && !fs.existsSync(root) ? 'This folder no longer exists.' : err.message;
+        : err.code === 'ENOENT' && !fs.existsSync(root) ? 'This folder is not there.' : err.message;
     }
     end(search);
     post({ type: 'completed', id, items, error });
