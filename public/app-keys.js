@@ -65,7 +65,8 @@
   }
 
   const defaultKey = (action, mac) => action.key.replace(MOD, mac ? 'Meta' : 'Ctrl');
-  const isKey = (text) => typeof text === 'string' && FORM.test(text);
+  /** Can it be the key of an action? Not one that types, nor Enter and Esc: a damaged row of the settings would take them from every field. */
+  const isKey = (text) => typeof text === 'string' && FORM.test(text) && /^(?:Ctrl|Alt|Meta)\+|^(?:Shift\+)?F\d+$/.test(text) && !/\+(?:Enter|Escape)$/.test(text);
 
   /**
    * action -> key ('': none) for what the user changed. A key is at one action only: what the

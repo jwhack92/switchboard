@@ -59,6 +59,14 @@ test('a page that has not heard the changes yet takes no key for an action', asy
   }
 });
 
+test('a damaged row takes no key that types, nor Enter and Esc', () => {
+  for (const key of ['KeyA', 'Shift+KeyA', 'Enter', 'Escape', 'Space', 'Ctrl+Enter', 'ArrowUp']) {
+    assert.equal(isKey(key), false, key);
+    assert.equal(resolveKeys({ grid: key }, false).get('grid'), 'Ctrl+Shift+KeyG', key);
+  }
+  for (const key of ['F2', 'Shift+F3', 'Ctrl+Tab', 'Alt+ArrowLeft', 'Meta+Shift+KeyG']) assert.equal(isKey(key), true, key);
+});
+
 test('what has the keyboard keeps the keys it needs, and only as long as they are these', () => {
   const keys = createAppKeys({ inGrid: () => grid });
   let grid = false;
