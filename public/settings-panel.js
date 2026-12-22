@@ -30,6 +30,26 @@
     }
   }
 
+  // One listener for the window, which finds the form that is on the page then.
+  // The preload can't take one off again: one per opening kept every form.
+  let listeningForUpdates = false;
+  function listenForUpdates() {
+    if (listeningForUpdates) return;
+    listeningForUpdates = true;
+    window.api.onUpdaterEvent((type, data) => {
+      const updateStatusEl = settingsViewerBody.querySelector('#sv-update-status');
+      if (!updateStatusEl) return;
+      switch (type) {
+        case 'checking': updateStatusEl.textContent = '\u2014 checking\u2026'; break;
+        case 'update-available': updateStatusEl.textContent = `\u2014 v${data.version} available`; break;
+        case 'update-not-available': updateStatusEl.textContent = '\u2014 up to date'; break;
+        case 'download-progress': updateStatusEl.textContent = `\u2014 downloading ${Math.round(data.percent)}%`; break;
+        case 'update-downloaded': updateStatusEl.textContent = `\u2014 v${data.version} ready, restart to update`; break;
+        case 'error': updateStatusEl.textContent = '\u2014 check failed'; break;
+      }
+    });
+  }
+
   async function openSettingsViewer(scope, projectPath) {
     const isProject = scope === 'project';
     const settingsKey = isProject ? 'project:' + projectPath : 'global';
@@ -685,23 +705,11 @@
     // Check for updates button + current version + inline status
     const checkUpdatesBtn = settingsViewerBody.querySelector('#sv-check-updates-btn');
     if (checkUpdatesBtn) {
-      const updateStatusEl = settingsViewerBody.querySelector('#sv-update-status');
       window.api.getAppVersion().then(v => {
         const el = settingsViewerBody.querySelector('#sv-current-version');
         if (el) el.textContent = `v${v}`;
       });
-      const settingsUpdaterHandler = (type, data) => {
-        if (!updateStatusEl) return;
-        switch (type) {
-          case 'checking': updateStatusEl.textContent = '\u2014 checking\u2026'; break;
-          case 'update-available': updateStatusEl.textContent = `\u2014 v${data.version} available`; break;
-          case 'update-not-available': updateStatusEl.textContent = '\u2014 up to date'; break;
-          case 'download-progress': updateStatusEl.textContent = `\u2014 downloading ${Math.round(data.percent)}%`; break;
-          case 'update-downloaded': updateStatusEl.textContent = `\u2014 v${data.version} ready, restart to update`; break;
-          case 'error': updateStatusEl.textContent = '\u2014 check failed'; break;
-        }
-      };
-      window.api.onUpdaterEvent(settingsUpdaterHandler);
+      listenForUpdates();
       checkUpdatesBtn.addEventListener('click', () => {
         window.api.updaterCheck();
       });
