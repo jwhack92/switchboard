@@ -9,7 +9,7 @@ const path = require('path');
 const { HELP_NEWS, HELP_NEWS_GROUPS } = require('../public/help-news');
 const { HELP_MORE } = require('../public/help-more');
 const { KEY_GROUPS } = require('../public/keyboard-keys');
-const { helpHasNews, helpMatches, helpEntryText, helpKey: keyOfHelp, helpNewsIds } = require('../public/help-view');
+const { helpHasNews, helpMatches, helpQuestion, helpEntryText, helpKey: keyOfHelp, helpNewsIds } = require('../public/help-view');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
 const entries = [...HELP_NEWS.flatMap((batch) => batch.entries), ...HELP_MORE];
@@ -67,6 +67,16 @@ test('the search wants every word, in any order', () => {
   assert.equal(helpMatches('Next, previous change N P', 'change window'), false);
   assert.equal(helpMatches('Ctrl+Shift+P', 'ctrl+shift+p'), true);
   assert.equal(helpMatches('anything', '  '), true);
+});
+
+test('a question is searched for without its small words', () => {
+  assert.equal(helpQuestion('How do I see what a session changed?'), 'see session changed');
+  assert.equal(helpQuestion('session changed'), '', 'nothing to leave out');
+  assert.equal(helpQuestion('how do I'), '', 'nothing left to look for');
+  const found = (question) => entries.filter((entry) => helpMatches(helpEntryText(entry, ''), helpQuestion(question))).map((entry) => entry.id);
+  assert.equal(found('how do I see what a session changed')[0], 'session-files');
+  assert.ok(found('How can I open more windows?').includes('windows'));
+  assert.ok(found('where are the settings').includes('settings'));
 });
 
 test('a typed word is looked for at the start of words, not in the middle', () => {

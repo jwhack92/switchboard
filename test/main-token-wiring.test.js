@@ -122,6 +122,7 @@ function bootHandlers(opts = {}) {
   const spiedFs = {
     readFileSync: (p, enc) => { fsCalls.push('read ' + p); return fs.readFileSync(p, enc); },
     statSync: (p) => { fsCalls.push('stat ' + p); return fs.statSync(p); },
+    existsSync: (p) => { fsCalls.push('exists ' + p); return fs.existsSync(p); },
   };
   const sessions = new Map();
   const knobs = { resolveThrows: false };
@@ -231,6 +232,7 @@ test('read-ctx-state: only <id>.json and <id>.state.json in the claude-ctx folde
     assert.deepEqual(h.fsCalls, [
       'read ' + path.join(h.ctxDir, SID + '.json'),
       'read ' + path.join(h.ctxDir, SID + '.state.json'),
+      'exists ' + h.ctxDir,
     ]);
   } finally { h.cleanup(); }
   const fallback = bootHandlers({ noLocalAppData: true });
@@ -245,7 +247,7 @@ test('read-ctx-state: codes tell "not there" from "could not be read", per file'
   try {
     let reply = await h.call('read-ctx-state', SID);
     assert.deepEqual(JSON.parse(JSON.stringify(reply)), {
-      sidecar: null, state: null, codes: { sidecar: 'ENOENT', state: 'ENOENT', handoff: null }, handoffReadable: null,
+      sidecar: null, state: null, codes: { sidecar: 'ENOENT', state: 'ENOENT', handoff: null }, handoffReadable: null, hook: true,
     });
     assert.equal('busy' in reply, false);
 
@@ -254,7 +256,7 @@ test('read-ctx-state: codes tell "not there" from "could not be read", per file'
     reply = await h.call('read-ctx-state', SID);
     assert.deepEqual(JSON.parse(JSON.stringify(reply)), {
       sidecar: { total_input_tokens: 412345 }, state: null,
-      codes: { sidecar: null, state: 'EPARSE', handoff: null }, handoffReadable: null,
+      codes: { sidecar: null, state: 'EPARSE', handoff: null }, handoffReadable: null, hook: true,
     });
 
     fs.rmSync(path.join(h.ctxDir, SID + '.json'));
@@ -264,6 +266,14 @@ test('read-ctx-state: codes tell "not there" from "could not be read", per file'
     assert.equal(typeof reply.codes.sidecar, 'string');
     assert.notEqual(reply.codes.sidecar, 'ENOENT');
     assert.notEqual(reply.codes.sidecar, null);
+  } finally { h.cleanup(); }
+});
+
+test('read-ctx-state: without the folder of the hook the answer says that nobody has it', async () => {
+  const h = bootHandlers();
+  try {
+    fs.rmSync(h.ctxDir, { recursive: true });
+    assert.equal((await h.call('read-ctx-state', SID)).hook, false);
   } finally { h.cleanup(); }
 });
 

@@ -652,11 +652,11 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
         // First the mouse, which a program that dies does not give back: without it
         // the error it left can't be selected. Also in ADOPT_EXIT_BANNER below.
         entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── ${session?.cloud ? 'this terminal has ended' : 'session exited'} (${reason}) ──\x1b[0m\r\n`;
-        // What a shell answers when there is no such program: Claude Code itself, or one of the pre-launch command.
-        if (exitCode === 127) entry.exitBanner += `\x1b[33mA program was not found. If it is claude: install Claude Code, then ${session?.cloud ? 'try again on the page Cloud sessions' : 'click the session again'}.\x1b[0m\r\n`;
-        else if (!session?.cloud) entry.exitBanner += '\x1b[33mClick it in the list to start it again and go on.\x1b[0m\r\n';
+        // What a shell answers when there is no such program, and what an old claude says, are in exit-advice.js.
+        if (!session?.cloud && exitCode !== 127) entry.exitBanner += '\x1b[33mClick it in the list to start it again and go on.\x1b[0m\r\n';
         if (endReason) entry.exitBanner += `\x1b[33m${endReason}\x1b[0m\r\n`;
         entry.terminal.write(entry.exitBanner);
+        window.ExitAdvice.follow(entry, { exitCode, cloud: !!session?.cloud });
       } catch {}
     }
     // A pending session that died never wrote a .jsonl, so loadProjects keeps
