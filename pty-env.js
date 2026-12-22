@@ -23,6 +23,8 @@
 // Job 2 is ours; upstream's version of this module has only 1 and 3. Keep it:
 // dropping it does not fail loudly, it makes sessions silently not exist.
 
+const { isOwnDataDir } = require('./worktree-data-dir');
+
 // Environment a running Claude Code session stamps onto everything it spawns.
 //
 // If Switchboard is itself started from inside a Claude Code session — a
@@ -76,6 +78,9 @@ function buildPtyEnv(sourceEnv, platform = process.platform, facts = null) {
       k !== 'WT_SESSION'
     )
   );
+  // A copy started from a git worktree has named its own data folder there. One
+  // started in a terminal of it would take the same, and only bring this app to the front.
+  if (isOwnDataDir(env.SWITCHBOARD_DATA_DIR)) delete env.SWITCHBOARD_DATA_DIR;
 
   // macOS ONLY, and the narrowness is the point.
   //

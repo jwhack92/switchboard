@@ -25,7 +25,7 @@
  * takes all of it along (relocate). If a deleted file had its new name, that one's
  * unsaved text waits in `_aside`.
  *
- * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js,
+ * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js, viewer-follow.js,
  * codemirror-bundle.js, markdown-sanitize.js, file-refs.js for the links of a
  * preview (looked up when a panel is made) and find-in-view.js for finding in a
  * preview.
@@ -37,7 +37,7 @@ const viewerPlaces = new Map();
 
 /** The text of a snapshot that is not saved, or null. */
 function unsavedIn({ doc, state, options }) {
-  if (!doc || !state || options.readOnly || options.notUtf8) return null;
+  if (!doc || !state || options.readOnly || options.notUtf8 || options.tail) return null;
   // The length first: a tab strip asks for each of its tabs.
   if (state.doc.length === doc.base.length && state.doc.toString() === doc.base) return null;
   return state.doc.toString();
@@ -74,9 +74,12 @@ class ViewerPanel {
    *                                        against, beside the file itself
    * @param {Function}  opts.openTarget   - (target) => open a followed reference;
    *                                        without it the panel uses openLinked()
+   * @param {Function}  opts.openFolder   - (target) => show a folder a reference names
    * @param {Object}    opts.history      - { back, forward, folder, state } for an
    *                                        owner that keeps its own history; state()
    *                                        answers what toolbar.setNav() takes
+   * @param {Function}  opts.fileMenu     - (anchor, viewItems) => show the menu of the
+   *                                        file; with it there is a "..." button
    * @param {Function}  opts.onDirtyChange - (isDirty) => void
    * @param {Function}  opts.showPath     - (toolbar, filePath) draws the path its
    *                                        own way; without it the path is text
@@ -92,6 +95,7 @@ class ViewerPanel {
     this.previewMode = opts.storageKey ? localStorage.getItem(opts.storageKey) === 'true' : false;
     this.wrapMode = false;
     this._watchedPath = null;
+    this._stale = false;        // it changed while the window was hidden
     this._doc = null;           // { base, failed } of the text on screen, see above
     this._disk = '';            // the file's text the notice is about
     this._drafts = new Map();   // path -> { text, doc }: typed, not saved, not on screen
@@ -118,6 +122,7 @@ class ViewerPanel {
       back: true,
       forward: !!opts.history,
       folder: !!opts.history,
+      more: !!opts.fileMenu,
     });
     container.insertBefore(this.toolbar.el, container.firstChild);
 
@@ -168,6 +173,7 @@ class ViewerPanel {
 
     this.refs = window.FileRefs?.attach(this.previewEl, {
       getContext: () => this._linkContext(),
+      openFolder: opts.openFolder,
       open: target => (this.opts.openTarget ? this.opts.openTarget(target) : this.openLinked(target)),
       notice: message => this.notice.say(message),
     });
@@ -187,9 +193,18 @@ class ViewerPanel {
     });
 
     // Listen for file changes from main process
-    this._onFileChanged = (changedPath) => {
-      if (changedPath === this._watchedPath) this._reloadFromDisk();
+    this._onFileChanged = (changedPath, change) => {
+      if (changedPath !== this._watchedPath) return;
+      if (change?.gone) this._fileGone();
+      // Nobody sees it: once, when the window is looked at again.
+      else if (document.hidden) this._stale = true;
+      else this._reloadFromDisk();
     };
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || !this._stale) return;
+      this._stale = false;
+      if (this._watchedPath) this._reloadFromDisk();
+    });
     if (window.api.onFileChanged) {
       window.api.onFileChanged(this._onFileChanged);
     }
@@ -224,6 +239,7 @@ class ViewerPanel {
     toolbar.forwardBtn?.addEventListener('click', () => opts.history.forward());
     toolbar.folderBtn?.addEventListener('click', () => opts.history.folder());
     toolbar.findBtn?.addEventListener('click', () => this.find());
+    toolbar.moreBtn?.addEventListener('click', () => opts.fileMenu(toolbar.moreBtn, this.viewItems()));
 
     if (toolbar.closeBtn && opts.onClose) {
       toolbar.closeBtn.addEventListener('click', () => opts.onClose());
@@ -260,6 +276,8 @@ class ViewerPanel {
    *                                       or { text, endText } to select; with
    *                                       focus: false the keyboard stays where it is
    * @param {boolean} [options.notUtf8]    show the text, but do not let it be edited
+   * @param {Object} [options.tail]        { size }: the text is only the end of a file of
+   *                                       that size, so it is not edited either
    * @param {boolean} [options.readOnly]   the same, for a file that is only looked at
    * @param {boolean} [options.asText]     it was read as its source; so is each later read
    * @param {boolean} [options.preview]    overrides the stored preview preference
@@ -284,7 +302,7 @@ class ViewerPanel {
     this._unwatchFile();
     this._closeText();
     this._clearMedia();
-    this._readOnly = !!(options.readOnly || options.notUtf8);
+    this._readOnly = !!(options.readOnly || options.notUtf8 || options.tail);
     const { target: _target, ...kept } = options;
     this._options = kept;
     this.title = title;
@@ -331,7 +349,9 @@ class ViewerPanel {
       if ((draft.aside || !again) && !this.notice.kind && this.isDirty()) this.notice.show('restored');
       this._sayFailed();
     }
-    if (options.notUtf8) this.notice.show('readOnly');
+    if (this._readOnly) this._standingNotice();
+    this.editorEl.classList.toggle('only-tail', !!options.tail);
+    if (options.tail && this.toolbar.gotoLineBtn) this.toolbar.gotoLineBtn.style.display = 'none';
 
     // Set wrap default based on file type
     this.wrapMode = isMd;
@@ -351,6 +371,8 @@ class ViewerPanel {
 
     // Where this file was last time, unless the caller names a place.
     this._scrollTo(options.target ? undefined : viewerPlaces.get(filePath));
+    // Of the end of a log the end is wanted.
+    if (options.tail && !snapshot && !viewerPlaces.has(filePath)) window.ViewerFollow.scrollToEnd(this.editorView);
 
     // A location to land on — a terminal link clicked as `main.js:523`, or a
     // JSON reader row jumped to. Applied after the preview decision, because
@@ -377,6 +399,20 @@ class ViewerPanel {
     } else if (this.editorView) {
       window.cmOpenSearch?.(this.editorView);
     }
+  }
+
+  /** The toolbar's buttons as rows of a menu: a narrow toolbar has no room for all of them. */
+  viewItems() {
+    if (this._mediaMode || !this.editorView) return [];
+    const mod = window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl';
+    return [
+      { label: 'Find', icon: window.ICONS.find(14), hint: `${mod}+F`, onClick: () => this.find() },
+      ...(this.previewMode ? [] : [
+        ...(this._options.tail ? [] : [{ label: 'Go to line', icon: window.ICONS.gotoLine(14), hint: `${mod}+G`,
+          onClick: () => window.cmOpenGotoLine?.(this.editorView) }]),
+        { label: this.wrapMode ? 'Do not wrap lines' : 'Wrap lines', icon: window.ICONS.wrap(14), onClick: () => this._toggleWrap() },
+      ]),
+    ];
   }
 
   _closeFind() {
@@ -409,9 +445,19 @@ class ViewerPanel {
     if (this.editorView?.scrollDOM) this.editorView.scrollDOM.scrollTop = place?.editor || 0;
   }
 
+  /** What is always said about this file, or nothing. */
+  _standingNotice() {
+    const { notUtf8, tail } = this._options;
+    if (tail) this.notice.show('tail', `${window.FileBrowser?.formatBytes(tail.size) || `${tail.size} B`}.`);
+    else if (notUtf8) this.notice.show('readOnly');
+    else this.notice.hide();
+  }
+
   /** Go to the line, the heading or the text a reference names. */
   reveal(target) {
-    if (target?.line) {
+    if (target?.line && this._options.tail) {
+      this.notice.say(`Line ${target.line} is not looked for in a file this long.`);
+    } else if (target?.line) {
       if (this.previewMode) this._setPreview(false);
       this.goTo(target.line, target.column, target.endLine);
     } else if (target?.anchor && this._isMarkdown(this.filePath)) {
@@ -808,6 +854,8 @@ class ViewerPanel {
       // A real file that simply cannot be shown. Deliberately not an error:
       // main.js distinguishes the two with err.code === 'PREVIEW_UNAVAILABLE'.
       placeholder.textContent = options.unavailable;
+      // Under it what can be done all the same.
+      if (window.FileMenu) placeholder.appendChild(window.FileMenu.outsideButtons(filePath));
       this.mediaEl.appendChild(placeholder);
       return;
     }
@@ -1046,6 +1094,7 @@ class ViewerPanel {
   _watchFile(filePath) {
     if (!filePath || !window.api.watchFile) return;
     this._watchedPath = filePath;
+    this._stale = false;
     window.api.watchFile(filePath);
   }
 
@@ -1054,6 +1103,11 @@ class ViewerPanel {
       window.api.unwatchFile(this._watchedPath);
       this._watchedPath = null;
     }
+  }
+
+  /** The text stays on screen. What the user has to answer is worth more than this. */
+  _fileGone() {
+    if (!['changed', 'refused', 'failed'].includes(this.notice.kind)) this.notice.show('gone');
   }
 
   /** `announce`: say so when the file cannot be read. */
@@ -1073,9 +1127,10 @@ class ViewerPanel {
 
     if (shown !== this._shown || filePath !== this.filePath) return;
     if (!result.ok) {
-      if (announce) this.notice.say(`Could not read this file again: ${result.error}`);
+      if (announce || result.code === 'PREVIEW_UNAVAILABLE') this.notice.say(`Could not read this file again: ${result.error}`);
       return;
     }
+    if (this.notice.kind === 'gone') this._standingNotice();
     if (this._mediaMode) {
       const { ok: _ok, content, filePath: _filePath, ...preview } = result;
       const { readOnly, base64, previewUrl } = this._options;
@@ -1092,12 +1147,26 @@ class ViewerPanel {
     if (typeof result.content !== 'string') return;
     // It became UTF-8, or stopped being it. Typed text is not taken away for
     // that; main refuses to save it over such a file.
-    if (!!result.notUtf8 !== !!this._options.notUtf8 && !this.isDirty()) {
+    // The same for text that became too long to show whole, or short again.
+    const { notUtf8, tail } = this._options;
+    const otherTail = !!result.tail !== !!tail;
+    if ((!!result.notUtf8 !== !!notUtf8 || otherTail) && !this.isDirty()) {
       this._show(this.title, filePath, result.content,
-        { ...this._options, notUtf8: result.notUtf8, preview: this.previewMode }, { again: true });
+        { ...this._options, notUtf8: result.notUtf8, tail: result.tail, preview: this.previewMode }, { again: true });
       return;
     }
+    // The typed text cannot be compared with the end of the file alone.
+    if (otherTail) {
+      this.notice.say('This file has grown too long to be shown whole. Your unsaved text is still here.');
+      return;
+    }
+    if (result.tail) this._tailGrew(result.tail);
     this._diskHolds(result.content);
+  }
+
+  _tailGrew(tail) {
+    this._options = { ...this._options, tail };
+    this._standingNotice();
   }
 
   /** The file holds `text` now. Show it if nothing was typed, else ask.
@@ -1128,26 +1197,28 @@ class ViewerPanel {
   /** Put the file's text in the editor. An edit like any other, so undo brings the old text back. */
   _loadDisk(text) {
     this._doc.base = window.TextBase.plainText(text);
-    if (!this._options.notUtf8) this.notice.hide();
+    this._standingNotice();
     if (this.editorView) {
-      this.editorView.dispatch({
-        changes: { from: 0, to: this.editorView.state.doc.length, insert: this._doc.base },
-      });
+      window.ViewerFollow.followInEditor(this.editorView, this._doc.base);
     }
     this._dirtyChanged();
 
     if (this.previewMode) {
       if (this._isJson(this.filePath)) {
         // Rebuild the tree from the new text, keeping which nodes were open.
+        const { scrollTop } = this.previewEl;
         this.previewMode = false;
         this._toggleJsonReader();
         this.previewMode = true;
+        this.previewEl.scrollTop = scrollTop;
       } else {
         // Sanitised, not window.marked.parse(). This runs on a file-watcher
         // event, so it re-renders whatever was just written to disk without
         // anyone clicking anything. renderFilePreview: viewer-toolbar.js.
-        this.previewEl.innerHTML = window.renderFilePreview(this._doc.base);
-        this._afterMarkdown();
+        window.ViewerFollow.followInPreview(this.previewEl, () => {
+          this.previewEl.innerHTML = window.renderFilePreview(this._doc.base);
+          this._afterMarkdown();
+        });
       }
     }
   }

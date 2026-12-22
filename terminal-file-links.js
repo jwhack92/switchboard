@@ -30,6 +30,7 @@ const MAX_RELATIVE_LENGTH = 1024;
 const MAX_CHOICES = 20;
 const MAX_STATS_IN_FLIGHT = 16;
 const MAX_INDEX_MATCHES = 40;
+const MAX_INDEXED_WORKTREES = 2;
 const NOT_INDEXED = { found: [], unseen: 0 };
 const TIMED_OUT = Symbol('timed out');
 // `and/or` has the shape of a path, and is far more often two words.
@@ -168,16 +169,18 @@ function boundedDisk({ stat, realpath, deadlineMs }) {
   return {
     // TIMED_OUT instead of the result, and `work` is not started when it is late.
     soon: work => (expired ? Promise.resolve(TIMED_OUT) : within(work)),
-    async isFile(file) {
+    // 'file', 'folder', null for neither, or TIMED_OUT.
+    async kindOf(file) {
       if (active < MAX_STATS_IN_FLIGHT) active++;
       else await new Promise(resolve => waiting.push(resolve));
       try {
         if (expired) return TIMED_OUT;
         const found = await within(() => stat(file));
-        // A directory is not an openable target — isFile(), not exists.
-        return found === TIMED_OUT ? TIMED_OUT : found.isFile();
+        if (found === TIMED_OUT) return TIMED_OUT;
+        // A socket or a device is nothing to open.
+        return found.isFile() ? 'file' : found.isDirectory?.() ? 'folder' : null;
       } catch {
-        return false;
+        return null;
       } finally {
         const next = waiting.shift();
         if (next) next(); else active--;
@@ -198,18 +201,21 @@ function boundedDisk({ stat, realpath, deadlineMs }) {
  * the input (or is [] for a bad batch). An entry is:
  *   null                                       nothing found
  *   { filePath, line?, column?, endLine? }     the one file meant
- *   { choices: [{ filePath, label, ... }], more?, partial?, guessed? }
+ *   { filePath, directory: true }              a folder; a file of the name wins
+ *   { choices: [{ filePath, label, ... }], more?, partial?, guessed?, worktrees? }
  * A search that stopped early and found nothing answers `choices: []` with
  * `partial`: null is only for a name that is not there.
  *
  * `bases` and `guesses` are folders, as strings or `{ path, label }`. `fromDir`
  * and `rootDir` matter for `mode: 'link'`: a Markdown link means "beside this
  * file", and a leading `/` means the repository root. `names` looks a file name
- * up under `indexRoots` (file-name-index.js). `incomplete`: a folder could not be
+ * up under `indexRoots` (file-name-index.js). `worktrees` are the other worktrees
+ * of the session's repository, the last used first: what only they have is asked
+ * about (`worktrees: true`), as it is another version of the project. `incomplete`: a folder could not be
  * looked up in time, so what the others hold may not be all there is.
  */
 async function resolveFileReferences(references, {
-  bases, guesses, fromDir, rootDir, mode, names, indexRoots, incomplete = false, platform = process.platform, home = os.homedir(),
+  bases, guesses, fromDir, rootDir, mode, names, indexRoots, worktrees, incomplete = false, platform = process.platform, home = os.homedir(),
   deadlineMs = 1500, stat = fs.promises.stat, realpath = fs.promises.realpath,
 } = {}) {
   if (!Array.isArray(references) || references.length > MAX_REFERENCES) return [];
@@ -224,22 +230,31 @@ async function resolveFileReferences(references, {
   const from = link ? folders([fromDir]) : [];
   const root = link ? folders([rootDir]) : [];
   const indexed = names ? folders(indexRoots) : [];
+  const otherTrees = folders(worktrees);
   const separator = platform === 'win32' ? /[\\/]/ : /\//;
   const disk = boundedDisk({ stat, realpath, deadlineMs });
 
   async function resolveOne(reference) {
     if (typeof reference !== 'string') return null;
     let partial = false;
-    const exists = async file => {
-      const found = await disk.isFile(file);
+    const kindOf = async file => {
+      // The root of a disk is a lone `/` in a text far more often than a folder to look at.
+      if (paths.dirname(file) === file) return null;
+      const found = await disk.kindOf(file);
       if (found === TIMED_OUT) partial = true;
-      return found === true;
+      return found === TIMED_OUT ? null : found;
     };
-    const inFolders = async (form, list) => (await Promise.all(list.map(async folder => {
-      const filePath = paths.resolve(folder.path, form.relative);
-      if (/^[/\\]{2}/.test(filePath) || !await exists(filePath)) return null;
-      return { filePath, label: folder.label, ...locationOf(form) };
-    }))).filter(Boolean);
+    const exists = async file => await kindOf(file) === 'file';
+    const inFolders = async (form, list) => {
+      const found = (await Promise.all(list.map(async folder => {
+        const filePath = paths.resolve(folder.path, form.relative);
+        const kind = /^[/\\]{2}/.test(filePath) ? null : await kindOf(filePath);
+        if (!kind) return null;
+        return { filePath, label: folder.label, ...(kind === 'folder' ? { directory: true } : locationOf(form)) };
+      }))).filter(Boolean);
+      const files = found.filter(target => !target.directory);
+      return files.length ? files : found;
+    };
     const firstForm = async (forms, list) => {
       for (const form of forms) {
         const found = await inFolders(form, list);
@@ -248,24 +263,24 @@ async function resolveFileReferences(references, {
       return [];
     };
     // Each match is stat'ed: the index may be some seconds behind the disk.
-    const inIndex = async (form, name, suffix) => {
-      if (!indexed.length) return NOT_INDEXED;
+    const inIndex = async (form, name, suffix, trees = indexed) => {
+      if (!trees.length) return NOT_INDEXED;
       let result;
       try {
-        result = await disk.soon(() => names.lookup(indexed.map(folder => folder.path), name,
+        result = await disk.soon(() => names.lookup(trees.map(folder => folder.path), name,
           { suffix, limit: MAX_INDEX_MATCHES }));
       } catch {}
       if (!result || result === TIMED_OUT || result.partial) partial = true;
       if (!result?.matches) return NOT_INDEXED;
       const found = await Promise.all(result.matches.map(async match => {
-        const folder = indexed.find(item => item.path === match.root);
+        const folder = trees.find(item => item.path === match.root);
         const filePath = folder && paths.resolve(folder.path, match.relative);
         if (!filePath || /^[/\\]{2}/.test(filePath) || !await exists(filePath)) return null;
         return { filePath, label: folder.label, ...locationOf(form) };
       }));
       return { found: found.filter(Boolean), unseen: result.total - result.matches.length };
     };
-    const answer = async (found, guessed = false, unseen = 0) => {
+    const answer = async (found, guessed = false, unseen = 0, worktrees = false) => {
       let unique = found;
       if (found.length > 1) {
         const real = await Promise.all(found.map(async target => {
@@ -275,15 +290,31 @@ async function resolveFileReferences(references, {
         unique = found.filter((_target, index) => real.indexOf(real[index]) === index);
       }
       if (!unique.length) return partial ? { choices: [], partial: true } : null;
-      if (unique.length === 1 && !partial && !guessed && !unseen) {
+      if (unique.length === 1 && !partial && !guessed && !unseen && !worktrees) {
         const { label: _label, ...target } = unique[0];
         return target;
       }
       const more = Math.max(0, unique.length - MAX_CHOICES) + unseen;
       return { choices: unique.slice(0, MAX_CHOICES),
         ...(more ? { more } : {}),
-        ...(partial ? { partial: true } : {}), ...(guessed ? { guessed: true } : {}) };
+        ...(partial ? { partial: true } : {}), ...(guessed ? { guessed: true } : {}),
+        ...(worktrees ? { worktrees: true } : {}) };
     };
+
+    // A name that ends in a file's way. All worktrees are asked for the place it
+    // names, and the ones used last, which the index has room for, also for the name.
+    async function inWorktrees(forms) {
+      const wanted = forms.filter(form => form.kind !== 'explicit' && FILE_NAME.test(form.relative.split(separator).at(-1)));
+      if (!otherTrees.length || !wanted.length) return NOT_INDEXED;
+      const placed = (await firstForm(wanted, otherTrees)).filter(target => !target.directory);
+      if (placed.length) return { found: placed, unseen: 0 };
+      if (!names) return NOT_INDEXED;
+      for (const form of wanted.filter(item => item.kind === 'name')) {
+        const below = await inIndex(form, form.relative, undefined, otherTrees.slice(0, MAX_INDEXED_WORKTREES));
+        if (below.found.length) return below;
+      }
+      return NOT_INDEXED;
+    }
 
     if (root.length && /^\/(?![/\\])/.test(reference)) {
       const rooted = await firstForm(parseRelativeReference(reference.slice(1), { platform }), root);
@@ -293,7 +324,8 @@ async function resolveFileReferences(references, {
       }
     }
     for (const candidate of parseTerminalFileReference(reference, { platform, home })) {
-      if (await exists(candidate.filePath)) return candidate;
+      const kind = await kindOf(candidate.filePath);
+      if (kind) return kind === 'file' ? candidate : { filePath: candidate.filePath, directory: true };
     }
     const forms = parseRelativeReference(reference, { platform });
     const beside = await firstForm(forms, from);
@@ -304,7 +336,8 @@ async function resolveFileReferences(references, {
     for (const form of forms) {
       const here = await inFolders(form, baseFolders);
       const below = form.kind === 'name' ? await inIndex(form, form.relative) : NOT_INDEXED;
-      const all = [...here, ...below.found];
+      // A folder of that name says nothing when there is a file.
+      const all = below.found.length ? [...here.filter(target => !target.directory), ...below.found] : here;
       if (all.length) return answer(all, false, below.unseen);
     }
     // `src/x.js` is read from the index only when no folder has it.
@@ -314,6 +347,8 @@ async function resolveFileReferences(references, {
       const below = await inIndex(form, parts.at(-1), parts.join('/'));
       if (below.found.length) return answer(below.found, false, below.unseen);
     }
+    const elsewhere = await inWorktrees(forms);
+    if (elsewhere.found.length) return answer(elsewhere.found, false, elsewhere.unseen, true);
     return answer(await firstForm(forms.filter(form => form.kind !== 'name'), guessFolders), true);
   }
 

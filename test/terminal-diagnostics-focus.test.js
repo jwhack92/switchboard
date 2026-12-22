@@ -407,7 +407,7 @@ test('a marker call anywhere in public/ is the guarded one-liner and passes a ki
       assert.match(m[1], /^(?:'[a-z-]+'|'[a-z-]+' \+ action|cancelled \? '[a-z-]+' : '[a-z-]+')$/, `${file}:${i + 1}`);
     });
   }
-  assert.equal(seen, 9, 'two in session-drag.js, two in app.js, one in dialogs.js, three in projects-view.js, one in file-actions.js');
+  assert.equal(seen, 10, 'one in file-menu.js, two in session-drag.js, two in app.js, one in dialogs.js, three in projects-view.js, one in file-actions.js');
 });
 
 test('TermDiag.focusMark puts the caller\'s file and line, and nothing else it was given, into the desync line and the capture', async () => {

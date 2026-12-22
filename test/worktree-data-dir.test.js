@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { useOwnDataDir } = require('../worktree-data-dir');
+const { buildPtyEnv } = require('../pty-env');
 const { cut } = require('../test-support/source-cut');
 
 /** An app folder whose .git is a file (a worktree), a folder (the main checkout) or absent (packaged). */
@@ -50,4 +51,12 @@ test('worktree data folder: main.js decides it before anything reads the variabl
   assert.ok(decides < main.indexOf('process.env.SWITCHBOARD_DATA_DIR'), 'before the profile folder is set');
   assert.ok(decides < main.indexOf("require('./db')"), 'before the database is opened');
   assert.ok(decides < main.indexOf("require('./projects')"));
+});
+
+test('worktree data folder: what runs in a terminal does not get it, or a copy started there would share it; a named one is passed on', (t) => {
+  const { appDir } = appFolder(t, 'file');
+  const env = { HOME: '/home/u' };
+  assert.ok(useOwnDataDir({ appDir, env }));
+  assert.equal('SWITCHBOARD_DATA_DIR' in buildPtyEnv(env, 'linux'), false);
+  assert.equal(buildPtyEnv({ ...env, SWITCHBOARD_DATA_DIR: '/mine' }, 'linux').SWITCHBOARD_DATA_DIR, '/mine');
 });

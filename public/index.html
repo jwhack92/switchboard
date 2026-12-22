@@ -66,6 +66,7 @@
   <link rel="stylesheet" href="process-view.css">
   <link rel="stylesheet" href="viewer-notice.css">
   <link rel="stylesheet" href="program-notice.css">
+  <link rel="stylesheet" href="viewer-more.css">
   <link rel="stylesheet" href="git-graph.css">
   <link rel="stylesheet" href="keyboard-focus.css">
   <link rel="stylesheet" href="readable.css">
@@ -200,6 +201,7 @@
        window keeps its scrollback; main's replay buffer is only a 256KB tail. -->
   <script src="../node_modules/@xterm/addon-serialize/lib/addon-serialize.js"></script>
   <script src="../node_modules/morphdom/dist/morphdom-umd.js"></script>
+  <script src="morph-same.js"></script>
   <script src="codemirror-bundle.js"></script>
   <script src="icons.js"></script>
   <!-- Must precede viewer-toolbar.js, viewer-panel.js and jsonl-viewer.js: all
@@ -236,6 +238,8 @@
   <script src="json-reader.js"></script>
   <script src="text-base.js"></script>
   <script src="viewer-notice.js"></script>
+  <script src="text-changes.js"></script>
+  <script src="viewer-follow.js"></script>
   <script src="find-matches.js"></script>
   <script src="find-in-view.js"></script>
   <script src="viewer-panel.js"></script>
@@ -253,6 +257,8 @@
   <script src="file-renames.js"></script>
   <script src="panel-tabs.js"></script>
   <script src="file-browser.js"></script>
+  <script src="file-menu.js"></script>
+  <script src="recent-files.js"></script>
   <script src="file-panel.js"></script>
   <script src="view-return.js"></script>
   <script src="settings-panel.js"></script>
@@ -366,6 +372,7 @@
   <script src="plans-memory-view.js"></script>
   <script src="speech-text.js"></script>
   <script src="tts.js"></script>
+  <script src="voice-queue.js"></script>
   <script src="speech.js"></script>
   <!-- Before ctx-handoff.js, whose Continue asks window.ContinueName what to
        call the new session (and starts it unnamed if this is absent).

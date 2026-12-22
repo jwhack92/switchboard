@@ -3,7 +3,7 @@ import { EditorState, Compartment, Prec } from '@codemirror/state';
 import { defaultKeymap, indentWithTab, history, historyKeymap } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
-import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap } from '@codemirror/language';
+import { LanguageDescription, syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap } from '@codemirror/language';
 import { highlightSelectionMatches } from '@codemirror/search';
 import { dracula } from '@ddietr/codemirror-themes/theme/dracula';
 import { tags } from '@lezer/highlight';
@@ -22,6 +22,7 @@ import { yaml } from '@codemirror/lang-yaml';
 import { sql } from '@codemirror/lang-sql';
 import { cpp } from '@codemirror/lang-cpp';
 import { searchField, setActiveMatch, setSearchQuery } from './find-marks.js';
+import { diskMarksField, setDiskMarks } from './disk-marks.js';
 import { highlightCode } from './code-highlight.js';
 
 const markdownExtras = HighlightStyle.define([
@@ -30,7 +31,7 @@ const markdownExtras = HighlightStyle.define([
 
 const appThemePatch = EditorView.theme({
   '&': { height: '100%', fontSize: '12.5px' },
-  '.cm-content': { padding: '20px 8px' },
+  '.cm-content': { padding: '10px 8px' },
   '.cm-scroller': {
     scrollbarWidth: 'thin',
     scrollbarColor: 'rgba(255,255,255,0.08) transparent',
@@ -330,6 +331,7 @@ function createPlanEditor(parent, content = '', { readOnly = false } = {}) {
       cmGotoLineKeymap,
       cmSaveKeymap,
       cmChangeListener,
+      diskMarksField,
       cmFloatingSearch(),
       markdown({ base: markdownLanguage, codeLanguages: languages }),
       dracula,
@@ -380,8 +382,19 @@ const LANG_MAP = {
 function getLanguageExt(filename) {
   const ext = (filename || '').split('.').pop()?.toLowerCase();
   const factory = LANG_MAP[ext];
-  if (factory) return factory();
-  return markdown({ base: markdownLanguage, codeLanguages: languages });
+  return factory ? factory() : [];
+}
+
+/** The languages that are only made when a file needs them: shell, TOML, Dockerfile and about a hundred more. */
+async function loadLanguage(view, filename, compartment) {
+  const name = String(filename || '').split(/[\\/]/).pop();
+  if (LANG_MAP[name.split('.').pop().toLowerCase()]) return;
+  const description = LanguageDescription.matchFilename(languages, name);
+  if (!description) return;
+  let support;
+  try { support = await description.load(); } catch { return; }
+  // The tab may be left, or hold another state, by now.
+  if (view.dom.isConnected && compartment.get(view.state)) view.dispatch({ effects: compartment.reconfigure(support) });
 }
 
 // ── Read-Only File Viewer ───────────────────────────────────────────
@@ -419,6 +432,7 @@ function createReadOnlyViewer(parent, content, filename) {
 function createEditableViewer(parent, content, filename, { wrap = false, readOnly = false } = {}) {
   const langExt = getLanguageExt(filename);
   const wrapCompartment = new Compartment();
+  const languageCompartment = new Compartment();
 
   const state = EditorState.create({
     doc: content,
@@ -443,8 +457,9 @@ function createEditableViewer(parent, content, filename, { wrap = false, readOnl
       cmGotoLineKeymap,
       cmSaveKeymap,
       cmChangeListener,
+      diskMarksField,
       cmFloatingSearch(),
-      langExt,
+      languageCompartment.of(langExt),
       dracula,
       syntaxHighlighting(markdownExtras),
       quietCode,
@@ -456,6 +471,7 @@ function createEditableViewer(parent, content, filename, { wrap = false, readOnl
 
   const view = new EditorView({ state, parent });
   view._wrapCompartment = wrapCompartment;
+  loadLanguage(view, filename, languageCompartment);
   return view;
 }
 
@@ -558,6 +574,7 @@ window.CMEditorState = EditorState;
 window.CMMergeView = MergeView;
 window.cmOpenGotoLine = openGotoLine;
 window.cmOpenSearch = openCMSearch;
+window.cmSetDiskMarks = (view, places) => view.dispatch({ effects: setDiskMarks.of(places) });
 window.highlightCodeBlock = highlightCode;
 
 marked.setOptions({ breaks: true, gfm: true });

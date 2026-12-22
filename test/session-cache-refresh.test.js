@@ -467,3 +467,16 @@ test('a full scan over rows that are on screen replaces them in one go', async (
   await h.fullScan();
   assert.equal(h.cache.size, 14);
 });
+
+test('a full scan that ends during the quit writes nothing, also over rows that are on screen', async (t) => {
+  const h = bootChecked(t);
+  h.append('F', 'late', user('/p'));
+  const before = [...h.cache.keys()];
+  const ended = new Promise((resolve) => { process.once('worker', (worker) => worker.once('exit', resolve)); });
+  sessionCache.populateCacheViaWorker();
+  sessionCache.close();
+  await ended;
+  await new Promise(setImmediate);
+  assert.deepEqual([...h.cache.keys()], before);
+  assert.equal(h.search.has('late'), false);
+});

@@ -222,3 +222,17 @@ test('a reply read while the next line is being written is not read a second tim
   fs.appendFileSync(file, 'tem"}\n');
   assert.equal(mod.newTextSince('s7', first.bytes).text, '');
 });
+
+test('of a transcript that has grown by a lot only the end is read', () => {
+  const h = harness();
+  const { mod } = wire(h);
+  const file = writeTranscript(h.root, h.folder, 'big', '');
+  const big = line({ type: 'user', message: { content: [{ type: 'tool_result', content: 'x'.repeat(1024 * 1024) }] } });
+  for (let i = 0; i < 40; i++) fs.appendFileSync(file, big);
+  fs.appendFileSync(file, assistantText('The end.'));
+  const parse = JSON.parse;
+  let parsed = 0;
+  JSON.parse = (text) => { parsed += text.length; return parse(text); };
+  try { assert.equal(mod.newTextSince('big', 0).text, 'The end.'); } finally { JSON.parse = parse; }
+  assert.ok(parsed <= mod.MAX_TURN_BYTES, `${parsed} bytes parsed`);
+});

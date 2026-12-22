@@ -438,3 +438,26 @@ test('a transcript that does not answer is given up on; folders found in time ar
   assert.equal(stuck.incomplete, true);
   assert.equal('incomplete' in await make({ ...base, deadlineMs: 5000 }).forContext({ sessionId: 's-hang' }), false);
 });
+
+// --- The other worktrees of the repository ---
+
+test('the other worktrees come from the files git keeps, the last used first', async () => {
+  const main = dir('trees', 'main');
+  const add = (name, folder, minutesAgo) => {
+    const own = dir('trees', 'main', '.git', 'worktrees', name);
+    const at = dir(...folder);
+    fs.writeFileSync(path.join(at, '.git'), `gitdir: ${own}\n`);
+    fs.writeFileSync(path.join(own, 'gitdir'), `${path.join(at, '.git')}\n`);
+    fs.writeFileSync(path.join(own, 'index'), '');
+    const when = new Date(Date.now() - minutesAgo * 60000);
+    fs.utimesSync(path.join(own, 'index'), when, when);
+    return at;
+  };
+  const old = add('old', ['trees', 'old'], 60);
+  const side = add('side', ['trees', 'main', '.claude', 'worktrees', 'side'], 1);
+  dir('trees', 'main', '.git', 'worktrees', 'broken');
+  const from = (cwd) => make().forContext({ cwd }).then(({ worktrees }) => worktrees);
+  assert.deepEqual(await from(main), [{ path: side, label: 'Worktree side' }, { path: old, label: 'Worktree old' }]);
+  assert.deepEqual(await from(side), [{ path: main, label: 'Main worktree' }, { path: old, label: 'Worktree old' }]);
+  assert.equal(await from(dir('trees', 'no-repository')), undefined);
+});

@@ -1644,6 +1644,8 @@ test('header-and-status: a reload lets go of the sessions that are in no list an
   const page = bootTypedName();
   const { app } = page;
   const files = app.filePanelState = new Map(); // what the page has beside each session (file-panel.js)
+  app.forgetFilePanel = (id) => { filesGone.push(id); files.delete(id); };
+  const filesGone = [];
   const forgotten = [];
   app.window.speech = { forget: (id) => forgotten.push(id) };
   const open = await page.launch();
@@ -1657,6 +1659,7 @@ test('header-and-status: a reload lets go of the sessions that are in no list an
   await page.reload();
   assert.equal(page.session('deleted'), undefined);
   assert.deepEqual(forgotten, ['deleted']);
+  assert.deepEqual(filesGone, ['deleted'], 'file-panel.js lets go of them, and keeps unsaved text');
   for (const map of [files, app.sessionEventTimes]) assert.deepEqual([...map.keys()].sort(), ['listed', open].sort());
   assert.ok(page.session('listed'));
   assert.ok(page.session(open), 'open, though main has no row for it yet');
