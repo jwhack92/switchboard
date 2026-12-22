@@ -325,6 +325,27 @@ async function runChecks(run, out, results) {
     if (left) throw new Error(`${left} of ${ids.length} stand somewhere above their last line`);
   });
 
+  await check('what has scrolled out of view is kept packed, and reads as before', async () => {
+    const { id } = SESSIONS.words;
+    await page.eval(`showSession(${JSON.stringify(id)})`);
+    const terminal = `window._openSessions.get(${JSON.stringify(id)}).terminal`;
+    await page.waitFor('its lines to be packed', `(({ lines, packed }) => lines > 100 && packed === lines)(ScrollbackPack.count(${terminal}))`);
+    const before = await page.eval(screenOf(id));
+    await page.eval(`${terminal}.scrollToTop()`);
+    await sleep(300); // drawn
+    await picture();
+    await page.eval(`${terminal}.scrollToBottom()`);
+    if (await page.eval(screenOf(id)) !== before) throw new Error('another text than before it was scrolled');
+    // Rows that are the same are not looked into when the list is drawn anew (morph-same.js).
+    const asked = await page.eval(`(() => {
+      const list = () => Object.assign(document.createElement('div'), { innerHTML: '<div class="session-item"><b title="x">same</b></div>' });
+      const seen = [];
+      morphdom(list(), list(), { childrenOnly: true, onBeforeElUpdated: (el) => { seen.push(el.localName); return true; } });
+      return seen.join();
+    })()`);
+    if (asked !== 'div') throw new Error(`the list looks into rows that are the same: ${asked}`);
+  });
+
   await check('output that runs while a session moves arrives once and in order', async () => {
     const { id } = SESSIONS.main;
     const first = page;
