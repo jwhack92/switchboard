@@ -2202,6 +2202,7 @@ ipcMain.handle('stop-session', async (_event, sessionId, options) => {
 // --- IPC: toggle-star ---
 ipcMain.handle('toggle-star', (_event, sessionId) => {
   const starred = toggleStar(sessionId);
+  notifyRendererProjectsChanged('sessions'); // the lists of the other windows
   return { starred };
 });
 
@@ -2212,6 +2213,7 @@ ipcMain.handle('rename-session', (_event, sessionId, name) => {
   const cached = getCachedSession(sessionId);
   const summary = cached?.summary || '';
   updateSearchTitle(sessionId, 'session', (name ? name + ' ' : '') + summary);
+  notifyRendererProjectsChanged('sessions');
   return { name: name || null };
 });
 
@@ -2241,6 +2243,7 @@ ipcMain.handle('read-session-jsonl', (_event, sessionId, before) => (
 ipcMain.handle('archive-session', (_event, sessionId, archived) => {
   const val = archived ? 1 : 0;
   setArchived(sessionId, val);
+  notifyRendererProjectsChanged('sessions');
   return { archived: val };
 });
 
