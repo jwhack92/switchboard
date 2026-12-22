@@ -509,7 +509,7 @@ function messageViewer() {
     prepend(child) { this.children.unshift(child); }
     contains(other) { return other === this || this.children.some(child => child.contains(other)); }
   }
-  const document = { body: new Element('body'), createElement: tag => new Element(tag) };
+  const document = { body: new Element('body'), createElement: tag => new Element(tag), addEventListener() {} };
   const jsonlViewer = new Element('div');
   jsonlViewer.style.display = 'flex';
   const context = vm.createContext({

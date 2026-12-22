@@ -377,11 +377,6 @@
     opening = false;
   }
 
-  // Who goes on typing while it is read has gone on: it would take the keyboard in the middle of a word.
-  document.addEventListener('keydown', (e) => {
-    if (opening && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.matches?.('.xterm-helper-textarea')) leave();
-  }, true);
-
   const isOpen = () => !!on && jsonlViewer.style.display !== 'none';
 
   function toggle() {

@@ -749,10 +749,16 @@ function dressHistorySlice(slice) {
 
 let historyRequest = 0;
 
-/** What the window shows. When it has changed by the time a history is read, the user has moved on. */
+// Who goes on typing in a session has gone on too: what comes then would take the keyboard in the middle of a word.
+let typedInTerminals = 0;
+document.addEventListener('keydown', (e) => {
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.matches?.('.xterm-helper-textarea')) typedInTerminals++;
+}, true);
+
+/** What the window shows, and what was typed in it. When it has changed by the time a history is read, the user has moved on. Also for the Agents page. */
 function historyScreen() {
   const views = [...document.querySelectorAll('#main > *')].map((el) => el.id + el.style.display);
-  return [activeSessionId, document.getElementById('terminals').className, ...views].join();
+  return [activeSessionId, document.getElementById('terminals').className, typedInTerminals, ...views].join();
 }
 
 let historySessionId = null; // the session whose messages the view holds
