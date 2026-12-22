@@ -4,7 +4,9 @@ contextBridge.exposeInMainWorld('api', {
   // Invoke (request-response)
   getPlans: () => ipcRenderer.invoke('get-plans'),
   readPlan: (filename) => ipcRenderer.invoke('read-plan', filename),
-  savePlan: (filePath, content) => ipcRenderer.invoke('save-plan', filePath, content),
+  // `base` in the saves is the text the edit started from; main refuses when the
+  // file holds something else by now (text-file.js).
+  savePlan: (filePath, content, base) => ipcRenderer.invoke('save-plan', filePath, content, base),
   getStats: () => ipcRenderer.invoke('get-stats'),
   refreshStats: () => ipcRenderer.invoke('refresh-stats'),
   getUsage: () => ipcRenderer.invoke('get-usage'),
@@ -28,7 +30,7 @@ contextBridge.exposeInMainWorld('api', {
   setHandoffOff: (sessionId, off) => ipcRenderer.invoke('set-handoff-off', sessionId, off),
   getMemories: () => ipcRenderer.invoke('get-memories'),
   readMemory: (filePath) => ipcRenderer.invoke('read-memory', filePath),
-  saveMemory: (filePath, content) => ipcRenderer.invoke('save-memory', filePath, content),
+  saveMemory: (filePath, content, base) => ipcRenderer.invoke('save-memory', filePath, content, base),
   getProjects: (showArchived) => ipcRenderer.invoke('get-projects', showArchived),
   // Which CLIs this build can drive, as [{ id, label, enabled }]. One row
   // (Claude) in this fork; the schedule dialog still asks, so that a build
@@ -120,15 +122,15 @@ contextBridge.exposeInMainWorld('api', {
   // { ok, files, defaults } — the .env files a folder has, and the ones the
   // new-worktree dialog should tick by default.
   listEnvFiles: (folderPath) => ipcRenderer.invoke('list-env-files', folderPath),
-  saveProjectBrief: (id, content) => ipcRenderer.invoke('save-project-brief', id, content),
+  saveProjectBrief: (id, content, from) => ipcRenderer.invoke('save-project-brief', id, content, from),
   createProjectFile: (id, name, content) => ipcRenderer.invoke('create-project-file', id, name, content),
   addProjectFiles: (id, sourcePaths) => ipcRenderer.invoke('add-project-files', id, sourcePaths),
   listRecentProjectFiles: (id) => ipcRenderer.invoke('list-recent-project-files', id),
   getProjectPlan: (id) => ipcRenderer.invoke('get-project-plan', id),
   readProjectSideFile: (id, name) => ipcRenderer.invoke('read-project-side-file', id, name),
-  setPlanItem: (id, kind, line, done) => ipcRenderer.invoke('set-plan-item', id, kind, line, done),
+  setPlanItem: (id, kind, line, done, key) => ipcRenderer.invoke('set-plan-item', id, kind, line, done, key),
   appendPlanItem: (id, kind, text) => ipcRenderer.invoke('append-plan-item', id, kind, text),
-  editPlanItem: (id, kind, line, text) => ipcRenderer.invoke('edit-plan-item', id, kind, line, text),
+  editPlanItem: (id, kind, line, text, key) => ipcRenderer.invoke('edit-plan-item', id, kind, line, text, key),
   adoptPlan: (id, filename, opts) => ipcRenderer.invoke('adopt-plan', id, filename, opts),
   listTemplates: () => ipcRenderer.invoke('list-templates'),
   // A plan tracker or todos file changed on disk (main watches every project
@@ -330,7 +332,7 @@ contextBridge.exposeInMainWorld('api', {
   readFileForPanel: (filePath) => ipcRenderer.invoke('read-file-for-panel', filePath),
   // Main refuses a save to a file it never surfaced (save-containment.js), so
   // this fails with an explanatory error rather than writing an arbitrary path.
-  saveFileForPanel: (filePath, content) => ipcRenderer.invoke('save-file-for-panel', filePath, content),
+  saveFileForPanel: (filePath, content, base) => ipcRenderer.invoke('save-file-for-panel', filePath, content, base),
   watchFile: (filePath) => ipcRenderer.invoke('watch-file', filePath),
   unwatchFile: (filePath) => ipcRenderer.invoke('unwatch-file', filePath),
   onFileChanged: (callback) => {

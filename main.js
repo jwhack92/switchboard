@@ -172,6 +172,8 @@ const { PREVIEW_SCHEME, PREVIEW_SCHEMES, handlePreviewAssetRequest } = require('
 const { createTaskManager } = require('./task-manager');
 const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
+const { readTextFile, saveTextFile } = require('./text-file');
+const { createFileWatchers } = require('./file-watch');
 
 // Token analytics (the Stats > Tokens tab). The store is derived data and must
 // never be able to stop the app: a syntax error, a missing file or a missing
@@ -1001,7 +1003,7 @@ ipcMain.handle('list-env-files', guarded((folderPath) => ({
   files: projects.listEnvFiles(String(folderPath || '')),
   defaults: projects.defaultEnvSelection(String(folderPath || '')),
 })));
-ipcMain.handle('save-project-brief', guarded((id, content) => projects.saveBrief(id, content)));
+ipcMain.handle('save-project-brief', guarded((id, content, from) => projects.saveBrief(id, content, from)));
 ipcMain.handle('create-project-file', guarded((id, name, content) => projects.createProjectFile(id, name, content)));
 // Open folder / reveal / rename / move-to-trash for an entry in the file
 // browser. NOT wrapped in guarded(): that helper drops the event, and both the
@@ -1047,9 +1049,9 @@ ipcMain.handle('add-project-files', guarded((id, sourcePaths) => projects.addPro
 ipcMain.handle('list-recent-project-files', guarded((id) => projects.listRecentProjectFiles(id)));
 ipcMain.handle('get-project-plan', guarded((id) => projects.readProjectPlan(id)));
 ipcMain.handle('read-project-side-file', guarded((id, name) => projects.readProjectSideFile(id, name)));
-ipcMain.handle('set-plan-item', guarded((id, kind, line, done) => projects.setPlanItem(id, kind, line, done)));
+ipcMain.handle('set-plan-item', guarded((id, kind, line, done, key) => projects.setPlanItem(id, kind, line, done, key)));
 ipcMain.handle('append-plan-item', guarded((id, kind, text) => projects.appendPlanItem(id, kind, text)));
-ipcMain.handle('edit-plan-item', guarded((id, kind, line, text) => projects.editPlanItem(id, kind, line, text)));
+ipcMain.handle('edit-plan-item', guarded((id, kind, line, text, key) => projects.editPlanItem(id, kind, line, text, key)));
 ipcMain.handle('adopt-plan', guarded((id, filename, opts) => projects.adoptPlan(id, filename, opts || {})));
 ipcMain.handle('list-templates', guarded(() => projects.listTemplates()));
 
@@ -1343,7 +1345,7 @@ ipcMain.handle('read-file-for-panel', async (_event, filePath) => {
 // the main process itself put in the panel: an MCP diff/file push, a preview
 // read, or a browser read. Everything else — any path a renderer bug or a
 // rendered preview could name — is refused here rather than written.
-ipcMain.handle('save-file-for-panel', async (_event, filePath, content) => {
+ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) => {
   try {
     if (typeof content !== 'string') return { ok: false, error: 'Nothing to save' };
     const resolved = path.resolve(filePath);
@@ -1352,72 +1354,20 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content) => {
       return { ok: false, error: 'Switchboard did not open this file, so it will not save it.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'File does not exist' };
-    fs.writeFileSync(resolved, content, 'utf8');
-    return { ok: true };
+    return saveTextFile(resolved, content, base);
   } catch (err) {
     return { ok: false, error: err.message };
   }
 });
 
 // ── File Watching (for viewer panels) ────────────────────────────────
-// Refcounted per window. Viewer panels are per-window UI, so two windows can
-// watch the same file: the watcher is shared, the subscriber set is not. Without
-// this, the second window's watch-file was a silent no-op and either window's
-// unwatch-file killed the other's notifications.
-const fileWatchers = new Map(); // filePath → { watcher, windows:Set<number> }
-
-ipcMain.handle('watch-file', (event, filePath) => {
-  const resolved = path.resolve(filePath);
-  const windowId = registry.windowIdOf(event);
-  if (windowId == null) return { ok: false, error: 'no window' };
-
-  const existing = fileWatchers.get(resolved);
-  if (existing) {
-    existing.windows.add(windowId);
-    return { ok: true };
-  }
-  try {
-    let debounce = null;
-    const watcher = fs.watch(resolved, (eventType) => {
-      if (eventType !== 'change') return;
-      if (debounce) clearTimeout(debounce);
-      debounce = setTimeout(() => {
-        const entry = fileWatchers.get(resolved);
-        if (!entry) return;
-        for (const id of entry.windows) registry.sendTo(id, 'file-changed', resolved);
-      }, 300);
-    });
-    fileWatchers.set(resolved, { watcher, windows: new Set([windowId]) });
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-});
-
-ipcMain.handle('unwatch-file', (event, filePath) => {
-  const resolved = path.resolve(filePath);
-  const windowId = registry.windowIdOf(event);
-  const entry = fileWatchers.get(resolved);
-  if (entry) {
-    if (windowId != null) entry.windows.delete(windowId);
-    // Only the last interested window tears the watcher down.
-    if (entry.windows.size === 0) {
-      entry.watcher.close();
-      fileWatchers.delete(resolved);
-    }
-  }
-  return { ok: true };
-});
+const fileWatchers = createFileWatchers({ send: (windowId, filePath) => registry.sendTo(windowId, 'file-changed', filePath) });
+ipcMain.handle('watch-file', (event, filePath) => fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event)));
+ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.resolve(filePath), registry.windowIdOf(event)));
 
 /** Drop a closed window's file subscriptions. */
 function releaseFileWatchers(windowId) {
-  for (const [resolved, entry] of [...fileWatchers]) {
-    entry.windows.delete(windowId);
-    if (entry.windows.size === 0) {
-      try { entry.watcher.close(); } catch {}
-      fileWatchers.delete(resolved);
-    }
-  }
+  fileWatchers.release(windowId);
 }
 
 ipcMain.handle('get-projects', (_event, showArchived) => {
@@ -1481,8 +1431,7 @@ ipcMain.handle('get-plans', () => {
 ipcMain.handle('read-plan', (_event, filename) => {
   try {
     const filePath = path.join(PLANS_DIR, path.basename(filename));
-    const content = fs.readFileSync(filePath, 'utf8');
-    return { content, filePath };
+    return { ...readTextFile(filePath), filePath };
   } catch (err) {
     console.error('Error reading plan:', err);
     return { content: '', filePath: '' };
@@ -1490,14 +1439,13 @@ ipcMain.handle('read-plan', (_event, filename) => {
 });
 
 // --- IPC: save-plan ---
-ipcMain.handle('save-plan', (_event, filePath, content) => {
+ipcMain.handle('save-plan', (_event, filePath, content, base) => {
   try {
     const resolved = path.resolve(filePath);
     if (!resolved.startsWith(PLANS_DIR)) {
       return { ok: false, error: 'path outside plans directory' };
     }
-    fs.writeFileSync(resolved, content, 'utf8');
-    return { ok: true };
+    return saveTextFile(resolved, content, base);
   } catch (err) {
     console.error('Error saving plan:', err);
     return { ok: false, error: err.message };
@@ -1958,7 +1906,7 @@ ipcMain.handle('get-memories', () => collectAndIndexMemories());
 
 // --- IPC: read-memory ---
 // Contained like `save-memory` below: only a file the Memory tab listed
-// (memoryPaths) is read; anything else is '' and a warn. See memory-read.js.
+// (memoryPaths) is read; anything else is empty and a warn. See memory-read.js.
 ipcMain.handle('read-memory', (_event, filePath) => readMemoryFile(filePath, { allows: (p) => memoryPaths.allows(p), log }));
 
 // --- IPC: save-memory ---
@@ -1967,7 +1915,7 @@ ipcMain.handle('read-memory', (_event, filePath) => readMemoryFile(filePath, { a
 // protection it looked like: "ends in .md and exists" is true of every CLAUDE.md
 // on the machine, which is the one kind of file worth overwriting if you can get
 // script into the renderer.
-ipcMain.handle('save-memory', (_event, filePath, content) => {
+ipcMain.handle('save-memory', (_event, filePath, content, base) => {
   try {
     if (typeof content !== 'string') return { ok: false, error: 'nothing to save' };
     const resolved = path.resolve(filePath);
@@ -1977,8 +1925,7 @@ ipcMain.handle('save-memory', (_event, filePath, content) => {
       return { ok: false, error: 'Switchboard did not list this as a memory file, so it will not save it.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'file does not exist' };
-    fs.writeFileSync(resolved, content, 'utf8');
-    return { ok: true };
+    return saveTextFile(resolved, content, base);
   } catch (err) {
     console.error('Error saving memory file:', err);
     return { ok: false, error: err.message };

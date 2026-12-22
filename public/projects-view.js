@@ -1085,14 +1085,15 @@ function ensureWorkingTerminalVisible(project, { refit = false } = {}) {
 }
 
 /**
- * True while the user is typing a todo on the page. Neither input carries an
- * id, so the focus restore above cannot bring them back; nothing may rebuild
- * the page under them.
+ * True while the user is typing a todo on the page, or in the Files tab's
+ * editor. None of them carries an id, so the focus restore above cannot bring
+ * them back; nothing may rebuild the page under them.
  */
 function editingInPage() {
   const active = document.activeElement;
   if (!active || !projectViewer?.contains(active)) return false;
-  return active.classList.contains('ws-todo-input') || active.classList.contains('ws-todo-edit');
+  return active.classList.contains('ws-todo-input') || active.classList.contains('ws-todo-edit')
+    || !!active.closest('.viewer-panel-editor');
 }
 
 /** The session ids and states a track card is currently showing. */
@@ -1574,12 +1575,12 @@ function editItemInline(project, kind, item, textEl, afterSave) {
     const text = input.value.trim();
     if (!text || text === item.text) { restore(); return; }
     input.disabled = true;
-    const result = await window.api.editPlanItem(project.id, kind, item.line, text);
+    const result = await window.api.editPlanItem(project.id, kind, item.line, text, item.key);
     // Awaited: the box takes the focus, and the field gets it back only once
     // the message has been dismissed.
     if (result?.error) { await alertDialog(result.error); input.disabled = false; input.focus(); return; }
     finished = true;
-    item.text = text;
+    Object.assign(item, { text, line: result.line, key: result.key });
     textEl.textContent = text;
     input.replaceWith(textEl);
     afterSave?.();
@@ -1590,8 +1591,8 @@ function editItemInline(project, kind, item, textEl, afterSave) {
   input.select();
 }
 
-async function toggleFileLine(project, name, lineNo, done) {
-  const result = await window.api.setPlanItem(project.id, planKindFor(name), lineNo, done);
+async function toggleFileLine(project, name, item, done) {
+  const result = await window.api.setPlanItem(project.id, planKindFor(name), item.line, done, item.key);
   if (result?.error) { alert(result.error); return false; }
   await loadProjectFiles(project, { force: true });
   return true;
@@ -1852,7 +1853,7 @@ function buildPhaseRow(project, state, phase, index) {
   box.onclick = (e) => e.stopPropagation();
   box.onchange = async () => {
     box.disabled = true;
-    const result = await window.api.setPlanItem(project.id, 'plan', phase.line, box.checked);
+    const result = await window.api.setPlanItem(project.id, 'plan', phase.line, box.checked, phase.key);
     if (result?.error) { alert(result.error); box.disabled = false; box.checked = !box.checked; return; }
     await reloadPlanAndRender(project, state);
   };
@@ -1901,7 +1902,7 @@ function buildPhaseRow(project, state, phase, index) {
       itemBox.checked = item.done;
       itemBox.onchange = async () => {
         itemBox.disabled = true;
-        const result = await window.api.setPlanItem(project.id, 'plan', item.line, itemBox.checked);
+        const result = await window.api.setPlanItem(project.id, 'plan', item.line, itemBox.checked, item.key);
         if (result?.error) { alert(result.error); itemBox.disabled = false; itemBox.checked = !itemBox.checked; return; }
         await reloadPlanAndRender(project, state);
       };
@@ -1944,7 +1945,7 @@ function buildTodoRow(project, state, item) {
   box.title = item.done ? 'Mark open' : 'Mark done';
   box.onchange = async () => {
     box.disabled = true;
-    const result = await window.api.setPlanItem(project.id, 'todos', item.line, box.checked);
+    const result = await window.api.setPlanItem(project.id, 'todos', item.line, box.checked, item.key);
     if (result?.error) { alert(result.error); box.disabled = false; box.checked = !box.checked; return; }
     await loadProjectFiles(project, { force: true });
     await reloadPlanAndRender(project, state);
@@ -2011,7 +2012,7 @@ const FILES_LIST_TTL_MS = 10 * 1000;
 // Files the brief names and the agent creates on demand; opening one from a
 // card creates it so there is something to edit.
 const PROJECT_OWN_FILES = ['plan.md', 'plan-tracker.md', 'todos.md', 'memory.md'];
-let projectEditor = null; // { host, panel, projectId, rel }
+let projectEditor = null; // { host, panel, projectId, rel, requestedPath }
 
 function filesState(project) {
   if (!projectsUi.filesByProject) projectsUi.filesByProject = {};
@@ -2028,7 +2029,7 @@ function ensureProjectEditor() {
   host.className = 'ws-editor-panel';
   const panel = new ViewerPanel(host, {
     copyPath: true, copyContent: true, language: 'auto', storageKey: 'markdownPreviewMode',
-    onSave: (filePath, content) => saveProjectEditorFile(filePath, content),
+    onSave: (filePath, content, base) => saveProjectEditorFile(filePath, content, base),
   });
   projectEditor = { host, panel, projectId: null, rel: null };
   return projectEditor;
@@ -2038,31 +2039,27 @@ function isBriefFile(rel) {
   return rel === 'CLAUDE.md' || rel === 'AGENTS.md';
 }
 
-async function saveProjectEditorFile(filePath, content) {
+async function saveProjectEditorFile(filePath, content, base) {
   const ed = projectEditor;
   const project = ed ? findTreeProject(ed.projectId) : null;
   if (!project) return { ok: false };
+  const { rel } = ed;   // another file may be open when the answer comes
   let result;
-  if (isBriefFile(ed.rel)) {
-    result = await window.api.saveProjectBrief(project.id, content);
+  if (isBriefFile(rel)) {
+    result = await window.api.saveProjectBrief(project.id, content, { file: rel, base });
   } else {
-    result = await window.api.saveFileForPanel(filePath, content);
+    result = await window.api.saveFileForPanel(filePath, content, base);
   }
-  if (!result || result.error || result.ok === false) {
-    alert(result?.error || 'Could not save the file.');
-    return { ok: false };
-  }
-  // The brief comes back with its folder block restored when the user had
-  // removed it; show what is on disk now.
-  if (isBriefFile(ed.rel) && typeof result.content === 'string' && result.content !== content) {
-    ed.panel.open(`${project.name} · ${ed.rel}`, filePath, result.content);
-  }
-  const saved = isBriefFile(ed.rel) && typeof result.content === 'string' ? result.content : content;
-  if (['CLAUDE.md', 'plan.md', 'plan-tracker.md', 'todos.md'].includes(ed.rel)) {
-    projectsUi.files.set(fileKey(project, ed.rel), { content: saved, at: Date.now() });
+  // The panel says why in its notice.
+  if (!result || result.error || result.ok === false) return { ...result, ok: false };
+  const saved = typeof result.content === 'string' ? result.content : content;
+  if (['CLAUDE.md', 'plan.md', 'plan-tracker.md', 'todos.md'].includes(rel)) {
+    projectsUi.files.set(fileKey(project, rel), { content: saved, at: Date.now() });
     renderPlanMeta(project);
   }
-  return { ok: true };
+  // The brief comes back with its folder block restored when the user had
+  // removed it; the panel shows what is on disk now.
+  return { ok: true, content: saved };
 }
 
 async function openFileInProjectEditor(project, rel, { allowExternal = false } = {}) {
@@ -2075,7 +2072,12 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
   const ed = ensureProjectEditor();
   const filePath = project.root + '/' + rel;
   // Same file already open: keep the editor and whatever is typed in it.
-  if (ed.projectId === project.id && ed.rel === rel && ed.panel.filePath === filePath) {
+  // Compared with the path that was asked for: panel.filePath is main's answer,
+  // a real path, which on Windows has backslashes and so never equals this one.
+  // A click on a preview reads it again: nothing is typed there, and the watch
+  // does not see it when only the pictures or styles of an HTML page change.
+  const again = allowExternal && ed.panel._mediaMode;
+  if (!again && ed.projectId === project.id && ed.rel === rel && ed.requestedPath === filePath) {
     host.replaceChildren(ed.host);
     return;
   }
@@ -2104,6 +2106,7 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
   }
   ed.projectId = project.id;
   ed.rel = rel;
+  ed.requestedPath = filePath;
   host.replaceChildren(ed.host);
   ed.panel.open(`${project.name} · ${rel}`, result.filePath || filePath, result.content, result);
 }
@@ -2146,7 +2149,8 @@ async function applyProjectFileAction(change) {
         ed.rel = remapFileActionRelative(project.root, ed.rel, change);
         await ed.panel.relocate(`${project.name} · ${ed.rel}`, next);
       } else {
-        ed.panel.destroy();
+        // Main's question before the trash said that unsaved edits go with it.
+        ed.panel.destroy({ discard: true });
         ed.projectId = null;
         ed.rel = null;
         const host = projectViewer?.querySelector('#ws-editor');
@@ -2397,26 +2401,28 @@ function renderSideCards(project, side) {
   side.querySelector('#ws-folders-add').onclick = () => attachFolderAsk(project);
   bindAddedFilesCard(project, side);
   bindRecentFilesCard(project, side);
+  // The item is looked up now: an edit in place can give it another line later.
   side.querySelectorAll('.ws-todo input').forEach(box => {
+    const item = open.find(t => t.line === Number(box.dataset.line));
     box.onchange = async () => {
       box.disabled = true;
-      if (await toggleFileLine(project, 'todos.md', Number(box.dataset.line), box.checked)) renderSideCards(project, side);
-      else box.disabled = false;
+      if (await toggleFileLine(project, 'todos.md', item, box.checked)) renderSideCards(project, side);
+      else { box.disabled = false; box.checked = !box.checked; }
     };
   });
   // Double-click the text to edit it in place; a single click does nothing.
   side.querySelectorAll('.ws-todo .ws-todo-text').forEach(span => {
+    const item = open.find(t => t.line === Number(span.parentElement.dataset.line));
     span.ondblclick = () => {
-      const item = open.find(t => t.line === Number(span.parentElement.dataset.line));
       if (item) editItemInline(project, 'todos', item, span, () => loadProjectFiles(project, { force: true }));
     };
   });
   // Same Start as the Plan tab: the todo becomes the session's first prompt.
   side.querySelectorAll('.ws-todo .ws-item-start').forEach(btn => {
+    const item = open.find(t => t.line === Number(btn.dataset.line));
     btn.onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const item = open.find(t => t.line === Number(btn.dataset.line));
       if (!item) return;
       const todosPath = project.root + '/todos.md';
       showStartItemMenu(project, 'todos', item.text, todoPrompt({ todosPath }, item), btn);
