@@ -81,7 +81,7 @@ function argvFixture() {
     root, shimDir, exeDir, printer, env, run,
     /** The printer as a pre-launch command of cmd or Git Bash; what follows it is its argv. */
     preLaunch: `"${slashed(process.execPath)}" "${slashed(printer)}"`,
-    remove: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }),
+    remove: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }),
   };
 }
 
