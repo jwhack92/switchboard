@@ -271,7 +271,7 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     const from = Math.min(since, turn ? turn.startMs || since : since);
     const own = createFileCalls(file, { keyOf });
     own.read({ since: from });
-    return { text: await lastWords(file), files: await filesSince(dir, own.calls.filter((call) => call.ms >= from), from) };
+    return { text: await lastWords(file, from), files: await filesSince(dir, own.calls.filter((call) => call.ms >= from), from) };
   }
 
   function keep(ids) {
