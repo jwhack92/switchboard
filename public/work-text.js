@@ -104,6 +104,18 @@
     ].filter(Boolean);
   }
 
+  /** What else is to be said about a repository, as sentences: [{ text, isBad }]. */
+  function repositoryNotes({ stashes, lost, others, otherCommits, problems }) {
+    const isAre = (n) => (n === 1 ? 'is' : 'are');
+    return [
+      stashes && { text: `${count(stashes, 'stash', 'stashes')} ${stashes === 1 ? 'was' : 'were'} made here while it worked.`, isBad: true },
+      lost && { text: `${count(lost, 'commit')} of it ${isAre(lost)} on no branch any more: squashed, or left behind. Git deletes such commits after some weeks.`, isBad: true },
+      others && { text: `${count(others, 'other file')} ${isAre(others)} not committed here and not known to be of this session. A file that a shell command changed is among them.` },
+      otherCommits && { text: `${count(otherCommits, 'other commit')} from the time it worked ${isAre(otherCommits)} not pushed and not known to be of this session.` },
+      ...problems.map((text) => ({ text, isBad: true })),
+    ].filter(Boolean);
+  }
+
   function agentsText({ total, failed }) {
     return total ? `${count(total, 'agent')}${failed ? `, ${failed} failed` : ''}` : 'No agents';
   }
@@ -132,14 +144,17 @@
     answers.forEach((answer, i) => {
       const root = facts.repos[i];
       if (answer?.error) { parts.push([`### ${plain(baseName(root))}`, '', `${code(root)} could not be read: ${plain(answer.error)}`]); return; }
-      if (!answer || !(answer.commits.length || answer.files.length || answer.branches.length)) return;
+      const notes = answer ? repositoryNotes(answer) : [];
+      if (!answer || !(answer.commits.length || answer.files.length || answer.ignored.length || answer.branches.length || notes.length)) return;
       parts.push([`### ${plain(baseName(root))}, ${plain(placeText(answer))}`]);
       if (answer.commits.length) {
         parts.push([`${count(answer.commits.length, 'commit')}${answer.remote ? '' : ' (this repository has no remote)'}:`, '',
           ...rows(answer.commits, (commit) => [`${code(commit.short)} ${plain(commit.subject)}`, ...commitNotes(commit, answer, nameOf).map(plain)].join(', '))]);
       }
       if (answer.files.length) parts.push(['Not committed:', '', ...rows(answer.files, (file) => `${code(file.path)} ${linesText(file) || file.status}`)]);
+      if (answer.ignored.length) parts.push(['Ignored by git, so never committed:', '', ...rows(answer.ignored, code)]);
       if (answer.branches.length) parts.push([`Not merged into ${plain(answer.base)}:`, '', ...rows(answer.branches, (branch) => `${code(branch.name)}, ${count(branch.ahead, 'commit')}`)]);
+      if (notes.length) parts.push([notes.map((note) => plain(note.text)).join('\n\n')]);
     });
     if (facts.outside?.count) parts.push(['### In no repository', '', ...rows(facts.outside.paths, code)]);
     if (facts.pulls?.length) parts.push(['### Pull requests', '', ...rows(facts.pulls, (pull) => `[${plain(pull.repo)} #${pull.number}](${pull.url})`)]);
@@ -149,7 +164,7 @@
     return parts.map((part) => part.join('\n')).join('\n\n') + '\n';
   }
 
-  const api = { count, baseName, placeOf, workLength, workedText, withoutTwice, onlyHere, placeText, linesText, commitNotes, agentsText, workMarkdown };
+  const api = { count, baseName, placeOf, workLength, workedText, withoutTwice, onlyHere, placeText, linesText, commitNotes, repositoryNotes, agentsText, workMarkdown };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.WorkText = api;
 })();

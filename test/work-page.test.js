@@ -436,7 +436,8 @@ test('a file in no repository that was deleted is not on this computer; one whos
 
 // --- The page: when it asks, and the order in which it fills ---
 
-test('the page asks at once, then at most every five seconds, never while it is hidden or closed; a repository waits for the one above it', async (t) => {
+/** The page over a fake main: asked, and waiting: [[repository, resolve]]. */
+function pageOf(t, repos) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: NOW });
   const { Element } = require('../test-support/fake-page');
   class El extends Element {
@@ -452,7 +453,7 @@ test('the page asks at once, then at most every five seconds, never while it is 
   Object.assign(globalThis, {
     document, WorkText: T, sessionFilesEl: el, sessionFilesName: (id) => id, formatDate: () => 'now',
     window: { addEventListener: (type, fn) => { heard[type] = fn; }, removeEventListener: (type) => { delete heard[type]; }, api: {
-      sessionWork: async (id) => { asked.push(id); return { ok: true, ...FACTS, folderState: 'ok', repos: ['/w/one', '/w/two'] }; },
+      sessionWork: async (id) => { asked.push(id); return { ok: true, ...FACTS, folderState: 'ok', repos }; },
       sessionBranch: async () => null, sessionFilesWatch: async () => {},
       sessionWorkRepository: (_id, repo) => new Promise((resolve) => { waiting.push([repo, resolve]); }),
     } },
@@ -462,6 +463,11 @@ test('the page asks at once, then at most every five seconds, never while it is 
   const { createSessionWorkView } = require('../public/work-page');
   const view = createSessionWorkView('s');
   const body = new El();
+  return { asked, heard, waiting, document, settle, view, body };
+}
+
+test('the page asks at once, then at most every five seconds, never while it is hidden or closed; a repository waits for the one above it', async (t) => {
+  const { asked, heard, waiting, document, settle, view, body } = pageOf(t, ['/w/one', '/w/two']);
   const commits = () => body.querySelectorAll('.wp-hash').length;
   view.mount(body);
   await settle();
@@ -574,4 +580,13 @@ test('as text: words that begin like a heading, a list or an entity, and a name 
   for (const [said, is] of [['# Big', '\\# Big'], ['- one', '\\- one'], ['+ one', '\\+ one'], ['--- x', '\\--- x'], ['1. one', '1\\. one'], ['2) two', '2\\) two'], ['~~~ code', '\\~\\~\\~ code'],
     ['&lt;b&gt; & more', '\\&lt;b\\&gt; & more'], ['Fixed #12 - done', 'Fixed #12 - done']]) assert.ok(text(said).endsWith(`\n> ${is}\n`), said);
   assert.match(text('', '  '), /^- ` ` \+1/m);
+});
+
+test('as text: a repository with nothing but a stash, an ignored file or a problem says so', () => {
+  const text = (more) => T.workMarkdown({ name: 's', nameOf: () => '', language: 'en-US', facts: FACTS, answers: [{ ...ANSWER, ...more }] });
+  assert.doesNotMatch(text({}), /###/);
+  assert.match(text({ stashes: 2 }), /### app, on main\n\n2 stashes were made here while it worked\./);
+  assert.match(text({ ignored: ['x_y.md'] }), /### app, on main\n\nIgnored by git, so never committed:\n\n- `x_y\.md`\n/);
+  assert.match(text({ lost: 1, others: 3, otherCommits: 1, problems: ['Its <commits> cannot be told'] }),
+    /1 commit of it is on no branch any more[^]*3 other files are not committed[^]*1 other commit [^]*Its \\<commits\\> cannot be told/);
 });
