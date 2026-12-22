@@ -34,13 +34,14 @@ function boot() {
   const globals = {
     document: { getElementById: get, querySelectorAll: () => tabs },
     window: { api: {
-      getSetting: async () => null, setSetting: async () => {},
+      getSetting: async () => null, setSetting: async () => {}, onSearchState() {},
       search: (type, query) => new Promise((resolve, reject) => {
-        requests.push({ type, query, answer: (...ids) => resolve(ids.map((id) => ({ id }))), fail: () => reject(new Error('no')) });
+        requests.push({ type, query, answer: (...ids) => resolve({ ids, shown: 200, words: [query], coverage: 'whole' }), fail: () => reject(new Error('no')) });
       }),
     } },
-    setTimeout: (fn) => { timer = fn; return 1; },
-    clearTimeout: () => { timer = null; },
+    setTimeout: (fn, ms) => { if (ms !== 200) return 2; timer = fn; return 1; },
+    clearTimeout: (id) => { if (id !== 2) timer = null; },
+    searchStatusText: () => '', setSearchPassages: nothing, searchLimit: null, searchShown: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
     searchInput: get('search-input'), searchBar: element(),
     searchMatchIds: null, searchMatchProjectPaths: null, activeTab: 'sessions',
     cachedAllProjects: [], cachedPlans: [{ filename: 'p1' }, { filename: 'p2' }],
@@ -87,10 +88,20 @@ test('the answer of an older query does not replace a newer one, and neither doe
     h.type('ab');
     h.requests[1].answer('new');
     await settle();
+    assert.deepEqual(h.shown.sessions, ['new']);
     late(h.requests[0]);
     await settle();
     assert.deepEqual(h.shown.sessions, ['new']);
   }
+});
+
+test('an answer that comes while more is typed is not applied', async () => {
+  const h = boot();
+  h.type('a');
+  h.type('ab', { wait: false });
+  h.requests[0].answer('old');
+  await settle();
+  assert.equal(h.context.searchMatchIds, null);
 });
 
 test('an answer that comes after a tab switch filters neither tab', async () => {

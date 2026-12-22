@@ -327,6 +327,7 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
     PROJECTS_DIR: '/projects', log: {}, mainFaults: { report: note('report') },
     getFolderMeta: (folder) => ({ F: { projectPath: '/p' }, N: { projectPath: null } })[folder] || null,
     tokenUsage: { noteChanged: note('noteChanged'), catchUp: note('catchUp') },
+    searchStore: { changed: note('searchChanged'), check: note('searchCheck') },
     detectSessionTransitions: note('detect'), refreshFolder: note('refreshFolder', true),
     notifyRendererProjectsChanged: note('notify'), memoryIndex: { refresh: note('memories') },
     reconcileCacheFromFilesystem: note('reconcile', true),
@@ -340,8 +341,9 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
   assert.equal(options.refresh('F', ids), true);
   assert.equal(options.recover(), true);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
-    ['detect', 'F'], ['refreshFolder', 'F', {}],
-    ['catchUp'], ['detect', 'F'], ['detect', 'G'], ['reconcile', { recheck: true }],
+    ['searchChanged', 'F', {}], ['detect', 'F'], ['refreshFolder', 'F', {}],
+    ['searchCheck'], ['catchUp'], ['detect', 'F'], ['detect', 'G'], ['reconcile', { recheck: true }],
   ]);
-  assert.equal(calls[1][2], ids);
+  assert.equal(calls[0][2], ids);
+  assert.equal(calls[2][2], ids);
 });
