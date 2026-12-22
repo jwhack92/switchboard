@@ -155,12 +155,12 @@ test('a move of a move keeps the copies of both, also when more is printed than 
   h.begin(s, { sessionId: 's', windowId: 1, snapshot: null });
   print(h, s, NEW + 'b');
   h.begin(s, { sessionId: 's', windowId: 2, snapshot: null });
-  // A redraw that main leaves out of its buffer (_suppressBuffer).
+  // Just after another size (_suppressBuffer) main keeps what is printed as well.
   s._suppressBuffer = true;
-  h.note(s, 'redraw');
+  print(h, s, '\r$ ');
   s._suppressBuffer = false;
   print(h, s, NEW + 'c');
-  assert.equal(texts(h.attach(s)).join(''), 'a' + NEW + 'b' + NEW + 'c');
+  assert.equal(texts(h.attach(s)).join(''), 'a' + NEW + 'b\r$ ' + NEW + 'c');
 
   h.begin(s, { sessionId: 's', windowId: 1, snapshot: null });
   print(h, s, 'x', NEW, 'y');
@@ -456,7 +456,7 @@ test('main.js keeps more output from the moment a page says it will take a snaps
   const s = plainTerminal();
   const held = [];
   let ask = null;
-  load(cut('main.js', "ipcMain.handle('hold-output'", '// Move without dragging:'), { file: 'main.js', globals: {
+  load(cut('main.js', "ipcMain.handle('hold-output'", '// A page goes, by a reload'), { file: 'main.js', globals: {
     ipcMain: { handle: (_channel, fn) => { ask = fn; } },
     resolveLiveSession: (id) => ({ id, session: id === 's' ? s : null }),
     sessionHandover: { hold: (session) => held.push(session) },
@@ -465,6 +465,51 @@ test('main.js keeps more output from the moment a page says it will take a snaps
   ask({}, 'gone');
   assert.deepEqual(held, [s]);
   assert.match(read('preload.js'), /holdOutput: \(sessionId\) => ipcRenderer\.invoke\('hold-output', sessionId\)/);
+});
+
+test('a page that goes hands over what main has not kept, and the next one gets it with what came after', () => {
+  const h = createSessionHandover();
+  const s = { ...plainTerminal(), rendererAttached: true };
+  print(h, s, 'one ', 'two ');
+  assert.equal(h.hasLess(s), false, 'main has it all');
+  s.outputDropped = true;
+  assert.equal(h.hasLess(s), true);
+  assert.equal(h.leave(s, { text: 'x', mark: 3 }), false, 'a number it never sent');
+  assert.equal(h.leave(s, { text: 'ZERO one two ', mark: 2 }), true);
+  assert.equal(s.rendererAttached, false);
+  print(h, s, 'three');
+  assert.equal(texts(h.attach(s)).join(''), 'ZERO one two three');
+  assert.equal(h.leave({ ...s, move: {} }, { text: '', mark: 1 }), false, 'one on its way to a window has its snapshot');
+  assert.equal(h.hasLess({ ...s, exited: true }), false);
+});
+
+test('a session whose window is gone is shown by nobody', () => {
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  h.windowGone(1, [s, undefined]);
+  assert.equal(s.rendererAttached, false);
+});
+
+test('main.js asks a page that goes for its own sessions, for none at a quit, and takes no text from another window', () => {
+  const on = {};
+  let quits = false;
+  const left = [];
+  const sessions = new Map([['a', {}], ['b', {}]]);
+  load(cut('main.js', "ipcMain.on('text-wanted'", '// Move without dragging:'), { file: 'main.js', globals: {
+    ipcMain: { on: (channel, fn) => { on[channel] = fn; } },
+    sessionRestore: { isFrozen: () => quits }, activeSessions: sessions,
+    registry: { windowIdOf: (event) => event.window, sessionsOwnedBy: (id) => (id === 1 ? ['a', 'gone'] : ['b']), isOwner: (id, window) => (id === 'a') === (window === 1) },
+    resolveLiveSession: (id) => ({ id, session: sessions.get(id) || null }),
+    sessionHandover: { hasLess: () => true, leave: (session, snapshot) => { left.push([session, snapshot]); return true; } },
+  } });
+  const ask = (channel, window, ...args) => { const event = { window }; on[channel](event, ...args); return event.returnValue; };
+  assert.deepEqual([...ask('text-wanted', 1)], ['a']);
+  assert.equal(ask('leave-text', 2, 'a', { text: 'not theirs', mark: 1 }), false);
+  assert.equal(ask('leave-text', 1, 'gone', { text: '', mark: 1 }), false);
+  assert.equal(ask('leave-text', 1, 'a', { text: 'mine', mark: 1 }), true);
+  assert.deepEqual(left.map(([, { text }]) => text), ['mine']);
+  quits = true;
+  assert.deepEqual([...ask('text-wanted', 1)], []);
 });
 
 // --- Both halves: a terminal that prints without a pause while it is moved about ---

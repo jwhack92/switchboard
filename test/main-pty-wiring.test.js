@@ -828,7 +828,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
   // the hold and the replay buffer only, and nothing about when a size
   // reaches the pty: the hand-made records above hold that.
 
-  await t.test('what the hold is for: what a plain terminal prints in the 200 ms after a resize reaches its window and is kept out of the replay buffer; after that it is kept again', async () => {
+  await t.test('what the hold is for: what a plain terminal prints in the 200 ms after a resize reaches its window; the prompt drawn again is kept out of the replay buffer, and everything else is kept', async () => {
     const env = spawnFakes();
     const h = boot({ blocks: ['resolve', 'open', 'resize'], globals: env.globals });
     const a = h.window();
@@ -839,17 +839,22 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     proc.emitData('$ ');
     assert.deepEqual([...session.outputBuffer], ['$ '], 'before any resize, output is kept for a replay');
     h.emit('terminal-resize', a, 't1', 100, 40);
-    proc.emitData('redraw at 0 ms');
+    proc.emitData('\r\x1b[K');
     h.timers.advance(199);
-    proc.emitData('redraw at 199 ms');
-    assert.deepEqual([...session.outputBuffer], ['$ '], 'output inside the hold is not kept for a replay');
-    assert.equal(session.outputBufferSize, '$ '.length, 'and is not counted');
-    assert.deepEqual(shown(), ['$ ', 'redraw at 0 ms', 'redraw at 199 ms'], 'but the window still gets it');
+    proc.emitData('$ ');
+    assert.deepEqual(shown(), ['$ ', '\r\x1b[K', '$ '], 'the window gets it');
     h.timers.advance(1);
     proc.emitData('kept');
-    assert.deepEqual([...session.outputBuffer], ['$ ', 'kept'], 'from 200 ms on, output is kept again');
+    assert.deepEqual([...session.outputBuffer], ['$ ', 'kept'], 'the prompt is there once');
     assert.equal(session.outputBufferSize, '$ '.length + 'kept'.length);
-    assert.deepEqual(shown(), ['$ ', 'redraw at 0 ms', 'redraw at 199 ms', 'kept']);
+    assert.deepEqual(shown(), ['$ ', '\r\x1b[K', '$ ', 'kept']);
+
+    // A build goes on while the window is sized: none of its lines may be missing after a reload.
+    h.emit('terminal-resize', a, 't1', 90, 40);
+    proc.emitData('step 1\r\n');
+    h.timers.advance(200);
+    proc.emitData('step 2\r\n');
+    assert.equal(session.outputBuffer.join(''), '$ keptstep 1\r\nstep 2\r\n');
 
     // A Claude session has no hold: what it prints right after a resize is kept.
     const claude = await start(h, env, a, 's1');
@@ -874,7 +879,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
       h.timers.advance(wait);
       h.emit('terminal-resize', a, 't1', cols, 40);
       assert.equal(session._suppressBuffer, true, 'held again at ' + cols + ' columns');
-      proc.emitData('redraw ' + cols);
+      proc.emitData('\r$ ');
       h.timers.advance(199);
       assert.equal(session._suppressBuffer, true, 'still held 199 ms after the resize to ' + cols);
       h.timers.advance(1);
@@ -989,7 +994,7 @@ test("main pty wiring (pin, changed by the crash guard): a resize before the fir
   // of the assertions the crash guard changes: the design keeps the hold
   // "exactly as today" (set at the call, cleared 200 ms later), so it asserts
   // nothing about when the size reaches the pty.
-  await t.test('holds before and after the crash guard: a plain terminal resized before its first output keeps what it prints in the 200 ms after the call out of the replay buffer, and keeps what comes later', async () => {
+  await t.test('holds before and after the crash guard: a plain terminal resized before its first output keeps what it prints in the 200 ms after the call, and what comes later', async () => {
     const env = spawnFakes();
     const h = boot({ blocks: ['resolve', 'open', 'resize'], globals: env.globals });
     const a = h.window();
@@ -998,14 +1003,13 @@ test("main pty wiring (pin, changed by the crash guard): a resize before the fir
     h.emit('terminal-resize', a, 't1', 100, 40);
     h.timers.advance(100);
     proc.emitData('first words');
-    assert.deepEqual([...session.outputBuffer], [], 'the first output came inside the hold: not kept for a replay');
+    assert.deepEqual([...session.outputBuffer], ['first words'], 'the first output is no redraw: kept for a replay');
     assert.deepEqual(got(a, 'terminal-data').map((m) => m[2]), ['first words'], 'the window gets it');
     h.timers.advance(99);
     proc.emitData('at 199 ms');
-    assert.deepEqual([...session.outputBuffer], []);
     h.timers.advance(1);
     proc.emitData('later');
-    assert.deepEqual([...session.outputBuffer], ['later'], '200 ms after the call the hold is over, with or without output in between');
+    assert.deepEqual([...session.outputBuffer], ['first words', 'at 199 ms', 'later'], '200 ms after the call the hold is over, with or without output in between');
   });
 
   // Added in the recheck round (second reader's R4a): the subtest above has its
@@ -1327,11 +1331,11 @@ function spawnFakes() {
     path: require('path'),
     os: { homedir: () => 'C:\\home' },
     PROJECTS_DIR: 'C:\\nowhere\\projects',
-    MAX_BUFFER_SIZE: 256 * 1024,
+    MAX_BUFFER_SIZE: 256 * 1024, MOVING_MAX: 4 * 1024 * 1024,
     cleanPtyEnv: {},
     TERMINAL_IDENTITY_ENV: require('../pty-env').TERMINAL_IDENTITY_ENV,
     ...require('../launch-plan'),
-    ...require('../osc-text'), ...require('../screen-switch'), ...require('../output-tail'),
+    ...require('../osc-text'), ...require('../screen-switch'), ...require('../resize-redraw'),
     LAUNCH_HOST: { platform: 'linux', fs: null, gitBash: null },
     getMeta: () => null,
     getCachedSession: () => ({}),
