@@ -79,6 +79,33 @@ test('an old copy (OSC 52) is not replayed, one printed during the move is', () 
   assert.equal(replay([OLD + 'a', NEW], ['b' + NEW], { text: 'TEXT', mark: 1 })[0], 'TEXT' + NEW + 'b' + NEW);
 });
 
+test('a question the terminal has answered is not asked again by a replay, one printed during the move is', () => {
+  const asked = ['\x1b[c', '\x1b[>0c', '\x1b[6n', '\x1b[?6n', '\x1b[?2026$p', '\x1b[>0q', '\x1bP$qm\x1b\\', '\x1b]11;?\x07', '\x1b]10;?;?\x1b\\', '\x1b]4;1;?\x07'];
+  for (const question of asked) {
+    const h = createSessionHandover();
+    const s = plainTerminal();
+    print(h, s, 'a' + question.slice(0, 2), question.slice(2) + 'b');
+    assert.equal(texts(h.attach(s)).join(''), 'ab', JSON.stringify(question));
+    h.begin(s, { sessionId: 's', windowId: 1, snapshot: null });
+    print(h, s, question);
+    assert.equal(texts(h.attach(s)).join(''), 'ab' + question);
+  }
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  const other = '\x1b[31mred\x1b[0m\x1b[2 q\x1b[>4;1m\x1b[?25l\x1b]0;What is 11;?\x07';
+  print(h, s, other);
+  assert.equal(texts(h.attach(s)).join(''), other, 'the rest stays');
+});
+
+test('what was printed before a full-screen program is replayed onto the normal screen', async () => {
+  const h = createSessionHandover();
+  const s = { ...plainTerminal(), isPlainTerminal: false, altScreen: true };
+  print(h, s, 'early\r\n', '\x1b[?1049h\x1b[Hfull screen');
+  const terminal = new Terminal({ cols: 40, rows: 5, allowProposedApi: true });
+  await new Promise((done) => terminal.write(texts(h.attach(s)).join('') + '\x1b[?1049l', done));
+  assert.equal(terminal.buffer.active.getLine(0).translateToString(true), 'early');
+});
+
 test('a move of a move keeps the copies of both, also when more is printed than the buffer keeps', () => {
   const NEW = '\x1b]52;c;bmV3\x07';
   const h = createSessionHandover();
