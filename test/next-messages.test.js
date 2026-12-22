@@ -637,3 +637,11 @@ test('the disk is full: Pause pauses all the same', async () => {
   await h.pass(60000);
   assert.deepEqual([h.jobs, await h.why()], [[], 'Press Go on to start it.']);
 });
+
+test('an answer about no message breaks nothing, while a list waits', async () => {
+  const h = rig();
+  h.busy(true);
+  await h.add('one');
+  assert.doesNotThrow(() => h.listeners['next-message-done']({ win: 1 }, undefined, undefined));
+  assert.equal((await h.view()).items.length, 1);
+});

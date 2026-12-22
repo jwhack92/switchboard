@@ -184,7 +184,8 @@ function exportFileName(title) {
 
 /** sourceOf(sessionId, agentKey) gives the transcript, or null. */
 function registerHistoryExport({ ipcMain, dialog, registry, log, sourceOf }) {
-  ipcMain.handle('export-history', async (event, sessionId, { agentKey = null, title = '', tools = true, only = null, parts = [] } = {}) => {
+  ipcMain.handle('export-history', async (event, sessionId, options) => {
+    const { agentKey = null, title = '', tools = true, only = null, parts = [] } = options || {};
     try {
       const source = typeof sessionId === 'string' && await sourceOf(sessionId, agentKey);
       const sources = [];
