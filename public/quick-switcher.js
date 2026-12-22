@@ -50,8 +50,9 @@ function quickSwitchStatus(sessionId) {
   if (!isSessionRunning(sessionId)) return '';
   // waitingSessions covers every window and lasts until the question is answered.
   if (attentionSessions.has(sessionId) || waitingSessions.has(sessionId)) return 'attention';
-  if (responseReadySessions.has(sessionId)) return 'ready';
+  // Before 'ready': a session can be marked unread by hand while it works.
   if (sessionBusyState.get(sessionId) === true) return 'working';
+  if (responseReadySessions.has(sessionId)) return 'ready';
   return '';
 }
 

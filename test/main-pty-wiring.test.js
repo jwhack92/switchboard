@@ -1314,6 +1314,7 @@ function spawnFakes() {
     cleanPtyEnv: {},
     TERMINAL_IDENTITY_ENV: require('../pty-env').TERMINAL_IDENTITY_ENV,
     ...require('../launch-plan'),
+    ...require('../osc-text'),
     LAUNCH_HOST: { platform: 'linux', fs: null, gitBash: null },
     getMeta: () => null,
     getCachedSession: () => ({}),
@@ -2197,6 +2198,22 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.equal(watched[0].wraps, a);
     assert.equal(watched[1].wraps, a);
   });
+});
+
+test('main-pty-wiring: a title split over two chunks is read whole, and the window and the replay buffer still get the chunks as they came', async () => {
+  const env = spawnFakes();
+  const titles = [];
+  env.globals.claudeHarness.parseTitleState = (title) => { titles.push(title); return title.startsWith('busy') ? 'busy' : null; };
+  env.globals.titleLogDue = () => ({ due: false });
+  const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+  const a = h.window();
+  const { session, proc } = await start(h, env, a, 's1');
+  const chunks = ['text\x1b]0;bu', 'sy now\x1b', '\\more', 'end'];
+  for (const chunk of chunks) proc.emitData(chunk);
+  assert.deepEqual(titles, ['busy now']);
+  assert.deepEqual(got(a, 'cli-busy-state'), [['cli-busy-state', 's1', true]]);
+  assert.deepEqual(got(a, 'terminal-data').map((m) => m[2]), chunks);
+  assert.deepEqual([...session.outputBuffer], chunks);
 });
 
 // --- Pin 10: open-terminal with adopt (a session moved to this window) ---

@@ -20,6 +20,7 @@ const { cut, load } = require('../test-support/source-cut');
 const harnesses = require('../harnesses');
 const { createSessionWaiting } = require('../session-waiting');
 const { createCliStatus } = require('../cli-status');
+const oscText = require('../osc-text');
 
 // The markers are the first words of the comment that opens the block and of
 // the comment after it, the two the design names. The rest of either line may
@@ -102,6 +103,7 @@ const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_S
     // Every name main.js can take off require('./harnesses'), and the harness
     // object it keeps.
     ...harnesses,
+    ...oscText,
     claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
     log: SILENT_LOG,
     Date: FakeDate,
@@ -178,6 +180,7 @@ function bootWithRules(rules) {
     file: 'main.js',
     globals: {
       ...harnesses,
+      ...oscText,
       ...rules,
       claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
       log: { debug: record, info: record, warn() {}, error() {} },
@@ -796,6 +799,52 @@ test('main osc notifications: what a message means is worked out from the title 
   const old = boot();
   feed(old, osc9('Claude needs your permission'), osc9('Claude is waiting for your input'), osc9('Build finished'));
   assert.deepEqual([old.kinds, old.flashed], [['attention', 'idle', null], ['window of sess-1']]);
+});
+
+test('main-osc-busy: a sequence that is split over two chunks counts as if it had come whole, and once', async (t) => {
+  const permission = 'Claude Code \u00b7 Fix the build: Claude needs your permission';
+  const signals = [];
+  for (const end of [BEL, ST]) {
+    signals.push(['a busy title', [], working(end)], ['an idle title', [working()], finished(end)],
+      ['a notification', [working()], osc9(permission, end)], ['a progress report', [], progress(3, ';', end)]);
+  }
+
+  await t.test('split at every character, between other output', () => {
+    for (const [what, before, signal] of signals) {
+      const whole = feed(boot(), ...before, `text${signal}more`);
+      assert.ok(whole.events.length > before.length, `${what} sends something`);
+      const text = `text${signal}more`;
+      for (let i = 1; i < text.length; i++) {
+        const split = feed(boot(), ...before, text.slice(0, i), text.slice(i), 'and more');
+        assert.deepEqual([split.events, split.kinds, split.flashed, split.session._cliBusy],
+          [whole.events, whole.kinds, whole.flashed, whole.session._cliBusy], `${what}, split at ${i}`);
+      }
+      const single = feed(boot(), ...before, ...text);
+      assert.deepEqual(single.events, whole.events, `${what}, one character at a time`);
+    }
+  });
+
+  await t.test('an unfinished sequence that goes on for too long is let go, and the next title is read', () => {
+    const h = boot();
+    feed(h, working(), osc(52, `c;${'A'.repeat(70000)}`, ''), 'A'.repeat(70000), 'AAAA' + BEL, finished());
+    assert.deepEqual(busyEvents(h), [true, false]);
+  });
+});
+
+test('main-osc-busy: a numbered OSC 9 command, such as the folder report of a Windows prompt, is no notification', () => {
+  for (const payload of ['9;C:\\work\\permission-service', '9;"C:\\needs your attention"', '9;C:\\work\\app', '1;500', '3;tab title', '12', '5']) {
+    for (const end of [BEL, ST]) {
+      const h = boot({ session: { isPlainTerminal: true } });
+      feed(h, osc9(payload, end));
+      assert.deepEqual([h.events, h.flashed], [[], []], payload);
+      assert.ok(!h.session._waiting, payload);
+    }
+  }
+  // A text that only holds or starts with a number is still one.
+  for (const payload of ['Claude needs your permission', 'Claude Code \u00b7 9;9 fix: Go on?', '12 tests failed', '13;x', '9 to go; wait']) {
+    assert.deepEqual(notices(feed(boot(), osc9(payload))), [payload]);
+  }
+  assert.deepEqual(busyEvents(feed(boot(), progress(1, ';40'))), [true]);
 });
 
 test('main-osc-busy (main.js source cut, run in a vm)', async (t) => {
