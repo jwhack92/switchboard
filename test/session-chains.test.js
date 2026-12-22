@@ -44,11 +44,19 @@ test('the list has the newest part; a folder that nothing is taken from is the s
   const [a, b, c, x] = [part('a', 1), part('b', 2, 'a'), part('c', 3, 'b'), part('x', 1)];
   const projects = [folder('/p', c, a), folder('/wt', b), folder('/x', x)];
   const folded = foldParts(projects, chainsOf([a, b, c, x]), never);
-  assert.deepEqual(folded.projects.map((p) => ids(p.sessions)), [['c'], [], ['x']]);
+  assert.deepEqual(folded.projects.map((p) => ids(p.sessions)), [['c'], ['b'], ['x']]);
   assert.equal(folded.projects[2], projects[2]);
-  assert.deepEqual([...folded.rowOf], [['a', 'c'], ['b', 'c']]);
-  assert.deepEqual(ids(folded.behind.get('c')), ['a', 'b']);
+  assert.deepEqual([...folded.rowOf], [['a', 'c']]);
+  assert.deepEqual(ids(folded.behind.get('c')), ['a']);
   assert.deepEqual(ids(projects[0].sessions), ['c', 'a'], 'the list it was given stays as it is');
+});
+
+test('a folder whose sessions all went on in another folder keeps the row of the last one: it does not say "no sessions"', () => {
+  const [a, b, c, d] = [part('a', 1), part('b', 2, 'a'), part('c', 3, 'b'), part('d', 4, 'c')];
+  const folded = foldParts([folder('/wt', c, a), folder('/p', b, d)], chainsOf([a, b, c, d]), never);
+  assert.deepEqual(folded.projects.map((p) => ids(p.sessions)), [['c'], ['d']]);
+  assert.deepEqual(ids(folded.behind.get('d')), ['a', 'b']);
+  assert.equal(folded.rowOf.has('c'), false, 'what a search finds in it is found in its own row');
 });
 
 test('a part that has to stay keeps its row; with the newest archived and out of the list, the one before stands for the work', () => {

@@ -8,7 +8,8 @@
 //
 // An earlier part keeps a row of its own while something about it is not
 // settled: it runs, asks, failed, was not read, is set aside, is on screen, was
-// used again after the newest part, or has a pin that the newest has not.
+// used again after the newest part, has a pin that the newest has not, or is the
+// last one of a folder that would have no row.
 //
 // The plain functions are for main and for tests too. The page part is at the end.
 // Depends on: sessionMap, openSessions, activeSessionId, loadProjects (app.js),
@@ -69,6 +70,15 @@
         if (!behind.has(row.sessionId)) behind.set(row.sessionId, []);
         behind.get(row.sessionId).push(part);
       }
+    }
+    // A folder that all work went on from would say that it has no sessions.
+    for (const { sessions } of projects) {
+      if (!sessions.length || !sessions.every(({ sessionId }) => rowOf.has(sessionId))) continue;
+      const last = sessions.reduce((a, b) => (timeOf(b.modified) > timeOf(a.modified) ? b : a)).sessionId;
+      const row = rowOf.get(last);
+      const others = behind.get(row).filter((part) => part.sessionId !== last);
+      if (others.length) behind.set(row, others); else behind.delete(row);
+      rowOf.delete(last);
     }
     return {
       rowOf, behind,
