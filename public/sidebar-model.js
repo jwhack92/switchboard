@@ -19,6 +19,16 @@
     return Math.floor(ms / (7 * DAY)) + 'w';
   }
 
+  const times = new WeakMap();    // session -> { text, ms }
+
+  /** When a session was last used, NaN for never. Read once for each new time: every draw of the list asks for it of every session, many times over while it sorts. */
+  function modifiedMs(session) {
+    const text = session.modified;
+    let time = times.get(session);
+    if (!time || time.text !== text) times.set(session, time = { text, ms: new Date(text).getTime() });
+    return time.ms;
+  }
+
   /**
    * The sessions as list items, in their order. Folding puts those of one plan
    * (slug) under one item at the place of the first of them. Only old sessions
@@ -83,7 +93,7 @@
    * Folders with no session come last: they stand nowhere else, and are not counted.
    */
   function olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs }) {
-    const usedMs = (session) => new Date(session.modified).getTime() || 0;
+    const usedMs = (session) => modifiedMs(session) || 0;
     const oldest = nowMs - sessionMaxAgeDays * DAY;
     const listed = folders.map((folder) => {
       const { sessions } = folder;
@@ -167,7 +177,7 @@
   };
 
   const api = {
-    RECENT_CLOSED_MS, ageText, groupBySlug, isAboveFold, arrangeGroups, dropBefore, classifyGroups, olderFold, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
+    RECENT_CLOSED_MS, ageText, modifiedMs, groupBySlug, isAboveFold, arrangeGroups, dropBefore, classifyGroups, olderFold, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
     stateSymbol: (state) => STATE_SYMBOLS[state] || '',
     pillSymbol: (kind) => PILL_SYMBOLS[kind] || '',
   };

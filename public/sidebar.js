@@ -307,20 +307,14 @@ function renderProjects(projects, resort) {
     }
     if (filtered.length === 0 && !project._projectMatchedOnly && (project.sessions.length > 0 || anyFilterActive)) return null;
 
-    // Sort
-    filtered = [...filtered].sort((a, b) => {
-      const aRunning = isSessionRunning(a.sessionId);
-      const bRunning = isSessionRunning(b.sessionId);
-      const aPri = (a.starred && aRunning ? 3 : aRunning ? 2 : a.starred ? 1 : 0);
-      const bPri = (b.starred && bRunning ? 3 : bRunning ? 2 : b.starred ? 1 : 0);
-      if (aPri !== bPri) return bPri - aPri;
-      return new Date(b.modified) - new Date(a.modified);
-    });
-
-    // One item per session, in the order just made.
-    const allItems = filtered.map((session) => ({
-      session, id: 'si-' + session.sessionId, sortTime: new Date(session.modified).getTime(),
-    }));
+    // One item per session, what it is sorted by looked up once: a project can have hundreds.
+    const allItems = filtered.map((session) => {
+      const running = isSessionRunning(session.sessionId);
+      return {
+        session, id: 'si-' + session.sessionId, sortTime: SidebarModel.modifiedMs(session),
+        priority: session.starred && running ? 3 : running ? 2 : session.starred ? 1 : 0,
+      };
+    }).sort((a, b) => b.priority - a.priority || b.sortTime - a.sortTime);
 
     // Between two re-sorts the rows stay where they are; a new one goes on top.
     const prevEntry = sortedOrder.find(e => e.projectPath === project.projectPath);
