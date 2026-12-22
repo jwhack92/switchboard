@@ -96,3 +96,21 @@ test('a todo that could not be written stays in the field, and can be sent again
   assert.equal(page.field(page.draw()), null);
   assert.deepEqual(sent, ['buy rope', 'buy rope']);
 });
+
+// --- An edit in place ---
+
+test('an edit in place stays while another program has the focus, and ends when the field is left', () => {
+  const document = { createElement: (tag) => Object.assign(new El(tag), { select() {} }), activeElement: null };
+  const page = load(cut(VIEW, 'function editItemInline(', 'async function toggleFileLine('), { file: VIEW, globals: { document } });
+  const row = new El();
+  const text = row.appendChild(new El('span'));
+  page.editItemInline({ id: 'p1' }, 'todos', { text: 'one' }, text);
+  const input = row.querySelector('.ws-todo-edit');
+  document.activeElement = input;
+  input.onblur();
+  assert.equal(input.isConnected || row.contains(input), true);
+  document.activeElement = null;
+  input.onblur();
+  assert.equal(row.contains(text), true);
+  assert.equal(row.contains(input), false);
+});

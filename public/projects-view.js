@@ -1624,7 +1624,9 @@ function editItemInline(project, kind, item, textEl, afterSave) {
     input.replaceWith(textEl);
     afterSave?.();
   };
-  input.onblur = () => { if (!input.disabled) restore(); };
+  // Another program in front takes the focus off the field too, but the field
+  // stays the active element: that is not leaving it.
+  input.onblur = () => { if (!input.disabled && document.activeElement !== input) restore(); };
   textEl.replaceWith(input);
   input.focus();
   input.select();
