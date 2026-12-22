@@ -410,10 +410,10 @@ function bootMain(t, { hidden, platform = process.platform } = {}) {
     process: { platform },
     PROJECTS_DIR: projectsDir,
     encodeProjectPath,
+    folderHasProject: require('../folder-projects').folderHasProject,
     getSetting: (key) => copy(settings[key]),
     setSetting: (key, value) => { calls.saved++; settings[key] = copy(value); },
     deleteSetting: (key) => { delete settings[key]; },
-    deleteCachedFolder() {}, deleteSearchFolder() {},
     refreshFolder: (folder) => calls.refreshed.push(folder),
     notifyRendererProjectsChanged: () => { calls.notified++; },
   };
@@ -465,6 +465,23 @@ test('add-project on a folder that is already listed, with no sessions: created 
   assert.equal(again.projectPath, dir);
   assert.equal(main.seeds(again.folder).length, 1, 'no second seed');
   assert.equal(main.calls.notified, 2, 'the sidebar is still told to reload');
+});
+
+test('add-project on a folder whose name encodes the same as another project: it gets its own entry, and hiding it leaves the other alone', (t) => {
+  const main = bootMain(t);
+  const [first, second] = [main.dir('my app'), main.dir('my-app')];
+  const made = main.add(first);
+  // The other project has a conversation, not only a seed.
+  const transcript = path.join(main.projectsDir, made.folder, 'aaaa.jsonl');
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', cwd: first, message: { content: 'hello' } }) + '\n');
+  const reply = main.add(second);
+  assert.deepEqual(reply, { ok: true, folder: made.folder, projectPath: second, created: true });
+  assert.deepEqual(main.seeds(made.folder).map(s => s.cwd).sort(), [first, first, second].sort());
+  assert.equal(main.add(second).created, false, 'the second time it is there');
+  assert.equal(main.add(first).created, false);
+  // remove-project asks for no function that drops the cached folder: this context has none.
+  assert.deepEqual(main.remove(second), { ok: true });
+  assert.deepEqual(main.hidden(), [second]);
 });
 
 test('add-project: a typed trailing separator is the same project, not a second folder', (t) => {

@@ -1,14 +1,15 @@
 const path = require('path');
 const fs = require('fs');
+const { writesHere } = require('./worktree-folder');
 const { headLines } = require('./session-head');
 
 /**
+ * Loads after the reloader line of main.js: a change here needs an app restart.
  * Every change of a live session's id (fork, plan-accept, /clear) goes through one rekey().
  * The clear pass follows a /clear only by a note that carries the terminal's own tag.
  * resolveInputSession follows the newest earlier id for 5 s, for typed input and resize only.
  * keyOf answers the key under which the live list holds a record.
  * Call init(ctx) once with shared context.
- * Loads after the reloader line of main.js: a change here needs an app restart.
  */
 let PROJECTS_DIR, activeSessions, sendToOwner, rekeyOwner, log, rekeyMcpServer;
 let copySessionAssignment, rekeyPlanLinks, rekeyScheduleSession, copyStar, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
@@ -371,6 +372,16 @@ function detectSessionTransitions(folder) {
   } catch { return; }
 
   const noteOf = clearNoteMemo();
+  const clearedIn = (file) => {
+    const id = path.basename(file, '.jsonl');
+    return validClearNote(noteOf(id), id) ? noteOf(id).host_token : null;
+  };
+  for (const [sessionId, session] of activeSessions) {
+    if (!writesHere(session, sessionId, folder, currentFiles, clearedIn)) continue;
+    log.info(`[worktree] session=${sessionId} writes to ${folder}, not ${session.projectFolder}`);
+    session.projectFolder = folder;
+    session.worktreeLaunch = false;
+  }
   clearPass(folder, currentFiles, noteOf);
 
   for (const [sessionId, session] of [...activeSessions]) {

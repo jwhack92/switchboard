@@ -745,6 +745,8 @@ function buildMenu() {
 // --- Session cache helpers ---
 
 const { deriveProjectPath } = require('./derive-project-path');
+const { folderHasProject } = require('./folder-projects');
+const { worktreeTranscripts } = require('./worktree-folder');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
@@ -895,7 +897,7 @@ ipcMain.handle('add-project', (_event, typedPath) => {
     // fabricated title for good. Carrying only `cwd` keeps deriveProjectPath
     // working while readSessionFile correctly yields no session.
     let seeded = false;
-    if (!fs.readdirSync(folderPath).some(f => f.endsWith('.jsonl'))) {
+    if (!folderHasProject(folderPath, isThisProject)) {
       seeded = true;
       const seedFile = path.join(folderPath, require('crypto').randomUUID() + '.jsonl');
       const line = JSON.stringify({
@@ -932,10 +934,8 @@ ipcMain.handle('remove-project', (_event, projectPath) => {
     global.hiddenProjects = hidden;
     setSetting('global', global);
 
-    // Clean up DB cache and search index for this folder
-    const folder = encodeProjectPath(projectPath);
-    deleteCachedFolder(folder);
-    deleteSearchFolder(folder);
+    // The cached rows stay. The list leaves hidden projects out, and the folder
+    // can hold another project whose name encodes the same.
     deleteSetting('project:' + projectPath);
 
     notifyRendererProjectsChanged();
@@ -2589,6 +2589,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         );
       } catch {}
     }
+    if (isNew && sessionOptions?.worktree) for (const f of worktreeTranscripts(PROJECTS_DIR, projectFolder)) knownJsonlFiles.add(f);
 
     // Read slug from the session's jsonl file (for plan-accept detection)
     if (!startFresh) {
@@ -2713,7 +2714,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
-    isPlainTerminal, forkFrom: sessionOptions?.forkFrom || null,
+    // A fork in a worktree is told its id at launch (buildLaunchArgs): it waits for no other.
+    isPlainTerminal, forkFrom: (!(isNew && sessionOptions?.worktree) && sessionOptions?.forkFrom) || null,
+    worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
   };
@@ -3726,8 +3729,10 @@ if (!gotSingleInstanceLock) {
     if (lock.ok) startScheduleTicker();
     else log.warn('[schedule] ticker not started - another instance holds the driver lock');
 
-    // Re-index search if FTS table was recreated (e.g. tokenizer config change)
-    if (searchFtsRecreated) populateCacheViaWorker();
+    // Re-index search if FTS table was recreated (e.g. tokenizer config change).
+    // The same for a cache that an update emptied, before the watcher has filled
+    // in one folder: from then on every transcript is read on the main thread.
+    if (searchFtsRecreated || !isCachePopulated()) populateCacheViaWorker();
 
     // Check for updates after launch
     if (autoUpdater) {

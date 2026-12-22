@@ -6,6 +6,9 @@ const { deriveProjectPath } = require('./derive-project-path');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
 const { readSessionFile } = getHarness(DEFAULT_HARNESS);
 const { encodeProjectPath } = require('./encode-project-path');
+const { readFolder, projectPathPicker, emptyProjectPath } = require('./folder-projects');
+const { titleToStore } = require('./session-title');
+const { hiddenTest } = require('./public/worktree-groups');
 
 /**
  * Session cache module.
@@ -46,31 +49,42 @@ function init(ctx) {
 }
 
 // readSessionFile comes from the Claude harness, which owns the transcript
-// format. workers/scan-projects.js takes it from the same place.
+// format. folder-projects.js, which the scan worker uses, takes it from the same place.
 
 /** Read one folder from filesystem by scanning .jsonl files directly */
 function readFolderFromFilesystem(folder) {
-  const folderPath = path.join(PROJECTS_DIR, folder);
-  const projectPath = deriveProjectPath(folderPath, folder);
-  if (!projectPath) return { projectPath: null, sessions: [] };
-  const sessions = [];
+  return readFolder(PROJECTS_DIR, folder) || { projectPath: null, sessions: [] };
+}
 
+/**
+ * The folder's name as it is on disk. add-project makes it out of a typed path,
+ * and where the disk ignores case (Windows, most Macs) C--app and c--app are one
+ * folder that must not be cached twice.
+ */
+function nameOnDisk(folder) {
   try {
-    const jsonlFiles = fs.readdirSync(folderPath).filter(f => f.endsWith('.jsonl'));
-    for (const file of jsonlFiles) {
-      const s = readSessionFile(path.join(folderPath, file), folder, projectPath);
-      if (s) sessions.push(s);
-    }
-  } catch {}
+    const names = fs.readdirSync(PROJECTS_DIR);
+    if (names.includes(folder) || !fs.existsSync(path.join(PROJECTS_DIR, folder))) return folder;
+    return names.find((name) => name.toLowerCase() === folder.toLowerCase()) || folder;
+  } catch { return folder; }
+}
 
-  return { projectPath, sessions };
+/** The folder is gone from disk. What the user gave its sessions (name, pin) stays, in case it comes back. */
+function forgetFolder(folder) {
+  deleteCachedFolder(folder);
+  deleteSearchFolder(folder);
 }
 
 /** Refresh a single folder incrementally: only re-read changed/new .jsonl files */
 function refreshFolder(folder) {
+  // The scan worker is reading every folder. Until it is done the cache holds
+  // no resume state, and all transcripts here would be read in full on the main
+  // thread. What changes now is newer than its result: reconcile finds it.
+  if (populatingCache) return;
+  folder = nameOnDisk(folder);
   const folderPath = path.join(PROJECTS_DIR, folder);
   if (!fs.existsSync(folderPath)) {
-    deleteCachedFolder(folder);
+    forgetFolder(folder);
     return;
   }
 
@@ -91,6 +105,8 @@ function refreshFolder(folder) {
   for (const row of cachedSessions) {
     cachedMap.set(row.sessionId, row.fileMtime);
   }
+  const pick = projectPathPicker(folder, projectPath, cachedSessions.map(row => row.projectPath));
+  const emptyPaths = new Set();
 
   // Scan current .jsonl files
   let jsonlFiles;
@@ -124,18 +140,25 @@ function refreshFolder(folder) {
     // state, so an append costs the size of the append rather than the size of
     // the whole file. Fetched per changed session on purpose: a folder holds
     // many sessions and only a couple change per flush.
-    const s = readSessionFile(filePath, folder, projectPath, getCachedSession(sessionId));
+    const prev = getCachedSession(sessionId);
+    const s = readSessionFile(filePath, folder, projectPath, prev);
     if (s) {
+      s.projectPath = pick(s.cwd);
       sessionsToUpsert.push(s);
       // Title precedence: user rename (session_meta.name) > JSONL custom-title > JSONL ai-title.
       // Only customTitle (Claude /title) promotes to session_meta.name — AI titles must NEVER
       // be written there or they'd overwrite the user's UI rename on the next index pass.
-      const name = getMeta(s.sessionId)?.name || s.customTitle || s.aiTitle || '';
+      const storedName = getMeta(s.sessionId)?.name;
+      const newName = titleToStore(s, prev, storedName);
+      const name = newName || storedName || s.aiTitle || '';
       searchEntriesToUpsert.push({
         id: s.sessionId, type: 'session', folder: s.folder,
         title: (name ? name + ' ' : '') + s.summary, body: s.textContent,
       });
-      if (s.customTitle) namesToSet.push({ id: s.sessionId, name: s.customTitle });
+      if (newName) namesToSet.push({ id: s.sessionId, name: newName });
+    } else {
+      const emptyPath = emptyProjectPath(filePath, folder, pick);
+      if (emptyPath) emptyPaths.add(emptyPath);
     }
     changed = true;
   }
@@ -167,7 +190,7 @@ function refreshFolder(folder) {
   }
 
   // Update folder mtime
-  setFolderMeta(folder, projectPath, indexMtimeMs);
+  setFolderMeta(folder, projectPath, indexMtimeMs, [...emptyPaths]);
 }
 
 /**
@@ -179,11 +202,16 @@ function refreshFolder(folder) {
  * the app was closed, or that predates the build which first indexed it, is
  * otherwise never picked up, because the cold-start full scan
  * (populateCacheViaWorker) only runs when the cache is completely empty.
+ *
+ * And forgets the folders that were deleted in the meantime. When the projects
+ * folder cannot be read (a drive that is not there), nothing is forgotten.
  */
 function reconcileCacheFromFilesystem() {
+  if (populatingCache) return; // see refreshFolder
   try {
     const metaMap = getAllFolderMeta();
-    const folders = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true })
+    const entries = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true });
+    const folders = entries
       .filter(d => d.isDirectory() && d.name !== '.git')
       .map(d => d.name);
 
@@ -193,6 +221,14 @@ function reconcileCacheFromFilesystem() {
       if (!meta || getFolderIndexMtimeMs(folderPath) > (meta.indexMtimeMs || 0)) {
         refreshFolder(folder);
       }
+    }
+
+    // A link counts as there, also while the drive it points to is not. And the
+    // disk is asked by name before anything is forgotten: where it ignores case,
+    // a folder can be cached under another spelling than its own.
+    const onDisk = new Set(entries.map(d => d.name));
+    for (const folder of metaMap.keys()) {
+      if (!onDisk.has(folder) && !fs.existsSync(path.join(PROJECTS_DIR, folder))) forgetFolder(folder);
     }
   } catch (err) {
     console.error('Error reconciling cache:', err);
@@ -204,7 +240,7 @@ function buildProjectsFromCache(showArchived) {
   const metaMap = getAllMeta();
   const cachedRows = getAllCached();
   const global = getSetting('global') || {};
-  const hiddenProjects = new Set(global.hiddenProjects || []);
+  const isHidden = hiddenTest(global.hiddenProjects);
 
   // Group by projectPath, not on-disk folder name. Multiple ~/.claude/projects/<folder>/
   // directories can resolve to the same projectPath (Claude Code's folder-name encoding
@@ -220,7 +256,7 @@ function buildProjectsFromCache(showArchived) {
   const archiveFiltered = new Set();
   for (const row of cachedRows) {
     if (!row.projectPath) continue;
-    if (hiddenProjects.has(row.projectPath)) continue;
+    if (isHidden(row.projectPath)) continue;
     const meta = metaMap.get(row.sessionId);
     const s = {
       sessionId: row.sessionId,
@@ -252,7 +288,12 @@ function buildProjectsFromCache(showArchived) {
   // disk for every directory on every render. Fall back to deriveProjectPath only
   // for folders the indexer hasn't seen yet, and backfill cache_meta so subsequent
   // renders are pure DB reads.
+  //
+  // A folder that has sessions is listed under their paths. Next to those it can
+  // hold projects without a session (emptyPaths); its own path is then only that
+  // of one transcript or another, and says nothing new.
   try {
+    const foldersWithSessions = new Set(cachedRows.map(row => row.folder));
     const folderMeta = getAllFolderMeta();
     const dirs = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true })
       .filter(d => d.isDirectory() && d.name !== '.git');
@@ -262,17 +303,18 @@ function buildProjectsFromCache(showArchived) {
         projectPath = deriveProjectPath(path.join(PROJECTS_DIR, d.name), d.name);
         if (projectPath) setFolderMeta(d.name, projectPath, 0);
       }
-      if (!projectPath) continue;
-      if (hiddenProjects.has(projectPath)) continue;
-      // Archiving the last session in a project must make the project go away.
-      // The directory outlives the archive (the .jsonl is still on disk), so
-      // without this the loop re-adds the very entry the archive filter above
-      // just removed, leaving an empty phantom project in the sidebar.
-      if (!projectMap.has(projectPath) && archiveFiltered.has(projectPath)) continue;
-      if (!projectMap.has(projectPath)) {
-        projectMap.set(projectPath, {
-          folder: encodeProjectPath(projectPath),
-          projectPath,
+      const paths = new Set(folderMeta.get(d.name)?.emptyPaths);
+      if (projectPath && !foldersWithSessions.has(d.name)) paths.add(projectPath);
+      for (const emptyPath of paths) {
+        if (isHidden(emptyPath)) continue;
+        // Archiving the last session in a project must make the project go away.
+        // The directory outlives the archive (the .jsonl is still on disk), so
+        // without this the loop re-adds the very entry the archive filter above
+        // just removed, leaving an empty phantom project in the sidebar.
+        if (projectMap.has(emptyPath) || archiveFiltered.has(emptyPath)) continue;
+        projectMap.set(emptyPath, {
+          folder: encodeProjectPath(emptyPath),
+          projectPath: emptyPath,
           sessions: [],
         });
       }
@@ -283,7 +325,7 @@ function buildProjectsFromCache(showArchived) {
   for (const [sessionId, session] of activeSessions) {
     if (session.exited || !session.isPlainTerminal) continue;
     if (!session.projectPath) continue;
-    if (hiddenProjects.has(session.projectPath)) continue;
+    if (isHidden(session.projectPath)) continue;
     if (!projectMap.has(session.projectPath)) {
       projectMap.set(session.projectPath, {
         folder: encodeProjectPath(session.projectPath),
@@ -362,7 +404,7 @@ function populateCacheViaWorker() {
 
     // Write results to DB on main thread (fast)
     let sessionCount = 0;
-    for (const { folder, projectPath, sessions, indexMtimeMs } of msg.results) {
+    for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths } of msg.results) {
       deleteCachedFolder(folder);
       deleteSearchFolder(folder);
       if (sessions.length > 0) {
@@ -371,7 +413,8 @@ function populateCacheViaWorker() {
         for (const s of sessions) {
           // Only JSONL custom-title (genuine user title) promotes to the DB name column.
           // AI titles must not — see refreshFolder for the rationale.
-          if (s.customTitle) setName(s.sessionId, s.customTitle);
+          const newName = titleToStore(s, null, getMeta(s.sessionId)?.name);
+          if (newName) setName(s.sessionId, newName);
         }
         upsertSearchEntries(sessions.map(s => {
           // Search title precedence matches the sidebar: user rename > custom-title > ai-title.
@@ -383,7 +426,7 @@ function populateCacheViaWorker() {
           };
         }));
       }
-      setFolderMeta(folder, projectPath, indexMtimeMs);
+      setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths);
     }
 
     populatingCache = false;

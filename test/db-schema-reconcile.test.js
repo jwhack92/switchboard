@@ -91,3 +91,52 @@ test('foreign higher-version database is reconciled, not crashed', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Rows from before cwd was kept may name another project of the same folder. A
+// session that is not written to again would keep its row for good.
+test('a cache without cwd is emptied once, and names, folders and settings stay', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-db-cwd-'));
+  try {
+    const seed = runInElectronNode(`
+      const Database = require('better-sqlite3');
+      const db = new Database(require('path').join(process.env.SWITCHBOARD_DATA_DIR, 'switchboard.db'));
+      db.exec(\`CREATE TABLE session_cache (
+        sessionId TEXT PRIMARY KEY, folder TEXT NOT NULL, projectPath TEXT, summary TEXT, firstPrompt TEXT,
+        created TEXT, modified TEXT, messageCount INTEGER DEFAULT 0, slug TEXT, aiTitle TEXT, fileMtime TEXT,
+        customTitle TEXT, textContent TEXT, headHash TEXT, indexedBytes INTEGER DEFAULT 0, firstTimestamp TEXT, lastTimestamp TEXT
+      )\`);
+      db.exec('CREATE TABLE cache_meta (folder TEXT PRIMARY KEY, projectPath TEXT, indexMtimeMs REAL)');
+      db.exec('CREATE TABLE session_meta (sessionId TEXT PRIMARY KEY, name TEXT, starred INTEGER DEFAULT 0, archived INTEGER DEFAULT 0)');
+      db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)');
+      db.prepare("INSERT INTO settings (key, value) VALUES ('db_version', '4')").run();
+      db.prepare("INSERT INTO session_cache (sessionId, folder, projectPath) VALUES ('s1', '-w-x-y', '/w/x y')").run();
+      db.prepare("INSERT INTO cache_meta (folder, projectPath, indexMtimeMs) VALUES ('-w-x-y', '/w/x y', 123)").run();
+      db.prepare("INSERT INTO session_meta (sessionId, name) VALUES ('s1', 'Mine')").run();
+    `, dir);
+    assert.equal(seed.status, 0, seed.stderr);
+
+    // The second start finds the column and leaves what was read since alone.
+    const start = (then) => {
+      const r = runInElectronNode(`
+        const db = require('./db.js');
+        ${then}
+        console.log(JSON.stringify({ rows: db.getAllCached().length, name: db.getMeta('s1').name, meta: [...db.getAllFolderMeta().values()], row: db.getCachedSession('s1') }));
+      `, dir);
+      assert.equal(r.status, 0, r.stderr);
+      return JSON.parse(r.stdout.trim().split('\n').pop());
+    };
+    const first = start('');
+    assert.equal(first.rows, 0);
+    assert.equal(first.name, 'Mine');
+    assert.deepEqual(first.meta, [{ folder: '-w-x-y', projectPath: '/w/x y', indexMtimeMs: 0, emptyPaths: [] }]);
+
+    start(`db.upsertCachedSessions([{ sessionId: 's1', folder: '-w-x-y', projectPath: '/w/x-y', cwd: '/w/x-y' }]);
+      db.setFolderMeta('-w-x-y', '/w/x y', 456, ['/w/x.y']);`);
+    const again = start('');
+    assert.equal(again.rows, 1);
+    assert.equal(again.row.cwd, '/w/x-y');
+    assert.deepEqual(again.meta, [{ folder: '-w-x-y', projectPath: '/w/x y', indexMtimeMs: 456, emptyPaths: ['/w/x.y'] }]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
