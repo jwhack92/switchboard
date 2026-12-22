@@ -59,9 +59,14 @@
     } catch { return []; }
   }
 
-  function save(next) {
-    order = next.slice(0, MOST);
+  function take(next) {
+    order = next;
     at = null;
+    return order;
+  }
+
+  function save(next) {
+    take(next.slice(0, MOST));
     localStorage.setItem(KEY, JSON.stringify(order));
   }
 
@@ -75,10 +80,11 @@
   const shownIds = () => [...list.querySelectorAll(ROW)].filter((row) => !row.closest('#older-fold')).map((row) => row.dataset.sessionId);
 
   /** The order is chosen: it begins with what is on screen. */
-  const begin = () => save(withShown(order, shownIds(), priorIds));
+  const begin = () => save(withShown(take(read()), shownIds(), priorIds));
 
   function put(id, overId, after) {
-    save(moved(withShown(order, shownIds(), priorIds), id, overId, after));
+    // Read again: what another window has just moved may not be told here yet, and would be undone.
+    save(moved(withShown(take(read()), shownIds(), priorIds), id, overId, after));
     draw();
   }
 
@@ -167,8 +173,7 @@
   // Another window has moved one.
   window.addEventListener('storage', ({ key }) => {
     if (key !== KEY) return;
-    order = read();
-    at = null;
+    take(read());
     if (isOn()) refreshSidebar({ reason: 'sessions' });
   });
 

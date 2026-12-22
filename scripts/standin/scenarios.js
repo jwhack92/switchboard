@@ -771,6 +771,9 @@
         ...[['state', 17, 1, 'above'], ['none', 17, 2, 'above'], ['state', 17, 2, 'below']].map(([group, from, to, equals]) => (
           { ...text('#said', equals), before: [{ action: 'inject', code: DRAGS + BY(group) + BY(group, 'hand') }, { action: 'hover', selector: `#si-${sid(from)}` },
             { action: 'drag', selector: `#si-${sid(from)} .session-drag-handle`, to: `#si-${sid(to)}`, y: 4 }, { action: 'wait', ms: 300 }, { action: 'inject', code: IS_ABOVE(from, to) }] })),
+        // What another window has moved and this one was not told yet stays.
+        after(BY('none') + BY('none', 'hand') + `const ids = JSON.parse(localStorage.getItem('sessionHandOrder')); const last = ids.pop(); localStorage.setItem('sessionHandOrder', JSON.stringify([last, ...ids]));`
+          + ALT('ArrowUp', 6) + say("String(document.querySelector('#list-all .session-item').dataset.sessionId === last && JSON.parse(localStorage.getItem('sessionHandOrder'))[0] === last)"), text('#said', 'true')),
         // The arrow keys go from the rows of one group to the head of the next.
         after(BY('state') + `document.getElementById('si-${sid(1)}').parentElement.lastElementChild.focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));` + say('document.activeElement.id'),
           text('#said', 'ph-list-unread')),
