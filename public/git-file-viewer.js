@@ -24,7 +24,7 @@ function gitFileParts() {
       return result;
     },
   });
-  const back = gitButton('gd-btn git-file-back', '', 'Back to changes (Escape)');
+  const back = gitButton('gd-btn git-file-back', '', 'Back to changes (Esc)');
   back.append(gitEl('span'), gitEl('kbd', '', 'Esc'));
   back.setAttribute('aria-label', 'Back to changes');
   back.onclick = closeGitFile;

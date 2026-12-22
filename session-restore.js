@@ -42,7 +42,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   let held = false;
   let phase = 'starting'; // -> 'waiting' for accept or dismiss -> 'saving'
   let planned = [];       // the windows of the last run, by window index
-  let pending = [];       // its sessions not reopened yet: [{ windowIndex, sessionId, projectPath, projectFolder }]
+  let pending = [];       // its sessions not reopened yet: [{ windowIndex, sessionId, projectPath, projectFolder, type }]
   const windowIds = new Map();      // window index -> the window of this launch that stands for it
   const activeByWindow = new Map(); // window id -> the session it shows
   let savedWhileWaiting = false;
@@ -211,7 +211,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     const index = planned.findIndex((_w, i) => windowIds.get(i) === windowId);
     if (index === -1) return null;
     const sessions = pending.filter((e) => e.windowIndex === index)
-      .map(({ sessionId, projectPath, projectFolder }) => ({ sessionId, projectPath, projectFolder }));
+      .map(({ windowIndex, ...entry }) => entry);
     if (!sessions.length) return null;
     const { activeSessionId } = planned[index];
     return { sessions, activeSessionId: sessions.some((e) => e.sessionId === activeSessionId) ? activeSessionId : null };

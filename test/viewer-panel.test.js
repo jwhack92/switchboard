@@ -49,7 +49,7 @@ function viewerPage({ files = {}, fileRefs = true } = {}) {
     };
   }
   const context = vm.createContext({
-    window,
+    window, KeyTitles: require('../test-support/key-titles').keyTitles(),
     document: { createElement: tag => new Element(tag), addEventListener() {} },
     navigator: { platform: 'Win32' },
     copyText: async (text) => { page.copied.push(text); return page.copyWorks; },

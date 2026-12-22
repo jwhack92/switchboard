@@ -30,7 +30,7 @@ function boot() {
   const ctx = load(cut('public/dialog-keys.js', '/** What can lie over the page.'), {
     file: 'public/dialog-keys.js',
     globals: {
-      ...page.globals, console, sessionMap: new Map([['s', session]]), openSessions: new Map(), activeSessionId: 's',
+      ...page.globals, console, KeyTitles: require('../test-support/key-titles').keyTitles(), sessionMap: new Map([['s', session]]), openSessions: new Map(), activeSessionId: 's',
       cleanDisplayName: (name) => name, projectForSession: () => null, ignoreHeldKey() {}, restoreFocusAfterAppDialog() {},
     },
   });

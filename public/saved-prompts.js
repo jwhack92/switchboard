@@ -625,6 +625,7 @@
       });
       const start = [name.value, scope.value, text.value];
       const saveBtn = button('new-session-start-btn', 'Save', () => editing.save());
+      KeyTitles.put(saveBtn, 'Save the prompt', 'dialog-save');
       let saving = false;
 
       const back = (id) => {
@@ -673,8 +674,7 @@
 
   window.api.onSavedPromptsChanged?.(() => shown?.refresh());
   const openButton = document.getElementById('saved-prompts-btn');
-  const nameButton = () => { openButton.title = `Put a saved prompt, a command, a skill or an agent into the session on screen, or edit the prompts${AppKeys.inBrackets('prompts')}`; };
-  if (openButton) { openButton.addEventListener('click', openForSession); AppKeys.onChange(nameButton); nameButton(); }
+  openButton?.addEventListener('click', openForSession);
 
   window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, firstMessageOf, needsUser, insertIntoField };
 })();

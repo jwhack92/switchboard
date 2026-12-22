@@ -52,6 +52,12 @@
     return items;
   }
 
+  /**
+   * What a filter of the View menu leaves. filter: true for those it names, 'not' for all but
+   * those (it is turned round), false when it is off.
+   */
+  const passes = (filter, isOne) => !filter || (filter === 'not' ? !isOne : !!isOne);
+
   /** What stands in its project's group: a live session, one that needs you or broke, a pinned one, one not read yet, one set aside until later. */
   const isAboveFold = ({ alive, alarm, starred, unread = false, aside = false }) => alive || alarm || starred || unread || aside;
 
@@ -178,7 +184,7 @@
   };
 
   const api = {
-    RECENT_CLOSED_MS, ageText, usedMs, groupBySlug, isAboveFold, arrangeGroups, dropBefore, classifyGroups, olderFold, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
+    RECENT_CLOSED_MS, ageText, usedMs, groupBySlug, passes, isAboveFold, arrangeGroups, dropBefore, classifyGroups, olderFold, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
     stateSymbol: (state) => STATE_SYMBOLS[state] || '',
     pillSymbol: (kind) => PILL_SYMBOLS[kind] || '',
   };

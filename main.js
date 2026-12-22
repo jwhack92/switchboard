@@ -689,6 +689,7 @@ function flushWindowLayout() {
 
 // The record of the open sessions, for the next start (session-restore.js).
 const { createRestoreController } = require('./session-restore');
+const { isKeptTerminal } = require('./session-restore-plan');
 
 // Claude Code moves the transcript along when a session enters a worktree or
 // changes its directory, so it can be under another project than the one the
@@ -715,6 +716,7 @@ const sessionRestore = createRestoreController({
       projectFolder: session.projectFolder,
       ownerWindowId: registry.ownerId(id),
       isPlainTerminal: session.isPlainTerminal,
+      keptTerminal: session.isPlainTerminal && isKeptTerminal(session, getMeta(id)),
       exited: session.exited,
       stopRequested: session.stopRequested,
     })),
@@ -2457,7 +2459,8 @@ ipcMain.handle('get-project-stars', () => projectStars.get());
 ipcMain.handle('set-project-star', (_event, folder, on) => projectStars.set(folder, on));
 
 // --- The color of a pinned session and of a folder ---
-const folderColors = require('./pin-colors').registerPinColors({ ipcMain, log, db: dbModule, broadcast: registry.broadcast, changed: () => notifyRendererProjectsChanged('sessions') });
+const folderColors = require('./pin-colors').registerPinColors({ ipcMain, log, db: dbModule, broadcast: registry.broadcast,
+  changed: () => { notifyRendererProjectsChanged('sessions'); sessionRestore.schedule(); } });
 
 // --- IPC: Scratch folder ---
 ipcMain.handle('get-scratch-path', () => scratchPath());
@@ -2807,6 +2810,7 @@ ipcMain.handle('toggle-star', (_event, sessionId) => {
     sessionKeep.choiceChanged(part);
   }
   notifyRendererProjectsChanged('sessions'); // the lists of the other windows
+  sessionRestore.schedule(); // a terminal with a pin or a name comes back
   return { starred };
 });
 
@@ -2818,6 +2822,7 @@ ipcMain.handle('rename-session', (_event, sessionId, name) => {
   const summary = cached?.summary || '';
   updateSearchTitle(sessionId, 'session', (name ? name + ' ' : '') + summary);
   notifyRendererProjectsChanged('sessions');
+  sessionRestore.schedule();
   return { name: name || null };
 });
 

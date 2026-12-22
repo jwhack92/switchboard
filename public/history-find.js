@@ -161,7 +161,7 @@ const historyFind = (() => {
     for (const [name, sign, title, run] of [
       ['prev', '\u25B2', 'Previous (Shift+Enter)', () => step(-1)],
       ['next', '\u25BC', 'Next (Enter)', () => step(1)],
-      ['close', '\u00D7', 'Close (Escape)', () => close()],
+      ['close', '\u00D7', 'Close (Esc)', () => close()],
     ]) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -373,7 +373,6 @@ const historyFind = (() => {
   }
   document.addEventListener('keydown', onKey);
   const button = document.getElementById('history-find-btn');
-  if (isMac) button.title = 'Find in the message history (Cmd+F)';
   button.addEventListener('click', open);
 
   return { open, openAt, close, reset, needs, again };

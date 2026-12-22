@@ -49,7 +49,7 @@ function openPage(answers = {}, more = {}) {
     stateForSession: ({ sessionId }) => ({ state: page.states[sessionId] || 'ready' }), SessionState: { stateText: ({ state }) => state },
     SidebarMotion: { letGo() { page.held = false; } }, WorktreeDialogs: { cleanUp: async () => { page.cleaned = true; return false; } }, GitWorktrees: { changed() {} },
     confirmDialog: (...args) => page.confirm(...args), alertDialog: async (text) => { page.told.push(text); },
-    holdDialogKeys: () => ({ release() {} }), isTopLayer: () => true, isMac: false, shortProjectPath: (at) => at, switcherProjects: () => [],
+    holdDialogKeys: () => ({ release() {} }), isTopLayer: () => true, isMac: false, KeyTitles: require('../test-support/key-titles').keyTitles(), shortProjectPath: (at) => at, switcherProjects: () => [],
     SessionConfig: { fieldsFor: () => [{ key: 'model', suggestions: [] }, { key: 'effort', choices: [{ value: '', label: '' }] }], normalizeOverrides: (_cli, how) => how },
     CompletePaths: { attach() {} }, FieldFiles: { attach: () => ({ isBusy: () => false, detach() {}, close() {}, keep() {} }) },
     SavedPrompts: { addButton() {}, putFirstMessage: (options, text) => { options.initialPrompt = text; return ''; } },

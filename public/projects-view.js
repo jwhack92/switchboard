@@ -3310,7 +3310,9 @@ function buildMenu(items, depth = 0) {
       row.onclick = (e) => { e.stopPropagation(); openSub(); };
     } else if (!item.disabled) {
       row.onmouseenter = () => settle(() => menu.querySelectorAll('.ctx-item.open').forEach(o => o._closeSub?.()));
-      row.onclick = (e) => { e.stopPropagation(); closeContextMenu(); item.onClick?.(); };
+      // onShift: what it does with Shift, for a line that has something (view-menu.js).
+      row._press = (shift) => { closeContextMenu(); (shift && item.onShift ? item.onShift : item.onClick)?.(); };
+      row.onclick = (e) => { e.stopPropagation(); row._press(e.shiftKey); };
     }
     menu.appendChild(row);
   }

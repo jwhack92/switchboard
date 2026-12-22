@@ -111,7 +111,8 @@ function saveExpandedSlugs() {
 let showArchived = false;
 let showStarredOnly = false;
 let showRunningOnly = false;
-let showTodayOnly = false;
+let showTodayOnly = false;    // these are true, false, or 'not': turned round (view-menu.js)
+let showScheduledOnly = false;
 let cachedProjects = [];
 let cachedAllProjects = [];
 // Projects tab (projects-view.js): project → tracks → sessions, from
@@ -1079,7 +1080,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
 
 // --- The filters this window had before a reload (list-place.js) ---
 if (typeof ListPlace !== 'undefined') {
-  ({ showStarredOnly = false, showRunningOnly = false, showTodayOnly = false, showArchived = false } = ListPlace.filters());
+  ({ showStarredOnly = false, showRunningOnly = false, showTodayOnly = false, showScheduledOnly = false, showArchived = false } = ListPlace.filters());
 }
 
 // --- Runs of claude -p are listed only on request (View menu) ---
@@ -1129,7 +1130,7 @@ function showSearchStatus(text) {
 }
 
 function sidebarFiltered() {
-  return showStarredOnly || showRunningOnly || showTodayOnly;
+  return showStarredOnly || showRunningOnly || showTodayOnly || showScheduledOnly;
 }
 
 let filterLine = ''; // what the line says because the filter buttons left nothing
@@ -1142,8 +1143,8 @@ function showSessionsFound() {
   }
   // The filter buttons can leave nothing. Only its own line is taken away again, not that a search failed.
   if (searchStatus.textContent !== filterLine) return;
-  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item:not(.rowless)');
-  filterLine = empty ? emptyFilterText({ pinned: showStarredOnly, running: showRunningOnly, today: showTodayOnly }) : '';
+  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item:not(.rowless), #older-fold');
+  filterLine = empty ? emptyFilterText({ pinned: showStarredOnly, running: showRunningOnly, today: showTodayOnly, scheduled: showScheduledOnly }) : '';
   showSearchStatus(filterLine);
 }
 
@@ -2078,14 +2079,15 @@ async function openRestoredSession({ sessionId, projectPath, type, running }, no
   // hasTranscript: main has seen the file. Without it a session that is not in
   // the cache yet would be started new under an id that is taken.
   // adopt: main attaches to a running session, and starts nothing if it has just ended.
-  const options = running ? { adopt: true }
+  const isTerminal = type === 'terminal' && !running;
+  const options = running ? { adopt: true } : isTerminal ? { type }
     : { ...(await resolveDefaultSessionOptions({ projectPath }, sessionId)), hasTranscript: true };
   // Opened by hand in the meantime. Opening it here would take it away from
   // the other window.
   const entry = openSessions.get(sessionId);
   if ((entry && !entry.closed) || isOwnedElsewhere(sessionId)) return;
   if (!sessionMap.has(sessionId)) {
-    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: running && type !== 'terminal' ? 'New session' : '' };
+    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: isTerminal ? 'Terminal' : running && type !== 'terminal' ? 'New session' : '' };
     sessionMap.set(sessionId, session);
     // Without a transcript yet, only the page that crashed knew of it: without
     // this it would run without a row to reach it by.
@@ -2093,10 +2095,12 @@ async function openRestoredSession({ sessionId, projectPath, type, running }, no
   }
   // The recorded directory, not the row's: the row follows a session into a
   // worktree, which may be gone by now.
-  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : { hasTranscript: true } });
+  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : isTerminal ? { type } : { hasTranscript: true } });
   if (refused) throw new Error(refused.error);
   const opened = openSessions.get(sessionId);
   if (opened) opened.onNotStarted = notStarted;
+  // It is in no list on disk: main lists it, with its name, from now on.
+  if (isTerminal) loadProjects();
 }
 
 /** After a crash of this window's page: attaches to the sessions it showed, which kept running. */

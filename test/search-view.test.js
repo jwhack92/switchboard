@@ -107,7 +107,7 @@ function searchPage(globals = {}) {
       console: { error() {} },
       searchStatusText, setSearchPassages: (...args) => passages.push(args),
       searchMatchIds: null, searchLimit: null, searchShown: null, searchMatchProjectPaths: null,
-      showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
+      showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false,
       activeTab: 'sessions', cachedAllProjects: [], cachedPlans: [{ filename: 'p1' }, { filename: 'p2' }],
       shortProjectPath: (p) => p,
       renderPlans: (plans) => { page.plans = plans.map((p) => p.filename); }, renderMemories: (ids) => { page.memories = ids; },
@@ -182,6 +182,9 @@ test('a filter button that leaves nothing says so, and only its own line goes ag
   page.showTodayOnly = true;
   page.refreshSidebar();
   assert.equal(line(), 'No pinned sessions today.');
+  page.showTodayOnly = page.showStarredOnly = 'not'; page.showScheduledOnly = true;
+  page.refreshSidebar();
+  assert.equal(line(), 'No sessions from a schedule that are not pinned and not from today.');
   rows = 1;
   page.refreshSidebar();
   assert.equal(line(), null);

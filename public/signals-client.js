@@ -53,6 +53,9 @@ function sessionNeedsYou(sessionId) {
   return SessionState.callsUser(sessionSignals.get(sessionId));
 }
 
+/** Since when it waits for an answer, or null. */
+const needsYouSince = (sessionId) => sessionSignals.get(sessionId)?.needsYouSinceMs ?? null;
+
 const isSessionSetAside = (sessionId) => SessionState.isSetAside(sessionSignals.get(sessionId));
 
 /** All of them, in every window: for the count in the status bar and the list behind it (answer-outside.js). */

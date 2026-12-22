@@ -89,9 +89,9 @@ test('page: with a filter button on, the button decides over every hit; without 
 });
 
 test('page: Pinned, Running and Today are the filters', () => {
-  for (const button of [null, 'showStarredOnly', 'showRunningOnly', 'showTodayOnly']) {
+  for (const button of [null, 'showStarredOnly', 'showRunningOnly', 'showTodayOnly', 'showScheduledOnly']) {
     const page = load(cut('public/app.js', 'function sidebarFiltered() {', '/** The line for a search over sessions'), {
-      file: 'public/app.js', globals: { showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, ...(button && { [button]: true }) },
+      file: 'public/app.js', globals: { showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, ...(button && { [button]: true }) },
     });
     assert.equal(page.sidebarFiltered(), !!button, String(button));
   }
