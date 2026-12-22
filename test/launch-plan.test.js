@@ -611,13 +611,13 @@ test('launch-plan: planTerminal off Windows is today\'s shellArgs(shell, undefin
   }
 });
 
-test('launch-plan: only a launch through an MSYS shell on Windows gets an environment of its own, and only for a prompt that starts with a slash', () => {
+test('launch-plan: only a launch through an MSYS shell on Windows gets an environment of its own, and only for a text of the user with a slash in its first word', () => {
   const args = [...ARGS, '/daily now'];
-  const asked = { args, prompt: '/daily now' };
+  const asked = { args, texts: [undefined, '/daily now'] };
   for (const row of [{ fs: CMD_FS }, { preLaunchCmd: PRE }, { preLaunchCmd: PRE, profile: P_MSYS, gitBash: null }]) {
     assert.deepEqual(win({ ...asked, ...row }).env, { ...WIN_ENV, MSYS2_ARG_CONV_EXCL: '/daily now' });
-    assert.equal('env' in win({ ...row, args: [...ARGS, 'daily'], prompt: 'daily' }), false);
-    assert.equal('env' in win({ ...row, prompt: '/daily now' }), false, 'a prompt that is not sent (a resume, a fork)');
+    assert.equal('env' in win({ ...row, args: [...ARGS, 'daily'], texts: ['daily'] }), false);
+    assert.equal('env' in win({ ...row, texts: [undefined, '/daily now'] }), false, 'a prompt that is not sent (a resume, a fork)');
   }
   for (const row of [{}, { preLaunchCmd: PRE, profile: P_PWSH }, { preLaunchCmd: PRE, profile: P_CMD }, { platform: 'linux', profile: { path: '/bin/bash' } }]) {
     assert.equal('env' in win({ ...asked, ...row }), false, JSON.stringify(row));

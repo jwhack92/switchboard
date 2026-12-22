@@ -77,9 +77,9 @@ test('launch-quoting: every argument arrives unchanged through the real shells',
 
   /** Plans and runs one launch; answers what claude got. */
   const more = { SB_WRAP: 'wrap' };
-  async function arrive({ profile, gitBash = null, args, prompt, pre = '', dir, ahead, target = 'pty' }) {
+  async function arrive({ profile, gitBash = null, args, texts, pre = '', dir, ahead, target = 'pty' }) {
     const env = fixture.env(dir || (pre ? fixture.exeDir : fixture.shimDir), more);
-    const plan = planLaunch({ platform: 'win32', fs, gitBash, binary: 'claude', args, prompt, flags: ['--ide'], preLaunchCmd: pre, profile, env, cwd: fixture.root, target });
+    const plan = planLaunch({ platform: 'win32', fs, gitBash, binary: 'claude', args, texts, flags: ['--ide'], preLaunchCmd: pre, profile, env, cwd: fixture.root, target });
     assert.equal(plan.how, 'shell');
     const got = await fixture.run({ ...plan, env: plan.env || env, target });
     assert.ok(got, `${plan.file} ran the program`);
@@ -120,11 +120,18 @@ test('launch-quoting: every argument arrives unchanged through the real shells',
   });
 
   await t.test('Git Bash, a first prompt that starts with a slash; a path beside it is still converted', { skip: !shells.gitBash && 'no Git Bash' }, async () => {
-    const arriveWith = (prompt, pre) => arrive({ profile: shells.gitBash, gitBash: shells.git, args: ['--add-dir', '/c/Users', prompt], prompt, pre });
-    for (const prompt of ['/daily-report now', '/daily-report "a;b" & 100% ^x \\', '/c fix it', '//double', '/\u00fcberblick \u00df', '/plan\nsecond /line']) {
+    const arriveWith = (prompt, pre) => arrive({ profile: shells.gitBash, gitBash: shells.git, args: ['--add-dir', '/c/Users', prompt], texts: [prompt], pre });
+    for (const prompt of ['/daily-report now', '/daily-report "a;b" & 100% ^x \\', '/c fix it', '//double', '/\u00fcberblick \u00df', '/plan\nsecond /line',
+      '@/c/Users/x fix', '(/c/Users)', 'see=/c/Users', '#/c/x', 'src/a.js:/c/x']) {
       assert.deepEqual(await arriveWith(prompt, ''), ['--add-dir', 'C:/Users', prompt, '--ide'], prompt);
     }
     assert.deepEqual(await arriveWith('/daily-report now', fixture.preLaunch), ['--add-dir', 'C:/Users', '/daily-report now', '--ide']);
+  });
+
+  await t.test('Git Bash, an additional system prompt and a first prompt that both start with a slash', { skip: !shells.gitBash && 'no Git Bash' }, async () => {
+    const args = ['--add-dir', '/c/Users', '--append-system-prompt', '/caveman always; or not', '/daily now'];
+    const got = await arrive({ profile: shells.gitBash, gitBash: shells.git, args, texts: ['/daily now', '/caveman always; or not'] });
+    assert.deepEqual(got, ['--add-dir', 'C:/Users', ...args.slice(2), '--ide']);
   });
 
   // PowerShell gets the same text as before. 5.1 hands a quote, a trailing \

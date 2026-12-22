@@ -3242,8 +3242,8 @@ test('main-pty-wiring: on Windows a session starts claude.exe directly, a missin
   await t.test('a first prompt that starts with a slash, through Git Bash: the terminal\'s environment keeps MSYS from making a path of it', async () => {
     const { env, h, a } = onWindows({ gitBash: GIT_BASH });
     env.globals.claudeHarness.buildLaunchArgs = require('../harnesses/claude').buildLaunchArgs;
-    const { session, proc } = await start(h, env, a, 's1', { options: { preLaunchCmd: 'aws-vault exec p --', initialPrompt: '/daily now' } });
-    assert.equal(proc.options.env.MSYS2_ARG_CONV_EXCL, '/daily now');
+    const { session, proc } = await start(h, env, a, 's1', { options: { preLaunchCmd: 'aws-vault exec p --', initialPrompt: '/daily now', appendSystemPrompt: '/brief' } });
+    assert.equal(proc.options.env.MSYS2_ARG_CONV_EXCL, '/daily now;/brief');
     assert.equal(proc.options.env.SWITCHBOARD_TERMINAL_ID, session.hostToken, 'the rest of the environment is there');
   });
 
