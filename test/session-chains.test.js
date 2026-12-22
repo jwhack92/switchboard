@@ -156,6 +156,26 @@ test('page: one row, called after the work, with the number of its parts', () =>
   assert.deepEqual(calls.at(-1), ['read', 'a']);
 });
 
+test('page: the name of a row is let go of when the row is gone: the page stays open for days', () => {
+  const sessions = three();
+  const { chains, fold, rows, names } = bootPage(sessions);
+  let asked = 0;
+  const { isOurs } = names;
+  names.isOurs = (...args) => { asked++; return isOurs(...args); };
+  rows();
+  chains.titleOf(sessions[2]);
+  const once = asked;
+  rows();
+  chains.titleOf(sessions[2]);
+  assert.equal(asked, once, 'drawn again, it is not worked out again');
+  const last = sessions.pop(); // deleted
+  fold();
+  sessions.push(last); // out of the bin
+  fold();
+  chains.titleOf(last);
+  assert.ok(asked > once, 'nothing was kept of it');
+});
+
 test('page: an earlier part that runs, is open, on screen or was used later keeps its row and says which part it is; a pin alone does not', () => {
   for (const state of [{ above: ['a'] }, { open: ['a'] }, { active: 'a' }]) {
     const sessions = three();

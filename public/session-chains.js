@@ -162,6 +162,7 @@
     chains = chainsOf(all.flatMap((project) => project.sessions));
     const folded = on ? foldParts(projects, chains, keepsRow) : { projects, rowOf: new Map(), behind: new Map() };
     shown = folded;
+    for (const id of names.keys()) if (!shown.behind.has(id)) names.delete(id); // deleted, or a part of a longer piece of work now
     return { projects: folded.projects, hits: hits && new Set([...hits].map((id) => folded.rowOf.get(id) || id)) };
   };
 
