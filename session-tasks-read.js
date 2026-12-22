@@ -16,6 +16,7 @@ const { historyTyped } = require('./public/history-text');
 
 const TEXT_MOST = 120;
 const LISTED_MOST = 100;      // the list goes to every window with each change
+const LISTED_BEFORE = 20;     // of those, in front of the task it works on
 const KEPT_MOST = 1000;
 const TYPED_LINE_MOST = 2 * 1024 * 1024; // a longer line of the user's is a picture: that it is there is enough
 
@@ -135,19 +136,23 @@ function createTaskLines() {
   }
 
   /**
-   * { done, total, doing, turnsSince, list: [{ text, state }], more }, or null without a list.
-   * doing: the task it works on, in its own words for that. more: tasks that are not in list.
+   * { done, total, doing, turnsSince, before, list: [{ text, state }], more }, or null without a list.
+   * doing: the task it works on, in its own words for that. list: those around it; before and more: how
+   * many stand in front of them and after them.
    */
   function current() {
     if (!tasks.size) return null;
     const all = [...tasks.values()];
     const now = all.find((task) => task.state === 'in_progress');
+    const next = now ? all.indexOf(now) : all.findIndex((task) => task.state !== 'completed');
+    const before = Math.max(0, Math.min((next < 0 ? all.length : next) - LISTED_BEFORE, all.length - LISTED_MOST));
+    const listed = all.slice(before, before + LISTED_MOST);
     return {
       done: all.filter((task) => task.state === 'completed').length, total: all.length,
       doing: now ? now.doing || now.text : '',
       // With a new question the last turn is over, and it left the list alone. Two are as old as twenty: nobody is told of the third.
       turnsSince: Math.min(turnsSince + (turnsSince && isAsked ? 1 : 0), 2),
-      list: all.slice(0, LISTED_MOST).map(({ text, state }) => ({ text, state })), more: Math.max(0, all.length - LISTED_MOST),
+      before, list: listed.map(({ text, state }) => ({ text, state })), more: all.length - before - listed.length,
     };
   }
 
