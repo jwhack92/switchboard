@@ -17,6 +17,7 @@ process.env.XDG_CONFIG_HOME = path.join(base, 'home', 'xdg');
 fs.mkdirSync(process.env.HOME);
 const userConfig = path.join(process.env.HOME, '.gitconfig');
 
+require('./patient-git'); // before git.js
 const git = require('../git');
 const { configure, repoWith } = require('./git-repo');
 const { createGitGraphService } = require('../git-graph-service');

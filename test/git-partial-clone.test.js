@@ -10,6 +10,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 
+require('../test-support/patient-git'); // before git.js
 const git = require('../git');
 const { gitIn, initRepo, configure, commitAll, repoWith } = require('../test-support/git-repo');
 

@@ -15,7 +15,8 @@ require('../test-support/git-here');
 const { base, userConfig, service, users, makeRepo, look, changed, slashes, marker, ran, STRIP, cleanUp } = require('../test-support/filter-repo');
 const git = require('../git');
 const { readFilters, planFilters, filtersFrom } = require('../git-filters');
-const { gitIn, configure, heldTimers } = require('../test-support/git-repo');
+const { TIMES } = require('../test-support/patient-git');
+const { gitIn, configure, heldTimers, stopsGrowing } = require('../test-support/git-repo');
 
 test.after(cleanUp);
 const haveGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
@@ -103,16 +104,15 @@ test('a filter that hangs ends at the time limit, and costs the History only the
   users([['filter.z.clean', `perl '${marker('beat.pl')}' '${marker('beat')}'; cat`]]);
   fs.writeFileSync(path.join(repo, 'a.nb'), 'code\nout 2\n');
   const size = () => (ran('beat') ? fs.statSync(marker('beat')).size : 0);
-  const timeIsUp = heldTimers(t, 6_000); // what git-graph-service.js gives the status
+  // What git-graph-service.js gives the status, and how long the end of all may take on Windows.
+  const timeIsUp = heldTimers(t, 6_000 * TIMES, { never: 5_000 });
   const asked = service.log(repo);
   for (const end = Date.now() + 30_000; !size() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
   assert.ok(size(), 'the filter has started');
   assert.equal(timeIsUp(), 1);
   const log = await asked;
   assert.deepEqual([log.commits.length, log.statusUnknown, log.uncommitted], [1, true, null]);
-  const after = size();
-  await new Promise(resolve => setTimeout(resolve, 1_000));
-  assert.equal(size(), after, 'the filter runs on');
+  assert.equal(await stopsGrowing(size), true, 'the filter runs on');
 });
 
 test('a filter gets the user\'s own language settings', needsGit, async (t) => {

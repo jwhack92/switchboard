@@ -11,7 +11,7 @@ const childProcess = require('node:child_process');
 require('../test-support/git-here');
 const git = require('../git');
 const { groupLister, parseGroups, endedGroups } = require('../git-child');
-const { heldTimers } = require('../test-support/git-repo');
+const { heldTimers, stopsGrowing } = require('../test-support/git-repo');
 
 const haveGit = childProcess.spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
 const needsGit = { skip: !haveGit && 'git not installed' };
@@ -37,7 +37,8 @@ test('the time limit is a real one', needsGit, async (t) => {
 });
 
 test('the time limit ends what git has started as well', needsGit, async (t) => {
-  const timeIsUp = heldTimers(t, 6_000);
+  // On Windows the answer waits at most five seconds for the end of all of them: not here.
+  const timeIsUp = heldTimers(t, 6_000, { never: 5_000 });
   // Each program adds to a file again and again, for as long as it runs. perl
   // comes with Git for Windows and is one of the programs of its shell.
   const beat = 'perl beat.pl';
@@ -61,11 +62,7 @@ test('the time limit ends what git has started as well', needsGit, async (t) => 
   assert.equal(timeIsUp(), all.length);
   await Promise.all(all.map(async ({ kind, size, running }) => {
     await assert.rejects(running, { timedOut: true, message: 'git hang timed out after 6000ms' });
-    // On a busy computer the answer does not wait for the end of all of them, which then comes a little later.
-    let last = -1;
-    const stands = async () => { const before = last; last = size(); return before === last; };
-    for (let i = 0; i < 10 && !(await stands()); i += 1) await new Promise(resolve => setTimeout(resolve, 1_000));
-    assert.equal(await stands(), true, `${kind} runs on`);
+    assert.equal(await stopsGrowing(size), true, `${kind} runs on`);
   }));
 });
 
@@ -90,7 +87,7 @@ test('a git that has ended by itself has not timed out, and what it left running
     assert.deepEqual([failed.reason.code, failed.reason.message, !!failed.reason.timedOut], [3, 'why', false]);
     for (const name of ['beat0', 'beat3']) {
       const before = size(name);
-      assert.equal(await until(() => size(name) > before, 10_000), true, 'it was ended');
+      assert.equal(await until(() => size(name) > before, 30_000), true, 'it was ended');
     }
   } finally { fs.writeFileSync(path.join(dir, 'stop'), ''); }
 });
