@@ -339,7 +339,7 @@ test('main.js: what the file says reaches the signals every window draws from', 
   const activeSessions = new Map([['A', record]]);
   const signals = createSessionSignals({ activeSessions, stopStateOf: () => 'none', faults: () => [] });
   const main = load(cut('main.js', "const { createCliStatus, createStatusEffects } = require('./cli-status');", '/**\n * Find a live session by an id that may be STALE.'), {
-    file: 'main.js', modules: { './cli-status': null },
+    file: 'main.js', modules: { './cli-status': null, './terminal-pids': { pidsInTerminal: async () => new Set() } },
     globals: {
       path, log: LOG, activeSessions, CLAUDE_DIR: root, sessionSignals: signals, sessionElsewhere: { changed() {} }, cloudSessions: { idSaid() {} },
       sessionTransitions: { keyOf: () => 'A' },
@@ -387,4 +387,63 @@ test('Remote Control: told when it is connected, once, and when it is not any mo
   fs.writeFileSync(file, JSON.stringify({ ...rest, bridgeSessionId: null }));
   await until(() => s.remotes.at(-1)[1] === null && s.remotes.length === 3, `the end of ${bridgeSessionId}`);
   assert.deepEqual(s.remotes, [['A', null], ['A', 'session_x1'], ['A', null]]);
+});
+
+test('a session taken over behind a shell is found by the processes in its terminal, asked once', async (t) => {
+  const askedFor = [], ids = [];
+  const s = setup(t, { onId: (id, _record, said) => ids.push([id, said]), pidsInTerminal: async (pid) => { askedFor.push(pid); return new Set(pid === 21 ? [30, 700] : [31]); } });
+  s.open('other', { pty: { pid: 20 }, takesOver: 'other' });
+  const mine = s.open('ours', { pty: { pid: 21 }, takesOver: 'ours' });
+  s.status.watch();
+  s.put(700, 'chosen by teleport', 'idle'); await s.says('ours idle');
+  assert.deepEqual([...new Set(ids.map(String))], ['ours,chosen by teleport']);
+  assert.equal(s.status.idInProgram(mine), 'chosen by teleport');
+  assert.deepEqual(s.status.outsiders(), [], 'it does not run elsewhere');
+  const startedAt = Date.now();
+  s.put(701, 'of somebody else', 'idle', { startedAt });
+  await until(() => askedFor.length === 3, 'the question about the other program');
+  s.put(701, 'of somebody else', 'busy', { startedAt });
+  await quiet();
+  assert.deepEqual(askedFor, [20, 21, 20], 'each program is looked for once');
+  assert.equal(s.status.outsiders().length, 1);
+});
+
+test('without a session that is taken over nobody asks for the processes, and one in the background is no answer', async (t) => {
+  let questions = 0;
+  const s = setup(t, { pidsInTerminal: async () => { questions++; return new Set([700, 701]); } });
+  s.open('A');
+  s.status.watch();
+  s.put(700, 'unknown', 'idle');
+  await until(() => s.outsiders.length, 'the file to be read');
+  s.open('B', { takesOver: 'B' });
+  s.put(701, 'unknown too', 'idle', { kind: 'bg' });
+  await quiet();
+  assert.equal(questions, 0);
+  assert.deepEqual(s.said, []);
+});
+
+test('processes that cannot be read are asked for again, three times at most, and one that has ended meanwhile is left alone', async (t) => {
+  const warned = [];
+  let questions = 0;
+  let answer = async () => { throw new Error('no helper'); };
+  const s = setup(t, { log: { ...LOG, warn: (text) => warned.push(text) }, pidsInTerminal: (pid) => { questions++; return answer(pid); } });
+  s.open('ours', { takesOver: 'ours' });
+  s.status.watch();
+  const startedAt = Date.now();
+  s.put(700, 'theirs', 'idle', { startedAt });
+  for (let n = 1; n <= 4; n++) {
+    s.put(700, 'theirs', n % 2 ? 'busy' : 'idle', { startedAt });
+    await until(() => warned.length >= Math.min(n, 3), `warning ${n}`);
+  }
+  await quiet();
+  assert.equal(questions, 3);
+  let go;
+  answer = () => new Promise((resolve) => { go = resolve; });
+  s.put(701, 'theirs', 'busy');
+  await until(() => go, 'the question about the next one');
+  for (const pid of [700, 701]) fs.rmSync(path.join(s.dir, `${pid}.json`));
+  await until(() => !s.status.outsiders().length, 'the file to be gone');
+  go(new Set([701]));
+  await quiet();
+  assert.deepEqual(s.said, []);
 });
