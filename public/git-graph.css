@@ -145,11 +145,13 @@
   border-radius: 8px;
   background: #14141a;
 }
-.gg-list { overflow-x: hidden; }
+.gg-list { overflow-x: hidden; overflow-anchor: none; } /* the view keeps the place itself */
 .gg-list:focus { outline: none; }
 .gg-list:focus-visible { border-color: rgba(120,130,255,0.5); }
 
 /* ---- The list ---- */
+.gg-canvas { position: relative; }
+.gg-drawn { position: absolute; left: 0; right: 0; }
 /* A wide graph is cut, so that the text keeps its place. */
 .gg-graph, .gg-lane { width: min(var(--gg-lanes, 24px), 200px); }
 .gg-graph { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; }

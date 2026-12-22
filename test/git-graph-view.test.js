@@ -5,7 +5,7 @@ const path = require('path');
 const vm = require('vm');
 
 const { computeGitGraphLayout } = require('../public/git-graph-layout');
-const { gitGraphDate, gitGraphRows, gitGraphEdge, gitGraphFind, gitGraphDiffLines } = require('../public/git-graph-render');
+const { gitGraphDate, gitGraphRows, gitGraphEdge, gitGraphLines, gitGraphFind, gitGraphDiffLines } = require('../public/git-graph-render');
 
 // The History view (public/git-graph-render.js, git-graph-view.js,
 // git-graph-panel.js and the Git tab's switch in project-git-view.js). The
@@ -54,6 +54,14 @@ test('an edge bends only next to its ends', () => {
   assert.equal(gitGraphEdge(9, 14, 9, 42, 9), 'M9 14 L9 42');
   assert.equal(gitGraphEdge(9, 14, 9, 126, 23), 'M9 14 C9 28, 23 28, 23 42 L23 98 C23 112, 9 112, 9 126');
   assert.doesNotMatch(gitGraphEdge(9, 126, 9, 14, 9), /NaN|undefined/, 'a parent above its child (clock skew, git\'s own order)');
+});
+
+test('the lines of the graph know which rows they pass', () => {
+  const rows = gitGraphRows({ commits: [commitOf(D, [C, B]), commitOf(C, [A]), commitOf(B, [hash('9')])], head: D });
+  const { width, lines } = gitGraphLines(rows, computeGitGraphLayout(rows));
+  assert.equal(width, 2 * 14 + 4, 'two lanes');
+  // Parents that are not loaded: past the last row.
+  assert.deepEqual(lines.map(line => [line.first, line.last]), [[0, 1], [0, 2], [1, 3], [2, 3]]);
 });
 
 test('dates, search and diff lines', () => {
@@ -107,7 +115,6 @@ function fakePage() {
       for (let el = this; el; el = el.parent) if (el.style.display === 'none') return;
       if (canHave && this.isConnected) doc.activeElement = this;
     }
-    scrollIntoView() { this.scrolledTo = true; }
     closest(selector) { for (let el = this; el; el = el.parent) if ('#' + el.id === selector) return el; return null; }
     contains(el) { for (; el; el = el.parent) if (el === this) return true; return false; }
     all() { return this.children.flatMap(c => [c, ...c.all()]); }
@@ -160,6 +167,11 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
       constructor(fn) { state.tell = (on) => fn([{ isIntersecting: on }]); }
       observe(el) { state.observed = el; }
       disconnect() { state.observed = null; }
+    },
+    ResizeObserver: class {
+      constructor(fn) { state.resized = fn; }
+      observe() {}
+      disconnect() { state.resized = null; }
     },
     activeSessionId: 'sess', sessionMap: new Map([['sess', { name: 'My session' }]]), openSessions: new Map(),
     cleanDisplayName: (n) => n, pathBasename: (p) => p.split('/').pop(),
@@ -317,12 +329,96 @@ test('a very long history stops at a number of rows and says what to do', async 
   await page.open();
   page.byClass('gg-more')[0].fire('click');
   await page.settle();
-  assert.equal(page.byClass('gg-row').length, 10_000);
+  assert.equal(page.byClass('gg-canvas')[0].style.height, `${10_000 * 28}px`);
   assert.match(page.byClass('gg-more')[0].textContent, /newest 10,?.?000 commits/);
   const list = page.byClass('gg-list')[0];
   list.scrollTop = list.scrollHeight;
   list.fire('scroll');
   assert.equal(page.named('log').length, 2);
+});
+
+test('only the rows near the visible ones are built, wherever the list is scrolled to', async () => {
+  const total = 3000;
+  const page = harness({ log: () => baseLog({ head: null, refs: [], commits: Array.from({ length: total }, (_, i) => commitOf(String(i).padStart(40, '0'), [String(i + 1).padStart(40, '0')], { subject: 'no ' + i })) }) });
+  await page.open();
+  const list = page.byClass('gg-list')[0];
+  list.scrollHeight = total * 28;
+  const drawn = () => page.subjects().map(text => Number(text.slice(3)));
+  const nodes = () => page.document.body.all().filter(el => el.tag === 'circle').map(el => (Number(el.attrs.cy) - 14) / 28);
+  /** The rows on screen are there, in order, in their place, with their part of the graph. */
+  const check = (from, rows) => {
+    const all = drawn();
+    assert.ok(all[0] <= from && all.at(-1) >= from + rows - 1, `${from}: ${all[0]} to ${all.at(-1)}`);
+    assert.deepEqual(all, all.map((_, i) => all[0] + i));
+    assert.ok(all.length < rows + 100, String(all.length));
+    assert.equal(page.byClass('gg-drawn')[0].style.top, `${all[0] * 28}px`);
+    assert.deepEqual(nodes(), all);
+    const svg = page.document.body.all().find(el => el.tag === 'svg');
+    assert.equal(svg.attrs.viewBox.split(' ')[1], String(all[0] * 28));
+    assert.equal(svg.attrs.height, String(all.length * 28));
+    assert.ok(svg.children.filter(el => el.tag === 'path').length <= all.length + 1);
+  };
+  check(0, 4);
+  const scroll = (row) => { list.scrollTop = row * 28; list.fire('scroll'); };
+  scroll(1500);
+  check(1500, 4);
+  const [kept] = page.byClass('gg-row').filter(el => el.text().includes('no 1500 '));
+  scroll(1501);
+  scroll(1530);
+  check(1530, 4);
+  assert.ok(page.byClass('gg-row').includes(kept), 'a row that stays is not built again');
+
+  list.clientHeight = 60 * 28;
+  page.resized();
+  check(1530, 60);
+
+  list.fire('keydown', { key: 'End' });
+  check(total - 60, 60);
+  assert.equal(list.scrollTop, (total - 60) * 28);
+  const last = page.byClass('gg-row').at(-1);
+  assert.ok(last.classList.contains('gg-chosen'));
+  assert.equal(list.attrs['aria-activedescendant'], last.id);
+  assert.deepEqual([last.attrs['aria-posinset'], last.attrs['aria-setsize']], [String(total), String(total)]);
+
+  const find = page.byClass('gg-find')[0];
+  find.value = 'no 77';
+  find.fire('input');
+  assert.ok(page.byClass('gg-found').some(el => el.text().includes('no 77 ')), 'the first result is on screen, and marked');
+  assert.equal(list.attrs['aria-activedescendant'], '', 'the chosen row is not on the page now');
+  scroll(total - 60);
+  assert.ok(page.byClass('gg-row').at(-1).classList.contains('gg-chosen'), 'and is still chosen when it is back');
+});
+
+test('a list that is hidden builds nothing when its size changes', async () => {
+  const commits = Array.from({ length: 500 }, (_, i) => commitOf(String(i).padStart(40, '0'), []));
+  let log = baseLog({ commits });
+  const page = harness({ log: () => log });
+  await page.open();
+  const list = page.byClass('gg-list')[0];
+  const [first] = page.byClass('gg-row');
+  // On another tab: no height, and no place either.
+  Object.assign(list, { clientHeight: 0, scrollTop: 400 * 28 });
+  page.resized();
+  assert.equal(page.byClass('gg-row')[0], first);
+  Object.assign(list, { clientHeight: 100, scrollTop: 0 });
+
+  log = { ok: true, state: 'no-folder', folder: '/work/repo' };
+  page.onChanged(page.named('watch')[0][0], 'x');
+  await page.settle();
+  list.scrollTop = 400 * 28;
+  page.resized();
+  assert.match(page.byClass('gg-message')[0].text(), /does not exist/);
+});
+
+test('"Load older commits" hands the keyboard to the list', async () => {
+  const page = harness({ log: (_s, { more }) => (more ? { ok: true, state: 'ok', commits: [commitOf(D, [])], hasMore: false } : baseLog({ hasMore: true })) });
+  await page.open();
+  const button = page.byClass('gg-more')[0];
+  button.focus();
+  button.fire('click');
+  await page.settle();
+  assert.equal(page.byClass('gg-more').length, 0);
+  assert.equal(page.document.activeElement, page.byClass('gg-list')[0]);
 });
 
 test('an older answer does not replace a newer one', async () => {

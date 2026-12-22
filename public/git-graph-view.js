@@ -17,7 +17,8 @@
 (function (root) {
   const FIRST_PAGE = 300;
   const NEXT_PAGE = 200;
-  const MAX_ROWS = 10_000;     // what one page can hold and stay quick
+  const MAX_ROWS = 10_000;     // every refresh reads and places all of them
+  const SPARE_ROWS = 40;       // built above and below those that can be seen
   const ANSWER_MAX = 5000;     // main's own limit for one answer
   const KEY_DELAY_MS = 120;    // holding an arrow key does not load every commit
   const PREFS_KEY = 'gitGraph.ui';
@@ -79,7 +80,9 @@
     let data = null;           // main's answer, with every page loaded so far
     let signature = '';
     let rows = [];
-    let rowEls = [];
+    let layout = [];           // a place in the graph for each row
+    let lines = null;          // gitGraphLines(rows, layout)
+    let drawn = new Map();     // the rows that are on the page: index -> element
     let refsByHash = new Map();
     // What the pane shows. hash is the row it belongs to ('' for the open
     // changes). from and to are there when two sides are compared; to is null
@@ -94,6 +97,7 @@
     let keyTimer = null;
     let found = [];
     let foundAt = -1;
+    let hits = new Set();      // found, for a quick look
     let listTop = 0;
     let paneTop = 0;
 
@@ -147,8 +151,18 @@
     list.addEventListener('keydown', onListKey);
     list.addEventListener('scroll', () => {
       listTop = list.scrollTop;
+      draw();
       if (list.scrollTop + list.clientHeight >= list.scrollHeight - 200) loadMore();
     });
+    // As high as all rows, with only the rows near the visible ones in it.
+    const canvas = el('div', 'gg-canvas');
+    const part = el('div', 'gg-drawn');
+    const graph = el('div', 'gg-graph');
+    for (const box of [canvas, part]) box.setAttribute('role', 'presentation');
+    canvas.append(part);
+    list.append(canvas);
+    const sizes = new ResizeObserver(() => draw());
+    sizes.observe(list);
     const pane = el('div', 'gg-pane');
     pane.addEventListener('scroll', () => { paneTop = pane.scrollTop; });
     split.append(list, pane);
@@ -336,6 +350,8 @@
       const line = el('div', `gg-row gg-row-${row.kind}`);
       line.id = `gg-row-${id}-${index}`;
       line.setAttribute('role', 'option');
+      line.setAttribute('aria-posinset', String(index + 1));
+      line.setAttribute('aria-setsize', String(rows.length));
       const text = el('div', 'gg-text');
       if (row.isHead && data.repo.detached) text.append(el('span', 'gg-pill gg-pill-current', 'HEAD'));
       text.append(...pills(row));
@@ -352,8 +368,10 @@
 
     let more = null;
     function paintMore() {
+      const held = !!more && document.activeElement === more;
       if (more) more.remove();
       more = null;
+      if (held) focus();
       if (!data || !data.hasMore) return;
       more = data.commits.length < MAX_ROWS
         ? button('gg-more', 'Load older commits', '', loadMore)
@@ -368,35 +386,61 @@
       const offset = listTop - topIndex * GG_ROW_HEIGHT;
 
       rows = gitGraphRows(data);
-      rowEls = rows.map(rowEl);
-      const { svg, width } = gitGraphSvg(rows, computeGitGraphLayout(rows));
-      const graph = el('div', 'gg-graph');
-      graph.append(svg);
-      list.style.setProperty('--gg-lanes', `${width}px`);
-      list.replaceChildren(graph, ...rowEls);
-      more = null;
+      layout = computeGitGraphLayout(rows);
+      lines = gitGraphLines(rows, layout);
+      list.style.setProperty('--gg-lanes', `${lines.width}px`);
+      canvas.style.height = `${rows.length * GG_ROW_HEIGHT}px`;
       paintMore();
       if (top) {
         const now = rows.findIndex(row => row.hash === top.hash && row.kind === top.kind);
         list.scrollTop = now >= 0 ? now * GG_ROW_HEIGHT + offset : listTop;
       }
-      markChosen();
+      draw({ again: true });
       search(null);
+    }
+
+    /** Build the rows that can be seen and some around them. again: also those that are there already. */
+    function draw({ again: all = false } = {}) {
+      if (!data || !lines || (!all && !list.clientHeight)) return; // nothing to show, or hidden
+      const first = Math.floor(list.scrollTop / GG_ROW_HEIGHT);
+      const last = first + Math.ceil(list.clientHeight / GG_ROW_HEIGHT) + 1;
+      const span = (spare) => [Math.max(0, Math.min(rows.length, first) - spare), Math.min(rows.length, last + spare)];
+      const [needFrom, needTo] = span(SPARE_ROWS / 2);
+      if (!all && drawn.has(needFrom) && drawn.has(needTo - 1)) return;
+      const [from, to] = span(SPARE_ROWS);
+      const before = drawn;
+      drawn = new Map();
+      for (let i = from; i < to; i += 1) drawn.set(i, (!all && before.get(i)) || rowEl(rows[i], i));
+      graph.replaceChildren(gitGraphSvg(rows, layout, lines, from, to));
+      part.style.top = `${from * GG_ROW_HEIGHT}px`;
+      part.replaceChildren(graph, ...drawn.values());
+      mark();
+    }
+
+    /** Scroll no further than it takes to have a row on screen. */
+    function reveal(index) {
+      const top = index * GG_ROW_HEIGHT;
+      if (top < list.scrollTop) list.scrollTop = top;
+      else if (top + GG_ROW_HEIGHT > list.scrollTop + list.clientHeight) list.scrollTop = top + GG_ROW_HEIGHT - list.clientHeight;
+      listTop = list.scrollTop;
+      draw();
     }
 
     // --- Choosing ---
 
     const indexOf = (hash) => rows.findIndex(row => row.hash === hash);
 
-    function markChosen() {
+    /** Show on the drawn rows which are chosen and which are found. */
+    function mark() {
       const marked = new Set(chosen ? [chosen.hash, chosen.other] : []);
       let active = '';
-      rows.forEach((row, i) => {
-        const on = marked.has(row.hash);
-        rowEls[i].classList.toggle('gg-chosen', on);
-        rowEls[i].setAttribute('aria-selected', on ? 'true' : 'false');
-        if (on && row.hash === chosen.hash) active = rowEls[i].id;
-      });
+      for (const [i, line] of drawn) {
+        const on = marked.has(rows[i].hash);
+        line.classList.toggle('gg-chosen', on);
+        line.classList.toggle('gg-found', hits.has(i));
+        line.setAttribute('aria-selected', on ? 'true' : 'false');
+        if (on && rows[i].hash === chosen.hash) active = line.id;
+      }
       list.setAttribute('aria-activedescendant', active);
     }
 
@@ -412,7 +456,7 @@
       } else {
         chosen = row.kind === 'uncommitted' ? { hash: '', from: data.head, to: null } : { hash: row.hash };
       }
-      markChosen();
+      mark();
       clearTimeout(keyTimer);
       const opened = chosen;
       if (wait) keyTimer = setTimeout(() => { if (chosen === opened) openPane(opened); }, wait);
@@ -427,7 +471,7 @@
       e.preventDefault();
       if (next < 0 || next >= rows.length || next === now) return;
       choose(next, { wait: KEY_DELAY_MS });
-      rowEls[next].scrollIntoView({ block: 'nearest' });
+      reveal(next);
     }
 
     // --- Find ---
@@ -436,10 +480,10 @@
     function search(at) {
       found = gitGraphFind(rows, refsByHash, find.value);
       foundAt = at === null ? Math.min(foundAt, found.length - 1) : -1;
-      const hits = new Set(found);
-      rowEls.forEach((line, i) => line.classList.toggle('gg-found', hits.has(i)));
+      hits = new Set(found);
+      mark();
       countFound();
-      if (at !== null && found.length) rowEls[found[0]].scrollIntoView({ block: 'nearest' });
+      if (at !== null && found.length) reveal(found[0]);
     }
 
     function countFound() {
@@ -451,7 +495,7 @@
       foundAt = foundAt < 0 ? (by > 0 ? 0 : found.length - 1) : (foundAt + by + found.length) % found.length;
       countFound();
       choose(found[foundAt], { wait: KEY_DELAY_MS });
-      rowEls[found[foundAt]].scrollIntoView({ block: 'nearest' });
+      reveal(found[foundAt]);
     }
 
     // --- The pane: one commit, or two compared ---
@@ -491,9 +535,9 @@
     function commitLink(hash) {
       return button('gg-link', hash.slice(0, 8), hash, () => {
         const index = indexOf(hash);
-        if (index >= 0) { choose(index); rowEls[index].scrollIntoView({ block: 'nearest' }); return; }
+        if (index >= 0) { choose(index); reveal(index); return; }
         chosen = { hash }; // not loaded in the list; it can still be read
-        markChosen();
+        mark();
         openPane(chosen);
       });
     }
@@ -612,6 +656,7 @@
         const [top, side] = [listTop, paneTop];
         host.appendChild(rootEl);
         list.scrollTop = top;
+        draw();
         pane.scrollTop = side;
       },
       focus,
@@ -620,6 +665,7 @@
         destroyed = true;
         clearTimeout(keyTimer);
         stopLooking();
+        sizes.disconnect();
         views.delete(id);
         if (visible) window.api.gitGraphUnwatch(id);
         rootEl.remove();

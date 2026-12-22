@@ -36,12 +36,16 @@
     const rows = commits.map(commit => ({ ...commit, kind: 'commit', isHead: commit.hash === head }));
     const at = (hash) => rows.findIndex(row => row.hash === hash);
     const time = (value) => new Date(value || 0).getTime();
+    const times = rows.map(row => time(row.commitDate)); // each date is read once: there can be thousands
     for (const stash of [...(stashes || [])].sort((a, b) => time(a.date) - time(b.date))) {
       // A stash whose commit is not loaded yet waits for the page that has it.
       const base = stash.baseHash ? at(stash.baseHash) : -1;
       if (base < 0) continue;
-      const older = rows.findIndex(row => time(row.commitDate) < time(stash.date));
-      rows.splice(older < 0 ? base : Math.min(older, base), 0, {
+      const when = time(stash.date);
+      const older = times.findIndex(other => other < when);
+      const place = older < 0 ? base : Math.min(older, base);
+      times.splice(place, 0, when);
+      rows.splice(place, 0, {
         kind: 'stash', hash: stash.hash, parents: [stash.baseHash], subject: stash.message, authorName: '',
         authorDate: stash.date, commitDate: stash.date, stashIndex: stash.index,
       });
@@ -77,37 +81,53 @@
     return el;
   }
 
-  /** The graph beside the rows, as one <svg>. `layout` is computeGitGraphLayout(rows). */
-  function gitGraphSvg(rows, layout) {
+  /**
+   * The lines of the graph, and how wide it is. `layout` is
+   * computeGitGraphLayout(rows). A line goes from row `first` to row `last`, so
+   * a part of the list can be drawn with the lines that pass it.
+   */
+  function gitGraphLines(rows, layout) {
     const indexOf = new Map(rows.map((row, i) => [row.hash, i]));
     let lanes = 1;
-    for (const place of layout) {
-      lanes = Math.max(lanes, place.lane + 1, ...place.edges.map(edge => edge.viaLane + 1));
-    }
-    const width = lanes * LANE + 4;
-    const height = rows.length * ROW;
-    const svg = svgElement('svg', { width, height, viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true' });
-    const nodes = [];
+    const lines = [];
     layout.forEach((place, i) => {
-      const [x, y] = [laneX(place.lane), rowY(i)];
+      lanes = Math.max(lanes, place.lane + 1);
       place.edges.forEach((edge, n) => {
+        lanes = Math.max(lanes, edge.viaLane + 1);
         const target = indexOf.get(edge.parentHash);
-        const via = laneX(edge.viaLane);
+        const loaded = target !== undefined;
         // A parent that is not loaded: the line runs on past the last row.
-        const [tx, ty] = target === undefined ? [via, height + ROW] : [laneX(edge.toLane), rowY(target)];
-        // A second parent's line has the color of the lane it goes down.
-        const color = n && target !== undefined ? layout[target].colorIndex : place.colorIndex;
-        svg.appendChild(svgElement('path', { d: gitGraphEdge(x, y, tx, ty, via), fill: 'none', stroke: COLORS[color % COLORS.length], 'stroke-width': 1.6 }));
+        const to = loaded ? [laneX(edge.toLane), rowY(target)] : [laneX(edge.viaLane), (rows.length + 1) * ROW];
+        const end = loaded ? target : rows.length;
+        lines.push({
+          first: Math.min(i, end), last: Math.max(i, end),
+          from: [laneX(place.lane), rowY(i)], to, via: laneX(edge.viaLane),
+          // A second parent's line has the color of the lane it goes down.
+          color: COLORS[(n && loaded ? layout[target] : place).colorIndex % COLORS.length],
+        });
       });
+    });
+    return { width: lanes * LANE + 4, lines };
+  }
+
+  /** The graph beside the rows `from` up to `to`, as one <svg>. */
+  function gitGraphSvg(rows, layout, { width, lines }, from, to) {
+    const height = (to - from) * ROW;
+    const svg = svgElement('svg', { width, height, viewBox: `0 ${from * ROW} ${width} ${height}`, 'aria-hidden': 'true' });
+    for (const line of lines) {
+      if (line.last < from || line.first >= to) continue;
+      svg.appendChild(svgElement('path', { d: gitGraphEdge(...line.from, ...line.to, line.via), fill: 'none', stroke: line.color, 'stroke-width': 1.6 }));
+    }
+    for (let i = from; i < to; i += 1) { // over the lines
       const { kind, isHead } = rows[i];
-      const color = COLORS[place.colorIndex % COLORS.length];
+      const [x, y] = [laneX(layout[i].lane), rowY(i)];
+      const color = COLORS[layout[i].colorIndex % COLORS.length];
       const hollow = isHead || kind === 'uncommitted';
-      nodes.push(kind === 'stash'
+      svg.appendChild(kind === 'stash'
         ? svgElement('rect', { x: x - 3, y: y - 3, width: 6, height: 6, fill: color, transform: `rotate(45 ${x} ${y})` })
         : svgElement('circle', { cx: x, cy: y, r: RADIUS, fill: hollow ? '#14141a' : color, stroke: color, 'stroke-width': 2 }));
-    });
-    for (const node of nodes) svg.appendChild(node); // over the lines
-    return { svg, width };
+    }
+    return svg;
   }
 
   // --- Text ---
@@ -143,7 +163,7 @@
     });
   }
 
-  const api = { gitGraphDate, gitGraphRows, gitGraphEdge, gitGraphSvg, gitGraphEl, gitGraphFind, gitGraphDiffLines, GG_ROW_HEIGHT: ROW };
+  const api = { gitGraphDate, gitGraphRows, gitGraphEdge, gitGraphLines, gitGraphSvg, gitGraphEl, gitGraphFind, gitGraphDiffLines, GG_ROW_HEIGHT: ROW };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);
