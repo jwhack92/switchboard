@@ -85,3 +85,12 @@ test('a page that is given up before it is answered is closed in main', async ()
   assert.deepEqual(h.told, ['closed']);
   assert.equal(h.page.isOpen(), false);
 });
+
+test('a page whose window is hidden while it opens is told no news', async () => {
+  const h = boot([agent('a')]);
+  const opened = h.page.open('s');
+  h.document.hidden = true;
+  h.onDocument.visibilitychange();
+  await opened;
+  assert.deepEqual(h.told, ['hidden']);
+});

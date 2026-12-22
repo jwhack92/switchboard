@@ -345,6 +345,7 @@
     const first = asked?.key || [...rows].find(([, { button }]) => button)?.[0];
     if (first) choose(first);
     (rows.get(first)?.button || search).focus({ preventScroll: true });
+    if (document.hidden) window.api.agentsPageLeave('hidden').catch(() => {}); // it was hidden meanwhile
   }
 
   /** The page is left; the view may stay, for the history of a session. */
