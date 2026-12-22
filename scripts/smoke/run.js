@@ -182,8 +182,7 @@ async function runChecks(run, out) {
     const { pid } = await programOf(run, newId);
     const target = await second.eval('window._getMyWindowId()');
     // What the entry "Move session to > Window n" of the drag handle's menu does.
-    const moved = await page.eval(`window.api.moveSession(${JSON.stringify(newId)}, ${target}, serializeSession(${JSON.stringify(newId)}))`);
-    if (!moved.ok) throw new Error(`the move was refused: ${moved.error}`);
+    await page.eval(`moveSessionTo(${JSON.stringify(newId)}, ${target})`);
     await says(second, newId, 'heard: first words'); // what was on screen came along
     await page.waitFor('the first window to let go of it', `!window._openSessions.has(${JSON.stringify(newId)})`);
     await talk(second, newId, 'still here');
