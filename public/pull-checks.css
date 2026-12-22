@@ -17,4 +17,8 @@
 .session-pull[data-kind="merged"],
 .pull-sign[data-kind="merged"] { color: var(--c-accent-82); }
 
+/* Nobody could look for a while: it may be another way by now. */
+.session-pull[data-old],
+.pull-sign[data-old] { opacity: 0.55; }
+
 #sv-pullChecks-trouble:not(:empty) { margin-top: 4px; color: var(--c-waiting-77); }
