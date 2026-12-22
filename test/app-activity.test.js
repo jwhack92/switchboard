@@ -117,6 +117,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       // page.replies = false: the setting that has replies read aloud is off
       speakReply: (id, whenOff) => { if (page.replies === false && whenOff) whenOff(); else said.push(['speakReply', id]); },
       warmUp: record('warmUp'),
+      rekey() {},
       isReadingReply: (id) => id === page.reading,
     };
   }
@@ -525,6 +526,29 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     renamed.ctx.rekeySessionMaps('back', 'back-2');
     renamed.passHold();
     assert.deepEqual(renamed.said, [['announceFinished', 'back-2', 'Review Pass']], 'follows a new id');
+  });
+
+  await t.test('the real speech module: a muted session stays muted under its new id, and its reply is read on from where it was', async () => {
+    const page = bootPage({ speech: 'real' });
+    await settle();
+    const stored = [];
+    page.window.localStorage.setItem = (key, value) => { stored.push([key, value]); };
+    page.window.speech.toggleMuted('back');
+    page.ctx.rekeySessionMaps('back', 'back-2');
+    assert.equal(page.window.speech.isMuted('back-2'), true);
+    assert.equal(page.window.speech.isMuted('back'), false);
+    assert.deepEqual(stored.at(-1), ['speechMutedSessions', '["back-2"]'], 'also after a restart');
+    page.notify('back-2', ASKS, JUST_IDLE);
+    assert.deepEqual(page.spoken, []);
+
+    const count = stored.length;
+    await page.window.speech.speakReply('front');
+    page.window.tts.isSpeaking = () => true;
+    page.ctx.rekeySessionMaps('front', 'front-2');
+    assert.equal(page.window.speech.isReadingReply('front-2'), true);
+    await page.window.speech.speakReply('front-2');
+    assert.deepEqual(page.asked, [['front', undefined], ['front-2', 120]]);
+    assert.equal(stored.length, count, 'one that is not muted writes nothing');
   });
 
   await t.test('another window takes the session: its marks go, for the answer is given there', () => {

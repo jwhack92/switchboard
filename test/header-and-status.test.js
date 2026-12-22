@@ -1295,7 +1295,7 @@ test('header-and-status: the session-forked listener writes no header title itse
       pendingSessions: new Map(),
       sessionMap: new Map([['old-id', record]]),
       activeSessionId: 'old-id',
-      setActiveSession: (id) => { order.push('active ' + id); },
+      setActiveSession: (id) => { order.push('active ' + id); ctx.activeSessionId = id; },
       rekeySessionMaps: () => {},
       terminalHeaderId: { textContent: '' },
       terminalHeaderName: { get textContent() { return ''; }, set textContent(value) { titles.push(value); } },
@@ -1375,7 +1375,7 @@ function bootForkOn(page, rowEl) {
       pendingSessions: page.app.pendingSessions,
       sessionMap: peek(page.app, 'sessionMap'),
       activeSessionId: null, // set from the page at the moment of the event, below
-      setActiveSession: (id) => { page.app.activeSessionId = id; },
+      setActiveSession: (id) => { page.app.activeSessionId = id; ctx.activeSessionId = id; },
       rekeySessionMaps: () => {},
       terminalHeaderId: page.headerId,
       terminalHeaderName: page.headerName,
@@ -1389,6 +1389,42 @@ function bootForkOn(page, rowEl) {
     forked(oldId, newId);
   };
 }
+
+test('header-and-status: a session that gets a new id in the background leaves the header and the highlighted row alone', async () => {
+  const DETECTED = cut(APP, 'window.api.onSessionDetected((tempId, realId) => {', 'window.api.onSessionForked(');
+  for (const [block, active] of [[FORK_LISTENER, 'other'], [DETECTED, 'other'], [FORK_LISTENER, 'old-id'], [DETECTED, 'old-id']]) {
+    let listener = null;
+    const rowEl = { classList: classes() };
+    const otherRow = { classList: classes(['active']) };
+    const record = { sessionId: 'old-id', name: 'Phase 7' };
+    const ctx = load(block, {
+      file: APP,
+      globals: {
+        console,
+        window: { api: { onSessionForked: (cb) => { listener = cb; }, onSessionDetected: (cb) => { listener = cb; }, renameSession: async () => ({}) } },
+        openSessions: new Map([['old-id', { session: record }]]),
+        pendingSessions: new Map(),
+        sessionMap: new Map([['old-id', record]]),
+        activeSessionId: active,
+        setActiveSession: (id) => { ctx.activeSessionId = id; },
+        rekeySessionMaps: () => {},
+        terminalHeaderId: { textContent: 'as it was' },
+        terminalHeaderName: { textContent: 'as it was' },
+        document: { querySelector: () => rowEl, querySelectorAll: () => [otherRow] },
+        loadProjects: async () => {},
+        pollActiveSessions: () => {},
+      },
+    });
+    listener('old-id', 'new-id');
+    await settled();
+    const mine = active === 'old-id';
+    assert.equal(ctx.openSessions.has('new-id'), true);
+    assert.equal(ctx.terminalHeaderId.textContent, mine ? 'new-id' : 'as it was');
+    if (!mine) assert.equal(ctx.terminalHeaderName.textContent, 'as it was');
+    assert.equal(rowEl.classList.contains('active'), mine);
+    assert.equal(otherRow.classList.contains('active'), !mine);
+  }
+});
 
 test('header-and-status: a fork or a plan-accept of the session on screen, through the real listener and the real reload: the title is the record\'s own under the new id, never the text of the sidebar row', async () => {
   const rowEl = {

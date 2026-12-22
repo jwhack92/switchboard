@@ -430,6 +430,7 @@ function rekeySessionMaps(oldId, newId) {
     terminalWriteBuffers.set(newId, buf);
   }
   try { window.TermDiag && window.TermDiag.rekeySession(oldId, newId); } catch {}
+  if (window.speech) window.speech.rekey(oldId, newId);
   if (sessionOwners.has(oldId)) {
     sessionOwners.set(newId, sessionOwners.get(oldId));
     sessionOwners.delete(oldId);
@@ -462,11 +463,16 @@ window.api.onSessionDetected((tempId, realId) => {
   openSessions.set(realId, entry);
   rekeySessionMaps(tempId, realId);
 
-  terminalHeaderId.textContent = realId;
-  terminalHeaderName.textContent = 'New session';
+  // The header and the highlight belong to the session on screen, not to one
+  // that got its id in the background.
+  if (activeSessionId === realId) {
+    terminalHeaderId.textContent = realId;
+    terminalHeaderName.textContent = 'New session';
+  }
 
   // Refresh sidebar to show the new session, then select it
   loadProjects().then(() => {
+    if (activeSessionId !== realId) return;
     const item = document.querySelector(`[data-session-id="${realId}"]`);
     if (item) {
       document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
@@ -507,7 +513,8 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   sessionMap.delete(oldId);
   sessionMap.set(newId, entry.session);
 
-  terminalHeaderId.textContent = newId;
+  // As in onSessionDetected: the header shows the active session's id.
+  if (activeSessionId === newId) terminalHeaderId.textContent = newId;
 
   // What follows a re-key lives in three places, on purpose.
   //   main (session-transitions.js rekey): everything that is a database row or
@@ -542,6 +549,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   }
 
   loadProjects().then(() => {
+    if (activeSessionId !== newId) return;
     const item = document.querySelector(`[data-session-id="${newId}"]`);
     if (item) {
       document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
@@ -1161,7 +1169,9 @@ async function confirmAndStopSession(sessionId) {
   // (the session-forked listener), so the stop goes to the id it has then.
   const held = typeof openSessions !== 'undefined' ? openSessions.get(sessionId) : undefined;
   const currentId = () => (held && held.session && held.session.sessionId) || sessionId;
-  if (!await confirmDialog('Stop this session?', { confirm: 'Stop', danger: true })) return;
+  // Named, for the row under the pointer may have moved just before the click.
+  const name = stopQuestionName(sessionMap.get(sessionId) || held?.session, sessionId);
+  if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
   if (!await stopSessionPlain(currentId())) {
     // Not stopped: the terminal stays on screen and in the running set.
     refreshSidebar();

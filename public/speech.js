@@ -232,6 +232,17 @@
     window.api.speechWarmUp().catch(() => {});
   }
 
+  /** The session goes on under a new id: it stays muted, and its reply stays its own. */
+  function rekey(oldId, newId) {
+    if (oldId === newId) return;
+    if (muted.delete(oldId)) { muted.add(newId); writeStore(STORE_MUTED, [...muted]); }
+    if (spokenBytes.has(oldId)) {
+      spokenBytes.set(newId, spokenBytes.get(oldId));
+      spokenBytes.delete(oldId);
+    }
+    if (replyOf === oldId) replyOf = newId;
+  }
+
   /** Forget a session's offset, so a re-opened session re-baselines. */
   function forget(sessionId) {
     spokenBytes.delete(sessionId);
@@ -248,6 +259,7 @@
     isReadingReply,
     warmUp,
     forget,
+    rekey,
     isEnabled,
     setEnabled,
     isMuted,
