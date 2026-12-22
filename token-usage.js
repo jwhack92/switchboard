@@ -38,6 +38,7 @@ const { isGone } = require('./token-usage-gone');
 const { renameHeld } = require('./write-whole');
 const { prepareMoved, sameFile } = require('./token-usage-moved');   // no database is opened or loaded by it
 const { two, errorText: errMsg } = require('./values');
+const { isDue: tidyIsDue, startTidy } = require('./token-usage-tidy');   // the same
 
 const SCHEMA_VERSION = 1;
 
@@ -119,9 +120,12 @@ CREATE TABLE IF NOT EXISTS responses (
   cache_read      INTEGER NOT NULL,
   thinking        INTEGER,
   finalized       INTEGER NOT NULL,
-  stop_reason     TEXT
+  stop_reason     TEXT,
+  n               INTEGER NOT NULL DEFAULT 1,  -- answers in this row, first_ts the time of the first:
+  first_ts        INTEGER                      -- more than one only in a sum (token-usage-tidy.js)
 );
 
+-- Files that have an answer whose row belongs to another file. (Older versions wrote the owner here too.)
 CREATE TABLE IF NOT EXISTS sightings (
   message_id  TEXT NOT NULL,
   file_id     INTEGER NOT NULL,
@@ -140,9 +144,9 @@ CREATE TABLE IF NOT EXISTS compactions (
 );
 `;
 
-// Created only after the first backfill: a bulk load without seven secondary
+// Created only after the first backfill: a bulk load without its secondary
 // indexes is cheaper (design 2.3). One statement each, because after a backfill
-// they are built one per timer turn (startIndexBuild): all seven in one call
+// they are built one per timer turn (startIndexBuild): all in one call
 // held the main thread for 1.1-1.4 s on the real-size store. The two the
 // cascade's statements need come first, so a full rescan stops scanning the
 // whole table as early as possible.
@@ -150,9 +154,7 @@ const INDEX_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_resp_file       ON responses (file_id)',
   'CREATE INDEX IF NOT EXISTS idx_sight_file      ON sightings (file_id)',
   'CREATE INDEX IF NOT EXISTS idx_resp_session_ts ON responses (session_id, ts_ms)',
-  'CREATE INDEX IF NOT EXISTS idx_resp_day_slug   ON responses (local_day, slug)',
   'CREATE INDEX IF NOT EXISTS idx_resp_ts         ON responses (ts_ms)',
-  'CREATE INDEX IF NOT EXISTS idx_resp_model      ON responses (model)',
   'CREATE INDEX IF NOT EXISTS idx_comp_session    ON compactions (session_id, ts_ms)',
 ];
 const INDEXES_SQL = INDEX_STATEMENTS.join(';\n') + ';';
@@ -192,6 +194,12 @@ const UPSERT_SQL =
   '\nWHERE ' + BETTER + ' OR ' + TAKEOVER;
 
 function createSchema(db) { db.exec(TABLES_SQL); }
+/** Columns that came later. A new schema version would rebuild the store, and lose what only it still knows. */
+function ensureColumns(db) {
+  const has = new Set(db.prepare('PRAGMA table_info(responses)').all().map((c) => c.name));
+  if (!has.has('n')) db.exec('ALTER TABLE responses ADD COLUMN n INTEGER NOT NULL DEFAULT 1');
+  if (!has.has('first_ts')) db.exec('ALTER TABLE responses ADD COLUMN first_ts INTEGER');
+}
 function createIndexes(db) { db.exec(INDEXES_SQL); }
 
 // ------------------------------------------------------------- day helpers ----
@@ -307,6 +315,7 @@ let helloTimer = null;        // armed at every scanner spawn, cancelled by its 
 let broadcastTimer = null;
 let tzTimer = null;
 let indexTimer = null;        // the chain that builds the secondary indexes, one per timer turn
+let tidying = null;           // { stop } while token-usage-tidy.js works on the file: nothing is written here then
 let movedTimer = null;        // the chain that joins renamed files to their history, one step per timer turn
 let lastBroadcastMs = -Infinity;
 
@@ -442,6 +451,7 @@ function applyPragmas() {
   db.pragma('journal_mode = WAL');
   db.pragma('busy_timeout = 5000');
   db.pragma('synchronous = NORMAL');   // derived data: a crash costs at most a rescan
+  db.pragma('journal_size_limit = 16777216');   // a long write leaves a large file beside it, which would stay that large
 }
 
 function prepareMeta() {
@@ -472,6 +482,7 @@ function prepareAll() {
   S.setScanError = db.prepare('UPDATE files SET scan_error = ? WHERE rel_path = ?');
   S.markMissing = db.prepare('UPDATE files SET missing_since = COALESCE(missing_since, ?) WHERE rel_path = ?');
   S.upsert = db.prepare(UPSERT_SQL);
+  S.ownerOf = db.prepare('SELECT file_id FROM responses WHERE message_id = ?').pluck();
   S.sighting = db.prepare('INSERT OR IGNORE INTO sightings (message_id, file_id) VALUES (?, ?)');
   // The ownership rule of the responses (TAKEOVER), so the scan order does not
   // decide here either: a fork that is writing when a new store starts is read
@@ -520,6 +531,7 @@ function stampFresh() {
   setMeta('backfill_started', '');
   setMeta('last_catchup', '');
   setMeta('indexes_built', '');
+  setMeta('last_tidy', iso(clock.now()));   // a new store has nothing to tidy
 }
 
 function removeDbFiles() {
@@ -632,6 +644,7 @@ function openOnce() {
   const zone = getMeta('tz');
   if (zone === null || zone === '') setMeta('tz', currentZone());
   else tzPending = zone !== currentZone();          // recomputed on the deferred path, never inline
+  ensureColumns(db);
   if (getMeta('indexes_built') === '1') createIndexes(db);
   prepareAll();
 }
@@ -769,6 +782,7 @@ function dropInFlight() {
   cancel(respawnTimer); respawnTimer = null;
   cancel(indexTimer); indexTimer = null;    // the store it was building for is about to go
   cancel(movedTimer); movedTimer = null;
+  if (tidying) { tidying.stop(); tidying = null; }
   terminateWorker();
   walk = null;
   phase = 'idle';
@@ -1464,7 +1478,7 @@ function knownFiles() {
 
 function requestWalk() {
   if (state !== 'ok' || stopped || !db) return false;
-  if (!worker || !workerReady || walk) { walkWanted = true; return false; }
+  if (!worker || !workerReady || walk || tidying) { walkWanted = true; return false; }
   // The user has travelled since the days were stamped: the stored days first,
   // and the recompute asks for this walk again when it is done.
   if (!tzPending && zoneMoved()) {
@@ -1541,7 +1555,7 @@ function onDone(msg) {
 
 // The secondary indexes after a backfill: ONE statement per timer turn, so the
 // main thread (which carries every terminal's output) is held for one index at
-// a time, about 0.3 s at most on the real-size store, instead of all seven.
+// a time, about 0.3 s at most on the real-size store, instead of all of them.
 // Nothing depends on them meanwhile: queries and the cascade are only slower.
 // indexes_built is set after the last one and nowhere else, so a quit, a
 // Rebuild or a failure between two steps leaves the flag empty and the next
@@ -1749,8 +1763,12 @@ function applyChunkRows(a) {
   for (const c of a.candidates) {
     const p = responseParams(c, out.fileId);
     if (!p) { out.rejected++; continue; }
+    const owner = S.ownerOf.get(p.message_id);
     S.upsert.run(p);
-    S.sighting.run(p.message_id, out.fileId);   // every sighting, owner or not
+    // Of the two files the one that does not own the row is remembered as having it too.
+    if (owner !== undefined && owner !== out.fileId) {
+      S.sighting.run(p.message_id, S.ownerOf.get(p.message_id) === out.fileId ? owner : out.fileId);
+    }
     out.written++;
     out.sessions.push(p.session_id);
   }
@@ -1948,9 +1966,9 @@ function flushImpl() {
     requestWalk();
   }
   if (pending.size === 0) return { ok: true, scanned: 0, missing: 0 };
-  if (!worker || !workerReady) {
+  if (!worker || !workerReady || tidying) {
     // Nothing is parsed on the main thread. The set is bounded and is flushed
-    // when the worker says hello.
+    // when the worker says hello, or the tidying ends.
     return { ok: true, scanned: 0, missing: 0, waiting: true };
   }
 
@@ -2042,7 +2060,36 @@ function deferredStart() {
   deferredTimer = null;
   if (state !== 'ok' || stopped || !db) return;
   if (tzPending) tzStep(0);
-  else requestWalk();
+  else if (!tidyIfDue()) requestWalk();
+}
+
+// Once a month, before the walk of a start: the file is made smaller in a process
+// of its own (token-usage-tidy.js). Until it ends nothing is written here: a walk
+// and the changes wait. Queries go on.
+function tidyIfDue() {
+  if (tidying || walk || !getMeta('backfill_done') || getMeta('indexes_built') !== '1') return false;
+  if (!tidyIsDue(getMeta('last_tidy'), clock.now())) return false;
+  try {
+    tidying = (ctx.startTidy || startTidy)({
+      file: dbPath, nowMs: clock.now(),
+      ended: (error, result) => safely('tidy', () => {
+        tidying = null;
+        if (error) logAt('warn', '[token-usage] the store could not be made smaller: ' + errMsg(error));
+        else {
+          logAt('info', '[token-usage] tidied: ' + result.fewer + ' rows fewer, ' + result.before + ' -> ' + result.after + ' bytes');
+          if (typeof ctx.tidied === 'function') ctx.tidied(result);
+        }
+        if (state !== 'ok' || stopped) return;
+        requestWalk();
+        if (pending.size > 0) armFlush();
+      }),
+    });
+  } catch (err) {
+    tidying = null;
+    logAt('warn', '[token-usage] the store could not be made smaller: ' + errMsg(err));
+    return false;
+  }
+  return true;
 }
 
 function zoneMoved() { return getMeta('tz') !== currentZone(); }

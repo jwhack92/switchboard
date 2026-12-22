@@ -1,10 +1,10 @@
 'use strict';
 // scripts/token-rehearsal.js, the wait for the secondary indexes.
 //
-// The store builds its seven secondary indexes one statement per timer turn
+// The store builds its secondary indexes one statement per timer turn
 // after the backfill's `done` (token-usage.js, startIndexBuild), about a second
 // in all on the real-size store. The rehearsal counted the indexes right after
-// the walk, so its "n indexes" could print fewer than seven for a store that
+// the walk, so its "n indexes" could print fewer than all for a store that
 // was fine. It now waits for meta.indexes_built = '1', for a bounded time.
 //
 // Plain Node: the wait takes its clock, its sleep and the flag reader as

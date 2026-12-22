@@ -32,6 +32,8 @@ const SID_O = '11111111-1111-4111-8111-111111111111';
 const SID_C = '22222222-2222-4222-8222-222222222222';
 const SID_X = '33333333-3333-4333-8333-333333333333';
 const T0 = Date.parse('2026-10-03T18:00:00Z');
+// Every file that has an answer: its owner, which the answer's row names, and the others.
+const WHO_HAS = '(SELECT message_id, file_id FROM responses UNION SELECT message_id, file_id FROM sightings)';
 
 // ------------------------------------------------------------ child helpers ----
 
@@ -190,7 +192,7 @@ function makeHarness() {
   H.resp = (id) => H.get('SELECT * FROM responses WHERE message_id = ?', id);
   H.dump = () => ({
     responses: H.all('SELECT * FROM responses ORDER BY message_id'),
-    sightings: H.all('SELECT * FROM sightings ORDER BY message_id, file_id'),
+    sightings: H.all(`SELECT message_id, file_id FROM ${WHO_HAS} ORDER BY message_id, file_id`),
     compactions: H.all('SELECT * FROM compactions ORDER BY uuid'),
   });
   H.master = () => H.all("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name");
@@ -211,9 +213,8 @@ function checkInvariants(db) {
   }
   assert.equal(one('SELECT COUNT(*) AS n FROM responses r WHERE NOT EXISTS (SELECT 1 FROM files f WHERE f.id = r.file_id)').n,
     0, 'every responses.file_id exists in files');
-  assert.equal(one('SELECT COUNT(*) AS n FROM responses r WHERE NOT EXISTS ' +
-    '(SELECT 1 FROM sightings s WHERE s.message_id = r.message_id AND s.file_id = r.file_id)').n,
-    0, 'every owner row has its own sighting');
+  assert.equal(one('SELECT COUNT(*) AS n FROM responses r JOIN sightings s ON s.message_id = r.message_id AND s.file_id = r.file_id').n,
+    0, 'a sighting never repeats what the row of the answer says');
   assert.equal(one('SELECT COUNT(*) AS n FROM responses WHERE cache_write_5m + cache_write_1h > cache_write').n,
     0, 'the cache-write split never exceeds the counter');
   return c.n;
@@ -415,8 +416,8 @@ const SCENARIOS = {
     assert.deepEqual([r.finalized, r.output], [1, 500], 'while the better counters stay (the two rules are independent)');
     H.apply(H.chunk(C, [H.cand('shared', C, { output: 500 })]));
     assert.equal(H.resp('shared').file_id, oId, 'a later-born file never takes it back');
-    assert.deepEqual(H.all("SELECT file_id FROM sightings WHERE message_id = 'shared' ORDER BY file_id").map((x) => x.file_id),
-      [oId, cId].sort((a, b) => a - b), 'both files are recorded as sightings');
+    assert.deepEqual(H.all("SELECT file_id FROM sightings WHERE message_id = 'shared'").map((x) => x.file_id),
+      [cId], 'the file that lost the row is remembered as having it too');
 
     // A subagent line never takes over, whatever its file's birth time.
     const A = H.agentRow(SID_X, 'agent-a1', { birthtime_ms: 5 });
@@ -1554,7 +1555,7 @@ const SCENARIOS = {
     assert.equal(t.status().phase, 'idle');
     ctx.clock.advance(0);         // the indexes are built one per timer turn (scenario indexChain)
     assert.equal(H.meta('indexes_built'), '1');
-    assert.equal(H.master().filter((r) => r.type === 'index' && r.name.startsWith('idx_')).length, 7,
+    assert.equal(H.master().filter((r) => r.type === 'index' && r.name.startsWith('idx_')).length, 5,
       'the secondary indexes are created after the first backfill');
     ctx.clock.advance(1000);      // broadcasts are held to one per second; let the trailing one out
     assert.ok(ctx.sent.length > 0 && ctx.sent.every((s) => s.channel === 'token-stats-changed'));
@@ -1631,7 +1632,7 @@ const SCENARIOS = {
     // The rows with paths for file ids: a Rebuild numbers the files anew.
     const state = () => ({
       responses: H.all('SELECT r.*, f.rel_path AS file_id FROM responses r JOIN files f ON f.id = r.file_id ORDER BY r.message_id'),
-      sightings: H.all('SELECT s.message_id, f.rel_path FROM sightings s JOIN files f ON f.id = s.file_id ORDER BY 1, 2'),
+      sightings: H.all(`SELECT s.message_id, f.rel_path FROM ${WHO_HAS} s JOIN files f ON f.id = s.file_id ORDER BY 1, 2`),
       compactions: H.all('SELECT c.*, f.rel_path AS file_id FROM compactions c JOIN files f ON f.id = c.file_id ORDER BY c.uuid'),
       files: H.all('SELECT rel_path, slug, size, indexed_bytes, head_hash, missing_since FROM files ORDER BY rel_path'),
     });
@@ -1756,20 +1757,19 @@ const SCENARIOS = {
     assert.deepEqual(idx(), [], 'nothing is built inside the done handler itself');
     assert.equal(H.meta('indexes_built'), '');
     const order = [];
-    for (let turn = 1; turn <= 7; turn++) {
+    for (let turn = 1; turn <= 5; turn++) {
       assert.equal(ctx.clock.step(), true);
       const now = idx();
       assert.equal(now.length, turn, 'one index per timer turn (turn ' + turn + ': ' + now.join(',') + ')');
       order.push(now.find((n) => !order.includes(n)));
-      assert.equal(H.meta('indexes_built'), turn === 7 ? '1' : '', 'the flag is set only after the last one (turn ' + turn + ')');
+      assert.equal(H.meta('indexes_built'), turn === 5 ? '1' : '', 'the flag is set only after the last one (turn ' + turn + ')');
       // Writes and reads between two steps work as before.
       H.apply(H.chunk(O, [H.cand('w' + turn, O)]));
       assert.equal(H.n('responses'), 2 + turn);
       assert.equal(t.status().state, 'ok');
     }
     assert.deepEqual(order.slice(0, 2), ['idx_resp_file', 'idx_sight_file'], 'the cascade stops scanning first');
-    assert.deepEqual(order.slice().sort(), ['idx_comp_session', 'idx_resp_day_slug', 'idx_resp_file', 'idx_resp_model',
-      'idx_resp_session_ts', 'idx_resp_ts', 'idx_sight_file']);
+    assert.deepEqual(order.slice().sort(), ['idx_comp_session', 'idx_resp_file', 'idx_resp_session_ts', 'idx_resp_ts', 'idx_sight_file']);
     // The next walk's done starts nothing: the flag is set.
     const timers = ctx.clock.count();
     done('catchup');
@@ -1808,7 +1808,7 @@ const SCENARIOS = {
     done('catchup');
     assert.equal(idx().length, 2);
     ctx.clock.advance(0);
-    assert.equal(idx().length, 7);
+    assert.equal(idx().length, 5);
     assert.equal(H.meta('indexes_built'), '1');
     assert.equal(H.n('responses'), 1);
   },
@@ -2365,7 +2365,7 @@ function parentMain() {
     try {
       const first = await run('snapshot', { root, keep: true });
       const second = await run('snapshot', { root, keep: true, arg: 'second' });
-      assert.equal(first.out.indexes, 7);
+      assert.equal(first.out.indexes, 5);
       assert.deepEqual(second.out, first.out);
       assert.equal(second.responses, 2);
     } finally {

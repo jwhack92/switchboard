@@ -103,23 +103,30 @@ const SUMS = `
   COALESCE(SUM(cache_write_1h), 0) AS cache_write_1h,
   COALESCE(SUM(cache_read), 0)     AS cache_read,
   COALESCE(SUM(thinking), 0)       AS thinking,
-  COUNT(*)                         AS responses,
+  COALESCE(SUM(n), 0)              AS responses,
   COALESCE(SUM(CASE WHEN finalized = 0 THEN 1 ELSE 0 END), 0) AS unfinalized`;
 
-// local_day is a 'YYYY-MM-DD' string, so string comparison is date comparison
-// and idx_resp_day_slug serves every ranged query.
+// local_day is a 'YYYY-MM-DD' string, so string comparison is date comparison.
+// The rows are found by their time (idx_resp_ts): an index by day would be a
+// seventh of the file. Two days more on each side, because no zone is further
+// from UTC and a row can carry the day of the zone before a journey.
+// inDays(range) gives its four values.
+const dayMs = (shift) => `CAST(strftime('%s', ?, '${shift}') AS INTEGER) * 1000`;
+const BETWEEN_DAYS = `local_day >= ? AND local_day <= ? AND ts_ms >= ${dayMs('-2 days')} AND ts_ms < ${dayMs('+3 days')}`;
+const inDays = ({ from, to }) => [from, to, from, to];
+
 const SQL = {
   byKindModel: `
     SELECT kind, model, ${SUMS}
     FROM responses
-    WHERE local_day >= ? AND local_day <= ?
+    WHERE ${BETWEEN_DAYS}
     GROUP BY kind, model
     ORDER BY kind, model`,
 
   byDaySlugModel: `
     SELECT local_day, slug, model, ${SUMS}
     FROM responses
-    WHERE local_day >= ? AND local_day <= ?
+    WHERE ${BETWEEN_DAYS}
     GROUP BY local_day, slug, model
     ORDER BY local_day, slug, model`,
 
@@ -127,19 +134,19 @@ const SQL = {
   // own thread); the caller ignores it for the other kinds.
   bySession: `
     SELECT session_id, kind, slug, model, ${SUMS},
-      MIN(ts_ms) AS first_ts, MAX(ts_ms) AS last_ts,
+      MIN(COALESCE(first_ts, ts_ms)) AS first_ts, MAX(ts_ms) AS last_ts,
       COALESCE(MAX(input + cache_write + cache_read), 0) AS peak
     FROM responses
-    WHERE local_day >= ? AND local_day <= ?
+    WHERE ${BETWEEN_DAYS}
     GROUP BY session_id, kind, slug, model
     ORDER BY session_id, kind, slug, model`,
 
   bySessionForSlug: `
     SELECT session_id, kind, slug, model, ${SUMS},
-      MIN(ts_ms) AS first_ts, MAX(ts_ms) AS last_ts,
+      MIN(COALESCE(first_ts, ts_ms)) AS first_ts, MAX(ts_ms) AS last_ts,
       COALESCE(MAX(input + cache_write + cache_read), 0) AS peak
     FROM responses
-    WHERE local_day >= ? AND local_day <= ? AND slug = ?
+    WHERE ${BETWEEN_DAYS} AND slug = ?
     GROUP BY session_id, kind, slug, model
     ORDER BY session_id, kind, slug, model`,
 
@@ -151,7 +158,7 @@ const SQL = {
       COUNT(DISTINCT COALESCE(wf_id, '') || '/' || agent_id) AS agents,
       COUNT(DISTINCT wf_id) AS workflows
     FROM responses
-    WHERE local_day >= ? AND local_day <= ? AND kind IN ('subagent', 'workflow')
+    WHERE ${BETWEEN_DAYS} AND kind IN ('subagent', 'workflow')
     GROUP BY session_id, kind`,
 
   agentsForSlug: `
@@ -159,7 +166,7 @@ const SQL = {
       COUNT(DISTINCT COALESCE(wf_id, '') || '/' || agent_id) AS agents,
       COUNT(DISTINCT wf_id) AS workflows
     FROM responses
-    WHERE local_day >= ? AND local_day <= ? AND slug = ? AND kind IN ('subagent', 'workflow')
+    WHERE ${BETWEEN_DAYS} AND slug = ? AND kind IN ('subagent', 'workflow')
     GROUP BY session_id, kind`,
 
   compactionsBetween: `
@@ -770,7 +777,7 @@ function createQueries(db, deps) {
   /** Shared by summary and models: one pass over GROUP BY kind, model. */
   function kindModelPass(range) {
     const pr = pricing();
-    const rows = stmt('byKindModel').all(range.from, range.to);
+    const rows = stmt('byKindModel').all(...inDays(range));
     const totals = zero();
     const byKind = { main: zero(), subagent: zero(), workflow: zero() };
     const perModel = new Map();
@@ -903,7 +910,7 @@ function createQueries(db, deps) {
     }
 
     const pr = pricing();
-    const rows = stmt('byDaySlugModel').all(range.from, range.to);
+    const rows = stmt('byDaySlugModel').all(...inDays(range));
 
     // Pass 1: rank the projects over the whole range.
     const bySlug = new Map();
@@ -1030,7 +1037,7 @@ function createQueries(db, deps) {
     }
 
     const pr = pricing();
-    const args = slug === null ? [range.from, range.to] : [range.from, range.to, slug];
+    const args = slug === null ? inDays(range) : [...inDays(range), slug];
     const rows = stmt(slug === null ? 'bySession' : 'bySessionForSlug').all(...args);
 
     const map = new Map();
