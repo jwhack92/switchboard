@@ -224,3 +224,58 @@ test('a brief that a session changed meanwhile is not overwritten', async () => 
   assert.equal(text(p.at('AGENTS.md')), 'agent\n');
   assert.match((await projects.saveBrief('p', 'x', { file: '../x.md', base: '' })).error, /Unknown file/);
 });
+
+// --- A disk that is full ---
+
+/** Runs fn while every write past `room` new bytes fails as on a full disk. Bytes a file already has can be written again. */
+function onFullDisk(room, fn) {
+  const { writeSync, writeFileSync, openSync } = fs;
+  const full = () => Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+  fs.writeSync = (fd, bytes, from, length, at) => {
+    const grows = Math.max(0, at + length - fs.fstatSync(fd).size);
+    if (!grows) return writeSync(fd, bytes, from, length, at);
+    if (room <= 0) throw full();
+    const fits = Math.min(length, length - grows + room);
+    room -= grows;
+    return writeSync(fd, bytes, from, fits, at);
+  };
+  // Empties the file, then writes what fits: what the real one does.
+  fs.writeFileSync = (file, data, options) => {
+    const fd = openSync(file, (options && options.flag) || 'w');
+    try {
+      const bytes = Buffer.from(data);
+      writeSync(fd, bytes, 0, Math.min(bytes.length, room), 0);
+      if (bytes.length > room) throw full();
+    } finally { fs.closeSync(fd); }
+  };
+  try { return fn(); } finally { Object.assign(fs, { writeSync, writeFileSync }); }
+}
+
+test('a save that does not fit on the disk leaves the file as it was', () => {
+  const old = 'one\ntwo\n'.repeat(500);
+  const f = file(old);
+  assert.throws(() => onFullDisk(100, () => saveTextFile(f, 'new\n' + old + 'and more\n'.repeat(50), old)), { code: 'ENOSPC' });
+  assert.equal(text(f), old);
+  assert.throws(() => onFullDisk(0, () => saveTextFile(f, old + 'x', old)), { code: 'ENOSPC' });
+  assert.equal(text(f), old);
+});
+
+test('a save works for a longer, a shorter and an empty text, and keeps the file itself', () => {
+  const f = file('middle\n');
+  if (process.platform !== 'win32') fs.chmodSync(f, 0o640);
+  const { ino, mode } = fs.statSync(f);
+  let base = 'middle\n';
+  for (const next of ['a much longer text: Füße\n', 'short\n', '', 'again\n']) {
+    assert.deepEqual(saveTextFile(f, next, base), { ok: true });
+    assert.equal(text(f), next);
+    base = next;
+  }
+  assert.equal(fs.statSync(f).ino, ino);
+  assert.equal(fs.statSync(f).mode, mode);
+});
+
+test('a new file that does not fit is not left behind half written', () => {
+  const f = path.join(dir, 'new-on-full-disk.md');
+  assert.throws(() => onFullDisk(3, () => saveTextFile(f, 'too long', '')), { code: 'ENOSPC' });
+  assert.equal(fs.existsSync(f), false);
+});

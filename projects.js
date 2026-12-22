@@ -52,7 +52,7 @@ const git = require('./git');
 const planParser = require('./public/plan-parser');
 const { slugify, saysTheName } = require('./public/project-slug');
 const { plainText, keepFileFormat } = require('./public/text-base');
-const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile } = require('./text-file');
+const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile, writeTextInPlace } = require('./text-file');
 const sessionConfig = require('./public/session-config');
 
 const DEFAULT_ROOT_NAME = 'Switchboard';
@@ -490,7 +490,7 @@ function syncBriefFile(filePath, block) {
   const next = range
     ? text.slice(0, range[0]) + block.trimEnd() + '\n' + text.slice(range[1]).replace(/^\n+/, '')
     : block.trimEnd() + '\n\n' + text.trimStart();
-  if (next !== text) fs.writeFileSync(filePath, keepFileFormat(next, disk.content), 'utf8');
+  if (next !== text) writeTextInPlace(filePath, keepFileFormat(next, disk.content));
   return true;
 }
 
@@ -1849,7 +1849,7 @@ function setPlanItem(projectId, kind, lineNo, done, key) {
   if (found.error) return found;
   const result = planParser.toggleLine(found.content, found.line, !!done);
   if (!result.ok) return { error: 'That line is not a checkbox' };
-  fs.writeFileSync(filePath, result.content, 'utf8');
+  writeTextInPlace(filePath, result.content);
   // The page did this, not a session: the watcher must not link it.
   planWatchers.get(projectId)?.snapshots.set(name, result.content);
   return { ok: true, text: result.text };
@@ -1868,7 +1868,7 @@ function editPlanItem(projectId, kind, lineNo, text, key) {
   if (found.error) return found;
   const result = planParser.setLineText(found.content, found.line, text);
   if (!result.ok) return { error: 'That line is not a checkbox' };
-  fs.writeFileSync(filePath, result.content, 'utf8');
+  writeTextInPlace(filePath, result.content);
   planWatchers.get(projectId)?.snapshots.set(name, result.content);
   return { ok: true, text: result.text, previous: result.previous, line: found.line, key: `- ${result.text}` };
 }
@@ -1886,7 +1886,7 @@ function appendPlanItem(projectId, kind, text) {
   const disk = fs.existsSync(filePath) ? readTextFile(filePath) : { content: '' };
   if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
   const content = planParser.appendItem(disk.content, clean, heading);
-  fs.writeFileSync(filePath, content, 'utf8');
+  writeTextInPlace(filePath, content);
   planWatchers.get(projectId)?.snapshots.set(name, content);
   return { ok: true };
 }
