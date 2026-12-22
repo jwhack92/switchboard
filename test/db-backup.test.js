@@ -339,3 +339,14 @@ test('db-backup: in the app a recovery is reported at the start, a failing backu
   damaged(new Error('bad'));
   assert.equal(reports[2][0], 'db-damaged');
 });
+
+test('db-backup: a scanner that holds the new file for a moment does not cost the backup', async (t) => withDir(async (dir) => {
+  const { renameSync } = fs;
+  let refused = 2;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (refused-- > 0) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    return renameSync(from, to);
+  });
+  const file = B.backupIfDue({ pragma: () => 'ok', prepare: () => ({ all: () => [{ name: 'settings', key: 'global' }] }) }, dir);
+  assert.deepEqual(fs.readdirSync(dir), [path.basename(file)]);
+}));

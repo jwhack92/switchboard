@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const fsp = require('fs/promises');
 const path = require('path');
 const { withoutFolders } = require('./log-detail');
+const { tryWhileHeld } = require('./write-whole');
 const {
   historyBlocks, historyMarkdownOf, historyRole, historyTyped, historyWithoutTags,
 } = require('./public/history-text');
@@ -168,7 +169,7 @@ async function writeHistoryExport(source, target, { title, sessionId, tools, onl
     } finally {
       await file.close();
     }
-    await fsp.rename(making, target);
+    await tryWhileHeld(() => fsp.rename(making, target));
   } catch (err) {
     await fsp.rm(making, { force: true }).catch(() => {});
     throw err;

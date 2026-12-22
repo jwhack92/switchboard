@@ -35,6 +35,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { isGone } = require('./token-usage-gone');
+const { renameHeld } = require('./write-whole');
 const { prepareMoved, sameFile } = require('./token-usage-moved');   // no database is opened or loaded by it
 
 const SCHEMA_VERSION = 1;
@@ -538,7 +539,7 @@ function quarantine() {
   closeQueryWorker();       // its open handle would make every rename fail on Windows
   const stamp = Date.now();
   for (const sfx of ['', '-wal', '-shm']) {
-    try { fs.renameSync(dbPath + sfx, dbPath + '.corrupt-' + stamp + sfx); } catch { /* each one on its own */ }
+    try { renameHeld(dbPath + sfx, dbPath + '.corrupt-' + stamp + sfx); } catch { /* each one on its own */ }
   }
 }
 
@@ -562,7 +563,7 @@ function keepOldStore(complete) {
   }
   if (complete) {
     try {
-      fs.renameSync(dbPath, path.join(dataDir, name));
+      renameHeld(dbPath, path.join(dataDir, name)); // right after a large write, when a scanner looks at it
       kept = true;
     } catch (err) {
       why = errMsg(err);

@@ -1883,8 +1883,15 @@ const SCENARIOS = {
     assert.equal(t.status().filesMissing, 1);
     assert.deepEqual(kept(), []);
 
-    // 1. The Rebuild button.
-    assert.deepEqual(t.rescan(), { ok: true });
+    // 1. The Rebuild button. A scanner holds the file for a moment, as on Windows.
+    const { renameSync } = fs;
+    let held = 2;
+    fs.renameSync = (...args) => {
+      if (held-- > 0) throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+      return renameSync(...args);
+    };
+    try { assert.deepEqual(t.rescan(), { ok: true }); } finally { fs.renameSync = renameSync; }
+    assert.ok(held < 0);
     assert.equal(H.n('responses'), 0, 'the store itself starts empty, as before');
     let k = kept();
     assert.equal(k.length, 1, H.listData().join(', '));

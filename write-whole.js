@@ -18,21 +18,36 @@ function pauseThread(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/** Renames a file, over one that may be there, and tries again while somebody holds one of them. */
+function renameHeld(from, to, fs = nodeFs) {
+  for (let tries = 0; ; tries++) {
+    try { return fs.renameSync(from, to); } catch (err) {
+      if (!HELD.has(err.code) || tries === RETRY_AFTER_MS.length) throw err;
+      pauseThread(RETRY_AFTER_MS[tries]);
+    }
+  }
+}
+
+/** The same without holding up this thread. rename: one try. */
+async function tryWhileHeld(rename) {
+  for (let tries = 0; ; tries++) {
+    try { return await rename(); } catch (err) {
+      if (!HELD.has(err.code) || tries === RETRY_AFTER_MS.length) throw err;
+      await new Promise((resolve) => { setTimeout(resolve, RETRY_AFTER_MS[tries]); });
+    }
+  }
+}
+
 /** Throws what fs throws when it cannot. The old file is as it was then, and nothing is left beside it. */
 function writeWhole(file, text, fs = nodeFs) {
   const made = `${file}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(made, text, 'utf8');
-    for (let tries = 0; ; tries++) {
-      try { return fs.renameSync(made, file); } catch (err) {
-        if (!HELD.has(err.code) || tries === RETRY_AFTER_MS.length) throw err;
-        pauseThread(RETRY_AFTER_MS[tries]);
-      }
-    }
+    renameHeld(made, file, fs);
   } catch (err) {
     try { fs.unlinkSync(made); } catch {}
     throw err;
   }
 }
 
-module.exports = { writeWhole, pauseThread, RENAME_TRIES };
+module.exports = { writeWhole, renameHeld, tryWhileHeld, pauseThread, RENAME_TRIES };
