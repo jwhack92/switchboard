@@ -57,12 +57,10 @@ test('it stops and goes on in the middle of a file', () => {
 test('a step is written whole or not at all', () => {
   const out = inSearchIndex(`
     put('f/s', say('user', 'one'), say('user', 'two'), say('user', 'boom'));
-    const real = zlib.deflateRawSync;
-    zlib.deflateRawSync = (text) => { if (text === 'boom') throw new Error('boom'); return real(text); };
+    const failing = make({ deflate: (text) => { if (text === 'boom') throw new Error('boom'); return zlib.deflateRawSync(text); } });
     let threw = false;
-    try { index.readSome('f/s', Infinity); } catch { threw = true; }
+    try { failing.readSome('f/s', Infinity); } catch { threw = true; }
     const n = index.counts();
-    zlib.deflateRawSync = real;
     readAll(index);
     return { threw, n: [n.messages, n.files], then: index.counts().messages };`);
   assert.deepEqual(out, { threw: true, n: [0, 0], then: 3 });

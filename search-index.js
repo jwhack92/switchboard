@@ -1,10 +1,9 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const zlib = require('zlib');
 const { scanLines } = require('./jsonl-scan');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
-const { createInflate } = require('./inflate');
+const { createDeflate, createInflate } = require('./small-zlib');
 const { fold, isShort, quoted, bestMatch, snippetAt } = require('./search-text');
 const { messageText, hashHead } = getHarness(DEFAULT_HARNESS);
 
@@ -62,7 +61,7 @@ const trigrams = (word) => {
 /** The FTS5 query for messages that hold every three characters in a row of these words. The words themselves may still be missing. */
 const mayHold = (words) => [...new Set(words.flatMap(trigrams))].map(quoted).join(' AND ');
 
-function createSearchIndex({ dbPath, projectsDir, Database = require('better-sqlite3'), now = Date.now, inflate = createInflate(), many = MANY, textCost = TEXT_COST }) {
+function createSearchIndex({ dbPath, projectsDir, Database = require('better-sqlite3'), now = Date.now, deflate = createDeflate(), inflate = createInflate(), many = MANY, textCost = TEXT_COST }) {
   let db = null;
   let stmts = null;
   let isComplete = false;
@@ -221,7 +220,7 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       for (const { uuid, text } of part.found) {
         if (n >= PER_FILE) break;
         const at = id * PER_FILE + n++;
-        stmts.addMessage.run(at, uuid, zlib.deflateRawSync(text));
+        stmts.addMessage.run(at, uuid, deflate(text));
         stmts.addWords.run(at, fold(text) + '  ');
       }
       stmts.saveFile.run(part.atEnd ? part.size : -1, part.mtimeMs, part.readTo, n, id);
