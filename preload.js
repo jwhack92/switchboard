@@ -244,6 +244,10 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   // The process view: 'visible', 'hidden' or 'closed', then a list every few seconds.
+  watchSessionMemory: (mode) => ipcRenderer.invoke('session-memory-watch', mode),
+  onSessionMemory: (callback) => {
+    ipcRenderer.on('session-memory', (_event, memory) => callback(memory));
+  },
   watchProcessView: (mode) => ipcRenderer.invoke('process-view-watch', mode),
   onProcessView: (callback) => {
     ipcRenderer.on('process-view', (_event, list) => callback(list));

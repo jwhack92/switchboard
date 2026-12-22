@@ -2092,6 +2092,7 @@ ipcMain.handle('driver-clear-halt', () => {
 // --- The process view: which session uses how much (process-view.js) ---
 const processView = require('./process-view').createProcessView({ registry, sessions: activeSessions, stopState: ptyGuard.stopState, log });
 ipcMain.handle('process-view-watch', (event, mode) => processView.watch(event, mode));
+ipcMain.handle('session-memory-watch', (event, mode) => processView.watchTotal(event, mode));
 app.on('before-quit', (e) => { if (!e.defaultPrevented) processView.shutdown(); });
 
 // --- Scheduled tasks ---
