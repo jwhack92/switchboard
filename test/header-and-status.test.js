@@ -1610,3 +1610,28 @@ test('header-and-status: in a narrow header History and Files are icons with a n
     assert.match(code, /\.title = /);
   }
 });
+
+test('header-and-status: the shell name of a session whose answer comes late does not go into the header of the one shown since', async () => {
+  const page = bootTypedName();
+  const { api } = page.app.window;
+  let answer = null;
+  api.getEffectiveSettings = async (projectPath) => ({ shellProfile: projectPath === 'wsl' ? 'wsl:Ubuntu' : 'auto' });
+  api.getShellProfiles = () => new Promise((resolve) => { answer = resolve; });
+  const profiles = [{ id: 'wsl:Ubuntu', name: 'Ubuntu' }];
+  const first = { sessionId: 'a', name: 'A', projectPath: 'wsl' };
+
+  page.app.showTerminalHeader(first);
+  await settled();
+  page.app.showTerminalHeader({ sessionId: 'b', name: 'B', projectPath: 'other' });
+  await settled();
+  answer(profiles);
+  await settled();
+  assert.deepEqual([page.headerName.textContent, page.headerShell.textContent, page.headerShell.style.display], ['B', '', 'none']);
+
+  page.app.showTerminalHeader(first);
+  await settled();
+  first.sessionId = page.headerId.textContent = 'a2'; // it got its real id meanwhile
+  answer(profiles);
+  await settled();
+  assert.deepEqual([page.headerShell.textContent, page.headerShell.style.display], ['Ubuntu', '']);
+});

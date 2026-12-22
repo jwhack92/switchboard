@@ -243,6 +243,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     custody: { reap: () => ({ degraded: false }) },
     driverStore: { releaseLock: noop },
     pty: { closeAll: () => h.steps.push('close the rest') },
+    quitWait: { begun: () => false },
     ptyGuard: {
       // A terminal can end while the loop runs: the exit takes its session off the books.
       kill(session, _tag, { sessionId }) {

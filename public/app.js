@@ -1671,20 +1671,24 @@ async function showTerminalHeader(session) {
   terminalHeader.style.display = '';
   updateTerminalHeader();
 
-  // Show active shell profile
+  // Show active shell profile. The header can be another session's, or a task
+  // log's, by the time an answer is there.
+  const isGone = () => terminalHeaderId.textContent !== session.sessionId;
   try {
     const effective = await window.api.getEffectiveSettings(session.projectPath);
+    if (isGone()) return;
     const profileId = effective.shellProfile || 'auto';
     if (profileId === 'auto') {
       terminalHeaderShell.style.display = 'none';
     } else {
       const profiles = await window.api.getShellProfiles();
+      if (isGone()) return;
       const profile = profiles.find(p => p.id === profileId);
       terminalHeaderShell.textContent = profile ? profile.name : profileId;
       terminalHeaderShell.style.display = '';
     }
   } catch {
-    terminalHeaderShell.style.display = 'none';
+    if (!isGone()) terminalHeaderShell.style.display = 'none';
   }
 }
 

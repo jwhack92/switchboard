@@ -382,3 +382,20 @@ test('a record that cannot be read is reported and does not stop the start', () 
   h.advance(SNAPSHOT_DEBOUNCE_MS);
   assert.equal(h.writes.length, 1);
 });
+
+test('noteOpened can be taken back for a program that did not start: the session is offered again', () => {
+  const h = make({ record: recordOf(['p', 'q']), mode: 'ask' });
+  h.controller.accept(1);
+  const undo = h.controller.noteOpened('p');
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.lastIds(), [['q']]);
+  undo();
+  undo();
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.lastIds().flat().sort(), ['p', 'q']);
+  assert.deepEqual(h.controller.take(1).sessions.map((e) => e.sessionId).sort(), ['p', 'q']);
+  const writes = h.writes.length;
+  h.controller.noteOpened('new one')();
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.equal(h.writes.length, writes, 'a session that was not waiting');
+});
