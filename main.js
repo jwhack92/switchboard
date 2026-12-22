@@ -2147,6 +2147,7 @@ try {
       sidecar: sidecar.value, state: state.value,
       codes: { sidecar: sidecar.code, state: state.code, handoff: handoffCode },
       handoffReadable,
+      hook: fs.existsSync(ctxDir), // it makes the folder at its first note
     };
     // `busy` only when main actually knows: the session is running and a title
     // that says busy or idle has been read at least once (_titleBusy is set

@@ -361,7 +361,7 @@ function parentMain() {
     assert.equal(b.context.error, 'Token store unavailable: not initialised');
     for (const name of ['rescan', 'enable', 'disable']) assert.equal(b[name].error, 'Token store unavailable: not initialised', name);
     assert.deepEqual(b.ctxBad, { error: 'bad session id' });
-    assert.deepEqual(b.ctxNone, { sidecar: null, state: null, codes: { sidecar: 'ENOENT', state: 'ENOENT', handoff: null }, handoffReadable: null });
+    assert.deepEqual(b.ctxNone, { sidecar: null, state: null, codes: { sidecar: 'ENOENT', state: 'ENOENT', handoff: null }, handoffReadable: null, hook: false });
   });
 
   test('the deferred init opens the store in SWITCHBOARD_DATA_DIR, and the watcher line feeds it: a query through the registered handler counts the file', () => {

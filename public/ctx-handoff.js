@@ -553,7 +553,7 @@ function buttonModel(input) {
     update: { visible: false, enabled: false, override: false, title: '' },
     note: null,
   };
-  if (o.isTerminal) return model;
+  if (o.isTerminal || (o.noHook && !state)) return model;
 
   if (request.phase === 'requested') {
     model.visible = true;
@@ -680,7 +680,7 @@ function ultracodeModel(input) {
     visible: false, label: 'Ultracode', look: value === null ? 'unknown' : value ? 'on' : 'off',
     enabled: false, override: false, target: null, title: '',
   };
-  if (o.isTerminal || !o.running || o.headerOff) return model;
+  if (o.isTerminal || !o.running || o.headerOff || (o.noHook && value === null)) return model;
   model.visible = true;
   if (o.switching) {
     model.label = 'Ultracode…';
@@ -1027,6 +1027,9 @@ const handoffRt = {
   // fails): the header shows nothing rather than a button whose outcome this
   // file could never see.
   inert: false,
+  // Main says that the folder of the hook is not there: nobody has the hook here,
+  // and its buttons would be dead words in the header. Until main has said so they are shown.
+  noHook: false,
   tickCount: 0,
   wakeTick: () => {},  // whileVisible's, once the tick runs
   // window.api.readCtxState threw or rejected: until this time the hook's
@@ -1328,6 +1331,7 @@ function handoffInputs(id) {
     autoOff: entry ? entry.autoOff : null,
     autoEnv: !!entry && entry.autoEnv === true,
     autoSaving: !!entry && entry.autoSaving === true,
+    noHook: handoffRt.noHook,
     hookSeen: !!entry && !!(entry.sidecar || entry.state),
     nowMs,
   };
@@ -1534,6 +1538,7 @@ async function handoffReadPair(id) {
     // `handoff: null` = this read says nothing about the handoff file (see
     // handoffCheckReadable).
     if (!res || typeof res !== 'object') return { sidecar: undefined, state: undefined, handoff: null };
+    if (typeof res.hook === 'boolean') handoffRt.noHook = !res.hook;
     const codes = res.codes && typeof res.codes === 'object' ? res.codes : {};
     const state = handoffCtxValue(res.state, codes.state);
     let handoff = null;
