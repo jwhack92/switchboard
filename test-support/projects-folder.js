@@ -76,6 +76,7 @@ function projectsFolder(t) {
     /** The first scan of all folders, in the real worker, to its very end: the list, what changed meanwhile, the search. */
     scan: async () => {
       await new Promise((resolve) => { onChanged.push(resolve); sessionCache.populateCacheViaWorker(); });
+      sessionCache.buildProjectLists(); // as the window that was told does
       await sessionCache.checkFolders();
       while (scanWanted() !== false) await new Promise((resolve) => setTimeout(resolve, 5));
     },

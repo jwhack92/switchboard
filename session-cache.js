@@ -43,6 +43,7 @@ function init(ctx) {
   closed = false;
   checking = null;
   checkedAt = -Infinity;
+  listIsOut = new Promise((resolve) => { listGiven = resolve; });
   PROJECTS_DIR = ctx.PROJECTS_DIR;
   activeSessions = ctx.activeSessions;
   // The project list and status line are rendered by every window, so these are
@@ -533,6 +534,7 @@ function buildProjectLists() {
     return projects.sort((a, b) =>
       (a.sessions.length === 0) - (b.sessions.length === 0) || timeOf(b.sessions[0]) - timeOf(a.sessions[0]));
   };
+  listGiven();
   return { projects: sorted(shown), allProjects: sorted(all) };
 }
 
@@ -583,6 +585,9 @@ let scanned = false;
 const SCAN_WANTED = 'sessionScanWanted';
 const ROWS_AT_ONCE = 20;
 const ENTRIES_AT_ONCE = 5; // a search entry takes one or two milliseconds to write
+const LIST_WAIT_MS = 20 * 1000;
+/** Settled once a window has the list. The search entries wait for that: written before, they held its page up for seconds. */
+let listIsOut, listGiven;
 
 const noteScan = () => setSetting(SCAN_WANTED, getSetting(SCAN_WANTED) !== 'list' && getAllCached().length > 0 ? true : 'list');
 /** Never throws: a note that cannot be written costs one more scan at most, and must not stop this one. */
@@ -658,7 +663,6 @@ function* writeSearch() {
   const ids = newestFirst(getAllCached()).map((row) => row.sessionId);
   let saidAt = -Infinity;
   for (let i = 0; i < ids.length; i += ENTRIES_AT_ONCE) {
-    // Again and again: at a start there is no window yet that could show the first one.
     if (performance.now() - saidAt >= 500) {
       saidAt = performance.now();
       sendStatus(`Preparing the search (${i}/${ids.length})\u2026`, 'active');
@@ -676,6 +680,7 @@ function* writeSearch() {
 }
 
 async function fillSearch(doneText) {
+  await Promise.race([listIsOut, new Promise((resolve) => { setTimeout(resolve, LIST_WAIT_MS).unref?.(); })]);
   try {
     await inSlices(writeSearch(), { stopped: () => closed });
     if (closed) return;

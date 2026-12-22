@@ -86,6 +86,7 @@ function boot(t, more = {}) {
       const listed = this.announced();
       sessionCache.populateCacheViaWorker();
       await listed;
+      this.listed(); // as the window that was told does
       await sessionCache.checkFolders();
       await waitFor(() => this.wanted() === false, 'the search entries');
     },
@@ -545,8 +546,9 @@ test('the windows get the list before the search entries are written, and those 
   const listed = h.announced();
   sessionCache.populateCacheViaWorker();
   await listed;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(h.search.size, 0, 'they wait for a window to have the list: its page would load slowly');
   assert.deepEqual([h.listed(), h.cache.size], [['/p'], 30]);
-  assert.ok(h.search.size < 30, 'not all of them yet');
   await waitFor(() => h.wanted() === false, 'the search entries');
   assert.equal(h.search.size, 30);
   assert.deepEqual([...h.search.keys()].slice(0, 2), ['s29', 's28']);
@@ -579,6 +581,7 @@ test('what a quit cuts off goes on at the next start: the scan over old rows, or
   for (let i = 0; i < 30; i++) h.append('F', 'more' + i, user('/p'));
   const cutOff = async (what) => {
     const begun = new Promise((resolve) => what(() => { resolve(); busy(); }));
+    h.onlyIfTold(() => h.listed());
     sessionCache.populateCacheViaWorker();
     await begun;
     sessionCache.close();
@@ -598,6 +601,7 @@ test('what a quit cuts off goes on at the next start: the scan over old rows, or
   assert.equal(sessionCache.indexed(() => false), true, 'the list is whole, also when no session is in the search yet');
   h.statuses.length = 0;
   sessionCache.startIndexing({ empty: false });
+  h.listed();
   await waitFor(() => h.wanted() === false, 'the search entries');
   assert.equal(h.search.size, 32);
   assert.match(h.statuses[0], /^Preparing the search \(0\/32\)/);
@@ -691,8 +695,9 @@ test('search entries that cannot be written are said and written later, without 
   const said = h.onStatus(/search could not be prepared \(disk is full\)\. Trying again in a minute\./);
   const listed = h.announced();
   sessionCache.populateCacheViaWorker();
-  await said;
   await listed;
+  h.listed();
+  await said;
   assert.equal(h.wanted(), 'search', 'a start before then goes on with it');
   await waitFor(() => h.wanted() === false, 'the search entries');
   assert.equal(h.search.size, 12);
