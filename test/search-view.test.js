@@ -130,7 +130,7 @@ test('a late answer is dropped', async () => {
   asked[0].resolve(['1']);
   await nextTurn();
   assert.deepEqual([...page.searchMatchIds], ['2']);
-  assert.deepEqual(asked.map((a) => a.args), [['session', 'a', false], ['session', 'ab', false]]);
+  assert.deepEqual(asked.map((a) => a.args), [['session', 'a', false, undefined], ['session', 'ab', false, undefined]]);
 });
 
 test('an answer after clearing filters nothing', async () => {

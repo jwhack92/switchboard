@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { encodeProjectPath } = require('../../encode-project-path');
-const { row, shown, rowMenu } = require('./checks');
+const { row, shown, rowMenu, choose } = require('./checks');
 
 const transcriptOf = (run, session) => path.join(run.home, '.claude', 'projects', encodeProjectPath(run[session.project]), session.id + '.jsonl');
 const pointAt = (page, place) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...place });
@@ -41,4 +41,25 @@ async function checkPulls({ page, run, session, open, opened, waitFor, picture }
   await waitFor('the browser to be asked from the menu', () => times() === 3);
 }
 
-module.exports = { checkPulls };
+/** From the menu of a folder. here: a session of it, other: one of another folder that the same word finds. */
+async function checkSearchIn({ page, header, here, other, picture }) {
+  const found = (what, ids) => page.waitFor(what, `searchMatchIds && ${JSON.stringify(ids)}.every(([id, yes]) => searchMatchIds.has(id) === yes)`);
+  await page.click(`${header} .project-more-btn`, 'the menu of the folder');
+  await choose(page, 'Search in this project');
+  await page.waitFor('the word in the box, with the keyboard behind it', `(${shown('#search-in')}) && document.activeElement === searchInput`);
+  await page.send('Input.insertText', { text: 'the' });
+  await found('the sessions of the folder alone', [[here.id, true], [other.id, false]]);
+  await picture();
+  await page.click('#search-in', 'the word');
+  await found('those of all folders', [[here.id, true], [other.id, true]]);
+  await page.escape();
+  await page.waitFor('the whole list', 'searchMatchIds === null');
+  // The same with the keyboard: Escape in the empty box takes the word, and leaves the keyboard there.
+  await page.click(`${header} .project-more-btn`, 'the menu of the folder');
+  await choose(page, 'Search in this project');
+  await page.waitFor('the word again', shown('#search-in'));
+  await page.escape();
+  await page.waitFor('it to go', `!(${shown('#search-in')}) && document.activeElement === searchInput`);
+}
+
+module.exports = { checkPulls, checkSearchIn };

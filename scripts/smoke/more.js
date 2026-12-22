@@ -756,6 +756,10 @@ async function runChecks(run, out, results) {
     page, run, session: SESSIONS.special, open, opened: openedOutside, waitFor, picture,
   }));
 
+  await check('the search box is limited to one project, and to none again', async () => smallGets.checkSearchIn({
+    page, header: await headerOf(run.harbor), here: SESSIONS.ends, other: SESSIONS.dashed, picture,
+  }));
+
   await check('the voice reads the first reply, and its button keeps the keyboard', async () => {
     const { id } = SESSIONS.main;
     const button = '#status-bar-speech button';

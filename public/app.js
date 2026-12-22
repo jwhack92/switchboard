@@ -1177,6 +1177,7 @@ searchInput.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.isComposing) return;
   e.preventDefault();
   if (searchInput.value) { clearSearch(); return; }
+  if (activeTab === 'sessions' && window.SearchIn?.clear()) return;
   const entry = activeSessionId && isTerminalShown(activeSessionId) ? openSessions.get(activeSessionId) : null;
   if (!entry) return;
   ignoreHeldKey();
@@ -1206,7 +1207,7 @@ async function runSearch() {
   const slow = setTimeout(() => { if (mine === searchVersion) showSearchStatus('Searching\u2026'); }, 400);
   let answer;
   try {
-    answer = await window.api.search(type, query, searchTitlesOnly);
+    answer = await window.api.search(type, query, searchTitlesOnly, window.SearchIn?.sessionIds()); // search-in.js
   } catch (err) {
     console.error('[search] failed', err);
     if (mine !== searchVersion) return;
@@ -1239,7 +1240,7 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
   searchReading = coverage === 'reading';
   // When title-only, also match project names
   searchMatchProjectPaths = null;
-  if (searchTitlesOnly && words.length) {
+  if (searchTitlesOnly && words.length && !window.SearchIn?.sessionIds()) {
     const named = cachedAllProjects.filter(p => {
       const name = shortProjectPath(p.projectPath).toLowerCase();
       return words.every(w => name.includes(w));
@@ -2165,6 +2166,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       memoryContent.style.display = '';
       loadMemories();
     }
+    window.SearchIn?.paint();
     if (leftTab === 'projects' && (tabName === 'plans' || tabName === 'memory')) showPaneAfterProject();
     // Plans and agent files are read anew each time: a search there starts over.
     const query = typeof ListPlace !== 'undefined' && (tabName === 'sessions' || tabName === 'projects') ? ListPlace.queryOf(tabName) : '';

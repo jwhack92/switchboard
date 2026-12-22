@@ -2108,9 +2108,9 @@ const conversationSearch = require('./conversation-search').createConversationSe
   searchStart: (words, options) => searchByType('session', words, options),
 });
 
-ipcMain.handle('search', (_event, type, query, titleOnly) => {
+ipcMain.handle('search', (_event, type, query, titleOnly, only) => {
   if (typeof query !== 'string') return { ids: [], shown: 0, words: [] };
-  if (type === 'session') return conversationSearch.search(query, !!titleOnly);
+  if (type === 'session') return conversationSearch.search(query, !!titleOnly, Array.isArray(only) ? only : null);
   const words = wordsOf(query);
   const ids = searchByType(type, words, { titleOnly: !!titleOnly });
   return { ids, shown: ids.length, words };

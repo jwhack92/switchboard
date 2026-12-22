@@ -77,11 +77,12 @@ function createConversationSearch({ index, sessions, titles, searchStart }) {
   }
 
   return {
-    /** The answer for the search box: { ids, shown, words, ... }, the newest session first. */
-    async search(query, titleOnly = false) {
+    /** The answer for the search box: { ids, shown, words, ... }, the newest session first. only: these sessions alone, or null. */
+    async search(query, titleOnly = false, only = null) {
       const words = wordsOf(query);
       if (!words.length) return { ids: [], shown: SHOWN, words };
-      const list = newestFirst(sessions().filter((s) => s.listed));
+      const wanted = only && new Set(only);
+      const list = newestFirst(sessions().filter((s) => s.listed && (!wanted || wanted.has(s.sessionId))));
       if (titleOnly) {
         const id = idQuery(query);
         const pr = pullRequestQuery(query);

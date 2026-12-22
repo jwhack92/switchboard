@@ -33,6 +33,17 @@ test('newest first, the whole list, only what the sidebar can show', async () =>
   assert.deepEqual((await search.search('x', true)).ids, ids, 'titles only, the same order');
 });
 
+test('limited to some sessions, the others are not looked at, and the text comes for those alone', async () => {
+  const passage = { uuid: 'u' };
+  const search = searchOver([session('a', 1), session('b', 2), session('c', 3), session('hidden', 4, { listed: false })], {
+    state: READ, answer: ({ paths }) => ({ places: paths.map((_, i) => i), passages: paths.map(() => passage) }),
+  });
+  const { ids, passages } = await search.search('x', false, ['a', 'c', 'hidden', 'gone']);
+  assert.deepEqual([ids, Object.keys(passages).sort(), search.requests[0].paths], [['c', 'a'], ['a', 'c'], ['F/c', 'F/a']]);
+  assert.deepEqual((await searchOver([session('a', 1), session('b', 2)], { start: () => ['a', 'b'] }).search('x', true, ['b'])).ids, ['b']);
+  assert.deepEqual((await search.search('x', false, [])).ids, [], 'a project without a session');
+});
+
 test('an empty query asks nobody', async () => {
   const search = createConversationSearch({ index: { query: no, state: no }, sessions: no, titles: no, searchStart: no });
   assert.deepEqual((await search.search('  ')).ids, []);
