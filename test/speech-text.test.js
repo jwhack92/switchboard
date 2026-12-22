@@ -129,3 +129,9 @@ test('text without spaces between its words is measured too, and cut at its own 
   assert.equal(extractiveSummary(sentence.repeat(60), 10), sentence + ' ' + sentence);
   assert.equal(fitOrSummarize(sentence, 75).speak, sentence);
 });
+
+test('web addresses are not spelled out', () => {
+  assert.equal(stripForSpeech('It is at https://github.com/a/b/pull/12#issue-3. See <http://localhost:3000/x?y=1> too.'),
+    'It is at that link. See that link too.');
+  assert.equal(stripForSpeech('See [the request](https://example.com/a_(b)).').includes('example'), false);
+});

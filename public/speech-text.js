@@ -77,6 +77,7 @@
     out = out.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1'); // links keep their label
 
     // A path or a file:line reference read character by character is unbearable.
+    out = out.replace(/<?\bhttps?:\/\/[^\s<>]*[^\s<>.,;:!?)\]'"*]>?/gi, 'that link');
     out = out.replace(/\b[A-Za-z]:\\[^\s]+/g, ' that path ');     // C:\...
     out = out.replace(/(^|\s)[.~]?\/[^\s]{2,}/g, '$1 that path '); // /a/b, ./a
     out = out.replace(/(?<![\w.-])(?!(?:node|next|vue|nuxt|nest|express|three|d3|chart|electron)\.js\b(?!:))[\w.-]{1,120}\.(js|ts|json|md|css|html|ps1|py|java|rpgle)\b(:\d+)?/gi, ' that file ');
