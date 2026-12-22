@@ -1201,16 +1201,12 @@ async function runChecks(run, out, results) {
     const title = (session) => `((s) => s?.name || s?.summary)(cachedAllProjects.flatMap((p) => p.sessions).find((s) => s.sessionId === ${JSON.stringify(session.id)}))`;
     await open(SESSIONS.read);
     await page.typeLine('/clear');
-    await says(page, id, 'now on ');
-    await sleep(500);
-    if (await page.eval('activeSessionId') !== id) throw new Error('it was followed to a conversation that is not there yet');
-    await page.typeLine('high tide');
     await page.waitFor('the terminal to have the new id', `activeSessionId !== ${JSON.stringify(id)} && !openSessions.has(${JSON.stringify(id)})`);
     const next = { id: await page.eval('activeSessionId') };
     await page.waitFor('its row', `(${inView(next)}) && (${title(next)}) === ${JSON.stringify(SESSIONS.read.title + ' 2')}`);
     await page.waitFor('the cleared one in the list', `(${title(SESSIONS.read)}) === ${JSON.stringify(SESSIONS.read.title)}`);
     await picture();
-    await hasKeyboard(page, next.id);
+    await talk(page, next.id, 'high tide');
     await page.typeLine('/resume');
     await page.waitFor('the first one to have the terminal', `(${inView(SESSIONS.read)}) && !openSessions.has(${JSON.stringify(next.id)})`);
     await page.waitFor('both with their names', `(${title(SESSIONS.read)}) === ${JSON.stringify(SESSIONS.read.title)} && (${title(next)}) === ${JSON.stringify(SESSIONS.read.title + ' 2')}`);

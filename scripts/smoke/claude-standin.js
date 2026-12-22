@@ -16,7 +16,7 @@
 //   run, halt         prints numbered lines, and stops
 //   full    goes full screen with the mouse and the paste marks on, and prints more than the app keeps
 //   /clear, /resume   goes on under a new id, or under the one it was started with, and says so in its
-//           status file. The new conversation is written with the next line, as by Claude Code
+//           status file. The new conversation begins with the command itself, as by Claude Code 2.1.355
 //   fail    prints a reason and ends by itself with code 3
 //   box     from then on it draws its input box as Claude Code does, and takes
 //           pastes. There "menu" puts a question on the screen, any key takes it off,
@@ -73,7 +73,6 @@ if (process.stdin.isTTY) process.stdin.setRawMode(true);
 const startedAt = Date.now() - Math.round(process.uptime() * 1000);
 let told = null;  // the id its status file named last
 let since = null; // when it went on to that one
-let head = '';    // what the next conversation begins with
 let note = () => {};
 if (process.env.SMOKE_HEARD && sessionId) {
   note = (data, more) => fs.appendFileSync(process.env.SMOKE_HEARD, JSON.stringify({ pid: process.pid, sessionId, data, ...more }) + '\n');
@@ -138,8 +137,15 @@ function goOn(id) {
   tellStatus('idle'); // the app knows it by the session it is on
   const from = sessionId;
   sessionId = id || randomUUID();
-  head = id ? '' : JSON.stringify({ type: 'derived-from', v: 1, sessionId, sessions: ['clear', 'compact'].map((via) => ({ type: 'claude_code_session', id: from, via })) }) + '\n';
-  setTimeout(() => { tellStatus('idle'); process.stdout.write(`\r\nnow on ${sessionId}\r\n> `); }, 300);
+  setTimeout(() => {
+    tellStatus('idle');
+    if (!id) {
+      transcribe(sessionId, JSON.stringify({ type: 'derived-from', v: 1, sessionId, sessions: ['clear', 'compact'].map((via) => ({ type: 'claude_code_session', id: from, via })) }) + '\n'
+        + lineOf(sessionId, 'user', '<local-command-caveat>The command below was run directly.</local-command-caveat>')
+        + lineOf(sessionId, 'user', '<command-name>/clear</command-name>'));
+    }
+    process.stdout.write(`\r\nnow on ${sessionId}\r\n> `);
+  }, 300);
 }
 
 /** The questions for a permission, one after the other. Returns what takes the keys. */
@@ -228,17 +234,23 @@ function drawBox() {
   };
 }
 
-/** Claude Code writes the transcript as it goes, and only a session with one is offered again. */
-function remember(text, id = sessionId) {
+function transcribe(id, text) {
   const dir = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()));
   fs.mkdirSync(dir, { recursive: true });
-  const usage = { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 3000, cache_creation_input_tokens: 40 };
-  const line = (type, content, more) => JSON.stringify({
+  fs.appendFileSync(path.join(dir, `${id}.jsonl`), text);
+}
+
+function lineOf(id, type, content, more) {
+  return JSON.stringify({
     type, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content, ...more },
   }) + '\n';
-  fs.appendFileSync(path.join(dir, `${id}.jsonl`),
-    head + line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
-  head = '';
+}
+
+/** Claude Code writes the transcript as it goes, and only a session with one is offered again. */
+function remember(text, id = sessionId) {
+  const usage = { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 3000, cache_creation_input_tokens: 40 };
+  transcribe(id, lineOf(id, 'user', text)
+    + lineOf(id, 'assistant', [{ type: 'text', text: `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
 }
 
 /** The file the real program keeps about itself, as cli-status.js reads it. The folder is there when a run wants it. Null takes it away. */

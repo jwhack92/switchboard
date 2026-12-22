@@ -28,7 +28,7 @@ const user = (id, at = Date.now(), extra) => ({ type: 'user', sessionId: id, tim
 /** What Claude Code writes ahead of the first message, after a /clear. */
 const derived = (id, from, via = 'clear') => ({ type: 'derived-from', v: 1, sessionId: id, sessions: [via, 'compact'].map((v) => ({ type: 'claude_code_session', id: from, via: v })) });
 
-function setup(t, { notes = new Map() } = {}) {
+function setup(t, { notes = new Map(), meta = {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'follow-program-'));
   const dir = path.join(root, 'sessions'), projects = path.join(root, 'projects');
   fs.mkdirSync(dir);
@@ -42,6 +42,7 @@ function setup(t, { notes = new Map() } = {}) {
     sendToOwner: (id, channel, oldId, newId, kind, info) => { told.push([oldId[0] + '>' + newId[0], kind || 'same', info, owners.get(id)]); },
     copySessionAssignment: call('project'), rekeyPlanLinks: call('plan'), rekeyScheduleSession: call('schedule'),
     copyStar: call('star'), rekeyAside: call('aside'), copyHandoffOff: call('off'),
+    getMeta: (id) => meta[id],
     readClearOrigin: (id) => notes.get(id) || null, setTimer: () => ({}), clearTimer: () => {},
   });
   const status = createCliStatus({
@@ -198,6 +199,104 @@ test('a fork and an accepted plan are told as what they are, whether the status 
         assert.ok(s.lines.some((l) => l.endsWith(`(${kind})`)), s.lines.join('\n'));
       });
     }
+  }
+});
+
+// Claude Code makes the message of an accepted plan, runs the SessionEnd hooks, and only then goes on to it.
+test('an accepted plan is told as one when slow hooks ran in between, wherever it is seen first', async (t) => {
+  for (const first of ['status', 'file', 'file, half written']) {
+    await t.test(first, async (t) => {
+      const s = setup(t);
+      const a = await s.running(A, 700);
+      const sessionSince = Date.now();
+      const head = user(C, sessionSince - 240_000, { planContent: '# Do it', slug: 'calm-river' });
+      if (first === 'status') { s.moved(700, C, { sessionSince }); await s.waits(a, C); }
+      if (first === 'file, half written') { s.write(C, [{ type: 'mode', sessionId: C }]); s.detect(); }
+      s.write(C, [head]);
+      if (first === 'status') s.detect(); else s.moved(700, C, { sessionSince });
+      await s.on(a, C);
+      assert.deepEqual(s.kinds(), ['1>3 same']);
+      assert.deepEqual(s.calls, ['mcp', 'project', 'plan', 'schedule', 'aside', 'off'].map((name) => name + ' 1>3'));
+    });
+  }
+});
+
+test('/resume: the terminal is filed where its conversation is now', async (t) => {
+  for (const [name, filed, expected] of [
+    ['in no project', undefined, [null, null]],
+    ['in another one', { projectId: 'P2', trackId: 'T2' }, ['P2', 'T2']],
+    ['in a project, in no track', { projectId: 'P2', trackId: null }, ['P2', null]],
+  ]) {
+    await t.test(name, async (t) => {
+      const s = setup(t, { meta: { [X]: filed } });
+      s.write(X, [user(X, LONG_AGO)]);
+      const a = await s.running(A, 700, { projectId: 'P1', trackId: 'T1' });
+      s.moved(700, X, { sessionSince: Date.now() + 5000 });
+      await s.on(a, X);
+      assert.deepEqual([a.projectId, a.trackId], expected);
+    });
+  }
+  const s = setup(t);
+  const a = await s.running(A, 700, { projectId: 'P1', trackId: 'T1' });
+  s.moved(700, C); await s.waits(a, C);
+  s.write(C, [user(C)]); s.detect();
+  assert.deepEqual([a.projectId, a.trackId], ['P1', 'T1'], 'a /clear goes on in its project');
+});
+
+test('/clear out of a conversation the terminal was not followed to takes nothing of the one it was on', async (t) => {
+  const plan = { planContent: '# Do it', slug: 'calm-river' };
+  for (const [name, folder, head] of [
+    ['another terminal has it', FOLDER, [derived(D, B), user(D)]],
+    ['another terminal has it, and nothing says where the new one is from', FOLDER, [user(D)]],
+    ['another terminal has it, and a plan was accepted there', FOLDER, [user(D, Date.now(), plan)]],
+    ['it is in another folder', 'C--work-lighthouse', [user(D)]],
+  ]) {
+    for (const again of [false, true]) {
+      await t.test(name + (again ? ', and a second /clear' : ''), async (t) => {
+        const s = setup(t);
+        s.write(B, [user(B, LONG_AGO)], folder);
+        const a = await s.running(A, 700);
+        if (folder === FOLDER) await s.running(B, 701);
+        s.moved(700, B); await s.waits(a, B);
+        if (again) { s.moved(700, C); await s.waits(a, C); }
+        s.moved(700, D); await s.waits(a, D);
+        s.write(D, head); s.detect();
+        assert.equal(s.sessions.get(D), a);
+        assert.deepEqual(s.kinds(), ['1>4 resume']);
+        assert.deepEqual(s.calls, ['mcp 1>4']);
+      });
+    }
+  }
+});
+
+test('two quick /clear are a /clear of the first conversation, also when the one between has its message', async (t) => {
+  for (const between of [[], [user(C)]]) {
+    await t.test(between.length ? 'written' : 'not written', async (t) => {
+      const s = setup(t);
+      const a = await s.running(A, 700);
+      s.moved(700, C); await s.waits(a, C);
+      if (between.length) s.write(C, between);
+      s.moved(700, D); await s.waits(a, D);
+      s.write(D, [derived(D, C), user(D)]); s.detect();
+      assert.deepEqual(s.kinds(), ['1>4 clear']);
+    });
+  }
+});
+
+test('neither a late note nor a late look at the files moves a terminal whose program has gone back', async (t) => {
+  for (const [name, head] of [['clear', [derived(C, A), user(C)]], ['fork', [user(C, Date.now(), { forkedFrom: { sessionId: A } })]]]) {
+    await t.test(name, async (t) => {
+      const s = setup(t);
+      const a = await s.running(A, 700);
+      s.moved(700, C); await s.waits(a, C);
+      s.write(C, head);
+      s.moved(700, A); await until(() => a.movedTo === null, 'back');
+      if (name === 'clear') s.notes.set(C, { v: 1, session_id: C, source: 'clear', host_token: TAG, cleared_from: A, prior: [], ts: Date.now() / 1000 });
+      s.detect(); s.detect();
+      assert.deepEqual([...s.sessions.keys()], [A]);
+      assert.deepEqual(s.told, []);
+      s.moved(700, C); await s.on(a, C); // it goes there once more
+    });
   }
 });
 

@@ -15,7 +15,7 @@ const { headLines } = require('./session-head');
  */
 let PROJECTS_DIR, activeSessions, sendToOwner, rekeyOwner, log, rekeyMcpServer;
 let copySessionAssignment, rekeyPlanLinks, rekeyScheduleSession, copyStar, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
-let copyHandoffOff, rekeyAside, waitingRekeyed;
+let copyHandoffOff, rekeyAside, waitingRekeyed, getMeta;
 let clearFolders = new Map(); // by folderKey
 let platform = process.platform;
 
@@ -41,6 +41,7 @@ function init(ctx) {
   copyHandoffOff = ctx.copyHandoffOff || (() => {});
   rekeyAside = ctx.rekeyAside || (() => {});
   waitingRekeyed = ctx.waitingRekeyed || (() => {});
+  getMeta = ctx.getMeta || (() => null);
   readClearOrigin = ctx.readClearOrigin || (() => null);
   broadcast = ctx.broadcast || (() => {});
   ownerId = ctx.ownerId || (() => null);
@@ -168,8 +169,21 @@ function holderOf(id, except) {
   return null;
 }
 
+/** The record is filed where its conversation is, as when that is opened by a click: main.js goes by it when a track is deleted, projects.js when a plan item is ticked. */
+function takeAssignment(session, id) {
+  let own = null;
+  try { own = getMeta(id); } catch (err) { log.warn(`[session-transition] no project read for ${id}: ${err && err.message}`); }
+  session.projectId = own?.projectId || null;
+  session.trackId = (own?.projectId && own.trackId) || null;
+}
+
 function rekey(session, oldId, newId, kind, signals) {
   if (newId === oldId) return false;
+  // A note or a look at the files can come after the program has said that it is no longer there.
+  if (session.leftIds?.includes(newId)) {
+    log.info(`[session-transition] ${oldId} stays: its program has left ${newId} again (${kind})`);
+    return false;
+  }
   const holderKey = holderOf(newId, session);
   if (holderKey !== null) {
     log.warn(`[session-transition] refused old=${oldId} new=${newId} kind=${kind} holder=${holderKey}`);
@@ -197,6 +211,7 @@ function rekey(session, oldId, newId, kind, signals) {
   // Ownership must move with the id BEFORE the notification, or the send
   // below would look up a session id nobody owns any more.
   rekeyOwner(oldId, newId);
+  if (kind === 'resume') takeAssignment(session, newId);
   // A conversation that was there already has all of these of its own, and the one that was left keeps them.
   const followUps = kind === 'resume' ? [] : [
     ['copySessionAssignment', copySessionAssignment],
@@ -356,21 +371,27 @@ function clearPass(folder, currentFiles, noteOf) {
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SINCE_SLACK_MS = 2000; // a file system may keep times to two seconds
+// The message of an accepted plan is made before the SessionEnd hooks run, sessionSince is set after them. A hook has ten minutes.
+const PLAN_SLACK_MS = 600_000;
 
 const transcriptOf = (folder, id) => path.join(PROJECTS_DIR, folder, id + '.jsonl');
 
 /**
  * The program in this terminal is on the session `id` now, by its status file
- * (cli-status.js onMoved). It is followed as soon as that conversation is on
- * disk. After a /clear it is not, until something is typed: a session without a
- * conversation has no row, cannot be resumed, and is left out when the app
- * offers its sessions again (session-restore-plan.js). Until then the terminal
- * stays the one of the conversation that was cleared, and a restart opens that.
+ * (cli-status.js onMoved). It is followed as soon as that conversation has its
+ * first message on disk. After a /clear Claude Code 2.1.355 writes one by itself,
+ * the command, once its SessionStart hooks are done; nothing here relies on that.
+ * A session without a conversation has no row, cannot be resumed, and is left out
+ * when the app offers its sessions again (session-restore-plan.js). So until then
+ * the terminal stays the one of the conversation that was left.
  */
 function followProgram(session, id, sinceMs) {
   const key = keyOf(session);
   if (key === null || session.exited || session.isPlainTerminal || !session.projectFolder) return;
+  const was = session.movedTo;
   session.movedTo = null;
+  session.leftIds = (session.leftIds || []).filter((left) => left !== id);
+  if (was && was.id !== key && was.id !== id) session.leftIds.push(was.id);
   if (typeof id !== 'string' || !ID.test(id) || id === key) return;
   session.movedTo = {
     id,
@@ -378,10 +399,30 @@ function followProgram(session, id, sinceMs) {
     seenAtMs: now(),
     // Begun by this move. Where a session writes is not known yet in a new worktree.
     isNew: !session.worktreeLaunch && !fs.existsSync(transcriptOf(session.projectFolder, id)),
+    through: goneThrough(session, key, was),
     told: false,
   };
   if (!followMoved(session, key)) log.info(`[follow] session=${key} its program is on ${id} now, not followed yet`);
   else followPass(session.projectFolder, []); // one that waited for the id this one had
+}
+
+/**
+ * The conversations the program went through since `key` without being followed,
+ * each begun from the one before. Null when one of them was somebody else's, of
+ * another terminal or folder: what begins after that does not go on from `key`.
+ */
+function goneThrough(session, key, was) {
+  if (!was || was.id === key) return [];
+  if (!was.through) return null;
+  let folders = [];
+  try { folders = fs.readdirSync(PROJECTS_DIR); } catch {}
+  const folder = [session.projectFolder, ...folders].find((name) => fs.existsSync(transcriptOf(name, was.id)));
+  if (folder) { // otherwise nothing was written there
+    if (folder !== session.projectFolder && !session.worktreeLaunch) return null;
+    const file = transcriptOf(folder, was.id);
+    if (kindOfMove(session, was, key, file, readNewSessionSignals(file)) === 'resume') return null;
+  }
+  return [...was.through, was.id];
 }
 
 /** Whether the conversation in this file began with the move. A /resume can go to one that a /clear or a fork made long ago. */
@@ -391,16 +432,21 @@ function beganWithMove({ isNew, sinceMs }, file) {
 }
 
 /** What the move was, or null while the head of the new conversation is still being written. */
-function kindOfMove(moved, key, file, signals) {
+function kindOfMove(session, moved, key, file, signals) {
   if (!beganWithMove(moved, file)) return 'resume';
   if (signals.firstMessageMs === null) return null;
   if (signals.forkedFrom === key) return 'fork';
-  // A fork of something else, or older than the move: its file has only come into this folder now.
-  if (signals.forkedFrom || (moved.sinceMs !== null && signals.firstMessageMs && signals.firstMessageMs < moved.sinceMs - SINCE_SLACK_MS)) return 'resume';
+  const own = [key, ...(session.priorIds || []), ...(moved.through || [])];
+  const from = signals.derivedFrom?.filter((one) => own.includes(one.id));
+  // A fork of something else, or begun out of a conversation that this terminal was not followed to.
+  if (signals.forkedFrom || !(from?.length || moved.through)) return 'resume';
+  // Older than the move: its file has only come into this folder now.
+  const slack = signals.planContent ? PLAN_SLACK_MS : SINCE_SLACK_MS;
+  if (moved.sinceMs !== null && signals.firstMessageMs && signals.firstMessageMs < moved.sinceMs - slack) return 'resume';
   if (signals.planContent) return 'plan-accept';
-  // Older versions do not say what a conversation was derived from.
-  if (!signals.derivedFrom || signals.derivedFrom.some((from) => from.via === 'clear')) return 'clear';
-  return signals.derivedFrom.some((from) => from.id === key) ? 'fork' : 'resume';
+  if (!from) return 'clear'; // not every version says what a conversation was derived from
+  if (from.some((one) => one.via === 'clear')) return 'clear';
+  return from.some((one) => one.id === key) ? 'fork' : 'resume';
 }
 
 function followMoved(session, key) {
@@ -416,7 +462,7 @@ function followMoved(session, key) {
   };
   if (activeSessions.has(moved.id)) return refuse('another terminal has it');
   const signals = readNewSessionSignals(file);
-  const kind = kindOfMove(moved, key, file, signals);
+  const kind = kindOfMove(session, moved, key, file, signals);
   if (kind === null) return false;
   // Whoever had it once has left it, as when it is opened by a click.
   forgetPriorId(moved.id);

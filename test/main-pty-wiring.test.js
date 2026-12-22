@@ -3381,7 +3381,7 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
     const reads = [];
     const lines = [];
     const registry = { sendToOwner() {}, rekeyOwner() {}, broadcast() {}, ownerId() {} };
-    const dbModule = { rekeyScheduleSession() {}, copyStar() {} };
+    const dbModule = { rekeyScheduleSession() {}, copyStar() {}, getMeta() {} };
     const fakes = { copySessionAssignment() {}, rekeyPlanLinks() {}, rekeyMcpServer() {} };
     const logAt = (level) => (...args) => { lines.push(level + ' ' + args.join(' ')); };
     load(text, { file: 'main.js', globals: {
@@ -3406,6 +3406,7 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
   const first = run({ LOCALAPPDATA: 'C:\\la' });
   const dir = path.join('C:\\la', 'claude-ctx');
   assert.equal(first.given.copyStar, first.dbModule.copyStar);
+  assert.equal(first.given.getMeta, first.dbModule.getMeta);
   assert.equal(first.given.broadcast, first.registry.broadcast);
   assert.equal(first.given.ownerId, first.registry.ownerId);
   // What main.js handed over before this commit is still handed over.

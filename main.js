@@ -3372,6 +3372,8 @@ sessionTransitions.init({
   //   broadcast,        after a re-key every window is told the new owner,
   //   ownerId           the one ownerId gives under the new id
   copyStar: dbModule.copyStar,
+  // For a followed /resume: the project and track the other conversation is filed under.
+  getMeta: dbModule.getMeta,
   rekeyAside: (oldId, newId) => sessionAside.rekey(oldId, newId),
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.
