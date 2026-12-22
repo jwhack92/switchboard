@@ -205,6 +205,22 @@ test('a hook after the commit that hangs, or leaves a program running, does not 
   assert.match(failed.why, /The commit is made, but a hook/);
 });
 
+test('stopped before git has started: nothing is committed, and the repository is free', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'a.txt', 'A\n');
+  gitIn(repo, 'add', '-A');
+  const seen = await seenIn(repo);
+  const before = headOf(repo);
+  const lock = path.join(repo, '.git', 'index.lock');
+  fs.writeFileSync(lock, 'theirs'); // it waits for this one to go
+  const running = commit(repo, { message: 'm', seen }, { waitMs: 60_000, lookMs: 10 });
+  assert.deepEqual(await stop(repo), { stopped: true });
+  fs.rmSync(lock);
+  const { made, failed } = await running;
+  assert.deepEqual([made, failed.why, headOf(repo)], [null, 'It was stopped, and nothing was committed.', before]);
+  assert.ok((await commit(repo, { message: 'm', seen })).made);
+});
+
 test('a session commits while a hook runs: its commit is not taken for this one', needsGit, async (t) => {
   const repo = makeRepo(t);
   // The words of the one are in the other.

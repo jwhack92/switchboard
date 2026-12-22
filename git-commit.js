@@ -174,7 +174,7 @@ const NO_TERMINAL = {
 
 /** Why git made no commit, in words for its user. */
 async function refused(root, err, { stopped }) {
-  if (err.timedOut) return stopped ? 'It was stopped, and nothing was committed.' : 'It took longer than 30 minutes and was ended. Nothing was committed.';
+  if (err.timedOut) return stopped ? STOPPED : 'It took longer than 30 minutes and was ended. Nothing was committed.';
   if (/index\.lock.*File exists/.test(err.message)) return lockedError(await lockFile(root), NOT_DONE).message;
   if (/failed to write commit object/.test(err.stderr) && /sign|passphrase|pinentry|secret key|private key/i.test(err.stderr)) {
     return 'Nothing was committed: the signature could not be made. If the key asks for a passphrase, a terminal is needed: commit there.';
@@ -182,16 +182,21 @@ async function refused(root, err, { stopped }) {
   return 'Nothing was committed. This is what Git and the hooks said:';
 }
 
-const stops = new Map(); // root → what ends the commit there
+const STOPPED = 'It was stopped, and nothing was committed.';
+const stops = new Map();    // root → what ends the commit there
+const waiting = new Set();  // { dir, stopped } of each commit for which git has not been started yet
 
 const listOf = (dir) => git.changedFiles(dir).then(found => found.changes, () => null);
 
 async function commit(dir, request, options) {
   const amend = request?.amend || null;
-  const ready = await inTurn(() => prepare(dir, { ...request, amend }, options));
+  const turn = { dir: path.resolve(dir), stopped: false };
+  waiting.add(turn);
+  const ready = await inTurn(() => prepare(dir, { ...request, amend }, options)).finally(() => waiting.delete(turn));
   const { root, staged, before, args } = ready;
   if (ready.stale) return { changes: ready.changes, made: null, stale: true };
   try {
+    if (turn.stopped) return { changes: await listOf(dir), made: null, failed: { why: STOPPED, output: '' } };
     let error = null;
     let stopped = false;
     await git.runBounded(args, root, {
@@ -221,9 +226,11 @@ async function commit(dir, request, options) {
 }
 
 async function stop(dir) {
+  const early = [...waiting].filter(turn => turn.dir === path.resolve(dir));
+  for (const turn of early) turn.stopped = true;
   const root = path.resolve((await look(dir, ['rev-parse', '--show-toplevel'])).replace(/\r?\n$/, ''));
   stops.get(root)?.();
-  return { stopped: stops.has(root) };
+  return { stopped: early.length > 0 || stops.has(root) };
 }
 
 module.exports = { lastCommit, commit, stop, asText };
