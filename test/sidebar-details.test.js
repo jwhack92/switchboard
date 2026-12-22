@@ -17,7 +17,7 @@ const session = {
   sessionId: '0a1b2c3d-1111', projectPath: 'C:/work/apps/storefront', messageCount: 212,
   modified: '2026-12-01T10:30:00.000Z', created: '2026-12-01T08:00:00.000Z',
 };
-const st = (more) => ({ state: 'idle', word: '', waiting: false, longMinutes: null, workflows: null, ...more });
+const st = (more) => ({ state: 'idle', word: '', waiting: false, longMinutes: null, workflows: null, agents: 0, behind: false, work: null, ...more });
 const workflows = {
   count: 2, started: 20, finished: 14,
   list: [{ id: 'wf_03b9574f-911', started: 12, finished: 11 }, { id: 'wf_199d7286-51c', started: 8, finished: 3 }],
@@ -63,26 +63,32 @@ function bootCard(t) {
   const cardListeners = {};
   const classes = new Set();
   const card = {
-    hidden: true, style: {}, offsetHeight: 200, lines: [], cells: [], drawn: 0, append() {},
+    id: 'card', setAttribute() {}, hidden: true, style: {}, offsetHeight: 200, lines: [], cells: [], drawn: 0, append() {},
     replaceChildren(...els) { this.cells = els; this.lines = els.map((el) => el.textContent); this.drawn++; },
     classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)), contains: (name) => classes.has(name) },
     addEventListener: (type, fn) => { cardListeners[type] = fn; },
   };
   const cell = (tag) => ({ tag, children: [], append(...els) { this.children.push(...els); }, addEventListener(type, fn) { this[type] = fn; } });
+  const described = new Set();
+  const answers = { place: [], turn: [] };    // the questions to main, answered by hand
+  const ask = (what) => (id) => new Promise((resolve, reject) => { answers[what].push({ id, resolve, reject }); });
   const rows = { 'si-a': 700, 'si-b': 40 };
   const states = { a: st({}) };
-  const window = { innerHeight: 720, SessionState };
+  const window = { innerHeight: 720, SessionState, api: { sessionBranch: ask('place'), sessionTurnFiles: ask('turn') } };
+  const page = { hidden: false };
   const ctx = load(fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8'), {
     file: FILE,
     globals: {
       window, setTimeout, clearTimeout,
       document: {
+        get hidden() { return page.hidden; },
+        addEventListener: (type, fn) => { listeners[type] = fn; },
         createElement: (tag) => (tag === 'div' ? card : cell(tag)),
         body: card,
         getElementById: (id) => {
           if (id === 'sidebar-content') return { addEventListener: (type, fn) => { listeners[type] = fn; } };
           if (id === 'sidebar') return { getBoundingClientRect: () => ({ right: 340 }) };
-          return id in rows ? { getBoundingClientRect: () => ({ top: rows[id] }) } : null;
+          return id in rows ? { getBoundingClientRect: () => ({ top: rows[id] }), setAttribute: () => described.add(id), removeAttribute: () => described.delete(id) } : null;
         },
       },
       sessionMap: new Map([['a', { ...session, sessionId: 'a', name: 'Fix the total' }]]),
@@ -96,7 +102,7 @@ function bootCard(t) {
   });
   const row = (id) => ({ dataset: { sessionId: id } });
   return {
-    card, rows, states, details: window.SidebarDetails, ctx, window,
+    card, rows, states, page, answers, described, details: window.SidebarDetails, ctx, window,
     onCard: (type) => cardListeners[type]({}),
     over: (id) => listeners.pointerover({ target: { closest: () => (id ? row(id) : null) } }),
     fire: (type) => listeners[type]({}),
@@ -186,4 +192,86 @@ test('details: loaded before the list, which refreshes the card after a render',
   const tag = html.indexOf('<script src="sidebar-details.js">');
   assert.ok(tag > html.indexOf('<script src="session-state.js">') && tag < html.indexOf('<script src="sidebar.js">'));
   assert.match(read('sidebar.js'), /SidebarDetails\.refresh\(\);/);
+});
+
+const MIN = 60000;
+const NOW = Date.parse('2026-12-01T12:00:00.000Z');
+const task = (more) => ({ id: 'a1', kind: 'agent', name: 'Read the parser', front: false, startedMs: NOW - 4 * MIN, endMs: null, status: 'running', ...more });
+const linesOf = (state, more) => new Map(D.detailsLines(session, { st: st(state), nowMs: NOW, ...more }));
+
+test('details: agents and shells have a line each, with how long and how they ended', () => {
+  const list = [task(), task({ kind: 'shell', name: 'npm run dev', startedMs: NOW - 125 * MIN }), task({ name: 'Look', status: 'failed', endMs: NOW - 4 * MIN + 40000 })];
+  const lines = linesOf({ state: 'running', behind: true, agents: 1, work: { agents: 1, more: 3, list } });
+  assert.equal(lines.get('State'), 'Working · its own turn has ended');
+  assert.equal(lines.get('Agents'), 'Read the parser · running for 4m\nLook · failed after 40s');
+  assert.equal(lines.get('Shells'), 'npm run dev · running for 2h 5m');
+  assert.equal(lines.get('Not listed'), '3 more running');
+});
+
+test('details: an agent the turn waits for is there as long as the turn is', () => {
+  const work = { agents: 0, more: 0, list: [task({ front: true })] };
+  for (const state of ['running', 'long', 'attention']) assert.ok(linesOf({ state, work }).has('Agents'), state);
+  for (const state of [{ state: 'idle' }, { state: 'running', behind: true }]) assert.ok(!linesOf({ ...state, work }).has('Agents'));
+});
+
+test('details: the branch, the worktree, and the files of the last turn', () => {
+  assert.equal(linesOf({}, { place: { branch: 'fix/total', detached: false, worktree: true } }).get('Branch'), 'fix/total · in a worktree');
+  assert.equal(D.branchText({ branch: 'main', detached: false, worktree: false }), 'main');
+  assert.equal(D.branchText({ branch: '', detached: true, worktree: false }), 'none (detached HEAD)');
+  assert.equal(D.branchText({ branch: '', detached: false, worktree: false }), 'no commit yet');
+  assert.equal(linesOf({}, { turn: { state: 'done', files: [{}, {}] } }).get('Changed'), '2 files in the last turn');
+  assert.equal(D.changedText({ state: 'open', files: [{}] }), '1 file in this turn');
+  assert.equal(D.changedText({ state: 'done', files: [] }), '');
+});
+
+const settle = () => new Promise(setImmediate);
+
+test('details: main is asked once for a card, and never for a row the pointer only passes', async (t) => {
+  const page = bootCard(t);
+  page.over('a');
+  page.wait(400);
+  page.over(null);
+  page.wait(1000);
+  assert.deepEqual([page.answers.place.length, page.answers.turn.length], [0, 0]);
+  page.over('a');
+  page.wait(500);
+  page.details.refresh();
+  page.details.signalled('a');
+  assert.deepEqual([page.answers.place.length, page.answers.turn.length], [1, 1]);
+  assert.ok(!page.card.lines.includes('Branch'));
+  page.answers.place[0].resolve({ branch: 'main', detached: false, worktree: false });
+  page.answers.turn[0].reject(new Error('no thread'));
+  await settle();
+  assert.equal(page.card.lines[page.card.lines.indexOf('Branch') + 1], 'main');
+  page.details.refresh();
+  assert.ok(page.card.lines.includes('Branch'), 'a render keeps the answer');
+});
+
+test('details: an answer that comes when the card is gone shows nothing, there or on the next card', async (t) => {
+  const page = bootCard(t);
+  page.over('a');
+  page.wait(500);
+  assert.ok(page.described.has('si-a'));
+  page.over(null);
+  assert.ok(!page.described.has('si-a'));
+  page.answers.place[0].resolve({ branch: 'main', detached: false, worktree: false });
+  await settle();
+  assert.equal(page.card.hidden, true);
+  page.over('a');
+  page.wait(500);
+  assert.ok(!page.card.lines.includes('Branch'));
+});
+
+test('details: a hidden window opens no card, asks nothing and closes the one that is open', (t) => {
+  const page = bootCard(t);
+  page.over('a');
+  page.wait(500);
+  page.page.hidden = true;
+  page.fire('visibilitychange');
+  assert.equal(page.card.hidden, true);
+  page.over(null);
+  page.over('a');
+  page.wait(1000);
+  assert.equal(page.card.hidden, true);
+  assert.equal(page.answers.place.length, 1);
 });

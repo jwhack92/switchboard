@@ -17,7 +17,7 @@ const win32 = { platform: 'win32' };
 const posix = { platform: 'linux' };
 
 const outer = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-links-'));
-test.after(() => fs.rmSync(outer, { recursive: true, force: true }));
+test.after(() => fs.rmSync(outer, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 function tree(name, files) {
   const root = path.join(outer, name);

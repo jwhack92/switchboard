@@ -165,6 +165,8 @@ function createSessionFolders({
       // <repository>/.git/worktrees/<name>. A submodule's points elsewhere.
       if (link) {
         const own = paths.resolve(root, link);
+        // Somebody else may have written the link: another computer is not asked.
+        if (!isLocalFolder(own, platform)) return [];
         if (paths.basename(paths.dirname(own)) !== 'worktrees') return [];
         shared = paths.dirname(paths.dirname(own));
       }

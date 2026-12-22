@@ -10,6 +10,7 @@ const PILL_TITLES = {
   attention: 'Asked you something and has no answer yet',
   long: 'Long turn: how long it has been working on one request',
   aside: 'Set aside: it calls for you again then',
+  agents: 'Agents that work in the background',
   workflow: 'Agents finished / started in its running workflows',
 };
 
@@ -45,6 +46,11 @@ function fillSessionPill(pill, st) {
     word.className = 'pill-word';    // dropped where the sidebar is narrow
     word.textContent = 'long turn ';
     text.replaceChildren(word, `${st.longMinutes}m`);
+  } else if (shown?.kind === 'agents') {
+    const word = document.createElement('span');
+    word.className = 'pill-word';
+    word.textContent = shown.text.replace(/^\d+/, '');
+    text.replaceChildren(String(st.agents), word);
   }
 }
 

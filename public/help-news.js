@@ -35,7 +35,7 @@ const HELP_NEWS = [
     { id: 'remote', group: 'sessions', text: 'See which sessions have Remote Control on, and open the page of one.', where: 'The mark in its row, and its menu' },
     { id: 'messages', group: 'sessions', text: 'Read a conversation without starting it, copy from it, list what you wrote, and save it as a Markdown file.', where: 'View messages on a session', key: 'my-messages', show: 'action:messages' },
     { id: 'terminal-menu', group: 'sessions', text: 'Copy, paste, search or open what is under the pointer from a menu in the terminal.', where: 'Right click in a terminal', key: 'terminal-menu' },
-    { id: 'pull-requests', group: 'sessions', text: 'Open the pull request of a session in the browser.', where: 'Its number in the terminal header, in the card beside a row, and the menu of the session' },
+    { id: 'agents-behind', group: 'sessions', text: 'See when agents or shells go on after the turn of a session is over, and which.', where: 'The row of the session, and the card beside it' },
     { id: 'processes', group: 'sessions', text: 'See how much memory and CPU each running session uses, and end one there.', where: 'Processes in the status bar', show: 'action:processes' },
 
     { id: 'file-links', group: 'files', text: 'Open a file named in a terminal, a message or a note with a click, next to the terminal and in tabs.', where: 'File names in a terminal, a message, a plan or a preview' },

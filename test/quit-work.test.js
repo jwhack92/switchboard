@@ -26,12 +26,12 @@ test('sessions that rest at their prompt, and nothing else, are no reason to ask
   assert.equal(h.asked, 0, 'no process list without a plain terminal');
 });
 
-test('a session counts by the rule of its row: works, waits, a workflow; an ended or stopped one does not', async () => {
+test('a session counts by the rule of its row: works, waits, a workflow, agents; an ended or stopped one does not', async () => {
   const h = make({
-    sessions: { works: {}, waits: {}, asked: {}, flow: {}, rests: {}, title: {}, ended: { exited: true }, stopped: { stopRequested: true } },
+    sessions: { works: {}, waits: {}, asked: {}, flow: {}, agents: {}, shell: {}, rests: {}, title: {}, ended: { exited: true }, stopped: { stopRequested: true } },
     signals: {
       works: sig({ busy: true, busySinceMs: 5 }), waits: sig({ needsYou: true }), asked: sig({ needsYou: true }), rests: sig(),
-      flow: sig({ workflows: { count: 1 } }),
+      flow: sig({ workflows: { count: 1 } }), agents: sig({ work: { agents: 2, list: [] } }), shell: sig({ work: { agents: 0, list: [{ kind: 'shell' }] } }),
       // The title still says busy, the hook says that the turn has ended.
       title: sig({ busy: true, busySinceMs: 5, turn: { promptAtMs: 5, stopAtMs: 9000, readAtMs: 9500 } }),
       ended: sig({ busy: true }), stopped: sig({ busy: true }),
@@ -41,6 +41,7 @@ test('a session counts by the rule of its row: works, waits, a workflow; an ende
   assert.deepEqual((await h.ask()).sessions, [
     { id: 'works', name: 'Paint the pier', does: 'works' },
     { id: 'flow', name: 'New session', does: 'works in the background' },
+    { id: 'agents', name: 'New session', does: 'works in the background' },
     { id: 'waits', name: 'New session', does: 'waits for your answer' },
     { id: 'asked', name: 'New session', does: 'waits for your answer' },
   ]);

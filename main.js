@@ -192,7 +192,7 @@ const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
 const { readTextFile, saveTextFile } = require('./text-file');
 const { createFileWatchers } = require('./file-watch');
-const { registerOpenOutside } = require('./open-outside');
+const { registerOpenOutside, openFolder } = require('./open-outside');
 
 // The stall log (main-stall.js): what held this thread when it stood still.
 // Every IPC handler registered below is timed under its channel; other calls
@@ -388,6 +388,7 @@ const { createSessionSignals, readTurnMarkerFile } = require('./session-signals'
 const { createWorkflowScanner } = require('./workflow-scanner');
 let workflowScanner = null;
 let sessionFiles = null;
+let sessionWork = null;
 let scheduleRuns = null; // made further down
 let whileAway = null;    // too
 let sessionAside = null; // too
@@ -397,6 +398,7 @@ const sessionSignals = createSessionSignals({
   faults: () => mainFaults.list(),
   readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
+  workOf: (key, session) => (sessionWork ? sessionWork.workOf(key, session) : null),
   statusFile: cliStatus,
   aside: { // made below
     of: (id) => sessionAside?.of(id) ?? null,
@@ -493,6 +495,10 @@ workflowScanner = createWorkflowScanner({
   onTick: () => { sessionSignals.refreshTurns(); sessionAside.look(); taskbar.update(sessionSignals.snapshot()); },
 });
 workflowScanner.start();
+// The agents and background shells of the running sessions, told of a transcript by the watch further down.
+sessionWork = require('./session-work').createSessionWork({
+  projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.changed(key),
+});
 
 // --- The files of a session, and those two sessions changed (session-files.js) ---
 sessionFiles = require('./session-files').createSessionFiles({
@@ -999,6 +1005,12 @@ require('./changed-by').createChangedBy({
   allFolders: () => dbModule.listAllProjectFolders(),
 }).registerIpc(ipcMain);
 
+// --- The branch of a session's folder, for the card beside its row (session-branch.js) ---
+require('./session-branch').registerSessionBranch({
+  ipcMain, log, branchOf: require('./git').folderBranch,
+  cachedFolder: (id) => getCachedSession(id)?.projectPath, liveFolder: (id) => resolveLiveSession(id).session?.projectPath,
+});
+
 // --- Git history (read only) ---
 // A session's folder: where its transcript was written (its worktree, if it
 // has one), else where it was started.
@@ -1308,12 +1320,13 @@ ipcMain.handle('get-harnesses', () => allHarnesses()
   .map(h => ({ id: h.id, label: h.label, enabled: true })));
 
 // Reveal a folder in the OS file manager. Only existing directories, so a
-// renderer value can never launch a file.
+// renderer value can never launch a file. On macOS a folder can be a program:
+// openFolder (open-outside.js) only shows such a one.
 ipcMain.handle('open-path', async (_event, target) => {
   try {
     const resolved = path.resolve(String(target || ''));
     if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) return { error: 'Not a folder' };
-    const err = await shell.openPath(resolved);
+    const err = await openFolder(resolved, { shell });
     return err ? { error: err } : { ok: true };
   } catch (err) {
     return { error: err.message };
@@ -3423,6 +3436,7 @@ function startProjectsWatcher() {
     noteTranscript: (filename) => {
       tokenUsage.noteChanged(filename);
       sessionFiles.noteTranscript(filename);
+      sessionWork.noteTranscript(filename);
     },
     refresh: mainStall.named('watcher flush', (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);
@@ -3435,6 +3449,7 @@ function startProjectsWatcher() {
       searchStore.check();
       tokenUsage.catchUp();
       sessionFiles.recheck();
+      sessionWork.recheck();
       for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
         if (folder) detectSessionTransitions(folder);
       }

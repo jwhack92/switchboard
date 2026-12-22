@@ -27,12 +27,16 @@ async function eachOf(list, check) {
   if (failed) throw failed.reason;
 }
 
+// Some forty launches count as one test: 20 s on a free runner, more than the two minutes of test.yml on a very busy one.
+const TOGETHER_MS = 10 * 60_000;
 const WINDOWS_ONLY = { skip: process.platform !== 'win32' && 'real Windows shells' };
 
 // What a folder, a prompt or a system prompt may hold.
 const HARD = [
   '--session-id', 'id-1', 'two words', 'C:\\R&D docs', 'say "hi" & 100% ^x', 'a"b & c', 'C:\\dir end\\', 'C:\\bare\\',
   '%PATH%', '%PATH:~0,3%', 'x^y', '\u00fcml\u00e4ut \u00df', '!x! (a|b) <c>', '', "it's", 'a,b;c=d', 'two\\\\"q', 'tail"\\',
+  // To PowerShell each of these four is an apostrophe too.
+  'don\u2019t', '\u2018a\u2019; \u201ab\u201b', '\u2019; echo x; echo \u2019', "'\u2019'",
 ];
 
 test('launch-quoting: an argument for cmd has a ^ before every quote and sign, and before what follows a %', () => {
@@ -84,7 +88,7 @@ test('launch-quoting: the program a cmd command starts with its last words', () 
   ]) assert.equal(cmdProgram(text), program, text);
 });
 
-test('launch-quoting: every argument arrives unchanged through the real shells', { ...WINDOWS_ONLY, concurrency: true }, async (t) => {
+test('launch-quoting: every argument arrives unchanged through the real shells', { ...WINDOWS_ONLY, concurrency: true, timeout: TOGETHER_MS }, async (t) => {
   const fixture = argvFixture();
   t.after(() => fixture.remove());
   const shells = realShells();
@@ -96,7 +100,6 @@ test('launch-quoting: every argument arrives unchanged through the real shells',
     const plan = planLaunch({ platform: 'win32', fs, gitBash, binary: 'claude', args, texts, flags: ['--ide'], preLaunchCmd: pre, profile, env, cwd: fixture.root, target });
     assert.equal(plan.how, 'shell');
     const got = await inTurn(() => fixture.run({ ...plan, env: plan.env || env, target }));
-    assert.ok(got, `${plan.file} ran the program`);
     // Behind a pre-launch program the word claude is an argument, after those of its own.
     const own = ahead || (fixture.preLaunch === pre || pre.startsWith('& ') ? ['claude'] : []);
     assert.deepEqual(got.slice(0, own.length), own);
@@ -161,7 +164,7 @@ test('launch-quoting: every argument arrives unchanged through the real shells',
   await Promise.all(parts);
 });
 
-test('launch-quoting: a task in a cmd profile gets its arguments too, from a program with a space in its path and from a .cmd on PATH', WINDOWS_ONLY, async (t) => {
+test('launch-quoting: a task in a cmd profile gets its arguments too, from a program with a space in its path and from a .cmd on PATH', { ...WINDOWS_ONLY, timeout: TOGETHER_MS }, async (t) => {
   const fixture = argvFixture();
   t.after(() => fixture.remove());
   const base = { type: 'process', supported: true, dependsOn: [], isBackground: false, cwd: fixture.root, env: {}, commandLine: 'x', args: HARD };

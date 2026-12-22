@@ -33,9 +33,9 @@ test('every state, strongest first', () => {
 
 test('the answer has one shape in every state: a word only for error, minutes only for a long turn', () => {
   assert.deepEqual(S.sessionStateOf({ signals: null, alive: false, responseReady: false, nowMs: NOW }),
-    { state: '', alarm: false, word: '', longMinutes: null, workflows: null, waiting: false, aside: null, asideText: '' });
+    { state: '', alarm: false, word: '', longMinutes: null, workflows: null, waiting: false, aside: null, asideText: '', agents: 0, behind: false, work: null });
   assert.deepEqual(S.sessionStateOf({ signals: { busy: true, busySinceMs: NOW - 40 * MIN, needsYou: true }, alive: true, responseReady: false, nowMs: NOW }),
-    { state: 'attention', alarm: true, word: '', longMinutes: null, workflows: null, waiting: false, aside: null, asideText: '' });
+    { state: 'attention', alarm: true, word: '', longMinutes: null, workflows: null, waiting: false, aside: null, asideText: '', agents: 0, behind: false, work: null });
 });
 
 test('a busy session with no busy-since is working, never a long turn', () => {
@@ -258,4 +258,24 @@ test('the dots have a look for error and long turn, and the rules that hide a st
   for (const selector of ['.proj-dot.error', '.proj-dot.long', '.pane-dot.error', '.session-status-dot.error', '.grid-card-dot.attention', '.grid-card-dot.error']) {
     assert.ok(css.includes(selector), selector);
   }
+});
+
+test('agents that go on after the turn has ended: working, one pill, and in the count of the working ones', () => {
+  const st = (signals, more) => S.sessionStateOf({ signals, alive: true, responseReady: false, nowMs: NOW, ...more });
+  const work = { agents: 2, more: 0, list: [] };
+  const w = st({ work });
+  assert.deepEqual([w.state, w.behind, w.agents, w.longMinutes], ['running', true, 2, null]);
+  assert.deepEqual(S.pillFor(w), { kind: 'agents', text: '2 agents' });
+  assert.equal(S.pillFor(st({ work: { ...work, agents: 1 } })).text, '1 agent');
+  assert.equal(S.countLine([w, st({})]).text, '1 working · 1 idle');
+  assert.equal(st({ work }, { responseReady: true }).state, 'running');
+  // Its own turn, a question and an error say more.
+  assert.equal(st({ work, busy: true, busySinceMs: NOW - MIN }).behind, false);
+  assert.equal(st({ work, busy: true, busySinceMs: NOW - 40 * MIN }).state, 'long');
+  assert.equal(st({ work, needsYou: true }).state, 'attention');
+  // Shells alone are no work: a server can run all day.
+  assert.equal(st({ work: { agents: 0, more: 0, list: [{ kind: 'shell' }] } }).state, 'idle');
+  assert.equal(S.sessionStateOf({ signals: { work }, alive: false, responseReady: false, nowMs: NOW }).state, '');
+  // With a workflow the row still has one pill.
+  assert.equal(S.pillFor(st({ work, workflows: { count: 1, started: 8, finished: 3 } })).kind, 'workflow');
 });

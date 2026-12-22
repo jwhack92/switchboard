@@ -8,8 +8,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { waitFor } = require('./app');
-const { isAlive, programs } = require('./run-folder');
+const { waitFor, sleep } = require('./app');
+const { isAlive, programs, running } = require('./run-folder');
 
 const row = (session) => `.session-item[data-session-id="${session.id}"]`;
 const shown = (selector) => `!!document.querySelector(${JSON.stringify(selector)})?.offsetParent`;
@@ -62,7 +62,7 @@ async function openOlder(page) {
 }
 
 const programOf = (run, sessionId) => waitFor(`the program of session ${sessionId.slice(0, 8)}`,
-  () => programs(run).find((p) => p.sessionId === sessionId && isAlive(p.pid)));
+  () => running(run).find((p) => p.sessionId === sessionId));
 
 const says = (where, id, text, ms) => where.waitFor(`"${text}" in the terminal`, `${screenOf(id)}.includes(${JSON.stringify(text)})`, ms);
 
@@ -82,6 +82,18 @@ async function talk(where, id, text) {
   await hasKeyboard(where, id);
   await where.typeLine(text);
   await says(where, id, `heard: ${text}`);
+}
+
+/** After a check that failed: a box it left open would lie over the page of every check after it. */
+async function closeBoxes(app) {
+  for (const page of app.pages) {
+    try {
+      for (let i = 0; i < 4 && await page.eval(`!![...document.querySelectorAll('[aria-modal="true"]')].find((el) => el.getClientRects().length)`); i++) {
+        await page.escape();
+        await sleep(200);
+      }
+    } catch { /* a page that is gone or does not answer has no box to close */ }
+  }
 }
 
 /**
@@ -112,6 +124,7 @@ function createChecks({ run, out, results, on }) {
           return 'main process: ' + f.kind + ' ' + f.firstLine;
         }))`));
         if (errors.length || !taken) await take();
+        if (errors.length) await closeBoxes(app);
       } catch (err) { errors.push(`after the check: ${err.message}`); }
     }
     if (app) errors.push(...app.takeErrors());
@@ -125,4 +138,4 @@ function createChecks({ run, out, results, on }) {
   return { check, picture: (where) => take(where) };
 }
 
-module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, toggleFilter, openOlder, screenOf, isAlive, programs, programOf, says, hasKeyboard, watchSent, talk, createChecks };
+module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, toggleFilter, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, watchSent, talk, createChecks };

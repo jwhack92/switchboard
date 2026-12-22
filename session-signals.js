@@ -1,7 +1,8 @@
 'use strict';
 // What main knows about each session that every window has to show: needs you,
 // busy and busy-since, the kept exit, stop state, fault link, spawn time,
-// workflow counts, the hook's turn marker and the link to Remote Control.
+// workflow counts, agents and shells (session-work.js), the hook's turn marker
+// and the link to Remote Control.
 //
 // A live session's signals sit on its record (session.sig), so a re-key, which
 // moves the record to the new id, carries them. A kept exit has no record any
@@ -85,6 +86,7 @@ const currentId = (session, key) => session.realSessionId || key;
 function createSessionSignals({
   activeSessions, stopStateOf, faults,
   workflowsOf = () => null,
+  workOf = () => null,
   onChange = () => {},
   readTurnMarker = () => ({ ok: true, marker: null }),
   statusFile = { knows: () => false, look() {} },
@@ -119,7 +121,7 @@ function createSessionSignals({
     const session = activeSessions.get(key);
     const resting = {
       live: false, busy: false, busySinceMs: null, needsYou: false, exit: null, stop: null, faultId: null,
-      spawnedAtMs: null, isTerminal: false, priorIds: [], workflows: null, turn: null, aside: aside.of(key),
+      spawnedAtMs: null, isTerminal: false, priorIds: [], workflows: null, work: null, turn: null, aside: aside.of(key),
     };
     if (!session) {
       const kept = exits.get(key);
@@ -148,6 +150,7 @@ function createSessionSignals({
       isTerminal: !!session.isPlainTerminal,
       priorIds: [...(session.priorIds || [])],
       workflows: !session.isPlainTerminal && !session.exited ? workflowsOf(key, session) : null,
+      work: !session.isPlainTerminal && !session.exited ? workOf(key, session) : null,
       turn: turn ? { promptAtMs: turn.promptAtMs, stopAtMs: turn.stopAtMs, readAtMs: turn.readAtMs } : null,
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
     };

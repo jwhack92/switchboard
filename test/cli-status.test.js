@@ -98,16 +98,19 @@ test('a file that is locked for a moment is read as soon as it is free: no other
 });
 
 test('the folder is taken away and made again', async (t) => {
-  const s = setup(t);
+  let closed = false;
+  const watch = (...args) => { const w = fs.watch(...args); const { close } = w; w.close = () => { closed = true; close.call(w); }; return w; };
+  const s = setup(t, { fs: { watch, promises: fs.promises } });
   const a = s.open('A');
   s.status.watch();
   s.put(700, 'A', 'busy'); await s.says('A busy');
-  fs.rmSync(s.dir, { recursive: true });
-  await quiet();
+  fs.rmSync(s.dir, { recursive: true, maxRetries: 10, retryDelay: 200 });
+  await until(() => closed, 'the end of the watch on the folder that is gone');
   const cpu = process.cpuUsage(); await quiet();
   assert.ok(process.cpuUsage(cpu).user < 150000, 'the watcher does not spin');
   s.status.titleSaid(a, 'idle'); await until(() => !s.status.knows(a), 'file gone');
-  fs.mkdirSync(s.dir);
+  // On Windows the name is free a moment after the watch has ended.
+  await until(() => { try { fs.mkdirSync(s.dir); return true; } catch { return false; } }, 'the folder again');
   s.put(700, 'A', 'waiting'); s.status.titleSaid(a, 'idle'); await s.says('A waiting');
   s.put(700, 'A', 'busy'); await s.says('A busy');
 });
@@ -207,7 +210,8 @@ test('a title that contradicts the file has it read again', async (t) => {
   await until(() => said.length === 1, 'the first scan');
   fs.writeFileSync(path.join(root, '8.json'), '{"broken');
   event('change', '8.json');
-  await new Promise((r) => setTimeout(r, 500));
+  await until(() => reads === 3, 'the second try');
+  await quiet();
   assert.equal(reads, 3, 'a broken file is tried twice, not for ever');
   reads = 1;
   status.titleSaid(record, 'busy');

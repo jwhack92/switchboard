@@ -16,11 +16,14 @@ async function checkScheduleRuns({ page, header, sessionId, item, picture }) {
     await page.waitFor('its menu', '!!document.querySelector(".ctx-menu")');
     await page.eval(`[...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.trim() === 'All scheduled tasks').click()`);
     await says('Started'); // works still, or on a slow computer finished by now
-    await type('ask');
-    await says('waits for you');
-    await type('rest');
+    // What a session does after its run is over is not the run's any more.
+    if (!await page.eval(`document.querySelector(${JSON.stringify(`${task} > .sr-run`)}).textContent.includes('finished')`)) {
+      await type('ask');
+      await says('waits for you');
+      await type('rest');
+      await says('heard: rest');
+    }
     await says('finished');
-    await says('heard: rest');
     const next = await page.eval(`document.querySelector('.sr-next').textContent`);
     if (!/^Next: (today|tomorrow) \d/.test(next)) throw new Error(`it says "${next}"`);
     const wide = await page.eval(`[...document.querySelectorAll('.sr-view *')].filter((el) => el.getBoundingClientRect().right > innerWidth).length`);

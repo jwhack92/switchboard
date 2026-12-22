@@ -282,6 +282,21 @@ async function currentBranch(dir) {
   return ask(['rev-parse', '--abbrev-ref', 'HEAD'], dir);
 }
 
+/**
+ * { branch, detached, worktree } of a folder, or null when it is in no repository. One git, which reads
+ * neither the index nor the files. branch: '' when detached, and before the first commit.
+ */
+async function folderBranch(dir) {
+  // Without a commit it prints the word HEAD, and fails before the folders.
+  const { stdout } = await read(['rev-parse', '--abbrev-ref', 'HEAD', '--git-dir', '--git-common-dir'], dir, { allowExitCodes: [128] });
+  const [head, gitDir, commonDir] = stdout.split(/\r?\n/);
+  if (!head) return null;
+  if (!commonDir) return { branch: '', detached: false, worktree: false };
+  // The one of a worktree is <common>/worktrees/<name>. In a subfolder one of the two can be relative.
+  const worktree = path.resolve(dir, gitDir) !== path.resolve(dir, commonDir) && /[\\/]worktrees[\\/][^\\/]+$/.test(gitDir);
+  return { branch: head === 'HEAD' ? '' : head, detached: head === 'HEAD', worktree };
+}
+
 /** Branch, whether anything is modified or untracked, and ahead/behind upstream. */
 async function status(dir) {
   const branch = await currentBranch(dir);
@@ -486,6 +501,8 @@ async function submodulesOf(root) {
   if (truncated) throw new Error('Too many files to look for submodules');
   const links = stdout.split('\0').filter(entry => entry.startsWith('160000 '))
     .map(entry => path.join(root, entry.slice(entry.indexOf('\t') + 1)));
+  // Bytes that are not UTF-8 have become U+FFFD: the folder is there under another name.
+  if (links.some(folder => path.relative(root, folder).includes('\ufffd'))) throw new Error('The name of a submodule cannot be read');
   const there = await Promise.all(links.map(folder => fsp.lstat(path.join(folder, '.git')).then(() => true, () => false)));
   return links.filter((_, i) => there[i]);
 }
@@ -513,7 +530,8 @@ async function checkoutArgs(root) {
           const real = await fsp.realpath(folder);
           if (seen.has(real)) return;
           seen.add(real);
-          const [filters, below] = await Promise.all([readFilters(read, folder), submodulesOf(folder)]);
+          const [filters, below, elsewhere] = await Promise.all([readFilters(read, folder), submodulesOf(folder), ask(['rev-parse', '--show-cdup'], folder)]);
+          if (elsewhere) throw new Error('The files of this submodule are not in its folder'); // `below` is not all of them then
           planFilters([filters]); // throws when one cannot be switched off
           found.push({ folder, filters });
           next.push(...below);
@@ -582,15 +600,24 @@ async function topOf(dir) {
   return path.resolve(stdout.replace(/\r?\n$/, ''));
 }
 
+const gitDirOf = async (dir) => fsp.realpath(await ask(['rev-parse', '--absolute-git-dir'], dir));
+
 /**
  * topOf, and checkoutArgs for it. Both at once: a folder is mostly the top
  * itself, and only then is what was read for the folder the answer.
+ *
+ * A folder can also be a git folder itself, and name the folder above it as its
+ * files. A command run there has another config than one run at the top, so what
+ * is read for the top does not hold for it: such a folder is not looked at.
  */
 async function openCheckout(dir) {
   const early = checkoutArgs(dir);
   early.catch(() => {}); // it is awaited below, or not needed
   const root = await topOf(dir);
-  return { root, checkout: await (path.relative(root, dir) ? checkoutArgs(root) : early) };
+  if (!path.relative(root, dir)) return { root, checkout: await early };
+  const [checkout, own, top] = await Promise.all([checkoutArgs(root), gitDirOf(dir), gitDirOf(root).catch(() => null)]);
+  if (own !== top) throw new Error('This folder is the git folder of another repository than the one its files are in, so they are not read');
+  return { root, checkout };
 }
 
 /** Return a read-only unified diff for one currently changed file. */
@@ -745,7 +772,7 @@ async function appendIgnoreLine(dir, filePath) {
 
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
-  worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, status,
+  worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
   parsePorcelain, snapshot, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING,
 };

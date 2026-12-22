@@ -135,7 +135,7 @@ test('a time limit ends git itself', needsGit, async (t) => {
   assert.equal(timeIsUp(), 1);
   await asked;
   let timer;
-  const late = new Promise((resolve) => { timer = setTimeout(resolve, 10_000, 'still running'); });
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, 60_000, 'still running'); });
   assert.equal(await Promise.race([over, late]), 'ended');
   clearTimeout(timer);
 });

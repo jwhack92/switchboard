@@ -141,7 +141,9 @@ test('classifyGroups: a group with a row above the fold is open; closed and used
   assert.deepEqual(M.classifyGroups([
     group('/eight', 8), group('/six', 6), group('/error', 30, kept), group('/live', 0, true), group('/one', 1),
     { path: '/unused', hasAboveFold: false, lastUsedMs: 0 },
-  ], NOW), { open: ['/error', '/live'], recent: ['/six', '/one'], rest: ['/eight', '/unused'] });
+    { ...group('/task', 30), hasTaskBadge: true },
+  ], NOW), { open: ['/error', '/live'], recent: ['/six', '/one', '/task'], rest: ['/eight', '/unused'] },
+  'a folder whose task runs or failed has a header to show it, however old it is');
 });
 
 test('a worktree in the Older fold is named after its parent, which it does not stand under there', () => {

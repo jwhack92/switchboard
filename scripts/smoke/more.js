@@ -11,7 +11,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
-const { row, shown, choose, viewMessages, newWindow, openOlder, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks, watchSent } = require('./checks');
+const { row, shown, choose, viewMessages, newWindow, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, talk, createChecks, watchSent } = require('./checks');
 const { checkLayers, checkListKeys } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { checkMeetings } = require('./meetings');
@@ -22,6 +22,7 @@ const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
+const { checkAgents } = require('./agents');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
@@ -938,6 +939,10 @@ async function runChecks(run, out, results) {
     changedFile: path.join(run.special, 'gate.js'),
   }));
 
+  await check('an agent that goes on after the turn counts as work, and the card names it', () => checkAgents({
+    run, page, second, picture, session: SESSIONS.main, there: SESSIONS.spaced,
+  }));
+
   await check('a page that crashes comes back with its sessions', async () => {
     const mine = [SESSIONS.special, SESSIONS.spaced, SESSIONS.dashed];
     await page.click(`${row(SESSIONS.special)} .session-summary`, 'an open session');
@@ -1218,7 +1223,7 @@ async function runChecks(run, out, results) {
   /** Closes every window, the last one ends the app. The sessions that came through the crash have to end too. */
   const quit = async () => {
     await sleep(700); // the record of the open sessions is written 0.5 s after a change
-    const pids = programs(run).map((p) => p.pid);
+    const pids = running(run).map((p) => p.pid);
     for (const window of [...app.pages].reverse()) await app.closeWindow(window);
     await waitFor('the process of the app to end', () => app.exit, 15000);
     if (app.exit.code !== 0) throw new Error(`the app ended with code ${app.exit.code}, signal ${app.exit.signal}`);

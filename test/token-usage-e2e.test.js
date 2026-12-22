@@ -643,12 +643,17 @@ async function scenarioWatcherDown() {
   const t = require(STORE);
   const reported = [];
   const handles = [];
+  const names = [];
   const watcher = require('../projects-watcher').watchProjects({
     dir: dirs.projectsDir, log, report() {}, hasProjectPath: () => true, notify() {}, reindexMemory() {},
     refresh: () => false,
     noteTranscript: (filename) => { reported.push(filename.replace(/\\/g, '/')); t.noteChanged(filename); },
     recover: () => { t.catchUp(); return false; },
-    watch: (...args) => { const h = fs.watch(...args); handles.push(h); return h; },
+    watch: (dir, options, heard) => {
+      const h = fs.watch(dir, options, (type, name) => { heard(type, name); names.push(path.basename(String(name))); });
+      handles.push(h);
+      return h;
+    },
   });
   let skew = 0;
   assert.deepEqual(t.init({
@@ -657,7 +662,9 @@ async function scenarioWatcherDown() {
     clock: { now: () => Date.now() + skew, setTimeout: (fn, ms) => setTimeout(fn, ms === 10000 ? 0 : ms) },   // the startup walk at once
   }), { ok: true, state: 'ok' });
   await waitFor('the backfill', () => walkSettled(t));
-  await sleep(300);           // the events of the files written above
+  // Events come in order: with this one those of the files written above are through.
+  write(`${SLUG}/mark.txt`, 'x');
+  await waitFor('the events of the files written above', () => names.includes('mark.txt'));
   skew += 61 * 1000;
 
   const facts = {};
@@ -731,7 +738,7 @@ async function scenarioRename() {
     await t.summary(opening);
     await waitFor('the walk after the rename', () => { const s = walkSettled(t); return s && s.lastCatchupMs !== last ? s : null; });
     // Bounded: what is still wrong then is for the asserts to say.
-    await waitFor('the history to follow', () => { const s = t.status(); return s.filesMissing === 0 && s.files === 5; }, 5000).catch(() => {});
+    await waitFor('the history to follow', () => { const s = t.status(); return s.filesMissing === 0 && s.files === 5; }).catch(() => {});
     const after = snapshot(t._handle());
     t.rescan();
     await waitFor('the rebuild', () => walkSettled(t));

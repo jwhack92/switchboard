@@ -284,7 +284,7 @@ test('with a real folder watch, a new and a grown transcript are reported by id'
   const w = watchProjects({
     dir, log: { info() {}, warn() {}, error() {} }, report() {},
     hasProjectPath: () => true, noteTranscript() {},
-    refresh: (folder, ids) => { seen.push([folder, ids && [...ids]]); wake(); return false; },
+    refresh: (folder, ids) => { seen.push([folder, ids && [...ids]]); if (ids) wake(); return false; },
     notify() {}, reindexMemory() {}, recover: () => false,
   });
   t.after(() => { w.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
@@ -354,6 +354,7 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
     tokenUsage: { noteChanged: note('noteChanged'), catchUp: note('catchUp') },
     searchStore: { changed: note('searchChanged'), check: note('searchCheck') },
     sessionFiles: { noteTranscript: note('noteTranscript'), recheck: note('recheck') },
+    sessionWork: { noteTranscript() {}, recheck() {} },
     detectSessionTransitions: note('detect'), refreshFolder: note('refreshFolder', true),
     notifyRendererProjectsChanged: note('notify'), memoryIndex: { refresh: note('memories') },
     reconcileCacheFromFilesystem: note('reconcile', true),

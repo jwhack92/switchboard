@@ -81,12 +81,15 @@
     const found = errorWord(sig);
     const word = aside && found === aside.error ? '' : found;
 
+    // Its own turn is over and agents it started go on: that is work, and nothing to read yet.
+    const agents = alive && sig.work ? sig.work.agents : 0;
+
     let state = '';
     if (word) state = 'error';
     else if (aside) state = 'aside';
     else if (callsUser(sig, nowMs)) state = 'attention';
     else if (elapsed >= LONG_TURN_MS) state = 'long';
-    else if (running) state = 'running';
+    else if (running || agents) state = 'running';
     else if (responseReady) state = 'ready';
     else if (alive) state = 'idle';
 
@@ -103,6 +106,9 @@
       waiting,
       aside,
       asideText: aside ? asideText(aside, nowMs) : '',
+      agents,
+      behind: state === 'running' && !running,    // only the agents work
+      work: sig.work || null,
     };
   }
 
@@ -113,6 +119,7 @@
     if (st.state === 'long') return { kind: 'long', text: `long turn ${st.longMinutes}m` };
     const wf = st.workflows;
     if (wf && wf.count > 0) return { kind: 'workflow', text: `wf ${wf.finished}/${wf.started}` };
+    if (st.agents > 0) return { kind: 'agents', text: st.agents === 1 ? '1 agent' : `${st.agents} agents` };
     return null;
   }
 

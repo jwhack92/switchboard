@@ -840,6 +840,8 @@ function applyTaskRun(run) {
     const project = findProject(run.projectPath);
     if (project) renderTaskPopover(project, openTaskPopover.element);
   }
+  // A folder that stood only in the Older fold gets a header while a task runs in it.
+  if (typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' });
 }
 
 async function restoreActiveTaskView() {
@@ -879,9 +881,15 @@ registerTaskListener('onTaskOutput', (projectPath, label, data) => {
 
 registerTaskListener('onTaskStateChanged', run => applyTaskRun(run));
 
+/** What an open task menu was drawn from. How a task runs comes with onTaskStateChanged. */
+function taskListText({ tasks, error }) {
+  return JSON.stringify([error || null, (tasks || []).map(({ run, ...task }) => task)]);
+}
+
 registerTaskListener('onProjectTasksChanged', async projectPath => {
   let result;
   try { result = await window.api.listProjectTasks(projectPath); } catch { return; }
+  const before = tasksByPath.get(projectPath);
   tasksByPath.set(projectPath, { tasks: result.tasks || [], error: result.error || null, hasTaskFile: !!result.hasTaskFile });
   for (const projects of [cachedProjects, cachedAllProjects]) {
     const project = projects.find(item => item.projectPath === projectPath);
@@ -890,7 +898,8 @@ registerTaskListener('onProjectTasksChanged', async projectPath => {
     project.taskError = result.error || null;
     project.hasTaskFile = !!result.hasTaskFile;
   }
-  closeTaskPopover();
+  // One save of the file can be told of twice: the menu opened in between stays.
+  if (!before || taskListText(before) !== taskListText(result)) closeTaskPopover();
   refreshSidebar();
 });
 
