@@ -29,7 +29,7 @@ const LOOK = `(() => {
     views: [settingsViewer, jsonlViewer, planViewer, memoryViewer, statsViewer, projectViewer].filter(seen).map((el) => el.id),
     area: seen(terminalArea), placeholder: seen(placeholder), placeholderOnTop: !!onTop && placeholder.contains(onTop), gridShown: seen(gridViewer),
     header: seen(terminalHeader) ? { id: terminalHeaderId.textContent, name: terminalHeaderName.textContent } : null,
-    title: document.title, wantedTitle: windowTitleOf(session),
+    title: document.title, wantedTitle: seen(projectViewer) && selectedProject() ? windowTitleOf(null, selectedProject()) : windowTitleOf(session),
     name: session ? cleanDisplayName(session.name || session.aiTitle || session.summary) || '' : null,
     row: summary ? summary.textContent : null, rowActive: !!row && row.classList.contains('active'),
     activeRows: [...sidebarContent.querySelectorAll('.session-item.active')].map((el) => el.dataset.sessionId),

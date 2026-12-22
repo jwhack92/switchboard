@@ -90,6 +90,26 @@ test('every CSS variable that is asked for is set somewhere', () => {
   assert.deepEqual([...new Set(missing)], []);
 });
 
+test('what shows or hides the page of a project also sets the title of the window', () => {
+  // The title names the project while its page is on screen, and else the session (window-title.js).
+  const without = [];
+  let places = 0;
+  for (const { file, tree } of page) {
+    (function look(node, fn) {
+      const here = /Function/.test(node.type) ? node : fn;
+      if (node.type === 'AssignmentExpression' && node.left.type === 'MemberExpression' && node.left.property.name === 'display' && node.left.object.object?.name === 'projectViewer') {
+        places += 1;
+        let told = false;
+        visit(here, (inner) => { if (inner.type === 'CallExpression' && (inner.callee.name || inner.callee.property?.name) === 'showWindowTitle') told = true; });
+        if (!told) without.push(`${file}:${node.loc.start.line}`);
+      }
+      for (const child of kids(node)) look(child, here);
+    })(tree, tree);
+  }
+  assert.ok(places > 4, `only ${places} places were found`);
+  assert.deepEqual(without, []);
+});
+
 // --- The check itself ---
 
 const found = (files) => calls(pageScripts(Object.entries(files)));
