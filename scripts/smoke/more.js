@@ -12,6 +12,7 @@ const { execFileSync, spawn } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
 const { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const { checkTogether } = require('./together');
+const { checkSuggested } = require('./suggested');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit } = require('./transcripts');
 
 const PROJECTS = {
@@ -544,6 +545,9 @@ async function runChecks(run, out, results) {
     await page.typeLine('y');
     await onScreen('the box again', 'menu got y');
   });
+
+  await check('a command Claude suggests goes to the prompt with a click, and is not sent', () =>
+    checkSuggested({ page, session: SESSIONS.words, sleep, picture }));
 
   await check('a picture and files go into a session, and into no question', async () => {
     const { id } = SESSIONS.words; // it has its input box since the check before

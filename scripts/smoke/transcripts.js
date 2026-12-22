@@ -93,6 +93,10 @@ const READ_BLOCKS = [
   ['user', 'And **now**?'],
   ['assistant', [{ type: 'text', text: 'It is lit.' }]],
 ];
+// Commands Claude suggests, in the history of `words`.
+const WORDS_BLOCKS = [
+  ['assistant', [{ type: 'text', text: 'Sign in:\n\n```bash\nlamp auth login --port 8080\n```\n\nThen both:\n\n```bash\nlamp on\nlamp off\n```\n\nAnd in the code:\n\n```js\nlight(lamp);\n```' }]],
+];
 const RARE_WORD = 'zephyrine'; // once, in the text of one session
 
 function writeMoreTranscripts(home, projects, nowMs) {
@@ -102,7 +106,7 @@ function writeMoreTranscripts(home, projects, nowMs) {
     fs.mkdirSync(dir, { recursive: true });
     const text = makeTranscript({
       sessionId: session.id, cwd, title: session.title, startMs: nowMs - 6 * 3600 * 1000, minBytes: session === MORE_SESSIONS.words ? 1024 * 1024 : 0,
-      blocks: session === MORE_SESSIONS.read ? READ_BLOCKS : [],
+      blocks: { [MORE_SESSIONS.read.id]: READ_BLOCKS, [MORE_SESSIONS.words.id]: WORDS_BLOCKS }[session.id] || [],
     });
     fs.writeFileSync(path.join(dir, session.id + '.jsonl'), session === MORE_SESSIONS.words ? text.replace('Answer 1.', `Answer 1, ${RARE_WORD}.`) : text);
   }
