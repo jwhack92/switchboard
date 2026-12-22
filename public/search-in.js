@@ -7,7 +7,7 @@
 // a text in the box the list is whole.
 //
 // Reads when called: searchInput, searchBar, activeTab, runSearch, cachedAllProjects, cachedProjectTreeAll
-// (app.js), listedFolderName (sidebar.js), SidebarModel, projectForSession (projects-view.js),
+// SEARCH_SESSIONS (app.js), listedFolderName (sidebar.js), SidebarModel, projectForSession (projects-view.js),
 // samePathKey, WORKTREE_PATH (worktree-groups.js)
 
 (function () {
@@ -44,7 +44,7 @@
     if (!word) return;
     word.hidden = !on;
     searchBar.classList.toggle('has-scope', on);
-    if (activeTab === 'sessions') searchInput.placeholder = on ? 'Search in it…' : 'Search sessions…';
+    if (activeTab === 'sessions') searchInput.placeholder = on ? 'Search in it…' : SEARCH_SESSIONS;
     if (!on) { searchInput.style.paddingLeft = ''; return; }
     word.firstChild.textContent = scope.name;
     word.title = `Only sessions of ${scope.title} are searched. Click to search all.`;

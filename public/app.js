@@ -32,7 +32,7 @@ const memoryContent = document.getElementById('memory-content');
 const statsViewer = document.getElementById('stats-viewer');
 const statsViewerBody = document.getElementById('stats-viewer-body');
 const memoryViewer = document.getElementById('memory-viewer');
-const memoryPanel = new ViewerPanel(memoryViewer, {
+const memoryPanel = new NotePanel(memoryViewer, {
   copyPath: true, copyContent: true,
   language: 'markdown', storageKey: 'markdownPreviewMode',
   onSave: (filePath, content, base) => window.api.saveMemory(filePath, content, base),
@@ -1176,6 +1176,7 @@ function forgetSearch() {
   searchReading = false;
   setSearchPassages();
   showSearchStatus('');
+  hideSearchAlso();
 }
 
 function clearSearch() {
@@ -1214,7 +1215,9 @@ searchInput.addEventListener('input', () => {
   searchDebounceTimer = setTimeout(runSearch, 100);
 });
 
-const SEARCH_TYPES = { sessions: 'session', projects: 'session', plans: 'plan', memory: 'memory' };
+const SEARCH_SESSIONS = 'Search sessions and notes…';
+searchInput.placeholder = SEARCH_SESSIONS;
+const SEARCH_TYPES = { sessions: 'session', projects: 'session', plans: 'plan', memory: 'notes' };
 
 async function runSearch() {
   clearTimeout(searchDebounceTimer);
@@ -1229,7 +1232,13 @@ async function runSearch() {
   const slow = setTimeout(() => { if (mine === searchVersion) showSearchStatus('Searching\u2026'); }, 400);
   let answer;
   try {
-    answer = await window.api.search(type, query, searchTitlesOnly, window.SearchIn?.sessionIds()); // search-in.js
+    // A limit of the box (search-in.js) is one of sessions: no notes beside them then.
+    const only = window.SearchIn?.sessionIds();
+    // The notes draw their own list (plans-memory-view.js).
+    const asked = tab === 'memory' ? searchMemories(query, searchTitlesOnly, () => mine === searchVersion) : window.api.search(type, query, searchTitlesOnly, only);
+    if (only) hideSearchAlso(); else searchAlso(tab, query, searchTitlesOnly);   // asked for second, shown when it is there
+    answer = await asked;
+    if (tab === 'memory') return;
   } catch (err) {
     console.error('[search] failed', err);
     if (mine !== searchVersion) return;
@@ -1248,11 +1257,6 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
     const found = new Set(ids);
     renderPlans(bestFirst(cachedPlans.filter(p => found.has(p.filename)), p => p.filename, ids), lines, words);
     showSearchStatus(searchStatusText({ found: ids.length, noun: 'plan', instead }));
-    return;
-  }
-  if (tab === 'memory') {
-    renderMemories(new Set(ids), lines, words);
-    showSearchStatus(searchStatusText({ found: ids.length, noun: 'file', instead }));
     return;
   }
   // The Projects tab shows projects, not sessions: it needs all of them, and has its own "No project matches."
@@ -2245,11 +2249,12 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     memoryContent.style.display = 'none';
     sessionFilters.style.display = 'none';
     searchBar.style.display = 'none';
+    showNoteGraphButton(tabName === 'memory');
 
     if (tabName === 'sessions') {
       sessionFilters.style.display = '';
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search sessions…';
+      searchInput.placeholder = SEARCH_SESSIONS;
       sidebarContent.style.display = '';
       // Restore terminal area
       hideAllViewers();
@@ -2300,7 +2305,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       loadStats();
     } else if (tabName === 'memory') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search agent files…';
+      searchInput.placeholder = 'Search notes and sessions…';
       memoryContent.style.display = '';
       loadMemories();
     }

@@ -2077,7 +2077,7 @@ ipcMain.handle('read-plan', (_event, filename) => {
     return { ...readTextFile(filePath), filePath };
   } catch (err) {
     console.error('Error reading plan:', err);
-    return { content: '', filePath: '', error: err.code === 'ENOENT' ? 'This plan is not there any more.' : err.message };
+    return { content: '', filePath: '', missing: err.code === 'ENOENT', error: err.code === 'ENOENT' ? 'This plan is not there any more.' : err.message };
   }
 });
 
@@ -2403,12 +2403,28 @@ try {
   try { log.error('[handoff-off] handler registration failed', err); } catch {}
 }
 
+// --- IPC: knowledge folders, handoffs and the links between notes (knowledge-ipc.js) ---
+const { registerKnowledgeIpc, KNOWLEDGE_FOLDERS } = require('./knowledge-ipc');
+const { createMemoryIndex, folderToShortPath } = require('./memory-index');
+const knowledge = registerKnowledgeIpc({
+  ipcMain, dialog, registry, log, getSetting, setSetting,
+  claudeDir: CLAUDE_DIR,
+  projectName: (slug) => (getFolderMeta(slug)?.projectPath || '').split(/[\\/]/).filter(Boolean).slice(-2).join('/') || folderToShortPath(slug),
+  reachable: folderAccess.reachable,
+  answers: (file) => folderAccess.answers(file),
+  entryIds: dbModule.searchEntryIds,
+  findRows: searchByType,
+  searchMemory: (query, titleOnly) => searchSmall({ byType: searchByType, texts: dbModule.getSearchTexts }, 'memory', query, titleOnly),
+  deleteRows: dbModule.deleteSearchEntries,
+  writeRows: upsertSearchEntries,
+});
+
 // --- IPC: get-memories ---
 // The scan and its search rows → memory-index.js. Read by the Memory tab, once at the start (files
 // written while the app was closed) and by the projects watcher (files written while it is open).
 // A pass is asynchronous: what of it holds this thread is named for the stall log here.
 const inMemoryIndex = (fn) => mainStall.named('memory index', fn);
-const memoryIndex = require('./memory-index').createMemoryIndex({
+const memoryIndex = createMemoryIndex({
   claudeDir: CLAUDE_DIR,
   projectsDir: PROJECTS_DIR,
   hiddenProjects: () => visibleHiddenSet((getSetting('global') || {}).hiddenProjects),
@@ -2416,8 +2432,10 @@ const memoryIndex = require('./memory-index').createMemoryIndex({
   deriveProjectPath: inMemoryIndex(deriveProjectPath),
   reachable: folderAccess.reachable,
   surface: inMemoryIndex((filePath) => memoryPaths.surface(filePath)),
-  keepRows: (ids) => dbModule.keepSearchEntries('memory', ids),
-  writeRows: upsertSearchEntries,
+  // The links are read from the same rows, first: they do not need the database.
+  keepRows: (ids) => { knowledge.keepMemory(ids); dbModule.keepSearchEntries('memory', ids); },
+  writeRows: (rows) => { knowledge.memoryRows(rows); upsertSearchEntries(rows); },
+  passed: knowledge.memoryPassed,
   log,
 });
 ipcMain.handle('get-memories', () => memoryIndex.list());
@@ -2510,7 +2528,12 @@ ipcMain.handle('get-setting', (_event, key) => {
   return getSetting(key);
 });
 
+// Main alone writes the list of knowledge folders: every folder in it is one the page may read.
+const isOwnSetting = (key) => String(key) === KNOWLEDGE_FOLDERS;
+const OWN_SETTING = { ok: false, error: 'This setting is changed with the folder picker only.' };
+
 ipcMain.handle('set-setting', (_event, key, value) => {
+  if (isOwnSetting(key)) return OWN_SETTING;
   setSetting(key, value);
   return { ok: true };
 });
@@ -2525,6 +2548,7 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'patch must be an object' };
   }
+  if (isOwnSetting(key)) return OWN_SETTING;
   if (!Array.isArray(unset)) return { ok: false, error: 'unset must be a list of keys' };
   const value = mergeSetting(key, patch, unset);
   // A key that was taken out counts as its default from now on.
@@ -4716,6 +4740,7 @@ app.on('before-quit', (event) => {
   sessionLinks.close();
   sessionCache.close();
   searchStore.close();
+  knowledge.close();
 
   // Token store: stop the scanner and its timers (and an init that has not run
   // yet). Not relied on for correctness -- a reloader relaunch (only when hot

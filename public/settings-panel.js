@@ -577,6 +577,13 @@
       </div>
       <div class="settings-section" data-group="folders">
         <div class="settings-section-title">Folders and shell</div>
+        <div class="settings-field settings-field-wide">
+          <div class="settings-field-info">
+            <span class="settings-label">Knowledge folders</span>
+            <div class="settings-description">Folders of .md files that the Agent files tab shows, read only. Folders whose name starts with . or _ are left out. A change here applies at once.</div>
+          </div>
+          <div class="settings-field-control"><div id="sv-knowledge"></div></div>
+        </div>
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Where to look for new folders</span>
@@ -972,6 +979,9 @@
       // Not a page opened since, of another project.
       setTimeout(() => { if (field('sv-save-btn') === saveBtn) closeSettingsViewer(); }, 600);
     });
+
+    // Knowledge folders: applied at once, not by Save Settings (knowledge-settings.js).
+    if (!isProject && typeof showKnowledgeFolders === 'function') await showKnowledgeFolders(settingsViewerBody.querySelector('#sv-knowledge'));
 
     // Context handoff limits: the hook's <ctx folder>/limits.json, through main
     // (read-ctx-limits / write-ctx-limits, ctx-limits.js). It is another file,
