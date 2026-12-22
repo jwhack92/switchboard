@@ -151,7 +151,7 @@ test('the last page is shown first, at its end; earlier pages come while the rea
   await v.show();
   assert.deepEqual(v.asked, [['s', undefined]]);
   assert.equal(v.body.scrollTop, 900 - 300);
-  assert.match(v.shown()[0], /^Loading earlier messages/);
+  assert.equal(v.shown()[0], 'Go to the first message');
   await v.scroll(400);
   assert.equal(v.asked.length, 1);
 
@@ -201,7 +201,9 @@ test('a local command cut by the page edge is one command', async () => {
 test('"Go to the first message" loads everything and shows the top', async () => {
   const v = viewer([many('a', 9), many('b', 9), many('c', 9), many('d', 9)]);
   await v.show();
-  v.body.querySelector('.jsonl-earlier-start').onclick();
+  const button = v.body.querySelector('.jsonl-earlier-start');
+  button.onclick();
+  assert.deepEqual([button.disabled, button.textContent], [true, 'Loading earlier messages…']);
   while (v.body.querySelector('.jsonl-earlier')) await v.settled();
   assert.deepEqual([v.body.scrollTop, v.shown().length, v.shown()[0]], [0, 36, 'a0']);
 });
@@ -211,6 +213,7 @@ test('a page that cannot be read says why and leaves the messages', async () => 
   await v.show();
   await v.scroll(0);
   assert.equal(v.shown()[0], 'Earlier messages could not be loaded: file is gone');
+  assert.match(v.body.querySelector('.jsonl-earlier').className, / failed$/, 'it does not stay over the messages');
   assert.equal(v.shown().length, 10);
   const none = viewer([new Error('file is gone')]);
   await none.show();

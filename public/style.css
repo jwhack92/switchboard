@@ -2486,12 +2486,21 @@ body { display: flex; flex-direction: column; }
   padding: 8px;
   font-size: 12px;
   color: #b9b9c5;
+  /* The pages load ahead of a reader who scrolls up: only a button that stays
+     in view can be reached, and nothing moves it away under the pointer. */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  pointer-events: none;
   /* Messages are added below it: the browser must not hold on to it to keep the view still. */
   overflow-anchor: none;
 }
+/* What went wrong stands above the first message, not over the others. */
+.jsonl-earlier.failed { position: static; pointer-events: auto; }
 
 .jsonl-earlier-start {
-  background: rgba(255,255,255,0.06);
+  pointer-events: auto;
+  background: #26262f;
   border: 1px solid rgba(255,255,255,0.1);
   border-radius: 4px;
   padding: 3px 10px;
@@ -2499,8 +2508,8 @@ body { display: flex; flex-direction: column; }
   color: #ceceda;
   cursor: pointer;
 }
-.jsonl-earlier-start:hover { background: rgba(255,255,255,0.1); }
-.jsonl-earlier-start:disabled { opacity: 0.5; cursor: default; }
+.jsonl-earlier-start:hover { background: #33333e; }
+.jsonl-earlier-start:disabled { color: #8f8f9c; cursor: default; }
 
 #jsonl-viewer-body::-webkit-scrollbar-track { background: transparent; }
 #jsonl-viewer-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.06); border-radius: 3px; }

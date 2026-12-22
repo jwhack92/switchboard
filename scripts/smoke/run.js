@@ -5,6 +5,11 @@
 //
 //   npm run smoke [-- --out <dir>]        on Linux without a screen: xvfb-run -a npm run smoke
 //
+// Anything after --electron goes to Electron, for another scaling for example:
+//   npm run smoke -- --electron --force-device-scale-factor=1.5
+// The folders are made in the system's temporary one: with TEMP (TMPDIR on Linux)
+// set to a folder with a long name or accents, everything runs in there.
+//
 // The unit tests cut blocks out of main.js and the pages, so none of them sees
 // a script tag in the wrong order, a missing preload call or a start that
 // fails. This does. It uses temporary folders only (folders.js) and invented
@@ -37,6 +42,9 @@ const screenOf = (id) => `(() => {
   const buffer = entry && entry.terminal.buffer.active;
   return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
 })()`;
+
+const at = process.argv.indexOf('--electron');
+const SWITCHES = at > 0 ? process.argv.slice(at + 1) : [];
 
 function isAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
@@ -84,7 +92,7 @@ async function runChecks(run, out) {
   let newId = null;
   const start = () => {
     if (run.over) throw new Error('the run is over'); // it was cut off, and is being cleaned up
-    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log') });
+    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), switches: SWITCHES });
   };
 
   /** One per check: a body calls it while what it opened is on screen, or it is taken at the end. */
