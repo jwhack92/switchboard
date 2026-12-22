@@ -278,7 +278,7 @@ test('a recycle bin that says yes and takes nothing is no success', async () => 
   assert.equal((await p.act('a.md', 'trash', id, { shell })).filePath, p.at('a.md'));
 });
 
-test('on Windows an item with a dot or space at the end of its path does not go to the bin: its neighbour would', async () => {
+test('on Windows an item with a dot or space at the end of its path does not go to the bin: its neighbor would', async () => {
   const p = project({ 'notes.': 'a', notes: 'b', 'docs./a.md': 'c' });
   for (const rel of ['notes.', path.join('docs.', 'a.md')]) {
     const { id } = await p.act(rel, 'look');
@@ -301,6 +301,41 @@ test('a folder does not go into itself under another spelling of its path, and a
   const { realpath } = fs.promises;
   t.mock.method(fs.promises, 'realpath', async (file) => (file === p.root ? path.join(other, 'project') : realpath(file)));
   assert.match((await p.act('in', 'copy-in', { sources: [p.root] })).errors.join(), /into itself/);
+});
+
+test('nor when only the system knows what a drive letter stands for', async (t) => {
+  // S: is a folder inside the one that is copied: the way up from S: ends below it.
+  const p = project({ 'in/x.md': 'x' });
+  t.mock.method(fs.promises, 'mkdir', (dir) => { throw Object.assign(new Error(`it began to copy to ${dir}`), { code: 'TEST', path: dir }); });
+  const elsewhere = path.join(p.outside, 'S');
+  fs.mkdirSync(elsewhere);
+  const { realpathSync } = fs;
+  let says = () => p.at('in');
+  t.mock.method(realpathSync, 'native', () => says());
+  t.mock.method(fs, 'realpathSync', (file) => (file === p.root ? elsewhere : realpathSync(file)));
+  assert.match((await p.act('', 'copy-in', { sources: [p.root] })).errors.join(), /into itself/);
+  // A drive that does not say it, and a folder above that may not be looked at: the copy begins.
+  says = () => { throw Object.assign(new Error('no'), { code: 'EISDIR' }); };
+  const { lstatSync } = fs;
+  t.mock.method(fs, 'lstatSync', (file, ...rest) => {
+    if (file === top) throw Object.assign(new Error('no'), { code: 'EPERM', path: file });
+    return lstatSync(file, ...rest);
+  });
+  assert.match((await p.act('', 'copy-in', { sources: [p.root] })).errors.join(), /it began to copy/);
+});
+
+test('two renames are taken back also when a name was that of a file that had just gone', async (t) => {
+  // NTFS gives the name's new file the time of the old one, for 15 seconds.
+  const p = project({ 'c.md': 'old' });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  fs.writeFileSync(p.at('a.md'), 'mine');
+  const time = (rel) => fs.lstatSync(p.at(rel), { bigint: true }).birthtimeNs;
+  const born = time('a.md');
+  const first = await p.act('a.md', 'rename', 'b.md');
+  fs.unlinkSync(p.at('c.md'));
+  const second = await p.act('b.md', 'rename', 'c.md');
+  if (time('c.md') === born) return t.skip('this disk keeps the time with the file');
+  assert.equal(second.id, first.id);
 });
 
 test('a copy that breaks off names the file, and says that a part is there', async (t) => {

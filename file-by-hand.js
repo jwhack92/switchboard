@@ -78,10 +78,15 @@ function isThere(filePath) {
   }
 }
 
-/** Tells an item from another one that has its name now. The number alone does not: ext4 gives it to the next file. */
+/**
+ * Tells an item from another one that has its name now. The number alone does
+ * not on Linux: ext4 gives it to the next file. NTFS counts how often a number
+ * was used, in the number. The time is no part of it there: a file that gets the
+ * name of one that went in the last 15 seconds gets its time too.
+ */
 function idOf(filePath) {
   const { dev, ino, birthtimeNs } = fs.lstatSync(filePath, { bigint: true });
-  return `${dev}:${ino}:${birthtimeNs}`;
+  return process.platform === 'win32' ? `${dev}:${ino}` : `${dev}:${ino}:${birthtimeNs}`;
 }
 
 function checkSame(filePath, id) {
@@ -102,10 +107,16 @@ const isBelow = (filePath, folder) => fold(filePath).startsWith(fold(folder + pa
 
 /** Is `dir` the folder with this id, or below it? By the disk: one folder can have two paths (subst, short names). */
 function isInside(dir, id) {
-  for (let at = dir; ; at = path.dirname(at)) {
-    if (idOf(at) === id) return true;
-    if (path.dirname(at) === at) return false;
-  }
+  const ways = [dir];
+  // Above the letter of a subst or a mapped drive there is more, and only this says it. Some drives take no such question.
+  try { ways.push(fs.realpathSync.native(dir)); } catch { /* the one way, then */ }
+  return ways.some((way) => {
+    for (let at = way; ; at = path.dirname(at)) {
+      // A folder above that this user may not look at is not the one that is copied: that one was.
+      try { if (idOf(at) === id) return true; } catch { /* the next one */ }
+      if (path.dirname(at) === at) return false;
+    }
+  });
 }
 
 /** Rename and move: the item goes to `name` in the folder `folder`. */
