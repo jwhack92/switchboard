@@ -361,15 +361,15 @@ function toggleGridView() {
 // --- Session navigation (Cmd+Shift+[/], Cmd+Arrow) ---
 
 // Returns ordered list of open (non-closed) session IDs matching sidebar order.
+// The open sessions as the list shows them. While the pointer is over the list, the row of a
+// session that has just been opened waits (sidebar-motion.js): those come last.
 function getOrderedOpenSessionIds() {
-  const items = sidebarContent.querySelectorAll('.session-item[data-session-id]');
-  const ids = [];
-  for (const item of items) {
-    const sid = item.dataset.sessionId;
+  const rows = [...sidebarContent.querySelectorAll('.session-item[data-session-id]')].map((item) => item.dataset.sessionId);
+  const drawn = sortedOrder.flatMap(({ itemIds }) => itemIds.map((id) => id.slice('si-'.length)));
+  return [...new Set([...rows, ...drawn])].filter((sid) => {
     const entry = openSessions.get(sid);
-    if (entry && !entry.closed) ids.push(sid);
-  }
-  return ids;
+    return entry && !entry.closed;
+  });
 }
 
 function navigateSession(direction) {

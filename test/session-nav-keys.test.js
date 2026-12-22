@@ -14,7 +14,7 @@ const NAV = cut('public/grid-view.js', '// --- Session navigation (Cmd+Shift+[/]
 const KEYS = cut('public/terminal-manager.js', 'function setupTerminalKeyBindings(', '// Check whether a terminal is scrolled to the bottom');
 const DOCUMENT = cut('public/app.js', '  // Global keyboard shortcuts (covers non-terminal focus)', '// Ctrl+wheel over a terminal');
 
-function boot({ grid = false, mac = false, dialog = false } = {}) {
+function boot({ grid = false, mac = false, dialog = false, rows = ['s9', 's1', 's2'] } = {}) {
   const log = [];
   let onKeydown = null;
   const context = load(NAV + KEYS + '{\n' + DOCUMENT, {
@@ -25,7 +25,8 @@ function boot({ grid = false, mac = false, dialog = false } = {}) {
       gridViewActive: grid,
       gridFocusedSessionId: null,
       activeSessionId: 's1',
-      sidebarContent: { querySelectorAll: () => ['s9', 's1', 's2'].map(sessionId => ({ dataset: { sessionId } })) },
+      sidebarContent: { querySelectorAll: () => rows.map(sessionId => ({ dataset: { sessionId } })) },
+      sortedOrder: [{ projectPath: '/p', itemIds: ['si-s9', 'si-s1', 'si-not-open'] }, { projectPath: '/q', itemIds: ['si-s2'] }],
       openSessions: new Map(['s1', 's2', 's9'].map(id => [id, { closed: false }])),
       showSession: id => log.push(`show ${id}`),
       focusGridCard: id => log.push(`card ${id}`),
@@ -64,6 +65,16 @@ const key = (name, extra = {}) => ({
 });
 /** Ctrl+Shift+letter as Windows reports it: `key` is the capital. */
 const chord = (letter, extra) => key(letter, { code: `Key${letter}`, shiftKey: true, ...extra });
+
+test('an open session whose row still waits for the pointer to leave the list is reached too', () => {
+  const none = boot({ rows: [] });
+  none.elsewhere(key('ArrowDown', { target: { tagName: 'BODY' } }));
+  none.elsewhere(key('ArrowUp', { target: { tagName: 'BODY' } }));
+  assert.deepEqual(none.log, ['show s2', 'show s9']);
+  const some = boot({ rows: ['s1', 's2'] });
+  some.inTerminal(key('ArrowUp'));
+  assert.deepEqual(some.log, ['show s9'], 'after those that have a row');
+});
 
 test('Ctrl+Left and Ctrl+Right in a terminal are xterm\'s word jump', () => {
   const { log, inTerminal } = boot();
