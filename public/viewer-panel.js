@@ -293,8 +293,12 @@ class ViewerPanel {
       editorView: this.editorView,
       isPreview: this.previewMode,
       storageKey: this.opts.storageKey,
+      draw: (_el, text) => this._drawPreview(text),
     });
   }
+
+  /** A note draws its links too (note-view.js). */
+  _drawPreview(text) { drawMarkdownPreview(this.previewEl, text); }
 
   _toggleJsonReader() {
     const { toolbar } = this;
@@ -767,9 +771,8 @@ class ViewerPanel {
       } else {
         // Sanitised, not window.marked.parse(). This runs on a file-watcher
         // event, so it re-renders whatever was just written to disk without
-        // anyone clicking anything. renderMarkdownDocument: front-matter.js.
-        this.previewEl.innerHTML = renderMarkdownDocument(text);
-        window.renderDiagrams?.(this.previewEl);
+        // anyone clicking anything.
+        this._drawPreview(text);
       }
     }
   }

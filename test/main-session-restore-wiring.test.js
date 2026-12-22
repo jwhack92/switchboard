@@ -236,6 +236,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     projectsWatcher: null,
     memoryIndex: { close: noop },
     searchStore: { close: noop },
+    knowledge: { close: noop },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: noop },
     projects: { stopPlanWatchers: noop },

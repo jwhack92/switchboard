@@ -36,7 +36,7 @@ const memoryContent = document.getElementById('memory-content');
 const statsViewer = document.getElementById('stats-viewer');
 const statsViewerBody = document.getElementById('stats-viewer-body');
 const memoryViewer = document.getElementById('memory-viewer');
-const memoryPanel = new ViewerPanel(memoryViewer, {
+const memoryPanel = new NotePanel(memoryViewer, {
   copyPath: true, copyContent: true,
   language: 'markdown', storageKey: 'markdownPreviewMode',
   onSave: (filePath, content, base) => window.api.saveMemory(filePath, content, base),
@@ -1138,7 +1138,7 @@ searchInput.addEventListener('input', () => {
   searchDebounceTimer = setTimeout(runSearch, 200);
 });
 
-const SEARCH_TYPES = { sessions: 'session', projects: 'session', plans: 'plan', memory: 'memory' };
+const SEARCH_TYPES = { sessions: 'session', projects: 'session', plans: 'plan', memory: 'notes' };
 
 async function runSearch() {
   clearTimeout(searchDebounceTimer);
@@ -1153,6 +1153,8 @@ async function runSearch() {
   const slow = setTimeout(() => { if (mine === searchVersion) showSearchStatus('Searching\u2026'); }, 400);
   let answer;
   try {
+    // The notes are of three types, and draw their own list (plans-memory-view.js).
+    if (tab === 'memory') { await searchMemories(query, searchTitlesOnly, () => mine === searchVersion); return; }
     answer = await window.api.search(type, query, searchTitlesOnly);
   } catch (err) {
     console.error('[search] failed', err);
@@ -1172,11 +1174,6 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
     const found = new Set(ids);
     renderPlans(cachedPlans.filter(p => found.has(p.filename)));
     showSearchStatus(searchStatusText({ found: ids.length, noun: 'plan' }));
-    return;
-  }
-  if (tab === 'memory') {
-    renderMemories(new Set(ids));
-    showSearchStatus(searchStatusText({ found: ids.length, noun: 'file' }));
     return;
   }
   // The Projects tab shows projects, not sessions: it needs all of them, and has its own "No project matches."

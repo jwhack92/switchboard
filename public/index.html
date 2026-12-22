@@ -73,6 +73,7 @@
   <link rel="stylesheet" href="front-matter.css">
   <link rel="stylesheet" href="history-read.css">
   <link rel="stylesheet" href="markdown-diagrams.css">
+  <link rel="stylesheet" href="notes.css">
 </head>
 <body>
   <div id="app-container">
@@ -245,6 +246,13 @@
   <script src="text-base.js"></script>
   <script src="viewer-notice.js"></script>
   <script src="viewer-panel.js"></script>
+  <!-- After viewer-panel.js, whose ViewerPanel note-view.js extends, and before
+       app.js, which makes the panel of the memory notes. -->
+  <script src="note-markup.js"></script>
+  <script src="note-trail.js"></script>
+  <script src="note-list.js"></script>
+  <script src="note-view.js"></script>
+  <script src="knowledge-settings.js"></script>
   <!-- The shared file context menu for the project Files tab and the session
        file browser. Declarations only at load; its calls back into
        showContextMenu / showPromptDialog / applyProjectFileAction

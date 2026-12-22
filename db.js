@@ -865,6 +865,17 @@ const keepSearchEntries = db.transaction((type, ids) => {
   }
 });
 
+/** The ids of the search rows of one type, and dropping some of them: for lists too long to compare in one go (knowledge-index.js). */
+const searchEntryIds = (type) => stmts.searchMapByType.all(type).map((row) => row.id);
+const deleteSearchEntries = db.transaction((type, ids) => {
+  for (const id of ids) {
+    const row = stmts.searchMapLookup.get(id, type);
+    if (!row) continue;
+    stmts.searchDeleteByRowid.run(row.rowid);
+    stmts.searchMapDeleteByRowid.run(row.rowid);
+  }
+});
+
 /** Makes the search rows of one type exactly `entries`, writing only what differs. Of two entries with one id the last counts. */
 const syncSearchType = db.transaction((type, entries) => {
   const byId = new Map(entries.map((e) => [e.id, e]));
@@ -1253,6 +1264,7 @@ module.exports = {
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
+  searchEntryIds, deleteSearchEntries,
   searchByType, getSearchTitles, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   listProjects, getProject, getProjectBySlug, insertProject, updateProject, deleteProject,

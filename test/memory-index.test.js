@@ -165,3 +165,12 @@ test('nothing is written after close, and a failing pass neither rejects refresh
   index.close();
   assert.deepEqual((await running).written, []);
 });
+
+test('the end of each pass is told, also of one that failed, and the list does not wait for what comes of it', async (t) => {
+  let passes = 0;
+  const { h, index } = setup(t, { passed: () => { passes++; return new Promise(() => {}); }, folderMeta: () => { if (passes === 1) throw new Error('no database'); return h.meta; } });
+  h.write(['claude', 'a.md'], 'text');
+  assert.equal((await index.list()).global.files.length, 1);
+  await assert.rejects(index.list());
+  assert.equal(passes, 2);
+});

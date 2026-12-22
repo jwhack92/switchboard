@@ -1,0 +1,403 @@
+'use strict';
+// knowledge-index.js: the knowledge folders and the handoffs in the Memory tab, and their rows in the
+// search index. The memory files themselves are memory-index.js; what links to what is link-index.js.
+//
+// It works as memory-index.js does: passes run in the background one after another, a pass reads only
+// files whose time or size changed, and nothing here holds the main thread for long.
+//
+// All of these files are read only. They are never handed to the lists that say what may be saved
+// (save-containment.js), and read() is the one place that says which of them the page may see: a file
+// the last pass found, that is still where it was found.
+// main.js loads this file after its reloader line: a change here needs an app restart.
+
+const fs = require('fs');
+const path = require('path');
+const { decodeText } = require('./text-file');
+const { readLinks, noteName, noteTitle } = require('./public/note-markup');
+const { walkFolder, createHandoffScan, isNote, MAX_BYTES } = require('./knowledge-scan');
+
+const READERS = 2;            // as in memory-index.js
+const ROWS_AT_ONCE = 5;
+// A row of 2 MB takes 200 ms to write, one of 64 KB takes 7. Longer notes are several rows, which
+// overlap so that words at a cut are still found.
+const PART = 64 * 1024;
+const OVERLAP = 200;
+const QUIET_MS = 2000;        // the watch, as for memory files (projects-watcher.js)
+const LONGEST_MS = 15000;
+const NAMES_FIRST = 50;       // files to read, from which on the page gets their names before their titles
+const RETRY_MS = 60000;       // a folder that is missing, or could not be watched
+const MOST_WATCHED = 2000;    // folders, where each needs a watch of its own
+
+const breathe = () => new Promise(setImmediate);
+const partId = (file, i) => (i ? `${file}\u001f${i}` : file);
+const folderName = (dir) => path.basename(dir) || dir;
+
+/**
+ * links                          createLinkIndex()
+ * folders()                      the knowledge folders, as the user chose them
+ * projectName(slug)              the name of the project behind a folder of ~/.claude/projects
+ * entryIds(type)                 the ids in the search index; deleteRows(type, ids), writeRows(rows)
+ * changed({ memory })            something the page shows is different now; memory: the memory files too
+ */
+function createKnowledgeIndex({
+  links, handoffsDir, plansDir, folders, projectName, entryIds, deleteRows, writeRows, changed, log,
+  watch = fs.watch, platform = process.platform,
+}) {
+  const scanHandoffs = createHandoffScan({ dir: handoffsDir });
+  const shown = new Map();       // knowledge folder → what walkFolder() found
+  let handoffs = { state: 'loading', error: '', files: [], older: 0, large: 0 };
+  let dead = [];                 // [path, number of links that lead nowhere]
+  const texts = new Map();       // path → { kind, mtimeMs, size, title, parts, error, written } of what was read
+  const readable = new Map();    // path → { kind, real } of every file the page may read
+  let reading = true;
+  let memoryChanged = false;
+  let closed = false;
+  let removals = 0;              // counts foldersChanged(), to end a pass that began before
+  let last = Promise.resolve();
+  let waiting = null;
+
+  // --- What is known ---
+
+  const isListed = (file) => links.get(file)?.kind !== 'memory'; // else it is among the memory files, where it can be edited
+  const titleOf = (file) => texts.get(file.path)?.title || file.rel.split('/').pop();
+  const listFile = (file, more) => {
+    const { error } = texts.get(file.path) || {};
+    return { path: file.path, rel: file.rel, title: titleOf(file), ...more, ...(error ? { error } : {}) };
+  };
+
+  function setReadable() {
+    readable.clear();
+    for (const { real, files } of shown.values()) for (const f of files) readable.set(f.path, { kind: 'kb', real: path.join(real, f.rel) });
+    for (const f of handoffs.files) readable.set(f.path, { kind: 'handoff', real: path.join(handoffs.real, f.rel) });
+  }
+
+  /** For the Memory tab. Everything is text, times are ISO. */
+  function list() {
+    return {
+      reading,
+      dead,
+      folders: folders().map((dir) => {
+        const { state, error, leftOut, files } = shown.get(dir) || { state: 'loading', error: '', leftOut: null, files: [] };
+        return {
+          path: dir, name: folderName(dir), state, error, leftOut,
+          files: files.filter((f) => isListed(f.path)).map((f) => listFile(f, { modified: new Date(f.mtimeMs).toISOString() })),
+        };
+      }),
+      handoffs: {
+        state: handoffs.state, error: handoffs.error, older: handoffs.older, large: handoffs.large,
+        files: handoffs.files.map((f) => listFile(f, { project: f.slug && projectName(f.slug), modified: new Date(f.when).toISOString() })),
+      },
+    };
+  }
+
+  // --- A pass ---
+
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  async function listPlans() {
+    let names = [];
+    try { names = (await fs.promises.readdir(plansDir)).filter(isNote); } catch {}
+    const files = names.map((name) => path.join(plansDir, name));
+    const known = new Set(links.paths('plan'));
+    if (files.length === known.size && files.every((file) => known.has(file))) return false;
+    links.keep('plan', files);
+    for (const file of files) if (!known.has(file)) links.set('plan', file, { title: path.basename(file), where: 'Plans' });
+    return true;
+  }
+
+  async function readText(file) {
+    const handle = await fs.promises.open(file, 'r');
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile()) throw Object.assign(new Error('not a file'), { code: 'ENOENT' });
+      if (stat.size > MAX_BYTES) throw Object.assign(new Error('over 2 MB'), { code: 'over 2 MB' });
+      return { ...decodeText(await handle.readFile()), modified: stat.mtime.toISOString() };
+    } finally {
+      await handle.close();
+    }
+  }
+
+  /** Reads one file and puts it into the links and the search index. False: nothing is different now. */
+  async function take({ kind, file, where, group }, isOver) {
+    const known = { kind, mtimeMs: file.mtimeMs, size: file.size, title: '', parts: 1, error: '', written: false };
+    let content;
+    try { content = (await readText(file.path)).content; } catch (err) {
+      if (isOver()) return false;
+      const error = err.code || err.message;
+      if (texts.get(file.path)?.error === error) return false;
+      links.set(kind, file.path, { title: file.rel.split('/').pop(), where, group });
+      texts.set(file.path, { ...known, parts: 0, error, written: true });
+      return true;
+    }
+    const reader = readLinks(content);
+    let step = reader.next();
+    while (!step.done && !isOver()) {
+      await breathe();
+      step = reader.next();
+    }
+    if (isOver()) return false;
+    known.title = noteTitle(content) || noteName(content);
+    known.parts = Math.max(1, Math.ceil(content.length / PART));
+    texts.set(file.path, known);
+    links.set(kind, file.path, { text: content, found: step.value, title: titleOf(file), where, group });
+    for (let i = 0; i < known.parts; i++) {
+      await breathe();
+      if (isOver()) return false;
+      try {
+        writeRows([{
+          id: partId(file.path, i), type: kind, folder: null, title: i ? '' : `${titleOf(file)} ${file.rel}`,
+          body: content.slice(i && i * PART - OVERLAP, (i + 1) * PART),
+        }]);
+      } catch (err) {
+        log.error('[knowledge] index failed:', err.message);
+        return true; // not `written`, so the next pass reads it again
+      }
+    }
+    known.written = true;
+    return true;
+  }
+
+  async function dropRows(isOver) {
+    for (const type of ['kb', 'handoff']) {
+      const wanted = new Set();
+      for (const [file, { kind, parts }] of texts) if (kind === type) for (let i = 0; i < parts; i++) wanted.add(partId(file, i));
+      const extra = entryIds(type).filter((id) => !wanted.has(id));
+      for (let i = 0; i < extra.length; i += ROWS_AT_ONCE) {
+        await breathe();
+        if (isOver()) return;
+        deleteRows(type, extra.slice(i, i + ROWS_AT_ONCE));
+      }
+    }
+  }
+
+  async function pass() {
+    const began = removals;
+    const isOver = () => closed || began !== removals;
+    if (isOver()) return;
+    let isNew = false;
+
+    const chosen = folders();
+    const roots = new Set(chosen);
+    for (const dir of chosen) {
+      const found = await walkFolder(dir, { without: (sub) => roots.has(sub) });
+      if (isOver()) return;
+      if (same(found, shown.get(dir))) continue;
+      shown.set(dir, found);
+      isNew = true;
+    }
+    const lastOnes = await scanHandoffs();
+    if (isOver()) return;
+    if (!same(lastOnes, handoffs)) { handoffs = lastOnes; isNew = true; }
+    if (await listPlans()) isNew = true;
+    if (isOver()) return;
+
+    const wanted = [];
+    for (const [dir, { files }] of shown) {
+      for (const file of files) {
+        const sub = file.rel.split('/').slice(0, -1);
+        wanted.push({ kind: 'kb', file, where: [folderName(dir), ...sub].join('/'), group: dir });
+      }
+    }
+    for (const file of handoffs.files) wanted.push({ kind: 'handoff', file, where: ['Handoffs', file.slug && projectName(file.slug)].filter(Boolean).join(', ') });
+    const paths = new Set(wanted.map(({ file }) => file.path));
+    for (const file of texts.keys()) if (!paths.has(file)) texts.delete(file);
+    for (const kind of ['kb', 'handoff']) links.keep(kind, wanted.filter((w) => w.kind === kind).map((w) => w.file.path));
+    setReadable();
+    watchAll();
+
+    const left = wanted.filter(({ file, kind }) => {
+      const known = texts.get(file.path);
+      // One that failed is tried again: it may have been locked by another program, and looks the same after.
+      return !known || !known.written || known.error || known.kind !== kind || known.mtimeMs !== file.mtimeMs || known.size !== file.size;
+    });
+    let isRead = false;
+    // The names first: reading hundreds of files takes a while. For a few it would only draw the list twice.
+    if (isNew && (reading || left.length >= NAMES_FIRST)) changed({ memory: false });
+    const reader = async () => {
+      while (left.length && !isOver()) {
+        const next = left.shift();
+        await breathe();
+        if (await take(next, isOver)) isRead = true;
+      }
+    };
+    await Promise.all(Array.from({ length: READERS }, reader));
+    if (isOver()) return;
+    try { await dropRows(isOver); } catch (err) { log.error('[knowledge] index failed:', err.message); }
+    if (isOver()) return;
+    if (!isNew && !isRead && !reading) return;
+    const count = [...await links.deadLinks()];
+    if (isOver()) return;
+    dead = count;
+    reading = false;
+    changed({ memory: false });
+  }
+
+  const run = (job) => {
+    last = last.then(job).catch((err) => log.error('[knowledge] a pass failed:', err));
+    return last;
+  };
+
+  /** Brings all of it up to date. Calls that come while a pass runs share the next one. Never rejects. */
+  function refresh() {
+    if (!waiting) waiting = run(() => { waiting = null; return pass(); });
+    return waiting;
+  }
+
+  // --- The memory files, as memory-index.js reads them ---
+
+  let isStarted = false;
+
+  /** Rows for the search index; their text is what the links are taken from. */
+  function memoryRows(rows) {
+    for (const { id, title, body } of rows) {
+      const name = path.basename(id);
+      links.set('memory', id, { text: body, title: name, where: title.endsWith(' ' + name) ? title.slice(0, -name.length - 1) : title });
+    }
+    if (rows.length) memoryChanged = true;
+  }
+
+  function keepMemory(files) {
+    const before = links.paths('memory').length;
+    links.keep('memory', files);
+    if (links.paths('memory').length !== before) memoryChanged = true;
+  }
+
+  /** A pass over the memory files has ended. The first one starts the first pass here: never both at once. */
+  function memoryPassed() {
+    if (!isStarted) {
+      isStarted = true;
+      refresh();
+    }
+    return run(async () => {
+      if (!memoryChanged || closed) return;
+      memoryChanged = false;
+      const count = [...await links.deadLinks()];
+      if (closed) return;
+      dead = count;
+      changed({ memory: true });
+    });
+  }
+
+  // --- The watch ---
+
+  const watchers = new Map(); // folder → its watcher
+  let quiet = null;
+  let longest = null;
+  let retry = null;
+
+  function poke() {
+    if (closed) return;
+    const fire = () => {
+      clearTimeout(quiet);
+      clearTimeout(longest);
+      longest = null;
+      refresh();
+    };
+    clearTimeout(quiet);
+    quiet = setTimeout(fire, QUIET_MS);
+    if (longest === null) longest = setTimeout(fire, LONGEST_MS);
+  }
+
+  /** Something with a dot in its name was made, renamed or deleted. It matters when it is, or was, a folder. */
+  async function pokeForFolder(file) {
+    const wasFolder = [...shown.values()].some((found) => found.folders.includes(file));
+    if (wasFolder || await fs.promises.stat(file).then((stat) => stat.isDirectory(), () => false)) poke();
+  }
+
+  function unwatch(dir) {
+    const watcher = watchers.get(dir);
+    watchers.delete(dir);
+    try { watcher?.close(); } catch { /* it had ended by itself */ }
+  }
+
+  function watchAll() {
+    const isRecursive = platform === 'win32' || platform === 'darwin';
+    const wanted = new Set();
+    for (const [dir, found] of shown) {
+      if (found.state === 'ok') for (const sub of isRecursive ? [dir] : found.folders) if (wanted.size < MOST_WATCHED) wanted.add(sub);
+    }
+    if (handoffs.state === 'ok') {
+      wanted.add(handoffsDir);
+      if (!isRecursive) wanted.add(path.join(handoffsDir, 'latest'));
+    }
+    for (const dir of [...watchers.keys()]) if (!wanted.has(dir)) unwatch(dir);
+    let isMissing = [...shown.values()].some((found) => found.state !== 'ok');
+    for (const dir of wanted) {
+      if (watchers.has(dir)) continue;
+      const isHandoffs = dir.startsWith(handoffsDir);
+      try {
+        const watcher = watch(dir, { recursive: isRecursive }, (event, filename) => {
+          // Anything else, such as the files of git, is no reason to look at everything again.
+          const parts = filename ? String(filename).split(/[\\/]/) : [];
+          const name = parts[parts.length - 1] || '';
+          if (parts.slice(0, -1).some((part) => /^[._]/.test(part))) return;
+          if (!name || isNote(name) || !name.includes('.') || (isHandoffs && name.endsWith('.json'))) poke();
+          else if (event === 'rename' && !/^[._]/.test(name)) {
+            // The watched folder itself is reported by its own name.
+            pokeForFolder(name === path.basename(dir) ? dir : path.join(dir, String(filename)));
+          }
+        });
+        watcher.on('error', () => { unwatch(dir); poke(); });
+        watchers.set(dir, watcher);
+      } catch (err) {
+        if (err.code === 'ENOENT') continue; // no handoff was ever written, or it has just gone
+        isMissing = true;
+      }
+    }
+    clearTimeout(retry);
+    if (isMissing) {
+      retry = setTimeout(refresh, RETRY_MS);
+      retry.unref?.();
+    }
+  }
+
+  return {
+    list, refresh, memoryRows, keepMemory, memoryPassed,
+
+    /** The setting changed. A folder that is no longer in it is gone when this returns, but for its search rows. */
+    foldersChanged() {
+      removals++;
+      const chosen = new Set(folders());
+      for (const dir of [...shown.keys()]) if (!chosen.has(dir)) shown.delete(dir);
+      const files = [...shown.values()].flatMap((found) => found.files.map((f) => f.path));
+      const kept = new Set(files);
+      for (const [file, { kind }] of [...texts]) if (kind === 'kb' && !kept.has(file)) texts.delete(file);
+      links.keep('kb', files);
+      setReadable();
+      reading = true;
+      changed({ memory: false });
+      return refresh();
+    },
+
+    /** The text of a file of these sources: { ok: true, content, ... } or { ok: false, error }. */
+    async read(file) {
+      const known = typeof file === 'string' ? readable.get(file) : null;
+      if (!known) return { ok: false, error: 'Switchboard did not find this file in a knowledge folder or among the handoffs.' };
+      const spelling = (p) => (platform === 'win32' ? p.toLowerCase() : p);
+      try {
+        // Somebody may have put a link in its place, or in the place of a folder above it.
+        if (spelling(await fs.promises.realpath(file)) !== spelling(known.real) || !(await fs.promises.lstat(file)).isFile()) {
+          return { ok: false, error: 'This file is no longer there.' };
+        }
+        const text = await readText(file);
+        const { title, where } = links.get(file) || { title: path.basename(file), where: '' };
+        return { ok: true, path: file, kind: known.kind, title, where, ...text };
+      } catch (err) {
+        return { ok: false, error: err.code === 'ENOENT' ? 'This file is no longer there.' : `This file could not be read: ${err.code || err.message}.` };
+      }
+    },
+
+    isReading: () => reading,
+    /** For the tests: once nothing is running. */
+    async settled() { let seen; do { seen = last; await seen; } while (seen !== last); },
+
+    /** Nothing is written after this: the database closes right behind it. */
+    close() {
+      closed = true;
+      for (const timer of [quiet, longest, retry]) clearTimeout(timer);
+      for (const dir of [...watchers.keys()]) unwatch(dir);
+    },
+  };
+}
+
+module.exports = { createKnowledgeIndex };

@@ -146,7 +146,7 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
     },
     navigator: { platform: 'Win32' },
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
-    renderMarkdownDocument: (text) => 'rendered:' + text,
+    renderMarkdownDocument: (text, prepare = (t) => t) => 'rendered:' + prepare(text),
     requestAnimationFrame: () => {},
     setTimeout, clearTimeout, console,
     ...globals,

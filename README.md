@@ -82,6 +82,7 @@ Switchboard can also act as an IDE for Claude. This is off by default: turn on *
 
 - **Plans** — View and edit the plan files in `~/.claude/plans`.
 - **Memory** — The **Agent Files** tab: view and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per project.
+- **Knowledge** — The **Agent Files** tab also shows your own folders of `.md` files, chosen in **Global Settings**, and the last handoffs. Both are read only. The search box covers them too, and an open note shows which notes link to it.
 - **Activity** — The **Stats** tab shows a heatmap of your activity and your usage limits.
 - **Tokens** — The second page of **Stats** counts tokens per project and day, per model and per session. Click a session to see how its context grew.
 
@@ -129,6 +130,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Z`, `Ctrl+Y` | `Cmd+Z`, `Cmd+Shift+Z` | Undo, redo | Editors, text fields |
 | `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
 | `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, Git history |
+| `Alt+Left`, `Alt+Right` | `Option+Left`, `Option+Right` | Back, forward through the notes you read | An open note; Mac: not in the editor |
 | `Home`, `End` | same | First, last loaded commit | Git history |
 | `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; dialogs; name fields |
 | `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |

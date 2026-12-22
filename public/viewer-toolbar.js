@@ -50,17 +50,23 @@ function flashButtonText(btn, text, duration = 1200) {
 }
 
 /**
- * Toggle markdown preview for a viewer.
+ * Draw a Markdown file. Never window.marked.parse() straight into innerHTML — see
+ * markdown-sanitize.js. The document being previewed is whatever file the
+ * user clicked, including a README from a repository they merely cloned.
+ * renderMarkdownDocument (front-matter.js) sanitises it the same way.
  */
-function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isPreview, storageKey }) {
+function drawMarkdownPreview(previewEl, text) {
+  previewEl.innerHTML = renderMarkdownDocument(text);
+  window.renderDiagrams?.(previewEl);
+}
+
+/**
+ * Toggle markdown preview for a viewer. draw: what fills it.
+ */
+function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isPreview, storageKey, draw = drawMarkdownPreview }) {
   if (!isPreview) {
     const content = editorView ? editorView.state.doc.toString() : '';
-    // Never window.marked.parse() straight into innerHTML — see
-    // markdown-sanitize.js. The document being previewed is whatever file the
-    // user clicked, including a README from a repository they merely cloned.
-    // renderMarkdownDocument (front-matter.js) sanitises it the same way.
-    previewEl.innerHTML = renderMarkdownDocument(content);
-    window.renderDiagrams?.(previewEl);
+    draw(previewEl, content);
     editorEl.style.display = 'none';
     previewEl.style.display = 'block';
     toggleBtn.classList.add('active');

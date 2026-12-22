@@ -90,7 +90,7 @@ function element() {
 
 /** The block of app.js, with the answers and the timers in the test's hands. */
 function searchPage(globals = {}) {
-  const els = {}, timers = new Map(), asked = [], onState = {}, passages = [];
+  const els = {}, timers = new Map(), asked = [], onState = {}, passages = [], notes = {};
   let nextTimer = 1;
   const page = load(cut('public/app.js', '// --- Search (debounced, per-tab FTS) ---', '// --- Stop session helper ---'), {
     file: 'public/app.js',
@@ -110,7 +110,8 @@ function searchPage(globals = {}) {
       showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
       activeTab: 'sessions', cachedAllProjects: [], cachedPlans: [{ filename: 'p1' }, { filename: 'p2' }],
       shortProjectPath: (p) => p,
-      renderPlans: (plans) => { page.plans = plans.map((p) => p.filename); }, renderMemories: (ids) => { page.memories = ids; },
+      renderPlans: (plans) => { page.plans = plans.map((p) => p.filename); }, renderMemories() {},
+      searchMemories: async (query, titlesOnly, isCurrent) => { notes.query = query; Object.assign(notes, { titlesOnly, isCurrent }); },
       refreshSidebar: () => { page.draws = (page.draws || 0) + 1; page.showSessionsFound(); },
       ...globals,
     },
@@ -118,7 +119,7 @@ function searchPage(globals = {}) {
   const line = () => (els['search-status'].hidden ? null : els['search-status'].textContent);
   const run = (ms) => { for (const [id, t] of [...timers]) if (t.ms === ms) { timers.delete(id); t.fn(); } };
   const type = (text) => { page.searchInput.value = text; page.searchInput.handlers.input(); };
-  return { page, els, timers, asked, passages, state: (s) => onState.fn(s), line, run, type, search(text) { type(text); run(200); return asked.at(-1); } };
+  return { page, els, timers, asked, passages, notes, state: (s) => onState.fn(s), line, run, type, search(text) { type(text); run(200); return asked.at(-1); } };
 }
 
 test('a late answer is dropped', async () => {
@@ -183,7 +184,7 @@ test('the Projects tab and the Sessions tab get every id; the sidebar draws the 
   }
 });
 
-test('plans and agent files are found by their own type, and counted', async () => {
+test('plans are found by their own type, and counted; the notes are asked by their own search', async () => {
   const plans = searchPage({ activeTab: 'plans' });
   const asked = plans.search('a');
   assert.equal(asked.args[0], 'plan');
@@ -192,10 +193,11 @@ test('plans and agent files are found by their own type, and counted', async () 
   assert.deepEqual([...plans.page.plans], ['p2']);
   assert.equal(plans.line(), '1 plan found.');
   const files = searchPage({ activeTab: 'memory' });
-  files.search('a').resolve(['x', 'y']);
-  await nextTurn();
-  assert.deepEqual([...files.page.memories], ['x', 'y']);
-  assert.equal(files.line(), '2 files found.');
+  files.search('a');
+  assert.deepEqual([files.notes.query, files.notes.titlesOnly, files.notes.isCurrent()], ['a', false, true]);
+  files.type('ab');
+  assert.equal(files.notes.isCurrent(), false);
+  assert.equal(files.asked.length, 0);
 });
 
 test('titles only: a folder is found when its name holds every word', async () => {

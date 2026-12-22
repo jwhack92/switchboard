@@ -504,8 +504,8 @@ test('the sanitiser is defined in exactly one file under public/', () => {
 test('each consumer calls it instead of carrying its own allowlist', () => {
   for (const name of CONSUMERS) {
     const source = fs.readFileSync(path.join(PUBLIC_DIR, name), 'utf8');
-    // renderMarkdownDocument (front-matter.js) hands the text on to it.
-    assert.match(source, /renderMarkdown(?:Safe|Document)\s*\(/, `${name} should call renderMarkdownSafe`);
+    // renderMarkdownDocument (front-matter.js) and drawMarkdownPreview (viewer-toolbar.js) hand the text on to it.
+    assert.match(source, /(?:renderMarkdown(?:Safe|Document)|drawMarkdownPreview)\s*\(/, `${name} should call renderMarkdownSafe`);
     assert.doesNotMatch(source, /ALLOWED_TAGS|DROP_CONTENT_TAGS|SAFE_SCHEMES/,
       `${name} has grown its own copy of the allowlist`);
   }
