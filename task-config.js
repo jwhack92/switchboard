@@ -482,6 +482,8 @@ function normalizeTask(rawTask, root, context, key) {
     const script = valueOf(task.script || task.command);
     if (!script) throw new Error(`Task "${label}" is missing its npm script`);
     normalized.type = 'npm';
+    // The folder of the package.json, when it is not the project's own.
+    if (task.path) normalized.cwd = path.resolve(cwd, expandString(String(task.path), variableContext));
     normalized.executable = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     normalized.args = ['run', expandString(String(script), variableContext)];
     const extraArgs = normalizeArgs(task.args, variableContext);

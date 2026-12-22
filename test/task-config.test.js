@@ -639,3 +639,10 @@ test('an env file that is not there stops its own task, not every task of the fi
   assert.match(byLabel(tasks, 'serve').error, /Could not read task env file .*\.env\.not-there/);
   assert.equal(byLabel(tasks, 'lint').supported, true);
 });
+
+test('an npm task with a path runs in that folder, as in VS Code', () => {
+  const [task] = load({ tasks: [{ label: 'client', type: 'npm', script: 'build', path: 'packages/client' }] });
+  assert.equal(task.cwd, path.join(ROOT, 'packages', 'client'));
+  const [plain] = load({ tasks: [{ label: 'client', type: 'npm', script: 'build', path: '', options: { cwd: 'web' } }] });
+  assert.equal(plain.cwd, path.join(ROOT, 'web'));
+});
