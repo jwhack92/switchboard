@@ -26,6 +26,9 @@
   /** What differs from the settings, or null when nothing does. settings: what resolveDefaultSessionOptions gives (dialogs.js). */
   function chosenOf(options, settings = {}) {
     const [mine, given] = [clean(options), clean(settings)];
+    // Beside the skip a mode says nothing, and only the dialog leaves it there. As a difference it would
+    // keep the skip with the session, also once the settings ask again.
+    for (const one of [mine, given]) if (one.dangerouslySkipPermissions) delete one.permissionMode;
     const differs = (key) => (mine[key] || '') !== (given[key] || '');
     const out = {};
     // The two say one thing together.
