@@ -30,6 +30,8 @@ async function checkTasks({ run, page, second, out, session }) {
   const head = `(document.querySelector('#task-list-panel .tl-head')?.textContent || '')`;
   const evil = async () => { if (await page.eval('window.smokeEvil === 1 || !!document.querySelector("#task-list-panel img, #sidebar-details-card img, .grid-card img")')) throw new Error('the text of a task became markup'); };
 
+  // The checks before this one have left notes in the header, and a full header has no room for the count.
+  await size(1800, 870, 1);
   if (await page.eval(count)) throw new Error('a count without a list');
   await page.eval(`window.api.sendInput(${JSON.stringify(session.id)}, 'work\\r')`);
   await page.waitFor('it to work', `stateForId(${JSON.stringify(session.id)}).state === 'running'`);
