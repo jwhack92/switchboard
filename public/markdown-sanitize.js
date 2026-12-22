@@ -98,7 +98,7 @@
 
   const NAMED_ENTITIES = {
     amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
-    colon: ':', sol: '/', tab: '\t', newline: '\n', semi: ';',
+    colon: ':', sol: '/', bsol: '\\', tab: '\t', newline: '\n', semi: ';',
     lpar: '(', rpar: ')', period: '.', num: '#',
   };
 
@@ -144,8 +144,29 @@
     const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(value);
     if (scheme && !SAFE_SCHEMES.has(scheme[1].toLowerCase())) return null;
     // A protocol-relative URL inherits the page's scheme, which here is file:.
-    if (value.startsWith('//')) return null;
+    // That names another computer, and Windows connects to it to fetch an
+    // image. A browser reads `\` as `/` here, so both spellings count.
+    if (/^[\\/]{2}/.test(value)) return null;
     return rawValue;
+  }
+
+  /**
+   * The file: URL for an absolute path on this computer, or null for anything
+   * else. A transcript names its pasted images by path, and that text can come
+   * from anywhere: 'file://' + text would let its first part be a host name.
+   */
+  function localImageUrl(filePath) {
+    const path = String(filePath ?? '').trim().replace(/\\/g, '/');
+    if (!/^(?:[a-zA-Z]:)?\/(?!\/)/.test(path)) return null;
+    // `?` stays as it is: it is no letter of a Windows file name, and
+    // `/??/` at the start of a Windows path can lead to the network again.
+    const text = 'file://' + (path[0] === '/' ? '' : '/') + path.replace(/%/g, '%25').replace(/#/g, '%23');
+    let url;
+    try { url = new URL(text); } catch { return null; }
+    // Asked again after the parser has removed tabs, `.` and `..`, any of
+    // which can bring two slashes to the front.
+    if (url.host || url.pathname.startsWith('//')) return null;
+    return url.href;
   }
 
   function attributeValue(tag, name, rawValue) {
@@ -412,7 +433,7 @@
       .split(RAW_HTML_MARK).join('&lt;');
   }
 
-  const api = { renderMarkdownSafe, sanitizeMarkdownHtml, escapeHtmlMarkup, safeUrlValue, decodeEntitiesOnce };
+  const api = { renderMarkdownSafe, sanitizeMarkdownHtml, escapeHtmlMarkup, safeUrlValue, decodeEntitiesOnce, localImageUrl };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

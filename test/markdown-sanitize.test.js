@@ -7,6 +7,7 @@ const {
   escapeHtmlMarkup,
   safeUrlValue,
   decodeEntitiesOnce,
+  localImageUrl,
 } = require('../public/markdown-sanitize');
 
 // The real parser, configured exactly as the renderer configures it
@@ -175,6 +176,63 @@ test('an image src takes the same filter as a link href', () => {
 
 test('a protocol-relative URL is rejected — the page origin here is file:', () => {
   assert.equal(safeUrlValue('//evil.example.com/x.js'), null);
+});
+
+// A browser reads `\` in a file: or http: URL as `/`. On Windows a file: URL
+// with a host is a network path, so an image that gets one makes Windows
+// connect to that host as soon as it is drawn.
+const PAGE = 'file:///C:/app/public/index.html';
+
+test('backslashes are slashes: no image or link names another computer', () => {
+  for (const target of [
+    '&#92;&#92;host.example&#92;share&#92;a.png',
+    '&#x5c;&#x5C;host.example/share/a.png',
+    '&bsol;&bsol;host.example/share/a.png',
+    '/&#92;host.example/share/a.png',
+    '&#92;/host.example/share/a.png',
+    '&sol;&bsol;host.example/share/a.png',
+    '/&#9;&#92;host.example/share/a.png',
+  ]) {
+    const image = render(`![i](${target})`);
+    assert.ok(image.includes('<img') && !image.includes('src='), `${target} -> ${image}`);
+    const link = render(`[l](${target})`);
+    assert.ok(link.includes('>l</a>') && !link.includes('href='), `${target} -> ${link}`);
+  }
+});
+
+test('local images keep their src, and stay on this computer', () => {
+  for (const target of ['docs/a.png', './a.png', '../img/a.png', '/img/a.png', 'img&#92;a.png', 'img%5Ca.png', 'a.png?raw=true']) {
+    const src = /src="([^"]*)"/.exec(render(`![i](${target})`));
+    assert.ok(src, target);
+    assert.equal(new URL(decodeEntitiesOnce(src[1]), PAGE).host, '', target);
+  }
+});
+
+test('localImageUrl: a local path becomes a file: URL', () => {
+  assert.equal(localImageUrl('C:\\Users\\me\\cache\\1.png'), 'file:///C:/Users/me/cache/1.png');
+  assert.equal(localImageUrl('C:/Users/me/1.png'), 'file:///C:/Users/me/1.png');
+  assert.equal(localImageUrl(' /home/me/1.png '), 'file:///home/me/1.png');
+  assert.equal(localImageUrl('/home/me/.cache/1.png'), 'file:///home/me/.cache/1.png');
+  // `%` and `#` are ordinary letters of a file name, not URL syntax.
+  assert.equal(localImageUrl('/home/me/50%20 #1.png'), 'file:///home/me/50%2520%20%231.png');
+});
+
+test('localImageUrl: anything that is not a local path gives null', () => {
+  for (const bad of [
+    'host.example/share/a.png',
+    'a.png',
+    '//host.example/share/a.png',
+    '\\\\host.example\\share\\a.png',
+    '/\\host.example\\share\\a.png',
+    '/\t/host.example/share/a.png',
+    '/.//host.example/share/a.png',
+    '/x/..//host.example/share/a.png',
+    '\\\\?\\UNC\\host.example\\share\\a.png',
+    'C:a.png',
+    'https://host.example/a.png',
+    'file://host.example/share/a.png',
+    '', null, undefined,
+  ]) assert.equal(localImageUrl(bad), null, String(bad));
 });
 
 test('ordinary destinations are untouched', () => {
@@ -449,6 +507,14 @@ test('each consumer calls it instead of carrying its own allowlist', () => {
     assert.match(source, /renderMarkdownSafe\s*\(/, `${name} should call renderMarkdownSafe`);
     assert.doesNotMatch(source, /ALLOWED_TAGS|DROP_CONTENT_TAGS|SAFE_SCHEMES/,
       `${name} has grown its own copy of the allowlist`);
+  }
+});
+
+test('only the sanitiser builds a file: URL', () => {
+  for (const name of fs.readdirSync(PUBLIC_DIR).filter(file => file.endsWith('.js') && !file.endsWith('-bundle.js'))) {
+    if (name === 'markdown-sanitize.js') continue;
+    const source = fs.readFileSync(path.join(PUBLIC_DIR, name), 'utf8');
+    assert.doesNotMatch(source, /['"`]file:\/\//, `${name}: use localImageUrl`);
   }
 });
 

@@ -123,6 +123,7 @@ const pendingSessions = new Map(); // sessionId → { session, projectPath, fold
 let myWindowId = null;
 let knownWindows = [];
 const sessionOwners = new Map(); // sessionId → windowId | null
+let ownersDrawTimer = null;
 
 function ownerOf(sessionId) {
   const id = sessionOwners.get(sessionId);
@@ -263,11 +264,11 @@ function setActivity(sessionId, active) {
     dropFinishedAlert(sessionId);
   }
 
-  if (responseReadySessions.has(sessionId)) {
+  // A session that works can be marked too, by hand: its finish still counts.
+  const wasActive = sessionBusyState.get(sessionId) || false;
+  if (responseReadySessions.has(sessionId) && !wasActive) {
     return;
   }
-
-  const wasActive = sessionBusyState.get(sessionId) || false;
   sessionBusyState.set(sessionId, active);
 
   // A turn is starting: pin the row where it is until the turn ends, so the
@@ -293,13 +294,11 @@ function setActivity(sessionId, active) {
     } else {
       const looking = isUserLookingAt(sessionId);
       if (!looking) {
+        // Coming back clears the mark of a finish, not one set by hand.
+        if (sessionId === activeSessionId && !responseReadySessions.has(sessionId)) finishedAway.add(sessionId);
         responseReadySessions.add(sessionId);
-        if (sessionId === activeSessionId) finishedAway.add(sessionId);
         const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
-        if (item) {
-          item.classList.remove('cli-busy');
-          item.classList.add('response-ready');
-        }
+        if (item) item.classList.add('response-ready');
       }
       // A session you are not looking at gets a short alert. The one on screen
       // gets the reply itself, read from the transcript, and the alert only when
@@ -310,11 +309,8 @@ function setActivity(sessionId, active) {
     }
   }
 
-  // Sync cli-busy class (only if not response-ready)
-  if (!responseReadySessions.has(sessionId)) {
-    const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
-    if (item) item.classList.toggle('cli-busy', active);
-  }
+  const row = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
+  if (row) row.classList.toggle('cli-busy', active);
   // The Projects tab rolls working / finished / needs-you up onto its rows.
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
 }
@@ -353,23 +349,27 @@ function clearUnread(sessionId) {
 }
 
 // User-initiated: put a session back into the response-ready state, as if
-// Claude had just finished a turn the user hasn't looked at yet. Mirrors the
-// busy→idle transition in setActivity so the sidebar re-renders consistently.
+// Claude had just finished a turn the user hasn't looked at yet. The mark is a
+// reminder: a session that works stays marked as working, for main does not say
+// it a second time.
 function markUnread(sessionId) {
   if (responseReadySessions.has(sessionId)) return;
   responseReadySessions.add(sessionId);
-  sessionBusyState.set(sessionId, false);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
-  if (item) {
-    item.classList.remove('cli-busy');
-    item.classList.add('response-ready');
-  }
+  if (item) item.classList.add('response-ready');
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
 }
 
 function clearNotifications(sessionId) {
   clearUnread(sessionId);
   clearAttention(sessionId);
+}
+
+/** Another window shows it now, and what happens to it is told only there. Not a finished turn. */
+function forgetActivity(sessionId) {
+  sessionBusyState.delete(sessionId);
+  clearNotifications(sessionId);
+  document.querySelector(`.session-item[data-session-id="${sessionId}"]`)?.classList.remove('cli-busy');
 }
 // Terminal themes, utils (cleanDisplayName, formatDate, escapeHtml, shellEscape)
 // are defined in terminal-themes.js and utils.js (loaded before app.js).
@@ -798,13 +798,12 @@ window.api.onAdoptSession(adoptSession);
 // the new owner is already attached, and detaching would pull it out from under
 // them.
 window.api.onReleaseSession((sessionId) => {
+  forgetActivity(sessionId); // also one this window has not opened again after a reload
   if (!openSessions.has(sessionId)) return;
   try { window.TermDiag && window.TermDiag.focusMark('release'); } catch {}
   const wasActive = activeSessionId === sessionId;
   releaseSessionView(sessionId);
   sessionOwners.delete(sessionId);
-  // What happens to it from now on is told to the new owner only.
-  clearNotifications(sessionId);
   if (wasActive) {
     setActiveSession(null);
     if (!gridViewActive) {
@@ -817,8 +816,14 @@ window.api.onReleaseSession((sessionId) => {
 });
 
 window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
+  const wasElsewhere = isOwnedElsewhere(sessionId);
   if (windowId == null) sessionOwners.delete(sessionId);
   else sessionOwners.set(sessionId, windowId);
+  // The row's "open in another window" mark. A window that closes changes many at once.
+  if (isOwnedElsewhere(sessionId) !== wasElsewhere) {
+    clearTimeout(ownersDrawTimer);
+    ownersDrawTimer = setTimeout(() => { if (projectsLoadedOnce) refreshSidebar({ reason: 'sessions' }); }, 50);
+  }
   updateRunningIndicators();
   sessionRestore.check();
 });
@@ -1255,7 +1260,24 @@ async function pollActiveSessions() {
       updateTerminalHeader();
     }
   } catch {}
+  try { if (typeof refreshSessionSignals === 'function') await refreshSessionSignals(); } catch {}
   scheduleActiveSessionsPoll();
+}
+
+function updateGridCardDots() {
+  for (const [sid, card] of gridCards) {
+    const running = activePtyIds.has(sid);
+    const busy = sessionBusyState.get(sid) || false;
+    const dot = card.querySelector('.grid-card-dot');
+    if (dot) dot.className = 'grid-card-dot ' + (busy ? 'busy' : (running ? 'running' : 'stopped'));
+    if (dot && typeof stateForId === 'function') {
+      const st = stateForId(sid).state;
+      dot.classList.toggle('attention', st === 'attention');
+      dot.classList.toggle('error', st === 'error');
+      dot.classList.toggle('busy', st === 'running' || st === 'long');
+      dot.classList.toggle('running', running && !(st === 'running' || st === 'long'));
+    }
+  }
 }
 
 function updateRunningIndicators() {
@@ -1281,12 +1303,9 @@ function updateRunningIndicators() {
   // The poll is the only thing that notices a PTY that died outside this
   // window, so the project rows have to be rolled up from here too.
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
-  // Update grid card dots and status text
+  updateGridCardDots();
   for (const [sid, card] of gridCards) {
     const running = activePtyIds.has(sid);
-    const busy = sessionBusyState.get(sid) || false;
-    const dot = card.querySelector('.grid-card-dot');
-    if (dot) dot.className = 'grid-card-dot ' + (busy ? 'busy' : (running ? 'running' : 'stopped'));
     const footer = card.querySelector('.grid-card-footer');
     if (footer) footer.children[0].textContent = running ? 'Running' : 'Stopped';
     const stopBtn = card.querySelector('.grid-card-stop-btn');
