@@ -2427,8 +2427,14 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     }
 
     if (!skipReplay) {
-      // Send buffered output for reattach
-      for (const chunk of session.outputBuffer) {
+      // Send buffered output for reattach, without the copies in it (OSC 52): a
+      // replayed one would put an old copy on the clipboard again. They can be
+      // spread over chunks. One cut off at the end stays: live output completes it.
+      const kept = session.outputBuffer.join('');
+      const replay = kept.includes('\x1b]52;')
+        ? [kept.replace(/\x1b\]52;[^\x07\x1b]*(?:\x07|\x1b\\)/g, '')]
+        : session.outputBuffer;
+      for (const chunk of replay) {
         win.webContents.send('terminal-data', sessionId, chunk);
       }
     }

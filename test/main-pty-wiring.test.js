@@ -2109,6 +2109,22 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.deepEqual(a.sent, [['release-session', 't1'], ownerIs('t1', b)]);
   });
 
+  await t.test('a copy sequence (OSC 52) is not replayed, also when it is spread over chunks; one cut off at the end stays', async () => {
+    const { h } = bootOpen();
+    const a = h.window();
+    const replayOf = async (id, outputBuffer) => {
+      const s = h.session(id, { owner: a, isPlainTerminal: true, outputBuffer });
+      const from = a.sent.length;
+      await reattach(h, a, id, { type: 'terminal' });
+      assert.deepEqual([...s.outputBuffer], outputBuffer, 'the buffer itself is kept');
+      return got(a, 'terminal-data', from).map((message) => message[2]).join('');
+    };
+    assert.equal(await replayOf('t1', ['a\x1b]52;c;b2', '5l\x07b']), 'ab');
+    assert.equal(await replayOf('t2', ['a\x1b', ']5', '2;c;b25l\x1b', '\\b\x1b]52;c;dHdv\x07c']), 'abc');
+    assert.equal(await replayOf('t3', ['a\x1b]52;c;b25l\x07b\x1b]52;c;dH']), 'ab\x1b]52;c;dH');
+    assert.equal(await replayOf('t4', ['\x1b]0;title\x07', '\x1b[31mred']), '\x1b]0;title\x07\x1b[31mred');
+  });
+
   await t.test('a window that brought its own scrollback (skipReplay): no switch and no replay, the cursor is still hidden, the rest as usual', async () => {
     const { h } = bootOpen();
     const a = h.window();
