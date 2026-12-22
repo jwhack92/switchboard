@@ -177,7 +177,8 @@
    */
   function swallowKeys() {
     const swallow = (e) => {
-      if (!/^(Escape|Enter|Arrow(Up|Down)|\d)$/.test(e.key) && AppKeys.actionOf(e) !== 'answers') return;
+      const isForList = e.key === 'Escape' || e.key === 'Enter' || AppKeys.actionOf(e) === 'answers';
+      if (!isForList) return;
       e.preventDefault();
       e.stopImmediatePropagation();
     };
