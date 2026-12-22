@@ -358,6 +358,16 @@ test('a subject with a control character, and a branch without a commit yet: the
   assert.deepEqual([subjects, answer.problems], [[['Three', false], ['One\x01two', false]], []]);
 });
 
+test('what was put into a stash while it worked is only here', needsGit, async (t) => {
+  const stash = (repo, ms) => {
+    put(repo, 'a.txt', `${ms}\n`);
+    const made = spawnSync('git', ['stash', '-q'], { cwd: repo, env: { ...process.env, GIT_AUTHOR_DATE: iso(ms), GIT_COMMITTER_DATE: iso(ms) } });
+    assert.equal(made.status, 0);
+  };
+  const { answer, only } = await found(t, (repo) => { stash(repo, OLD); stash(repo, NOW - 35 * MIN); });
+  assert.deepEqual([answer.stashes, only.state, only.text], [1, 'only', 'Only on this computer: 1 stash']);
+});
+
 test('a commit that another worktree has on no branch', needsGit, async (t) => {
   const tree = await found(t, (repo, h) => {
     gitIn(repo, 'worktree', 'add', '-q', '--detach', path.join(h.root, 'tree'));
@@ -433,7 +443,7 @@ test('the page asks at once, then at most every five seconds, never while it is 
 // --- Words ---
 
 const FACTS = { transcript: true, folder: '/w/app', spans: [], repos: ['/w/app'], outside: { count: 0, paths: [] }, shares: 0, more: 0, pulls: [], tasks: { total: 0, open: [] }, agents: { total: 0, failed: 0 }, said: '' };
-const ANSWER = { common: '/w/app/.git', branch: 'main', remote: true, commits: [], files: [], branches: [], others: 0, base: 'main', problems: [] };
+const ANSWER = { common: '/w/app/.git', branch: 'main', remote: true, commits: [], files: [], branches: [], others: 0, stashes: 0, base: 'main', problems: [] };
 const COMMIT = { hash: 'a'.repeat(40), short: 'aaaaaaa', subject: 'Paint', ms: 0, onHead: true, branch: null, sure: true, pushed: false, maybe: [] };
 
 test('the line at the top: what is only here, and never "nothing" when something could not be looked at', () => {

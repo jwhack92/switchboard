@@ -71,7 +71,10 @@ async function countNew(root, files) {
 /**
  * spans      [[from, to]] in ms, when the session worked; named: the hashes git answered it with
  * changedOf  (root, [{ path, oldPath }]) -> [[path, ms]], those the session changed, and when
- * Answers { root, common, branch, detached, worktree, commits, remote, files, others, branches, base, problems }. files: not committed and changed by the session; others: how many more are not committed.
+ * Answers { root, common, branch, detached, worktree, commits, remote, files, others, stashes,
+ * branches, base, problems }. files: not committed and changed by the session; others: how many
+ * more are not committed; stashes: how many were made while it
+ * worked.
  * problems: what could not be read, as sentences for the page.
  */
 async function workIn(folder, { spans, named, changedOf }) {
@@ -120,6 +123,12 @@ async function workIn(folder, { spans, named, changedOf }) {
     });
   }
 
+  /** git lists a stash as a commit, with the time it was made. */
+  async function stashesOf() {
+    const made = await text(['log', '-g', '-1000', '--format=%ct', 'refs/stash', '--'], { allowExitCodes: [128] }); // 128: there is none
+    return made.split(/\r?\n/).filter((at) => at && spans.some(([from, to]) => at * 1000 >= from - BEFORE_MS && at * 1000 <= to + AFTER_MS)).length;
+  }
+
   async function filesOf() {
     const changes = await git.listChanges(root, checkout);
     const by = changes.length ? await changedOf(root, changes.map(({ path: name, oldPath }) => ({ path: name, oldPath }))) : [];
@@ -138,14 +147,15 @@ async function workIn(folder, { spans, named, changedOf }) {
     return { files: files.sort((a, b) => b.ms - a.ms), others: changes.length - files.length };
   }
 
-  const [commits, { files, others }, open] = await Promise.all([
+  const [commits, { files, others }, stashes, open] = await Promise.all([
     commitsOf().catch(or('Its commits cannot be told', [])),
     filesOf().catch(or('What is not committed cannot be told', { files: [], others: 0 })),
+    stashesOf().catch(or('The stashes cannot be told', 0)),
     unmergedBranches(root).catch(or('The branches cannot be told', { base: null, branches: [] })),
   ]);
   const hashes = new Set(commits.map((commit) => commit.hash));
   return {
-    root, common, ...place, remote: isRemote, commits: commits.sort((a, b) => b.ms - a.ms), files, others,
+    root, common, ...place, remote: isRemote, commits: commits.sort((a, b) => b.ms - a.ms), files, others, stashes,
     base: open.base, branches: open.branches.filter((branch) => hashes.has(branch.hash)).map(({ name, hash, ahead }) => ({ name, hash, ahead })), problems,
   };
 }

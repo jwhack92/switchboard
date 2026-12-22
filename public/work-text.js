@@ -36,11 +36,14 @@
     const onHead = new Set(answers.flatMap((answer) => (answer?.commits || []).filter((commit) => commit.onHead).map((commit) => keyOf(answer, commit))));
     const seen = new Set();
     const branches = new Set();
+    const repositories = new Set();
     const first = (set, key) => !set.has(key) && !!set.add(key);
     return answers.map((answer) => (!answer?.commits ? answer : {
       ...answer,
       commits: answer.commits.filter((commit) => (commit.onHead || !onHead.has(keyOf(answer, commit))) && first(seen, keyOf(answer, commit))),
       branches: answer.branches.filter((branch) => first(branches, `${answer.common}\n${branch.name}`)),
+      // All worktrees of a repository have the same stashes.
+      ...(first(repositories, answer.common) ? {} : { stashes: 0 }),
     }));
   }
 
@@ -57,9 +60,11 @@
     const files = sum((answer) => answer.files.length);
     const commits = sum((answer) => answer.commits.filter((commit) => !commit.pushed).length);
     const branches = sum((answer) => answer.branches.length);
+    const stashes = sum((answer) => answer.stashes);
     const parts = [
       files && `${count(files, 'file')} not committed`,
       commits && `${count(commits, 'commit')} not pushed`,
+      stashes && count(stashes, 'stash', 'stashes'),
       facts.outside.count && `${count(facts.outside.count, 'file')} in no repository`,
     ].filter(Boolean);
     const isPartly = read.length < answers.length || facts.shares > 0 || facts.more > 0 || read.some((answer) => answer.problems.length);
