@@ -1,6 +1,7 @@
 // hide-undo.js: hides a folder from the lists and says so, with Undo, as the
 // line after an archive does (archive-undo.js). Nothing is deleted, so nothing
-// is asked first.
+// is asked first. The line has no key: that of a second folder must not take Undo
+// from the first, which comes back when the second is undone or gone.
 //
 // Depends on globals: showStatusNote (status-note.js), alertDialog (dialogs.js),
 // loadProjects (app.js)
@@ -17,7 +18,6 @@ async function hideFolder(projectPath, name, what = 'project') {
   }
   loadProjects();
   showStatusNote({
-    key: 'hidden',
     text: `Hid the ${what} “${name}”. “Add project” shows it again`,
     ms: HIDE_UNDO_MS,
     action: { label: 'Undo', run: () => undoHide(projectPath, name, what) },

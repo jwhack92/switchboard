@@ -73,3 +73,14 @@ test('Undo changes no settings made since, and is no failure for a folder that i
   await seen.notes[0].action.run();
   assert.deepEqual([settings['project:/w/a'], seen.alerts], [{ afkTimeout: 9 }, []]);
 });
+
+test('of two folders hidden one after the other each keeps its Undo', async () => {
+  const { settings, seen, page } = boot();
+  await page.hideFolder('/w/a', 'a');
+  await page.hideFolder('/w/b', 'b');
+  // A later line with the same key takes the place of the earlier one (status-note.js).
+  assert.ok(!seen.notes[0].key || seen.notes[0].key !== seen.notes[1].key);
+  await seen.notes[1].action.run();
+  await seen.notes[0].action.run();
+  assert.deepEqual(settings.global.hiddenProjects, []);
+});
