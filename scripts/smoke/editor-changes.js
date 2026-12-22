@@ -65,7 +65,7 @@ async function checkEditorChanges({ page, run, out, session, open, tab, picture 
     await page.eval(`selectProject(${id}, { tab: 'git' }); 1`);
 
     // Folders, from the keyboard. The list is drawn once more when it knows the sessions, and a click would miss it.
-    await page.waitFor('the sessions of the files', `!!document.querySelector('.git-file-line .gd-by')`);
+    await page.waitFor('the sessions of the files', `document.querySelector('.gd-by-hint')?.textContent.startsWith('Known from')`);
     await listIs('docs/deep/ notes.md src/app/ main/ lamp.js view.js new.txt');
     await page.eval(`document.querySelector('.git-folder-row[title="src/app"]').focus()`);
     await page.key('ArrowLeft', { keyCode: 37 });
