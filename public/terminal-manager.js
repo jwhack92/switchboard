@@ -1126,7 +1126,10 @@ function teardownSessionView(sessionId, { notifyMain }) {
     terminalWriteBuffers.delete(sessionId);
   }
 
-  if (notifyMain) window.api.closeTerminal(sessionId);
+  if (notifyMain) {
+    window.api.closeTerminal(sessionId);
+    window.speech?.hush?.(sessionId); // it is closed, and its reply is not read on
+  }
 
   // Put the container back where it belongs before removing it, so grid teardown
   // does not leave an orphaned card wrapper behind.

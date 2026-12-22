@@ -86,3 +86,14 @@ test('a session is muted with the keyboard as well, and the button says which an
   ctx.drawMute(el, 'id', 'Harbor');
   assert.deepEqual([el.attributes['aria-label'], el.attributes['aria-pressed'], el.className], ['Mute Harbor', 'true', 'session-mute muted']);
 });
+
+test('closing a session ends its reply; a move to another window does not', () => {
+  const hushed = [];
+  const ctx = load(cut('public/terminal-manager.js', 'function teardownSessionView(', '// Did the user end this session'), { file: 'public/terminal-manager.js', globals: {
+    openSessions: new Map(['a', 'b'].map((id) => [id, { terminal: { dispose() {} }, element: { remove() {} } }])), terminalWriteBuffers: new Map(), gridCards: new Map(),
+    webglPool: null, updateGridCount() {}, clearTimeout() {}, window: { api: { closeTerminal() {} }, speech: { hush: (id) => hushed.push(id) } },
+  } });
+  ctx.teardownSessionView('a', { notifyMain: true });
+  ctx.teardownSessionView('b', { notifyMain: false });
+  assert.deepEqual(hushed, ['a']);
+});
