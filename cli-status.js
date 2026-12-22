@@ -84,9 +84,21 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
       });
     } catch { return; } // no folder before the first Claude has run
     watcher.on('error', stop);
-    fs.promises.readdir(dir).then((names) => {
+    readAll();
+  }
+
+  function readAll() {
+    return fs.promises.readdir(dir).then((names) => {
       for (const name of names) if (FILE.test(name)) read(Number(FILE.exec(name)[1]));
-    }, () => {});
+      return names;
+    }, () => []);
+  }
+
+  /** For what no event told of (slow-look.js). An outsider that was killed leaves its file as it is, so that is asked about too. */
+  function readAgain() {
+    if (!watcher) { watch(); return; } // reads them all, when the folder is there
+    readAll().then((names) => { for (const pid of files.keys()) if (!names.includes(`${pid}.json`)) read(pid); });
+    onOutsiders();
   }
 
   async function read(pid, { isRetry = false, locked = 0 } = {}) {
@@ -260,7 +272,7 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
   const knows = (record) => !!record._cli?.status;
 
   return {
-    watch, stop, knows,
+    watch, stop, knows, readAgain,
     /** The session id its program says it has now, or null. A /clear is seen here first. */
     idInProgram: (record) => files.get(record._cli?.pid)?.sessionId ?? null,
     /** Whether the file says if this terminal is connected to Remote Control. */
@@ -296,8 +308,13 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
     /**
      * A notification of the terminal is no question while the file decides: it has
      * said so itself, earlier. Nor does a late reminder end the work of a new turn.
+     * One that the file knows nothing of is a reason to look, as a title is.
      */
-    weigh: (record, notice) => (knows(record) && (notice.kind === 'attention' || record._cli.status !== 'idle') ? { ...notice, kind: null } : notice),
+    weigh(record, notice) {
+      if (!knows(record) || (notice.kind !== 'attention' && record._cli.status === 'idle')) return notice;
+      if (notice.kind === 'attention' && record._cli.status !== 'waiting' && record._cli.pid) read(record._cli.pid);
+      return { ...notice, kind: null };
+    },
   };
 }
 

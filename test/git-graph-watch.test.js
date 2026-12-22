@@ -128,6 +128,12 @@ test('a window that is minimized or hidden is not looked for, and is told on its
   await settled();
   assert.equal(timers.length, 1);
   assert.equal(win.sent.length, 1, 'nothing new, nothing told');
+  win.minimized = true;
+  win.emit('minimize');
+  win.minimized = false;
+  win.emit('maximize');
+  await settled();
+  assert.equal(timers.length, 1, 'back as the maximized window it was');
 });
 
 test('a watch started in a minimized window waits for it', async () => {
