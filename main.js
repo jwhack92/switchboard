@@ -1263,8 +1263,6 @@ ipcMain.handle('read-project-side-file', guarded((id, name) => projects.readProj
 ipcMain.handle('set-plan-item', guarded((id, kind, line, done, key) => projects.setPlanItem(id, kind, line, done, key)));
 ipcMain.handle('append-plan-item', guarded((id, kind, text) => projects.appendPlanItem(id, kind, text)));
 ipcMain.handle('edit-plan-item', guarded((id, kind, line, text, key) => projects.editPlanItem(id, kind, line, text, key)));
-ipcMain.handle('adopt-plan', guarded((id, filename, opts) => projects.adoptPlan(id, filename, opts || {})));
-ipcMain.handle('list-templates', guarded(() => projects.listTemplates()));
 
 // --- IPC: scheduled tasks ---
 // The rows only; the tick that fires them is startScheduleTicker, further down.
@@ -2114,11 +2112,6 @@ ipcMain.handle('set-setting', (_event, key, value) => {
   return { ok: true };
 });
 
-ipcMain.handle('delete-setting', (_event, key) => {
-  deleteSetting(key);
-  return { ok: true };
-});
-
 // Atomic read-modify-write of one settings row.
 //
 // `set-setting` replaces the whole row, so the renderer's
@@ -2151,7 +2144,6 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
 const projectOrder = require('./project-order').createProjectOrder({ getSetting, setSetting, broadcast: registry.broadcast });
 // The Scratch folder joins the order at the end, not at the top like other new folders.
 const orderLastPaths = [scratchPath()];
-ipcMain.handle('get-project-order', () => projectOrder.get());
 ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
 ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
 
@@ -2325,8 +2317,6 @@ ipcMain.handle('restart-task', (_event, projectPath, label, options) => taskMana
 ipcMain.handle('stop-task', (_event, projectPath, label) => taskManager.stopTask(projectPath, label));
 ipcMain.handle('stop-all-tasks', (_event, projectPath) => taskManager.stopAllTasks(projectPath));
 // Exported for a renderer that wants to show the command before the first run.
-ipcMain.handle('get-task-confirmation', (_event, projectPath, label) => taskManager.getTaskConfirmation(projectPath, label));
-ipcMain.handle('trust-task', (_event, projectPath, label, fingerprint) => taskManager.trustTask(projectPath, label, fingerprint));
 ipcMain.on('task-input', (_event, projectPath, label, data) => taskManager.sendInput(projectPath, label, data));
 ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManager.resize(projectPath, label, cols, rows));
 
@@ -2657,7 +2647,6 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // WSL profiles only work for plain terminals — Claude CLI sessions need the
   // Windows shell because session data lives on the Windows filesystem.
   const requestedProfile = resolveShell(effectiveProfileId);
-  const useWslProfile = isWslShell(requestedProfile.path) && isPlainTerminal;
   const shellProfile = (isWslShell(requestedProfile.path) && !isPlainTerminal)
     ? resolveShell('auto')
     : requestedProfile;
@@ -3432,10 +3421,6 @@ ipcMain.handle('restart-program', () => {
 ipcMain.handle('updater-check', () => {
   if (!autoUpdater) return { available: false, dev: true };
   return autoUpdater.checkForUpdates();
-});
-ipcMain.handle('updater-download', () => {
-  if (!autoUpdater) return;
-  return autoUpdater.downloadUpdate();
 });
 ipcMain.handle('updater-install', () => {
   if (!autoUpdater) return;

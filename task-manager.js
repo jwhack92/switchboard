@@ -406,19 +406,6 @@ function createTaskManager(options = {}) {
     }
   }
 
-  function trustTask(projectPath, label, fingerprint) {
-    const current = taskConfirmation(projectPath, label);
-    // Only ever record the fingerprint we just recomputed from disk. Accepting
-    // the renderer's copy would let a stale dialog authorize a command the file
-    // no longer contains.
-    if (current.error || !current.fingerprint) return { ok: false, error: current.error || 'Task could not be resolved' };
-    if (fingerprint && fingerprint !== current.fingerprint) {
-      return { ok: false, error: 'The task changed since it was shown. Review it again.', confirmation: current };
-    }
-    writeTrust(recordTaskTrust(readTrust(), projectPath, label, current.fingerprint));
-    return { ok: true, fingerprint: current.fingerprint };
-  }
-
   function startTask(projectPath, label, runOptions = {}) {
     const existing = runs.get(taskKey(projectPath, label));
     if (existing?.state === 'running') return serializeRun(existing, true);
@@ -763,7 +750,6 @@ function createTaskManager(options = {}) {
     startTask,
     stopAllTasks,
     stopTask,
-    trustTask,
   };
 }
 

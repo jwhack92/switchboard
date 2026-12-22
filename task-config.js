@@ -760,12 +760,6 @@ function recordTaskTrust(store, projectPath, label, fingerprint) {
   return { ...(store || {}), [trustKey(projectPath, label)]: fingerprint };
 }
 
-function forgetTaskTrust(store, projectPath, label) {
-  const next = { ...(store || {}) };
-  delete next[trustKey(projectPath, label)];
-  return next;
-}
-
 module.exports = {
   TASKS_RELATIVE_PATH,
   buildCommandLine,
@@ -773,7 +767,6 @@ module.exports = {
   describeTaskRun,
   expandString,
   flattenTaskGraph,
-  forgetTaskTrust,
   isInsideRoot,
   isTaskTrusted,
   loadProjectTasks,

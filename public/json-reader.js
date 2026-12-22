@@ -78,10 +78,6 @@
     return found;
   }
 
-  function isJsoncAvailable() {
-    return !!getJsonc();
-  }
-
   // ── Parsing ───────────────────────────────────────────────────────
 
   /** Offset where nesting first passes MAX_DEPTH, or -1. The scanner does not recurse. */
@@ -392,7 +388,7 @@
     return stopped;
   }
 
-  const api = { parseJsonForReader, renderTree, openMatches, lineColumn, isJsoncAvailable };
+  const api = { parseJsonForReader, renderTree, openMatches, lineColumn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.JsonReader = api;
 })(typeof window !== 'undefined' ? window : globalThis);

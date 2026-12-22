@@ -34,7 +34,7 @@ function page({ settings = {}, answers = [] } = {}) {
   };
   const openSessions = new Map();
   p.ctx = load(
-    OPEN_FAILURE + cut('public/app.js', 'async function launchNewSession(', '// Legacy alias')
+    OPEN_FAILURE + cut('public/app.js', 'async function launchNewSession(', 'async function showTerminalHeader(')
       + cut('public/app.js', 'async function openSession(session, customOptions', '// --- The sessions of the last run ---')
       + cut('public/app.js', 'window.api.onProcessExited(', '// ── Session tear-off (see session-drag.js for the gesture)'),
     { file: 'public/app.js', globals: {

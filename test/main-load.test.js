@@ -40,7 +40,7 @@ const SID = 'aaaaaaaa-1111-4222-8333-444444444444';
 const TOKEN_CHANNELS = ['token-stats-summary', 'token-stats-models', 'token-stats-daily', 'token-stats-sessions',
   'token-stats-context', 'token-stats-rescan', 'token-stats-disable', 'token-stats-enable'];
 const NEW_CHANNELS = TOKEN_CHANNELS.concat(['read-ctx-state', 'get-session-signals', 'dismiss-session-exit', 'report-prompt-screen',
-  'get-project-order', 'sync-project-order', 'move-project', 'ensure-scratch-folder', 'get-scratch-path']);
+  'sync-project-order', 'move-project', 'ensure-scratch-folder', 'get-scratch-path']);
 
 // c is p or below it.
 function inside(c, p) {
