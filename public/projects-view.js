@@ -953,6 +953,7 @@ function selectProject(id, { tab } = {}) {
     setActiveSession(null);
     document.querySelectorAll('.terminal-container.visible').forEach(el => el.classList.remove('visible'));
     document.querySelectorAll('.session-item.active, .pane-session.here').forEach(el => el.classList.remove('active', 'here'));
+    document.querySelectorAll('.grid-card.focused').forEach(el => el.classList.remove('focused'));
     if (typeof terminalHeader !== 'undefined') terminalHeader.style.display = 'none';
   }
   projectsUi.selectedProjectId = id;
@@ -1021,6 +1022,7 @@ function leaveProjectViews() {
 function showPaneAfterProject() {
   if ([planViewer, statsViewer, memoryViewer, settingsViewer, jsonlViewer].some((el) => el.style.display !== 'none')) return;
   terminalArea.style.display = '';
+  if (gridViewActive) markGridCardAgain();
   if (!gridViewActive && !activeTaskView && !openSessions.has(activeSessionId)) placeholder.style.display = '';
 }
 

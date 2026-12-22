@@ -24,6 +24,7 @@ function boot({ tab = 'projects', grid = false, open = [], active = null, filed 
       sessionMap: new Map(['a', 'b'].map((id) => [id, { sessionId: id }])),
       projectForSession: (session) => (filed.includes(session?.sessionId) ? { project: { id: 'p' } } : null),
       enterWorking: (project, session) => { views.projectViewer.style.display = 'none'; calls.push(['around', project.id, session.sessionId]); },
+      markGridCardAgain() {},
       leaveWorking: () => calls.push(['alone']),
     },
   });

@@ -25,7 +25,7 @@ function page() {
       + cut('public/ctx-handoff.js', 'function handoffScreenRead(id) {', 'function handoffScreenRows(id) {'),
     { file: MANAGER, globals: {
       openSessions, activeSessionId: null, gridViewActive: false, gridCards: new Map(),
-      document: { hidden: false, addEventListener() {} },
+      document: { hidden: false, addEventListener() {}, querySelectorAll: () => [] },
       sessionStorage: { setItem() {}, removeItem() {} },
       isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {},
       setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: () => 1, cancelAnimationFrame() {},

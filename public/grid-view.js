@@ -203,6 +203,11 @@ function focusGridCard(sessionId, { focus = true } = {}) {
   if (entry && focus) focusSessionView(entry);
 }
 
+/** Choosing a project lets go of the active session (selectProject). Back in the grid its card is the marked one again. */
+function markGridCardAgain() {
+  if (!activeSessionId && gridCards.has(gridFocusedSessionId)) focusGridCard(gridFocusedSessionId, { focus: false });
+}
+
 function showGridView() {
   gridViewActive = true;
   // sessionStorage, not localStorage: localStorage is shared by every window on
