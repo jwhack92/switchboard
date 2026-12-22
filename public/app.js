@@ -1808,6 +1808,8 @@ window.addEventListener('resize', () => {
 });
 
 // --- Tab switching ---
+// The Sessions list still has the rows and the order of a search that a tab switch cleared.
+let listWasSearched = false;
 document.querySelectorAll('.sidebar-tab').forEach(tab => {
   tab.addEventListener('click', () => {
     const tabName = tab.dataset.tab;
@@ -1819,6 +1821,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     document.querySelectorAll('.sidebar-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
 
     // Clear search on tab switch
+    if (searchMatchIds !== null) listWasSearched = true;
     searchInput.value = '';
     searchBar.classList.remove('has-query');
     searchMatchIds = null;
@@ -1856,8 +1859,11 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       // Catch up on changes that happened while on another tab
       if (projectsChangedWhileAway) {
         projectsChangedWhileAway = false;
-        loadProjects();
+        loadProjects({ resort: listWasSearched });
+      } else if (listWasSearched) {
+        refreshSidebar({ resort: true });
       }
+      listWasSearched = false;
     } else if (tabName === 'projects') {
       // The Projects tab shares the main area with Sessions: the same grid,
       // the same active terminal, wrapped in the project strip and pane.
