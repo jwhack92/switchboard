@@ -58,7 +58,8 @@ if (args[0] === 'agents') {
   process.exit(0);
 }
 const isStats = args.includes('/stats');
-const sessionId = after('--resume') || after('--session-id') || after('attach');
+// A fork has both, and is the second one.
+const sessionId = after('--session-id') || after('--resume') || after('attach');
 // Written whole or not at all: the run may read it at any moment.
 const record = path.join(runDir, `${process.pid}.json`);
 fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));
@@ -102,7 +103,7 @@ if (isStats) {
       if (ch !== '\r') { typed += ch; if (ch >= ' ' && ch !== '\x7f') process.stdout.write(ch); continue; }
       typed = typed.replace(/[^ -~\u00a0-\uffff]/g, '');
       process.stdout.write(`\r\nheard: ${typed}\r\n> `);
-      remember(typed);
+      if (typed) remember(typed); // the real one takes no empty prompt
       // Like a program that will not go: then the app has to end it, not only close its terminal.
       if (typed === 'stay') { process.on('SIGHUP', () => note('', { told: 'to end' })); process.stdin.on('error', () => {}); setInterval(() => {}, 1000); }
       if (typed === 'work' || typed === 'rest') tellStatus(typed === 'work' ? 'busy' : 'idle');
@@ -113,7 +114,7 @@ if (isStats) {
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
       if (typed === 'box') box = drawBox();
-      if (typed.startsWith('permit')) box = askPermission(typed.slice(7), () => { box = null; });
+      if (typed.startsWith('permit')) box = askPermission(typed.slice(6).trim(), () => { box = null; });
       if (typed === 'full') process.stdout.write(`\x1b[?1049h\x1b[?1002;1006;2004h${`\x1b[H\x1b[2J${'the tide comes in '.repeat(100)}`.repeat(400)}\x1b[H\x1b[2Jfull screen\r\n`);
       if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
       typed = '';

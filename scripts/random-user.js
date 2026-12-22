@@ -8,11 +8,14 @@
 //
 // The app runs in a temporary folder with invented sessions and a stand-in for
 // claude, as in the smoke check (scripts/smoke). It has 40 sessions in four
-// folders and two windows. The steps come from the seed (random-user/steps.js),
+// folders, a project, saved prompts, schedules, files, and two windows. The steps come from the seed (random-user/steps.js),
 // so the same seed does the same again; what a user would wait for is waited
 // for here too, but two runs never have quite the same timing. The first thing
 // that does not hold (random-user/rules.js) ends the run: it is printed with
-// the last steps, and all steps are in <out>/seed-N.jsonl, one a line.
+// the last steps, and all steps are in <out>/seed-N.jsonl, one a line. In
+// <out>/seed-N are pictures of the windows and failure.json, with what the rules
+// saw and who gave the keyboard to what. At the end it says how often each kind
+// of step found what it wanted.
 //
 //   --seed N         1 when it is left out
 //   --steps N        how many, 300 when it is left out
@@ -30,7 +33,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { makeSteps, shortest } = require('./random-user/steps');
+const { KINDS, makeSteps, shortest } = require('./random-user/steps');
 const { runSteps } = require('./random-user/session');
 
 const args = process.argv.slice(2);
@@ -60,6 +63,9 @@ async function main() {
     : Array.from({ length: runs }, (_, i) => ({ name: `seed-${seed + i}`, steps: makeSteps(seed + i, count) }));
   let clean = 0;
   let failed = 0;
+  const reached = new Map(KINDS.map(([, kind]) => [kind, { done: 0, passed: 0 }]));
+  const inKinds = () => [...reached].filter(([, n]) => n.done + n.passed).sort(([, a], [, b]) => a.done / (a.done + a.passed) - b.done / (b.done + b.passed))
+    .map(([kind, n]) => `${kind} ${n.done} of ${n.done + n.passed}`).join(', ');
 
   async function job({ name, steps }) {
     const from = Date.now();
@@ -69,7 +75,7 @@ async function main() {
     fs.rmSync(shoot, { recursive: true, force: true });
     fs.mkdirSync(shoot);
     const told = [];
-    const { done, failure, passedOver } = await runSteps(steps, { out, ignore, shoot, each: has('pictures'), logName: `${name}.log`, tell: (step, acted) => { told.push([step, acted]); if (has('tell')) console.log(line([step, acted])); } });
+    const { done, failure, passedOver } = await runSteps(steps, { out, ignore, shoot, each: has('pictures'), logName: `${name}.log`, tell: (step, acted) => { reached.get(step.kind)[acted === true ? 'done' : 'passed']++; told.push([step, acted]); if (has('tell')) console.log(line([step, acted])); } });
     const seconds = Math.round((Date.now() - from) / 1000);
     if (!failure) {
       clean += done;
@@ -104,6 +110,7 @@ async function main() {
   console.log(replay ? `the steps of ${replay}` : `seed ${seed}${runs > 1 ? ` to ${seed + runs - 1}` : ''}, ${count} steps each`);
   await Promise.all(Array.from({ length: copies }, async () => { while (jobs.length) await job(jobs.shift()); }));
   console.log(`${clean} steps ran clean, ${failed} of ${replay ? 1 : runs} runs failed. ${out}`);
+  if (!replay) console.log(`Done, and not passed over: ${inKinds()}`);
   return failed ? 1 : 0;
 }
 

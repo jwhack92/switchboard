@@ -13,8 +13,10 @@ const { makeRunFolder, cleanUp } = require('../smoke/run-folder');
 const { smokeEnv } = require('../smoke/folders');
 const { writeStandin, pathDirs, proveStandin } = require('../smoke/standin');
 const { alive, preparePage } = require('../smoke/measure');
+const { openOlder } = require('../smoke/checks');
+const { KINDS } = require('../smoke/diagrams');
 const { createHands } = require('./hands');
-const { LOOK, judge, judgeTyped, typedIn, short } = require('./rules');
+const { LOOK, WATCH_FOCUS, judge, judgeTyped, typedIn, short } = require('./rules');
 const { PROJECTS, SESSIONS } = require('./steps');
 
 const SETTLE_MS = 3000; // what is wrong for less was on its way
@@ -22,6 +24,7 @@ const LOAD_MS = 15000; // for a new window, or a session that is opening, beside
 const STALL_MS = 300;
 const LATE_MS = 2000; // a key can take this long to a program
 const COUNT_EVERY = 100; // steps
+const VISITS = { 'the quick switcher': 'P', 'the saved prompts': 'E', '"Waiting for you"': 'A', '"Since you were away"': 'S', 'the New session field': 'B', Help: 'H' };
 const READY = 'document.readyState === "complete" && typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && window._getMyWindowId() != null';
 
 // The longest time in which main did nothing else. Only its own work counts: with
@@ -35,6 +38,10 @@ const WATCH_MAIN = `(() => {
   shell.openExternal = async () => {};
   shell.openPath = async () => '';
   shell.showItemInFolder = () => {};
+  // What main writes into its log as an error is one.
+  const log = createRequire(app.getAppPath() + '/main.js')('electron-log');
+  globalThis.randomUserErrors = [];
+  log.hooks.push((message) => { if (message.level === 'error') randomUserErrors.push(message.data.map((part) => part?.stack || String(part)).join(' ')); return message; });
   const used = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
   let at = performance.now(), cpu = used();
   globalThis.randomUserStall = 0;
@@ -50,6 +57,11 @@ function fill(run) {
   fs.writeFileSync(run.heard, '');
   run.env.SMOKE_HEARD = run.heard;
   for (const name of PROJECTS) fs.writeFileSync(path.join(run[name], 'README.md'), `# ${name}\n\nThe gate is red.\n`);
+  fs.writeFileSync(path.join(run.harbor, 'NOTES.md'), `# Notes\n\nThe gate at high tide.\n\n\`\`\`mermaid\n${KINDS.flowchart}\n\`\`\`\n`);
+  for (const name of PROJECTS) {
+    fs.mkdirSync(path.join(run[name], 'src'));
+    fs.writeFileSync(path.join(run[name], 'src', 'tide.js'), 'const tide = 3;\n// The gate is lit.\nmodule.exports = { tide };\n');
+  }
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: run.harbor, env: run.env, stdio: 'pipe' });
   git('init', '-q');
   git('add', '.');
@@ -96,6 +108,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     await app.windows(1);
     await app.pages[0].waitFor('the page', READY, 20000);
     await inMain(WATCH_MAIN);
+    await openOlder(app.pages[0]);
     await app.pages[0].waitFor('the list', `document.querySelectorAll('#sidebar-content .session-item').length === ${SESSIONS.length}`, 20000);
     const made = await app.pages[0].eval(`window.api.createProject({ name: 'Smoke harbor', folders: [{ path: ${JSON.stringify(run.harbor)}, mode: 'in-place' }] })`);
     if (made.error) throw new Error(made.error);
@@ -103,8 +116,18 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       const filed = await app.pages[0].eval(`window.api.setSessionAssignment('${id}', ${JSON.stringify((made.project || made).id)}, null)`);
       if (filed?.error || !(made.project || made).id) throw new Error(filed.error);
     }
+    for (const [name, text] of [['Pier', 'Look at the pier. Then {?What next?} in {folder}.'], ['Tide', 'low tide'], ['Rope', '{?Which rope?} and {?How long?}']]) {
+      const saved = await app.pages[0].eval(`window.api.savedPrompts('save', ${JSON.stringify({ name, text })})`);
+      if (saved.error) throw new Error(saved.error);
+    }
+    for (const name of PROJECTS) {
+      const task = await app.pages[0].eval(`window.api.createSchedule(${JSON.stringify({ name: `Round of the ${name}`, prompt: 'walk the pier', cwd: run[name], every: 'day', atHour: (new Date().getHours() + 12) % 24, atMinute: 0 })})`);
+      if (task.error) throw new Error(task.error);
+    }
     await app.pages[0].eval('loadProjects()');
-    await app.pages[0].click('#new-window-btn', 'the button for a new window');
+    await app.pages[0].click('#view-menu-btn', 'the View menu');
+    await app.pages[0].waitFor('its items', '!!document.querySelector(".ctx-item")');
+    await app.pages[0].eval(`[...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.startsWith('New window')).click()`);
     await app.windows(2);
     await app.pages[1].waitFor('the page', READY, 20000);
 
@@ -130,6 +153,11 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     const isStarted = (id) => started.has(id) && isAlive(started.get(id)) && stopped.get(id) !== started.get(id);
 
     // --- The windows, which come and go ---
+    async function watchFocus(page) {
+      await page.send('Page.addScriptToEvaluateOnNewDocument', { source: WATCH_FOCUS });
+      await page.value(WATCH_FOCUS);
+    }
+    for (const page of app.pages) await watchFocus(page);
     async function findWindows() {
       const targets = await app.targets();
       for (const page of [...app.pages]) {
@@ -143,12 +171,13 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       for (const target of targets) {
         if (app.pages.some((page) => page.targetId === target.id)) continue;
         app.pages.push(await new Page(target, (text) => app.errors.push(text)).open());
+        await watchFocus(app.pages.at(-1));
       }
       return app.pages.filter((page) => !page.leaving);
     }
 
     const typing = { expected: {}, maybe: {}, anything: new Map(), got: {} };
-    const hands = createHands({ run, inMain, typing, isStarted, noteStopped: (id) => stopped.set(id, started.get(id)), windows: () => app.pages.filter((page) => !page.leaving) });
+    const hands = createHands({ run, inMain, typing, isStarted, openPrograms: () => [...started.keys()].filter(isStarted).map((sessionId) => ({ sessionId })), noteStopped: (id) => stopped.set(id, started.get(id)), windows: () => app.pages.filter((page) => !page.leaving) });
 
     /** What is wrong now. */
     async function look() {
@@ -172,7 +201,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           state = { looks: [], found: [{ rule: 'window does not answer', text: err.message }] };
         }
         state.found = state.found.filter(({ rule }) => !ignore.includes(rule));
-        const patience = state.found[0]?.rule === 'page not loaded' || state.looks.some((l) => l.open.some((s) => s.opening)) ? LOAD_MS : SETTLE_MS;
+        const patience = ['page not loaded', 'session without a row'].includes(state.found[0]?.rule) || state.looks.some((l) => l.open.some((s) => s.opening)) ? LOAD_MS : SETTLE_MS;
         if (!state.found.length || Date.now() - from > patience) return state;
         await sleep(wait);
       }
@@ -183,6 +212,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       const faults = await app.pages.find((page) => !page.leaving).eval(`window.api.getMainFaults().then((list) => list.map((f) => { window.api.clearMainFault(f.id); return f.kind + ' ' + f.firstLine; }))`);
       // That a program does not end (the word "stay") is for the app to say.
       found.push(...faults.filter((text) => !text.startsWith('stop-stalled')).map((text) => ({ rule: `main: ${nameOfError(text)}`, text })));
+      found.push(...(await inMain('randomUserErrors.splice(0)')).map((text) => ({ rule: `main wrote an error: ${nameOfError(text)}`, text })));
       const stall = await inMain('(() => { const ms = Math.round(randomUserStall); randomUserStall = 0; return ms; })()');
       if (stall > STALL_MS) found.push({ rule: 'main is slow', text: `main worked for ${stall} ms without a pause` });
       return found.filter(({ rule }) => !ignore.includes(rule));
@@ -201,19 +231,68 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           .then(({ result }) => page.send('DOMDebugger.getEventListeners', { objectId: result.objectId })).then((r) => r.listeners);
         const onWindow = await page.send('Runtime.evaluate', { expression: 'window' })
           .then(({ result }) => page.send('DOMDebugger.getEventListeners', { objectId: result.objectId })).then((r) => r.listeners);
-        const n = listeners.length + onWindow.length;
+        // Each terminal that is open has two of its own on the window.
+        const n = listeners.length + onWindow.length - 2 * wanted;
+        // Which ones: event, and the place in the script that heard it.
+        const places = {};
+        for (const { type, scriptId, lineNumber, columnNumber } of [...listeners, ...onWindow]) { const at = `${type} ${scriptId}:${lineNumber + 1}:${columnNumber}`; places[at] = (places[at] || 0) + 1; }
         const layers = await page.value('document.querySelectorAll(KEY_LAYERS).length');
         if (layers) continue; // each has a few of its own
         // Kept in the page: after a reload both begin again.
         await preparePage(page);
         const timers = await page.value('smokeTimers.timeouts.size + smokeTimers.intervals.size');
-        const first = await page.value(`(window.randomUserFirst ||= ${JSON.stringify({ n, timers })})`);
-        if (n > first.n + 12) found.push({ rule: 'listeners grow', text: `${n} listeners on the document and the window, and ${first.n} before` });
+        const first = await page.value(`(window.randomUserFirst ||= ${JSON.stringify({ n, timers, places })})`);
+        if (n > first.n + 12) found.push({ rule: 'listeners grow', text: `${n} listeners on the document and the window beside those of the terminals, and ${first.n} before: ${Object.entries(places).map(([at, now]) => [at, now - (first.places[at] || 0)]).filter(([, more]) => more > 1).map(([at, more]) => `${at} +${more}`).join(', ')}` });
         if (timers > first.timers + 40) found.push({ rule: 'timers grow', text: `${timers} timers are set, and ${first.timers} before` });
       }
+      // One window each time: it takes some seconds.
+      const at = app.pages.filter((page) => !page.leaving);
+      const page = at[Math.floor(done / COUNT_EVERY) % at.length];
+      const typed = await page.value('activeSessionId');
+      if (typed) typing.anything.set(typed, Date.now());
+      found.push(...await comeBack(page));
       // What was measured was work for main too.
       await inMain('randomUserStall = 0');
       return found.filter(({ rule }) => !ignore.includes(rule));
+    }
+
+    /**
+     * Each view opened and closed some times by its key: what it leaves behind each
+     * time is there again and again. The first times may fill what is kept for good.
+     */
+    async function comeBack(page) {
+      const found = [];
+      if (await page.value('!!document.querySelector(KEY_LAYERS)')) return found;
+      const look = () => page.value("document.querySelectorAll('body > *').length");
+      const size = async () => {
+        await page.send('HeapProfiler.collectGarbage', {}, 60000);
+        const { nodes, jsEventListeners } = await page.send('Memory.getDOMCounters');
+        return { nodes, listeners: jsEventListeners, top: await look() };
+      };
+      for (const [name, letter] of Object.entries(VISITS)) {
+        const visit = async (times) => {
+          for (let i = 0; i < times; i++) {
+            await page.key(letter, { code: `Key${letter}`, keyCode: letter.charCodeAt(0), modifiers: 10 });
+            await sleep(60);
+            await page.escape();
+            await sleep(30);
+          }
+        };
+        const quiet = async () => { await visit(1); return size(); };
+        // Three times in a row: the list beside it can be drawn anew meanwhile, once.
+        const grows = async () => {
+          const before = await quiet();
+          await visit(5);
+          const after = await quiet();
+          return [['listeners', 6], ['top', 0], ['nodes', 60]].filter(([key, most]) => after[key] - before[key] > most).map(([key]) => `${after[key] - before[key]} ${key}`);
+        };
+        await visit(1);
+        const times = [];
+        do times.push(await grows()); while (times.at(-1).length && times.length < 3);
+        if (times.at(-1).length) found.push({ rule: `${name} leaves something behind`, text: `after each 6 visits more: ${times.map((one) => one.join(', ')).join('; ')}` });
+        if (await page.value('!!document.querySelector(KEY_LAYERS)')) return found;
+      }
+      return found;
     }
 
     /** Nothing may lie over the page that Escape does not take away. */
@@ -241,7 +320,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       }
       done++;
       if (!acted) passedOver.set(step.kind, (passedOver.get(step.kind) || 0) + 1);
-      tell(step, acted);
+      tell(page.pressed ? { ...step, pressed: page.pressed } : step, acted);
+      page.pressed = null;
       if (each) { await sleep(300); if (!page.closed) await page.screenshot(path.join(shoot, `step-${String(step.at).padStart(4, '0')}.png`)).catch(() => {}); }
       const isLast = step === steps.at(-1);
       // Not after a move: the session comes on screen there, and who goes to another window looks first.
@@ -259,7 +339,9 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       Object.assign(typing, { expected: {}, got: {} });
       if (!found.length) continue;
       if (shoot) for (const [i, p] of app.pages.entries()) await p.screenshot(path.join(shoot, `window-${i + 1}.png`)).catch(() => {});
-      return { done, passedOver, failure: { ...found[0], step, all: found, looks } };
+      const focused = {};
+      for (const [i, p] of app.pages.entries()) focused[i + 1] = await p.value('randomUserFocused').catch(() => []);
+      return { done, passedOver, failure: { ...found[0], step, all: found, looks, focused } };
     }
     return { done, passedOver, failure: null };
   } catch (err) {

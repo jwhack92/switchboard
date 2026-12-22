@@ -67,7 +67,10 @@ const KEYS = [...new Set(KEY_GROUPS.flatMap(({ keys }) => keys).filter((key) => 
 
 const VIEWS = ['settings', 'help', 'stats', 'processes', 'files', 'messages', 'git', 'changed', 'switcher', 'prompts', 'answers', 'recent', 'projects', 'plans', 'memory', 'project', 'projectSettings', 'newDialog'];
 const SAYINGS = ['ask', 'work', 'rest', 'fail', 'later', 'permit', 'permit twice', 'run', 'halt', 'stay'];
-const FILTERS = ['star-toggle', 'running-toggle', 'today-toggle', 'archive-toggle'];
+// The View menu, and the menu of a row.
+const SHOWN = ['Running', 'Pinned', 'Today', 'Archived', 'Re-sort now'];
+const ROW_ITEMS = ['Pin', 'Pin', 'Mute', 'Mark as unread', 'Mark as unread', 'View messages', 'Changed files', 'Fork', 'Resume with config', 'Move to window', 'Copy session ID'];
+const WORDS_IN_FILES = ['gate', 'tide', 'zzz', 'red'];
 
 /** how often, name, what else it needs. The window `w` is chosen for every one. */
 const KINDS = [
@@ -79,12 +82,12 @@ const KINDS = [
   [6, 'write', (r) => ({ s: r.below(COUNT) })],
   [5, 'stop', (r) => ({ from: r.one(['header', 'row']), answer: r.one(['yes', 'yes', 'yes', 'no', 'later']) })],
   [4, 'rename', (r) => ({ s: r.below(COUNT), end: r.one(['Enter', 'Enter', 'Escape', 'click', 'nothing']) })],
-  [3, 'pin', (r) => ({ s: r.below(COUNT) })],
-  [2, 'unread', (r) => ({ s: r.below(COUNT) })],
+  [8, 'rowMenu', (r) => ({ s: r.below(COUNT), item: r.one(ROW_ITEMS) })],
   [4, 'archive', (r) => ({ s: r.below(COUNT), undo: r.chance(0.7) })],
   [4, 'search', (r) => ({ text: r.one(['boat a', 'boat', 'fleet', 'zzz', 'boat cb']) })],
   [4, 'clearSearch', (r) => ({ how: r.one(['button', 'Escape']) })],
-  [3, 'filter', (r) => ({ id: r.one(FILTERS) })],
+  [4, 'viewMenu', (r) => ({ item: r.one(SHOWN), n: r.below(2) })],
+  [2, 'older', () => ({})],
   [6, 'grid', (r) => ({ how: r.one(['button', 'key']) })],
   [3, 'card', (r) => ({ n: r.below(12), twice: r.chance(0.3) })],
   [6, 'move', (r) => ({ to: r.one(['other', 'other', 'new']) })],
@@ -103,6 +106,25 @@ const KINDS = [
   [5, 'projectTab', (r) => ({ n: r.below(8) })],
   [5, 'projectRow', (r) => ({ n: r.below(12) })],
   [2, 'sidebar', () => ({})],
+  [5, 'startField', (r) => ({ p: r.one([null, null, 0, 1, 2, 3]), end: r.one(['Enter', 'Ctrl+Enter', 'click', 'Escape', 'key', 'nothing']) })],
+  [2, 'scratch', (r) => ({ how: r.one(['key', 'button']) })],
+  [2, 'nextToIt', () => ({})],
+  [6, 'terminalMenu', (r) => ({ x: r.below(100) / 100, y: r.below(100) / 100, select: r.chance(0.5), n: r.below(14), end: r.one(['click', 'click', 'Escape']) })],
+  [4, 'away', (r) => ({ n: r.below(6), end: r.one(['click', 'click', 'Escape', 'nothing']) })],
+  [7, 'answer', (r) => ({ n: r.below(6), end: r.one(['click', 'click', 'click', 'open', 'Escape']) })],
+  [5, 'findInFiles', (r) => ({ text: r.one(WORDS_IN_FILES), n: r.below(4) })],
+  [6, 'openFile', (r) => ({ n: r.below(8) })],
+  [5, 'editFile', () => ({})],
+  [5, 'fileTab', (r) => ({ n: r.below(6), close: r.chance(0.4), answer: r.one(['yes', 'no', 'later']) })],
+  [4, 'fileButton', (r) => ({ n: r.below(12) })],
+  [3, 'diagram', () => ({})],
+  [6, 'gitTab', (r) => ({ n: r.below(20) })],
+  [6, 'prompt', (r) => ({ n: r.below(3), blank: r.one(['paint', 'row', '']), end: r.one(['Enter', 'Enter', 'Ctrl+Enter', 'Escape', 'nothing']) })],
+  [3, 'schedule', (r) => ({ n: r.below(6), end: r.one(['click', 'click', 'Escape']) })],
+  [2, 'newSchedule', (r) => ({ p: r.below(PROJECTS.length), end: r.one(['Ctrl+Enter', 'Escape', 'Escape']) })],
+  [4, 'dragFolder', (r) => ({ from: r.below(4), to: r.below(4), after: r.chance(0.5), end: r.one(['drop', 'drop', 'Escape']) })],
+  [3, 'look', (r) => ({ to: r.one(['light', 'dark', 'system']) })],
+  [12, 'button', (r) => ({ n: r.below(200) })],
   [1, 'pause', (r) => ({ ms: 200 + 100 * r.below(14) })],
 ];
 const TOTAL = KINDS.reduce((sum, [weight]) => sum + weight, 0);
@@ -121,8 +143,9 @@ function makeSteps(seed, count) {
     if (r.chance(0.2)) w = r.below(3); // the user stays in a window for a while
     let left = random() * TOTAL;
     const [, kind, more] = KINDS.find(([weight]) => (left -= weight) < 0) || KINDS[0];
+    // clear: what is in the way is closed first, as by a user who wants to get there.
     // hurry: the next step comes before this one has had its effect.
-    steps.push({ at, w, kind, ...more(r), ...(r.chance(0.2) && { hurry: true }) });
+    steps.push({ at, w, kind, ...more(r), ...(r.chance(0.8) && { clear: true }), ...(r.chance(0.2) && { hurry: true }) });
   }
   return steps;
 }

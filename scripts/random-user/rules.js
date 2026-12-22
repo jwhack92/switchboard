@@ -12,6 +12,16 @@ const LOOK = `(() => {
   const nameOf = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + [...el.classList].map((c) => '.' + c).join('');
   const at = document.activeElement;
   const layers = [...document.querySelectorAll(KEY_LAYERS)].filter(seen);
+  // What is pressed has to show that it has the keyboard, by itself or by a ring round its row. A page or a text field need not.
+  const marked = (el) => {
+    if (!el.matches(':focus-visible') || !el.matches('button, a[href], summary, [role="button"], [role="tab"], [data-press], .ctx-item')) return true;
+    for (let one = el, i = 0; one && i < 5; one = one.parentElement, i++) {
+      const style = getComputedStyle(one);
+      if ((style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0) || (!i && style.boxShadow !== 'none')) return true;
+    }
+    return false;
+  };
+  const inWindow = (el) => { const box = el.getBoundingClientRect(); return box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight; };
   const open = [...openSessions].map(([id, e]) => ({ id, closed: !!e.closed, opening: !!e.opening, failed: !!e.openFailure, shown: seen(e.element), keyboard: e.terminal.textarea === at }));
   const active = activeSessionId;
   const session = active && (sessionMap.get(active) || openSessions.get(active)?.session);
@@ -23,11 +33,12 @@ const LOOK = `(() => {
   const onTop = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2).find((el) => placeholder.parentElement.contains(el));
   return {
     window: myWindowId, tab: activeTab, grid: gridViewActive, active, task: !!activeTaskView,
-    focus: !at || at === document.body ? null : { name: nameOf(at), seen: seen(at), inert: !!at.closest('[inert]'), inTop: !!layers.length && layers.at(-1).contains(at) },
+    focus: !at || at === document.body ? null : { name: nameOf(at), seen: seen(at), marked: marked(at), outside: !at.matches('.xterm-helper-textarea') && seen(at) && !inWindow(at), inert: !!at.closest('[inert]'), inTop: !!layers.length && layers.at(-1).contains(at) },
     layers: layers.map(nameOf), modal: !!layers.length && !layers.at(-1).matches('.history-panel, .ctx-menu, .new-session-popover, .session-move-menu'),
     question: seen(document.querySelector('.app-dialog')),
     views: [settingsViewer, jsonlViewer, planViewer, memoryViewer, statsViewer, projectViewer].filter(seen).map((el) => el.id),
     area: seen(terminalArea), placeholder: seen(placeholder), placeholderOnTop: !!onTop && placeholder.contains(onTop), gridShown: seen(gridViewer),
+    room: seen(terminalArea) && [...openSessions.values()].some((e) => seen(e.element)) ? Math.round(terminalsEl.getBoundingClientRect().width) : null,
     header: seen(terminalHeader) ? { id: terminalHeaderId.textContent, name: terminalHeaderName.textContent } : null,
     title: document.title, wantedTitle: windowTitleOf(session),
     name: session ? cleanDisplayName(session.name || session.aiTitle || session.summary) || '' : null,
@@ -36,8 +47,41 @@ const LOOK = `(() => {
     paneRows: panes ? [...projectPanes.querySelectorAll('.pane-session.here')].map((el) => el.dataset.sessionId) : [],
     cards: [...gridCards.keys()], focusedCards: [...document.querySelectorAll('.grid-card.focused')].map((el) => el.dataset.sessionId),
     owners: Object.fromEntries(sessionOwners), running: [...activePtyIds], open,
+    rows: [...sidebarContent.querySelectorAll('.session-item[data-session-id]')].map((el) => el.dataset.sessionId),
+    // What the list has to show when nothing narrows it. Null: something does.
+    sessions: searchMatchIds !== null || showRunningOnly || showStarredOnly || showTodayOnly ? null
+      : (showArchived ? cachedAllProjects : cachedProjects).flatMap((p) => p.sessions.map((s) => s.sessionId)),
+    // Under the pointer the rows keep their places, a new one waits, and only the words change (sidebar-motion.js).
+    held: SidebarMotion.isHeld(),
+    older: (() => {
+      const fold = sidebarContent.querySelector('#older-fold');
+      const said = /([0-9]+) session/.exec(fold?.querySelector('.fold-label').textContent || '');
+      return fold && { count: said ? Number(said[1]) : 0, rows: isOlderFoldOpen() ? fold.querySelectorAll('.session-item').length : null };
+    })(),
+    nameless: [...sidebarContent.querySelectorAll('.session-item .session-summary')].filter((el) => !el.textContent.trim()).map((el) => el.closest('.session-item').dataset.sessionId),
+    waiting: { ids: idsNeedingYou().length, button: seen(document.getElementById('waiting-count-btn')) ? parseInt(document.getElementById('waiting-count-btn').textContent, 10) : 0,
+      cards: document.querySelector('.ao-box') ? document.querySelectorAll('.ao-card').length : null },
+    twice: (() => { const had = new Set(), twice = new Set(); for (const { id } of document.querySelectorAll('[id]')) (had.has(id) ? twice : had).add(id); return [...twice].slice(0, 3); })(),
+    outside: layers.map((layer) => [layer, layer.matches('.ctx-menu, .new-session-popover, .session-move-menu') ? layer : layer.firstElementChild]).filter(([, box]) => {
+      const { left, top, right, bottom, width } = box?.getBoundingClientRect() || {};
+      return width > 0 && (left < -1 || top < -1 || right > innerWidth + 1 || bottom > innerHeight + 1);
+    }).map(([layer]) => nameOf(layer)),
     overflow: document.documentElement.scrollLeft || document.body.scrollLeft || document.documentElement.scrollTop || 0,
   };
+})()`;
+
+/** For the page as it loads: who gave the keyboard to what, the last 40 times. A failure has it in `focused`. */
+const WATCH_FOCUS = `(() => {
+  if (window.randomUserFocused) return;
+  const list = window.randomUserFocused = [];
+  const nameOf = (el) => (el?.tagName ? el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + '.' + el.classList.value.replaceAll(' ', '.') : 'nothing');
+  const note = (what, el, why = '') => { list.push(Math.round(performance.now()) + ' ' + what + ' ' + nameOf(el) + why); if (list.length > 40) list.shift(); };
+  const by = () => new Error().stack.split('\\n').slice(3, 9).map((line) => line.trim().replace(/^at /, '').replace(/file:.*[/]/, '')).join(' < ');
+  for (const name of ['focus', 'blur']) {
+    const real = HTMLElement.prototype[name];
+    HTMLElement.prototype[name] = function (...args) { note(name + '()', this, ', ' + by()); return real.apply(this, args); };
+  }
+  for (const type of ['focusin', 'focusout', 'pointerdown', 'keydown']) window.addEventListener(type, (e) => note(type + (e.key ? ' ' + e.key : ''), e.target), true);
 })()`;
 
 const short = (id) => (id ? String(id).slice(0, 2) === 'f0' ? `session ${Number(String(id).slice(-2))}` : `session ${String(id).slice(0, 8)}` : 'none');
@@ -57,9 +101,13 @@ function judgeWindow(look) {
   if (look.placeholderOnTop && (shown.length || views.length)) bad('placeholder', `"no session" is on screen with ${views[0] || short(shown[0].id)}`);
   if (look.overflow) bad('page scrolled', 'the whole page has been scrolled inside its window');
 
+  if (look.room !== null && look.room < 150) bad('terminal without room', `it is ${look.room} pixels wide`);
+
   // The keyboard. A layer (a dialog, a menu, the process view) has it while it is open.
   const target = shown.find((s) => s.id === active && !s.closed && !s.failed);
   if (focus && !focus.seen) bad('keyboard in something hidden', `it is in ${focus.name}`);
+  if (focus && focus.marked === false) bad('keyboard does not show', `it is in ${focus.name}, which looks as always`);
+  if (focus && focus.outside) bad('keyboard out of the window', `it is in ${focus.name}`);
   if (focus && focus.inert) bad('keyboard in something hidden', `it is in ${focus.name}, which is inert`);
   // Nowhere is fine there: after a click on the text of a dialog, and Tab and Escape still belong to it.
   if (look.modal && focus && !focus.inTop) bad('keyboard behind a dialog', `it is in ${focus.name}, under ${layers.at(-1)}`);
@@ -79,6 +127,22 @@ function judgeWindow(look) {
     if (gone.length) bad('card without a session', short(gone[0]));
     if (look.focusedCards.length && look.focusedCards.join() !== active) bad('another card marked', `${look.focusedCards.map(short).join(' and ')}, and ${short(active)} is the active one`);
   }
+
+  // The list, and what it says of itself.
+  const twice = look.rows.filter((id, i) => look.rows.indexOf(id) !== i);
+  if (twice.length) bad('two rows for one session', `${short(twice[0])}`);
+  if (look.sessions && look.tab === 'sessions' && !look.held && (!look.older || look.older.rows !== null)) {
+    const lost = look.sessions.filter((id) => !look.rows.includes(id));
+    if (lost.length) bad('session without a row', `${lost.slice(0, 3).map(short).join(', ')}: ${look.sessions.length} sessions and ${look.rows.length} rows`);
+  }
+  if (look.older && look.older.rows !== null && !look.held && look.older.rows !== look.older.count) bad('count is wrong', `"Older" says ${look.older.count}, and has ${look.older.rows} rows`);
+  if (look.waiting.button !== look.waiting.ids) bad('count is wrong', `the status bar says ${look.waiting.button} waiting, and ${look.waiting.ids} wait`);
+  if (look.waiting.cards !== null && look.waiting.cards !== look.waiting.ids) bad('count is wrong', `"Waiting for you" has ${look.waiting.cards} questions, and ${look.waiting.ids} wait`);
+  if (look.nameless.length) bad('session without a name', short(look.nameless[0]));
+  if (look.twice.length) bad('one id twice', look.twice.join(', '));
+  const same = layers.filter((name, i) => layers.indexOf(name) !== i && !/ctx-menu|app-dialog/.test(name));
+  if (same.length) bad('layer left over', `two of ${same[0]}`);
+  if (look.outside.length) bad('layer out of the window', look.outside[0]);
 
   // One name for one session. A row whose name is being typed has none to compare.
   if (look.header && !look.task && !look.grid) {
@@ -143,4 +207,4 @@ function judgeTyped(got, expected = {}, anything = [], maybe = {}) {
   return found;
 }
 
-module.exports = { LOOK, judge, judgeWindow, judgeTyped, typedIn, short };
+module.exports = { LOOK, WATCH_FOCUS, judge, judgeWindow, judgeTyped, typedIn, short };

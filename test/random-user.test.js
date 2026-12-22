@@ -33,8 +33,8 @@ test('the shortest list keeps the steps that a failure needs, and only those', a
 const terminal = (id, more) => ({ id, closed: false, opening: false, failed: false, shown: false, keyboard: false, ...more });
 const good = (more = {}) => ({
   window: 1, tab: 'sessions', grid: false, active: 'a', task: false, focus: { name: 'textarea', seen: true, inert: false, inTop: false }, layers: [], modal: false, question: false,
-  views: [], area: true, placeholder: false, placeholderOnTop: false, gridShown: false, header: { id: 'a', name: 'A' }, title: 'A', wantedTitle: 'A', name: 'A', row: 'A', rowActive: true,
-  activeRows: ['a'], paneRows: [], cards: [], focusedCards: [], owners: {}, running: ['a'], open: [terminal('a', { shown: true, keyboard: true })], overflow: 0, ...more,
+  views: [], area: true, placeholder: false, placeholderOnTop: false, gridShown: false, room: 700, header: { id: 'a', name: 'A' }, title: 'A', wantedTitle: 'A', name: 'A', row: 'A', rowActive: true,
+  activeRows: ['a'], paneRows: [], cards: [], focusedCards: [], owners: {}, running: ['a'], rows: ['a'], sessions: ['a'], held: false, older: null, waiting: { ids: 0, button: 0, cards: null }, nameless: [], twice: [], outside: [], open: [terminal('a', { shown: true, keyboard: true })], overflow: 0, ...more,
 });
 const rules = (...looks) => judge(looks).map(({ rule }) => rule);
 
@@ -62,8 +62,24 @@ test('each rule finds what it is for', () => {
     ['header of another session', { header: { id: 'b', name: 'B' } }],
     ['names differ', { header: { id: 'a', name: 'Old' } }],
     ['row not marked', { rowActive: false, activeRows: [] }],
+    ['keyboard does not show', { focus: { name: 'button', seen: true, marked: false } }],
+    ['keyboard out of the window', { focus: { name: 'button', seen: true, outside: true } }],
+    ['terminal without room', { room: 0 }],
+    ['two rows for one session', { rows: ['a', 'b', 'a'] }],
+    ['session without a row', { sessions: ['a', 'b'] }],
+    ['count is wrong', { older: { count: 3, rows: 2 } }],
+    ['count is wrong', { waiting: { ids: 1, button: 0, cards: null } }],
+    ['count is wrong', { waiting: { ids: 1, button: 1, cards: 2 } }],
+    ['session without a name', { nameless: ['a'] }],
+    ['one id twice', { twice: ['x'] }],
+    ['layer left over', { layers: ['div.modal-overlay.ao', 'div.modal-overlay.ao'] }],
+    ['layer out of the window', { layers: ['div.ctx-menu'], outside: ['div.ctx-menu'] }],
     ['another row marked', { active: null, activeRows: ['a'], open: [], header: null, row: null, placeholder: true }],
   ]) assert.deepEqual(rules(good(more)), [rule]);
+  // What does not have to hold: rows behind the closed line, under the pointer, or on another tab.
+  assert.deepEqual(rules(good({ sessions: ['a', 'b'], older: { count: 1, rows: null } })), []);
+  assert.deepEqual(rules(good({ sessions: ['a', 'b'], older: { count: 1, rows: 2 }, held: true })), []);
+  assert.deepEqual(rules(good({ sessions: ['a', 'b'], tab: 'plans' })), []);
   assert.deepEqual(rules(good(), good({ window: 2 })), ['session in two windows']);
   assert.deepEqual(rules(good({ owners: { a: 2 } }), good({ window: 2, active: null, activeRows: [], open: [], header: null, placeholder: true, row: null })), ['windows disagree']);
 });

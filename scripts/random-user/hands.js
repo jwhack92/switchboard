@@ -15,6 +15,7 @@ const { parseKey, word, SESSIONS, PROJECTS } = require('./steps');
 const MOST_OPEN = 9; // sessions that run at the same time: each is a program of its own
 const DIALOG_GUARD_MS = 650; // an answer sooner than this is taken for a slip (dialogs.js)
 const rowOf = (id) => `#sidebar-content .session-item[data-session-id="${id}"]`;
+const START_KEYS = /^Ctrl\+Shift\+[MT]$/; // each starts a program at once
 const RUNNING = `(id) => { const e = openSessions.get(id); return !!e && !e.closed && !e.opening && !e.openFailure; }`;
 
 /** Where the element can be clicked now, or null when it is not there or something covers it. */
@@ -26,8 +27,11 @@ const PLACE = `(selector) => {
   return { x: box.left + Math.min(box.width / 2, 200), y: box.top + box.height / 2 };
 }`;
 
+// Of the buttons that the step `button` finds.
+const NOT_PRESSED = 'archive|delete|remove|quit|restart|install|update|close window|close the window|all sessions in|hide worktree|dictat|voice|developer|report';
+
 /** run: { harbor, ..., home }. inMain(expression): runs it in the main process. */
-function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
+function createHands({ run, inMain, typing, isStarted, openPrograms, noteStopped, windows }) {
   const mouse = (page, type, at, more) => page.send('Input.dispatchMouseEvent', { type, ...at, ...more });
 
   async function click(page, selector, { count = 1 } = {}) {
@@ -45,14 +49,14 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
   }
 
   /** Of those that are on screen: number n, counted round. */
-  async function clickNth(page, selector, n) {
+  async function clickNth(page, selector, n, options) {
     const found = await page.value(`(() => {
-      const all = [...document.querySelectorAll(${JSON.stringify(selector)})].filter((el) => el.getClientRects().length);
+      const all = [...document.querySelectorAll(${JSON.stringify(selector)})].filter((el) => el.getClientRects().length && !el.disabled);
       document.querySelectorAll('[data-random-user]').forEach((el) => el.removeAttribute('data-random-user'));
       if (all.length) all[${n} % all.length].setAttribute('data-random-user', '');
       return all.length > 0;
     })()`);
-    return found && click(page, '[data-random-user]');
+    return found && click(page, '[data-random-user]', options);
   }
 
   /** What has the keyboard: { terminal: its session, or null, layer, covered }. */
@@ -98,6 +102,65 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     if (answer === 'yes') await page.enter(); else await page.escape();
   }
 
+  /** Until the page says yes, but not long: what does not come is passed over. */
+  async function until(page, expression, ms = 700) {
+    for (const from = Date.now(); Date.now() - from < ms; await sleep(30)) if (await page.value(expression)) return true;
+    return false;
+  }
+
+  /** Puts the row on screen when it is behind "Older" or "show all". */
+  async function reveal(page, id) {
+    const js = JSON.stringify(rowOf(id));
+    const seen = `!!document.querySelector(${js})?.getClientRects().length`;
+    if (await page.value(seen)) return true;
+    if (!await page.value(`!!document.querySelector(${js})`)) {
+      if (!await click(page, '.older-fold-head.collapsed') || !await until(page, `!!document.querySelector(${js})`)) return false;
+      if (await page.value(seen)) return true;
+    }
+    const line = await page.value(`document.querySelector(${js})?.closest('.sessions-older')?.previousElementSibling.id`);
+    return !!line && await click(page, `#${line}`) && page.value(seen);
+  }
+
+  const menuItems = '.ctx-menu .ctx-item:not(.disabled)';
+  /** The item of the open menu that begins so. */
+  async function choose(page, label) {
+    if (!await until(page, '!!document.querySelector(".ctx-menu")')) return false;
+    const n = await page.value(`[...document.querySelectorAll('${menuItems}')].filter((el) => el.getClientRects().length).findIndex((el) => (el.querySelector('.ctx-label') || el).textContent.trim().startsWith(${JSON.stringify(label)}))`);
+    return n >= 0 && clickNth(page, menuItems, n);
+  }
+
+  async function rowMenu(page, id, item) {
+    if (!await reveal(page, id)) return false;
+    await click(page, `${rowOf(id)} .session-summary`, { count: 0 }); // the pointer goes there: the buttons show under it
+    return await click(page, `${rowOf(id)} .session-more-btn`) && choose(page, item);
+  }
+
+  /** Session number s when it runs, else one that does. */
+  function runningOne(s) {
+    const { id } = SESSIONS[s];
+    const ids = openPrograms().map(({ sessionId }) => sessionId);
+    return ids.includes(id) || !ids.length ? id : ids[s % ids.length];
+  }
+  const isFull = async () => await countOpen() >= MOST_OPEN;
+  const allStarted = () => { for (const { sessionId } of openPrograms()) typing.anything.set(sessionId, Date.now()); };
+  /** The project of the run, on the Projects tab, at one of its tabs. */
+  async function projectAt(page, tab) {
+    if (!await viaTab('projects')(page)) return false;
+    await sleep(80);
+    if (!await page.value('!!document.querySelector(".ws-tab")?.getClientRects().length') && !await click(page, '#projects-content .proj-row')) return false;
+    await until(page, '!!document.querySelector(".ws-tab")?.getClientRects().length');
+    return click(page, `.ws-tab[data-tab="${tab}"]`);
+  }
+  async function filesOpen(page) {
+    const list = '!!document.querySelector("#file-panel-browser")?.getClientRects().length';
+    if (await page.value(list)) return true;
+    if (!await page.value('!!document.querySelector("#file-panel.open")') && !await click(page, '.fp-files-btn')) return false;
+    if (await until(page, list, 300)) return true;
+    // A file is in front: the list is the tab beside it.
+    const n = await page.value('[...document.querySelectorAll("#file-panel-tabs .fp-tab")].findIndex((el) => el.querySelector(".fp-tab-name").textContent === "Files")');
+    return n >= 0 && await clickNth(page, '#file-panel-tabs .fp-tab', n) && until(page, list);
+  }
+
   /** The app takes this as typed into a session that is not on screen. */
   async function sayTo(id, text) {
     if (!isStarted(id)) return false;
@@ -119,6 +182,14 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     return true;
   }
 
+  const headerNumber = (page, p) => page.value(`[...document.querySelectorAll('#sidebar-content .project-header')].filter((el) => el.getClientRects().length).findIndex((h) => h.textContent.includes(${JSON.stringify(PROJECTS[p])}))`);
+  /** A button inside of one of these that shows only while the pointer is there. */
+  async function hoverAndClick(page, selector, n, inside) {
+    if (!await clickNth(page, selector, n, { count: 0 })) return false;
+    const id = await page.value('document.querySelector("[data-random-user]")?.id');
+    return !!id && click(page, `#${id} ${inside}`);
+  }
+
   const viaTab = (name) => (page) => click(page, `.sidebar-tab[data-tab="${name}"]`);
   const VIEWS = {
     settings: (page) => click(page, '#global-settings-btn'),
@@ -126,7 +197,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     stats: viaTab('stats'),
     processes: (page) => click(page, '#process-view-btn'),
     files: (page) => click(page, '.fp-files-btn'),
-    messages: (page, { s }) => click(page, `${rowOf(SESSIONS[s].id)} .session-jsonl-btn`),
+    messages: (page, { s }) => rowMenu(page, SESSIONS[s].id, 'View messages'),
     git: (page) => click(page, '#terminal-history-btn'),
     changed: (page) => click(page, '#session-files-btn'),
     switcher: (page) => press(page, 'Ctrl+Shift+P'),
@@ -137,14 +208,14 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     plans: viaTab('plans'),
     memory: viaTab('memory'),
     project: async (page) => await viaTab('projects')(page) && (await sleep(100), click(page, '#projects-content .proj-row')),
-    projectSettings: (page) => click(page, '#sidebar-content .project-settings-btn'),
-    newDialog: async (page) => await click(page, '#sidebar-content .project-new-btn') && click(page, '.new-session-popover .popover-option:nth-child(2)'),
+    projectSettings: async (page, { s }) => await hoverAndClick(page, '#sidebar-content .project-header', s, '.project-more-btn') && choose(page, 'Project settings'),
+    newDialog: async (page, { s }) => await hoverAndClick(page, '#sidebar-content .project-header', s, '.project-new-btn') && click(page, '.new-session-popover .popover-option:nth-child(2)'),
   };
 
   const STEPS = {
     async open(page, { s, how }) {
       const id = await wanted(page, s);
-      if (how !== 'switcher') return click(page, `${rowOf(id)} .session-time`);
+      if (how !== 'switcher') return await reveal(page, id) && click(page, `${rowOf(id)} .session-summary`);
       const { title } = SESSIONS.find((one) => one.id === id);
       await press(page, 'Ctrl+Shift+P');
       if (!await page.value('!!quickSwitcher')) return false;
@@ -156,7 +227,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     async openThenType(page, { s, at }) {
       const id = await wanted(page, s);
       const wasRunning = await page.value(`(${RUNNING})(${JSON.stringify(id)})`) && isStarted(id);
-      if (!await click(page, `${rowOf(id)} .session-time`)) return false;
+      if (!await reveal(page, id) || !await click(page, `${rowOf(id)} .session-summary`)) return false;
       const { terminal, layer } = await keyboard(page);
       if (layer || !terminal) return true; // it is on its way: what has the keyboard now is a rule's business
       const text = `now${word(at)}`;
@@ -168,7 +239,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     },
     type: (page, { at }) => typeHere(page, `word${word(at)}`),
     say: (page, { text }) => typeHere(page, text.replace(/ /g, '')),
-    background: (page, { s, text }) => sayTo(SESSIONS[s].id, text),
+    background: (page, { s, text }) => sayTo(runningOne(s), text),
     /** Another program goes on with the session, or Claude does: its transcript grows. */
     async write(page, { s, at }) {
       const { id, project } = SESSIONS[s];
@@ -178,6 +249,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     },
     async stop(page, { from, answer }) {
       const id = await page.value('activeSessionId');
+      if (from === 'row' && id) { await reveal(page, id); await click(page, `${rowOf(id)} .session-summary`, { count: 0 }); }
       if (!id || !await click(page, from === 'row' ? `${rowOf(id)} .session-stop-btn` : '#terminal-stop-btn')) return false;
       if (answer === 'yes') noteStopped(id);
       await answerQuestion(page, answer);
@@ -185,7 +257,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     },
     async rename(page, { s, end, at }) {
       const { id } = SESSIONS[s];
-      if (!await click(page, `${rowOf(id)} .session-summary`, { count: 2 })) return false;
+      if (!await reveal(page, id) || !await click(page, `${rowOf(id)} .session-summary`, { count: 2 })) return false;
       if (!await page.value('document.activeElement.matches(".session-rename-input")')) return true; // the first click has opened it
       await page.send('Input.insertText', { text: `Name ${word(at)}` });
       if (end === 'Enter') await page.enter();
@@ -193,9 +265,13 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
       else if (end === 'click') await click(page, '#terminals');
       return true;
     },
-    pin: (page, { s }) => click(page, `${rowOf(SESSIONS[s].id)} .session-pin`),
-    unread: (page, { s }) => click(page, `${rowOf(SESSIONS[s].id)} .session-unread-btn`),
+    async rowMenu(page, { s, item }) {
+      if (/Fork|Resume/.test(item) && await isFull()) return false;
+      return await rowMenu(page, SESSIONS[s].id, item) || (await page.value('!!document.querySelector(".ctx-menu")') && press(page, 'Esc'));
+    },
     async archive(page, { s, undo }) {
+      if (!await reveal(page, SESSIONS[s].id)) return false;
+      await click(page, `${rowOf(SESSIONS[s].id)} .session-summary`, { count: 0 });
       if (!await click(page, `${rowOf(SESSIONS[s].id)} .session-archive-btn`)) return false;
       await sleep(50);
       if (await page.value('!!document.querySelector(".app-dialog")')) { noteStopped(SESSIONS[s].id); await answerQuestion(page, 'yes'); }
@@ -212,8 +288,14 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
       if (how === 'button') return click(page, '#search-clear');
       return (await keyboard(page)).search && press(page, 'Esc');
     },
-    filter: (page, { id }) => click(page, `#${id}`),
-    grid: (page, { how }) => (how === 'key' ? press(page, 'Ctrl+Shift+G') : click(page, '#grid-toggle-btn')),
+    async viewMenu(page, { item, n }) {
+      if (!await click(page, '#view-menu-btn') || !await choose(page, item)) return false;
+      // It opens again after a tick. Some look at the list then, some close it.
+      if (n) { await sleep(50); await press(page, 'Esc'); }
+      return true;
+    },
+    older: (page) => click(page, '.older-fold-head'),
+    grid: async (page, { how }) => (how === 'key' ? press(page, 'Ctrl+Shift+G') : await click(page, '#view-menu-btn') && choose(page, 'Session overview')),
     async card(page, { n, twice }) {
       const id = await page.value(`(() => { const cards = [...document.querySelectorAll('.grid-card')]; return cards.length ? cards[${n} % cards.length].dataset.sessionId : null; })()`);
       return !!id && click(page, `.grid-card[data-session-id="${id}"] .grid-card-name`, { count: twice ? 2 : 1 });
@@ -225,7 +307,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
       const target = to === 'new' ? null : await other.value('myWindowId');
       return page.value(`(() => { const id = activeSessionId; if (!id || !openSessions.has(id) || openSessions.get(id).closed) return false; moveSessionTo(id, ${target}); return true; })()`);
     },
-    newWindow: (page) => (windows().length > 2 ? false : click(page, '#new-window-btn')),
+    newWindow: (page) => (windows().length > 2 ? false : click(page, '#view-menu-btn').then((open) => open && choose(page, 'New window'))),
     async closeWindow(page) {
       if (windows().length < 2) return false; // the last one ends the app
       page.leaving = Date.now();
@@ -249,6 +331,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     },
     async key(page, { key }) {
       if (/Shift\+[NO]$/.test(key) && windows().length > 2) return false;
+      if (START_KEYS.test(key) && await isFull()) return false;
       return press(page, key);
     },
     async tab(page, { times, back }) {
@@ -263,18 +346,263 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     },
     async newSession(page, { p, plain }) {
       if (await countOpen() >= MOST_OPEN) return false;
-      const n = await page.value(`[...document.querySelectorAll('#sidebar-content .project-header')].findIndex((h) => h.textContent.includes(${JSON.stringify(PROJECTS[p])}))`);
-      if (n < 0) return false;
-      const id = await page.value(`[...document.querySelectorAll('#sidebar-content .project-header')][${n}].id`);
-      return await click(page, `#${id} .project-new-btn`) && click(page, `.new-session-popover .popover-option${plain ? '-terminal' : ''}`);
+      const n = await headerNumber(page, p);
+      return n >= 0 && await hoverAndClick(page, '#sidebar-content .project-header', n, '.project-new-btn') && click(page, `.new-session-popover .popover-option${plain ? '-terminal' : ''}`);
     },
-    projectTab: (page, { n }) => clickNth(page, '.ws-tab', n),
-    projectRow: (page, { n }) => clickNth(page, '.pane-session .pane-title', n),
+    projectTab: (page, { n, clear }) => (clear ? projectAt(page, ['overview', 'plan', 'files', 'git', 'settings'][n % 5]) : clickNth(page, '.ws-tab', n)),
+    projectRow: async (page, { n, clear }) => (!clear || await projectAt(page, 'overview')) && clickNth(page, '.pane-session .pane-title', n),
     async sidebar(page) { return await click(page, '#sidebar-collapse-btn') || click(page, '#sidebar-expand-btn'); },
+    async startField(page, { p, end, at }) {
+      if (await isFull()) return false;
+      const inText = 'document.activeElement?.matches(".start-box-text")';
+      await press(page, 'Ctrl+Shift+B');
+      if (!await until(page, inText)) return false;
+      await page.send('Input.insertText', { text: `start${word(at)}` });
+      if (p !== null) {
+        await page.key('Tab', { keyCode: 9 });
+        if (await until(page, 'document.activeElement?.matches(".start-box-folder-name")')) {
+          await page.send('Input.insertText', { text: PROJECTS[p] });
+          await page.enter();
+          await until(page, inText);
+        }
+      }
+      if (end === 'key') return press(page, 'Ctrl+Shift+B');
+      if (end === 'Escape') return press(page, 'Esc');
+      if (end === 'click') return clickNth(page, '.start-box-start', 0);
+      if (end !== 'nothing') await page.key('Enter', { keyCode: 13, modifiers: end === 'Enter' ? 0 : 2 });
+      return true;
+    },
+    scratch: async (page, { how }) => !await isFull() && (how === 'key' ? press(page, 'Ctrl+Shift+T') : click(page, '#new-tmp-btn')),
+    nextToIt: async (page) => !await isFull() && press(page, 'Ctrl+Shift+M'),
+    /** A right click somewhere in the terminal on screen, and one of its items. */
+    async terminalMenu(page, { x, y, select, n, end }) {
+      const box = await page.value(`(() => {
+        const at = openSessions.get(activeSessionId)?.terminal.element?.querySelector('.xterm-screen');
+        if (!at?.getClientRects().length) return null;
+        const { left, top, width, height } = at.getBoundingClientRect();
+        const to = { x: left + ${x} * width, y: top + ${y} * height };
+        return at.closest('.xterm').contains(document.elementFromPoint(to.x, to.y)) ? to : null;
+      })()`);
+      if (!box) return false;
+      const active = await page.value('activeSessionId');
+      typing.anything.set(active, Date.now()); // the menu pastes, and a program can want the mouse
+      if (select) {
+        await mouse(page, 'mousePressed', box, { button: 'left', clickCount: 1 });
+        await mouse(page, 'mouseMoved', { x: Math.max(1, box.x - 90), y: box.y }, { button: 'left', buttons: 1 });
+        await mouse(page, 'mouseReleased', { x: Math.max(1, box.x - 90), y: box.y }, { button: 'left', clickCount: 1 });
+      }
+      const at = select ? { x: Math.max(1, box.x - 20), y: box.y } : box;
+      for (const type of ['mousePressed', 'mouseReleased']) await mouse(page, type, at, { button: 'right', clickCount: 1 });
+      if (!await until(page, '!!document.querySelector(".ctx-menu")')) return true; // the program has the mouse
+      if (end === 'Escape') return press(page, 'Esc');
+      const label = await page.value(`(() => { const all = [...document.querySelectorAll('${menuItems}')]; return all.length ? all[${n} % all.length].textContent : ''; })()`);
+      if (/^Put at/.test(label)) allStarted(); // the one it names
+      if (!await clickNth(page, menuItems, n)) return press(page, 'Esc');
+      if (/^Put at/.test(label)) { await sleep(60); return await clickNth(page, '.ctx-submenu .ctx-item:not(.disabled)', n) || press(page, 'Esc'); }
+      return true;
+    },
+    async away(page, { n, end }) {
+      await press(page, 'Ctrl+Shift+S');
+      if (!await until(page, '!!document.querySelector(".wa-view") && !document.querySelector(".wa-count").textContent.startsWith("Looking")')) return true;
+      if (end === 'Escape') return press(page, 'Esc');
+      if (end === 'click') await clickNth(page, '.wa-view button', n);
+      return true;
+    },
+    /** One of the questions, answered from the list. Only those who asked may get a key. */
+    async answer(page, { n, end, at }) {
+      let ids = await page.value('idsNeedingYou()');
+      if (!ids.length) {
+        if (!await sayTo(runningOne(at % SESSIONS.length), at % 2 ? 'permit' : 'permittwice')) return false;
+        await until(page, 'idsNeedingYou().length > 0', 1500);
+        ids = await page.value('idsNeedingYou()');
+      }
+      await press(page, 'Ctrl+Shift+A');
+      if (!await until(page, '!!document.querySelector(".ao-card")')) return true;
+      if (end === 'Escape') return press(page, 'Esc');
+      if (end === 'open') return clickNth(page, '.ao-open', n);
+      await sleep(DIALOG_GUARD_MS);
+      for (const id of ids) typing.anything.set(id, Date.now());
+      return await clickNth(page, '.ao-choice', n) || press(page, 'Esc');
+    },
+    async findInFiles(page, { text, n }) {
+      if (!await filesOpen(page)) return false;
+      await page.value('document.querySelector("#file-panel-browser .file-browser-list")?.focus()');
+      await page.key('f', { code: 'KeyF', keyCode: 70, modifiers: 2 });
+      if (!await until(page, 'document.activeElement?.matches(".ff-input")')) return false;
+      await page.key('a', { code: 'KeyA', keyCode: 65, modifiers: 2 });
+      await page.send('Input.insertText', { text });
+      await until(page, '!!document.querySelector(".ff-row")');
+      for (let i = 0; i < n; i++) await page.key('ArrowDown', { keyCode: 40 });
+      if (n && await page.value('document.activeElement?.matches(".ff-input")')) await page.enter();
+      return true;
+    },
+    async openFile(page, { n }) {
+      if (!await filesOpen(page)) return false;
+      await until(page, '!!document.querySelector("#file-panel-browser [role=option]")');
+      return clickNth(page, '#file-panel-browser [role="option"]', n);
+    },
+    async editFile(page, { at }) {
+      if (!await click(page, '#file-panel-viewer .cm-content')) return false;
+      if (await page.value('document.activeElement?.matches("#file-panel-viewer .cm-content")')) await page.send('Input.insertText', { text: `note${word(at)} ` });
+      return true;
+    },
+    async fileTab(page, { n, close, answer }) {
+      if (!await clickNth(page, close ? '.fp-tab .fp-tab-close' : '.fp-tab', n)) return false;
+      if (close) await answerQuestion(page, answer);
+      return true;
+    },
+    fileButton: (page, { n }) => clickNth(page, '#file-panel .viewer-toolbar button, #file-panel .crumb', n),
+    /** A note with a drawing in it, as its preview. */
+    async diagram(page) {
+      const id = await page.value('activeSessionId && openSessions.has(activeSessionId) ? activeSessionId : null');
+      if (!id || !await page.value(`(() => { void openFileInPanel(${JSON.stringify(id)}, ${JSON.stringify(path.join(run.harbor, 'NOTES.md'))}); return true; })()`)) return false;
+      await until(page, '!!document.querySelector("#file-panel-viewer .viewer-toolbar")?.getClientRects().length');
+      if (await page.value('!!document.querySelector("#file-panel-viewer .markdown-preview")?.getClientRects().length')) return true;
+      return await click(page, '#file-panel-viewer .viewer-toolbar button[title*="review"]') || true;
+    },
+    async gitTab(page, { n }) {
+      if (!await projectAt(page, 'git')) return false;
+      await until(page, '!!document.querySelector("#ws-body button")');
+      return await clickNth(page, '#ws-body :is(button, [tabindex="0"], summary)', n) || true;
+    },
+    /** A saved prompt goes to the session on screen, or into the field that has the keyboard. */
+    async prompt(page, { n, blank, end }) {
+      const active = await page.value('activeSessionId');
+      await press(page, 'Ctrl+Shift+E');
+      if (!await until(page, '!!document.querySelector(".sp-list .sp-row")')) return true;
+      for (let i = 0; i < n; i++) await page.key('ArrowDown', { keyCode: 40 });
+      if (end === 'Escape') return press(page, 'Esc');
+      if (end === 'nothing') return true;
+      if (active) typing.anything.set(active, Date.now());
+      await page.key('Enter', { keyCode: 13, modifiers: end === 'Enter' ? 0 : 2 });
+      if (await until(page, 'document.activeElement?.matches(".sp-form input")', 250)) {
+        await page.send('Input.insertText', { text: blank });
+        if (active) typing.anything.set(active, Date.now());
+        await page.enter();
+      }
+      return true;
+    },
+    /** The page of the scheduled tasks, and a button of it. */
+    async schedule(page, { n, end }) {
+      if (await isFull()) return false;
+      if (!await clickNth(page, '#sidebar-content .project-schedule-btn', 0) || !await choose(page, 'All scheduled tasks')) return false;
+      await until(page, '!!document.querySelector(".sr-item button")');
+      return end === 'Escape' ? press(page, 'Esc') : clickNth(page, '.sr-view button', n);
+    },
+    async newSchedule(page, { p, end, at }) {
+      const n = await headerNumber(page, p);
+      if (n < 0 || !await hoverAndClick(page, '#sidebar-content .project-header', n, '.project-more-btn') || !await choose(page, 'Create scheduled task')) return false;
+      if (!await until(page, '!!document.getElementById("sd-name")')) return true;
+      if (!await click(page, '#sd-name')) return true;
+      await page.send('Input.insertText', { text: `Round ${word(at)}` });
+      if (!await click(page, '#sd-prompt')) return true;
+      await page.send('Input.insertText', { text: 'walk the pier' });
+      if (end === 'Escape') await press(page, 'Esc');
+      else await page.key('Enter', { keyCode: 13, modifiers: 2 });
+      return true;
+    },
+    /** Chromium hands the drag to this run, and not to the system. */
+    async dragFolder(page, { from, to, after, end }) {
+      const spots = await page.value(`[...document.querySelectorAll('#sidebar-content > .project-group')].map((group) => {
+        const at = group.querySelector('.project-header').getBoundingClientRect(), box = group.getBoundingClientRect();
+        return { x: at.left + 30, y: at.top + at.height / 2, top: box.top, bottom: box.bottom };
+      }).filter((at) => at.y > 0 && at.y < innerHeight - 30)`);
+      if (spots.length < 2) return false;
+      const start = spots[from % spots.length], goal = spots[to % spots.length];
+      const over = { x: goal.x, y: after ? Math.min(goal.bottom - 2, await page.value('innerHeight') - 30) : goal.top + 2 };
+      if (!await page.value(`!!document.elementFromPoint(${start.x}, ${start.y})?.closest('.project-header')`)) return false;
+      await page.send('Input.setInterceptDrags', { enabled: true });
+      try {
+        const begun = new Promise((resolve) => { page.onEvent = (method, params) => { if (method === 'Input.dragIntercepted') resolve(params.data); }; setTimeout(resolve, 600); });
+        await mouse(page, 'mouseMoved', start);
+        await mouse(page, 'mousePressed', start, { button: 'left', clickCount: 1 });
+        for (const by of [4, 10, 16]) await mouse(page, 'mouseMoved', { x: start.x + by, y: start.y + 2 }, { button: 'left', buttons: 1 });
+        const data = await begun;
+        page.onEvent = null;
+        if (data) {
+          const drag = (type, at) => page.send('Input.dispatchDragEvent', { type, ...at, data });
+          await drag('dragEnter', start);
+          await drag('dragOver', over);
+          await drag(end === 'drop' ? 'drop' : 'dragCancel', over);
+        }
+        await mouse(page, 'mouseReleased', end === 'drop' ? over : start, { button: 'left', clickCount: 1 });
+      } finally {
+        page.onEvent = null;
+        await page.send('Input.setInterceptDrags', { enabled: false });
+      }
+      return true;
+    },
+    async look(page, { to }) {
+      if (!await click(page, '#global-settings-btn') || !await until(page, '!!document.getElementById("sv-look")?.getClientRects().length')) return false;
+      await page.value(`(() => { const el = document.getElementById('sv-look'); el.value = '${to}'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      return click(page, '#sv-save-btn');
+    },
+    /** Any button there is, but not one that leaves the run without its sessions, its windows or its app. */
+    async button(page, { n }) {
+      const label = await page.value(`(() => {
+        document.querySelectorAll('[data-random-user]').forEach((el) => el.removeAttribute('data-random-user'));
+        const top = [...document.querySelectorAll(KEY_LAYERS)].at(-1) || document;
+        const words = (el) => [el.textContent.trim(), el.title, el.getAttribute('aria-label'), el.className].filter((s) => typeof s === 'string').join(' ');
+        const no = new RegExp(${JSON.stringify(NOT_PRESSED)}, 'i');
+        const all = [...top.querySelectorAll('button, [role="button"], .ctx-item, [role="tab"], summary')].filter((el) => el.getClientRects().length && !el.disabled && !no.test(words(el)));
+        if (!all.length) return null;
+        const el = all[${n} % all.length];
+        el.setAttribute('data-random-user', '');
+        return words(el);
+      })()`);
+      if (label === null) return false;
+      if (/new|start|fork|resume|scratch|terminal|run|open|claude|again/i.test(label) && await isFull()) return false;
+      if (/window/i.test(label) && windows().length > 2) return false;
+      if (/paste|put|send|prompt|answer|choice|accept|reject|run|effort|ultracode|handoff|compact/i.test(label)) allStarted();
+      if (!await click(page, '[data-random-user]')) return false;
+      page.pressed = label.replace(/\s+/g, ' ').slice(0, 60);
+      return true;
+    },
     async pause(page, { ms }) { await sleep(ms); return true; },
   };
 
-  return { do: (page, step) => STEPS[step.kind](page, step), click, keyboard };
+  // --- The way there ---
+
+  const IN_LIST = ['open', 'openThenType', 'rename', 'rowMenu', 'archive', 'older', 'viewMenu', 'newSession', 'newSchedule', 'schedule', 'dragFolder', 'search', 'scratch'];
+  const AT_TERMINAL = ['type', 'say', 'stop', 'terminalMenu', 'prompt', 'openFile', 'editFile', 'fileTab', 'fileButton', 'findInFiles', 'diagram', 'move', 'nextToIt'];
+  const PAGES = ['view', 'button', 'gitTab', 'projectTab', 'projectRow', 'away', 'answer', 'startField'];
+  const TERMINAL_SEEN = `!!activeSessionId && (${RUNNING})(activeSessionId) && !!openSessions.get(activeSessionId).element.getClientRects().length`;
+
+  /** What a user does who sees that something is in the way: close it, go to the list, open a session, click into its terminal. */
+  async function clearTheWay(page, { kind, at }) {
+    if (!IN_LIST.includes(kind) && !AT_TERMINAL.includes(kind) && !PAGES.includes(kind)) return;
+    for (let i = 0; i < 4 && await page.value('!!document.querySelector(KEY_LAYERS)'); i++) {
+      if (await page.value('!!document.querySelector(".app-dialog, .quit-question")')) await sleep(DIALOG_GUARD_MS);
+      await press(page, 'Esc');
+      await sleep(30);
+    }
+    if (PAGES.includes(kind)) return;
+    if (await page.value('activeTab !== "sessions" || !!document.querySelector("#settings-viewer")?.getClientRects().length')) await viaTab('sessions')(page);
+    if (IN_LIST.includes(kind)) {
+      if (!await page.value('!!document.getElementById("search-input").getClientRects().length')) await click(page, '#sidebar-expand-btn');
+      return;
+    }
+    // The grid has no file panel.
+    if (await page.value('gridViewActive') && kind !== 'type' && kind !== 'say') { await press(page, 'Ctrl+Shift+G'); await sleep(50); }
+    if (!await page.value(TERMINAL_SEEN)) {
+      const id = await wanted(page, at % SESSIONS.length);
+      if (await reveal(page, id)) await click(page, `${rowOf(id)} .session-summary`);
+      await until(page, TERMINAL_SEEN, 1500);
+    }
+    if (['editFile', 'fileButton', 'fileTab'].includes(kind) && !await page.value('!!document.querySelector("#file-panel-tabs .fp-tab")?.getClientRects().length')) {
+      await STEPS.openFile(page, { n: at });
+      await until(page, '!!document.querySelector("#file-panel-viewer .cm-content")?.getClientRects().length');
+    }
+    if ((kind === 'type' || kind === 'say') && !(await keyboard(page)).terminal) await click(page, '.terminal-container.visible .xterm-screen');
+  }
+
+  return {
+    async do(page, step) {
+      if (step.clear) await clearTheWay(page, step);
+      return STEPS[step.kind](page, step);
+    },
+    click, keyboard,
+  };
 }
 
 module.exports = { createHands, MOST_OPEN };
