@@ -78,10 +78,10 @@ function isThere(filePath) {
   }
 }
 
-/** Tells an item from another one that has its name now. */
+/** Tells an item from another one that has its name now. The number alone does not: ext4 gives it to the next file. */
 function idOf(filePath) {
-  const { dev, ino } = fs.lstatSync(filePath, { bigint: true });
-  return `${dev}:${ino}`;
+  const { dev, ino, birthtimeNs } = fs.lstatSync(filePath, { bigint: true });
+  return `${dev}:${ino}:${birthtimeNs}`;
 }
 
 function checkSame(filePath, id) {

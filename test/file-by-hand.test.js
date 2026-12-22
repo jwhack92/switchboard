@@ -253,3 +253,18 @@ test('main refuses a name that Windows does not take before it touches the disk'
   await assert.rejects(p.act('', 'create-folder', 'x.', { platform: 'win32' }), refused('name'));
   assert.deepEqual(p.list(), ['a.md']);
 });
+
+test('another file with the number of a deleted one is not binned or taken back', async (t) => {
+  // ext4 gives the number of a deleted file to the next one.
+  const p = project({ 'a.md': 'mine', 'docs/': '' });
+  const { newRelativePath, id } = await p.act('a.md', 'move', { folder: 'docs' });
+  const file = p.at(newRelativePath);
+  const { ino } = fs.lstatSync(file);
+  await new Promise((resolve) => setTimeout(resolve, 50)); // the clock of the disk is coarse
+  fs.unlinkSync(file);
+  fs.writeFileSync(file, 'a session');
+  if (fs.lstatSync(file).ino !== ino) return t.skip('this disk gives a new number');
+  await assert.rejects(p.act(newRelativePath, 'trash', id), refused('changed'));
+  await assert.rejects(p.act(newRelativePath, 'put-back', { to: 'a.md', id }), refused('changed'));
+  assert.deepEqual([p.binned, p.read(newRelativePath)], [[], 'a session']);
+});
