@@ -592,7 +592,7 @@ function createPlanUse({
     const { session } = findSession(id);
     if (!session?.sig?.limit || session.exited) return { ok: false, error: 'It does not wait for a limit any more.' };
     if (on && session.sig.limit.untilMs === null) return { ok: false, error: 'Nobody has said yet when it can go on.' };
-    if (on && sending.has(session)) return { ok: false, error: 'The message is on its way.' };
+    if (sending.has(session)) return { ok: false, error: 'The message is on its way.' };
     if (on && isJustSent(session)) return { ok: false, error: 'It got the message a moment ago.' };
     if (on && queue.has(session)) return { ok: true };
     if (on) goOn.set(session, registry.ownerId(findId(session)));

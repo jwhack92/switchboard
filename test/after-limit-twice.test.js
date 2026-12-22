@@ -112,3 +112,10 @@ test('a session the user stopped, whose program has not ended yet, gets nothing'
   await h.goTo(h.T + 5000);
   assert.deepEqual(ids(h), ['b']);
 });
+
+test('taken back while the message is on its way: that is not said to have worked', async () => {
+  const h = await stopped(['a'], { auto: true });
+  await h.goTo(OVER);
+  assert.equal(h.typed().length, 1);
+  assert.deepEqual(h.plan.setGoOn('a', false), { ok: false, error: 'The message is on its way.' });
+});
