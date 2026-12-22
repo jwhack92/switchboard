@@ -45,6 +45,7 @@
   const OPTION = /^( *)(\d{1,2})\. +(\S.*)$/;
   // These want text after the number. The number alone is no answer.
   const WANTS_TEXT = /^(?:type (?:something|here)\b|other\b|chat about this\b|tell claude\b|(?:yes|no), and tell claude\b)/i;
+  const HEADER = /^ *[←☐☒☑✔]/u;               // the row above a question of an older version
   const CHECKBOX = /^(?:\[.?\]|[☐☑☒◯◉◻◼✔] )/u;
   const DRAWN = /[\u2500-\u257f]/;             // a frame or a preview beside the choices
   const PANEL = '│';
@@ -221,7 +222,7 @@
     const lines = about.filter((row) => row && !DASHES.test(row));
     // Older versions draw the text of a question from the left edge on. A line in
     // it looks like the first one of the box then, and hides what stands above it.
-    if (lines.some((row) => row[0] !== ' ') && rows.slice(0, top).some(isEdge)) return unsure({ topUnknown: true });
+    if (lines.some((row) => row[0] !== ' ') && (!HEADER.test(lines[0]) || rows.slice(0, top).some(isEdge))) return unsure({ topUnknown: true });
     if (!lines.length || lines.length > MAX_LINES) return unsure();
     // A second box in it, or a part that Claude Code does not show.
     if (lines.some((row) => row.includes(POINTER) || /esc to cancel/i.test(row) || HIDDEN_PART.test(row))) return unsure();

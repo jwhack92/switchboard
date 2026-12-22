@@ -342,6 +342,8 @@ test('the text of a question cannot bring the first line of the box: what stands
   assert.match(unsure(read(['Delete the harbor?', EDGE, 'Which color does the gate get?'])).text, /^…\nWhich color/);
   unsure(read(['Delete the harbor?', 'Esc to cancel', EDGE, 'Which color does the gate get?']));
   assert.equal(readQuestion(read(['Which color does the gate get?'])).choices.length, 2);
+  const cut = read(['Delete the harbor?', EDGE, 'Which color does the gate get?']).rows.slice(TALK.length + 1);
+  assert.match(unsure({ ...read([]), rows: cut, cursorY: cut.length - 1 }).text, /^…\nWhich color/, 'its real top is above the screen');
 });
 
 test('a question whose beginning is not shown says so', () => {
