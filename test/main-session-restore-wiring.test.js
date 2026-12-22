@@ -230,6 +230,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     sessionMove: { dragCancel: noop },
     dragProxy: { destroy: noop },
     projectsWatcher: null,
+    memoryIndex: { close: noop },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: noop },
     projects: { stopPlanWatchers: noop },

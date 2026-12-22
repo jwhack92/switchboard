@@ -65,12 +65,11 @@ const ENV_SKIP_DIRS = new Set(['.git', 'node_modules', 'vendor', '.venv', 'venv'
 
 const scheduleTime = require('./public/schedule-time');
 
-let db, log, buildProjectsFromCache, notifyRendererProjectsChanged, isHarnessId, plansDir;
+let db, log, notifyRendererProjectsChanged, isHarnessId, plansDir;
 
 function init(ctx) {
   db = ctx.db;
   log = ctx.log || console;
-  buildProjectsFromCache = ctx.buildProjectsFromCache;
   notifyRendererProjectsChanged = ctx.notifyRendererProjectsChanged || (() => {});
   // Which CLI ids a track may name. Main passes the harness registry; tests
   // and callers that do not care accept anything.
@@ -1645,26 +1644,24 @@ function projectForCwd(cwd, projectRows) {
 }
 
 /**
- * Every project with its folders, tracks and sessions. Sessions come from the
- * same buildProjectsFromCache() the Sessions tab uses, so a row here is the
- * exact object the sidebar already knows how to render.
+ * One tree per given folder list: every project with its folders, tracks and
+ * sessions. The lists are the ones the Sessions tab shows (session-cache.js
+ * buildProjectLists), so a row here is the exact object the sidebar already
+ * knows how to render.
  */
-function buildProjectTree(showArchived) {
+function buildProjectTrees(folderLists) {
   const projectRows = db.listProjects();
-  if (!projectRows.length) return { projects: [] };
+  if (!projectRows.length) return folderLists.map(() => ({ projects: [] }));
 
   const folderRows = db.listAllProjectFolders();
   const trackRows = db.listAllTracks();
   const scheduleRows = db.listSchedules();
-  const byId = new Map();
-  for (const row of projectRows) {
-    byId.set(row.id, projectNode(
-      row,
-      folderRows.filter(f => f.projectId === row.id),
-      trackRows.filter(t => t.projectId === row.id),
-      scheduleRows.filter(t => t.projectId === row.id)
-    ));
-  }
+  const nodesById = () => new Map(projectRows.map(row => [row.id, projectNode(
+    row,
+    folderRows.filter(f => f.projectId === row.id),
+    trackRows.filter(t => t.projectId === row.id),
+    scheduleRows.filter(t => t.projectId === row.id)
+  )]));
   const rootsById = new Map(projectRows.map(r => [r.id, realOrResolved(r.root)]));
   const cwdCache = new Map();
   const projectIdForCwd = (cwd) => {
@@ -1679,7 +1676,10 @@ function buildProjectTree(showArchived) {
     return found;
   };
 
-  const folders = buildProjectsFromCache(showArchived) || [];
+  return folderLists.map(folders => fileSessions(folders, nodesById(), projectIdForCwd));
+}
+
+function fileSessions(folders, byId, projectIdForCwd) {
   for (const folder of folders) {
     for (const session of folder.sessions || []) {
       let pid = session.projectId && byId.has(session.projectId) ? session.projectId : null;
@@ -2019,5 +2019,5 @@ module.exports = {
   // able to empty it. The rule itself is public/schedule-time.js's.
   resetScheduleFireMemo,
   assignSession, recordLaunchAssignment,
-  projectForCwd, buildProjectTree,
+  projectForCwd, buildProjectTrees,
 };

@@ -249,7 +249,7 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
     assert.equal(h.effects.length, 3);
   });
 
-  await t.test('fork by forkedFrom: a session started as a fork that has already moved is moved again by a fork of the id it has now, and today by a later fork of its source as well', () => {
+  await t.test('fork by forkedFrom: a session started as a fork that has already moved is moved again by a fork of the id it has now, and not by a later fork of its source', () => {
     const start = () => {
       const h = boot();
       h.write(SOURCE, [userLine(SOURCE)]);
@@ -265,22 +265,37 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
     assert.deepEqual(own.record.priorIds, [TEMP, LIVE]);
     assert.equal(own.h.effects.length, 3);
 
-    // Recorded as it is: forkFrom stays on the record for good and is asked without "has it moved
-    // yet", so a later transcript forked from the source moves this session a second time...
-    const bySource = start();
-    bySource.h.write(NEW, forkOf(SOURCE, NEW));
-    bySource.h.pass();
-    assertMoved(bySource.h, bySource.record, LIVE, NEW);
-    assert.deepEqual(bySource.record.priorIds, [TEMP, LIVE]);
-    assert.equal(bySource.h.effects.length, 3);
+    // Changed on purpose: forkFrom stays on the record for good, so a later fork of the source, or a
+    // --fork-session copy of it, used to move this session a second time. It has its fork already.
+    for (const [what, lines] of [
+      ['a transcript forked from the source:', forkOf(SOURCE, NEW)],
+      ['a --fork-session copy of the source:', [userLine(SOURCE)]],
+    ]) {
+      const { h, record } = start();
+      h.write(NEW, lines);
+      h.pass();
+      assertNotMovedAgain(h, record, LIVE, [TEMP], what);
+      assert.equal(knows(record, NEW), true, what + ' the transcript is taken as known');
+    }
+  });
 
-    // ...and so does a later --fork-session copy of the source.
-    const byCopy = start();
-    byCopy.h.write(NEW, [userLine(SOURCE)]);
-    byCopy.h.pass();
-    assertMoved(byCopy.h, byCopy.record, LIVE, NEW);
-    assert.deepEqual(byCopy.record.priorIds, [TEMP, LIVE]);
-    assert.equal(byCopy.h.effects.length, 3);
+  await t.test('fork by forkedFrom: two forks of the same source, one after the other: each session keeps its own transcript', () => {
+    for (const fork of [(id) => forkOf(SOURCE, id), () => [userLine(SOURCE)]]) {
+      const h = boot();
+      h.write(SOURCE, [userLine(SOURCE)]);
+      const first = h.session(TEMP, { forkFrom: SOURCE });
+      h.write(NEW, fork(NEW));
+      h.pass();
+      assertMoved(h, first, TEMP, NEW);
+
+      const second = h.session(TEMP_B, { forkFrom: SOURCE });
+      h.write(NEW2, fork(NEW2));
+      h.pass();
+      assertMoved(h, second, TEMP_B, NEW2, 3);
+      assert.equal(h.sessions.get(NEW), first);
+      assert.deepEqual(first.priorIds, [TEMP]);
+      assert.equal(h.effects.length, 6, 'two moves in all');
+    }
   });
 
   await t.test('fork by forkedFrom: a transcript forked from an id the session used to have moves nothing', () => {

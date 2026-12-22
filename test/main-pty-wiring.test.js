@@ -1269,7 +1269,7 @@ test("main pty wiring (pin): close-terminal detaches and broadcasts only for the
 
 // main.js's wrapper of the project handlers: it awaits the handler and turns
 // a throw into { error }. delete-track is registered through it.
-BLOCKS.guarded = { file: 'main.js', start: 'function guarded(fn) {', end: "ipcMain.handle('get-project-tree', guarded((showArchived) => {", gives: ['guarded'] };
+BLOCKS.guarded = { file: 'main.js', start: 'function guarded(fn) {', end: "ipcMain.handle('create-project', guarded(", gives: ['guarded'] };
 BLOCKS.deleteTrack = { file: 'main.js', start: "ipcMain.handle('delete-track', guarded((id, options = {}) => {", end: "ipcMain.handle('get-projects-root'" };
 // The two markers test/main-token-wiring.test.js cuts the same block by.
 BLOCKS.beforeQuit = { file: 'main.js', start: "app.on('before-quit', () => {", end: "app.on('will-quit', () => {" };
@@ -1851,7 +1851,7 @@ test('main pty wiring (pin): delete-track with archive marks and kills each live
 // --- Pin 8: before-quit ---
 
 /** The steps of before-quit that the fakes below note, in today's order, on each side of the terminal kills. */
-const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'tokenUsage.shutdown'];
+const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'memoryIndex.close', 'tokenUsage.shutdown'];
 const AFTER_THE_KILLS = ['pty.closeAll', 'projects.stopPlanWatchers', 'scheduleTickerStop', 'custody.reap', 'driverStore.releaseLock'];
 
 /**
@@ -1875,6 +1875,7 @@ function quitFakes({ failing = [] } = {}) {
     sessionMove: { dragCancel: step('sessionMove.dragCancel') },
     dragProxy: { destroy: step('dragProxy.destroy') },
     projectsWatcher: { close: step('projectsWatcher.close') },
+    memoryIndex: { close: step('memoryIndex.close') },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: step('tokenUsage.shutdown') },
     pty: { closeAll: step('pty.closeAll') },

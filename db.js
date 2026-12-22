@@ -588,11 +588,11 @@ const stmts = {
   searchMapDeleteBySession: db.prepare('DELETE FROM search_map WHERE type = \'session\' AND id = ?'),
   searchDeleteByFolder: db.prepare('DELETE FROM search_fts WHERE rowid IN (SELECT rowid FROM search_map WHERE type = \'session\' AND folder = ?)'),
   searchMapDeleteByFolder: db.prepare('DELETE FROM search_map WHERE type = \'session\' AND folder = ?'),
-  searchDeleteByType: db.prepare('DELETE FROM search_fts WHERE rowid IN (SELECT rowid FROM search_map WHERE type = ?)'),
-  searchMapDeleteByType: db.prepare('DELETE FROM search_map WHERE type = ?'),
+  searchMapByType: db.prepare('SELECT rowid, id FROM search_map WHERE type = ?'),
   searchInsertFts: db.prepare('INSERT OR REPLACE INTO search_fts(rowid, title, body) VALUES (?, ?, ?)'),
   searchInsertMap: db.prepare('INSERT OR REPLACE INTO search_map(id, type, folder) VALUES (?, ?, ?)'),
-  searchMapLookup: db.prepare('SELECT rowid FROM search_map WHERE id = ? AND type = ?'),
+  searchMapLookup: db.prepare('SELECT rowid, folder FROM search_map WHERE id = ? AND type = ?'),
+  searchContent: db.prepare('SELECT title, body FROM search_fts WHERE rowid = ?'),
   searchUpdateTitle: db.prepare('UPDATE search_fts SET title = ? WHERE rowid = (SELECT rowid FROM search_map WHERE id = ? AND type = ?)'),
   searchDeleteByRowid: db.prepare('DELETE FROM search_fts WHERE rowid = ?'),
   searchMapDeleteByRowid: db.prepare('DELETE FROM search_map WHERE rowid = ?'),
@@ -784,6 +784,14 @@ function setFolderMeta(folder, projectPath, indexMtimeMs) {
 
 // --- FTS search functions ---
 
+/** Whether the row already holds this entry. An FTS5 trigram rewrite costs tens of milliseconds, this read next to nothing. */
+function searchContentMatches(existing, e) {
+  if (existing.folder !== (e.folder || null)) return false;
+  const row = stmts.searchContent.get(existing.rowid);
+  // toWellFormed: half a surrogate pair (text cut at a length cap) is stored as U+FFFD.
+  return !!row && row.title === (e.title || '').toWellFormed() && row.body === (e.body || '').toWellFormed();
+}
+
 const upsertSearchEntriesBatch = db.transaction((entries) => {
   for (const e of entries) {
     // Delete any existing FTS row for this (id, type) pair before inserting.
@@ -793,6 +801,7 @@ const upsertSearchEntriesBatch = db.transaction((entries) => {
     // unbounded FTS table growth.
     const existing = stmts.searchMapLookup.get(e.id, e.type);
     if (existing) {
+      if (searchContentMatches(existing, e)) continue;
       stmts.searchDeleteByRowid.run(existing.rowid);
       stmts.searchMapDeleteByRowid.run(existing.rowid);
     }
@@ -811,10 +820,22 @@ function deleteSearchFolder(folder) {
   stmts.searchMapDeleteByFolder.run(folder);
 }
 
-function deleteSearchType(type) {
-  stmts.searchDeleteByType.run(type);
-  stmts.searchMapDeleteByType.run(type);
-}
+/** Drops the search rows of one type whose id is not in `ids`. */
+const keepSearchEntries = db.transaction((type, ids) => {
+  const keep = new Set(ids);
+  for (const { rowid, id } of stmts.searchMapByType.all(type)) {
+    if (keep.has(id)) continue;
+    stmts.searchDeleteByRowid.run(rowid);
+    stmts.searchMapDeleteByRowid.run(rowid);
+  }
+});
+
+/** Makes the search rows of one type exactly `entries`, writing only what differs. Of two entries with one id the last counts. */
+const syncSearchType = db.transaction((type, entries) => {
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  keepSearchEntries(type, byId.keys());
+  upsertSearchEntriesBatch([...byId.values()]);
+});
 
 function upsertSearchEntries(entries) {
   upsertSearchEntriesBatch(entries);
@@ -1162,6 +1183,12 @@ function moveSessionAssignment(fromId, toId) {
   return copied;
 }
 
+const writeCount = db.prepare('SELECT total_changes()').pluck();
+/** Rows written through this connection so far: the same number means that nothing here was written since. */
+function getWriteCount() {
+  return writeCount.get();
+}
+
 function closeDb() {
   try { db.close(); } catch {}
 }
@@ -1171,9 +1198,9 @@ module.exports = {
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
-  upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, deleteSearchType,
+  upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
   searchByType, searchSessionIds, isSearchIndexPopulated, searchFtsRecreated,
-  getSetting, setSetting, mergeSetting, deleteSetting,
+  getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   listProjects, getProject, getProjectBySlug, insertProject, updateProject, deleteProject,
   listProjectFolders, listAllProjectFolders, upsertProjectFolder, deleteProjectFolder,
   listTracks, listAllTracks, getTrack, insertTrack, updateTrack, deleteTrack,

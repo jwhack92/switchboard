@@ -539,7 +539,7 @@ const SCENARIOS = {
 
     // The walk's missing list is checked again here: only ENOENT counts.
     H.apply(H.chunk(G, [H.cand('g1', G)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: [C.rel_path],
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: 1,
       missing: [G.rel_path, C.rel_path, 'proj/never-indexed.jsonl', 42, '../outside.jsonl'] });
     assert.ok(H.file(G.rel_path).missing_since > 0, 'ENOENT: marked');
     assert.equal(H.file(C.rel_path).missing_since, null, 'still on disk: not marked, whatever the worker said');
@@ -910,7 +910,7 @@ const SCENARIOS = {
     const knownRow = (fr, o) => Object.assign({ rel_path: fr.rel_path, size: fr.size, mtime_ms: fr.mtime_ms, head_hash: fr.head_hash,
       indexed_bytes: fr.indexed_bytes, tail_hash: fr.tail_hash }, o);
     const known = () => w.of('walk').pop().known.slice().sort((a, b) => (a.rel_path < b.rel_path ? -1 : 1));
-    const done = (missing) => w.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: [O.rel_path], missing: missing || [] });
+    const done = (missing) => w.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: 1, missing: missing || [] });
 
     ctx.clock.advance(10000);
     assert.equal(w.of('walk').length, 1);
@@ -1263,14 +1263,14 @@ const SCENARIOS = {
     assert.deepEqual(info().slice(1), ['info: [token-usage] backfill started']);
     H.apply(H.chunk(O, [H.cand('m1', O)]));
     ctx.clock.advance(2500);
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     assert.deepEqual(info().slice(2), ['info: [token-usage] backfill done 1 files in 2.5 s']);
     // The routine catch-up walk (every 10 minutes, for as long as the app
     // runs) says the same at DEBUG: at info it was two lines every 10 minutes,
     // about 290 a day, around the few lines the post-relaunch check looks for.
     const debug = () => ctx.logs.filter((l) => l.startsWith('debug: '));
     const loud = () => ctx.logs.filter((l) => !l.startsWith('info: ') && !l.startsWith('debug: '));
-    const doneMsg = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode, seen: [], missing: [] });
+    const doneMsg = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode, seen: 0, missing: [] });
     ctx.clock.advance(600000 - 12500);      // the 10-minute tick
     ctx.clock.advance(300);
     doneMsg('catchup');
@@ -1491,7 +1491,7 @@ const SCENARIOS = {
     // What the terminated worker had already posted is dropped.
     first.emit('message', H.chunk(O, [H.cand('late', O)], { gen: oldGen }));
     first.emit('message', H.chunk(O, [H.cand('late', O)]));      // even with the current gen: wrong worker
-    first.emit('message', { type: 'done', gen: oldGen, mode: 'backfill', seen: [], missing: [] });
+    first.emit('message', { type: 'done', gen: oldGen, mode: 'backfill', seen: 0, missing: [] });
     assert.deepEqual(t.applyChunk(H.chunk(O, [H.cand('late', O)], { gen: oldGen })), { dropped: 'stale gen' });
     assert.equal(H.n('files'), 0, 'no files row with an offset from the old generation');
     assert.equal(H.meta('backfill_done'), '');
@@ -1509,7 +1509,7 @@ const SCENARIOS = {
     workers.last.emit('message', Object.assign(H.chunk(O, [H.cand('m1', O), H.cand('m2', O)])));
     assert.equal(H.n('responses'), 2);
     assert.equal(H.master().filter((r) => r.type === 'index' && r.name.startsWith('idx_')).length, 0);
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
     assert.ok(Date.parse(H.meta('backfill_done')) > 0);
     assert.equal(t.status().backfillDone, H.meta('backfill_done'));
     assert.equal(t.status().phase, 'idle');
@@ -1526,7 +1526,7 @@ const SCENARIOS = {
     assert.equal(next.mode, 'catchup');
     assert.deepEqual(next.known, [{ rel_path: O.rel_path, size: 5000, mtime_ms: O.mtime_ms, head_hash: O.head_hash,
       indexed_bytes: 5000, tail_hash: O.tail_hash }]);
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: 1, missing: [] });
     // And Rebuild is allowed again.
     assert.deepEqual(t.rescan(), { ok: true });
     assert.equal(workers.made.length, 3);
@@ -1539,7 +1539,7 @@ const SCENARIOS = {
     const { t } = H;
     const { ctx, workers } = H.start({ worker: true });
     const idx = () => H.master().filter((r) => r.type === 'index' && r.name.startsWith('idx_')).map((r) => r.name);
-    const done = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: mode || 'backfill', seen: [], missing: [] });
+    const done = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: mode || 'backfill', seen: 0, missing: [] });
     const O = H.mainRow(SID_O);
     H.apply(H.chunk(O, [H.cand('m1', O), H.cand('m2', O)]));
     ctx.clock.advance(10000);
@@ -1614,7 +1614,7 @@ const SCENARIOS = {
     assert.equal(t.status().parseVersion, 1);
     const O = H.mainRow(SID_O);
     H.apply(H.chunk(O, [H.cand('m1', O)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     assert.ok(H.meta('backfill_done'));
     t.close();
 
@@ -1673,7 +1673,7 @@ const SCENARIOS = {
     H.apply(H.chunk(O, [H.cand('m1', O), H.cand('m2', O)]));
     // G's transcript is not on disk any more: its rows are history only the store has.
     H.apply(H.chunk(G, [H.cand('g1', G)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [G.rel_path] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [G.rel_path] });
     assert.equal(t.status().filesMissing, 1);
     assert.deepEqual(kept(), []);
 
@@ -1690,7 +1690,7 @@ const SCENARIOS = {
     // 2. A changed parser version at the worker's hello. Only the latest is kept.
     H.hello(workers.last, 1);
     H.apply(H.chunk(O, [H.cand('n1', O)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
     t.close();
     assert.deepEqual(t.init(ctx), { ok: true, state: 'ok' });
     H.hello(workers.last, 2);
@@ -1704,7 +1704,7 @@ const SCENARIOS = {
     H.hello(workers.last, 2);
     H.apply(H.chunk(O, [H.cand('s1', O), H.cand('s2', O)]));
     // Its backfill is finished: only such a store takes the kept copy's place (scenario rebuildBeforeBackfillDone).
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
     t._handle().prepare("UPDATE meta SET value = '999' WHERE key = 'schema_version'").run();
     t.close();
     assert.deepEqual(t.init(ctx), { ok: true, state: 'ok' });
@@ -1718,7 +1718,7 @@ const SCENARIOS = {
     // (the file is deleted), and one warn line says the store was not kept.
     H.hello(workers.last, 2);
     H.apply(H.chunk(O, [H.cand('f1', O)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
     const realRename = fs.renameSync;
     fs.renameSync = (from, to) => {
       if (String(to).includes('before-rebuild')) throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
@@ -1758,7 +1758,7 @@ const SCENARIOS = {
       }
     };
     const notKept = () => ctx.logs.filter((l) => l === 'info: [token-usage] rebuild: the store being replaced had not finished its first backfill; it is deleted, not kept');
-    const backfillDone = () => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+    const backfillDone = () => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     const O = H.mainRow(SID_O);
     H.touch(O.rel_path);
 
@@ -1912,7 +1912,7 @@ const SCENARIOS = {
     const { ctx, workers } = H.start({ worker: true });
     const O = H.mainRow(SID_O);
     H.apply(H.chunk(O, [H.cand('m1', O)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     ctx.clock.advance(0);
     assert.ok(H.meta('backfill_done'));
     assert.equal((await t.summary({})).handle, 1);
@@ -1993,7 +1993,7 @@ const SCENARIOS = {
     if (!second) {
       const O = H.mainRow(SID_O);
       H.apply(H.chunk(O, [H.cand('m1', O), H.cand('m2', O)]));
-      workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+      workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
       ctx.clock.advance(0);       // the index chain: one statement per timer turn
     }
     const out = {

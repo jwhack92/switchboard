@@ -1,18 +1,19 @@
 const fs = require('fs');
 const path = require('path');
+const { scanLines } = require('./jsonl-scan');
 
 function extractCwdFromJsonl(filePath) {
+  let cwd = null;
+  const look = (line) => {
+    if (!line.includes('"cwd"')) return true;
+    try { cwd = JSON.parse(line).cwd || null; } catch {}
+    return !cwd;
+  };
   try {
-    const lines = fs.readFileSync(filePath, 'utf8').split('\n');
-    for (const line of lines) {
-      if (!line) continue;
-      try {
-        const parsed = JSON.parse(line);
-        if (parsed.cwd) return parsed.cwd;
-      } catch {}
-    }
+    const { tail, stopped } = scanLines(filePath, 0, look);
+    if (!stopped && tail) look(tail);
   } catch {}
-  return null;
+  return cwd;
 }
 
 function resolveWorktreePath(cwd) {
@@ -26,6 +27,7 @@ function resolveWorktreePath(cwd) {
   return cwd;
 }
 
+/** The project a folder belongs to, read out of any transcript it contains. */
 function deriveProjectPath(folderPath) {
   try {
     const entries = fs.readdirSync(folderPath, { withFileTypes: true });
@@ -61,4 +63,4 @@ function deriveProjectPath(folderPath) {
   return null;
 }
 
-module.exports = { deriveProjectPath };
+module.exports = { deriveProjectPath, resolveWorktreePath };
