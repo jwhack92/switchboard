@@ -320,13 +320,24 @@ registry.init({ log });
 // Each session's signals for every window (session-signals.js). CTX_ID_RE is
 // declared further down, so it is named only inside the arrow.
 const { createSessionSignals, readTurnMarkerFile } = require('./session-signals');
+const { createWorkflowScanner } = require('./workflow-scanner');
+let workflowScanner = null;
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
   faults: () => mainFaults.list(),
   readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
+  workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
   onChange: (id, entry) => registry.broadcast('session-signals', id, entry),
 });
+// Its tick is also where main reads the hook's turn markers.
+workflowScanner = createWorkflowScanner({
+  projectsDir: PROJECTS_DIR,
+  activeSessions,
+  onChange: (key) => sessionSignals.changed(key),
+  onTick: () => sessionSignals.refreshTurns(),
+});
+workflowScanner.start();
 
 // Window geometry is persisted as a LIST, written by one debounced snapshotter
 // for all windows at once. Per-window writes to the shared `global` settings row
