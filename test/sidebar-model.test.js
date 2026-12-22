@@ -193,7 +193,7 @@ function bootRow(states, counted = Object.values(states)) {
   const ctx = load(read('public/sidebar-row.js'), {
     file: 'public/sidebar-row.js',
     globals: {
-      SidebarModel: M, SessionState: S,
+      SidebarModel: M, SessionState: S, isMac: false,
       stateForId: (id) => states[id],
       countedStates: () => counted.map((st, i) => ({ id: String(i), st })),
       document: {
@@ -274,6 +274,7 @@ test('the count line counts what main knows, one part per state, and says so whe
     [['attention', '2 need you'], [null, ' · '], ['running', '1 working']]);
   assert.equal(line.title, '2 need you · 1 working');
   assert.deepEqual(line.children.map((kid) => kid.tag), ['button', undefined, 'span'], 'an alarm can be clicked');
+  assert.equal(line.children[0].title, 'Show the next one in the list. Ctrl+Shift+J opens it');
   assert.equal(bootRow({}).ctx.buildCountLine().children[0].textContent, 'Nothing running');
 });
 
