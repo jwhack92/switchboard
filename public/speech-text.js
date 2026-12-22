@@ -49,6 +49,8 @@
     return parts.join('\n\n');
   }
 
+  const UNSPACED = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff0f\uff1a-\uff1f]/g;
+
   /**
    * Strip what should not be read aloud.
    *
@@ -83,15 +85,17 @@
     return out;
   }
 
-  /** Split into sentences, keeping terminators. The point in "1.2" or after the number of an item ends none. */
+  /** Split into sentences, keeping terminators. The point in "1.2" or after the number of an item ends none; 。 needs no space after it. */
   function sentences(text) {
     if (!text) return [];
-    return text.split(/(?<=[.!?]["')\]]*)(?<!(?:^|\s)\d{1,2}\.)\s+/).map(s => s.trim()).filter(Boolean);
+    return text.split(/(?<=[.!?]["')\]]*)(?<!(?:^|\s)\d{1,2}\.)\s+|(?<=[。！？])\s*/).map(s => s.trim()).filter(Boolean);
   }
 
   function wordCount(text) {
     if (!text) return 0;
-    return text.split(/\s+/).filter(Boolean).length;
+    // Chinese and Japanese have no spaces: there, two signs take about as long as a word.
+    const signs = (text.match(UNSPACED) || []).length;
+    return text.replace(UNSPACED, ' ').split(/\s+/).filter(Boolean).length + Math.ceil(signs / 2);
   }
 
   /**

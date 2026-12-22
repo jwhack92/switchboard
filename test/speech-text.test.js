@@ -121,3 +121,11 @@ test('a point inside a number or a name does not cut a sentence, and nothing bef
   assert.equal(extractiveSummary('Version 1.2 is out. It needs Node.js 22.12 or later. Nothing else changed for you.', 12),
     'Version 1.2 is out. It needs Node.js 22.12 or later.');
 });
+
+test('text without spaces between its words is measured too, and cut at its own full stops', () => {
+  const sentence = '修正が完了しました。';
+  const fit = fitOrSummarize(sentence.repeat(60), 75);
+  assert.equal(fit.needsSummary, true, 'about two minutes of speech do not fit into 30 seconds');
+  assert.equal(extractiveSummary(sentence.repeat(60), 10), sentence + ' ' + sentence);
+  assert.equal(fitOrSummarize(sentence, 75).speak, sentence);
+});
