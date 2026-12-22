@@ -74,6 +74,7 @@ async function endWindowsTree(git, pid) {
 }
 
 /**
+ * vars: added to the environment of this process.
  * done(err, stdout, stderr) is called once, with what execFile would give:
  * err.code is the exit code, ENOENT for a program that is not there, or
  * ERR_CHILD_PROCESS_STDIO_MAXBUFFER, with the output up to there. err.killed
@@ -81,9 +82,9 @@ async function endWindowsTree(git, pid) {
  * ended by itself by then has not timed out: a program it left running, as a
  * hook of a checkout can, holds its output open. That program is let be.
  */
-function runGit(file, args, { cwd, env, timeout, maxBuffer, input }, done) {
+function runGit(file, args, { cwd, vars, timeout, maxBuffer, input }, done) {
   const windows = process.platform === 'win32';
-  const child = childProcess.spawn(file, args, { cwd, env, windowsHide: true, detached: !windows });
+  const child = childProcess.spawn(file, args, { cwd, env: { ...process.env, ...vars }, windowsHide: true, detached: !windows });
   const out = [];
   const errors = [];
   let size = 0;
