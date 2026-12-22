@@ -9,6 +9,7 @@
 //       --messages <n>   answers in token-usage.db (default 200000)
 //       --sessions <n>   sessions in switchboard.db (default 1500)
 //       --days <n>       over how many days they are spread (default 90)
+//       --older          as versions left it that did not make the two smaller
 //   --json               one JSON object instead of the tables
 //
 // better-sqlite3 is built for Electron, hence Electron as Node. --make wants a folder that has no
@@ -24,10 +25,10 @@ const DATABASES = ['switchboard.db', 'token-usage.db'];
 const KEPT_DAYS = 30;
 
 function parseArgs(argv) {
-  const out = { dataDir: null, make: false, messages: 200000, sessions: 1500, days: 90, json: false };
+  const out = { dataDir: null, make: false, messages: 200000, sessions: 1500, days: 90, json: false, older: false };
   const names = { '--data-dir': 'dataDir', '--messages': 'messages', '--sessions': 'sessions', '--days': 'days' };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--make' || argv[i] === '--json') { out[argv[i].slice(2)] = true; continue; }
+    if (['--make', '--json', '--older'].includes(argv[i])) { out[argv[i].slice(2)] = true; continue; }
     const key = names[argv[i]];
     const value = argv[++i];
     if (!key || value === undefined) throw new Error(`unknown option or no value: ${argv[i - 1]}`);
@@ -168,6 +169,13 @@ function makeTokens(options, nowMs) {
     }
   });
   meta('backfill_done');
+  if (options.older) {
+    // As versions before token-usage-tidy.js left it: the owner of each answer a second time, and two more indexes.
+    const db = store._handle();
+    db.exec('INSERT OR IGNORE INTO sightings SELECT message_id, file_id FROM responses');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_resp_day_slug ON responses (local_day, slug); CREATE INDEX IF NOT EXISTS idx_resp_model ON responses (model)');
+    db.exec("DELETE FROM meta WHERE key = 'last_tidy'");
+  }
   // A transcript that Claude Code deleted meanwhile keeps its rows and is marked.
   const gone = store._handle().prepare('UPDATE files SET missing_since = mtime_ms + ? WHERE mtime_ms < ?').run(KEPT_DAYS * DAY_MS, nowMs - KEPT_DAYS * DAY_MS).changes;
   const wal = sizeOf(path.join(options.dataDir, 'token-usage.db-wal'));
@@ -201,7 +209,7 @@ function makeSessions(options, nowMs) {
       firstTimestamp: at, lastTimestamp: at, cwd: 'C:\\' + file.slug.slice(3), scripted: 0, pulls: null, forkedFrom: null, cloud: null,
     };
     db.upsertCachedSessions([row]);
-    db.upsertSearchEntries([{ id: file.sessionId, type: 'session', folder: file.slug, title: `${row.aiTitle} ${summary}`, body: texts[n] }]);
+    db.upsertSearchEntries([{ id: file.sessionId, type: 'session', folder: file.slug, title: `${row.aiTitle} ${summary}`, body: options.older ? texts[n] : '' }]);
   };
   // Twenty go on at the same time.
   for (let first = 0; first < files.length; first += 20) {
