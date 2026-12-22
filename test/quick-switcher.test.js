@@ -745,12 +745,12 @@ test('an action chosen after the session got a new id is done to the session as 
 
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'messages', 'files', 'copy-id', 'git', 'move', 'prompts', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'help', 'keys', 'window']);
-  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['edit-prompts', 'grid', 'settings', 'processes', 'help', 'keys', 'window'], 'no session on screen');
-  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'git', 'move', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'messages', 'files', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'edit-prompts', 'grid', 'settings', 'processes', 'help', 'keys', 'window'], 'no session on screen');
+  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'git', 'move', 'waiting', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'help', 'keys', 'window']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
-  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'files', 'copy-id', 'git', 'edit-prompts', 'settings', 'stats', 'processes', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'files', 'copy-id', 'git', 'waiting', 'edit-prompts', 'settings', 'stats', 'processes', 'help', 'keys', 'window']);
   const button = (label, disabled) => ({ textContent: label, style: { display: '' }, getAttribute: () => String(disabled), click() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');
