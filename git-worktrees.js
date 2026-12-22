@@ -616,8 +616,11 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
    * so that the same name can be made again. waitMs: for a git that outlives the app.
    */
   async function finishAdd(made, { waitMs = 0 } = {}) {
+    let isElsewhere = false; // somebody has checked the branch out in another folder since
     const find = async () => {
-      const entry = (await entriesOf(made.main)).find((one) => one.branch === made.name && !one.foreign && fileKey(one.path) === made.key);
+      const entries = (await entriesOf(made.main)).filter((one) => one.branch === made.name);
+      const entry = entries.find((one) => !one.foreign && fileKey(one.path) === made.key);
+      isElsewhere = entries.length > (entry ? 1 : 0);
       if (!entry || entry.locked === null) return { entry, isWhole: !!entry && !entry.gone };
       const gitDir = await text(['rev-parse', '--absolute-git-dir'], made.place).catch(() => '');
       return { entry, isWhole: !!gitDir && !(await isMissing(path.join(gitDir.replace(/\r?\n$/, ''), 'index'))) };
@@ -631,6 +634,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       if (entry.locked === 'initializing') await inTurn(() => git.run(['worktree', 'unlock', entry.given], made.main));
       return;
     }
+    if (isElsewhere) return;
     const kept = await inTurn(() => undoAdd(made));
     log.info(`[worktrees] ${path.basename(made.place)} was not made to its end: ${kept || 'taken back'}`);
   }

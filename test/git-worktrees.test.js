@@ -89,6 +89,9 @@ test('one that was being made when the app ended is taken back with its branch, 
   gitIn(repo, 'update-ref', 'refs/heads/later', gitIn(repo, 'commit-tree', '-p', 'HEAD', '-m', 'theirs', 'HEAD^{tree}').trim());
   await trees.finishAdd(made('later')).catch(() => {});
   assert.ok(hashOf(repo, 'refs/heads/later'));
+  gitIn(repo, 'worktree', 'add', '-q', '-b', 'moved', at('another place'));
+  await trees.finishAdd(made('moved'));
+  assert.equal(hashOf(repo, 'refs/heads/moved'), start);
 });
 
 test('the main folder stays', async (t) => {
