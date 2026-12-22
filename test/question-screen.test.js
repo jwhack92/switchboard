@@ -220,6 +220,23 @@ test('2.1.355: somebody types into the first choice: only Open, wherever the cur
   }
 });
 
+test('2.1.355: the line over the input box is left in the last row, under the question', () => {
+  // The terminal ends there.
+  const read = (rows) => ({ ...REAL.create, rows, cursorY: rows.length - 1 });
+  const { rows } = REAL.create;
+  assert.match(rows.at(-1), /^─+ add-tide-txt-file ─$/);
+  assert.deepEqual(labels(read(rows)).map((label) => label.slice(0, 7)), ['1 Yes', '2 Yes, ', '3 No']);
+  assert.ok(labels(read([...rows.slice(0, -1), '─'.repeat(REAL.create.cols)])), 'without a name');
+  unsure(read([...rows, '']), 'there is room for the box under it');
+  unsure(read([...rows, '❯ ']));
+  unsure(read([...rows.slice(0, -1), '── short ─']));
+});
+
+test('2.1.355: a plan and a workflow have to be read first: only Open, and nothing unknown about them', () => {
+  assert.match(unsure(real('plan')).text, /Would you like to proceed\?/);
+  assert.match(unsure(real('workflow')).text, /Run a dynamic workflow\?/);
+});
+
 test('2.1.355: boxes to tick, and whether a folder is trusted: only Open', () => {
   assert.match(unsure(real('ticks')).text, /Which sizes\?/);
   assert.match(unsure(real('trust')).text, /Trust this folder\?/);
@@ -243,7 +260,8 @@ test('dashed lines do not count as lines of the question', () => {
 });
 
 test('unknownPart: null for every form that is known, also for those that are left to the user', () => {
-  for (const name of Object.keys(REAL)) assert.equal(unknownPart(real(name)), null, name);
+  for (const name of Object.keys(REAL).filter((name) => name !== 'create')) assert.equal(unknownPart(real(name)), null, name);
+  assert.equal(unknownPart(REAL.create), null);
   assert.equal(unknownPart(screen(bash())), null);
   assert.equal(unknownPart(screen(bash({ choices: ['   1. Yes', ' ❯ 2. No'] }))), null, 'the pointer was moved');
   assert.equal(unknownPart(ASK(['  1. Red', '❯ 2. Blue', EDGE, '  3. Chat about this'])), null, 'and a line stands under it');

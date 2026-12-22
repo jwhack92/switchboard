@@ -419,29 +419,32 @@ test('the number of agents redraws the list; what else runs tells only the card'
   assert.deepEqual(told, ['a', 'a', 'a']);
 });
 
-test('a question that waits in an unknown form is told to main at the second check, and not while it is drawn or known', async () => {
+test('a question that waits in an unknown form is told to main once, when it has looked so for 5 s', async () => {
   const h = bootScreens({ a: 'unknown' });
   const told = [];
   let part = 'hints';
+  let now = NOW;
+  h.ctx.Date.now = () => now;
   h.api.reportUnknownQuestion = (...args) => { told.push(args); };
   h.ctx.window.QuestionScreen = { unknownPart: () => part };
-  const check = (needsYouSinceMs) => {
-    h.api.snapshot = { a: sig({ live: true, needsYou: needsYouSinceMs !== null, needsYouSinceMs }) };
+  const check = (ms, needsYou = true) => {
+    now += ms;
+    h.api.snapshot = { a: sig({ live: true, needsYou }) }; // as main sends it: without the time
     return h.ctx.refreshSessionSignals();
   };
-  await check(NOW);
-  await check(NOW);
-  assert.deepEqual(told, [], 'it has just come');
-  const long = NOW - 60_000;
-  await check(long);
-  assert.deepEqual(told, []);
-  await check(long);
+  await check(0);
+  await check(3000);
+  assert.deepEqual(told, [], 'it may be half drawn');
+  await check(3000);
+  await check(3000);
   assert.deepEqual(told, [['a', 'hints']]);
+  part = 'top'; // another question
+  await check(3000);
   part = null;
-  await check(long);
+  await check(60_000);
   part = 'top';
-  await check(long);
-  await check(null);
-  await check(long);
-  assert.equal(told.length, 1, 'never twice in a row');
+  await check(3000);
+  await check(60_000, false);
+  await check(3000);
+  assert.equal(told.length, 1, 'never the same for 5 s');
 });

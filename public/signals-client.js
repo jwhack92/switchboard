@@ -10,7 +10,7 @@ let signalsDrawnKey = '';
 let alarmsDrawnKey = '';
 let needsYouKey = '';
 const reportedScreens = new Map();    // sessionId -> the screen state last sent to main
-const unknownQuestions = new Map();   // sessionId -> the unknown part of its question, as the last check found it
+const unknownQuestions = new Map();   // sessionId -> { part, sinceMs, told }: the unknown part of its question, since when, and whether main knows
 const QUESTION_DRAWN_MS = 5000;
 
 async function refreshSessionSignals() {
@@ -151,14 +151,19 @@ function checkOwnedScreens() {
 
 /**
  * A question that waits and is drawn in a form this app does not know: main
- * writes that to the log, once (session-answer.js). Two checks have to find it,
- * for the first can see a box that is half drawn. Only the name of the part goes.
+ * writes that to the log, once (session-answer.js). It has to look the same for
+ * a while, for a check can see a box that is half drawn. Only the name of the part goes.
  */
 function tellUnknownQuestion(id, signals, state, read) {
-  const waits = signals.needsYou && Date.now() - signals.needsYouSinceMs >= QUESTION_DRAWN_MS;
-  const part = waits && (state === 'question' || state === 'unknown') ? window.QuestionScreen?.unknownPart(read) : null;
-  if (part && unknownQuestions.get(id) === part) window.api.reportUnknownQuestion?.(id, part);
-  if (part) unknownQuestions.set(id, part); else unknownQuestions.delete(id);
+  const waits = signals.needsYou && (state === 'question' || state === 'unknown');
+  const part = waits ? window.QuestionScreen?.unknownPart(read) : null;
+  const known = unknownQuestions.get(id);
+  if (!part) unknownQuestions.delete(id);
+  else if (known?.part !== part) unknownQuestions.set(id, { part, sinceMs: Date.now(), told: false });
+  else if (!known.told && Date.now() - known.sinceMs >= QUESTION_DRAWN_MS) {
+    known.told = true;
+    window.api.reportUnknownQuestion?.(id, part);
+  }
 }
 
 let projectOrder = [];    // the folder of every project, in the order the user gave them
