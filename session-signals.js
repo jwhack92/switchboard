@@ -1,7 +1,8 @@
 'use strict';
 // What main knows about each session that every window has to show: needs you,
 // busy and busy-since, the kept exit, stop state, fault link, spawn time,
-// workflow counts, agents and shells (session-work.js), the hook's turn marker
+// workflow counts, agents and shells (session-work.js), its list of tasks
+// (session-tasks.js), the hook's turn marker
 // and the link to Remote Control.
 //
 // A live session's signals sit on its record (session.sig), so a re-key, which
@@ -87,6 +88,7 @@ function createSessionSignals({
   activeSessions, stopStateOf, faults,
   workflowsOf = () => null,
   workOf = () => null,
+  tasksOf = () => null,
   onChange = () => {},
   readTurnMarker = () => ({ ok: true, marker: null }),
   statusFile = { knows: () => false, look() {} },
@@ -137,6 +139,7 @@ function createSessionSignals({
     }
     const sig = session.sig || {};
     const stop = stopStateOf(session);
+    const tasks = readable(session) ? tasksOf(key, session) : null;
     const turn = sig.turn && sig.turn.id === currentId(session, key) ? sig.turn : null;
     return {
       ...resting,
@@ -152,6 +155,7 @@ function createSessionSignals({
       workflows: !session.isPlainTerminal && !session.exited ? workflowsOf(key, session) : null,
       work: !session.isPlainTerminal && !session.exited ? workOf(key, session) : null,
       turn: turn ? { promptAtMs: turn.promptAtMs, stopAtMs: turn.stopAtMs, readAtMs: turn.readAtMs } : null,
+      ...(tasks && { tasks }),
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
       ...(sig.limit && !session.exited && { limit: { untilMs: sig.limit.untilMs } }),
     };

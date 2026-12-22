@@ -4,7 +4,7 @@
 //
 // Depends on, when called: closeContextMenu (projects-view.js),
 // closeTaskPopover (task-runner.js), closeMoveMenu (session-drag.js),
-// RecentFiles (recent-files.js)
+// RecentFiles (recent-files.js), TaskList (task-list.js)
 
 function closeOpenMenus() {
   document.querySelectorAll('.new-session-popover').forEach((el) => el.remove());
@@ -12,4 +12,5 @@ function closeOpenMenus() {
   closeTaskPopover();
   closeMoveMenu();
   window.RecentFiles?.close();
+  window.TaskList?.close();
 }

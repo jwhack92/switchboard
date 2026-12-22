@@ -391,6 +391,7 @@ const { createWorkflowScanner } = require('./workflow-scanner');
 let workflowScanner = null;
 let sessionFiles = null;
 let sessionWork = null;
+let sessionTasks = null;
 let scheduleRuns = null; // made further down
 let whileAway = null;    // too
 let planUse = null;      // too
@@ -402,6 +403,7 @@ const sessionSignals = createSessionSignals({
   readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
   workOf: (key, session) => (sessionWork ? sessionWork.workOf(key, session) : null),
+  tasksOf: (key, session) => (sessionTasks ? sessionTasks.tasksOf(key, session) : null),
   statusFile: cliStatus,
   aside: { // made below
     of: (id) => sessionAside?.of(id) ?? null,
@@ -534,6 +536,10 @@ const messageAll = require('./message-all').createMessageAll({
     scheduleRuns.typed(session, '\r');
   },
   log,
+});
+// The list of tasks each of them keeps for itself, told of a transcript by the same watch.
+sessionTasks = require('./session-tasks').createSessionTasks({
+  projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.changed(key),
 });
 
 // --- The files of a session, and those two sessions changed (session-files.js) ---
@@ -3594,6 +3600,7 @@ function startProjectsWatcher() {
       sessionFiles.noteTranscript(filename);
       sessionWork.noteTranscript(filename);
       sessionKeep.noteTranscript(filename);
+      sessionTasks.noteTranscript(filename);
     },
     refresh: mainStall.named('watcher flush', (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);
@@ -3607,6 +3614,7 @@ function startProjectsWatcher() {
       tokenUsage.catchUp();
       sessionFiles.recheck();
       sessionWork.recheck();
+      sessionTasks.recheck();
       for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
         if (folder) detectSessionTransitions(folder);
       }

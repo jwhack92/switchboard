@@ -47,7 +47,7 @@
    * [label, value] for each line that has something to say. The value is a text,
    * or for links: [label, [{ text, title, run }]] a list of { text, title, run }.
    */
-  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], links = [], place = null, turn = null, keepLines = [], nowMs = Date.now() }) {
+  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], links = [], tasks = '', place = null, turn = null, keepLines = [], nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
       st.longMinutes === null ? '' : `${st.longMinutes}m`,
@@ -62,6 +62,7 @@
       ['Labels', (session.labels || []).join(', ')],
       ['Branch', branchText(place)],
       ['State', state.filter(Boolean).join(' · ')],
+      ['Tasks', tasks],
       ['Agents', workLines(st, 'agent', nowMs).join('\n')],
       ['Shells', workLines(st, 'shell', nowMs).join('\n')],
       ['Not listed', st.work?.more ? `${st.work.more} more running` : ''],
@@ -150,6 +151,7 @@
       name: cleanDisplayName(session.name || session.aiTitle || session.summary),
       tokens: handoffContextFill(session.sessionId)?.tokens,
       scheduleName: scheduleById(session.scheduleId)?.name,
+      tasks: window.TaskList?.cardText(session.sessionId),
       ...asked,
       keepLines: window.SessionKeep?.keepLines(asked.keep),
       // A narrow row has no room for all of them.

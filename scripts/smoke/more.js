@@ -28,6 +28,7 @@ const { checkPlanUse } = require('./plan-use');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
 const { checkMessageAll } = require('./message-all');
+const { checkTasks, tasksStill } = require('./tasks');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
@@ -982,6 +983,11 @@ async function runChecks(run, out, results) {
     page, open, picture, goes: SESSIONS.spaced, typing: SESSIONS.dashed,
   }));
 
+  await check('the tasks a session keeps for itself are counted in the header, the card and the grid, and their panel follows', async () => {
+    await open(SESSIONS.special);
+    await checkTasks({ run, page, second, out, session: SESSIONS.special });
+  });
+
   await check('a page that crashes comes back with its sessions', async () => {
     const mine = [SESSIONS.special, SESSIONS.spaced, SESSIONS.dashed];
     await page.click(`${row(SESSIONS.special)} .session-summary`, 'an open session');
@@ -1336,6 +1342,11 @@ async function runChecks(run, out, results) {
     await picture();
     if (await page.eval('visibleSessionCount') !== 7) throw new Error('it is saved but not used');
     await page.click('#sv-cancel-btn', 'Cancel');
+  });
+
+  await check('the tasks of a session are there again after a new start', async () => {
+    await open(SESSIONS.special);
+    await tasksStill(page);
   });
 
   if (!early) { await scheduleRuns(); await scheduleClock(); await schedulePage(); await runNowTwice(); }
