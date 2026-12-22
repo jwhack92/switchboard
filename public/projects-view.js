@@ -665,7 +665,7 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
     btn.onclick = (e) => { e.stopPropagation(); if (dismissible) dismissSession(id); else toggleArchiveSession(session); };
     row.appendChild(btn);
   }
-  row.onclick = () => { if (hoverPreview) hideSessionHoverPreview(id); openSession(session); };
+  row.onclick = () => { if (hoverPreview) hideSessionHoverPreview(id); openFromRow(session); };
   row.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();

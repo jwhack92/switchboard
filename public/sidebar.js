@@ -764,7 +764,7 @@ function rebindSidebarEvents(projects) {
     if (!session || boundRows.get(item) === session) return;
     boundRows.set(item, session);
 
-    item.onclick = () => openSession(session);
+    item.onclick = () => openFromRow(session); // read-first.js
 
     // The drag handle has a right-click of its own ("move to another window",
     // session-drag.js), which runs first: without the checks the second menu

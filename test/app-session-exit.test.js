@@ -26,7 +26,8 @@ const FIRST_LINE = 'window.api.onProcessExited((sessionId, exitCode, signal, use
 
 /** The yellow line a dead session's terminal ends with. */
 const MOUSE_OFF = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l'; // the text can be selected then
-const exitLine = (reason) => `${MOUSE_OFF}\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
+const GO_ON = '\x1b[33mClick it in the list to start it again and go on.\x1b[0m\r\n';
+const exitLine = (reason) => `${MOUSE_OFF}\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n${reason === 'code 127' ? '' : GO_ON}`;
 
 // How a process can end. `reason` is what the exit line says.
 const DIED = [
