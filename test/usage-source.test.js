@@ -122,6 +122,26 @@ test('a payload with no five_hour bucket yields unknown', async () => {
   assert.equal(v.reason, 'no_five_hour');
 });
 
+test('an account without a 5-hour window at the moment has its weekly numbers', async () => {
+  const body = payload();
+  body.five_hour = null;
+  body.seven_day = { utilization: 82, resets_at: '2026-09-04T19:00:00+00:00', locked_reason: null };
+  body.limits = [{ kind: 'weekly_all', group: 'weekly', percent: 82, severity: 'warning', resets_at: '2026-09-04T19:00:00+00:00', scope: null }];
+  harness({ responses: makeResponse({ body }) });
+  const v = await usage.read();
+  assert.equal(v.kind, 'ok');
+  assert.equal(v.percents.weekly_all, 82);
+  assert.equal(v.fiveHourPercent, null, 'must not invent a percentage');
+  assert.equal(v.resetsAtMs, Date.parse('2026-09-04T19:00:00Z'));
+
+  body.seven_day.utilization = body.limits[0].percent = 100;
+  harness({ responses: makeResponse({ body }) });
+  assert.equal((await usage.read()).kind, 'blocked', 'the weekly limit blocks as before');
+
+  harness({ responses: makeResponse({ body: { five_hour: null, seven_day: null, limits: [] } }) });
+  assert.equal((await usage.read()).reason, 'no_five_hour', 'no window at all');
+});
+
 test('five_hour with an unparseable resets_at yields unknown, not NaN', async () => {
   // This is the window-key bug: Date.parse(null) is NaN, NaN !== NaN, so a NaN
   // reset instant makes every tick look like a fresh window and turns
