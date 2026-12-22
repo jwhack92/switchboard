@@ -262,6 +262,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Start the session and stay here | New session field |
 | `Shift+Enter` | same | New line | New session field |
 | `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |
+| `Enter` | same | Save the set, or its new name | Start sets |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send it too. In the list for a new session: show the options first | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send the message to the ticked sessions | Message all sessions |

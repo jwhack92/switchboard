@@ -5,7 +5,7 @@
 // startScratchSession, startScratchTerminal (scratch-session.js), openMessageAll (message-all-view.js),
 // showNewSessionPopover, showAddProjectDialog (dialogs.js), toggleGridView
 // and WINDOW_SHORTCUTS (grid-view.js), openQuickSwitcher (quick-switcher.js), goInViewHistory (view-history.js),
-// StartBox (start-box.js), SchedulesPage (schedules-page.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), AppKeys (app-keys.js),
+// StartBox (start-box.js), StartSets (start-sets.js), SchedulesPage (schedules-page.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), AppKeys (app-keys.js),
 // isListedAbove, listedFolderName (sidebar.js),
 // and app.js: the show* flags, sortedOrder, cachedAllProjects, refreshSidebar, loadProjects, scriptedRuns
 (function () {
@@ -97,11 +97,13 @@
     return next;
   }
 
-  function plusItems(act, { keys = {} } = {}) {
+  /** sets: the menu behind "Start sets" (start-sets.js). */
+  function plusItems(act, { keys = {}, sets = null } = {}) {
     return [
       { label: 'New session with a first message…', hint: keys.start, onClick: () => act.startField() },
       { label: 'New session in a folder…', onClick: () => act.pickFolder() },
       { label: 'New terminal', onClick: () => act.terminal() },
+      ...(sets ? [{ sep: true }, { label: 'Start sets', title: 'Sessions that start together', submenu: sets }] : []),
       { sep: true },
       { label: 'Add folder…', onClick: () => act.addFolder() },
       { sep: true },
@@ -221,7 +223,7 @@
       terminal: startScratchTerminal,
       addFolder: showAddProjectDialog,
       messageAll: openMessageAll,
-    }, { keys: { start: AppKeys.label('start'), messageAll: AppKeys.label('message-all') } }), { anchor: newBtn });
+    }, { keys: { start: AppKeys.label('start'), messageAll: AppKeys.label('message-all') }, sets: window.StartSets.menuItems() }), { anchor: newBtn });
   });
 
   /** Answers whether the key was this one. From the page and from every terminal. */

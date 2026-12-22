@@ -36,7 +36,7 @@ const HELP_NEWS = [
     { id: 'paste-picture', group: 'sessions', text: 'Paste a screenshot or copied files into a session.', where: 'In the terminal', key: 'terminal-paste' },
     { id: 'commands', group: 'sessions', text: 'Click a command that Claude suggests to put it at the prompt, where Enter runs it.', where: 'The link in the terminal, or Put at the prompt in the message history' },
     { id: 'prompts', group: 'sessions', text: 'Keep texts you use often, and put one, or a command, a skill or an agent, at the prompt of a session.', where: 'Saved prompts in the status bar', key: 'prompts', show: 'action:edit-prompts' },
-    { id: 'restore', group: 'sessions', text: 'Reopen the sessions of the last run in the windows they were in.', where: 'A bar at the top after the start. Settings: Reopen last sessions at startup', show: 'setting:sv-restore-startup' },
+    { id: 'restore', group: 'sessions', text: 'Reopen the sessions of the last run, or save the ones you need every day as a set and start it with one click.', where: 'A bar at the top after the start. Start sets, beside the +', show: 'action:start-sets' },
     { id: 'remote', group: 'sessions', text: 'See which sessions have Remote Control on, and open the page of one.', where: 'The mark in its row, and More in its menu' },
     { id: 'messages', group: 'sessions', text: 'Read a conversation without starting it, copy from it, list what you wrote, and save it as a Markdown file.', where: 'Message history on a session', key: 'my-messages', show: 'action:messages' },
     { id: 'terminal-menu', group: 'sessions', text: 'Copy, paste, search or open what is under the pointer from a menu in the terminal.', where: 'Right click in a terminal', key: 'terminal-menu' },

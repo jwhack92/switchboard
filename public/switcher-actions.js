@@ -13,7 +13,7 @@
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
 //   saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside
 //   message-all-view.js: messageRecipients
-//   task-list.js: TaskList
+//   task-list.js: TaskList; start-sets.js: StartSets
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
 //   copy-text.js: copyText; help-view.js: Help
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
@@ -179,6 +179,9 @@ function switcherActions(here) {
   add(!window.PlanUse.isOpen(), 'plan-use', 'Plan usage: how long it lasts, and who uses it', window.PlanUse.open, { also: 'limit quota tokens five hours week continue' });
   add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS['message-all'], { also: 'broadcast send every', shortcut: AppKeys.label('message-all') });
   add(true, 'start', 'New session with a first message', WINDOW_SHORTCUTS.start, { also: 'start claude field', shortcut: AppKeys.label('start') });
+  for (const { id, name, run, where } of window.StartSets?.setsToStart() || []) add(true, id, name, run, { also: 'sets sessions open', where });
+  add(true, 'start-sets', 'Start sets: start, edit or delete one', () => window.StartSets.open(), { also: 'morning group several' });
+  add(true, 'save-set', 'Save as a start set…', () => window.StartSets.save(), { also: 'morning remember open group' });
   add(true, 'add-project', 'Add folder…', onPage(() => showAddProjectDialog()), { also: 'new project open' });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
   if (view === 'grid' && !covered) add(true, 'grid', 'Leave the session grid', toggleGridView, { also: 'overview hide', shortcut: AppKeys.label('grid') });

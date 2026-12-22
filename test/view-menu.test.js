@@ -89,8 +89,10 @@ test('toggle combines as today', () => {
 
 test('plus menu: a session with a first message, in a folder, a terminal; then a folder for the list, and a message to all', () => {
   const calls = [];
-  const items = V.plusItems(act(calls), { keys: { start: 'Ctrl+Shift+B', messageAll: 'Ctrl+Shift+Y' } });
-  assert.deepEqual(labels(items), ['New session with a first message…', 'New session in a folder…', 'New terminal', '-', 'Add folder…', '-', 'Message all sessions…']);
+  const sets = [{ label: 'Save as a set…' }];
+  const items = V.plusItems(act(calls), { keys: { start: 'Ctrl+Shift+B', messageAll: 'Ctrl+Shift+Y' }, sets });
+  assert.equal(items.find((item) => item.label === 'Start sets').submenu, sets);
+  assert.deepEqual(labels(items), ['New session with a first message…', 'New session in a folder…', 'New terminal', '-', 'Start sets', '-', 'Add folder…', '-', 'Message all sessions…']);
   assert.deepEqual([items[0].hint, items.at(-1).hint], ['Ctrl+Shift+B', 'Ctrl+Shift+Y']);
   for (const item of items) item.onClick?.();
   assert.deepEqual(calls, ['startField', 'pickFolder', 'terminal', 'addFolder', 'messageAll']);

@@ -377,6 +377,21 @@
     return problem;
   }
 
+  /** Whether somebody has to look first: it asks for a value, or takes the clipboard, whatever is in it then. */
+  function needsUser(text) {
+    const { names, questions } = T.placeholdersIn(text);
+    return questions.length > 0 || names.includes('clipboard');
+  }
+
+  /** A saved prompt as the first message of a session that starts by itself (start-sets.js): { text }, or { why } it cannot be. */
+  async function firstMessageOf(id, project) {
+    const prompt = (await call('list')).find((one) => one.id === id);
+    if (!prompt) return { why: 'Its saved prompt was deleted.' };
+    if (needsUser(prompt.text)) return { why: `“${prompt.name}” has to be filled in by hand.` };
+    const { text, left } = await fill(prompt, { folder: project.projectPath, name: placeOf(project).name });
+    return left.length ? { why: `${left.join(', ')} in “${prompt.name}” has no value here.` } : { text };
+  }
+
   /** From the menus of the + buttons. project: what launchNewSession takes. */
   function startSession(project) {
     openList({
@@ -648,5 +663,5 @@
   const nameButton = () => { openButton.title = `Put a saved prompt, a command, a skill or an agent into the session on screen, or edit the prompts${AppKeys.inBrackets('prompts')}`; };
   if (openButton) { openButton.addEventListener('click', openForSession); AppKeys.onChange(nameButton); nameButton(); }
 
-  window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, insertIntoField };
+  window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, firstMessageOf, needsUser, insertIntoField };
 })();

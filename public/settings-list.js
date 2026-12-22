@@ -40,6 +40,7 @@
     { id: 'sv-speech-rate', group: 'Voice', label: 'Speech speed', words: 'rate voice speed faster slower sound audio', only: 'global' },
     { id: 'sv-speech-window', group: 'Voice', label: 'Longest spoken reply (seconds)', words: 'speech length time limit summary sound', only: 'global' },
     { id: 'sv-restore-startup', group: 'Sessions', label: 'Reopen last sessions at startup', words: 'restore restart resume launch start', only: 'global' },
+    { id: 'sv-start-set', group: 'Sessions', label: 'Start a set with the app', words: 'startup launch sessions morning automatic open group', only: 'global' },
     { id: 'sv-ask-quit', group: 'Sessions', label: 'Ask before quitting', words: 'close exit confirm confirmation warn', only: 'global' },
     { id: 'sv-keep-awake', group: 'Sessions', label: 'Keep the computer awake while a session works', words: 'laptop lid sleep standby suspend battery power energy caffeine', only: 'global' },
     { id: 'sv-visible-count', group: 'Sessions', label: 'Sessions shown for each folder', words: 'max visible maximum number limit list sidebar older', only: 'global' },
