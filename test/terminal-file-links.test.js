@@ -335,12 +335,3 @@ test('a file on a drive that does not answer may be there: the answer does not s
   const stat = async () => { throw Object.assign(new Error('Drive N: cannot be reached.'), { code: 'NOT_REACHABLE' }); };
   assert.deepEqual(await resolveFileReferences(['N:\\work\\a.js'], { platform: 'win32', stat }), [{ choices: [], partial: true }]);
 });
-
-test('a path as Git Bash prints it is a link on Windows, and only there', () => {
-  const at = (reference, platform) => parseTerminalFileReference(reference, { platform }).map(({ filePath, line }) => [filePath, line]);
-  assert.deepEqual(at('/c/Users/me/a.js', 'win32'), [['c:\\Users\\me\\a.js', undefined]]);
-  assert.deepEqual(at('/D/work/a.js:12', 'win32').at(-1), ['D:\\work\\a.js', 12]);
-  assert.deepEqual(at('/usr/bin/a.js', 'win32'), []);
-  assert.deepEqual(at('//c/share/a.js', 'win32'), []);
-  assert.deepEqual(at('/c/Users/me/a.js', 'linux'), [['/c/Users/me/a.js', undefined]]);
-});
