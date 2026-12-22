@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 14:26
+Last round: 2026-12-22 14:28
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 14:28 candidate frozen at cfa9fa99; its run decides
 - 2026-12-22 14:26 the notes are in the preview (d48a0103); suite f18 running
 - 2026-12-22 14:21 suite f17: every failure explained, one real one of mine repaired
 - 2026-12-22 13:57 new candidate 323ada45: four keep-running faults repaired
