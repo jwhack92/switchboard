@@ -7,7 +7,8 @@
    *               one more follows, and all of them get its promise: what it reads is newer than
    *               their call
    *   changed()   after a change somewhere, once it has been quiet for quietMs, at the latest
-   *               longestMs after the first change. While the lists are not on screen it is kept
+   *               longestMs after the first change. While the lists are not on screen it is kept.
+   *               With nothing listed yet (isEmpty) at once: it is what the user waits for
    *   resume()    the lists may be on screen again: catch up
    *   pending()   a change has not been loaded yet
    *   isOnScreen()  whether somebody can see the lists
@@ -16,7 +17,7 @@
   const STUCK_MS = 15000; // a load that got no answer for this long holds nobody up any more
 
   function create({
-    load, onScreen, quietMs = 300, longestMs = 2000, now = Date.now,
+    load, onScreen, isEmpty = () => false, quietMs = 300, longestMs = 2000, now = Date.now,
     setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id),
   }) {
     let running = null, startedAt = 0;
@@ -81,6 +82,7 @@
         quiet = longest = null;
         resume();
       };
+      if (isEmpty() && !running) { fire(); return; }
       clearTimer(quiet);
       quiet = setTimer(fire, quietMs);
       if (longest === null) longest = setTimer(fire, longestMs);

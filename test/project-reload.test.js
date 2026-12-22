@@ -13,10 +13,11 @@ const settled = async () => { for (let i = 0; i < 5; i++) await new Promise((res
 function boot() {
   const timers = new Map();
   let lastId = 0;
-  const h = { ms: 0, visible: true, loads: [] };
+  const h = { ms: 0, visible: true, empty: false, loads: [] };
   h.reload = ProjectReload.create({
     now: () => h.ms,
     onScreen: () => h.visible,
+    isEmpty: () => h.empty,
     setTimer: (fn, ms) => { timers.set(++lastId, { fn, at: h.ms + ms }); return lastId; },
     clearTimer: (id) => timers.delete(id),
     load: (options) => new Promise((resolve, reject) => h.loads.push({ ...options, resolve, reject })),
@@ -49,6 +50,23 @@ test('one load runs at a time, and all who ask meanwhile get the one that follow
   assert.deepEqual(h.asked(), [[false, 'project'], [true, 'sessions']]);
   h.loads[1].resolve('two');
   assert.equal(await third, 'two');
+});
+
+test('the first list is read at once, and further changes while it is read together', async () => {
+  const h = boot();
+  h.empty = true;
+  h.reload.changed();
+  assert.equal(h.loads.length, 1, 'nobody waits 300 ms before an empty list');
+  h.reload.changed();
+  h.reload.changed();
+  assert.equal(h.loads.length, 1);
+  h.empty = false;
+  h.loads[0].resolve();
+  await settled();
+  h.advance(300);
+  assert.equal(h.loads.length, 2);
+  h.reload.changed();
+  assert.equal(h.loads.length, 2, 'with a list there it waits for the quiet again');
 });
 
 test('the wider reason wins in the load that follows', async () => {
