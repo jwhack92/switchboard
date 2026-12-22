@@ -17,6 +17,10 @@
     if (activeSessionId && window._openSessions && window._openSessions.has(activeSessionId)) {
       terminalArea.style.display = '';
       terminalHeader.style.display = '';
+      // The button that closed them is out of sight now, and would keep the
+      // keyboard. A save closes them later: the user may be in another field by then.
+      const at = document.activeElement;
+      restoreFocusAfterAppDialog(settingsViewer.contains(at) ? null : at);
     } else if (gridViewActive) {
       terminalArea.style.display = '';
     } else {
