@@ -1905,6 +1905,14 @@ ipcMain.handle('merge-setting', (_event, key, patch) => {
   return { ok: true, value: mergeSetting(key, patch) };
 });
 
+// --- IPC: project order ---
+const projectOrder = require('./project-order').createProjectOrder({ getSetting, setSetting, broadcast: registry.broadcast });
+// The Scratch folder joins the order at the end, not at the top like other new folders.
+const orderLastPaths = [path.join(os.homedir(), 'claude-tmp')];
+ipcMain.handle('get-project-order', () => projectOrder.get());
+ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
+ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
+
 // --- IPC: global stop -------------------------------------------------
 // A file-backed kill switch. Reachable when the UI is responsive (these
 // handlers), when it is not (write the HALT file by any means), and it survives

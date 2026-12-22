@@ -54,6 +54,12 @@ contextBridge.exposeInMainWorld('api', {
   getSetting: (key) => ipcRenderer.invoke('get-setting', key),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   deleteSetting: (key) => ipcRenderer.invoke('delete-setting', key),
+  getProjectOrder: () => ipcRenderer.invoke('get-project-order'),
+  syncProjectOrder: (folders) => ipcRenderer.invoke('sync-project-order', folders),
+  moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
+  onProjectOrder: (callback) => {
+    ipcRenderer.on('project-order', (_event, order) => callback(order));
+  },
   // Atomic merge — use this, not setSetting, for any partial update, or a
   // concurrent save from another window silently reverts your keys.
   mergeSetting: (key, patch) => ipcRenderer.invoke('merge-setting', key, patch),

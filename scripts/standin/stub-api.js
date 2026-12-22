@@ -61,6 +61,8 @@
     getStopStates: () => Object.keys(data.signals).filter(id => data.signals[id].stop),
     getSessionSignals: () => data.signals,
     getProjectOrder: () => data.order,
+    syncProjectOrder: () => data.order,
+    moveProject: () => data.order,
     getProjectTree: () => ({ projects: [] }),
     getWindowInfo: () => ({
       windowId, windowCount: data.owners ? 2 : 1,
