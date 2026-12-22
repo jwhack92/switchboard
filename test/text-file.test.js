@@ -57,6 +57,19 @@ test('keepFileFormat: with mixed line ends, lines nobody changed keep their own'
   assert.equal(keepFileFormat('x', mixed), 'x');
 });
 
+test('keepFileFormat: a line that became empty after a lone CR is not swallowed', () => {
+  assert.equal(keepFileFormat('a\n\nc\n', 'a\rb\nc\n'), 'a\r\n\nc\n');
+  // Whatever the line ends were, the lines are the ones the editor held.
+  let seed = 1;
+  const pick = (list) => { seed = (seed * 48271) % 2147483647; return list[seed % list.length]; };
+  const some = (parts) => Array.from({ length: pick([2, 4, 7]) }, () => pick(parts)).join('');
+  for (let i = 0; i < 20000; i++) {
+    const old = some(['a', 'b', '', '\r', '\n', '\r\n']);
+    const now = some(['a', 'b', '', '\n', '\n']);
+    assert.equal(plainText(keepFileFormat(now, old)), now, JSON.stringify([now, old]));
+  }
+});
+
 test('keepFileFormat: a byte order mark stays, once', () => {
   assert.equal(keepFileFormat('a\nB', '\uFEFFa\r\nb'), '\uFEFFa\r\nB');
   assert.equal(keepFileFormat('\uFEFFa\nB', '\uFEFFa\nb'), '\uFEFFa\nB');

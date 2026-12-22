@@ -47,6 +47,8 @@
       let end = usual;
       if (i < head || last === wasLast) end = ends[i];
       else if (last - 1 - i < tail) end = ends[wasLast - last + i];
+      // A lone "\r" and then an empty line's "\n" would be read as one line end.
+      if (end === '\n' && !now[i] && out.endsWith('\r')) out += '\n';
       out += now[i] + end;
     }
     return out + now[last];
