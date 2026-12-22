@@ -243,6 +243,16 @@ test('archive and pin: of the newest part they are for all before it, and a part
   assert.deepEqual(h.links.pinnedBehind(D), []);
 });
 
+test('of a deleted session nothing is kept: what was archived with it is worked out anew when it comes back', (t) => {
+  const h = boot(t);
+  for (const n of [1, 2]) h.session(id(n), [n, n + 1], 'Words');
+  h.links.moved(A, B, 'clear');
+  h.of(A).archived = 1; // put away before
+  assert.deepEqual(h.links.archiveWith(B, true), []);
+  h.links.changed(new Set([B]), () => null); // its transcript went
+  assert.deepEqual(h.links.archiveWith(B, false), [A]);
+});
+
 test('archive leaves alone what has a row of its own in the list, and Undo brings back only what went', (t) => {
   const h = boot(t);
   for (const n of [1, 2, 3]) h.session(id(n), [n, n + 1], 'Words');

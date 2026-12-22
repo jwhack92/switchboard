@@ -312,9 +312,9 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
     changed(ids, rowOf) {
       if (!ids) { if (lookedAt !== null) look(); return; }
       for (const id of ids) {
-        if (seen.has(id)) continue;
         const row = rowOf(id);
-        if (!row) continue; // no conversation in it yet
+        if (!row) { seen.delete(id); archivedWith.delete(id); continue; } // no conversation in it yet, or deleted
+        if (seen.has(id)) continue;
         seen.add(id);
         if (MAY_BE_REQUEST.test(row.firstPrompt || '')) look();
       }

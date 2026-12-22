@@ -9,6 +9,7 @@ const { encodeProjectPath } = require('./encode-project-path');
 const { isLocalFolder } = require('./terminal-file-links');
 
 const before = new Map(); // session id -> the worktrees that were there before its first start
+const NOTED_MOST = 50; // a start is tried again soon or never, and each note names every worktree of its project
 const given = new Map();  // path of a worktree -> the id of the session that was sent back into it
 
 // What Claude Code calls the worktrees it makes for its own work: subagents,
@@ -42,7 +43,9 @@ function worktreesOf(projectPath) {
 
 /** A session is about to be started with --worktree. */
 function noteWorktrees(sessionId, projectPath) {
-  if (!before.has(sessionId)) before.set(sessionId, new Set(worktreesOf(projectPath)));
+  if (before.has(sessionId)) return;
+  before.set(sessionId, new Set(worktreesOf(projectPath)));
+  if (before.size > NOTED_MOST) before.delete(before.keys().next().value);
 }
 
 /**

@@ -12,6 +12,10 @@
 //
 // Something else: 20 busy sessions for that long, and what grows (endurance.js).
 //
+//   npm run smoke -- --rounds <count> [--snapshots] [--out <dir>]
+//
+// A week of clicks in some minutes, and which list keeps something of each (rounds.js).
+//
 //   npm run smoke -- --day [--out <dir>]
 //
 // A day with 30 sessions, and how long each click took (day.js).
@@ -52,6 +56,7 @@ const firstStart = require('./first-start');
 const startSets = require('./start-sets');
 const twoWindows = require('./two-windows');
 const endurance = require('./endurance');
+const rounds = require('./rounds');
 const day = require('./day');
 const pageSpeed = require('./page-speed');
 const tour = require('./tour');
@@ -726,6 +731,7 @@ const SETS = {
   twoWindows,
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
+  rounds: (count) => ({ ...rounds, totalMs: (count * 15 + 600) * 1000 }),
 };
 
 /** One set of checks, in folders and with a stand-in of its own. Adds to results. */
@@ -784,6 +790,10 @@ async function main() {
     const minutes = Number(process.argv[forHowLong + 1]);
     if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
     await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
+  } else if (process.argv.includes('--rounds')) {
+    const count = Number(process.argv[process.argv.indexOf('--rounds') + 1]);
+    if (!(Number.isInteger(count) && count >= 5)) throw new Error('--rounds needs a number, 5 or more');
+    await runSet(SETS.rounds(count), out, results, { rounds: count, snapshots: process.argv.includes('--snapshots') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
   else if (process.argv.includes('--keep-history')) await runSet(SETS.keepHistory, out, results);
   else if (process.argv.includes('--attempts')) await runSet(SETS.attempts, out, results);
