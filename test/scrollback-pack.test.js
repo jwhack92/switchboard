@@ -92,24 +92,20 @@ test('a full terminal takes a fraction of the memory, and reading its text does 
   assert.equal(normal(terminal).lines.get(17).length, 170);
 });
 
-test('a full terminal prints into lines that were packed, those of a terminal of another width too', async (t) => {
-  const pairs = [60, 90].map((cols) => ({ packed: open(t, { packed: true, cols }), plain: open(t, { packed: false, cols }) }));
+test('a full terminal prints into lines that were packed, also when it prints more than is packed meanwhile', async (t) => {
+  const pairs = [60, 90].map((cols) => ({ packed: open(t, { packed: true, cols, scrollback: 3000 }), plain: open(t, { packed: false, cols, scrollback: 3000 }) }));
   const text = (n) => Array.from({ length: n }, (_, i) => `\x1b[3${i % 8}m${i} e\u0301 \x1b[4:3m\x1b[58;2;9;8;7mthe boat\x1b[0m unloads`).join('\r\n') + '\r\n';
   const print = async ({ packed, plain }, n) => { for (const terminal of [packed, plain]) await write(terminal, text(n)); };
-  // More than the 400 lines it keeps, and until those spare from other terminals are used up.
-  for (let i = 0; i < 4; i++) { await print(pairs[0], 600); settle(); }
-  await print(pairs[0], 200);
-  const { lines } = normal(pairs[0].packed);
-  const unpacked = () => Array.from({ length: lines.length }, (_, i) => lines.get(i)).filter((line) => Object.hasOwn(line, '_data')).map((line) => line._data);
-  const known = new Set(unpacked());
+  await print(pairs[0], 3200);
   settle();
-  await print(pairs[0], 200);
-  const reused = unpacked().filter((cells) => known.has(cells)).length;
-  assert.ok(reused >= 200, `${reused} of 200 lines`);
+  // At once, so that nothing comes to pack them but the output itself.
+  for (const terminal of [pairs[0].packed, pairs[0].plain]) terminal._core.writeSync(text(2000));
+  const { lines, packed } = pack.count(pairs[0].packed);
+  assert.ok(lines - packed < 700, `${lines - packed} of ${lines} lines have memory of their own`);
 
   settle();
-  for (const pair of [pairs[1], pairs[0], pairs[1]]) await print(pair, 500);
-  for (const { packed, plain } of pairs) assertSame(packed, plain, `at ${packed.cols} columns`);
+  for (const pair of [pairs[1], pairs[0], pairs[1]]) await print(pair, 2000);
+  for (const { packed, plain } of pairs) assertSame(packed, plain, `at ${packed.cols} columns, one after the other`);
 });
 
 test('what was unpacked is packed again, but not the lines in view', async (t) => {
