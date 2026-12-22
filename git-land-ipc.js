@@ -7,6 +7,7 @@
 // sessions, or { session }. Main looks it up. Every answer is an object: { ok: true, ... }
 // or { ok: false, error, stale }. stale: look again, something has moved. output: what
 // git printed. conflicts: the files that do not fit.
+// partly: a fetch failed that may have brought something.
 
 const fs = require('fs');
 const { withoutFolders } = require('./log-detail');
@@ -52,19 +53,21 @@ function registerGitLandIpc({ ipcMain, log, projects, sessionFolders, worktrees,
 
   ipcMain.handle('git-land', async (event, action, place, ...args) => {
     const by = event.sender.id;
+    let folder;
     try {
       if (action === 'stop') { land.stop(by); return { ok: true }; }
       if (action === 'stop-fetch') { main.stop(by); return { ok: true }; }
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
-      const folder = folderOf(place);
+      folder = folderOf(place);
       const answer = await actions[action](folder, by, ...args);
       if (CHANGES.has(action)) told(event, folder, { wide: true });
       return { ok: true, ...answer };
     } catch (err) {
+      if (err.partly) told(event, folder, { wide: true });
       log.warn(`[merge] ${action}: ${withoutFolders(err.message)}`);
       // git says the same when it is not installed and when the folder is not there.
       const isGone = err.message === 'spawn git ENOENT' && typeof place?.folder === 'string' && !fs.existsSync(place.folder);
-      return { ok: false, error: isGone ? `This folder is not there any more: ${place.folder}` : err.message, stale: !!err.stale, ...(err.output && { output: err.output }), ...(err.conflicts && { conflicts: err.conflicts }) };
+      return { ok: false, error: isGone ? `This folder is not there any more: ${place.folder}` : err.message, stale: !!err.stale, ...(err.output && { output: err.output }), ...(err.partly && { partly: true }), ...(err.conflicts && { conflicts: err.conflicts }) };
     }
   });
   return land;
