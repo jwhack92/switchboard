@@ -112,7 +112,7 @@ test('every git call is read only, takes no lock, runs no helper and is bounded'
   await service.compare(repo, log.head, null);
   await service.fileDiff(repo, { from: log.head, to: null, path: 'new.txt' });
   assert.ok(calls.length > 8);
-  const reads = new Set(['rev-parse', 'symbolic-ref', 'for-each-ref', 'log', 'status', 'diff']);
+  const reads = new Set(['rev-parse', 'symbolic-ref', 'for-each-ref', 'log', 'status', 'diff', 'config']);
   for (const { args, options } of calls) {
     assert.equal(options.env.GIT_OPTIONAL_LOCKS, '0');
     assert.equal(options.env.GIT_NO_LAZY_FETCH, '1');
@@ -122,6 +122,7 @@ test('every git call is read only, takes no lock, runs no helper and is bounded'
     assert.ok(args.includes('core.fsmonitor='), 'a repository may not name a program to run');
     const verb = args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c');
     assert.ok(reads.has(verb), `${verb} is not on the list of reading commands`);
+    if (verb === 'config') assert.ok(args.includes('--get-regexp'), 'the config is only read');
     if (verb === 'diff') {
       assert.ok(args.includes('--no-ext-diff') && args.includes('--no-textconv'), args.join(' '));
       assert.ok(args.includes('--'), args.join(' '));
@@ -525,6 +526,45 @@ test('fileDiff: a repository\'s own diff program and color setting are not used'
   const { service } = setup();
   assert.match((await service.fileDiff(repo, { from: first, to: second, path: 'README.md' })).diff, /\n-# hello\n\+# two\n/);
   assert.equal((await service.log(repo)).commits[0].subject, 'second');
+});
+
+test('a repository\'s filters (Git LFS is one) do not run: not for the count, the files or a diff', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, '.gitattributes', '*.md filter=Evil.One\n*.txt filter=two\n*.log filter=evil\n');
+  const head = commit(repo, 'attributes');
+  const marker = path.join(repo, '.git', 'ran').replace(/\\/g, '/');
+  const program = `echo ran >> '${marker}'; cat`;
+  gitIn(repo, 'config', 'filter.Evil.One.clean', program);
+  gitIn(repo, 'config', 'filter.Evil.One.required', 'true');
+  gitIn(repo, 'config', 'filter.two.process', program);
+  gitIn(repo, 'config', 'filter.two.required', 'true');
+  gitIn(repo, 'config', 'filter.evil.clean', program);
+  write(repo, 'README.md', '# hallo\n'); // as long as before: git has to look inside
+  write(repo, 'new.txt', 'new\n');
+  const { service } = setup();
+  assert.equal((await service.log(repo)).uncommitted.count, 2);
+  const { files } = await service.compare(repo, head, null);
+  assert.deepEqual(files.map(f => [f.path, f.status]), [['README.md', 'modified'], ['new.txt', 'untracked']]);
+  assert.match((await service.fileDiff(repo, { from: head, to: null, path: 'README.md' })).diff, /\n-# hello\n\+# hallo\n/);
+  assert.match((await service.fileDiff(repo, { from: head, to: null, path: 'new.txt' })).diff, /\n\+new\n/);
+  assert.equal(fs.existsSync(marker), false);
+  gitIn(repo, 'diff', '--', 'README.md');
+  assert.equal(fs.existsSync(marker), true, 'the check itself sees a filter that runs');
+});
+
+test('a filter whose name cannot be switched off: the files on disk are not looked at', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const head = gitIn(repo, 'rev-parse', 'HEAD');
+  gitIn(repo, 'config', 'filter.a=b.clean', 'cat');
+  write(repo, 'README.md', '# hallo\n');
+  const { service, calls } = setup();
+  const log = await service.log(repo);
+  assert.equal(log.commits.length, 1);
+  assert.equal(log.statusUnknown, true);
+  await assert.rejects(service.compare(repo, head, null), /filter/);
+  await assert.rejects(service.fileDiff(repo, { from: head, to: null, path: 'README.md' }), /filter/);
+  assert.equal((await service.commit(repo, head)).files.length, 1, 'commits are not affected');
+  assert.ok(!calls.some(c => c.args.includes('status')));
 });
 
 test('clipDiff: long lines and long diffs are cut and say so', () => {

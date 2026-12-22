@@ -8,7 +8,10 @@
 //    which does not ask it, is told by diff.autoRefreshIndex), fetches nothing
 //    (GIT_NO_LAZY_FETCH, and for a git before 2.45, which does not know it, no
 //    protocol is allowed), and runs no program a repository's config names
-//    (core.fsmonitor, diff.external, textconv).
+//    (core.fsmonitor, diff.external, textconv, and the filters: Git LFS would
+//    copy a changed file into the repository). So a file with a filter is
+//    compared as it is on disk: a changed LFS file against its pointer, and it
+//    counts as changed when only its time is new.
 //  - What the page sends is checked before any git runs: a commit is a full
 //    hash, a ref is a full refs/... name, a path stays in the repository and
 //    goes after "--" as a name, not a pattern. The FOLDER is not checked here:
@@ -308,7 +311,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const [page, stashes, uncommitted] = await Promise.all([
       nothing ? { commits: [], hasMore: false } : commitsOf(root, revspec, skip, limit),
       more ? [] : stashesOf(root),
-      more || !repo.worktree ? null : read(statusArgs('normal'), root, { timeout: 6_000, maxBytes: MB })
+      more || !repo.worktree ? null : noFilters(root).then(off => read([...off, ...statusArgs('normal')], root, { timeout: 6_000, maxBytes: MB }))
         .then((out) => { const { length } = parsePorcelain(out.stdout); return length ? { count: length, more: out.truncated } : null; })
         .catch(() => { statusUnknown = true; return null; }),
     ]);
@@ -328,6 +331,20 @@ function createGitGraphService({ git = require('./git') } = {}) {
     };
   }
 
+  /**
+   * What goes before a command that reads the files on disk: no filter runs.
+   * git has no one switch for this, so each filter the config has is emptied.
+   */
+  async function noFilters(root) {
+    // Exit code 1: there is none.
+    const { stdout, truncated } = await read(['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|process)$'], root,
+      { timeout: 5_000, maxBytes: 8192, allowExitCodes: [1] });
+    const names = new Set(stdout.split('\0').filter(Boolean).map(key => key.replace(/\.[^.]*$/, '')));
+    // "-c" ends a name at the first "=".
+    if (truncated || [...names].some(name => name.includes('='))) throw new Error('the filters of this repository cannot be switched off, so the files on disk are not read');
+    return [...names].flatMap(name => ['-c', `${name}.clean=`, '-c', `${name}.process=`, '-c', `${name}.required=false`]);
+  }
+
   /** The two sides of a diff: a hash, or null for nothing (from) and for the files on disk (to). */
   function sides(from, to) {
     if (from != null) assertHash(from);
@@ -336,9 +353,9 @@ function createGitGraphService({ git = require('./git') } = {}) {
   }
 
   /** Files git does not know. All of them, or per folder where that is too many. */
-  async function untracked(root) {
+  async function untracked(root, off) {
     for (const mode of ['all', 'normal']) {
-      const out = await read(statusArgs(mode), root, { timeout: 8_000, maxBytes: 2 * MB }).catch(() => null);
+      const out = await read([...off, ...statusArgs(mode)], root, { timeout: 8_000, maxBytes: 2 * MB }).catch(() => null);
       if (!out || (out.truncated && mode === 'all')) continue;
       return parsePorcelain(out.stdout).filter(change => change.status === 'untracked')
         .map(change => ({ path: change.path, oldPath: null, status: 'untracked', insertions: 0, deletions: 0 }));
@@ -348,12 +365,13 @@ function createGitGraphService({ git = require('./git') } = {}) {
 
   async function changes(root, from, to) {
     const revs = sides(from, to);
-    const raw = (...more) => read([...DIFF_ARGS, '--raw', '-z', ...more, ...revs, '--'], root);
+    const off = to == null ? await noFilters(root) : [];
+    const raw = (...more) => read([...off, ...DIFF_ARGS, '--raw', '-z', ...more, ...revs, '--'], root);
     const [names, numbers, extra] = await Promise.all([
       // To see a rename git compares texts, and in a partial clone some are missing.
       raw().catch((err) => { if (MISSING.test(err.message)) return raw('--no-renames'); throw err; }),
-      read([...DIFF_ARGS, '--numstat', '-z', ...revs, '--'], root).catch(() => null), // only the numbers
-      to == null ? untracked(root) : [],
+      read([...off, ...DIFF_ARGS, '--numstat', '-z', ...revs, '--'], root).catch(() => null), // only the numbers
+      to == null ? untracked(root, off) : [],
     ]);
     const files = [...parseChanges(names.stdout, numbers && !numbers.truncated ? numbers.stdout : null), ...extra];
     return { files: files.slice(0, LIMITS.files), fileCount: files.length, filesCut: names.truncated };
@@ -394,17 +412,18 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const revs = sides(from, to);
     const { root } = await repository(folder);
     const names = [...(oldPath ? [safeRelative(root, oldPath)] : []), safeRelative(root, filePath)];
-    let out = await read([...DIFF_ARGS, '--unified=3', ...revs, '--', ...names], root, { maxBytes: MB }).catch((err) => {
+    const off = to == null ? await noFilters(root) : [];
+    let out = await read([...off, ...DIFF_ARGS, '--unified=3', ...revs, '--', ...names], root, { maxBytes: MB }).catch((err) => {
       throw MISSING.test(err.message) ? new Error('the text of this file is not on this computer (a partial clone), and History does not fetch it') : err;
     });
     if (to == null && !out.stdout) {
       // A file git does not know has no diff. It is read from disk only when
       // git itself lists it, so this cannot be used to read an ignored file.
       const name = names[names.length - 1];
-      const listed = await read(statusArgs('all', name), root);
+      const listed = await read([...off, ...statusArgs('all', name)], root);
       if (parsePorcelain(listed.stdout).some(change => change.status === 'untracked' && change.path === name)) {
         const nothing = process.platform === 'win32' ? 'NUL' : '/dev/null';
-        out = await read([...DIFF_ARGS, '--no-index', '--unified=3', '--', nothing, name], root, { maxBytes: MB, allowExitCodes: [1] });
+        out = await read([...off, ...DIFF_ARGS, '--no-index', '--unified=3', '--', nothing, name], root, { maxBytes: MB, allowExitCodes: [1] });
       }
     }
     return { ok: true, ...clipDiff(out.stdout, out.truncated) };

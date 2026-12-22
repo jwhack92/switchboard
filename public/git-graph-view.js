@@ -240,7 +240,7 @@
         return;
       }
       if (result.refMissing) { show.ref = ''; result.refMissing = false; note.textContent = 'That branch or tag is gone. This is the whole history.'; }
-      else note.textContent = result.statusUnknown ? 'Uncommitted changes are not shown: git took too long to list them.' : '';
+      else note.textContent = result.statusUnknown ? 'Uncommitted changes are not shown: git could not list them.' : '';
       const now = JSON.stringify([result.repo, result.head, result.commits.map(commit => commit.hash), result.hasMore, result.refs, result.stashes, result.uncommitted]);
       if (mode === 'refresh' && now === signature) { readOpenChanges(); return; }
       signature = now;
