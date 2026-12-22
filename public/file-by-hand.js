@@ -65,7 +65,15 @@
     const state = filesState(project);
     state.cache.clear();
     state.cacheGeneration = (state.cacheGeneration || 0) + 1;
-    if (shown?.project.id === project.id && shown.list.isConnected) await renderFileTree(project, shown.list, state);
+    await drawn(project);
+  }
+
+  /** The rows are there. The page can be drawn again meanwhile, and then the list is another one. */
+  async function drawn(project) {
+    for (let list = null; shown?.project.id === project.id && shown.list !== list && shown.list.isConnected;) {
+      list = shown.list;
+      await renderFileTree(project, list, filesState(project));
+    }
   }
 
   /** The keyboard to the row of `rel`, or the nearest one there is. Not when the user went on to something else. */
@@ -85,6 +93,7 @@
     await applyProjectFileAction(change);
     await applyBrowserFileAction(change);
     if (chosen.get(project.id) === change.relativePath) chosen.set(project.id, change.newRelativePath);
+    await drawn(project);
     goTo(project, change.newRelativePath);
   }
 

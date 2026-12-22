@@ -82,6 +82,12 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned }) {
   await focus('docs');
   await page.click('#ws-files-new-folder', 'New folder');
   await name('neu');
+  // A session does something at the wrong moment: the page is drawn again after the field has
+  // closed and before the new row is there.
+  await page.eval(`(() => {
+    const real = renderFileTree;
+    renderFileTree = (...args) => { renderFileTree = real; const drawn = real(...args); renderOverview(); return drawn; };
+  })()`);
   await page.enter();
   await waitFor('the new folder', () => is('docs', 'neu'));
   await focused('docs', 'neu');
