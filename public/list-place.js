@@ -3,8 +3,10 @@
 //
 //   follow(id)       the row of the session that came on screen is brought into
 //                    view. A click on a row moves nothing: it is in view
-//   searchBegins()   keeps the place. searchEnded() goes back to it, or to the
-//                    session that was opened meanwhile
+//   searchBegins(text)  keeps the place, and answers whether another text was
+//                    searched before: what is found then begins at its top.
+//                    searchEnded() goes back to the place, or to the session
+//                    that was opened meanwhile
 //   keepQuery(tab)   what was typed there, for when the tab is back: queryOf(tab)
 //   restore()        after a reload of the page (Ctrl+R, a crash is not one):
 //                    the filters, the folded folders and the place
@@ -15,7 +17,7 @@
 const ListPlace = (() => {
   const KEY = 'listPlace';
   const MARGIN = 8;
-  let before = null; // { top, activeId } while a search is on
+  let before = null; // { top, activeId, text } while a search is on
   let followed = null;
   const queries = new Map(); // tab -> text
 
@@ -40,8 +42,11 @@ const ListPlace = (() => {
     if (by) sidebarContent.scrollTop += by;
   }
 
-  function searchBegins() {
-    before ||= { top: sidebarContent.scrollTop, activeId: activeSessionId };
+  function searchBegins(text) {
+    before ||= { top: sidebarContent.scrollTop, activeId: activeSessionId, text: null };
+    const isOther = before.text !== text;
+    before.text = text;
+    return isOther;
   }
 
   function searchEnded() {

@@ -24,7 +24,8 @@
 
 /* Where a session matches a search: one line under its row. */
 #sidebar-content .session-item.has-passage { height: auto; padding-bottom: 4px; }
-#sidebar-content .has-passage .session-row { height: var(--row-h, 32px); }
+#sidebar-content .session-item.has-passage { --head-h: var(--row-h, 32px); }    /* what stands above the lines */
+#sidebar-content .has-passage .session-row { height: var(--head-h); }
 #sidebar-content .session-passage {
   width: calc(100% - 30px);
   margin: -3px 0 0 30px;
@@ -43,12 +44,12 @@
 }
 
 /* Nor is a row out of view: a change of one of 200 would lay out all of them. One with lines
-   of a search has no height of its own, so it is said what it will be: 4px below, and for each
+   of a search has no height of its own, so it is said what it will be: its head, 4px below, and for each
    line what .session-passage takes, 1.4 times its letters less the 3px it goes up. */
 #sidebar-content .session-item { content-visibility: auto; }
-#sidebar-content .session-item.has-passage { --passage-h: calc(11.5px * 1.4 - 3px); contain-intrinsic-block-size: auto calc(var(--row-h, 32px) + var(--passage-h)); }
-#sidebar-content .session-item.has-passage:has(.session-passage + .session-passage) { contain-intrinsic-block-size: auto calc(var(--row-h, 32px) + 2 * var(--passage-h)); }
-#sidebar-content .session-item.has-passage:has(.session-passage + .session-passage + .session-passage) { contain-intrinsic-block-size: auto calc(var(--row-h, 32px) + 3 * var(--passage-h)); }
+#sidebar-content .session-item.has-passage { --passage-h: calc(11.5px * 1.4 - 3px); contain-intrinsic-block-size: auto calc(var(--head-h) + var(--passage-h)); }
+#sidebar-content .session-item.has-passage:has(.session-passage + .session-passage) { contain-intrinsic-block-size: auto calc(var(--head-h) + 2 * var(--passage-h)); }
+#sidebar-content .session-item.has-passage:has(.session-passage + .session-passage + .session-passage) { contain-intrinsic-block-size: auto calc(var(--head-h) + 3 * var(--passage-h)); }
 
 /* The Older fold can hold thousands of rows. A folder that is out of view is not laid out. */
 .older-folder { content-visibility: auto; contain-intrinsic-block-size: auto 240px; }

@@ -191,6 +191,7 @@ async function tasksHidden({ run, page, main, session }) {
   const total = `sessionSignals.get(${JSON.stringify(session.id)})?.tasks?.total`;
   fs.appendFileSync(file, lines(2));
   await page.waitFor('the list', `${total} === 2`);
+  await sleep(500); // Windows tells of one change more than once, and a reading that has begun goes on
   await windows('hide');
   try {
     fs.appendFileSync(file, lines(3));
