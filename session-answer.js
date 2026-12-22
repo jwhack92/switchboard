@@ -1,0 +1,156 @@
+'use strict';
+// "Waiting for you": the questions of the sessions that wait for an answer, for
+// any window, and an answer typed into one of them.
+//
+// Main owns the terminals, but a screen is only drawn in the window that shows
+// the session. So main asks that window to read it (public/answer-outside.js,
+// question-screen.js) and does the rest itself.
+//
+// An answer must not reach another question than the one the user read. It is
+// typed only when all of this holds, and in the same step as the last look:
+//   - the session still waits for an answer, in the window that was asked
+//   - its screen, read again now, shows the same box: every character of it
+//   - nothing was printed since that reading began, so the screen is not behind
+//   - nobody has just typed into the session, for that answer may not show yet
+//   - this question was not answered from here already
+// Anything else types nothing, and says why.
+
+const READ_MS = 3000;      // a window that is busy for longer gives no answer
+const QUIET_MS = 500;      // after a key in the terminal
+const TRIES = 6;
+const BETWEEN_MS = 150;
+const CHANGED_MS = 300;    // output comes in many pieces: one word to the windows for all of them
+
+/**
+ * findSession(id)   { id, session } under the id it has now; session is null when it has ended
+ * waiting           session-waiting.js
+ * write(session, data)   types into the terminal as the user would. False when it did not get there.
+ */
+function createSessionAnswer({
+  ipcMain, registry, findSession, waiting, write, log,
+  now = Date.now, setTimeout: later = setTimeout, clearTimeout: cancel = clearTimeout,
+}) {
+  let lastRequest = 0;
+  const requests = new Map(); // number -> { windowId, done }
+  // The windows whose list is open. Each is told once that it is old, and asks again if it still wants to know.
+  const listening = new Set();
+  let changeTimer = null;
+
+  const wait = (ms) => new Promise((resolve) => { later(resolve, ms); });
+
+  /** What the window that shows the session reads on its screen now, or null. */
+  function read(id, session) {
+    const windowId = registry.ownerId(id);
+    if (windowId == null || !session.rendererAttached || session.isPlainTerminal) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const request = ++lastRequest;
+      const done = (question) => {
+        cancel(timer);
+        requests.delete(request); // what comes later is too old
+        resolve(question);
+      };
+      const timer = later(() => done(null), READ_MS);
+      requests.set(request, { windowId, done });
+      registry.sendTo(windowId, 'read-question', request, id);
+    });
+  }
+
+  function told(event, request, question) {
+    const asked = requests.get(request);
+    if (!asked || registry.windowIdOf(event) !== asked.windowId) return;
+    asked.done(isQuestion(question) ? question : null);
+  }
+
+  // The status can tell of the next question before anything of it is printed: then the box on the screen is the old one still.
+  const isAnswered = (session, key) => session._answered?.key === key
+    && (session._answered.since === session._waitingSince || session._answered.mark === session.outputMark);
+
+  /** [{ sessionId, since, windowId, projectPath, text, more, choices, rest, key, answered }], the one that waits longest first. */
+  async function list(event) {
+    const windowId = registry.windowIdOf(event);
+    if (windowId != null) listening.add(windowId); // first: what changes while the screens are read counts
+    const rows = await Promise.all(waiting.ids().map(async (sessionId) => {
+      const { session } = findSession(sessionId);
+      if (!session) return null;
+      const question = await read(sessionId, session);
+      return {
+        sessionId, since: session._waitingSince ?? 0, windowId: registry.ownerId(sessionId), projectPath: session.projectPath,
+        text: '', more: 0, choices: null, rest: false, key: null, ...question,
+        answered: !!question?.key && isAnswered(session, question.key),
+      };
+    }));
+    const still = new Set(waiting.ids());
+    return rows.filter((row) => row && still.has(row.sessionId)).sort((a, b) => a.since - b.since);
+  }
+
+  /** Types number n for the question `key`. → { ok: true } or { ok: false, why } */
+  async function answer({ sessionId, key, n } = {}) {
+    const no = (why) => ({ ok: false, why });
+    if (typeof sessionId !== 'string' || typeof key !== 'string' || !key || !Number.isInteger(n) || n < 1 || n > 9) return no('This is no answer.');
+    const { session } = findSession(sessionId);
+    if (!session || session.exited) return no('The session has ended.');
+    if (session._answering) return no('Another answer is on its way into it.');
+    session._answering = true;
+    try {
+      for (let i = 0; i < TRIES; i += 1) {
+        const typedAgo = now() - (session._typedAt ?? -Infinity);
+        if (typedAgo < QUIET_MS) { await wait(QUIET_MS - typedAgo); continue; }
+        const { id } = findSession(sessionId);
+        const windowId = registry.ownerId(id);
+        const mark = session.outputMark;
+        const typedAt = session._typedAt;
+        const question = await read(id, session);
+        // From here to write() nothing is awaited.
+        const found = findSession(sessionId);
+        if (found.session !== session || session.exited) return no('The session has ended.');
+        if (!waiting.ids().includes(found.id)) return no('The session no longer waits for an answer.');
+        if (!question) return no('Its screen cannot be read. Open the session.');
+        if (found.id !== id || registry.ownerId(id) !== windowId || !session.rendererAttached
+          || session.outputMark !== mark || session._typedAt !== typedAt) { await wait(BETWEEN_MS); continue; }
+        if (question.key !== key || !question.choices.some((choice) => choice.n === n)) return no('The question has changed.');
+        if (isAnswered(session, key)) return no('This question has an answer already.');
+        const since = session._waitingSince;
+        if (!write(session, String(n))) return no('The session takes no input now.');
+        session._answered = { key, since, mark };
+        session._typedAt = now();
+        log.info(`[answer] session=${id} choice=${n}`);
+        changed();
+        return { ok: true };
+      }
+      return no('The screen of the session does not come to rest.');
+    } finally {
+      session._answering = false;
+    }
+  }
+
+  /** What an open list shows may be old. */
+  function changed() {
+    if (changeTimer || !listening.size) return;
+    changeTimer = later(() => {
+      changeTimer = null;
+      const windows = [...listening];
+      listening.clear();
+      for (const id of windows) registry.sendTo(id, 'questions-changed');
+    }, CHANGED_MS);
+  }
+
+  ipcMain.handle('waiting-questions', list);
+  ipcMain.handle('answer-question', (_event, wanted) => answer(wanted || undefined));
+  ipcMain.on('question-read', told);
+
+  return {
+    changed,
+    /** A session printed something. */
+    output(session) { if (listening.size && session._waiting) changed(); },
+  };
+}
+
+/** What a page sent has the form of an answer of readQuestion. */
+function isQuestion(question) {
+  if (!question || typeof question.text !== 'string') return false;
+  if (question.choices === null) return question.key === null;
+  return typeof question.key === 'string' && Array.isArray(question.choices)
+    && question.choices.every((choice) => choice && Number.isInteger(choice.n) && typeof choice.label === 'string');
+}
+
+module.exports = { createSessionAnswer, READ_MS, QUIET_MS };
