@@ -50,6 +50,10 @@
   /** The app is light (app-look.js). A drawing has its colors in it, so there is one for each look. */
   const isLight = () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches;
 
+  // In its light colors mermaid writes white on the pale violet of a timeline and
+  // a mindmap, and on the bars of a gantt: 2.3 to 4 to 1.
+  const DARK_TEXT = { cScaleLabel0: '#000000', cScaleLabel3: '#000000', taskTextColor: '#000000' };
+
   /** The settings, and every one of them locked: `secure` is what a diagram may not set. */
   function mermaidConfig(defaultKeys, light = isLight()) {
     return {
@@ -59,6 +63,7 @@
       htmlLabels: false,
       flowchart: { htmlLabels: false },
       theme: light ? 'default' : 'dark',
+      ...(light && { themeVariables: DARK_TEXT }),
       maxTextSize: MAX_CHARS,
       maxEdges: MAX_EDGES,
       // The named ones have no default, so they are not among the keys.

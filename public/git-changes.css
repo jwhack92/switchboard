@@ -165,8 +165,9 @@ button.gd-no:hover { color: var(--c-text-90b); background: rgb(var(--c-accent-ti
 .gd-row.del, .gd-half.del { background: rgb(var(--c-removed-tint) / 0.13); }
 .add > .gd-sign { color: var(--c-added-76); }
 .del > .gd-sign { color: var(--c-removed-75); }
-.add > .gd-code .gd-word { background: rgb(var(--c-added-tint2) / 0.34); border-radius: 2px; }
-.del > .gd-code .gd-word { background: rgb(var(--c-removed-tint2) / 0.38); border-radius: 2px; }
+/* The line under a word is for the light look, where its ground is about as light as that of the row. */
+.add > .gd-code .gd-word { background: rgb(var(--c-added-tint2) / 0.34); border-radius: 2px; box-shadow: inset 0 -1px 0 var(--c-added-under); }
+.del > .gd-code .gd-word { background: rgb(var(--c-removed-tint2) / 0.38); border-radius: 2px; box-shadow: inset 0 -1px 0 var(--c-removed-under); }
 .gd-row.current { box-shadow: inset 3px 0 0 var(--c-accent-71); }
 
 .gd.from-old .gd-half.new .gd-code, .gd.from-new .gd-half.old .gd-code { user-select: none; }
