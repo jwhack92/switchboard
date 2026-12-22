@@ -25,6 +25,18 @@ function statsToday() {
 const STATS_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const statsDayNumber = (key) => Date.parse(key + 'T00:00:00Z') / 86400000;
 
+// What a bar or a cell says on hover, for a screen reader too: a title on a plain div is not read out.
+function statsPicture(node, text) {
+  node.title = text;
+  node.setAttribute('role', 'img');
+  node.setAttribute('aria-label', text.replace(/\n/g, ', '));
+}
+
+function statsGroup(node, label) {
+  node.setAttribute('role', 'group');
+  node.setAttribute('aria-label', label);
+}
+
 function statsTokensBody() {
   return document.getElementById('stats-tokens-body');
 }
@@ -314,6 +326,7 @@ function buildDailyBarChart(stats) {
 
   const chart = document.createElement('div');
   chart.className = 'daily-chart';
+  statsGroup(chart, 'Tokens and messages per day, last 30 days');
 
   for (let i = 0; i < days.length; i++) {
     const col = document.createElement('div');
@@ -336,8 +349,8 @@ function buildDailyBarChart(stats) {
     else if (tokenValues[i] >= 1e3) tokStr = (tokenValues[i] / 1e3).toFixed(1) + 'K';
     else tokStr = tokenValues[i].toString();
     const unknown = counted && days[i] > counted && !(days[i] in tokenMap) && !(days[i] in activityMap);
-    col.title = unknown ? `${dayLabel}\nNot counted yet`
-      : `${dayLabel}\n${tokStr} tokens\n${msgValues[i]} messages\n${toolValues[i]} tool calls`;
+    statsPicture(col, unknown ? `${dayLabel}\nNot counted yet`
+      : `${dayLabel}\n${tokStr} tokens\n${msgValues[i]} messages\n${toolValues[i]} tool calls`);
 
     const label = document.createElement('div');
     label.className = 'daily-chart-label';
@@ -428,6 +441,7 @@ function buildHeatmap(counts) {
   // Grid
   const grid = document.createElement('div');
   grid.className = 'heatmap-grid';
+  statsGroup(grid, 'Messages per day, last year. Days without activity are left out.');
 
   const cursor = new Date(startDate);
   while (cursor <= endDate) {
@@ -444,7 +458,8 @@ function buildHeatmap(counts) {
     const cell = document.createElement('div');
     cell.className = `heatmap-cell heatmap-level-${level}`;
     const displayDate = cursor.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    cell.title = count > 0 ? `${displayDate}: ${count} messages` : `${displayDate}: No activity`;
+    if (count > 0) statsPicture(cell, `${displayDate}: ${count} messages`);
+    else cell.title = `${displayDate}: No activity`;
     grid.appendChild(cell);
 
     cursor.setDate(cursor.getDate() + 1);

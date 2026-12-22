@@ -501,6 +501,8 @@ test('ok: toolbar, cards, chart, tables and footer; transcript text stays text',
   assert.deepEqual(stacks.map(s => s.style.height), ['50%', '100%']);
   assert.deepEqual(stacks[1].children.map(s => [s.className, s.style.flexGrow]), [['token-seg token-s0', '600'], ['token-seg token-s-other', '200']]);
   assert.match(byClass(app.tokensBody, 'token-col')[1].title, /^Oct 3\nTotal 800 weighted\nproj <b>a<\/b>: 600\nOther: 200$/);
+  assert.deepEqual([byClass(app.tokensBody, 'token-col')[1].attrs.role, byClass(app.tokensBody, 'token-col')[1].attrs['aria-label']],
+    ['img', 'Oct 3, Total 800 weighted, proj <b>a</b>: 600, Other: 200'], 'a screen reader gets what the tooltip says');
   assert.match(byClass(app.tokensBody, 'token-legend')[0].textContent, /proj <b>a<\/b>Other/);
 
   assert.match(text, /Opus 5\.5/);

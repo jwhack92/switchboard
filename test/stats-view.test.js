@@ -148,6 +148,15 @@ if (process.env.STATS_VIEW_SCENARIO) {
     assert.equal(got['haiku-4-5 tokens'], '2.5K');
   });
 
+  test('a screen reader gets the numbers of the charts', async () => {
+    const app = boot({ now: NOON, refreshStats: async () => ({ usage: {}, stats: stats([['2026-12-21', 9]]) }) });
+    await app.load();
+    const read = (cls) => app.body.all(cls).filter(c => c.attrs.role === 'img').map(c => c.attrs['aria-label']);
+    assert.equal(read('daily-chart-col')[28], 'Dec 21, 9.0K tokens, 9 messages, 1 tool calls');
+    assert.deepEqual(read('heatmap-cell'), ['Dec 21, 2026: 9 messages'], 'not 370 days without activity');
+    for (const cls of ['daily-chart', 'heatmap-grid']) assert.equal(app.body.all(cls)[0].attrs.role, 'group');
+  });
+
   // ── the limits ────────────────────────────────────────────────────────────
 
   const limits = { session: 12, limits: [{ label: 'Current session', percent: 12, reset: '3pm (UTC)' }, { label: 'Week (all models)', percent: 85 }] };

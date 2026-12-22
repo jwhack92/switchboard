@@ -983,6 +983,8 @@ function tokRenderDaily(container, data) {
   if (hasOther) series.push({ slug: TOK_OTHER, label: 'Other', cls: 'token-s-other' });
 
   const chart = tokEl('div', 'daily-chart token-chart');
+  chart.setAttribute('role', 'group');
+  chart.setAttribute('aria-label', 'Tokens per project and per ' + perCol);
   const every = Math.max(1, Math.ceil(cols.length / 15));
   cols.forEach((col, i) => {
     const colEl = tokEl('div', 'daily-chart-col token-col');
@@ -1009,7 +1011,11 @@ function tokRenderDaily(container, data) {
     const when = col.from === col.to ? tokDayLabel(col.from) : tokDayLabel(col.from) + ' – ' + tokDayLabel(col.to);
     const top = series.map((s, si) => ({ label: s.label, v: values[si] })).filter(x => x.v > 0)
       .sort((a, b) => b.v - a.v).slice(0, 4).map(x => x.label + ': ' + formatTokens(x.v));
-    colEl.title = [when, 'Total ' + formatTokens(col.total) + (tokMeasure === 'raw' ? ' raw' : ' weighted')].concat(top).join('\n');
+    const said = [when, 'Total ' + formatTokens(col.total) + (tokMeasure === 'raw' ? ' raw' : ' weighted')].concat(top);
+    colEl.title = said.join('\n');
+    // A title on a plain div is not read out by a screen reader.
+    colEl.setAttribute('role', 'img');
+    colEl.setAttribute('aria-label', said.join(', '));
 
     if (i % every === 0) {
       const day = Number(col.from.slice(8, 10));
