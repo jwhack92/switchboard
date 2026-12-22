@@ -38,7 +38,7 @@
 .ff-more { padding-left: 34px; color: var(--c-accent-85); }
 .ff-more[aria-disabled="true"] { color: var(--c-quiet-69); cursor: default; }
 .ff-number { flex: none; min-width: 34px; color: var(--c-quiet-69); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
-.ff-text { min-width: 0; overflow: hidden; font-family: var(--mono-font, ui-monospace, Consolas, Menlo, monospace); font-size: 12px; text-overflow: ellipsis; white-space: pre; }
+.ff-text { min-width: 0; overflow: hidden; font-family: 'SF Mono', 'Cascadia Code', Consolas, monospace; font-size: 12px; text-overflow: ellipsis; white-space: pre; }
 .ff-cut { padding: 2px 12px 2px 54px; color: var(--c-quiet-69); font-size: 11.5px; }
 .ff mark { background: rgb(var(--c-waiting-tint3) / 0.28); border-radius: 2px; color: var(--c-waiting-92); }
 
