@@ -182,7 +182,8 @@ function historyPlainText(root, clip = (node) => node.data, has = () => true) {
       return;
     }
     if (node.nodeType !== 1 || node.style?.display === 'none') return;
-    const names = (node.className || '').split(' ');
+    if (typeof node.className !== 'string') return; // an icon: an <svg> has an object there
+    const names = node.className.split(' ');
     if (names.some((name) => HISTORY_NOT_COPIED.has(name))) return;
     const tag = node.tagName;
     if (tag === 'BR') { out += '\n'; return; }

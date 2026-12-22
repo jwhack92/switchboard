@@ -268,6 +268,27 @@ test('a block with no language has its Copy button, and no bar for a name', () =
   assert.ok(plain.querySelector('.code-block-copy'));
 });
 
+test('Copy leaves the prompt out of a command in the message history, and nothing out of a file', async () => {
+  const { historyCodeText } = require('../public/history-text.js');
+  const copied = [];
+  const context = toolbarPage({ ICONS: { copy: () => '' }, historyCodeText, copyText: async text => { copied.push(text); return false; } });
+  vm.runInContext(source('viewer-toolbar.js'), context);
+  for (const place of ['jsonl-text', 'markdown-preview']) {
+    const code = new Element('code');
+    code.className = 'language-sh';
+    code.textContent = '$ mend lamp\n';
+    code.closest = list => (list === `.${place}` ? {} : null);
+    new Element().appendChild(new Element('pre')).appendChild(code);
+    let press;
+    const { createElement } = context.document;
+    context.document.createElement = tag => { const el = createElement(tag); if (tag === 'button') el.addEventListener = (_type, fn) => { press = fn; }; return el; };
+    context.frameCodeBlock(code);
+    context.document.createElement = createElement;
+    await press();
+  }
+  assert.deepEqual(copied, ['mend lamp', '$ mend lamp']);
+});
+
 test('the JSON reader tells the reader nothing about packages', () => {
   const { parseJsonForReader } = require('../public/json-reader.js');
   const answer = parseJsonForReader('{"a": 1}');

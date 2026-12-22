@@ -110,7 +110,9 @@ function frameCodeBlock(code) {
   copy.title = 'Copy code';
   copy.innerHTML = window.ICONS.copy(12);
   copy.addEventListener('click', async () => {
-    if (!await copyText(code.textContent.replace(/\n$/, ''))) return;
+    // In the message history without the prompt in front of a command, as "Put at the prompt" takes it.
+    const text = code.closest('.jsonl-text') ? historyCodeText(code.textContent, { lang: fenceLanguage(code) }) : code.textContent.replace(/\n$/, '');
+    if (!await copyText(text)) return;
     copy.classList.add('copied');
     setTimeout(() => copy.classList.remove('copied'), 1200);
   });
