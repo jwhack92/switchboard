@@ -2,7 +2,7 @@
 // (settings-find.js) and the quick switcher (switcher-actions.js), which finds them
 // while no form is on the page.
 //
-//   id     the control in the form (settings-panel.js, notify-settings.js)
+//   id     the control in the form (settings-panel.js, notify-settings.js, from-anywhere.js)
 //   label  the same as in the form; test/settings-find.test.js compares the two
 //   group  the title of its group in the form
 //   words  what people would call it and its label and description do not say
@@ -29,6 +29,8 @@
     { id: 'sv-notifyFinished', group: 'Notifications', label: 'Notify When a Session Finishes', words: 'alerts popup toast done ready complete', only: 'global' },
     { id: 'sv-notify-example', group: 'Notifications', label: 'Try a Notification', words: 'test example alerts popup toast', only: 'global' },
     { id: 'sv-taskbarCount', group: 'Notifications', label: 'Count on the Taskbar Button', words: 'badge number dock overlay', only: 'global' },
+    { id: 'sv-everywhereKey', group: 'From other programs', label: 'Key That Works Everywhere', words: 'global hotkey shortcut system wide keyboard front', only: 'global' },
+    { id: 'sv-trayIcon', group: 'From other programs', label: 'Icon in the Notification Area', words: 'tray system menu bar clock background', only: 'global' },
     { id: 'sv-speak-replies', group: 'Voice', label: 'Speak Replies', words: 'speech sound audio tts talk read out', only: 'global' },
     { id: 'sv-speak-alerts', group: 'Voice', label: 'Speak Alerts', words: 'speech sound audio tts talk notifications', only: 'global' },
     { id: 'sv-speech-voice', group: 'Voice', label: 'Voice', words: 'speech sound audio tts speaker', only: 'global' },

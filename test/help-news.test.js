@@ -37,6 +37,7 @@ test('the key and the place of an entry are there', () => {
   const actions = [...read('switcher-actions.js').matchAll(/\badd\([^\n]*?'([\w-]+)', /g)].map((m) => m[1]);
   const settings = [...read('settings-panel.js').matchAll(/id="(sv-[\w-]+)"/g)].map((m) => m[1]);
   settings.push(...[...read('notify-settings.js').matchAll(/key: '(\w+)'/g)].map((m) => `sv-${m[1]}`));
+  settings.push(...[...read('from-anywhere.js').matchAll(/id="(sv-\w+)"/g)].map((m) => m[1]));
   for (const { id, key, show } of entries) {
     if (key) assert.ok(keys.has(key), `${id}: no key ${key}`);
     if (!show) continue;

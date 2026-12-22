@@ -19,9 +19,13 @@ const SIZE = 16;
 // Blue, green, red, alpha: the byte order of a bitmap on Windows.
 const RED = [0x70, 0x50, 0xe0, 0xff];
 
+const askingOf = (alarms) => alarms.filter(({ state }) => state === 'attention').map(({ id }) => id);
+/** The sessions that the count counts. */
+const askingIds = (snapshot, nowMs) => askingOf(snapshotAlarms(snapshot, nowMs));
+
 /** How many need the user, 'error', or null. */
 function markOf(alarms) {
-  const asking = alarms.filter(({ state }) => state === 'attention').length;
+  const asking = askingOf(alarms).length;
   return asking || (alarms.some(({ state }) => state === 'error') ? 'error' : null);
 }
 const overlayMark = (snapshot, nowMs) => markOf(snapshotAlarms(snapshot, nowMs));
@@ -46,9 +50,11 @@ function overlayBitmap() {
 /**
  * counts()          the setting; without it there is no overlay, only the flash
  * makeImage(mark)   the picture of a count, or of 'error'
+ * onCount(mark)     told at every update, whatever the setting says: for the icon
+ *                   in the notification area (from-anywhere.js)
  */
 function createTaskbar({
-  allWindows, ownerWindow, makeImage, counts, setBadge,
+  allWindows, ownerWindow, makeImage, counts, setBadge, onCount = () => {},
   now = Date.now,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
@@ -86,7 +92,9 @@ function createTaskbar({
   /** Called with every change of the signals and with the scanner's tick. */
   function update(snapshot) {
     const alarms = snapshotAlarms(snapshot, now());
-    const next = counts() ? markOf(alarms) : null;
+    const found = markOf(alarms);
+    attempt(() => onCount(found));
+    const next = counts() ? found : null;
     if (next !== mark) {
       mark = next;
       if (platform === 'win32') image = (mark && attempt(() => makeImage(mark))) || null;
@@ -118,4 +126,4 @@ function createTaskbar({
   return { update, noteWindow };
 }
 
-module.exports = { FLASH_MS, overlayMark, overlayBitmap, pictureOf, createTaskbar };
+module.exports = { FLASH_MS, overlayMark, askingIds, wordsOf, overlayBitmap, pictureOf, createTaskbar };

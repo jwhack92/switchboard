@@ -95,6 +95,11 @@ contextBridge.exposeInMainWorld('api', {
   pasteHere: () => ipcRenderer.send('paste-here'),
   // The computer is kept awake because a session works (keep-awake.js).
   getKeepAwake: () => ipcRenderer.invoke('get-keep-awake'),
+  // The key that works everywhere: { key, held }, and whether one is free (from-anywhere.js).
+  everywhereKey: () => ipcRenderer.invoke('everywhere-key'),
+  everywhereKeyFree: (key) => ipcRenderer.invoke('everywhere-key-free', key),
+  // That key or the icon in the notification area brought this window to the front: what to do now.
+  onFromAnywhere: (cb) => ipcRenderer.on('from-anywhere', (_e, what) => cb(what)),
   onKeepAwake: (cb) => ipcRenderer.on('keep-awake', (_e, on) => cb(on)),
   onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),

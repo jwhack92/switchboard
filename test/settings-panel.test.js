@@ -61,7 +61,7 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
     tts: { loadVoices: async () => voices.map((name) => ({ name })) },
     api: {
       getSetting: async (key) => (store[key] ? structuredClone(store[key]) : null),
-      getSettingDefaults: async () => ({ ...DEFAULTS }), getShellProfiles: async () => [], getAppVersion: async () => '0', notifyAllowed: async () => true, onUpdaterEvent() {},
+      getSettingDefaults: async () => ({ ...DEFAULTS }), getShellProfiles: async () => [], getAppVersion: async () => '0', notifyAllowed: async () => true, everywhereKey: async () => ({ key: '', held: false }), onUpdaterEvent() {},
       mergeSetting: async (key, patch, unset = []) => {
         patches.push({ ...patch });
         store[key] = JSON.parse(JSON.stringify({ ...store[key], ...patch }));
@@ -74,11 +74,11 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
   const context = vm.createContext({
     window, console, setTimeout: (fn) => timers.push(fn), sessionStorage: { getItem: () => null }, nameFields() {}, escapeHtml: (s) => String(s ?? ''), shortProjectPath: String,
     document: { getElementById: (id) => (elements[id] ||= { style: { display: '' }, contains: () => true }), createElement: () => control('', '') },
-    restoreFocusAfterAppDialog() {}, PERMISSION_MODES: [{ value: null }, { value: 'plan', label: 'Plan' }],
+    isMac: false, restoreFocusAfterAppDialog() {}, PERMISSION_MODES: [{ value: null }, { value: 'plan', label: 'Plan' }],
     TERMINAL_THEMES: { switchboard: { label: 'A' }, neutral: { label: 'B' } },
     parseLimitK: require('../public/ctx-handoff').parseLimitK,
   });
-  for (const file of ['public/view-return.js', 'public/notify-settings.js', 'public/settings-panel.js']) vm.runInContext(read(file), context, { filename: file });
+  for (const file of ['public/view-return.js', 'public/notify-settings.js', 'public/from-anywhere.js', 'public/settings-panel.js']) vm.runInContext(read(file), context, { filename: file });
   // The page parts are not here: what the form tells them is kept.
   let marks = [];
   let leave = null;

@@ -34,6 +34,7 @@ const NOT_LISTED = {
 const READS_ONLY = {
   'file-browser': [/keyAction\(event\.key/, /typeAhead\(typed, event\.key/], // read by name
   'focus-watch': [/MODIFIER_KEYS\.has/, /Array\.from\(e\.key\)\.length/],
+  'from-anywhere': [/getModifierState\?\.\('AltGraph'\)/, /that types “/], // any key: the user chooses one
   'grid-view': [/Object\.hasOwn\(WINDOW_SHORTCUTS, e\.code\)/, /WINDOW_SHORTCUTS\[e\.code\]\(\)/, /dirMap\[e\.key\]/],
   'help-view': [/HELP_SEEN_KEY/],                         // a storage event
   speech: [/STORE_ENABLED|STORE_MUTED/],                  // storage events
