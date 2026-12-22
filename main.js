@@ -1276,6 +1276,7 @@ const sessionAttempts = require('./session-attempts').registerSessionAttempts({
 const gitLand = require('./git-land-ipc').registerGitLandIpc({
   ipcMain, log, projects, worktrees: gitWorktrees.worktrees,
   sessionFolders: () => [...getAllCached(), ...activeSessions.values()].map((session) => session.projectPath),
+  cachedFolder: (id) => getCachedSession(id)?.projectPath, liveFolder: (id) => resolveLiveSession(id).session?.projectPath,
   told: folderTold.tell,
 });
 
