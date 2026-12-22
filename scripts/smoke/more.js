@@ -25,6 +25,7 @@ const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
+const { writeFolded, checkFolded } = require('./folded');
 const { checkStartBox } = require('./start-box');
 const { checkEase } = require('./ease');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
@@ -63,6 +64,7 @@ function fill(run) {
   fs.mkdirSync(locks, { recursive: true });
   fs.writeFileSync(path.join(locks, 'LOCK'), JSON.stringify({ pid: process.pid, startedAtMs: Date.now() - 86400000 }));
   writeMoreTranscripts(run.home, run, Date.now());
+  writeFolded(run);
   fs.rmdirSync(run.gone); // its session cannot start
 }
 
@@ -228,6 +230,8 @@ async function runChecks(run, out, results) {
     await picture();
     await page.escape();
   });
+
+  await check('rows behind "show all" come when it is clicked, and a change behind another page shows on the way back', () => checkFolded({ run, page, tab, picture }));
 
   await check('a session in a folder with special characters starts there', async () => {
     const { cwd } = await open(SESSIONS.special);

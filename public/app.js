@@ -95,9 +95,10 @@ function getExpandedSlugs() {
   try { return new Set(JSON.parse(sessionStorage.getItem('expandedSlugs') || '[]')); } catch { return new Set(); }
 }
 function saveExpandedSlugs() {
-  const expanded = [];
-  document.querySelectorAll('.slug-group:not(.collapsed)').forEach(g => { if (g.id) expanded.push(g.id); });
-  sessionStorage.setItem('expandedSlugs', JSON.stringify(expanded));
+  // One behind "show all" of its folder can have no element now, and keeps its state.
+  const expanded = getExpandedSlugs();
+  document.querySelectorAll('.slug-group').forEach(g => { if (g.classList.contains('collapsed')) expanded.delete(g.id); else if (g.id) expanded.add(g.id); });
+  sessionStorage.setItem('expandedSlugs', JSON.stringify([...expanded]));
 }
 // What the list shows: set by the View menu (view-menu.js).
 let showArchived = false;

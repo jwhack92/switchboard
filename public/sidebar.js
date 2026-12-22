@@ -192,10 +192,12 @@ function addHeaderButtons(header, project, { worktree = false } = {}) {
 }
 
 const OLDER_FOLD_KEY = 'olderFoldOpen';    // per window, as the groups are
+const olderSessions = new Map();    // id of a folder's list in the Older fold -> its sessions, with or without a row
 const isOlderFoldOpen = () => sessionStorage.getItem(OLDER_FOLD_KEY) === '1';
 
 /** The one line for all sessions that have no row above, and under it, once opened, their folders. */
 function buildOlderFold(folders) {
+  olderSessions.clear();
   const older = SidebarModel.olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs: Date.now() });
   if (!older.folders.length) return null;
   const open = isOlderFoldOpen();
@@ -233,12 +235,24 @@ function buildOlderFolder({ path, name, project, sessions, preview, total }) {
   const list = document.createElement('div');
   list.className = 'sessions-older';
   list.id = 'older-list-' + fId;
+  olderSessions.set(list.id, sessions);
+  // Behind "show all" there can be hundreds: they get their rows when it is clicked.
+  const isExpanded = !!document.getElementById(line.id)?.classList.contains('expanded');
+  // One that others just pushed there can be under the pointer, and stays until it leaves.
+  const isShownNow = (item) => {
+    const el = document.getElementById(item.kind === 'slug' ? slugId(fId, item.slug) : 'si-' + item.session.sessionId);
+    return el?.parentElement.id === list.id && !el.classList.contains('older-rest');
+  };
   const shown = new Set(preview);
   let hasRest = false;
   for (const item of SidebarModel.groupBySlug(sessions, { fold: true })) {
     const isShown = item.kind === 'slug' ? item.sessions.some((s) => shown.has(s)) : shown.has(item.session);
+    if (!isShown) {
+      hasRest = true;
+      if (!isExpanded && !isShownNow(item)) { list.dataset.unfilled = '1'; continue; }
+    }
     const el = item.kind === 'slug' ? buildSlugGroup(fId, item.slug, item.sessions) : buildSessionItem(item.session);
-    if (!isShown) { el.classList.add('older-rest'); hasRest = true; }
+    if (!isShown) el.classList.add('older-rest');
     list.append(el);
   }
 
@@ -710,16 +724,16 @@ function rebindSidebarEvents(projects) {
     const olderList = moreBtn.nextElementSibling;
     if (!olderList || !olderList.classList.contains('sessions-older')) return;
     moreBtn.onclick = (e) => {
-      if (!e.target.closest('button')) moreBtn.classList.toggle('expanded');
+      if (e.target.closest('button')) return;
+      moreBtn.classList.toggle('expanded');
+      if (moreBtn.classList.contains('expanded') && olderList.dataset.unfilled) refreshSidebar({ reason: 'sessions' });
     };
 
     const archiveOlderBtn = moreBtn.querySelector('.sessions-older-archive-btn');
     if (archiveOlderBtn) {
       archiveOlderBtn.onclick = async (e) => {
         e.stopPropagation();
-        const sessions = [...olderList.querySelectorAll('.session-item')]
-          .map(item => sessionMap.get(item.dataset.sessionId))
-          .filter(session => session && !session.archived);
+        const sessions = (olderSessions.get(olderList.id) || []).filter((session) => !session.archived);
         if (sessions.length === 0) return;
         const question = archiveQuestion(sessions, `Archive all ${sessions.length} older session${sessions.length > 1 ? 's' : ''}?`);
         if (!await confirmDialog(question.message, { confirm: 'Archive', danger: question.danger })) return;
