@@ -312,7 +312,8 @@ function createGitGraphService({ git = require('./git') } = {}) {
       naming,
       nothing ? { commits: [], hasMore: false } : commitsOf(root, revspec, skip, limit),
       more ? [] : stashesOf(root),
-      more || !repo.worktree ? null : filterArgs(read, root).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
+      // The commits wait for this one, so it gets less time than elsewhere.
+      more || !repo.worktree ? null : filterArgs((args, cwd, options) => read(args, cwd, { ...options, timeout: 5_000 }), root).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
         .then((out) => { const { length } = parsePorcelain(out.stdout); return length ? { count: length, more: out.truncated } : null; })
         .catch(() => { statusUnknown = true; return null; }),
     ]);

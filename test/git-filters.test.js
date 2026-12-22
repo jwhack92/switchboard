@@ -60,6 +60,12 @@ test('a git that cannot say whose a value is: asked with and without the reposit
   await assert.rejects(readFilters(() => Promise.reject(Object.assign(new Error('bad config'), { code: 128 })), repo), /bad config/);
 });
 
+test('on a slow disk the question for the filters has the time of whoever asks', async () => {
+  const limits = [];
+  await readFilters(async (args, root, { timeout }) => { limits.push(timeout); return { stdout: '' }; }, 'repo');
+  assert.deepEqual(limits, [undefined]);
+});
+
 test('one command for several repositories', () => {
   const user = (clean) => ({ user: true, key: 'filter.z.clean', value: clean });
   const own = { user: false, key: 'filter.z.clean', value: 'own' };
