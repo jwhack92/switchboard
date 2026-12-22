@@ -12,6 +12,7 @@ const { takenKey, fixedKeys } = require('../public/taken-keys');
 const { registerAppKeys } = require('../app-keys-ipc');
 const { keyRowMatches } = require('../public/keys-settings');
 const { keyPage } = require('../test-support/key-page');
+const { cut } = require('../test-support/source-cut');
 
 const press = (key, code, held = '', target) => ({
   type: 'keydown', key, code, ctrlKey: held.includes('C'), altKey: held.includes('A'), metaKey: held.includes('M'), shiftKey: held.includes('S'), target,
@@ -206,7 +207,7 @@ test('what a newer version wrote stays, until every key is set to its default', 
 });
 
 /** The table in a small page, with main behind it. */
-function table(platform = 'win32') {
+function table(platform = 'win32', layout = null) {
   const page = keyPage();
   const m = main();
   const AppKeys = Object.assign(createAppKeys({ mac: platform === 'darwin' }), { chordOf, typedChord, keyLabel });
@@ -214,7 +215,9 @@ function table(platform = 'win32') {
   const window = Object.assign(page.window, {
     TakenKeys: { takenKey }, api: { platform, setAppKey: async (...args) => { const reply = m.set(...args); if (reply.ok) AppKeys.use(m.stored()); return reply; } },
   });
-  const ctx = vm.createContext({ ...page.globals, window, AppKeys, navigator: {}, confirmDialog: async () => true, console });
+  const navigator = layout ? { keyboard: { getLayoutMap: async () => new Map(layout) } } : {};
+  const ctx = vm.createContext({ ...page.globals, window, AppKeys, navigator, confirmDialog: async () => true, console });
+  vm.runInContext(cut('public/quick-switcher.js', 'let ignoringHeldKey = false;', 'let quickSwitcher = null;'), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/keys-settings.js'), 'utf8'), ctx);
   window.KeysSettings.attach(input);
   const row = (name) => [...page.document.querySelectorAll('.ks-row')].find((one) => one.querySelector('.ks-name').textContent === name);
@@ -253,6 +256,25 @@ test('a row takes the next key; one that is taken is refused by name, and one wi
   usual.click();
   await settle();
   assert.deepEqual(m.stored(), {});
+});
+
+test('a new key that is still held does not act, and a held Esc goes no further', async () => {
+  const { page, AppKeys, row, settle } = table();
+  const acted = [];
+  page.document.addEventListener('keydown', (e) => { acted.push(AppKeys.actionOf(e) || e.key); });
+  const X = { code: 'KeyX', ctrlKey: true, shiftKey: true };
+  row('Next open session').querySelector('.ks-main').click();
+  page.press('X', X);
+  await settle();
+  assert.equal(AppKeys.keyOf('session-next'), 'Ctrl+Shift+KeyX');
+  page.press('X', { ...X, repeat: true });
+  assert.deepEqual(acted, []);
+  page.press('X', X);
+  assert.deepEqual(acted, ['session-next'], 'the next press does');
+  row('Help').querySelector('.ks-main').click();
+  page.press('Escape', { code: 'Escape' });
+  page.press('Escape', { code: 'Escape', repeat: true });
+  assert.deepEqual(acted, ['session-next']);
 });
 
 test('a row that lost the keyboard without a blur lets every key go again', () => {

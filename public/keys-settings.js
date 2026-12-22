@@ -5,7 +5,8 @@
 //   KeysSettings.attach(input)   the form has a new search field: puts the table under it
 //
 // While a key is asked for, AppKeys answers "none" to every handler, so nothing else acts on
-// it. Reads when called: AppKeys (app-keys.js), TakenKeys (taken-keys.js), confirmDialog (dialogs.js).
+// it. Reads when called: AppKeys (app-keys.js), TakenKeys (taken-keys.js), confirmDialog (dialogs.js),
+// ignoreHeldKey (quick-switcher.js).
 
 /** Every word of the query is in the text; "ctrl+shift+g" is one word. */
 function keyRowMatches(text, query) {
@@ -112,7 +113,7 @@ function keyRowMatches(text, query) {
           if (!key) return;
           if (e.type === 'keydown') {
             down = e.code || e.key;
-            if (key === 'Escape') { say.replaceChildren(); stop(); return; }
+            if (key === 'Escape') { say.replaceChildren(); ignoreHeldKey(); stop(); return; } // held, it would close the settings
             take(key, AppKeys.typedChord(e));
           } else if (down !== (e.code || e.key) && /Ctrl|Alt|Meta/.test(key)) {
             // Only its release came: main or the system kept the press.
@@ -125,6 +126,7 @@ function keyRowMatches(text, query) {
           const label = AppKeys.keyLabel(key, AppKeys.mac);
           const taken = window.TakenKeys.takenKey(key, { id, keyOf: AppKeys.keyOf, platform: window.api.platform, typed });
           if (taken?.refuse) { say.textContent = `${label} cannot be set. ${taken.text} Press another key, or Esc.`; return; }
+          ignoreHeldKey(); // still down, it would do at once what it is for now
           stop();
           if (!taken) { await set(key); return; }
           const yes = el('button', 'ks-btn', { type: 'button', textContent: `Use ${label}` });
