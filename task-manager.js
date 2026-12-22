@@ -76,6 +76,11 @@ function isPowerShellPath(shellPath) {
   return base.includes('powershell') || base.includes('pwsh');
 }
 
+/** The args behind the command, each quoted unless it is shell text (task-config.js isShellText). */
+function argsText(shell, task, options) {
+  return task.args.map((arg, index) => ` ${task.argsAsWritten?.[index] ? arg : quoteArgvForShell(shell, [arg], options)}`).join('');
+}
+
 function collapseCaseDuplicateKeys(env) {
   const last = new Map();
   for (const key of Object.keys(env)) last.set(key.toLowerCase(), key);
@@ -227,7 +232,7 @@ function createTaskManager(options = {}) {
     if (platform === 'win32' && isPowerShellPath(shell)) {
       let text;
       if (task.type === 'shell') {
-        text = withExitSuffix(`${task.executable}${task.args.length ? ` ${quoteArgvForShell(shell, task.args)}` : ''}`, { raw: true });
+        text = withExitSuffix(task.executable + argsText(shell, task), { raw: true });
       } else {
         let executable = task.executable;
         if (task.type === 'process') {
@@ -243,7 +248,7 @@ function createTaskManager(options = {}) {
     // A shell task's text is a command already, maybe with arguments of its own.
     const start = task.type === 'shell' ? task.executable : quoteProgramForShell(shell, task.executable);
     const batch = cmdShell && cmdStartsBatch(start, effectiveEnv(task), fsLike, { cwd: task.cwd });
-    const command = `${start}${task.args.length ? ` ${quoteArgvForShell(shell, task.args, { batch })}` : ''}`;
+    const command = start + argsText(shell, task, { batch });
     if (cmdShell) return { executable: shell, args: cmdCommandLine(command), cwd };
     return { executable: shell, args: shellArgs(shell, command, extraArgs, platform), cwd };
   }

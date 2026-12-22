@@ -679,3 +679,16 @@ test('dependsOn may name a task by its type and script, as VS Code writes it', (
   const [lost] = load({ tasks: [{ label: 'serve', type: 'shell', command: 'serve', dependsOn: { type: 'gulp', task: 'css' } }] });
   assert.throws(() => describeTaskRun([lost], 'serve'), /gulp.*css/, 'one that is not there is named');
 });
+
+test('an argument of a shell task is shell text, unless it needs quotes', () => {
+  const shown = (args, more = {}) => load({ tasks: [{ label: 'x', type: 'shell', command: 'run', args, ...more }] }, { env: { EVIL: ';rm', DIR: 'out' } })[0].commandLine;
+  assert.equal(shown(['dist/*', '&&', 'echo', '$HOME']), 'run dist/* && echo $HOME');
+  assert.equal(shown(['"$HOME/x y"']), 'run "$HOME/x y"', 'quoted by its author');
+  assert.equal(shown(['${env:DIR}/*']), 'run out/*');
+  assert.equal(shown(['a b*']), "run 'a b*'", 'one with a space is one argument');
+  assert.equal(shown(["it's"]), "run 'it'\\''s'", 'a quote that is not closed is a letter');
+  assert.equal(shown([{ value: '*.js', quoting: 'strong' }]), "run '*.js'", 'the author asked for quotes');
+  assert.equal(shown(['${env:EVIL}', '*${env:EVIL}']), "run ';rm' '*;rm'", 'what a variable holds is never shell text');
+  assert.equal(shown(['dist\\*']), "run 'dist\\*'", 'a backslash is a path on Windows, and an escape in bash');
+  assert.equal(shown(['*.js'], { type: 'process' }), "run '*.js'");
+});

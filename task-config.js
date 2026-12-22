@@ -366,10 +366,10 @@ function quoteForDisplay(token) {
 // For a `shell` task the command string IS a shell fragment, so it is shown
 // verbatim: quoting it would hide the pipes and semicolons that are the whole
 // reason a reviewer is being shown this line.
-function buildCommandLine(type, executable, args) {
+function buildCommandLine(type, executable, args, asWritten = []) {
   if (executable == null) return '';
   const head = type === 'shell' ? String(executable) : quoteForDisplay(executable);
-  const tail = (args || []).map(quoteForDisplay);
+  const tail = (args || []).map((arg, index) => (asWritten[index] ? arg : quoteForDisplay(arg)));
   return [head, ...tail].join(' ').trim();
 }
 
@@ -528,8 +528,37 @@ function normalizeTask(rawTask, root, context, key) {
   }
   normalized.args = normalizeArgs(task.args, variableContext);
   normalized.useShell = type === 'shell';
-  normalized.commandLine = buildCommandLine(normalized.type, normalized.executable, normalized.args);
+  // Which of the args are not quoted, here and where the task is started.
+  normalized.argsAsWritten = normalized.args.map((arg, index) => type === 'shell' && isShellText(task.args[index], arg, variableContext));
+  normalized.commandLine = buildCommandLine(normalized.type, normalized.executable, normalized.args, normalized.argsAsWritten);
   return normalized;
+}
+
+/** Is every quote in the text closed, and no space outside of them? */
+function isOneWord(text) {
+  let quote = null;
+  for (const char of text) {
+    if (char === quote) quote = null;
+    else if (quote) continue;
+    else if (char === '"' || char === "'") quote = char;
+    else if (/\s/.test(char)) return false;
+  }
+  return quote === null;
+}
+
+/**
+ * Does this argument of a shell task go into the command as it stands? VS Code
+ * does that with one that is a single word, so dist/*, $HOME, 2>&1 and && work.
+ * Not with { value, quoting }, which asks for quotes, and not when a variable
+ * brings in a sign of the shell: only what the file itself says is shell text.
+ * A backslash is a path on Windows, which bash would take apart.
+ */
+function isShellText(rawArg, arg, context) {
+  if (typeof rawArg !== 'string' || arg === '' || arg.includes('\\') || DISPLAY_SAFE.test(arg) || !isOneWord(arg)) return false;
+  return (rawArg.match(/\$\{[^}]+\}/g) || []).every(variable => {
+    const value = expandString(variable, context);
+    return value === '' || DISPLAY_SAFE.test(value);
+  });
 }
 
 // Editor-context variables (${file}, ${relativeFile}, ${lineNumber}, ...) have no

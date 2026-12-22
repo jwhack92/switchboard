@@ -198,3 +198,17 @@ test('task-manager-launch: darwin and linux spawn exactly what they spawned befo
     assert.deepEqual(pwsh.call.options.env, expectedEnv, platform);
   }
 });
+
+test('task-manager-launch: a pattern and an && in the args of a shell task reach the shell', { skip: process.platform === 'win32' && 'needs a POSIX shell' }, async () => {
+  const { loadTasksFromText } = require('../task-config');
+  const { execFileSync } = require('node:child_process');
+  const dir = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'sb-task-args-'));
+  try {
+    for (const name of ['one.log', 'two.log']) require('node:fs').writeFileSync(require('node:path').join(dir, name), '');
+    const tasks = loadTasksFromText(JSON.stringify({ tasks: [
+      { label: 'list', type: 'shell', command: 'printf %s,', args: ['*.log', 'a b', '&&', 'echo', 'done'] },
+    ] }), { workspaceFolder: dir });
+    const { call } = await launch({ platform: 'linux', profile: { id: 'sh', name: 'sh', path: '/bin/sh', args: [] }, tasks }, 'list');
+    assert.equal(execFileSync('/bin/sh', ['-c', call.args.at(-1)], { cwd: dir, encoding: 'utf8' }), 'one.log,two.log,a b,done\n');
+  } finally { require('node:fs').rmSync(dir, { recursive: true, force: true }); }
+});
