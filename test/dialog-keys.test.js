@@ -139,3 +139,11 @@ test('it is a dialog with its heading as the name, unless it says so itself', ()
   assert.equal(named.box.getAttribute('role'), 'alertdialog');
   assert.equal(named.box.getAttribute('aria-labelledby'), 'own');
 });
+
+test('a line for what went wrong is read out when it is filled', () => {
+  const { app, dialog, make } = boot();
+  const { overlay, box } = dialog();
+  const line = make('div', { parent: box, className: 'add-project-error' });
+  app.holdDialogKeys(overlay);
+  assert.equal(line.getAttribute('role'), 'alert');
+});

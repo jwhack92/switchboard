@@ -37,6 +37,9 @@ function holdDialogKeys(overlay, { box = overlay.firstElementChild } = {}) {
     box.setAttribute('aria-labelledby', title.id);
   }
 
+  // What was wrong is written into a line that is empty until then.
+  for (const line of box.querySelectorAll('.add-project-error, .session-config-error, .sd-error')) line.setAttribute('role', 'alert');
+
   function isOnTop() {
     const layers = document.querySelectorAll(KEY_LAYERS);
     return layers[layers.length - 1] === overlay;

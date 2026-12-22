@@ -1419,11 +1419,11 @@ function renderOverview() {
         </div>
       </div>
       <div class="ws-tabs">
-        <button type="button" class="ws-tab ${tabName === 'overview' ? 'active' : ''}" data-tab="overview">Overview</button>
-        <button type="button" class="ws-tab ${tabName === 'plan' ? 'active' : ''}" data-tab="plan" title="Phases from plan-tracker.md and the todos, with the sessions that worked on them">Plan <span class="ws-tab-meta" id="ws-tab-plan-meta"></span></button>
-        <button type="button" class="ws-tab ${tabName === 'files' ? 'active' : ''}" data-tab="files" title="The project folder: brief, plan, todos and anything else the project keeps">Files</button>
-        <button type="button" class="ws-tab ${tabName === 'git' ? 'active' : ''}" data-tab="git" title="Working changes and history of the attached repositories">Git</button>
-        <button type="button" class="ws-tab ${tabName === 'settings' ? 'active' : ''}" data-tab="settings">Settings</button>
+        <button type="button" class="ws-tab ${tabName === 'overview' ? 'active' : ''}" ${tabName === 'overview' ? 'aria-current="page" ' : ''}data-tab="overview">Overview</button>
+        <button type="button" class="ws-tab ${tabName === 'plan' ? 'active' : ''}" ${tabName === 'plan' ? 'aria-current="page" ' : ''}data-tab="plan" title="Phases from plan-tracker.md and the todos, with the sessions that worked on them">Plan <span class="ws-tab-meta" id="ws-tab-plan-meta"></span></button>
+        <button type="button" class="ws-tab ${tabName === 'files' ? 'active' : ''}" ${tabName === 'files' ? 'aria-current="page" ' : ''}data-tab="files" title="The project folder: brief, plan, todos and anything else the project keeps">Files</button>
+        <button type="button" class="ws-tab ${tabName === 'git' ? 'active' : ''}" ${tabName === 'git' ? 'aria-current="page" ' : ''}data-tab="git" title="Working changes and history of the attached repositories">Git</button>
+        <button type="button" class="ws-tab ${tabName === 'settings' ? 'active' : ''}" ${tabName === 'settings' ? 'aria-current="page" ' : ''}data-tab="settings">Settings</button>
       </div>
     </div>
     <div class="ws-body" id="ws-body"></div>`;
@@ -3014,7 +3014,7 @@ function renderPanes(project) {
   const pane = document.createElement('div');
   pane.className = 'pane';
   pane.innerHTML = `<div class="pane-label"><span>Sessions</span><span class="ws-flex"></span>` +
-    `<span class="pane-seg">${GROUP_MODES.map(([m, label]) => `<button type="button" class="pane-seg-btn${m === mode ? ' on' : ''}" data-mode="${m}">${label}</button>`).join('')}</span>` +
+    `<span class="pane-seg">${GROUP_MODES.map(([m, label]) => `<button type="button" class="pane-seg-btn${m === mode ? ' on' : ''}" aria-pressed="${m === mode}" data-mode="${m}">${label}</button>`).join('')}</span>` +
     `<button type="button" class="pane-icon-btn pane-icon-btn--primary" id="pane-new-session" title="New session in the project">${PICONS.plus(12)}</button></div>`;
   pane.querySelectorAll('.pane-seg-btn').forEach(btn => {
     btn.onclick = () => { projectsUi.groupBy[project.id] = btn.dataset.mode; saveProjectsUi(); renderPanes(project); };
