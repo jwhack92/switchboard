@@ -521,6 +521,62 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     assert.equal(page.needsYou.size, 0);
   });
 
+  await t.test('a working session marked unread by hand still works, and its finish is announced once and leaves the mark', () => {
+    const page = bootPage();
+    page.busy('back', true);
+    page.ctx.markUnread('back');
+    assert.deepEqual(page.classes('back'), ['cli-busy', 'response-ready']);
+    assert.equal(page.working.get('back'), true);
+
+    page.clock.now = T0 + 5000;
+    page.busy('back', false);
+    assert.deepEqual(page.said, [['announceFinished', 'back', 'Review Pass']]);
+    assert.deepEqual(page.classes('back'), ['response-ready']);
+    assert.equal(page.working.get('back'), false);
+    assert.equal(page.eventTimes.get('back'), T0 + 5000);
+    page.busy('back', false);
+    assert.equal(page.said.length, 1);
+  });
+
+  await t.test('marked unread and read again while it works: the row goes on working, and the finish is announced', () => {
+    const page = bootPage();
+    page.busy('back', true);
+    page.ctx.markUnread('back');
+    page.ctx.clearUnread('back');
+    assert.deepEqual(page.classes('back'), ['cli-busy']);
+    page.busy('back', false);
+    assert.deepEqual(page.said, [['announceFinished', 'back', 'Review Pass']]);
+    assert.deepEqual(page.classes('back'), ['response-ready']);
+  });
+
+  await t.test('on screen and marked unread by hand: a finish leaves that mark, seen or not', () => {
+    for (const away of [false, true]) {
+      const page = bootPage();
+      page.busy('front', true);
+      page.ctx.markUnread('front');
+      if (away) page.blur();
+      page.busy('front', false);
+      page.focus();
+      assert.deepEqual(page.classes('front'), ['response-ready'], `away: ${away}`);
+      assert.deepEqual(page.said, [['warmUp'], ['speakReply', 'front']]);
+    }
+  });
+
+  await t.test('another window takes a working session: the spinner goes with it, and no finish is announced here', () => {
+    // 'back' is open in this window; or this window reloaded and has not opened it again.
+    for (const opened of [true, false]) {
+      const page = bootPage();
+      if (opened) page.ctx.openSessions.set('back', {});
+      page.busy('back', true);
+      page.release('back');
+      page.passHold();
+      assert.deepEqual(page.classes('back'), [], `opened: ${opened}`);
+      assert.equal(page.working.get('back'), undefined);
+      assert.equal(page.ready.size, 0);
+      assert.deepEqual(page.said, []);
+    }
+  });
+
   await t.test('the real speech module: a question is not spoken over its own reply, and is once that has been read', async () => {
     const page = bootPage({ speech: 'real', focused: false });
     await settle();
@@ -681,4 +737,16 @@ test('app activity (pin): the four attention wordings mark and speak for a backg
     assert.equal(page.spoken.at(-1), 'Review Pass finished.');
     assert.equal(page.spoken.length, ATTENTION.length + 1);
   });
+});
+
+test('the session on screen in a window that is not focused: the four wordings mark it and speak', () => {
+  for (const { message } of ATTENTION) {
+    const page = bootPage({ onScreen: 'front', focused: false });
+    page.notify('front', message);
+    assert.deepEqual(page.said, [['announceAttention', 'front', 'Phase 7', message]], message);
+    assert.equal(page.needsYou.has('front'), true, message);
+  }
+  const page = bootPage({ onScreen: 'front', focused: true });
+  page.notify('front', ATTENTION[0].message);
+  assert.deepEqual(page.said, []);
 });

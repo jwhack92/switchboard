@@ -348,7 +348,8 @@ test('a session that ends leaves the record, also one no window shows', () => {
     session, sessionId: 'a', sessionOptions: {},
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
-    sessionWaiting: { ended() {} },
+    sessionWaiting: { ended() {} }, cliStatus: { ended() {} },
+    sessionSignals: { noteExit() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'a' },
   });
