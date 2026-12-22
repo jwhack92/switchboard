@@ -19,10 +19,12 @@ const path = require('path');
 
 const TABLES = [
   'session_meta', 'settings', 'projects', 'project_folders', 'tracks', 'schedules', 'plan_links', 'legacy_schedule_imports',
+  'saved_prompts', // made by a newer version; here only kept safe
 ];
 const LABELS = {
   session_meta: 'session names and stars', settings: 'settings', projects: 'projects', project_folders: 'projects',
   tracks: 'projects', plan_links: 'projects', schedules: 'schedules', legacy_schedule_imports: 'schedules',
+  saved_prompts: 'saved prompts',
 };
 const FORMAT = 1;
 const KEEP_NEWEST = 7;
@@ -303,7 +305,8 @@ function openWithRecovery({ Database, dbPath, dir, repairMark, open, connection,
   const store = open();
   const refused = restoreTables(connection(), tables);
   try { fs.unlinkSync(repairMark); } catch {}
-  lost = lost.concat(refused);
+  // Not one this version has no table for, and of which nothing is known.
+  lost = lost.filter((name) => connection().prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(name)).concat(refused);
   const kept = (names) => names.filter((name) => !refused.includes(name));
   return {
     store,

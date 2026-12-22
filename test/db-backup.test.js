@@ -15,6 +15,8 @@ const path = require('path');
 const B = require('../db-backup');
 
 const APP_DIR = path.join(__dirname, '..');
+// saved_prompts is a table of a newer version: test/upgrade-path.test.js.
+const known = (names) => names.filter((name) => name !== 'saved_prompts').sort();
 const electronBin = require('electron');
 
 function withDir(body) {
@@ -83,7 +85,7 @@ test('db-backup: one backup a day with the eight tables only, old ones pruned, o
   assert.equal(names.length, 1 + 7);
   assert.ok(!names.includes('switchboard-2020-01-01-120000-daily.json'));
   const data = JSON.parse(fs.readFileSync(first, 'utf8'));
-  assert.deepEqual(Object.keys(data.tables).sort(), B.TABLES.slice().sort());
+  assert.deepEqual(known(Object.keys(data.tables)), known(B.TABLES));
   assert.equal(data.tables.session_meta.find((r) => r.sessionId === 's1').name, 'Fix the login');
 }));
 
@@ -230,7 +232,7 @@ test('db-backup: no backup at all: the start still works and says what is lost',
   fs.writeFileSync(dbFile(dir), 'x'.repeat(5000));
   const got = withDb(dir, READ);
   assert.equal(got.name, undefined);
-  assert.deepEqual(got.recovery.lost.slice().sort(), B.TABLES.slice().sort());
+  assert.deepEqual(known(got.recovery.lost), known(B.TABLES));
   assert.match(B.recoveryText(got.recovery), /could not be brought back/);
   assert.equal(asideFiles(dir).length, 1);
 }));

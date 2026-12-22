@@ -20,7 +20,7 @@ const { hiddenTest } = require('./public/worktree-groups');
 let PROJECTS_DIR, activeSessions, broadcast, log;
 let deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession;
 let deleteSearchFolder, deleteSearchSession, upsertSearchEntries;
-let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName, getWriteCount;
+let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName, getWriteCount, inTransaction;
 
 /**
  * folder → the newest time up to which every transcript in it is indexed, for folders checked whole
@@ -69,6 +69,7 @@ function init(ctx) {
   getMeta = ctx.db.getMeta;
   setName = ctx.db.setName;
   getWriteCount = ctx.db.getWriteCount;
+  inTransaction = ctx.db.inTransaction || ((write) => write());
 }
 
 // readSessionFile comes from the Claude harness, which owns the transcript
@@ -542,15 +543,19 @@ function* writeScan(results) {
   }
 
   let sessionCount = 0;
-  for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths } of results) {
-    sessionCount += sessions.length;
-    if (sessions.length > 0) upsertCachedSessions(sessions);
-    setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths);
-    checkedTimes.delete(folder);
-  }
-  // Only JSONL custom-title (genuine user title) promotes to the DB name column.
-  // AI titles must not — see refreshFolder for the rationale.
-  for (const [id, typedTitle] of typedTitles) if (typedTitle) setName(id, typedTitle);
+  // All or none: with a part of them the next start would take the index for
+  // whole, and read every folder that is missing on the main thread.
+  inTransaction(() => {
+    for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths } of results) {
+      sessionCount += sessions.length;
+      if (sessions.length > 0) upsertCachedSessions(sessions);
+      setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths);
+      checkedTimes.delete(folder);
+    }
+    // Only JSONL custom-title (genuine user title) promotes to the DB name column.
+    // AI titles must not — see refreshFolder for the rationale.
+    for (const [id, typedTitle] of typedTitles) if (typedTitle) setName(id, typedTitle);
+  });
   return sessionCount;
 }
 

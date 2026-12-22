@@ -221,9 +221,17 @@ if (migrations.length > currentDbVersion) {
   // In one transaction, or a crash in between would keep those rows for good.
   // cache_meta keeps its folder names, by which reconcile finds a deleted one.
   ensureColumns('cache_meta', ['emptyPaths TEXT']);
-  if (!cols.has('cwd')) {
+  const addCwd = !cols.has('cwd');
+  if (addCwd) dbBackup.backupBeforeMigration(db, BACKUP_DIR);
+  // The same for rows of a version from before cwd that ran on this database
+  // since: it gives a session the path of its folder, and the head hash says
+  // 'v1:' (hashHead in harnesses/claude.js). The index holds only such rows, so
+  // this looks at none of the others; an older version keeps it up to date too.
+  const olderRow = "headHash >= 'v1:' AND headHash < 'v1;'";
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_session_cache_older ON session_cache(headHash) WHERE ${olderRow}`);
+  if (addCwd || db.prepare(`SELECT 1 FROM session_cache WHERE ${olderRow} LIMIT 1`).get()) {
     db.transaction(() => {
-      db.exec('ALTER TABLE session_cache ADD COLUMN cwd TEXT');
+      if (addCwd) db.exec('ALTER TABLE session_cache ADD COLUMN cwd TEXT');
       db.exec('DELETE FROM session_cache');
       db.exec('UPDATE cache_meta SET indexMtimeMs = 0');
     })();
@@ -1224,6 +1232,11 @@ function getWriteCount() {
   return writeCount.get();
 }
 
+/** Everything `write` writes, or nothing. */
+function inTransaction(write) {
+  return db.transaction(write)();
+}
+
 function closeDb() {
   try { db.close(); } catch {}
 }
@@ -1235,7 +1248,7 @@ return {
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
   searchByType, getSearchTitles, isSearchIndexPopulated, searchFtsRecreated,
-  getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
+  getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount, inTransaction,
   listProjects, getProject, getProjectBySlug, insertProject, updateProject, deleteProject,
   listProjectFolders, listAllProjectFolders, upsertProjectFolder, deleteProjectFolder,
   listTracks, listAllTracks, getTrack, insertTrack, updateTrack, deleteTrack,
