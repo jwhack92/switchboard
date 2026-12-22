@@ -15,7 +15,7 @@ const { Worker } = require('worker_threads');
 /** Files are read once nothing was written for the first time, and at the latest after the second. */
 const QUIET_MS = 250;
 const LONGEST_MS = 1000;
-const GONE = 'Reading the agents failed. Close the page and open it again.';
+const GONE = 'the reading failed. Close this page and open it again.'; // after a colon
 
 /**
  * createAgentsPage({ projectsDir, registry, folderOf, aliveSince, log })
@@ -55,6 +55,8 @@ function createAgentsPage({
       if (worker !== mine) return;
       log.error('[agents-page] the reading thread ended', err);
       stop();
+      // Not started again by itself: what ended it is still in the files.
+      for (const [windowId, view] of views) registry.sendTo(windowId, 'agents-page-news', view.id, { error: GONE });
     };
     mine.on('message', (msg) => {
       if (worker !== mine) return;

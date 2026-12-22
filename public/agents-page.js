@@ -151,7 +151,7 @@
       button.setAttribute('aria-pressed', String(filter === id));
     }
     const seen = all.slice(0, most);
-    const text = on.error ? `The agents cannot be listed: ${on.error}`
+    const text = on.error ? `${on.agents.size ? 'This list is not kept up to date' : 'The agents cannot be listed'}: ${on.error}`
       : shown ? '' : found && counts.all ? 'No agent has these words in its name or answer.' : NOTHING[filter];
     if (note.textContent !== text) note.textContent = text;
 
@@ -373,6 +373,7 @@
   function onNews(id, news) {
     if (on?.id !== id || document.hidden) return;
     if (news.again) { again(); return; }
+    if (news.error) on.error = news.error;
     if ('aliveSince' in news) on.aliveSince = news.aliveSince;
     if (news.runs) on.runs = news.runs;
     for (const agent of news.agents || []) on.agents.set(agent.key, agent);
