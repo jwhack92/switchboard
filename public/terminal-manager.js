@@ -375,6 +375,22 @@ const terminalFont = typeof TerminalFont === 'undefined' ? null : TerminalFont.c
   save: size => window.api.mergeSetting('global', { terminalFontSize: size }),
 });
 
+// A window moved to a screen with another scaling keeps its size, but a cell of a
+// terminal does not: it is a whole number of the screen's pixels. Columns were
+// cut off at the right or missing until something else changed the size.
+function onScalingChange(refit) {
+  matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
+    .addEventListener('change', () => { refit(); onScalingChange(refit); }, { once: true });
+}
+if (typeof matchMedia === 'function') {
+  onScalingChange(() => {
+    // The others are fitted when they are shown.
+    for (const entry of [...openSessions.values(), ...taskLogViews.values()]) {
+      if (entry.element.getClientRects().length) fitWhenSettled(entry);
+    }
+  });
+}
+
 // Keep the scroll position right for the first frames after a fit. xterm draws
 // a terminal that was hidden in its new size only once it notices that it is on
 // screen, a frame or two after the fit, and does not tell its scroll area. That

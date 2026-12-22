@@ -223,3 +223,21 @@ test('a change of the terminal theme reaches every window, and the task logs too
     assert.equal(element.style.backgroundColor, '#123456');
   }
 });
+
+test('a screen with another scaling: every terminal on screen is fitted anew, each time', () => {
+  const asked = [];
+  const listeners = [];
+  const window = { devicePixelRatio: 1.25 };
+  const entry = (name, rects) => ({ name, element: { getClientRects: () => ({ length: rects }) } });
+  const fitted = [];
+  load(cut('public/terminal-manager.js', 'function onScalingChange(refit) {', '// Keep the scroll position right for the first frames'), { file: 'public/terminal-manager.js', globals: {
+    window, matchMedia: (query) => { asked.push(query); return { addEventListener: (_type, cb) => listeners.push(cb) }; },
+    openSessions: new Map([['a', entry('a', 1)], ['b', entry('b', 0)]]), taskLogViews: new Map([['t', entry('t', 1)]]),
+    fitWhenSettled: ({ name }) => fitted.push(name),
+  } });
+  window.devicePixelRatio = 2;
+  listeners.pop()();
+  assert.deepEqual(asked, ['(resolution: 1.25dppx)', '(resolution: 2dppx)']);
+  listeners.pop()();
+  assert.deepEqual(fitted, ['a', 't', 'a', 't']);
+});
