@@ -17,7 +17,8 @@
  * and the file has changed when the disk differs from it. A change on disk is
  * shown at once only when nothing was typed; else the user is asked. Unsaved
  * text of a file that is left for another one waits in `_drafts` and comes back
- * with the file. A file that is renamed takes all of it along (relocate).
+ * with the file. A file that is renamed takes all of it along (relocate). If a
+ * deleted file had its new name, that one's unsaved text waits in `_aside`.
  *
  * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js,
  *   codemirror-bundle.js, markdown-sanitize.js
@@ -56,6 +57,7 @@ class ViewerPanel {
     this._readOnly = false; // not UTF-8: reading it already lost letters, so it is never written
     this._disk = '';       // the file's text the notice is about
     this._drafts = new Map(); // path -> { text, base, failed }: typed, not saved, not on screen
+    this._aside = new Map(); // path -> drafts of deleted files another file has the name of now
     this._opened = 0;      // counts open() and destroy(), to drop answers that come too late
     this._saving = null;   // the promise of the save that is running
     this._saves = 0;
@@ -225,15 +227,16 @@ class ViewerPanel {
     // A new editor for every file. The text used to be swapped in the old one,
     // which is an edit like any other: undo brought the file before back under
     // this file's path, and a save wrote it there.
-    const draft = this._readOnly ? null : this._drafts.get(filePath);
-    if (draft) this._drafts.delete(filePath);
+    const draft = this._readOnly ? null : this._takeDraft(filePath, again);
     this._createEditor(draft ? draft.text : content, filePath);
     if (draft) {
       this._base = draft.base;
       this._disk = content;
       this._diskHolds(content);
       // Not when the file was on screen a moment ago: the user never left it.
-      if (!again && !options.returning && !this.notice.kind && this.isDirty()) this.notice.show('restored');
+      // Text of a deleted file is shown instead of this file's, so it is always said.
+      const known = !draft.aside && (again || options.returning);
+      if (!known && !this.notice.kind && this.isDirty()) this.notice.show('restored');
       if (draft.failed) this._saveFailed(draft.failed);
     }
     if (this._readOnly) this.notice.show('readOnly');
@@ -526,10 +529,18 @@ class ViewerPanel {
       const now = newPath(before);
       if (now === before) continue;
       this._drafts.delete(before);
+      this._setAside(now);
       this._drafts.set(now, draft);
+    }
+    for (const [before, drafts] of [...this._aside]) {
+      const now = newPath(before);
+      if (now === before) continue;
+      this._aside.delete(before);
+      this._aside.set(now, [...(this._aside.get(now) || []), ...drafts]);
     }
     if (!this.filePath) return;
     const filePath = newPath(this.filePath);
+    this._setAside(filePath);
     if (title || filePath !== this.filePath) {
       this._title = title || filePath.split(/[\\/]/).pop();
       this.toolbar.setTitle(this._title);
@@ -548,6 +559,28 @@ class ViewerPanel {
       this._restoreTextControls();
     }
     if (watched) this._watchFile(filePath);
+  }
+
+  /**
+   * The unsaved text at `filePath` is another file's than the one that has this
+   * name now. It keeps its own base, so that a save of the file does not make it
+   * look like an edit of what was saved: it would then replace that unasked.
+   */
+  _setAside(filePath) {
+    const draft = this._drafts.get(filePath);
+    if (!draft) return;
+    this._drafts.delete(filePath);
+    this._aside.set(filePath, [...(this._aside.get(filePath) || []), { ...draft, aside: true }]);
+  }
+
+  /** The unsaved text to open a file with: its own, else one set aside, but not in a file that is on screen already. */
+  _takeDraft(filePath, again) {
+    const own = this._drafts.get(filePath);
+    if (own) this._drafts.delete(filePath);
+    if (own || again) return own;
+    const drafts = this._aside.get(filePath);
+    if (drafts?.length === 1) this._aside.delete(filePath);
+    return drafts?.pop();
   }
 
   /** Never rejects: a save that failed is said in the notice, and the text stays. */
