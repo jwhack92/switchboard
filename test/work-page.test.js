@@ -400,6 +400,16 @@ test('a commit in a repository that is not on the page is not passed over', need
   assert.match(only.text, /1 commit .*in a repository that is not on this page/);
 });
 
+test('a file that git ignores is only here, one that is gone or committed is not', needsGit, async (t) => {
+  const { answer, only } = await found(t, (repo) => {
+    put(repo, '.gitignore', 'notes/\n*.log\n');
+    commit(repo, 'Rules', OLD);
+    gitIn(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    put(repo, 'notes/my plan.md', 'x\n');
+  }, { says: (_, repo) => ['notes/my plan.md', 'notes/gone.md', 'a.txt', 'b.log'].map((name, i) => edit(NOW - 36 * MIN, `i${i}`, path.join(repo, name))).join('') });
+  assert.deepEqual([answer.ignored, answer.files, only.state, only.text], [['notes/my plan.md'], [], 'only', 'Only on this computer: 1 file that git ignores']);
+});
+
 // --- The page: when it asks, and the order in which it fills ---
 
 test('the page asks at once, then at most every five seconds, never while it is hidden or closed; a repository waits for the one above it', async (t) => {
@@ -467,7 +477,7 @@ test('the page asks at once, then at most every five seconds, never while it is 
 // --- Words ---
 
 const FACTS = { transcript: true, folder: '/w/app', spans: [], repos: ['/w/app'], outside: { count: 0, paths: [] }, shares: 0, more: 0, pulls: [], tasks: { total: 0, open: [] }, agents: { total: 0, failed: 0 }, said: '' };
-const ANSWER = { common: '/w/app/.git', branch: 'main', remote: true, commits: [], files: [], branches: [], others: 0, stashes: 0, lost: 0, elsewhere: [], base: 'main', problems: [] };
+const ANSWER = { common: '/w/app/.git', branch: 'main', remote: true, commits: [], files: [], branches: [], others: 0, stashes: 0, lost: 0, elsewhere: [], ignored: [], base: 'main', problems: [] };
 const COMMIT = { hash: 'a'.repeat(40), short: 'aaaaaaa', subject: 'Paint', ms: 0, onHead: true, branch: null, sure: true, pushed: false, maybe: [] };
 
 test('the line at the top: what is only here, and never "nothing" when something could not be looked at', () => {

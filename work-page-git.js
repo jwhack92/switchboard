@@ -70,10 +70,11 @@ async function countNew(root, files) {
 
 /**
  * spans      [[from, to]] in ms, when the session worked; named: the hashes git answered it with
- * changedOf  (root, [{ path, oldPath }]) -> [[path, ms]], those the session changed, and when
- * Answers { root, common, branch, detached, worktree, commits, remote, files, others, stashes, lost,
+ * changedOf  (root, [{ path, oldPath }]) -> { by: [[path, ms]], those the session changed, and when;
+ *            rest: [path], what else it changed below root and is still there }
+ * Answers { root, common, branch, detached, worktree, commits, remote, files, others, ignored, stashes, lost,
  * elsewhere, branches, base, problems }. files: not committed and changed by the session; others: how many
- * more are not committed; stashes: how many were made while it
+ * more are not committed; ignored: changed by it, and git ignores them; stashes: how many were made while it
  * worked; lost: how many of `named` are on no branch any more; elsewhere: those of `named` that are not here.
  * problems: what could not be read, as sentences for the page.
  */
@@ -146,10 +147,19 @@ async function workIn(folder, { spans, named, changedOf }) {
     return made.split(/\r?\n/).filter((at) => at && spans.some(([from, to]) => at * 1000 >= from - BEFORE_MS && at * 1000 <= to + AFTER_MS)).length;
   }
 
+  async function ignoredOf(names) {
+    if (!names.length) return [];
+    // As rulingLine() in git.js: this command does not take --literal-pathspecs, and "./" keeps a name a name.
+    const { stdout } = await git.runBounded([...git.GLOBAL_ARGS.filter((arg) => arg !== '--literal-pathspecs'), 'check-ignore', '-z', '--stdin'], root,
+      { env: git.GIT_ENV, input: names.map((name) => `./${name}\0`).join(''), maxBytes: 16 * 1024 * 1024, allowExitCodes: [1] });
+    return stdout.split('\0').filter(Boolean).map((name) => name.replace(/^\.\//, ''));
+  }
+
   async function filesOf() {
     const changes = await git.listChanges(root, checkout);
-    const by = changes.length ? await changedOf(root, changes.map(({ path: name, oldPath }) => ({ path: name, oldPath }))) : [];
-    if (!by.length) return { files: [], others: changes.length };
+    const { by, rest } = await changedOf(root, changes.map(({ path: name, oldPath }) => ({ path: name, oldPath })));
+    const ignored = await ignoredOf(rest).catch(or('Which files git ignores cannot be told', []));
+    if (!by.length) return { files: [], others: changes.length, ignored };
     const old = new Map(changes.map((change) => [change.path, change]));
     const names = [...new Set(by.flatMap(([name]) => [name, old.get(name).oldPath]).filter(Boolean))];
     const [committed, numbers] = await Promise.all([
@@ -161,18 +171,18 @@ async function workIn(folder, { spans, named, changedOf }) {
     const files = by.filter(([name, ms]) => !ms || ms >= Math.max(committed.get(name) || 0, committed.get(old.get(name).oldPath) || 0) + 1000)
       .map(([name, ms]) => ({ path: name, status: old.get(name).status, ms, added: numbers.get(name)?.[0] ?? null, removed: numbers.get(name)?.[1] ?? null }));
     await countNew(root, files);
-    return { files: files.sort((a, b) => b.ms - a.ms), others: changes.length - files.length };
+    return { files: files.sort((a, b) => b.ms - a.ms), others: changes.length - files.length, ignored };
   }
 
-  const [{ commits, lost, elsewhere }, { files, others }, stashes, open] = await Promise.all([
+  const [{ commits, lost, elsewhere }, { files, others, ignored }, stashes, open] = await Promise.all([
     commitsOf().catch(or('Its commits cannot be told', { commits: [], lost: 0, elsewhere: [] })),
-    filesOf().catch(or('What is not committed cannot be told', { files: [], others: 0 })),
+    filesOf().catch(or('What is not committed cannot be told', { files: [], others: 0, ignored: [] })),
     stashesOf().catch(or('The stashes cannot be told', 0)),
     unmergedBranches(root).catch(or('The branches cannot be told', { base: null, branches: [] })),
   ]);
   const hashes = new Set(commits.map((commit) => commit.hash));
   return {
-    root, common, ...place, remote: isRemote, commits: commits.sort((a, b) => b.ms - a.ms), files, others, stashes, lost, elsewhere,
+    root, common, ...place, remote: isRemote, commits: commits.sort((a, b) => b.ms - a.ms), files, others, ignored, stashes, lost, elsewhere,
     base: open.base, branches: open.branches.filter((branch) => hashes.has(branch.hash)).map(({ name, hash, ahead }) => ({ name, hash, ahead })), problems,
   };
 }

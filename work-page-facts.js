@@ -92,12 +92,29 @@ function createWorkFacts({ changedFiles, exists = fs.existsSync }) {
     };
   }
 
-  /** Which of the files git lists in one repository the session changed: [[path, ms]]. files: [{ path, oldPath }]. */
+  /** The name of a file below root as git writes it, or null: it is gone, or in another repository. */
+  function nameBelow(root, file, tops) {
+    try {
+      const name = path.relative(fs.realpathSync.native(root), fs.realpathSync.native(file));
+      return name && !/^\.\.([\\/]|$)/.test(name) && !path.isAbsolute(name) && topOf(path.dirname(file), tops) === topOf(root, tops) ? name.split(path.sep).join('/') : null;
+    } catch { return null; }
+  }
+
+  /**
+   * Which of the files git lists in one repository the session changed, and what else it changed there and
+   * is still there: { by: [[path, ms]], rest: [path] }. files: [{ path, oldPath }].
+   */
   async function workChanges({ id, dir, root, files }, keyOf) {
     const copiedUntil = kept.get(dir)?.get(`${dir}.jsonl`)?.copiedUntil || 0;
-    const changes = new Map((await changedSince(id, dir, copiedUntil)).filter((file) => !isShare(file.path) || isShare(root))
+    const mine = (await changedSince(id, dir, copiedUntil)).filter((file) => !isShare(file.path) || isShare(root));
+    const changes = new Map(mine
       .map((file) => [keyOf(file.path), new Map([[id, file.changedMs]])]));
-    return changedByOf({ root, files, changes, keyOf }).map(([name, [{ ms }]]) => [name, ms]);
+    const by = changedByOf({ root, files, changes, keyOf }).map(([name, [{ ms }]]) => [name, ms]);
+    const listed = new Set(files.map((file) => file.path));
+    const tops = new Map();
+    const top = keyOf(root);
+    const rest = mine.filter((file) => inside(keyOf(file.path), top)).map((file) => nameBelow(root, file.path, tops)).filter((name) => name && !listed.has(name));
+    return { by, rest };
   }
 
   return { work, workChanges };

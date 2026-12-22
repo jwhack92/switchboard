@@ -61,12 +61,14 @@
     const commits = sum((answer) => answer.commits.filter((commit) => !commit.pushed).length);
     const branches = sum((answer) => answer.branches.length);
     const stashes = sum((answer) => answer.stashes);
+    const ignored = sum((answer) => answer.ignored.length);
     const lost = sum((answer) => answer.lost);
     const elsewhere = read.length ? read[0].elsewhere.filter((hash) => read.every((answer) => answer.elsewhere.includes(hash))).length : 0;
     const parts = [
       files && `${count(files, 'file')} not committed`,
       commits && `${count(commits, 'commit')} not pushed`,
       stashes && count(stashes, 'stash', 'stashes'),
+      ignored && `${count(ignored, 'file')} that git ignores`,
       facts.outside.count && `${count(facts.outside.count, 'file')} in no repository`,
     ].filter(Boolean);
     const isPartly = read.length < answers.length || facts.shares > 0 || facts.more > 0 || read.some((answer) => answer.problems.length);
