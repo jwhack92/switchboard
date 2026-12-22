@@ -499,6 +499,8 @@ requireShape('schedules', {
   primaryKey: ['id'],
 });
 const scheduleRuns = require('./schedule-runs-db').scheduleRunsStore(db, { ensureColumns, requireShape });
+const bookmarks = require('./session-bookmarks').createBookmarksTable(db);
+const keepTable = require('./session-keep').createKeepTable(db, { ensureColumns });
 
 // Record successful imports separately from schedule rows: deleting an
 // imported task must not make its source file eligible for import again.
@@ -578,6 +580,7 @@ requireShape('saved_prompts', {
 ensureColumns('session_meta', [
   'projectId TEXT', 'trackId TEXT', 'formerTrackName TEXT',
   'scheduleId TEXT', 'scheduledAt TEXT',
+  'labels TEXT', // a JSON list, null for none (public/session-labels.js)
 ]);
 
 // Indexes last — after every CREATE TABLE, every ensureColumns and every
@@ -630,6 +633,10 @@ const stmts = {
   upsertArchived: db.prepare(`
     INSERT INTO session_meta (sessionId, archived) VALUES (?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET archived = excluded.archived
+  `),
+  upsertLabels: db.prepare(`
+    INSERT INTO session_meta (sessionId, labels) VALUES (?, ?)
+    ON CONFLICT(sessionId) DO UPDATE SET labels = excluded.labels
   `),
   // Session cache statements
   cacheCount: db.prepare('SELECT COUNT(*) as cnt FROM session_cache'),
@@ -810,6 +817,18 @@ function toggleStar(sessionId) {
 
 function setArchived(sessionId, archived) {
   stmts.upsertArchived.run(sessionId, archived ? 1 : 0);
+}
+
+function setLabels(sessionId, labels) {
+  stmts.upsertLabels.run(sessionId, labels.length ? JSON.stringify(labels) : null);
+}
+
+/** The session goes on under another id, or was forked. Labels the new one has already stay. */
+function copyLabels(fromId, toId) {
+  const labels = stmts.get.get(fromId)?.labels;
+  if (!labels || stmts.get.get(toId)?.labels) return false;
+  stmts.upsertLabels.run(toId, labels);
+  return true;
 }
 
 // --- Session cache functions ---
@@ -1325,7 +1344,7 @@ function closeDb() {
 }
 
 return {
-  getMeta, getAllMeta, setName, toggleStar, setArchived,
+  getMeta, getAllMeta, setName, toggleStar, setArchived, setLabels, copyLabels,
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
@@ -1337,7 +1356,7 @@ return {
   listTracks, listAllTracks, getTrack, insertTrack, updateTrack, deleteTrack,
   listSchedules, listSchedulesByProject, getSchedule, insertSchedule, updateSchedule, deleteSchedule,
   getImportedScheduleFiles, importLegacySchedule,
-  recordScheduleRun, rekeyScheduleSession, ...scheduleRuns,
+  recordScheduleRun, rekeyScheduleSession, ...scheduleRuns, ...bookmarks, ...keepTable,
   setSessionAssignment, copySessionAssignment, copyStar, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
   listSavedPrompts, putSavedPrompts, deleteSavedPrompt, moveFolderData,

@@ -66,6 +66,15 @@ contextBridge.exposeInMainWorld('api', {
   onMessageAllChanged: (callback) => {
     ipcRenderer.on('message-all-changed', (_event, list, look) => callback(list, look));
   },
+  getBookmarks: () => ipcRenderer.invoke('get-bookmarks'),
+  putBookmark: (mark) => ipcRenderer.invoke('put-bookmark', mark),
+  deleteBookmark: (messageId) => ipcRenderer.invoke('delete-bookmark', messageId),
+  sessionKeepInfo: (id) => ipcRenderer.invoke('session-keep-info', id),
+  sessionKeepOverview: () => ipcRenderer.invoke('session-keep-overview'),
+  setKeepCopy: (id, on) => ipcRenderer.invoke('set-keep-copy', id, on),
+  putSessionBack: (id) => ipcRenderer.invoke('put-session-back', id),
+  deleteSessionCopy: (id) => ipcRenderer.invoke('delete-session-copy', id),
+  setSessionLabels: (id, labels) => ipcRenderer.invoke('set-session-labels', id, labels),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),

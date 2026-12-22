@@ -1,0 +1,72 @@
+/* Bookmarks in the message history (history-marks.js). */
+#history-marks-btn {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border: 1px solid rgb(var(--c-veil) / 0.12);
+  border-radius: 4px;
+  background: none;
+  color: var(--c-quiet-79);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#history-marks-btn:hover, #history-marks-btn[aria-expanded="true"] { background: rgb(var(--c-veil) / 0.06); color: var(--c-text-86); }
+
+.jsonl-mark {
+  position: absolute;
+  top: 4px;
+  right: 36px;
+  z-index: 1;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgb(var(--c-veil) / 0.14);
+  border-radius: 4px;
+  background: var(--c-raised-27);
+  color: var(--c-text-86);
+  cursor: pointer;
+  opacity: 0;
+}
+.jsonl-mark::before {
+  content: '';
+  display: block;
+  width: 13px;
+  height: 13px;
+  margin: 0 auto;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.jsonl-mark[aria-pressed="true"]::before { mask-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='%23000' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'/%3E%3C/svg%3E"); }
+.jsonl-mark:hover { background: var(--c-raised-33); }
+.jsonl-mark[aria-pressed="true"] { color: var(--c-accent-82); }
+.jsonl-entry:hover > .jsonl-mark, .jsonl-mark:focus-visible, .jsonl-mark[aria-pressed="true"] { opacity: 1; }
+/* Left of both buttons, and the first line of the text ends before it. */
+.jsonl-entry:has(> .jsonl-mark) > .jsonl-ts-msg { right: 66px; }
+.jsonl-entry:has(> .jsonl-mark) > .jsonl-text:nth-child(3)::before { width: 168px; }
+
+.jsonl-marked { box-shadow: inset 3px 0 0 var(--c-accent-82); }
+.jsonl-marked:focus { outline: none; }
+#jsonl-viewer .jsonl-marked:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+/* The note has the line of the time and the buttons. */
+.jsonl-note { margin: 0 190px 6px -7px; }
+.jsonl-note input {
+  width: 100%;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--c-accent-82);
+  font: inherit;
+  font-size: 12px;
+}
+.jsonl-note input::placeholder { color: var(--c-quiet-73b); }
+.jsonl-note input:hover, .jsonl-note input:focus { border-color: rgb(var(--c-veil) / 0.2); background: rgb(var(--c-veil) / 0.05); }
+
+@container history (max-width: 450px) {
+  .jsonl-entry:has(> .jsonl-mark) > .jsonl-ts-msg { margin-right: 52px; }
+  .jsonl-note { margin-right: 62px; }
+}
+@media (forced-colors: active) {
+  .jsonl-mark::before { forced-color-adjust: none; background: ButtonText; }
+  .jsonl-marked { border-left: 3px solid Highlight; }
+}

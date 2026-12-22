@@ -47,7 +47,7 @@
    * [label, value] for each line that has something to say. The value is a text,
    * or for links: [label, [{ text, title, run }]] a list of { text, title, run }.
    */
-  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], links = [], place = null, turn = null, nowMs = Date.now() }) {
+  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], links = [], place = null, turn = null, keepLines = [], nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
       st.longMinutes === null ? '' : `${st.longMinutes}m`,
@@ -59,6 +59,7 @@
     return [
       ['Name', name],
       ['Project', session.projectPath],
+      ['Labels', (session.labels || []).join(', ')],
       ['Branch', branchText(place)],
       ['State', state.filter(Boolean).join(' · ')],
       ['Agents', workLines(st, 'agent', nowMs).join('\n')],
@@ -68,6 +69,7 @@
       ['Context', tokens ? `${tokens.toLocaleString('en-US')} tokens` : ''],
       ['Last activity', timeText(session.modified)],
       ['Started', timeText(session.created)],
+      ...keepLines,
       ['Messages', session.messageCount ? String(session.messageCount) : ''],
       ['Session id', session.sessionId],
       ['Workflows', workflows.join(', ')],
@@ -93,7 +95,7 @@
   let reached = false;     // the pointer has left the row for the card
   let shown = '';          // what the card says, so that a link is not replaced under a click
 
-  let asked = {};          // what main answered for this card: { place, turn }
+  let asked = {};          // what main answered for this card: { place, turn, keep }
 
   function hide() {
     clearTimeout(timer);
@@ -119,6 +121,7 @@
     };
     ask('place', window.api?.sessionBranch(session.sessionId));
     ask('turn', window.api?.sessionTurnFiles(session.sessionId));
+    ask('keep', window.api?.sessionKeepInfo(session.sessionId));
   }
 
   function cellOf(value) {
@@ -148,6 +151,7 @@
       tokens: handoffContextFill(session.sessionId)?.tokens,
       scheduleName: scheduleById(session.scheduleId)?.name,
       ...asked,
+      keepLines: window.SessionKeep?.keepLines(asked.keep),
       // A narrow row has no room for all of them.
       marks: [
         session.starred && 'Pinned',

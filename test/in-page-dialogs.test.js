@@ -295,6 +295,7 @@ const QUESTIONS = {
   ],
   'saved-prompts.js': ["if (editing.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;"],
   'schedules.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return;"],
+  'session-keep.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return;"],   // the last copy of a session
   // A session that runs in another program. The third button is the one that opens it twice.
   'session-elsewhere.js': [
     "const answer = await confirmDialog(…, { title, confirm: 'Attach', other: 'View messages' });",
@@ -371,7 +372,7 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // task that was refused has its log back on screen before the message.
   // A file that was not opened outside the app has nothing after its message, nor a Scratch folder that cannot be made,
   // nor a session that could not be set aside, nor a plan or an agent file whose editor could not be loaded.
-  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-file-viewer.js', 'git-graph-panel.js', 'history-save.js', ...Array(3).fill('plans-memory-view.js'), 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
+  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-file-viewer.js', 'git-graph-panel.js', 'history-save.js', ...Array(3).fill('plans-memory-view.js'), 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

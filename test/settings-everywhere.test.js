@@ -37,7 +37,7 @@ test('main tells every window what was saved for all of them', () => {
   const handlers = new Map();
   load(cut('main.js', "ipcMain.handle('merge-setting'", '// --- IPC: project order ---'), {
     file: 'main.js',
-    globals: { ipcMain: { handle: (name, cb) => handlers.set(name, cb) }, mergeSetting: (_key, patch) => patch, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} }, keepAwake: { settingsSaved() {} }, appLook: { settingsSaved() {} }, fromAnywhere: { settingsSaved() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} }, SETTING_DEFAULTS: { uiScale: 1 } },
+    globals: { ipcMain: { handle: (name, cb) => handlers.set(name, cb) }, mergeSetting: (_key, patch) => patch, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} }, keepAwake: { settingsSaved() {} }, sessionKeep: { settingsSaved() {} }, appLook: { settingsSaved() {} }, fromAnywhere: { settingsSaved() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} }, SETTING_DEFAULTS: { uiScale: 1 } },
   });
   const merge = handlers.get('merge-setting');
   merge(null, 'project:/p', { chrome: true });

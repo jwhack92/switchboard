@@ -31,6 +31,7 @@ function createHistoryPanel(button, name, fill, closed = () => {}) {
     isOpen: () => !box.hidden,
     open() {
       historyFind.close({ focus: false }); // it has the same place
+      box.style.top = `${document.getElementById('jsonl-viewer-header').offsetHeight + 3}px`; // two lines high where it is narrow
       box.hidden = false;
       button.setAttribute('aria-expanded', 'true');
       document.addEventListener('pointerdown', outside, true);

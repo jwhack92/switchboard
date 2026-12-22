@@ -631,10 +631,10 @@ test('a stale head hash still forces a full re-read', () => {
   }
 });
 
-test('the head hash carries this fork\'s v2 tag', () => {
-  // The tag says what a cached row accumulates: v2 rows know the directory the
-  // session ran in. Changing it makes every transcript be read again, so it
-  // moves only with the row, as for v3 (scripted) and v4 (pulls). Upstream's 'v3:' announces a change of the cached
+test('the head hash carries this fork\'s tag', () => {
+  // The tag says what a cached row accumulates: since v4 its last use is the time
+  // of a message, and it knows the pull requests and what it was forked from. Changing it makes every transcript be read again, so it
+  // moves only with the row. Upstream's 'v3:' announces a change of the cached
   // text that this fork never adopted.
   const dir = tmpdir();
   try {
@@ -643,6 +643,33 @@ test('the head hash carries this fork\'s v2 tag', () => {
     const s = claude.readSessionFile(p, 'f', '/proj');
     assert.ok(s, 'a one-message transcript still indexes');
     assert.match(s.headHash, /^v4:[0-9a-f]{40}$/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('only a message says when a session was last used', () => {
+  const dir = tmpdir();
+  try {
+    const p = path.join(dir, 'sess.jsonl');
+    const at = '2026-01-01T10:00:01.000Z', later = '2026-02-01T00:00:00.000Z';
+    fs.writeFileSync(p, line({ type: 'mode', mode: 'plan', timestamp: '2026-01-01T09:00:00.000Z' })
+      + userMsg('hello ' + OVER_HEAD, '2026-01-01T10:00:00.000Z') + asstMsg('hi', at));
+    const first = claude.readSessionFile(p, 'f', '/proj');
+    assert.equal(first.modified, at);
+    assert.equal(first.created, '2026-01-01T09:00:00.000Z');
+    fs.appendFileSync(p, [
+      { type: 'custom-title', customTitle: 'New name' }, { type: 'ai-title', aiTitle: 'x' }, { type: 'summary', summary: 'x' },
+      { type: 'system', subtype: 'turn_duration' }, { type: 'mode', mode: 'default' }, { type: 'progress' },
+      { type: 'user', isMeta: true, message: { content: 'a note of the program' } },
+      { type: 'user', isCompactSummary: true, message: { content: 'what was said so far' } },
+    ].map((record) => line({ ...record, timestamp: later })).join(''));
+    const resumed = claude.readSessionFile(p, 'f', '/proj', first);
+    assert.equal(resumed.modified, at);
+    assert.equal(resumed.customTitle, 'New name');
+    assert.deepEqual(meaningful(resumed), meaningful(claude.readSessionFile(p, 'f', '/proj')));
+    fs.appendFileSync(p, userMsg('go on', later));
+    assert.equal(claude.readSessionFile(p, 'f', '/proj', resumed).modified, later);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }

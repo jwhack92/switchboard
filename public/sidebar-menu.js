@@ -7,6 +7,7 @@
 
   const STOP_ICON = '<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>';
   const BACK_ICON = '<svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2 2 4.5 4.5 7M2 4.5h5a2.8 2.8 0 0 1 0 5.6H5"/></svg>';
+  const LABEL_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><path d="M7.5 7.5h.01"/></svg>';
   const DISMISS_ICON = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>';
 
   // Asked when a menu is built: projects-view.js, whose glyphs these are, loads later.
@@ -27,6 +28,8 @@
       schedule: ICONS.schedule(14),
       search: PICONS.search(14),
       aside: PICONS.clock(14),
+      labels: LABEL_ICON,
+      copy: ICONS.copy(14),
       settings: ICONS.gear(14),
     };
   }
@@ -46,7 +49,7 @@
    * copyItems: what can be copied of it, the same as on the Projects tab.
    */
   function sessionItems(session, facts, act, copyItems = [{ label: 'Copy session ID', onClick: act.copyId }]) {
-    const { alive, dismissible, unread, starred, muted, isTerminal, archived } = facts;
+    const { alive, dismissible, unread, starred, muted, isTerminal, archived, keepCopy } = facts;
     const icon = glyphs(facts);
     const claude = !isTerminal;
     const sections = [
@@ -61,12 +64,15 @@
         claude && { label: 'View messages', icon: icon.messages, onClick: act.viewMessages },
         claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
         ...asideItems(facts, act),
+        claude && act.labels && { label: 'Labels…', icon: icon.labels, onClick: act.labels },
         { label: unread ? 'Mark as read' : 'Mark as unread', icon: icon.unread, onClick: act.toggleUnread },
         // A session that runs is not to be started a second time.
         claude && { label: 'Resume with config…', icon: icon.config, disabled: alive, onClick: act.resumeWithConfig },
       ],
       [
         { label: starred ? 'Unpin' : 'Pin', icon: icon.pin, onClick: act.togglePin },
+        // A pinned one has a copy anyway: this is for one that is not, or no longer.
+        claude && act.keepCopy && { label: keepCopy ? 'Stop keeping a copy' : 'Keep a copy', icon: icon.copy, hint: starred ? 'pinned: has one' : '', onClick: act.keepCopy },
         { label: muted ? 'Unmute' : 'Mute', icon: icon.mute, onClick: act.toggleMute },
         // Only a running one has a terminal to hand over.
         { label: 'Move to window…', icon: icon.window, disabled: !alive, onClick: act.moveToWindow },
@@ -101,7 +107,7 @@
     ];
   }
 
-  const api = { BACK_ICON, STOP_ICON, DISMISS_ICON, asideItems, sessionItems, rowActions, headerItems };
+  const api = { LABEL_ICON, BACK_ICON, STOP_ICON, DISMISS_ICON, asideItems, sessionItems, rowActions, headerItems };
 
   if (typeof window !== 'undefined') window.SidebarMenu = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

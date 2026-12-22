@@ -128,6 +128,7 @@ function viewer(pages, { height = 300, agents = {}, list = [], page = {} } = {})
       openAt(at) { find.waits = true; find.calls.push(['openAt', at, body.rows.length]); vm.runInContext('historyPage', context).readOn(); },
     },
     historySeek: { reset() {}, needs: () => false },
+    HistoryMarks: { load: async () => () => {}, dress() {}, needs: () => false },
     HistoryLeft: { reset() {}, needs: () => false, scrolled() {}, goBack() {} },
     historyJump: { needs: () => false, written() {} },
     hideAllViewers() {}, escapeHtml: (t) => String(t), localImageUrl: () => null, renderMarkdownSafe: (t) => String(t),

@@ -63,7 +63,7 @@ button, input, select, textarea { font-family: inherit; }
 .add-project-cancel-btn, .add-project-browse-btn, .new-session-cancel-btn, .settings-cancel-btn, .settings-check-updates-btn,
 .first-start-btn:not(.first-start-btn--main), .open-failure-actions button:not(.open-failure-retry),
 .gg-btn, .sp-btn, .process-view-close, .process-view-end,
-#history-find-btn, #history-mine-btn, #history-save-btn, #history-back-btn {
+#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn {
   background: var(--plain-bg);
   border: 1px solid var(--plain-line);
   color: var(--plain-text);

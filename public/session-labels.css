@@ -1,0 +1,25 @@
+/* The labels of a session (session-labels.js): the box that changes them, and the header of the message history. */
+.label-field { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.label-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.label-choices .sa-btn { max-width: 100%; overflow: hidden; padding: 3px 10px; text-overflow: ellipsis; white-space: nowrap; }
+.label-choices .sa-btn[aria-pressed="true"] { border-color: var(--c-accent-82); background: rgb(var(--c-accent-tint2) / 0.18); }
+.label-foot { gap: 8px; }
+
+#jsonl-viewer-labels {
+  flex: 0 5 auto;
+  min-width: 40px;
+  overflow: hidden;
+  padding: 3px 10px;
+  border: 1px solid rgb(var(--c-accent-tint2) / 0.4);
+  border-radius: 10px;
+  background: rgb(var(--c-accent-tint2) / 0.1);
+  color: var(--c-accent-82);
+  font: inherit;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#jsonl-viewer-labels[hidden] { display: none; }
+#jsonl-viewer-labels:hover { background: rgb(var(--c-accent-tint2) / 0.2); }
+@media (forced-colors: active) { .label-choices .sa-btn[aria-pressed="true"] { border-color: Highlight; border-width: 2px; } }

@@ -41,6 +41,11 @@ test('set aside: offered where something could call for the user; one that is as
   assert.deepEqual(M.rowActions({ alive: true, dismissible: false, isTerminal: false, aside: true }), ['back', 'stop', 'archive', 'more']);
 });
 
+test('labels: for a session of Claude, not for a terminal', () => {
+  const has = (facts) => labels(M.sessionItems(s, { ...live, ...facts }, { ...act, labels: () => {} })).includes('Labels…');
+  assert.deepEqual([has({}), has({ isTerminal: true })], [true, false]);
+});
+
 test('a terminal row: Stop, Rename…, Mark as unread, Pin, Mute, Move to window…, Copy session ID', () => {
   assert.deepEqual(labels(M.sessionItems(s, { ...live, isTerminal: true }, act)), ['Stop', 'Rename…', 'Mark as unread', 'Pin', 'Mute', 'Move to window…', 'Copy session ID']);
 });

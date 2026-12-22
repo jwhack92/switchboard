@@ -538,6 +538,7 @@ function renderProjects(projects, resort) {
   rebindSidebarEvents(projects);
   layoutSidebar({ hold, before });
   SidebarDetails.refresh();
+  if (typeof SessionLabels !== 'undefined') SessionLabels.refresh();
   SidebarKeys.sync();
 
   // The user walks through the list: a redraw is no reason to take the keyboard from there.
@@ -833,6 +834,7 @@ function dismissRow(session) {
 
 /** The one menu of a row. position: { x, y } or { anchor }, as showContextMenu takes it. */
 function openSessionMenu(session, position) {
+  if (session.onlyCopy) { showContextMenu(window.SessionKeep.items(session), position); return; }
   const id = session.sessionId;
   // Taken now: the button is off the page again once the pointer has left the row.
   const box = position.anchor?.getBoundingClientRect();
@@ -845,6 +847,7 @@ function openSessionMenu(session, position) {
     muted: !!(window.speech && window.speech.isMuted(id)),
     isTerminal: session.type === 'terminal',
     archived: !!session.archived,
+    keepCopy: !!session.keepCopy,
   };
   const items = SidebarMenu.sessionItems(session, facts, {
     stop: () => confirmAndStopSession(session.sessionId),
@@ -855,6 +858,8 @@ function openSessionMenu(session, position) {
     changedFiles: () => openSessionFiles(session.sessionId),
     toggleUnread: () => toggleUnread(session),
     ...window.SetAside.actionsOf(session),
+    labels: () => window.SessionLabels.open(session),
+    keepCopy: () => window.SessionKeep.toggle(session),
     resumeWithConfig: () => showResumeSessionDialog(session),
     togglePin: () => toggleSessionStar(session),
     toggleMute: () => toggleSessionMute(session),
@@ -986,6 +991,7 @@ function buildSessionItem(session) {
   if (elsewhereMark) marksEl.append(elsewhereMark);
   const remoteMark = window.RemoteLink?.buildMark(session.sessionId);
   if (remoteMark) marksEl.append(remoteMark);
+  if (session.onlyCopy) marksEl.append(window.SessionKeep.mark(session));
 
   const summaryEl = document.createElement('div');
   summaryEl.className = 'session-summary';

@@ -50,6 +50,15 @@ test('db re-key follow-ups: copyStar stars the new id when the old id is starred
   assert.deepEqual(out, { a: true, b: true, c: false, d: false, e: false, stars: [1, 1, 1, 1, 1, 1, null, null, 0, null], name: 'named' });
 });
 
+test('db re-key follow-ups: copyLabels gives the new id the labels of the old one, unless it has its own', async () => {
+  const out = await inDb(`
+    db.setLabels('old', ['a', 'b']); db.setLabels('own', ['c']); db.setLabels('none', []);
+    const did = [db.copyLabels('old', 'new'), db.copyLabels('old', 'own'), db.copyLabels('none', 'other'), db.copyLabels('nobody', 'other')];
+    return { did, labels: ['old', 'new', 'own', 'none', 'other'].map((id) => db.getMeta(id)?.labels ?? null) };
+  `);
+  assert.deepEqual(out, { did: [true, false, false, false], labels: ['["a","b"]', '["a","b"]', '["c"]', null, null] });
+});
+
 test('db re-key follow-ups: copySessionAssignment gives the new id the project and track of the old id, which keeps its own', async () => {
   const out = await inDb(`
     db.setSessionAssignment('old-1', 'proj-1', 'track-1');

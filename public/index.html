@@ -100,6 +100,8 @@
   <link rel="stylesheet" href="find-in-files.css">
   <link rel="stylesheet" href="while-away.css">
   <link rel="stylesheet" href="set-aside.css">
+  <link rel="stylesheet" href="session-labels.css">
+  <link rel="stylesheet" href="history-marks.css">
   <link rel="stylesheet" href="looks.css">
   <link rel="stylesheet" href="settings-pages.css">
   <link rel="stylesheet" href="forced-colors.css">
@@ -190,6 +192,7 @@
         <span id="jsonl-viewer-session-id"></span>
         <button id="history-find-btn" type="button" title="Find in the message history (Ctrl+F)">Find</button>
         <button id="history-mine-btn" type="button">My messages</button>
+        <button id="history-marks-btn" type="button">Bookmarks</button>
         <button id="history-save-btn" type="button">Export</button>
       </div>
       <div id="jsonl-viewer-body" tabindex="0" role="region" aria-label="Messages"></div>
@@ -339,6 +342,7 @@
   <script defer src="sidebar-layout.js"></script>
   <script defer src="sidebar-menu.js"></script>
   <script defer src="sidebar-keys.js"></script>
+  <script defer src="session-keep.js"></script>
   <script defer src="sidebar-details.js"></script>
   <script defer src="terminal-themes.js"></script>
   <script defer src="terminal-links.js"></script>
@@ -370,6 +374,7 @@
   <script defer src="history-agents.js"></script>
   <script defer src="history-seek.js"></script>
   <script defer src="history-place.js"></script>
+  <script defer src="history-marks.js"></script>
   <script defer src="jsonl-viewer.js"></script>
   <script defer src="dialog-keys.js"></script>
   <script defer src="menu-keys.js"></script>
@@ -488,6 +493,7 @@
   <script defer src="session-alerts.js"></script>
   <script defer src="while-away.js"></script>
   <script defer src="set-aside.js"></script>
+  <script defer src="session-labels.js"></script>
   <!-- Before ctx-handoff.js, whose Continue asks window.ContinueName what to
        call the new session (and starts it unnamed if this is absent).
        prompt-screen.js is loaded before ctx-handoff.js too, which reads the

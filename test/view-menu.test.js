@@ -37,6 +37,18 @@ test('View menu: scripted runs have a line only when there are any, or while the
   assert.notEqual(shown.icon, line.icon);
 });
 
+test('View menu: the labels in use are behind one line, ticked when the search has them', () => {
+  const calls = [];
+  const items = V.items(OFF, act(calls), { labels: { names: ['later', 'review'], on: ['review'] } });
+  const line = items.find((item) => item.label === 'Labels');
+  assert.equal(line.hint, 'review');
+  assert.deepEqual(labels(line.submenu), ['later', 'review']);
+  assert.notEqual(line.submenu[0].icon, line.submenu[1].icon);
+  line.submenu[0].onClick();
+  assert.deepEqual(calls, ['label later']);
+  assert.equal(labels(V.items(OFF, act(calls))).includes('Labels'), false);
+});
+
 test('a checkbox that is on looks different from one that is off', () => {
   const [running, pinned, today] = V.items({ ...OFF, running: true }, {});
   assert.notEqual(running.icon, pinned.icon);

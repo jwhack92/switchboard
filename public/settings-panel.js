@@ -158,6 +158,7 @@
     const restoreValue = fieldValue('restoreOnStartup', 'ask');
     const askBeforeQuitValue = fieldValue('askBeforeQuit', true);
     const keepAwakeValue = fieldValue('keepAwake', false);
+    const keepCopiesValue = fieldValue('keepCopiesGb', 2);
     const speakRepliesValue = fieldValue('speakReplies', 'focused');
     const speakAlertsValue = fieldValue('speakAlerts', true);
     const speechVoiceValue = fieldValue('speechVoice', '');
@@ -501,6 +502,17 @@
             <label class="settings-toggle"><input type="checkbox" id="sv-keep-awake" aria-labelledby="sv-keep-awake-label" aria-describedby="sv-keep-awake-text"${keepAwakeValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
           </div>
         </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Space for Copies of Sessions (GB)</span>
+            <div class="settings-description">Switchboard copies pinned sessions, and those with "Keep a copy" in their menu, before Claude Code deletes them. 0 makes no copies; the ones there are stay.</div>
+            <div class="settings-description" id="sv-keep-text"></div>
+          </div>
+          <div class="settings-field-control">
+            <input type="number" class="settings-input settings-input-compact" id="sv-keep-copies" min="0" max="1000" step="0.5" value="${keepCopiesValue}">
+          </div>
+        </div>
       </div>
       <div class="settings-section" data-group="folders">
         <div class="settings-section-title">Folders and shell</div>
@@ -582,7 +594,7 @@
       ...(isProject ? {} : {
         look: 'sv-look', terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', uiScale: 'sv-ui-scale', readingSize: 'sv-reading-size',
         projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup',
-        askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
+        askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', keepCopiesGb: 'sv-keep-copies', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
         speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
         ...Object.fromEntries(Object.keys({ ...notifyValues, ...anywhereValues }).map((key) => [key, 'sv-' + key])),
       }),
@@ -609,6 +621,7 @@
 
     notifySettings.wire(settingsViewerBody);
     anywhereSettings.wire(settingsViewerBody);
+    if (!isProject) window.SessionKeep?.showOverview(field('sv-keep-text'));
 
     const saveError = field('sv-save-error');
 
@@ -618,6 +631,7 @@
       ['sessionMaxAgeDays', 'sv-max-age', 'Session Max Age', 1, 365, 3, true],
       ['terminalFontSize', 'sv-terminal-font-size', 'Terminal Font Size', 8, 32, 12, true],
       ['readingSize', 'sv-reading-size', 'Text Size in Files and Messages', 60, 250, 100, true],
+      ['keepCopiesGb', 'sv-keep-copies', 'Space for Copies of Sessions', 0, 1000, 2, false],
       ['speechRate', 'sv-speech-rate', 'Speech Rate', 0.5, 3, 1, false],
       ['speechWindowSec', 'sv-speech-window', 'Spoken Window', 5, 300, 30, true],
     ];

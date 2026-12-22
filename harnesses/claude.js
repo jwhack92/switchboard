@@ -132,6 +132,16 @@ function stateFrom(prev, folder) {
 
 const isText = (value) => typeof value === 'string' && value !== '';
 
+const isMessage = (entry) => entry.type === 'user' || entry.type === 'assistant'
+  || (entry.type === 'message' && (entry.role === 'user' || entry.role === 'assistant'));
+
+/**
+ * Whether somebody worked in the session with this record. A title, a summary, a mode or another
+ * state is written long after that too, when the session is only looked at or tidied up. So are the
+ * notes Claude Code puts between the messages in its own name, and what a /compact leaves behind.
+ */
+const isWork = (entry) => isMessage(entry) && !entry.isMeta && !entry.isCompactSummary;
+
 function applyLine(line, st, folder, sessionId) {
   let entry;
   try { entry = JSON.parse(line); } catch { return; }
@@ -141,7 +151,7 @@ function applyLine(line, st, folder, sessionId) {
   // it refuses the whole folder with it: one odd record hid every session there.
   if (isText(entry.timestamp)) {
     if (!st.firstTimestamp || entry.timestamp < st.firstTimestamp) st.firstTimestamp = entry.timestamp;
-    if (!st.lastTimestamp || entry.timestamp > st.lastTimestamp) st.lastTimestamp = entry.timestamp;
+    if (isWork(entry) && (!st.lastTimestamp || entry.timestamp > st.lastTimestamp)) st.lastTimestamp = entry.timestamp;
   }
 
   // The first directory that fits the folder is the one the session runs in. A
@@ -160,10 +170,7 @@ function applyLine(line, st, folder, sessionId) {
   if (entry.type === 'custom-title' && isText(entry.customTitle)) st.customTitle = entry.customTitle;
   if (entry.type === 'ai-title' && isText(entry.aiTitle)) st.aiTitle = entry.aiTitle;
 
-  if (entry.type === 'user' || entry.type === 'assistant' ||
-      (entry.type === 'message' && (entry.role === 'user' || entry.role === 'assistant'))) {
-    st.messageCount++;
-  }
+  if (isMessage(entry)) st.messageCount++;
 
   // First text block only, and for any record that carries one. Upstream joins
   // every text block and pushes only for conversation records — a different

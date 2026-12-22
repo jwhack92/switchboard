@@ -141,6 +141,16 @@ test('a cache without cwd, scripted or pulls is to be read again once, and its r
     assert.equal(again.row.cwd, '/w/x-y');
     assert.deepEqual([again.row.scripted, again.listed], [1, [1, '[]']]);
     assert.deepEqual(again.meta, [{ folder: '-w-x-y', projectPath: '/w/x y', indexMtimeMs: 456, emptyPaths: ['/w/x.y'] }]);
+
+    // A row of a version for which a title was a use of the session: read again, and only once.
+    const store = (headHash) => `db.upsertCachedSessions([{ sessionId: 's1', folder: '-w-x-y', projectPath: '/w/x-y', headHash: '${headHash}' }]); db.setSetting('sessionScanWanted', false);`;
+    await start(store('v4:aa'));
+    assert.equal((await start('')).wanted, false);
+    await start(store('v3:aa'));
+    const older = await start('');
+    assert.deepEqual([older.wanted, older.row.headHash], [true, 'older v3:aa']);
+    await start("db.setSetting('sessionScanWanted', false);");
+    assert.equal((await start('')).wanted, false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
