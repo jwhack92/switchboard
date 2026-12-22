@@ -101,7 +101,7 @@ test('an item whose text is corrected keeps the sessions that worked on it', asy
 });
 
 test('a folder full of data does not keep a new file beside it out of Recent Files', async (t) => {
-  const { make } = setUp(t);
+  const { dir, make } = setUp(t);
   const { id, root } = await make({ name: 'Harbor' });
   fs.mkdirSync(path.join(root, 'data'));
   fs.writeFileSync(path.join(root, 'data', 'one.txt'), '');
@@ -111,13 +111,17 @@ test('a folder full of data does not keep a new file beside it out of Recent Fil
     const list = readdirSync(folder, ...rest);
     return path.basename(folder) === 'data' ? Array(5200).fill(list[0]) : list;
   });
-  // Created later by the clock of the disk, which can stand still for some milliseconds.
-  const [one, notes] = [path.join(root, 'data', 'one.txt'), path.join(root, 'notes.md')];
+  // Created later by the clock of the disk, which can stand still for some milliseconds. A new name
+  // each time: Windows gives a file that is made again under its old name the old time as well.
   const born = (file) => { const { birthtimeMs, mtimeMs } = fs.statSync(file); return birthtimeMs || mtimeMs; };
-  for (fs.writeFileSync(notes, 'new'); born(notes) <= born(one); fs.writeFileSync(notes, 'new')) {
-    fs.rmSync(notes);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+  const one = born(path.join(root, 'data', 'one.txt'));
+  for (let i = 0, now = one; now <= one; i++) {
+    const clock = path.join(dir, `clock-${i}`);
+    fs.writeFileSync(clock, '');
+    now = born(clock);
+    await new Promise((resolve) => setTimeout(resolve, 2));
   }
+  fs.writeFileSync(path.join(root, 'notes.md'), 'new');
   // The order a folder is listed in is the disk's: named so that it is after on most.
   assert.equal(projects.listRecentProjectFiles(id).files[0].relativePath, 'notes.md');
 });
