@@ -175,6 +175,7 @@ function historyResults(entries, loose = new Map()) {
  * dialog has the keyboard to itself.
  */
 function historyKeyPlace(e) {
+  if (typeof jsonlViewer === 'undefined') return null;    // the page is still loading: app.js names it
   if (e.defaultPrevented || e._handled || e.isComposing || !jsonlViewer.getClientRects().length) return null;
   if (jsonlViewer.contains(e.target)) return 'inside';
   return e.target === document.body || (e.target.closest && e.target.closest('#sidebar')) ? 'beside' : null;

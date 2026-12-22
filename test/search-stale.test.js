@@ -52,7 +52,7 @@ function boot() {
     renderMemories: (ids) => { shown.memory = ids ? [...ids] : null; },
     loadMemories: () => { shown.memory = null; },
     loadStats: nothing, hideAllViewers: nothing, loadProjects: async () => {},
-    gridViewActive: false, activeTaskView: null, SessionRecent: { fill: () => false }, activeSessionId: null, openSessions: new Map(), projectReload: { pending: () => false },
+    gridViewActive: false, activeTaskView: null, SessionRecent: { fill: () => false }, activeSessionId: null, openSessions: new Map(), projectReload: { pending: () => false }, SidebarMotion: { seenAgain: nothing },
   };
   for (const name of ['sidebarContent', 'projectsContent', 'plansContent', 'statsContent', 'memoryContent', 'sessionFilters',
     'placeholder', 'terminalHeader', 'terminalArea', 'gridViewer', 'planViewer', 'memoryViewer', 'settingsViewer', 'statsViewer']) globals[name] = element();

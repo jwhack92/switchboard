@@ -26,7 +26,7 @@ function boot({ tab = 'sessions', search = null } = {}) {
     memoryViewer: box('none'), settingsViewer: box('none'), jsonlViewer: box('flex'), gridViewer: box('none'),
     sidebarContent: box(''), projectsContent: box('none'), plansContent: box('none'), statsContent: box('none'), memoryContent: box('none'),
     sessionFilters: box(''), searchBar: box(''), searchInput: { value: search ? 'foo' : '' },
-    searchMatchIds: search, forgetSearch: () => { ctx.searchMatchIds = null; ctx.searchInput.value = ''; }, projectReload: { pending: () => ctx.changedWhileAway },
+    searchMatchIds: search, forgetSearch: () => { ctx.searchMatchIds = null; ctx.searchInput.value = ''; }, projectReload: { pending: () => ctx.changedWhileAway }, SidebarMotion: { seenAgain() {} },
     activeTab: tab, gridViewActive: false, activeTaskView: null, SessionRecent: { fill: () => { ctx.askedForLast = true; return ctx.last; } }, activeSessionId: null, openSessions: new Map(),
     currentPlanContent: '', currentPlanFilePath: '', currentPlanFilename: '', currentMemoryFilePath: '', currentMemoryContent: '',
     document: { querySelectorAll: () => tabs },

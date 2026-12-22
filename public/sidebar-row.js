@@ -38,7 +38,7 @@ function fillSessionPill(pill, st) {
   pill.className = 'session-pill' + (shown ? ' ' + shown.kind : '');
   pill.hidden = !shown;
   pill.title = !shown ? '' : shown.kind === 'error' ? 'Error: ' + shown.text : PILL_TITLES[shown.kind] || '';
-  pill.querySelector('.pill-sym').innerHTML = shown ? SidebarModel.pillSymbol(shown.kind) : '';
+  stampHtml(pill.querySelector('.pill-sym'), shown ? SidebarModel.pillSymbol(shown.kind) : '');
   const text = pill.querySelector('.pill-text');
   text.textContent = shown ? shown.text : '';
   if (shown?.kind === 'long') {
@@ -64,7 +64,7 @@ function showSessionState(item, st) {
   item.dataset.state = st.state;
   const symbol = item.querySelector('.session-state');
   const word = SessionState.stateText(st);
-  symbol.innerHTML = SidebarModel.stateSymbol(st.state);
+  stampHtml(symbol, SidebarModel.stateSymbol(st.state));
   symbol.title = word;
   symbol.setAttribute('aria-label', word);
   fillSessionPill(item.querySelector('.session-pill'), st);

@@ -311,14 +311,14 @@ const LISTS = ['folder', 'group', 'older'];
 
 /**
  * The sidebar with three lists that hold DIFFERENT sessions: one folder
- * ("tools", whose sessions come from the project), one slug group and one
- * "older" list (theirs come from the rows inside them).
+ * ("tools", whose sessions come from the project), one slug group (its
+ * come from the rows inside it) and one "older" list (most of its have no row).
  *   list   the one that holds the five sessions: 'folder' (default), 'group'
  *          or 'older'
  * The two other lists hold x-run and x-idle, and y-run and y-idle. The page
  * knows all four, none is archived, and the two -run ones are running, so a
  * handler that reaches past its own list shows in the log as a stop or an
- * archive of one of them. The group and the older list also hold a row
+ * archive of one of them. The group and the older list also show a row
  * ("ghost-...") whose session the page does not know. Every row is in the
  * sidebar and has an archive button of its own.
  */
@@ -351,7 +351,8 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
   const groupHeader = element({ '.slug-group-archive-btn': buttons.group }, {}, {
     parentElement: element({}, { '.session-item': groupRows }),
   });
-  const olderList = element({}, { '.session-item': olderRows, '.session-item:not(.archived-item)': olderRows }, {
+  const olderList = element({}, {}, {
+    id: 'older-list-tools', dataset: {},
     classList: { contains: (name) => name === 'sessions-older' },
     style: {},
   });
@@ -368,6 +369,7 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
       ...world.globals,
       sessionMap,
       sidebarContent,
+      olderSessions: new Map([['older-list-tools', held.older]]),
       activeSessionId: null,
       document: { getElementById: (id) => (id === 'ph-tools' ? folderHeader : null) },
       folderId: () => 'tools',

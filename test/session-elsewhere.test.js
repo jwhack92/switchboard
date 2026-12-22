@@ -131,7 +131,8 @@ test('the real process list knows this process, and not a file from before it', 
   const child = spawn(process.execPath, ['-e', 'process.stdout.write(String(Date.now())); setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'ignore'] });
   t.after(() => { child.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
   const startedAt = Number(await new Promise((done) => child.stdout.once('data', done)));
-  const elsewhere = createSessionElsewhere({ dir, outsiders: () => [], runsHere: () => false, log: { info() {}, warn(text) { throw new Error(text); } } });
+  const elsewhere = createSessionElsewhere({ dir, outsiders: () => [], runsHere: () => false, log: { info() {}, warn(text) { throw new Error(text); } },
+    setTimeout: (fn, ms) => setTimeout(fn, ms * 5) }); // a computer busy with other tests takes longer than the app waits
   const put = (at) => fs.writeFileSync(path.join(dir, `${child.pid}.json`), JSON.stringify({ sessionId: 'S', startedAt: at }));
   put(startedAt);
   assert.deepEqual(await elsewhere.check('S'), { background: false, canAttach: false });

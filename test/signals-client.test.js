@@ -32,7 +32,8 @@ function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
     static now() { return NOW; }
   }
   const globals = {
-    window: { api },
+    // When it draws is sidebar-motion.js's: sidebar-draws.test.js.
+    window: { api, SidebarMotion: { drawSoon: (how) => { page.redraws.push({ ...how }); } } },
     SessionState: S,
     Date: FakeDate,
     isSessionRunning: (id) => running.includes(id),
@@ -50,7 +51,7 @@ test('refreshSessionSignals replaces the map with main\'s snapshot and redraws o
   const { ctx, api, page, signals } = boot();
   api.snapshot = { a: sig({ live: true, needsYou: true }) };
   await ctx.refreshSessionSignals();
-  assert.deepEqual(page.redraws, [{ reason: 'sessions' }]);
+  assert.deepEqual(page.redraws, [{ atOnce: true }]);
   await ctx.refreshSessionSignals();
   assert.equal(page.redraws.length, 1);
   api.snapshot = { b: sig({ live: true }) };
@@ -112,6 +113,17 @@ test('a workflow that moves on, or an error that changes its word, redraws thoug
   ctx.applySessionSignal('a', sig({ live: true, faultId: 'f1' }));
   ctx.applySessionSignal('a', sig({ live: true, stop: 'failed' }));
   assert.equal(page.redraws.length, 4);
+});
+
+test('an alarm that comes, changes or goes is drawn at once; work that goes on can wait for what follows', () => {
+  const { ctx, page } = boot();
+  const atOnce = (id, fields) => { ctx.applySessionSignal(id, sig({ live: true, ...fields })); return page.redraws.at(-1).atOnce; };
+  assert.equal(atOnce('a', { busy: true }), false);
+  assert.equal(atOnce('b', { needsYou: true }), true);
+  assert.equal(atOnce('a', {}), false, 'another one still asks');
+  assert.equal(atOnce('a', { faultId: 'f1' }), true);
+  assert.equal(atOnce('b', { busy: true }), true, 'answered');
+  assert.equal(page.redraws.length, 5);
 });
 
 test('nothing is redrawn before the first project list is in', () => {

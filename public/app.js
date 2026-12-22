@@ -96,9 +96,10 @@ function getExpandedSlugs() {
   try { return new Set(JSON.parse(sessionStorage.getItem('expandedSlugs') || '[]')); } catch { return new Set(); }
 }
 function saveExpandedSlugs() {
-  const expanded = [];
-  document.querySelectorAll('.slug-group:not(.collapsed)').forEach(g => { if (g.id) expanded.push(g.id); });
-  sessionStorage.setItem('expandedSlugs', JSON.stringify(expanded));
+  // One behind "show all" of its folder can have no element now, and keeps its state.
+  const expanded = getExpandedSlugs();
+  document.querySelectorAll('.slug-group').forEach(g => { if (g.classList.contains('collapsed')) expanded.delete(g.id); else if (g.id) expanded.add(g.id); });
+  sessionStorage.setItem('expandedSlugs', JSON.stringify([...expanded]));
 }
 // What the list shows: set by the View menu (view-menu.js).
 let showArchived = false;
@@ -2104,6 +2105,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         placeholder.style.display = '';
       }
       // Catch up on changes that happened while on another tab
+      SidebarMotion.seenAgain();
       if (projectReload.pending()) loadProjects({ resort: listWasSearched });
       else if (listWasSearched) refreshSidebar({ resort: true });
       else showSessionsFound(); // leaving the tab emptied the line

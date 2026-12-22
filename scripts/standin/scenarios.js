@@ -101,6 +101,8 @@
   const px = (selector, prop, equals) => ({ check: 'px', selector, prop, equals });
   const css = (selector, prop, equals) => ({ check: 'css', selector, prop, equals });
   const after = (code, check) => ({ ...check, before: [{ action: 'inject', code }] });
+  /** For what a signal of main changes: it is drawn within a second (drawSoon, sidebar-motion.js). */
+  const soonAfter = (code, check) => ({ ...check, before: [{ action: 'inject', code }, { action: 'wait', ms: 1100 }] });
   // In a lower window and scrolled a little: rows on both sides are out of view.
   const MIDDLE = [
     { action: 'inject', code: "document.getElementById('app-container').style.flex = '0 0 500px'; document.getElementById('sidebar-content').scrollTop = 80;" },
@@ -248,7 +250,7 @@
         // No name pushes an age out of its row.
         NO_ROW_CUT,
         // Ended with /exit.
-        after("sessionStorage.setItem('olderFoldOpen', '1');" + ENDS(3), count('.sessions-older > #si-' + sid(3) + '[data-state=""]', 1)),
+        soonAfter("sessionStorage.setItem('olderFoldOpen', '1');" + ENDS(3), count('.sessions-older > #si-' + sid(3) + '[data-state=""]', 1)),
         { ...visible(actionsOf(1), { equals: 3 }), before: hoverRow(1), at: [340, 444] },
         { ...visible(actionsOf(1), { equals: 2 }), before: hoverRow(1), at: [185] },
         { ...visible(`#si-${sid(1)} .session-data`, { equals: 0 }), before: hoverRow(1) },
@@ -306,7 +308,7 @@
           text('#said', 'true')),
         // An old one is pinned: it goes to its group. Unpinned it is old again.
         after(`${FOLD} __standin.data.projects[0].sessions.at(-1).starred = 1; loadProjects();`, count(`.project-sessions > #si-${sid(50)}`, 1)),
-        after(ENDS(3), text('.fold-label', 'Older · 22 sessions in 3 folders')),
+        soonAfter(ENDS(3), text('.fold-label', 'Older · 22 sessions in 3 folders')),
         // Its row stays while a name is typed in it, and goes once the box is closed.
         ...[['', count(`#si-${sid(3)} .session-rename-input`, 1)],
           ...['Enter', 'Escape'].map((key) => [press(key), count('#si-' + sid(3), 0)])]
