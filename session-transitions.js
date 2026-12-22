@@ -435,13 +435,16 @@ function detectSessionTransitions(folder) {
 
       let matched = false;
 
+      // Only a session still waiting for its own fork file is matched by the source it was forked from:
+      // forkFrom stays on the record, and a later fork of that source belongs to another session.
+      const waitsForForkOf = session.forkFrom && !session.realSessionId ? session.forkFrom : null;
       // Fork: forkedFrom.sessionId matches this active PTY or the session it was forked from
-      if (signals.forkedFrom === sessionId || (session.forkFrom && signals.forkedFrom === session.forkFrom)) {
+      if (signals.forkedFrom === sessionId || (waitsForForkOf && signals.forkedFrom === waitsForForkOf)) {
         matched = true;
       }
       // --fork-session: new file's parentSessionId matches the forkFrom source,
       // and the new file's name (newId) differs from both our PTY id and the source
-      if (!matched && session.forkFrom && signals.parentSessionId === session.forkFrom && newId !== session.forkFrom) {
+      if (!matched && waitsForForkOf && signals.parentSessionId === waitsForForkOf && newId !== waitsForForkOf) {
         matched = true;
       }
       // Fork file with only snapshots — no user turn yet, but this session is waiting for a fork
