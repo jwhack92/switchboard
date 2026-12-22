@@ -5,6 +5,7 @@
 //   gitTreeOrder(nodes)             → its changes from top to bottom
 //   paintGitFileTree(list, changes, { rowOf, closed, onFold })
 //   gitListKey(e, list)             a key that was pressed in the list
+//   gitHoldList(list)               keeps what is in sight there when the list is written anew
 //
 // A folder that has nothing but one folder in it stands in one line with it. One
 // that is closed says how many files changed below it. Which are closed is kept
@@ -158,4 +159,34 @@ function gitShowInList(list, row) {
   else if (box.bottom > frame.bottom) list.scrollTop += box.bottom - frame.bottom;
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { gitFileTree, gitTreeOrder, gitFolderHiding, gitListKey };
+/**
+ * Call it before the list is written anew, and its answer after it: the row that
+ * has the keyboard, or else the first one in sight, stays at its height. Files
+ * above it can have come or gone. When it is gone itself, the next one that is there.
+ */
+function gitHoldList(list) {
+  const { scrollTop } = list;
+  const frame = list.getBoundingClientRect();
+  if (!frame.height || !scrollTop) return () => { list.scrollTop = scrollTop; };
+  const nameOf = (row) => row._folder ? `${row._folder}/` : row._path; // a repository inside is listed as "path/", and is no folder here
+  const rows = [...list.querySelectorAll('.git-file-row, .git-folder-row')];
+  let [low, high] = [0, rows.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (rows[middle].getBoundingClientRect().bottom > frame.top + 1) high = middle; else low = middle + 1;
+  }
+  const focused = rows.indexOf(document.activeElement?.closest?.('.git-file-line')?.firstChild || document.activeElement);
+  if (focused > low && rows[focused].getBoundingClientRect().top < frame.bottom) low = focused;
+  const below = rows.slice(low).map(nameOf);
+  const height = low < rows.length ? rows[low].getBoundingClientRect().top - frame.top : 0;
+  return () => {
+    list.scrollTop = scrollTop;
+    const now = new Map([...list.querySelectorAll('.git-file-row, .git-folder-row')].map((row) => [nameOf(row), row]));
+    const name = below.find((one) => now.has(one));
+    if (name === undefined) return;
+    // Twice: rows that come into sight get their own height.
+    for (let i = 0; i < 2; i += 1) list.scrollTop += now.get(name).getBoundingClientRect().top - list.getBoundingClientRect().top - height;
+  };
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { gitFileTree, gitTreeOrder, gitFolderHiding, gitListKey, gitHoldList };

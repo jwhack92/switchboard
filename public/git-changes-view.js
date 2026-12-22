@@ -794,7 +794,7 @@ function createGitChangesView(firstProject, firstRepo) {
     const key = JSON.stringify([!!known, groups, !!parts, groups === 'folder' && [...closed], listed.map(({ change }) => [change.path, change.oldPath, change.code, (known?.get(change.path) || []).map(one => [one.sessionId, nameOf(one.sessionId)])])]);
     if (key !== listKey) {
       listKey = key;
-      const top = list.scrollTop;
+      const hold = gitHoldList(list);
       const back = rememberFocus(list); // press-keys.js
       const at = list.contains(document.activeElement) ? document.activeElement : null;
       const focused = at && (at._path || at.closest('.git-file-line')?.firstChild._path);
@@ -808,7 +808,7 @@ function createGitChangesView(firstProject, firstRepo) {
         onIgnore: (change, button) => addGitIgnore(project, repo, change, button),
       });
       rows = new Map([...list.querySelectorAll('.git-file-row')].map(row => [row._path, row]));
-      list.scrollTop = top;
+      hold();
       if (folder) folderRow(folder)?.focus({ preventScroll: true });
       const line = focused && rows.get(focused);
       if (line) (line.parentElement.className === 'git-file-line' && line.parentElement.querySelector(`.${kind}`) || line).focus({ preventScroll: true });
