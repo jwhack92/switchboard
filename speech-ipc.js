@@ -193,15 +193,15 @@ class WarmSummarizer {
     this.buf = '';
     log.info(`[speech] warm summarizer started, pid ${child.pid}`);
 
-    child.stdout.on('data', (d) => this._consume(d.toString()));
+    child.stdout.on('data', (d) => { if (this.child === child) this._consume(d.toString()); });
     child.stderr.on('data', (d) => {
       const t = d.toString().trim();
       if (t) log.warn(`[speech] warm stderr: ${t.slice(0, 200)}`);
     });
-    child.on('error', (err) => this._died('process-error: ' + (err && err.message)));
+    child.on('error', (err) => this._died(child, 'process-error: ' + (err && err.message)));
     // A write to a program that has just ended fails here, not in write(). Unheard it would end the app.
     child.stdin.on('error', (err) => log.warn('[speech] warm summarizer takes no input:', err.message));
-    child.on('exit', (code) => this._died('exited with code ' + code));
+    child.on('exit', (code) => this._died(child, 'exited with code ' + code));
 
     this._touchIdle();
     return { ok: true };
@@ -221,11 +221,12 @@ class WarmSummarizer {
   }
 
   /** The child went away on its own: fail the turn in flight. The next request
-   *  starts a fresh process. */
-  _died(why) {
-    const child = this.child;
+   *  starts a fresh process. One that stop() ended is told here too, after its
+   *  replacement has started: that one is not touched. */
+  _died(child, why) {
+    if (this.child !== child) return;
     this.child = null;
-    if (child) { try { custody.unregister(child.pid); } catch {} }
+    try { custody.unregister(child.pid); } catch {}
     const p = this.pending;
     this.pending = null;
     if (p) {
