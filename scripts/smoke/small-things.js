@@ -69,13 +69,23 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
       const page = now();
       git('init', '-q');
       git('remote', 'add', 'origin', 'https://smoke:ghp_invented@github.com/example/harbor.git');
-      const header = await page.eval(`(() => {
+      const place = () => page.eval(`(() => {
         const el = [...document.querySelectorAll('.project-header')].find((h) => h.title === ${JSON.stringify(run.dashed)});
         el.scrollIntoView({ block: 'center' });
         const box = el.querySelector('.project-name').getBoundingClientRect();
         return { x: box.left + 5, y: box.top + box.height / 2 };
       })()`);
-      const press = async () => { for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...header, button: 'right', clickCount: 1 }); };
+      /** Where it stands once the list has come to rest: a session that ended just before takes its row away, and the click would go to the next folder. */
+      const settled = async () => {
+        for (let before = await place(), same = 0; ;) {
+          await sleep(100);
+          const now = await place();
+          same = now.y === before.y ? same + 1 : 0;
+          if (same === 5) return now;
+          before = now;
+        }
+      };
+      const press = async () => { const header = await settled(); for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...header, button: 'right', clickCount: 1 }); };
       await press();
       await page.waitFor('its menu', '!!document.querySelector(".ctx-menu")');
       if (!(await page.eval(menuLabels)).includes('repository')) { // git took longer than the menu waits: it is there the next time
