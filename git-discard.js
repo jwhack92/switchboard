@@ -138,7 +138,7 @@ const GETS_WRITTEN = { staged: change => change.path, committed: change => chang
 
 async function apply(dir, files, { trash, now = new Date(), ...options }) {
   if (!Array.isArray(files) || !files.every(file => !!file && typeof file.path === 'string' && typeof file.code === 'string')) throw new Error('This is not a list of files');
-  const { root, place, head, changes, named, off } = await git.changedFiles(dir);
+  const { root, head, changes, named, off, mustNameNoOther } = await git.changedFiles(dir);
   notWhileCommitting(root);
   let { wanted, left } = await sortOut(root, changes, files);
   const leave = (which, why) => {
@@ -180,6 +180,7 @@ async function apply(dir, files, { trash, now = new Date(), ...options }) {
       await unstage(root, names, (more, input) => look(root, [...off, 'update-index', '--replace', ...more], { timeout: TIMEOUT_MS, input }), !!head.oid);
     }
     const back = wanted.map(target).filter(Boolean);
+    if (back.length) await mustNameNoOther(); // the bin takes its time
     if (back.length) await look(root, [...off, ...filters.args, 'checkout-index', '-f', '-z', '--stdin'], { timeout: TIMEOUT_MS, input: list(back) });
   } catch (err) { error = err; }
   const state = await git.stateAfter(dir);

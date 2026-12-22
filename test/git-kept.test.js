@@ -85,6 +85,45 @@ test('a submodule that a session adds while files are staged here: its filter do
   assert.equal(hasRun(repo), false);
 });
 
+test('a filter that comes into the config while staging or a commit waits for another git: nothing is done', needsGit, async (t) => {
+  for (const act of ['stage', 'commit']) {
+    const repo = makeRepo(t);
+    write(repo, 'a.txt', 'A\n');
+    if (act === 'commit') { gitIn(repo, 'add', 'a.txt'); write(repo, 'a.txt', 'B\n'); }
+    const seen = await seenIn(repo, 'a.txt');
+    const [head, index] = [gitIn(repo, 'rev-parse', 'HEAD'), gitIn(repo, 'ls-files', '--stage')];
+    const lock = path.join(repo, '.git', 'index.lock');
+    fs.writeFileSync(lock, 'theirs');
+    const { lstat } = fs.promises;
+    // The first look at the lock finds it. Then its git ends, and has written the config.
+    const looked = t.mock.method(fs.promises, 'lstat', async (file, ...more) => {
+      const answer = await lstat(file, ...more);
+      if (file === lock) { looked.mock.restore(); configure(repo, { 'filter.z.clean': program(repo) }); fs.rmSync(lock); }
+      return answer;
+    });
+    const options = { waitMs: 60_000, lookMs: 10 };
+    await assert.rejects(act === 'stage' ? stage.setStaged(repo, seen, true, options) : commit(repo, { message: 'm', seen }, options), /names other filters/);
+    assert.deepEqual([hasRun(repo), gitIn(repo, 'rev-parse', 'HEAD'), gitIn(repo, 'ls-files', '--stage')], [false, head, index]);
+  }
+});
+
+test('a filter that comes into the config while the recycle bin takes the copy does not write the file, also from a file it includes', needsGit, async (t) => {
+  for (const included of [false, true]) {
+    const repo = makeRepo(t);
+    const more = path.join(repo, '.git', 'more');
+    if (included) { fs.writeFileSync(more, ''); configure(repo, { 'include.path': 'more' }); }
+    write(repo, 'a.txt', 'A\n');
+    const seen = await seenIn(repo, 'a.txt');
+    const trash = async () => { configure(repo, { 'filter.z.smudge': program(repo) }, included ? more : undefined, included ? '' : undefined); };
+    const { left } = await discard(repo, seen, { trash });
+    assert.match(left[0]?.why || '', /names other filters/);
+    assert.deepEqual([hasRun(repo), fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')], [false, 'A\n']);
+    // Known from the start it is said as ever, and an include that says nothing new is in nobody's way.
+    write(repo, 'b.md', 'B\n');
+    assert.deepEqual((await discard(repo, await seenIn(repo, 'b.md'), { trash: async () => {} })).left, []);
+  }
+});
+
 test('a clock that is set back does not keep an answer for longer', needsGit, async (t) => {
   const repo = makeRepo(t);
   write(repo, 'a.txt', 'A\n');

@@ -136,7 +136,7 @@ const isFile = (one) => typeof one === 'string' || (!!one && typeof one.path ===
 
 async function apply(dir, files, on, options) {
   if (!Array.isArray(files) || !files.every(isFile)) throw new Error('This is not a list of files');
-  const { root, place, head, changes, off, ownFilters } = await git.changedFiles(dir);
+  const { root, head, changes, off, ownFilters, mustNameNoOther } = await git.changedFiles(dir);
   notWhileCommitting(root);
   const { wanted, left } = await sortOut(root, changes, files, on);
   if (!wanted.length) return { changes, left };
@@ -149,6 +149,7 @@ async function apply(dir, files, on, options) {
   }
   const lock = await lockFile(root);
   await indexFree(lock, options);
+  await mustNameNoOther(); // the wait may have been long
   const index = (options, input) => git.runBounded([...git.GLOBAL_ARGS, ...off, 'update-index', '--replace', ...options], root,
     { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, input });
   let undone = NOTHING;

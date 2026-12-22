@@ -573,7 +573,7 @@ async function checkoutArgs(root, place, options) {
   found.push({ folder: root, filters });
   const { args, off } = planFilters(found.map(repo => repo.filters));
   const leftOff = found.map(({ folder, filters }) => ({ folder, names: [...filters.keys()].filter(name => off.has(name)) }));
-  return { off: args, submodules, leftOff: leftOff.filter(repo => repo.names.length), named: filters.named, steady: filters.steady && found.length === 1 && !submodules.length };
+  return { off: args, submodules, leftOff: leftOff.filter(repo => repo.names.length), filters, steady: filters.steady && found.length === 1 && !submodules.length };
 }
 
 /**
@@ -645,10 +645,11 @@ async function look(dir, place, checkout) {
 }
 
 /**
- * For git-stage.js, git-commit.js and git-discard.js: { root, place, head, changes, off, leftOff, named, ownFilters }. changes: the list as snapshot() has it, with its
+ * For git-stage.js, git-commit.js and git-discard.js: { root, place, head, changes, off, leftOff, named, ownFilters, mustNameNoOther }. changes: the list as snapshot() has it, with its
  * stamps. head: of the last commit, with oid '' before the first. named: every filter this repository's config names. off: what goes before a command that must not start a filter only this repository names.
  * leftOff: the names of all filters that do not run then, also those of submodules.
  * ownFilters(files): the names of those filters that these files need.
+ * mustNameNoOther(): rejects when the config names other filters by now. For just before a command that would start one: `off` does not have it.
  * all: only for the page, after a change: { changes, state }, as stateAfter() has them.
  */
 async function changedFiles(dir, { all = false } = {}) {
@@ -658,8 +659,15 @@ async function changedFiles(dir, { all = false } = {}) {
   }
   const { root, place, checkout } = await openCheckout(dir, null, { fresh: true });
   const { changes, head } = await look(root, place, checkout);
+  const { filters } = checkout;
+  const mustNameNoOther = async () => {
+    if (filters.steady && await places.configStamp(place) === checkout.config) return;
+    const now = await filtersNow(read, root, place, { fresh: true });
+    const all = (some) => JSON.stringify([[...some.named].sort(), planFilters([some]).args]);
+    if (all(now) !== all(filters)) throw new Error('The config of this repository names other filters than a moment ago. Look at the list again first');
+  };
   const names = checkout.leftOff.find(repo => !path.relative(root, repo.folder))?.names || [];
-  return { root, place, head, changes, named: checkout.named, off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
+  return { root, place, head, changes, mustNameNoOther, named: filters.named, off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
 }
 
 /**
@@ -695,8 +703,8 @@ async function openCheckout(dir, own = null, options) {
     const [own, top] = await Promise.all([here, place].map(({ gitDir }) => fsp.realpath(gitDir)));
     if (own !== top) throw new Error('This folder is the git folder of another repository than the one its files are in, so they are not read');
   }
-  const state = await places.stateStamp(place); // before anything is read
-  return { root, place, checkout: { ...await checkoutArgs(root, place, options), state } };
+  const [state, config] = await Promise.all([places.stateStamp(place), places.configStamp(place)]); // before anything is read
+  return { root, place, checkout: { ...await checkoutArgs(root, place, options), state, config } };
 }
 
 // Which files are changed is not asked again a moment later, for the diff of one of them.
