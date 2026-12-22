@@ -14,7 +14,8 @@ const { gitIn, configure, commitAll } = require('../test-support/git-repo');
 test.after(cleanUp);
 const haveGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
 const needsGit = { skip: !haveGit && 'git not installed' };
-const needsLfs = { skip: needsGit.skip || (spawnSync('git', ['lfs', 'version']).status !== 0 && 'git-lfs not installed') };
+// Each look starts git-lfs dozens of times: 15 s on a free Windows runner, minutes on a very busy one.
+const needsLfs = { timeout: 10 * 60_000, skip: needsGit.skip || (spawnSync('git', ['lfs', 'version']).status !== 0 && 'git-lfs not installed') };
 
 test('Git LFS: a file with a new time is not a changed file', needsLfs, async () => {
   users([['filter.lfs.clean', 'git-lfs clean -- %f'], ['filter.lfs.smudge', 'git-lfs smudge -- %f'], ['filter.lfs.process', 'git-lfs filter-process'], ['filter.lfs.required', 'true']]);

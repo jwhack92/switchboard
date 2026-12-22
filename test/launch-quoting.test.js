@@ -27,6 +27,8 @@ async function eachOf(list, check) {
   if (failed) throw failed.reason;
 }
 
+// Some forty launches count as one test: 20 s on a free runner, more than the two minutes of test.yml on a very busy one.
+const TOGETHER_MS = 10 * 60_000;
 const WINDOWS_ONLY = { skip: process.platform !== 'win32' && 'real Windows shells' };
 
 // What a folder, a prompt or a system prompt may hold.
@@ -84,7 +86,7 @@ test('launch-quoting: the program a cmd command starts with its last words', () 
   ]) assert.equal(cmdProgram(text), program, text);
 });
 
-test('launch-quoting: every argument arrives unchanged through the real shells', { ...WINDOWS_ONLY, concurrency: true }, async (t) => {
+test('launch-quoting: every argument arrives unchanged through the real shells', { ...WINDOWS_ONLY, concurrency: true, timeout: TOGETHER_MS }, async (t) => {
   const fixture = argvFixture();
   t.after(() => fixture.remove());
   const shells = realShells();
@@ -160,7 +162,7 @@ test('launch-quoting: every argument arrives unchanged through the real shells',
   await Promise.all(parts);
 });
 
-test('launch-quoting: a task in a cmd profile gets its arguments too, from a program with a space in its path and from a .cmd on PATH', WINDOWS_ONLY, async (t) => {
+test('launch-quoting: a task in a cmd profile gets its arguments too, from a program with a space in its path and from a .cmd on PATH', { ...WINDOWS_ONLY, timeout: TOGETHER_MS }, async (t) => {
   const fixture = argvFixture();
   t.after(() => fixture.remove());
   const base = { type: 'process', supported: true, dependsOn: [], isBackground: false, cwd: fixture.root, env: {}, commandLine: 'x', args: HARD };
