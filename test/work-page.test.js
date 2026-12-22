@@ -553,3 +553,10 @@ Not committed:
 > Done. \\<img src=x\\>
 `);
 });
+
+test('as text: words that begin like a heading, a list or an entity, and a name of blanks, are only words', () => {
+  const text = (said, file = 'a') => T.workMarkdown({ name: 's', nameOf: () => '', language: 'en-US', facts: { ...FACTS, said }, answers: [{ ...ANSWER, files: [{ path: file, status: 'modified', added: 1, removed: 0 }] }] });
+  for (const [said, is] of [['# Big', '\\# Big'], ['- one', '\\- one'], ['+ one', '\\+ one'], ['--- x', '\\--- x'], ['1. one', '1\\. one'], ['2) two', '2\\) two'], ['~~~ code', '\\~\\~\\~ code'],
+    ['&lt;b&gt; & more', '\\&lt;b\\&gt; & more'], ['Fixed #12 - done', 'Fixed #12 - done']]) assert.ok(text(said).endsWith(`\n> ${is}\n`), said);
+  assert.match(text('', '  '), /^- ` ` \+1/m);
+});

@@ -104,12 +104,12 @@
 
   /** Text in backticks, more of them than it has itself. */
   function code(text) {
-    const inner = line(text);
+    const inner = line(text) || ' ';
     const fence = '`'.repeat(Math.max(0, ...(inner.match(/`+/g) || []).map((run) => run.length)) + 1);
     return fence.length > 1 ? `${fence} ${inner} ${fence}` : fence + inner + fence;
   }
-  /** Words of others in a line of Markdown: no mark of theirs begins a link, a picture or HTML. */
-  const plain = (text) => line(text).replace(/[\\`*_[\]<>]/g, '\\$&');
+  /** Words of others in a line of Markdown: no mark of theirs begins a link, a picture, HTML, a heading or a list. */
+  const plain = (text) => line(text).replace(/[\\`*_[\]<>~]|&(?=#?\w+;)/g, '\\$&').replace(/^[#+=-]|(?<=^\d{1,9})[.)]/, '\\$&');
 
   const MARKDOWN_ROWS = 20;
   function rows(list, make) {
