@@ -12,6 +12,8 @@ const { running } = require('../smoke/run-folder');
 
 /** "Ask the session to repair it", and "Ask a session" about branches that do not fit. */
 const DRAFTS = ['The check "', 'Merge the local branch '];
+/** What main says (WHY in next-messages.js) of a message that was typed, and perhaps not sent. */
+const UNSURE = /^(The message stands at the prompt|Enter was pressed while|Nobody knows whether|The window was closed or loaded again while|The session ended or moved while)/;
 const START_MS = 20000; // a program with a first message, beside other copies
 
 /** "Replace in files" changes only this word for that one and back (newest.js). */
@@ -81,14 +83,14 @@ function judgeStarts(starts, prompts, now) {
 /**
  * A next message waits in the list of its session until the session has got it.
  *   nexts     [{ text, id, added, deleted }]
- *   waiting   { id of a session: { texts, sending } }, or null when nobody has asked
- * One that has come and still waits was typed without its Enter, and is typed again when the user says so.
+ *   waiting   { id of a session: { texts, why } }, or null when nobody has asked
+ * One that has come may come again only when main says that its Enter went wrong: then the user decides.
  */
 function judgeNexts(nexts, waiting, messages) {
   if (!waiting) return [];
   for (const { text, id } of nexts) {
     const { got, most } = messages.get(text);
-    if (got.get(id) && waiting[id]?.texts.includes(text) && waiting[id].sending !== text) most.set(id, got.get(id) + 1);
+    if (got.get(id) && waiting[id]?.texts.includes(text) && UNSURE.test(waiting[id].why)) most.set(id, got.get(id) + 1);
   }
   return nexts.filter(({ text, id, added, deleted }) => added && !deleted && waiting[id] && !waiting[id].texts.includes(text) && !messages.get(text).got.size)
     .map(({ text, id }) => ({ rule: 'next message is lost', text: `"${text}" is not in the list of ${id}, and it did not get it` }));
@@ -134,7 +136,13 @@ function createWatch({ run, folders, sessions, isStopped, edited = [] }) {
         to.push(id);
         most.set(id, (most.get(id) || 0) + 1);
       },
-      next(text, id) { messages.set(text, { to: [id], got: new Map(), most: new Map() }); nexts.push({ text, id }); },
+      /** One text again: a step that did not work out is done a second time (hands.js). */
+      next(text, id) {
+        const { to, got, most } = messages.get(text) || { to: [], got: new Map(), most: new Map() };
+        if (to.includes(id)) most.set(id, (most.get(id) ?? 1) + 1);
+        messages.set(text, { to: [...to, id], got, most });
+        nexts.push({ text, id });
+      },
       added: (text) => { const one = nexts.find((next) => next.text === text); if (one) one.added = true; },
       deleted: (text) => { const one = nexts.find((next) => next.text === text); if (one) one.deleted = true; },
     },

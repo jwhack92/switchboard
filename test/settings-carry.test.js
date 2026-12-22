@@ -56,7 +56,7 @@ test('every row of the settings that the app writes goes along or is said to sta
   const ROWS = {
     appKeys: null, folderGroups: null, starredProjects: null, sidebarProjectOrder: null, folderColors: null, global: null,
     editorChoice: /editor/, oneRowForWork: /how the lists show/, searchTitlesOnly: /search the sessions/, taskTrust: /tasks of a folder may run/,
-    nextMessages: /waits to be sent/, startSets: /start sets/, sessionAttempts: '', cloudSessions: '', pullChecksSeen: '',
+    nextMessages: /waits to be sent/, startSets: /start sets/, sessionAttempts: '', cloudSessions: '', pullChecksSeen: '', pullsMade: '',
     sessionsAside: '', planUse: '', sessionRestore: '', programCopies: '', sessionScanWanted: '',
   };
   const files = ['', 'public'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir)).filter((name) => name.endsWith('.js') && !name.includes('bundle')).map((name) => path.join(ROOT, dir, name)));
@@ -261,6 +261,7 @@ test('a key that works everywhere and cannot do so here leaves the one that is h
   assert.match(why('Shift+Ctrl+P'), /of Switchboard has the key/);
   assert.match(why('Ctrl+Alt+K', {}, { grid: 'Ctrl+Alt+KeyK' }), /of Switchboard has the key/, 'one that the file brings');
   assert.deepEqual([why('Ctrl+Alt+K'), why(''), why('Ctrl+Cmd+K', { mac: true, platform: 'darwin' })], ['', '', '']);
+  assert.match(compare({ settings: { answerKey: 'Shift+Ctrl+P' } }, rows, {}).aside.map((one) => one.why).join(), /of Switchboard has the key/, 'the key of the small window too');
 });
 
 test('the order of the file goes over the folders it has, the others keep their place, and a group stays together', () => {

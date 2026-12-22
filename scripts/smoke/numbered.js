@@ -1,0 +1,77 @@
+'use strict';
+
+// Lines with a number each, of many kinds, and what is left of them in the text of a
+// terminal (text-kept.js). The stand-in prints them after "lines <count> <ms>"; in a
+// plain terminal this file is the program:  node numbered.js <from> <count> <ms>
+//
+// Line n begins with "#n:" and ends with "~", so it is known again however the terminal
+// breaks it. Spaces are not compared: a line that was broken at another width has
+// others at the break.
+
+const WORDS = 'the boat unloads its crates while a gull looks on and nobody counts them'.split(' ');
+const words = (n, count) => Array.from({ length: count }, (_, i) => WORDS[(n * 7 + i * 5) % WORDS.length]).join(' ');
+
+/** What stands in line n, without colours. */
+function contentOf(n) {
+  if (n % 23 === 0) return words(n, 60);                    // longer than any window is wide
+  if (n % 11 === 0) return `\u6e2f\u53e3 \u{1f6a2} ${words(n, 9)} caf\xe9`;
+  if (n % 5 === 0) return '';
+  return words(n, 3 + n % 14);
+}
+
+/** Line n as it is printed. */
+function lineOf(n) {
+  const color = n % 3 === 0 ? [`\x1b[38;2;${n % 256};120;200m`, '\x1b[0m'] : n % 7 === 0 ? ['\x1b[1;48;5;24m', '\x1b[22;49m'] : ['', ''];
+  return `#${n}:${color[0]}${contentOf(n)}${color[1]}~`;
+}
+
+const bare = (text) => text.replace(/\s+/g, '');
+
+/** All of `count` lines, cut anywhere as a pipe does, also in the middle of a colour, and part of it in frames (DECSET 2026). */
+function piecesOf(from, count) {
+  let text = '';
+  for (let n = from; n < from + count; n++) {
+    const line = `${lineOf(n)}\r\n`;
+    text += n % 40 === 0 ? `\x1b[?2026h${line}\x1b[?2026l` : line;
+  }
+  const pieces = [];
+  for (let at = 0, i = from; at < text.length; i++) {
+    const size = 40 + (i * 397) % 1500;
+    // Not between the two halves of one character: as bytes they would be two broken ones.
+    const end = /[\ud800-\udbff]/.test(text[at + size - 1] || '') ? at + size + 1 : at + size;
+    pieces.push(text.slice(at, end));
+    at = end;
+  }
+  return pieces;
+}
+
+/** Prints them, one piece every `ms`, and says how far it is. */
+function print(from, count, ms, done = () => {}) {
+  const pieces = piecesOf(from, count);
+  const next = () => {
+    if (!pieces.length) { process.stdout.write(`printed to ${from + count - 1}.\r\n`); done(); return; }
+    process.stdout.write(ms ? pieces.shift() : pieces.splice(0).join(''));
+    setTimeout(next, ms);
+  };
+  next();
+}
+
+/**
+ * Looks for the lines in the text of a terminal: { first, last, wrong }. wrong says what
+ * is not as it was printed: a line that is missing, there twice, or another one.
+ */
+function look(text) {
+  const found = [...bare(text).matchAll(/#(\d+):([^#~]*)~/g)].map(([, n, content]) => ({ n: Number(n), content }));
+  const at = found.findIndex(({ n }, i) => i && n !== found[i - 1].n + 1);
+  const changed = found.find(({ n, content }) => content !== bare(contentOf(n)));
+  const around = (n) => { const from = text.indexOf(`#${n}:`); return JSON.stringify(text.slice(from, from + 600)); };
+  return {
+    first: found[0]?.n ?? null,
+    last: found.at(-1)?.n ?? null,
+    wrong: at > 0 ? `after line ${found[at - 1].n} comes line ${found[at].n}: ${around(found[at - 1].n)}` : changed ? `line ${changed.n} is "${changed.content.slice(0, 80)}"` : '',
+  };
+}
+
+module.exports = { lineOf, contentOf, piecesOf, print, look, bare };
+
+if (require.main === module) print(...process.argv.slice(2).map(Number));

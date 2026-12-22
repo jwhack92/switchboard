@@ -26,7 +26,7 @@ const CloudLink = require('./public/cloud-link');
 let PROJECTS_DIR, activeSessions, broadcast, log;
 let deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession;
 let deleteSearchFolder, deleteSearchSession, upsertSearchEntries, keepSearchEntries;
-let keptRows, onScanned;
+let keptRows, onScanned, withMade;
 let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, getMeta, setName, getWriteCount, listSessionLinks;
 
 /**
@@ -57,6 +57,7 @@ function init(ctx) {
   // broadcasts. `getMainWindow` used to make them single-window by construction.
   // Fall back to a no-op so the unit tests can init without an Electron app.
   broadcast = ctx.broadcast || (() => {});
+  withMade = ctx.withMade || ((_id, kept) => kept || null); // pull requests that were made in the app: pulls-made.js
   log = ctx.log;
   // DB functions
   deleteCachedFolder = ctx.db.deleteCachedFolder;
@@ -501,7 +502,7 @@ function buildProjectLists() {
       aiTitle: row.aiTitle || null,
       scripted: row.scripted === 1,
       // null too: a window lays this over what it has.
-      pulls: row.pulls || null,
+      pulls: withMade(row.sessionId, row.pulls),
       forkedFrom: row.forkedFrom || null,
       name: meta?.name || null,
       starred: meta?.starred || 0,

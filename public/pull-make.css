@@ -1,0 +1,18 @@
+/* "Make a pull request…" (pull-make.js) and the log of a failed check (pull-log.js).
+   The dialogs are those of "Merge into…" (git-land.css), with these parts of their own. */
+
+.pm-form { display: flex; flex-direction: column; }
+.pm-form[hidden] { display: none; }
+.pm-form .ws-select { flex: none; max-width: 100%; min-height: 32px; }
+.pm-form .gl-fold { width: 100%; }
+.pm-form :disabled { opacity: 0.6; }
+.pm-text { min-height: 90px; max-height: 40vh; }
+.pm-draft { margin-top: 10px; }
+.pm-push { color: var(--c-text-86b); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.pm-slot { margin: 8px 0 0; }
+.pm-slot[hidden] { display: none; }
+
+.add-project-dialog.pl-dialog { width: 760px; }
+.pl-dialog #pl-hint { margin-top: 10px; }
+.pl-dialog .gl-name { flex: none; min-width: 0; }
+.pl-dialog .pl-text { width: 100%; max-height: 300px; margin: 0; font-family: 'SF Mono', 'Cascadia Code', Consolas, monospace; }

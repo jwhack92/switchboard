@@ -28,7 +28,7 @@ const PLACE = `(selector, block = 'nearest') => {
 }`;
 
 /** run: { harbor, ..., home }. inMain(expression): runs it in the main process. */
-function createHands({ run, inMain, typing, promised, isStarted, noteStopped, windows }) {
+function createHands({ run, inMain, typing, promised, isStarted, noteStopped, windows, mostWindows = 3 }) {
   const mouse = (page, type, at, more) => page.send('Input.dispatchMouseEvent', { type, ...at, ...more });
 
   /** Opens the Older fold, and the folders in it, until the row is on screen. A new window has them closed. */
@@ -168,9 +168,12 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     if (answer === 'yes') await page.enter(); else await page.escape();
   }
 
+  /** It was told to end just now, and what comes after that can be lost. */
+  const ends = (id) => /(^|\r)fail\r$/.test(typing.expected[id] || '');
+
   /** The app takes this as typed into a session that is not on screen. */
   async function sayTo(id, text) {
-    if (!isStarted(id)) return false;
+    if (!isStarted(id) || ends(id)) return false;
     for (const page of windows()) {
       if (!await page.value(`(${RUNNING})(${JSON.stringify(id)})`).catch(() => false)) continue;
       typing.expected[id] = (typing.expected[id] || '') + text + '\r';
@@ -182,7 +185,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
 
   async function typeHere(page, text) {
     const { terminal, running, layer } = await keyboard(page);
-    if (!terminal || !running || layer || !isStarted(terminal)) return false;
+    if (!terminal || !running || layer || !isStarted(terminal) || ends(terminal)) return false;
     typing.expected[terminal] = (typing.expected[terminal] || '') + text + '\r';
     await letters(page, text.replace(/ /g, ''));
     await page.enter();
@@ -235,7 +238,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     async openThenType(page, { s, at }) {
       const id = await wanted(page, s);
       const wasRunning = await page.value(`(${RUNNING})(${JSON.stringify(id)})`) && isStarted(id);
-      if (!await click(page, `${rowOf(id)} .session-summary`)) return false;
+      if (ends(id) || !await click(page, `${rowOf(id)} .session-summary`)) return false;
       const { terminal, layer } = await keyboard(page);
       if (layer || !terminal) return true; // it is on its way: what has the keyboard now is a rule's business
       const text = `now${word(at)}`;
@@ -340,18 +343,18 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     // What the menu of the drag handle does.
     async move(page, { to }) {
       const other = windows().find((p) => p !== page);
-      if (to === 'new' ? windows().length > 2 : !other) return false;
+      if (to === 'new' ? windows().length >= mostWindows : !other) return false;
       const target = to === 'new' ? null : await other.value('myWindowId');
       return page.value(`(() => { const id = activeSessionId; if (!id || !openSessions.has(id) || openSessions.get(id).closed) return false; moveSessionTo(id, ${target}); return true; })()`);
     },
-    newWindow: (page) => (windows().length > 2 ? false : choose(page, VIEW_MENU, 'New window')),
+    newWindow: (page) => (windows().length >= mostWindows ? false : choose(page, VIEW_MENU, 'New window')),
     async closeWindow(page) {
       if (windows().length < 2) return false; // the last one ends the app
       page.leaving = Date.now();
       page.send('Page.close').catch(() => {});
       return true;
     },
-    reopenWindow: async (page) => await page.value('document.querySelector("#status-bar-note button")?.textContent === "Open the window again"') && click(page, '#status-bar-note button'),
+    reopenWindow: async (page) => windows().length < mostWindows && await page.value('document.querySelector("#status-bar-note button")?.textContent === "Open the window again"') && click(page, '#status-bar-note button'),
     async reload(page) { page.send('Page.reload').catch(() => {}); await sleep(100); return true; },
     view: (page, step) => VIEWS[step.view](page, step),
     async leave(page, { how }) {
@@ -367,7 +370,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
       return inMain(`(() => { const w = BrowserWindow.fromId(${id}); if (w) w.webContents.zoomLevel = ${by} ? Math.max(-1, Math.min(2, w.webContents.zoomLevel + ${by} / 2)) : 0; return !!w; })()`);
     },
     async key(page, { key }) {
-      if (/Shift\+[NO]$/.test(key) && windows().length > 2) return false;
+      if (/Shift\+[NO]$/.test(key) && windows().length >= mostWindows) return false;
       await press(page, key);
       if (key.startsWith('Ctrl+Shift+')) await sleep(150); // what it opens is read first, and is seen before anybody types on
       return true;

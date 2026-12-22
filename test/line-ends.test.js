@@ -1,0 +1,108 @@
+'use strict';
+// A terminal that gets narrower and then a little wider keeps the ends of its lines
+// (public/line-ends.js), on the real xterm, with and without packed lines.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Terminal } = require('@xterm/xterm');
+const pack = require('../public/scrollback-pack');
+const LineEnds = require('../public/line-ends');
+
+const write = (terminal, data) => new Promise((done) => terminal.write(data, done));
+const textOf = (terminal) => Array.from({ length: terminal.buffer.normal.length }, (_, y) => terminal.buffer.normal.getLine(y).translateToString(true));
+function open(t, { packed = false, kept = true, scrollback = 400 } = {}) {
+  const terminal = new Terminal({ cols: 150, rows: 8, scrollback, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
+  if (packed) pack.attach(terminal);
+  if (kept) assert.equal(LineEnds.attach(terminal), true, 'this is the xterm it was written for');
+  t.after(() => terminal.dispose());
+  return terminal;
+}
+const LONG = `${'a crate '.repeat(17)}\u6e2f e\u0301 END`;
+const print = (terminal) => write(terminal, Array.from({ length: 200 }, (_, i) => `${i} ${LONG}`).join('\r\n'));
+
+for (const packed of [false, true]) {
+  test(`the ends of the lines are there after 150, 60, 100 and 150 columns${packed ? ', also of packed lines' : ''}`, async (t) => {
+    const terminal = open(t, { packed });
+    await print(terminal);
+    for (let i = 0; packed && i < 5; i++) pack.work();
+    const before = textOf(terminal);
+    assert.match(before[0], /END$/);
+    for (const [cols, rows] of [[60, 8], [100, 12], [61, 5], [140, 8], [150, 8]]) {
+      terminal.resize(cols, rows);
+      const now = textOf(terminal);
+      assert.deepEqual(now.slice(0, before.length), before, `at ${cols} columns`);
+      assert.equal(Object.hasOwn(terminal._core.buffers.normal.lines.get(3), 'resize'), false, 'nothing is left on a line');
+    }
+  });
+}
+
+test('it holds after a reset of the terminal, and while a program is on the other screen', async (t) => {
+  const terminal = open(t);
+  terminal.reset();
+  await print(terminal);
+  const before = textOf(terminal);
+  await write(terminal, '\x1b[?1049hfull screen');
+  terminal.resize(60, 8);
+  terminal.resize(100, 8);
+  await write(terminal, '\x1b[?1049l');
+  assert.deepEqual(textOf(terminal), before);
+});
+
+test('an erase of characters behind a row that is just full leaves its last character', async (t) => {
+  const terminal = open(t);
+  await write(terminal, `${'x'.repeat(149)}Y\x1b[44m\x1b[20X\x1b[0m\r\nnext\x1b[2D\x1b[9X`);
+  assert.match(textOf(terminal)[0], /xY$/);
+  assert.equal(textOf(terminal)[1], 'ne', 'elsewhere it erases');
+});
+
+for (const [what, more] of [['more text', ''], ['an erase to the edge', '\x1b[K'], ['an erase of characters', '\x1b[44m\x1b[50X\x1b[50C\x1b[0m\r\n']]) {
+  test(`a terminal that is sized while a line is printed loses nothing of it when ${what} follows`, async (t) => {
+    for (const sizes of [[60], [60, 100], [100, 60, 80], [60, 150]]) {
+      const terminal = open(t);
+      await write(terminal, `${'abcdefghij'.repeat(12)}`);
+      for (const cols of sizes) terminal.resize(cols, 8);
+      await write(terminal, `${more}KLMNO`);
+      assert.equal(textOf(terminal).join('').replace(/\s/g, ''), `${'abcdefghij'.repeat(12)}KLMNO`, `at ${sizes}`);
+    }
+  });
+}
+
+test('sizes in random order, while text is printed and while it is handed to another terminal', async (t) => {
+  const { piecesOf, look } = require('../scripts/smoke/numbered');
+  const { createRandom } = require('../scripts/random-user/steps');
+  const { SerializeAddon } = require('@xterm/addon-serialize');
+  const { load } = require('../test-support/source-cut');
+  const { textToHandOver } = load(require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/session-snapshot.js'), 'utf8'),
+    { file: 'public/session-snapshot.js', globals: { console } });
+  for (let seed = 1; seed <= 12; seed++) {
+    const random = createRandom(seed);
+    const between = (low, high) => low + Math.floor(random() * (high - low + 1));
+    const [from, to] = [open(t, { packed: seed % 2 === 0, scrollback: 5000 }), open(t, { scrollback: 5000 })];
+    const size = (terminal) => terminal.resize(between(40, 170), between(5, 40));
+    for (const piece of piecesOf(1, 250)) { await write(from, piece); if (random() < 0.15) size(from); }
+    const all = (terminal, what) => { const { first, last, wrong } = look(textOf(terminal).join('\n')); assert.deepEqual([first, last, wrong], [1, 250, ''], `${what}, seed ${seed}`); };
+    all(from, 'where it was printed');
+    const serializeAddon = new SerializeAddon();
+    from.loadAddon(serializeAddon);
+    const text = textToHandOver({ terminal: from, serializeAddon });
+    for (let at = 0; at < text.length; at += 2000) { await write(to, text.slice(at, at + 2000)); if (random() < 0.2) size(to); }
+    all(to, 'where it was handed to');
+  }
+});
+
+test('what is erased up to the edge does not come back with a wider window', async (t) => {
+  const terminal = open(t);
+  await write(terminal, `${LONG}\r\n${LONG}\r\n${LONG}`);
+  terminal.resize(60, 8);
+  await write(terminal, '\x1b[1;1Hnew\x1b[K\x1b[2;1H\x1b[2K\x1b[3;5H\x1b[1K');
+  terminal.resize(150, 8);
+  const [first, second, third] = textOf(terminal);
+  assert.equal(first, 'new');
+  assert.equal(second, '');
+  assert.match(third, /^ {5}.*END$/, 'only its beginning was erased');
+});
+
+test('an xterm that looks other than expected is left as it is', () => {
+  assert.equal(LineEnds.attach({}), false);
+  assert.equal(LineEnds.attach({ _core: { _bufferService: { buffers: { resize() {} } } } }), false);
+});

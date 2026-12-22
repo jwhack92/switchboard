@@ -177,9 +177,9 @@ contextBridge.exposeInMainWorld('api', {
   pasteHere: () => ipcRenderer.send('paste-here'),
   // The computer is kept awake because a session works (keep-awake.js).
   getKeepAwake: () => ipcRenderer.invoke('get-keep-awake'),
-  // The key that works everywhere: { key, held }, and whether one is free (from-anywhere.js).
-  everywhereKey: () => ipcRenderer.invoke('everywhere-key'),
-  everywhereKeyFree: (key) => ipcRenderer.invoke('everywhere-key-free', key),
+  // The keys that work everywhere, by the name of the setting: { key, held }, and whether one is free (from-anywhere.js).
+  everywhereKey: (name) => ipcRenderer.invoke('everywhere-key', name),
+  everywhereKeyFree: (key, name) => ipcRenderer.invoke('everywhere-key-free', key, name),
   // That key or the icon in the notification area brought this window to the front: what to do now.
   onFromAnywhere: (cb) => ipcRenderer.on('from-anywhere', (_e, what) => cb(what)),
   onKeepAwake: (cb) => ipcRenderer.on('keep-awake', (_e, on) => cb(on)),
@@ -274,6 +274,9 @@ contextBridge.exposeInMainWorld('api', {
   // One task for several sessions (session-attempts.js has the actions): { ok, … } or { ok: false, error }.
   sessionAttempts: (action, ...args) => ipcRenderer.invoke('session-attempts', action, ...args),
   onSessionAttempts: (callback) => { ipcRenderer.on('session-attempts', (_event, tasks) => callback(tasks)); },
+  // "Make a pull request…" and the log of a failed check: pull-make-ipc.js has the actions, and says what a place is.
+  pullMake: (action, place, request) => ipcRenderer.invoke('pull-make', action, place, request),
+  pullLog: (url) => ipcRenderer.invoke('pull-log', url),
   // "Merge into…": git-land-ipc.js has the actions, and says what a place is.
   gitLand: (action, place, ...args) => ipcRenderer.invoke('git-land', action, place, ...args),
   // The worktrees of an attached folder's repository: git-worktrees-ipc.js has the actions.
@@ -524,6 +527,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   // Asked before the snapshot for a move is taken: main keeps more output from then on.
   holdOutput: (sessionId) => ipcRenderer.invoke('hold-output', sessionId),
+  // Both wait for the answer: the page is going, and nothing it only sends is sure to arrive (leave-text.js).
+  textWanted: () => ipcRenderer.sendSync('text-wanted'),
+  leaveText: (sessionId, snapshot) => ipcRenderer.sendSync('leave-text', sessionId, snapshot),
   // targetWindowId null → tear off into a new window. Pages use moveSessionTo (session-snapshot.js).
   moveSession: (sessionId, targetWindowId, snapshot, point) =>
     ipcRenderer.invoke('move-session', { sessionId, targetWindowId, snapshot, point }),

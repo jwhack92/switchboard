@@ -20,7 +20,7 @@ const { cut, load } = require('../test-support/source-cut');
 const harnesses = require('../harnesses');
 const { createSessionSignals } = require('../session-signals');
 const { createCliStatus } = require('../cli-status');
-const oscText = { ...require('../osc-text'), ...require('../screen-switch'), ...require('../output-tail') };
+const oscText = { ...require('../osc-text'), ...require('../screen-switch'), ...require('../resize-redraw') };
 
 // The markers are the first words of the comment that opens the block and of
 // the comment after it, the two the design names. The rest of either line may

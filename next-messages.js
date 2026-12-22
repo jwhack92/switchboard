@@ -449,6 +449,34 @@ function createNextMessages({
     },
   };
 
+  /** A reason, without what it says of the list. */
+  const besideList = (why) => why.replace(/ The next one goes when.*$|, then the list goes on(?=\.$)/, '');
+
+  /**
+   * One message now or not at all, for the small window (answer-box.js): it goes
+   * before what is in the list, by the same way. Not typed, it is taken out again:
+   * later it would go when nobody expects it. One of which that is not certain
+   * stays in the list, which is paused then. → { sent, why }
+   */
+  async function sendAlone(anyId, text) {
+    try {
+      const { id, list: before } = listFor(anyId);
+      const why = before.job ? 'Another message is being sent now.' : blocked(id, before);
+      if (why) return { sent: false, why: besideList(why) };
+      const { itemId } = actions.add(id, text, 0);
+      const list = lists.get(id); // made by add() when there was none
+      const result = await actions.sendNow(id, itemId);
+      if (!result.sent && !(list.paused && list.why === result.why)) {
+        const at = idOf(list);
+        if (at && list.items.some((one) => one.id === itemId)) actions.remove(at, itemId);
+      }
+      return { ...result, why: besideList(result.why) };
+    } catch (err) {
+      if (!(err instanceof Refusal)) log.error('[next-messages] sendAlone failed:', err);
+      return { sent: false, why: err instanceof Refusal ? err.message : 'Something went wrong. Open the session.' };
+    }
+  }
+
   ipcMain.handle('next-messages', async (event, action, ...args) => {
     try {
       if (action === 'all') pageGone(registry.windowIdOf(event)); // a page asks for all once, when it loads
@@ -511,7 +539,7 @@ function createNextMessages({
   });
 
   return {
-    changed, rekey,
+    changed, rekey, sendAlone,
     /** Another part of the app has typed into it, and is done. */
     free(id) {
       const list = lists.get(id);
@@ -541,4 +569,4 @@ function createNextMessages({
   };
 }
 
-module.exports = { createNextMessages, MAX_ITEMS, MAX_TEXT };
+module.exports = { createNextMessages, MAX_ITEMS, MAX_TEXT, WHY };

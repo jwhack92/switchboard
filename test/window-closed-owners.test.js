@@ -13,19 +13,22 @@ test('main: closing a window tells the others of each session it showed, then of
   const released = [];
   const gone = [];
   const kept = [];
+  let left = 1;
+  let small = 'there';
   load(cut('main.js', "win.on('closed', () => {", "registry.broadcast('windows-changed', registry.describeWindows());\n  return win;"), {
     file: 'main.js',
     globals: {
       win: { id: 2, on: (_event, fn) => { closed = fn; } },
       releaseFileWatchers() {}, messageAll: { pageGone() {} }, pageTurns: { pageGone() {} },
-      sessionHandover: { windowGone: (id) => { gone.push(id); } },
+      sessionHandover: { windowGone: (id, sessions) => { gone.push(id); assert.deepEqual([...sessions], ['A', 'B'], 'nobody shows them now'); } },
+      activeSessions: new Map([['a', 'A'], ['b', 'B']]),
       sessionRestore: { windowGone: (id) => { gone.push(id); }, activeIn: () => 'b' },
       windowReturn: { closed: (id, record) => { kept.push([id, { ...record, sessions: [...record.sessions] }]); }, last: () => 2 },
-      lastPlace: { x: 5 },
+      lastPlace: { x: 5 }, process: { platform: 'win32' }, answerBox: { destroy() { small = 'gone'; } },
       registry: {
         releaseWindow: (id) => { released.push(id); return ['a', 'b']; },
         broadcast: (channel, payload) => { sent.push([channel, typeof payload === 'object' ? { ...payload } : payload]); },
-        describeWindows: () => ({}),
+        describeWindows: () => ({}), windowCount: () => left,
       },
     },
   });
@@ -39,6 +42,10 @@ test('main: closing a window tells the others of each session it showed, then of
     ['closed-window', 2],
   ]);
   assert.deepEqual(kept, [[2, { sessions: ['a', 'b'], activeSessionId: 'b', bounds: { x: 5 } }]], 'for opening it again');
+  assert.equal(small, 'there', 'another window stays, and the small one for answers with it');
+  left = 0;
+  closed();
+  assert.equal(small, 'gone', 'hidden, it would keep the app alive');
 });
 
 test('page: the sidebar is drawn again, once, when sessions come to or leave another window, and not for this one', () => {

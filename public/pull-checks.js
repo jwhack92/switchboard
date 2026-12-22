@@ -200,6 +200,7 @@
       ...old,
       { label: `Failed: ${namesOf(pull)}`, title: `Failed: ${namesOf(pull)}`, disabled: true, muted: true },
       { label: 'Ask the session to repair it', disabled: !!why, title: why || 'Puts a message at its prompt. You send it.', hint: !why ? '' : entry ? 'not at its prompt' : 'not open here', onClick: () => ask(entry, link) },
+      { label: 'Show the log', title: 'What the failed steps printed. gh asks GitHub for it.', onClick: () => window.PullLog.open({ link, entry }) },
     ];
   }
 
