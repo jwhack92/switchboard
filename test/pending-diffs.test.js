@@ -183,6 +183,8 @@ function fakeEditor(text) {
   };
 }
 
+const settled = () => new Promise((resolve) => { setImmediate(resolve); });
+
 function page() {
   const element = () => ({ style: {}, classList: { add() {}, remove() {} }, appendChild(c) { this.children.push(c); }, children: [], addEventListener(_n, fn) { this.click = fn; }, querySelector: () => null });
   const sent = [];
@@ -194,14 +196,14 @@ function page() {
     'let filePanelEl = null, currentPanelSessionId = "s", mcpIndicatorEl = null, filesToggleEl = null, diffMode = "inline";'
       + ' const filePanelState = new Map(), DEFAULT_PANEL_WIDTH = 1;'
       + ' let shownTab = null;'
-      + cut('public/file-panel.js', 'function answerDiff(tab, action, content = null) {', 'function handleClose() {')
+      + cut('public/file-panel.js', 'function answerDiff(tab, action,', 'function handleClose() {')
       + cut('public/file-panel.js', 'function sendDraft(tab, draft) {', 'async function handleDiffSave() {')
       + cut('public/file-panel.js', 'function getSessionState(sessionId) {', 'function openFileTab(sessionId, data) {')
       + cut('public/file-panel.js', 'function closeDiffs(sessionId, wanted) {', '// ── Panel Show/Hide')
       + cut('public/file-panel.js', 'function renderDiffContent(tab) {', '// ── IDE Emulation Indicator')
       + 'function basename(file) { return file; }'
       + ' function renderPanel() { const { active } = getSessionState("s").tabs; if (active) renderDiffContent(active); }',
-    { file: 'public/file-panel.js', globals: { switchPanel() {},
+    { file: 'public/file-panel.js', globals: { switchPanel() {}, diffFollow: { newerText: async () => null }, // diff-follow.js: test/file-panel-unsaved.test.js
       createPanelTabs: require('../public/panel-tabs').createPanelTabs,
       DiffDraft: { ...DiffDraft, watchDiffDraft: (tab, send) => DiffDraft.watchDiffDraft(tab, send, (fn) => timers.push(fn)) },
       document: { createElement: element },
@@ -219,7 +221,7 @@ function page() {
   return { ctx, sent, editors, actions, tick: () => { for (const fn of timers.splice(0)) fn(); } };
 }
 
-test('the page tells main the changed text once per change, and nothing while it is unchanged', () => {
+test('the page tells main the changed text once per change, and nothing while it is unchanged', async () => {
   const p = page();
   p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new' });
   p.editors[0].click();
@@ -233,6 +235,7 @@ test('the page tells main the changed text once per change, and nothing while it
   assert.deepEqual(p.sent, [['draft', 's', 'd', 'ne!']]);
   p.editors[0].type('last');
   p.actions.children[0].click();
+  await settled();
   p.tick();
   assert.deepEqual(p.sent.slice(1), [['answer', 's', 'd', 'accept-edited', 'last']], 'no draft after the answer');
 });
@@ -245,10 +248,11 @@ test('a chunk rejected inside the diff is told to main too', () => {
   assert.deepEqual(p.sent, [['draft', 's', 'd', 'old']]);
 });
 
-test('the next page shows the changed text, and Accept there gives it to the CLI', () => {
+test('the next page shows the changed text, and Accept there gives it to the CLI', async () => {
   const p = page();
   p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new', draft: 'mine' });
   p.actions.children[0].click();
+  await settled();
   assert.deepEqual(p.sent, [['answer', 's', 'd', 'accept-edited', 'mine']]);
 });
 

@@ -78,7 +78,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
       },
       watchFile: filePath => page.watched.add(filePath),
       unwatchFile: filePath => page.watched.delete(filePath),
-      onFileChanged: fn => { page.changed = fn; },
+      onFileChanged: fn => { const before = page.changed; page.changed = (...args) => { before?.(...args); fn(...args); }; },
       mcpDiffDraft: (sessionId, diffId, text) => page.drafts.push([sessionId, diffId, text]),
       mcpDiffResponse: (sessionId, diffId, action, content) => page.responses.push([sessionId, diffId, action, content]),
       onMcpOpenDiff: fn => { page.mcp.openDiff = fn; },
@@ -148,6 +148,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   context.ViewerPanel = window.ViewerPanel;
   run('diff-draft.js');
   context.DiffDraft = window.DiffDraft;
+  run('diff-follow.js');
   run('panel-tabs.js');
   run('find-matches.js');
   run('file-browser.js');
@@ -668,7 +669,7 @@ test('the panel X rejects every unanswered diff, once each', async () => {
   assert.equal(page.tabs('A').length, 1, 'the file stays');
 });
 
-test('a diff the CLI closes sends no answer; an accepted one is answered once', () => {
+test('a diff the CLI closes sends no answer; an accepted one is answered once', async () => {
   const page = panelPage();
   page.show('A');
   page.diff('A', 'd1');
@@ -683,6 +684,7 @@ test('a diff the CLI closes sends no answer; an accepted one is answered once', 
   page.diff('A', 'd3');
   page.diffButton('accept').click();
   page.panel.querySelector('#file-panel-diff').querySelector('.fp-close-btn').click();
+  await tick();
   assert.deepEqual(page.responses, [['A', 'd3', 'accept', null]]);
 });
 
@@ -699,7 +701,7 @@ test('a diff over a file with edits returns to the file, edits and all', async (
   assert.equal(page.text(), 'xalpha');
 });
 
-test('switching the diff layout keeps what was edited in it', () => {
+test('switching the diff layout keeps what was edited in it', async () => {
   const page = panelPage();
   page.show('A');
   page.diff('A', 'd1');
@@ -709,6 +711,7 @@ test('switching the diff layout keeps what was edited in it', () => {
   toggle.click();
   assert.equal(tab.editorView.state.doc.toString(), 'my new');
   page.diffButton('accept').click();
+  await tick();
   assert.deepEqual(page.responses, [['A', 'd1', 'accept-edited', 'my new']]);
 });
 

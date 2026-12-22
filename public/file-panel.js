@@ -14,7 +14,7 @@
  * Globals expected: window.api, window.ViewerPanel, createPanelTabs,
  *   window.FileBrowser, window.createMergeViewer, window.createUnifiedMergeViewer,
  *   window.createViewerToolbar, confirmDialog, window.TextBase (text-base.js),
- *   DiffDraft (diff-draft.js), openSessions (from app.js),
+ *   DiffDraft (diff-draft.js), createDiffFollow (diff-follow.js), openSessions (from app.js),
  *   focusSessionView (open-failure.js),
  *   showContextMenu (from projects-view.js)
  */
@@ -45,6 +45,7 @@ let diffToolbarEl = null;
 let diffBodyEl = null;
 let diffActionsEl = null;
 let diffToggleBtn = null;
+let diffFollow = null;
 
 // Project file browser DOM
 let browserToolbar = null;
@@ -220,6 +221,9 @@ function initFilePanel() {
   diffToolbarEl.appendChild(diffControls);
   diffContainer.appendChild(diffToolbarEl);
 
+  diffFollow = createDiffFollow({ redraw: (tab) => { dropDiffView(tab); renderPanel(); } });
+  diffContainer.appendChild(diffFollow.el);
+
   diffBodyEl = document.createElement('div');
   diffBodyEl.id = 'file-panel-body';
   diffContainer.appendChild(diffBodyEl);
@@ -290,11 +294,12 @@ function openLinkInPanel(target) {
 
 // ── Handlers ────────────────────────────────────────────────────────
 
-const isUnanswered = tab => tab.type === 'diff' && !tab.resolved;
+// One that was accepted a moment ago is answered as soon as its file was looked at.
+const isUnanswered = tab => tab.type === 'diff' && !tab.resolved && !tab.asking;
 
-function answerDiff(tab, action, content = null) {
+function answerDiff(tab, action, content = null, sessionId = currentPanelSessionId) {
   tab.resolved = true;
-  window.api.mcpDiffResponse(currentPanelSessionId, tab.diffId, action, content);
+  window.api.mcpDiffResponse(sessionId, tab.diffId, action, content);
 }
 
 function handleClose() {
@@ -593,8 +598,7 @@ async function handleDiffSave() {
   // The left side of the diff is the file as it was when the diff came in.
   let result = await window.api.saveFileForPanel(tab.filePath, content, tab.savedContent ?? tab.oldContent);
   if (result.code === 'CONFLICT') {
-    const question = 'This file changed on disk after the diff was opened. Replace it with the text of the diff?';
-    if (!await confirmDialog(question, { title: 'File changed', confirm: 'Replace the file', danger: true })) return;
+    if (tab.keptOver !== result.disk && !await diffFollow.mayReplace(tab, result.disk)) return;
     result = await window.api.saveFileForPanel(tab.filePath, content, result.disk);
   }
   if (!result.ok) {
@@ -1040,6 +1044,7 @@ function renderPanel() {
   const tab = state?.tabs.visible ? state.tabs.active : null;
   // Before anything is hidden: a hidden element forgets where it was scrolled.
   if (shownTab && shownTab !== tab) leaveShown();
+  diffFollow.show(tab?.type === 'diff' ? tab : null);
   showFinder(state, tab);
   if (!tab) {
     hidePanel();
@@ -1266,18 +1271,29 @@ function renderDiffContent(tab) {
 
 // ── Diff Actions ────────────────────────────────────────────────────
 
-function handleDiffAction(tab, action) {
-  if (tab.resolved) return;
+async function handleDiffAction(tab, action) {
+  if (tab.resolved || tab.asking) return;
+  const sessionId = currentPanelSessionId;
+  // Accept makes the session write the file, over what is in it by then.
+  if (action === 'accept') {
+    tab.asking = true;
+    try {
+      const newer = await diffFollow.newerText(tab);
+      if (newer !== null && !await diffFollow.mayReplace(tab, newer)) return;
+    } finally { tab.asking = false; }
+    if (tab.resolved) return; // the CLI has closed it
+  }
 
   // The editor gives "\n" line ends only. Without this an accepted CRLF file
   // always counted as edited, and went back to the CLI with "\n".
-  let edited = action === 'accept' ? DiffDraft.diffText(tab) : null;
+  let edited = action === 'accept' ? DiffDraft.diffText(tab) ?? tab.draft ?? null : null;
   // '' is an answer too: the user emptied the file.
   if (edited !== null) edited = window.TextBase.keepFileFormat(edited, tab.newContent);
-  if (edited !== null && edited !== tab.newContent) answerDiff(tab, 'accept-edited', edited);
-  else answerDiff(tab, action);
+  if (edited !== null && edited !== tab.newContent) answerDiff(tab, 'accept-edited', edited, sessionId);
+  else answerDiff(tab, action, null, sessionId);
 
-  diffActionsEl.style.display = 'none';
+  // Another diff can be on screen by now.
+  if (filePanelState.get(currentPanelSessionId)?.tabs.active === tab) diffActionsEl.style.display = 'none';
 }
 
 // ── IDE Emulation Indicator ─────────────────────────────────────────

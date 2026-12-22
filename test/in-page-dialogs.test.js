@@ -274,9 +274,10 @@ const QUESTIONS = {
   'ctx-handoff.js': [
     "&& (await confirmDialog(…, { confirm: 'Type it anyway' })) === true;",      // Hand off, Update and Ultracode: the one box
   ],
+  // A diff saved or accepted over a newer file. The third button shows the two against each other.
+  'diff-follow.js': ["const answer = await confirmDialog(…, { title: 'File changed', confirm: 'Replace the file', other: 'Compare first', danger: true });"],
   'file-panel.js': [
     "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // a file's tab
-    "if (!await confirmDialog(…, { title: 'File changed', confirm: 'Replace the file', danger: true })) return;",   // a diff saved over a newer file
   ],
   'git-file-viewer.js': [
     "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // a file opened from its diff
