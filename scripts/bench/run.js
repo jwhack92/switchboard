@@ -8,6 +8,7 @@
 //   --app <dir>       another checkout to measure, with its own npm ci and `npm run bundle:codemirror`
 //   --json <file>     where the numbers go as well (default: switchboard-bench.json in the temporary folder)
 //   --profile <dir>   also write processor profiles there
+//   --only sessions   one start, then only what the sessions do: about a minute
 //   --runs 3  --projects 25  --transcripts 1200  --big 3  --big-mb 60  --subagents 300  --memories 300
 //   --sessions 8  --printing 4  --work-seconds 30  --idle-seconds 20
 //
@@ -174,6 +175,32 @@ async function runAll(run, options, data, numbers) {
     }
   }
 
+  /** What the sessions nobody looks at cost: one that prints nothing is in view, and nobody does anything. */
+  async function watch() {
+    const quiet = sessions[options.printing];
+    if (!quiet || !options.printing) return;
+    phase(run, 'one session in view, the others print');
+    await show(quiet);
+    await sleep(2000);
+    const used = async () => ({ at: Date.now(), of: await app.processes() });
+    const from = Date.now();
+    let last = await used();
+    for (let i = 0; i < 3; i++) {
+      await sleep(4000);
+      const next = await used();
+      const share = (type) => {
+        const sum = ({ of }) => of.filter((p) => !type || p.type === type).reduce((total, p) => total + p.cpuSeconds, 0);
+        return 100 * 1000 * (sum(next) - sum(last)) / (next.at - last.at);
+      };
+      numbers.add('processor use of the page while others print', '%', share('Tab'));
+      numbers.add('processor use of the main process while others print', '%', share('Browser'));
+      numbers.add('processor use of all processes while others print', '%', share());
+      last = next;
+    }
+    await sleep(SETTLE_MS);
+    await pauses('while others print', from, Date.now(), 3);
+  }
+
   async function work() {
     phase(run, 'the work');
     const quiet = sessions.slice(options.printing);
@@ -183,7 +210,12 @@ async function runAll(run, options, data, numbers) {
     for (let i = 0; Date.now() < to; i++) {
       const typed = quiet.length ? quiet[i % quiet.length] : null;
       for (const session of [sessions[i % (options.printing || sessions.length)], typed]) {
-        if (session) await numbers.measure('click on a running session to its text', 'ms', () => show(session));
+        if (!session) continue;
+        const from = Date.now();
+        await numbers.measure('click on a running session to its text', 'ms', () => show(session));
+        if (session === typed) continue;
+        await sleep(150);
+        await pauses('while a session that prints is shown', from, Date.now());
       }
       if (typed) {
         for (const key of 'abc') {
@@ -237,7 +269,9 @@ async function runAll(run, options, data, numbers) {
     await page.value('clearSearch()');
   }
 
-  for (let i = 0; i < runs; i++) {
+  const onlySessions = options.only === 'sessions';
+  if (onlySessions) await startAndSettle('empty database');
+  for (let i = 0; i < runs && !onlySessions; i++) {
     for (const dir of [run.data, run.userData]) fs.rmSync(dir, { recursive: true, force: true });
     for (const dir of [run.data, run.userData]) fs.mkdirSync(dir);
     await startAndSettle('empty database');
@@ -245,13 +279,16 @@ async function runAll(run, options, data, numbers) {
     await startAndSettle('filled database');
     if (i < runs - 1) await app.quit();
   }
-  phase(run, 'the token scan');
-  const scanFrom = Date.now();
-  await waitFor('the token scan to end', () => quietAt(app.usage.filter((u) => u.from >= app.startedAt + TOKEN_SCAN_MS), { stretchMs: 1500 }), ANSWER_MS);
-  await pauses('during the token scan', scanFrom, Date.now());
-  await app.stopSampling();
-  await idle();
-  const parts = [['changes', changes], ['sessions', openSessions], ['work', work], ['histories', histories], ['searches', searches]];
+  if (!onlySessions) {
+    phase(run, 'the token scan');
+    const scanFrom = Date.now();
+    await waitFor('the token scan to end', () => quietAt(app.usage.filter((u) => u.from >= app.startedAt + TOKEN_SCAN_MS), { stretchMs: 1500 }), ANSWER_MS);
+    await pauses('during the token scan', scanFrom, Date.now());
+    await app.stopSampling();
+    await idle();
+  } else await app.stopSampling();
+  const parts = [['changes', changes], ['sessions', openSessions], ['watch', watch], ['work', work], ['histories', histories], ['searches', searches]]
+    .filter(([name]) => !onlySessions || ['sessions', 'watch', 'work'].includes(name));
   for (const [name, part] of parts) {
     await profiler.begin('main', app.main);
     await profiler.begin('page', page);

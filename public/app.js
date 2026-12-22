@@ -62,6 +62,8 @@ window._openSessions = openSessions;
 let activeSessionId = sessionStorage.getItem('activeSessionId') || null;
 function setActiveSession(id) {
   activeSessionId = id;
+  // It was written to on a slow timer until now (terminal-manager.js).
+  if (id && typeof catchUpTerminal === 'function') catchUpTerminal(id);
   if (id) sessionStorage.setItem('activeSessionId', id);
   else sessionStorage.removeItem('activeSessionId');
   // A session and a task log are two modes of the SAME pane, and
@@ -408,7 +410,7 @@ window.api.onTerminalData((sessionId, data, mark) => {
     if (mark) entry.outputMark = mark; // how far a snapshot reaches (session-snapshot.js)
     let buf = terminalWriteBuffers.get(sessionId);
     if (!buf) {
-      buf = { chunks: [], size: 0, syncDepth: 0, syncCarry: '', rafId: 0, timerId: 0, hiddenTimerId: 0, hiddenDue: 0 };
+      buf = { chunks: [], size: 0, syncDepth: 0, syncCarry: '', rafId: 0, timerId: 0, hiddenTimerId: 0, hiddenDue: 0, asks: false };
       terminalWriteBuffers.set(sessionId, buf);
     }
     buf.chunks.push(data);
@@ -417,9 +419,10 @@ window.api.onTerminalData((sessionId, data, mark) => {
 
     // Track sync start/end nesting — see applySyncMarkers in terminal-manager.js
     // for why this is not an `includes` check.
+    noteQuestion(buf, data);
     applySyncMarkers(buf, data);
 
-    if (buf.size >= MAX_PENDING_OUTPUT) {
+    if (buf.size >= maxPending(sessionId, buf)) {
       flushTerminalBuffer(sessionId);
     } else if (buf.syncDepth > 0) {
       // Inside a synchronized update — keep buffering.
@@ -429,7 +432,8 @@ window.api.onTerminalData((sessionId, data, mark) => {
         buf.timerId = setTimeout(() => flushTerminalBuffer(sessionId), SYNC_BUFFER_TIMEOUT);
       }
     } else {
-      // Not in a sync block (or sync just ended) — flush on next frame.
+      // Not in a sync block (or sync just ended) — flush on next frame, or on
+      // a timer when nobody sees this terminal.
       clearTimeout(buf.timerId);
       buf.timerId = 0;
       scheduleFlush(sessionId, buf);

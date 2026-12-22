@@ -78,19 +78,6 @@ function isSessionInFront(sessionId) {
 }
 
 /**
- * Writes output that still waits for a frame, or in a hidden window for its
- * timer, into the terminal, whose screen is behind until then. True when there
- * was any: xterm takes it in later, so the screen is not to be read now.
- */
-function flushWaitingOutput(id) {
-  const waiting = typeof terminalWriteBuffers !== 'undefined' && terminalWriteBuffers.get(id);
-  if (!waiting) return false;
-  // Half a synchronized frame is left alone: it has a timer of its own.
-  if (!(waiting.syncDepth > 0)) flushTerminalBuffer(id);
-  return true;
-}
-
-/**
  * Some prompts send no notification, and Esc makes no busy edge, so the window
  * that owns a terminal reads it while the title is idle. A state is sent when it
  * changes, and again while main's needs-you disagrees with it.
@@ -106,7 +93,8 @@ function checkOwnedScreens() {
     if (view.closed || !signals || !signals.live || signals.busy || signals.isTerminal) continue;
     let state;
     try {
-      if (flushWaitingOutput(id)) continue;
+      // The screen is behind while output waits. When it can't catch up now, the next check reads it.
+      if (typeof catchUpTerminal === 'function' && !catchUpTerminal(id)) continue;
       state = reader.promptScreen(handoffScreenRead(id)).state;
     } catch { continue; }
     if (state === 'unknown') continue;

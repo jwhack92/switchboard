@@ -419,6 +419,38 @@ async function runChecks(run, out, results) {
     await page.waitFor('the reason on screen', `document.body.innerText.includes('no longer exists') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('no longer exists'))`, 3000);
   }, { known: 'the reason on screen' }); // openSession in public/app.js returns before it shows the terminal with the reason
 
+  await check('a session behind another one is read and shown with all it has printed', async () => {
+    const { id } = SESSIONS.words;
+    await open(SESSIONS.words);
+    await page.typeLine('run');
+    await says(page, id, 'line 20 of the run');
+    await page.click(`${row(SESSIONS.special)} .session-time`, 'another session');
+    await hasKeyboard(page, SESSIONS.special.id);
+    // It waits for the slow timer, and who reads the screen gets it all the same.
+    const [waited, left] = await page.eval(`new Promise((resolve) => {
+      const waiting = () => terminalWriteBuffers.get(${JSON.stringify(id)})?.size || 0;
+      const from = Date.now();
+      const look = () => {
+        const size = waiting();
+        if (size < 200 && Date.now() - from < 5000) return setTimeout(look, 5);
+        handoffScreenRead(${JSON.stringify(id)});
+        resolve([size, waiting()]);
+      };
+      look();
+    })`);
+    if (waited < 200) throw new Error('its output is written as fast as that of the session in view');
+    if (left) throw new Error(`${left} characters still waited after its screen was read`);
+    await page.eval(`window.api.sendInput(${JSON.stringify(id)}, 'halt\\r')`);
+    await says(page, id, 'the run ended after');
+    await page.click(`${row(SESSIONS.words)} .session-time`, 'the session that printed');
+    await hasKeyboard(page, id);
+    const text = await page.eval(screenOf(id));
+    const count = Number(/the run ended after (\d+) lines/.exec(text)[1]);
+    const got = [...text.matchAll(/line (\d+) of the run/g)].map((found) => Number(found[1]));
+    if (got.length !== count || got.some((n, i) => n !== i + 1)) throw new Error(`${got.length} lines of ${count}, or not in order`);
+    await picture();
+  });
+
   await check('output that runs while a session moves arrives once and in order', async () => {
     const { id } = SESSIONS.main;
     const first = page;
