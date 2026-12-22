@@ -7,6 +7,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const { cut, load, peek } = require('../test-support/source-cut');
 
@@ -57,7 +59,7 @@ function boot({ hidden = false, grid = null } = {}) {
       rekeySessionEventTime: () => {},
       isAtBottom: () => true,
       scheduleSettledRepaint: (entry) => { entry.repaints++; },
-      recordRaw: () => {},
+      recordRaw: () => {}, noteOutputForCheck: () => {},
       Date: { now: () => time },
       setTimeout: (cb, ms) => { const id = nextId++; timers.set(id, { cb, at: time + ms }); return id; },
       clearTimeout: id => timers.delete(id),
@@ -87,6 +89,7 @@ function boot({ hidden = false, grid = null } = {}) {
       frames.clear();
       due.forEach(cb => cb());
     },
+    framesAsked: () => frames.size,
     advance(ms) {
       const end = time + ms;
       for (;;) {
@@ -108,6 +111,16 @@ test('on screen: chunks are written together on the next frame', () => {
   page.advance(10);
   assert.deepEqual(page.writes, []);
   page.frame();
+  assert.deepEqual(page.writes, ['one two']);
+});
+
+test('a session behind the one on screen is written on a timer: no frame is asked for', () => {
+  const page = boot();
+  page.receive('one ', 's2'); page.receive('two', 's2');
+  assert.equal(page.framesAsked(), 0);
+  page.frame();
+  assert.deepEqual(page.writes, []);
+  page.advance(page.delay);
   assert.deepEqual(page.writes, ['one two']);
 });
 
@@ -287,4 +300,9 @@ test('every pane on screen is repainted and kept at the bottom after a write', (
   };
   assert.deepEqual(settledAfterWrites({}), ['s1'], 'single view: the active session');
   assert.deepEqual(settledAfterWrites({ grid: ['s1', 's2'] }), ['s1', 's2'], 'grid: each card, focused or not');
+});
+
+test('the caret of the terminal\'s unseen text field does not blink: each blink is a frame of the window', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+  assert.match(css, /\.xterm-helper-textarea \{\s*caret-animation: manual;/);
 });

@@ -1472,7 +1472,7 @@ test('deleting a scheduled task, removing a project and stopping a session each 
   }
 });
 
-const CLEAR_STOP_FLOW = cut('app.js', 'async function clearStop() {', 'async function refreshStopState() {');
+const CLEAR_STOP_FLOW = cut('app.js', 'async function clearStop() {', 'async function refreshStopState(');
 const TRACK_DONE_FLOW = cut('projects-view.js', 'async function toggleTrackDone(project, track, patch) {', 'async function toggleProjectDone(project) {');
 const EDIT_ITEM_FLOW = cut('projects-view.js', 'function editItemInline(project, kind, item, textEl, afterSave) {', 'async function toggleFileLine(');
 

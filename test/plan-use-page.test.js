@@ -35,6 +35,7 @@ function setup() {
     console, Date: class extends Date { static now() { return h.clock.now(); } }, Map, Set, Promise, window, makeEl() {}, document: { getElementById: () => null },
     setTimeout: (fn, ms) => setTimeout(fn, ms >= 400 ? 60 : 2),
     openSessions: h.openSessions, sessionOnScreen: () => null, isOwnedElsewhere: () => false, catchUpTerminal: () => true, typingGate,
+    handoffLookAgain: async () => {},
     handoffInputs: (id) => ({ running: true, busy: false, screen: PromptScreen.promptScreen(h.openSessions.get(id).screen), request: { phase: 'idle', atMs: 0 } }),
     handoffScreenRead: (id) => h.openSessions.get(id)?.screen || null,
     showStatusNote: (note) => h.notes.push(note.text), cleanDisplayName: (text) => text,

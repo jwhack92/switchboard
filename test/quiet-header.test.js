@@ -1,6 +1,6 @@
 'use strict';
 
-// The check of every 3 s writes nothing into the page while nothing has changed:
+// The check after a change writes nothing into the page while nothing has changed:
 // what is written again is drawn again, in every window, all day.
 
 const test = require('node:test');
@@ -22,7 +22,7 @@ test('header and status bar: checked again with the same answer, nothing is writ
   const [status, ptyTitle, info, note] = ['status', 'pty title', 'status bar', 'note'].map((name) => counting(writes, name));
   const page = load([
     cut('public/app.js', 'function updateTerminalHeader() {', "const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');"),
-    cut('public/app.js', 'function updatePtyTitle() {', 'scheduleActiveSessionsPoll();\n\n// Refresh sidebar'),
+    cut('public/app.js', 'function updatePtyTitle() {', 'scheduleActiveSessionsPoll();\nwindow.api.onSessionSignals'),
     cut('public/app.js', 'function renderDefaultStatus() {', 'window.api.onStatusUpdate('),
     cut('public/session-elsewhere.js', 'let elsewhereNote = null;', 'function applySessionsElsewhere(list) {'),
   ].join('\n'), {

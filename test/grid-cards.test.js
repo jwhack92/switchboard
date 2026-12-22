@@ -93,6 +93,16 @@ test('a click on the header or the footer of a card leaves the keyboard in its t
   }
 });
 
+test('a card is up to date when it is made: what waited for the slow timer is written, half a synchronized update is not', () => {
+  const { page } = boot();
+  const written = [];
+  page.terminalWriteBuffers = new Map([['a', { syncDepth: 0 }], ['b', { syncDepth: 1 }]]);
+  page.flushTerminalBuffer = (id) => written.push(id);
+  page.wrapInGridCard('a');
+  page.wrapInGridCard('b');
+  assert.deepEqual(written, ['a']);
+});
+
 test('the grid shows every open session, also one that a search or a filter leaves out of the list', () => {
   const { page, openSessions } = boot();
   page.sidebarContent.querySelectorAll = () => [{ dataset: { sessionId: 'b' } }];

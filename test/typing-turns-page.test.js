@@ -66,6 +66,7 @@ function boot() {
   const ctx = {
     console, Date: class extends Date { static now() { return Date.now() + (h.lateMs || 0); } }, Map, Set, Promise, clearTimeout, setTimeout: (fn, ms) => setTimeout(fn, ms >= 400 ? 40 : 2),
     openSessions: new Map([['a', h.entry]]), sessionOnScreen: () => 'a', isOwnedElsewhere: () => false, catchUpTerminal: () => true, typingGate,
+    handoffLookAgain: async () => {},
     handoffInputs: () => ({ running: true, busy: false, screen: PromptScreen.promptScreen(h.entry.screen), request: { phase: 'idle', atMs: 0 } }),
     handoffScreenRead: () => h.entry.screen,
     window: { PromptScreen, PromptText, api: h.api },

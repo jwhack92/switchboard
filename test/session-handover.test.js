@@ -257,7 +257,7 @@ function page({ cols = 150, rows = 30 } = {}) {
       console, setTimeout, clearTimeout,
       openSessions: sessions, activeSessionId: null, gridViewActive: false,
       document: { visibilityState: 'visible', hidden: false, addEventListener() {} },
-      isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {},
+      isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {}, noteOutputForCheck() {},
       requestAnimationFrame: (fn) => setTimeout(fn, 1), cancelAnimationFrame: clearTimeout,
       window: { api: { onTerminalData: (fn) => { onData = fn; }, holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
     } },

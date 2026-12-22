@@ -27,7 +27,7 @@ function page() {
       openSessions, activeSessionId: null, gridViewActive: false, gridCards: new Map(),
       document: { hidden: false, addEventListener() {}, querySelectorAll: () => [] },
       sessionStorage: { setItem() {}, removeItem() {} },
-      isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {},
+      isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {}, noteOutputForCheck() {},
       setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: () => 1, cancelAnimationFrame() {},
       window: { api: { onTerminalData: (fn) => { receive = fn; } }, _openSessions: openSessions },
     } },
