@@ -1182,11 +1182,11 @@ const SCHEDULE_TIMING_KEYS = ['every', 'atHour', 'atMinute', 'weekday', 'cron'];
 function normalizeScheduleTiming(spec, existing = null) {
   const every = spec.every === undefined ? existing?.every : spec.every;
   if (!scheduleTime.EVERY_VALUES.has(every)) return { error: 'Pick when the task runs' };
-  const pick = (key, lo, hi, fallback) => {
+  const pick = (key, name, lo, hi, fallback) => {
     const raw = spec[key] === undefined ? existing?.[key] : spec[key];
     if (raw === null || raw === undefined || raw === '') return fallback;
     const n = Number(raw);
-    if (!Number.isInteger(n) || n < lo || n > hi) return { error: `${key} must be between ${lo} and ${hi}` };
+    if (!Number.isInteger(n) || n < lo || n > hi) return { error: `The ${name} must be between ${lo} and ${hi}` };
     return n;
   };
   const timing = { every, atHour: null, atMinute: null, weekday: null, cron: null };
@@ -1199,17 +1199,17 @@ function normalizeScheduleTiming(spec, existing = null) {
     return { timing };
   }
   if (every === 'hour' || every === 'day' || every === 'weekdays' || every === 'week') {
-    const m = pick('atMinute', 0, 59, 0);
+    const m = pick('atMinute', 'minute', 0, 59, 0);
     if (m?.error) return m;
     timing.atMinute = m;
   }
   if (every === 'day' || every === 'weekdays' || every === 'week') {
-    const h = pick('atHour', 0, 23, 9);
+    const h = pick('atHour', 'hour', 0, 23, 9);
     if (h?.error) return h;
     timing.atHour = h;
   }
   if (every === 'week') {
-    const d = pick('weekday', 0, 6, 1);
+    const d = pick('weekday', 'weekday', 0, 6, 1);
     if (d?.error) return d;
     timing.weekday = d;
   }
@@ -1371,7 +1371,9 @@ function resolveScheduleLaunch(id) {
   if (!row) return { error: 'Schedule not found' };
   const context = resolveScheduleContext(row);
   if (context.error) return { ...context, name: row.name };
-  if (!isDirectory(context.target.projectPath)) return { name: row.name, error: `Not a directory: ${context.target.projectPath}` };
+  if (!isDirectory(context.target.projectPath)) {
+    return { name: row.name, error: `Its folder is not there: ${context.target.projectPath}. Bring the folder back, or turn the task off.` };
+  }
   return { schedule: scheduleNode(row), ...context };
 }
 

@@ -2397,7 +2397,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       if (sessionOptions?.preLaunchCmd) {
         const pre = String(sessionOptions.preLaunchCmd);
         if (/[\r\n]/.test(pre)) {
-          return { ok: false, error: 'preLaunchCmd must not contain newlines' };
+          return { ok: false, error: 'The pre-launch command must be on one line.' };
         }
         preLaunchCmd = pre;
       }
