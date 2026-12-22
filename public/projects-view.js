@@ -545,7 +545,7 @@ function projectInitials(name) {
 function markHtml(project, size = 28, extraClass = '') {
   const h = projectHue(project.id);
   const fontSize = Math.round(size * 0.4);
-  return `<span class="proj-mark ${extraClass}" style="width:${size}px;height:${size}px;font-size:${fontSize}px;background:hsla(${h},70%,60%,0.18);color:hsl(${h},80%,72%);">${escapeHtml(projectInitials(project.name))}</span>`;
+  return `<span class="proj-mark ${extraClass}" style="width:${size}px;height:${size}px;font-size:${fontSize}px;background:hsla(${h},70%,60%,0.18);color:hsl(${h} 80% var(--c-hue-light));">${escapeHtml(projectInitials(project.name))}</span>`;
 }
 
 /**
@@ -553,10 +553,10 @@ function markHtml(project, size = 28, extraClass = '') {
  * two tracks in a project never share one. General is grey.
  */
 function trackColors(project, track) {
-  if (!track) return { fg: '#a0a0b8', bg: 'rgba(255,255,255,0.08)' };
+  if (!track) return { fg: 'var(--c-quiet-71b)', bg: 'rgb(var(--c-veil) / 0.08)' };
   const index = Math.max(0, (project.tracks || []).findIndex(t => t.id === track.id));
   const h = Math.round((projectHue(project.id) + 40 + index * 137.5) % 360);
-  return { fg: `hsl(${h},78%,72%)`, bg: `hsla(${h},70%,60%,0.16)` };
+  return { fg: `hsl(${h} 78% var(--c-hue-light))`, bg: `hsla(${h},70%,60%,0.16)` };
 }
 
 function trackTagHtml(project, track) {
@@ -2912,9 +2912,9 @@ function groupSessions(project, mode) {
     const running = all.filter(s => sessionState(s) === 'running');
     const idle = all.filter(s => !sessionState(s));
     return [
-      { key: 'error', title: 'Error', color: '#f06a6a', sessions: errored },
-      { key: 'attention', title: 'Needs input', color: '#f0b060', sessions: attention },
-      { key: 'running', title: 'Running', color: '#59d46d', sessions: running },
+      { key: 'error', title: 'Error', color: 'var(--c-failed-69b)', sessions: errored },
+      { key: 'attention', title: 'Needs input', color: 'var(--c-waiting-80b)', sessions: attention },
+      { key: 'running', title: 'Running', color: 'var(--c-running-78c)', sessions: running },
       { key: 'idle', title: 'Idle', sessions: idle },
     ].filter(g => g.sessions.length);
   }

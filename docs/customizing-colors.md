@@ -6,6 +6,8 @@
 
 ---
 
+> **Un mode clair est maintenant intégré** : **Global Settings → Appearance → Look** (Dark, Light, As the system says). Il s'applique aussitôt à toutes les fenêtres, sans rien modifier et sans être écrasé par une mise à jour. Ce guide ne sert plus qu'à choisir ses *propres* couleurs, en laissant **Look** sur **Dark**.
+
 ## 1. Présentation
 
 **Switchboard** (dépôt : `doctly/switchboard`, licence MIT) est une application de bureau qui centralise toutes vos sessions Claude Code dans une seule fenêtre : navigateur de sessions par projet, recherche plein texte, terminal intégré, fork/reprise de session, édition des fichiers `CLAUDE.md`, statistiques d'activité.
@@ -39,7 +41,7 @@ L'interface est livrée avec un **thème sombre** bleu-violet. Comme l'applicati
 
 ## 4. Comprendre la personnalisation (`app.asar`)
 
-L'essentiel de la CSS de l'interface se trouve dans `public/style.css`, **empaquetée** dans l'archive ci-dessous. Depuis la v0.0.30, des pages ont leur propre feuille (`public/*.css`) : ni la méthode A ni le script ne les modifient.
+Toutes les couleurs de l'interface se trouvent dans `public/colors.css` : d'abord celles du mode sombre, puis celles du mode clair. Les règles qui les utilisent sont dans `public/style.css` et les autres feuilles de `public/`. Tout est **empaqueté** dans l'archive ci-dessous.
 
 ```
 <dossier d'installation>\resources\app.asar
@@ -66,7 +68,7 @@ Ouvrez **PowerShell en administrateur**, puis adaptez le chemin d'installation :
 cd "D:\Program Files\Switchboard\resources"      # adaptez ce chemin
 Copy-Item app.asar app.asar.bak                   # sauvegarde (1re fois seulement)
 npx @electron/asar extract app.asar app_src
-(Get-Content app_src\public\style.css -Raw) -replace '#111118','#1e1e2e' | Set-Content app_src\public\style.css
+(Get-Content app_src\public\colors.css -Raw) -replace '#111118','#1e1e2e' | Set-Content app_src\public\colors.css
 npx @electron/asar pack app_src app.asar --unpack-dir "node_modules/{better-sqlite3,node-pty}"
 ```
 

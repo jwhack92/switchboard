@@ -5,25 +5,25 @@
   margin: 0 0 20px;
   font-size: 12px;
   line-height: 1.5;
-  background: rgba(255,255,255,0.025);
+  background: rgb(var(--c-veil) / 0.025);
 }
 .markdown-preview .front-matter th,
 .markdown-preview .front-matter td {
   padding: 3px 12px;
   border: none;
-  border-bottom: 1px solid rgba(255,255,255,0.05);
+  border-bottom: 1px solid rgb(var(--c-veil) / 0.05);
   text-align: left;
   vertical-align: top;
 }
 .markdown-preview .front-matter tr:last-child > * { border-bottom: none; }
 .markdown-preview .front-matter th {
   background: none;
-  color: #a5a5b4;
+  color: var(--c-quiet-73b);
   font-weight: 500;
   white-space: nowrap;
 }
 .markdown-preview .front-matter td {
-  color: #ceceda;
+  color: var(--c-text-86);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

@@ -36,6 +36,13 @@
   /* Release here → nothing (back where it started). */
   body.none #ghost { border-color: rgba(255,255,255,.10); background: #222; opacity: .8; }
   body.none #dot   { background: #6b6b6b; }
+  @media (prefers-color-scheme: light) {
+    #ghost { border-color: rgba(20,20,60,.2); background: #ffffff; box-shadow: 0 6px 18px rgba(70,70,110,.35); color: #26262f; }
+    #sub { color: #5d5e6a; }
+    body.move #ghost { background: #fdf1ec; }
+    body.new  #ghost { background: #edf7f0; }
+    body.none #ghost { border-color: rgba(20,20,60,.12); background: #f0f0f6; }
+  }
 </style>
 </head>
 <body class="none">

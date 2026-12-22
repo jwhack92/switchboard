@@ -5,7 +5,7 @@
   flex-shrink: 0;
   padding: 1px 6px;
   border-radius: 3px;
-  background: rgba(227,173,103,0.16);
-  color: #f0c288;
+  background: rgb(var(--c-waiting-tint6) / 0.16);
+  color: var(--c-waiting-84);
   white-space: nowrap;
 }

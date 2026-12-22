@@ -27,8 +27,8 @@
 function flashButtonText(btn, text, duration = 1200) {
   if (btn.classList.contains('fp-icon-btn')) {
     // Icon button — flash color instead of replacing content
-    btn.style.color = '#3ecf5a';
-    btn.style.borderColor = 'rgba(62,207,90,0.4)';
+    btn.style.color = 'var(--c-running-75b)';
+    btn.style.borderColor = 'rgb(var(--c-running-tint4) / 0.4)';
     setTimeout(() => { btn.style.color = ''; btn.style.borderColor = ''; }, duration);
   } else {
     const original = btn.innerHTML;

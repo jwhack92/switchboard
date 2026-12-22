@@ -12,11 +12,11 @@
   font-size: 11.5px;
   white-space: nowrap;
 }
-.session-outside { color: #b5cce0; }
+.session-outside { color: var(--c-accent-83); }
 /* Amber as the needs-you pill: the same question, only not in a terminal here. */
-.session-outside[data-state="waiting"] { color: #f0a050; font-weight: 600; }
-.session-unread { color: #8ccbff; }
-.session-unopened { color: #f08098; }
+.session-outside[data-state="waiting"] { color: var(--c-waiting-77); font-weight: 600; }
+.session-unread { color: var(--c-accent-82); }
+.session-unopened { color: var(--c-failed-73); }
 
 /* Where a session matches a search: one line under its row. */
 #sidebar-content .session-item.has-passage { height: auto; padding-bottom: 4px; }
@@ -44,8 +44,8 @@
 /* ---- The keyboard ---- */
 #sidebar-content [role="treeitem"] { scroll-margin: 48px 0 26px; }    /* not under the count line, the head of the fold or a chip */
 #sidebar-content [role="treeitem"]:focus { outline: none; }
-#sidebar-content [role="treeitem"]:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; border-radius: 6px; }
-#sidebar-content :is(button, .session-passage):focus-visible { outline: 2px solid #8ccbff; outline-offset: -1px; }
+#sidebar-content [role="treeitem"]:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; border-radius: 6px; }
+#sidebar-content :is(button, .session-passage):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -1px; }
 
 /* What is under the pointer only is there for the keyboard too (has-keyboard: sidebar-keys.js). */
 .session-item.has-keyboard:not(:has(.session-rename-input)) .session-actions { display: flex; }

@@ -477,7 +477,7 @@ test('the plan editor starts with the text it is given', () => {
         'cmFloatingSearch', 'markdown', 'syntaxHighlighting'].map((name) => [name, () => {}])),
       ...Object.fromEntries(['defaultKeymap', 'historyKeymap', 'foldKeymap'].map((name) => [name, []])),
       indentWithTab: {}, cmFindKeymap: {}, cmGotoLineKeymap: {}, cmSaveKeymap: {}, markdownLanguage: {}, languages: [],
-      dracula: {}, markdownExtras: {}, appThemePatch: {}, cmChangeListener: {}, diskMarksField: {}, quietCode: {},
+      editorColors: {}, appThemePatch: {}, cmChangeListener: {}, diskMarksField: {},
     },
   });
   context.createPlanEditor({}, '# plan A');

@@ -9,8 +9,8 @@
 (function (root) {
   // The first four are the colors of the Git tab.
   const COLORS = [
-    '#74cf86', '#8992dc', '#e0aa63', '#df7180', '#5fb3d9', '#c77dd4',
-    '#d9c15f', '#5fd9c0', '#d98f5f', '#8fd95f', '#b58fe8', '#e85f8f',
+    'var(--c-lane-1)', 'var(--c-lane-2)', 'var(--c-lane-3)', 'var(--c-lane-4)', 'var(--c-lane-5)', 'var(--c-lane-6)',
+    'var(--c-lane-7)', 'var(--c-lane-8)', 'var(--c-lane-9)', 'var(--c-lane-10)', 'var(--c-lane-11)', 'var(--c-lane-12)',
   ];
   const ROW = 28;   // .gg-row height in git-graph.css
   const LANE = 14;
@@ -140,7 +140,7 @@
       const hollow = isHead || kind === 'uncommitted';
       svg.appendChild(kind === 'stash'
         ? svgElement('rect', { x: x - 3, y: y - 3, width: 6, height: 6, fill: color, transform: `rotate(45 ${x} ${y})` })
-        : svgElement('circle', { cx: x, cy: y, r: RADIUS, fill: hollow ? '#14141a' : color, stroke: color, 'stroke-width': 2 }));
+        : svgElement('circle', { cx: x, cy: y, r: RADIUS, fill: hollow ? 'var(--c-raised-19)' : color, stroke: color, 'stroke-width': 2 }));
     }
     return svg;
   }

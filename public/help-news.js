@@ -9,7 +9,7 @@
 //          'action:<id>' of the quick switcher (switcher-actions.js), or
 //          'setting:<element>' of the global settings
 //
-// 15 to 30 entries to a batch, the useful ones first, and nothing that was only
+// 15 to 35 entries to a batch, the useful ones first, and nothing that was only
 // repaired. test/help-news.test.js checks the form, and that every key and place
 // is there.
 
@@ -59,6 +59,7 @@ const HELP_NEWS = [
     { id: 'all-keys', group: 'keyboard', text: 'Look up any key, and use every list, menu and dialog without the mouse.', where: 'Help, All keys', key: 'help-keys', show: 'keys' },
 
     { id: 'quit', group: 'safety', text: 'Quit without losing work: a question names the sessions still working and the text that is not saved.', where: 'Settings: Ask before quitting', show: 'setting:sv-ask-quit' },
+    { id: 'light', group: 'sessions', text: 'Use the app in light colors, or as the system is set.', where: 'Settings: Look', show: 'setting:sv-look' },
     { id: 'awake', group: 'safety', text: 'Keep the computer awake while a session works.', where: 'Settings: Keep the computer awake. It is off at first', show: 'setting:sv-keep-awake' },
     { id: 'elsewhere', group: 'safety', text: 'See which sessions run in another program, and be asked before one is opened a second time.', where: 'The mark “elsewhere” or “background” in its row' },
   ] },

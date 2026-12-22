@@ -6,7 +6,7 @@
 /* What sticks to the top stays below a padding of the scroller: it is the shell's here. */
 /* And always with a scrollbar: with "auto" Chromium lays all of it out twice, once
    without the bar, which made each layout of 500 files take 40 ms and not 3. */
-.git-tab-body--changes { overflow-y: scroll; padding-top: 0; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.14) transparent; }
+.git-tab-body--changes { overflow-y: scroll; padding-top: 0; scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.14) transparent; }
 .git-tab-body--changes .git-tab-shell { padding-top: 20px; max-width: 1700px; }
 
 .gd { --gd-bar-px: 40px; --gd-view-px: 100vh; --gd-digits: 3; }
@@ -20,26 +20,26 @@
   align-items: center;
   gap: 6px 12px;
   padding: 6px 12px;
-  border-bottom: 1px solid rgba(255,255,255,0.055);
-  background: #18181f;
-  color: #9a9ab0;
+  border-bottom: 1px solid rgb(var(--c-veil) / 0.055);
+  background: var(--c-raised-21);
+  color: var(--c-quiet-69b);
   font-size: 11px;
 }
-.gd-title { color: #c9c9dc; font-size: 12px; font-weight: 650; }
+.gd-title { color: var(--c-text-84b); font-size: 12px; font-weight: 650; }
 .gd-count { font-variant-numeric: tabular-nums; }
 .gd-steps { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .gd-place { margin-right: 2px; font-variant-numeric: tabular-nums; }
-.gd-narrow { color: #e3ad67; }
+.gd-narrow { color: var(--c-waiting-78b); }
 .gd-spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.gd-switch { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: rgba(255,255,255,0.045); }
+.gd-switch { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: rgb(var(--c-veil) / 0.045); }
 .gd-switch-btn,
 .gd-btn {
   border: 0;
   border-radius: 5px;
   padding: 4px 9px;
   background: transparent;
-  color: #a3a3b8;
+  color: var(--c-quiet-72);
   font-family: inherit;
   font-size: 11px;
   font-weight: 600;
@@ -47,19 +47,19 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.gd-btn { background: rgba(255,255,255,0.06); color: #c4c4d6; }
-.gd-switch-btn:hover { color: #d0d0e0; }
-.gd-btn:hover { background: rgba(255,255,255,0.11); color: #e0e0ee; }
-.gd-switch-btn[aria-pressed="true"] { background: rgba(122,132,255,0.2); color: #dcdcf0; }
+.gd-btn { background: rgb(var(--c-veil) / 0.06); color: var(--c-text-83); }
+.gd-switch-btn:hover { color: var(--c-text-86b); }
+.gd-btn:hover { background: rgb(var(--c-veil) / 0.11); color: var(--c-text-91); }
+.gd-switch-btn[aria-pressed="true"] { background: rgb(var(--c-accent-tint) / 0.2); color: var(--c-text-90b); }
 .gd kbd, .git-file-back kbd {
   margin-left: 3px;
   padding: 0 4px;
-  border: 1px solid rgba(255,255,255,0.16);
+  border: 1px solid rgb(var(--c-veil) / 0.16);
   border-radius: 3px;
-  color: #9a9ab0;
+  color: var(--c-quiet-69b);
   font: 600 9.5px/1.4 'SF Mono', 'Fira Code', Menlo, monospace;
 }
-.gd button:focus-visible, .gd input:focus-visible, .git-file-back:focus-visible, .git-file-row:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; }
+.gd button:focus-visible, .gd input:focus-visible, .git-file-back:focus-visible, .git-file-row:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 
 .gd-main { display: grid; grid-template-columns: minmax(200px, 26%) minmax(0, 1fr); align-items: start; }
 .gd-side {
@@ -74,16 +74,16 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255,255,255,0.14) transparent;
+  scrollbar-color: rgb(var(--c-veil) / 0.14) transparent;
 }
-.git-file-row.reviewed .git-file-path { color: #9090a6; }
-.git-file-reviewed { display: none; color: #74cf86; }
+.git-file-row.reviewed .git-file-path { color: var(--c-quiet-66); }
+.git-file-reviewed { display: none; color: var(--c-running-78); }
 .git-file-row.reviewed .git-file-reviewed { display: inline; }
 
 .gd .git-file-row { content-visibility: auto; contain-intrinsic-height: auto 40px; }
 
-.gd-files { min-width: 0; min-height: 200px; background: #14141a; }
-.gd-file + .gd-file { border-top: 1px solid rgba(255,255,255,0.09); }
+.gd-files { min-width: 0; min-height: 200px; background: var(--c-raised-19); }
+.gd-file + .gd-file { border-top: 1px solid rgb(var(--c-veil) / 0.09); }
 
 .gd-head {
   position: sticky;
@@ -93,8 +93,8 @@
   align-items: center;
   gap: 10px;
   padding: 4px 10px 4px 6px;
-  border-bottom: 1px solid rgba(255,255,255,0.055);
-  background: #1b1b23;
+  border-bottom: 1px solid rgb(var(--c-veil) / 0.055);
+  background: var(--c-raised-23);
   font-size: 11px;
 }
 .gd-file.folded .gd-head { border-bottom-color: transparent; }
@@ -108,83 +108,83 @@
   border-radius: 5px;
   padding: 5px 4px;
   background: transparent;
-  color: #c4c4d6;
+  color: var(--c-text-83);
   font-family: inherit;
   text-align: left;
   cursor: pointer;
 }
-.gd-fold:hover { background: rgba(255,255,255,0.05); }
+.gd-fold:hover { background: rgb(var(--c-veil) / 0.05); }
 .gd-fold .git-file-code { padding: 0; }
-.gd-arrow { width: 12px; flex: none; line-height: 1; text-align: center; color: #8a8a9e; font-size: 10px; }
+.gd-arrow { width: 12px; flex: none; line-height: 1; text-align: center; color: var(--c-quiet-64); font-size: 10px; }
 .gd-file.folded .gd-arrow { transform: rotate(-90deg); }
 /* Cut at its beginning when it is long: the name of the file is at the end. */
 .gd-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; font-size: 11.5px; }
 .gd-path::before { content: '\200e'; }
-.gd-since { color: #e3ad67; }
+.gd-since { color: var(--c-waiting-78b); }
 .gd-lines { display: inline-flex; gap: 6px; font: 11px 'SF Mono', 'Fira Code', Menlo, monospace; }
-.gd-reviewed { display: inline-flex; align-items: center; gap: 5px; color: #b0b0c4; cursor: pointer; white-space: nowrap; }
-.gd-reviewed input { margin: 0; accent-color: #6f78e8; cursor: inherit; }
+.gd-reviewed { display: inline-flex; align-items: center; gap: 5px; color: var(--c-quiet-76); cursor: pointer; white-space: nowrap; }
+.gd-reviewed input { margin: 0; accent-color: var(--c-accent-62); cursor: inherit; }
 
-.gd-note { padding: 7px 12px; border-bottom: 1px solid rgba(255,255,255,0.04); color: #a3a3b8; font: 11px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; overflow-wrap: anywhere; white-space: pre-wrap; }
+.gd-note { padding: 7px 12px; border-bottom: 1px solid rgb(var(--c-veil) / 0.04); color: var(--c-quiet-72); font: 11px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; overflow-wrap: anywhere; white-space: pre-wrap; }
 
 /* ---- Rows ---- */
-.gd-body { font: 11.5px/18px 'SF Mono', 'Cascadia Mono', Consolas, 'Fira Code', Menlo, monospace; tab-size: 4; color: #c3c3d2; }
+.gd-body { font: 11.5px/18px 'SF Mono', 'Cascadia Mono', Consolas, 'Fira Code', Menlo, monospace; tab-size: 4; color: var(--c-text-82); }
 .gd-body[hidden] { display: none; }
-.gd-body .git-diff-empty { min-height: 56px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #8a8a9e; }
+.gd-body .git-diff-empty { min-height: 56px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--c-quiet-64); }
 .gd-block { contain: layout style; }
 .gd-row { display: grid; grid-template-columns: calc(var(--gd-digits) * 1ch + 12px) calc(var(--gd-digits) * 1ch + 12px) 3ch minmax(0, 1fr); min-height: 18px; }
 .gd-row.hunk, .gd-row.pair, .gd.split .gd-row.ctx { grid-template-columns: minmax(0, 1fr); }
 .gd.split .gd-row.pair, .gd.split .gd-row.ctx { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .gd-half { display: grid; grid-template-columns: calc(var(--gd-digits) * 1ch + 12px) 3ch minmax(0, 1fr); min-width: 0; }
-.gd-half.new { border-left: 1px solid rgba(255,255,255,0.07); }
-.gd-half.none { background: rgba(255,255,255,0.018); }
+.gd-half.new { border-left: 1px solid rgb(var(--c-veil) / 0.07); }
+.gd-half.none { background: rgb(var(--c-veil) / 0.018); }
 
 .gd-no {
   border: 0;
   padding: 0 6px 0 0;
   background: transparent;
-  color: #8a8aa2;
+  color: var(--c-quiet-64b);
   font: inherit;
   text-align: right;
   user-select: none;
 }
 button.gd-no { display: flex; justify-content: flex-end; align-items: flex-start; cursor: pointer; }
-button.gd-no:hover { color: #dcdcf0; background: rgba(122,132,255,0.22); }
-.gd-sign { text-align: center; user-select: none; color: #9a9ab0; }
+button.gd-no:hover { color: var(--c-text-90b); background: rgb(var(--c-accent-tint) / 0.22); }
+.gd-sign { text-align: center; user-select: none; color: var(--c-quiet-69b); }
 .gd-code { padding-right: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.gd-aside { color: #8a8a9e; font-style: italic; user-select: none; }
-.gd-hunk { padding: 2px 12px; background: rgba(100,112,215,0.08); color: #959de0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: none; }
+.gd-aside { color: var(--c-quiet-64); font-style: italic; user-select: none; }
+.gd-hunk { padding: 2px 12px; background: rgb(var(--c-accent-tint3) / 0.08); color: var(--c-accent-72); white-space: pre-wrap; overflow-wrap: anywhere; user-select: none; }
 
-.gd-row.add, .gd-half.add { background: rgba(58,155,76,0.13); }
-.gd-row.del, .gd-half.del { background: rgba(200,63,82,0.13); }
-.add > .gd-sign { color: #72c986; }
-.del > .gd-sign { color: #ee8b99; }
-.add > .gd-code .gd-word { background: rgba(70,190,95,0.34); border-radius: 2px; }
-.del > .gd-code .gd-word { background: rgba(230,80,100,0.38); border-radius: 2px; }
-.gd-row.current { box-shadow: inset 3px 0 0 #8c95ff; }
+.gd-row.add, .gd-half.add { background: rgb(var(--c-added-tint) / 0.13); }
+.gd-row.del, .gd-half.del { background: rgb(var(--c-removed-tint) / 0.13); }
+.add > .gd-sign { color: var(--c-added-76); }
+.del > .gd-sign { color: var(--c-removed-75); }
+.add > .gd-code .gd-word { background: rgb(var(--c-added-tint2) / 0.34); border-radius: 2px; }
+.del > .gd-code .gd-word { background: rgb(var(--c-removed-tint2) / 0.38); border-radius: 2px; }
+.gd-row.current { box-shadow: inset 3px 0 0 var(--c-accent-71); }
 
 .gd.from-old .gd-half.new .gd-code, .gd.from-new .gd-half.old .gd-code { user-select: none; }
 
 /* Colors of the languages, those of the app's editor (Dracula). */
-.gd-code .tok-comment { color: #8b97c4; }
-.gd-code .tok-keyword, .gd-code .tok-operator { color: #ff79c6; }
-.gd-code .tok-string, .gd-code .tok-string2 { color: #f1fa8c; }
-.gd-code .tok-number, .gd-code .tok-bool, .gd-code .tok-atom, .gd-code .tok-literal { color: #c9a2fb; }
-.gd-code .tok-typeName, .gd-code .tok-className, .gd-code .tok-namespace { color: #8be9fd; }
-.gd-code .tok-propertyName, .gd-code .tok-macroName { color: #8ce8a5; }
-.gd-code .tok-definition { color: #8ce8a5; }
-.gd-code .tok-meta { color: #a8a8bd; }
-.gd-code .tok-heading { color: #c9a2fb; font-weight: 700; }
+.gd-code .tok-comment { color: var(--c-accent-68); }
+.gd-code .tok-keyword, .gd-code .tok-operator { color: var(--c-code-keyword); }
+.gd-code .tok-string, .gd-code .tok-string2 { color: var(--c-code-string); }
+.gd-code .tok-number, .gd-code .tok-bool, .gd-code .tok-atom, .gd-code .tok-literal { color: var(--c-violet-78); }
+.gd-code .tok-typeName, .gd-code .tok-className, .gd-code .tok-namespace { color: var(--c-code-type); }
+.gd-code .tok-propertyName, .gd-code .tok-macroName { color: var(--c-running-86); }
+.gd-code .tok-definition { color: var(--c-running-86); }
+.gd-code .tok-meta { color: var(--c-quiet-74b); }
+.gd-code .tok-heading { color: var(--c-violet-78); font-weight: 700; }
 .gd-code .tok-strong { font-weight: 700; }
 .gd-code .tok-emphasis { font-style: italic; }
-.gd-code .tok-link, .gd-code .tok-url { color: #8be9fd; }
+.gd-code .tok-link, .gd-code .tok-url { color: var(--c-code-type); }
 
 @container (max-width: 720px) {
   .git-tab-body--changes { padding: 0 14px 20px; }
   .git-tab-body--changes .git-tab-shell { padding-top: 14px; }
   .gd-main { grid-template-columns: minmax(0, 1fr); }
   .gd-side { position: static; max-height: 30vh; }
-  .gd .git-file-list { border-right: 0; border-bottom: 1px solid rgba(255,255,255,0.055); }
+  .gd .git-file-list { border-right: 0; border-bottom: 1px solid rgb(var(--c-veil) / 0.055); }
   .gd-head { flex-wrap: wrap; gap: 2px 10px; }
   .gd-fold { flex-basis: 100%; }
   .gd-lines { margin-right: auto; padding-left: 22px; }
@@ -192,7 +192,7 @@ button.gd-no:hover { color: #dcdcf0; background: rgba(122,132,255,0.22); }
 
 /* ---- A file opened from a diff ---- */
 .git-workspace-body { position: relative; }
-.git-file-viewer { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: #14141a; }
+.git-file-viewer { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--c-raised-19); }
 .git-file-viewer .viewer-toolbar { justify-content: flex-start; gap: 12px; }
 .git-file-viewer .viewer-toolbar-info { flex: 1; }
 .git-file-back { flex: none; }

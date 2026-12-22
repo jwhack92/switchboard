@@ -150,6 +150,7 @@ window._applyTerminalTheme = (themeName) => {
   TERMINAL_THEME = getTerminalTheme();
   for (const entry of [...openSessions.values(), ...taskLogViews.values()]) {
     entry.terminal.options.theme = TERMINAL_THEME;
+    entry.terminal.options.minimumContrastRatio = TERMINAL_THEME.contrast || 1;
     entry.element.style.backgroundColor = TERMINAL_THEME.background;
   }
 };
