@@ -17,6 +17,7 @@ function rig({ saved = null, file = false } = {}) {
   const h = { T: NOW, saved, map: new Map(), sent: [], changes: [], handlers: {}, owners: new Map([['a', 1]]), windows: [{ id: 1 }, { id: 2 }], faults: [] };
   let aside = null;
   h.signals = createSessionSignals({
+    workOf: () => (h.agents ? { agents: h.agents, more: 0, list: [] } : null),
     activeSessions: h.map, stopStateOf: () => 'none', faults: () => h.faults, now: () => h.T, setTimer: () => 0, clearTimer() {},
     onChange: (id, entry) => h.changes.push([id, entry]),
     statusFile: { knows: () => file, look() {} },
@@ -145,6 +146,21 @@ test('a turn that ends brings back only one that was set aside until it does som
   assert.equal(news.state(), 'aside');
   news.rest();
   assert.equal(news.state(), 'idle');
+});
+
+test('a turn that leaves agents behind has not ended it: what brings the session back is their end', () => {
+  const h = rig();
+  const agents = (n) => { h.agents = n; h.signals.noteWork('a'); };
+  h.set({ untilMs: null });
+  h.work(); agents(2); h.rest();
+  assert.equal(h.state(), 'aside');
+  agents(1);
+  assert.equal(h.state(), 'aside');
+  agents(0);
+  assert.equal(h.state(), 'idle');
+  h.set({ untilMs: null });
+  agents(1); agents(0);
+  assert.equal(h.state(), 'aside', 'its turn had ended before it was set aside, and told of that');
 });
 
 test('an error that comes later shows; the one it was set aside with does not', () => {

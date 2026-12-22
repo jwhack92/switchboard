@@ -8,7 +8,8 @@
 //   - when the user takes it back
 //   - when it asks something new, unless the user chose otherwise. The question
 //     that was open when it was set aside is not new (session-signals.js)
-//   - with no time ("until it does something new"): also when it ends a turn
+//   - with no time ("until it does something new"): also when it ends a turn,
+//     and the agents that go on after it have ended
 //
 // No timer: look() is called with the scanner's tick (main.js), and compares with
 // the clock, so that a computer that slept past the time is no special case.

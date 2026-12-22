@@ -260,7 +260,22 @@ function createSessionSignals({
       answered(session);
     }
     if (readable(session)) refreshTurn(sessionId, session);
-    if (!sig.busy) aside.news(sessionId, 'finished');
+    sig.ended = !sig.busy;
+    tellFinished(session, sessionId);
+    changed(sessionId);
+  }
+
+  /** Its turn has ended, and nothing it started goes on: only then has it finished. */
+  function tellFinished(session, sessionId) {
+    if (!session.sig?.ended || workOf(sessionId, session)?.agents > 0) return;
+    session.sig.ended = false;
+    aside.news(sessionId, 'finished');
+  }
+
+  /** Its agents or shells are others now (session-work.js). */
+  function noteWork(sessionId) {
+    const session = activeSessions.get(sessionId);
+    if (session) tellFinished(session, sessionId);
     changed(sessionId);
   }
 
@@ -365,7 +380,7 @@ function createSessionSignals({
   }
 
   return {
-    noteSpawn, noteBusy, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteInput, noteExit, dismissExit, waitingIds,
+    noteSpawn, noteBusy, noteWork, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteInput, noteExit, dismissExit, waitingIds,
     refreshTurns, changed, entry, snapshot,
   };
 }

@@ -494,7 +494,7 @@ workflowScanner = createWorkflowScanner({
 workflowScanner.start();
 // The agents and background shells of the running sessions, told of a transcript by the watch further down.
 sessionWork = require('./session-work').createSessionWork({
-  projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.changed(key),
+  projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.noteWork(key),
 });
 
 // --- The files of a session, and those two sessions changed (session-files.js) ---
