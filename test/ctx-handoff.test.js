@@ -2149,7 +2149,8 @@ function boot(opts = {}) {
     setBusy(on) { run(`sessionBusyState.set('${SID}', ${on ? 'true' : 'false'})`); },
     // A cli-busy-state event from main, as both listeners get it: ours (which
     // is registered first) and then app.js's, which fills sessionBusyState.
-    busyEvent(on) { listeners.busy(SID, !!on); h.setBusy(on); },
+    // sinceMs: main tells a window that takes a working session over since when.
+    busyEvent(on, sinceMs) { listeners.busy(SID, !!on, sinceMs); h.setBusy(on); },
     // A read the 500 ms rule lets through, then the tick's repaint.
     async refresh() {
       await h.advance(600);
@@ -6164,6 +6165,37 @@ test('browser: after a reload, main saying busy with the turn ended gives a plai
   assert.deepEqual(h.sent, [[SID, REQUEST_LINE]]);
 });
 
+// A window that takes a working session over (or was reloaded) is told that it
+// works, and since when. The time it hears so is not when the turn started.
+test('browser: a session moved here after its turn ended, spinner still on, gets a plain Hand off and no "not updated" mark', async () => {
+  const h = boot();
+  h.setSidecar({ ...VM_SIDECAR, ts: h.sec - 62 });
+  h.setState(endedState(h, { last_prompt_at: h.sec - 600, last_stop_at: h.sec - 60 }));
+  h.busyEvent(true, h.now - 600000);
+  await h.refresh();
+  assert.equal(h.inputs().busy, true);
+  assert.equal(h.inputs().busyKnown, true);
+  assert.equal(h.header().primary, 'Hand off');
+  assert.equal(h.header().primaryEnabled, true);
+  assert.equal(h.header().primaryOverride, false);
+  // The workflow ends: the files were written during that turn, so they are up to date.
+  await h.advance(10000);
+  h.busyEvent(false);
+  await h.advance(4000);
+  await h.tick();
+  assert.equal(meterLook(h).stale, false);
+});
+
+test('browser: a session moved here while a turn runs that the state file has not caught up with still refuses', async () => {
+  const h = boot();
+  h.setSidecar(VM_SIDECAR);
+  h.setState(endedState(h, { last_prompt_at: h.sec - 600, last_stop_at: h.sec - 60 }));
+  h.busyEvent(true, h.now - 30000);
+  await h.refresh();
+  assert.equal(h.header().primaryEnabled, false);
+  assert.equal(h.byId['handoff-primary-btn'].getAttribute('title'), WHY_BUSY);
+});
+
 test('browser: a turn that starts under the spinner while the box is open is not typed into', async () => {  // B4
   const { h, stopAt } = await bootWaiting();
   // The waiting screen of fact 5: the grey suggestion reads as text in the box,
@@ -6894,6 +6926,12 @@ test("preload source check: 'session-forked' forwards four arguments", () => {
     "ipcRenderer.on('session-forked', (_event, oldId, newId, reason, info) => callback(oldId, newId, reason, info));"),
     'the reason and the clear time reach the windows');
   assert.equal(preload.split("ipcRenderer.on('session-forked'").length - 1, 1, 'one listener for the channel');
+});
+
+test("preload source check: 'cli-busy-state' forwards the time the work started", () => {
+  const preload = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
+  assert.ok(preload.includes(
+    "ipcRenderer.on('cli-busy-state', (_event, sessionId, busy, sinceMs) => callback(sessionId, busy, sinceMs));"));
 });
 
 const {

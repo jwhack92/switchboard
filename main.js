@@ -106,7 +106,7 @@ if (launchFacts) {
 // (pty-guard.js). Nothing else in this file calls a session's pty. Required
 // after the electron-reloader line: a change in pty-guard.js needs an app restart.
 const { createPtyGuard } = require('./pty-guard');
-const { closePty } = require('./pty-close');
+const { closePty, releasePty } = require('./pty-close');
 const ptyGuard = createPtyGuard({
   log,
   setTimer: setTimeout,
@@ -125,7 +125,7 @@ const { discoverShellProfiles, getShellProfiles, resolveShell, isWindows, isWslS
 const { planLaunch, planTerminal, markAutoPick, launchLogLine } = require('./launch-plan');
 const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && launchFacts.git };
 // Every terminal of the app is started through this, so that a quit reaches all of them.
-const pty = require('./pty-quit').createPtyKeeper({ pty: require('node-pty'), closePty, log });
+const pty = require('./pty-quit').createPtyKeeper({ pty: require('node-pty'), closePty, releasePty, log });
 // The old file-based cron loop (`startScheduler`) is GONE — projects.js owns
 // scheduling now, and two tickers would each fire every schedule-*.md task.
 // What survives is `scanSchedules`, the reader for those files: it feeds
@@ -153,6 +153,7 @@ const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDu
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { flashUntilFocused } = require('./window-flash');
 const { createSessionWaiting } = require('./session-waiting');
+const { isOsc9Command, takeOscText } = require('./osc-text');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -287,6 +288,17 @@ const MAX_BUFFER_SIZE = 256 * 1024;
 const activeSessions = new Map();
 const sessionWaiting = createSessionWaiting({ activeSessions, broadcast: (...args) => registry.broadcast(...args) });
 ipcMain.handle('get-waiting-sessions', () => sessionWaiting.ids());
+// Busy, waiting and idle from Claude Code's own files; the terminal's output is the second source.
+const { createCliStatus, createStatusEffects } = require('./cli-status');
+const cliStatus = createCliStatus({
+  dir: path.join(CLAUDE_DIR, 'sessions'), sessions: activeSessions, log,
+  idOf: (session) => sessionTransitions.keyOf(session),
+  onStatus: createStatusEffects({
+    waiting: sessionWaiting,
+    send: (id, ...args) => registry.sendToOwner(id, ...args),
+    flash: (id) => flashUntilFocused(registry.ownerWindow(id)),
+  }),
+});
 
 /**
  * Find a live session by an id that may be STALE.
@@ -324,6 +336,28 @@ function resolveLiveSession(sessionId) {
 }
 
 registry.init({ log });
+
+// Each session's signals for every window (session-signals.js). CTX_ID_RE is
+// declared further down, so it is named only inside the arrow.
+const { createSessionSignals, readTurnMarkerFile } = require('./session-signals');
+const { createWorkflowScanner } = require('./workflow-scanner');
+let workflowScanner = null;
+const sessionSignals = createSessionSignals({
+  activeSessions,
+  stopStateOf: (session) => ptyGuard.stopState(session),
+  faults: () => mainFaults.list(),
+  readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
+  workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
+  onChange: (id, entry) => registry.broadcast('session-signals', id, entry),
+});
+// Its tick is also where main reads the hook's turn markers.
+workflowScanner = createWorkflowScanner({
+  projectsDir: PROJECTS_DIR,
+  activeSessions,
+  onChange: (key) => sessionSignals.changed(key),
+  onTick: () => sessionSignals.refreshTurns(),
+});
+workflowScanner.start();
 
 // Window geometry is persisted as a LIST, written by one debounced snapshotter
 // for all windows at once. Per-window writes to the shared `global` settings row
@@ -600,10 +634,11 @@ function createWindow(opts = {}) {
     // adopt them by clicking them. PTYs are killed only in 'before-quit' — the
     // old code killed every session in the app here, which with more than one
     // window would destroy the other windows' work.
-    registry.releaseWindow(win.id);
+    const released = registry.releaseWindow(win.id);
     releaseFileWatchers(win.id);
     // Tell the survivors, so their sidebars stop showing this window as a
     // "move to" target and re-render the released sessions as unowned.
+    for (const sessionId of released) registry.broadcast('session-owner-changed', { sessionId, windowId: null });
     registry.broadcast('windows-changed', registry.describeWindows());
   });
 
@@ -1922,6 +1957,14 @@ ipcMain.handle('merge-setting', (_event, key, patch) => {
   return { ok: true, value: mergeSetting(key, patch) };
 });
 
+// --- IPC: project order ---
+const projectOrder = require('./project-order').createProjectOrder({ getSetting, setSetting, broadcast: registry.broadcast });
+// The Scratch folder joins the order at the end, not at the top like other new folders.
+const orderLastPaths = [path.join(os.homedir(), 'claude-tmp')];
+ipcMain.handle('get-project-order', () => projectOrder.get());
+ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
+ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
+
 // --- IPC: global stop -------------------------------------------------
 // A file-backed kill switch. Reachable when the UI is responsive (these
 // handlers), when it is not (write the HALT file by any means), and it survives
@@ -2045,6 +2088,7 @@ function effectiveShellProfileId(projectPath) {
 // mainWindow, this fork cannot.
 const taskManager = createTaskManager({
   pty,
+  endQuiet: process.platform === 'win32' ? require('./end-tree').endTree : null,
   // NOT process.env: pty-env.js strips the inherited CLAUDE_CODE_* session
   // markers, and a task that runs `claude` with them set writes its transcript
   // into the parent session's channel instead of its own.
@@ -2077,6 +2121,16 @@ ipcMain.handle('trust-task', (_event, projectPath, label, fingerprint) => taskMa
 ipcMain.on('task-input', (_event, projectPath, label, data) => taskManager.sendInput(projectPath, label, data));
 ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManager.resize(projectPath, label, cols, rows));
 
+// --- IPC: session signals ---
+ipcMain.handle('get-session-signals', () => sessionSignals.snapshot());
+ipcMain.handle('dismiss-session-exit', (_event, sessionId) => ({ ok: sessionSignals.dismissExit(sessionId) }));
+// Only the owner's terminal is live: a window that let a session go may still hold an old screen.
+ipcMain.handle('report-prompt-screen', (event, sessionId, state) => {
+  if (registry.ownerId(sessionId) != null && !registry.isOwner(sessionId, registry.windowIdOf(event))) return { ok: false };
+  sessionSignals.noteScreen(sessionId, state);
+  return { ok: true };
+});
+
 // --- IPC: get-active-sessions ---
 // Deliberately app-wide, not per-window: every sidebar shows a green dot for
 // anything running anywhere, which is what makes a session in another window
@@ -2103,10 +2157,13 @@ ipcMain.handle('get-stop-states', () => {
 });
 
 // --- IPC: get-session-owners --- sessionId → windowId (null = displayed nowhere)
-ipcMain.handle('get-session-owners', () => {
+// A page asks this once, when it loads, and it has forgotten which of its sessions work.
+ipcMain.handle('get-session-owners', (event) => {
   const out = {};
   for (const [sessionId, session] of activeSessions) {
-    if (!session.exited) out[sessionId] = registry.ownerId(sessionId);
+    if (session.exited) continue;
+    out[sessionId] = registry.ownerId(sessionId);
+    if (session._cliBusy && registry.isOwner(sessionId, registry.windowIdOf(event))) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true, session._busySince);
   }
   return out;
 });
@@ -2226,6 +2283,21 @@ ipcMain.handle('read-session-jsonl', (_event, sessionId) => {
   }
 });
 
+// --- IPC: the conversations of a session's agents (session-agents.js) ---
+const { listSessionAgents, readSessionAgent } = require('./session-agents');
+const sessionDirOf = (sessionId) => {
+  const folder = getCachedFolder(sessionId);
+  return folder ? path.join(PROJECTS_DIR, folder, sessionId) : null;
+};
+ipcMain.handle('list-session-agents', (_event, sessionId) => {
+  const dir = sessionDirOf(sessionId);
+  return dir ? listSessionAgents(dir) : [];
+});
+ipcMain.handle('read-session-agent', (_event, sessionId, key) => {
+  const dir = sessionDirOf(sessionId);
+  return dir ? readSessionAgent(dir, key) : { error: 'Session not found in cache' };
+});
+
 ipcMain.handle('archive-session', (_event, sessionId, archived) => {
   const val = archived ? 1 : 0;
   setArchived(sessionId, val);
@@ -2315,6 +2387,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     }
 
     registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
+    // The busy state is sent only when it changes, so the new window is told of a turn that
+    // is under way, and since when. Never of an idle session: "not busy" is what a page announces as finished.
+    if (session._cliBusy) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true, session._busySince);
     return { ok: true, reattached: true, mcpActive: !!session.mcpServer, skippedReplay: skipReplay };
   }
 
@@ -2548,6 +2623,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // a /clear) forgets it here, so a late Stop under the id cannot reach it.
   sessionTransitions.forgetPriorId(sessionId);
   activeSessions.set(sessionId, session);
+  sessionSignals.noteSpawn(sessionId);
+  if (!isPlainTerminal) cliStatus.watch();
   // For zsh, ENV/BASH_ENV don't apply — write the function after shell starts.
   // Through the guard like every other write, and so below the record: nothing
   // is typed into a terminal that is stopping or has ended.
@@ -2608,8 +2685,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     // its OSC 9 texts. So a progress report is weighed against the last title
     // of its own chunk even when it was written ahead of that title, and a
     // busy event leaves before a notification written ahead of the title.
-    if (data.includes('\x1b]')) {
-      const oscMatches = data.matchAll(/\x1b\](\d+);([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
+    // A sequence the last chunk left unfinished is read with this one (osc-text.js).
+    const text = takeOscText(session, data);
+    if (text.includes('\x1b]')) {
+      const oscMatches = text.matchAll(/\x1b\](\d+);([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
       for (const m of oscMatches) {
         const code = m[1];
         const payload = m[2].slice(0, 120);
@@ -2647,22 +2726,27 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           if (titleLog.due) log.debug(`[OSC 0] session=${currentId} char=${cp} state=${titleNow} wasBusy=${!!session._cliBusy}`);
           if (titleLog.remember) titleSeen.add(cp);
           session._titleNow = titleNow;
+          if (titleState) cliStatus.titleSaid(session, titleState);
+          if (cliStatus.knows(session)) continue;
           if (isBusy && !session._cliBusy) {
             session._cliBusy = true;
+            session._busySince = Date.now();
             session._oscIdle = false;
             log.debug(`[OSC 0] session=${currentId} → BUSY`);
             sessionWaiting.working(session);
             registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
+            sessionSignals.noteBusy(session, currentId, true);
           } else if (isIdle && session._cliBusy) {
             session._cliBusy = false;
             session._oscIdle = true;
             log.debug(`[OSC 0] session=${currentId} → IDLE`);
             registry.sendToOwner(currentId, 'cli-busy-state', currentId, false);
+            sessionSignals.noteBusy(session, currentId, false);
           }
         }
       }
       // Parse iTerm2 OSC 9 sequences (terminated by BEL \x07 or ST \x1b\\)
-      const osc9Matches = data.matchAll(/\x1b\]9;([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
+      const osc9Matches = text.matchAll(/\x1b\]9;([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
       for (const osc9 of osc9Matches) {
         const payload = osc9[1];
         // OSC 9;4 progress: 4;0; = clear/done, 4;1;N = running at N%, 4;2;N = error, 4;3; = indeterminate
@@ -2682,33 +2766,41 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           // plain terminal sends it (curl, npm, git clone), and "finished" is
           // spoken: the app would talk at you because a download finished.
           if (level === '0') continue;
+          if (cliStatus.knows(session)) continue;
           const titleIdle = session._titleNow === 'idle';
           if (progressBusyState({ level, titleIdle }) === 'busy') {
             if (!session._cliBusy) {
               session._cliBusy = true;
+              session._busySince = Date.now();
               session._oscIdle = false;
               log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
               sessionWaiting.working(session);
               registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
+              sessionSignals.noteBusy(session, currentId, true);
             }
           } else if (titleIdle && progressBusyState({ level, titleIdle: false }) === 'busy') {
             log.debug(`[OSC 9;4] session=${currentId} level=${level} ignored: title says idle`);
           }
+        } else if (isOsc9Command(payload)) {
+          log.debug(`[OSC 9] session=${currentId} command=${payload.split(';')[0]} ignored`);
         } else {
           // Regular notification (attention, permission, etc.)
-          const notice = claudeHarness.classifyNotification(payload, {
+          const notice = cliStatus.weigh(session, claudeHarness.classifyNotification(payload, {
             title: session._titleText, titleBusy: session._titleBusy, idleMs: Date.now() - session._idleSince, asked: session._asked,
-          });
+          }));
           log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
           registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
           sessionWaiting.noticed(session, notice);
-          if (notice.kind === 'attention') flashUntilFocused(registry.ownerWindow(currentId));
+          if (notice.kind === 'attention') {
+            if (!session.isPlainTerminal) sessionSignals.noteNeedsYou(session, currentId);
+            flashUntilFocused(registry.ownerWindow(currentId));
+          }
         }
       }
     }
 
     // Standalone BEL (not part of an OSC sequence)
-    if (data.includes('\x07') && !data.includes('\x1b]')) {
+    if (data.includes('\x07') && !text.includes('\x1b]')) {
       log.info(`[BEL] session=${currentId}`);
     }
 
@@ -2745,6 +2837,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     ptyGuard.noteExit(session);
     session.exited = true;
     sessionWaiting.ended(session);
+    cliStatus.ended(session);
     sessionRestore.schedule();
     // Clean up MCP server
     const mcpId = session.realSessionId || sessionId;
@@ -2773,6 +2866,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     activeSessions.delete(realId);
     // Clean up the original key too in case transition detection hasn't run yet
     if (startIdIsOurs) activeSessions.delete(sessionId);
+    sessionSignals.noteExit(session, realId !== sessionId && startIdIsOurs ? [realId, sessionId] : [realId],
+      { exitCode, signal, stopRequested });
     registry.clearOwner(realId);
     if (startIdIsOurs) registry.clearOwner(sessionId);
   });
@@ -2911,9 +3006,11 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
+  sessionSignals.noteInput(session, liveId, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
-  sessionWaiting.typed(session, data);
+  // The file says at once what a key did. One that answers the first of two questions ends nothing.
+  if (!cliStatus.knows(session)) sessionWaiting.typed(session, data);
 });
 
 // --- IPC: terminal-resize (fire-and-forget) ---
@@ -3001,6 +3098,8 @@ sessionTransitions.init({
   //   broadcast,        after a re-key every window is told the new owner,
   //   ownerId           the one ownerId gives under the new id
   copyStar: dbModule.copyStar,
+  // A question that is open while the id changes stays marked, under the new id.
+  waitingRekeyed: (session) => sessionWaiting.rekeyed(session),
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value
     : null),

@@ -17,10 +17,10 @@ function setup({ platform = 'win32' } = {}) {
     spawn(file, args, options) {
       const pid = next++;
       const { ends = true, ready = true } = options || {};
-      let onExit;
+      let onExit, refuse = !!(options && options.throwsOnce);
       const terminal = {
         pid, _isReady: ready,
-        kill() { log.push(`close ${pid}`); if (ready && ends) alive.delete(pid); },
+        kill() { if (refuse) { refuse = false; throw new Error('busy'); } log.push(`close ${pid}`); if (ready && ends) alive.delete(pid); },
         onExit(fn) { onExit = fn; return { dispose() {} }; },
         exit() { alive.delete(pid); onExit({ exitCode: 0 }); },
       };
@@ -37,7 +37,7 @@ function setup({ platform = 'win32' } = {}) {
       if (signal !== 0) { log.push(`end ${pid} ${signal}`); alive.delete(pid); }
     },
   });
-  return { keeper, log, alive, terminals, clock: () => clock };
+  return { keeper, log, alive, terminals, clock: () => clock, wait: (ms) => { clock += ms; } };
 }
 
 test('a quit closes a terminal that nothing else closed, such as the hidden Stats run', () => {
@@ -56,6 +56,65 @@ test('one that was closed already is not closed twice, one that has ended not at
   closed.kill();
   s.terminals[1].exit();
   s.keeper.closeAll();
+  assert.deepEqual(s.log, ['close 100']);
+});
+
+test('a second close while the program is still ending never reaches node-pty', () => {
+  // Measured: the second ClosePseudoConsole on one handle ends the app (0xc0000374).
+  const s = setup();
+  const terminal = s.keeper.spawn('a', [], { ends: false });
+  terminal.kill();
+  s.wait(QUIT_WAIT_MS - 1);
+  terminal.kill();
+  s.keeper.closeAll();
+  assert.deepEqual(s.log, ['close 100'], 'and the program keeps its time to end by itself');
+});
+
+test('a second close after that time ends the program itself', () => {
+  const s = setup();
+  const terminal = s.keeper.spawn('a', [], { ends: false });
+  terminal.kill();
+  s.wait(QUIT_WAIT_MS);
+  terminal.kill();
+  assert.deepEqual(s.log, ['close 100', 'end 100 SIGKILL']);
+});
+
+test('a close after the program has ended does nothing', () => {
+  const s = setup();
+  const terminal = s.keeper.spawn('a', [], {});
+  terminal.exit();
+  terminal.kill();
+  assert.deepEqual(s.log, []);
+});
+
+test('a direct kill, as tasks and the Stats run make it, takes the fast close', () => {
+  const closed = [];
+  const agent = {};
+  const inner = { pid: 7, _agent: agent, onExit() {}, kill() { closed.push('node-pty'); } };
+  const keeper = createPtyKeeper({
+    pty: { spawn: () => inner }, log: {}, now: () => 0,
+    closePty(p) { closed.push(p._agent === agent ? 'fast close' : 'no agent'); p.kill(); },
+  });
+  keeper.spawn('a', [], {}).kill();
+  assert.deepEqual(closed, ['fast close', 'node-pty']);
+});
+
+test('a close that threw can be tried again', () => {
+  const s = setup();
+  const terminal = s.keeper.spawn('a', [], { throwsOnce: true });
+  assert.throws(() => terminal.kill(), /busy/);
+  terminal.kill();
+  assert.deepEqual(s.log, ['close 100']);
+});
+
+test('a terminal without a pid yet is never ended by pid: pid 0 would be the app itself', () => {
+  const s = setup();
+  const terminal = s.keeper.spawn('a', [], { ends: false });
+  terminal.pid = 0;
+  s.alive.add(0);
+  terminal.kill();
+  s.wait(QUIT_WAIT_MS);
+  terminal.kill();
   assert.deepEqual(s.log, ['close 100']);
 });
 
@@ -117,7 +176,7 @@ test('without a quit nothing is ended: app.exit alone, as the reloader calls it,
 
 test('main.js starts every terminal through the keeper and calls it at the end of a quit', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(src, /^const pty = require\('\.\/pty-quit'\)\.createPtyKeeper\(\{ pty: require\('node-pty'\), closePty, log \}\);$/m);
+  assert.match(src, /^const pty = require\('\.\/pty-quit'\)\.createPtyKeeper\(\{ pty: require\('node-pty'\), closePty, releasePty, log \}\);$/m);
   assert.equal(src.match(/require\('node-pty'\)/g).length, 1);
   const tasks = src.slice(src.indexOf('createTaskManager({'));
   assert.match(tasks.slice(0, tasks.indexOf('\n});')), /^ {2}pty,$/m);
@@ -125,4 +184,16 @@ test('main.js starts every terminal through the keeper and calls it at the end o
   const body = quit.slice(0, quit.indexOf('\n});'));
   assert.ok(body.indexOf('pty.closeAll()') > body.indexOf("ptyGuard.kill(session, '[quit]'"), 'after the sessions, whose stop is logged');
   assert.match(src, /^app\.on\('quit', \(\) => pty\.endLeft\(\)\);$/m);
+});
+
+test('a terminal is let go when its program has ended, however it ended', () => {
+  const freed = [];
+  const ends = [];
+  const pty = { spawn: () => { const t = { pid: 5, kill() {}, onExit(fn) { ends.push(fn); } }; return t; } };
+  const keeper = createPtyKeeper({ pty, closePty: (p) => p.kill(), releasePty: (t) => freed.push(t), log: {} });
+  const byItself = keeper.spawn('a'), closed = keeper.spawn('b');
+  closed.kill();
+  assert.deepEqual(freed, []);
+  for (const end of ends) end({ exitCode: 0 });
+  assert.deepEqual(freed, [byItself, closed]);
 });
