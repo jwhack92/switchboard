@@ -122,7 +122,54 @@
     }
   }
 
-  const api = { PROMPT_MARKS, promptScreen, echoSeen };
+  // What an input box shows of a long paste, without its spaces.
+  const PASTE_MARK = /^\[Pastedtext#\d+(?:\+\d+lines)?\]$/;
+  const NUMBERED = /^\u276f\s*\d+\.\s/;
+
+  /**
+   * The text in the input box without its white space, '' for an empty one, or
+   * null when no input box can be made out for certain. Unlike promptScreen it
+   * also reads a box of several rows. There a pointer before "1." is taken for
+   * a menu: the two look the same.
+   */
+  function promptBox(read) {
+    try {
+      const { state } = promptScreen(read);
+      if (state === 'question' || !read || !Array.isArray(read.rows)) return null;
+      const { rows, cursorY } = read;
+      if (!Number.isInteger(cursorY) || rows.some((row) => typeof row !== 'string')) return null;
+      const tops = [];
+      for (let y = 1; y < rows.length - 1; y++) {
+        if (rows[y].startsWith(PROMPT_MARKS.POINTER) && PROMPT_MARKS.RULE.test(rows[y - 1])) tops.push(y);
+      }
+      if (tops.length !== 1) return null;
+      const top = tops[0];
+      let end = top + 1;
+      while (end < rows.length && !PROMPT_MARKS.RULE.test(rows[end])) end++;
+      if (end === rows.length || cursorY < top || cursorY >= end) return null;
+      const box = rows.slice(top, end);
+      if (box.length === 1) {
+        if (state !== 'empty' && state !== 'draft') return null;
+      } else {
+        if (NUMBERED.test(box[0]) || box.slice(1).some((row) => row.trimStart().startsWith(PROMPT_MARKS.POINTER))) return null;
+        if (panelAbove(rows, top) >= 0) return null;
+        for (let y = top - 2; y >= Math.max(0, top - 21); y--) if (PROMPT_MARKS.WORKING.test(rows[y])) return null;
+      }
+      // The line under a menu, wherever the menu is.
+      if (rows.slice(top).some((row) => /Enter to confirm|Esc to cancel/.test(row))) return null;
+      return box.join('').slice(PROMPT_MARKS.POINTER.length).replace(/\s/g, '');
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether the box holds exactly this text, or the mark that stands for one paste. */
+  function boxHolds(box, text) {
+    if (typeof box !== 'string' || box === '') return false;
+    return box === String(text).replace(/\s/g, '') || PASTE_MARK.test(box);
+  }
+
+  const api = { PROMPT_MARKS, promptScreen, echoSeen, promptBox, boxHolds };
 
   // Expose globally. Guarded, and mirrored onto module.exports, so this file
   // can be required under Node, where `window` does not exist.

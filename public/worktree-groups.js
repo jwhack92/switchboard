@@ -53,4 +53,4 @@ function hiddenTest(hiddenProjects) {
   };
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { nestWorktrees, worktreeName, hiddenTest };
+if (typeof module !== 'undefined' && module.exports) module.exports = { nestWorktrees, worktreeName, hiddenTest, samePathKey, WORKTREE_PATH };
