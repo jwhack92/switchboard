@@ -1069,19 +1069,24 @@ async function runChecks(run, out, results) {
 
   await check('a full-screen program that has printed a lot keeps the mouse and the paste marks over a reload', async () => {
     const { id } = SESSIONS.dashed;
+    const modesNow = () => page.eval(`(() => {
+      const { modes, buffer, _core } = window._openSessions.get(${JSON.stringify(id)}).terminal;
+      return [buffer.active.type, modes.mouseTrackingMode, _core.coreMouseService.activeEncoding, modes.bracketedPasteMode].join();
+    })()`);
     await page.click(`${row(SESSIONS.dashed)} .session-time`, 'an open session');
     await hasKeyboard(page, id);
     await page.typeLine('full');
     await says(page, id, 'full screen');
+    // The console of an older Windows keeps the switch to the other screen to itself: then it is the normal one, before and after.
+    const before = await modesNow();
+    if (!before.endsWith(',drag,SGR,true')) throw new Error(`the terminal was ${before} before the reload`);
     await page.eval('window.smokeOldPage = true');
     await page.send('Page.reload');
     await page.waitFor('the new page', `!window.smokeOldPage && (${shown(row(SESSIONS.dashed))})`, 15000);
     await says(page, id, 'full screen', 15000);
-    const modes = await page.eval(`(() => {
-      const { modes, buffer, _core } = window._openSessions.get(${JSON.stringify(id)}).terminal;
-      return [buffer.active.type, modes.mouseTrackingMode, _core.coreMouseService.activeEncoding, modes.bracketedPasteMode].join();
-    })()`);
-    if (modes !== 'alternate,drag,SGR,true') throw new Error(`the terminal is now ${modes}`);
+    const after = await modesNow();
+    if (after !== before) throw new Error(`the terminal was ${before} and is now ${after}`);
+    if (process.platform !== 'win32' && !after.startsWith('alternate')) throw new Error(`the terminal is now ${after}`);
   });
 
   await check('Tab stays in whatever lies over a session, and a held Escape ends there', () => checkLayers({
