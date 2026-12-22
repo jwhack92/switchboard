@@ -1114,7 +1114,14 @@ function createGitChangesView(firstProject, firstRepo) {
   function openFile(file, line) {
     if (!canOpen(file)) return;
     const change = file.changes?.[current?.file === file && current.index >= 0 ? current.index : 0];
-    openGitFile(project, repo, file.path, line || change?.line || 1);
+    keysWait(openGitFile(project, repo, file.path, line || change?.line || 1));
+  }
+
+  // A file that is on its way to its editor. The letters typed meanwhile are meant for that one.
+  let opening = null;
+  function keysWait(opened) {
+    opening = opened;
+    opened.finally(() => { if (opening === opened) opening = null; });
   }
 
   let pointed = null; // { file, line }: clicked last
@@ -1137,7 +1144,7 @@ function createGitChangesView(firstProject, firstRepo) {
   function editFile(file, line = null, column = 1) {
     if (!canEdit(file)) return;
     rowsOf(file);
-    editGitFile({ project, repo, file, line: line || lineToEdit(file), column, split });
+    keysWait(editGitFile({ project, repo, file, line: line || lineToEdit(file), column, split }));
   }
 
   /** One at a time in a file, and the next one when its new diff is there: read() takes `taking` off. */
@@ -1197,7 +1204,7 @@ function createGitChangesView(firstProject, firstRepo) {
     }[e.key.toLowerCase()];
     if (!act) return;
     e.preventDefault();
-    act();
+    if (!opening) act();
   }
 
   pane.addEventListener('click', (e) => {
