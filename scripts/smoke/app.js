@@ -116,7 +116,8 @@ class Page {
       const place = await this.eval(`(() => {
         const el = document.querySelector(${JSON.stringify(selector)});
         if (!el) return null;
-        el.scrollIntoView({ block: 'nearest' });
+        // The row itself: it knows how much room the count line over the list takes.
+        (el.closest('#sidebar-content [role="treeitem"]') || el).scrollIntoView({ block: 'nearest' });
         const box = el.getBoundingClientRect();
         const middle = (b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
         if (box.width) return middle(box);
