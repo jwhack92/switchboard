@@ -124,6 +124,7 @@ function showNewSessionPopover(project, anchorEl) {
     popover.style.top = (rect.bottom + 4) + 'px';
   }
   popover.style.left = rect.left + 'px';
+  newSessionMenuKeys(popover, anchorEl); // open-menus.js
 
   // Close on click outside
   function onClickOutside(e) {

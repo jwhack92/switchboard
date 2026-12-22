@@ -33,7 +33,7 @@ function boot({ grid = false, mac = false, dialog = false } = {}) {
       handleViewHistoryKey: () => false,
       modifiedEnterSequence: () => null,
       moveSessionTo: (...args) => log.push(['move', ...args]), // session-snapshot.js
-      isDialogOpen: () => dialog,
+      isDialogOpen: () => dialog, closeOpenMenus() {},
       shouldSendSpaceDirectly: () => false,
       window: { api: {
         newWindow: () => log.push('new window'),

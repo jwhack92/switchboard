@@ -138,7 +138,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     openFirstSession: async (at, { runtime }) => { calls.push(['start', at.projectPath, runtime]); },
     showNewSessionDialog: async (at, { launch }) => { calls.push(['options for', at.projectPath]); ctx.startFromDialog = launch; },
     launchNewSession: async (at, options) => { calls.push(['launch', at.projectPath, options]); },
-    showStats: did('stats'), showGrid: did('grid'), toggleGridView: did('leave grid'), openSettingsViewer: did('settings'), openProcessView: did('processes'),
+    closeOpenMenus: () => { ctx.menusClosed = (ctx.menusClosed || 0) + 1; }, showStats: did('stats'), showGrid: did('grid'), toggleGridView: did('leave grid'), openSettingsViewer: did('settings'), openProcessView: did('processes'),
     confirmAndStopSession: did('ask to stop'), openSessionHistory: did('git'), showJsonlViewer: (s) => did('messages')(s.sessionId),
     toggleSessionStar: (s) => did('star')(s.sessionId), toggleSessionMute: (s) => did('mute')(s.sessionId), refreshSidebar() {},
     showPromptDialog: async ({ value }) => { calls.push(['ask name', value]); return typedName; }, saveSessionName: async (s, name) => did('save name')(s.sessionId, name),
@@ -425,6 +425,7 @@ test('a window that comes forward closes its own list', () => {
   h.showFromMain('a');
   assert.equal(h.input(), undefined);
   assert.deepEqual(h.calls.filter(([what]) => what.startsWith('close')).length, 1);
+  assert.equal(h.menusClosed, 2, 'the small menus lie above it: closed by the key and by main');
 });
 
 test('whatever covers the terminals is put away first', async () => {
@@ -604,7 +605,7 @@ test('the page\'s session keys leave the text cursor of a field and the folding 
   const moved = [];
   let switched = 0;
   const ctx = {
-    isDialogOpen: () => false, handleViewHistoryKey: () => false,
+    isDialogOpen: () => false, closeOpenMenus() {}, handleViewHistoryKey: () => false,
     isMac: false, handleQuickSwitchKey: (e) => { if (e.code === 'KeyP') switched++; return e.code === 'KeyP'; }, toggleGridView() {}, window: { api: {} },
     document: { addEventListener: (_type, fn) => { listener = fn; } },
     handleSessionNavKey: (e) => { moved.push(e.target.name); },

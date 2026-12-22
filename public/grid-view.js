@@ -446,7 +446,7 @@ function handleWindowShortcut(e) {
   if (isDialogOpen()) return false;
   if (e.type === 'keydown') {
     e.preventDefault();
-    if (!e.repeat) WINDOW_SHORTCUTS[e.code]();
+    if (!e.repeat) { closeOpenMenus(); WINDOW_SHORTCUTS[e.code](); }
   }
   return true;
 }
