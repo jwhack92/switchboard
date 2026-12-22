@@ -30,12 +30,14 @@ const inMainAtStart = (bin) => `(() => {
   shell.openPath = async () => '';
 })()`;
 
-/** root: a folder to make the run in, for a small disk. Left out: the temporary one of the system. */
-function makeRun(name = 'switchboard-kill-') {
-  const run = makeRunFolder(name, (at) => ({
+const runs = new Set();
+
+function makeRun() {
+  const run = makeRunFolder('switchboard-kill-', (at) => ({
     home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'),
     trash: at('trash'), temp: at('temp'), harbor: at('work', 'harbor'), quay: at('work', 'quay'), pier: at('work', 'pier'),
   }));
+  runs.add(run);
   run.heard = path.join(run.root, 'heard.log');
   fs.writeFileSync(run.heard, '');
   run.env = smokeEnv(process.env, { ...run, pathDirs: pathDirs(process.env.PATH, run.bin) });
@@ -154,4 +156,13 @@ async function kill(run, { alone = false } = {}) {
   for (const page of [...app.pages, run.main]) page?.ws.terminate();
 }
 
-module.exports = { makeRun, start, look, kill, processesOf, cleanUp, programs, isAlive, waitFor, sleep, IDS, READY };
+/** When the script itself is stopped (Ctrl+C): no app and no folder of it stays. */
+function endAll() {
+  for (const run of runs) {
+    for (let left = processesOf(run); left.length; left = processesOf(run)) for (const { pid } of left) try { process.kill(pid, 'SIGKILL'); } catch {}
+    run.unmount?.();
+    fs.rmSync(run.root, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+module.exports = { endAll, makeRun, start, look, kill, processesOf, cleanUp, programs, isAlive, waitFor, sleep, IDS, READY };

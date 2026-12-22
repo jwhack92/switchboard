@@ -30,6 +30,7 @@ const os = require('os');
 const path = require('path');
 const { runRounds } = require('./kill-at-any-moment/rounds');
 const { runDisk } = require('./kill-at-any-moment/disk');
+const { endAll } = require('./kill-at-any-moment/session');
 const { DEEDS } = require('./kill-at-any-moment/deeds');
 
 const args = process.argv.slice(2);
@@ -61,6 +62,8 @@ async function main() {
   }));
   return failed ? 1 : 0;
 }
+
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { endAll(); process.exit(2); });
 
 main().then((code) => process.exit(code), (err) => {
   console.log(`FAIL it could not start: ${err.message}`);

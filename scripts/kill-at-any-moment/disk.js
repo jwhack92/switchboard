@@ -54,6 +54,7 @@ async function runDisk({ seed, out, only = [], tell = () => {} }) {
   try {
     process.env.TMPDIR = disk;
     try { run = makeRun(); } finally { if (TMPDIR === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = TMPDIR; }
+    run.unmount = () => { unmount(run.harbor); unmount(run.data); unmount(disk); fs.rmdirSync(disk); };
     const ctx = { run, below, one: (list) => list[below(list.length)], count: { no: seed * 1000 } };
     ctx.project = await setUp(run, out);
     const faults = async () => { const all = await run.ask('getMainFaults'); for (const { id } of all) await run.ask('clearMainFault', id); return all.map((one) => `${one.kind} ${one.firstLine}`); };
