@@ -206,7 +206,8 @@ async function commit(dir, request, options) {
     stops.delete(root);
     // Not what git said counts, but what is there: a hook that runs after the commit can fail or hang too.
     const parents = amend ? before.parents : before?.id || '';
-    const now = !error || canBeMade(error) ? await commitSince(root, before, parents) : null;
+    // When git said yes it is made, also if it cannot be looked up now.
+    const now = !error ? await commitSince(root, before, parents).catch(() => null) : canBeMade(error) ? await commitSince(root, before, parents) : null;
     const isOurs = !!now && (!error || now.message.includes(request.message.trim().split(/\r?\n/)[0].trimEnd()));
     // From here on nothing may hide what has become of the commit. Without a list the page reads it again.
     const changes = await listOf(dir);

@@ -265,6 +265,12 @@ test('what fails after the commit does not hide that it is made', needsGit, asyn
   const { made, changes, failed } = await commit(repo, { message: 'one', seen });
   assert.deepEqual([made.id, made.subject, changes], [headOf(repo), 'one', null]);
   assert.match(failed.why, /The commit is made, but .*not compared/);
+  t.mock.restoreAll();
+  write(repo, 'a.txt', 'AA\n');
+  gitIn(repo, 'add', '-A');
+  const again = await seenIn(repo);
+  t.mock.method(git, 'runBounded', async (args, root, ...rest) => { if (root === repo && args.includes('rev-list')) throw new Error('git rev-list timed out'); return runBounded(args, root, ...rest); });
+  assert.equal((await commit(repo, { message: 'two', seen: again })).made.subject, 'two');
 });
 
 test('amend: the last commit with another message, only while no remote branch has it', needsGit, async (t) => {
