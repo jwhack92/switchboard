@@ -1009,6 +1009,7 @@ ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, 
   try {
     const result = await manageProjectEntry(projectPath, relativePath, action, newName, {
       shell,
+      withoutWatches: fileWatchers.without,
       confirmTrash: async (filePath, isDirectory) => {
         const destination = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
         const choice = await dialog.showMessageBox(registry.windowOf(event), {
@@ -1021,6 +1022,11 @@ ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, 
         return choice.response === 1;
       },
     });
+    if (result.newFilePath) {
+      // Unsaved text goes with the file, in every window (public/file-renames.js).
+      for (const guard of [panelPaths, memoryPaths]) guard.moved(result.filePath, result.newFilePath);
+      for (const win of registry.allWindows()) if (win !== registry.windowOf(event)) registry.sendTo(win.id, 'project-entry-renamed', result);
+    }
     return { ok: true, ...result };
   } catch (err) {
     log.error('[file-management]', err);

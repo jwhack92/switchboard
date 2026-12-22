@@ -17,7 +17,9 @@ function resolveManagedEntry(projectPath, relativePath) {
   return { root, filePath, stat };
 }
 
-async function manageProjectEntry(projectPath, relativePath, action, newName, { shell, confirmTrash }) {
+// withoutWatches(filePath, act) runs act() while nothing at or below filePath
+// is watched (file-watch.js `without`): Windows refuses it otherwise.
+async function manageProjectEntry(projectPath, relativePath, action, newName, { shell, confirmTrash, withoutWatches = (_filePath, act) => act() }) {
   const { filePath, stat } = resolveManagedEntry(projectPath, relativePath);
   const result = { action, projectPath, relativePath, filePath };
   if (action === 'reveal') {
@@ -39,7 +41,7 @@ async function manageProjectEntry(projectPath, relativePath, action, newName, { 
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
     }
-    fs.renameSync(filePath, newFilePath);
+    await withoutWatches(filePath, () => fs.renameSync(filePath, newFilePath));
     result.newFilePath = newFilePath;
     result.newRelativePath = path.join(path.dirname(relativePath), newName);
   } else if (action === 'trash') {
@@ -50,7 +52,7 @@ async function manageProjectEntry(projectPath, relativePath, action, newName, { 
     if (current.filePath !== filePath || current.stat.ino !== stat.ino || current.stat.dev !== stat.dev) {
       throw new Error('The item changed while confirming. Refresh the files and try again.');
     }
-    await shell.trashItem(filePath);
+    await withoutWatches(filePath, () => shell.trashItem(filePath));
   } else {
     throw new Error('Unknown file action');
   }
