@@ -34,6 +34,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { prepareMoved } = require('./token-usage-moved');   // SQL only: nothing is opened or loaded by it
 
 const SCHEMA_VERSION = 1;
 
@@ -301,6 +302,7 @@ let helloTimer = null;        // armed at every scanner spawn, cancelled by its 
 let broadcastTimer = null;
 let tzTimer = null;
 let indexTimer = null;        // the chain that builds the secondary indexes, one per timer turn
+let movedTimer = null;        // the chain that joins renamed files to their history, one step per timer turn
 let lastBroadcastMs = -Infinity;
 
 // ------------------------------------------------------- guards and logging ----
@@ -497,6 +499,7 @@ function prepareAll() {
   S.tzBatch = db.prepare('SELECT rowid AS rid, ts_ms FROM responses WHERE rowid > ? ORDER BY rowid LIMIT ?');
   S.tzUpdate = db.prepare('UPDATE responses SET local_day = ? WHERE rowid = ?');
 
+  S.moved = prepareMoved(db);
   S.applyTx = db.transaction(applyChunkRows);
   S.tzTx = db.transaction((rows) => {
     for (const r of rows) {
@@ -764,6 +767,7 @@ function dropInFlight() {
   catchupNeeded = false;
   cancel(respawnTimer); respawnTimer = null;
   cancel(indexTimer); indexTimer = null;    // the store it was building for is about to go
+  cancel(movedTimer); movedTimer = null;
   terminateWorker();
   walk = null;
   phase = 'idle';
@@ -1506,6 +1510,7 @@ function onDone(msg) {
   setMeta('last_catchup', stamp);
   if (mode === 'backfill') setMeta('backfill_done', stamp);
   if (getMeta('indexes_built') !== '1') startIndexBuild();
+  else startMoves();        // needs the indexes; right after a backfill no file is missing yet
   logAt(walk ? walk.level : walkLogLevel(mode), '[token-usage] ' + walkName(mode) + ' done ' + fileCount() + ' files'
     + (walk ? ' in ' + (Math.max(0, clock.now() - walk.startedMs) / 1000).toFixed(1) + ' s' : ''));
   walkDoneSinceOpen = true;
@@ -1539,6 +1544,32 @@ function startIndexBuild() {
     setMeta('indexes_built', '1');
   };
   indexTimer = later(0, 'index build', () => step(0));
+}
+
+// Files whose folder was renamed: their history follows them to the new path
+// (token-usage-moved.js), one step per timer turn like the indexes above. Looked
+// for at the end of a walk, the one moment when both the new path has been
+// scanned and the old one marked missing. What a cancelled chain leaves is
+// found again after the next walk.
+function startMoves() {
+  if (movedTimer !== null) return;      // a chain is already running
+  const pairs = S.moved.pairs();
+  if (pairs.length === 0) return;
+  const forGen = gen;
+  const step = () => {
+    movedTimer = null;
+    if (forGen !== gen || state !== 'ok' || !db || stopped) return;
+    const pair = pairs[0];
+    // A path that is on disk again, or is just being read, is not a path that was left.
+    const left = !passes.has(pair.oldRel) && statCode(pair.oldRel) === 'ENOENT';
+    if (!left || S.moved.step(pair)) {
+      pairs.shift();
+      if (changedSessions.size < CHANGED_SESSIONS_MAX) changedSessions.add(pair.sessionId);
+      scheduleBroadcast();
+    }
+    if (pairs.length > 0) movedTimer = later(0, 'renamed files', step);
+  };
+  movedTimer = later(0, 'renamed files', step);
 }
 
 // --------------------------------------------------------------- write path ----
