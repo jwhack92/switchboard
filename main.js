@@ -3152,6 +3152,7 @@ function startScheduleTicker() {
   let stopped = false;
   // When the due minutes were last looked at.
   let lookedAt = Date.now();
+  let tickedAt = lookedAt;
 
   function armNextTick() {
     // Re-aimed at the next wall-clock minute after EVERY tick, rather than a
@@ -3166,12 +3167,16 @@ function startScheduleTicker() {
     // decided in exactly one place, projects.dueSchedules, over
     // (its previous call, now] -- that window is what makes a late tick
     // survivable, and re-aiming only decides when we next ask.
-    const now = new Date();
-    const delay = 60000 - (now.getSeconds() * 1000 + now.getMilliseconds());
-    timer = setTimeout(tick, Math.max(1, delay));
+    //
+    // The minute after the one last LOOKED AT, not after the clock now: a timer
+    // may fire a millisecond early, and when the look takes it over the full
+    // minute, the minute that has just begun would wait for the next tick.
+    const next = (Math.floor(tickedAt / 60000) + 1) * 60000;
+    timer = setTimeout(tick, Math.min(60000, Math.max(1, next - Date.now())));
   }
 
   function tick() {
+    tickedAt = Date.now();
     try {
       // No window means nothing can launch. Returning BEFORE dueSchedules is
       // the whole point of the check: that call burns each due slot whether

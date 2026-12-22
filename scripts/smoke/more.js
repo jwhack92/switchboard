@@ -413,8 +413,7 @@ async function runChecks(run, out, results) {
     await says(page, program.sessionId, 'heard: walk the pier');
     if (programs(run).filter((p) => p.args.includes('walk the pier')).length !== 1) throw new Error('it was started more than once');
     if (late) throw new Error('it ran a minute late');
-    // armNextTick in main.js: a timer that fires a millisecond before the minute can aim the next one a whole minute on.
-  }, { known: 'it ran a minute late', rare: true });
+  });
 
   const scheduleClock = () => check('a scheduled session keeps its clock when the page is loaded again', async () => {
     if (!scheduled) throw new Error('no schedule ran');
