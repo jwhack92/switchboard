@@ -30,6 +30,8 @@ const HELP_NEWS = [
     { id: 'row-card', group: 'sessions', text: 'See where a session works when it went into another folder, and how much memory its programs use.', where: 'The card beside its row: rest the pointer on the row' },
     { id: 'grid-all', group: 'sessions', text: 'Mark all sessions in the grid as read, with Undo, or stop them all after one question.', where: 'Over the cards of the session grid', key: 'grid' },
     { id: 'kept-terminals', group: 'terminal', text: 'Find a plain terminal with a name, a pin or a color again after a restart, as a new shell in its folder.', where: 'The bar at the top after the start. Rename and Pin are in the menu of its row' },
+    { id: 'filter-turn', group: 'sessions', text: 'Turn a filter of the list round, to see all sessions but the running, the pinned or those from a schedule.', where: 'View menu: Shift+click on Running, Pinned or Today, and on From a schedule behind More', key: 'filter-turn' },
+    { id: 'at-rest', group: 'safety', text: 'Keep several windows open for less processor time: one unused for a minute, or covered, stands still.', where: 'By itself, for the signs that move, such as the ring of a working session' },
     { id: 'pin-colors', group: 'sessions', text: 'Give a pinned session or a folder a color, to find it again in the list, the grid and the quick switcher.', where: 'Color, under More in the menu of a pinned session, and in the menu of a folder' },
   ] },
   { title: '22 December 2026', entries: [

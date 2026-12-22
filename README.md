@@ -90,7 +90,7 @@ Choose rows with a click, `Shift` and a click, or `Space` and the arrow keys; `C
 
 ## Several windows
 
-`Ctrl+Shift+N`, or **New window** in the View menu above the session list, opens another window. All windows share the same sessions, and each running session is shown in one window at a time.
+`Ctrl+Shift+N`, or **New window** in the View menu above the session list, opens another window. All windows share the same sessions, and each running session is shown in one window at a time. In a window that has not had the keyboard for a minute, or that is covered, the moving signs stand still, which saves processor time; what they say goes on.
 
 To move a running session, drag the handle at the left of its row, its grid card header or the terminal header. Drop it on another window, or outside all windows to give it a new one. A right-click on the handle lists the windows. A click on a session that another window shows brings it to this one.
 
