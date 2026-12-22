@@ -159,7 +159,7 @@ function renderProjects(projects, resort, searchNote = '') {
       });
     }
     const anyFilterActive = showStarredOnly || showRunningOnly || showTodayOnly || searchMatchIds !== null;
-    if (filtered.length === 0 && !project._projectMatchedOnly && !project._worktreeMatched && (project.sessions.length > 0 || anyFilterActive)) return null;
+    if (filtered.length === 0 && !project._projectMatchedOnly && (project.sessions.length > 0 || anyFilterActive)) return null;
 
     // Sort
     filtered = [...filtered].sort((a, b) => {

@@ -962,19 +962,14 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
     const { ids, note } = window.SearchHits.pick(projects, searchMatchIds,
       { limit: filtered ? Infinity : window.SearchHits.LIST_LIMIT, isRunning: isSessionRunning });
     searchNote = note;
-    // Not with a filter button: it may leave nothing of the worktree, and then
-    // an empty folder would stand there.
-    const worktreeParents = window.SearchHits.worktreeParents(filtered ? [] : projects, ids);
     projects = projects.map(p => {
       const hasMatchingSessions = p.sessions.some(s => ids.has(s.sessionId));
       const projectMatched = searchMatchProjectPaths && searchMatchProjectPaths.has(p.projectPath);
-      const worktreeMatched = worktreeParents.has(p.projectPath);
-      if (!hasMatchingSessions && !projectMatched && !worktreeMatched) return null;
+      if (!hasMatchingSessions && !projectMatched) return null;
       return {
         ...p,
         sessions: hasMatchingSessions ? p.sessions.filter(s => ids.has(s.sessionId)) : [],
-        _projectMatchedOnly: projectMatched && !hasMatchingSessions && !worktreeMatched,
-        _worktreeMatched: worktreeMatched,
+        _projectMatchedOnly: projectMatched && !hasMatchingSessions,
       };
     }).filter(Boolean);
   }
