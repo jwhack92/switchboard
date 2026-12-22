@@ -391,6 +391,13 @@ function taskLabel(task) {
   return typeof label === 'string' ? label : null;
 }
 
+/** A dependency is named by its label, or by what it is: { "type": "npm", "script": "build" }. */
+function dependencyLabel(name, rawTasks) {
+  if (!name || typeof name !== 'object') return String(name);
+  const task = rawTasks.find(raw => raw && Object.keys(name).every(key => raw[key] === name[key]));
+  return taskLabel(task) || Object.values(name).join(': ');
+}
+
 /** Only a caption: a variable without a value here is no reason not to run the task. */
 function expandDetail(detail, context) {
   if (typeof detail !== 'string') return '';
@@ -433,7 +440,7 @@ function normalizeTask(rawTask, root, context, key) {
 
   const dependsOn = task.dependsOn == null
     ? []
-    : (Array.isArray(task.dependsOn) ? task.dependsOn : [task.dependsOn]).map(String);
+    : (Array.isArray(task.dependsOn) ? task.dependsOn : [task.dependsOn]).map(name => dependencyLabel(name, root.tasks));
   const type = task.type || (task.command != null ? 'shell' : 'compound');
   const compound = type === 'compound' || (task.command == null && dependsOn.length > 0 && type !== 'npm');
   const cwdValue = task.options?.cwd || context.workspaceFolder;

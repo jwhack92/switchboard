@@ -668,3 +668,14 @@ test('a description with a variable that has no value here does not stop the tas
   assert.equal(task.supported, true);
   assert.equal(task.detail, 'Lints ${file} and more');
 });
+
+test('dependsOn may name a task by its type and script, as VS Code writes it', () => {
+  const tasks = load({ tasks: [
+    { type: 'npm', script: 'build' },
+    { label: 'types', type: 'npm', script: 'types' },
+    { label: 'serve', type: 'shell', command: 'serve', dependsOn: [{ type: 'npm', script: 'build' }, { type: 'npm', script: 'types' }] },
+  ] });
+  assert.deepEqual(describeTaskRun(tasks, 'serve').steps.map(step => step.label), ['npm: build', 'types', 'serve']);
+  const [lost] = load({ tasks: [{ label: 'serve', type: 'shell', command: 'serve', dependsOn: { type: 'gulp', task: 'css' } }] });
+  assert.throws(() => describeTaskRun([lost], 'serve'), /gulp.*css/, 'one that is not there is named');
+});
