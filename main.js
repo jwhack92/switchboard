@@ -1493,9 +1493,14 @@ ipcMain.handle('list-project-directory', async (_event, projectPath, relativePat
   }
 });
 
-ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) => {
+// Find in the files of a folder (find-in-files.js).
+const findInFiles = require('./find-in-files').createFindInFiles({ log });
+findInFiles.registerIpc(ipcMain);
+app.on('before-quit', (e) => { if (!e.defaultPrevented) findInFiles.shutdown(); });
+
+ipcMain.handle('read-project-file', async (_event, projectPath, relativePath, options) => {
   try {
-    const result = readProjectFile(projectPath, relativePath);
+    const result = readProjectFile(projectPath, relativePath, { asText: options?.asText === true });
     // Main read it and is about to show it, so the panel may write it back.
     if (!result.tail) panelPaths.surface(result.filePath);
     return { ok: true, ...result };
