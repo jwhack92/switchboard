@@ -87,6 +87,25 @@ function createOpenOutside({ shell, platform = process.platform, fsp = fs.promis
   };
 }
 
+// To macOS these folders are programs, or parts of one: opening one starts or installs it.
+const BUNDLE = /\.(?:app|appex|xpc|service|pkg|mpkg|workflow|action|prefpane|saver|bundle|plugin|qlgenerator|mdimporter|scptd|wdgt)$/i;
+
+/**
+ * Opens a folder in the file manager; one that macOS would start is shown in
+ * the folder it is in. Answers as shell.openPath: '' or what went wrong.
+ */
+async function openFolder(folder, { shell, platform = process.platform, fsp = fs.promises }) {
+  if (platform === 'darwin') {
+    const real = await fsp.realpath(folder);
+    const holdsProgram = () => fsp.stat(path.join(real, 'Contents', 'Info.plist')).then(() => true, () => false);
+    if (BUNDLE.test(folder) || BUNDLE.test(real) || await holdsProgram()) {
+      shell.showItemInFolder(folder);
+      return '';
+    }
+  }
+  return shell.openPath(folder);
+}
+
 /** The three calls of the page. */
 function registerOpenOutside(ipcMain, options) {
   const outside = createOpenOutside(options);
@@ -95,4 +114,4 @@ function registerOpenOutside(ipcMain, options) {
   ipcMain.handle('show-file-in-folder', (_event, filePath) => outside.reveal(filePath));
 }
 
-module.exports = { createOpenOutside, registerOpenOutside, SHOWN_TYPES };
+module.exports = { createOpenOutside, registerOpenOutside, openFolder, SHOWN_TYPES };
