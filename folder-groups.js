@@ -68,7 +68,8 @@ function moveTogether(order, moved, at) {
  *   { type: 'rename', id, name }
  *   { type: 'fold', id, folded }
  *   { type: 'dissolve', id }                  its folders stay where they are
- *   { type: 'restore', group }                a dissolved one as it was, without folders that are in another by now
+ *   { type: 'restore', group }                a dissolved one as it was, without folders that are in another by now.
+ *                                             Into the one that has its name by now, if there is one
  */
 function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, newId = () => randomUUID().slice(0, 8) }) {
   const get = () => cleanGroups(getSetting(GROUPS_KEY));
@@ -135,6 +136,8 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
     if (action.type === 'restore') {
       const [back] = cleanGroups({ v: 1, groups: [action.group] });
       if (!back || groups.some(({ id }) => id === back.id)) return { groups };
+      const same = groups.find((group) => sameName(group.name, back.name));
+      if (same) return { groups: place({ folders: back.folders.filter((path) => !groups.some((group) => isIn(group, path))), group: { id: same.id } }) };
       const all = cleanGroups({ v: 1, groups: [...groups, back] });
       projectOrder.set(together(projectOrder.get(), all));
       return { groups: save(all) };

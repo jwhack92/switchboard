@@ -124,6 +124,17 @@ test('what changes nothing is neither saved nor told, and what comes damaged is 
   assert.deepEqual(twice.map((group) => group.folders), [['C:\\w\\a'], ['b']]);
 });
 
+test('Undo after the name was given to another group: the folders join that one, and no name is there twice', () => {
+  const s = store();
+  s.put(['a', 'b', 'd'], { name: 'Shop' });
+  const [before] = s.groups.get();
+  s.change({ type: 'dissolve', id: 'g1' });
+  s.put(['c'], { name: 'shop' });
+  s.put(['d'], { name: 'Tools' });
+  s.change({ type: 'restore', group: before });
+  assert.equal(s.has(), 'shop: abc, Tools: d');
+});
+
 test('folders of a group that were moved apart, after dissolving it or in an older version of the app, stand together again', () => {
   const s = store([...'abcdef']);
   s.put(['a', 'b'], { name: 'Shop' });
