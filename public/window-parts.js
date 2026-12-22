@@ -27,11 +27,11 @@
   const part = (id) => document.getElementById(id);
   const isSeen = (el) => !!el && el.getClientRects().length > 0;
   const canHave = (el) => isSeen(el) && !el.disabled && el.tabIndex >= 0 && getComputedStyle(el).visibility !== 'hidden';
-  const had = new Map(); // part -> what had the keyboard there last
+  const had = new Map(); // part -> what had the keyboard there last. Not held on to: it may be in a terminal that is closed since
 
   /** Gives it to what had it there, else to its place, else to its first stop. False without any. */
   function enter(box, isOther = () => false) {
-    const before = had.get(box);
+    const before = had.get(box)?.deref();
     const first = (selector) => [...box.querySelectorAll(selector)].find((one) => canHave(one) && !isOther(one));
     const el = before?.isConnected && isSeen(before) && !isOther(before) ? before : first(PLACES) || first(STOPS);
     el?.focus();
@@ -55,7 +55,7 @@
     const parts = PARTS.filter(({ box }) => isSeen(box()));
     if (!parts.length) return;
     let at = parts.findIndex(({ box, has = (el) => box().contains(el) }) => has(from));
-    if (at >= 0) had.set(parts[at].box(), from);
+    if (at >= 0) had.set(parts[at].box(), new WeakRef(from));
     // One with nothing in it for the keyboard is passed over.
     for (let left = parts.length; left > 0; left--) {
       at = nextPart(at, step, parts.length);
