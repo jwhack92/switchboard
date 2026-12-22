@@ -2,24 +2,36 @@
 // for the file of a header, and for all files that are listed.
 //
 //   gitCanStage(change), gitCanUnstage(change)
-//   createGitStage({ ask, listed, done })
+//   createGitStage({ ask, listed, seen, done })
 //     .el          the line above the list: how many are staged, and both buttons for all
 //     .buttons(change)   those of a header
 //     .toggle(change)    what the key S does
 //
 // Main does it (git-stage.js in the root) and answers with the new list, which is
-// on screen at once. No commit, no push.
+// on screen at once. It is told what was on screen here, and leaves out a file
+// that is another one by now. No commit, no push.
 
 /** Something of it is not staged. Not a conflict (to stage it says it is solved), and no repository inside this one. */
 const gitCanStage = (change) => change.status !== 'conflicted' && change.worktreeStatus !== ' ' && !change.path.endsWith('/');
 const gitCanUnstage = (change) => change.status !== 'conflicted' && change.indexStatus !== ' ' && change.indexStatus !== '?';
 
+/** What was left out, for a dialog: the files of each reason. */
+function gitLeftText(left) {
+  const reasons = new Map();
+  for (const { path, why } of left) reasons.set(why, [...(reasons.get(why) || []), path]);
+  return [...reasons].map(([why, paths]) => {
+    const names = paths.slice(0, 5).join('\n') + (paths.length > 5 ? `\nand ${paths.length - 5} more` : '');
+    return paths.length === 1 ? `${names}\n${why[0].toUpperCase()}${why.slice(1)}.` : `${names}\nEach ${why}.`;
+  }).join('\n\n');
+}
+
 /**
- * ask(paths, on)  promise of { changes } or { error }
+ * ask(files, on)  promise of { changes, left } or { error }
  * listed()        the changes that are listed
+ * seen(change)    the stamp of the diff that is on screen for it
  * done(changes, text)   the new list; text: what was done, for screen readers
  */
-function createGitStage({ ask, listed, done }) {
+function createGitStage({ ask, listed, seen = (change) => change.stamp, done }) {
   let busy = false;
   const shown = new Set(); // the buttons of the headers: { change, stage, unstage }
 
@@ -43,18 +55,27 @@ function createGitStage({ ask, listed, done }) {
   const none = button('Unstage all', 'Take all files of this list out of the index. The files stay as they are', () => run(listed().filter(gitCanUnstage), false));
   el.append(count, all, none);
 
-  async function run(changes, on) {
+  const asSeen = (change, stamp = change.stamp) => ({ path: change.path, code: change.code, oldPath: change.oldPath, stamp, listedAt: change.listedAt });
+
+  async function run(changes, on, files = changes.map(change => asSeen(change))) {
     if (busy || !changes.length) return;
     busy = true;
     paintAll();
     let answer;
-    try { answer = await ask(changes.map(change => change.path), on); } catch (err) { answer = { error: err?.message }; }
+    try { answer = await ask(files, on); } catch (err) { answer = { error: err?.message }; }
     busy = false;
-    const what = changes.length === 1 ? changes[0].path : `${changes.length} files`;
-    if (answer?.changes) await done(answer.changes, `${on ? 'Staged' : 'Unstaged'}: ${what}`);
+    const left = answer?.left || [];
+    const count = changes.length - left.length;
+    const what = changes.length === 1 ? changes[0].path : `${count} ${count === 1 ? 'file' : 'files'}`;
+    if (answer?.changes) await done(answer.changes, count > 0 ? `${on ? 'Staged' : 'Unstaged'}: ${what}` : '');
     paintAll();
-    if (!answer?.changes) await alertDialog(answer?.error || 'Git gave no answer.', { title: on ? 'Not staged' : 'Not unstaged' });
+    const not = on ? 'Not staged' : 'Not unstaged';
+    if (!answer?.changes) await alertDialog(answer?.error || 'Git gave no answer.', { title: not });
+    else if (left.length) await alertDialog(gitLeftText(left), { title: left.length === 1 ? not : `${not}: ${left.length} files` });
   }
+
+  /** One file, whose diff is on screen: that is what was seen, also when the list is newer. */
+  const runOne = (change, on) => run([change], on, [asSeen(change, seen(change))]);
 
   function paintAll() {
     const changes = listed();
@@ -87,8 +108,8 @@ function createGitStage({ ask, listed, done }) {
     buttons(change) {
       const one = {
         change,
-        stage: button('Stage', 'Stage this file, as “git add” does (S)', () => run([one.change], true)),
-        unstage: button('Unstage', 'Take this file out of the index. The file stays as it is (S)', () => run([one.change], false)),
+        stage: button('Stage', 'Stage this file, as “git add” does (S)', () => runOne(one.change, true)),
+        unstage: button('Unstage', 'Take this file out of the index. The file stays as it is (S)', () => runOne(one.change, false)),
         paint(now) { one.change = now; paintOne(one); },
         forget() { shown.delete(one); },
       };
@@ -96,10 +117,10 @@ function createGitStage({ ask, listed, done }) {
       return one;
     },
     toggle(change) {
-      if (gitCanStage(change)) return run([change], true);
-      return gitCanUnstage(change) ? run([change], false) : undefined;
+      if (gitCanStage(change)) return runOne(change, true);
+      return gitCanUnstage(change) ? runOne(change, false) : undefined;
     },
   };
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { gitCanStage, gitCanUnstage, createGitStage };
+if (typeof module !== 'undefined' && module.exports) module.exports = { gitCanStage, gitCanUnstage, gitLeftText, createGitStage };

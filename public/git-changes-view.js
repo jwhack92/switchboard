@@ -143,8 +143,9 @@ function createGitChangesView(firstProject, firstRepo) {
   const side = gitEl('div', 'gd-side');
   const hint = gitEl('div', 'gd-by-hint');
   const stage = createGitStage({
-    ask: (paths, on) => window.api.projectGitStage(project.id, repo.path, paths, on),
+    ask: (files, on) => window.api.projectGitStage(project.id, repo.path, files, on),
     listed: () => listed.map(file => file.change),
+    seen: (change) => byPath.get(change.path)?.seenStamp || change.stamp,
     done: (changes, text) => { spoken.textContent = text; showGitChanges(project, repo.path, changes); },
   });
   side.append(stage.el, hint, list);
@@ -661,6 +662,7 @@ function createGitChangesView(firstProject, firstRepo) {
 
   function read(file) {
     const { key } = file;
+    const { stamp } = file.change;
     loading += 1;
     file.stale = false;
     const { oldPath, code } = file.change;
@@ -679,6 +681,7 @@ function createGitChangesView(firstProject, firstRepo) {
         const same = file.model && file.diff === diff && file.error === error;
         file.hash = gitDiffHash(text);
         file.hashKey = key;
+        file.seenStamp = stamp;
         if (!same) {
           const keep = file.model ? holdPlace() : null;
           file.diff = diff;
@@ -706,7 +709,7 @@ function createGitChangesView(firstProject, firstRepo) {
       if (file.near || file === selected || !file.diff) continue;
       chars -= sizeOf(file);
       file.height = file.folded ? 0 : file.body?.offsetHeight || 0;
-      Object.assign(file, { diff: null, pictures: null, model: null, rows: null, stale: true });
+      Object.assign(file, { diff: null, pictures: null, model: null, rows: null, stale: true, seenStamp: null });
       paintBody(file);
     }
   }

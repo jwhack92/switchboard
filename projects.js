@@ -2063,9 +2063,9 @@ async function projectGitIgnore(projectId, folderPath, filePath) {
 }
 
 /** Stage changed files, or take them out of the index again (git-stage.js). Same restriction. */
-async function projectGitStage(projectId, folderPath, paths, on) {
+async function projectGitStage(projectId, folderPath, files, on) {
   const folder = attachedFolder(projectId, folderPath);
-  return { ok: true, ...(await gitStage.setStaged(folder.path, paths, !!on)) };
+  return { ok: true, ...(await gitStage.setStaged(folder.path, files, !!on)) };
 }
 
 module.exports = {

@@ -1223,7 +1223,7 @@ ipcMain.handle('get-project-git-diff', guarded((id, folderPath, filePath) => pro
 ipcMain.handle('get-project-git-pictures', guarded((id, folderPath, filePath, oldPath) => projects.projectGitPictures(id, folderPath, filePath, oldPath)));
 ipcMain.handle('set-project-git-reviewed', guarded((id, folderPath, filePath, mark) => projects.setProjectGitReviewed(id, folderPath, filePath, mark)));
 ipcMain.handle('project-git-ignore', guarded((id, folderPath, filePath) => projects.projectGitIgnore(id, folderPath, filePath)));
-ipcMain.handle('project-git-stage', guarded((id, folderPath, paths, on) => projects.projectGitStage(id, folderPath, paths, on)));
+ipcMain.handle('project-git-stage', guarded((id, folderPath, files, on) => projects.projectGitStage(id, folderPath, files, on)));
 ipcMain.handle('get-folder-git-status', guarded((folderPath) => projects.folderGitBranch(String(folderPath || ''))));
 // The .env files a folder has, and the ones the dialog ticks by default,
 // so a new worktree can be offered its repository's local environment.

@@ -3,7 +3,13 @@
 // reset` do to the index, for the files somebody has seen in the list. No
 // commit, no push, and no file on disk is ever written.
 //
-//   setStaged(dir, paths, on) → { changes }   the list as it is afterwards
+//   setStaged(dir, files, on) → { changes, left }
+//
+// files: { path, code, oldPath, stamp, listedAt }, as they were in the list
+// somebody looked at; a path alone says nothing about that. changes: the list as
+// it is afterwards. left: [{ path, why }], what was asked for and not done. A
+// file that is another one since then is among them: nobody has seen what would
+// go in.
 //
 // A repository can come from somebody else, so what git.js says of looking holds
 // here too: no program, hook or filter that only its config names is started, and
@@ -27,6 +33,7 @@
 const fsp = require('fs/promises');
 const path = require('path');
 const git = require('./git');
+const { changedSince } = require('./git-stamps');
 
 const LOCK_WAIT_MS = 2_000;
 const LOCK_LOOK_MS = 100;
@@ -80,18 +87,50 @@ async function unstage(root, names, index) {
 /** A file that has become a repository: as with one that git lists as "path/", only its commit would go in. */
 const isFolder = (root, name) => fsp.lstat(path.join(root, name)).then(stat => stat.isDirectory(), () => false);
 
-async function apply(dir, paths, on, options) {
-  if (!Array.isArray(paths) || !paths.every(one => typeof one === 'string')) throw new Error('This is not a list of files');
-  const { root, changes, off, ownFilters } = await git.changedFiles(dir);
-  // What git lists now: a file that was committed or undone meanwhile is left out.
-  const asked = new Set(paths);
-  let wanted = changes.filter(change => asked.has(change.path) && (on ? canStage(change) : canUnstage(change)));
-  if (on) {
-    const folders = new Set();
-    for (const change of wanted) if (change.worktreeStatus === 'T' && await isFolder(root, change.path)) folders.add(change);
-    wanted = wanted.filter(change => !folders.has(change));
+const CHANGED = 'was changed after the list was read. The list is new now: look at it again first';
+const REPOSITORY = 'is a repository of its own. Git would stage its commit and none of its files';
+const INSIDE = 'still has changes that are not committed inside it. Git stages only the commits of a repository inside this one';
+const NO_NAME = 'has a name that is not UTF-8 text, so Git cannot be told which file is meant. A terminal can';
+
+/** Of the files asked for: { wanted, left }. What git does not list now is in neither: it was committed or undone. */
+async function sortOut(root, changes, files, on) {
+  const asked = new Map(files.map(file => (typeof file === 'string' ? [file, { path: file }] : [file.path, file])));
+  const wanted = [];
+  const left = [];
+  const found = changes.filter(change => asked.has(change.path) && (on ? canStage(change) : canUnstage(change)));
+  // To take a file out puts nothing in: what is on disk does not matter for that.
+  const written = on ? await changedSince(root, found.map(change => asked.get(change.path))) : new Set();
+  const side = on ? 1 : 0;
+  for (const change of found) {
+    const { code, oldPath } = asked.get(change.path);
+    const other = code !== undefined && (code[side] !== change.code[side] || (oldPath || null) !== change.oldPath);
+    let why = '';
+    // Bytes that are not UTF-8 have become U+FFFD: a file of that very name is another one.
+    if (/\ufffd/.test(change.path + (change.oldPath || ''))) why = NO_NAME;
+    else if (other || written.has(change.path)) why = CHANGED;
+    else if (on && change.worktreeStatus === 'T' && await isFolder(root, change.path)) why = REPOSITORY;
+    if (why) left.push({ path: change.path, why }); else wanted.push(change);
   }
-  if (!wanted.length) return { changes };
+  return { wanted, left };
+}
+
+/** The submodules among them in which something is changed and not committed: staging does not reach that. */
+async function stillOpen(root, wanted, changes) {
+  const open = [];
+  const now = new Map(changes.map(change => [change.path, change]));
+  for (const { path: name, worktreeStatus } of wanted) {
+    if (worktreeStatus === 'M' && now.get(name)?.worktreeStatus === 'M' && await isFolder(root, name)) open.push({ path: name, why: INSIDE });
+  }
+  return open;
+}
+
+const isFile = (one) => typeof one === 'string' || (!!one && typeof one.path === 'string');
+
+async function apply(dir, files, on, options) {
+  if (!Array.isArray(files) || !files.every(isFile)) throw new Error('This is not a list of files');
+  const { root, changes, off, ownFilters } = await git.changedFiles(dir);
+  const { wanted, left } = await sortOut(root, changes, files, on);
+  if (!wanted.length) return { changes, left };
   // Both names of a file that is renamed on the side this is about, or half of it would stay.
   const names = wanted.flatMap(change => (change.oldPath && change.code[on ? 1 : 0] === 'R' ? [change.oldPath, change.path] : [change.path]));
   const missing = on ? await ownFilters(names) : [];
@@ -118,14 +157,15 @@ async function apply(dir, paths, on, options) {
     if (/index\.lock/.test(err.message)) throw lockedError(lock);
     throw err;
   }
-  return { changes: (await git.changedFiles(dir)).changes };
+  const after = (await git.changedFiles(dir)).changes;
+  return { changes: after, left: on ? [...left, ...await stillOpen(root, wanted, after)] : left };
 }
 
 // One after the other: two clicks would lock each other out.
 let last = Promise.resolve();
 
-function setStaged(dir, paths, on, options) {
-  const result = last.then(() => apply(dir, paths, on, options));
+function setStaged(dir, files, on, options) {
+  const result = last.then(() => apply(dir, files, on, options));
   last = result.catch(() => {});
   return result;
 }
