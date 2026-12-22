@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { load } = require('../test-support/source-cut');
+const SidebarModel = require('../public/sidebar-model');
 const { samePathKey, WORKTREE_PATH } = require('../public/worktree-groups');
 
 const HARBOR = 'C:\\work\\harbor';
@@ -29,7 +30,7 @@ function boot() {
   h.window = {};
   h.app = load(fs.readFileSync(path.join(__dirname, '../public/search-in.js'), 'utf8'), { file: 'public/search-in.js', globals: {
     window: h.window, searchInput: h.input, searchBar: h.bar, activeTab: 'sessions', samePathKey, WORKTREE_PATH,
-    runSearch: () => { h.searches++; }, listedFolderName: (p) => p.split('\\').pop(),
+    runSearch: () => { h.searches++; }, listedFolderName: (p) => p.split('\\').slice(-2).join('/'), SidebarModel,
     projectForSession: (session) => (session.sessionId === 'filed' ? { project: { id: 'p1' } } : null),
     cachedAllProjects: PROJECTS.map(([projectPath, sessionId]) => ({ sessions: [{ sessionId, projectPath }] })),
     ResizeObserver: class { observe() {} },

@@ -23,6 +23,11 @@
 #search-in:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 .search-in-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* No room for a name and for what is typed: the cross says that there is a limit, its tooltip which. */
+@container sidebar (max-width: 230px) {
+  .search-in-name { display: none; }
+}
+
 @media (forced-colors: active) {
   #search-in { border: 1px solid ButtonText; }
 }

@@ -7,7 +7,7 @@
 // a text in the box the list is whole.
 //
 // Reads when called: searchInput, searchBar, activeTab, runSearch, cachedAllProjects
-// (app.js), listedFolderName (sidebar.js), projectForSession (projects-view.js),
+// (app.js), listedFolderName (sidebar.js), SidebarModel, projectForSession (projects-view.js),
 // samePathKey, WORKTREE_PATH (worktree-groups.js)
 
 (function () {
@@ -81,7 +81,7 @@
   new ResizeObserver(() => { if (word && !word.hidden) searchInput.style.paddingLeft = `${word.offsetWidth + 8}px`; }).observe(searchBar);
 
   window.SearchIn = {
-    folder: (path) => start({ name: listedFolderName(path), title: path, has: (session) => isUnder(session.projectPath, path) }),
+    folder: (path) => start({ name: SidebarModel.splitFolderLabel(listedFolderName(path)).leaf, title: path, has: (session) => isUnder(session.projectPath, path) }),
     project: ({ id, name }) => start({ name, title: name, has: (session) => projectForSession(session)?.project.id === id }),
     paint,
     clear,
