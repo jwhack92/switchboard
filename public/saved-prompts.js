@@ -329,6 +329,15 @@
       ? `The first message can have ${T.LIMITS.firstMessage} characters. This one has ${text.length}.` : '';
   }
 
+  /** Puts the text into the options as the first message. Answers what is wrong with it, or ''. */
+  function putFirstMessage(options, text) {
+    const message = T.storedPromptText(text);
+    if (!message.trim()) return '';
+    const problem = firstMessageProblem(message);
+    if (!problem) options.initialPrompt = message;
+    return problem;
+  }
+
   /** From the menus of the + buttons. project: what launchNewSession takes. */
   function startSession(project) {
     openList({
@@ -394,13 +403,7 @@
       el('div', 'settings-field-control', {}, field)));
     addButton(field, { place: () => ({ folder: project.projectPath, name: placeOf(project).name }) });
     return {
-      addTo(options) {
-        const message = T.storedPromptText(field.value);
-        if (!message.trim()) return '';
-        const problem = firstMessageProblem(message);
-        if (!problem) options.initialPrompt = message;
-        return problem;
-      },
+      addTo: (options) => putFirstMessage(options, field.value),
     };
   }
 
@@ -604,5 +607,5 @@
   window.api.onSavedPromptsChanged?.(() => shown?.refresh());
   document.getElementById('saved-prompts-btn')?.addEventListener('click', openForSession);
 
-  window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage };
+  window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, insertIntoField };
 })();

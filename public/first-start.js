@@ -23,7 +23,8 @@ const INSTALL_GIT_URL = 'https://git-scm.com/downloads';
  *          claude      false when a session would not find the program
  *          reading     the sessions of this computer are still being read
  *          canLookAgain  a program installed meanwhile can be found without a restart }
- * → { title, text, actions: [[id, label], …] }, the first action being the next step.
+ * → { title, text, actions: [[id, label], …], box }, the first action being the next step.
+ * box: the field that starts a session stands under the text (start-box.js).
  */
 function firstStartWords(place, now) {
   const start = now.folder ? ['start', `New session in ${now.folder}`] : ['folder', 'Add project folder…'];
@@ -54,6 +55,7 @@ function firstStartWords(place, now) {
     return { title: 'No session is open in this window', text: 'The grid shows every open session side by side.',
       actions: [now.sessions ? ['find', 'Open a session…'] : start] };
   }
+  if (now.sessions && now.folder) return { title: '', text: 'Choose a session in the list to open it, or start one here.', box: true, actions: [['find', 'Find a session…'], keys] };
   if (now.sessions) return { title: '', text: 'Choose a session in the list to open it.', actions: [['find', 'Find a session…'], keys] };
   if (now.folder) return { title: 'No sessions yet', text: 'A session is one conversation with Claude, in one folder.', actions: [start, ['folder', 'Add another folder…'], keys] };
   return { title: 'Welcome to Switchboard', text: 'Your Claude Code sessions appear on the left, by the folder they work in. Add a folder to start the first one. Claude asks you to sign in there, if you have not yet.', actions: [start, keys] };
@@ -128,6 +130,8 @@ function firstStartWords(place, now) {
     const text = document.createElement('p');
     text.textContent = words.text;
     box.append(text);
+    const typing = words.box && window.StartBox.inline().contains(document.activeElement) ? document.activeElement : null;
+    if (words.box) box.append(window.StartBox.inline());
     if (words.actions.length) {
       const row = document.createElement('div');
       row.className = 'first-start-actions';
@@ -135,11 +139,13 @@ function firstStartWords(place, now) {
       box.append(row);
     }
     el.replaceChildren(box);
+    typing?.focus(); // moving the field took the keyboard from it
   }
 
   /** The page behind everything, for the tab that is open. Called when a tab opens and when a list was read. */
   function show() {
     fill(placeholder, firstStartWords(activeTab === 'stats' ? 'sessions' : activeTab, now()));
+    window.StartBox.refresh();
     const grid = document.getElementById('grid-empty');
     if (grid && !grid.hidden) fill(grid, firstStartWords('grid', now()));
     if (!asked && !hasSession()) askForClaude();

@@ -455,7 +455,7 @@ function arrowBelongsToTarget(e) {
   return isTextEditingTarget(e.target);
 }
 
-// --- Window shortcuts: Ctrl+Shift+A, E, G, L, N and O (Cmd on the Mac) ---
+// --- Window shortcuts: Ctrl+Shift+A, E, G, L, N, O and S (Cmd on the Mac) ---
 // A new one belongs into keyboard-keys.js too.
 // By `code`, because with Shift held `key` is 'G' and not 'g'.
 const WINDOW_SHORTCUTS = {
@@ -469,6 +469,7 @@ const WINDOW_SHORTCUTS = {
     if (!activeSessionId || !openSessions.has(activeSessionId)) return;
     moveSessionTo(activeSessionId, null);
   },
+  KeyS: () => window.StartBox.open(),
 };
 
 /** Runs the shortcut on its first keydown. True for every event of the chord, so that nothing else acts on it. */

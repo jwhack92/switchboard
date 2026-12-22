@@ -22,6 +22,7 @@ Switchboard lists the Claude Code sessions of every project on your computer. Yo
 - **After a restart** — A bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global Settings** makes this automatic or turns it off. Plain terminals do not come back.
 - **Before quitting** — When quitting would stop a session that works or waits for your answer, a terminal with a running program or a task, or would lose text that is not saved, one question names them first. **Ask before quitting** in **Global Settings** turns it off.
 - **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front. Typed text also finds projects and folders (**New session in …**) and what the app can do now, such as **Rename this session** or **Open Stats**. What you picked before comes first in its group. The global settings are in it too, by their names.
+- **New session field** — `Ctrl+Shift+S`, or the field on the page without a session, starts a session with its first message: type what it is to do and press `Enter`. The folder beside it is the one you started in last; type a few letters there to find another. It starts with the settings that **+** uses. `Ctrl+Enter` starts it and leaves the view as it is. `Shift+Enter` makes a new line. A pasted picture becomes a file, and its path is in the text. The text stays in the window until a session has started with it.
 - **Settings** — `Ctrl+F` or `/` goes to the filter, which knows other names too: **zoom** finds **Text size**. The list beside the form leads to its groups. A setting that differs from its default says so, and **Reset** puts it back; it counts once you save. In the settings of a project, a ticked **Use global default** shows the global value, and what the project has of its own is marked. `Esc` empties the filter, then closes the page.
 - **Back and forward** — The side buttons of the mouse go back to the session or page you looked at before in this window, and forward again. A session that has ended or moved to another window is skipped.
 - **Waiting for you** — `Ctrl+Shift+A`, or the count in the status bar, lists the sessions of all windows that wait for your answer, the longest wait first. Each shows its question and its choices as buttons. A press sends that number, but only if the session still shows the same question. Questions that are long, want text or cannot be read for certain have only **Open**.
@@ -112,6 +113,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Shift+J` | | Go to the next session that needs you | Everywhere, but not over a dialog |
 | `Ctrl+Shift+A` | | Open or close **Waiting for you**: answer the open questions of all sessions | Everywhere, but not over a dialog |
 | `Ctrl+Shift+E` | | Open the saved prompts; close them again | Everywhere, but not over a dialog |
+| `Ctrl+Shift+S` | | Start a session: type what it is to do; close the field again | Everywhere, but not over a dialog |
 | `Ctrl+Shift+G` | | Show or leave the grid | Everywhere, but not over a dialog |
 | `Ctrl+Shift+L` | | Open or close the list of the files last opened in this session | Everywhere, but not over a dialog |
 | `Ctrl+Shift+N` | | New window | Everywhere, but not over a dialog |
@@ -162,12 +164,15 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
 | `Up`, `Down` | same | Choose a commit | Git history |
 | `Home`, `End` | same | First, last loaded commit | Git history |
-| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, menus, My messages |
+| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages |
 | `Home`, `End` | same | First, last row | Menus, My messages |
 | `Right`, `Left` | same | Open, close a submenu | Menus |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus |
 | `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; dialogs; name fields |
 | `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
+| `Enter` | same | Start the session and go there. In the folder field: take the folder | New session field |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Start the session and stay here | New session field |
+| `Shift+Enter` | same | New line | New session field |
 | `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Send it too. In the New Session list: show the options first | Saved prompts |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit |
@@ -175,7 +180,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Up`, `Down` | same | Previous, next session. `Tab` goes to its choices | Waiting for you |
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, New session field, dragging a session |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 
