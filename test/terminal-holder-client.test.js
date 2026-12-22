@@ -386,6 +386,37 @@ test('terminals that ended before their holder did come from the disk, once', LI
   assert.deepEqual((await app.find()).terminals, []);
 });
 
+test('an end the app has not shown yet stays for the next app, from the holder and from the disk, and is told to this one once', LIMIT, async (t) => {
+  const s = await startHolder(t);
+  const first = client(t, s.dir);
+  const { key } = first.spawn('a', []);
+  await until(() => s.ptys.length === 1);
+  await first.leave();
+  s.ptys[0].print('last words');
+  s.ptys[0].end(3);
+  talk.writeEnded(s.dir, [{ key: 'filed', pid: 5, cols: 80, rows: 24, note: {}, from: 0, next: 3, output: 'bye', screen: null, started: true, exit: { exitCode: 4, endedAt: 1 } }]);
+  const texts = { [key]: 'last words', filed: 'bye' };
+  async function readBoth(app) {
+    const { terminals } = await app.find();
+    assert.deepEqual(terminals.map((term) => term.key).sort(), [key, 'filed'].sort());
+    const taken = await Promise.all(terminals.map(async (info) => (await app.attach(info.key)).terminal));
+    for (const terminal of taken) {
+      terminal.keepEnd();
+      const heard = listen(terminal);
+      await heard.ended;
+      assert.equal(heard.text, texts[terminal.key]);
+    }
+    assert.deepEqual((await app.find()).terminals, [], 'not told to the same app again');
+    return taken;
+  }
+  const second = client(t, s.dir);
+  await readBoth(second); // and it is gone before anybody has seen them
+  await second.leave();
+  const third = client(t, s.dir);
+  for (const terminal of await readBoth(third)) terminal.endSeen();
+  await until(() => s.holder.terminals.size === 0 && !fs.existsSync(path.join(s.dir, 'ended')));
+});
+
 test('many of them: each file is read once and none is written again', LIMIT, async (t) => {
   const dir = tempFolder(t);
   const COUNT = 60;
