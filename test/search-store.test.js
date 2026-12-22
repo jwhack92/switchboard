@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const EventEmitter = require('node:events');
+const { READING_THREAD } = require('../reading-thread');
 const { createSearchStore } = require('../search-store');
 
 function boot(over = {}) {
@@ -32,7 +33,7 @@ test('answers go to the search that asked', async () => {
   const one = store.query({ n: 1 }), two = store.query({ n: 2 });
   const [worker] = workers;
   assert.equal(workers.length, 1);
-  assert.deepEqual([worker.file, worker.options], ['/app/workers/search.js', { workerData: { dbPath: 'd' } }]);
+  assert.deepEqual([worker.file, worker.options], ['/app/workers/search.js', { workerData: { dbPath: 'd' }, ...READING_THREAD }]);
   assert.deepEqual(worker.sent.map((m) => m.request), [{ n: 1 }, { n: 2 }]);
   worker.emit('message', { type: 'answer', id: worker.sent[1].id, places: [2], passages: [] });
   worker.emit('message', { type: 'answer', id: worker.sent[0].id, places: [1], passages: [] });
