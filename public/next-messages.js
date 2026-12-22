@@ -229,7 +229,7 @@
       const files = takesPaths(input);
       const save = async () => {
         if (files.isBusy() && (!await files.done() || editing?.itemId !== itemId)) return;
-        act(() => call('edit', shown.id, itemId, input.value).then(() => { editing = null; }), () => focusOn(itemId, 'edit'));
+        act(() => call('edit', shown.id, itemId, input.value, item.text).then(() => { editing = null; }), () => focusOn(itemId, 'edit'));
       };
       const row = el('li', 'nm-item nm-editing', { 'data-id': itemId }, input,
         el('div', 'nm-tools', {}, button('nm-btn', 'Cancel', () => editing.cancel()), button('nm-btn', 'Save', save, { title: 'Ctrl/Cmd+Enter' })));
