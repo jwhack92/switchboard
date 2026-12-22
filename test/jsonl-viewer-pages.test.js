@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const FILES = ['history-page.js', 'history-agents.js', 'jsonl-viewer.js'].map((name) => (
+const FILES = ['history-text.js', 'history-page.js', 'history-read.js', 'history-agents.js', 'jsonl-viewer.js'].map((name) => (
   new vm.Script(fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8'), { filename: name })));
 
 class El {
@@ -56,6 +56,7 @@ class El {
   beside(by) { return (this.parentElement && this.parentElement.children[this.parentElement.children.indexOf(this) + by]) || null; }
   get previousElementSibling() { return this.beside(-1); }
   get nextElementSibling() { return this.beside(1); }
+  get firstElementChild() { return this.children[0] || null; }
   get lastElementChild() { return this.children[this.children.length - 1] || null; }
   querySelectorAll(selector) { return this.children.flatMap((c) => [...(c.is(selector) ? [c] : []), ...c.querySelectorAll(selector)]); }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
@@ -113,13 +114,14 @@ function viewer(pages, { height = 300, agents = {}, list = [] } = {}) {
         readSessionAgent: (id, key, before) => answer(agents[key], key, before),
       },
     },
-    document: { createElement: () => new El(), getElementById: (id) => byId[id], querySelectorAll: () => [] },
+    document: { createElement: () => new El(), addEventListener() {}, getElementById: (id) => byId[id], querySelectorAll: () => [] },
     MutationObserver: class { observe() {} },
     // Every look at the clock takes 4 ms, so a page is written in slices.
     performance: { now: () => (clock += 4) },
     setTimeout: (fn) => { timers.push(fn); }, requestAnimationFrame: (fn) => { timers.push(fn); },
     activeSessionId: null, console,
     historyFind: { reset() { find.waits = false; }, needs: () => find.waits },
+    historyJump: { needs: () => false, written() {} },
     hideAllViewers() {}, escapeHtml: (t) => String(t), localImageUrl: () => null, renderMarkdownSafe: (t) => String(t),
     ...els, jsonlViewerBody: body,
   });
@@ -133,6 +135,7 @@ function viewer(pages, { height = 300, agents = {}, list = [] } = {}) {
   return {
     body, asked, gate, pages, settled, find, title: els.jsonlViewerTitle, back: header.children[0],
     page: () => vm.runInContext('historyPage', context),
+    step: (el) => context.historyStepText(vm.runInContext('historyFacts', context).get(el)),
     open: (id) => context.showJsonlViewer({ sessionId: id }),
     show: async (id = 's') => { await context.showJsonlViewer({ sessionId: id }); await settled(); },
     scroll: async (top) => { body.scrollTop = top; body.onscroll(); await settled(); },
@@ -180,7 +183,7 @@ test('pages with little to show are followed by more until the screen is full; o
 test('a tool result whose call is on the page before moves under the call', async () => {
   const v = viewer([[...many('a', 9), call('t1'), call('t2'), result('t2')], [result('t1'), result('gone'), ...many('b', 9)]]);
   await v.show();
-  assert.match(v.shown()[1], /^Tool Result output t1$/);
+  assert.match(v.shown()[1], /^Tool Result \(1 line, 9 characters\) output t1$/);
   await v.scroll(0);
   const text = v.shown();
   assert.match(text[9], /run t1.*output t1/);
@@ -194,7 +197,7 @@ test('a local command cut by the page edge is one command', async () => {
   await v.show();
   assert.ok(!v.shown().some((s) => s.includes('files')), 'its output waits for the page the command is on');
   await v.scroll(0);
-  assert.match(v.shown()[9], /Bash.*local.*ls files/);
+  assert.match(v.shown()[9], /Bash.*local.*ls +files/);
   assert.equal(v.shown().length, 19);
 });
 
@@ -242,7 +245,7 @@ test('the answer for a session that was left does not touch the one now shown', 
 test('messages that do not fill the view keep the newest one in sight as earlier ones come', async () => {
   const v = viewer([many('a', 20), many('b', 1), many('c', 1)]);
   await v.show();
-  assert.equal(v.items()[(v.body.scrollTop + 300) / 100 - 1].textContent, 'c0');
+  assert.equal(v.items()[(v.body.scrollTop + 300) / 100 - 1].textContent.trim(), 'c0');
 });
 
 test('a search that waits loads all of it, and a reader who scrolled up keeps his place', async () => {
@@ -300,4 +303,25 @@ test('the conversation of an agent comes in pages too, and Back goes to the plac
   await v.scroll(0);
   assert.equal(v.shown()[0], 'a0');
   assert.deepEqual(v.asked.at(-1), ['s', 1], 'the session is read on, not the agent');
+});
+
+test('a new day has a line in front of its first message, over the edge of a page too, and a step says how long it took', async () => {
+  const on = (day, second, entry) => ({ ...entry, timestamp: new Date(2026, 0, day, 12, 0, second).toISOString() });
+  const says = (text, usage) => ({ type: 'assistant', message: { id: text, content: [{ type: 'text', text }], usage } });
+  const v = viewer([
+    [on(1, 0, user('first')), on(1, 5, says('answer', { output_tokens: 7 }))],
+    [on(2, 0, user('second')), on(2, 1, call('t1')), on(2, 9, result('t1')), on(2, 20, says('done')), on(4, 0, user('third'))],
+  ]);
+  await v.show();
+  await v.scroll(0);
+  const days = v.body.querySelectorAll('.jsonl-day');
+  const after = (el) => { const list = v.items(); return list[list.indexOf(el) + 1].textContent; };
+  assert.deepEqual(days.map((el) => /(\d+), 2026/.exec(el.textContent)?.[1] ?? el.textContent), ['1', '2', '4']);
+  assert.deepEqual(days.map((el) => /first|second|third/.exec(after(el))[0]), ['first', 'second', 'third']);
+  const entry = (text) => v.items().find((el) => el.textContent.includes(text));
+  assert.equal(v.step(entry('answer')), 'Took 5.0 s \u00b7 7 tokens out, 0 in');
+  assert.equal(v.step(entry('run t1')), 'Took 8.0 s', 'from the call to its result');
+  assert.equal(v.step(entry('done')), 'Took 11 s', 'from the result to the answer');
+  assert.equal(v.step(entry('second')), '', 'the time the user took says nothing');
+  assert.equal(v.items().length, 5 + 1 + 3, 'a result under its call leaves no row with only a time');
 });

@@ -53,6 +53,7 @@ const historyAgents = (() => {
   document.getElementById('jsonl-viewer-title').before(back); // app.js, which names it, loads later
 
   let sessionId = null, list = [];
+  let agentKey = null; // of the agent whose conversation is shown
   let left = [];   // the pages above this one: { page, boxes, place, title, id }
   let opening = 0; // a conversation that arrives after the reader went elsewhere is dropped
 
@@ -60,6 +61,7 @@ const historyAgents = (() => {
   function start(id, agents) {
     giveUp();
     sessionId = id;
+    agentKey = null;
     list = Array.isArray(agents) ? agents : [];
   }
 
@@ -124,7 +126,8 @@ const historyAgents = (() => {
     // They lose their place when they are taken out. Back adds them again.
     const boxes = [...scrolled].filter((el) => el.isConnected).map((el) => [el, el.scrollTop, el.scrollLeft]);
     scrolled.clear();
-    left.push({ page, boxes, place, title: jsonlViewerTitle.textContent, id: jsonlViewerSessionId.textContent });
+    left.push({ page, boxes, place, agentKey, title: jsonlViewerTitle.textContent, id: jsonlViewerSessionId.textContent });
+    agentKey = agent.key;
     jsonlViewerTitle.textContent = historyAgentName(agent);
     jsonlViewerSessionId.textContent = `agent ${agent.agentId}`;
     showBack();
@@ -138,6 +141,7 @@ const historyAgents = (() => {
     historyFind.reset();
     if (historyPage) historyPage.stop();
     historyPage = to.page;
+    agentKey = to.agentKey;
     jsonlViewerBody.replaceChildren(to.page.el);
     jsonlViewerTitle.textContent = to.title;
     jsonlViewerSessionId.textContent = to.id;
@@ -147,7 +151,7 @@ const historyAgents = (() => {
     to.page.readOn(); // it may have come near its top just before
   }
 
-  return { start, links };
+  return { start, links, shown: () => ({ sessionId, agentKey }) };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

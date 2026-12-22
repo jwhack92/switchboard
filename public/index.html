@@ -67,6 +67,7 @@
   <link rel="stylesheet" href="viewer-notice.css">
   <link rel="stylesheet" href="git-graph.css">
   <link rel="stylesheet" href="front-matter.css">
+  <link rel="stylesheet" href="history-read.css">
 </head>
 <body>
   <div id="app-container">
@@ -147,8 +148,12 @@
         <span id="jsonl-viewer-title">Message History</span>
         <span id="jsonl-viewer-session-id"></span>
         <button id="history-find-btn" type="button" title="Find in the message history (Ctrl+F)">Find</button>
+        <button id="history-mine-btn" type="button">My messages</button>
+        <button id="history-save-btn" type="button">Export</button>
       </div>
-      <div id="jsonl-viewer-body"></div>
+      <div id="jsonl-viewer-body" tabindex="0" role="region" aria-label="Messages"></div>
+      <button id="history-newest-btn" type="button" hidden>&darr; Newest</button>
+      <div id="history-note" role="status"></div>
     </div>
     <div id="terminal-area">
       <div id="terminal-header" style="display:none;">
@@ -273,8 +278,12 @@
   <script src="grid-view.js"></script>
   <script src="stats-view.js"></script>
   <script src="token-stats-view.js"></script>
+  <script src="history-text.js"></script>
   <script src="history-page.js"></script>
   <script src="history-find.js"></script>
+  <script src="history-read.js"></script>
+  <script src="history-jump.js"></script>
+  <script src="history-save.js"></script>
   <script src="history-agents.js"></script>
   <script src="jsonl-viewer.js"></script>
   <script src="dialogs.js"></script>

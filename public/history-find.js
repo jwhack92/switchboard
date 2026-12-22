@@ -8,7 +8,8 @@
 //
 // Depends on globals: jsonlViewer, jsonlViewerBody (app.js), isMac
 // (terminal-manager.js), historyPage (jsonl-viewer.js), historyLayOut,
-// historyFirstInView (history-page.js).
+// historyFirstInView, historyKeyPlace, historyIsCovered (history-page.js),
+// historyUnfold (history-read.js), closeHistoryPanels (history-jump.js).
 
 const HISTORY_BLOCK_GAP = '\u0000'; // between two blocks; nothing that can be typed matches it
 const HISTORY_MARKED = 1000;        // how many matches are marked on each side of the reader
@@ -89,10 +90,11 @@ function historyBlockOf(node) {
 }
 
 function historyIndexOf(root) {
-  // The time of a message is only shown under the pointer.
+  // Neither the times nor the words on a button are part of what was said.
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
     if (node.nodeType === Node.TEXT_NODE || node.tagName === 'BR') return NodeFilter.FILTER_ACCEPT;
-    return node.classList.contains('jsonl-ts-msg') || node.classList.contains('jsonl-earlier') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    const { classList } = node;
+    return classList.contains('jsonl-ts-msg') || classList.contains('jsonl-earlier') || classList.contains('jsonl-fold-btn') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
   });
   const parts = [];
   let parent = null, block = null;
@@ -153,6 +155,7 @@ const historyFind = (() => {
 
   function open() {
     if (!bar) build();
+    closeHistoryPanels(); // they have the same place
     const selection = getSelection();
     if (selection.rangeCount && !selection.isCollapsed && jsonlViewerBody.contains(selection.anchorNode)) {
       const range = selection.getRangeAt(0), at = range.getBoundingClientRect(), view = jsonlViewerBody.getBoundingClientRect();
@@ -175,7 +178,6 @@ const historyFind = (() => {
     const at = now >= 0 ? rangeOf(now) : null;
     forget();
     if (!focus) return;
-    jsonlViewerBody.tabIndex = -1;
     jsonlViewerBody.focus({ preventScroll: true });
     if (at) getSelection().setBaseAndExtent(at.startContainer, at.startOffset, at.endContainer, at.endOffset);
   }
@@ -183,6 +185,7 @@ const historyFind = (() => {
   /** For a page that is about to be written anew. */
   function reset() {
     close({ focus: false });
+    closeHistoryPanels();
     if (input) input.value = '';
   }
 
@@ -255,6 +258,7 @@ const historyFind = (() => {
   function show(range) {
     const inside = range.startContainer.parentElement;
     historyLayOut(inside);
+    historyUnfold(inside);
     const folded = inside.closest('.jsonl-tool-body');
     if (folded && folded.style.display === 'none') folded.previousElementSibling.click();
     for (let box = inside; box && box !== jsonlViewer; box = box.parentElement) {
@@ -287,28 +291,19 @@ const historyFind = (() => {
     return a < index.starts.length ? index.starts[a] : 0;
   }
 
-  /** Whether something lies over the history. Not every dialog takes the focus. */
-  function covered() {
-    const box = jsonlViewer.getBoundingClientRect();
-    return !jsonlViewer.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
-  }
-
   function onKey(e) {
-    if (e.defaultPrevented || e._handled || e.isComposing || !jsonlViewer.getClientRects().length) return;
-    const target = e.target;
-    const here = jsonlViewer.contains(target);
-    // A terminal and the file panel have their own search, a dialog has the keyboard to itself.
-    if (!here && target !== document.body && !(target.closest && target.closest('#sidebar'))) return;
+    const place = historyKeyPlace(e);
+    if (!place) return;
     if (e.key.toLowerCase() === 'f' && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) {
-      if (covered()) return;
+      if (historyIsCovered()) return;
       e.preventDefault();
       open();
-    } else if (!here || !isOpen()) {
+    } else if (place !== 'inside' || !isOpen()) {
       return;
     } else if (e.key === 'Escape') {
       e.preventDefault();
       close();
-    } else if (e.key === 'Enter' && target === input) {
+    } else if (e.key === 'Enter' && e.target === input) {
       e.preventDefault();
       step(e.shiftKey ? -1 : 1);
     }
