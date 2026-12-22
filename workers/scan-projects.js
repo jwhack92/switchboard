@@ -1,5 +1,5 @@
 // Reads every transcript and posts one folder after the other (session-cache.js populateCacheViaWorker).
-// With many of them it gets help: each thread takes the next one off the same list, so a folder that
+// With many or large ones it gets help: each thread takes the next one off the same list, so a folder that
 // holds most of the sessions is shared out as well.
 const { parentPort, workerData, Worker } = require('worker_threads');
 const fs = require('fs');
@@ -9,9 +9,20 @@ const { listFolder, sharedScan, readShared, folderResult } = require('../folder-
 
 const MOST_THREADS = 4;
 const FILES_PER_THREAD = 20; // fewer are read before another thread has started
+const BYTES_PER_THREAD = 20 * 1024 * 1024; // the same for a few large ones
 const PROJECTS_DIR = workerData.projectsDir;
 
 const alive = () => parentPort.postMessage({ type: 'alive' });
+
+function threadsFor(files) {
+  const most = Math.min(MOST_THREADS, os.availableParallelism() - 1, files.length);
+  let bytes = 0;
+  const worth = () => Math.ceil(Math.max(files.length / FILES_PER_THREAD, bytes / BYTES_PER_THREAD));
+  for (let i = 0; i < files.length && worth() < most; i++) {
+    try { bytes += fs.statSync(path.join(PROJECTS_DIR, files[i].folder, files[i].file)).size; } catch {}
+  }
+  return Math.min(most, worth());
+}
 
 async function scan() {
   // No folder yet: Claude Code makes it with its first session. Nothing to index, and no failure.
@@ -53,7 +64,7 @@ async function scan() {
     parentPort.postMessage({ type: 'progress', text: `Scanning sessions (${done}/${files.length})\u2026` });
   };
 
-  const threads = Math.min(MOST_THREADS, os.availableParallelism() - 1, Math.ceil(files.length / FILES_PER_THREAD));
+  const threads = threadsFor(files);
   for (let i = 1; i < threads; i++) {
     new Worker(path.join(__dirname, 'read-transcripts.js'), { workerData: shared })
       .on('message', (batch) => { alive(); batch.forEach(take); });

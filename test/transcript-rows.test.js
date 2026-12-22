@@ -301,3 +301,39 @@ test('what the scan of all folders finds does not depend on which thread is firs
   }
   for (let i = 0; i < 4; i++) assert.deepEqual(await scan(), first);
 });
+
+test('a few large transcripts are shared out among threads as many small ones are, and a few small ones are not', async (t) => {
+  // Counts the threads that are asked for help, on a computer with that many processors.
+  const counting = `
+    const threads = require('worker_threads');
+    require('os').availableParallelism = () => threads.workerData.processors;
+    threads.Worker = class extends threads.Worker {
+      constructor(...args) { super(...args); threads.parentPort.postMessage({ type: 'helper' }); }
+    };
+    require(threads.workerData.scan);`;
+  const helpers = async (count, bytes, processors = 8) => {
+    const dir = tempDir(t);
+    fs.mkdirSync(path.join(dir, FOLDER));
+    for (let i = 0; i < count; i++) {
+      const file = path.join(dir, FOLDER, `s${i}.jsonl`);
+      fs.writeFileSync(file, JSON.stringify({ type: 'user', cwd: HERE, message: { content: 'q' } }) + '\n');
+      if (bytes) fs.truncateSync(file, bytes); // longer, without writing all of it
+    }
+    const worker = new Worker(counting, { eval: true, workerData: { projectsDir: dir, processors, scan: path.join(__dirname, '..', 'workers', 'scan-projects.js') } });
+    let helped = 0, rows = 0;
+    worker.on('message', (msg) => {
+      if (msg.type === 'helper') helped++;
+      if (msg.type === 'folder') rows += msg.result.sessions.length;
+    });
+    await once(worker, 'exit');
+    assert.equal(rows, count);
+    return helped;
+  };
+  const LARGE = 25 * 1024 * 1024;
+  assert.equal(await helpers(4, LARGE), 3);
+  assert.equal(await helpers(2, LARGE), 1, 'no more threads than transcripts');
+  assert.equal(await helpers(4, LARGE, 3), 1, 'one processor is left to the app');
+  assert.equal(await helpers(4, LARGE, 1), 0);
+  assert.equal(await helpers(4), 0);
+  assert.equal(await helpers(70), 3);
+});

@@ -640,6 +640,23 @@ test('at a start the watch comes first, then the check, then the window', () => 
   assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], String(at));
 });
 
+test('the folders are stored in their own order, whichever a thread has read first', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-scan-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const scanWorker = path.join(dir, 'scan.js');
+  fs.writeFileSync(scanWorker, `
+    const { parentPort } = require('worker_threads');
+    const result = (folder) => ({ folder, projectPath: '/' + folder, sessions: [], indexMtimeMs: 1, emptyPaths: [] });
+    for (const n of [2, 0, 1]) parentPort.postMessage({ type: 'folder', n, result: result('F' + n) });
+    parentPort.postMessage({ ok: true });`);
+  const h = boot(t, { scanWorker });
+  const stored = [];
+  const { set } = h.meta;
+  h.meta.set = (folder, row) => { stored.push(folder); return set.call(h.meta, folder, row); };
+  await h.fullScan();
+  assert.deepEqual(stored, ['F0', 'F1', 'F2']);
+});
+
 test('a scan that hangs, dies or throws is said and made again, and the list is filled then', async (t) => {
   const broken = {
     hangs: 'setInterval(() => {}, 1000)',
