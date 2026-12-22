@@ -11,7 +11,7 @@ const path = require('path');
 const projects = require('../projects');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-brief-pair-'));
-test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 async function project(own = 'Text\n') {
   const root = fs.mkdtempSync(path.join(dir, 'proj-'));

@@ -263,7 +263,7 @@ test('with a real folder watch, a new and a grown transcript are reported by id'
     refresh: (folder, ids) => { seen.push([folder, ids && [...ids]]); wake(); return false; },
     notify() {}, reindexMemory() {}, recover: () => false,
   });
-  t.after(() => { w.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { w.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const next = () => new Promise((resolve) => { wake = resolve; });
   await new Promise((resolve) => setTimeout(resolve, 200));
   for (const text of ['one\n', 'two\n']) {
@@ -299,7 +299,7 @@ test('a fork and a /clear are followed while subagents write without a pause, on
     notify() {}, reindexMemory() {}, recover: () => false,
   });
   const busy = setInterval(() => fs.appendFileSync(path.join(agents, 'agent-1.jsonl'), '{}\n'), 50);
-  t.after(() => { clearInterval(busy); w.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { clearInterval(busy); w.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const next = () => new Promise((resolve) => { moved = resolve; });
   await new Promise((resolve) => setTimeout(resolve, 200));
 

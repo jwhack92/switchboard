@@ -17,7 +17,7 @@ const DiffDraft = require('../public/diff-draft');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-pending-diffs-'));
 process.env.HOME = process.env.USERPROFILE = TMP; // before the bridge asks for the home folder
 const bridge = require('../mcp-bridge');
-test.after(() => { bridge.shutdownAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
+test.after(() => { bridge.shutdownAll(); fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
 const log = { debug() {}, info() {}, warn() {}, error() {} };
 

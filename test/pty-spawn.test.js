@@ -225,7 +225,7 @@ test('pty-spawn: a terminal is made under the lock, and the lock is free after a
 
 test('pty-spawn: the worker holds the lock while connect looks up the terminal, and not for the rest of the call', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pty-connect-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const stub = path.join(dir, 'utils.js');
   // As conpty.cc: the lookup by id, then the environment, then the slow part.
   fs.writeFileSync(stub, `const { lock } = require('worker_threads').workerData;

@@ -2272,7 +2272,7 @@ function parentMain() {
       assert.ok(line, 'scenario ' + name + ' printed no result\n' + r.stdout + r.stderr);
       return JSON.parse(line.slice(7));
     } finally {
-      if (!o.keep) fs.rmSync(root, { recursive: true, force: true });
+      if (!o.keep) fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   }
 
@@ -2309,9 +2309,12 @@ function parentMain() {
     queryCorrupt: 'corruption that only a query meets is recovered the same way: one renamed file, a backfill; other query errors change nothing',
     writeFailure: 'a write-path failure disables the store without throwing and without the kill-switch file',
   };
-  for (const name of Object.keys(simple)) {
-    test(simple[name], async () => { await run(name); });
-  }
+  // A folder, a thread and a clock of its own each: some at a time.
+  test.describe('one scenario each', { concurrency: 4 }, () => {
+    for (const name of Object.keys(simple)) {
+      test(simple[name], async () => { await run(name); });
+    }
+  });
 
   test('zone: rows are stamped with the local day, and a changed zone recomputes every row in batches', async () => {
     const root = freshRoot();
@@ -2341,7 +2344,7 @@ function parentMain() {
         { tz: 'UTC', n05: 0 },
       ]);
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
 
@@ -2358,7 +2361,7 @@ function parentMain() {
       assert.deepEqual(second.out, first.out);
       assert.equal(second.responses, 2);
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
 }

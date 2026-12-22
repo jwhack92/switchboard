@@ -10,7 +10,7 @@ const { cut, load } = require('../test-support/source-cut');
 const { linesFromEnd, readTranscriptPage, lastAssistantMessage } = require('../transcript-tail');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-tail-'));
-test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 let made = 0;
 function fileOf(content) {

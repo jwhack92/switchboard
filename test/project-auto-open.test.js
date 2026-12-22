@@ -394,7 +394,7 @@ const MAIN_HANDLERS = cut(fs.readFileSync(MAIN, 'utf8'), '// --- IPC: add-projec
  */
 function bootMain(t, { hidden, platform = process.platform } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-add-project-'));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const projectsDir = path.join(base, 'claude-projects');
   const work = path.join(base, 'work');
   fs.mkdirSync(projectsDir);

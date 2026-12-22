@@ -47,7 +47,7 @@ function shellsHere() {
 
 test('unix-shell-args: through the real shell the arguments arrive unchanged', { skip: !shellsHere().length && 'none of these shells here' }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-shell-args-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const slashed = (p) => p.replace(/\\/g, '/');
   const out = path.join(dir, 'argv.json');
   const printer = path.join(dir, 'print-argv.js');

@@ -45,8 +45,6 @@
 // task-runner.js: showTaskPopover, closeTaskPopover, tasksByPath, activeTaskView
 // dialogs.js: showNewSessionDialog, launchTerminalSession, forkSession,
 //   resolveDefaultSessionOptions
-// terminal-manager.js: forgetTerminalHistory, persistTerminalSession,
-//   forgetPersistedTerminalSession
 // jsonl-viewer.js: renderJsonlText
 // viewer-panel.js: ViewerPanel
 // plan-parser.js: parsePlan, parseTodos
@@ -587,7 +585,6 @@ async function toggleArchiveSession(session) {
     if (!mayArchive) return;
   }
   await window.api.archiveSession(session.sessionId, newVal);
-  if (newVal) forgetTerminalHistory(session.sessionId);
   session.archived = newVal;
   loadProjects();
 }
@@ -3346,7 +3343,6 @@ function sessionMoveItems(session) {
     if (result?.error) { alert(result.error); return; }
     session.projectId = projectId;
     session.trackId = trackId;
-    if (session.type === 'terminal') persistTerminalSession(session);
     loadProjects();
   };
   const moveItems = [];
@@ -3552,11 +3548,7 @@ async function deleteTrackFlow(project, track) {
     if (session.trackId !== track.id && !result.sessionIds?.includes(session.sessionId)) continue;
     session.trackId = null;
     session.formerTrackName = result.formerTrackName;
-    if (choice.archiveSessions) {
-      session.archived = 1;
-      forgetTerminalHistory(session.sessionId);
-      if (session.type === 'terminal') forgetPersistedTerminalSession(session.sessionId);
-    } else if (session.type === 'terminal') persistTerminalSession(session);
+    if (choice.archiveSessions) session.archived = 1;
   }
   if (projectsUi.trackByProject[project.id] === track.id) delete projectsUi.trackByProject[project.id];
   await loadProjects();

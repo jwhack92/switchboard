@@ -116,7 +116,7 @@ test('what was chosen for the first start stays, what came from the settings fol
 /** A repository and a folder of transcripts. */
 function disk(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-relaunch-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const [project, projectsDir] = [path.join(root, 'app'), path.join(root, 'projects')];
   for (const dir of [path.join(project, '.git'), projectsDir]) fs.mkdirSync(dir, { recursive: true });
   return {
