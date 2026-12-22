@@ -243,7 +243,8 @@ test('a page that lets a session go closes its diff without an answer', () => {
   p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new' });
   load(release, { file: 'public/app.js', globals: {
     window: { api: { onReleaseSession: (fn) => fn('s') } },
-    forgetActivity() {}, openSessions: new Map(), closeAllDiffs: p.ctx.closeAllDiffs,
+    forgetActivity() {}, openSessions: new Map([['s', {}]]), sessionOwners: new Map(), activeSessionId: null,
+    releaseSessionView() {}, refreshSidebar() {}, updateRunningIndicators() {}, closeAllDiffs: p.ctx.closeAllDiffs,
   } });
   assert.equal(p.ctx.getSessionState('s').currentTab, null);
   assert.equal(p.editors[0].destroyed, true);
