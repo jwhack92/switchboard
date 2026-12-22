@@ -667,6 +667,7 @@ function bootTypedName() {
   app = load(RUNNING_CHECK + '\n' + LIST_AND_HEADER_TITLE, {
     file: APP,
     globals: {
+      samePathKey: require('../public/worktree-groups').samePathKey,
       setTimeout: clock.setTimeout,
       clearTimeout: clock.clearTimeout,
       console: { warn: (...args) => page.warns.push(args), error() {}, log() {} },
@@ -1320,6 +1321,7 @@ function bootRenameBox(session, sync, redraw) {
     document: { createElement: element }, ignoreHeldKey: () => order.push('held key ignored'), restoreFocusAfterAppDialog: (to) => order.push(['keyboard back', to]), SessionChains: require('../test-support/no-session-chains'),
     window: { api: { renameSession: async (id, name) => { order.push(['saved', id, name]); return { name }; } } },
     SidebarMotion: { release() {} },
+    sayFailure: (what, err, next) => order.push(['failed', what, err.message, next]),
   };
   if (sync) globals.syncTerminalHeaderName = () => { order.push(['sync', session.name]); sync(); };
   if (redraw) Object.assign(globals, { setTimeout, refreshSidebar: () => redraw(row.shows) });
@@ -1732,4 +1734,17 @@ test('header-and-status: a reload lets go of the sessions that are in no list an
   app.pendingSessions.clear();
   await page.reload();
   assert.ok(page.session('listed'), 'an empty answer says nothing about any session');
+});
+
+test('header-and-status: a name that could not be saved gives the row its title back, and that is said', async () => {
+  const session = { sessionId: 's1', name: 'Before', aiTitle: null, summary: 'first words' };
+  let row = null;
+  const { input, order } = bootRenameBox(session, null, (shows) => { row = shows; });
+  Object.defineProperty(session, 'sessionId', { get() { throw new Error('disk full'); } }); // what is asked first for the save
+  input.value = 'After';
+  await input.leave();
+  assert.deepEqual(order, [['failed', 'The new name was not saved. The session keeps the old one', 'disk full', 'What you typed: After']]);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  assert.ok(row && row !== input, 'the box is gone: the list waits as long as it is there');
+  assert.equal(session.name, 'Before');
 });

@@ -1,10 +1,10 @@
 'use strict';
 // git-discard.js: "Discard changes…" in the Git tab.
 //
-//   discard(dir, files, { trash }) → { changes, left, bin }
+//   discard(dir, files, { trash }) → { changes, left, bin, state }
 //
 // files: { path, code, oldPath, inIndex, stamp, listedAt }, as they were in the list.
-// left: [{ path, why }], what was not done. bin: the name of what is in the recycle
+// state: as in git-stage.js. left: [{ path, why }], what was not done. bin: the name of what is in the recycle
 // bin now with the text the files had, or ''. trash(path) puts something into the
 // recycle bin and rejects when it cannot.
 //
@@ -24,10 +24,13 @@
 
 const fsp = require('fs/promises');
 const path = require('path');
+const { randomUUID } = require('crypto');
 const git = require('./git');
+const { begin } = require('./unfinished');
 const { changedSince } = require('./git-stamps');
-const { inTurn, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME } = require('./git-stage');
+const { unlessCommitting, notWhileCommitting, unstage, indexFree, lockFile, lockedError, CHANGED, REPOSITORY, NO_NAME } = require('./git-stage');
 const { gitDiscardKind } = require('./public/git-discard');
+const { two } = require('./values');
 
 const TIMEOUT_MS = 10 * 60_000;
 const NOT_DONE = 'nothing was discarded';
@@ -67,23 +70,10 @@ async function reasonAgainst(root, change, kind) {
 }
 
 /**
- * The filters these files need, and which of all are named by the repository: { args, blocked }.
+ * own: the filters that the config of the repository names. Which of these files need one: { args, blocked }.
  * args switch those off, whatever is asked for; blocked are the files that would need one.
  */
-async function repositoryFilters(root, names) {
-  let entries;
-  try {
-    // Exit code 1: there is none.
-    entries = (await look(root, ['config', '--show-scope', '-z', '--get-regexp', '^filter\\.'], { allowExitCodes: [1] })).split('\0');
-  } catch (err) {
-    if (err.code !== 129) throw err; // git before 2.26 cannot say whose they are: none runs
-    entries = (await look(root, ['config', '-z', '--get-regexp', '^filter\\.'], { allowExitCodes: [1] })).split('\0').filter(Boolean).flatMap(one => ['local', one]);
-  }
-  const own = new Set();
-  for (let i = 0; i + 1 < entries.length; i += 2) {
-    const [, name] = /^filter\.([^]*)\.[^.]*$/.exec(entries[i + 1].split('\n')[0]) || [];
-    if (name !== undefined && (entries[i] === 'local' || entries[i] === 'worktree')) own.add(name);
-  }
+async function repositoryFilters(root, own, names) {
   if (!own.size || !names.length) return { args: [], blocked: new Set() };
   if ([...own].some(name => /[=\ufffd]/.test(name))) throw new Error(`A filter of this repository cannot be switched off, so ${NOT_DONE}`);
   const parts = (await look(root, ['check-attr', '-z', '--stdin', 'filter'], { input: list(names) })).split('\0'); // path, "filter", value
@@ -112,7 +102,6 @@ async function sortOut(root, changes, files) {
 
 /** 2026-12-22 15.04.05, as a file name on every system. */
 function timeText(now) {
-  const two = (value) => String(value).padStart(2, '0');
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}`;
 }
 
@@ -129,12 +118,13 @@ async function copyToBin(root, names, { trash, now }) {
   const there = [];
   for (const name of names) if (await statOf(path.join(root, name))) there.push(name);
   if (!there.length) return '';
-  const base = path.resolve(root, (await look(root, ['rev-parse', '--git-path', 'switchboard-discarded'])).replace(/\r?\n$/, ''));
-  await fsp.mkdir(base, { recursive: true });
-  const own = await fsp.mkdtemp(path.join(base, 'copy-'));
+  const base = path.join((await git.placeOf(root)).gitDir, 'switchboard-discarded');
+  const own = path.join(base, `copy-${randomUUID()}`);
+  const end = begin([own]);
   const { name, ext } = path.parse(there[0]);
   const label = there.length === 1 ? `${name} (discarded ${timeText(now)})${ext}` : `${path.basename(root)} (discarded ${timeText(now)})`;
   try {
+    await fsp.mkdir(own, { recursive: true });
     const item = path.join(own, label);
     for (const file of there) await copyOf(path.join(root, file), there.length === 1 ? item : path.join(item, file));
     await trash(item);
@@ -144,6 +134,7 @@ async function copyToBin(root, names, { trash, now }) {
   } finally {
     await fsp.rm(own, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
     await fsp.rmdir(base).catch(() => {}); // another one may be at work in it
+    end();
   }
 }
 
@@ -151,7 +142,7 @@ const GETS_WRITTEN = { staged: change => change.path, committed: change => chang
 
 async function apply(dir, files, { trash, now = new Date(), ...options }) {
   if (!Array.isArray(files) || !files.every(file => !!file && typeof file.path === 'string' && typeof file.code === 'string')) throw new Error('This is not a list of files');
-  const { root, changes, off } = await git.changedFiles(dir);
+  const { root, head, changes, named, off, mustNameNoOther } = await git.changedFiles(dir);
   notWhileCommitting(root);
   let { wanted, left } = await sortOut(root, changes, files);
   const leave = (which, why) => {
@@ -159,7 +150,7 @@ async function apply(dir, files, { trash, now = new Date(), ...options }) {
     wanted = wanted.filter(one => !which(one));
   };
   const target = ({ change, kind }) => GETS_WRITTEN[kind]?.(change);
-  const filters = await repositoryFilters(root, wanted.map(target).filter(Boolean));
+  const filters = await repositoryFilters(root, named, wanted.map(target).filter(Boolean));
   leave(one => filters.blocked.has(target(one)), FILTER);
   if (!wanted.length) return { changes, left, bin: '' };
   const needsIndex = ({ kind }) => ['added', 'renamed', 'committed'].includes(kind);
@@ -190,12 +181,14 @@ async function apply(dir, files, { trash, now = new Date(), ...options }) {
   try {
     const names = wanted.filter(needsIndex).flatMap(({ change, kind }) => (kind === 'renamed' ? [change.oldPath, change.path] : [change.path]));
     if (names.length) {
-      await unstage(root, names, (more, input) => look(root, [...off, 'update-index', '--replace', ...more], { timeout: TIMEOUT_MS, input }));
+      await unstage(root, names, (more, input) => look(root, [...off, 'update-index', '--replace', ...more], { timeout: TIMEOUT_MS, input }), !!head.oid);
     }
     const back = wanted.map(target).filter(Boolean);
+    if (back.length) await mustNameNoOther(); // the bin takes its time
     if (back.length) await look(root, [...off, ...filters.args, 'checkout-index', '-f', '-z', '--stdin'], { timeout: TIMEOUT_MS, input: list(back) });
   } catch (err) { error = err; }
-  const after = (await git.changedFiles(dir)).changes;
+  const state = await git.stateAfter(dir);
+  const after = state.changes;
   // By what is there now: a file that another program holds open cannot be written on Windows, and the others are.
   const still = new Set(after.map(change => change.path));
   const undone = (one) => {
@@ -203,9 +196,9 @@ async function apply(dir, files, { trash, now = new Date(), ...options }) {
     return after.some(change => change.path === one.change.path && change.worktreeStatus !== ' ');
   };
   if (error) leave(undone, `could not be brought back${bin ? '. What it held is in the recycle bin' : ''}: ${error.message.split('\n')[0]}`);
-  return { changes: after, left, bin };
+  return { changes: after, left, bin, state };
 }
 
-const discard = (dir, files, options) => inTurn(() => apply(dir, files, options));
+const discard = (dir, files, options) => unlessCommitting(dir, () => apply(dir, files, options));
 
 module.exports = { discard };

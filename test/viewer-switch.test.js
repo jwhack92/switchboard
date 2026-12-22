@@ -29,7 +29,7 @@ function boot({ tab = 'sessions', search = null } = {}) {
     sessionFilters: box(''), searchBar: box(''), searchInput: { value: search ? 'foo' : '' },
     searchMatchIds: search, forgetSearch: () => { ctx.searchMatchIds = null; ctx.searchInput.value = ''; }, projectReload: { pending: () => ctx.changedWhileAway }, SidebarMotion: { seenAgain() {} },
     activeTab: tab, gridViewActive: false, activeTaskView: null, SessionRecent: { fill: () => { ctx.askedForLast = true; return ctx.last; } }, activeSessionId: null, openSessions: new Map(),
-    currentPlanContent: '', currentPlanFilePath: '', currentPlanFilename: '', currentMemoryFilePath: '', currentMemoryContent: '',
+    currentPlanContent: '', currentPlanFilePath: '', currentPlanFilename: '', currentMemoryFilePath: '',
     document: { querySelectorAll: () => tabs },
     CSS: { escape: String },
     needEditor: async () => '',
@@ -116,4 +116,12 @@ test('back on the Sessions tab without an active session: the last one comes bac
     assert.equal(page.ctx.askedForLast, asked);
     assert.equal(page.ctx.placeholder.style.display, words);
   }
+});
+
+test('a plan that was deleted meanwhile is not opened as an empty one', async () => {
+  const { ctx, calls, shown } = boot({ tab: 'plans' });
+  ctx.window.api.readPlan = async () => ({ content: '', filePath: '', error: 'This plan is not there any more.' });
+  await ctx.openPlan({ filename: 'p.md', title: 'P' });
+  assert.deepEqual(calls, [['said', 'This plan is not there any more.']]);
+  assert.deepEqual(shown(), ['jsonlViewer'], 'what was on screen stays');
 });

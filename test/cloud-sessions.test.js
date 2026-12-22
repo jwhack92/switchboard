@@ -244,13 +244,16 @@ test('a session taken over gets the id its program says, until it has a conversa
 test('the terminal of a session taken over moves to that id, and goes on from no other session', () => {
   const session = { projectFolder: 'f', knownJsonlFiles: new Set() };
   const activeSessions = new Map([[UUID, session]]);
-  const linked = [], sent = [];
+  const linked = [], sent = [], along = [];
+  const copies = Object.fromEntries(['copyStar', 'copyKeepCopy', 'copyLabels', 'rekeySets'].map((name) => [name, (...ids) => along.push([name, ...ids])]));
   const log = { info() {}, warn() {}, debug() {}, error() {} };
-  transitions.init({ PROJECTS_DIR: path.join(os.tmpdir(), 'none-here'), activeSessions, log, rekeyMcpServer() {}, linkParts: (...args) => linked.push(args), sendToOwner: (...args) => sent.push(args) });
+  transitions.init({ PROJECTS_DIR: path.join(os.tmpdir(), 'none-here'), activeSessions, log, rekeyMcpServer() {}, ...copies, linkParts: (...args) => linked.push(args), sendToOwner: (...args) => sent.push(args) });
   assert.equal(transitions.followTeleport(session, UUID, REAL), true);
   assert.deepEqual([...activeSessions.keys()], [REAL]);
   assert.deepEqual(sent, [[REAL, 'session-forked', UUID, REAL]]);
   assert.deepEqual(linked, []);
+  assert.deepEqual(along.map(([name]) => name).sort(), ['copyKeepCopy', 'copyLabels', 'copyStar', 'rekeySets'], 'what the user gave its row while it was taken over');
+  assert.ok(along.every(([, from, to]) => from === UUID && to === REAL));
   activeSessions.set(NEXT, {});
   assert.equal(transitions.followTeleport(session, REAL, NEXT), false, 'another terminal has it');
   assert.equal(transitions.followTeleport({}, REAL, UUID), false);

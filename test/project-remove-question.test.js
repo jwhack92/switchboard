@@ -16,6 +16,7 @@ async function asked({ schedules = [], tracks = [], folders = [], panel = null, 
   ].join('\n'), {
     file: VIEW,
     globals: {
+      samePathKey: require('../public/worktree-groups').samePathKey,
       projectEditor: panel && { panel, projectId: openIn }, schedulesForProject: () => schedules,
       window: { api: { deleteProject: async () => ({ ok: true, undo: 'u' }) } }, projectsUi: { navigationByProject: new Map() }, loadProjects() {}, noteRemoved: (text, undo) => { question = [text, undo]; },
       confirmDialog: async (text) => { question = text; return false; },

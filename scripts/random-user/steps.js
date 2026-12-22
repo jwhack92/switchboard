@@ -67,12 +67,16 @@ const KEYS = [...new Set(KEY_GROUPS.flatMap(({ keys }) => keys).filter((key) => 
 
 const VIEWS = ['settings', 'help', 'stats', 'processes', 'files', 'messages', 'git', 'changed', 'switcher', 'prompts', 'answers', 'recent', 'projects', 'plans', 'memory', 'project', 'projectSettings', 'newDialog'];
 // "box" is the input box of Claude Code, which "Message all" and a saved prompt need.
-const SAYINGS = ['ask', 'work', 'rest', 'fail', 'later', 'permit', 'permit', 'permit twice', 'run', 'halt', 'stay', 'box', 'box', 'box'];
+const SAYINGS = ['ask', 'work', 'rest', 'fail', 'later', 'permit', 'permit', 'permit twice', 'run', 'halt', 'stay', 'box', 'box', 'box', 'box', 'turns'];
 const FILTERS = ['Pinned', 'Running', 'Today', 'Archived']; // of the View menu
 
 const ENDS = ['Enter', 'Enter', 'Enter', 'Escape', 'nothing'];
 const NAMES = ['own', 'own', 'own', 'notes.md', 'docs', 'a/b.md'];
 const OWN = ['switcher', 'grid', 'start', 'message-all', 'answers', 'prompts']; // actions of app-keys.js
+
+const COLORS = ['None', 'Red', 'Green', 'Blue'];
+/** What stands in the menu of the model button, and the line it types. */
+const MODELS = [['Opus', '/model opus'], ['Haiku', '/model haiku'], ['Low', '/effort low'], ['High', '/effort high']];
 
 /** how often, name, what else it needs. The window `w` is chosen for every one. */
 const KINDS = [
@@ -122,15 +126,31 @@ const KINDS = [
   [2, 'labelFilter', (r) => ({ n: r.below(3) })],
   [3, 'look', (r) => ({ look: r.one(['light', 'dark', 'system']) })],
   [8, 'answer', (r) => ({ where: r.one(['grid', 'list']), n: r.below(3) })],
-  [4, 'ownKey', (r) => ({ id: r.one(OWN), key: r.one(['Ctrl+Shift+X', 'Ctrl+Shift+Y', 'Ctrl+Shift+Z', '', 'default', 'default']), use: r.chance(0.5) })],
+  [4, 'ownKey', (r) => ({ id: r.one(OWN), key: r.one(['Ctrl+Shift+U', 'Ctrl+Shift+Q', 'Ctrl+Shift+Z', 'Ctrl+Shift+Y', '', 'default', 'default']), use: r.chance(0.5) })],
   [3, 'fileFromOutside', (r) => ({ p: r.below(PROJECTS.length) })],
   [3, 'typeText', () => ({})],
+  // What newest.js does.
+  [9, 'nextMessages', (r) => ({ act: r.one(['add', 'add', 'add', 'add', 'pause', 'pause', 'send', 'send', 'up', 'down', 'edit', 'delete', 'undo']), s: r.below(COUNT), n: r.below(4), end: r.one(ENDS) })],
+  [6, 'attempts', (r) => ({ act: r.one(['new', 'new', 'compare', 'compare', 'file', 'open', 'change', 'keep', 'keep', 'fold', 'apart']), n: r.below(4), end: r.one(ENDS), answer: r.one(['yes', 'yes', 'no', 'later']) })],
+  [7, 'startSet', (r) => ({ act: r.one(['save', 'save', 'start', 'start', 'start', 'stop', 'undo', 'delete', 'new', 'rename', 'out', 'up', 'down']), n: r.below(4), end: r.one([...ENDS, 'click']) })],
+  [6, 'cloud', (r) => ({ act: r.one(['open', 'new', 'link', 'link', 'attach', 'attach', 'take', 'remove', 'remove', 'undo']), n: r.below(6), end: r.one([...ENDS, 'click']) })],
+  [5, 'model', (r) => ({ value: r.one(MODELS), box: r.chance(0.5), back: r.chance(0.2) })],
+  [4, 'pull', (r) => ({ act: r.one(['on', 'on', 'off', 'header', 'menu', 'repair', 'repair']), n: r.below(4) })],
+  [6, 'merge', (r) => ({ act: r.one(['open', 'more', 'into', 'merge', 'merge', 'merge', 'undo', 'undo', 'ask']), n: r.below(6), end: r.one([...ENDS, 'click']) })],
+  [6, 'replace', (r) => ({ act: r.one(['look', 'one', 'one', 'all', 'all', 'undo', 'undo']), n: r.below(6), back: r.chance(0.4), answer: r.one(['yes', 'yes', 'no', 'later']) })],
+  [5, 'editDiff', (r) => ({ act: r.one(['edit', 'edit', 'take', 'undo']), end: r.one([...ENDS, 'click']) })],
+  [5, 'color', (r) => ({ what: r.one(['session', 'session', 'folder']), s: r.below(COUNT), p: r.below(PROJECTS.length), name: r.one(COLORS) })],
+  [4, 'work', (r) => ({ act: r.one(['open', 'copy', 'file', 'button']), s: r.below(COUNT), n: r.below(6) })],
+  [4, 'agentsPage', (r) => ({ act: r.one(['open', 'row', 'row', 'filter', 'search', 'close']), n: r.below(6) })],
+  [4, 'carry', (r) => ({ act: r.one(['export', 'export', 'import', 'import', 'undo', 'cancel']), n: r.below(6), end: r.one(ENDS) })],
   [1, 'pause', (r) => ({ ms: 200 + 100 * r.below(14) })],
 ];
-const TOTAL = KINDS.reduce((sum, [weight]) => sum + weight, 0);
+const OFTEN = 8;
 
-/** The first `count` steps of a seed. at: its number, which a step keeps when others are taken out. */
-function makeSteps(seed, count) {
+/** The first `count` steps of a seed. often: names of kinds that come so many times as often. at: its number, which a step keeps when others are taken out. */
+function makeSteps(seed, count, often = []) {
+  const kinds = KINDS.map(([weight, kind, more]) => [often.includes(kind) ? weight * OFTEN : weight, kind, more]);
+  const total = kinds.reduce((sum, [weight]) => sum + weight, 0);
   const random = createRandom(seed);
   const r = {
     below: (n) => Math.floor(random() * n),
@@ -141,8 +161,8 @@ function makeSteps(seed, count) {
   let w = 0;
   for (let at = 1; at <= count; at++) {
     if (r.chance(0.2)) w = r.below(3); // the user stays in a window for a while
-    let left = random() * TOTAL;
-    const [, kind, more] = KINDS.find(([weight]) => (left -= weight) < 0) || KINDS[0];
+    let left = random() * total;
+    const [, kind, more] = kinds.find(([weight]) => (left -= weight) < 0) || kinds[0];
     // hurry: the next step comes before this one has had its effect.
     steps.push({ at, w, kind, ...more(r), ...(r.chance(0.2) && { hurry: true }) });
   }

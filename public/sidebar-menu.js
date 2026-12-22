@@ -73,6 +73,7 @@
    *
    * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside, afterLimit }: aside and canSetAside for asideItems,
    *   afterLimit the entry of one that stopped at a limit (after-limit.js), or null
+   * facts.color: the item of pin-colors.js, or null without a pin
    * facts.nextMessages: the item of next-messages.js, in a list, or nothing
    * act: one function per item. The items are for showContextMenu (projects-view.js).
    * copyItems: what can be copied of it, and its Remote Control. moves: { label, items } for where it can be filed, or null.
@@ -114,6 +115,7 @@
             facts.afterLimit && startedWith, // not one more before "More"
           ],
           [
+            facts.color, // of pin-colors.js, for a pinned one
             claude && act.labels && { label: 'Labels…', icon: icon.labels, onClick: act.labels },
             { label: muted ? 'Unmute' : 'Mute', icon: icon.mute, onClick: act.toggleMute },
             // A pinned one has a copy anyway: this is for one that is not, or no longer.
@@ -166,12 +168,15 @@
         { sep: true },
         { label: 'Search in this folder', icon: icon.search, onClick: act.search },
         act.star, // a row of project-stars.js
+        act.color, // and one of pin-colors.js
         { label: 'Group…', icon: GROUP_ICON, onClick: act.group },
         { label: 'Folder settings…', icon: icon.settings, onClick: act.settings },
       ].filter(Boolean),
       last: [
+        act.stopAll, // of folder-stop.js, while something runs there
+        act.unarchiveAll && { label: 'Unarchive all sessions', icon: icon.archive, hint: `${project.sessions.filter((s) => s.archived).length} archived`, onClick: act.unarchiveAll },
         { label: 'Archive all sessions…', icon: icon.archive, disabled: project.sessions.every((s) => s.archived), onClick: act.archiveAll },
-      ],
+      ].filter(Boolean),
     };
   }
 

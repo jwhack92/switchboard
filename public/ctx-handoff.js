@@ -1981,8 +1981,64 @@ function handoffDelay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+// The turn to type into the session (typing-turn.js), or null with the reason in
+// the note. After the wait for it the click is decided once more, by what the
+// session is NOW: control() is the control again, asked: the user has said yes
+// to typing all the same. The caller types in the same step.
+async function handoffTakeTurn(entry, control, { asked, target }) {
+  const id = entry.id; // a re-key meanwhile changes entry.id
+  if (handoffRt.rereading.has(id)) return null; // one click at a time
+  handoffRt.rereading.add(id);
+  let turn = { ok: true, why: '', give() {} };
+  try {
+    if (typeof window.TypingTurn !== 'undefined') turn = await window.TypingTurn.take(id);
+  } finally {
+    handoffRt.rereading.delete(id);
+  }
+  // What the other one typed, and the last key of the user, may not be drawn yet.
+  const typing = handoffPromptTyping();
+  const open = handoffTerminalOf(entry);
+  let note = turn.ok ? '' : 'Not typed. ' + turn.why;
+  if (!note && typing && open) {
+    handoffRt.rereading.add(id);
+    try {
+      const drawn = await typing.atRest({ id, entry: open });
+      if (!drawn || typing.isTyping(open)) note = 'Not typed. ' + (drawn ? 'You are typing into the session.' : 'The screen of the session does not come to rest.');
+    } catch {
+      note = 'Not typed. The screen of the session cannot be read.';
+    } finally {
+      handoffRt.rereading.delete(id);
+    }
+  }
+  if (!note && typeof turn.isOld === 'function' && turn.isOld()) note = 'Not typed. The window stood still for too long.';
+  if (!note) {
+    const now = control();
+    const left = handoffActiveId() !== entry.id || handoffHeaderOff(entry.id);
+    note = handoffNotTypedNote(left, typingGate(handoffInputs(entry.id)), now, { boxOpen: false });
+    if (!note && ((now.override && !asked) || now.target !== target)) note = 'Not typed. The session changed.';
+  }
+  if (!note) return turn;
+  turn.give(false);
+  handoffSetClickNote(entry, note);
+  return null;
+}
+
+function handoffPromptTyping() {
+  return (typeof window !== 'undefined' && window.PromptTyping) || null;
+}
+
+/** The terminal of the session in this window (an entry of openSessions), or null. */
+function handoffTerminalOf(entry) {
+  return (window._openSessions && window._openSessions.get(entry.id)) || null;
+}
+
 function handoffTypeLine(entry, text, opts) {
-  const { onSent, onUnsent, blindOk } = opts || {};
+  const { onSent, onUnsent, blindOk, turn } = opts || {};
+  const typing = handoffPromptTyping();
+  const open = typing && handoffTerminalOf(entry);
+  if (open) typing.notePaste(open);
+  // A key of the user since then would be sent along (prompt-typing.js).
+  const may = () => (open ? typing.mayEnter(open) : 'yes');
   window.api.sendInput(entry.id, text);
   let done = false;
   const enter = () => {
@@ -1990,11 +2046,16 @@ function handoffTypeLine(entry, text, opts) {
     try {
       window.api.sendInput(entry.id, '\r');
     } finally {
+      if (turn) turn.give(true);
       if (typeof onSent === 'function') onSent();
     }
   };
   if (!ENTER_HOLD || blindOk === true) {
-    setTimeout(handoffGuard('sending Enter failed', enter), 250);
+    setTimeout(handoffGuard('sending Enter failed', () => {
+      if (may() === 'yes') { enter(); return; }
+      if (turn) turn.give(true);
+      if (typeof onUnsent === 'function') onUnsent();
+    }), 250);
     return;
   }
   const lastLook = HANDOFF_ENTER_LOOK_MS[HANDOFF_ENTER_LOOK_MS.length - 1];
@@ -2004,10 +2065,11 @@ function handoffTypeLine(entry, text, opts) {
       const read = handoffScreenRead(entry.id);
       const screen = typeof window.PromptScreen !== 'undefined' ? window.PromptScreen : null;
       const seen = !!read && !!screen && typeof screen.echoSeen === 'function' && screen.echoSeen(read, text) === true;
-      if (seen) {
+      if (seen && may() === 'yes') {
         enter();
       } else if (delay === lastLook) {
         done = true;
+        if (turn) turn.give(true);
         if (typeof onUnsent === 'function') onUnsent();
       }
     }), delay);
@@ -2023,6 +2085,7 @@ function handoffSendRequest(id, opts = {}) {
   let atMs = 0;
   handoffTypeLine(entry, REQUEST_LINE, {
     blindOk: opts.blindOk,
+    turn: opts.turn,
     onUnsent: () => {
       const now = entry.request;
       if (!now || now.phase !== 'requested' || now.atMs !== atMs) return;
@@ -2170,7 +2233,8 @@ async function handoffContinue(id) {
       handoffContinueFailed(entry, HANDOFF_CONTINUE_NO_FOLDER);
       return;
     }
-    const options = await resolveDefaultSessionOptions(target);
+    // With what was chosen for the old one at its start, as after a /clear.
+    const options = await resolveDefaultSessionOptions(target, entry.id);
     // Same folder as the old session, not a fresh worktree of it.
     delete options.worktree;
     delete options.worktreeName;
@@ -2295,8 +2359,10 @@ async function handoffTypeRequest(id, which) {
     }
     blindOk = unreadable;
   }
+  const turn = await handoffTakeTurn(entry, () => handoffTypingControl(entry.id, which), { asked: control.override });
+  if (!turn) return;
   handoffSetClickNote(entry, '');
-  handoffSendRequest(entry.id, { blindOk });
+  handoffSendRequest(entry.id, { blindOk, turn });
 }
 
 function handoffOnPrimaryClick() {
@@ -2409,6 +2475,7 @@ function handoffSendUltracode(id, target, opts = {}) {
   const lastLook = HANDOFF_ULTRACODE_LOOK_MS[HANDOFF_ULTRACODE_LOOK_MS.length - 1];
   handoffTypeLine(entry, ULTRACODE_TEXT[target], {
     blindOk: opts.blindOk,
+    turn: opts.turn,
     onSent: () => {
       for (const delay of HANDOFF_ULTRACODE_LOOK_MS) {
         setTimeout(handoffGuard('ultracode look failed', () => {
@@ -2477,7 +2544,9 @@ async function handoffToggleUltracode(id) {
     }
     blindOk = unreadable;
   }
-  handoffSendUltracode(entry.id, target, { blindOk });
+  const turn = await handoffTakeTurn(entry, () => handoffUltracodeControl(entry.id), { asked: control.override, target });
+  if (!turn) return;
+  handoffSendUltracode(entry.id, target, { blindOk, turn });
 }
 
 function handoffOnUltracodeClick() {

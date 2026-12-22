@@ -8,6 +8,9 @@
 
 const { OWN } = require('./steps');
 
+/** The dialogs of features. One is over at the latest when another one opens. */
+const DIALOGS = ['.nm-box', '.attempts-dialog', '.start-sets', '.cs-dialog', '.gl-dialog', '.wt-clean', '.carry-dialog', '.message-all', '.folder-group-dialog', '.quick-switch', '.app-dialog'];
+
 /** An expression for the page: what it shows, and where the keyboard is. Changes nothing. */
 const LOOK = `(() => {
   window.randomUserLong ??= (() => { const seen = { ms: 0 }; new PerformanceObserver((list) => { for (const { duration } of list.getEntries()) seen.ms = Math.max(seen.ms, duration); }).observe({ type: 'longtask' }); return seen; })();
@@ -29,6 +32,7 @@ const LOOK = `(() => {
     focus: !at || at === document.body ? null : { name: nameOf(at), seen: seen(at), inert: !!at.closest('[inert]'), inTop: !!layers.length && layers.at(-1).contains(at) },
     layers: layers.map(nameOf), modal: !!layers.length && !layers.at(-1).matches('.history-panel, .ctx-menu, .new-session-popover, .session-move-menu'),
     question: seen(document.querySelector('.app-dialog')),
+    dialogs: ${JSON.stringify(DIALOGS)}.flatMap((kind) => [...document.querySelectorAll(kind)].filter(seen).map(() => kind)),
     views: [settingsViewer, jsonlViewer, planViewer, memoryViewer, statsViewer, projectViewer].filter(seen).map((el) => el.id),
     area: seen(terminalArea), placeholder: seen(placeholder), placeholderOnTop: !!onTop && placeholder.contains(onTop), gridShown: seen(gridViewer),
     header: seen(terminalHeader) ? { id: terminalHeaderId.textContent, name: terminalHeaderName.textContent } : null,
@@ -37,14 +41,16 @@ const LOOK = `(() => {
     colors: getComputedStyle(document.body).backgroundColor,
     keys: Object.fromEntries(${JSON.stringify(OWN)}.map((id) => [id, AppKeys.label(id)])),
     groups: FolderGroups.all().map(({ name, folded, folders }) => name + (folded ? ' (folded)' : '') + ': ' + [...folders].sort().join(', ')).sort(),
-    sessions: Object.fromEntries([...sessionMap].filter(([id]) => !pendingSessions.has(id)).map(([id, s]) => [id, { name: cleanDisplayName(s.name || s.aiTitle || s.summary) || '', archived: !!s.archived, pinned: !!s.starred, labels: (s.labels || []).join(', ') }])),
+    sessions: Object.fromEntries([...sessionMap].filter(([id]) => !pendingSessions.has(id)).map(([id, s]) => [id, { name: cleanDisplayName(s.name || s.aiTitle || s.summary) || '', archived: !!s.archived, pinned: !!s.starred, labels: (s.labels || []).join(', '), color: PinColors.ofSession(s) }])),
     rows: Object.fromEntries([...sidebarContent.querySelectorAll('.session-item')].filter((el) => el.closest('.project-group, #older-fold') && !el.querySelector('.session-rename-input')).map((el) => [el.dataset.sessionId, { name: el.querySelector('.session-summary')?.textContent, group: el.closest('.folder-group')?.querySelector('.folder-group-name').textContent || '', older: !!el.closest('#older-fold') }])),
     name: session ? cleanDisplayName(session.name || session.aiTitle || session.summary) || '' : null,
-    row: summary && projectReload.isOnScreen() ? summary.textContent : null, rowActive: !!row && row.classList.contains('active'),
+    // An attempt stands there by its number, under the name of the task (attempts.js).
+    row: summary && !row.closest('.attempts-group') && projectReload.isOnScreen() ? summary.textContent : null, rowActive: !!row && row.classList.contains('active'),
     activeRows: [...sidebarContent.querySelectorAll('.session-item.active')].map((el) => el.dataset.sessionId),
     paneRows: panes ? [...projectPanes.querySelectorAll('.pane-session.here')].map((el) => el.dataset.sessionId) : [],
     cards: [...gridCards.keys()], focusedCards: [...document.querySelectorAll('.grid-card.focused')].map((el) => el.dataset.sessionId),
-    begins: [...pendingSessions.keys()], // no transcript yet: only its own window has it
+    // No transcript yet, or the terminal of a cloud session that has ended and says why: only its own window has it.
+    begins: [...pendingSessions.keys(), ...open.filter(({ id, closed }) => closed && openSessions.get(id).session.type === 'terminal').map(({ id }) => id)],
     owners: Object.fromEntries(sessionOwners), running: [...activePtyIds], open,
     // What each place says of a session. Read, or not, is this window's own.
     // A row whose name is being typed is drawn again when that is over (sidebar.js), and a list
@@ -77,6 +83,10 @@ function judgeWindow(look) {
   if (!views.length && !look.placeholder && !look.gridShown && !shown.length && !look.task) bad('nothing on screen', 'the pane is empty, without the words that say what to do');
   if (look.placeholderOnTop && (shown.length || views.length)) bad('placeholder', `"no session" is on screen with ${views[0] || short(shown[0].id)}`);
   if (look.overflow) bad('page scrolled', 'the whole page has been scrolled inside its window');
+
+  // A question can stand over the dialog it is about.
+  const dialogs = (look.dialogs || []).filter((kind) => kind !== '.app-dialog');
+  if (dialogs.length > 1 || (look.dialogs || []).length > dialogs.length + 1) bad('two dialogs', `${look.dialogs.join(' and ')} are open together`);
 
   // The keyboard. A layer (a dialog, a menu, the process view) has it while it is open.
   const target = shown.find((s) => s.id === active && !s.closed && !s.failed);
@@ -201,6 +211,7 @@ function judgeTyped(got, expected = {}, anything = [], maybe = {}) {
     // A key pressed there can stand between two lines, not in one.
     if (anything.includes(id) && inOrder(typed, (expected[id] || '').split(/(?<=\r)/))) continue;
     if (id in expected) {
+      if (maybe[id] && typed === expected[id] + maybe[id]) continue; // a question it asked for, and its answer
       const early = typed.endsWith(expected[id]) ? typed.slice(0, typed.length - expected[id].length) : null;
       if (early === null || !(maybe[id] || '').endsWith(early)) found.push({ rule: 'typed text is wrong', text: `${short(id)} got ${say(typed)} and not ${say(expected[id])}` });
     } else if (id in maybe) {

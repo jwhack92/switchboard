@@ -146,7 +146,7 @@
       problem.textContent = note;
       if (!answer.ok) {
         status.textContent = '';
-        problem.textContent = [note, answer.error].filter(Boolean).join('\n');
+        tellIn(problem, [note, answer.error].filter(Boolean).join('\n'));
         body.replaceChildren();
         target.disabled = !seen?.targets.length; // another one can be chosen
         return;
@@ -362,7 +362,7 @@
       if (!result.ok) {
         if (result.stale) { await look(result.error); cancel.focus(); return; }
         paint();
-        problem.textContent = result.error;
+        tellIn(problem, result.error);
         return;
       }
       if (result.done.length) paintDone(name, those, result);
@@ -405,7 +405,7 @@
           const undone = await ask('undo', undo);
           if (undone.ok) done();
           if (box.closed) return;
-          problem.textContent = undone.ok ? '' : undone.error;
+          tellIn(problem, undone.ok ? '' : undone.error);
           back.disabled = false;
           if (!undone.ok) { back.focus(); return; }
           title.textContent = 'Undone';

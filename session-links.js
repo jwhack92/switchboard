@@ -23,6 +23,7 @@ const path = require('path');
 const { headLines } = require('./session-head');
 const { linesFromEnd } = require('./transcript-tail');
 const { chainsOf } = require('./public/session-chains');
+const { messageWords } = require('./values');
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isId = (id) => typeof id === 'string' && ID.test(id);
@@ -42,11 +43,7 @@ const noteTime = (value) => (Number.isFinite(value) && value > 0 ? (value < 1e12
 /** The handoff file a first message asks to be read, or null. */
 const requestedFile = (text) => REQUEST.exec(String(text || '').trim())?.[1] || null;
 
-const typedText = (entry) => {
-  const content = entry?.message?.content;
-  if (typeof content === 'string') return content;
-  return Array.isArray(content) ? content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n') : '';
-};
+const typedText = (entry) => messageWords(entry?.message?.content);
 
 /** The handoff file the first message of a transcript asks for. Null: none, or it is the message of the session it was forked from. */
 function handoffFileOf(transcript) {
@@ -81,16 +78,17 @@ function nearestParts(links, isThere) {
 }
 
 /**
- * db             { listSessionLinks, putSessionLink, copyStar, getAllMeta }
+ * db             { listSessionLinks, putSessionLink, copyStar, copyLabels, copyKeepCopy, getAllMeta }
  * sessions()     the indexed sessions (getAllCached of db.js)
+ * gone()         those of which only the copy is left (session-keep.js): they are in the list too
  * notesDir()     the folder of the ctx-handoff hook
  * handoffsDir    where the hook lists the last handoffs of each project
  * readNote(id)   the note of a session /clear began, or null
  * isRunning(id)
  * found()        links were added: the lists look different now
- * pinned(id)     this part has a pin now that the user did not click
+ * pinned(id)     this part has a pin, or "Keep a copy", that the user did not click
  */
-function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, readNote, isRunning, log, found, pinned = () => {}, platform = process.platform, pause = () => new Promise(setImmediate) }) {
+function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, gone = () => [], readNote, isRunning, log, found, pinned = () => {}, platform = process.platform, pause = () => new Promise(setImmediate) }) {
   const seen = new Set(); // sessions whose first message was looked at in this run
   let looking = null, again = false, closed = false, lookedAt = null;
 
@@ -126,7 +124,11 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
   /** A new session was started by the app, with these options. */
   function started(sessionId, options) {
     if (options?.forkFrom) db.putSessionLink(sessionId, null, 'fork');
-    else if (options?.goesOnFrom) record(sessionId, options.goesOnFrom, 'handoff');
+    else if (options?.goesOnFrom && record(sessionId, options.goesOnFrom, 'handoff')) {
+      // What the user gave the work besides its pin, as after a /clear (session-transitions.js).
+      db.copyLabels(options.goesOnFrom, sessionId);
+      if (db.copyKeepCopy(options.goesOnFrom, sessionId)) pinned(sessionId);
+    }
   }
 
   // --- The past ---
@@ -287,7 +289,7 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
     const links = db.listSessionLinks();
     // Asked for each of hundreds that are archived together, and most are all of their work.
     if (!links.some((link) => link.sessionId === id && link.continues)) return [];
-    const rows = sessions();
+    const rows = [...sessions(), ...gone()];
     const ids = new Set(rows.map((row) => row.sessionId));
     const goesOn = nearestParts(links, (one) => ids.has(one));
     if (!goesOn.size) return [];
@@ -301,7 +303,7 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
 
   const archivedWith = new Map(); // session id -> the earlier parts that were archived with it
   return {
-    moved, started, look,
+    moved, started, look, partsBehind,
     /** The lists are there. state: another one means that more sessions may be indexed than at the last look. */
     listsRead(state) {
       if (state === lookedAt || !sessions().length) return;
@@ -312,9 +314,9 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
     changed(ids, rowOf) {
       if (!ids) { if (lookedAt !== null) look(); return; }
       for (const id of ids) {
-        if (seen.has(id)) continue;
         const row = rowOf(id);
-        if (!row) continue; // no conversation in it yet
+        if (!row) { seen.delete(id); archivedWith.delete(id); continue; } // no conversation in it yet, or deleted
+        if (seen.has(id)) continue;
         seen.add(id);
         if (MAY_BE_REQUEST.test(row.firstPrompt || '')) look();
       }

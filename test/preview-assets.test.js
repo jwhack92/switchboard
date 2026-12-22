@@ -28,3 +28,12 @@ test('a previewed page gets its own files, inline styles and data: pictures, and
     });
   }
 });
+
+test('a project on a mapped or subst drive has its preview: the page and the request spell the folder the same way', async (t) => {
+  const page = path.join(dir, 'mapped.html');
+  fs.writeFileSync(page, '<p>x</p>');
+  const url = createPreviewAssetUrl(page);
+  // The native realpath of Windows answers \\\\server\\share\\proj for Z:\\proj, the one of node keeps Z:.
+  t.mock.method(fs.promises, 'realpath', async (file) => path.join(path.parse(dir).root, 'server', 'share', path.basename(file)));
+  assert.equal((await handlePreviewAssetRequest(new Request(url))).status, 200);
+});

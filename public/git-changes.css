@@ -192,6 +192,7 @@ button.gd-no:hover { color: var(--c-text-90b); background: rgb(var(--c-accent-ti
 .gd-code .tok-propertyName, .gd-code .tok-macroName { color: var(--c-running-86); }
 .gd-code .tok-definition { color: var(--c-running-86); }
 .gd-code .tok-meta { color: var(--c-quiet-74b); }
+.gd-code .gd-word:is(.tok-comment, .tok-meta) { color: var(--c-accent-83b); }    /* on the ground of a changed word */
 .gd-code .tok-heading { color: var(--c-violet-78); font-weight: 700; }
 .gd-code .tok-strong { font-weight: 700; }
 .gd-code .tok-emphasis { font-style: italic; }

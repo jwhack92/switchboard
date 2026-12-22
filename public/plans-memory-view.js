@@ -10,7 +10,6 @@ let currentPlanFilePath = "";
 let currentPlanFilename = "";
 let cachedMemoryData = { global: { files: [] }, projects: [] };
 let currentMemoryFilePath = null;
-let currentMemoryContent = "";
 const memoryCollapsedState = new Map();
 
 // --- Plans ---
@@ -20,7 +19,8 @@ async function loadPlans() {
   window.FirstStart?.show();
 }
 
-function renderPlans(plans) {
+/** lines, words: of a search, where each matches (search-small.js). */
+function renderPlans(plans, lines = {}, words = []) {
   plans = plans || cachedPlans;
   plansContent.innerHTML = '';
   if (plans.length === 0) {
@@ -31,7 +31,7 @@ function renderPlans(plans) {
     return;
   }
   for (const plan of plans) {
-    plansContent.appendChild(buildPlanItem(plan));
+    plansContent.appendChild(withSearchLine(buildPlanItem(plan), lines[plan.filename], words));
   }
 }
 
@@ -71,17 +71,18 @@ function buildPlanItem(plan) {
 async function openPlan(plan) {
   const stillWanted = takeViewTurn(); // the first one waits for the editor
   // Mark active in sidebar
-  plansContent.querySelectorAll('.plan-item.active').forEach(el => el.classList.remove('active'));
+  plansContent.querySelectorAll('.plan-item.active').forEach(el => { el.classList.remove('active'); el.ariaCurrent = null; });
   const items = plansContent.querySelectorAll('.plan-item');
   items.forEach(el => {
     if (el.querySelector('.session-id')?.textContent === plan.filename) {
       el.classList.add('active');
+      el.ariaCurrent = 'true';
     }
   });
 
   const [result, noEditor] = await Promise.all([window.api.readPlan(plan.filename), needEditor()]);
   if (!stillWanted()) return;
-  if (noEditor) { await alertDialog(noEditor, { title: plan.title }); return; }
+  if (noEditor || result.error) { await alertDialog(noEditor || result.error, { title: plan.title }); return; }
   currentPlanContent = result.content;
   currentPlanFilePath = result.filePath;
   currentPlanFilename = plan.filename;
@@ -116,7 +117,7 @@ async function loadMemories() {
   window.FirstStart?.show();
 }
 
-function renderMemories(filterIds) {
+function renderMemories(filterIds, lines = {}, words = []) {
   memoryContent.innerHTML = '';
   const data = cachedMemoryData;
   const allFiles = [...data.global.files, ...data.projects.flatMap(p => p.files)];
@@ -128,23 +129,29 @@ function renderMemories(filterIds) {
     return;
   }
 
+  const inOrder = (files) => (filterIds ? bestFirst(files, (file) => file.filePath, [...filterIds]) : files);
+
+  const groups = [];
+
   // Global group
   if (data.global.files.length > 0) {
     const globalFiles = filterIds ? data.global.files.filter(f => filterIds.has(f.filePath)) : data.global.files;
-    if (globalFiles.length > 0) {
-      memoryContent.appendChild(buildMemoryGroup('__global__', 'Global', globalFiles));
-    }
+    if (globalFiles.length > 0) groups.push(['__global__', 'Global', inOrder(globalFiles)]);
   }
 
   // Per-project groups
   for (const proj of data.projects) {
     const projFiles = filterIds ? proj.files.filter(f => filterIds.has(f.filePath)) : proj.files;
     if (projFiles.length === 0) continue;
-    memoryContent.appendChild(buildMemoryGroup(proj.folder, proj.shortName, projFiles));
+    groups.push([proj.folder, proj.shortName, inOrder(projFiles)]);
+  }
+  // In a search the group with the best file comes first.
+  for (const [key, label, files] of filterIds ? bestFirst(groups, ([, , [best]]) => best.filePath, [...filterIds]) : groups) {
+    memoryContent.appendChild(buildMemoryGroup(key, label, files, (file, item) => withSearchLine(item, lines[file.filePath], words)));
   }
 }
 
-function buildMemoryGroup(key, label, files) {
+function buildMemoryGroup(key, label, files, dressed = (_file, item) => item) {
   const group = document.createElement('div');
   group.className = 'project-group';
   const isCollapsed = memoryCollapsedState.get(key) === true; // default expanded
@@ -183,7 +190,7 @@ function buildMemoryGroup(key, label, files) {
   const filesList = document.createElement('div');
   filesList.className = 'project-sessions';
   for (const file of files) {
-    filesList.appendChild(buildMemoryItem(file));
+    filesList.appendChild(dressed(file, buildMemoryItem(file)));
   }
   group.appendChild(filesList);
 
@@ -251,7 +258,7 @@ function buildMemoryItem(file) {
         playBtn.innerHTML = playIcon;
         playBtn.title = 'Run now';
         console.error('Schedule run failed:', result.error);
-        await alertDialog(result.error);
+        await alertDialog(result.error, { title: `“${file.name || file.filename}” was not run` });
         return;
       }
       playBtn.classList.add('done');
@@ -275,16 +282,18 @@ function buildMemoryItem(file) {
 async function openMemory(file) {
   const stillWanted = takeViewTurn();
   // Mark active in sidebar
-  memoryContent.querySelectorAll('.memory-item.active').forEach(el => el.classList.remove('active'));
+  memoryContent.querySelectorAll('.memory-item.active').forEach(el => { el.classList.remove('active'); el.ariaCurrent = null; });
   const target = memoryContent.querySelector(`.memory-item[data-filepath="${CSS.escape(file.filePath)}"]`);
-  if (target) target.classList.add('active');
+  if (target) {
+    target.classList.add('active');
+    target.ariaCurrent = 'true';
+  }
 
   const [{ content, notUtf8, error }, noEditor] = await Promise.all([window.api.readMemory(file.filePath), needEditor()]);
   if (!stillWanted()) return;
   if (noEditor) { await alertDialog(noEditor, { title: file.filename }); return; }
-  if (error) { await alertDialog(error, { title: file.filename }); return; }
+  if (error) { await alertDialog(error, { title: `“${file.filename}” was not opened` }); return; }
   currentMemoryFilePath = file.filePath;
-  currentMemoryContent = content;
 
   // Show memory viewer in main area
   hideAllViewers();

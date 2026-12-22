@@ -14,10 +14,13 @@ const statusNoteUi = { el: null, hover: false, before: null }; // before: what h
  *   error    draws it in the error color
  *   ms       how long it stays; 0 or absent: until it is clicked away
  *   action   { label, run }: the button; pressing it also removes the note
+ * What Node, SQLite or Git said comes in plain words (plain-words.js), and
+ * without an action of its own the button shows what it was.
  */
 function showStatusNote({ key = null, text, error = false, ms = 0, action = null }) {
   if (key) clearStatusNote(key);
-  const note = { key, text: String(text), error, ms, action, timer: 0 };
+  const said = globalThis.plainWords?.(text) || { text: String(text), raw: '' };
+  const note = { key, text: said.text, error, ms, action: action || (said.raw ? { label: 'Details', run: () => showRaw(said.raw, said.text) } : null), timer: 0 };
   statusNotes.push(note);
   armStatusNote(note);
   drawStatusNote();
@@ -44,25 +47,27 @@ function dropStatusNote(note) {
   drawStatusNote();
 }
 
+/** There from the start and empty between two notes, not hidden: a region that comes with its text is not read by a screen reader. */
+function makeStatusNote() {
+  const el = document.createElement('span');
+  el.id = 'status-bar-note';
+  el.setAttribute('role', 'status');
+  el.addEventListener('mouseenter', () => { statusNoteUi.hover = true; });
+  el.addEventListener('mouseleave', () => {
+    statusNoteUi.hover = false;
+    statusNotes.forEach(armStatusNote);
+  });
+  el.addEventListener('focusin', (e) => { if (!el.contains(e.relatedTarget)) statusNoteUi.before = e.relatedTarget; });
+  document.getElementById('status-bar-info').insertAdjacentElement('afterend', el);
+  statusNoteUi.el = el;
+}
+
 function drawStatusNote() {
   const note = statusNotes[statusNotes.length - 1];
-  if (!statusNoteUi.el) {
-    const el = document.createElement('span');
-    el.id = 'status-bar-note';
-    el.setAttribute('role', 'status');
-    el.addEventListener('mouseenter', () => { statusNoteUi.hover = true; });
-    el.addEventListener('mouseleave', () => {
-      statusNoteUi.hover = false;
-      statusNotes.forEach(armStatusNote);
-    });
-    el.addEventListener('focusin', (e) => { if (!el.contains(e.relatedTarget)) statusNoteUi.before = e.relatedTarget; });
-    document.getElementById('status-bar-info').insertAdjacentElement('afterend', el);
-    statusNoteUi.el = el;
-  }
+  if (!statusNoteUi.el) makeStatusNote();
   const el = statusNoteUi.el;
-  el.style.display = note ? '' : 'none';
   if (!note) {
-    // A hidden element reports no mouseleave.
+    // An element that goes reports no mouseleave.
     statusNoteUi.hover = false;
     el.replaceChildren();
     return;
@@ -77,7 +82,10 @@ function drawStatusNote() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = label;
-    if (title) btn.title = title;
+    if (title) {
+      btn.title = title;
+      btn.setAttribute('aria-label', title); // the text is only a sign
+    }
     btn.addEventListener('click', () => {
       // The button goes, and the keyboard would be nowhere.
       if (statusNoteUi.before?.isConnected && el.contains(document.activeElement)) statusNoteUi.before.focus({ preventScroll: true });
@@ -89,3 +97,5 @@ function drawStatusNote() {
   if (!note.ms) button('\u00d7', 'Dismiss', () => dropStatusNote(note));
   el.replaceChildren(...kids);
 }
+
+drawStatusNote();

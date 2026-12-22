@@ -6,8 +6,6 @@ const { createQuitQuestion } = require('./quit-question');
 const { createQuitWork, describeQuit } = require('./quit-work');
 const { createProcessSampler } = require('./process-sampler');
 
-const SPEECH_HELPER = 'speech-summary-warm'; // speech-ipc.js
-
 /**
  * settings()   the global settings with the defaults filled in
  * custody      driver-custody.js: the schedules that run without a terminal
@@ -18,8 +16,8 @@ function askBeforeQuit({
 }) {
   const look = createQuitWork({
     sessions, signals, tasks, titleOf, log, sampler,
-    // The helper that words the spoken summaries is kept there too, and is nobody's work.
-    runs: () => custody.list().filter((run) => run.tag !== SPEECH_HELPER && custody.isPidAlive(run.pid)).map((run) => run.tag),
+    // Those of a second Switchboard go on after this quit.
+    runs: () => custody.running({ mine: true }).map((run) => run.label),
   });
   const question = createQuitQuestion({
     app, ipcMain, registry, log, look, ending, openSession, platform,

@@ -20,7 +20,7 @@ function gitPictureSide(path, label, side) {
   const say = (text) => {
     const note = document.createElement('div');
     note.className = 'git-picture-none';
-    note.textContent = text;
+    tellIn(note, text);
     return note;
   };
   if (side.error) {

@@ -53,7 +53,7 @@ function gitDiscardText(changes, bin) {
 /**
  * ask(files)      promise of { changes, left, bin } or { error }
  * seen(change)    the stamp of what is on screen for it
- * done(changes, text)   the new list, and what was done, for the box below the list
+ * done(changes, text, state)   the new list, what was done, for the box below the list, and the rest of what git says now
  */
 function createGitDiscard({ ask, seen = (change) => change.stamp, done }) {
   let busy = false;
@@ -74,7 +74,7 @@ function createGitDiscard({ ask, seen = (change) => change.stamp, done }) {
       const count = changes.length - left.length;
       const what = changes.length === 1 ? changes[0].path : `${count} ${count === 1 ? 'file' : 'files'}`;
       const where = answer?.bin ? ` In the ${bin}: “${answer.bin}”.` : '';
-      if (answer?.changes) await done(answer.changes, count > 0 || where ? `${count > 0 ? `Discarded: ${what}.` : 'Nothing was discarded.'}${where}` : '');
+      if (answer?.changes) await done(answer.changes, count > 0 || where ? `${count > 0 ? `Discarded: ${what}.` : 'Nothing was discarded.'}${where}` : '', answer.state);
       const why = answer?.changes ? gitLeftText(left) : answer?.error || 'Git gave no answer.';
       if (why) await alertDialog(why, { title: left.length > 1 ? `Not discarded: ${left.length} files` : 'Not discarded' });
     } finally { busy = false; }

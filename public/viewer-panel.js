@@ -158,8 +158,16 @@ class ViewerPanel {
     this.previewEl.style.display = 'none';
     // A click in it takes the keyboard, so that Ctrl+F reaches the viewer.
     this.previewEl.tabIndex = -1;
+    this.previewEl.setAttribute('role', 'region');
+    this.previewEl.setAttribute('aria-label', 'Preview');
     // A code block that was colored has new text nodes for the find bar.
     this.previewEl.addEventListener('code-colored', () => this._findBar?.refresh());
+    // So has a text with a name that became a link; many come at once.
+    this.previewEl.addEventListener('text-linked', () => {
+      if (!this._findBar) return;
+      clearTimeout(this._linkedTimer);
+      this._linkedTimer = setTimeout(() => this._findBar?.refresh());
+    });
     container.appendChild(this.previewEl);
 
     // Anything that is not text at all: an image, a PDF, a sandboxed HTML
@@ -180,10 +188,12 @@ class ViewerPanel {
     // big tree is not undone by a save.
     this._jsonState = null;
 
+    const openTarget = target => (this.opts.openTarget ? this.opts.openTarget(target) : this.openLinked(target));
+    this.editorRefs = window.EditorRefs?.attach(this, { open: openTarget, openFolder: opts.openFolder, context: () => this._linkContext() });
     this.refs = window.FileRefs?.attach(this.previewEl, {
       getContext: () => this._linkContext(),
       openFolder: opts.openFolder,
-      open: target => (this.opts.openTarget ? this.opts.openTarget(target) : this.openLinked(target)),
+      open: openTarget,
       notice: message => this.notice.say(message),
     });
 
@@ -205,7 +215,8 @@ class ViewerPanel {
 
     // Listen for file changes from main process
     this._onFileChanged = (changedPath, change) => {
-      if (changedPath !== this._watchedPath) return;
+      // Main says it in the system's spelling, the CLI may have written C:/work.
+      if (!this._watchedPath || samePathKey(changedPath) !== samePathKey(this._watchedPath)) return;
       if (change?.gone) this._fileGone();
       // Nobody sees it: once, when the window is looked at again.
       else if (document.hidden) this._stale = true;
@@ -361,6 +372,8 @@ class ViewerPanel {
     const draft = snapshot || this._readOnly ? null : this._takeDraft(filePath, again);
     const text = window.TextBase.plainText(content);
     this._createEditor(draft ? draft.text : text, filePath);
+    // Side by side both texts have a name of their own (createDiffEditor).
+    if (this.editorView.contentDOM && !options.against?.split) this.editorView.contentDOM.ariaLabel = `Text of ${title}`;
     this._doc = snapshot?.doc || draft?.doc || { base: text, failed: '' };
     if (draft) {
       this._diskHolds(content);
@@ -437,6 +450,7 @@ class ViewerPanel {
       ...(this._isMarkdown(this.filePath) ? [{ label: 'Headings', icon: window.ICONS.outline(14), onClick: () => this._openOutline(this.toolbar.moreBtn) }] : []),
       { label: 'Go to symbol', icon: window.ICONS.symbol(14), hint: `${mod}+J`, onClick: () => this.goToSymbol() },
       ...(this.previewMode ? [] : [
+        ...(this.editorRefs ? [{ label: 'Open the file named here', icon: window.ICONS.file(14), hint: 'F12', onClick: () => this.editorRefs.openAtCursor() }] : []),
         ...(this._options.tail ? [] : [{ label: 'Go to line', icon: window.ICONS.gotoLine(14), hint: `${mod}+G`,
           onClick: () => window.cmOpenGotoLine?.(this.editorView) }]),
         { label: this.wrapMode ? 'Do not wrap lines' : 'Wrap lines', icon: window.ICONS.wrap(14), onClick: () => this._toggleWrap() },
@@ -664,7 +678,7 @@ class ViewerPanel {
     catch (err) { result = { ok: false, error: err.message }; }
     if (shown !== this._shown || request !== this._linkRequest) return;
     if (!result.ok && result.code !== 'PREVIEW_UNAVAILABLE') {
-      this.notice.say(`Could not open ${target.filePath}: ${result.error}`);
+      this.notice.say(`${target.filePath} was not opened. ${result.error}`);
       return;
     }
     const previous = this.snapshot();
@@ -1077,7 +1091,7 @@ class ViewerPanel {
       result = { ok: false, error: err.message };
     }
     const saved = !!result && result.ok !== false;
-    const error = result?.error || 'the file could not be written.';
+    const error = result?.error || 'The file could not be written.';
     if (saved) Object.assign(doc, { base: content, failed: '' });
     // Another file is open by now, or was in between. A newer file on disk is
     // noticed on the way back.
@@ -1186,7 +1200,7 @@ class ViewerPanel {
 
     if (shown !== this._shown || filePath !== this.filePath) return;
     if (!result.ok) {
-      if (announce || result.code === 'PREVIEW_UNAVAILABLE') this.notice.say(`Could not read this file again: ${result.error}`);
+      if (announce || result.code === 'PREVIEW_UNAVAILABLE') this.notice.say(`This file could not be read again. What you see is what it held before. ${result.error}`);
       return;
     }
     if (this.notice.kind === 'gone') this._standingNotice();

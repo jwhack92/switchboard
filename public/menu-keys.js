@@ -35,10 +35,11 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     }
   }
 
-  function choose(el) {
+  function choose(el, shift) {
     // The next menu, or a question, may open with its focus on an answer.
     ignoreHeldKey();
     if (el._openSub) enter(el);
+    else if (shift && el._press) el._press(true);
     else el.click();
   }
 
@@ -74,7 +75,7 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     else if (e.key === 'ArrowRight') { if (i >= 0 && at._openSub) enter(at); }
     else if (e.key === 'ArrowLeft') leave();
     // The Enter that opened the menu may still be down.
-    else if (e.key === 'Enter' || e.key === ' ') { if (!e.repeat && i >= 0) choose(at); }
+    else if (e.key === 'Enter' || e.key === ' ') { if (!e.repeat && i >= 0) choose(at, e.shiftKey); }
     else if (e.key === 'Escape') { if (!leave()) close(); }
     else if (e.key === 'Tab') close();
     else return;

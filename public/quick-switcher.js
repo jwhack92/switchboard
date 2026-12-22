@@ -2,7 +2,8 @@
 //
 // Cmd/Ctrl+Shift+P opens a list of every session over the page: type to filter
 // by session name, folder, group of folders or project, arrows to choose, Enter to go there.
-// Cmd/Ctrl+Shift+J goes straight to the next session that needs you.
+// Cmd/Ctrl+Shift+J goes straight to the next session that needs you, and when
+// none is left to the next one that has finished and was not read.
 //
 // The beginning of a session's id finds it too, an archived one as well, and
 // #123 or the address of a pull request the sessions whose conversation names it.
@@ -22,7 +23,7 @@
 //   responseReadySessions, sessionEventTime, activeSessionId,
 //   activePtyIds, openSessions, sessionMap, openSession, clearNotifications,
 //   isOwnedElsewhere, runsElsewhere (session-elsewhere.js), myWindowId, activeTab, isTerminalShown, setActiveSession
-// signals-client.js (stateForId, sessionNeedsYou),
+// signals-client.js (stateForId, sessionNeedsYou, needsYouSince),
 // view-history.js (viewHistory), switcher-actions.js (switcherProjects,
 // switcherActions, findSwitcherExtras, readPicks, rememberPick)
 // session-chains.js (SessionChains) and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
@@ -38,6 +39,8 @@ const QUICK_SWITCH_MAX_ROWS = 60;
 
 const QUICK_SWITCH_LABELS = { attention: 'Needs you', ready: 'Finished', working: 'Working', aside: 'Set aside' };
 const QUICK_SWITCH_ORDER = { attention: 0, ready: 1, working: 2 };
+
+const quickSwitchRank = () => (typeof require === 'function' ? require('./search-rank') : SearchRank);
 
 /** Every dialog of the page. The switcher keeps out of their way. */
 const QUICK_SWITCH_DIALOGS = '.quit-question, .modal-overlay, .add-project-overlay, .new-session-overlay, .task-confirm-overlay';
@@ -76,20 +79,54 @@ function rankQuickSwitchItems(items, timeOf = (item) => item.time) {
   return [...items].sort((a, b) => rank(a) - rank(b) || timeOf(b) - timeOf(a));
 }
 
+const quickSwitchWords = (query) => quickSwitchRank().plain(query).replace(/\\/g, '/').split(/\s+/).filter(Boolean);
+const quickSwitchText = (item) => quickSwitchRank().plain(`${item.name}\n${item.ownName || ''}\n${item.folder}\n${item.project}\n${item.group || ''}`).replace(/\\/g, '/');
+
 /** Every word of the query has to be in the name, the folder, its group or the project, or it is the beginning of the id. */
 function filterQuickSwitchItems(items, query, { id = null, also = new Set() } = {}) {
-  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const words = quickSwitchWords(query);
   if (!words.length) return items;
   return items.filter((item) => {
     const sessionId = item.session?.sessionId;
     if (also.has(sessionId) || (id && sessionId?.startsWith(id))) return true;
     if (item.archived) return false; // only what was asked for by its id or number
-    const text = `${item.name}\n${item.ownName || ''}\n${item.folder}\n${item.project}\n${item.group || ''}`.toLowerCase().replace(/\\/g, '/');
-    return words.every(word => text.includes(word.replace(/\\/g, '/')));
+    const text = quickSwitchText(item);
+    return words.every(word => text.includes(word));
   });
 }
 
-/** 'open' for the key of the switcher, 'next' for the one to the next session that needs you, else null. */
+/**
+ * What typing leaves, the best first: all words in the name before some in the folder or the project, whole words
+ * before parts. Where that is equal it is the order of the list (rankQuickSwitchItems).
+ *   isLoose  when no session has the words: without those that only join others, "fixed" for "fix", and a letter that is wrong
+ *   inOrder  the ids of `also` are the best first
+ */
+function findQuickSwitchItems(items, query, { id = null, also = new Set(), inOrder = false, isLoose = true, timeOf } = {}) {
+  const { tellingWords, titlePoints, plain, fits, nearestWord } = quickSwitchRank();
+  let words = quickSwitchWords(query);
+  let found = filterQuickSwitchItems(items, query, { id, also });
+  if (!words.length) return rankQuickSwitchItems(found, timeOf);
+  if (!found.length && isLoose) {
+    const texts = new Map(items.filter((item) => !item.archived).map((item) => [item, quickSwitchText(item)]));
+    const having = (wanted) => [...texts.keys()].filter((item) => wanted.every((word) => fits(texts.get(item), word) > 0));
+    words = tellingWords(words);
+    found = having(words);
+    if (!found.length) {
+      const all = [...texts.values()];
+      words = words.map((word) => (all.some((text) => text.includes(word)) ? word : nearestWord(word, all) || word));
+      found = having(words);
+    }
+  }
+  const worth = new Map(found.map((item) => [item, Math.max(...[item.name, item.ownName || ''].map((name) => titlePoints(plain(name), words).points))]));
+  const place = new Map(inOrder ? [...also].map((one, i) => [one, i]) : []);
+  const placeOf = (item) => place.get(item.session.sessionId) ?? -1;
+  return rankQuickSwitchItems(found, timeOf).sort((a, b) => worth.get(b) - worth.get(a) || placeOf(a) - placeOf(b));
+}
+
+/** One or two letters are in nearly every conversation; two signs of Chinese are a word. */
+const asksConversations = (query) => query.length > 2 || /[^\x00-\x7f]/.test(query);
+
+/** 'open' for the key of the switcher, 'next' for the one to the next session that needs you or is unread, else null. */
 function quickSwitchKey(e) {
   return { switcher: 'open', 'next-waiting': 'next' }[AppKeys.actionOf(e)] || null;
 }
@@ -246,18 +283,29 @@ let quickSwitcher = null; // { close } while the list is on screen
 let quickSwitchNoteTimer = 0;
 
 // Looking at a session does not end its wait, so the shortcut remembers where it
-// has been. Without this it would go back and forth between the two newest.
+// has been. Without this it would go back and forth between two of them.
 const jumpedTo = new Set();
 
+/** The sessions with this status, the one that has waited longest first. */
+function longestWaitFirst(items, status) {
+  const since = (item) => (status === 'attention' ? needsYouSince(item.session.sessionId) : null) ?? item.time;
+  return items.filter((item) => item.status === status).sort((a, b) => since(a) - since(b));
+}
+
+/** Those that need you, each once; then those that finished and were not read, which ends with the look at them; then from the start. */
 function goToNextNeedingYou() {
-  const waiting = quickSwitchItems().filter(i => i.status === 'attention');
+  const items = quickSwitchItems();
+  const waiting = longestWaitFirst(items, 'attention');
   const ids = new Set(waiting.map(i => i.session.sessionId));
   for (const id of jumpedTo) if (!ids.has(id)) jumpedTo.delete(id);
   const here = sessionOnScreen();
-  const others = waiting.filter(i => i.session.sessionId !== here);
-  if (!others.length) { showQuickSwitchNote('No session needs you'); return; }
+  const elsewhere = (item) => item.session.sessionId !== here;
+  const others = waiting.filter(elsewhere);
+  const unread = longestWaitFirst(items, 'ready').filter(elsewhere);
+  if (!others.length && !unread.length) { showQuickSwitchNote('No session needs you, and none is unread in this window'); return; }
   let next = others.find(i => attentionSessions.has(i.session.sessionId))   // not looked at yet
-    || others.find(i => !jumpedTo.has(i.session.sessionId));
+    || others.find(i => !jumpedTo.has(i.session.sessionId))
+    || unread[0];
   if (!next) { jumpedTo.clear(); next = others[0]; }
   if (here) jumpedTo.add(here);
   jumpedTo.add(next.session.sessionId);
@@ -309,7 +357,8 @@ function openQuickSwitcher() {
   let closed = false;
   let left = 0; // found, but not listed
   let everyItem = null; // the archived ones too: for an id or a number
-  let named = { query: null, ids: new Set() }; // the sessions that name a pull request, from main
+  let named = { query: null, ids: new Set() }; // the sessions whose conversation has the words or names the pull request, from main
+  let asking = 0;
 
   const make = (className, parent, tag = 'div') => {
     const el = document.createElement(tag);
@@ -331,19 +380,15 @@ function openQuickSwitcher() {
   const listEl = make('quick-switch-list', box);
   listEl.id = 'quick-switch-list';
   listEl.setAttribute('role', 'listbox');
+  listEl.setAttribute('aria-label', 'Found');
   const footer = make('quick-switch-footer', box);
 
   function select(index) {
     selected = index;
-    [...listEl.children].forEach((row, i) => {
-      row.classList.toggle('selected', i === index);
-      row.setAttribute('aria-selected', String(i === index));
-    });
+    markChosen(listEl.children, index);
     const row = listEl.children[index];
-    if (row) {
-      input.setAttribute('aria-activedescendant', row.id);
-      row.scrollIntoView({ block: 'nearest' });
-    } else input.removeAttribute('aria-activedescendant');
+    if (row) input.setAttribute('aria-activedescendant', row.id);
+    else input.removeAttribute('aria-activedescendant');
     const type = shown[index]?.type;
     footer.textContent = !shown.length ? (input.value.trim() ? 'Nothing matches' : 'No sessions yet. Type to find a folder to start one in, or an action')
       : type === 'project' ? `Enter starts it · ${isMac ? 'Cmd' : 'Ctrl'}+Enter sets the options first · Esc closes`
@@ -362,19 +407,21 @@ function openQuickSwitcher() {
     if (id || isNumber) everyItem ||= quickSwitchItems({ archived: true });
     const more = findSwitcherExtras(input.value, extras, extras.picks);
     return {
-      found: rankQuickSwitchItems(filterQuickSwitchItems(id || isNumber ? everyItem : items, input.value, { id, also: isNumber ? named.ids : undefined }), picked),
+      isAsked: isNumber,
+      found: findQuickSwitchItems(id || isNumber ? everyItem : items, input.value, { id, also: isNumber ? named.ids : undefined, inOrder: !SessionLookup.pullRequestQuery(input.value),
+        isLoose: ![more.projects, more.actions, more.settings].some((list) => list.length), timeOf: picked }),
       others: [...more.projects, ...addTypedFolder(input.value, extras.projects), ...more.actions, ...more.settings],
       left: more.left,
     };
   }
 
   /** The conversations are main's to search. Its answer comes a moment later, and only counts for what is typed then. */
-  async function askForNumber() {
+  async function askConversations() {
     const query = input.value.trim();
-    if (named.query === query || !SessionLookup.pullRequestQuery(query)) return;
+    if (named.query === query) return;
     const answer = await window.api.search('session', query, false, null, 'switcher').catch(() => null); // named, or it would end the search of the sidebar
     if (!answer || closed || input.value.trim() !== query) return;
-    named = { query, ids: new Set(answer.ids) };
+    named = { query, ids: new Set(answer.ids.slice(0, QUICK_SWITCH_MAX_ROWS)), passages: answer.passages || {} };
     render();
   }
 
@@ -407,11 +454,13 @@ function openQuickSwitcher() {
         const state = id === here ? 'Current' : QUICK_SWITCH_LABELS[item.status] || (item.time ? formatDate(new Date(item.time)) : '');
         fillRow(row, {
           name: item.name,
-          where: [item.group, item.project, item.folder].filter(Boolean).join(' · '),
+          where: [item.group, item.project, item.folder, result.isAsked && named.passages?.[id]?.snippet].filter(Boolean).join(' · '),
           state: item.running && isOwnedElsewhere(id) ? `${state} · other window`
             : !item.running && runsElsewhere(id) ? `${state} · other program`
             : item.archived ? `${state} · archived` : state,
         });
+        const mark = window.PinColors?.buildMark(item.session);
+        if (mark) row.prepend(mark);
       }
       row.addEventListener('click', (e) => go(i, e));
       return row;
@@ -429,6 +478,7 @@ function openQuickSwitcher() {
 
   function close() {
     closed = true;
+    clearTimeout(asking);
     document.removeEventListener('focusin', onFocusIn, true);
     overlay.remove();
     quickSwitcher = null;
@@ -447,7 +497,13 @@ function openQuickSwitcher() {
     Promise.resolve(run()).catch((err) => console.error('[switcher] it did not run:', item.key, err));
   }
 
-  input.addEventListener('input', () => { render(); askForNumber(); });
+  input.addEventListener('input', () => {
+    render();
+    clearTimeout(asking);
+    if (SessionLookup.pullRequestQuery(input.value)) askConversations();
+    // Words only when nothing else has them: a row that comes later would push away the one that Enter is meant for.
+    else if (!shown.length && asksConversations(input.value.trim())) asking = setTimeout(askConversations, 100);
+  });
   overlay.addEventListener('keydown', (e) => {
     if (handleQuickSwitchKey(e)) { e.stopPropagation(); return; }
     // Nothing typed here is a shortcut of the page underneath.
@@ -479,5 +535,5 @@ if (typeof window !== 'undefined' && window.api && window.api.onShowSession) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { rankQuickSwitchItems, filterQuickSwitchItems, quickSwitchKey, QUICK_SWITCH_MAX_ROWS };
+  module.exports = { rankQuickSwitchItems, filterQuickSwitchItems, findQuickSwitchItems, asksConversations, quickSwitchKey, QUICK_SWITCH_MAX_ROWS };
 }

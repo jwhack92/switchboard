@@ -55,7 +55,7 @@ test('any words in any conversations: the same sessions and the same passages as
 
 test('every character there is can be found by itself: the index folds none in another way than the search', async () => {
   const out = await inSearchIndex(`
-    const { fold } = require('./search-text');
+    const { foldPlain: fold } = require('./search-text');
     // The rare forms: capitals, second forms, combining marks, what is no character, half an emoji.
     const chars = [];
     for (let c = 1; c < 0x110000; c++) {

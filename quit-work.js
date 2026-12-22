@@ -116,7 +116,7 @@ const named = (names) => names.slice(0, MOST_IN_LINE).join(', ')
 /** What the next start does with the sessions. restore: the setting restoreOnStartup. */
 function comesBack({ claude, sessions, tasks, scheduled, unsaved, unknown }, restore) {
   const lost = [
-    sessions.some((s) => s.does.startsWith('runs ')) || unknown ? 'terminals' : '',
+    sessions.some((s) => s.does.startsWith('runs ')) || unknown ? 'programs in terminals' : '',
     tasks.length || scheduled.length ? 'tasks' : '',
     unsaved.length ? 'unsaved text' : '',
   ].filter(Boolean);

@@ -87,7 +87,7 @@ function render(projects, globals = {}) {
     file: 'public/sidebar.js',
     globals: {
       document: { createElement: () => new El(), activeElement: null },
-      sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showArchived: false,
+      sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
       projectOrder: [], isScratchFolder: () => false, activeSessionId: null, activePtyIds: new Set(), sidebarContent: {}, sessionSignals: new Map(),
       isSessionRunning: () => false, isListedAbove: () => true, stateForSession: () => ({ state: '' }),
       escapeHtml: (s) => s, shortProjectPath: (p) => p, folderDisplayName: (p) => p, listedFolderName: (p) => p, folderId: (p) => p,
@@ -128,6 +128,33 @@ test('sidebar: a worktree whose project is not drawn is drawn by itself', () => 
   assert.deepEqual(render([project(SHOP, 's1'), project(TREE, 's2')], { showRunningOnly: true, activePtyIds: new Set(['s2']) }), alone);
   assert.deepEqual(render([project(SHOP, 's1'), project(TREE, 's2')], { showRunningOnly: true, activePtyIds: new Set(['s1']) }),
     [{ path: SHOP, rows: ['s1'], worktrees: [] }]);
+});
+
+test('sidebar: a filter that is turned round leaves the others where they are, above the Older fold or in it', () => {
+  const now = new Date().toISOString();
+  const sessions = [{ sessionId: 'runs' }, { sessionId: 'planned', scheduleId: 'n' }, { sessionId: 'pin', starred: 1 }, { sessionId: 'old' }].map((s) => ({ modified: now, ...s }));
+  const left = (globals) => {
+    let older = [];
+    const [group] = render([{ projectPath: SHOP, sessions }], { activePtyIds: new Set(['runs']), isListedAbove: (s) => s.sessionId !== 'old',
+      buildOlderFold: (folders) => { older = folders.flatMap((folder) => folder.sessions.map((s) => s.sessionId)); return null; }, ...globals });
+    return JSON.parse(JSON.stringify([group?.rows ?? null, older]));
+  };
+  assert.deepEqual(left({ showRunningOnly: 'not' }), [['planned', 'pin'], ['old']]);
+  assert.deepEqual(left({ showScheduledOnly: 'not' }), [['runs', 'pin'], ['old']]);
+  assert.deepEqual(left({ showScheduledOnly: true }), [['planned'], []]);
+  assert.deepEqual(left({ showStarredOnly: true, showRunningOnly: 'not' }), [['pin'], []]);
+  assert.deepEqual(left({ showTodayOnly: 'not' }), [null, []]);
+});
+
+test('sidebar: with a filter on, also one that is turned round, a group of attempts it leaves nothing of is not shown', () => {
+  const asked = (globals) => {
+    const told = [];
+    render([project(SHOP, 's1')], { window: { Attempts: { holds: () => false, takeOut: (_drawn, { filtered }) => { told.push(filtered); return []; } } }, ...globals });
+    return told;
+  };
+  assert.deepEqual(asked({}), [false]);
+  assert.deepEqual(asked({ showStarredOnly: true }), [true]);
+  assert.deepEqual(asked({ showRunningOnly: 'not' }), [true]);
 });
 
 test('sidebar: a project with nothing open is a header alone, but not when something in a worktree inside it is', () => {

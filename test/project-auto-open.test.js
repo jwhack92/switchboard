@@ -107,6 +107,7 @@ function boot({ addReply, afterLoad = [], settings = {} } = {}) {
         },
       },
     },
+    ...require('../public/plain-words'),
     loadProjects: async () => { calls.loadProjects++; calls.order.push('load'); ctx.cachedAllProjects = afterLoad; },
     launchNewSession: async (project, options) => { calls.order.push('launch'); calls.launches.push({ project, options }); },
   };
@@ -275,7 +276,7 @@ test('Add folder: a call that rejects, or answers nothing, is an error and not a
   assert.equal(dialog.querySelector('#add-project-error').textContent, 'ipc is gone');
   assert.equal(addBtn.disabled, false);
   await addBtn.onclick();
-  assert.equal(dialog.querySelector('#add-project-error').textContent, 'The folder could not be added.');
+  assert.equal(dialog.querySelector('#add-project-error').textContent, 'The folder was not added. Try it again.');
   assert.equal(addBtn.disabled, false);
   assert.equal(app.calls.launches.length, 0);
   await addBtn.onclick();
@@ -727,6 +728,7 @@ function bootProjectsTab({ reply, tree = [], name = 'Alpha', alertGate = null } 
       if (alertGate) await alertGate.promise;
       calls.order.push('dismissed');
     },
+    ...require('../public/plain-words'),
     openFirstSession: async (target, opts) => {
       calls.order.push('open');
       calls.opened.push({ target: { ...target }, opts: { ...opts } });
@@ -770,7 +772,7 @@ test('New project on the Projects tab: worktree errors are shown, then the sessi
   });
   await app.ctx.create();
   assert.equal(app.calls.alerts.length, 1);
-  assert.match(app.calls.alerts[0], /some worktrees could not be made/);
+  assert.match(app.calls.alerts[0], /not all of its worktrees/);
   assert.match(app.calls.alerts[0], /branch already exists/);
   assert.deepEqual(app.calls.order, ['create', 'load', 'overview', 'alert', 'dismissed', 'open'], 'after the alert');
   assert.deepEqual(app.calls.opened, [{ target: TARGET, opts: { runtime: 'claude' } }]);

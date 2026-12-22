@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { recentUse } = require('../token-usage-recent');
 const prices = require('../token-prices');
+const { decorateResult } = require('../token-usage-queries');
 
 const OPUS = 'claude-opus-5-5';     // 4 dollars, a cache read costs 0.05 of that
 const HAIKU = 'claude-haiku-4-5';   // 1 dollar, 0.1
@@ -34,6 +35,18 @@ test('the shares go by price: a cache read is cheap, a cheap model counts less, 
   ]);
 });
 
+test('projects and models have the same shares as their sessions, and each adds up to all', () => {
+  const { sessions, projects, models } = use([
+    row({ session_id: 'a', input: 50000 }), row({ session_id: 'a', kind: 'subagent', agent_id: 'x', model: HAIKU, input: 100000 }),
+    row({ session_id: 'b', slug: 'Q', input: 25000 }), row({ session_id: 'c', input: 0 }),
+  ]);
+  assert.deepEqual(sessions.map((s) => [s.sessionId, s.share, s.models]), [['a', 0.75, [OPUS, HAIKU]], ['b', 0.25, [OPUS]], ['c', 0, []]]);
+  assert.deepEqual(projects, [{ slug: 'P', share: 0.75, sessions: 1 }, { slug: 'Q', share: 0.25, sessions: 1 }]);
+  assert.deepEqual(models, [{ model: OPUS, name: OPUS, share: 0.75, sessions: 2 }, { model: HAIKU, name: HAIKU, share: 0.25, sessions: 1 }]);
+  const many = use(times(60, (i) => row({ session_id: `s${i}`, input: 100 })));
+  assert.deepEqual([many.sessions.length, many.projects[0].sessions, many.models[0].sessions], [50, 60, 60], 'also those that are not listed');
+});
+
 test('a model without a price counts like one of its family, and that is said', () => {
   const { sessions, guessed } = use([row({ session_id: 'new', model: 'claude-haiku-9', input: 100 }), row({ session_id: 'old', model: HAIKU, input: 100 })]);
   assert.deepEqual(sessions.map((s) => s.share), [0.5, 0.5]);
@@ -41,7 +54,7 @@ test('a model without a price counts like one of its family, and that is said', 
 });
 
 test('nothing used: no shares and no hints', () => {
-  assert.deepEqual(use([]), { sessions: [], more: 0, guessed: [], hints: [] });
+  assert.deepEqual(use([]), { projects: [], models: [], sessions: [], more: 0, guessed: [], hints: [] });
 });
 
 test('a large context that is read again with every answer, and only while it is large', () => {
@@ -79,4 +92,10 @@ test('many agents with small tasks on the most expensive model', () => {
   assert.deepEqual(kinds(times(10, (i) => agent(i, { ts_ms: FROM + MIN }))), [], 'perhaps the end of long work before the span');
   assert.deepEqual(kinds([...times(10, agent), ...times(11, (i) => agent(`big${i}`, { output: 9000 }))]), [], 'most have large ones');
   assert.deepEqual(kinds(times(10, (i) => agent(i, { model: 'claude-opus-99' }))), [], 'a price nobody knows');
+});
+
+test('a folder with two names in the transcripts is one project', () => {
+  const result = { sessions: [], projects: [{ slug: 'B', share: 0.5, sessions: 1 }, { slug: 'A-1', share: 0.375, sessions: 2 }, { slug: 'A-2', share: 0.25, sessions: 1 }] };
+  const { projects } = decorateResult('recent', result, { folderMeta: (slug) => (slug === 'B' ? null : { projectPath: '/a' }) });
+  assert.deepEqual(projects, [{ projectPath: '/a', share: 0.625, sessions: 3 }, { projectPath: 'B', share: 0.5, sessions: 1 }]);
 });

@@ -21,7 +21,7 @@
 const crypto = require('crypto');
 const { hideSecrets } = require('./hide-secrets');
 const { turnOf, isSetAside } = require('./public/session-state');
-const { storedPromptText } = require('./public/prompt-text');
+const { storedPromptText, bracketedPaste } = require('./public/prompt-text');
 const { ALONE } = require('./typing-turns');
 
 const MAX_ITEMS = 50;
@@ -36,7 +36,6 @@ const KEEP_SENT_MS = 30 * 24 * 60 * 60 * 1000; // a list with nothing left to se
 const ME = 'next messages';   // for typing-turns.js
 const INDEX = 'nextMessages';
 const keyOf = (id) => `nextMessages:${id}`;
-const PASTE = '\x1b[200~';
 const STOP_KEYS = { '\x1b': 'Esc', '\x03': 'Ctrl+C' };
 
 /** An error whose text the user may read as it is. */
@@ -61,6 +60,8 @@ const WHY = {
   lost: 'Nobody knows whether the first message was sent: its window did not answer. Look at the terminal.',
 };
 
+const cutText = (text) => `Switchboard ended while it sent “${text.replace(/\s+/g, ' ').trim().slice(0, 60)}”. It may have been sent: look at the session, and delete it here if so.`;
+
 const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ',');
 
 function validText(value) {
@@ -77,6 +78,7 @@ function readSaved(saved) {
   return {
     items: saved.items.filter((one) => isText(one) && typeof one.id === 'string'),
     sent: (Array.isArray(saved.sent) ? saved.sent : []).filter((one) => isText(one) && Number.isFinite(one.atMs)).slice(0, SENT_KEPT),
+    sending: typeof saved.sending === 'string' ? saved.sending : null,
     paused: saved.paused === true,
     why: typeof saved.why === 'string' ? saved.why : '',
   };
@@ -121,8 +123,9 @@ function createNextMessages({
   const writeIndex = () => setSetting(INDEX, [...lists.keys()]);
 
   function write(id, list) {
-    const { items, sent, paused, why } = list;
-    setSetting(keyOf(id), { items, sent, paused, why });
+    const { items, sent, paused, why, job } = list;
+    // sending: the message whose Enter goes to the terminal now. Ended before anybody can say that it is sent, the next start knows.
+    setSetting(keyOf(id), { items, sent, paused, why, ...(job?.entered && { sending: job.itemId }) });
   }
 
   /** For changes that a failed write must not undo: the message is sent, the session has ended. */
@@ -135,8 +138,10 @@ function createNextMessages({
     for (const id of Array.isArray(ids) ? ids : []) {
       const saved = readSaved(getSetting(keyOf(id)));
       if (!saved || (!saved.items.length && !(now() - saved.sent[0]?.atMs < KEEP_SENT_MS))) { deleteSetting(keyOf(id)); continue; }
-      const list = freshList(saved);
-      if (list.items.length && !list.paused) Object.assign(list, { paused: true, why: WHY.start });
+      const { sending, ...kept } = saved;
+      const list = freshList(kept);
+      const cut = list.items.find((one) => one.id === sending);
+      if (cut || (list.items.length && !list.paused)) Object.assign(list, { paused: true, why: cut ? cutText(cut.text) : WHY.start });
       if (!list.items.length) Object.assign(list, { paused: false, why: '' });
       lists.set(id, list);
     }
@@ -244,7 +249,7 @@ function createNextMessages({
     list.job = job;
     list.waits = '';
     list.turn = { atMs: now(), began: false, command: /^\s*\//.test(item.text) };
-    if (!registry.sendTo(job.owner, 'next-message-send', { no: job.no, sessionId: id, text: item.text })) {
+    if (!registry.sendTo(job.owner, 'next-message-send', { no: job.no, sessionId: id, text: item.text, untilMs: now() + JOB_MS - 5000 })) {
       done(job.no, job.owner, { outcome: 'not', why: 'No window shows the session.' });
       return;
     }
@@ -295,6 +300,7 @@ function createNextMessages({
         list.waits = why;
         if (!list.paused && list.retries < RETRY_MS.length) { list.looks++; list.timer = setTimer(() => look(id, list, 0), RETRY_MS[list.retries++]); }
       } else look(id, list);
+      if (job.entered) keep(id, list);
       tell(id, list);
     }
     job.resolve?.({ sent: outcome === 'sent', why });
@@ -390,9 +396,11 @@ function createNextMessages({
       commit(id, list, { items, ...(!isLive(session) && !list.paused && { paused: true, why: WHY.resting }) });
       return { itemId: item.id };
     },
-    edit(anyId, itemId, text) {
+    /** was: the text the edit began with. Another window can have changed it since. */
+    edit(anyId, itemId, text, was) {
       const { id, list } = listFor(anyId);
       const at = placeOf(list, itemId);
+      if (was !== undefined && list.items[at].text !== was) throw new Refusal('This message was changed in another window in the meantime. Copy your text, cancel, and edit it again.');
       commit(id, list, { items: list.items.with(at, { id: itemId, text: validText(text) }) });
     },
     /** One place up (-1) or down (1). */
@@ -451,7 +459,7 @@ function createNextMessages({
       return { error: err.message };
     }
   });
-  ipcMain.on('next-message-done', (event, no, result) => done(no, registry.windowIdOf(event), result || {}));
+  ipcMain.on('next-message-done', (event, no, result) => { if (Number.isInteger(no)) done(no, registry.windowIdOf(event), result || {}); });
   // The window that could not type saw its terminal change.
   ipcMain.on('next-message-look', (event, id) => {
     if (registry.isOwner(id, registry.windowIdOf(event))) look(id);
@@ -521,11 +529,11 @@ function createNextMessages({
       const job = list?.job;
       if (job && !job.entered) {
         if (job.pasted && STOP_KEYS[data]) job.held = true;
-        const isPaste = data.startsWith(PASTE);
+        const isPaste = data === bracketedPaste(job.text); // not one of the user
         const isEnter = data === '\r' && job.pasted;
         if (job.held && !job.heldBack && (isPaste || isEnter)) { job.heldBack = true; return false; }
         if (isPaste) job.pasted = true;
-        if (isEnter) job.entered = true;
+        if (isEnter) { job.entered = true; keep(id, list); }
       }
       if (list?.items.length && !list.paused && STOP_KEYS[data] && turnOf(signalsOf(id)).running) list.stop = { key: STOP_KEYS[data], atMs: now() };
       return true;

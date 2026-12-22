@@ -10,6 +10,7 @@
 const fs = require('fs');
 const { scanLineBytes } = require('./jsonl-scan');
 const { turnReader } = require('./session-turn-read');
+const { messageWords } = require('./values');
 
 const TEXT_MAX = 6000;
 const ASSISTANT = Buffer.from('"type":"assistant"');
@@ -20,7 +21,7 @@ function wordsIn(line) {
   let entry;
   try { entry = JSON.parse(line.toString('utf8')); } catch { return ''; } // it is being written
   if (entry?.type !== 'assistant' || entry.isSidechain === true || !Array.isArray(entry.message?.content)) return '';
-  return entry.message.content.filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block.text).join('\n').trim();
+  return messageWords(entry.message.content).trim();
 }
 
 /** { text, workedMs } of a transcript. */

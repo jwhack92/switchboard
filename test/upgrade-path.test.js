@@ -209,3 +209,25 @@ test('a table of a newer version: its rows are in the backup, and a recovery wit
   assert.equal(name, old.rows.session_meta[0].name);
   assert.deepEqual(lost, hasTable ? [] : ['saved_prompts']);
 }));
+
+test('a day back in the old version: what it writes about a session, and what it deletes, leaves what only this version knows', withDir(async (dir) => {
+  await inFolder(dir, `${MAKE_OLD} const db = start();
+    db.setLabels('s1', ['boats']); db.setColor('s1', 'blue');
+    for (const scheduleId of ['c1', 'c2']) db.putScheduleRun({ id: 'run-' + scheduleId, scheduleId, state: 'finished', at: '2026-12-01T08:00:00.000Z' });
+    db.closeDb();`);
+  // With its own statements: a name, a pin, the archive, and a schedule that goes.
+  await inFolder(dir, `
+    const db = open();
+    const say = (words, ...values) => { const found = OLD.statements.filter((sql) => words.test(sql)); if (found.length !== 1) throw new Error(found.length + ' statements for ' + words); db.prepare(found[0]).run(...values); };
+    say(/session_meta \\(sessionId, name\\)/, 's1', 'Named in the old one');
+    say(/session_meta \\(sessionId, starred\\)/, 's1');
+    say(/session_meta \\(sessionId, archived\\)/, 's1', 1);
+    say(/^DELETE FROM schedules WHERE id/, 'c1');
+    db.close();`);
+  const now = await inFolder(dir, `
+    const db = start(); db.removeOrphanScheduleRuns();
+    const { name, starred, archived, labels, color, projectId } = db.getMeta('s1');
+    out({ s1: { name, starred, archived, labels, color, projectId }, runs: db.listScheduleRuns().map((run) => run.scheduleId) });
+    db.closeDb();`);
+  assert.deepEqual(now, { s1: { name: 'Named in the old one', starred: 0, archived: 1, labels: '["boats"]', color: 'blue', projectId: 'p1' }, runs: ['c2'] });
+}));

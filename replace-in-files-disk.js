@@ -12,12 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const { threadId } = require('worker_threads');
 const { resolveProjectEntry } = require('./project-files');
-const { pauseThread } = require('./write-whole');
+const { pauseThread, HELD, RETRY_AFTER_MS } = require('./write-whole');
 const { sumOf, textIn } = require('./replace-in-files-match');
-
-// A scanner or a reader can have the old file open for a moment (Windows).
-const RETRY_AFTER_MS = [10, 25, 60, 150];
-const HELD = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
 /** What stands in the way of one file. `code` is for the page, which has the words for it. */
 class Problem extends Error {
@@ -92,9 +88,12 @@ function isSame(full, { ino, size, mtimeNs }) {
   } catch { return false; }
 }
 
+/** Where the new text of a file stands until it takes the name. mark: another one for each job. */
+const madeFor = (full, mark) => path.join(path.dirname(full), `.${path.basename(full).slice(0, 60)}.${mark}.tmp`);
+
 /** `text` in place of the file that was read as `was`, with its rights and its owner. Throws a Problem; the file is then as it was. */
-function writeOver({ full, stat }, text) {
-  const made = path.join(path.dirname(full), `.${path.basename(full).slice(0, 60)}.${process.pid}-${threadId}.tmp`);
+function writeOver({ full, stat }, text, mark = `${process.pid}-${threadId}`) {
+  const made = madeFor(full, mark);
   const mode = Number(stat.mode) & 0o7777;
   let there = false;
   try {
@@ -127,4 +126,4 @@ function writeOver({ full, stat }, text) {
 
 const sumOfText = (text) => `editor:${sumOf(text)}`;
 
-module.exports = { Problem, unsavedBelow, readForReplace, writeOver, sumOf, sumOfText };
+module.exports = { Problem, unsavedBelow, readForReplace, writeOver, madeFor, sumOf, sumOfText };

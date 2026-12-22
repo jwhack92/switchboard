@@ -183,7 +183,7 @@
     const chosenText = el('span', 'ts-chosen');
     chosenText.setAttribute('role', 'status');
     const allBtn = button('Choose all', chooseAll);
-    allBtn.title = `Choose all that are shown, but none with a mark (${isMac ? 'Cmd' : 'Ctrl'}+A)`;
+    KeyTitles.put(allBtn, 'Choose all that are shown, but none with a mark', 'tidy-all');
     const noneBtn = button('Choose none', () => { model.chooseNone(); say(''); draw(); list.focus(); });
     const archiveBtn = button('Archive', () => runArchive(true));
     const unarchiveBtn = button('Take out of the archive', () => runArchive(false));
@@ -421,7 +421,7 @@
       let answer;
       try { answer = await window.api.openTidySessions(); } catch (err) { answer = { error: err.message }; }
       if (gone || !answer) return;
-      if (answer.error) { readNote.textContent = `The sessions cannot be read: ${answer.error}`; return; }
+      if (answer.error) { tellIn(readNote, `The sessions cannot be read. ${answer.error}`); return; }
       now = Date.now();
       for (const one of answer.sessions) {
         one.name = cleanDisplayName(one.name) || 'New session';

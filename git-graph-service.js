@@ -27,12 +27,12 @@
 //    comes as a sentence.
 
 const fsp = require('fs/promises');
-const path = require('path');
 const folderAccess = require('./folder-access');
 const { parsePorcelain, safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING } = require('./git');
 const { filterArgs } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
 const { picturesOf } = require('./git-pictures');
+const places = require('./git-place');
 
 const LIMITS = {
   commitsPerPage: 5000,
@@ -111,7 +111,10 @@ const REF_TYPES = { heads: 'head', remotes: 'remote', tags: 'tag' };
 function refList({ stdout, truncated }) {
   const lines = stdout.split('\n');
   lines.pop(); // what follows the last line break: nothing, or a line cut short
-  return { refs: parseRefs(lines.slice(0, LIMITS.refs).join('\n')), truncated: truncated || lines.length > LIMITS.refs };
+  const isStash = (line) => line.split('\0')[1] === 'refs/stash';
+  const refs = lines.filter(line => !isStash(line));
+  const cut = truncated || lines.length > LIMITS.refs; // the stash comes after the branches, and can be cut off
+  return { refs: parseRefs(refs.slice(0, LIMITS.refs).join('\n')), truncated: truncated || refs.length > LIMITS.refs, hasStash: cut || lines.some(isStash) };
 }
 
 function parseRefs(output) {
@@ -204,26 +207,14 @@ function createGitGraphService({ git = require('./git') } = {}) {
     if (!stat || !stat.isDirectory()) return { state: 'no-folder', problem: folderAccess.whatIsWrong(folder) };
     const problem = folderAccess.whatIsWrong(folder);
     if (problem) return { state: 'no-folder', problem };
-    const top = textOr(['rev-parse', '--show-toplevel'], folder, '');
-    let out;
-    try {
-      out = await text(['rev-parse', '--is-bare-repository', '--is-inside-work-tree', '--absolute-git-dir', '--git-common-dir'], folder);
-    } catch (err) {
-      await top;
+    let place;
+    try { place = await places.placeOf(read, folder); } catch (err) {
       if (err.code === 'ENOENT') return { state: 'no-git', problem: folderAccess.whatIsWrong(folder, { failed: true }) };
       if (/not a git repository/i.test(err.message)) return { state: 'not-a-repo' };
       throw err;
     }
-    const [bare, inside, gitDir, commonDir] = out.split(/\r?\n/);
-    const root = inside === 'true' ? await top : '';
-    return {
-      state: 'ok',
-      bare: bare === 'true',
-      worktree: !!root,
-      root: path.resolve(root || gitDir),
-      gitDir: path.resolve(folder, gitDir),
-      commonDir: path.resolve(folder, commonDir),
-    };
+    const { bare, inside, root, gitDir, commonDir } = place;
+    return { state: 'ok', bare, worktree: inside, root: root || gitDir, gitDir, commonDir };
   }
 
   /** As locate, for the calls that only make sense in a repository. */
@@ -278,6 +269,23 @@ function createGitGraphService({ git = require('./git') } = {}) {
     }
   }
 
+  /** { head, branch }: the last commit, and the branch it is on; '' where there is none. */
+  async function headOf(root) {
+    const lines = (await text(['rev-parse', '--revs-only', 'HEAD^{commit}', '--symbolic-full-name', 'HEAD'], root)).split(/\r?\n/);
+    const head = /^[0-9a-f]{40,64}$/.test(lines[0]) ? lines.shift() : '';
+    // Before the first commit it does not say the name.
+    const branch = lines[0] || await textOr(['symbolic-ref', '--quiet', 'HEAD'], root, '');
+    return { head, branch: branch === 'HEAD' ? '' : branch.replace(/^refs\/heads\//, '') };
+  }
+
+  /** log(), and once more from the start when git finds nothing where a moment ago it did (git-place.js). */
+  async function log(folder, opts) {
+    try { return await logNow(folder, opts); } catch (err) {
+      if ((err.code !== 'ENOENT' && !/not a git repository/i.test(err.message)) || !places.forget(folder)) throw err;
+      return logNow(folder, opts);
+    }
+  }
+
   /**
    * One page of the list. opts, all optional and all from the page:
    *   ref      a full ref name or 'HEAD'; everything when absent
@@ -285,7 +293,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
    *   limit, skip     the page
    *   more     a further page: commits only
    */
-  async function log(folder, opts) {
+  async function logNow(folder, opts) {
     const { ref = null, remotes, tags, more = false } = opts || {};
     const wanted = { ref, remotes: remotes !== false, tags: tags !== false };
     revspecFor(wanted); // refuse a bad ref before any git runs
@@ -299,11 +307,10 @@ function createGitGraphService({ git = require('./git') } = {}) {
     // The commits do not wait for the names, and come without them if need be:
     // one branch whose commit is gone, and git lists no name at all.
     const naming = more ? { refs: null, truncated: false }
-      : read(['for-each-ref', `--count=${LIMITS.refs + 1}`, '--format=%(HEAD)%00%(refname)%00%(objectname)%00%(*objectname)',
-        'refs/heads', 'refs/remotes', 'refs/tags'], root).then(refList).catch(() => ({ refs: [], truncated: false, unknown: true }));
-    const [head, branch, refFound] = await Promise.all([
-      textOr(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], root, ''),
-      textOr(['symbolic-ref', '--quiet', '--short', 'HEAD'], root, ''),
+      : read(['for-each-ref', `--count=${LIMITS.refs + 2}`, '--format=%(HEAD)%00%(refname)%00%(objectname)%00%(*objectname)',
+        'refs/heads', 'refs/remotes', 'refs/stash', 'refs/tags'], root).then(refList).catch(() => ({ refs: [], truncated: false, unknown: true, hasStash: true }));
+    const [{ head, branch }, refFound] = await Promise.all([
+      headOf(root),
       ref == null ? '' : textOr(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], root, ''),
     ]);
     const refMissing = ref != null && !refFound;
@@ -317,9 +324,9 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const [{ refs, truncated: refsTruncated, unknown: refsUnknown = false }, page, stashes, uncommitted] = await Promise.all([
       naming,
       nothing ? { commits: [], hasMore: false } : commitsOf(root, revspec, skip, limit),
-      more ? [] : stashesOf(root),
+      more ? [] : naming.then(({ hasStash }) => (hasStash ? stashesOf(root) : [])),
       // The commits wait for this one, so it gets less time than elsewhere.
-      more || !repo.worktree ? null : filterArgs((args, cwd, options) => read(args, cwd, { ...options, timeout: 5_000 }), root).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
+      more || !repo.worktree ? null : filterArgs((args, cwd, options) => read(args, cwd, { ...options, timeout: 5_000 }), root, repo).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
         .then((out) => { const { length } = parsePorcelain(out.stdout); return length ? { count: length, more: out.truncated } : null; })
         .catch(() => { statusUnknown = true; return null; }),
     ]);
@@ -366,9 +373,11 @@ function createGitGraphService({ git = require('./git') } = {}) {
     return [];
   }
 
+  const switchedOff = async (root) => filterArgs(read, root, await places.placeOf(read, root));
+
   async function changes(root, from, to) {
     const revs = await revsOf(root, from, to);
-    const off = to == null ? await filterArgs(read, root) : [];
+    const off = to == null ? await switchedOff(root) : [];
     const raw = (...more) => read([...off, ...DIFF_ARGS, '--raw', '-z', ...more, ...revs, '--'], root);
     const [names, numbers, extra] = await Promise.all([
       // To see a rename git compares texts, and in a partial clone some are missing.
@@ -446,7 +455,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const { root } = await repository(folder);
     const revs = await revsOf(root, from, to);
     const names = [...(oldPath ? [safeRelative(root, oldPath)] : []), safeRelative(root, filePath)];
-    const off = to == null ? await filterArgs(read, root) : [];
+    const off = to == null ? await switchedOff(root) : [];
     const diffOf = (between) => read([...off, ...DIFF_ARGS, '--unified=3', ...between, '--', ...names], root, { maxBytes: MB }).catch((err) => {
       throw MISSING.test(err.message) ? new Error('the text of this file is not on this computer (a partial clone), and History does not fetch it') : err;
     });

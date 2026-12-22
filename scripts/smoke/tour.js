@@ -18,6 +18,7 @@ const { execFileSync } = require('child_process');
 const { App, sleep } = require('./app');
 const { row, shown, newWindow, openOlder, says, createChecks } = require('./checks');
 const { SESSIONS, writeTranscripts } = require('./transcripts');
+const { createReader } = require('./screen-reader');
 
 /** What opens another window, takes the page away or starts one more program. What the system would open is only noted (outside-recorder.js). */
 const LEAVES = /^(New window|Move this session|In an editor|In its usual|Restart|Claude$|Terminal$|New terminal|New Scratch|New session$|Fork|Check for updates|Save$|Reopen|Open plan-tracker|Redraw everything|Repaint and save|Browse|Attach folder|Export$|Try a notification|Show an example|Show the file|Start$)/;
@@ -45,6 +46,7 @@ function fill(run) {
 
 /** A walk through one window. clicked: all that was clicked. wrong: what the app said to it. */
 function createWalk({ page, home }) {
+  const reader = createReader(page);
   const clicked = [];
   const wrong = [];
   const told = new Set();
@@ -64,7 +66,12 @@ function createWalk({ page, home }) {
     await sleep(WAIT_MS);
     const twice = await page.eval(`(() => { const ids = [...document.querySelectorAll('body [id]')].filter((el) => !el.closest('svg')).map((el) => el.id); return ids.filter((id, i) => ids.indexOf(id) !== i); })()`);
     for (const id of twice) if (!told.has(id)) { told.add(id); wrong.push(`${name}: two elements have the id ${id}`); }
+    try { await reader.look(name); } catch (err) { wrong.push(`${name}, for a screen reader: ${err.message.split('\n')[0]}`); }
     await back();
+    // A session that comes from the other window has the keyboard once it is here.
+    const nowhere = () => page.eval('document.activeElement === document.body');
+    for (let i = 0; i < 20 && await nowhere(); i++) await sleep(100);
+    if (await nowhere()) reader.add(`the keyboard is nowhere after: ${name}`, 'closed');
   }
 
   /** Each entry of the menu that open (an expression) opens, and of the menus behind its entries. */
@@ -125,11 +132,12 @@ function createWalk({ page, home }) {
     }
   }
 
-  return { step, menu, buttons, clicked, wrong, now: () => clicked.at(-1) };
+  return { step, menu, buttons, clicked, wrong, reader, now: () => clicked.at(-1) };
 }
 
 async function runChecks(run, out, results) {
   let app = null, page = null;
+  const walks = [];
   const { check, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
 
   await check('every view, menu and dialog opens in two windows, and nothing complains', async () => {
@@ -143,6 +151,16 @@ async function runChecks(run, out, results) {
     await openOlder(page);
     const { short, long: main } = SESSIONS;
     await page.waitFor('the sessions', `(${shown(row(short))}) && (${shown(row(main))})`, 15000);
+    // The first change after the start, with nothing said by hand before it: it was taken for what was so already.
+    const asked = JSON.stringify(SESSIONS.diagrams.id);
+    await page.waitFor('the window in front', 'document.hasFocus()');
+    const news = await page.eval(`(() => {
+      applySessionSignal(${asked}, { live: true, needsYou: true, priorIds: [] });
+      const said = document.getElementById('session-news').textContent;
+      applySessionSignal(${asked}, null);
+      return said;
+    })()`);
+    if (!/: Needs you$/.test(news)) throw new Error(`the first session that needs the user is told of with ${JSON.stringify(news)}`);
     const made = await page.eval(`window.api.createProject({ name: 'Smoke harbor', folders: [{ path: ${JSON.stringify(run.harbor)} }] })`);
     if (made.error) throw new Error(made.error);
     await page.eval('loadProjects()');
@@ -201,6 +219,16 @@ async function runChecks(run, out, results) {
     const pages = async () => {
       const tab = (name) => second.eval(`if (activeTab !== '${name}') document.querySelector('.sidebar-tab[data-tab="${name}"]').click()`);
       await other.buttons('Message history', '#jsonl-viewer-header', { arrive: () => second.eval(`showJsonlViewer(sessionMap.get(${JSON.stringify(SESSIONS.agents.id)}))`) });
+      // The rows of the invented sessions are idle. The colors and words of the other states are painted into one.
+      for (const [state, more] of Object.entries({
+        attention: {}, error: { word: 'exited 1' }, long: { longMinutes: 42 }, running: { agents: 2 }, ready: {}, aside: { aside: { untilMs: null }, asideText: 'set aside' }, idle: { limitText: 'limit until 3:00 PM' },
+      })) {
+        await other.step(`A row that is ${state}`, async () => {
+          await homeOf(second, main)();
+          await second.eval(`document.querySelectorAll('#sidebar-content .session-item').forEach((row) => showSessionState(row, ${JSON.stringify({ state, ...more })}))`);
+        });
+      }
+      await second.eval(`document.querySelectorAll('#sidebar-content .session-item').forEach((row) => showSessionState(row, stateForId(row.dataset.sessionId)))`);
       for (const [name, open, where] of [['plans', '#plans-content .session-item', '#plan-viewer'], ['memory', '#memory-content .session-item', '#memory-viewer']]) {
         await other.buttons(name, where, { arrive: async () => { await tab(name); await sleep(150); await second.eval(`document.querySelector(${JSON.stringify(open)}).click()`); await sleep(100); } });
       }
@@ -223,13 +251,41 @@ async function runChecks(run, out, results) {
     app.errors.push = (...texts) => { for (const text of texts) wrong.push(`${first.now()} | ${other.now()}: ${text.split('\n').slice(0, 3).join(' ')}`); return texts.length; };
     try { await Promise.all([menusAndActions(), pages()]); } finally { app.errors.push = push; }
 
+    walks.push(first, other);
     const clicked = [...first.clicked, ...other.clicked];
     wrong.push(...first.wrong, ...other.wrong);
     if (process.env.SMOKE_TOUR) console.log(clicked.join('\n'));
     if (clicked.length < 150) wrong.push(`only ${clicked.length} things were clicked`);
     if (wrong.length) throw new Error(`${wrong.length} in ${clicked.length} clicks: ${wrong.join('\n')}`);
   });
+
+  await check('a screen reader has a name for everything, the keyboard gets everywhere, and all text can be read', async () => {
+    const looks = walks.reduce((sum, walk) => sum + walk.reader.count(), 0);
+    if (looks < 150) throw new Error(`only ${looks} views were read`);
+    const faults = [...new Set(walks.flatMap((walk) => walk.reader.faults()))];
+    if (faults.length) throw new Error(`${faults.length} faults: ${faults.join('\n')}`);
+    // What the tree does not show: where the user is, and what is said without being asked.
+    await page.eval(`(async () => {
+      document.querySelector('.sidebar-tab[data-tab="sessions"]').click();
+      clearSearch();
+      await openSessionHere(sessionMap.get(${JSON.stringify(SESSIONS.short.id)}));
+    })()`);
+    await page.waitFor('the open session and its tab, marked in words', `[...document.querySelectorAll('#sidebar [aria-current]')].map((el) => el.dataset.tab || el.dataset.sessionId).join() === ${JSON.stringify(`sessions,${SESSIONS.short.id}`)}`);
+    // Out of the terminal without the mouse, round the window, and back into it.
+    const partNow = `document.activeElement.closest('#file-panel, #sidebar, #main, #status-bar')?.id`;
+    await page.waitFor('the keyboard in the terminal', `document.activeElement === openSessions.get(activeSessionId)?.terminal.textarea`);
+    for (const [modifiers, parts] of [[0, ['sidebar', 'main']], [8, ['sidebar', 'main']]]) {
+      for (const part of parts) {
+        await page.key('F6', { keyCode: 117, modifiers });
+        await page.waitFor(`the keyboard in ${part}`, `${partNow} === ${JSON.stringify(part)}`);
+      }
+    }
+    // Of one that the walk has not muted.
+    await page.eval(`SessionNews.alarms([]); SessionNews.alarms([{ id: ${JSON.stringify(SESSIONS.diagrams.id)}, st: { state: 'attention' } }])`);
+    const news = await page.eval('document.getElementById("session-news").textContent');
+    if (!/: Needs you$/.test(news)) throw new Error(`a session that needs the user is told of with ${JSON.stringify(news)}`);
+  });
   if (app) await app.kill();
 }
 
-module.exports = { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 120000 };
+module.exports = { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 180000 };

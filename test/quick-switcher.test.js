@@ -7,8 +7,9 @@ const Module = require('module');
 
 const { createAppKeys } = require('../public/app-keys');
 const { cut } = require('../test-support/source-cut');
+const { ELEMENTS } = require('../test-support/page-elements');
 const {
-  rankQuickSwitchItems, filterQuickSwitchItems, quickSwitchKey: switchKey, QUICK_SWITCH_MAX_ROWS,
+  rankQuickSwitchItems, filterQuickSwitchItems, findQuickSwitchItems, quickSwitchKey: switchKey, QUICK_SWITCH_MAX_ROWS,
 } = require('../public/quick-switcher');
 
 // The quick switcher (public/quick-switcher.js): its list, its keys, and where
@@ -48,6 +49,16 @@ test('filter: every word, in any order, in the name, the folder or the project',
   assert.deepEqual(names('fix nothing'), []);
   assert.deepEqual(names('.*'), [], 'text, not a pattern');
   assert.deepEqual(names('loginwork'), [], 'a word does not run from one field into the next');
+});
+
+test('order while typing: the name before the folder, whole words before parts, then what the list goes by', () => {
+  const item = (name, more = {}) => ({ session: { sessionId: name }, name, folder: 'work/shop', project: '', status: '', time: 1, ...more });
+  const items = [item('Login page', { folder: 'work/fix' }), item('Prefix login'), item('Fix login', { time: 2 }), item('Login fix', { status: 'attention' })];
+  const names = (q, more) => findQuickSwitchItems(items, q, more).map((i) => i.name);
+  assert.deepEqual(names('login fix'), ['Login fix', 'Fix login', 'Prefix login', 'Login page']);
+  assert.deepEqual(names('the lgoin'), ['Login fix', 'Fix login', 'Prefix login', 'Login page'].sort((a, b) => names('login').indexOf(a) - names('login').indexOf(b)));
+  assert.deepEqual(names('the lgoin', { isLoose: false }), []);
+  assert.deepEqual(names('zzz', { also: new Set(['Prefix login', 'Login page']), inOrder: true }), ['Prefix login', 'Login page'], 'as main found them');
 });
 
 test('keys: by position, with exactly the platform modifier and Shift', (t) => {
@@ -124,7 +135,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     ClosedWindow: { canReopen: () => false },
     document, console, setTimeout: () => 0, clearTimeout() {}, isMac: mac, calls, terminal,
     cachedAllProjects: [{ sessions }], cachedProjectTreeAll: { projects },
-    needsYou: new Set(), sessionNeedsYou: (id) => ctx.needsYou.has(id), aside: new Set(), isSessionSetAside: (id) => ctx.aside.has(id), attentionSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
+    needsYou: new Set(), sessionNeedsYou: (id) => ctx.needsYou.has(id), since: new Map(), needsYouSince: (id) => ctx.since.get(id) ?? null, aside: new Set(), isSessionSetAside: (id) => ctx.aside.has(id), attentionSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
     // The rule of the rows (session-state.js), as far as a list needs it. agents: go on after the turn. failed: in error.
     agents: new Set(), failed: new Set(),
     stateForId: (id) => ({ state: ctx.failed.has(id) ? 'error' : ctx.aside.has(id) ? 'aside' : ctx.needsYou.has(id) ? 'attention' : ctx.sessionBusyState.get(id) || ctx.agents.has(id) ? 'running' : ctx.responseReadySessions.has(id) ? 'ready' : '' }),
@@ -172,6 +183,8 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   vm.createContext(ctx);
   ctx.AppKeys = require('../public/app-keys').createAppKeys();
   ctx.SessionLookup = require('../public/session-lookup');
+  vm.runInContext(ELEMENTS, ctx);
+  ctx.SearchRank = require('../public/search-rank');
   for (const file of ['public/switcher-actions.js', 'public/quick-switcher.js']) vm.runInContext(read(file), ctx, { filename: file });
   const byClass = (c) => document.body.all().filter(el => el.classList.contains(c));
   return Object.assign(ctx, {
@@ -515,7 +528,7 @@ test('a session that is active but not on screen can be gone to like any other',
   const seen = from(false);
   seen.needsYou.add('here');
   seen.press('KeyJ');
-  assert.equal(seen.byClass('quick-switch-note')[0].textContent, 'No session needs you');
+  assert.equal(seen.byClass('quick-switch-note')[0].textContent, 'No session needs you, and none is unread in this window');
 });
 
 test('History and the process view close before a session is shown', async () => {
@@ -585,17 +598,17 @@ test('Ctrl+Shift+J goes to the next session that needs you, never the one on scr
   for (const id of ['here', 'old', 'new']) h.asks(id);
   h.press('KeyJ');
   await h.settle();
-  assert.deepEqual(h.calls, [['uncover'], ['open', 'new']]);
-  h.attentionSessions.delete('new');   // showSession clears it
+  assert.deepEqual(h.calls, [['uncover'], ['open', 'old']], 'the one that has waited longest');
+  h.attentionSessions.delete('old');   // showSession clears it
   h.press('KeyJ', { repeat: true });
   h.press('KeyP');
   h.press('KeyJ');
   await h.settle();
-  assert.deepEqual(h.calls.slice(2), [['focus back'], ['uncover'], ['open', 'old']], 'and from the open list, which it closes');
+  assert.deepEqual(h.calls.slice(2), [['focus back'], ['uncover'], ['open', 'new']], 'and from the open list, which it closes');
   assert.equal(h.input(), undefined);
 });
 
-test('Ctrl+Shift+J goes round every session that still waits, not between the two newest', async () => {
+test('Ctrl+Shift+J goes round every session that still waits, not between two of them', async () => {
   const ids = ['c', 'b', 'a'];
   const h = harness(ids.map((id, i) => session(id, { modified: 9 - i })), { active: 'c', running: ids });
   for (const id of ids) h.needsYou.add(id);
@@ -620,10 +633,31 @@ test('a session nobody has looked at comes before one that only still waits', as
   assert.deepEqual(h.calls.at(-1), ['open', 'unseen']);
 });
 
+test('after those that need you it goes to the finished ones that are not read, the longest wait first, and then starts over', async () => {
+  const ids = ['ask late', 'ask early', 'done late', 'done early', 'busy', 'here'];
+  const h = harness([...ids.map((id) => session(id, { modified: id.includes('late') ? 8 : 5 })), session('ended', { modified: 1 })], { active: 'here', running: ids });
+  // Main says since when a question is open. The transcript can have been written later.
+  h.since.set('ask late', 200); h.since.set('ask early', 100);
+  for (const id of ['ask late', 'ask early']) h.asks(id);
+  for (const id of ['done late', 'done early', 'ended', 'busy']) h.responseReadySessions.add(id);
+  h.sessionBusyState.set('busy', true);
+  const went = [];
+  for (let i = 0; i < 6; i++) {
+    h.press('KeyJ');
+    await h.settle();
+    const to = h.calls.filter((c) => c[0] === 'open').at(-1)[1];
+    went.push(to);
+    h.activeSessionId = to;
+    h.attentionSessions.delete(to); h.responseReadySessions.delete(to);   // as the look at it does
+  }
+  assert.deepEqual(went, ['ask early', 'ask late', 'done early', 'done late', 'ask early', 'ask late'], 'not one that has ended: that would start it');
+  assert.equal(h.byClass('quick-switch-note').length, 0);
+});
+
 test('with nothing waiting it says so and leaves the keyboard alone', () => {
   const h = harness([session('a')]);
   h.press('KeyJ'); h.press('KeyJ');
-  assert.deepEqual(h.byClass('quick-switch-note').map(el => el.textContent), ['No session needs you']);
+  assert.deepEqual(h.byClass('quick-switch-note').map(el => el.textContent), ['No session needs you, and none is unread in this window']);
   assert.equal(h.document.activeElement, h.terminal);
   assert.deepEqual(h.calls, []);
 });
@@ -869,6 +903,23 @@ test('a pull request finds the sessions main names, and a late answer counts for
   h.typeKey('Escape');
   await settled();
   assert.equal(h.names().length, 0, 'the list was closed before the answer');
+});
+
+test('words no name has are looked for in the conversations, once typing rests, and the row says where', async () => {
+  const waiting = [];
+  const h = byId({ search: () => ({ ids: [OLD], passages: { [OLD]: { snippet: 'the foghorn is green' } } }) });
+  h.setTimeout = (run, ms) => { waiting.push({ run, ms }); return waiting.length; };
+  h.press('KeyP');
+  h.typeText('lamp');
+  h.typeText('zq');
+  assert.equal(waiting.length, 0, 'found, and too short to ask for');
+  h.typeText('foghorn');
+  assert.deepEqual([h.names(), waiting.map((one) => one.ms), h.calls], [[], [100], []]);
+  waiting[0].run();
+  await settled();
+  assert.deepEqual(h.calls, [['search', 'session', 'foghorn', false, 'switcher']]);
+  assert.deepEqual(h.names(), ['Old pier']);
+  assert.match(h.byClass('quick-switch-where')[0].textContent, /the foghorn is green$/);
 });
 
 test('the id and the resume command of the session on screen are copied; no command for an id a shell would read', async () => {

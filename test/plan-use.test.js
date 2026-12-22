@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { AFTER_MS } = require('../plan-use');
 const { boot, T0 } = require('../test-support/plan-use-boot');
-const { againAfter, paceText, hintText, goOnText, linesOf, percent } = require('../public/plan-use');
+const { againAfter, paceText, aheadChip, hintText, goOnText, linesOf, percent } = require('../public/plan-use');
 const { sessionStateOf, pillFor, stateText } = require('../public/session-state');
 
 const MIN = 60000;
@@ -86,6 +86,23 @@ test('the user went on by hand, or took the tick off: no message', async () => {
   await h.goTo(T0 + 2 * HOUR);
   assert.deepEqual(h.typed(), []);
   assert.equal(h.plan.setGoOn('a', true).ok, false);
+});
+
+test('one whose work goes on in a new session is not told to go on as well, until it meets another limit', async () => {
+  const h = boot({ auto: true });
+  h.add('a');
+  await h.stopAt('a', T0 + HOUR);
+  assert.equal(h.row('a').goOn, true, 'by the setting');
+  h.plan.handedOn('a');
+  h.plan.handedOn('nobody');
+  assert.equal(h.row('a').goOn, false);
+  h.read([100, T0 + HOUR]); // the setting looks again with each reading
+  assert.equal(h.row('a').goOn, false);
+  await h.goTo(T0 + 2 * HOUR);
+  assert.deepEqual(h.typed(), []);
+  assert.equal(h.heard.get('after-limit')(), null, 'and the notice does not offer it');
+  await h.stopAt('a', T0 + 4 * HOUR); // used again since
+  assert.equal(h.row('a').goOn, true);
 });
 
 test('another conversation in the same terminal gets nothing, and has stopped at no limit', async () => {
@@ -327,6 +344,52 @@ test('who used it is asked for the span the limit counts, else for the last hour
   assert.deepEqual(h.queries.pop(), { fromMs: T0 - 6 * 24 * HOUR, toMs: T0 });
 });
 
+test('today begins at midnight here, and the first answer of a new day is short', async () => {
+  const h = boot();
+  const midnight = new Date(T0).setHours(0, 0, 0, 0);
+  assert.equal((await h.plan.used('today')).exact, true);
+  assert.deepEqual(h.queries.pop(), { fromMs: midnight, toMs: T0 });
+  h.T = midnight;
+  await h.plan.used('today');
+  assert.deepEqual(h.queries.pop(), { fromMs: midnight, toMs: midnight });
+});
+
+test('a reading that fails says why once, and the last numbers stay with their time', () => {
+  const h = boot();
+  h.read([40, T0 + HOUR]);
+  h.sent = [];
+  h.T += 5 * MIN;
+  const told = () => h.sent.filter(([, channel]) => channel === 'plan-use-changed').length;
+  h.plan.noteUsage({ kind: 'unknown', reason: 'network' });
+  h.plan.noteUsage({ kind: 'unknown', reason: 'network' });
+  assert.equal(told(), 1);
+  let state = h.plan.state();
+  assert.deepEqual([state.problem, state.asOfMs, state.limits[0].percent], ['network', T0, 40]);
+  h.plan.noteUsage({ kind: 'ok', fetchedAtMs: h.T, buckets: [{ key: 'new_shape', percent: 3, resetsAtMs: null }] });
+  assert.equal(h.plan.state().problem, 'no_five_hour', 'an answer without a limit that can be read');
+  h.read([41, T0 + HOUR]);
+  state = h.plan.state();
+  assert.deepEqual([state.problem, state.limits[0].percent], [null, 41]);
+});
+
+test('the status bar says the time of the limit that ends the work first, and nothing when they last', () => {
+  const rising = (step, weekStep = 0) => {
+    const h = boot();
+    for (let i = 0; i < 7; i++) { if (i) h.T += 5 * MIN; h.read([50 + i * step, T0 + 5 * HOUR], [60 + i * weekStep, T0 + 100 * HOUR]); }
+    return h.plan.ahead();
+  };
+  assert.equal(rising(0), null);
+  assert.equal(boot().plan.ahead(), null);
+  const five = rising(2);
+  assert.deepEqual([five.name, five.kind, five.atMs], ['Five hours', 'until', T0 + 30 * MIN + 95 * MIN]);
+  assert.equal(rising(2, 4).name, 'Week');
+  assert.match(aheadChip(five, T0).text, /^5h full at /);
+  const h = boot();
+  h.read([100, T0 + HOUR], [100, T0 + 30 * HOUR]);
+  assert.deepEqual([h.plan.ahead().name, h.plan.ahead().resetsAtMs], ['Week', T0 + 30 * HOUR], 'the one that keeps waiting longest');
+  assert.match(aheadChip(h.plan.ahead(), T0).text, /^Week again at /);
+});
+
 test('hidden hints stay hidden over a restart and can be brought back', () => {
   const h = boot();
   h.plan.hideHint('cache');
@@ -347,8 +410,10 @@ test('a fault here does not reach the usage in the status bar or the signals', (
 
 test('the words of the page', () => {
   assert.equal(paceText(null, T0), '');
-  assert.match(paceText({ kind: 'lasts' }, T0), /^Lasts, at the pace/);
-  assert.match(paceText({ kind: 'until', atMs: T0 + 92 * MIN }, T0), /^Lasts until about .*30/);
+  assert.equal(paceText({ kind: 'lasts', spanMs: HOUR }, T0), 'At the pace of the last hour: lasts until then.');
+  assert.match(paceText({ kind: 'until', atMs: T0 + 92 * MIN, spanMs: 21 * MIN }, T0), /^At the pace of the last 20 minutes: full at about .*30/);
+  assert.equal(paceText({ kind: 'lasts', percent: 80, isWhole: true }, T0), 'At the pace since it began: about 80% used by then.');
+  assert.match(paceText({ kind: 'until', atMs: T0 + 50 * HOUR, isWhole: true }, T0), /^At the pace since it began: full around [A-Z][a-z]+/);
   assert.equal(percent(0.004), '<1%');
   assert.match(hintText({ kind: 'context', tokens: 412345, share: 0.18 }, 'Fix it').text, /“Fix it” has 412,000 tokens .* 18% of what was used here/);
   assert.match(hintText({ kind: 'agents', agents: 12, model: 'Opus 5.5', share: 0.2 }, '').text, /^12 agents .* Opus 5\.5/);

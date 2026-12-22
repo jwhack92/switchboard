@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('api', {
   getMemories: () => ipcRenderer.invoke('get-memories'),
   readMemory: (filePath) => ipcRenderer.invoke('read-memory', filePath),
   saveMemory: (filePath, content, base) => ipcRenderer.invoke('save-memory', filePath, content, base),
+  // JSON text, see main.js
   getProjectLists: () => ipcRenderer.invoke('get-project-lists'),
   // Which CLIs this build can drive, as [{ id, label, enabled }]. One row
   // (Claude) in this fork; the schedule dialog still asks, so that a build
@@ -92,8 +93,9 @@ contextBridge.exposeInMainWorld('api', {
   setKeepCopy: (id, on) => ipcRenderer.invoke('set-keep-copy', id, on),
   putSessionBack: (id) => ipcRenderer.invoke('put-session-back', id),
   deleteSessionCopy: (id) => ipcRenderer.invoke('delete-session-copy', id),
-  setSessionLabels: (id, labels) => ipcRenderer.invoke('set-session-labels', id, labels),
+  setSessionLabels: (id, labels, before) => ipcRenderer.invoke('set-session-labels', id, labels, before),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
+  setSessionColor: (id, color) => ipcRenderer.invoke('set-session-color', id, color),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived, ownRows) => ipcRenderer.invoke('archive-session', id, archived, ownRows),
   setOneRow: (on) => ipcRenderer.invoke('set-one-row', on),
@@ -149,6 +151,11 @@ contextBridge.exposeInMainWorld('api', {
   moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
   getProjectStars: () => ipcRenderer.invoke('get-project-stars'),
   setProjectStar: (folder, on) => ipcRenderer.invoke('set-project-star', folder, on),
+  getFolderColors: () => ipcRenderer.invoke('get-folder-colors'),
+  setFolderColor: (folder, color) => ipcRenderer.invoke('set-folder-color', folder, color),
+  onFolderColors: (callback) => {
+    ipcRenderer.on('folder-colors', (_event, folders) => callback(folders));
+  },
   onProjectStars: (callback) => {
     ipcRenderer.on('project-stars', (_event, folders) => callback(folders));
   },
@@ -177,6 +184,8 @@ contextBridge.exposeInMainWorld('api', {
   onFromAnywhere: (cb) => ipcRenderer.on('from-anywhere', (_e, what) => cb(what)),
   onKeepAwake: (cb) => ipcRenderer.on('keep-awake', (_e, on) => cb(on)),
   // The keys the user changed (app-keys.js). key: '' for none, null for the default
+  toggleFullScreen: () => ipcRenderer.invoke('toggle-full-screen'),
+  onWindowPart: (cb) => ipcRenderer.on('window-part', (_e, step) => cb(step)), // F6 in a preview (frame-keys.js)
   getAppKeys: () => ipcRenderer.invoke('app-keys-get'),
   setAppKey: (id, key) => ipcRenderer.invoke('app-keys-set', id, key),
   onAppKeysChanged: (cb) => ipcRenderer.on('app-keys-changed', (_e, changes) => cb(changes)),
@@ -354,6 +363,9 @@ contextBridge.exposeInMainWorld('api', {
 
   // Send (fire-and-forget)
   sendInput: (id, data) => ipcRenderer.send('terminal-input', id, data),
+  // Before a window types by itself, and after it (typing-turns-page.js): one part of the app at a time.
+  takeTypingTurn: (id) => ipcRenderer.invoke('typing-turn-take', id),
+  giveTypingTurn: (token, typed) => ipcRenderer.send('typing-turn-give', token, typed),
   resizeTerminal: (id, cols, rows) => ipcRenderer.send('terminal-resize', id, cols, rows),
   closeTerminal: (id) => ipcRenderer.send('close-terminal', id),
 
@@ -460,6 +472,10 @@ contextBridge.exposeInMainWorld('api', {
   changedByView: (state) => ipcRenderer.invoke('changed-by-view', state),
   onChangedByTouched: (callback) => ipcRenderer.on('changed-by-touched', (_event, more) => callback(more)),
   sessionBranch: (sessionId) => ipcRenderer.invoke('session-branch', sessionId),
+  sessionFolderNow: (sessionId) => ipcRenderer.invoke('session-folder-now', sessionId),
+  sessionMemoryOf: (sessionId) => ipcRenderer.invoke('session-memory-of', sessionId),
+  // Tokens, or null: for one that does not run.
+  sessionContextEnd: (sessionId) => ipcRenderer.invoke('session-context-end', sessionId),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
@@ -641,6 +657,8 @@ contextBridge.exposeInMainWorld('api', {
   // `value` is what the action needs besides the path.
   manageProjectEntry: (projectPath, relativePath, action, value) =>
     ipcRenderer.invoke('manage-project-entry', projectPath, relativePath, action, value),
+  // Another window changed something in a folder: { path, wide } (folder-told.js).
+  onFolderChangedElsewhere: (callback) => ipcRenderer.on('folder-changed-elsewhere', (_event, place) => callback(place)),
   // Another window renamed something: the same object manageProjectEntry answers there.
   onProjectEntryRenamed: (callback) => ipcRenderer.on('project-entry-renamed', (_event, change) => callback(change)),
 

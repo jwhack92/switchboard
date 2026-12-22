@@ -16,11 +16,11 @@
   const MOD = 'Mod'; // Ctrl, on a Mac Cmd
   const withShift = (code) => `${MOD}+Shift+${code}`;
 
-  // id, name: in the table of the settings. key: what it has until the user changes it.
+  // id, name: in the table of the settings. key: what it has until the user changes it; mac: there, if not with Cmd for Ctrl.
   // The rows of keyboard-keys.js name these ids in `acts`.
   const ACTIONS = [
     { id: 'switcher', key: withShift('KeyP'), name: 'Quick switcher' },
-    { id: 'next-waiting', key: withShift('KeyJ'), name: 'Next session that needs you' },
+    { id: 'next-waiting', key: withShift('KeyJ'), name: 'Up next: a session that needs you, then an unread one' },
     { id: 'answers', key: withShift('KeyA'), name: 'Needs you' },
     { id: 'away', key: withShift('KeyS'), name: 'Since you were away' },
     { id: 'message-all', key: withShift('KeyY'), name: 'Message all sessions' },
@@ -39,10 +39,13 @@
     { id: 'nav-down', key: `${MOD}+ArrowDown`, name: 'Card below; outside the grid: next session' },
     { id: 'nav-left', key: `${MOD}+ArrowLeft`, name: 'Card to the left; outside the grid: previous session' },
     { id: 'nav-right', key: `${MOD}+ArrowRight`, name: 'Card to the right; outside the grid: next session' },
+    { id: 'next-part', key: 'F6', name: 'Next part of the window: list, terminal, file panel' },
+    { id: 'part-before', key: 'Shift+F6', name: 'Part of the window before' },
     { id: 'back', key: 'Alt+ArrowLeft', name: 'Back to the view before' },
     { id: 'forward', key: 'Alt+ArrowRight', name: 'Forward again' },
     { id: 'help', key: 'F1', name: 'Help' },
     { id: 'help-keys', key: withShift('KeyH'), name: 'Help, at the keys' },
+    { id: 'full-screen', key: 'F11', mac: 'Ctrl+Meta+KeyF', name: 'Full screen' },
     { id: 'terminal-report', key: withShift('KeyD'), name: 'Report on the terminal display' },
   ];
   const NAV = new Set(['session-prev', 'session-next', 'nav-up', 'nav-down', 'nav-left', 'nav-right']);
@@ -80,7 +83,7 @@
     return chord.replace(/[^+]+$/, Object.keys(SIGNS).find((name) => SIGNS[name] === key) || 'Sign');
   }
 
-  const defaultKey = (action, mac) => action.key.replace(MOD, mac ? 'Meta' : 'Ctrl');
+  const defaultKey = (action, mac) => (mac && action.mac) || action.key.replace(MOD, mac ? 'Meta' : 'Ctrl');
   /** Can it be the key of an action? Not one that types, nor Enter and Esc: a damaged row of the settings would take them from every field. */
   const isKey = (text) => typeof text === 'string' && FORM.test(text) && /^(?:Ctrl|Alt|Meta)\+|^(?:Shift\+)?F\d+$/.test(text) && !/\+(?:Enter|Escape)$/.test(text);
 

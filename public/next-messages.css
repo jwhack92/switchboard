@@ -19,7 +19,6 @@
 /* One more button: a window 800 wide keeps them all in one row under the name. */
 @container terminal-header (max-width: 480px) {
   #terminal-header-controls { column-gap: 5px; }
-  #terminal-header-controls .header-icon-btn { padding-inline: 7px; }
 }
 
 .new-session-overlay.nm-overlay { align-items: flex-start; padding: 6vh 24px 24px; }

@@ -45,7 +45,7 @@ function boot(t) {
       ipcMain: { handle: (_name, fn) => { handler = fn; } },
       folderAccess: { mustAnswer: async () => {} },
       require: (name) => { assert.equal(name, './file-by-hand'); return { registerFilesByHand }; },
-      fileWatchers, panelPaths, memoryPaths,
+      withoutWatches: fileWatchers.without, panelPaths, memoryPaths, folderTold: { tell() {} },
       moveDiffFiles: (...args) => diffs.push(args),
       log: { error() {}, info() {} },
       shell: { trashItem: async (p) => fs.renameSync(p, path.join(dir, `trash-${path.basename(root)}`)) },

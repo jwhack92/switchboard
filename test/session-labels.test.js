@@ -54,7 +54,7 @@ function searchOver(titleHits) {
   const asked = [];
   const search = createConversationSearch({
     index: { query: async (request) => { asked.push(request.paths); return null; }, state: () => ({ ready: false, behind: true, failed: false, done: 0, files: 0 }) },
-    sessions: () => [session('a', 1), session('b', 2), session('c', 3)], titles: () => [], searchStart: () => titleHits,
+    sessions: () => [session('a', 1), session('b', 2), session('c', 3)], titles: () => titleHits.map((id) => ({ id, title: 'boats' })), searchStart: () => titleHits,
     labels: () => new Map([['a', ['later']], ['b', ['later']], ['gone', ['later']]]),
   });
   return { search, asked };
@@ -76,6 +76,19 @@ test('label: with words looks for them in those sessions only', async () => {
   assert.deepEqual(asked[0], ['F/b', 'F/a']);
 });
 
+test('labels that another window has changed since the box was opened are kept as they are there', () => {
+  assert.deepEqual(L.mergeLabels(['old'], ['old'], ['old', 'mine']), ['old', 'mine']);
+  assert.deepEqual(L.mergeLabels(['old'], ['theirs'], ['old', 'mine']), ['mine', 'theirs']);
+  assert.deepEqual(L.mergeLabels(['old', 'b'], ['old', 'b', 'Theirs'], ['b', 'theirs']), ['b', 'theirs']);
+  const handlers = {}, kept = [];
+  registerSessionLabels({
+    ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, log: { error() {} }, changed() {},
+    db: { getMeta: () => ({ labels: '["theirs"]' }), setLabels: (_id, labels) => kept.push(labels) },
+  });
+  handlers['set-session-labels']({}, 's1', ['old', 'mine'], ['old']);
+  assert.deepEqual(kept, [['mine', 'theirs']]);
+});
+
 test('main keeps clean labels, tells the windows, and says when it could not', async () => {
   const handlers = {}, kept = [];
   let told = 0, broken = false;
@@ -90,4 +103,17 @@ test('main keeps clean labels, tells the windows, and says when it could not', a
   broken = true;
   assert.deepEqual(set({}, 's1', ['a']), { ok: false, error: 'disk full' });
   assert.equal(told, 1);
+});
+
+test('a label that is taken off a row leaves the earlier parts it stands for too, or a search would still find it', () => {
+  const handlers = {}, kept = { c: ['urgent', 'web'], b: ['Urgent', 'own'], a: ['own'] };
+  registerSessionLabels({
+    ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, log: { error() {} }, changed() {}, partsBehind: (id) => (id === 'c' ? ['a', 'b'] : []),
+    db: { getMeta: (id) => ({ labels: JSON.stringify(kept[id]) }), setLabels: (id, labels) => { kept[id] = labels; } },
+  });
+  const set = handlers['set-session-labels'];
+  set({}, 'c', ['web', 'new'], ['urgent', 'web']);
+  assert.deepEqual(kept, { c: ['web', 'new'], b: ['own'], a: ['own'] }, 'nothing else of a part changes, and a new label is for the row');
+  set({}, 'b', []);
+  assert.deepEqual(kept, { c: ['web', 'new'], b: [], a: ['own'] });
 });

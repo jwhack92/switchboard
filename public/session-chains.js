@@ -162,7 +162,8 @@
     chains = chainsOf(all.flatMap((project) => project.sessions));
     const folded = on ? foldParts(projects, chains, keepsRow) : { projects, rowOf: new Map(), behind: new Map() };
     shown = folded;
-    return { projects: folded.projects, hits: hits && new Set([...hits].map((id) => folded.rowOf.get(id) || id)) };
+    for (const id of names.keys()) if (!shown.behind.has(id)) names.delete(id); // deleted, or a part of a longer piece of work now
+    return { projects: folded.projects, rowOf: (id) => folded.rowOf.get(id) || id, hits: hits && new Set([...hits].map((id) => folded.rowOf.get(id) || id)) };
   };
 
   /** All parts of the work a session belongs to, the first one first; only itself when there are no others. */

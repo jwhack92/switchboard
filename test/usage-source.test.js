@@ -41,10 +41,11 @@ function makeResponse({ status = 200, body = payload(), headers = {} } = {}) {
 }
 
 /** Install a fake environment. Returns a handle for asserting call counts. */
-function harness({ responses, creds = { accessToken: 'tok', expiresAt: 4_000_000 }, t0 = 1_000_000 } = {}) {
+function harness({ responses, creds = { accessToken: 'tok', expiresAt: 4_000_000 }, t0 = 1_000_000, shared } = {}) {
   const state = { calls: 0, now: t0, lines: [] };
   const queue = Array.isArray(responses) ? [...responses] : [responses];
   usage.init({
+    shared,
     now: () => state.now,
     getCredentials: () => creds,
     log: { error() {}, warn: (line) => state.lines.push(line), info: (line) => state.lines.push(line) },
@@ -140,6 +141,17 @@ test('an account without a 5-hour window at the moment has its weekly numbers', 
 
   harness({ responses: makeResponse({ body: { five_hour: null, seven_day: null, limits: [] } }) });
   assert.equal((await usage.read()).reason, 'no_five_hour', 'no window at all');
+});
+
+test('five hours that have not begun are no missing number: 0 percent, and the week counts', async () => {
+  const body = payload({ five_hour: { utilization: 0, resets_at: null } });
+  body.seven_day = { utilization: 30, resets_at: '2026-09-04T19:00:00+00:00' };
+  body.limits = [];
+  harness({ responses: makeResponse({ body }) });
+  const v = await usage.read();
+  assert.deepEqual([v.kind, v.fiveHourPercent, v.resetsAtMs], ['ok', 0, Date.parse('2026-09-04T19:00:00Z')]);
+  harness({ responses: makeResponse({ body: null }) });
+  assert.equal((await usage.read()).reason, 'no_five_hour', 'an answer that is nothing');
 });
 
 test('five_hour with an unparseable resets_at yields unknown, not NaN', async () => {
@@ -376,4 +388,27 @@ test('lastKnown is display-only and never turns unknown into ok', async () => {
   const shown = usage.lastKnown();
   assert.equal(shown.kind, 'ok', 'but the last good reading is still available to render');
   assert.ok(shown.ageMs >= 300_000, 'and it carries its age so the UI can say how stale it is');
+});
+
+test('a second Switchboard waits as long as the first was told to, for the same login only', async () => {
+  let file = null;
+  const shared = { load: () => file, save: (wait) => { file = JSON.parse(JSON.stringify(wait)); } };
+  const first = harness({ responses: makeResponse({ status: 429, headers: { 'retry-after': '60' } }), shared });
+  await usage.read();
+  assert.equal(first.calls, 1);
+  assert.ok(!JSON.stringify(file).includes('tok'), 'the login is not written down');
+
+  const second = harness({ responses: makeResponse(), shared }); // forgets what the first one knew
+  const told = await usage.read();
+  assert.deepEqual([second.calls, told.reason, told.retryAfterMs], [0, 'http_429', 60_000]);
+  second.now += 60_001;
+  assert.equal((await usage.read()).kind, 'ok');
+
+  const other = harness({ responses: makeResponse(), shared, creds: { accessToken: 'another' } });
+  assert.equal((await usage.read()).kind, 'ok');
+  assert.equal(other.calls, 1);
+
+  file = { login: 7, untilMs: 'x' };
+  harness({ responses: makeResponse(), shared });
+  assert.equal((await usage.read()).kind, 'ok', 'a file that makes no sense is no wait');
 });

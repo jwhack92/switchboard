@@ -24,7 +24,7 @@ function readSaved(saved) {
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return list;
   for (const [id, one] of Object.entries(saved)) {
     if (!one || typeof one !== 'object' || !(one.untilMs === null || isTime(one.untilMs)) || !isTime(one.atMs)) continue;
-    list.set(id, { untilMs: one.untilMs, sooner: one.sooner !== false, atMs: one.atMs, error: '' });
+    list.set(id, { untilMs: one.untilMs, sooner: one.sooner !== false, atMs: one.atMs, error: '', isTerminal: one.isTerminal === true });
   }
   return list;
 }
@@ -32,17 +32,18 @@ function readSaved(saved) {
 /**
  * load(), save(object)   what is kept over a restart
  * findSession(id)        { id, session } under the id it has now; session is null when it does not run
+ * isArchived(id)         asked at the start: an older version of the app archives, and does not know this list
+ * comesBack(id)          a terminal of the last run that is still to be reopened (session-restore.js)
  * errorOf(id)            the error it shows now, or ''
  * changed(id)            its signals are to be sent to the windows again
  */
-function createSessionAside({ ipcMain, registry, log, load, save, findSession, errorOf, changed, now = Date.now }) {
+function createSessionAside({ ipcMain, registry, log, load, save, findSession, isArchived = () => false, errorOf, changed, comesBack = () => false, now = Date.now }) {
   const list = readSaved(load());
+  const putAway = new Map(); // archived while it was set aside: for the Undo of that
   let returned = []; // came back while the app was closed: for the first window that asks
 
   function write() {
-    // A plain terminal ends with the app, and with it what was said of it.
-    save(Object.fromEntries([...list].filter(([, one]) => !one.isTerminal)
-      .map(([id, { untilMs, sooner, atMs }]) => [id, { untilMs, sooner, atMs }])));
+    save(Object.fromEntries([...list].map(([id, { untilMs, sooner, atMs, isTerminal }]) => [id, { untilMs, sooner, atMs, ...(isTerminal && { isTerminal }) }])));
   }
 
   /** For callers that a failed write must not stop: a terminal's output, the tick. */
@@ -52,12 +53,14 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
 
   const isOver = (one) => one.untilMs !== null && one.untilMs <= now();
 
+  const before = list.size;
   for (const [id, one] of list) {
-    if (isOver(one)) returned.push(id);
+    if (isArchived(id)) { list.delete(id); continue; }
+    if (isOver(one)) { if (!one.isTerminal) returned.push(id); }
     else if (one.untilMs !== null || now() - one.atMs < KEEP_MS) continue;
     list.delete(id);
   }
-  if (returned.length) keep();
+  if (list.size < before) keep();
 
   /**
    * { id, session } of the one a page means by an id. One in the list is meant itself: a terminal can have
@@ -104,7 +107,21 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
 
   /** This one and no other: the session that went on from it can be set aside still. */
   function archived(id) {
-    if (remove(id, 'archived')) changed(id);
+    putAway.delete(id); // of an earlier time in the archive
+    const one = list.get(id);
+    if (!remove(id, 'archived')) return;
+    putAway.set(id, one);
+    changed(id);
+  }
+
+  /** It is out of the archive again, by Undo for one: set aside as it was, if its time is not over. */
+  function unarchived(id) {
+    const one = putAway.get(id);
+    putAway.delete(id);
+    if (!one || isOver(one) || list.has(id)) return;
+    list.set(id, one);
+    keep();
+    changed(id);
   }
 
   /** The question it still has is asked once more; one with none is marked as not read. */
@@ -128,7 +145,7 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
   ipcMain.handle('returned-sessions', () => { const ids = returned; returned = []; return ids; });
 
   return {
-    takeBack, archived,
+    takeBack, archived, unarchived,
     /** { untilMs, sooner, error } or null. One whose time is over is still in it until the next look(). */
     of(id) {
       const one = list.get(id);
@@ -144,12 +161,16 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
     },
     /** Its program was started: an error from before that is over, and the same one again is a new one. */
     began(id) {
+      putAway.delete(id); // opened out of the archive: no Undo is about it any more
       const one = list.get(id);
       if (one) one.error = errorOf(id);
     },
     look() {
       for (const [id, one] of [...list]) {
-        if (one.isTerminal && !findSession(id).session) { if (remove(id, 'the terminal has ended')) changed(id); continue; }
+        if (one.isTerminal && !findSession(id).session) { // one with a name comes back after a restart, and is set aside still
+          if ((isOver(one) || !comesBack(id)) && remove(id, 'the terminal has ended')) changed(id);
+          continue;
+        }
         if (!isOver(one)) continue;
         remove(id, 'its time');
         changed(id);

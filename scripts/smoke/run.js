@@ -5,12 +5,16 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), two copies of the app (two-copies.js), small things (small-gets-5.js), every question of a page asked wrongly (ipc-answers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
 //
 // Something else: 20 busy sessions for that long, and what grows (endurance.js).
+//
+//   npm run smoke -- --rounds <count> [--snapshots] [--out <dir>]
+//
+// A week of clicks in some minutes, and which list keeps something of each (rounds.js).
 //
 //   npm run smoke -- --day [--out <dir>]
 //
@@ -23,6 +27,10 @@
 //   npm run smoke -- --tour [--out <dir>]
 //
 // Every view, menu and dialog opened once, and what the app says to that (tour.js).
+//
+//   npm run smoke -- --only screen-reader [--out <dir>]
+//
+// The same walk: what a screen reader is told on it, and which text is pale (screen-reader.js).
 //
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
@@ -46,11 +54,18 @@ const { execFileSync, spawn } = require('child_process');
 const { App, Page, PATIENCE, waitFor, sleep } = require('./app');
 const { row, shown, rowMenu, viewMessages, newWindow, openOlder, isAlive, programs, running, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const more = require('./more');
+const { checkSearchFinds } = require('./search-finds');
 const keepHistory = require('./keep-history');
 const attempts = require('./attempts');
 const firstStart = require('./first-start');
 const startSets = require('./start-sets');
+const seams = require('./seams');
+const twoWindows = require('./two-windows');
+const smallGets5 = require('./small-gets-5');
+const ipcAnswers = require('./ipc-answers');
+const twoCopies = require('./two-copies');
 const endurance = require('./endurance');
+const rounds = require('./rounds');
 const day = require('./day');
 const pageSpeed = require('./page-speed');
 const tour = require('./tour');
@@ -299,6 +314,10 @@ async function runChecks(run, out, results) {
     await page.waitFor('the whole list', `(${shown(row(SESSIONS.agents))}) && document.getElementById('search-status').hidden && !document.querySelector('.session-passage')`);
     await backToSession();
   });
+
+  await check('the search puts the best hit first, mends a typing error and says why it found a session', () => checkSearchFinds({
+    page, home: run.home, titled: SESSIONS.short, words: 'boats the red', deep: SESSIONS.long, word: DEEP.word, wrong: 'foghron', folder: path.basename(run.harbor).toLowerCase(), picture,
+  }));
 
   await check('the conversation of an agent opens from the history', async () => {
     await viewMessages(page, SESSIONS.agents);
@@ -575,7 +594,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));
     await page.waitFor('which copy of Switchboard this is', `/^(Runs from source|Installed) in ./.test(document.getElementById('sv-program').textContent)`);
     await picture();
-    await page.click('#sv-keys-btn', 'Keyboard shortcuts');
+    await page.click('#sv-keys-btn', 'the list of all keys');
     await page.waitFor('Help at the keys', `document.querySelector('.help-page')?.scrollTop > 0`);
     await page.escape();
     await page.waitFor('the button to have the keyboard again', '!document.querySelector(".help") && document.activeElement.id === "sv-keys-btn"');
@@ -729,8 +748,14 @@ const SETS = {
   attempts,
   firstStart,
   startSets,
+  seams,
+  twoWindows,
+  smallGets5,
+  ipcAnswers,
+  twoCopies,
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
+  rounds: (count) => ({ ...rounds, totalMs: (count * 15 + 600) * 1000 }),
 };
 
 /** One set of checks, in folders and with a stand-in of its own. Adds to results. */
@@ -782,6 +807,9 @@ async function main() {
   fs.mkdirSync(out, { recursive: true });
   for (const file of fs.readdirSync(out)) if (/^(\d\d-.*\.png|app\.log)$/.test(file)) fs.unlinkSync(path.join(out, file));
 
+  const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+  if (only !== null && only !== 'screen-reader') throw new Error('--only can be: screen-reader');
+
   const from = Date.now();
   const results = [];
   const forHowLong = process.argv.indexOf('--endurance');
@@ -789,12 +817,21 @@ async function main() {
     const minutes = Number(process.argv[forHowLong + 1]);
     if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
     await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
+  } else if (process.argv.includes('--rounds')) {
+    const count = Number(process.argv[process.argv.indexOf('--rounds') + 1]);
+    if (!(Number.isInteger(count) && count >= 5)) throw new Error('--rounds needs a number, 5 or more');
+    await runSet(SETS.rounds(count), out, results, { rounds: count, snapshots: process.argv.includes('--snapshots') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
   else if (process.argv.includes('--keep-history')) await runSet(SETS.keepHistory, out, results);
   else if (process.argv.includes('--attempts')) await runSet(SETS.attempts, out, results);
+  else if (process.argv.includes('--seams')) await runSet(SETS.seams, out, results);
   else if (process.argv.includes('--start-sets')) await runSet(SETS.startSets, out, results);
+  else if (process.argv.includes('--two-windows')) await runSet(SETS.twoWindows, out, results);
+  else if (process.argv.includes('--small-gets-5')) await runSet(SETS.smallGets5, out, results);
+  else if (process.argv.includes('--ipc-answers')) await runSet(SETS.ipcAnswers, out, results);
+  else if (process.argv.includes('--two-copies')) await runSet(SETS.twoCopies, out, results);
   else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
-  else if (process.argv.includes('--tour')) await runSet(tour, out, results);
+  else if (process.argv.includes('--tour') || only === 'screen-reader') await runSet(tour, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
@@ -802,6 +839,11 @@ async function main() {
     await runSet(SETS.attempts, out, results);
     await runSet(SETS.firstStart, out, results);
     await runSet(SETS.startSets, out, results);
+    await runSet(SETS.seams, out, results);
+    await runSet(SETS.twoWindows, out, results);
+    await runSet(SETS.smallGets5, out, results);
+    await runSet(SETS.ipcAnswers, out, results);
+    await runSet(SETS.twoCopies, out, results);
     await runSet(tour, out, results);
     if (process.platform === 'linux' && !process.argv.includes('--program')) results.push(await randomUser(out));
   }

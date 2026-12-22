@@ -50,3 +50,11 @@
 .markdown-preview li:has(> p:first-child > input[type="checkbox"]:first-child) { list-style: none; }
 .markdown-preview li > input[type="checkbox"]:first-child,
 .markdown-preview li > p:first-child > input[type="checkbox"]:first-child { margin-left: -1.4em; vertical-align: -2px; accent-color: var(--c-accent-62); }
+
+/* A column that its writer set to the right or the middle stays there. */
+.markdown-preview :is(th, td)[align="right"], .jsonl-text :is(th, td)[align="right"] { text-align: right; }
+.markdown-preview :is(th, td)[align="center"], .jsonl-text :is(th, td)[align="center"] { text-align: center; }
+
+/* A picture that is not there says so. */
+.markdown-preview img.image-missing { display: inline-block; padding: 2px 6px; border: 1px dashed rgb(var(--c-veil) / 0.16); border-radius: 4px; font-size: 11px; color: var(--c-quiet-79); }
+.markdown-preview img.image-missing::after { content: " (picture not found)"; }

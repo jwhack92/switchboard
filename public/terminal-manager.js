@@ -892,7 +892,7 @@ function createTerminalEntry(session) {
     // before this file (index.html:117 then :121), but a load failure there
     // should leave the terminal working rather than throw on every click.
     openFile: (...args) => (typeof openFileInPanel === 'function' ? openFileInPanel(...args) : undefined),
-    openExternal: uri => window.api.openExternal(uri),
+    openExternal: uri => openWebPage(uri),
   };
   // `() => entry.session`, never the `sessionId` destructured above: the id is
   // replaced once the real one is detected and again on a fork (app.js
@@ -989,7 +989,7 @@ function createTerminalEntry(session) {
     // null = read-back query or empty payload: consumed, and deliberately not
     // answered. See decodeOsc52Payload.
     if (text === null) return true;
-    window.api.writeClipboard(text).catch(() => {});
+    copyText(text); // the program believes that it was copied: a failure is said
     return true;
   });
 
@@ -1029,7 +1029,7 @@ function createTerminalEntry(session) {
     <span class="terminal-search-count" role="status"></span>
     <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
     <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>
-    <button class="terminal-search-close" aria-label="Close" title="Close (Escape)">&times;</button>
+    <button class="terminal-search-close" aria-label="Close" title="Close (Esc)">&times;</button>
   `;
   container.appendChild(searchBar);
   const searchInput = searchBar.querySelector('.terminal-search-input');
@@ -1143,6 +1143,7 @@ function createTerminalEntry(session) {
   terminal.onData(data => {
     if (data === '\x1b[I' || data === '\x1b[O') return;
     try { window.TermDiag && window.TermDiag.recordInput(entry.session.sessionId, data); } catch {}
+    window.PromptTyping?.noteKey(entry, data);
     window.api.sendInput(entry.session.sessionId, data);
   });
   setupTerminalKeyBindings(terminal, container, {

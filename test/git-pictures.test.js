@@ -111,7 +111,7 @@ test('side by side with names and sizes, one alone for a new or deleted one, and
     append(...kids) { this.children.push(...kids); }, addEventListener(name, fn) { this.listeners[name] = fn; },
     replaceWith(other) { this.replaced = other; },
   });
-  const context = vm.createContext({ document: { createElement: make }, FileBrowser: require('../public/file-browser') });
+  const context = vm.createContext({ ...require('../public/plain-words'), document: { createElement: make }, FileBrowser: require('../public/file-browser') });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'git-pictures.js'), 'utf8'), context);
   const side = { mimeType: 'image/png', bytes: 2048, base64: 'AAAA' };
   const el = context.gitPicturesEl('<b>.png', { before: side, after: { error: '<i>no</i>' } });

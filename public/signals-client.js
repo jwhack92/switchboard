@@ -8,6 +8,7 @@
 const sessionSignals = new Map();
 let signalsDrawnKey = '';
 let alarmsDrawnKey = '';
+let signalsRead = false;    // main has answered once
 let needsYouKey = '';
 const reportedScreens = new Map();    // sessionId -> the screen state last sent to main
 const unknownQuestions = new Map();   // sessionId -> { part, sinceMs, told }: the unknown part of its question, since when, and whether main knows
@@ -20,10 +21,17 @@ async function refreshSessionSignals() {
   if (!snapshot || typeof snapshot !== 'object') return;
   sessionSignals.clear();
   for (const [id, entry] of Object.entries(snapshot)) sessionSignals.set(id, entry);
+  signalsRead = true;
+  beginSessionNews();
   checkOwnedScreens();
   tellWhoNeedsYou();
   redrawIfStateChanged();
   window.TaskList?.signalled();
+}
+
+/** Also called by session-news.js, which loads later. */
+function beginSessionNews() {
+  if (signalsRead) window.SessionNews?.begin(alarmingStates());
 }
 
 function applySessionSignal(sessionId, entry) {
@@ -52,6 +60,9 @@ function stateForId(sessionId, nowMs = Date.now()) {
 function sessionNeedsYou(sessionId) {
   return SessionState.callsUser(sessionSignals.get(sessionId));
 }
+
+/** Since when it waits for an answer, or null. */
+const needsYouSince = (sessionId) => sessionSignals.get(sessionId)?.needsYouSinceMs ?? null;
 
 const isSessionSetAside = (sessionId) => SessionState.isSetAside(sessionSignals.get(sessionId));
 
@@ -94,9 +105,11 @@ function redrawIfStateChanged() {
   if (typeof activeSessionId !== 'undefined') window.RemoteLink?.showInHeader(activeSessionId);
   if (typeof activeSessionId !== 'undefined') window.ModelChoice?.showInHeader(activeSessionId);
   if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;
-  const alarms = countedStates().filter(({ st }) => st.alarm).map(({ id, st }) => `${id},${st.state},${st.word}`).sort().join('|');
+  const alarming = alarmingStates();
+  const alarms = alarming.map(({ id, st }) => `${id},${st.state},${st.word}`).sort().join('|');
   const atOnce = alarms !== alarmsDrawnKey;
   alarmsDrawnKey = alarms;
+  if (atOnce) window.SessionNews?.alarms(alarming);
   // Twenty sessions at work change something several times a second.
   window.SidebarMotion?.drawSoon({ atOnce });
 }
@@ -108,17 +121,7 @@ function countedStates(nowMs = Date.now()) {
     .filter(({ st }) => st.state !== '');
 }
 
-function inFront(sessionId, { activeSessionId, focused, visible }) {
-  return sessionId === activeSessionId && focused && visible;
-}
-
-function isSessionInFront(sessionId) {
-  return inFront(sessionId, {
-    activeSessionId: typeof activeSessionId === 'undefined' ? null : activeSessionId,
-    focused: document.hasFocus(),
-    visible: document.visibilityState === 'visible',
-  });
-}
+const alarmingStates = () => countedStates().filter(({ st }) => st.alarm);
 
 /**
  * Some prompts send no notification, and Esc makes no busy edge, so the window

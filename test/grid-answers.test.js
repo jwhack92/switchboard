@@ -8,9 +8,10 @@ const fs = require('fs');
 const path = require('path');
 const { cut, load, ROOT } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
+const { ELEMENTS } = require('../test-support/page-elements');
 
 const SHARED = cut('public/answer-outside.js', '  // --- One question, in the list and in a card of the grid ---', '  // --- The list ---');
-const MAKE = cut('public/answer-outside.js', '  function make(tag, className, parent, text) {', '  function open() {');
+const MAKE = ELEMENTS + cut('public/answer-outside.js', '  const make = ', '  function open() {');
 const settle = async () => { for (let i = 0; i < 30; i += 1) await null; };
 const question = (sessionId, key = 'k1', more = {}) => ({ sessionId, key, answered: false, choices: [{ n: 1, label: 'Yes' }, { n: 2, label: 'Yes, and don\'t ask\nagain' }], ...more });
 
@@ -52,6 +53,16 @@ test('a card that waits has the choices, whole for a screen reader; another has 
   assert.deepEqual(at.buttons('a').map((b) => b.getAttribute('aria-label')), ['1. Yes', '2. Yes, and don\'t ask\nagain']);
   assert.equal(at.bar('b'), null);
   assert.equal(at.asked, 1);
+});
+
+test('what can get the keyboard in a card says what it is, with choices and once it is answered', async () => {
+  const at = boot();
+  await at.refresh();
+  const said = () => [at.bar('a').getAttribute('role'), at.bar('a').getAttribute('aria-label')];
+  assert.deepEqual(said(), ['group', 'Answers']);
+  at.rows = [question('a', 'k1', { answered: true })];
+  await at.refresh();
+  assert.deepEqual(said(), ['status', null]);
 });
 
 test('a press sends the number for the question that was read, once, and only after it has stood for a moment', async () => {

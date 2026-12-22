@@ -168,7 +168,7 @@ test('(b) an absolute envFile outside the project is refused and never read', ()
   assert.equal(task.supported, false);
   assert.deepEqual(task.env, {});
   assert.deepEqual(task.envKeys, []);
-  assert.match(task.error, /outside the project root/);
+  assert.match(task.error, /outside the project \(/);
 });
 
 test('(b) a relative envFile that traverses out is refused', () => {
@@ -220,7 +220,7 @@ test('(b) a refused task is unrunnable — resolveTaskGraph will not schedule it
   const tasks = load({
     tasks: [{ label: 'x', type: 'shell', command: 'env', options: { envFile: path.join(OUTSIDE, '.env') } }],
   }, { readFile: () => { throw new Error('must not read'); }, realpath: p => p });
-  assert.throws(() => resolveTaskGraph(tasks, 'x'), /outside the project root/);
+  assert.throws(() => resolveTaskGraph(tasks, 'x'), /outside the project \(/);
 });
 
 test('(b) a refused envFile on a dependency blocks the compound that needs it', () => {
@@ -230,7 +230,7 @@ test('(b) a refused envFile on a dependency blocks the compound that needs it', 
       { label: 'leak', type: 'shell', command: 'env', options: { envFile: path.join(OUTSIDE, '.env') } },
     ],
   }, { readFile: () => { throw new Error('must not read'); }, realpath: p => p });
-  assert.throws(() => resolveTaskGraph(tasks, 'dev'), /outside the project root/);
+  assert.throws(() => resolveTaskGraph(tasks, 'dev'), /outside the project \(/);
 });
 
 test('(b) refusing one task leaves the rest of the file usable', () => {
@@ -503,12 +503,12 @@ test('JSONC: a comma before a non-closer is left alone', () => {
 });
 
 test('JSONC: an unterminated block comment is an error, not silent truncation', () => {
-  assert.throws(() => parseJsonc('{ "a": 1 /* oops', 'tasks.json'), /unterminated block comment/);
+  assert.throws(() => parseJsonc('{ "a": 1 /* oops', 'tasks.json'), /has no end\. It is in line 1\./);
 });
 
 test('JSONC: a non-object document is rejected', () => {
-  assert.throws(() => parseJsonc('[1,2]', 'tasks.json'), /expected a JSON object/);
-  assert.throws(() => parseJsonc('nope', 'tasks.json'), /tasks\.json:/);
+  assert.throws(() => parseJsonc('[1,2]', 'tasks.json'), /must start with \{ and end with \}/);
+  assert.throws(() => parseJsonc('nope', 'tasks.json'), /tasks\.json is not valid JSON/);
 });
 
 test('.env: quoting, comments, export and escapes', () => {
@@ -560,7 +560,7 @@ test('an unresolvable editor variable degrades one row, not the file', () => {
     ],
   });
   assert.equal(byLabel(tasks, 'lint file').supported, false);
-  assert.match(byLabel(tasks, 'lint file').error, /Unsupported task variable \$\{file\}/);
+  assert.match(byLabel(tasks, 'lint file').error, /does not know the variable \$\{file\}/);
   assert.equal(byLabel(tasks, 'lint all').supported, true);
 });
 
@@ -571,7 +571,7 @@ test('a dependency cycle is reported rather than looping', () => {
       { label: 'b', dependsOn: ['a'] },
     ],
   });
-  assert.throws(() => resolveTaskGraph(tasks, 'a'), /cycle detected/);
+  assert.throws(() => resolveTaskGraph(tasks, 'a'), /waits for itself/);
 });
 
 test('a duplicate label fails the file — two rows cannot share one run', () => {
@@ -580,13 +580,13 @@ test('a duplicate label fails the file — two rows cannot share one run', () =>
       { label: 'x', type: 'shell', command: 'a' },
       { label: 'x', type: 'shell', command: 'b' },
     ],
-  }), /duplicate task label/);
+  }), /two tasks with the label/);
 });
 
 test('a non-2.0.0 tasks.json is refused', () => {
   assert.throws(
     () => loadTasksFromText(JSON.stringify({ version: '0.1.0', tasks: [] }), { workspaceFolder: ROOT }),
-    /only tasks\.json version 2\.0\.0 is supported/,
+    /reads version 2\.0\.0 only/,
   );
 });
 
@@ -628,7 +628,7 @@ test('an env file that is not there stops its own task, not every task of the fi
     ],
   });
   assert.equal(byLabel(tasks, 'serve').supported, false);
-  assert.match(byLabel(tasks, 'serve').error, /Could not read task env file .*\.env\.not-there/);
+  assert.match(byLabel(tasks, 'serve').error, /The env file of this task could not be read: .*\.env\.not-there/);
   assert.equal(byLabel(tasks, 'lint').supported, true);
 });
 
@@ -650,7 +650,7 @@ test('one task that is not complete does not take the others of the file away', 
   ] });
   assert.deepEqual(tasks.map(t => [t.label, t.supported]),
     [['dev', true], ['half', false], ['Task 3', false], ['odd', false], ['npm: build', true], ['Task 6', false]]);
-  assert.match(tasks[1].error, /missing its command/);
+  assert.match(tasks[1].error, /does not say what it runs/);
   assert.match(tasks[2].error, /"label"/, 'it says what to add');
   assert.deepEqual(tasks[4].args, ['run', 'build']);
 });
@@ -683,4 +683,13 @@ test('an argument of a shell task is shell text, unless it needs quotes', () => 
   assert.equal(shown(['${env:EVIL}', '*${env:EVIL}']), "run ';rm' '*;rm'", 'what a variable holds is never shell text');
   assert.equal(shown(['dist\\*']), "run 'dist\\*'", 'a backslash is a path on Windows, and an escape in bash');
   assert.equal(shown(['*.js'], { type: 'process' }), "run '*.js'");
+});
+
+test('(b) a project opened through a link or a junction reads its own envFile, and no other', () => {
+  const [link, real] = [path.resolve('/w/link'), path.resolve('/real/app')];
+  const read = (elsewhere) => require('../task-config').resolveEnvFile('.env', {
+    workspaceFolder: link, readFile: () => 'A=1',
+    realpath: (p) => (elsewhere && p !== link ? path.resolve('/home/me/.env') : p.replace(link, real)),
+  });
+  assert.deepEqual([read(false).status, read(true).status], ['loaded', 'rejected']);
 });

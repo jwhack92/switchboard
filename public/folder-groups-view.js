@@ -14,12 +14,7 @@ const FolderGroupsView = (() => {
   // One that is closed by hand then is closed for as long as that lasts.
   const shut = { list: new Set(), projects: new Set() };
 
-  const make = (tag, className, text = '') => {
-    const el = document.createElement(tag);
-    el.className = className;
-    if (text) el.textContent = text;
-    return el;
-  };
+  const make = (...args) => makeEl(...args); // utils.js
 
   /** Its direction is its own: one from right to left is cut at its end too, not at its beginning. */
   function nameOf(group) {

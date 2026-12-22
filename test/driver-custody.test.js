@@ -45,6 +45,17 @@ test('a child is recorded before it is spawned', () => {
   } finally { h.cleanup(); }
 });
 
+test('the runs that go on without a terminal are told with their folder; not one that has ended, nor the helper for speech', () => {
+  const h = harness();
+  try {
+    custody.register({ pid: LIVE, tag: 'Manual run nightly', cwd: 'C:\\repo\\tree' });
+    custody.register({ pid: DEAD, tag: 'ended', cwd: 'C:\\repo' });
+    assert.deepEqual(custody.running(), [{ label: 'Manual run nightly', projectPath: 'C:\\repo\\tree' }]);
+    custody.register({ pid: LIVE, tag: 'speech-summary-warm', cwd: 'C:\\' });
+    assert.deepEqual(custody.running(), []);
+  } finally { h.cleanup(); }
+});
+
 test('register THROWS when the registry cannot be written', () => {
   // If we cannot record the child we cannot promise to stop it, so it must not
   // be started. "Log and continue" here is exactly how orphans are made.
@@ -175,6 +186,34 @@ test('a survivor makes the reap DEGRADED rather than silently clean', () => {
   } finally { h.cleanup(); }
 });
 
+test('a second Switchboard leaves the runs of the first alone, and the global stop ends them all the same', () => {
+  // The process that started this test stands for the other app.
+  const other = process.ppid;
+  const run = { pid: LIVE, startedAtMs: 1_000_000, app: other };
+  const h = harness({ inspectResult: { c: 900_000, l: 'electron' } });
+  try {
+    store.writeJsonAtomic(store.paths().children, [run]);
+    assert.deepEqual(custody.reap().results, []);
+    assert.equal(custody.list().length, 1, 'the other one can still stop it');
+    // A version that did not write its number down: the one that has the lock.
+    store.writeJsonAtomic(store.paths().children, [{ ...run, app: undefined }]);
+    store.writeJsonAtomic(store.paths().lock, { pid: other });
+    assert.deepEqual(custody.reap().results, []);
+    assert.equal(h.calls.taskkill.length, 0);
+    custody.haltAndReap('stop all');
+    assert.equal(custody.list().length, 0);
+  } finally { h.cleanup(); }
+});
+
+test('the runs of a Switchboard that is gone are cleared, also when its number belongs to another program now', () => {
+  const h = harness({ inspectResult: { c: 5_000_000, l: 'notepad' } });
+  try {
+    store.writeJsonAtomic(store.paths().children, [{ pid: DEAD, startedAtMs: 1_000_000, app: DEAD }, { pid: DEAD - 4, startedAtMs: 1_000_000, app: process.ppid }]);
+    assert.equal(custody.reap().results.length, 2);
+    assert.equal(custody.list().length, 0);
+  } finally { h.cleanup(); }
+});
+
 test('reap on an empty registry is a no-op', () => {
   const h = harness();
   try {
@@ -200,4 +239,80 @@ test('isPidAlive is honest about both cases', () => {
   assert.equal(custody.isPidAlive(DEAD), false);
   assert.equal(custody.isPidAlive(-1), false);
   assert.equal(custody.isPidAlive(undefined), false);
+});
+
+test('endChild does not stand still until the child is gone, also for one that ignores the first signal', { timeout: 60000 }, async () => {
+  const h = harness();
+  custody.init({ log: { error() {}, warn() {} } }); // this system, and a real process
+  const { once } = require('node:events');
+  const child = require('node:child_process').spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('up')"], { stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    await once(child.stdout, 'data');
+    custody.register({ pid: child.pid, tag: 'helper' });
+    const ended = once(child, 'exit');
+    custody.endChild(child);
+    assert.deepEqual(custody.list().map(({ pid }) => pid), [child.pid], 'a quit still knows of it');
+    await ended;
+    assert.deepEqual(custody.list(), []);
+  } finally { child.kill('SIGKILL'); h.cleanup(); }
+});
+
+test('a run nobody could look at in time stays on record, so that a later stop finds it', () => {
+  const h = harness();
+  try {
+    custody.register({ pid: LIVE, startedAtMs: 1000, tag: 'nightly', cwd: 'C:\\repo' });
+    const { results } = custody.reap({ all: true });
+    assert.deepEqual([results[0].killed, results[0].kept], [false, true]);
+    assert.deepEqual(custody.list().map(({ pid }) => pid), [LIVE]);
+    assert.deepEqual(h.calls.taskkill, []);
+  } finally { h.cleanup(); }
+});
+
+test('Windows: a process that ends a moment after taskkill counts as ended', { skip: process.platform === 'win32' && 'the stand-in for taskkill is a shell' }, (t) => {
+  const { spawn, spawnSync } = require('child_process');
+  // Not a child of this process: that would stay as a zombie while the thread waits.
+  const pid = Number(spawnSync('sh', ['-c', 'sleep 60 >/dev/null 2>&1 & echo $!'], { encoding: 'utf8' }).stdout);
+  t.after(() => { try { process.kill(pid, 'SIGKILL'); } catch {} });
+  custody.init({ platform: 'win32', log: { error() {} }, execFileSync: () => { spawn('sh', ['-c', `sleep 0.3; kill -9 ${pid}`], { stdio: 'ignore' }); return ''; } });
+  assert.deepEqual(custody.killTree(pid), { killed: true });
+});
+
+test('two Switchboards that write the list at the same moment lose none of their runs', async () => {
+  const h = harness();
+  const { spawn } = require('child_process');
+  // Real programs: each notes 25 runs, as fast as it can.
+  const code = `const store = require('./driver-store'); const custody = require('./driver-custody');
+    store.init({ dir: process.argv[1] }); custody.init({ store });
+    for (let i = 0; i < 25; i++) custody.register({ pid: Number(process.argv[2]) + i, startedAtMs: 1 });`;
+  try {
+    const ends = await Promise.all([1000, 2000].map((from) => new Promise((resolve) => {
+      spawn(process.execPath, ['-e', code, h.dir, String(from)], { cwd: path.join(__dirname, '..'), stdio: 'inherit' }).on('exit', resolve);
+    })));
+    assert.deepEqual(ends, [0, 0]);
+    assert.equal(custody.list().length, 50);
+    assert.equal(fs.existsSync(`${store.paths().children}.lock`), false);
+  } finally { h.cleanup(); }
+});
+
+test('a lock of the list that a crash left behind does not keep a run from being noted', () => {
+  const h = harness();
+  try {
+    const lock = `${store.paths().children}.lock`;
+    fs.writeFileSync(lock, '');
+    const old = new Date(Date.now() - 60 * 1000);
+    fs.utimesSync(lock, old, old);
+    custody.register({ pid: LIVE, startedAtMs: 1 });
+    assert.equal(custody.list().length, 1);
+    assert.equal(fs.existsSync(lock), false);
+  } finally { h.cleanup(); }
+});
+
+test('the question before a quit is about the runs of this Switchboard only', () => {
+  const h = harness();
+  try {
+    custody.register({ pid: LIVE, tag: 'mine', cwd: 'C:\\repo' });
+    store.changeList(store.paths().children, (all) => [...all, { pid: process.ppid, tag: 'theirs', cwd: 'C:\\repo', app: process.ppid }]);
+    assert.deepEqual(custody.running({ mine: true }).map((run) => run.label), ['mine']);
+    assert.deepEqual(custody.running().map((run) => run.label), ['mine', 'theirs'], 'a worktree is in use by either');
+  } finally { h.cleanup(); }
 });

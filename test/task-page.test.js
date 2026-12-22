@@ -162,3 +162,31 @@ test('an open task menu closes for a changed list, not for a second word of the 
   await listeners.onProjectTasksChanged('p');
   assert.deepEqual([closed, drawn], [3, 4]);
 });
+
+test('Restart and Stop all can be pressed again when nothing came of them', async () => {
+  const { Element } = require('../test-support/fake-page');
+  const popover = new Element();
+  const page = load(cut(FILE, 'function renderTaskPopover(project, popover) {', 'function showTaskPopover(project, anchor) {'), {
+    file: FILE,
+    globals: {
+      document: { createElement: (tag) => Object.assign(new Element(tag), { after() {}, append(...nodes) { nodes.forEach((n) => this.appendChild(n)); } }), createTextNode: (text) => Object.assign(new Element(), { textContent: text }) },
+      rememberFocus: () => () => {}, runningTaskCount: () => 1, taskStateText: () => 'Running', pressTaskRow() {}, tasksByPath: new Map(), pathBasename: String,
+      describeTaskCwd: () => '', describeTaskEnvFile: () => '', appendResolvedFacts() {},
+      restartProjectTask: async () => {}, // "Run this command?" was answered with Cancel
+      window: { api: { stopAllTasks: async () => { throw new Error('gone'); } } },
+    },
+  });
+  Object.assign(popover, { append(...nodes) { nodes.forEach((n) => this.appendChild(n)); } });
+  page.renderTaskPopover({ projectPath: 'p', tasks: [{ label: 'web', supported: true, trusted: true, run: { running: true } }] }, popover);
+  const all = (el) => [el, ...el.children.flatMap(all)];
+  const find = (name) => all(popover).find((el) => el.className.split(' ').includes(name));
+  const press = (el) => Promise.allSettled(el.listeners.click.map((fn) => fn({ stopPropagation() {} })));
+  for (const name of ['restart', 'task-popover-stop-all']) {
+    const button = find(name);
+    assert.ok(button, name);
+    const pressed = press(button);
+    assert.equal(button.disabled, true, `${name} while it works`);
+    await pressed;
+    assert.equal(button.disabled, false, name);
+  }
+});

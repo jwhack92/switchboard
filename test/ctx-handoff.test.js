@@ -48,7 +48,7 @@ const ELLIPSIS = '\u2026';   // "Writing…"
 const TICK = '\u2713';       // "412K ✓"
 const MIDDOT = '\u00b7';     // "412K / 1M · 41%"
 
-const HANDOFF_PATH = 'C:\\Users\\jhack\\AppData\\Local\\claude-ctx\\handoffs\\abc.md';
+const HANDOFF_PATH = 'C:\\Users\\alice\\AppData\\Local\\claude-ctx\\handoffs\\abc.md';
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 
@@ -57,7 +57,7 @@ function sidecar(over = {}) {
     v: 1,
     session_id: 'sess-1',
     slug: 'some-slug',
-    cwd: 'C:\\Users\\jhack\\Bitbucket\\switchboard',
+    cwd: 'C:\\Users\\alice\\Bitbucket\\switchboard',
     transcript_path: 'C:\\t\\sess-1.jsonl',
     used_percentage: 41.2,
     total_input_tokens: 412345,
@@ -259,34 +259,34 @@ test('chipLevel uses the exported thresholds', () => {
 
 // ── deriveCtxDir ────────────────────────────────────────────────────────────
 
-const CTX_DIR = 'C:\\Users\\jhack\\AppData\\Local\\claude-ctx';
+const CTX_DIR = 'C:\\Users\\alice\\AppData\\Local\\claude-ctx';
 
 test('deriveCtxDir: the real diagnostics path, with backslashes', () => {
   assert.equal(
-    deriveCtxDir('C:\\Users\\jhack\\AppData\\Roaming\\switchboard\\diagnostics'),
+    deriveCtxDir('C:\\Users\\alice\\AppData\\Roaming\\switchboard\\diagnostics'),
     CTX_DIR
   );
 });
 
 test('deriveCtxDir: forward slashes in, backslashes out', () => {
   assert.equal(
-    deriveCtxDir('C:/Users/jhack/AppData/Roaming/switchboard/diagnostics'),
+    deriveCtxDir('C:/Users/alice/AppData/Roaming/switchboard/diagnostics'),
     CTX_DIR
   );
 });
 
 test('deriveCtxDir: mixed slashes', () => {
   assert.equal(
-    deriveCtxDir('C:\\Users\\jhack/AppData\\Roaming/switchboard/diagnostics'),
+    deriveCtxDir('C:\\Users\\alice/AppData\\Roaming/switchboard/diagnostics'),
     CTX_DIR
   );
 });
 
 test('deriveCtxDir: AppData/Roaming is matched case-insensitively', () => {
   for (const p of [
-    'C:\\Users\\jhack\\appdata\\roaming\\switchboard\\diagnostics',
-    'C:\\Users\\jhack\\APPDATA\\ROAMING\\switchboard\\diagnostics',
-    'C:/Users/jhack/appData/roaming/switchboard/diagnostics',
+    'C:\\Users\\alice\\appdata\\roaming\\switchboard\\diagnostics',
+    'C:\\Users\\alice\\APPDATA\\ROAMING\\switchboard\\diagnostics',
+    'C:/Users/alice/appData/roaming/switchboard/diagnostics',
   ]) {
     assert.equal(deriveCtxDir(p), CTX_DIR, p);
   }
@@ -303,7 +303,7 @@ test('deriveCtxDir: no AppData/Roaming segment means inert (null)', () => {
   for (const p of [
     'D:\\sb-data\\diagnostics',
     'D:/sb-data/diagnostics',
-    'C:\\Users\\jhack\\AppData\\Local\\switchboard\\diagnostics',
+    'C:\\Users\\alice\\AppData\\Local\\switchboard\\diagnostics',
     '/home/jason/.config/switchboard/diagnostics',
     '',
   ]) {
@@ -1343,14 +1343,14 @@ test('buttonModel: no input at all is an invisible, disabled model', () => {
 test('continuePrompt: backslashes become forward slashes', () => {
   assert.equal(
     continuePrompt(HANDOFF_PATH),
-    'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/Users/jhack/AppData/Local/claude-ctx/handoffs/abc.md in full before doing anything else, then continue'
+    'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/Users/alice/AppData/Local/claude-ctx/handoffs/abc.md in full before doing anything else, then continue'
   );
 });
 
 test('continuePrompt: a forward-slash path is left alone', () => {
   assert.equal(
-    continuePrompt('C:/Users/jhack/AppData/Local/claude-ctx/handoffs/abc.md'),
-    'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/Users/jhack/AppData/Local/claude-ctx/handoffs/abc.md in full before doing anything else, then continue'
+    continuePrompt('C:/Users/alice/AppData/Local/claude-ctx/handoffs/abc.md'),
+    'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/Users/alice/AppData/Local/claude-ctx/handoffs/abc.md in full before doing anything else, then continue'
   );
 });
 
@@ -1368,7 +1368,7 @@ test('launchFolder: the session\'s own folder comes first', () => {
 });
 
 test('launchFolder: falls back to the sidecar\'s cwd when the session has no projectPath', () => {
-  const cwd = 'C:\\Users\\jhack\\Bitbucket\\switchboard';
+  const cwd = 'C:\\Users\\alice\\Bitbucket\\switchboard';
   for (const session of [null, undefined, {}, { projectPath: '' }, { projectPath: null }, { projectPath: 42 }]) {
     assert.equal(launchFolder(session, sidecar()), cwd, JSON.stringify(session));
   }
@@ -2111,7 +2111,7 @@ function boot(opts = {}) {
       const sessionMap = new Map([['${SID}', { sessionId: '${SID}', projectPath: 'C:\\\\proj', type: 'claude' }]]);
       window._isOwnedElsewhere = () => false;
       window._openSessions = new Map([['${SID}', { terminal: __knobs.terminal }]]);
-      async function resolveDefaultSessionOptions(target) { return __knobs.resolveOptions(target); }
+      async function resolveDefaultSessionOptions(target, sessionId) { return __knobs.resolveOptions(target, sessionId); }
       async function launchNewSession(target, options, extra) {
         __launches.push(JSON.stringify({ target, options }));
         __launchExtras.push(extra);
@@ -3124,6 +3124,14 @@ async function bootNamed(fields, { localStorage = fakeLocalStorage(), ids = [NEW
   await h.refresh();
   return { h, localStorage };
 }
+
+test('browser: Continue starts the sibling with what was chosen for the old session', async () => {
+  const { h } = await bootNamed({ name: 'Relaunch work' });
+  const asked = [];
+  h.knobs.resolveOptions = async (target, sessionId) => { asked.push(sessionId); return { permissionMode: 'plan' }; };
+  await h.click('primary');
+  assert.deepEqual(asked, [SID], 'the options of that session are asked for, not only those of the folder');
+});
 
 test('browser: Continue names the sibling after the old session, numbered 2, and remembers it', async () => {
   const { h, localStorage } = await bootNamed({ name: 'Relaunch work' });
@@ -7481,3 +7489,73 @@ test('gateText: the box names a draft in the input box beside the stronger reaso
     + 'If your own text is there, the line is typed after it and is not sent.');
   assert.doesNotMatch(box({ state: null, screen: scr('empty') }), /input box/);
 });
+
+// ── one part of the app types at a time (typing-turn.js) ───────────────────
+
+/** The turn is granted when free() is called; h.given is what came back. */
+function withTurn(h, ok = true) {
+  h.given = [];
+  h.asked = [];
+  h.run('window').TypingTurn = { take: (id) => new Promise((resolve) => {
+    h.asked.push(id);
+    h.free = async () => { resolve({ ok, why: ok ? '' : 'Switchboard is typing something else.', give: (typed) => h.given.push(typed) }); await flush(); };
+  }) };
+  return h;
+}
+
+for (const [name, start, line] of [['Hand off', bootEnded, REQUEST_LINE], ['Ultracode', () => bootUltra(false), '/effort ultracode']]) {
+  const click = (h) => (name === 'Hand off' ? h.click('primary') : clickUltra(h));
+
+  test(`browser: ${name} waits for its turn, once, and gives it back after its Enter`, async () => {
+    const h = withTurn(await start());
+    await click(h);
+    await click(h); // it is under way
+    assert.deepEqual([h.sent, h.asked], [[], [SID]]);
+    await h.free();
+    assert.deepEqual([h.sent, h.given], [[[SID, line]], []]);
+    await h.advance(1300);
+    assert.deepEqual([h.sent, h.given], [[[SID, line], [SID, '\r']], [true]]);
+  });
+
+  test(`browser: ${name} when another part of the app types: nothing is typed, and the note says so`, async () => {
+    const h = withTurn(await start(), false);
+    await click(h);
+    await h.free();
+    assert.deepEqual(h.sent, []);
+    assert.equal(h.header().note, 'Not typed. Switchboard is typing something else.');
+    assert.equal(h.request().phase, 'idle');
+  });
+
+  test(`browser: ${name}: a line is at the prompt once it has its turn: nothing is typed over it`, async () => {
+    const h = withTurn(await start());
+    await click(h);
+    h.knobs.rows[PROMPT_CURSOR_ROW] = PROMPT_BOX_EMPTY + 'my own text';
+    await h.free();
+    assert.deepEqual([h.sent, h.given], [[], [false]]);
+    assert.equal(h.header().note, 'Not typed. The session changed.');
+  });
+
+  test(`browser: ${name}: the user types in the same moment: not over it, and no Enter after it`, async () => {
+    for (const when of ['before', 'after']) {
+      const h = withTurn(await start());
+      let isTyping = when === 'before', may = 'yes';
+      h.run('window').PromptTyping = { atRest: async () => true, isTyping: () => isTyping, notePaste() {}, mayEnter: () => may };
+      await click(h);
+      await h.free();
+      may = 'no';
+      await h.advance(1300);
+      assert.deepEqual([h.sent, h.given], when === 'before' ? [[], [false]] : [[[SID, line]], [true]]);
+      if (when === 'before') assert.equal(h.header().note, 'Not typed. You are typing into the session.');
+      isTyping = false;
+    }
+  });
+
+  test(`browser: ${name}: the Enter is held for good: the turn is given back`, async () => {
+    const h = withTurn(await start());
+    h.knobs.echo = false;
+    await click(h);
+    await h.free();
+    await h.advance(1300);
+    assert.deepEqual([h.sent, h.given], [[[SID, line]], [true]]);
+  });
+}

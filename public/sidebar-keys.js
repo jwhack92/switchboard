@@ -54,17 +54,30 @@
     for (const stop of SidebarMotion.outline(root, STOPS)) {
       const key = keyOf(stop);
       stop.setAttribute('role', 'treeitem');
+      stop.querySelector('.arrow')?.setAttribute('aria-hidden', 'true');    // aria-expanded says it
+      if (stop.matches('.session-item.active')) stop.setAttribute('aria-current', 'true');
       if (key === litKey) stop.classList.add('has-keyboard');
       stop.setAttribute('tabindex', key === currentKey ? '0' : '-1');
       const inner = stop.closest('.worktree-group, .older-folder');
       const level = stop.matches('.folder-group-header, .project-header, .older-fold-head') ? 1 : inner && !stop.matches('.worktree-header, .sessions-more-toggle') ? 3 : 2;
-      stop.setAttribute('aria-level', String(level + (hasGroups && stop.closest('.folder-group-folders') ? 1 : 0)));
+      const inPlan = stop.closest('.slug-group-sessions') ? 1 : 0;    // under the head of the sessions of one plan
+      stop.setAttribute('aria-level', String(level + inPlan + (hasGroups && stop.closest('.folder-group-folders') ? 1 : 0)));
       if (stop.matches('.session-item')) continue;
       reach(stop, key === litKey);
       const live = stop.id ? document.getElementById(stop.id) : null;
       if (live?.hasAttribute('aria-expanded')) stop.setAttribute('aria-expanded', live.getAttribute('aria-expanded'));
     }
   };
+
+  // Which row is the session on screen is a class that many places set, and a color: said here for all of them.
+  // Only the rows that changed are looked at: twenty sessions at work change classes several times a second.
+  new MutationObserver((changes) => {
+    for (const { target } of changes) {
+      if (!target.classList.contains('session-item')) continue;
+      if (target.classList.contains('active')) set(target, 'aria-current', 'true');
+      else target.removeAttribute('aria-current');
+    }
+  }).observe(list, { subtree: true, attributes: true, attributeFilter: ['class'] });
 
   /** After a render or a click: which heads are open, and one stop for Tab that can be seen. */
   api.sync = () => {
@@ -88,6 +101,17 @@
     stop.setAttribute('tabindex', '0');
     stop.focus();
   }
+
+  let left = null;    // the session that was on screen when the keyboard was here last
+
+  /** F6 (window-parts.js): back to the row it was on, or to that of another session that has come on screen since. False without a row to see. */
+  api.enter = () => {
+    if (!seen(list)) return false;
+    const active = list.querySelector('.session-item.active');
+    const stop = (left !== activeSessionId && active && seen(active) && active) || shownStops().find((el) => el.tabIndex === 0) || shownStops()[0];
+    moveTo(stop);
+    return !!stop;
+  };
 
   /**
    * Before a render. Answers a function for after it, which gives the keyboard back
@@ -133,6 +157,7 @@
     if (stop.matches(HEADS)) reach(stop, false);
   });
   list.addEventListener('focusin', (e) => {
+    left = activeSessionId;
     const stop = e.target.closest(STOPS);
     if (stop && e.target.tagName !== 'INPUT' && e.target.matches(':focus-visible')) {
       stop.classList.add('has-keyboard');

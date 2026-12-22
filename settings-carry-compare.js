@@ -13,8 +13,11 @@ const { describeTiming } = require('./public/schedule-time');
 const { samePathKey } = require('./public/worktree-groups');
 const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
 const { STARS_KEY, createProjectStars } = require('./project-stars');
+const { FOLDER_COLORS_KEY, createFolderColors } = require('./pin-colors');
+const { COLORS } = require('./public/pin-colors');
 const { FOLDER, SETTINGS, LOOKS, valueIn, written, taskRisks, taskOptions } = require('./settings-carry-rules');
 const { fullDirs, pathsOf } = require('./settings-carry-file');
+const { isRecord: isObject } = require('./values');
 
 const ORDER_KEY = 'sidebarProjectOrder';
 /** What is here by its key, each to be taken once: a file can have thousands, and two can have one name. */
@@ -27,7 +30,6 @@ function byKey(rows, keyOf) {
     },
   };
 }
-const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 const lower = (text) => text.trim().toLowerCase();
 /** The same whatever order the names stand in. */
 const inOrder = (value) => JSON.stringify(value, (_key, one) => (isObject(one) ? Object.fromEntries(Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1))) : one));
@@ -46,6 +48,7 @@ function foldersOf({ parts, platform }) {
   for (const group of parts.groups || []) for (const folder of group.folders) add(folder, 'group');
   for (const folder of parts.stars?.starred || []) add(folder, 'star');
   for (const folder of parts.stars?.order || []) add(folder, 'order');
+  for (const { folder } of parts.stars?.colors || []) add(folder, 'color');
   for (const { folder, settings } of parts.folders || []) { add(folder, 'settings'); dirs(settings.addDirs, 'additional folder'); }
   dirs(parts.settings?.addDirs, 'additional folder');
   for (const task of parts.schedules || []) {
@@ -195,7 +198,7 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
   }
 
   if (parts.stars) {
-    const { starred, order } = parts.stars;
+    const { starred, order, colors = [] } = parts.stars;
     const read = createProjectStars({ getSetting: () => rows.settings[STARS_KEY], platform });
     const stars = new Set(read.get().map(samePathKey));
     for (const [i, folder] of starred.entries()) {
@@ -203,6 +206,15 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
       if (!here) aside.push({ part: 'stars', name: `Star: ${nameOf(folder)}`, why: noFolder(folder) });
       else if (stars.has(samePathKey(here))) isSame('stars');
       else put('stars', i, { name: `Star: ${pathsOf(platform).basename(here)}`, state: 'new', there: here, write: (draft) => { draft.stars.push(here); } });
+    }
+    const colorName = (id) => COLORS.find((color) => color.id === id).name;
+    const painted = new Map(createFolderColors({ getSetting: () => rows.settings[FOLDER_COLORS_KEY], platform }).get().map(({ folder, color }) => [samePathKey(folder), color]));
+    for (const [i, { folder, color }] of colors.entries()) {
+      const here = place(folder);
+      const own = here && painted.get(samePathKey(here));
+      if (!here) aside.push({ part: 'stars', name: `Color: ${nameOf(folder)}`, why: noFolder(folder) });
+      else if (own === color) isSame('stars');
+      else put('stars', `color-${i}`, { name: `Color: ${pathsOf(platform).basename(here)}`, state: own ? 'changed' : 'new', here: own ? colorName(own) : '', there: colorName(color), write: (draft) => { draft.colors.push([here, color]); } });
     }
     const wanted = [...new Map(order.map(place).filter(Boolean).map((folder) => [samePathKey(folder), folder])).values()];
     const now = orderOf(rows.settings);
@@ -290,7 +302,7 @@ function changesFor(items, { rows, mac, platform, at = new Date().toISOString() 
   const changes = [];
   let place = Math.max(-1, ...rows.prompts.map((row) => row.sortOrder)) + 1;
   const draft = {
-    at, keys: new Map(), groups: [], stars: [], order: null,
+    at, keys: new Map(), groups: [], stars: [], colors: [], order: null,
     field: (key, name, to) => changes.push({ kind: 'field', key, name, to }),
     prompt: (row) => changes.push({ kind: 'prompt', id: row.id, to: { value: { sortOrder: row.sortOrder ?? place++, ...row } } }),
     schedule: (row) => changes.push({ kind: 'schedule', id: row.id, to: { value: row } }),
@@ -331,6 +343,12 @@ function changesFor(items, { rows, mac, platform, at = new Date().toISOString() 
     const stars = createProjectStars({ getSetting: () => list, setSetting: (_key, value) => { list = value; }, broadcast() {}, platform });
     for (const folder of draft.stars) stars.set(folder, true);
     row(STARS_KEY, rows.settings[STARS_KEY], list);
+  }
+  if (draft.colors.length) {
+    let list = rows.settings[FOLDER_COLORS_KEY];
+    const colors = createFolderColors({ getSetting: () => list, setSetting: (_key, value) => { list = value; }, broadcast() {}, platform });
+    for (const [folder, color] of draft.colors) colors.set(folder, color);
+    row(FOLDER_COLORS_KEY, rows.settings[FOLDER_COLORS_KEY], list);
   }
   return changes;
 }

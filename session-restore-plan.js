@@ -1,5 +1,7 @@
 'use strict';
-// session-restore-plan.js: the record of the open Claude sessions, per window.
+// session-restore-plan.js: the record of the open Claude sessions, per window. A
+// plain terminal is in it once the user gave it a name, a pin or a color: these are
+// kept by its id, so it comes back under that id, as a new shell in its folder.
 //
 //   buildSnapshot   what is open now -> the snapshot that is saved
 //   planRestore     a saved snapshot -> what the next start reopens
@@ -9,14 +11,17 @@
 
 const VERSION = 1;
 
-/** Whether an open session belongs in the record: a Claude session that nobody stopped. */
-const isRecorded = (session) => !(session.isPlainTerminal || session.exited || session.stopRequested);
+/** Whether the user made something of a plain terminal that would be lost with it. meta: its row in the database. */
+const isKeptTerminal = (session, meta) => !!session.isPlainTerminal && !session.cloud && !!(meta?.name || meta?.starred || meta?.color);
 
-const toEntry = ({ sessionId, projectPath, projectFolder }) => ({ sessionId, projectPath, projectFolder });
+/** Whether an open session belongs in the record: a Claude session or a kept terminal that nobody stopped. */
+const isRecorded = (session) => !((session.isPlainTerminal && !session.keptTerminal) || session.exited || session.stopRequested);
+
+const toEntry = ({ sessionId, projectPath, projectFolder, type }) => ({ sessionId, projectPath, projectFolder, ...(type === 'terminal' && { type }) });
 
 /**
  * windows   [{ id, bounds, activeSessionId }], in creation order
- * sessions  [{ id, projectPath, projectFolder, ownerWindowId, isPlainTerminal, exited, stopRequested }]
+ * sessions  [{ id, projectPath, projectFolder, ownerWindowId, isPlainTerminal, keptTerminal, exited, stopRequested }]
  * pending   [{ windowIndex, sessionId, projectPath, projectFolder }]: sessions of the last run that
  *           are still waiting to be reopened. They stay in the record, or a quit partway through a
  *           restore would lose them. One that is live already is listed where it lives.
@@ -30,7 +35,7 @@ function buildSnapshot({ windows, sessions, pending, nowIso }) {
     if (!isRecorded(session)) continue;
     const index = windows.findIndex((w) => w.id === session.ownerWindowId);
     const list = index === -1 ? unowned : saved[index].sessions;
-    list.push(toEntry({ ...session, sessionId: session.id }));
+    list.push(toEntry({ ...session, sessionId: session.id, type: session.isPlainTerminal ? 'terminal' : undefined }));
     seen.add(session.id);
   }
 
@@ -45,7 +50,8 @@ function buildSnapshot({ windows, sessions, pending, nowIso }) {
 }
 
 const isText = (value) => typeof value === 'string' && value !== '';
-const isEntry = (e) => !!e && isText(e.sessionId) && isText(e.projectPath) && isText(e.projectFolder);
+// A terminal has no folder of transcripts.
+const isEntry = (e) => !!e && isText(e.sessionId) && isText(e.projectPath) && (e.type === 'terminal' || isText(e.projectFolder));
 const listOf = (value) => (Array.isArray(value) ? value : []);
 
 function usableBounds(bounds) {
@@ -55,7 +61,8 @@ function usableBounds(bounds) {
 
 /**
  * What a snapshot brings back. A session without a transcript is left out:
- * resuming it would open an empty session under its id, not the old one.
+ * resuming it would open an empty session under its id, not the old one. A terminal
+ * never had one.
  * The snapshot comes from disk, so a damaged part is passed over.
  */
 function planRestore(snapshot, { transcriptExists }) {
@@ -65,7 +72,7 @@ function planRestore(snapshot, { transcriptExists }) {
   const keep = (list) => listOf(list).filter((entry) => {
     if (!isEntry(entry) || seen.has(entry.sessionId)) return false;
     seen.add(entry.sessionId);
-    return transcriptExists(entry.projectFolder, entry.sessionId);
+    return entry.type === 'terminal' || transcriptExists(entry.projectFolder, entry.sessionId);
   }).map(toEntry);
 
   const windows = listOf(snapshot.windows).filter((w) => w && typeof w === 'object')
@@ -80,4 +87,4 @@ function planRestore(snapshot, { transcriptExists }) {
   return { windows: filled, total: filled.reduce((sum, w) => sum + w.sessions.length, 0) };
 }
 
-module.exports = { buildSnapshot, planRestore, isRecorded };
+module.exports = { buildSnapshot, planRestore, isRecorded, isKeptTerminal, usableBounds };

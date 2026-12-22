@@ -49,9 +49,10 @@ function viewerPage({ files = {}, fileRefs = true } = {}) {
     };
   }
   const context = vm.createContext({
-    window,
+    window, KeyTitles: require('../test-support/key-titles').keyTitles(),
     document: { createElement: tag => new Element(tag), addEventListener() {} },
     navigator: { platform: 'Win32' },
+    samePathKey: require('../public/worktree-groups').samePathKey,
     copyText: async (text) => { page.copied.push(text); return page.copyWorks; },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) },
     renderMarkdownDocument: text => `<p>${text}</p>`,
@@ -196,7 +197,7 @@ test('an image comes back from its snapshot, and a file that cannot be read says
   panel.open('A', '/work/a.md', 'a');
   await panel.openLinked({ filePath: '/work/nope.md' });
   assert.equal(panel.filePath, '/work/a.md');
-  assert.equal(panel.notice.el.textContent, 'Could not open /work/nope.md: ENOENT');
+  assert.equal(panel.notice.el.textContent, '/work/nope.md was not opened. ENOENT');
   assert.equal(panel.notice.el.attributes.role, 'status');
   assert.equal(panel.viewingLink(), false);
 
@@ -326,7 +327,7 @@ test('in the Files tab a link inside the project opens in its editor, anything e
   panel.isDirty = () => false;
   panel.viewingLink = () => true;
   context.openProjectLink({ filePath: 'C:\\work\\app\\y.md' });
-  assert.deepEqual(calls, [['p1', 'docs/x.md', 2], ['linked', 'C:\\work\\app2\\x.md'],
+  assert.deepEqual(calls, [['p1', 'docs\\x.md', 2], ['linked', 'C:\\work\\app2\\x.md'],
     ['linked', 'C:\\work\\app\\y.md'], ['linked', 'C:\\work\\app\\y.md']]);
 });
 
@@ -373,7 +374,7 @@ test('a disk change with edits keeps them; Load takes the new text, and undo sti
 
   await panel.pressSave();
   assert.deepEqual(page.saves, [], 'no save until the question is answered');
-  assert.match(panel.notice.el.textContent, /^Not saved: /);
+  assert.match(panel.notice.el.textContent, /^Not saved/);
 
   actions(panel)[0].click();
   assert.equal(panel.getContent(), 'three');
@@ -423,7 +424,7 @@ test('a file that is gone on return says so and keeps the text', async () => {
   delete page.files['/work/a.md'];
   await panel.restore(snapshot);
   assert.equal(panel.getContent(), 'one');
-  assert.equal(panel.notice.el.textContent, 'Could not read this file again: ENOENT');
+  assert.equal(panel.notice.el.textContent, 'This file could not be read again. What you see is what it held before. ENOENT');
 });
 
 test('a save that fails shows the reason, also when it throws', async () => {
@@ -434,12 +435,12 @@ test('a save that fails shows the reason, also when it throws', async () => {
   panel.open('A', '/work/a.md', 'one');
   panel.type('x');
   await panel.pressSave();
-  assert.equal(panel.notice.el.textContent, 'Not saved: file does not exist');
+  assert.equal(panel.notice.el.textContent, 'Not saved. Your text is still here. file does not exist');
   assert.equal(panel.isDirty(), true);
   assert.notEqual(panel.toolbar.saveBtn.style.color, '#3ecf5a');
   fail = () => { throw new Error('IPC gone'); };
   await panel.pressSave();
-  assert.equal(panel.notice.el.textContent, 'Not saved: IPC gone');
+  assert.equal(panel.notice.el.textContent, 'Not saved. Your text is still here. IPC gone');
   assert.equal(changes.at(-1), true);
 });
 
@@ -721,4 +722,13 @@ test('the copy buttons go through copyText, and only say Copied when it is true'
   page.copyWorks = false;
   await both();
   assert.deepEqual([page.copied.length, flashes.length], [4, 2]);
+});
+
+test('a file that was opened as C:/w/a.js hears of its changes, which main tells as C:\\w\\a.js', async () => {
+  const page = viewerPage({ files: { 'C:/w/a.js': 'new' } });
+  const panel = page.panel();
+  panel.open('A', 'C:/w/a.js', 'old');
+  page.changed('C:\\w\\a.js');
+  await tick();
+  assert.equal(panel.getContent(), 'new');
 });

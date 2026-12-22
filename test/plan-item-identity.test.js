@@ -70,8 +70,8 @@ test('gone, or there twice, or not named: an error and an untouched file', () =>
     ['- [ ] a\n', a, null],
   ]) {
     write('todos', text);
-    assert.match(projects.setPlanItem('p', 'todos', item.line, true, key).error, /^todos\.md has changed/);
-    assert.match(projects.editPlanItem('p', 'todos', item.line, 'z', key).error, /^todos\.md has changed/);
+    assert.match(projects.setPlanItem('p', 'todos', item.line, true, key).error, /^Nothing was changed: todos\.md has other text/);
+    assert.match(projects.editPlanItem('p', 'todos', item.line, 'z', key).error, /^Nothing was changed: todos\.md has other text/);
     assert.equal(read('todos'), text);
   }
 });
@@ -112,7 +112,7 @@ test('an edit that was refused leaves the typed text in the field', async () => 
   input.value = 'better';
   const enter = () => input.onkeydown({ key: 'Enter', preventDefault() {} });
   await enter();
-  assert.deepEqual(said, ['todos.md has changed']);
+  assert.deepEqual(said, ['todos.md has changed\n\nYour text is still in the field.']);
   assert.equal(input.value, 'better');
   assert.equal(input.isConnected || input.parentElement === parent, true);
   assert.equal(item.text, 'a');

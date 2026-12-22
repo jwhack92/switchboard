@@ -37,7 +37,7 @@ function scheduleById(id) {
 
 /** Folder schedules of a Sessions-tab folder. */
 function schedulesForFolder(projectPath) {
-  return cachedSchedules.filter(s => !s.projectId && s.cwd === projectPath);
+  return cachedSchedules.filter(s => !s.projectId && s.cwd && samePathKey(s.cwd) === samePathKey(projectPath));
 }
 
 /** A project's schedules, from the tree node when it has them, else the cache. */
@@ -97,16 +97,16 @@ async function launchScheduledSession(launch) {
 /** makesUp: the missed run this one makes up for, if it does. */
 async function runScheduleNow(schedule, makesUp) {
   const launch = await window.api.startScheduleRun(schedule.id, makesUp);
-  if (launch?.error) { alert(launch.error); return; }
+  if (launch?.error) { sayFailure(`“${schedule.name}” was not started`, launch.error, ''); return; }
   try { await launchScheduledSession(launch); } catch (err) {
     window.api.reportScheduleNotStarted(schedule.name, err.message, launch.runId, true);
-    alert(`“${schedule.name}” was not started. ${err.message}`);
+    sayFailure(`“${schedule.name}” was not started`, err, '');
   }
 }
 
 async function toggleScheduleEnabled(schedule) {
   const result = await window.api.updateSchedule(schedule.id, { enabled: !schedule.enabled });
-  if (result?.error) alert(result.error);
+  if (result?.error) sayFailure(`“${schedule.name}” was not turned ${schedule.enabled ? 'off' : 'on'}`, result.error, '');
   else await refreshSchedules();
 }
 
@@ -422,7 +422,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
       saveButton.disabled = false;
     } catch (err) {
       if (version !== configVersion || !dialog.isConnected) return;
-      defaultsFolder.textContent = 'The settings of the folder could not be read. Close this and open it again.';
+      defaultsFolder.textContent = 'The settings of the folder could not be read. What is wrong stands at the bottom.';
       showError(err.message);
     }
   }
@@ -487,7 +487,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   renderPresets();
 
   function close() { configVersion++; overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); }
-  function showError(msg) { errorEl.textContent = msg; errorEl.hidden = false; }
+  function showError(msg) { tellIn(errorEl, msg); errorEl.hidden = false; }
 
   let saving = false;
   async function save() {

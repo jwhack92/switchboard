@@ -1,10 +1,10 @@
 'use strict';
 // --- Terminal font ---
 //
-// The font family and size every terminal in this window uses: session
-// terminals and task logs. Both are global settings (terminalFontFamily and
-// terminalFontSize), changed in the settings panel or, the size alone, with
-// Ctrl+wheel over a terminal. Main tells every window when they are saved
+// The font family, size and line height every terminal in this window uses:
+// session terminals and task logs. They are global settings (terminalFontFamily,
+// terminalFontSize, terminalLineHeight), changed in the settings panel or, the
+// size alone, with Ctrl+wheel over a terminal. Main tells every window when they are saved
 // ('terminal-font-changed'), so there is one way in for a saved change.
 //
 // Only terminals on screen are changed at once. Each one costs xterm about 5 ms,
@@ -21,6 +21,7 @@
   const DEFAULT_SIZE = 12;
   const MIN_SIZE = 8;
   const MAX_SIZE = 32;
+  const MAX_LINE_HEIGHT = 1.6; // of the height of the font; xterm takes none below 1
   const DEFAULT_FAMILY = "'SF Mono', 'Fira Code', 'Cascadia Code', Menlo, monospace";
   const GENERIC = /^(monospace|serif|sans-serif|system-ui|ui-monospace)$/i;
 
@@ -33,6 +34,11 @@
     const n = Math.round(Number(value));
     return value !== '' && value != null && Number.isFinite(n)
       ? Math.min(MAX_SIZE, Math.max(MIN_SIZE, n)) : DEFAULT_SIZE;
+  }
+
+  function cleanLineHeight(value) {
+    const n = Math.round(Number(value) * 100) / 100;
+    return Number.isFinite(n) ? Math.min(MAX_LINE_HEIGHT, Math.max(1, n)) : 1;
   }
 
   /**
@@ -60,12 +66,12 @@
     onScreen = entry => entry.element.getClientRects().length > 0,
     setTimer = setTimeout, clearTimer = clearTimeout,
   }) {
-    const font = { fontSize: DEFAULT_SIZE, fontFamily: DEFAULT_FAMILY };
+    const font = { fontSize: DEFAULT_SIZE, fontFamily: DEFAULT_FAMILY, lineHeight: 1 };
     let saveTimer = 0;
     let wheel = 0;
 
     function use(next) {
-      if (next.fontSize === font.fontSize && next.fontFamily === font.fontFamily) return;
+      if (Object.keys(font).every((name) => next[name] === font[name])) return;
       Object.assign(font, next);
       for (const entry of entries()) {
         if (!onScreen(entry)) continue;
@@ -77,8 +83,7 @@
     /** Give one terminal the current font. The caller fits it. */
     function sync({ terminal: { options } }) {
       // Each assignment makes xterm measure the font again.
-      if (options.fontSize !== font.fontSize) options.fontSize = font.fontSize;
-      if (options.fontFamily !== font.fontFamily) options.fontFamily = font.fontFamily;
+      for (const name of Object.keys(font)) if (options[name] !== font[name]) options[name] = font[name];
     }
 
     return {
@@ -93,6 +98,7 @@
         use({
           fontSize: saveTimer ? font.fontSize : cleanSize(settings?.terminalFontSize),
           fontFamily: cleanFamily(settings?.terminalFontFamily),
+          lineHeight: cleanLineHeight(settings?.terminalLineHeight),
         });
       },
 
@@ -117,5 +123,5 @@
     };
   }
 
-  return { createTerminalFont, cleanSize, cleanFamily, DEFAULT_SIZE, MIN_SIZE, MAX_SIZE, DEFAULT_FAMILY, SAVE_DELAY_MS };
+  return { createTerminalFont, cleanSize, cleanFamily, cleanLineHeight, DEFAULT_SIZE, MIN_SIZE, MAX_SIZE, DEFAULT_FAMILY, SAVE_DELAY_MS };
 });

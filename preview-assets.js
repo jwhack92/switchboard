@@ -1,6 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
+const { isInside } = require('./values');
+const { promisify } = require('node:util');
 
 const PREVIEW_SCHEME = 'switchboard-preview';
 const PREVIEW_SCHEMES = [{
@@ -22,15 +24,10 @@ const MIME_TYPES = {
 const rootsByToken = new Map();
 const tokensByRoot = new Map();
 
-function within(root, target) {
-  const relative = path.relative(root, target);
-  return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
-}
-
 function createPreviewAssetUrl(filePath, projectRoot = path.dirname(filePath)) {
   const root = fs.realpathSync(projectRoot);
   const file = fs.realpathSync(filePath);
-  if (!within(root, file)) throw new Error('Preview file is outside its asset folder');
+  if (!isInside(root, file)) throw new Error('Preview file is outside its asset folder');
   let token = tokensByRoot.get(root);
   if (!token) {
     token = randomBytes(24).toString('hex');
@@ -61,9 +58,11 @@ async function handlePreviewAssetRequest(request) {
     // Do not expose dotfiles, repository metadata or hidden configuration.
     if (relative.split(/[\\/]/).some(part => part.startsWith('.'))) return fail(403);
     const candidate = path.resolve(root, relative);
-    if (!within(root, candidate)) return fail(403);
-    const resolved = await fs.promises.realpath(candidate);
-    if (!within(root, resolved) || path.relative(root, resolved).split(path.sep).some(part => part.startsWith('.'))) return fail(403);
+    if (!isInside(root, candidate)) return fail(403);
+    // Not fs.promises.realpath: that is the native one, which answers \\server\share for a
+    // mapped Z: and the whole name for a short one. The root was asked for in node's way.
+    const resolved = await promisify(fs.realpath)(candidate);
+    if (!isInside(root, resolved) || path.relative(root, resolved).split(path.sep).some(part => part.startsWith('.'))) return fail(403);
     const mimeType = MIME_TYPES[path.extname(resolved).toLowerCase()];
     if (!mimeType) return fail(403);
     const stat = await fs.promises.stat(resolved);

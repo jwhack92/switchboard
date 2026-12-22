@@ -72,7 +72,7 @@ test('a git that has ended by itself has not timed out, and what it left running
   // It ends by itself after a minute at most, and at once when this test is over.
   fs.writeFileSync(path.join(dir, 'beat.pl'), 'for (1..600) { last if -e "stop"; open F, ">>", $ARGV[0]; print F "x"; close F; select undef, undef, undef, 0.1 }');
   const size = (name) => (fs.existsSync(path.join(dir, name)) ? fs.statSync(path.join(dir, name)).size : 0);
-  const timeIsUp = heldTimers(t, 3_000);
+  heldTimers(t, 3_000); // the time limit never comes: the answers do not wait for it
   const exits = [];
   const { spawn } = childProcess;
   t.mock.method(childProcess, 'spawn', (...args) => { const child = spawn(...args); exits.push(new Promise(resolve => child.once('exit', resolve))); return child; });
@@ -81,7 +81,6 @@ test('a git that has ended by itself has not timed out, and what it left running
   try {
     assert.deepEqual(await Promise.all(exits), [0, 3]);
     assert.equal(await until(() => size('beat0') && size('beat3'), 30_000), true, 'both programs have started');
-    assert.equal(timeIsUp(), 2, 'the output is still held open');
     const [fine, failed] = await both;
     assert.equal(fine.value, 'done');
     assert.deepEqual([failed.reason.code, failed.reason.message, !!failed.reason.timedOut], [3, 'why', false]);

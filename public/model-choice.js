@@ -54,7 +54,7 @@
       help: 'As /model takes it: letters, digits, dots, dashes and brackets.',
     });
     if (typed === null) return;
-    if (!isModelName(typed)) { await alertDialog('This is not a name of a model: it can have letters, digits, dots, dashes and brackets only.'); return; }
+    if (!isModelName(typed)) { await alertDialog('The name of a model has only letters, digits, dots, dashes and brackets. Nothing was changed.', { title: 'Not a name of a model' }); return; }
     then({ what: 'model', value: typed });
   }
 
@@ -160,6 +160,9 @@
   /** The list of messages is another one now. */
   function listChanged() {
     let again = false;
+    // The list keeps the last messages only, and so does this.
+    const listed = new Set(messageAllList.flatMap(({ copies }) => copies.map((copy) => copy.copyId)));
+    for (const copyId of finished) if (!listed.has(copyId)) finished.delete(copyId);
     for (const { id, choice, copies } of messageAllList) {
       if (!choice) continue;
       for (const copy of copies) {

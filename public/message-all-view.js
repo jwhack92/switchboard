@@ -87,14 +87,7 @@ function messageRecipients() {
 
 function openMessageAll() {
   if (messageAllBox) return;
-  const make = (tag, className, parent, text) => {
-    const el = document.createElement(tag);
-    el.className = className;
-    if (tag === 'button') el.type = 'button';
-    if (text !== undefined) el.textContent = text;
-    if (parent) parent.append(el);
-    return el;
-  };
+  const make = (...args) => makeIn(...args); // utils.js
 
   // modal-overlay: one of the classes by which the app knows a dialog.
   const overlay = make('div', 'modal-overlay message-all-overlay');
@@ -145,6 +138,7 @@ function openMessageAll() {
   make('span', 'message-all-hint', actions, (isMac ? 'Cmd' : 'Ctrl') + '+Enter sends');
   make('button', 'message-all-btn message-all-close', actions, 'Close').addEventListener('click', () => close());
   const send = make('button', 'message-all-btn message-all-send', actions, 'Send');
+  KeyTitles.put(send, 'Send it to the ticked sessions', 'message-send');
   send.addEventListener('click', submit);
   const list = make('div', 'message-all-list', box);
 
@@ -303,7 +297,7 @@ function paintMessageAll() {
     const n = messageAllList.flatMap((m) => m.copies).filter((c) => c.state === 'waiting').length;
     chip.hidden = n === 0;
     chip.textContent = `✉ ${n} waiting`;
-    chip.title = n === 1 ? '1 message waits to be typed. Click for the list.' : `${n} messages wait to be typed. Click for the list.`;
+    KeyTitles.put(chip, n === 1 ? '1 message waits to be typed: show the list' : `${n} messages wait to be typed: show the list`, 'message-all');
   }
   messageAllBox?.paint();
 }

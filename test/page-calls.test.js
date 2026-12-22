@@ -81,6 +81,12 @@ test('every channel of preload.js has somebody in main, and main speaks on no ot
   assert.deepEqual(wrong, []);
 });
 
+test('nothing in preload.js is there for nobody', () => {
+  const pages = fs.readdirSync(path.join(ROOT, 'public')).filter((name) => /\.(js|html)$/.test(name) && !name.endsWith('-bundle.js')).map((name) => read(`public/${name}`)).join('\n');
+  const used = new Set(pages.match(/\w+/g));
+  assert.deepEqual([...api.keys()].filter((name) => !used.has(name)), []);
+});
+
 test('every CSS variable that is asked for is set somewhere', () => {
   const files = fs.readdirSync(path.join(ROOT, 'public')).filter((name) => /\.(css|js|html)$/.test(name) && !name.endsWith('-bundle.js'));
   const texts = files.map((name) => [name, read(`public/${name}`).replace(/\/\*[^]*?\*\//g, '')]);

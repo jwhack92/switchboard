@@ -5,6 +5,7 @@
 //
 //   main -> worker  { type: 'replace', root, words, regex, matchCase, whole, by, files: [{ path, sum, nth }], unsaved }
 //                   { type: 'undo', root, files: [{ path, before, after, edits, editor }], unsaved }
+//                   Both with `mark`, for the names of files that are there while one is written (madeFor)
 //                   { type: 'stop' }     after the file it is at
 //   worker -> main  { type: 'file', path, state, count, again, undo, edits }   for each file
 //                   { type: 'done', stopped, error }
@@ -58,7 +59,7 @@ function createReplacer({ post, limits = {}, now = Date.now, write = writeOver }
     return { ...was, sum: sumOf(was.bytes) };
   }
 
-  async function replace({ root: given, words, regex, matchCase, whole, by, files, unsaved: texts }) {
+  async function replace({ root: given, words, regex, matchCase, whole, by, files, unsaved: texts, mark }) {
     const pattern = linePattern(words, regex, { matchCase, whole, letters: true });
     const root = fs.realpathSync(given);
     const unsaved = unsavedBelow(root, texts);
@@ -82,12 +83,12 @@ function createReplacer({ post, limits = {}, now = Date.now, write = writeOver }
       // when this thread is ended for it, nobody would know what was written.
       const again = listed(file, text, after, was.editor);
       const undo = { before: was.sum, after, edits: inverseOf(was.text, edits), editor: was.editor };
-      if (!was.editor) write(was, text);
+      if (!was.editor) write(was, text, mark);
       return { state: was.editor ? 'editor' : 'done', count: edits.length, again, undo, ...(was.editor ? { edits } : {}) };
     });
   }
 
-  async function undo({ root: given, files, unsaved: texts }) {
+  async function undo({ root: given, files, unsaved: texts, mark }) {
     const root = fs.realpathSync(given);
     const unsaved = unsavedBelow(root, texts);
     await each(files, ({ path: file, before, after, edits }) => {
@@ -95,7 +96,7 @@ function createReplacer({ post, limits = {}, now = Date.now, write = writeOver }
       if (now.sum !== after) throw new Problem('changed');
       const text = applyEdits(now.text, edits);
       if ((now.editor ? sumOfText(text) : sumOf(text)) !== before) throw new Problem('changed');
-      if (!now.editor) write(now, text);
+      if (!now.editor) write(now, text, mark);
       return { state: now.editor ? 'editor' : 'done', count: edits.length, ...(now.editor ? { edits } : {}) };
     });
   }

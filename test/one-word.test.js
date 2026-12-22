@@ -70,7 +70,11 @@ test('nor has the page itself, the README or a page of docs/', () => {
   const plain = (file) => read(file).split('\n').map((text, i) => ({ line: i + 1, text }));
   const html = plain('public/index.html').map((one) => ({ ...one, text: one.text.replace(/<!--.*?-->|^(?!.*<).*$/g, '') }));
   assert.deepEqual(wrongIn('public/index.html', html), []);
-  for (const file of ['README.md', 'docs/a-day-with-many-sessions.md', 'docs/schedules.md', 'docs/reviewing-changes.md']) assert.deepEqual(wrongIn(file, plain(file)), []);
+  // Not for the user of the app: how it is built, and what an old version called something.
+  const others = ['customizing-colors.md', 'development.md', 'keep-running.md', 'upgrade.md'];
+  const docs = fs.readdirSync(path.join(ROOT, 'docs')).filter((name) => name.endsWith('.md') && !others.includes(name));
+  assert.ok(docs.length >= 10, String(docs));
+  for (const file of ['README.md', ...docs.map((name) => `docs/${name}`)]) assert.deepEqual(wrongIn(file, plain(file)), []);
 });
 
 test('what is read as a text', () => {

@@ -366,8 +366,8 @@ test('ordinary markdown comes through exactly as the parser wrote it', () => {
     '[rel](../README.md)',
   ].join('\n');
   // Layer 1 does not touch this document, so the sanitised result must equal
-  // the parser's own output byte for byte.
-  assert.equal(render(source), parse(source));
+  // the parser's own output byte for byte, but for the name of a task's box.
+  assert.equal(render(source).replaceAll(' title="Done"', ''), parse(source));
 });
 
 // ── Attributes are escaped exactly ONCE ─────────────────────────────
@@ -445,6 +445,10 @@ test('the constructs the allowlist has attributes for all survive', () => {
   assert.ok(out.includes('<ol start="3">'), out);
   assert.ok(out.includes('class="language-python"'), out);
   assert.ok(out.includes('type="checkbox"') && out.includes('checked=""'), out);
+});
+
+test('the box of a task list has a name', () => {
+  assert.match(render('- [x] done\n- [ ] open'), /<input[^>]* title="Done"[^>]*>[^]*<input[^>]* title="Done"[^>]*>/);
 });
 
 test('a code fence containing HTML shows the HTML as text rather than running it', () => {
@@ -555,4 +559,9 @@ test('index.html loads markdown-sanitize.js before every consumer', () => {
     assert.notEqual(consumer, -1, `index.html does not load ${name}`);
     assert.ok(sanitiser < consumer, `${name} is loaded before the sanitiser it needs`);
   }
+});
+
+test('links and pictures by a Windows path keep it; a letter alone is no drive', () => {
+  for (const kept of ['C:/dev/a.md#L3', 'c:\\dev\\a.md', 'C:%5Cdev%5Ca.png']) assert.equal(safeUrlValue(kept), kept);
+  for (const gone of ['c:alert(1)', 'x:', 'jc:/x', '\\\\host\\a.png']) assert.equal(safeUrlValue(gone), null, gone);
 });

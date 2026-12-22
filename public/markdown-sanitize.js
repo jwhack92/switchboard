@@ -92,6 +92,7 @@
     'xmp', 'svg', 'math', 'link', 'meta', 'base', 'form',
   ]);
 
+  const DRIVE_PATH = /^[a-z]:(?:[\\/]|%5c)/i;
   const URL_ATTRS = new Set(['href', 'src']);
   // mailto is here because GFM autolinks a bare e-mail address into one.
   const SAFE_SCHEMES = new Set(['http', 'https', 'mailto']);
@@ -142,6 +143,8 @@
     const value = decodeEntitiesOnce(rawValue).replace(/[\u0000- \u007f]+/g, '');
     if (!value) return null;
     const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(value);
+    // C:/work/a.md, or with %5C as marked writes a backslash: a file of this computer (file-refs.js).
+    if (DRIVE_PATH.test(value)) return rawValue;
     if (scheme && !SAFE_SCHEMES.has(scheme[1].toLowerCase())) return null;
     // A protocol-relative URL inherits the page's scheme, which here is file:.
     // That names another computer, and Windows connects to it to fetch an
@@ -229,6 +232,8 @@
       if (value === null) continue;
       out += ' ' + name + '="' + escapeAttr(value) + '"';
     }
+    // The box of a task list stands before its text, and nothing says that they belong together.
+    if (tag === 'input') out += ' title="Done"';
     return out + (selfClosing && !VOID_TAGS.has(tag) ? ' /' : '') + '>';
   }
 

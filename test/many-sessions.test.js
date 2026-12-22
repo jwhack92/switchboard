@@ -79,8 +79,26 @@ test('an empty pane gets the session shown before, but not over another page, in
   stopping.recent.leave('a');
   stopping.recent.fill('c');
   assert.deepEqual(stopping.shown, ['keys held', 'b']);
-  h.recent.leave('x');
-  assert.deepEqual([h.recent.wasLeft('x'), h.recent.wasLeft('x')], [true, false]);
+  h.recent.leave('b');
+  assert.deepEqual([h.recent.wasLeft('b'), h.recent.wasLeft('b')], [true, false]);
+});
+
+test('a session that was stopped and started again is shown again, and one that another window shows is not kept in mind', () => {
+  const shown = [];
+  const openSessions = new Map([['a', {}], ['b', {}]]);
+  const module = { exports: {} };
+  const ctx = load(read('session-recent.js'), { file: 'public/session-recent.js', globals: {
+    module, openSessions, activeSessionId: null, gridViewActive: false, activeTab: 'sessions', terminalArea: { style: { display: '' } },
+    ignoreHeldKey() {}, showSession: (id) => shown.push(id),
+  } });
+  const recent = ctx.module.exports;
+  for (const id of ['b', 'a', 'c']) recent.note(id);
+  recent.leave('a'); // its end is not told here: a second answer said that it does not run
+  openSessions.set('a', {}); // started again
+  recent.fill('c');
+  assert.deepEqual(shown, ['a']);
+  recent.leave('elsewhere');
+  assert.equal(recent.wasLeft('elsewhere'), false);
 });
 
 /** A list of 100 rows of 50 px in a box of 500 px. */
@@ -97,7 +115,7 @@ function listPage() {
   const module = { exports: {} };
   const ctx = load(read('list-place.js'), { file: 'public/list-place.js', globals: {
     module, sidebarContent: list, activeSessionId: '1', CSS: { escape: (s) => s },
-    showStarredOnly: false, showRunningOnly: true, showTodayOnly: false, showArchived: false,
+    showStarredOnly: false, showRunningOnly: true, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
     sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
   } });
   return { ctx, list, header, place: ctx.module.exports };
@@ -163,6 +181,8 @@ test('a window is called by its session, in its title and in the menu that moves
   const title = windowTitleOf({ name: 'Mend\n the gate', projectPath: '/home/work/harbor' });
   assert.equal(title, 'Mend the gate (work/harbor) \u2013 Switchboard');
   assert.equal(windowTitleOf(null), 'Switchboard');
+  const colored = load(read('window-title.js'), { file: 'public/window-title.js', globals: { cleanDisplayName: (name) => name, shortProjectPath: (p) => p, PinColors: require('../public/pin-colors') } });
+  assert.equal(colored.windowTitleOf({ name: 'Mend', starred: 1, color: 'blue' }), '\u{1F535} Mend \u2013 Switchboard', 'a color of its pin comes first');
   assert.equal(windowTitleOf(null, { name: ' Harbor\nworks ' }), 'Harbor works \u2013 Switchboard');
   assert.equal(windowLabel({ id: 3, title: 'Harbor \u2013 Switchboard (2)' }), 'Harbor');
   assert.ok(windowTitleOf({ summary: 'x'.repeat(500) }).length < 80);

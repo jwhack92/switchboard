@@ -29,16 +29,7 @@
     return reply;
   }
 
-  function el(tag, className, props = {}, ...children) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    for (const [key, value] of Object.entries(props)) {
-      if (key in node) node[key] = value;
-      else node.setAttribute(key, value);
-    }
-    node.append(...children.filter((child) => child != null));
-    return node;
-  }
+  const el = (...args) => makeWith(...args); // utils.js
   const button = (className, label, onclick, props = {}) => el('button', className, { type: 'button', textContent: label, onclick, ...props });
 
   // --- The button in the header, and the menus ---
@@ -114,7 +105,8 @@
     const notice = el('div', 'nm-notice', { role: 'status' });
     const list = el('ol', 'nm-list', { 'aria-label': 'Messages that wait' });
     const field = el('textarea', 'settings-input nm-field', { rows: 3, 'aria-label': 'New message', placeholder: 'What comes after this turn?', value: drafts.get(sessionId) || '' });
-    const addBtn = button('new-session-start-btn', 'Add', add, { title: 'Ctrl/Cmd+Enter' });
+    const addBtn = button('new-session-start-btn', 'Add', add);
+    KeyTitles.put(addBtn, 'Add the message', 'dialog-save');
     const form = el('div', 'nm-form', {}, field);
     const sentTitle = el('h4', 'nm-sent-title', { textContent: 'Sent last', id: 'nm-sent-title' });
     const sent = el('ul', 'nm-sent', { 'aria-labelledby': 'nm-sent-title' });
@@ -230,10 +222,12 @@
       const files = takesPaths(input);
       const save = async () => {
         if (files.isBusy() && (!await files.done() || editing?.itemId !== itemId)) return;
-        act(() => call('edit', shown.id, itemId, input.value).then(() => { editing = null; }), () => focusOn(itemId, 'edit'));
+        act(() => call('edit', shown.id, itemId, input.value, item.text).then(() => { editing = null; }), () => focusOn(itemId, 'edit'));
       };
+      const saveBtn = button('nm-btn', 'Save', save);
+      KeyTitles.put(saveBtn, 'Save the message', 'dialog-save');
       const row = el('li', 'nm-item nm-editing', { 'data-id': itemId }, input,
-        el('div', 'nm-tools', {}, button('nm-btn', 'Cancel', () => editing.cancel()), button('nm-btn', 'Save', save, { title: 'Ctrl/Cmd+Enter' })));
+        el('div', 'nm-tools', {}, button('nm-btn', 'Cancel', () => editing.cancel()), saveBtn));
       editing = {
         itemId, row, save, isChanged: () => input.value !== start,
         async cancel() {

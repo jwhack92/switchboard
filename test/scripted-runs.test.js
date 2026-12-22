@@ -67,6 +67,17 @@ test('they are not listed; a folder with nothing else goes, a folder without a s
   assert.deepEqual(calls, ['change']);
 });
 
+test('one that was named or put into a project stays: an older version listed it, and there somebody chose it', () => {
+  const { runs } = setup();
+  const [plain, named, filed] = [S('plain', { scripted: true }), S('named', { scripted: true, name: 'Nightly count' }), S('filed', { scripted: true, projectId: 'p1' })];
+  const list = [{ projectPath: '/a', sessions: [plain, named, filed] }];
+  const tree = { projects: [{ sessions: [filed], tracks: [] }] };
+  runs.leaveOut([list], [tree]);
+  assert.deepEqual(list[0].sessions, [named, filed]);
+  assert.deepEqual([tree.projects[0].sessions, tree.projects[0].sessionCount], [[filed], 1]);
+  assert.deepEqual([runs.count, runs.leftOut], [3, [plain]]);
+});
+
 test('the View menu shows them, and takes them away again', () => {
   const { runs, calls } = setup();
   runs.toggle();

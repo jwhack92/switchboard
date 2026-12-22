@@ -592,6 +592,7 @@ ensureColumns('session_meta', [
   'scheduleId TEXT', 'scheduledAt TEXT',
   'labels TEXT', // a JSON list, null for none (public/session-labels.js)
   'startOptions TEXT', // JSON, null for none (public/start-options.js)
+  'color TEXT', // of its pin, null for none (public/pin-colors.js)
 ]);
 
 // Indexes last — after every CREATE TABLE, every ensureColumns and every
@@ -649,6 +650,10 @@ const stmts = {
     INSERT INTO session_meta (sessionId, labels) VALUES (?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET labels = excluded.labels
   `),
+  upsertColor: db.prepare(`
+    INSERT INTO session_meta (sessionId, color) VALUES (?, ?)
+    ON CONFLICT(sessionId) DO UPDATE SET color = excluded.color
+  `),
   upsertStartOptions: db.prepare(`
     INSERT INTO session_meta (sessionId, startOptions) VALUES (?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET startOptions = excluded.startOptions
@@ -705,6 +710,7 @@ const stmts = {
   searchMapLookup: db.prepare('SELECT rowid, folder FROM search_map WHERE id = ? AND type = ?'),
   searchContent: db.prepare('SELECT title, body FROM search_fts WHERE rowid = ?'),
   searchTitles: db.prepare('SELECT search_map.id, search_fts.title FROM search_map CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid WHERE search_map.type = ?'),
+  searchTexts: db.prepare('SELECT search_map.id, search_fts.title, search_fts.body FROM search_map CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid WHERE search_map.type = ?'),
   searchUpdateTitle: db.prepare('UPDATE search_fts SET title = ? WHERE rowid = (SELECT rowid FROM search_map WHERE id = ? AND type = ?)'),
   searchDeleteByRowid: db.prepare('DELETE FROM search_fts WHERE rowid = ?'),
   searchMapDeleteByRowid: db.prepare('DELETE FROM search_map WHERE rowid = ?'),
@@ -845,6 +851,10 @@ function copyLabels(fromId, toId) {
   if (!labels || stmts.get.get(toId)?.labels) return false;
   stmts.upsertLabels.run(toId, labels);
   return true;
+}
+
+function setColor(sessionId, color) {
+  stmts.upsertColor.run(sessionId, color);
 }
 
 function setStartOptions(sessionId, text) {
@@ -1030,6 +1040,14 @@ function searchByType(type, words, { titleOnly = false } = {}) {
 /** The titles of the entries of a type, as they are searched: [{ id, title }]. */
 function getSearchTitles(type) {
   return stmts.searchTitles.all(type);
+}
+
+/** The same with the text, of these ids or of all. For plans and agent files: of sessions it would be a lot. */
+function getSearchTexts(type, ids = null) {
+  const rows = stmts.searchTexts.all(type);
+  if (!ids) return rows;
+  const wanted = new Set(ids);
+  return rows.filter((row) => wanted.has(row.id));
 }
 
 function isSearchIndexPopulated() {
@@ -1345,11 +1363,13 @@ function copySessionAssignment(fromId, toId) {
   return true;
 }
 
+/** The pin with its color. One the new id has already stays, with its own. */
 function copyStar(fromId, toId) {
   const from = stmts.get.get(fromId);
   const to = stmts.get.get(toId);
   if (!from || !from.starred || (to && to.starred)) return false;
   stmts.upsertStar.run(toId);
+  if (from.color || to?.color) stmts.upsertColor.run(toId, from.color);
   return true;
 }
 
@@ -1378,12 +1398,12 @@ function closeDb() {
 const projectUndo = require('./project-undo-db').projectUndoStore(db, { writing, onDisk });
 
 return {
-  getMeta, getAllMeta, setName, toggleStar, setArchived, setLabels, copyLabels, setStartOptions, copyStartOptions,
+  getMeta, getAllMeta, setName, toggleStar, setArchived, setLabels, copyLabels, setColor, setStartOptions, copyStartOptions,
   isCachePopulated, getAllCached, listCloudReports, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
-  searchByType, getSearchTitles, isSearchIndexPopulated, searchFtsRecreated,
+  searchByType, getSearchTitles, getSearchTexts, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   listProjects, getProject, getProjectBySlug, insertProject, updateProject, deleteProject,
   listProjectFolders, listAllProjectFolders, upsertProjectFolder, deleteProjectFolder,
@@ -1438,7 +1458,7 @@ function noteDamage(err) {
 const INDEX_CALLS = new Set(['isCachePopulated', 'getAllCached', 'getCachedByFolder', 'getCachedFolder', 'getCachedSession', 'getProjectPathsBySlug',
   'upsertCachedSessions', 'deleteCachedSession', 'deleteCachedFolder', 'getFolderMeta', 'getAllFolderMeta', 'setFolderMeta',
   'upsertSearchEntries', 'updateSearchTitle', 'deleteSearchSession', 'deleteSearchFolder', 'syncSearchType', 'keepSearchEntries',
-  'searchByType', 'getSearchTitles', 'isSearchIndexPopulated']);
+  'searchByType', 'getSearchTitles', 'getSearchTexts', 'isSearchIndexPopulated']);
 let faultListener = null;
 const BUSY_AGAIN_WAIT_MS = 50;
 /** While another program holds the database: the write count at the first refusal. Else null. */

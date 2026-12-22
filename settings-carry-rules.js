@@ -16,7 +16,7 @@ const PARTS = [
   { id: 'keys', name: 'Keys' },
   { id: 'prompts', name: 'Saved prompts' },
   { id: 'groups', name: 'Groups of folders', paths: true },
-  { id: 'stars', name: 'Stars and order of the folders', paths: true },
+  { id: 'stars', name: 'Stars, colors and order of the folders', paths: true },
   { id: 'folders', name: 'Folder settings', paths: true },
   { id: 'schedules', name: 'Scheduled tasks', paths: true },
 ];
@@ -111,6 +111,7 @@ const LOOKS = {
     catppuccinMocha: 'Catppuccin Mocha', dracula: 'Dracula', nord: 'Nord', solarizedDark: 'Solarized Dark',
   }),
   terminalFontSize: number('Terminal font size', 8, 32),
+  terminalLineHeight: number('Terminal line height', 1, 1.6, false),
   terminalFontFamily: line('Terminal font', 500, { say: (value) => value || 'the built-in list' }),
 };
 // Of this computer. dangerouslySkipPermissions goes with permissionMode.

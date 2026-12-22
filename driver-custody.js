@@ -53,6 +53,13 @@ function list() {
   return Array.isArray(recs) ? recs : [];
 }
 
+const SPEECH_HELPER = 'speech-summary-warm'; // speech-ipc.js: it words the spoken summaries, and is nobody's work
+
+/** The scheduled runs that go on without a terminal ("run now"): [{ label, projectPath }], as the tasks tell theirs. mine: not those of another Switchboard. */
+function running({ mine = false } = {}) {
+  return list().filter((run) => (!mine || run.app === process.pid) && run.tag !== SPEECH_HELPER && isPidAlive(run.pid)).map(({ tag, cwd }) => ({ label: tag || 'A scheduled run', projectPath: cwd }));
+}
+
 /**
  * Record a child BEFORE it is spawned.
  *
@@ -69,18 +76,16 @@ function register(rec) {
     tag: rec.tag || null,          // e.g. the schedule name or session id
     cmdlineNeedle: rec.cmdlineNeedle || null,
     armId: rec.armId || null,
+    app: process.pid,              // the Switchboard that started it
   };
-  const next = list().filter(r => r.pid !== entry.pid);
-  next.push(entry);
-  _store.writeJsonAtomic(_store.paths().children, next); // throws on failure
+  _store.changeList(_store.paths().children, (all) => [...all.filter(r => r.pid !== entry.pid), entry]); // throws on failure
   _store.appendEvent('CHILD_REGISTERED', entry);
   return entry;
 }
 
 function unregister(pid) {
-  const next = list().filter(r => r.pid !== pid);
   try {
-    _store.writeJsonAtomic(_store.paths().children, next);
+    _store.changeList(_store.paths().children, (all) => all.filter(r => r.pid !== pid));
   } catch (err) {
     // Failing to forget a dead child is not dangerous — the identity check will
     // drop it on the next reap. Failing to *record* one is; that still throws.
@@ -164,6 +169,20 @@ function verify(record) {
   return { ok: true, live };
 }
 
+/**
+ * Does another Switchboard that still runs own this child? The registry is one for
+ * the computer, and a second copy with its own data folder starts and quits beside
+ * the first. Records of older versions do not name their app: the one with the lock.
+ * An app is older than what it started, so a younger process only has its number.
+ */
+function isOfAnotherApp(record) {
+  const app = record?.app ?? _store.readJson(_store.paths().lock, null)?.pid;
+  if (typeof app !== 'number' || app === process.pid || !isPidAlive(app)) return false;
+  const live = inspect(app);
+  return !live || typeof live.creationMs !== 'number' || typeof record.startedAtMs !== 'number'
+    || live.creationMs <= record.startedAtMs + CREATION_TOLERANCE_MS;
+}
+
 // -------------------------------------------------------------------- kill
 
 /** Kill a process and its descendants. Returns whether death was confirmed. */
@@ -173,6 +192,8 @@ function killTree(pid) {
       _exec('taskkill', ['/PID', String(pid), '/T', '/F'], {
         encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'pipe'],
       });
+      // Windows ends a process a moment after it says so.
+      for (let i = 0; i < 30 && isPidAlive(pid); i++) pauseThread(100);
     } else {
       // Negative pid targets the process group, which is why children are
       // spawned detached. Fall back to the bare pid if there is no group.
@@ -192,11 +213,34 @@ function killTree(pid) {
 }
 
 /**
+ * Ends a child of this app that is held as an object, while the windows go on: killTree stands
+ * still until it is gone. It stays in the registry until then, so a quit or a halt ends it as well.
+ */
+function endChild(child) {
+  const { pid } = child;
+  let harder = null;
+  child.once('exit', () => { clearTimeout(harder); unregister(pid); });
+  if (_platform === 'win32') {
+    require('./end-tree').endTree(pid, (error) => { if (error && isPidAlive(pid)) _log.warn?.(`[custody] pid ${pid} did not end:`, error.message); });
+    return;
+  }
+  child.kill('SIGTERM');
+  harder = setTimeout(() => child.kill('SIGKILL'), 3000);
+  harder.unref();
+}
+
+/**
  * Stop one recorded child, safely.
  * A pid that has been reused is dropped from the registry, never killed.
  */
 function stop(record) {
   const v = verify(record);
+  // It runs, and nobody could say what it is: PowerShell can take more than its
+  // time on a busy computer. Forgotten it would go on where no later stop finds it.
+  if (v.reason === 'not_inspectable' && isPidAlive(record.pid)) {
+    _store.appendEvent('CHILD_KEPT', { pid: record.pid, reason: v.reason });
+    return { pid: record.pid, verified: false, reason: v.reason, killed: false, kept: true };
+  }
   if (!v.ok) {
     unregister(record.pid);
     _store.appendEvent('CHILD_DROPPED', { pid: record.pid, reason: v.reason, driftMs: v.driftMs });
@@ -214,16 +258,18 @@ function stop(record) {
 /**
  * Reap every recorded child. Call at startup BEFORE anything else runs, and on
  * halt. Returns a report; survivors are the loud case.
+ * all: also those of another Switchboard that runs, which only the global stop may end.
  */
-function reap() {
-  const records = list();
+function reap({ all = false } = {}) {
+  const records = list().filter((record) => all || !isOfAnotherApp(record));
   const results = records.map(stop);
   const survivors = results.filter(r => r.verified && !r.killed);
   if (records.length) {
     _store.appendEvent('REAPED', {
       considered: records.length,
       killed: results.filter(r => r.killed).length,
-      dropped: results.filter(r => !r.verified).length,
+      dropped: results.filter(r => !r.verified && !r.kept).length,
+      kept: results.filter(r => r.kept).length,
       survivors: survivors.map(s => ({ pid: s.pid, commandLine: s.commandLine })),
     });
   }
@@ -233,18 +279,20 @@ function reap() {
 /** Kill everything and write the global stop, in that order. */
 function haltAndReap(reason) {
   _store.halt(reason);
-  return reap();
+  return reap({ all: true });
 }
 
 module.exports = {
   init,
   list,
+  running,
   register,
   unregister,
   isPidAlive,
   inspect,
   verify,
   killTree,
+  endChild,
   stop,
   reap,
   haltAndReap,

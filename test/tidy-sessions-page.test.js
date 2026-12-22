@@ -36,7 +36,7 @@ async function openPage(names, { archived = true, ...more } = {}) {
   };
   const doc = Object.assign(new Node('document'), { hidden: false, activeElement: null, createElement: (tag) => new Node(tag) });
   const context = vm.createContext({
-    window: { api }, document: doc, console, Intl, historyPanel: null, isMac: false, openSessions: new Map(),
+    window: { api }, document: doc, console, Intl, historyPanel: null, isMac: false, KeyTitles: require('../test-support/key-titles').keyTitles(), openSessions: new Map(),
     makeEl(tag, className, text) { const el = new Node(tag); el.className = className || ''; if (text || text === 0) el.textContent = text; return el; },
     ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: (run) => setTimeout(run, 0),
     FileBrowser: { formatBytes: (n) => `${n} B` }, formatDate: String, shortProjectPath: (folder) => folder, cleanDisplayName: (name) => name,

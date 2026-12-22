@@ -123,7 +123,7 @@ function createSessionFilesView(sessionId) {
     loading = false;
     if (gone) return;
     if (got.error) {
-      count.textContent = `The files cannot be listed: ${got.error}`;
+      tellIn(count, `The files cannot be listed. ${got.error}`);
     } else {
       files = got.files;
       review.hidden = !files.some((file) => file.changed);
@@ -229,7 +229,7 @@ function createSessionFilesView(sessionId) {
     const got = await readWithEditor(window.api.readFileForPanel(path), failed).catch((err) => ({ error: err.message }));
     if (gone || mine !== opening) return;
     if (!got.ok && got.code !== 'PREVIEW_UNAVAILABLE') {
-      failed.textContent = got.code === 'ENOENT' ? 'This file is not there any more.' : `It cannot be opened: ${got.error}`;
+      tellIn(failed, got.code === 'ENOENT' ? 'This file is not there any more.' : `It cannot be opened. ${got.error}`);
       return;
     }
     const viewer = sessionFilesViewer();

@@ -123,7 +123,7 @@
     function paintGo() {
       go.textContent = busy ? 'Making the worktrees…' : `Start ${draft.count} sessions`;
       go.disabled = busy || !ready;
-      go.title = `${isMac ? 'Cmd' : 'Ctrl'}+Enter`;
+      KeyTitles.put(go, 'Start the sessions', 'attempts-go');
       cancel.textContent = busy ? 'Close' : 'Cancel';
     }
 
@@ -207,7 +207,7 @@
         else draft.text = draft.text.trim() ? `${words}\n\n${draft.text}` : words;
         if (closed) { await alertDialog(`${made.error}\n\nYour text is still in “Several attempts…”.`, { title: 'The worktrees were not made' }); return; }
         note.textContent = '';
-        problem.textContent = made.error;
+        tellIn(problem, made.error);
         paintGo();
         return;
       }

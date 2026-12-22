@@ -90,6 +90,16 @@ test('everything that is kept by path goes along, and the sessions stay', { skip
   });
 });
 
+test('a session of which only the copy is left stays in its project, like the others that ran in the folder', async () => {
+  const filed = await inDb(`
+    const keep = (sessionId, projectPath) => db.putKept({ sessionId, folder: 'f', row: JSON.stringify({ sessionId, projectPath }), stamp: '', bytes: 1, copiedAt: 1 });
+    keep('k1', '/w/old/app'); keep('k2', '/w/far'); keep('k3', '/w/old'); keep('a', '/w/old');
+    db.setSessionAssignment('k3', 'other', null);
+    const { sessions } = db.moveFolderData('/w/old', '/w/new');
+    return [sessions, ...['k1', 'k2', 'k3', 'a'].map((id) => db.getMeta(id)?.projectId || null)];`);
+  assert.deepEqual(filed, [3, 'p', null, 'other', 'p']);
+});
+
 test('what the new folder says of permissions stays: the two settings for it are one choice', { skip: process.platform === 'win32' && 'the paths are those of Linux' }, async () => {
   const kept = await inDb(`
     const move = (old, now) => {
@@ -117,6 +127,14 @@ test('a folder of a group stays in it under its new path, with the old one besid
   assert.deepEqual(groups, [
     { id: 'a', name: 'a', folders: ['/z', '/w/new', '/w/old', '/w/new/sub', '/w/old/sub'], folded: true },
     { id: 'b', name: 'b', folders: ['/w/older'], folded: false }]);
+});
+
+test('the color of a folder goes along, and one that the new folder has stays', async () => {
+  const colors = await inDb(`
+    db.setSetting('folderColors', [{ folder: '/w/old', color: 'red' }, { folder: '/w/old/a', color: 'blue' }, { folder: '/w/new/a', color: 'gray' }, { folder: '/w/older', color: 'green' }]);
+    db.moveFolderData('/w/old', '/w/new', false);
+    return db.getSetting('folderColors').map((one) => one.folder + ' ' + one.color);`);
+  assert.deepEqual(colors, ['/w/old red', '/w/old/a blue', '/w/new/a gray', '/w/older green', '/w/new red']);
 });
 
 test('a folder with a star keeps it under its new path, with the old one beside it for its sessions', async () => {
@@ -207,10 +225,10 @@ test('after a move every window hears of the saved prompts, the stars and the gr
   load(cut('main.js', "require('./folder-moved').registerFolderMoved({", '// Asked before a session is started there'), { file: 'main.js', globals: {
     require: (name) => (name === './folder-moved' ? { registerFolderMoved: (deps) => { wired = deps; } } : {}),
     ipcMain: {}, log: {}, projects: { refreshPlanWatchers() {}, syncAllProjectBriefs: async () => {} }, projectOrder: { get: () => ['/w/new'] },
-    folderGroups: { get: () => ['groups'] }, projectStars: { get: () => ['/w/new'] }, registry: { broadcast: (...args) => sent.push(args) }, notifyRendererProjectsChanged: () => sent.push(['projects']),
+    folderGroups: { get: () => ['groups'] }, projectStars: { get: () => ['/w/new'] }, folderColors: { get: () => ['colors'] }, registry: { broadcast: (...args) => sent.push(args) }, notifyRendererProjectsChanged: () => sent.push(['projects']),
   } });
   await wired.done('/w/old', '/w/new');
-  assert.deepEqual(sent, [['project-order', ['/w/new']], ['saved-prompts-changed'], ['start-sets-changed'], ['project-stars', ['/w/new']], ['folder-groups', ['groups']], ['projects']]);
+  assert.deepEqual(sent, [['project-order', ['/w/new']], ['saved-prompts-changed'], ['start-sets-changed'], ['project-stars', ['/w/new']], ['folder-colors', ['colors']], ['folder-groups', ['groups']], ['projects']]);
 });
 
 test('the question says that the sessions still need the old folder, and that there is no way back', () => {

@@ -38,6 +38,29 @@ test('View menu: four checkboxes, how the list is put together, the grid and the
   assert.deepEqual([disabled({ open: true, folded: false }), disabled({ open: true, folded: true })], [[false, true], [false, false]]);
 });
 
+test('View menu: Shift turns a filter round, and its line says so in its place', () => {
+  const calls = [];
+  const items = V.items({ ...OFF, running: 'not', pinned: true }, act(calls), { hasScheduled: true });
+  assert.deepEqual(items.slice(0, 4).map((item) => [item.label, item.checked, item.hint]), [['Not running', true, undefined], ['Pinned', true, 'Shift+click: not'], ['Today', false, undefined], ['Archived', false, undefined]]);
+  assert.equal(new Set(items.slice(0, 3).map((item) => item.icon)).size, 3, 'on, off and turned round look different');
+  const scheduled = behind(items, 'More')[0];
+  assert.equal(scheduled.label, 'From a schedule');
+  for (const item of [items[0], items[1], items[2], scheduled]) item.onShift();
+  assert.deepEqual(calls, ['turn running', 'turn pinned', 'turn today', 'turn scheduled']);
+  assert.equal(items[3].onShift, undefined, 'archived ones are left out without a filter');
+  assert.equal(labels(all(V.items(OFF, {}))).includes('From a schedule'), false, 'nobody without a schedule has the line');
+  assert.equal(behind(V.items({ ...OFF, scheduled: 'not' }, {}), 'More')[0].label, 'Not from a schedule');
+});
+
+test('a filter goes on, off and round, and only two that leave nothing together replace each other', () => {
+  assert.deepEqual(V.turn(OFF, 'running'), { ...OFF, running: 'not' });
+  assert.deepEqual(V.turn({ ...OFF, running: 'not' }, 'running'), { ...OFF, running: true });
+  assert.deepEqual(V.turn({ ...OFF, running: 'not', pinned: true }, 'running'), { ...OFF, running: true, pinned: false });
+  assert.deepEqual(V.toggle({ ...OFF, running: 'not' }, 'running'), OFF);
+  assert.deepEqual(V.toggle({ ...OFF, running: 'not' }, 'pinned'), { ...OFF, running: 'not', pinned: true });
+  assert.deepEqual(V.turn({ ...OFF, running: true }, 'pinned'), { ...OFF, running: true, pinned: 'not' });
+});
+
 test('View menu: no more than ten entries come before "More", also with labels and scripted runs', () => {
   const items = V.items(OFF, {}, { scripted: { count: 3, shown: true }, labels: { names: ['later'], on: [] } });
   assert.ok(labels(items).filter((label) => label !== '-').indexOf('More') <= 10);

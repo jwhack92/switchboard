@@ -114,12 +114,12 @@
         if (typeof value !== 'boolean') throw new Error(`${key} must be on or off`);
         out[key] = value;
       } else if (field.choices) {
-        if (!field.choices.some(c => c.value === value)) throw new Error(`Invalid ${field.label}`);
+        if (!field.choices.some(c => c.value === value)) throw new Error(`“${field.label}” has a value that Switchboard does not know: ${String(value).slice(0, 40)}. Choose another one.`);
         out[key] = value;
       } else {
         if (typeof value !== 'string') throw new Error(`${field.label} must be text`);
-        if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)) throw new Error(`${field.label} contains unsafe characters`);
-        if (field.type !== 'textarea' && /[\r\n]/.test(value)) throw new Error(`${field.label} must be a single line`);
+        if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)) throw new Error(`“${field.label}” has a character that cannot be seen or typed. Type the text again.`);
+        if (field.type !== 'textarea' && /[\r\n]/.test(value)) throw new Error(`“${field.label}” must be on one line.`);
         out[key] = field.type === 'textarea' ? value : value.trim();
       }
     }

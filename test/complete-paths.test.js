@@ -9,6 +9,7 @@ const path = require('path');
 const vm = require('vm');
 
 const { keyPage } = require('../test-support/key-page');
+const { ELEMENTS } = require('../test-support/page-elements');
 const { tokenAt } = require('../public/complete-paths');
 const { atPath } = require('../public/at-path');
 const CommandList = require('../public/command-list');
@@ -79,7 +80,7 @@ function boot({ answer = () => ({ items: FILES }), folder = '/w', options = {} }
       },
     },
   });
-  vm.runInContext(SOURCE, vm.createContext({ ...page.globals, console }));
+  vm.runInContext(ELEMENTS + SOURCE, vm.createContext({ ...page.globals, console }));
   page.window.CompletePaths.attach(field, { folder: () => folder, ...options });
   field.focus();
   const put = (value, more = {}) => {
@@ -174,6 +175,22 @@ test('Escape closes the list only, held too, and it stays closed for this word',
   assert.equal(at.isOpen(), true);
 });
 
+test('a list closed with Escape stays closed for that text only, also when the field is emptied from outside', async () => {
+  for (const key of ['@', '/']) {
+    const at = boot();
+    await at.type(`${key}a`);
+    at.press('Escape');
+    at.field.value = ''; // sent: the box empties the field, which tells nobody
+    await at.type(key);
+    assert.equal(at.isOpen(), true, key);
+  }
+  const at = boot();
+  await at.type('@');
+  at.press('Escape');
+  await at.type('@"');
+  assert.equal(at.isOpen(), false, 'the quotation mark belongs to the same path');
+});
+
 test('a slow answer holds up nothing: letters meanwhile are asked for together, and Enter waits for them', async () => {
   const waiting = [];
   const at = boot({ answer: () => new Promise((resolve) => waiting.push(resolve)) });
@@ -258,4 +275,10 @@ test('letters of an input method count when they are chosen', async () => {
   await settle();
   assert.equal(at.asked[0].words, 'な');
   assert.equal(at.press('Enter', { isComposing: true }).defaultPrevented, false);
+  // With the list open: "ni" on the way to a sign is no name to look for.
+  at.field.value = '@なni';
+  at.field.setSelectionRange(4, 4);
+  at.dispatch(at.field, { type: 'keyup', key: 'i', isComposing: true });
+  await settle();
+  assert.equal(at.asked.length, 1);
 });

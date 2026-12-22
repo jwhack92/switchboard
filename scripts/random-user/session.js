@@ -8,7 +8,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { App, Page, waitFor, sleep } = require('../smoke/app');
 const { encodeProjectPath } = require('../../encode-project-path');
-const { makeTranscript } = require('../smoke/transcripts');
+const { makeTranscript, appendTurn } = require('../smoke/transcripts');
 const { makeRunFolder, cleanUp } = require('../smoke/run-folder');
 const { openOlder, newWindow } = require('../smoke/checks');
 const { smokeEnv } = require('../smoke/folders');
@@ -18,6 +18,8 @@ const { createHands } = require('./hands');
 const { LOOK, judge, judgeTyped, typedIn, short } = require('./rules');
 const { PROJECTS, SESSIONS } = require('./steps');
 const { createWatch } = require('./watch');
+const { AGREES } = require('./newest');
+const { agentWriter } = require('../smoke/agents-page');
 
 const SETTLE_MS = 3000; // what is wrong for less was on its way
 const POLL_MS = 8000; // a window asks this often who runs, when nothing does
@@ -34,8 +36,11 @@ const watchMain = (trash) => `(() => {
   const { createRequire } = process.getBuiltinModule('module');
   Object.assign(globalThis, createRequire(process.execPath)('electron'));
   // Nobody is there to answer a window of the system, and nothing may leave this computer.
-  dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
-  dialog.showSaveDialog = async () => ({ canceled: true });
+  // Only the settings for another computer have a file, when the user takes one (newest.js).
+  globalThis.randomUserFile = null;
+  const isFile = (options) => options?.properties?.includes('openFile') && options.title === 'Import settings';
+  dialog.showOpenDialog = async (...args) => (randomUserFile && isFile(args.at(-1)) ? { canceled: false, filePaths: [randomUserFile] } : { canceled: true, filePaths: [] });
+  dialog.showSaveDialog = async (...args) => (randomUserFile && args.at(-1)?.title === 'Export settings' ? { canceled: false, filePath: randomUserFile } : { canceled: true });
   // The recycle bin: a folder of the run.
   const { renameSync, readdirSync } = process.getBuiltinModule('fs');
   const { basename, join } = process.getBuiltinModule('path');
@@ -53,6 +58,11 @@ const watchMain = (trash) => `(() => {
   }, 20);
 })()`;
 
+const PULL = {
+  state: 'OPEN', isDraft: false, reviewDecision: '', head: 'a'.repeat(40), author: 'me', comments: [], reviews: [],
+  checks: [{ name: 'lint', flow: 'CI', status: 'COMPLETED', conclusion: 'FAILURE', at: '2026-12-01T10:00:00Z' }],
+};
+
 function fill(run) {
   run.heard = path.join(run.runDir, 'heard.log');
   fs.writeFileSync(run.heard, '');
@@ -64,6 +74,19 @@ function fill(run) {
   git('commit', '-q', '-m', 'Open the harbor');
   // Two worktrees: one that can go and one with a file that Git does not have.
   for (const name of ['berth-plain', 'berth-kept']) git('worktree', 'add', '-q', '-b', name.replace('-', '/'), path.join(path.dirname(run.harbor), name));
+  // Two branches to merge: one that fits, and one that has the same file with another text.
+  const work = path.dirname(run.harbor);
+  const commit = (dir, name, text) => { fs.writeFileSync(path.join(dir, name), text); git('-C', dir, 'add', name); git('-C', dir, 'commit', '-q', '-m', `Write ${name}`); };
+  git('worktree', 'add', '-q', '-b', 'berth/ready', path.join(work, 'berth-ready'));
+  commit(path.join(work, 'berth-ready'), 'crane.md', 'The crane is oiled.\n');
+  commit(path.join(work, 'berth-kept'), 'tide.md', 'The tide is high.\n');
+  commit(run.harbor, 'tide.md', 'The tide is low.\n');
+  // The app makes the merge, with the name of the user.
+  git('config', 'user.name', 'Smoke');
+  git('config', 'user.email', 'smoke@example.invalid');
+  // gh is only started as a program of its own, which a script is not on Windows: there it is not found.
+  if (process.platform !== 'win32') fs.writeFileSync(path.join(run.bin, 'gh'), `#!/bin/sh\ncat <<'END'\n${JSON.stringify(PULL)}\nEND\n`, { mode: 0o755 });
+  run.carried = path.join(run.root, 'carried.json');
   run.cargo = path.join(path.dirname(run.harbor), 'berth-kept', 'cargo.txt');
   fs.writeFileSync(run.cargo, 'The cargo of the berth.\n');
   fs.writeFileSync(path.join(run.harbor, 'README.md'), '# harbor\n\nThe gate is green.\n');
@@ -76,7 +99,17 @@ function fill(run) {
     fs.writeFileSync(path.join(dir, `${session.id}.jsonl`), makeTranscript({
       sessionId: session.id, cwd: run[session.project], title: session.title, startMs: Date.now() - (3600 + i * 60) * 1000, turns: 2 + i % 5,
     }));
+    if (i % 2 === 0) {
+      fs.appendFileSync(path.join(dir, `${session.id}.jsonl`), JSON.stringify({ type: 'pr-link', sessionId: session.id, prNumber: 41 + i, prUrl: `https://github.com/acme/harbor/pull/${41 + i}`, prRepository: 'acme/harbor', timestamp: new Date(Date.now() - 3600000).toISOString() }) + '\n');
+    }
   });
+  // For the Agents page, and for the page Work: two that are done and one that goes on.
+  for (const session of SESSIONS.filter((_, i) => i % 3 === 0)) {
+    const w = agentWriter({ home: run.home, cwd: run[session.project], session: session.id });
+    ['mast', 'buoy', 'rope'].forEach((name, i) => w.begin({ id: `r${i}`, name: `Look at the ${name}`, task: `Look at the ${name}`, ms: Date.now() - 1800000 },
+      w.line('assistant', [{ type: 'text', text: `The ${name} is violet.` }], Date.now() - 1700000, i < 2 ? { stop_reason: 'end_turn' } : {})));
+    if (session.project === 'harbor') appendTurn(run.home, run, session, [path.join(run.harbor, 'README.md')], `toolu_${session.id}`, 'done', 'The gate is green.');
+  }
 }
 
 /** Files for the hands in the project's own folder, each with a text of its own. */
@@ -141,7 +174,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     const startedAt = new Map();
     // One that was told to stop takes nothing more, however long its program goes on.
     const stopped = new Map();
-    const watch = createWatch({ run, folders: [run.project, ...PROJECTS.map((name) => run[name])], sessions: SESSIONS, isStopped: (pid, id) => stopped.get(id) === pid });
+    const watch = createWatch({ run, folders: [run.project, ...PROJECTS.map((name) => run[name])], sessions: SESSIONS, isStopped: (pid, id) => stopped.get(id) === pid, edited: [path.join(run.harbor, 'README.md')] });
     watch.keep(run.cargo);
     function heard() {
       const all = fs.readFileSync(run.heard);
@@ -182,14 +215,18 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     /** What is wrong now. */
     async function look() {
       const pages = await findWindows();
-      const looks = [];
+      const looks = [], differs = [];
+      let waiting = null;
       if (!pages.length) return { looks, found: [{ rule: 'no window', text: 'the app runs without a window' }] };
       for (const page of pages) {
         if (!await page.value(READY)) return { looks, found: [{ rule: 'page not loaded', text: 'a window does not finish loading' }] };
         looks.push(await page.value(LOOK));
+        const { wrong, next } = await page.eval(AGREES(waiting ? [] : watch.asked()));
+        waiting ||= next;
+        differs.push(...wrong.map((text) => ({ rule: 'not as main has it', text: `window ${looks.at(-1).window}: ${text}` })));
       }
       for (const [id, data] of Object.entries(heard())) typing.got[id] = (typing.got[id] || '') + data;
-      return { looks, found: [...judge(looks), ...watch.look(looks), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
+      return { looks, found: [...judge(looks), ...differs, ...watch.look(looks, waiting), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
     }
 
     /** Looks until nothing is wrong. What still is after SETTLE_MS is a fault. */

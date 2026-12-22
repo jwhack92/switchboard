@@ -39,6 +39,12 @@
     return branch + (place.worktree ? ' · in a worktree' : '');
   }
 
+  /** Where the session worked last, when that is not the folder it stands under. keyOf: samePathKey of worktree-groups.js. */
+  const worksInText = (folderNow, projectPath, keyOf) => (projectPath && keyOf(folderNow) !== keyOf(projectPath) ? folderNow : '');
+
+  /** memory: { bytes, processes } of process-view.js. format: that of the process view. */
+  const memoryText = (memory, format) => `${format(memory.bytes)} in ${memory.processes === 1 ? '1 process' : `${memory.processes} processes`}`;
+
   /** turn: the last one, with the files it changed (session-files.js). */
   function changedText(turn) {
     const n = turn?.files?.length;
@@ -50,7 +56,7 @@
    * or for links a list of { text, title, run, row }; with row each has a line of its own.
    * agents: [{ id, line }], their names as such links (runAgent).
    */
-  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, turn = null, keepLines = [], nowMs = Date.now() }) {
+  function detailsLines(session, { st, name, tokens, tokensAtEnd, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, worksIn = '', memoryUsed = '', turn = null, keepLines = [], nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
       st.longMinutes === null ? '' : `${st.longMinutes}m`,
@@ -62,6 +68,7 @@
     return [
       ['Name', name],
       ['Folder', session.projectPath],
+      ['Works in', worksIn],
       ['Labels', (session.labels || []).join(', ')],
       ['Branch', branchText(place)],
       ['State', state.filter(Boolean).join(' · ')],
@@ -70,8 +77,9 @@
       ['Shells', workLines(st, 'shell', nowMs).join('\n')],
       ['Not listed', st.work?.more ? `${st.work.more} more running` : ''],
       ['Changed', changedText(turn)],
-      ['Context', tokens ? `${tokens.toLocaleString('en-US')} tokens` : ''],
+      ['Context', tokens ? `${tokens.toLocaleString('en-US')} tokens` : tokensAtEnd ? `${tokensAtEnd.toLocaleString('en-US')} tokens at the end` : ''],
       ['Tokens', tokensUsed],
+      ['Memory', memoryUsed],
       ['Last activity', timeText(session.modified)],
       ['Started', timeText(session.created)],
       ...keepLines,
@@ -84,7 +92,7 @@
     ].filter(([, value]) => value?.length);
   }
 
-  const api = { DETAILS_DELAY_MS, detailsLines, lengthText, branchText, changedText };
+  const api = { DETAILS_DELAY_MS, detailsLines, lengthText, branchText, changedText, worksInText, memoryText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -100,7 +108,8 @@
   let reached = false;     // the pointer has left the row for the card
   let shown = '';          // what the card says, so that a link is not replaced under a click
 
-  let asked = {};          // what main answered for this card: { place, turn, keep }
+  let asked = {};          // what main answered for this card: { place, folderNow, memory, turn, keep, used, contextEnd }
+  const hasEnded = (id) => !isSessionRunning(id) && !elsewhereTitle(id);
 
   function hide() {
     clearTimeout(timer);
@@ -110,12 +119,12 @@
     document.getElementById('si-' + restingOn)?.removeAttribute('aria-describedby');
   }
 
-  /** Once for a card: a git for the branch, and the end of the transcript for the files. */
+  /** Once for a card: a git for the branch, the end of the transcript for the files, the folder and the context, and the list of processes. */
   function open() {
     if (document.hidden) return;
     show();
     const session = !card.hidden && sessionMap.get(restingOn);
-    if (!session || session.type === 'terminal') return;
+    if (!session) return;
     const mine = asked = {};
     const ask = async (what, question) => {
       let answer = null;
@@ -124,8 +133,12 @@
       mine[what] = answer;
       show();
     };
+    ask('memory', window.api?.sessionMemoryOf?.(session.sessionId));
+    if (session.type === 'terminal') return;
+    ask('folderNow', window.api?.sessionFolderNow?.(session.sessionId));
     ask('place', window.api?.sessionBranch(session.sessionId));
     ask('turn', window.api?.sessionTurnFiles(session.sessionId));
+    if (hasEnded(session.sessionId)) ask('contextEnd', window.api?.sessionContextEnd?.(session.sessionId));
     ask('keep', window.api?.sessionKeepInfo(session.sessionId));
     ask('used', window.SessionChains?.askTokens(session));
   }
@@ -162,14 +175,17 @@
       st, nowMs, agents,
       name: cleanDisplayName(window.SessionChains ? window.SessionChains.titleOf(session) : session.name || session.aiTitle || session.summary),
       tokens: handoffContextFill(session.sessionId)?.tokens,
+      tokensAtEnd: hasEnded(session.sessionId) ? asked.contextEnd : 0,
       scheduleName: scheduleById(session.scheduleId)?.name,
       tasks: window.TaskList?.cardText(session.sessionId),
       ...asked,
       keepLines: window.SessionKeep?.keepLines(asked.keep),
+      worksIn: asked.folderNow ? worksInText(asked.folderNow, session.projectPath, samePathKey) : '',
+      memoryUsed: asked.memory ? memoryText(asked.memory, formatProcessMemory) : '',
       tokensUsed: window.SessionChains?.tokensOf(session, asked.used),
       // A narrow row has no room for all of them.
       marks: [
-        session.starred && 'Pinned',
+        session.starred && (window.PinColors?.pinText(session) || 'Pinned'),
         window.speech?.isMuted(session.sessionId) && 'Muted',
         handoffBoltState(session.sessionId) && 'Ultracode',
         window._isOwnedElsewhere?.(session.sessionId) && 'Open in another window',

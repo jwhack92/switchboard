@@ -87,7 +87,8 @@ test('five messages: each goes when the turn before it has ended, and not before
   await h.pass(900);
   assert.deepEqual(h.texts(), [], 'the end shows in several places: a moment of rest first');
   await h.pass(200);
-  assert.deepEqual(h.jobs, [{ win: 1, no: 1, sessionId: 'a', text: 'one' }]);
+  assert.deepEqual(h.jobs, [{ win: 1, no: 1, sessionId: 'a', text: 'one', untilMs: h.jobs[0].untilMs }]);
+  assert.ok(h.jobs[0].untilMs > h.T && h.jobs[0].untilMs < h.T + 90000, 'the window gives up before main does');
   h.done('sent');
   await h.pass(3000);
   assert.deepEqual(h.texts(), ['one'], 'the prompt is empty and nothing works, but its turn has not begun');
@@ -347,6 +348,23 @@ test('after a start of the app every list is there, paused, and nothing is sent'
   assert.deepEqual(h.jobs, []);
 });
 
+test('a message whose Enter had gone to the terminal when the app ended is not taken for one that was not sent', async () => {
+  const before = rig();
+  await before.add('one', 'two');
+  await before.pass(2000);
+  before.next.typed('a', PASTE('one'));
+  const early = rig({ store: new Map(before.store) });
+  assert.equal(await early.why(), 'Switchboard was started again.');
+  before.next.typed('a', '\r');
+  const h = rig({ store: new Map(before.store) });
+  assert.deepEqual([(await h.view()).items.map((one) => one.text), (await h.view()).paused], [['one', 'two'], true]);
+  assert.match(await h.why(), /ended while it sent “one”. It may have been sent/);
+  // Once it is known, nothing of it is kept.
+  before.listeners['next-message-done']({ win: 1 }, before.jobs[0].no, { outcome: 'sent' });
+  const after = rig({ store: new Map(before.store) });
+  assert.deepEqual([(await after.view()).items.map((one) => one.text), await after.why()], [['two'], 'Switchboard was started again.']);
+});
+
 test('what is damaged in the store is left out', async () => {
   const store = new Map([['nextMessages', '["a","b","c"]'], ['nextMessages:a', '{"items":[{"id":"1","text":"one"},{"id":2},null],"sent":"x"}'], ['nextMessages:b', '7']]);
   const h = rig({ store });
@@ -409,6 +427,11 @@ test('add, edit, move, delete, bring back; an old picture of the list does no ha
   await h.call('add', 'a', 'three', 1);
   assert.deepEqual(await texts(), ['one', 'three', 'two\nlines[31m']);
   assert.match((await h.call('edit', 'a', ids[2], 'x')).error, /sent or deleted/);
+  // One that another window has changed since the edit began.
+  assert.match((await h.call('edit', 'a', ids[0], 'mine', 'an older text')).error, /another window/);
+  assert.deepEqual(await texts(), ['one', 'three', 'two\nlines[31m']);
+  await h.call('edit', 'a', ids[0], 'mine', 'one');
+  assert.equal((await texts())[0], 'mine');
 });
 
 test('the limits: 50 messages, 20,000 characters, no empty one, no plain terminal', async () => {
@@ -631,4 +654,21 @@ test('the disk is full: Pause pauses all the same', async () => {
   assert.equal((await h.call('pause', 'a')).error, undefined);
   await h.pass(60000);
   assert.deepEqual([h.jobs, await h.why()], [[], 'Press Go on to start it.']);
+});
+
+test('an answer about no message breaks nothing, while a list waits', async () => {
+  const h = rig();
+  h.busy(true);
+  await h.add('one');
+  assert.doesNotThrow(() => h.listeners['next-message-done']({ win: 1 }, undefined, undefined));
+  assert.equal((await h.view()).items.length, 1);
+});
+
+test('a paste of the user while a message is on its way is the user\'s: Pause does not hold it back', async () => {
+  const h = rig();
+  await h.add('one');
+  await h.pass(1100);
+  await h.call('pause', 'a');
+  assert.equal(arrives(h, PASTE('my own words')), true);
+  assert.equal(arrives(h, PASTE('one')), false);
 });

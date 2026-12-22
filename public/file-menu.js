@@ -28,7 +28,7 @@
     try { window.TermDiag && window.TermDiag.focusMark('open-outside'); } catch {}
     let answer;
     try { answer = await call(filePath); } catch (err) { answer = { ok: false, error: err.message }; }
-    if (!answer?.ok) await alertDialog(answer?.error || 'This did not work.', { title: 'Not opened' });
+    if (!answer?.ok) await alertDialog(answer?.error || 'The other program gave no answer. Try it again.', { title: 'Not opened' });
   }
   const open = filePath => run(root.api.openInDefaultProgram, filePath);
   const show = filePath => run(root.api.showFileInFolder, filePath);

@@ -140,7 +140,7 @@ test('main.js: both channels answer from the end of the transcript, and an unkno
 
   assert.ok((await handlers['get-session-last-message']({}, id)).text.startsWith('5 xxx'));
   for (const fn of Object.values(handlers)) {
-    assert.deepEqual({ ...await fn({}, 'unknown') }, { error: 'Session not found in cache' });
+    assert.deepEqual({ ...await fn({}, 'unknown') }, { error: 'This session is not in the list any more. Its transcript may have been deleted.' });
     assert.match((await fn({}, 'no-file')).error, /ENOENT/);
   }
 });
