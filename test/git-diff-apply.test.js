@@ -116,6 +116,13 @@ test('line ends: a CRLF file has the same places; a change of the ends is not on
   assert.ok(apply.gitBlockPossible(MODIFIED, whole.model, whole.blocks[0]));
   const { model, blocks } = await diffOf(t, TEXT, TEXT.replace('line 3\n', 'line 3\r\n'));
   assert.equal(apply.gitBlockPossible(MODIFIED, model, blocks[0]), false);
+  // A save writes the line ends the file has, and here it has none left to go by.
+  for (const now of ['', 'one']) {
+    const emptied = await diffOf(t, 'a\r\nb\r\n', now);
+    assert.equal(apply.gitBlockPossible(MODIFIED, emptied.model, emptied.blocks[0]), false, JSON.stringify(now));
+    const plain = await diffOf(t, 'a\nb\n', now);
+    assert.ok(apply.gitBlockPossible(MODIFIED, plain.model, plain.blocks[0]), `with "\\n": ${JSON.stringify(now)}`);
+  }
   const last = await diffOf(t, 'a\r\nb', 'a\r\nc');
   assert.ok(apply.gitBlockPossible(MODIFIED, last.model, last.blocks[0]), 'a last line without an end has none to compare');
 });

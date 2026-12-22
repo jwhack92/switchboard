@@ -119,6 +119,19 @@ test('Undo after the place was written: the lines can be copied', async (t) => {
   assert.deepEqual(p.said.copied, ['why\nmore\n']);
 });
 
+test('CRLF is not lost with the last line end of the file', async (t) => {
+  const diff = `${HEAD}@@ -1 +1,2 @@\n-one\n\\ No newline at end of file\n+zwei\r\n+three\r\n`;
+  const p = page(t, 'zwei\r\nthree\r\n', diff);
+  await p.take(0);
+  assert.equal(p.disk(), 'zwei\r\nthree\r\n', 'Undo would have written it with "\\n"');
+  assert.match(p.said.alerts[0], /^Not taken back: .*line ends/);
+  const lf = page(t, 'zwei\nthree\n', diff.replace(/\r/g, ''));
+  await lf.take(0);
+  assert.equal(lf.disk(), 'one');
+  await lf.undo();
+  assert.equal(lf.disk(), 'zwei\nthree\n');
+});
+
 test('Undo keeps what a session wrote elsewhere in the file', async (t) => {
   const p = page(t);
   await p.take(1);

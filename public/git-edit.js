@@ -87,6 +87,11 @@ async function takeBackGitChange({ project, repo, file, change }) {
     await gitNotTaken(fresh && gitOldText(fresh, now) === null ? 'Git shows this file otherwise than it is on disk, because of a filter or because it is being written. Change it in the editor instead.' : again);
     return false;
   }
+  // Undo is a save too, and that takes the line ends from the file.
+  if (read.content.includes('\r') && !taken.text.includes('\n')) {
+    await gitNotTaken('Without this change the file has no line end left, and Undo could not give it back its Windows line ends. Change it in the editor instead.');
+    return false;
+  }
   const result = await gitWrite(read.filePath, taken.text, now);
   gitFileWritten(project);
   if (!result.ok) { await gitNotTaken(result.disk === undefined ? result.error : again); return false; }
