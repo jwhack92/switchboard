@@ -700,6 +700,7 @@ function openAppDialog(request, done) {
   // Text, never markup: messages carry session, project and file names.
   if (request.title) {
     const heading = document.createElement('h3');
+    heading.id = 'app-dialog-title';
     heading.textContent = String(request.title);
     dialog.appendChild(heading);
   }
@@ -714,7 +715,6 @@ function openAppDialog(request, done) {
   const makeButton = (className, label) => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    heading.id = 'app-dialog-title';
     btn.className = className;
     btn.textContent = String(label);
     actions.appendChild(btn);

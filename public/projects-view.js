@@ -4149,8 +4149,8 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
       remove.type = 'button';
       remove.className = 'np-x';
       remove.title = 'Remove';
-      remove.innerHTML = '&times;';
       remove.setAttribute('aria-label', `Remove ${pathBasename(folder.path)}`);
+      remove.innerHTML = '&times;';
       remove.onclick = () => { folders.splice(folders.indexOf(folder), 1); renderFolders(); renderPreview(); };
       row.appendChild(remove);
       if (asking) {
