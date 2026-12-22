@@ -117,6 +117,11 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     schedule();
   }
 
+  /** The window is closed: it shows nothing any more, and its id is not given again. */
+  function windowGone(windowId) {
+    activeByWindow.delete(windowId);
+  }
+
   /** A session has a new id. */
   function noteRekeyed(oldId, newId) {
     for (const [windowId, id] of activeByWindow) if (id === oldId) noteActive(windowId, newId);
@@ -214,7 +219,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   }
 
   return {
-    schedule, flush, freeze, isFrozen: () => frozen, noteActive, noteRekeyed, activeIn, noteStarting, noteOpened,
+    schedule, flush, freeze, isFrozen: () => frozen, noteActive, windowGone, noteRekeyed, activeIn, noteStarting, noteOpened,
     startup, status, accept, assign, take, forget, dismiss,
   };
 }

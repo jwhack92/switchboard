@@ -18,6 +18,7 @@ test('main: closing a window tells the others of each session it showed, then of
       win: { id: 2, on: (_event, fn) => { closed = fn; } },
       releaseFileWatchers() {},
       sessionHandover: { windowGone: (id) => { gone.push(id); } },
+      sessionRestore: { windowGone: (id) => { gone.push(id); } },
       registry: {
         releaseWindow: (id) => { released.push(id); return ['a', 'b']; },
         broadcast: (channel, payload) => { sent.push([channel, { ...payload }]); },
@@ -27,7 +28,7 @@ test('main: closing a window tells the others of each session it showed, then of
   });
   closed();
   assert.deepEqual(released, [2]);
-  assert.deepEqual(gone, [2], 'a move to this window is not waited for any longer');
+  assert.deepEqual(gone, [2, 2], 'no move to this window is waited for, and what it showed is forgotten');
   assert.deepEqual(sent, [
     ['session-owner-changed', { sessionId: 'a', windowId: null }],
     ['session-owner-changed', { sessionId: 'b', windowId: null }],
