@@ -615,3 +615,8 @@ test('a platform override wins over the base command', () => {
 test('JSONC: a byte order mark, as Windows editors write it, is not part of the text', () => {
   assert.deepEqual(parseJsonc('\uFEFF{"version":"2.0.0","tasks":[]}'), { version: '2.0.0', tasks: [] });
 });
+
+test('JSONC: an emoji before a comment or a trailing comma does not shift what is blanked out', () => {
+  assert.deepEqual(parseJsonc('{"label": "\u{1F680}\u{1F680} Build", // the build\n"args": ["x", ], /* \u{1F527} */ "b": 1}'),
+    { label: '\u{1F680}\u{1F680} Build', args: ['x'], b: 1 });
+});

@@ -46,7 +46,7 @@ const TASKS_RELATIVE_PATH = path.join('.vscode', 'tasks.json');
 // Blank out // and /* */ comments IN PLACE (same length, newlines preserved)
 // so a JSON.parse error offset still points at the original text.
 function stripJsonComments(text, filePath) {
-  const out = Array.from(text);
+  const out = text.split(''); // by code unit, like the index below: an emoji is two
   let i = 0;
   const n = text.length;
   while (i < n) {
@@ -91,7 +91,7 @@ function stripJsonComments(text, filePath) {
 
 // Blank out a comma that is followed only by whitespace and a closer.
 function stripTrailingCommas(text) {
-  const out = Array.from(text);
+  const out = text.split('');
   let i = 0;
   const n = text.length;
   while (i < n) {
