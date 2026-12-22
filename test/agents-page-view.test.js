@@ -42,7 +42,7 @@ function boot(agents = []) {
   const viewer = el('jsonl-viewer');
   viewer.style.display = 'none';
   h.document = { hidden: false, activeElement: null, getElementById: el, addEventListener: (type, fn) => { h.onDocument[type] = fn; } };
-  h.answer = () => ({ agents: h.agents, runs: {}, aliveSince: 0 });
+  h.answer = () => ({ agents: h.agents, runs: h.runs || {}, aliveSince: 0 });
   const context = vm.createContext({
     console, document: h.document, jsonlViewer: viewer, jsonlViewerBody: new El(), jsonlViewerTitle: new El(), jsonlViewerSessionId: new El(),
     window: {
@@ -171,4 +171,13 @@ test('what the page says is true of what is left out, and of an agent that will 
   h.openAnswer();
   await h.settle();
   assert.equal(h.box.textContent, 'It has given no answer.');
+});
+
+test('a row says who started its agent, for those who do not see the indent', async () => {
+  const done = { end: 'answered', startedMs: NOW - 5000 };
+  const h = boot([agent('Outer', done), agent('Inner', { ...done, parent: 'Outer' }), agent('Judge it', { ...done, run: 'wf_1', phase: 'Judge' })]);
+  h.runs = { wf_1: { name: 'review', ended: false } };
+  await h.page.open('s');
+  const names = Object.fromEntries(h.rowsEl.querySelectorAll('.ag-open').map((button) => [button.dataset.key, button.attributes['aria-label']]));
+  assert.deepEqual(names, { Outer: 'Outer, Done in 5s', Inner: 'Inner, Done in 5s, started by Outer', 'Judge it': 'Judge it, Done in 5s, workflow review Judge' });
 });

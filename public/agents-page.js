@@ -133,12 +133,15 @@
       mark: MARKS[state.state], name: Model.nameOf(agent), state: Model.stateText(state), did: agent.did,
       facts: [agent.run ? '' : agent.type /* the same for all of a workflow */, Model.modelText(agent.model), Model.tokensText(agent.tokens)].filter(Boolean).join(' \u00b7 '),
     };
-    const text = JSON.stringify([state.state, said]);
+    // Seen by the indent and the headings above, which the arrow keys pass over.
+    const parent = on.agents.get(agent.parent);
+    const from = parent ? `started by ${Model.nameOf(parent)}` : agent.run ? ['workflow', on.runs[agent.run]?.name, agent.phase].filter(Boolean).join(' ') : '';
+    const text = JSON.stringify([state.state, said, from]);
     if (shown.text === text) return;
     shown.text = text;
     shown.el.dataset.state = state.state;
     for (const [part, el] of Object.entries(shown.parts)) if (el.textContent !== said[part]) el.textContent = said[part];
-    shown.button.setAttribute('aria-label', [said.name, said.state, said.did, said.facts].filter(Boolean).join(', '));
+    shown.button.setAttribute('aria-label', [said.name, said.state, said.did, said.facts, from].filter(Boolean).join(', '));
     shown.button.title = [said.name, said.did, said.facts].filter(Boolean).join('\n');
   }
 
