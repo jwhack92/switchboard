@@ -285,6 +285,17 @@ const MAX_BUFFER_SIZE = 256 * 1024;
 const activeSessions = new Map();
 const sessionWaiting = createSessionWaiting({ activeSessions, broadcast: (...args) => registry.broadcast(...args) });
 ipcMain.handle('get-waiting-sessions', () => sessionWaiting.ids());
+// Busy, waiting and idle from Claude Code's own files; the terminal's output is the second source.
+const { createCliStatus, createStatusEffects } = require('./cli-status');
+const cliStatus = createCliStatus({
+  dir: path.join(CLAUDE_DIR, 'sessions'), sessions: activeSessions, log,
+  idOf: (session) => sessionTransitions.keyOf(session),
+  onStatus: createStatusEffects({
+    waiting: sessionWaiting,
+    send: (id, ...args) => registry.sendToOwner(id, ...args),
+    flash: (id) => flashUntilFocused(registry.ownerWindow(id)),
+  }),
+});
 
 /**
  * Find a live session by an id that may be STALE.
@@ -2601,6 +2612,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // a /clear) forgets it here, so a late Stop under the id cannot reach it.
   sessionTransitions.forgetPriorId(sessionId);
   activeSessions.set(sessionId, session);
+  if (!isPlainTerminal) cliStatus.watch();
   // For zsh, ENV/BASH_ENV don't apply — write the function after shell starts.
   // Through the guard like every other write, and so below the record: nothing
   // is typed into a terminal that is stopping or has ended.
@@ -2700,6 +2712,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           if (titleLog.due) log.debug(`[OSC 0] session=${currentId} char=${cp} state=${titleNow} wasBusy=${!!session._cliBusy}`);
           if (titleLog.remember) titleSeen.add(cp);
           session._titleNow = titleNow;
+          if (titleState) cliStatus.titleSaid(session, titleState);
+          if (cliStatus.knows(session)) continue;
           if (isBusy && !session._cliBusy) {
             session._cliBusy = true;
             session._oscIdle = false;
@@ -2735,6 +2749,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           // plain terminal sends it (curl, npm, git clone), and "finished" is
           // spoken: the app would talk at you because a download finished.
           if (level === '0') continue;
+          if (cliStatus.knows(session)) continue;
           const titleIdle = session._titleNow === 'idle';
           if (progressBusyState({ level, titleIdle }) === 'busy') {
             if (!session._cliBusy) {
@@ -2749,9 +2764,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           }
         } else {
           // Regular notification (attention, permission, etc.)
-          const notice = claudeHarness.classifyNotification(payload, {
+          const notice = cliStatus.weigh(session, claudeHarness.classifyNotification(payload, {
             title: session._titleText, titleBusy: session._titleBusy, idleMs: Date.now() - session._idleSince, asked: session._asked,
-          });
+          }));
           log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
           registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
           sessionWaiting.noticed(session, notice);
@@ -2966,7 +2981,8 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
-  sessionWaiting.typed(session, data);
+  // The file says at once what a key did. One that answers the first of two questions ends nothing.
+  if (!cliStatus.knows(session)) sessionWaiting.typed(session, data);
 });
 
 // --- IPC: terminal-resize (fire-and-forget) ---

@@ -19,6 +19,7 @@ const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
 const harnesses = require('../harnesses');
 const { createSessionWaiting } = require('../session-waiting');
+const { createCliStatus } = require('../cli-status');
 
 // The markers are the first words of the comment that opens the block and of
 // the comment after it, the two the design names. The rest of either line may
@@ -60,6 +61,8 @@ const finished = (end) => title(`${IDLE} Fix the build`, end);
 // --- The fakes ---
 
 const SILENT_LOG = { debug() {}, info() {}, warn() {}, error() {} };
+// The real one, without a folder: a record has a status only where a test gives it one.
+const NO_FILES = createCliStatus({ dir: '', sessions: new Map(), log: SILENT_LOG, fs: { watch() { throw new Error('no folder'); } } });
 
 /** A session record with the fields main.js gives a new one. `ptyGate` is the crash guard's; nothing here reads it. */
 function sessionRecord(extra = {}) {
@@ -104,6 +107,7 @@ const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_S
     Date: FakeDate,
     flashUntilFocused: (win) => { reading.flashed.push(win); },
     sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
+    cliStatus: NO_FILES,
     registry: {
       // (ownerKey, channel, ...args): only the fields the page reads are kept.
       sendToOwner(ownerKey, channel, id, value, notice) {
@@ -179,6 +183,7 @@ function bootWithRules(rules) {
       log: { debug: record, info: record, warn() {}, error() {} },
       flashUntilFocused() {},
       sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
+    cliStatus: NO_FILES,
       registry: { sendToOwner(ownerKey, channel, id, value) { sink.events.push({ to: ownerKey, channel, id, value }); return true; }, ownerWindow: () => null },
     },
   });
@@ -999,4 +1004,19 @@ test('main-osc-busy: main.js asks progressBusyState and titleLogDue and keeps no
     for (let i = 0; i < 20; i++) quiet.feed(title(`${String.fromCodePoint(0x100 + i)} job`));
     assert.equal(quiet.session._titleSeen.size, 22, 'main.js has no cap of its own');
   });
+});
+
+// --- With a status file (cli-status.js) ---
+
+test('while the status file decides, titles, progress and questions of the terminal change nothing', () => {
+  const h = boot({ session: { _cliBusy: true, _cli: { pid: 7, status: 'waiting' } } });
+  feed(h, working(), finished(), progress(3, ';'), osc9('Claude needs your permission to use Bash'));
+  assert.deepEqual(busyEvents(h), []);
+  assert.equal(h.session._cliBusy, true);
+  assert.deepEqual(h.kinds, [null], 'the text still reaches the header, not the alert');
+  assert.deepEqual(h.flashed, []);
+  assert.equal(h.session._titleBusy, false, 'the title is remembered');
+  h.session._cli = null;
+  feed(h, finished());
+  assert.deepEqual(busyEvents(h), [false], 'without a file the title decides again');
 });
