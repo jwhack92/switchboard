@@ -93,6 +93,7 @@ test('what is typed has to reach its session whole, and no other', () => {
   assert.deepEqual(found({ a: 'rd\n' }, {}, [], { a: 'word\r' }), []);
   assert.deepEqual(found({ a: 'word\rmore\r' }, { a: 'more\r' }, [], { a: 'word\r' }), []);
   assert.deepEqual(found({ a: 'wo' }, {}, [], { a: 'word\r' }), ['typed text is wrong']);
+  assert.deepEqual(found({ a: 'permit\r2' }, { a: 'permit\r' }, [], { a: '2' }), [], 'and the answer behind it');
 });
 
 test('what a terminal answers by itself was not typed', () => {

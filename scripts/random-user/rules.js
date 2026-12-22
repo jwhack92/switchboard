@@ -200,6 +200,7 @@ function judgeTyped(got, expected = {}, anything = [], maybe = {}) {
     // A key pressed there can stand between two lines, not in one.
     if (anything.includes(id) && inOrder(typed, (expected[id] || '').split(/(?<=\r)/))) continue;
     if (id in expected) {
+      if (maybe[id] && typed === expected[id] + maybe[id]) continue; // a question it asked for, and its answer
       const early = typed.endsWith(expected[id]) ? typed.slice(0, typed.length - expected[id].length) : null;
       if (early === null || !(maybe[id] || '').endsWith(early)) found.push({ rule: 'typed text is wrong', text: `${short(id)} got ${say(typed)} and not ${say(expected[id])}` });
     } else if (id in maybe) {
