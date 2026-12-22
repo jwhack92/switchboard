@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 03:27
-integ/2026-12-21: b58afa3
-integ/next: b58afa3
+Last round: 2026-12-22 04:02
+integ/2026-12-21: 40e838d
+integ/next: aac1fe8
 
 ## Rounds, newest first
+- 2026-12-22 04:02 04:05: quit hang found and repaired (f56ee04); tested line 40e838d; next aac1fe8; features a22d82d (light look, set aside, remote mark); cloud: page-speed-2, random-user-2, less-code, row-details, small-gets-2, from-anywhere, lazy-start; local: message-all, untrusted-folders, smoke run l
 - 2026-12-22 03:27 03:30: integ/next b58afa3 green on both systems; features b9014ce; cloud: park, remote-link, row-details, features-review-3, ease, light-look, page-speed-2, random-user-2, less-code
 - 2026-12-22 03:11 03:12 new sidebar, away panel, terminal menu, one-field start merged into features; main batch dea545d; five new cloud runs
 - 2026-12-22 02:35 02:45 memory leak of ended sessions repaired; main batch 8125e2b green; five new cloud runs; sidebar at its taskbar step
