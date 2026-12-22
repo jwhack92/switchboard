@@ -16,6 +16,7 @@ const { hiddenTest } = require('./public/worktree-groups');
 const { readLabels } = require('./public/session-labels');
 const { nearestParts } = require('./session-links');
 const { read: readStartOptions } = require('./public/start-options');
+const CloudLink = require('./public/cloud-link');
 
 /**
  * Session cache module.
@@ -566,10 +567,11 @@ function buildProjectLists() {
     const meta = metaMap.get(sessionId);
     const openedAt = new Date(session._openedAt).toISOString();
     const s = {
-      sessionId, summary: 'Terminal', firstPrompt: '', projectPath: session.projectPath,
+      sessionId, summary: session.cloud ? CloudLink.titleOf(session.cloud) : 'Terminal', firstPrompt: '', projectPath: session.projectPath,
       name: meta?.name || null, starred: meta?.starred || 0, archived: 0, messageCount: 0,
       modified: openedAt, created: openedAt,
       type: 'terminal',
+      ...(session.cloud && { cloud: session.cloud }),
       ...(session.projectId && { projectId: session.projectId, trackId: session.trackId || null }),
     };
     for (const map of [shown, all]) {

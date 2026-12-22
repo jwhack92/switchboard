@@ -38,9 +38,10 @@ const inBackground = ({ kind }) => typeof kind === 'string' && kind !== 'interac
  * idOf(record)   the id the record has now, or null
  * onStatus(id, record, status, waitingFor)   the status changed. Called with 'busy', 'waiting' or 'idle'.
  * onRemote(id, record, remote)   the id of its Remote Control session, or null when it is not connected (any more)
+ * onId(id, record, sessionId)   the session id its program says it has
  * onOutsiders()   what outsiders() answers may have changed (session-elsewhere.js)
  */
-function createCliStatus({ dir, sessions, idOf, onStatus, onRemote = () => {}, onOutsiders = () => {}, log, fs = require('fs'), setTimeout: later = setTimeout }) {
+function createCliStatus({ dir, sessions, idOf, onStatus, onRemote = () => {}, onId = () => {}, onOutsiders = () => {}, log, fs = require('fs'), setTimeout: later = setTimeout }) {
   let watcher = null;
   const files = new Map();   // pid -> what its file said last
   const owners = new Map();  // pid -> the record of its terminal
@@ -128,6 +129,7 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onRemote = () => {}, o
       onOutsiders();
       mine._cli = { pid, status: null, at: null };
     }
+    tellId(owners.get(pid), data.sessionId);
     tellRemote(owners.get(pid), data.bridgeSessionId);
     tell(owners.get(pid), data);
   }
@@ -141,6 +143,12 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onRemote = () => {}, o
       if ((record.realSessionId === sessionId || record.pty?.pid === pid) && fits(record)) return record;
     }
     return null;
+  }
+
+  function tellId(record, sessionId) {
+    const id = idOf(record);
+    if (!id) return;
+    try { onId(id, record, sessionId); } catch (err) { log.error('[cli-status]', err); }
   }
 
   /** An older Claude Code does not say it: then the screen does (public/remote-link.js). */

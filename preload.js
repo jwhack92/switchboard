@@ -89,6 +89,13 @@ contextBridge.exposeInMainWorld('api', {
   // An archived one: { bytes, usedMs }, then with that usedMs to the recycle bin: { ok, left }. Or { error }.
   lookAtSessionToDelete: (id) => ipcRenderer.invoke('session-delete-look', id),
   deleteSession: (id, usedMs) => ipcRenderer.invoke('session-delete', id, usedMs),
+  // Cloud sessions of Claude Code (cloud-sessions.js)
+  cloudSessions: () => ipcRenderer.invoke('cloud-sessions'),
+  addCloudSession: (link, name, folder) => ipcRenderer.invoke('cloud-session-add', link, name, folder),
+  removeCloudSession: (id) => ipcRenderer.invoke('cloud-session-remove', id),
+  putBackCloudSession: (id) => ipcRenderer.invoke('cloud-session-put-back', id),
+  openCloudSession: (id) => ipcRenderer.invoke('cloud-session-open', id),
+  onCloudSessionsChanged: (callback) => ipcRenderer.on('cloud-sessions-changed', () => callback()),
   // "Tidy up sessions" (tidy-sessions.js), while its page is open.
   openTidySessions: () => ipcRenderer.invoke('tidy-sessions-open'),
   measureSessions: (ids) => ipcRenderer.invoke('tidy-sessions-measure', ids),

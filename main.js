@@ -339,7 +339,8 @@ const cliStatus = createCliStatus({
   dir: path.join(CLAUDE_DIR, 'sessions'), sessions: activeSessions, log,
   idOf: (session) => sessionTransitions.keyOf(session),
   onRemote: (id, session, remote) => sessionSignals.noteRemote(session, id, remoteLink.remoteOfFile(remote)), // both made further down
-  onOutsiders: () => sessionElsewhere.changed(), // made further down
+  onId: (id, session, said) => cloudSessions.idSaid(id, session, said), // made further down
+  onOutsiders: () => sessionElsewhere.changed(), // too
   onStatus: createStatusEffects({
     signals: { // made further down
       noteBusy: (...args) => sessionSignals.noteBusy(...args),
@@ -2889,6 +2890,12 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   }
 
   // --worktree outside a repository ends the program. The page says that it was left out (open-failure.js).
+  // A cloud session (cloud-sessions.js). One that was taken over and has a conversation here by now is resumed as any other.
+  const cloud = isNew && sessionOptions?.cloud ? planCloud(sessionOptions.cloud) : null;
+  if (cloud?.error) return { ok: false, error: cloud.error };
+  if (cloud) sessionOptions = { ...sessionOptions, worktree: false };
+  const isShell = isPlainTerminal && !cloud;
+
   const noWorktree = !!(isNew && !isPlainTerminal && sessionOptions?.worktree) && !canHaveWorktree(projectPath, path.dirname(PROJECTS_DIR));
   if (noWorktree) sessionOptions = { ...sessionOptions, worktree: false };
 
@@ -2923,7 +2930,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // WSL profiles only work for plain terminals — Claude CLI sessions need the
   // Windows shell because session data lives on the Windows filesystem.
   const requestedProfile = resolveShell(effectiveProfileId);
-  const shellProfile = (isWslShell(requestedProfile.path) && !isPlainTerminal)
+  const shellProfile = (isWslShell(requestedProfile.path) && !isShell)
     ? resolveShell('auto')
     : requestedProfile;
   const shell = shellProfile.path;
@@ -2967,7 +2974,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   let mcpServer = null;
   let hostToken = null;
   try {
-    if (isPlainTerminal) {
+    if (isShell) {
       // Plain terminal: interactive login shell, no claude command
       // Inject a shell function to override `claude` with a helpful message
       const claudeShim = 'claude() { printf "\\033[33mTo start a Claude session, use the + button in the sidebar.\\033[0m\\n"; return 1; }; export -f claude 2>/dev/null;';
@@ -2998,7 +3005,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       // session that already made one breaks the launch.
       //   startFresh — begin a NEW CONVERSATION: --session-id over --resume.
       //   isNew      — created by THIS launch: the only gate on --worktree.
-      const claudeArgs = attachedTo ? claudeHarness.buildAttachArgs(attachedTo) : claudeHarness.buildLaunchArgs({
+      const claudeArgs = cloud ? cloud.args : attachedTo ? claudeHarness.buildAttachArgs(attachedTo) : claudeHarness.buildLaunchArgs({
         sessionId, isNew, startFresh, options: sessionOptions,
       });
 
@@ -3016,7 +3023,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
 
       // Start MCP server for this session so Claude CLI sends diffs/file opens to Switchboard
       // (skip if user disabled IDE emulation in global settings)
-      if (sessionOptions?.mcpEmulation !== false && !attachedTo) {
+      if (sessionOptions?.mcpEmulation !== false && !attachedTo && !cloud) {
         try {
           // panelPaths.watchWindow for the same reason as the reattach path
           // above: the bridge's own pushes are what make an MCP diff savable.
@@ -3041,7 +3048,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       ptyEnv.SWITCHBOARD_TERMINAL_ID = hostToken;
 
       const planning = Date.now();
-      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty', texts: [sessionOptions?.initialPrompt, sessionOptions?.appendSystemPrompt], cwd: projectPath });
+      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty', texts: [sessionOptions?.initialPrompt, sessionOptions?.appendSystemPrompt, cloud?.cloud.start], cwd: projectPath });
       const planMs = Date.now() - planning;
       if (plan.how === 'none') {
         if (mcpServer) shutdownMcpServer(sessionId);
@@ -3075,8 +3082,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
-    isPlainTerminal, attachedTo,
-    terminalKind: sessionPaste.describeTerminal({ isPlainTerminal, shell, args: shellExtraArgs, preLaunchCmd: sessionOptions?.preLaunchCmd }),
+    isPlainTerminal, attachedTo, cloud: cloud?.cloud || null,
+    terminalKind: sessionPaste.describeTerminal({ isPlainTerminal: isShell, shell, args: shellExtraArgs, preLaunchCmd: sessionOptions?.preLaunchCmd }),
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
@@ -3086,6 +3093,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // a /clear) forgets it here, so a late Stop under the id cannot reach it.
   sessionTransitions.forgetPriorId(sessionId);
   activeSessions.set(sessionId, session);
+  if (cloud) cloudSessions.began(session, sessionId);
   sessionSignals.noteSpawn(sessionId);
   if (!isPlainTerminal) cliStatus.watch();
   // For zsh, ENV/BASH_ENV don't apply — write the function after shell starts.
@@ -3299,6 +3307,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     if (noteScreen(session, data)) log.info(`[altscreen] session=${currentId} ${session.altScreen ? 'ON' : 'OFF'}`);
 
     // Buffer output (skip resize-triggered redraws for plain terminals)
+    if (session.cloud) cloudSessions.printed(session, data);
     if (!session._suppressBuffer) keepOutput(session, data, MAX_BUFFER_SIZE);
 
     // Only the window displaying this session receives its output, and only once
@@ -3325,6 +3334,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     ptyGuard.noteExit(session);
     session.exited = true;
     messageAll.ended(session);
+    if (session.cloud) cloudSessions.ended(session);
     scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
     cliStatus.ended(session);
     sessionRestore.schedule();
@@ -3718,6 +3728,14 @@ require('./session-delete').registerSessionDelete({
     notifyRendererProjectsChanged('sessions');
   },
 });
+
+// --- Cloud sessions of Claude Code ---
+const { planCloud, createCloudSessions, registerCloudSessions } = require('./cloud-sessions');
+const cloudSessions = createCloudSessions({
+  db: dbModule, openExternal: (address) => shell.openExternal(address), changed: () => registry.broadcast('cloud-sessions-changed'),
+  hasTranscript: (id) => sessionRelaunch.hasTranscript(id, PROJECTS_DIR), follow: sessionTransitions.followTeleport,
+});
+registerCloudSessions({ ipcMain, cloudSessions });
 
 // --- The page "Tidy up sessions" ---
 require('./tidy-sessions').registerTidySessions({
