@@ -38,6 +38,7 @@ const READ_BY_HAND = {
   'main.js': ['public/index.html', 'public/window-down.html'], // show(page) of a window that crashed
   'pty-spawn.js': ['node_modules/node-pty/lib/utils.js'],
   'workers/pty-connect.js': ['node_modules/node-pty/lib/utils.js'],
+  'workers/pty-close.js': [], // a copy of conpty.node in the user's data folder (pty-natives.js)
 };
 const START = ['main.js', 'preload.js', 'package.json', ...Object.values(READ_BY_HAND).flat()];
 const { used, unclear } = usedFiles(START, Object.keys(NOT_FOR_USERS));

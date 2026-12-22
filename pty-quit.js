@@ -24,8 +24,9 @@
 //              window. A pipe with this end closed has nothing to wait for.
 
 /**
- * What Windows gives a program that ignores the close of its console, too. There
- * the close itself blocks for that time, one terminal after the other.
+ * What Windows gives a program that ignores the close of its console, too. On
+ * Windows the wait of quit-wait.js is over by then, so nothing is left here
+ * unless SWITCHBOARD_PTY_CONNECT=main has turned that wait off.
  */
 const QUIT_WAIT_MS = 5000;
 const STEP_MS = 25;

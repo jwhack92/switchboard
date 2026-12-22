@@ -7,13 +7,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const { holdQuitForTerminals, QUIT_WAIT_MS, CREATE_WAIT_MS } = require('../quit-wait');
+const { holdQuitForTerminals, QUIT_WAIT_MS, END_LEFT_MS, BUSY_WAIT_MS } = require('../quit-wait');
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /** An app whose will-quit handlers run in order, as Electron's do. */
 function setUp({ live = 0 } = {}) {
-  const s = { live, creating: 0, time: 0, steps: [], log: [], quits: 0, relaunches: 0, answer: null, fail: null };
+  const s = { live, creating: 0, closing: 0, time: 0, steps: [], log: [], quits: 0, relaunches: 0, answer: null, fail: null };
   const handlers = [];
   const app = { on: (name, fn) => { assert.equal(name, 'will-quit'); handlers.push(fn); }, quit: () => { s.quits++; }, relaunch: () => { s.relaunches++; } };
   const at = (level) => (...text) => s.log.push(level + ' ' + text.join(' '));
@@ -22,7 +22,9 @@ function setUp({ live = 0 } = {}) {
     launches: {
       liveCount: () => s.live,
       creatingCount: () => s.creating,
+      closingCount: () => s.closing,
       endStarting: () => s.steps.push('endStarting'),
+      endLeft: () => { s.endedLeftAt = [...(s.endedLeftAt || []), s.time]; },
       whenAllEnded: (ms) => new Promise((resolve, reject) => { s.answer = (all) => { if (!all) s.time += ms; resolve(all); }; s.fail = reject; }),
     },
   });
@@ -74,26 +76,47 @@ test('a program that does not end, or a wait that fails: the quit goes on all th
   }
 });
 
-test('a program Windows is still creating keeps the quit back, up to a limit of its own', async () => {
-  const s = setUp({ live: 1 });
-  s.creating = 1;
+test('what is left after its time is ended, once, and the wait goes on for its end', async () => {
+  const s = setUp({ live: 2 });
+  s.closing = 2;
   s.willQuit();
-  await s.pass(40000);
-  assert.equal(s.quits, 0);
-  s.creating = 0; // there now; its end takes a moment
-  await s.pass(42000);
-  assert.equal(s.quits, 0);
+  await s.pass(END_LEFT_MS - 1);
+  assert.deepEqual([s.endedLeftAt, s.quits], [[END_LEFT_MS], 0]);
+  await s.pass(END_LEFT_MS + 2000);
+  assert.equal(s.endedLeftAt.length, 1);
   s.answer(true);
   await settle();
   assert.equal(s.quits, 1);
-  assert.match(s.log[0], /^info /);
+  assert.match(s.log[0], /^info .*2 terminals ended in 22000 ms/);
+});
 
-  const stuck = setUp({ live: 1 });
-  stuck.creating = 1;
-  stuck.willQuit();
-  await stuck.pass(Infinity);
-  assert.equal(stuck.quits, 1);
-  assert.ok(stuck.time >= CREATE_WAIT_MS && stuck.time <= CREATE_WAIT_MS + QUIT_WAIT_MS, String(stuck.time));
+test('no program is ended by its pid while it may not have had its notice and 5 s for it', () => {
+  // Three deaf programs next to it in its console take Windows 15 s.
+  assert.ok(END_LEFT_MS >= 20000);
+});
+
+test('a program Windows is still creating, or a console it is still closing, keeps the quit back, up to a limit of its own', async () => {
+  for (const busy of ['creating', 'closing']) {
+    const s = setUp({ live: 1 });
+    s[busy] = 1;
+    s.willQuit();
+    await s.pass(40000);
+    assert.equal(s.quits, 0);
+    s[busy] = 0; // there now; its end takes a moment
+    await s.pass(42000);
+    assert.equal(s.quits, 0);
+    s.answer(true);
+    await settle();
+    assert.equal(s.quits, 1);
+    assert.match(s.log[0], /^info /);
+
+    const stuck = setUp({ live: 1 });
+    stuck[busy] = 1;
+    stuck.willQuit();
+    await stuck.pass(Infinity);
+    assert.equal(stuck.quits, 1);
+    assert.ok(stuck.time >= BUSY_WAIT_MS && stuck.time <= BUSY_WAIT_MS + QUIT_WAIT_MS, String(stuck.time));
+  }
 });
 
 test('a second launch during the wait starts the app anew after it, once, and nothing outside it', async () => {

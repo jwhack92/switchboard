@@ -136,8 +136,10 @@ const { renewLocaleAfterStart } = require('./launch-locale');
 const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && launchFacts.git };
 // Every terminal of the app is started through this, so that a quit reaches all of them.
 // Under it, pty-spawn.js creates the programs off this thread.
-const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node-pty'), log, mode: process.env.SWITCHBOARD_PTY_CONNECT });
-const pty = require('./pty-quit').createPtyKeeper({ pty: ptyLaunches, closePty, releasePty, log });
+const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node-pty'), log, mode: process.env.SWITCHBOARD_PTY_CONNECT, copiesDir: path.join(app.getPath('userData'), 'pty-native') });
+// A login shell that is stopped before it is ready starts nothing any more (late-start.js).
+const lateStart = require('./late-start').createLateStart({ pty: ptyLaunches, closePty, dir: path.join(app.getPath('userData'), 'stopped-starts'), log });
+const pty = require('./pty-quit').createPtyKeeper({ pty: lateStart, closePty: lateStart.closePty, releasePty, log });
 const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log });
 // The old file-based cron loop (`startScheduler`) is GONE — projects.js owns
 // scheduling now, and two tickers would each fire every schedule-*.md task.
@@ -3445,6 +3447,9 @@ if (!gotSingleInstanceLock) {
     startProjectsWatcher();
     require('./older-main').watchForOlderMain({ dir: app.getPath('userData'), log });
     require('./db-backup').startForApp({ db: dbModule, log, report: mainFaults.report });
+
+    ptyLaunches.prepare();
+    lateStart.tidy();
 
     // Git's name for the locale, for later launches. cleanPtyEnv is filled in
     // place: the task manager holds the same object.
