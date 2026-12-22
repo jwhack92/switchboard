@@ -130,7 +130,7 @@ test('showing a terminal brings its font up to date before it is fitted', () => 
     file: 'public/terminal-manager.js',
     globals: {
       terminalFont: { sync: () => order.push('font') }, webglPool: { reveal: () => order.push('renderer') },
-      measurePaneRows: () => ({ rows: 40, measured: true }),
+      measurePaneRows: () => ({ rows: 40, measured: true }), isAtBottom: () => true,
     },
   });
   app.safeFit({

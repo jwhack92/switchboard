@@ -226,7 +226,36 @@ function safeFit(entry, _isRetry) {
   entry.fitted = true;
   // xterm no-ops a resize to identical dimensions, so a fit that changes nothing
   // costs nothing — no PTY resize, no SIGWINCH, no repaint.
-  entry.terminal.resize(dims.cols, rows);
+  resizeInPlace(entry.terminal, dims.cols, rows);
+}
+
+/**
+ * With fewer rows xterm keeps the last line in view, with more the first one.
+ * So text the user has scrolled up to moved away a little with every change
+ * between the grid and a session alone. Here the first line stays.
+ */
+function resizeInPlace(terminal, cols, rows) {
+  const marker = rows === terminal.rows || isAtBottom(terminal) ? null : markTopLine(terminal);
+  terminal.resize(cols, rows);
+  if (!marker) return;
+  if (!marker.isDisposed) moveView(terminal, marker.line - terminal.buffer.active.viewportY);
+  marker.dispose();
+}
+
+/** A marker that stays with the first line in view while lines go out at the top of the buffer. */
+function markTopLine(terminal) {
+  const { active } = terminal.buffer;
+  return terminal.registerMarker(active.viewportY - active.baseY - active.cursorY);
+}
+
+/**
+ * terminal.scrollLines() counts from where the scroll area stands, and that
+ * learns of a new size only a frame later. This counts from the buffer.
+ */
+function moveView(terminal, lines) {
+  const service = terminal._core?._bufferService;
+  if (service) service.scrollLines(lines);
+  else terminal.scrollLines(lines);
 }
 
 function scheduleFitRetry(entry) {
