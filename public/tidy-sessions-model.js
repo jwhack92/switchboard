@@ -140,6 +140,21 @@
         if (usedSince || sort.by === 'size') refresh();
         usedSince = false;
       },
+      /**
+       * How some are now (now() of tidy-sessions.js). One that is missing runs or is gone. A mark that was not
+       * in the row yet ends any choice, also one by hand: it was made without it.
+       */
+      update(ids, sessions) {
+        const now = new Map(sessions.map((one) => [one.id, one]));
+        for (const { id, archived, marks } of sessions) {
+          const one = byId.get(id);
+          if (!one) continue;
+          one.archived = archived;
+          for (const name of marks) if (!one.marks.includes(name)) { model.mark(id, name); chosen.delete(id); }
+        }
+        model.remove(ids.filter((id) => !now.has(id)));
+        refresh();
+      },
       mark(id, name) {
         const one = byId.get(id);
         if (!one || one.marks.includes(name)) return;
@@ -176,9 +191,8 @@
         const gone = new Set(ids);
         all = all.filter((one) => !gone.has(one.id));
         for (const id of gone) {
-          if (!byId.delete(id)) continue;
-          toRead--;
-          read.delete(id);
+          // One that was not read yet still is, for what its history names.
+          if (byId.delete(id) && read.delete(id)) toRead--;
         }
       },
     };

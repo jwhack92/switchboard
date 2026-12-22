@@ -25,6 +25,7 @@
   const SPARE = 6;         // rows built above and below what can be seen
   const READ_AT_ONCE = 24; // sessions for one question to main
   const ARCHIVE_AT_ONCE = 50;
+  const ASK_AT_ONCE = 200;
   const NAMES_SHOWN = 100; // of those that were not done, for each reason
   const DAY = 86400000;
   const NOTE_MS = 12000;
@@ -65,6 +66,17 @@
     // Else its error would come back at once under "Not listed here".
     if (archived) for (const id of done) dismissAlarm(id);
     return { done, left, stopped: ids.length - at };
+  }
+
+  /** How they are now, in groups. Throws when main cannot say. */
+  async function sessionsNow(ids) {
+    const found = [];
+    for (let at = 0; at < ids.length; at += ASK_AT_ONCE) {
+      const answer = await window.api.sessionsNow(ids.slice(at, at + ASK_AT_ONCE));
+      if (answer.error) throw new Error(answer.error);
+      found.push(...answer.sessions);
+    }
+    return found;
   }
 
   /** Undo while the page is closed: the status bar has the button and the answer. */
@@ -485,11 +497,37 @@
 
     const named = (left) => left.map(({ id, why }) => ({ name: model.get(id)?.name || id, why }));
 
-    function runArchive(archived, ids = null) {
-      const choice = model.choice();
+    let looking = false;
+    /**
+     * The list can be hours old. What was pinned, taken out of the archive, started or deleted
+     * since then loses its choice, and those are the answer; null when nothing can be done now.
+     */
+    async function lookAgain() {
+      if (looking || running) return null;
+      looking = true;
+      try {
+        const before = model.choice().list;
+        const now = await sessionsNow(before.map((one) => one.id));
+        if (gone) return null;
+        keepPlace(() => model.update(before.map((one) => one.id), now));
+        const lost = before.filter((one) => !model.isChosen(one.id));
+        say(lost.length ? `${inWords(lost.length)} left out: changed since the list was read` : '');
+        draw();
+        return lost;
+      } catch (err) {
+        if (!gone) showResult(`Nothing was changed. ${err.message}`, [], !!undo);
+        return null;
+      } finally { looking = false; }
+    }
+
+    async function runArchive(archived, ids = null) {
       const undoing = !!ids;
+      if (!undoing && model.choice().marksWait) return;
+      const lost = archived && !undoing ? await lookAgain() : [];
+      if (!lost || running) return;
+      const choice = model.choice();
       ids ||= (archived ? choice.listed : choice.archived).map((one) => one.id);
-      if (!ids.length || (!undoing && choice.marksWait)) return;
+      if (!ids.length) return;
       undo = null;
       const kind = archived ? 'archive' : 'unarchive';
       run(archived ? 'Archiving' : 'Taking out of the archive', ids.length, async (isStopped, tell) => {
@@ -500,7 +538,8 @@
         if (done.length && !undoing) undo = { ids: done, archived: !archived };
         if (undoing && stopped) undo = { ids: ids.slice(ids.length - stopped), archived }; // the rest of it
         if (!undoing) model.chooseNone();
-        return { text: resultText(kind, { done: done.length, left: left.length, stopped }), left: named(left) };
+        const all = [...named(left), ...lost.map(({ name }) => ({ name, why: 'It was pinned, labeled, archived, started or deleted since the list was read.' }))];
+        return { text: resultText(kind, { done: done.length, left: all.length, stopped }), left: all };
       });
     }
 
@@ -510,8 +549,9 @@
     }
 
     async function runDelete() {
-      const { archived: list, listed, deleteWaits, marksWait } = model.choice();
-      if (!list.length || deleteWaits || marksWait || running) return;
+      if (model.choice().deleteWaits || model.choice().marksWait || !await lookAgain()) return;
+      const { archived: list, listed } = model.choice();
+      if (!list.length) return;
       const question = deleteQuestion(list, { notArchived: listed.length, sizeText, timeText: (ms) => times.format(ms), bin: recycleBin() });
       if (!await confirmDialog(question, { title: 'Delete for good', confirm: 'Delete', danger: true })) return;
       if (gone || running) return;
@@ -524,7 +564,12 @@
         for (; at < list.length && !isStopped(); at++) {
           const one = list[at];
           let answer;
-          try { answer = await window.api.deleteSession(one.id, one.usedMs); } catch (err) { answer = { error: err.message }; }
+          try {
+            // One that was marked over the question, or while the others went, was not chosen with that mark.
+            const mark = (await sessionsNow([one.id]))[0]?.marks.find((name) => !one.marks.includes(name));
+            if (mark) model.mark(one.id, mark);
+            answer = mark ? { error: `Since you chose it: ${MARKS[mark][1]}.` } : await window.api.deleteSession(one.id, one.usedMs);
+          } catch (err) { answer = { error: err.message }; }
           if (answer.error) left.push({ name: one.name, why: answer.error });
           else {
             done.push(one);

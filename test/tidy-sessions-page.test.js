@@ -56,6 +56,51 @@ async function openPage(names, { archived = true, ...more } = {}) {
     result: () => root.all('.ts-result-text')[0].textContent, chosen: () => root.all('.ts-chosen')[0].textContent, why: () => root.all('.ts-left')[0].textContent };
 }
 
+test('the question counts those that go: not one that was pinned, taken out of the archive or started since the page opened', async () => {
+  const page = await openPage(['a', 'b', 'c', 'd', 'e']);
+  await page.press('Choose all');
+  page.sessions.get('a').marks = ['pinned'];
+  page.sessions.get('b').archived = false;
+  page.sessions.delete('c');
+  await page.press('Delete for good');
+  assert.deepEqual(page.seen.asked, ['Delete 2 sessions?']);
+  assert.deepEqual(page.seen.deleted, ['d', 'e']);
+});
+
+test('one that is pinned while the question is open, or while others go, stays, and the end says why', async () => {
+  const page = await openPage(['a', 'b', 'c']);
+  await page.press('Choose all');
+  page.seen.confirm = async () => { page.sessions.get('b').marks = ['pinned']; return true; };
+  await page.press('Delete for good');
+  assert.deepEqual(page.seen.deleted, ['a', 'c']);
+  assert.match(page.result(), /^Deleted 2 sessions, 2 B\..* 1 could not be deleted\.$/);
+  assert.match(page.why(), /1: Since you chose it: It is pinned\.b/);
+});
+
+test('when main cannot say how they are now, nothing goes', async () => {
+  const page = await openPage(['a'], { sessionsNow: async () => ({ error: 'database is locked' }) });
+  await page.press('Choose all');
+  await page.press('Delete for good');
+  assert.deepEqual([page.seen.asked, page.seen.deleted, page.result()], [[], [], 'Nothing was changed. database is locked']);
+});
+
+test('two presses of Delete ask once', async () => {
+  const page = await openPage(['a']);
+  await page.press('Choose all');
+  page.button('Delete for good').click();
+  await page.press('Delete for good');
+  assert.deepEqual([page.seen.asked.length, page.seen.deleted], [1, ['a']]);
+});
+
+test('one that got a label since is not archived, and is named', async () => {
+  const page = await openPage(['a', 'b'], { archived: false });
+  await page.press('Choose all');
+  page.sessions.get('a').marks = ['label'];
+  await page.press('Archive');
+  assert.equal(page.sessions.get('a').archived, false);
+  assert.equal(page.result(), 'Archived 1 session. 1 could not be archived.');
+});
+
 test('an Undo that is stopped, or closed over, can be gone on with', async () => {
   const page = await openPage(Array.from({ length: 120 }, (_, n) => `s${n}`), { archived: false });
   await page.press('Choose all');

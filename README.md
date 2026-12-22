@@ -60,7 +60,7 @@ What you choose for a session in the start dialog, such as the permission mode, 
 
 Choose rows with a click, `Shift` and a click, or `Space` and the arrow keys; `Ctrl+A` chooses all that are shown. A session that is pinned, has a label, or that a project, a scheduled task or the history of another session points to has a mark. `Ctrl+A` and `Shift` leave it out: choose it by its own row. For links, only the beginning of each history is read.
 
-**Archive** and **Take out of the archive** can be undone with one click. **Delete for good…** takes only archived sessions, asks once for all of them, and moves them to the recycle bin. A session that was used in the meantime, or runs again, stays. A long run can be stopped, and at its end the page says what was not done, and why. Closing the page stops it too.
+**Archive** and **Take out of the archive** can be undone with one click. **Delete for good…** takes only archived sessions, asks once for all of them, and moves them to the recycle bin. A session that was used, pinned or labeled in the meantime, or runs again, stays. A long run can be stopped, and at its end the page says what was not done, and why. Closing the page stops it too.
 
 ## Several Windows
 

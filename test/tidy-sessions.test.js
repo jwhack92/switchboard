@@ -82,6 +82,16 @@ test('one that runs again can be taken out of the archive: Undo must not leave i
   assert.deepEqual(tidy.archive([id(1), id(2)], false), { done: [id(1), id(2)], left: [] });
 });
 
+test('how some are now: marks and archive as they are, and none that runs or is gone', () => {
+  const metas = { 1: {}, 2: { starred: 1 } };
+  const { tidy } = main({ rows: [1, 2, 3, 4], metas, runs: [3], elsewhere: { 4: true }, listPlanLinks: () => [{ sessionId: id(1) }] });
+  metas[1].archived = 1;
+  assert.deepEqual(tidy.now([id(1), id(2), id(3), id(4), id(9), {}]), { sessions: [
+    { id: id(1), archived: true, marks: ['project'] }, { id: id(2), archived: false, marks: ['pinned'] },
+  ] });
+  assert.deepEqual(tidy.now('all'), { sessions: [] });
+});
+
 test('archive: an error of the database is the reason of one session, and the next is done', () => {
   let first = true;
   const { tidy } = main({ setArchived: () => { if (first) { first = false; throw new Error('database is locked'); } } });
@@ -258,6 +268,30 @@ test('a mark that comes later takes a session out of what was swept up, and not 
   const alone = model([session('a'), session('b')]);
   alone.toggle('a');
   assert.equal(alone.choice().marksWait, false, 'one chosen by hand waits for nobody');
+});
+
+test('one that got a mark, left the archive or is gone since it was chosen is not chosen any more', () => {
+  const m = model(['a', 'b', 'c', 'd', 'e'].map((name) => session(name, { archived: true })));
+  m.setFilter({ state: 'archived' });
+  m.toggle('a');
+  m.chooseAll();
+  const now = (name, more) => ({ id: name, archived: true, marks: [], ...more });
+  m.update(['a', 'b', 'c', 'd', 'e'], [now('a', { marks: ['pinned'] }), now('b', { marks: ['label'] }), now('c', { archived: false }), now('d')]);
+  assert.equal(chosen(m), 'd', 'also the one that was chosen by hand: its row did not show the mark');
+  assert.equal(names(m), 'a b d');
+  assert.equal(m.total, 4);
+  m.toggle('a');
+  m.update(['a'], [now('a', { marks: ['pinned'] })]);
+  assert.equal(chosen(m), 'a d', 'chosen with the mark in view');
+});
+
+test('one that leaves the list before it was read is still waited for', () => {
+  const m = model([session('a'), session('b'), session('c')]);
+  m.update(['a'], []);
+  m.addSizes([{ id: 'a', bytes: 1, usedMs: 1 }, { id: 'b', bytes: 1, usedMs: 1 }]);
+  assert.equal(m.reading().isDone, false, 'c is not read');
+  m.addSizes([{ id: 'c', bytes: 1, usedMs: 1 }]);
+  assert.equal(m.reading().isDone, true);
 });
 
 test('one that was used after the list was read shows that, and leaves a filter for old ones', () => {

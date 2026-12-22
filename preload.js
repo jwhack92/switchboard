@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld('api', {
   openTidySessions: () => ipcRenderer.invoke('tidy-sessions-open'),
   measureSessions: (ids) => ipcRenderer.invoke('tidy-sessions-measure', ids),
   goneFolders: (folders) => ipcRenderer.invoke('tidy-sessions-folders', folders),
+  sessionsNow: (ids) => ipcRenderer.invoke('tidy-sessions-now', ids),
   archiveSessions: (ids, archived) => ipcRenderer.invoke('tidy-sessions-archive', ids, archived),
   closeTidySessions: () => ipcRenderer.invoke('tidy-sessions-close'),
   // Never rejects: every caller shows a refusal, and none of them an error that was thrown.

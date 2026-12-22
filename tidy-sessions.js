@@ -42,6 +42,13 @@ function pointedTo(db) {
   return marks;
 }
 
+function marksOf(meta, projects, marks = new Set()) {
+  if (projects.has(meta?.projectId)) marks.add('project');
+  if (meta?.starred) marks.add('pinned');
+  if (hasLabels(meta?.labels)) marks.add('label');
+  return [...marks];
+}
+
 /** One step for each session. runs(id): it is left out, but what its history points to still counts. */
 function* listSteps(db, runs) {
   const metas = db.getAllMeta();
@@ -56,10 +63,6 @@ function* listSteps(db, runs) {
     const id = row.sessionId;
     if (runs(id)) { running.push(id); continue; }
     const meta = metas.get(id);
-    const marks = pointed.get(id) || new Set();
-    if (projects.has(meta?.projectId)) marks.add('project');
-    if (meta?.starred) marks.add('pinned');
-    if (hasLabels(meta?.labels)) marks.add('label');
     sessions.push({
       id,
       name: String(meta?.name || row.aiTitle || row.summary || '').slice(0, NAME_LENGTH),
@@ -68,7 +71,7 @@ function* listSteps(db, runs) {
       messages: row.messageCount || 0,
       archived: !!meta?.archived,
       byProgram: row.scripted === 1 || !!meta?.scheduleId,
-      marks: [...marks],
+      marks: marksOf(meta, projects, pointed.get(id)),
       fileMs: Date.parse(row.fileMtime) || 0, // the time of its transcript when the lists read it
     });
     yield;
@@ -151,6 +154,17 @@ function createTidySessions({ db, claudeDir, projectsDir, runsHere, elsewhere, a
   /** { gone }: those of the folders the sessions worked in that are not there any more. */
   const folders = (page, list) => (Array.isArray(list) ? ask(page, { type: 'folders', folders: list.filter((one) => typeof one === 'string') }) : Promise.resolve({ gone: [] }));
 
+  /** How they are now, without those that run or are gone: the page can be older than a pin, by hours. */
+  function now(ids) {
+    if (!isOwn(ids)) return { sessions: [] };
+    const pointed = pointedTo(db);
+    const projects = new Set(db.listProjects().map((one) => one.id));
+    return { sessions: ids.filter((id) => typeof id === 'string' && db.getCachedFolder(id) && !runs(id)).map((id) => {
+      const meta = db.getMeta(id);
+      return { id, archived: !!meta?.archived, marks: marksOf(meta, projects, pointed.get(id)) };
+    }) };
+  }
+
   /** { done, left: [{ id, why }] }. One that is as it should be already is in neither: Undo must not turn it. */
   function archive(ids, archived) {
     const done = [];
@@ -175,7 +189,7 @@ function createTidySessions({ db, claudeDir, projectsDir, runsHere, elsewhere, a
     return { done, left };
   }
 
-  return { open, measure, folders, archive, close, closeAll() { for (const page of [...pages.keys()]) close(page); } };
+  return { open, measure, folders, now, archive, close, closeAll() { for (const page of [...pages.keys()]) close(page); } };
 }
 
 function registerTidySessions({ ipcMain, app, ...options }) {
@@ -191,6 +205,7 @@ function registerTidySessions({ ipcMain, app, ...options }) {
   handle('tidy-sessions-open', tidy.open);
   handle('tidy-sessions-measure', tidy.measure);
   handle('tidy-sessions-folders', tidy.folders);
+  handle('tidy-sessions-now', (_page, ids) => tidy.now(ids));
   handle('tidy-sessions-archive', (_page, ids, archived) => tidy.archive(ids, archived));
   handle('tidy-sessions-close', tidy.close);
   app.once('will-quit', tidy.closeAll);
