@@ -36,7 +36,7 @@ function boot() {
   const registryModule = { exports: {} };
   load(cut('window-registry.js', "const { BrowserWindow } = require('electron');"), {
     file: 'window-registry.js', globals: { module: registryModule },
-    modules: { electron: { BrowserWindow: {
+    modules: { './window-front': null, electron: { BrowserWindow: {
       getAllWindows: () => windows.filter((w) => !w.isDestroyed()),
       fromId: (id) => windows.find((w) => w.id === id) || null,
       fromWebContents: (contents) => windows.find((w) => w.webContents === contents) || null,

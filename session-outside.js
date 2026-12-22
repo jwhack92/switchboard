@@ -4,6 +4,7 @@
 // pages. The taskbar button is taskbar.js.
 
 const { createSessionNotify, isOfPull } = require('./session-notify');
+const { bringToFront } = require('./window-front');
 
 // checks, merged: of a pull request (pull-checks.js). Checks that failed need somebody, a merge is the end of something.
 const SETTING_OF = { question: 'notifyNeedsYou', finished: 'notifyFinished', checks: 'notifyNeedsYou', merged: 'notifyFinished' };
@@ -26,19 +27,13 @@ function createSessionOutside({
     return current[key] === true;
   };
 
-  function comeToFront(win) {
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-  }
-
   function open(id) {
     if (registry.focusSession(id)) return;
     // No window shows it: the one in front opens it, else the first.
     const windows = registry.allWindows();
     const win = windows.find((w) => w.isFocused()) || windows[0];
     if (!win) return;
-    comeToFront(win);
+    bringToFront(win);
     registry.sendTo(win.id, 'show-session', id);
   }
 
@@ -89,7 +84,7 @@ function createSessionOutside({
     const id = registry.windowIdOf(event);
     return notify.example(() => {
       const win = registry.windowById(id);
-      if (win) comeToFront(win);
+      if (win) bringToFront(win);
     });
   });
   app.on('before-quit', (event) => { if (!event?.defaultPrevented) notify.shutdown(); });
