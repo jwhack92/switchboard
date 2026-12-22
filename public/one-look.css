@@ -23,6 +23,9 @@
 :is(.grid-card, .memory-item, .slug-group-header, .ws-phase, .ws-todo, .ws-phase-item, .pane-session, .pane-sec, .ws-frow, .ws-item):hover
   :is(.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus, .ws-ghost, .ws-item-open, .ws-item-x),
 :is(.grid-card-stop-btn, .schedule-play-btn, .slug-group-archive-btn, .ws-phase-start, .ws-item-start, .pane-row-archive, .pane-sec-plus, .ws-ghost, .ws-item-open, .ws-item-x):focus-visible { opacity: 1; }
+/* Edit and Start stand together at the end of the line. */
+.ws-item-edit ~ .ws-item-start { margin-left: 0; }
+.ws-item-edit:hover { color: var(--c-accent-82); background: rgb(var(--c-accent-tint2) / 0.1); }
 /* Accept and Reject of a proposed change. */
 #file-panel-actions { opacity: 1; pointer-events: auto; }
 

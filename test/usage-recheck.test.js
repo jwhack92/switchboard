@@ -34,11 +34,11 @@ async function boot(answers) {
 test('usage gauge: a refused or missing sign-in is read again after 45 s until it clears', async () => {
   const ok = { _verdict: 'ok', limits: [{ label: 'Current session' }] };
   const h = await boot([{ _verdict: 'unknown', _reason: 'http_401' }, { _verdict: 'unknown', _reason: 'no_token' }, ok]);
-  assert.equal(h.chip, 'usage: sign-in expired');
+  assert.equal(h.chip, 'Usage: sign-in expired');
   assert.match(h.title, /looks for a new sign-in every 45 seconds\.$/);
   assert.deepEqual(h.waits(), [45000]);
   await h.fire();
-  assert.equal(h.chip, 'usage: not signed in');
+  assert.equal(h.chip, 'Usage: not signed in');
   assert.deepEqual(h.waits(), [45000], 'one timer at a time');
   await h.fire();
   assert.equal(h.chip, 'Current session');

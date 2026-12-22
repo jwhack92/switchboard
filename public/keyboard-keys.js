@@ -111,7 +111,7 @@
       { id: 'start-behind', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Start the session and stay here', where: 'New session field', from: ['start-box: Enter'] },
       { id: 'start-line', key: '`Shift+Enter`', mac: 'same', what: 'New line', where: 'New session field', from: ['start-box: Enter'] },
       { id: 'prompt-put', key: '`Enter`', mac: 'same', what: 'Put the prompt at the prompt of the session, into the field, or start with it', where: 'Saved prompts', from: ['saved-prompts: Enter'] },
-      { id: 'prompt-send', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Send it too. In the New Session list: show the options first', where: 'Saved prompts', from: ['saved-prompts: Enter'] },
+      { id: 'prompt-send', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Send it too. In the list for a new session: show the options first', where: 'Saved prompts', from: ['saved-prompts: Enter'] },
       { id: 'dialog-save', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Save', where: 'Scheduled task dialog, a saved prompt you edit', from: ['schedules: Enter', 'saved-prompts: Enter'] },
       { id: 'session-context', key: '`Enter`, `Space`', mac: 'same', what: 'Show the context of a session', where: 'Session table on the Tokens page', from: ['token-stats-view: Enter Space'] },
       { id: 'answer-row', key: '`Up`, `Down`', mac: 'same', what: 'Previous, next session. `Tab` goes to its buttons', where: 'Needs you, Since you were away', from: ['answer-outside: ArrowUp ArrowDown', 'while-away: ArrowUp ArrowDown'] },

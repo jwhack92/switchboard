@@ -88,7 +88,6 @@ async function openUnsupportedFile(result, filePath, projectRoot) {
 }
 
 function fileEntryMenuItems(root, entry, open) {
-  const manager = window.api.platform === 'darwin' ? 'Finder' : window.api.platform === 'win32' ? 'Explorer' : 'File Manager';
   const trash = window.api.platform === 'win32' ? 'Recycle Bin' : 'Trash';
   const run = action => async () => {
     try {
@@ -148,7 +147,7 @@ function fileEntryMenuItems(root, entry, open) {
       icon: PICONS.file(14), disabled: entry.type !== 'file', onClick: open,
     });
   }
-  if (canManage) rows.push({ label: 'Show in ' + manager, icon: PICONS.open(14), onClick: run('reveal') });
+  if (canManage) rows.push({ label: 'Show in folder', icon: PICONS.open(14), onClick: run('reveal') });
   rows.push({ sep: true });
   rows.push({ label: 'Copy path', onClick: () => copyText(projectEntryPath(root, entry.relativePath)) });
   rows.push({ label: 'Copy relative path', onClick: () => copyText(entry.relativePath) });

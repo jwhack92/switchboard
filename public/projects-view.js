@@ -1634,6 +1634,18 @@ function planKindFor(name) {
   return name === 'todos.md' ? 'todos' : 'plan';
 }
 
+/** The visible way to what a double-click on the text of a checkbox line does. Stands after the text. */
+function addItemEditButton(textEl) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'ws-item-start ws-item-edit';
+  btn.title = 'Edit';
+  btn.setAttribute('aria-label', `Edit: ${textEl.textContent}`);
+  btn.innerHTML = PICONS.pencil(11);
+  btn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); textEl.ondblclick(); };
+  textEl.after(btn);
+}
+
 /**
  * Double-click editing for a checkbox line. The text span becomes an input;
  * Enter saves through edit-plan-item, Escape or leaving the field puts the
@@ -2019,6 +2031,7 @@ function buildPhaseRow(project, state, phase, index) {
       text.textContent = item.text;
       text.ondblclick = () => editItemInline(project, 'plan', item, text, () => loadProjectPlan(project));
       line.append(itemBox, text);
+      addItemEditButton(text);
       const itemLinked = linkedBadge(project, data, 'plan', item.text);
       if (itemLinked) line.appendChild(itemLinked);
       if (!item.done) {
@@ -2066,6 +2079,7 @@ function buildTodoRow(project, state, item) {
   text.textContent = item.text;
   text.ondblclick = () => editItemInline(project, 'todos', item, text, () => loadProjectFiles(project, { force: true }));
   line.append(box, text);
+  addItemEditButton(text);
   const linked = linkedBadge(project, data, 'todos', item.text);
   if (linked) line.appendChild(linked);
   if (!item.done) {
@@ -2624,6 +2638,7 @@ function renderSideCards(project, side) {
       showStartItemMenu(project, 'todos', item.text, todoPrompt({ todosPath }, item), btn);
     };
   });
+  side.querySelectorAll('.ws-todo .ws-todo-text').forEach(addItemEditButton); // after the Start buttons were looked up by their class
   const more = side.querySelector('#ws-todo-more');
   if (more) more.onclick = () => openProjectFileInEditor(project, 'todos.md');
   const todoList = side.querySelector('#ws-todos');
