@@ -556,11 +556,11 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Space for copies of sessions (GB)</span>
-            <div class="settings-description">Switchboard copies pinned sessions, and those with "Keep a copy" in their menu, before Claude Code deletes them. 0 makes no copies; the ones there are stay.</div>
+            <div class="settings-description">Switchboard copies pinned sessions, and those with "Keep a copy" in their menu, before Claude Code deletes them. Over the limit the oldest copies are deleted, but never of a pinned or open session, or the last one of a session. 0 makes no copies; the ones there are stay.</div>
             <div class="settings-description" id="sv-keep-text"></div>
           </div>
           <div class="settings-field-control">
-            <input type="number" class="settings-input settings-input-compact" id="sv-keep-copies" min="0" max="1000" step="0.5" value="${keepCopiesValue}">
+            <input type="number" class="settings-input settings-input-compact" id="sv-keep-copies" min="0" max="50" step="0.5" value="${keepCopiesValue}">
           </div>
         </div>
       </div>
@@ -746,14 +746,14 @@
 
     const saveError = field('sv-save-error');
 
-    // min and max on a number input are advisory only: [key, id, label, min, max, default, whole]
+    // min and max on a number input are advisory only: [key, id, label, min, max, default, whole, off: 0 is right too]
     const NUMBERS = isProject ? [] : [
       ['visibleSessionCount', 'sv-visible-count', 'Sessions shown for each folder', 1, 100, appDefaults.visibleSessionCount ?? 10, true],
       ['sessionMaxAgeDays', 'sv-max-age', 'Days a session is shown', 1, 365, 3, true],
       ['terminalFontSize', 'sv-terminal-font-size', 'Terminal font size', 8, 32, 12, true],
       ['terminalLineHeight', 'sv-terminal-line-height', 'Terminal line height', 1, 1.6, 1, false],
       ['readingSize', 'sv-reading-size', 'Text size in files and messages', 60, 250, 100, true],
-      ['keepCopiesGb', 'sv-keep-copies', 'Space for copies of sessions', 0, 1000, 2, false],
+      ['keepCopiesGb', 'sv-keep-copies', 'Space for copies of sessions', 0.5, 50, 2, false, true],
       ['speechRate', 'sv-speech-rate', 'Speech speed', 0.5, 3, 1, false],
       ['speechWindowSec', 'sv-speech-window', 'Longest spoken reply', 5, 300, 30, true],
     ];
@@ -821,11 +821,11 @@
         settings.permissionMode = form.permissionMode;
         settings.dangerouslySkipPermissions = form.dangerouslySkipPermissions;
       }
-      for (const [key, id, label, min, max, normal, whole] of NUMBERS) {
+      for (const [key, id, label, min, max, normal, whole, off] of NUMBERS) {
         if (settings[key] === undefined) continue;
         const n = settings[key] === '' ? normal : Number(settings[key]);
-        if (!(n >= min && n <= max) || (whole && !Number.isInteger(n))) {
-          return { id, error: `${label} must be a ${whole ? 'whole ' : ''}number from ${min} to ${max}.` };
+        if (!((n >= min && n <= max) || (off && n === 0)) || (whole && !Number.isInteger(n))) {
+          return { id, error: `${label} must be a ${whole ? 'whole ' : ''}number from ${min} to ${max}${off ? ', or 0 for none' : ''}.` };
         }
         settings[key] = n;
       }

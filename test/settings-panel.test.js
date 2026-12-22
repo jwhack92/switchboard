@@ -147,11 +147,12 @@ test('a number out of range is refused in words and nothing is saved; an empty o
     ['sv-max-age', '1.5', 'Days a session is shown must be a whole number from 1 to 365.'],
     ['sv-terminal-font-size', '99', 'Terminal font size must be a whole number from 8 to 32.'],
     ['sv-terminal-line-height', '2', 'Terminal line height must be a number from 1 to 1.6.'],
+    ['sv-keep-copies', '0.4', 'Space for copies of sessions must be a number from 0.5 to 50, or 0 for none.'],
     ['sv-reading-size', '20', 'Text size in files and messages must be a whole number from 60 to 250.'],
     ['sv-speech-rate', '9', 'Speech speed must be a number from 0.5 to 3.'],
     ['sv-speech-window', '1', 'Longest spoken reply must be a whole number from 5 to 300.'],
   ]) {
-    const store = { global: { visibleSessionCount: 7, sessionMaxAgeDays: 7, terminalFontSize: 14, terminalLineHeight: 1.2, speechRate: 2, speechWindowSec: 60 } };
+    const store = { global: { visibleSessionCount: 7, sessionMaxAgeDays: 7, terminalFontSize: 14, terminalLineHeight: 1.2, speechRate: 2, speechWindowSec: 60, keepCopiesGb: 5 } };
     const p = await openPanel(store);
     p.set(id, value);
     p.set('sv-project-base', '/work');
@@ -164,7 +165,7 @@ test('a number out of range is refused in words and nothing is saved; an empty o
     await p.save();
     assert.equal(p.error(), '');
     const [key, wanted] = { 'sv-visible-count': ['visibleSessionCount', 10], 'sv-max-age': ['sessionMaxAgeDays', 3], 'sv-terminal-font-size': ['terminalFontSize', 12], 'sv-terminal-line-height': ['terminalLineHeight', 1], 'sv-reading-size': ['readingSize', 100],
-      'sv-speech-rate': ['speechRate', 1], 'sv-speech-window': ['speechWindowSec', 30] }[id];
+      'sv-keep-copies': ['keepCopiesGb', 2], 'sv-speech-rate': ['speechRate', 1], 'sv-speech-window': ['speechWindowSec', 30] }[id];
     assert.deepEqual(p.patches, [{ [key]: wanted, projectBaseDir: '/work' }]);
   }
   const typo = await openPanel({});
