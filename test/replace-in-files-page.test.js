@@ -298,3 +298,12 @@ test('a question that was asked for one folder replaces nothing in another', asy
   await tick();
   assert.deepEqual(page.sent, []);
 });
+
+test('a match that is already as wanted does not hold up the ones behind it', async () => {
+  const page = field({ answers: [{ files: [{ path: 'a.txt', state: 'same', count: 0 }], undo: null }] });
+  page.list();
+  page.key('Enter');
+  page.key('Enter');
+  await tick();
+  assert.equal(page.selected(), '2 the oldnew one');
+});

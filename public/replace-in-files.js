@@ -206,7 +206,9 @@
       // What was put in can have the words again: it is behind us.
       const next = same.find((other) => other.place.line > place.line || (other.place.line === place.line && other.place.column >= place.column + put.length));
       const other = after && finder.rows().find((one) => one.path === after.path);
-      finder.select(answer.files[0]?.state === 'done' ? next || other || finder.rows()[0] : same[0] || finder.rows()[0]);
+      // 'same': "Boat" for "boat" is found again, and Enter has to get past it.
+      const behind = answer.files[0]?.state === 'same' ? rows[rows.indexOf(row) + 1] : null;
+      finder.select(behind || (['done', 'same'].includes(answer.files[0]?.state) ? next || other || finder.rows()[0] : same[0] || finder.rows()[0]));
     }
 
     async function several(paths) {
