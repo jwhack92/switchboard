@@ -232,6 +232,8 @@
       if (value === null) continue;
       out += ' ' + name + '="' + escapeAttr(value) + '"';
     }
+    // The box of a task list stands before its text, and nothing says that they belong together.
+    if (tag === 'input') out += ' title="Done"';
     return out + (selfClosing && !VOID_TAGS.has(tag) ? ' /' : '') + '>';
   }
 
