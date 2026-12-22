@@ -770,6 +770,9 @@
         // A pinned one that is opened runs, and is not under "Not running" any more.
         { ...count(`#list-closed .session-item`, 0), before: [{ action: 'inject', code: OPENS + BY('state') + `void openSession(sessionMap.get('${sid(107)}'));` }, { action: 'wait', ms: 200 },
           { action: 'inject', code: `__standin.data.active.push('${sid(107)}'); __standin.data.signals['${sid(107)}'] = { ...__standin.data.signals['${sid(4)}'] }; ${REREAD}` }] },
+        // When a window before this one is closed, this one has its number, and its choice goes there.
+        { ...text('#said', 'state'), before: [{ action: 'inject', code: `localStorage.setItem('listView.0', '{"group":"none","order":"name"}'); ListViews.knowWindow(1, [{ id: 0 }, { id: 1 }]); ${BY('state')} __standin.listeners.onWindowsChanged.forEach((f) => f([{ id: 1 }]));` },
+          { action: 'wait', ms: 2200 }, { action: 'inject', code: say("JSON.parse(localStorage.getItem('listView.0')).group") }] },
         // By hand it begins with what is on screen; a row is dragged, or moved with the keys, inside its group.
         ...[[[], 'below'], [[{ action: 'inject', code: ALT('ArrowUp', 13) }, { action: 'wait', ms: 300 }], 'above']].map(([then, equals]) => (
           { ...text('#said', equals), before: [{ action: 'inject', code: BY('state') + BY('state', 'hand') }, { action: 'wait', ms: 200 }, ...then, { action: 'inject', code: IS_ABOVE(13, 6) }] })),

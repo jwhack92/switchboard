@@ -910,6 +910,7 @@ window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
 
 window.api.onWindowsChanged((windows) => {
   knownWindows = Array.isArray(windows) ? windows : [];
+  window.ListViews?.windowsChanged(knownWindows);
   sessionRestore.check();
 });
 

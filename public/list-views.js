@@ -95,7 +95,9 @@
   // under its number: after a start the windows are made in the same order.
   const LAST = 'listView.last';
   const ofWindow = (n) => `listView.${n}`;
+  let windowId = null;
   let windowNumber = null;
+  const numberIn = (windows) => windows.filter((w) => w.id < windowId).length;
   let choice = choiceFrom(sessionStorage.getItem(KEY) || localStorage.getItem(LAST));
 
   let drawnIds = new Map();    // group -> the ids of its rows as last drawn, for the order "last used"
@@ -133,11 +135,26 @@
 
   /** app.js knows by now which window this is. windows: as get-window-info answers. */
   function knowWindow(id, windows) {
-    windowNumber = windows.filter((w) => w.id < id).length;
+    windowId = id;
+    windowNumber = numberIn(windows);
     if (sessionStorage.getItem(KEY)) return;
     const own = localStorage.getItem(ofWindow(windowNumber));
     if (own) choose(choiceFrom(own));
     sessionStorage.setItem(KEY, JSON.stringify(choice));
+  }
+
+  /**
+   * One was closed, and those after it have another number now, also after the next start.
+   * When all are closing this comes as well: then there is no window any more when it is due.
+   */
+  let renumber = null;
+  function windowsChanged(windows) {
+    clearTimeout(renumber);
+    if (windowId === null || numberIn(windows) === windowNumber) return;
+    renumber = setTimeout(() => {
+      windowNumber = numberIn(windows);
+      localStorage.setItem(ofWindow(windowNumber), JSON.stringify(choice));
+    }, 2000);
   }
 
   /** The visible sessions of a group in their order. group: any name that stays the same; older: those of a folder below the fold. */
@@ -261,5 +278,5 @@
     setTimeout(() => { owed = false; if (projectsLoadedOnce) refreshSidebar({ reason: 'sessions' }); });
   }
 
-  Object.assign(api, { now, choose, forget, knowWindow, sorted, build, refold, foldersByName, screenChanged });
+  Object.assign(api, { now, choose, forget, knowWindow, windowsChanged, sorted, build, refold, foldersByName, screenChanged });
 })();
