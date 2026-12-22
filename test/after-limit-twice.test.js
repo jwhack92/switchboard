@@ -80,3 +80,16 @@ test('a limit of one model says nothing about the others: they get theirs', asyn
   assert.equal(noticeOf(h), null);
   assert.equal(h.row('a').untilMs, T0 + 100 * HOUR);
 });
+
+test('a limit whose line is written late is seen: the end of a turn that is still open is no end', async () => {
+  const h = boot({ auto: true });
+  h.add('a');
+  h.busy('a', true);
+  h.T += 5000;
+  h.ends.a = { limit: null, atMs: h.T, isOpen: true }; // the result of a tool
+  h.busy('a', false);
+  await h.goTo(h.T + 500);
+  h.ends.a = { limit: { which: 'five', atMs: h.T, untilMs: T0 + HOUR }, atMs: h.T };
+  await h.goTo(h.T + 2500);
+  assert.equal(h.row('a').goOn, true);
+});

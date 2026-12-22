@@ -106,3 +106,21 @@ test('a limit of one model is marked as such', () => {
   for (const text of ["You've hit your session limit · resets 3pm (UTC)", "You've hit your weekly limit · resets Dec 25, 3pm (UTC)", 'Claude AI usage limit reached|1766412000',
     "You've hit your limit · resets 3pm (UTC). Use /model to switch to Sonnet."]) assert.equal(hit(text).isOfModel, undefined, text);
 });
+
+test('the end of a transcript says whether its turn is still open: a prompt, a tool in use, or its result', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-limit-'));
+  try {
+    const file = path.join(dir, 'a.jsonl');
+    const at = { timestamp: '2026-12-22T12:00:00.000Z' };
+    const endOf = (entry) => { fs.writeFileSync(file, JSON.stringify({ ...at, ...entry }) + '\n'); return limitAtEnd(file); };
+    const said = (...content) => ({ type: 'assistant', message: { role: 'assistant', content } });
+    const user = (content) => ({ type: 'user', message: { role: 'user', content } });
+    const text = { type: 'text', text: 'Done.' };
+    assert.equal((await endOf(said(text))).isOpen, undefined);
+    assert.equal((await endOf(line("You've hit your session limit · resets 3pm (UTC)"))).isOpen, undefined);
+    assert.equal((await endOf(user([{ type: 'text', text: '[Request interrupted by user]' }]))).isOpen, undefined);
+    for (const entry of [user('Fix it'), user([{ type: 'tool_result', tool_use_id: 't', content: 'x' }]), said(text, { type: 'tool_use', id: 't', name: 'Bash', input: {} })]) {
+      assert.equal((await endOf(entry)).isOpen, true, JSON.stringify(entry));
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

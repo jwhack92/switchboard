@@ -92,7 +92,13 @@ function limitOf(entry) {
   return { which, atMs, untilMs, ...(OF_MODEL.test(text) && { isOfModel: true }) };
 }
 
-/** What a transcript ends with: { limit, atMs }. limit: null when its last turn did not end at a limit; atMs: of the line that says so, 0 without one. */
+/** Whether more has to come after this line: a prompt, a tool in use, or its result. */
+const isOpenTurn = ({ type, message }) => {
+  const has = (kind) => Array.isArray(message?.content) && message.content.some((block) => block?.type === kind);
+  return type === 'user' ? !/^\[Request interrupted/.test(textOf(message?.content)) : has('tool_use');
+};
+
+/** What a transcript ends with: { limit, atMs, isOpen? }. limit: null when its last turn did not end at a limit; atMs: of the line that says so, 0 without one. isOpen: its turn has no end yet. */
 async function limitAtEnd(file) {
   let left = BYTES_MAX;
   for await (const { line } of linesFromEnd(file)) {
@@ -103,7 +109,7 @@ async function limitAtEnd(file) {
     try { entry = JSON.parse(line); } catch { continue; } // it is being written
     if ((entry?.type !== 'assistant' && entry?.type !== 'user') || entry.isSidechain === true || entry.isMeta === true) continue;
     if (entry.type === 'user' && NO_TURN.test(textOf(entry.message?.content))) continue;
-    return { limit: limitOf(entry), atMs: Date.parse(entry.timestamp) || 0 };
+    return { limit: limitOf(entry), atMs: Date.parse(entry.timestamp) || 0, ...(isOpenTurn(entry) && { isOpen: true }) };
   }
   return { limit: null, atMs: 0 };
 }

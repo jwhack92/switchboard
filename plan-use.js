@@ -50,7 +50,7 @@ const cleanWords = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u
 /**
  * findSession(id)   { id, session } under the id it has now; session is null when it has ended
  * noteLimit(session, id, limit)   keeps it with the session's signals and tells the windows (session-signals.js)
- * readLimit(id)     { limit, atMs } of session-limit.js, or null
+ * readLimit(id)     { limit, atMs, isOpen } of session-limit.js, or null
  * lastUsage()       the last reading of usage-source.js, without a request
  * recent(q)         token-usage.js: who used the tokens
  * noticeOn()        the setting
@@ -234,7 +234,7 @@ function createPlanUse({
       let end = null;
       try { end = await readLimit(lookedAt); } catch (err) { log.warn('[plan] not read:', err.message); }
       if (!end || end.error || !isRest()) return;
-      if (end.limit && end.limit.atMs < sinceMs && i < tries.length - 1) continue; // the one before this turn
+      if ((end.isOpen || (end.limit && end.limit.atMs < sinceMs)) && i < tries.length - 1) continue; // its last line is not written yet, or it is the one before this turn
       if (end.limit) {
         const { which, atMs, untilMs } = end.limit;
         if (onlyOpen && !(untilMs > now())) return;
