@@ -2305,6 +2305,7 @@ require('./folder-moved').registerFolderMoved({
     projects.refreshPlanWatchers();
     await projects.syncAllProjectBriefs(); // they name the folders
     registry.broadcast('project-order', projectOrder.get());
+    registry.broadcast('saved-prompts-changed');
     notifyRendererProjectsChanged();
   },
 });

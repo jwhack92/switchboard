@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createThreadHost } = require('../test-support/thread-host');
+const { cut, load } = require('../test-support/source-cut');
 const { mover, registerFolderMoved } = require('../folder-moved');
 
 const APP_DIR = path.join(__dirname, '..');
@@ -156,4 +157,16 @@ test('what is told after the move can fail: the folder was changed all the same'
   });
   assert.deepEqual(await handlers['folder-moved'](null, path.join(here, 'gone'), here), { ok: true, to: here, count: { settings: 1 } });
   assert.equal(errors.length, 1);
+});
+
+test('after a move every window hears of the saved prompts too', async () => {
+  const sent = [];
+  let wired = null;
+  load(cut('main.js', "require('./folder-moved').registerFolderMoved({", '// Asked before a session is started there'), { file: 'main.js', globals: {
+    require: (name) => (name === './folder-moved' ? { registerFolderMoved: (deps) => { wired = deps; } } : {}),
+    ipcMain: {}, log: {}, projects: { refreshPlanWatchers() {}, syncAllProjectBriefs: async () => {} }, projectOrder: { get: () => ['/w/new'] },
+    registry: { broadcast: (...args) => sent.push(args) }, notifyRendererProjectsChanged: () => sent.push(['projects']),
+  } });
+  await wired.done('/w/old', '/w/new');
+  assert.deepEqual(sent, [['project-order', ['/w/new']], ['saved-prompts-changed'], ['projects']]);
 });
