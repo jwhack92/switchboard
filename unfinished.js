@@ -98,7 +98,9 @@ async function tidy({ log, worktree = async () => {} }) {
   if (!folder) return;
   let names = [];
   try { names = fs.readdirSync(folder); } catch { return; } // at once: what is begun after this is not among them
-  for (const name of names) {
+  // The texts of the user first: Git can take a while.
+  const turn = (name) => ['.save', '.remove', '.worktree'].indexOf(path.extname(name));
+  for (const name of names.sort((a, b) => turn(a) - turn(b))) {
     const note = path.join(folder, name);
     try {
       if (name.endsWith('.remove')) await takeAway(note);

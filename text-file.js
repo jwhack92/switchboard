@@ -106,6 +106,7 @@ function writeTextInPlace(filePath, text) {
       writeAll(fd, next, old.length, next.length);
       writeAll(fd, next, 0, Math.min(old.length, next.length));
       fs.ftruncateSync(fd, next.length);
+      try { fs.fsyncSync(fd); } catch {} // before the note goes: the power can fail as well
     } catch (err) {
       try {
         fs.ftruncateSync(fd, old.length);
