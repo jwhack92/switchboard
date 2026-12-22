@@ -1,0 +1,27 @@
+/* The answers over the footer of a card (grid-answers.js). They must not make it
+   higher: the terminal above would get another size. */
+.grid-card-footer { position: relative; }
+.grid-answers {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  background: var(--c-raised-21);
+  color: var(--c-text-84);
+}
+.grid-answers .ao-choices { flex: 1; min-width: 0; flex-direction: row; align-items: center; gap: 6px; margin: 0; }
+.grid-answers .ao-choice {
+  flex: 0 0 auto;
+  overflow: hidden;
+  gap: 5px;
+  padding: 1px 8px;
+  border-color: rgb(var(--c-waiting-tint) / 0.55);
+  border-radius: 5px;
+  line-height: 1.45;
+}
+.grid-answers .ao-choice.long { flex-shrink: 1; min-width: 34px; }
+.grid-answers .ao-choice:focus-visible { outline-offset: -2px; }
+.grid-answers .ao-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid-answers[aria-busy="true"] .ao-choices { opacity: 0.5; }
+.grid-answers.sent { color: var(--c-running-79); }

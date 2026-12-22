@@ -1,0 +1,113 @@
+// grid-answers.js: a card of the grid whose session asks something has the
+// answers as buttons, over its footer. The question itself is on the terminal of
+// the card. Choices, buttons and the way of an answer are those of "Waiting for
+// you" (answer-outside.js); main looks at the screen again before it types.
+//
+// The buttons take the place of the footer, so the terminal keeps its size: a
+// smaller one would draw the question anew, perhaps without room for all of it.
+//
+// Nothing runs while no card on the page waits, or the window is hidden: main
+// tells once that the questions are old, and signals-client.js which sessions wait.
+//
+// Reads when called: gridViewActive (app.js), gridCards (grid-view.js),
+// sessionNeedsYou, isSessionSetAside (signals-client.js), AnswerOutside,
+// showStatusNote (status-note.js)
+(function () {
+  'use strict';
+
+  const SHORT = 12;
+
+  const bars = new Map(); // the card's element → { el, looks, busy, sentAt, sentKey, movedAt }
+  let reading = false;
+  let old = false;
+  let timer = 0;
+
+  function drop(cardEl) {
+    bars.get(cardEl)?.el.remove();
+    bars.delete(cardEl);
+  }
+
+  const waits = (id) => sessionNeedsYou(id) && !isSessionSetAside(id);
+
+  /** Reads the questions anew, when one can be seen. One reading at a time. */
+  async function refresh() {
+    for (const cardEl of bars.keys()) if (!cardEl.isConnected) drop(cardEl);
+    if (reading) { old = true; return; }
+    reading = true;
+    try {
+      do {
+        old = false;
+        await null; // the grid opens with all of its cards
+        if (!gridViewActive || document.hidden) return;
+        const asks = [...gridCards.keys()].some(waits);
+        if (!asks && !bars.size) return;
+        draw(asks ? await window.api.getWaitingQuestions() : []);
+      } while (old);
+    } catch (err) {
+      console.warn('[grid-answers]', err);
+    } finally {
+      reading = false;
+    }
+  }
+
+  function draw(rows) {
+    const byId = new Map(rows.map((row) => [row.sessionId, row]));
+    for (const [id, cardEl] of gridCards) {
+      const row = byId.get(id);
+      const bar = bars.get(cardEl);
+      if (bar && AnswerOutside.sentLeft(bar)) {
+        clearTimeout(timer);
+        timer = setTimeout(refresh, AnswerOutside.sentLeft(bar));
+        continue;
+      }
+      if (!row?.choices || !waits(id)) { drop(cardEl); continue; }
+      const looks = JSON.stringify([row.key, row.answered]);
+      if (bar && AnswerOutside.isCurrent(bar, row, looks)) continue;
+      drop(cardEl);
+      bars.set(cardEl, build(cardEl, row, looks));
+    }
+  }
+
+  function build(cardEl, row, looks) {
+    const el = document.createElement('div');
+    el.className = 'grid-answers';
+    const bar = { el, looks, busy: false, sentAt: 0, sentKey: null, movedAt: Date.now() };
+    if (row.answered) el.textContent = 'Answered. The session has not gone on yet.';
+    else {
+      const choices = AnswerOutside.choicesOf(row, (choice) => send(bar, row, choice));
+      choices.setAttribute('aria-label', 'Answer');
+      // A long one is cut off here: whole in the terminal above, and in these two.
+      for (const [i, button] of [...choices.children].entries()) {
+        const { n, label } = row.choices[i];
+        button.title = `${n}. ${label}`;
+        button.setAttribute('aria-label', button.title);
+        // "Yes" and "No" stay whole; the long ones share what is left.
+        if (label.length > SHORT) button.classList.add('long');
+      }
+      el.append(choices);
+    }
+    // The keyboard stays where it is, and a held Enter is one answer.
+    el.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    el.addEventListener('keydown', (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); });
+    cardEl.querySelector('.grid-card-footer').append(el);
+    return bar;
+  }
+
+  async function send(bar, row, choice) {
+    const answer = await AnswerOutside.sendChoice(bar, row, choice);
+    if (!answer) return;
+    if (answer.ok) {
+      bar.el.classList.add('sent');
+      bar.el.setAttribute('role', 'status');
+      bar.el.textContent = answer.what;
+    } else {
+      showStatusNote({ key: 'grid-answer', text: `Nothing was sent. ${answer.why}`, error: true });
+      if (!answer.early) bar.looks = ''; // it is drawn anew
+    }
+    refresh();
+  }
+
+  window.api.onQuestionsChanged(refresh);
+  document.addEventListener('visibilitychange', refresh);
+  window.GridAnswers = { refresh };
+})();
