@@ -353,7 +353,9 @@ async function showResumeSessionDialog(session) {
     delete options.worktree;
     delete options.worktreeName;
     close({ focus: false });
-    StartOptions.keep(session.sessionId, options, resolveDefaultSessionOptions({ projectPath: session.projectPath }));
+    const settings = resolveDefaultSessionOptions({ projectPath: session.projectPath });
+    StartOptions.keep(session.sessionId, options, settings);
+    RelaunchOptions.chose(pendingSessions.get(session.sessionId)?.launch, options, settings);
     openSession(session, options);
   }
 

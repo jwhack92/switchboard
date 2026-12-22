@@ -1332,12 +1332,17 @@ function renderDiffContent(tab) {
 async function handleDiffAction(tab, action) {
   if (tab.resolved || tab.asking) return;
   const sessionId = currentPanelSessionId;
+  const { tabs } = getSessionState(sessionId);
   // Accept makes the session write the file, over what is in it by then.
   if (action === 'accept') {
     tab.asking = true;
     try {
       const newer = await diffFollow.newerText(tab);
-      if (newer !== null && !await diffFollow.mayReplace(tab, newer)) return;
+      if (newer !== null && !await diffFollow.mayReplace(tab, newer)) {
+        // Closed in the meantime: nobody can answer it any more, and the CLI waits.
+        if (!tab.resolved && !tabs.tabs.includes(tab)) answerDiff(tab, 'reject', null, sessionId);
+        return;
+      }
     } finally { tab.asking = false; }
     if (tab.resolved) return; // the CLI has closed it
   }

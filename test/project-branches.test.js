@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { unmergedBranches, createProjectBranches } = require('../project-branches');
+const { unmergedBranches, createProjectBranches, BRANCHES_MAX } = require('../project-branches');
 const { committedBy } = require('../session-commits-read');
 const { createChangedBy } = require('../changed-by');
 const { projectBranchList, showProjectBranches } = require('../public/project-branches');
@@ -63,6 +63,21 @@ test('what is in the main branch of origin is merged too, by the last fetch; its
   gitIn(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
   const { base, branches } = await unmergedBranches(repo);
   assert.deepEqual([base, branches.map((branch) => branch.name)], ['trunk', ['open']]);
+});
+
+test('branches that are merged at origin take no place from the open ones, and are not counted as more', needsGit, async (t) => {
+  const { repo, commit } = repository(t);
+  commit('open', 'Not merged', 1);
+  // The local main branch was not pulled since: 30 newer branches are merged there only.
+  let there = '';
+  for (let i = 0; i < BRANCHES_MAX; i++) {
+    there = commit('trunk', `Work ${i}`, 10 + i);
+    gitIn(repo, 'update-ref', `refs/heads/done-${i}`, there);
+  }
+  gitIn(repo, 'branch', '-D', 'trunk');
+  gitIn(repo, 'update-ref', 'refs/remotes/origin/main', there);
+  const { branches, more } = await unmergedBranches(repo);
+  assert.deepEqual([branches.map(({ name }) => name), more], [['open'], 0]);
 });
 
 test('a project: each repository once, a folder that is none and one that is gone are left out', needsGit, async (t) => {

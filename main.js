@@ -3714,6 +3714,7 @@ require('./session-delete').registerSessionDelete({
     for (const folder of folders) { searchStore.changed(folder, [id]); refreshFolder(folder, [id]); }
     // Its copy (session-keep.js) would bring its row back. It is in the bin, so this is not the last one.
     sessionKeep.deleteCopy(id).catch((err) => mainFaults.report('session', `The copy of the deleted session is still there: ${err.message}`, err));
+    diskLow.forget();
     notifyRendererProjectsChanged('sessions');
   },
 });

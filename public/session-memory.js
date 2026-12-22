@@ -6,7 +6,7 @@
 // root). Which session uses how much is said by the process view.
 //
 // Depends on globals: formatProcessMemory (process-view.js), FileBrowser (file-browser.js),
-// sessionFilesName (session-files.js)
+// sessionFilesName (session-files.js), recycleBin (session-delete.js)
 
 (function () {
   const button = document.getElementById('process-view-btn');
@@ -54,7 +54,7 @@
     const name = transcripts?.most && sessionFilesName(transcripts.most.sessionId);
     say(diskHint, `${disk.drive || 'Disk'} nearly full`, name ? `: “${name}” takes the most` : '',
       `${size(disk.freeBytes)} of ${size(disk.totalBytes)} are free ${where}.`
-      + (name ? ` The conversations of all sessions take ${size(transcripts.bytes)}, “${name}” the most: ${size(transcripts.most.bytes)}. An archived session can be deleted in its menu.` : ''));
+      + (name ? ` The conversations of all sessions take ${size(transcripts.bytes)}, “${name}” the most: ${size(transcripts.most.bytes)}. An archived session can be deleted in its menu. Its space is free once the ${recycleBin()} is emptied.` : ''));
   }
 
   function show(memory) {

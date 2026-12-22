@@ -180,7 +180,7 @@ test('the page: the number, its words, and a hint that is not written again', as
   let tell;
   const api = { watchSessionMemory: async (mode) => { modes.push(mode); return null; }, onSessionMemory: (fn) => { tell = fn; } };
   vm.runInNewContext(read('public/session-memory.js'), { document, window: { api }, formatProcessMemory: (bytes) => `${bytes} MB`,
-    FileBrowser: { formatBytes: (bytes) => `${bytes} B` }, sessionFilesName: (id) => `name of ${id}` });
+    FileBrowser: { formatBytes: (bytes) => `${bytes} B` }, recycleBin: () => 'Trash', sessionFilesName: (id) => `name of ${id}` });
   const [total, hint, diskHint] = added;
   assert.equal(total.hidden, true);
   tell({ bytes: 900, processes: 12, sessions: 3, low: null });
@@ -197,7 +197,7 @@ test('the page: the number, its words, and a hint that is not written again', as
   assert.equal(diskHint.textContent, '');
   tell({ bytes: 1, processes: 1, sessions: 1, low: null, disk: { drive: 'C:', freeBytes: 3, totalBytes: 100, transcripts: { bytes: 50, most: { sessionId: 's2', bytes: 40 } } } });
   assert.equal(diskHint.textContent, 'C: nearly full: “name of s2” takes the most');
-  assert.match(diskHint.title, /^3 B of 100 B are free on C:\. The conversations of all sessions take 50 B, “name of s2” the most: 40 B\./);
+  assert.match(diskHint.title, /^3 B of 100 B are free on C:\. The conversations of all sessions take 50 B, “name of s2” the most: 40 B\. .*Its space is free once the Trash is emptied\.$/);
   tell({ bytes: 1, processes: 1, sessions: 1, low: null, disk: { drive: '', freeBytes: 3, totalBytes: 100, transcripts: null } });
   assert.deepEqual([hint.textContent, diskHint.textContent, diskHint.title], ['', 'Disk nearly full', '3 B of 100 B are free on the disk.']);
   tell({ bytes: null, processes: 0, sessions: 0, low: null });

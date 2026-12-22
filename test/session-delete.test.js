@@ -88,6 +88,32 @@ test('what the bin does not take is not deleted: without the transcript nothing 
   assert.ok(fs.existsSync(path.join(s.claudeDir, 'file-history', ID)));
 });
 
+test('a project folder reached under two names, a link and its target: nothing is said to be left', async (t) => {
+  const s = setUp(t);
+  fs.symlinkSync(path.join(s.claudeDir, 'projects', 'one'), path.join(s.claudeDir, 'projects', 'two'), 'junction');
+  const { bytes, usedMs } = await s.look(ID);
+  assert.equal(bytes, 60, 'each file counts once');
+  assert.deepEqual(await s.remove(ID, usedMs), { ok: true, left: [] });
+  assert.deepEqual(s.state.deleted, [[ID, ['one', 'two']]], 'both folders are looked at again');
+  assert.ok(fs.existsSync(path.join(s.claudeDir, 'projects', 'one', `${OTHER}.jsonl`)));
+});
+
+test('a second transcript that the bin does not take keeps what belongs to it', async (t) => {
+  const s = setUp(t);
+  s.write('projects', 'two', `${ID}.jsonl`);
+  s.state.full = (file) => file.includes(`${path.sep}two${path.sep}`);
+  const { left } = await s.remove(ID, (await s.look(ID)).usedMs);
+  assert.deepEqual(s.binned, [`projects/one/${ID}.jsonl`]);
+  assert.equal(left[0], path.join(s.claudeDir, 'projects', 'two', `${ID}.jsonl`));
+  assert.ok(left.every((file) => fs.existsSync(file)) && left.length === 6);
+});
+
+test('it is in the bin, and the lists cannot be brought up to date: that is no "not deleted"', async (t) => {
+  const s = setUp(t, { deleted: () => { throw new Error('database is locked'); }, log: { info() {}, warn() {}, error() {} } });
+  assert.deepEqual(await s.remove(ID, (await s.look(ID)).usedMs), { ok: true, left: [] });
+  assert.equal(s.binned.length, 6);
+});
+
 test('an id that is none reaches no file', async (t) => {
   const s = setUp(t);
   for (const id of ['', '..', '../projects', `${ID}/..`, null, { toString: () => ID }]) {

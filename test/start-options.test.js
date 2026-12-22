@@ -23,6 +23,13 @@ test('only what differs from the settings is kept, and it stays when the setting
     { permissionMode: 'plan', dangerouslySkipPermissions: false, model: 'opus', chrome: false, addDirs: '/b', mcpEmulation: false });
 });
 
+test('skipping permissions out of the settings is no choice, though they hold a mode as well', () => {
+  // A mode in the settings of a folder, and the skip in the global ones. A start leaves the mode out then (dialogs.js).
+  const settings = { permissionMode: 'plan', dangerouslySkipPermissions: true };
+  assert.equal(S.chosenOf(dialog(settings, {}), { dangerouslySkipPermissions: true }), null, 'kept, it would go on once the settings ask again');
+  assert.deepEqual(S.chosenOf(dialog(settings, {}), {}), { permissionMode: null, dangerouslySkipPermissions: true });
+});
+
 test('asking for everything where the settings ask for nothing is kept too', () => {
   const settings = { dangerouslySkipPermissions: true };
   const chosen = S.chosenOf(dialog(settings, { permissionMode: null, dangerouslySkipPermissions: false }), settings);

@@ -40,7 +40,15 @@ const exists = (file) => fsp.lstat(file).then(() => true, () => false);
 
 /** The transcripts of a session first, then the rest. One that worked in a worktree can have files in two project folders. */
 async function pathsOf(id, { claudeDir, projectsDir }) {
-  const folders = (await fsp.readdir(projectsDir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory() || entry.isSymbolicLink());
+  const entries = (await fsp.readdir(projectsDir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory() || entry.isSymbolicLink());
+  // A link and the folder it leads to hold the same files: taken once, by the folder's own name.
+  const namesOf = new Map(); // real path -> its names here
+  await Promise.all(entries.map(async (entry) => {
+    const at = path.join(projectsDir, entry.name);
+    const real = await fsp.realpath(at).catch(() => at);
+    namesOf.set(real, [...(namesOf.get(real) || []), entry].sort((a, b) => a.isSymbolicLink() - b.isSymbolicLink()));
+  }));
+  const folders = [...namesOf.values()].map(([first]) => first);
   const transcripts = folders.map(({ name }) => path.join(projectsDir, name, `${id}.jsonl`));
   const todos = (await fsp.readdir(path.join(claudeDir, 'todos')).catch(() => []))
     .filter((name) => name.endsWith('.json') && (name === `${id}.json` || name.startsWith(`${id}-agent-`)));
@@ -53,7 +61,8 @@ async function pathsOf(id, { claudeDir, projectsDir }) {
     const found = await Promise.all(list.map(exists));
     return list.filter((_file, i) => found[i]);
   };
-  return { transcripts: await there(transcripts), rest: await there(rest) };
+  const allNames = new Map([...namesOf.values()].map((same) => [same[0].name, same.map(({ name }) => name)]));
+  return { transcripts: await there(transcripts), rest: await there(rest), foldersOf: (file) => allNames.get(path.basename(path.dirname(file))) };
 }
 
 /**
@@ -84,17 +93,18 @@ function createSessionDelete({ claudeDir, projectsDir, trash, isArchived, runsHe
   const remove = (id, usedMs) => oneAtATime(id, async () => {
     const error = await refusal(id);
     if (error) return { error };
-    const { transcripts, rest } = await pathsOf(id, { claudeDir, projectsDir });
+    const { transcripts, rest, foldersOf } = await pathsOf(id, { claudeDir, projectsDir });
     if (!transcripts.length) return { error: 'Its transcript is not there any more.' };
     const times = await Promise.all(transcripts.map(measure));
     if (Math.max(...times.map((one) => one.mtimeMs)) !== usedMs) return { error: 'It was used in the meantime, so nothing was deleted.' };
     const left = [];
     const gone = [];
     for (const file of [...transcripts, ...rest]) {
-      if (runsHere(id)) { left.push(file); continue; }
+      // While a transcript stays, so does what belongs to it.
+      if (runsHere(id) || (!transcripts.includes(file) && transcripts.includes(left[0]))) { left.push(file); continue; }
       try {
         await trash(file);
-        if (transcripts.includes(file)) gone.push(path.basename(path.dirname(file)));
+        if (transcripts.includes(file)) gone.push(...foldersOf(file));
       } catch (err) {
         log.warn(`[session-delete] ${id}: the recycle bin did not take ${path.basename(path.dirname(file))}/${path.basename(file)}: ${err.message}`);
         if (transcripts.includes(file) && !gone.length) return { error: `It could not be put in the recycle bin, so nothing was deleted. ${err.message}` };
@@ -102,7 +112,8 @@ function createSessionDelete({ claudeDir, projectsDir, trash, isArchived, runsHe
       }
     }
     log.info(`[session-delete] ${id}: in the recycle bin${left.length ? `, but for ${left.length}` : ''}`);
-    deleted(id, gone);
+    // It is in the bin. The lists find that out at their next look, if not now.
+    try { deleted(id, gone); } catch (err) { log.error(`[session-delete] ${id}: the lists still have it`, err); }
     return { ok: true, left };
   });
 

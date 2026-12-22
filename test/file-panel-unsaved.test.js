@@ -400,6 +400,16 @@ test('a diff that cannot be saved says so', async () => {
   assert.deepEqual(page.said, ['Not saved: File does not exist']);
 });
 
+test('a diff that is closed while Accept looks at its file still gets an answer: the CLI waits for one', async () => {
+  const page = await diffPage(false);
+  const diff = diffOf(page);
+  page.disk.set(FILE, 'agent\n');
+  const accepting = page.eval('handleDiffAction')(diff, 'accept');
+  await page.eval('closeTab')(diff);
+  await accepting;
+  assert.deepEqual(page.answers, [['s1', 'd1', 'reject', null]]);
+});
+
 test('accepting a CRLF diff nobody edited is not an edit; an edited one keeps CRLF', async () => {
   let page = await diffPage();
   page.eval("handleDiffAction(getSessionState('s1').tabs.active, 'accept')");

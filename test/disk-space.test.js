@@ -21,6 +21,7 @@ function setUp({ platform = 'win32', folders = ['C:\\work'] } = {}) {
     statfs: async (folder) => { t.asked.push(folder); return { bavail: t.free[folder.slice(0, 2)], blocks: t.total, bsize: 1 }; },
     transcriptsOf: async () => { t.measured++; return { bytes: 9, most: { sessionId: 's1', bytes: 5 } }; },
   });
+  t.look = ask;
   t.ask = async () => { ask(() => { t.told++; }); await settled(); await settled(); return ask(() => {}); };
   return t;
 }
@@ -57,6 +58,18 @@ test('looked at once in five minutes, a drive once, the transcripts once in half
   await t.ask();
   assert.equal(t.measured, 2);
   assert.equal(t.told, 2, 'only when there is something else to say');
+});
+
+test('once a session was deleted, the hint does not name it any more, and looks again', async () => {
+  const t = setUp();
+  t.free['C:'] = GB;
+  assert.equal((await t.ask()).transcripts.most.sessionId, 's1');
+  t.look.forget();
+  assert.equal(t.look(() => {}).transcripts, null, 'at once');
+  await t.ask();
+  assert.equal(t.measured, 2, 'not after half an hour');
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main.slice(main.indexOf("require('./session-delete').registerSessionDelete(")), /^[^]{0,1200}diskLow\.forget\(\)/);
 });
 
 test('a folder that is gone, and a disk that says nothing, are no reason for a hint', async () => {

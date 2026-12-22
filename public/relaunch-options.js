@@ -26,6 +26,13 @@
     if (launch.options.forkFrom) launch.options.filed = true;
   }
 
+  /** Chosen in the Resume dialog: from now on that is its choice, and not the one of the first start. settings: a promise of what the settings give. */
+  function chose(launch, chosen, settings) {
+    if (!launch || !Object.keys(launch.options).length) return;
+    Object.assign(launch.options, chosen);
+    launch.settings = settings.catch(() => ({}));
+  }
+
   // One form leaves a setting out where the other says it is off.
   const meaning = (key, value) => (key === 'mcpEmulation' ? value !== false : value || '');
 
@@ -51,7 +58,7 @@
     return { ...options, relaunch: true };
   }
 
-  const api = { remember, started, again };
+  const api = { remember, started, chose, again };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RelaunchOptions = api;
 })(typeof window !== 'undefined' ? window : globalThis);
