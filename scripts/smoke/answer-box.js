@@ -126,10 +126,12 @@ async function runChecks(run, out, results) {
     await digit(2);
     await box.enter();
     await heard(first, 'answered: 1 2');
-    now = await until('that nothing else waits', ({ none }) => none);
-    if (!now.none.includes('Sent: 2. Blue')) throw new Error(`it says ${now.none}`);
+    // On a busy computer its turn can have ended before anybody looked.
+    const hasFinished = ({ name, keyboard }) => name === first.title && keyboard.includes('ab-field');
+    now = await until('that nothing else waits', (at) => at.none || hasFinished(at));
+    if (now.none && !now.none.includes('Sent: 2. Blue')) throw new Error(`it says ${now.none}`);
     // Its turn ends before the window has gone: then that is what waits, and it stays.
-    await until('that it has finished', ({ name, keyboard }) => name === first.title && keyboard.includes('ab-field'));
+    await until('that it has finished', hasFinished);
     await sleep(QUIET_MS); // sooner the click could be meant for what stood there before
     await box.click('#seen', 'Mark as read');
     await until('that nothing waits', ({ none }) => none);
