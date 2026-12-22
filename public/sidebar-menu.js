@@ -12,6 +12,7 @@
   function glyphs({ unread, muted }) {
     if (typeof ICONS === 'undefined' || typeof PICONS === 'undefined') return {};
     return {
+      rename: PICONS.pencil(14),
       fork: PICONS.fork(14),
       messages: PICONS.messages(14),
       unread: unread ? ICONS.markRead(14) : ICONS.markUnread(14),
@@ -42,6 +43,8 @@
           : dismissible && { label: 'Dismiss', icon: DISMISS_ICON, onClick: act.dismiss },
       ],
       [
+        // Without opening it, as a double-click on the name does.
+        { label: 'Rename…', icon: icon.rename, onClick: act.rename },
         claude && { label: 'Fork', icon: icon.fork, onClick: act.fork },
         claude && { label: 'View messages', icon: icon.messages, onClick: act.viewMessages },
         claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
