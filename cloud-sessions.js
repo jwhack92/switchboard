@@ -63,9 +63,10 @@ function planCloud(cloud) {
  * db            { getSetting, setSetting, listCloudReports, getMeta }
  * openExternal(address)
  * changed()     the list is another one
+ * terminalOf(id)   the terminal that is attached to it, in whichever window, or null
  * hasTranscript(id), follow(session, id, newId)   for a session that was taken over (session-transitions.js)
  */
-function createCloudSessions({ db, openExternal, changed, hasTranscript = () => false, follow = () => {}, now = Date.now }) {
+function createCloudSessions({ db, openExternal, changed, terminalOf = () => null, hasTranscript = () => false, follow = () => {}, now = Date.now }) {
   const undo = new Map(); // id -> what was removed in this run of the app
   const read = () => cleanStored(db.getSetting(KEY));
   function save({ list, removed }) {
@@ -92,7 +93,10 @@ function createCloudSessions({ db, openExternal, changed, hasTranscript = () => 
     const all = new Map([...reported()].filter(([id]) => !removed.includes(id)));
     for (const one of own) all.set(one.id, one);
     const last = (one) => Math.max(one.lookedAt || 0, one.addedAt || 0);
-    return [...all.values()].sort((a, b) => last(b) - last(a)).map((one) => ({ ...one, address: CloudLink.addressFor(one.id) }));
+    return [...all.values()].sort((a, b) => last(b) - last(a)).map((one) => {
+      const terminal = terminalOf(one.id);
+      return { ...one, address: CloudLink.addressFor(one.id), ...(terminal && { terminal }) };
+    });
   }
 
   /** Puts one into the list, or brings what it says up to date. */

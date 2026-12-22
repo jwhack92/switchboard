@@ -12,7 +12,7 @@
 //   git-graph-panel.js: openPanelOver, historyPanel; dialog-keys.js: holdDialogKeys, isTopLayer
 //   quick-switcher.js: closeCoveringViews, ignoreHeldKey; open-menus.js: closeOpenMenus
 //   switcher-actions.js: launchInView; dialogs.js: launchTerminalSession, resolveDefaultSessionOptions
-//   app.js: launchNewSession, openSession, sessionMap, activeSessionId, activePtyIds, cachedAllProjects
+//   app.js: launchNewSession, openSession, adoptSession, sessionMap, activeSessionId, activePtyIds, cachedAllProjects
 //   sidebar.js: listedFolderName; copy-text.js: copyText, showCopyNote
 //   utils.js: makeEl, shortProjectPath, formatDate; cloud-link.js: CloudLink
 
@@ -184,16 +184,24 @@
     return launchTerminalSession({ projectPath }, { cloud });
   });
 
-  /** The terminal that is attached to it already, or null. */
-  const terminalOf = (id) => [...sessionMap.values()].find((session) => session.cloud?.attach === id && activePtyIds.has(session.sessionId)) || null;
+  /** Shows the terminal that is attached to it already, if there is one. */
+  async function showAttached(id) {
+    const here = [...sessionMap.values()].find((session) => session.cloud?.attach === id && activePtyIds.has(session.sessionId));
+    if (here) { closeCoveringViews({ focus: false }); await openSession(here); return true; }
+    // One that another window has started is in no list of this one yet: main knows it, now and not when the page was drawn.
+    const terminal = (await window.api.cloudSessions().catch(() => [])).find((one) => one.id === id)?.terminal;
+    if (!terminal) return false;
+    closeCoveringViews({ focus: false });
+    await adoptSession({ sessionId: terminal, isPlainTerminal: true });
+    return true;
+  }
+
+  let looking = false; // a second click while main is asked would be a second terminal
 
   async function attach(one) {
-    const there = terminalOf(one.id);
-    if (there) {
-      closeCoveringViews({ focus: false });
-      await openSession(there);
-      return;
-    }
+    if (looking) return;
+    looking = true;
+    try { if (await showAttached(one.id)) return; } finally { looking = false; }
     const cloud = { attach: one.id, name: one.name };
     if (one.folder) { await inTerminal(one.folder, cloud); return; }
     const place = folderField(null);

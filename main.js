@@ -3733,6 +3733,7 @@ require('./session-delete').registerSessionDelete({
 const { planCloud, createCloudSessions, registerCloudSessions } = require('./cloud-sessions');
 const cloudSessions = createCloudSessions({
   db: dbModule, openExternal: (address) => shell.openExternal(address), changed: () => registry.broadcast('cloud-sessions-changed'),
+  terminalOf: (id) => [...activeSessions].find(([, session]) => session.cloud?.attach === id && !session.exited)?.[0] || null,
   hasTranscript: (id) => sessionRelaunch.hasTranscript(id, PROJECTS_DIR), follow: sessionTransitions.followTeleport,
 });
 registerCloudSessions({ ipcMain, cloudSessions });

@@ -87,12 +87,12 @@ test('what is started: a text, an id, a copy; and nothing for any other word', (
   }
 });
 
-function store({ reports = [], stored = null, names = {} } = {}) {
+function store({ reports = [], stored = null, names = {}, terminals = {} } = {}) {
   const h = { stored, reports, opened: [], changes: 0, clock: 1000, followed: [], there: new Set() };
   h.cloud = createCloudSessions({
     db: { getSetting: () => (h.stored ? structuredClone(h.stored) : null), setSetting: (_key, value) => { h.stored = structuredClone(value); }, listCloudReports: () => h.reports, getMeta: (id) => names[id] },
     openExternal: async (address) => { if (h.broken) throw new Error(address); h.opened.push(address); },
-    changed: () => { h.changes++; }, now: () => ++h.clock,
+    changed: () => { h.changes++; }, now: () => ++h.clock, terminalOf: (id) => terminals[id] || null,
     hasTranscript: (id) => h.there.has(id), follow: (_session, from, to) => h.followed.push([from, to]),
   });
   h.ids = () => h.cloud.list().map((one) => one.id);
@@ -116,6 +116,12 @@ test('the list has the added ones and those of the transcripts; a removed one st
   h.cloud.add(ID, '', null);
   assert.deepEqual(h.ids().sort(), [ID, OTHER].sort());
   assert.ok(h.changes >= 6);
+});
+
+test('the list says which terminal is attached to one', () => {
+  const h = store({ terminals: { [ID]: UUID } });
+  for (const id of [ID, OTHER]) h.cloud.add(id, '', null);
+  assert.deepEqual(h.cloud.list().map((one) => [one.id, one.terminal]), [[OTHER, undefined], [ID, UUID]]);
 });
 
 test('only one of the list is opened, and a failure tells nobody the address', async () => {
