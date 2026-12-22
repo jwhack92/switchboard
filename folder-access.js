@@ -47,7 +47,7 @@ function createFolderAccess({
   realpathSync = fs.realpathSync, statSync = fs.statSync,
   driveLook = createDriveLook(), behind = driveLook.behind,
 } = {}) {
-  const roots = new Map();   // root -> { state, at, looking, since, turnedAway, retryMs, cancel }
+  const roots = new Map();   // root -> { state, at, looking, since, turnedAway, refused, retryMs, cancel }
   const reals = new Map();   // folder on a share -> its real path, as last seen
   const listeners = new Set();
   let ended = false;
@@ -60,7 +60,7 @@ function createFolderAccess({
     if (platform !== 'win32' || typeof p !== 'string' || !p) return null;
     const root = rootOf(p);
     if (!root || (root === homeRoot && !isShare(root))) return null;
-    if (!roots.has(root)) roots.set(root, { root, state: 'new', at: -Infinity, looking: null, since: 0, turnedAway: false, retryMs: RETRY_MS, cancel: null });
+    if (!roots.has(root)) roots.set(root, { root, state: 'new', at: -Infinity, looking: null, since: 0, turnedAway: false, refused: false, retryMs: RETRY_MS, cancel: null });
     return roots.get(root);
   }
 
@@ -79,9 +79,10 @@ function createFolderAccess({
       if (state === 'silent') lookLater(entry);
       else entry.retryMs = RETRY_MS;
       if (state !== 'answers' && state !== 'local') return state;
-      const news = before !== state || entry.turnedAway;
-      entry.turnedAway = false;
-      if (news) for (const fn of listeners) fn(entry.root);
+      const known = before === state && !entry.refused;
+      const news = !known || entry.turnedAway;
+      entry.turnedAway = entry.refused = false;
+      if (news) for (const fn of listeners) fn(entry.root, { known });
       return state;
     });
     return entry.looking;
@@ -124,7 +125,9 @@ function createFolderAccess({
   /** The same for something the user asked for: waits a little, and tries again what was silent. */
   async function answers(p, waitMs = WAIT_MS) {
     const entry = entryOf(p);
-    return !entry || isGood(entry, FRESH_MS) || inTime(entry, waitMs);
+    if (!entry || isGood(entry, FRESH_MS) || await inTime(entry, waitMs)) return true;
+    entry.refused = true;
+    return false;
   }
 
   const nameOf = (p) => (isShare(p) ? path.win32.parse(path.win32.resolve(p)).root.replace(/\\$/, '') : `Drive ${path.win32.parse(p).root.slice(0, 2)}`);
@@ -196,7 +199,10 @@ function createFolderAccess({
       for (const entry of roots.values()) entry.cancel?.();
       driveLook.end();
     },
-    /** fn(root) when a drive or share answers that did not before, or that someone was not let look at meanwhile (mayLook). */
+    /**
+     * fn(root, { known }) when a drive or share answers that did not before, or that someone was not let look at meanwhile.
+     * known: it had answered before and no user was told that it does not. Only the lists missed something.
+     */
     onAnswer(fn) { listeners.add(fn); },
   };
 }

@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { cut, load } = require('../test-support/source-cut');
-const { createFolderAccess } = require('../folder-access');
+const { createFolderAccess, RETRY_MS } = require('../folder-access');
 
 const SHARE = '\\\\server\\share\\work';
 const LOCAL = 'C:\\work';
@@ -68,6 +68,39 @@ test('what needs no look at the folder still works: a project on such a share ca
     assert.equal((await ask(channel, ...args)).ok, true, channel);
     assert.equal(called.length, 1);
   }
+});
+
+test('an open project page is built again only when a share had been silent, or the user was told that it does not answer', async () => {
+  const shares = { '\\\\server\\share\\': 'UNKNOWN' };
+  let clock = 0;
+  const folderAccess = createFolderAccess({
+    platform: 'win32', home: 'C:\\', now: () => clock, later: () => () => {},
+    behind: async (root) => {
+      const says = await shares[root];
+      if (says === 'UNKNOWN') throw Object.assign(new Error(says), { code: says });
+      return says;
+    },
+  });
+  const reasons = [];
+  load(cut('main.js', 'folderAccess.onAnswer((', '// --- Projects (a piece of work'), { file: 'main.js', globals: { folderAccess, notifyRendererProjectsChanged: (reason = 'project') => reasons.push(reason) } });
+  const said = async (ask) => {
+    reasons.length = 0;
+    clock += RETRY_MS;
+    await ask();
+    await new Promise(setImmediate);
+    return reasons.join();
+  };
+  assert.equal(await said(() => folderAccess.answers(SHARE)), '');
+  shares['\\\\server\\share\\'] = '\\\\server\\share\\';
+  assert.equal(await said(() => folderAccess.mayLook(SHARE)), 'project', 'it had been silent');
+  // The lists come by now and then, and the share answers each time.
+  assert.equal(await said(() => folderAccess.mayLook(SHARE)), 'sessions');
+  let late;
+  const slow = () => { shares['\\\\server\\share\\'] = new Promise((resolve) => { late = () => resolve('\\\\server\\share\\'); }); };
+  slow();
+  assert.equal(await said(async () => { assert.deepEqual(await folderAccess.reachable([SHARE], 5), []); late(); }), 'sessions', 'too late for a list');
+  slow();
+  assert.equal(await said(async () => { assert.equal(await folderAccess.answers(SHARE, 5), false); folderAccess.mayLook(SHARE); late(); }), 'project', 'too late for a click');
 });
 
 test('tasks of a worktree: the folder of its repository, whose tasks it has, must answer too', async () => {
