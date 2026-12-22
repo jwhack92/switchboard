@@ -41,7 +41,7 @@ function named(names, total = names.length) {
   const shown = names.slice(0, NAMED).map((name) => (name.length > 80 ? '…' + name.slice(-79) : name));
   return shown.join(', ') + (total > shown.length ? ` and ${total - shown.length} more` : '');
 }
-const OPERATIONS = { rebase: 'A rebase', merge: 'A merge', 'cherry-pick': 'A cherry-pick', revert: 'A revert', bisect: 'A bisect' };
+const OPERATIONS = { am: 'A series of patches (git am)', sequence: 'A series of cherry-picks or reverts', rebase: 'A rebase', merge: 'A merge', 'cherry-pick': 'A cherry-pick', revert: 'A revert', bisect: 'A bisect' };
 
 // What Git ignores is deleted with a worktree. The question has room for a few
 // names, so what nobody can make again comes first, and what a program makes last.
@@ -336,7 +336,10 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const key = fileKey(dir);
     const inside = entries.filter((other) => other !== entry && !other.foreign && !other.gone && fileKey(other.path).startsWith(key + path.sep));
     if (inside.length) why.push(`${inside.length === 1 ? 'Another worktree is' : 'Other worktrees are'} inside it: ${named(inside.map((other) => path.relative(dir, other.path)))}.`);
-    const operation = git.gitOperation(own);
+    let operation = git.gitOperation(own);
+    if (operation === 'rebase' && !(await isMissing(path.join(own, 'rebase-apply', 'applying')))) operation = 'am';
+    // Between two commits of a series there is no CHERRY_PICK_HEAD, only the list of what is still to come.
+    if (!operation && !(await isMissing(path.join(own, 'sequencer', 'todo')))) operation = 'sequence';
     if (operation) why.push(`${OPERATIONS[operation]} is not finished in it.`);
     if (!(await isMissing(path.join(dir, '.gitmodules')))) why.push('It has submodules, and Git does not remove a worktree with those.');
     const unwatched = await unwatchedFiles(dir);

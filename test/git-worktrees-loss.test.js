@@ -102,4 +102,23 @@ test('an ignored file that comes after the question keeps the folder', async (t)
   assert.ok(!fs.existsSync(place));
 });
 
+test('one between two cherry-picks stays, and patches half applied are called that', async (t) => {
+  const { repo, make, trees } = setUp(t);
+  const from = make('from');
+  for (const text of ['x\n', 'y\n']) { write(path.join(from, 'a.txt'), text); gitIn(from, 'commit', '-q', '-am', 'change'); }
+  const place = make('fix');
+  write(path.join(place, 'a.txt'), 'mine\n');
+  gitIn(place, 'commit', '-q', '-am', 'mine');
+  assert.throws(() => gitIn(place, 'cherry-pick', 'from~1', 'from'));
+  write(path.join(place, 'a.txt'), 'settled\n');
+  gitIn(place, 'commit', '-q', '-am', 'the first one'); // the second one is still to come
+  assert.match((await trees.check(repo, place)).stays.join(), /^A series of cherry-picks or reverts is not finished in it\.$/);
+  gitIn(place, 'cherry-pick', '--quit');
+
+  const patch = path.join(path.dirname(repo), 'one.patch');
+  fs.writeFileSync(patch, gitIn(repo, 'format-patch', '-1', '--stdout', 'from') + '\n');
+  assert.throws(() => gitIn(place, 'am', patch));
+  assert.match((await trees.check(repo, place)).stays.join(), /^A series of patches \(git am\) is not finished in it\.$/);
+});
+
 });
