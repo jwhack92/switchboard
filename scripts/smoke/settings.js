@@ -19,7 +19,8 @@ async function checkSettings({ page, project, picture }) {
   const mark = (id) => `(() => { const el = document.getElementById(${JSON.stringify(id)}).closest('.settings-field').querySelector('.settings-mark'); return el.hidden ? '' : el.firstChild.textContent; })()`;
   const open = async () => {
     await page.click('#global-settings-btn', 'the Settings button');
-    await page.waitFor('the settings', `(${isOpen}) && !!document.querySelector('.settings-group-btn')`);
+    await page.waitFor('the settings', `(${isOpen}) && !!document.querySelector('.settings-group-btn')
+      && document.getElementById('settings-viewer').contains(document.activeElement)`); // else a key goes to what was there before
   };
   const stored = `window.api.getSetting('global').then((all) => 'terminalFontSize' in (all || {}) ? all.terminalFontSize : 'none')`;
 
