@@ -184,6 +184,8 @@ function readMeta(name) {
 function readAgent({ key, agentId, run, file: name, metaFile }, before) {
   return withFile(name, (file) => {
     const stat = fs.fstatSync(file);
+    // Another conversation under the same name: nothing of the old one counts.
+    if (before && (stat.size < before.size || stat.ino !== before.ino)) before = undefined;
     if (before && before.size === stat.size && before.named) return before;
     const meta = before?.named ? null : readMeta(metaFile);
     const first = before?.startedMs ? null : readFirst(file, stat.size);
@@ -196,7 +198,7 @@ function readAgent({ key, agentId, run, file: name, metaFile }, before) {
         named: !!meta, name: oneLine(textOf(meta?.description), 100), type: oneLine(textOf(meta?.agentType), 60),
         phase: oneLine(textOf(meta?.workflowPhase), 60), toolUseId: textOf(meta?.toolUseId),
       } : {}),
-      size: stat.size, birthMs: stat.birthtimeMs || stat.mtimeMs,
+      size: stat.size, ino: stat.ino, birthMs: stat.birthtimeMs || stat.mtimeMs,
       lastMs: end?.lastMs || stat.mtimeMs, model: end?.model || before?.model || '', tokens: end?.tokens || before?.tokens || 0,
       did: end?.did || '', answer: (end?.answer || '').slice(0, FOUND_IN_MOST), end: end?.end || '',
     };

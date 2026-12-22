@@ -246,3 +246,17 @@ test('what a second window finds when it opens the page is told to the first one
   await h.agents.changed(['subagents/agent-a1.jsonl']);
   assert.equal(h.news.length, 1);
 });
+
+test('a file that is written anew under the same id is another agent: its task, its name and its times', async (t) => {
+  const h = boot(t);
+  h.agent('a1', { description: 'Old' }, user(1, 'Old task'), says(2, text('x'.repeat(500)), { stop_reason: 'end_turn' }));
+  await h.open();
+  for (const [i, more] of [[1, ''], [2, 'y'.repeat(2000)]]) { // a shorter one, and a longer one in place of it
+    fs.rmSync(path.join(h.dir, 'subagents', 'agent-a1.jsonl'), { force: i === 2 });
+    fs.writeFileSync(path.join(h.dir, `keep-${i}`), ''); // so that the new file is not given the number of the old one
+    h.agent('a1', { description: `New ${i}` }, user(100 * i, `New task${more}`));
+    await h.agents.changed(['subagents/agent-a1.jsonl']);
+    const [{ name, startedMs, model }] = h.news.at(-1).agents;
+    assert.deepEqual([name, startedMs, model], [`New ${i}`, T0 + i * 100000, '']);
+  }
+});
