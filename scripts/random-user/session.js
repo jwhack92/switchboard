@@ -17,22 +17,29 @@ const { alive, preparePage } = require('../smoke/measure');
 const { createHands } = require('./hands');
 const { LOOK, judge, judgeTyped, typedIn, short } = require('./rules');
 const { PROJECTS, SESSIONS } = require('./steps');
+const { createWatch } = require('./watch');
 
 const SETTLE_MS = 3000; // what is wrong for less was on its way
+const POLL_MS = 8000; // a window asks this often who runs, when nothing does
 const LOAD_MS = 15000; // for a new window, or a session that is opening, beside other copies
 const STALL_MS = process.platform === 'win32' ? 1000 : 300; // a new window or terminal alone takes Windows half of that
+const PAGE_MS = 1000; // a page that answers nothing for longer
 const LATE_MS = 2000; // a key can take this long to a program
 const COUNT_EVERY = 100; // steps
 const READY = 'document.readyState === "complete" && typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && window._getMyWindowId() != null';
 
 // The longest time in which main did nothing else. Only its own work counts: with
 // several copies side by side it can also just wait for the processor.
-const WATCH_MAIN = `(() => {
+const watchMain = (trash) => `(() => {
   const { createRequire } = process.getBuiltinModule('module');
   Object.assign(globalThis, createRequire(process.execPath)('electron'));
   // Nobody is there to answer a window of the system, and nothing may leave this computer.
   dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
   dialog.showSaveDialog = async () => ({ canceled: true });
+  // The recycle bin: a folder of the run.
+  const { renameSync, readdirSync } = process.getBuiltinModule('fs');
+  const { basename, join } = process.getBuiltinModule('path');
+  shell.trashItem = async (file) => { const bin = ${JSON.stringify(trash)}; renameSync(file, join(bin, readdirSync(bin).length + '-' + basename(file))); };
   shell.openExternal = async () => {};
   shell.openPath = async () => '';
   shell.showItemInFolder = () => {};
@@ -55,6 +62,10 @@ function fill(run) {
   git('init', '-q');
   git('add', '.');
   git('commit', '-q', '-m', 'Open the harbor');
+  // Two worktrees: one that can go and one with a file that Git does not have.
+  for (const name of ['berth-plain', 'berth-kept']) git('worktree', 'add', '-q', '-b', name.replace('-', '/'), path.join(path.dirname(run.harbor), name));
+  run.cargo = path.join(path.dirname(run.harbor), 'berth-kept', 'cargo.txt');
+  fs.writeFileSync(run.cargo, 'The cargo of the berth.\n');
   fs.writeFileSync(path.join(run.harbor, 'README.md'), '# harbor\n\nThe gate is green.\n');
   fs.mkdirSync(path.join(run.home, '.claude', 'sessions'), { recursive: true });
   fs.mkdirSync(path.join(run.home, '.claude', 'plans'), { recursive: true });
@@ -66,6 +77,14 @@ function fill(run) {
       sessionId: session.id, cwd: run[session.project], title: session.title, startMs: Date.now() - (3600 + i * 60) * 1000, turns: 2 + i % 5,
     }));
   });
+}
+
+/** Files for the hands in the project's own folder, each with a text of its own. */
+function fillProject(root) {
+  for (const [name, text] of Object.entries({ 'notes.md': 'one', 'two words.md': 'two', 'docs/a.md': 'three', 'docs/sub/b.md': 'four', 'docs/sub/c.md': 'five' })) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), `The boat number ${text}.\n`);
+  }
 }
 
 /** An error in a few words that are the same each time it happens. */
@@ -80,7 +99,7 @@ const nameOfError = (text) => text.split('\n')[0].replace(/[0-9a-f]{8}-[0-9a-f-]
  */
 async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null, each = false, logName = 'app.log' }) {
   const run = Object.assign(makeRunFolder('switchboard-random-', (at) => ({
-    home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'),
+    home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'), trash: at('trash'),
     ...Object.fromEntries(PROJECTS.map((name) => [name, at('work', name)])),
   })), {});
   let done = 0;
@@ -96,11 +115,13 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     const inMain = (expression) => main.value(expression);
     await app.windows(1);
     await app.pages[0].waitFor('the page', READY, 20000);
-    await inMain(WATCH_MAIN);
+    await inMain(watchMain(run.trash));
     await openOlder(app.pages[0]); // none of them runs: they are all behind that line
     await app.pages[0].waitFor('the list', `document.querySelectorAll('#sidebar-content .session-item').length === ${SESSIONS.length}`, 20000);
     const made = await app.pages[0].eval(`window.api.createProject({ name: 'Smoke harbor', folders: [{ path: ${JSON.stringify(run.harbor)}, mode: 'in-place' }] })`);
     if (made.error) throw new Error(made.error);
+    run.project = (made.project || made).root;
+    fillProject(run.project);
     for (const { id } of SESSIONS.filter(({ project }) => project === 'harbor').slice(0, 6)) {
       const filed = await app.pages[0].eval(`window.api.setSessionAssignment('${id}', ${JSON.stringify((made.project || made).id)}, null)`);
       if (filed?.error || !(made.project || made).id) throw new Error(filed.error);
@@ -117,6 +138,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     const startedAt = new Map();
     // One that was told to stop takes nothing more, however long its program goes on.
     const stopped = new Map();
+    const watch = createWatch({ run, folders: [run.project, ...PROJECTS.map((name) => run[name])], sessions: SESSIONS, isStopped: (pid, id) => stopped.get(id) === pid });
+    watch.keep(run.cargo);
     function heard() {
       const all = fs.readFileSync(run.heard);
       const end = all.lastIndexOf(10) + 1;
@@ -124,7 +147,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       for (const line of all.subarray(readTo, end).toString().split('\n').filter(Boolean)) {
         const { pid, sessionId, data, told } = JSON.parse(line);
         if (told) { stopped.set(sessionId, pid); continue; } // by whatever way: the word "stay" keeps it alive
-        if (data === null) { started.set(sessionId, pid); startedAt.set(sessionId, Date.now()); } else got[sessionId] = (got[sessionId] || '') + data;
+        if (data === null) { started.set(sessionId, pid); startedAt.set(sessionId, Date.now()); } else got[sessionId] = (got[sessionId] || '') + watch.take(sessionId, data);
       }
       readTo = end;
       return got;
@@ -151,7 +174,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     }
 
     const typing = { expected: {}, maybe: {}, anything: new Map(), got: {} };
-    const hands = createHands({ run, inMain, typing, isStarted, noteStopped: (id) => stopped.set(id, started.get(id)), windows: () => app.pages.filter((page) => !page.leaving) });
+    const hands = createHands({ run, inMain, typing, promised: watch.promised, isStarted, noteStopped: (id) => stopped.set(id, started.get(id)), windows: () => app.pages.filter((page) => !page.leaving) });
 
     /** What is wrong now. */
     async function look() {
@@ -163,7 +186,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
         looks.push(await page.value(LOOK));
       }
       for (const [id, data] of Object.entries(heard())) typing.got[id] = (typing.got[id] || '') + data;
-      return { looks, found: [...judge(looks), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
+      return { looks, found: [...judge(looks), ...watch.look(looks), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
     }
 
     /** Looks until nothing is wrong. What still is after SETTLE_MS is a fault. */
@@ -176,8 +199,11 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           state = { looks: [], found: [{ rule: 'window does not answer', text: err.message }] };
         }
         state.found = state.found.filter(({ rule }) => !ignore.includes(rule));
-        const patience = state.found[0]?.rule === 'page not loaded' || state.looks.some((l) => l.open.some((s) => s.opening)) ? LOAD_MS : SETTLE_MS;
+        const patience = state.found[0]?.rule === 'page not loaded' || state.looks.some((l) => l.open.some((s) => s.opening)) ? LOAD_MS
+          : state.found.every(({ rule }) => ['runs unseen', 'lists differ'].includes(rule)) ? POLL_MS + SETTLE_MS : SETTLE_MS;
         if (!state.found.length || Date.now() - from > patience) return state;
+        // The list holds its rows while the pointer is on it.
+        if (state.found.some(({ rule }) => rule === 'lists differ')) await Promise.all(app.pages.map((page) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 5 }).catch(() => {})));
         await sleep(wait);
       }
     }
@@ -189,6 +215,10 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       found.push(...faults.filter((text) => !text.startsWith('stop-stalled')).map((text) => ({ rule: `main: ${nameOfError(text)}`, text })));
       const stall = await inMain('(() => { const ms = Math.round(randomUserStall); randomUserStall = 0; return ms; })()');
       if (stall > STALL_MS) found.push({ rule: 'main is slow', text: `main worked for ${stall} ms without a pause` });
+      for (const page of app.pages.filter((one) => !one.leaving)) {
+        const long = await page.value('(() => { const ms = Math.round(window.randomUserLong?.ms || 0); if (ms) randomUserLong.ms = 0; return ms; })()').catch(() => 0);
+        if (long > PAGE_MS) found.push({ rule: 'page is slow', text: `a page did nothing else for ${long} ms` });
+      }
       return found.filter(({ rule }) => !ignore.includes(rule));
     }
 
@@ -267,6 +297,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (!found.length) found = await errors();
       if (!found.length && step.kind === 'leave' && step.how === 'Escape' && app.pages.includes(page)) { found = await wayOut(page).catch(() => []); if (!found.length) ({ looks, found } = await settle()); }
       if (!found.length && done >= countAt) { countAt = done + COUNT_EVERY; found = await count(); }
+      // At the end every window can be left, whatever stands on it.
+      if (!found.length && isLast) for (const one of await findWindows()) if (!found.length) found = await wayOut(one).catch(() => []);
       // What was typed while a session started can arrive some steps later.
       for (const id of Object.keys(typing.got)) if (typedIn(typing.got[id])) delete typing.maybe[id];
       // A key too, when the processor is busy.

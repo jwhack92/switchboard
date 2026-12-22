@@ -66,8 +66,13 @@ const KEYS = [...new Set(KEY_GROUPS.flatMap(({ keys }) => keys).filter((key) => 
 // --- What there is to do ---
 
 const VIEWS = ['settings', 'help', 'stats', 'processes', 'files', 'messages', 'git', 'changed', 'switcher', 'prompts', 'answers', 'recent', 'projects', 'plans', 'memory', 'project', 'projectSettings', 'newDialog'];
-const SAYINGS = ['ask', 'work', 'rest', 'fail', 'later', 'permit', 'permit twice', 'run', 'halt', 'stay'];
+// "box" is the input box of Claude Code, which "Message all" and a saved prompt need.
+const SAYINGS = ['ask', 'work', 'rest', 'fail', 'later', 'permit', 'permit', 'permit twice', 'run', 'halt', 'stay', 'box', 'box', 'box'];
 const FILTERS = ['Pinned', 'Running', 'Today', 'Archived']; // of the View menu
+
+const ENDS = ['Enter', 'Enter', 'Enter', 'Escape', 'nothing'];
+const NAMES = ['own', 'own', 'own', 'notes.md', 'docs', 'a/b.md'];
+const OWN = ['switcher', 'grid', 'start', 'message-all', 'answers', 'prompts']; // actions of app-keys.js
 
 /** how often, name, what else it needs. The window `w` is chosen for every one. */
 const KINDS = [
@@ -105,6 +110,21 @@ const KINDS = [
   [5, 'projectTab', (r) => ({ n: r.below(8) })],
   [5, 'projectRow', (r) => ({ n: r.below(12) })],
   [2, 'sidebar', () => ({})],
+  // What features.js does.
+  [6, 'group', (r) => ({ act: r.one(['new', 'new', 'into', 'into', 'out', 'fold', 'fold', 'rename', 'dissolve', 'undo']), p: r.below(PROJECTS.length), n: r.below(4), end: r.one(ENDS) })],
+  [12, 'byHand', (r) => ({ act: r.one(['file', 'folder', 'rename', 'rename', 'move', 'move', 'bin', 'undo', 'undo', 'open']), n: r.below(12), to: r.below(12), name: r.one(NAMES), end: r.one([...ENDS, 'click']) })],
+  [6, 'tidy', (r) => ({ act: r.one(['open', 'choose', 'archive', 'archive', 'back', 'undo', 'undo', 'delete', 'all', 'sort']), n: r.below(20), answer: r.one(['yes', 'no', 'later']) })],
+  [5, 'worktree', (r) => ({ act: r.one(['new', 'new', 'remove', 'remove', 'clean', 'session', 'size', 'look']), n: r.below(5), answer: r.one(['yes', 'yes', 'no', 'later']) })],
+  [5, 'prompt', (r) => ({ act: r.one(['pick', 'pick', 'new', 'new', 'delete', 'undo']), n: r.below(4), end: r.one(ENDS) })],
+  [6, 'messageAll', (r) => ({ act: r.one(['send', 'send', 'send', 'draft', 'cancel', 'chip']), n: r.below(9) })],
+  [5, 'startField', (r) => ({ p: r.chance(0.5) ? r.below(PROJECTS.length) : null, end: r.one(['Enter', 'behind', 'Escape', 'later']) })],
+  [5, 'label', (r) => ({ s: r.below(COUNT), text: r.one(['paint', 'needs work', 'paint, tide', '']), end: r.one(ENDS) })],
+  [2, 'labelFilter', (r) => ({ n: r.below(3) })],
+  [3, 'look', (r) => ({ look: r.one(['light', 'dark', 'system']) })],
+  [8, 'answer', (r) => ({ where: r.one(['grid', 'list']), n: r.below(3) })],
+  [4, 'ownKey', (r) => ({ id: r.one(OWN), key: r.one(['Ctrl+Shift+X', 'Ctrl+Shift+Y', 'Ctrl+Shift+Z', '', 'default', 'default']), use: r.chance(0.5) })],
+  [3, 'fileFromOutside', (r) => ({ p: r.below(PROJECTS.length) })],
+  [3, 'typeText', () => ({})],
   [1, 'pause', (r) => ({ ms: 200 + 100 * r.below(14) })],
 ];
 const TOTAL = KINDS.reduce((sum, [weight]) => sum + weight, 0);
@@ -148,4 +168,4 @@ async function shortest(steps, fails, atOnce = 4) {
   return steps;
 }
 
-module.exports = { PROJECTS, SESSIONS, KEYS, KINDS, createRandom, makeSteps, parseKey, shortest, word };
+module.exports = { OWN, PROJECTS, SESSIONS, KEYS, KINDS, createRandom, makeSteps, parseKey, shortest, word };
