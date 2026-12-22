@@ -990,6 +990,12 @@ require('./changed-by').createChangedBy({
   allFolders: () => dbModule.listAllProjectFolders(),
 }).registerIpc(ipcMain);
 
+// --- The branch of a session's folder, for the card beside its row (session-branch.js) ---
+require('./session-branch').registerSessionBranch({
+  ipcMain, log, branchOf: require('./git').folderBranch,
+  cachedFolder: (id) => getCachedSession(id)?.projectPath, liveFolder: (id) => resolveLiveSession(id).session?.projectPath,
+});
+
 // --- Git history (read only) ---
 // A session's folder: where its transcript was written (its worktree, if it
 // has one), else where it was started.

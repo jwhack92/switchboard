@@ -13,19 +13,54 @@
 
   const timeText = (iso) => (iso ? new Date(iso).toLocaleString() : '');
 
+  /** '40s', '12m', '2h 5m'. */
+  function lengthText(ms) {
+    const minutes = Math.floor(Math.max(0, ms) / 60000);
+    if (minutes < 1) return `${Math.floor(Math.max(0, ms) / 1000)}s`;
+    return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  }
+
+  /** The agents or the shells of a session (session-work.js), a line for each. */
+  function workLines(st, kind, nowMs) {
+    // One the turn waited for cannot go on without the turn, whatever its transcript left out.
+    const turnRuns = ['running', 'long', 'attention'].includes(st.state) && !st.behind;
+    const tasks = (st.work?.list || []).filter((task) => task.kind === kind && (turnRuns || !task.front || task.endMs !== null));
+    return tasks.map(({ name, startedMs, endMs, status }) => (
+      `${name} · ${endMs === null ? `running for ${lengthText(nowMs - startedMs)}` : `${status} after ${lengthText(endMs - startedMs)}`}`));
+  }
+
+  /** place: git.js folderBranch(). */
+  function branchText(place) {
+    if (!place) return '';
+    const branch = place.branch || (place.detached ? 'none (detached HEAD)' : 'no commit yet');
+    return branch + (place.worktree ? ' · in a worktree' : '');
+  }
+
+  /** turn: the last one, with the files it changed (session-files.js). */
+  function changedText(turn) {
+    const n = turn?.files?.length;
+    return n ? `${n} ${n === 1 ? 'file' : 'files'} in ${turn.state === 'open' ? 'this turn' : 'the last turn'}` : '';
+  }
+
   /** [label, value] for each line that has something to say. */
-  function detailsLines(session, { st, name, tokens, scheduleName, marks = [] }) {
+  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], place = null, turn = null, nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
       st.longMinutes === null ? '' : `${st.longMinutes}m`,
       st.waiting ? 'waiting on workflows' : '',
+      st.behind ? 'its own turn has ended' : '',
     ];
     // By the name of their folder: nothing on disk has a better one.
     const workflows = (st.workflows?.list || []).map((wf) => `${wf.id} ${wf.finished}/${wf.started}`);
     return [
       ['Name', name],
       ['Project', session.projectPath],
+      ['Branch', branchText(place)],
       ['State', state.filter(Boolean).join(' · ')],
+      ['Agents', workLines(st, 'agent', nowMs).join('\n')],
+      ['Shells', workLines(st, 'shell', nowMs).join('\n')],
+      ['Not listed', st.work?.more ? `${st.work.more} more running` : ''],
+      ['Changed', changedText(turn)],
       ['Context', tokens ? `${tokens.toLocaleString('en-US')} tokens` : ''],
       ['Last activity', timeText(session.modified)],
       ['Started', timeText(session.created)],
@@ -37,7 +72,7 @@
     ].filter(([, value]) => value);
   }
 
-  const api = { DETAILS_DELAY_MS, detailsLines };
+  const api = { DETAILS_DELAY_MS, detailsLines, lengthText, branchText, changedText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -45,14 +80,36 @@
   const card = document.createElement('div');
   card.id = 'sidebar-details-card';
   card.hidden = true;
+  card.setAttribute('role', 'tooltip');
   document.body.append(card);
 
   let restingOn = null;    // the session whose row the pointer is on
   let timer = null;
+  let asked = {};          // what main answered for this card: { place, turn }
 
   function hide() {
     clearTimeout(timer);
+    asked = {};    // an answer that is still on its way is for a card that is gone
     card.hidden = true;
+    document.getElementById('si-' + restingOn)?.removeAttribute('aria-describedby');
+  }
+
+  /** Once for a card: a git for the branch, and the end of the transcript for the files. */
+  function open() {
+    if (document.hidden) return;
+    show();
+    const session = !card.hidden && sessionMap.get(restingOn);
+    if (!session || session.type === 'terminal') return;
+    const mine = asked = {};
+    const ask = async (what, question) => {
+      let answer = null;
+      try { answer = await question; } catch {}
+      if (asked !== mine || !answer || answer.error) return;
+      mine[what] = answer;
+      show();
+    };
+    ask('place', window.api?.sessionBranch(session.sessionId));
+    ask('turn', window.api?.sessionTurnFiles(session.sessionId));
   }
 
   function show() {
@@ -64,6 +121,7 @@
       name: cleanDisplayName(session.name || session.aiTitle || session.summary),
       tokens: handoffContextFill(session.sessionId)?.tokens,
       scheduleName: scheduleById(session.scheduleId)?.name,
+      ...asked,
       // A narrow row has no room for all of them.
       marks: [
         session.starred && 'Pinned',
@@ -80,6 +138,7 @@
       cell.textContent = text;
       return cell;
     }));
+    row.setAttribute('aria-describedby', card.id);    // a render takes it off
     card.hidden = false;    // first, for its height
     const lowest = window.innerHeight - card.offsetHeight - GAP_PX;
     card.style.left = document.getElementById('sidebar').getBoundingClientRect().right + GAP_PX + 'px';
@@ -88,12 +147,14 @@
 
   /** After a render: a card that is open says what is true now. */
   api.refresh = () => { if (!card.hidden) show(); };
+  /** Main says something new about a session. */
+  api.signalled = (sessionId) => { if (sessionId === restingOn) api.refresh(); };
 
   function restOn(sessionId) {
     if (sessionId === restingOn) return;    // so it does not come back after a click on the same row
-    restingOn = sessionId;
     hide();
-    if (sessionId) timer = setTimeout(show, DETAILS_DELAY_MS);
+    restingOn = sessionId;
+    if (sessionId) timer = setTimeout(open, DETAILS_DELAY_MS);
   }
 
   const list = document.getElementById('sidebar-content');
@@ -105,6 +166,7 @@
   // A press: a click, a right-click or the start of a drag.
   list.addEventListener('pointerdown', hide);
   list.addEventListener('scroll', hide, { passive: true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); });
 
   window.SidebarDetails = api;
 })();
