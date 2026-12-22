@@ -80,7 +80,8 @@ async function checkTasks({ run, page, second, out, session }) {
       if (await page.eval(`(() => { const box = document.getElementById('task-list-panel').getBoundingClientRect(); return box.right > innerWidth || box.bottom > innerHeight || box.left < 0; })()`)) throw new Error('the panel stands out of the window');
       await look(`panel-800-${scale}00`);
       await page.key('Escape', { keyCode: 27 });
-      const at = await page.eval(`(() => { const el = document.querySelector(${JSON.stringify(`${row(session)} .session-summary`)}); el.scrollIntoView({ block: 'center' }); const box = el.getBoundingClientRect(); return { x: box.left + 9, y: box.top + box.height / 2 }; })()`);
+      // The scroll is told with the next frame, and takes a card away.
+      const at = await page.eval(`(async () => { const el = document.querySelector(${JSON.stringify(`${row(session)} .session-summary`)}); el.scrollIntoView({ block: 'center' }); await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); const box = el.getBoundingClientRect(); return { x: box.left + 9, y: box.top + box.height / 2 }; })()`);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
       await page.waitFor('the tasks in the card beside the row', `document.querySelector('#sidebar-details-card:not([hidden])')?.textContent.includes('2 of 9, now: Step 3 of the harbor')`);
       if (await page.eval(`document.getElementById('sidebar-details-card').getBoundingClientRect().bottom > innerHeight`)) throw new Error('the card stands out of the window');
@@ -194,7 +195,11 @@ async function tasksHidden({ run, page, main, session }) {
   try {
     fs.appendFileSync(file, lines(3));
     await sleep(1000);
-    if (await page.eval(total) !== 2) throw new Error('the transcript was read while no window was seen');
+    const n = await page.eval(total);
+    if (n !== 2) {
+      const { result } = await main.send('Runtime.evaluate', { returnByValue: true, expression: `process.mainModule.require('electron').BrowserWindow.getAllWindows().map((w) => w.id + (w.isVisible() ? ' visible' : ' hidden')).join()` });
+      throw new Error(`the transcript was read while no window was seen: ${n} tasks, windows ${result.value}`);
+    }
   } finally {
     await windows('show');
   }
