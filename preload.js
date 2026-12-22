@@ -53,6 +53,18 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-returned', (_event, id) => callback(id));
   },
   dismissSessionExit: (id) => ipcRenderer.invoke('dismiss-session-exit', id),
+  // "Message all sessions": message-all.js decides and types; the window that shows a session reads its screen.
+  messageAllCreate: (text, sessionIds) => ipcRenderer.invoke('message-all-create', text, sessionIds),
+  messageAllCancel: (messageId, copyId) => ipcRenderer.invoke('message-all-cancel', messageId, copyId),
+  messageAllList: () => ipcRenderer.invoke('message-all-list'),
+  messageAllOffer: (sessionId, screen) => ipcRenderer.invoke('message-all-offer', sessionId, screen),
+  messageAllEnter: (copyId) => ipcRenderer.invoke('message-all-enter', copyId),
+  messageAllDone: (copyId, outcome) => ipcRenderer.invoke('message-all-done', copyId, outcome),
+  messageAllWait: (ms) => ipcRenderer.invoke('message-all-wait', ms),
+  // look: read the sessions of this window now
+  onMessageAllChanged: (callback) => {
+    ipcRenderer.on('message-all-changed', (_event, list, look) => callback(list, look));
+  },
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),

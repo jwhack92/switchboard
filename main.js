@@ -458,6 +458,7 @@ const sessionAnswer = require('./session-answer').createSessionAnswer({
   write(session, data) {
     if (!ptyGuard.write(session, data)) return false;
     sessionSignals.noteInput(session, sessionTransitions.keyOf(session), data); // as for a key in the terminal
+    messageAll.typed(session, data);
     return true;
   },
 });
@@ -493,6 +494,24 @@ workflowScanner = createWorkflowScanner({
   onTick: () => { sessionSignals.refreshTurns(); sessionAside.look(); taskbar.update(sessionSignals.snapshot()); },
 });
 workflowScanner.start();
+
+// "Message all sessions" (message-all.js). It types through the same gate as the keyboard.
+const messageAll = require('./message-all').createMessageAll({
+  resolve: (id) => resolveLiveSession(id).session,
+  idOf: (session) => sessionTransitions.keyOf(session),
+  ownerOf: (id) => registry.ownerId(id),
+  stopStateOf: (session) => ptyGuard.stopState(session),
+  write(session, data) {
+    session._typedAt = Date.now(); // session-answer.js
+    return ptyGuard.write(session, data);
+  },
+  onChange: (list, look) => registry.broadcast('message-all-changed', list, look),
+  onEnter(session, id) { // as for an Enter in the terminal
+    sessionSignals.noteInput(session, id, '\r');
+    scheduleRuns.typed(session, '\r');
+  },
+  log,
+});
 
 // --- The files of a session, and those two sessions changed (session-files.js) ---
 sessionFiles = require('./session-files').createSessionFiles({
@@ -2348,6 +2367,18 @@ ipcMain.handle('trust-task', (_event, projectPath, label, fingerprint) => taskMa
 ipcMain.on('task-input', (_event, projectPath, label, data) => taskManager.sendInput(projectPath, label, data));
 ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManager.resize(projectPath, label, cols, rows));
 
+// --- IPC: message all sessions ---
+ipcMain.handle('message-all-create', (_event, text, sessionIds) => messageAll.create(text, sessionIds));
+ipcMain.handle('message-all-cancel', (_event, messageId, copyId) => messageAll.cancel(messageId, copyId));
+ipcMain.handle('message-all-list', () => messageAll.snapshot());
+ipcMain.handle('message-all-offer', (event, sessionId, screen) => messageAll.offer(registry.windowIdOf(event), sessionId, screen));
+ipcMain.handle('message-all-enter', (event, copyId) => messageAll.enter(registry.windowIdOf(event), copyId));
+ipcMain.handle('message-all-done', (event, copyId, outcome) => messageAll.done(registry.windowIdOf(event), copyId, outcome));
+// The window's looks are timed here: while it is hidden its own timers run late.
+ipcMain.handle('message-all-wait', (_event, ms) => new Promise((resolve) => {
+  setTimeout(resolve, Math.min(Math.max(Number(ms) || 0, 0), 15000));
+}));
+
 // --- IPC: session signals ---
 ipcMain.handle('get-session-signals', () => sessionSignals.snapshot());
 ipcMain.handle('dismiss-session-exit', (_event, sessionId) => ({ ok: sessionSignals.dismissExit(sessionId) }));
@@ -3074,6 +3105,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   ptyProcess.onExit(({ exitCode, signal }) => {
     ptyGuard.noteExit(session);
     session.exited = true;
+    messageAll.ended(session);
     scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
     cliStatus.ended(session);
     sessionRestore.schedule();
@@ -3286,6 +3318,7 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   scheduleRuns.typed(session, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
+  messageAll.typed(session, data);
 });
 
 // --- IPC: terminal-resize (fire-and-forget) ---

@@ -1,0 +1,109 @@
+'use strict';
+// "Message all sessions" where main.js and preload.js connect it: what the queue
+// (message-all.js) is built on, and the calls of the windows. The queue itself is
+// tested in test/message-all.test.js, the keys and the exits in main-pty-wiring.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { cut, load, peek } = require('../test-support/source-cut');
+
+const CHANNELS = ['message-all-create', 'message-all-cancel', 'message-all-list', 'message-all-offer', 'message-all-enter', 'message-all-done', 'message-all-wait'];
+
+/** The handlers of main.js, over a queue that only notes its calls. */
+function handlers() {
+  const calls = [];
+  const timers = [];
+  const handled = new Map();
+  const messageAll = Object.fromEntries(['create', 'cancel', 'snapshot', 'offer', 'enter', 'done']
+    .map((name) => [name, (...args) => { calls.push([name, ...args]); return `${name} answered`; }]));
+  load(cut('main.js', '// --- IPC: message all sessions ---', '// --- IPC: session signals ---'), {
+    file: 'main.js',
+    globals: {
+      messageAll, ipcMain: { handle: (channel, fn) => handled.set(channel, fn) }, registry: { windowIdOf: () => 7 },
+      setTimeout: (fn, ms) => { timers.push(ms); fn(); },
+    },
+  });
+  return { calls, timers, handled, call: (channel, ...args) => handled.get(channel)({}, ...args) };
+}
+
+test("each call of a window reaches the queue, with the sender's window where it matters", () => {
+  const h = handlers();
+  assert.deepEqual([...h.handled.keys()].sort(), [...CHANNELS].sort());
+  assert.equal(h.call('message-all-create', 'carry on', ['a']), 'create answered');
+  h.call('message-all-cancel', 1, null);
+  h.call('message-all-list');
+  assert.equal(h.call('message-all-offer', 'a', 'empty'), 'offer answered');
+  assert.equal(h.call('message-all-enter', 2), 'enter answered');
+  h.call('message-all-done', 2, 'sent');
+  assert.deepEqual(h.calls, [['create', 'carry on', ['a']], ['cancel', 1, null], ['snapshot'],
+    ['offer', 7, 'a', 'empty'], ['enter', 7, 2], ['done', 7, 2, 'sent']]);
+});
+
+test('the wait is bounded', async () => {
+  const h = handlers();
+  for (const ms of [500, 99999, -1, 'x', undefined]) await h.call('message-all-wait', ms);
+  assert.deepEqual(h.timers, [500, 15000, 0, 0, 0]);
+});
+
+test('the queue finds a session under an earlier id, types through the gate, and its Enter counts as one of the user', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const session = { _titleBusy: true, sig: { needsYou: false } };
+  const calls = [];
+  const note = (name, answer) => (...args) => { calls.push([name, ...args.filter((arg) => arg !== session)]); return answer; };
+  const messageAll = peek(load(cut('main.js', '// "Message all sessions" (message-all.js).', '// --- The files of a session, and those two sessions changed'), {
+    file: 'main.js',
+    globals: {
+      log: { info() {} },
+      resolveLiveSession: (id) => ({ id: 'new', session: id === 'gone' ? null : session }),
+      sessionTransitions: { keyOf: () => 'new' }, registry: { ownerId: () => 3, broadcast: note('broadcast') },
+      ptyGuard: { stopState: () => 'none', write: note('write', true) },
+      sessionSignals: { noteInput: note('noteInput') }, scheduleRuns: { typed: note('run typed') },
+    },
+    modules: { './message-all': null },
+  }), 'messageAll');
+
+  assert.equal(messageAll.create('carry on', ['gone']).ok, false);
+  assert.equal(messageAll.create('carry on', ['old']).ok, true);
+  const [, channel, list, look] = calls.pop();
+  assert.deepEqual([channel, list[0].copies[0].sessionId, look], ['message-all-changed', 'new', true]);
+  const { copyId } = messageAll.offer(3, 'new', 'empty');
+  assert.ok(session._typedAt > 0, 'an answer from "Waiting for you" looks again first');
+  assert.equal(messageAll.enter(3, copyId), 'entered');
+  assert.deepEqual(calls.filter(([name]) => name !== 'broadcast'),
+    [['write', '\x1b[200~carry on\x1b[201~'], ['write', '\r'], ['noteInput', 'new', '\r'], ['run typed', '\r']]);
+});
+
+test('an answer from "Waiting for you" is a key of the user for the queue too', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const [, writes] = /createSessionAnswer\(\{[^]*?\n {2}write\(session, data\) \{([^]*?)\n {2}\},/.exec(source);
+  assert.match(writes, /messageAll\.typed\(session, data\);/);
+});
+
+test('preload passes every call on', () => {
+  const calls = [];
+  let api = null;
+  const ipcRenderer = {
+    invoke: (...args) => { calls.push(args); return Promise.resolve(); },
+    send() {}, on: (channel, fn) => { if (channel === 'message-all-changed') calls.push([channel, fn]); }, sendSync: () => null,
+  };
+  load(fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8'), {
+    file: 'preload.js',
+    globals: { process, window: { addEventListener() {} } },
+    modules: { electron: { ipcRenderer, contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'api') api = value; } }, webUtils: {}, webFrame: {} } },
+  });
+  api.messageAllCreate('carry on', ['a']);
+  api.messageAllCancel(1, null);
+  api.messageAllList();
+  api.messageAllOffer('a', 'empty');
+  api.messageAllEnter(2);
+  api.messageAllDone(2, 'sent');
+  api.messageAllWait(500);
+  assert.deepEqual(calls, [['message-all-create', 'carry on', ['a']], ['message-all-cancel', 1, null], ['message-all-list'],
+    ['message-all-offer', 'a', 'empty'], ['message-all-enter', 2], ['message-all-done', 2, 'sent'], ['message-all-wait', 500]]);
+  const got = [];
+  api.onMessageAllChanged((...args) => got.push(args));
+  calls.at(-1)[1]({}, ['list'], true);
+  assert.deepEqual(got, [[['list'], true]]);
+});
