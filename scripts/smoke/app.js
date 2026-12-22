@@ -198,7 +198,10 @@ class App {
     if (process.platform === 'linux') args.push('--no-sandbox');
     // On Linux a process group of its own, so that kill() reaches Chromium's helpers too.
     const electron = require(require.resolve('electron', { paths: [appDir] }));
-    this.child = spawn(electron, args, { env, cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+    // A page that crashes on Linux may first be written out whole for the system's crash
+    // reports, for a minute on a runner of GitHub. With this limit it is not.
+    const command = process.platform === 'linux' ? ['prlimit', '--core=1:1', electron, ...args] : [electron, ...args];
+    this.child = spawn(command[0], command.slice(1), { env, cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     this.child.on('error', (err) => { this.exit = { code: null, signal: err.message }; });
     this.child.on('exit', (code, signal) => { this.exit = { code, signal }; });
     const log = fs.createWriteStream(logFile, { flags: 'a' });
@@ -254,7 +257,7 @@ class App {
     page.ws.on('message', (raw) => { gone = gone || JSON.parse(raw).method === 'Inspector.targetCrashed'; });
     await page.send('Inspector.enable');
     page.send('Page.crash').catch(() => {}); // a page that is gone does not answer
-    await waitFor('the page to crash', () => gone || page.closed);
+    await waitFor('the page to crash', () => gone || page.closed, 30000);
     page.ws.terminate();
     // Between the two pages a connection can be made that never gets an answer.
     const next = await waitFor('the new page to answer', async () => {
