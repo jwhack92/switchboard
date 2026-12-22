@@ -513,7 +513,7 @@ function createGitChangesView(firstProject, firstRepo) {
     file.body.style.minHeight = '';
     if (file.folded) { file.body.replaceChildren(); return; }
     const say = (text) => file.body.replaceChildren(gitEl('div', 'git-diff-empty', text));
-    if (file.error) { say(file.error); return; }
+    if (file.error) { say(''); tellIn(file.body.firstChild, file.error); return; }
     if (!file.model) {
       if (file.height) file.body.style.minHeight = `${file.height}px`;
       say('Loading diff…');

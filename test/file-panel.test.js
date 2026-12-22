@@ -306,7 +306,7 @@ test('a refused save says why and the tab stays edited', async () => {
   page.type('x');
   assert.deepEqual(page.stripNames(), ['a.md *', 'b.js']);
   await page.viewer._save();
-  assert.equal(page.viewer.notice.el.textContent, 'Not saved: Switchboard did not open this file');
+  assert.equal(page.viewer.notice.el.textContent, 'Not saved. Your text is still here. Switchboard did not open this file');
   assert.equal(page.viewer.isDirty(), true);
   assert.equal(page.viewer.toolbar.saveBtn.style.color, undefined, 'no green flash');
   assert.deepEqual(page.stripNames(), ['a.md *', 'b.js']);

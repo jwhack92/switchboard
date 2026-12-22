@@ -297,7 +297,7 @@
       try {
         prompts = await call('list');
       } catch (err) {
-        if (open) status.textContent = `The list could not be read: ${err.message}`;
+        if (open) tellIn(status, `The list could not be read. ${err.message}`);
         return;
       }
       if (!open || form) return;

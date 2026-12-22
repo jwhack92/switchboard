@@ -101,7 +101,7 @@ function createSessionWorkView(sessionId) {
   function showError(message) {
     if (!facts) { where.textContent = 'The work of this session cannot be read.'; }
     only.className = 'wp-only wp-unknown';
-    only.textContent = message;
+    tellIn(only, message);
   }
 
   /** Draws a part only when it says something else, and gives the keyboard back to the same thing. */

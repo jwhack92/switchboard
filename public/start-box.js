@@ -228,7 +228,7 @@
     /** What the + of the folder would start it with, and with `send` the text. Throws the reason why it cannot start. */
     async function optionsFor(item, text, send) {
       const { projectPath } = item.target;
-      if (!await window.api.folderExists(projectPath)) throw new Error(`the folder ${projectPath} does not exist any more.`);
+      if (!await window.api.folderExists(projectPath)) throw new Error(`The folder ${projectPath} does not exist any more.`);
       const options = await resolveDefaultSessionOptions(item.target);
       if (item.runtime) options.runtime = item.runtime;
       const why = send ? window.SavedPrompts.putFirstMessage(options, text) : '';
@@ -251,7 +251,7 @@
         const stillWanted = background ? null : takeViewTurn();
         let options;
         try { options = await optionsFor(item, text, send); } catch (err) {
-          problem.textContent = `Not started: ${err.message}`;
+          tellIn(problem, `Not started. Your text is still here. ${err.message}`);
           return;
         }
         if (left) return;

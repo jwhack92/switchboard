@@ -16,5 +16,5 @@ test('a damaged default does not keep a session or a scheduled run from starting
 });
 
 test('what the user has just chosen is still refused in words', () => {
-  assert.throws(() => resolveOptions('claude', {}, { permissionMode: 'yolo' }), /Invalid Permission mode/);
+  assert.throws(() => resolveOptions('claude', {}, { permissionMode: 'yolo' }), /“Permission mode” has a value that Switchboard does not know: yolo/);
 });

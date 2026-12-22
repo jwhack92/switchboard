@@ -192,7 +192,7 @@ async function addGitIgnore(project, repo, change, button) {
   } catch (err) {
     error = err?.message || 'Could not change .gitignore.';
   }
-  if (error) await alertDialog(error, { title: 'Add to .gitignore' });
+  if (error) await alertDialog(error, { title: 'Still in the list of changes' });
   readGitChangesAgain(project, back);
 }
 
@@ -311,7 +311,7 @@ function gitEmptyState(title, text, action) {
   const line = (className, words) => {
     const el = document.createElement('div');
     el.className = className;
-    el.textContent = words;
+    tellIn(el, words);
     box.append(el);
   };
   line('git-empty-title', title);

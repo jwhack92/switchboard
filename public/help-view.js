@@ -117,7 +117,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       run() {
         // Asked for again: the session can have ended, or have another id now.
         const action = findAction(id, sessionOnScreen());
-        if (!action) { showQuickSwitchNote('That is not possible right now'); return undefined; }
+        if (!action) { showQuickSwitchNote('Not possible now: the session has ended or is not on screen'); return undefined; }
         return action.run();
       },
     };

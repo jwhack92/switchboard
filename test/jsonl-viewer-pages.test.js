@@ -134,7 +134,7 @@ function viewer(pages, { height = 300, agents = {}, list = [], page = {}, parts 
     HistoryMarks: { load: async () => () => {}, dress() {}, needs: () => false },
     HistoryLeft: { reset() {}, needs: () => false, scrolled() {}, goBack() {} },
     historyJump: { needs: () => false, written() {} },
-    hideAllViewers() {}, escapeHtml: (t) => String(t), localImageUrl: () => null, renderMarkdownSafe: (t) => String(t),
+    ...require('../public/plain-words'), hideAllViewers() {}, escapeHtml: (t) => String(t), localImageUrl: () => null, renderMarkdownSafe: (t) => String(t),
     ...els, jsonlViewerBody: body,
   });
   for (const script of FILES) script.runInContext(context);
@@ -250,7 +250,7 @@ test('a page that cannot be read says why and leaves the messages', async () => 
   const v = viewer([new Error('file is gone'), many('b', 9)]);
   await v.show();
   await v.scroll(0);
-  assert.equal(v.shown()[0], 'Earlier messages could not be loaded: file is gone');
+  assert.equal(v.shown()[0], 'Earlier messages could not be loaded. file is gone');
   assert.match(v.body.querySelector('.jsonl-earlier').className, / failed$/, 'it does not stay over the messages');
   assert.equal(v.shown().length, 10);
   const none = viewer([new Error('file is gone')]);

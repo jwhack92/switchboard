@@ -668,7 +668,7 @@ class ViewerPanel {
     catch (err) { result = { ok: false, error: err.message }; }
     if (shown !== this._shown || request !== this._linkRequest) return;
     if (!result.ok && result.code !== 'PREVIEW_UNAVAILABLE') {
-      this.notice.say(`Could not open ${target.filePath}: ${result.error}`);
+      this.notice.say(`${target.filePath} was not opened. ${result.error}`);
       return;
     }
     const previous = this.snapshot();
@@ -1081,7 +1081,7 @@ class ViewerPanel {
       result = { ok: false, error: err.message };
     }
     const saved = !!result && result.ok !== false;
-    const error = result?.error || 'the file could not be written.';
+    const error = result?.error || 'The file could not be written.';
     if (saved) Object.assign(doc, { base: content, failed: '' });
     // Another file is open by now, or was in between. A newer file on disk is
     // noticed on the way back.
@@ -1190,7 +1190,7 @@ class ViewerPanel {
 
     if (shown !== this._shown || filePath !== this.filePath) return;
     if (!result.ok) {
-      if (announce || result.code === 'PREVIEW_UNAVAILABLE') this.notice.say(`Could not read this file again: ${result.error}`);
+      if (announce || result.code === 'PREVIEW_UNAVAILABLE') this.notice.say(`This file could not be read again. What you see is what it held before. ${result.error}`);
       return;
     }
     if (this.notice.kind === 'gone') this._standingNotice();

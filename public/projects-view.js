@@ -1686,7 +1686,7 @@ function editItemInline(project, kind, item, textEl, afterSave) {
     const result = await window.api.editPlanItem(project.id, kind, item.line, text, item.key);
     // Awaited: the box takes the focus, and the field gets it back only once
     // the message has been dismissed.
-    if (result?.error) { await alertDialog(result.error); input.disabled = false; input.focus(); return; }
+    if (result?.error) { await alertDialog(`${result.error}\n\nYour text is still in the field.`, { title: 'The change was not saved' }); input.disabled = false; input.focus(); return; }
     finished = true;
     Object.assign(item, { text, line: result.line, key: result.key });
     textEl.textContent = text;
@@ -1703,14 +1703,14 @@ function editItemInline(project, kind, item, textEl, afterSave) {
 
 async function toggleFileLine(project, name, item, done) {
   const result = await window.api.setPlanItem(project.id, planKindFor(name), item.line, done, item.key);
-  if (result?.error) { alert(result.error); return false; }
+  if (result?.error) { sayFailure(`“${item.text}” was not marked as ${done ? 'done' : 'open'}`, result.error, ''); return false; }
   await loadProjectFiles(project, { force: true });
   return true;
 }
 
 async function appendTodo(project, text) {
   const result = await window.api.appendPlanItem(project.id, 'todos', text);
-  if (result?.error) { alert(result.error); return false; }
+  if (result?.error) { sayFailure('The todo was not added', result.error, 'Your text is still in the field.'); return false; }
   await loadProjectFiles(project, { force: true });
   return true;
 }
@@ -1934,7 +1934,7 @@ function renderPlanBody(project, body, state) {
 
   const phasesEl = body.querySelector('#ws-phases');
   if (state.error) {
-    phasesEl.innerHTML = `<div class="ws-card-text muted">${escapeHtml(state.error)}</div>`;
+    phasesEl.innerHTML = `<div class="ws-card-text muted">${escapeHtml(plainWords(state.error).text)}</div>`;
   } else if (!plan.total) {
     phasesEl.innerHTML = `<div class="ws-card-text muted">${data?.hasPlan
       ? 'plan.md is written, but plan-tracker.md has no phases yet. Ask a session to keep the tracker up to date, or add phases to it as "## Phase 1: …" headings with "- [ ]" items.'
@@ -1983,7 +1983,7 @@ function buildPhaseRow(project, state, phase, index) {
     const back = rememberFocus(projectViewer);
     box.disabled = true;
     const result = await window.api.setPlanItem(project.id, 'plan', phase.line, box.checked, phase.key);
-    if (result?.error) { alert(result.error); box.disabled = false; box.checked = !box.checked; return; }
+    if (result?.error) { sayFailure(`The phase “${phase.title}” was not marked`, result.error, ''); box.disabled = false; box.checked = !box.checked; return; }
     await reloadPlanAndRender(project, state);
     back();
   };
@@ -2037,7 +2037,7 @@ function buildPhaseRow(project, state, phase, index) {
         const back = rememberFocus(projectViewer);
         itemBox.disabled = true;
         const result = await window.api.setPlanItem(project.id, 'plan', item.line, itemBox.checked, item.key);
-        if (result?.error) { alert(result.error); itemBox.disabled = false; itemBox.checked = !itemBox.checked; return; }
+        if (result?.error) { sayFailure(`“${item.text}” was not marked`, result.error, ''); itemBox.disabled = false; itemBox.checked = !itemBox.checked; return; }
         await reloadPlanAndRender(project, state);
         back();
       };
@@ -2084,7 +2084,7 @@ function buildTodoRow(project, state, item) {
     const back = rememberFocus(projectViewer);
     box.disabled = true;
     const result = await window.api.setPlanItem(project.id, 'todos', item.line, box.checked, item.key);
-    if (result?.error) { alert(result.error); box.disabled = false; box.checked = !box.checked; return; }
+    if (result?.error) { sayFailure(`“${item.text}” was not marked`, result.error, ''); box.disabled = false; box.checked = !box.checked; return; }
     await loadProjectFiles(project, { force: true });
     await reloadPlanAndRender(project, state);
     back();
@@ -2505,7 +2505,7 @@ function bindAddedFilesCard(project, side) {
     if (!result?.ok) {
       dropZone.classList.remove('is-busy');
       if (label) label.textContent = 'Drop files here';
-      alert(result?.error || 'The files could not be added. Copy them into the project folder instead.');
+      sayFailure('The files were not added to the project', result?.error, 'You can also copy them into its folder yourself.');
       return;
     }
 
@@ -2513,7 +2513,7 @@ function bindAddedFilesCard(project, side) {
     project.addedFilesPath = result.dirPath || project.addedFilesPath;
     filesState(project).cache.clear();
     renderSideCards(project, side);
-    if (result.errors?.length) alert(`Some items could not be added:\n\n${result.errors.join('\n')}`);
+    if (result.errors?.length) sayFailure(`${result.added?.length ? 'Not all files were' : 'No file was'} added to the project`, '', result.errors.join('\n'));
   });
 
   const open = side.querySelector('#ws-added-files-open');
@@ -2722,7 +2722,7 @@ function renderSettings(project, body) {
     if (!name) { nameInput.value = project.name; return; }
     if (name === project.name) return;
     const result = await window.api.updateProject(project.id, { name });
-    if (result?.error) { alert(result.error); nameInput.value = project.name; return; }
+    if (result?.error) { sayFailure(`The project is still called “${project.name}”`, result.error, ''); nameInput.value = project.name; return; }
     project.name = name;
     flashSaved(q('#ws-set-name-saved'));
     loadProjects();
@@ -2733,7 +2733,7 @@ function renderSettings(project, body) {
 
   q('#ws-set-cwd').appendChild(buildCwdField(project, project.defaultCwd, `Project folder (${pathBasename(project.root)})`, [], async (defaultCwd) => {
     const result = await window.api.updateProject(project.id, { defaultCwd });
-    if (result?.error) { alert(result.error); return; }
+    if (result?.error) { sayFailure('The folder for new sessions was not changed', result.error, ''); return; }
     loadProjects();
   }));
 
@@ -2749,7 +2749,7 @@ function renderSettings(project, body) {
       `<span class="ws-frow-name">${escapeHtml(pathBasename(folder.path))}</span>` +
       `<span class="ws-card-meta mono ws-frow-detail">${escapeHtml(folderSettingsText(project, folder))}</span>` +
       `<button type="button" class="ws-ghost ws-ghost--sm ws-item-open" title="Open folder">${PICONS.open(11)}<span>Open</span></button>` +
-      (isWorktree ? `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-checkout" title="Delete the checkout…">${PICONS.trash(12)}</button>` : '') +
+      (isWorktree ? `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-checkout" title="Delete the worktree…" aria-label="Delete the worktree…">${PICONS.trash(12)}</button>` : '') +
       `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-detach" title="Detach. Nothing on disk changes">${PICONS.x(12)}</button>`;
     row.querySelector('.ws-item-open').onclick = () => window.FileMenu.openFolder(folder.path);
     row.querySelector('.ws-item-detach').onclick = () => detachFolderFlow(project, folder);
@@ -2772,7 +2772,7 @@ function renderSettings(project, body) {
     const branchName = branchInput.value.trim();
     if (sharedBox.checked === shared && branchName === (project.branchName || '')) return;
     const result = await window.api.updateProject(project.id, { sharedBranch: sharedBox.checked, branchName });
-    if (result?.error) { alert(result.error); return; }
+    if (result?.error) { sayFailure('The branch for new worktrees was not saved', result.error, ''); return; }
     project.sharedBranch = sharedBox.checked;
     project.branchName = branchName;
     flashSaved(q('#ws-set-branch-saved'));
@@ -2833,7 +2833,7 @@ function buildTrackSettingsRow(project, track) {
     <button type="button" class="ws-ghost ws-ghost--sm ws-trow-delete" title="Delete track">${PICONS.trash(13)}</button>`;
   const patch = async (fields) => {
     const result = await window.api.updateTrack(track.id, fields);
-    if (result?.error) { alert(result.error); return false; }
+    if (result?.error) { sayFailure(`The track “${track.name}” was not changed`, result.error, ''); return false; }
     loadProjects();
     return true;
   };
@@ -3483,7 +3483,7 @@ function trackMenuItems(project, track) {
   const cwdOptions = [{ value: null, label: `Project default (${pathBasename(inherited)})` }];
   if (project.defaultCwd) cwdOptions.push({ value: project.root, label: `Project folder (${pathBasename(project.root)})` });
   for (const f of project.folders || []) cwdOptions.push({ value: f.path, label: pathBasename(f.path) });
-  const patch = async (fields) => { const r = await window.api.updateTrack(track.id, fields); if (r?.error) alert(r.error); else loadProjects(); };
+  const patch = async (fields) => { const r = await window.api.updateTrack(track.id, fields); if (r?.error) sayFailure(`The track “${track.name}” was not changed`, r.error, ''); else loadProjects(); };
   return [
     sessions.length ? { label: 'Resume latest', icon: PICONS.play(13), onClick: () => openSession(sessions[0]) } : null,
     { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, track) },
@@ -3529,7 +3529,7 @@ function sessionMoveItems(session) {
       const name = await showPromptDialog({ title: 'New track', label: 'Name', placeholder: 'Build' });
       if (!name) return;
       const created = await window.api.createTrack(project.id, { name, cwd: null });
-      if (created?.error) { alert(created.error); return; }
+      if (created?.error) { sayFailure('The track was not made. The session is where it was', created.error, ''); return; }
       move(project.id, created.track.id);
     } });
   }
@@ -3621,7 +3621,7 @@ async function promptNewTrack(project) {
   const name = await showPromptDialog({ title: 'New track', label: 'Name', placeholder: 'Build', confirm: 'Create', help: 'A track is one line of work inside the project, with its own sessions. It starts in the project folder unless you change it.' });
   if (!name) return;
   const result = await window.api.createTrack(project.id, { name, cwd: null });
-  if (result?.error) { alert(result.error); return; }
+  if (result?.error) { sayFailure(`The track “${name}” was not made`, result.error, ''); return; }
   loadProjects();
 }
 
@@ -3629,7 +3629,7 @@ async function renameProjectFlow(project) {
   const name = await showPromptDialog({ title: 'Rename project', label: 'Name', value: project.name, confirm: 'Rename', help: 'The folder on disk keeps its name.' });
   if (!name || name === project.name) return;
   const result = await window.api.updateProject(project.id, { name });
-  if (result?.error) { alert(result.error); return; }
+  if (result?.error) { sayFailure(`The project is still called “${project.name}”`, result.error, ''); return; }
   loadProjects();
 }
 
@@ -3637,7 +3637,7 @@ async function renameTrackFlow(project, track) {
   const name = await showPromptDialog({ title: 'Rename track', label: 'Name', value: track.name, confirm: 'Rename' });
   if (!name || name === track.name) return;
   const result = await window.api.updateTrack(track.id, { name });
-  if (result?.error) { alert(result.error); return; }
+  if (result?.error) { sayFailure(`The track is still called “${track.name}”`, result.error, ''); return; }
   loadProjects();
 }
 
@@ -3661,19 +3661,19 @@ async function detachFolderFlow(project, folder) {
   const result = await window.api.detachProjectFolder(project.id, folder.path, {});
   if (result?.error) { sayFailure(`“${name}” is still attached`, result.error, TRY_AGAIN); return; }
   loadProjects();
-  noteRemoved(`Detached “${name}” from ${project.name}${folder.mode === 'worktree' ? '. Its checkout stays on disk' : ''}`, result.undo);
+  noteRemoved(`Detached “${name}” from ${project.name}${folder.mode === 'worktree' ? '. The worktree stays on disk' : ''}`, result.undo);
 }
 
 /** Detaches a worktree and deletes its checkout. What is only there is lost, so it is asked first. */
 async function removeCheckoutFlow(project, folder) {
   const name = pathBasename(folder.path);
-  if (!await confirmDialog(`Delete the checkout ${name} of ${project.name}?\n\n${folder.path}\n\nFiles that git does not keep, such as .env, are lost. The branch "${folder.branch}" and its commits stay.`, { confirm: 'Delete checkout', danger: true })) return;
+  if (!await confirmDialog(`Delete the worktree “${name}” of ${project.name}?\n\n${folder.path}\n\nThe folder is deleted. Files that Git does not keep, such as .env, are lost. The branch “${folder.branch}” and its commits stay.`, { confirm: 'Delete worktree', danger: true })) return;
   let result = await window.api.detachProjectFolder(project.id, folder.path, { removeWorktree: true });
   if (result?.dirty) {
-    if (!await confirmDialog(`The checkout has uncommitted changes.\n\n${result.error}\n\nDelete it anyway and lose those changes?`, { confirm: 'Delete anyway', danger: true })) return;
+    if (!await confirmDialog(`The worktree has changes that are not committed, so it is still there.\n\n${result.error}\n\nDelete it anyway? These changes are lost.`, { confirm: 'Delete anyway', danger: true })) return;
     result = await window.api.detachProjectFolder(project.id, folder.path, { removeWorktree: true, force: true });
   }
-  if (result?.error) { sayFailure('The checkout is still there', result.error, `Stop what runs in ${folder.path}, close the programs that have it open, and delete it again.`); return; }
+  if (result?.error) { sayFailure('The worktree is still there', result.error, `Stop what runs in ${folder.path}, close the programs that have it open, and delete it again.`); return; }
   loadProjects();
 }
 
@@ -3702,15 +3702,15 @@ async function deleteTrackAndArchiveFlow(project, track) {
 /** After marking a project done: offer to remove its worktrees, one confirm each for dirty ones. */
 async function offerWorktreeRemoval(project, worktrees) {
   const n = worktrees.length;
-  if (!await confirmDialog(`Remove ${n} worktree${n === 1 ? '' : 's'} for ${project.name}?\n\n${worktrees.join('\n')}\n\nThe branches stay.`, { confirm: 'Remove', cancel: 'Keep on disk', danger: true })) return;
+  if (!await confirmDialog(`Delete ${n === 1 ? 'the worktree' : `the ${n} worktrees`} of ${project.name}?\n\n${worktrees.join('\n')}\n\nThe folders are deleted. The branches and their commits stay.`, { confirm: 'Delete', cancel: 'Keep on disk', danger: true })) return;
   for (const p of worktrees) {
     let result = await window.api.detachProjectFolder(project.id, p, { removeWorktree: true });
-    if (result?.dirty && await confirmDialog(`${p} has uncommitted changes.\n\n${result.error}\n\nRemove it anyway and lose them?`, { confirm: 'Remove anyway', danger: true })) {
+    if (result?.dirty && await confirmDialog(`This worktree has changes that are not committed, so it is still there: ${p}\n\n${result.error}\n\nDelete it anyway? These changes are lost.`, { confirm: 'Delete anyway', danger: true })) {
       result = await window.api.detachProjectFolder(project.id, p, { removeWorktree: true, force: true });
     }
     // Awaited, as the native box held the loop: one failure is read before
     // the next worktree is touched.
-    if (result?.error) await alertDialog(`${p} is still there. ${result.error}\n\nClose what has it open, then delete the checkout in the settings of the project, under Folders.`);
+    if (result?.error) await alertDialog(`${p} is still there. ${result.error}\n\nClose what has it open, then delete the worktree in the settings of the project, under Folders.`, { title: 'A worktree was not deleted' });
   }
 }
 
@@ -3838,7 +3838,7 @@ async function toggleProjectDone(project) {
     }
   }
   const result = await window.api.updateProject(project.id, { status: isDone ? 'active' : 'done' });
-  if (result?.error) { alert(result.error); return; }
+  if (result?.error) { sayFailure(`“${project.name}” was not ${isDone ? 'reopened' : 'marked as done'}`, result.error, ''); return; }
   if (!isDone && result.worktrees?.length) await offerWorktreeRemoval(project, result.worktrees);
   loadProjects();
 }
@@ -3885,7 +3885,7 @@ function armProjectWakeTimer(projects) {
 
 async function snoozeProject(project, snoozedUntil) {
   const result = await window.api.updateProject(project.id, { snoozedUntil });
-  if (result?.error) { alert(result.error); return; }
+  if (result?.error) { sayFailure(`“${project.name}” was not ${snoozedUntil ? 'set aside' : 'brought back'}`, result.error, ''); return; }
   // Out of sight means the page too: snoozing the open project closes it.
   // The shelf itself is left as the user set it; it starts collapsed.
   if (snoozedUntil && projectsUi.selectedProjectId === project.id) {
@@ -3912,7 +3912,7 @@ async function pickSnoozeTime(project) {
   });
   if (!value) return;
   const wake = new Date(value);
-  if (!Number.isFinite(wake.getTime()) || wake.getTime() <= Date.now()) { alert('Pick a time in the future.'); return; }
+  if (!Number.isFinite(wake.getTime()) || wake.getTime() <= Date.now()) { sayFailure(`“${project.name}” was not set aside: the time is not in the future`, '', 'Choose “Pick a time…” again.'); return; }
   snoozeProject(project, wake.toISOString());
 }
 
@@ -4283,7 +4283,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
   }
 
   function showError(text) {
-    errorEl.textContent = text;
+    tellIn(errorEl, text);
     errorEl.style.display = text ? 'block' : 'none';
   }
 
@@ -4374,7 +4374,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     if (tab && activeTab !== 'projects') tab.click();
     else showProjectOverview();
     if (result.errors?.length) {
-      await alertDialog(`Project created, but some worktrees could not be made:\n\n${result.errors.join('\n')}\n\nAttach them again from the project settings.`);
+      await alertDialog(`The project was made, but not all of its worktrees:\n\n${result.errors.join('\n')}\n\nAttach these folders again in the settings of the project, under Folders.`, { title: 'Some worktrees are missing' });
     }
     // A new project opens with a session in it (dialogs.js openFirstSession):
     // the same launch as Claude on the project's + menu, shown in place of the

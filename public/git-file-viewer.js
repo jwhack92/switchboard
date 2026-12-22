@@ -63,7 +63,7 @@ async function openGitFile(project, repo, path, line, compare = null) {
   if (request !== viewer.request || !view || view.offsetParent === null || selectedProject()?.id !== project.id || projectGitView(project) !== 'changes') return;
   const cannotShow = result?.code === 'PREVIEW_UNAVAILABLE';
   if (!result?.ok && !cannotShow) {
-    await alertDialog(result?.error || 'Could not open the file.', { title: path });
+    await alertDialog(result?.error || 'There was no answer. Try it again.', { title: path });
     return;
   }
   Object.assign(viewer, { project, projectId: project.id, open: true, back: from });

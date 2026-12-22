@@ -90,7 +90,7 @@ function createProjectTaskButton(project, worktree = false) {
   // A project's button spans several folders; remember them so a change in any
   // one of them refreshes the badge (updateProjectTaskButtons).
   if (Array.isArray(project.projectPaths)) button.dataset.projectPaths = project.projectPaths.join('\n');
-  button.title = project.taskError ? 'Task file has an error' : 'Run a task';
+  button.title = project.taskError ? 'tasks.json has an error. Click to read it.' : 'Run a task';
   button.innerHTML = `
     <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.8a1 1 0 0 1 1.52-.85l8 5.2a1 1 0 0 1 0 1.7l-8 5.2A1 1 0 0 1 4 13.2V2.8Z"/></svg>
     <span class="project-task-count"></span>`;
@@ -365,7 +365,7 @@ function renderTaskPopover(project, popover) {
   if (project.taskError) {
     const error = document.createElement('div');
     error.className = 'task-popover-error';
-    error.textContent = project.taskError;
+    tellIn(error, project.taskError);
     popover.appendChild(error);
     // What runs, and the tasks of the project's other folders, stay below it.
     if (!(project.tasks || []).length) return;
@@ -428,7 +428,7 @@ function renderTaskPopover(project, popover) {
     // task.detail is authored in the repo's tasks.json and is shown only as a
     // caption. The command line below it is the field that is load-bearing.
     detail.textContent = failed
-      ? (task.run.error || (task.run.exitCode != null ? `Task exited with code ${task.run.exitCode}.` : 'Task failed.'))
+      ? (task.run.error || (task.run.exitCode != null ? `It ended with code ${task.run.exitCode}, so it did not do all of its work. Its output says more.` : 'It did not end well. Its output says more.'))
       : (task.error || task.detail || (task.type === 'compound' ? 'Compound task' : task.type));
     copy.append(name, detail);
     // (a)/(b): the resolved command line, cwd and env file, on every row.
@@ -763,7 +763,7 @@ function leaveTaskLogView() {
 // restartProjectTask funnel here, so neither can start something unconfirmed.
 async function withTaskConfirmation(projectPath, label, invoke) {
   let run = await invoke({});
-  if (run?.refused) { await alertDialog(run.refused); return null; }
+  if (run?.refused) { await alertDialog(run.refused, { title: 'The task was not started' }); return null; }
   if (run?.needsConfirmation) {
     const confirmation = run.confirmation || { steps: [] };
     const allowed = await confirmTaskRun(projectPath, confirmation);
@@ -807,7 +807,7 @@ async function restartProjectTask(projectPath, label, { showLog = true } = {}) {
   if (!run || run.notRestarted) {
     // Not confirmed, or it could not start again: the old run goes on, and so does its log.
     if (activeTaskView?.projectPath === projectPath && activeTaskView.label === label) await showTaskLog(projectPath, label);
-    if (run?.notRestarted) await alertDialog(run.notRestarted);
+    if (run?.notRestarted) await alertDialog(run.notRestarted, { title: 'The task was not started again' });
     return;
   }
   applyTaskRun(run);

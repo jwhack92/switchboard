@@ -72,7 +72,7 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
     },
   };
   const context = vm.createContext({
-    window, console, setTimeout: (fn) => timers.push(fn), sessionStorage: { getItem: () => null }, nameFields() {}, escapeHtml: (s) => String(s ?? ''), shortProjectPath: String,
+    ...require('../public/plain-words'), window, console, setTimeout: (fn) => timers.push(fn), sessionStorage: { getItem: () => null }, nameFields() {}, escapeHtml: (s) => String(s ?? ''), shortProjectPath: String,
     document: { getElementById: (id) => (elements[id] ||= { style: { display: '' }, contains: () => true }), createElement: () => control('', '') },
     isMac: false, restoreFocusAfterAppDialog() {}, PERMISSION_MODES: [{ value: null }, { value: 'plan', label: 'Plan' }],
     TERMINAL_THEMES: { switchboard: { label: 'A' }, neutral: { label: 'B' } },
@@ -174,7 +174,7 @@ test('a save that fails says so and leaves the page open', async () => {
     const p = await openPanel({}, { api: { mergeSetting } });
     p.set('sv-chrome', true);
     await p.save();
-    assert.equal(p.error(), 'Not saved: disk full');
+    assert.equal(p.error(), 'Not saved. What you changed is still here. disk full');
     assert.equal(p.saved(), false);
   }
 });
@@ -191,7 +191,7 @@ test('Save takes the handoff limits along when they were edited, and stays open 
   assert.deepEqual(written, [], 'not edited, not written');
   p.set('sv-ctx-limit', '2000');
   await p.save();
-  assert.equal(p.el('sv-ctx-limits-note').textContent, 'Not saved: Too much.');
+  assert.equal(p.el('sv-ctx-limits-note').textContent, 'Not saved. Too much.');
   assert.equal(p.error(), 'The handoff limits were not saved, see above.');
   p.set('sv-ctx-limit', '600');
   await p.save();

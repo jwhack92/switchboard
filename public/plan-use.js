@@ -277,7 +277,7 @@
         box.addEventListener('change', async () => {
           await saveWords();
           const done = await window.api.planUseGoOn(one.sessionId, box.checked).catch((err) => ({ ok: false, error: err.message }));
-          if (!done.ok) { box.checked = !box.checked; problem.textContent = done.error; }
+          if (!done.ok) { box.checked = !box.checked; tellIn(problem, `Not saved. ${done.error}`); }
         });
         label.append(box);
         const go = el('button', 'pu-name', name);

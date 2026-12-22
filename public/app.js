@@ -2499,7 +2499,7 @@ const updaterHandler = (type, data) => {
       const toast = document.getElementById('update-toast');
       const msg = document.getElementById('update-toast-msg');
       const notice = (data.releaseName && data.releaseName !== `v${data.version}` && data.releaseName !== data.version) ? `<span class="update-summary">${escapeHtml(data.releaseName)}</span>` : '';
-      msg.innerHTML = `New Version Ready<br><span class="update-version">v${data.version}</span> (<a href="https://github.com/doctly/switchboard/releases" target="_blank" class="update-notes-link">release notes</a>)${notice}`;
+      msg.innerHTML = `A new version is ready<br><span class="update-version">v${data.version}</span> (<a href="https://github.com/doctly/switchboard/releases" target="_blank" class="update-notes-link">release notes</a>)${notice}`;
       toast.classList.remove('hidden');
       logShown('notice of an update');
       document.getElementById('update-restart-btn').onclick = () => window.api.updaterInstall();
@@ -2510,7 +2510,7 @@ const updaterHandler = (type, data) => {
       break;
     }
     case 'error':
-      setUpdaterStatus('Update check failed', 5000);
+      setUpdaterStatus('Could not look for updates', 10000);
       break;
   }
 };

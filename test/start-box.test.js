@@ -73,6 +73,7 @@ function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))]
   terminal.focus();
   const storage = new Map();
   const ctx = vm.createContext({
+    ...require('../public/plain-words'),
     ...page.globals, console, Date, setTimeout: () => 0, clearTimeout() {}, WORKTREE_PATH, AppKeys: require('../public/app-keys').createAppKeys(), isMac: false, KEY_LAYERS: '.new-session-overlay', openSessions,
     localStorage: storage, readPicks: () => new Map(storage), rememberPick: (_s, key, at) => storage.set(key, at),
     ResizeObserver: class { observe() {} },
@@ -148,7 +149,7 @@ test('a folder that does not exist is named, nothing is started, and the text st
   at.type('sweep');
   at.press('Enter');
   await settle();
-  assert.equal(at.problem(), 'Not started: the folder /w/harbor does not exist any more.');
+  assert.equal(at.problem(), 'Not started. Your text is still here. The folder /w/harbor does not exist any more.');
   assert.deepEqual(at.launches(), []);
   assert.equal(at.text(), 'sweep');
   assert.deepEqual([...at.storage], [], 'it is not the last one used');
@@ -166,7 +167,7 @@ test('no text, a text that is too long: it says so and starts nothing', async ()
   long.type('x');
   long.press('Enter');
   await settle();
-  assert.equal(long.problem(), 'Not started: too long');
+  assert.equal(long.problem(), 'Not started. Your text is still here. too long');
   assert.deepEqual([...empty.launches(), ...long.launches()], []);
 });
 

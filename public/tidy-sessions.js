@@ -421,7 +421,7 @@
       let answer;
       try { answer = await window.api.openTidySessions(); } catch (err) { answer = { error: err.message }; }
       if (gone || !answer) return;
-      if (answer.error) { readNote.textContent = `The sessions cannot be read: ${answer.error}`; return; }
+      if (answer.error) { tellIn(readNote, `The sessions cannot be read. ${answer.error}`); return; }
       now = Date.now();
       for (const one of answer.sessions) {
         one.name = cleanDisplayName(one.name) || 'New session';

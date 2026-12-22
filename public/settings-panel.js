@@ -58,7 +58,7 @@
         case 'update-not-available': updateStatusEl.textContent = '\u2014 up to date'; break;
         case 'download-progress': updateStatusEl.textContent = `\u2014 downloading ${Math.round(data.percent)}%`; break;
         case 'update-downloaded': updateStatusEl.textContent = `\u2014 v${data.version} ready, restart to update`; break;
-        case 'error': updateStatusEl.textContent = '\u2014 check failed'; break;
+        case 'error': updateStatusEl.textContent = '\u2014 the check did not work. Look whether this computer is online, then check again.'; break;
       }
     });
   }
@@ -904,7 +904,7 @@
         const reply = await window.api.mergeSetting(settingsKey, settings, unset);
         if (reply && reply.ok === false) throw new Error(reply.error);
       } catch (err) {
-        saveError.textContent = 'Not saved: ' + err.message;
+        tellIn(saveError, 'Not saved. What you changed is still here. ' + err.message);
         return;
       }
 
@@ -960,7 +960,7 @@
       const typed = (input) => (input.validity?.badInput ? 'not a number' : input.value);
       let shown = null;
       const show = (reply) => {
-        if (!reply || reply.error) { note.textContent = 'Could not read the limits' + (reply && reply.error ? ' (' + reply.error + ').' : '.'); return; }
+        if (!reply || reply.error) { tellIn(note, 'The limits could not be read. ' + ((reply && reply.error) || 'Close the settings and open them again.')); return; }
         limitIn.value = reply.own.limit == null ? '' : k(reply.own.limit);
         rearmIn.value = reply.own.rearm == null ? '' : k(reply.own.rearm);
         shown = [typed(limitIn), typed(rearmIn)];
@@ -970,9 +970,9 @@
         limitIn.placeholder = k(reply.defaults.limit);
         rearmIn.placeholder = k(reply.defaults.rearm);
         note.textContent = 'In use: ' + k(reply.effective.limit) + 'K, then ' + k(reply.effective.rearm) + 'K past each handoff.'
-          + (reply.code === 'EVERSION' ? ' limits.json is not version 1, so the hook ignores it: the built-in numbers apply, and it is not saved over.'
-            : reply.code === 'ESIZE' ? ' limits.json is over 64 KB, so the hook ignores it: the built-in numbers apply, and it is not saved over.'
-            : reply.code ? ' limits.json could not be read (' + reply.code + '): the built-in numbers apply.' : '');
+          + (reply.code === 'EVERSION' ? ' The file limits.json is from another version of the handoff hook. The built-in numbers count, and nothing can be saved here.'
+            : reply.code === 'ESIZE' ? ' The file limits.json is larger than 64 KB, so the handoff hook does not read it. The built-in numbers count, and nothing can be saved here.'
+            : reply.code ? ' The file limits.json could not be read (' + reply.code + '). The built-in numbers count.' : '');
       };
       // parseLimitK (ctx-handoff.js): blank = null, text the input could not
       // read (validity.badInput) refused, else whole tokens.
@@ -987,7 +987,7 @@
           let reply;
           try { reply = await window.api.writeCtxLimits(projectPath, limit.value, rearm.value); }
           catch (err) { reply = { ok: false, error: String(err && err.message || err) }; }
-          if (!reply || !reply.ok) { note.textContent = 'Not saved: ' + ((reply && reply.error) || 'no answer from Switchboard'); return false; }
+          if (!reply || !reply.ok) { tellIn(note, String((reply && reply.error) || 'There was no answer. Save again.').replace(/^(?!Not saved)/, 'Not saved. ')); return false; }
           show(reply);
           note.textContent = 'Saved. ' + note.textContent;
           return true;

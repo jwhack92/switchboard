@@ -12,7 +12,7 @@ const VIEWER_NOTICES = {
   gone: { text: 'This file was deleted or moved. This is what it held.', buttons: [] },
   tail: { text: 'Only the end of this file is shown, read only. All of it has ', buttons: [] },
   readOnly: { text: 'This file is not UTF-8 text. It is shown read only: saving it here would destroy the letters shown as \uFFFD.', buttons: [] },
-  failed: { text: 'Not saved: ', buttons: [] },
+  failed: { text: 'Not saved. Your text is still here. ', buttons: [] },
   saved: { text: 'Saved. ', buttons: [] },
   diffChanged: { text: 'This file changed on disk after this diff was made. The left side shows it as it was.', buttons: ['compare', 'keepDiff'] },
 };

@@ -225,7 +225,7 @@ function mountSessionConfig(dialog, defaults) {
   try {
     return SessionConfigForm.mount(host, { runtime: 'claude', defaults });
   } catch (err) {
-    errorEl.textContent = `The settings could not be read: ${err.message}. Close this and open it again.`;
+    errorEl.textContent = `The settings of this folder cannot be used. ${err.message} Do that in the settings of the folder and save them, then come back.`;
     return null;
   }
 }
@@ -499,7 +499,7 @@ function showAddProjectDialog(path = '') {
     if (!result || result.error) {
       adding = false;
       addBtn.disabled = false;
-      errorEl.textContent = result?.error || 'The folder could not be added.';
+      tellIn(errorEl, result?.error || 'The folder was not added. Try it again.');
       errorEl.style.display = 'block';
       return;
     }

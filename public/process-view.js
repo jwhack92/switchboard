@@ -161,7 +161,7 @@ function openProcessView() {
     window.api.watchProcessView(document.hidden ? 'hidden' : 'visible').then((list) => {
       if (list && processView === mine) render(list);
     }, () => {
-      note.textContent = 'The processes could not be read. Restart Switchboard and open this again.';
+      note.textContent = 'The processes could not be read. Close this and open it again. If it stays so, restart Switchboard.';
     });
   }
 
