@@ -1010,7 +1010,9 @@ body { display: flex; flex-direction: column; }
   opacity: 0;
 }
 
-.session-item:hover .session-mute { opacity: 1; }
+.session-item:hover .session-mute,
+.session-mute:focus-visible { opacity: 1; }
+.session-mute:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }
 
 .session-mute:hover {
   color: #8ccbff;
@@ -1028,6 +1030,7 @@ body { display: flex; flex-direction: column; }
 .session-item .session-mute.muted ~ .session-info .session-summary { opacity: 0.72; }
 
 /* ---- Speech toggle (status bar) ---- */
+.stop-btn.speech-fails { color: #f8d174; border-color: rgba(248,209,116,0.55); }
 .stop-btn.speech-on {
   color: #8ccbff;
   border-color: rgba(140,203,255,0.45);
