@@ -73,6 +73,8 @@ const HELP_NEWS = [
 
     { id: 'plan-use', group: 'alerts', text: 'See if your plan lasts and which sessions use it, and let those that met a limit go on after it.', where: 'Click the usage in the status bar', show: 'action:plan-use' },
 
+    { id: 'pull-checks', group: 'alerts', text: 'See at a session if checks of its pull request failed, or if it was merged, and ask the session to repair it.', where: 'Settings: State of pull requests. It is off at first, and needs gh, the program of GitHub', show: 'setting:sv-pullChecks' },
+
     { id: 'everywhere', group: 'keyboard', text: 'Come from any program to the next session that needs you, with a key you choose or an icon beside the clock.', where: 'Settings: From other programs. Both are off at first', show: 'setting:sv-everywhereKey' },
     { id: 'next-waiting', group: 'keyboard', text: 'Go straight to the next session that needs you.', where: 'The count above the list of sessions', key: 'next-waiting' },
     { id: 'back', group: 'keyboard', text: 'Go back to the session or page you looked at before, and forward again.', where: 'The side buttons of the mouse, or More in the View menu', key: 'back' },

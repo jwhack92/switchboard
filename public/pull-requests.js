@@ -4,13 +4,14 @@
 // opened a pull request:
 //   { type: 'pr-link', prNumber, prUrl, prRepository, sessionId, timestamp }
 // The index keeps them (harnesses/claude.js), and the list of sessions brings them
-// here. Nothing is asked of the network: whether one is merged is not known.
+// here. Nothing is asked of the network here: whether one is merged, and what its
+// checks say, is known when the user has turned that on (pull-checks.js).
 //
 // The address comes from a file, so linkOf lets only one shape through, in the
 // index and again before a click hands it to the browser.
 //
 // Reads when called: sessionMap (app.js), PICONS, showContextMenu (projects-view.js),
-// showCopyNote (copy-text.js).
+// showCopyNote (copy-text.js), PullChecks (pull-checks.js).
 
 (function () {
   'use strict';
@@ -58,13 +59,15 @@
   const of = (id) => linksOf(sessionMap.get(id)?.pulls);
   /** The repository, with the site when it is not GitHub: the address is what a transcript says. */
   const placeOf = (link) => { const host = ADDRESS.exec(link.url)[1].toLowerCase(); return host === 'github.com' ? link.repo : `${link.repo} on ${host}`; };
-  const titleOf = (link) => `Open pull request #${link.number} of ${placeOf(link)} in the browser`;
+  const standOf = (link) => window.PullChecks?.of(link.url) || null;
+  const titleOf = (link) => { const pull = standOf(link); return `Open pull request #${link.number} of ${placeOf(link)} in the browser${pull ? ` (${window.PullChecks.wordsOf(pull)})` : ''}`; };
 
   async function open(url) {
     const link = linkOf(url);
     try {
       if (!link) throw new Error('not an address of a pull request');
       await window.api.openExternal(link.url);
+      window.PullChecks?.opened(link.url);
     } catch { showCopyNote('Not opened: there is no browser to open it.'); }
   }
 
@@ -72,24 +75,32 @@
   function menuItems(id) {
     const links = of(id);
     const several = new Set(links.map(placeOf)).size > 1;
-    return links.map((link) => ({
-      label: `Open pull request #${link.number}`, icon: PICONS.open(14), hint: several || placeOf(link) !== link.repo ? placeOf(link) : '', title: titleOf(link), onClick: () => open(link.url),
-    }));
+    return links.flatMap((link) => {
+      const pull = standOf(link);
+      const hint = [several || placeOf(link) !== link.repo ? placeOf(link) : '', pull ? window.PullChecks.wordsOf(pull) : ''].filter(Boolean).join(' · ');
+      return [{ label: `Open pull request #${link.number}`, icon: PICONS.open(14), hint, title: titleOf(link), onClick: () => open(link.url) },
+        ...(pull ? window.PullChecks.menuItems(id, link) : [])];
+    });
   }
 
   /** For both menus of a session: one line, however many there are. */
   api.menuItems = (id) => {
     const items = menuItems(id);
-    return items.length > 1 ? [{ label: 'Open pull request', icon: PICONS.open(14), submenu: items }] : items;
+    return of(id).length > 1 ? [{ label: 'Open pull request', icon: PICONS.open(14), submenu: items }] : items;
   };
 
+  api.linksFor = of;
+  /** All of them, from the mark in the row. */
+  api.openMenu = (id, anchor) => showContextMenu(menuItems(id), { anchor });
+
   /** For the details card. */
-  api.cardLinks = (id) => of(id).map((link) => ({ text: `#${link.number}`, title: titleOf(link), run: () => open(link.url) }));
+  api.cardLinks = (id) => of(id).map((link) => ({ text: `#${link.number}${standOf(link) ? ` ${window.PullChecks.wordsOf(standOf(link))}` : ''}`, title: titleOf(link), run: () => open(link.url) }));
 
   let button = null;
 
   /** The newest one in the terminal header, with a menu when there are more. id null: no session is on screen. */
   api.showInHeader = (id) => {
+    window.PullChecks?.shown();
     const links = id ? of(id) : [];
     if (!button) {
       const controls = links.length && document.getElementById('terminal-header-controls');
@@ -99,7 +110,7 @@
       button.type = 'button';
       button.addEventListener('click', () => {
         const now = of(button.dataset.sessionId);
-        if (now.length > 1) showContextMenu(menuItems(button.dataset.sessionId), { anchor: button });
+        if (menuItems(button.dataset.sessionId).length > 1) showContextMenu(menuItems(button.dataset.sessionId), { anchor: button });
         else if (now.length) open(now[0].url);
       });
       controls.prepend(button);
@@ -109,9 +120,17 @@
     if (!links.length) return;
     const more = links.length - 1;
     button.textContent = `#${links[0].number}${more ? ` +${more}` : ''}`;
-    button.title = more ? `${links.length} pull requests of this session` : titleOf(links[0]);
+    const pull = standOf(links[0]);
+    if (pull) {
+      const sign = document.createElement('span');
+      sign.className = 'pull-sign';
+      sign.dataset.kind = window.PullChecks.kindOf(pull);
+      sign.innerHTML = window.PullChecks.iconOf(pull);
+      button.prepend(sign);
+    }
+    button.title = more ? `${links.length} pull requests of this session${pull ? `. #${links[0].number}: ${window.PullChecks.wordsOf(pull)}` : ''}` : titleOf(links[0]);
     button.setAttribute('aria-label', button.title);
-    if (more) button.setAttribute('aria-haspopup', 'menu');
+    if (menuItems(id).length > 1) button.setAttribute('aria-haspopup', 'menu');
     else button.removeAttribute('aria-haspopup');
   };
 })();

@@ -172,6 +172,14 @@ contextBridge.exposeInMainWorld('api', {
   // Outside the app: a session needs an answer or has finished (session-outside.js)
   sessionAlert: (alert) => ipcRenderer.send('session-alert', alert),
   sessionAlertSeen: (sessionId) => ipcRenderer.send('session-alert-seen', sessionId),
+  // How the pull requests of the sessions stand (pull-checks.js): which sessions this window shows, one that was
+  // opened from here, whether gh is there; onPullChecksNews: checks failed, or it was merged.
+  pullChecks: () => ipcRenderer.invoke('pull-checks'),
+  pullChecksGh: () => ipcRenderer.invoke('pull-checks-gh'),
+  pullChecksWatch: (sessionIds) => ipcRenderer.send('pull-checks-watch', sessionIds),
+  pullChecksOpened: (url) => ipcRenderer.send('pull-checks-opened', url),
+  onPullChecks: (callback) => ipcRenderer.on('pull-checks', (_event, news) => callback(news)),
+  onPullChecksNews: (callback) => ipcRenderer.on('pull-checks-news', (_event, sessionId, kind, text) => callback(sessionId, kind, text)),
   onUnshownSessionAsks: (callback) => {
     ipcRenderer.on('unshown-session-asks', (_event, sessionId, text) => callback(sessionId, text));
   },

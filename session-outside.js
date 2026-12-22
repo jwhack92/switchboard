@@ -3,10 +3,11 @@
 // (session-notify.js), tied to the sessions, the windows, the settings and the
 // pages. The taskbar button is taskbar.js.
 
-const { createSessionNotify } = require('./session-notify');
+const { createSessionNotify, isOfPull } = require('./session-notify');
 
-const SETTING_OF = { question: 'notifyNeedsYou', finished: 'notifyFinished' };
-const SETTINGS = [...Object.values(SETTING_OF), 'taskbarCount'];
+// checks, merged: of a pull request (pull-checks.js). Checks that failed need somebody, a merge is the end of something.
+const SETTING_OF = { question: 'notifyNeedsYou', finished: 'notifyFinished', checks: 'notifyNeedsYou', merged: 'notifyFinished' };
+const SETTINGS = [...new Set(Object.values(SETTING_OF)), 'taskbarCount'];
 
 /**
  * findSession(id)   { id, session } under the id it has now; session is null when it has ended
@@ -46,6 +47,7 @@ function createSessionOutside({
     liveId: (id) => findSession(id).id,
     ownerOf: (id) => registry.ownerId(id),
     holds(kind, id) {
+      if (isOfPull(kind)) return !isAside(id); // also when the session has ended
       const { session } = findSession(id);
       if (!session || session.exited || isAside(id)) return false;
       const asks = !!session.sig?.needsYou;
