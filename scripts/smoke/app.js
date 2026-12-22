@@ -1,0 +1,215 @@
+'use strict';
+
+// Starts the real app with a debugging port and drives its windows over the
+// Chrome DevTools Protocol, with real mouse and key events.
+
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const WebSocket = require('ws');
+
+const repo = path.join(__dirname, '..', '..');
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Asks until the answer is truthy. what: named in the error, so a timeout says what was missing. */
+async function waitFor(what, ask, ms = 8000) {
+  const until = Date.now() + ms;
+  let last = '';
+  for (;;) {
+    try {
+      const answer = await ask();
+      if (answer) return answer;
+      last = '';
+    } catch (err) {
+      last = ` (${err.message.split('\n')[0]})`;
+    }
+    if (Date.now() > until) throw new Error(`waited ${ms / 1000} s for ${what}${last}`);
+    await sleep(100);
+  }
+}
+
+/** One window. Errors of the page go to onError, those from before the connection too: Chromium sends them again. */
+class Page {
+  constructor(target, onError) {
+    this.targetId = target.id;
+    this.pending = new Map();
+    this.seq = 0;
+    this.ws = new WebSocket(target.webSocketDebuggerUrl, { perMessageDeflate: false });
+    this.ws.on('message', (raw) => {
+      const { id, method, params, result, error } = JSON.parse(raw);
+      const call = this.pending.get(id);
+      if (call) {
+        this.pending.delete(id);
+        if (error) call.reject(new Error(error.message)); else call.resolve(result);
+      } else if (method === 'Runtime.exceptionThrown') {
+        const { exception, text } = params.exceptionDetails;
+        onError(`uncaught: ${(exception && exception.description) || text}`);
+      } else if (method === 'Runtime.consoleAPICalled' && (params.type === 'error' || params.type === 'assert')) {
+        onError(`console: ${params.args.map((a) => a.value ?? a.description ?? a.type).join(' ')}`);
+      } else if (method === 'Log.entryAdded' && params.entry.level === 'error') {
+        onError(`log: ${params.entry.text} ${params.entry.url || ''}`);
+      }
+    });
+    this.ws.on('error', () => {}); // a close follows
+    this.ws.on('close', () => {
+      this.closed = true;
+      for (const call of this.pending.values()) call.reject(new Error('the window closed'));
+      this.pending.clear();
+    });
+  }
+
+  async open() {
+    await waitFor('the connection to a window', () => this.ws.readyState === WebSocket.OPEN);
+    for (const domain of ['Runtime', 'Log', 'Page']) await this.send(`${domain}.enable`);
+    // Without a window manager no window has the focus, and the page would not take keys.
+    await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    return this;
+  }
+
+  send(method, params = {}, ms = 10000) {
+    if (this.closed) return Promise.reject(new Error('the window closed'));
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`no answer to ${method} in ${ms / 1000} s`)); }, ms);
+      const done = (settle) => (value) => { clearTimeout(timer); settle(value); };
+      this.pending.set(id, { resolve: done(resolve), reject: done(reject) });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  /** The value of an expression in the page, where the names of its scripts are known. */
+  async eval(expression) {
+    const { result, exceptionDetails: thrown } = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (thrown) throw new Error((thrown.exception && thrown.exception.description) || thrown.text);
+    return result.value;
+  }
+
+  waitFor(what, expression, ms) {
+    return waitFor(what, () => this.eval(expression), ms);
+  }
+
+  /**
+   * Clicks an element at its middle, once nothing covers it there. The pointer
+   * goes there first: some buttons only show under it, and may cover others.
+   */
+  async click(selector, what = selector) {
+    const mouse = (type, more) => this.send('Input.dispatchMouseEvent', { type, ...more });
+    const at = await waitFor(`${what} to be there and not covered`, async () => {
+      const place = await this.eval(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return null;
+        el.scrollIntoView({ block: 'nearest' });
+        const box = el.getBoundingClientRect();
+        return box.width ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
+      })()`);
+      if (!place) return null;
+      await mouse('mouseMoved', place);
+      const isOnTop = await this.eval(`document.querySelector(${JSON.stringify(selector)})?.contains(document.elementFromPoint(${place.x}, ${place.y}))`);
+      return isOnTop && place;
+    });
+    await mouse('mousePressed', { ...at, button: 'left', clickCount: 1 });
+    await mouse('mouseReleased', { ...at, button: 'left', clickCount: 1 });
+  }
+
+  /** modifiers: 2 Ctrl, 8 Shift. text is what the key types, if anything. */
+  async key(key, { code = key, keyCode, text, modifiers = 0 } = {}) {
+    const event = { key, code, windowsVirtualKeyCode: keyCode, modifiers };
+    await this.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', text, ...event });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
+  }
+
+  /** Small letters and spaces, then Enter. */
+  async typeLine(text) {
+    for (const ch of text) await this.key(ch, { code: ch === ' ' ? 'Space' : `Key${ch.toUpperCase()}`, keyCode: ch.toUpperCase().charCodeAt(0), text: ch });
+    await this.enter();
+  }
+
+  enter() { return this.key('Enter', { keyCode: 13, text: '\r' }); }
+  escape() { return this.key('Escape', { keyCode: 27 }); }
+
+  async screenshot(file) {
+    const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(file, Buffer.from(data, 'base64'));
+  }
+}
+
+/** One start of the app. errors: what its windows reported since they were last taken. */
+class App {
+  constructor({ env, userData, logFile }) {
+    this.pages = [];
+    this.errors = [];
+    this.exit = null; // { code, signal } once the process has ended
+    const args = [
+      repo, `--user-data-dir=${userData}`,
+      '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', // 0: a free port, which it prints
+      // Chromium asks for updates and dictionaries on its own; a check needs no network.
+      '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+      // A covered window must keep drawing, or its screenshot never comes.
+      '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+    ];
+    // Neither root nor the runners of GitHub can use Chromium's sandbox on Linux.
+    if (process.platform === 'linux') args.push('--no-sandbox');
+    // On Linux a process group of its own, so that kill() reaches Chromium's helpers too.
+    this.child = spawn(require('electron'), args, { env, cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+    this.child.on('error', (err) => { this.exit = { code: null, signal: err.message }; });
+    this.child.on('exit', (code, signal) => { this.exit = { code, signal }; });
+    const log = fs.createWriteStream(logFile, { flags: 'a' });
+    let printed = '';
+    for (const stream of [this.child.stdout, this.child.stderr]) {
+      stream.on('data', (chunk) => {
+        log.write(chunk);
+        if (this.port) return;
+        printed += chunk;
+        const found = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(printed);
+        if (found) this.port = Number(found[1]);
+      });
+    }
+  }
+
+  assertRunning() {
+    if (this.exit) throw new Error(`the app has ended (code ${this.exit.code}, signal ${this.exit.signal})`);
+  }
+
+  /** The app's windows as the debugging port lists them. */
+  async targets() {
+    this.assertRunning();
+    const list = await (await fetch(`http://127.0.0.1:${this.port}/json/list`, { signal: AbortSignal.timeout(2000) })).json();
+    return list.filter((t) => t.type === 'page' && t.url.endsWith('/public/index.html'));
+  }
+
+  /** Waits until the app has `count` windows, connects to the new ones and returns all, oldest first. */
+  async windows(count) {
+    await waitFor('the debugging port of the app', () => { this.assertRunning(); return this.port; }, 20000);
+    const targets = await waitFor(`${count} window(s)`, async () => {
+      const found = await this.targets();
+      return found.length === count && found;
+    }, 15000);
+    for (const target of targets) {
+      if (this.pages.some((page) => page.targetId === target.id)) continue;
+      this.pages.push(await new Page(target, (text) => this.errors.push(text)).open());
+    }
+    return this.pages;
+  }
+
+  /** Closes a window as its close button does. The list says when it is gone: its connection can stay open. */
+  async closeWindow(page) {
+    page.send('Page.close').catch(() => {}); // the answer can be lost with the window
+    await waitFor('a window to close', async () => this.exit
+      || !(await this.targets().catch(() => [])).some((t) => t.id === page.targetId));
+    page.ws.terminate();
+    this.pages = this.pages.filter((other) => other !== page);
+  }
+
+  takeErrors() { return this.errors.splice(0); }
+
+  /** For the end of a run that went wrong: the app and its helpers, at once. */
+  async kill() {
+    const { pid } = this.child;
+    if (this.exit || !pid) return;
+    if (process.platform === 'win32') spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    else process.kill(-pid, 'SIGKILL');
+    await waitFor('the killed app to end', () => this.exit);
+  }
+}
+
+module.exports = { App, waitFor, sleep };
