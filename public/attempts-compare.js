@@ -133,9 +133,11 @@
       return { attempt, node, parts, facts: null, state: '', request: 0, stale: true };
     }
 
+    const stateOf = (session) => (session ? stateForSession(session).state : 'none');
+
     function paintState(column) {
       const session = Attempts.sessionOf(column.attempt);
-      const { state } = session ? stateForSession(session) : { state: 'none' };
+      const state = stateOf(session);
       const { parts } = column;
       parts.state.textContent = Attempts.nowText(session);
       parts.state.dataset.state = state;
@@ -299,16 +301,23 @@
       for (const column of columns) if (!column.facts) read(column);
     }
 
+    /** Takes note of what it does now. Answers whether it has come to rest: then there is something new to read. */
+    function cameToRest(column, state) {
+      const was = column.state;
+      column.state = state;
+      return was !== state && !['running', 'long'].includes(state);
+    }
+
     function touched() {
-      if (timer || document.hidden) return;
+      if (document.hidden) {
+        // Only noted, and read when the window is seen again.
+        for (const column of columns) if (cameToRest(column, stateOf(Attempts.sessionOf(column.attempt)))) column.stale = true;
+        return;
+      }
+      if (timer) return;
       timer = setTimeout(() => {
         timer = 0;
-        for (const column of columns) {
-          const was = column.state;
-          column.state = paintState(column);
-          // At rest again: now there is something new to read.
-          if (was !== column.state && !['running', 'long'].includes(column.state)) read(column);
-        }
+        for (const column of columns) if (cameToRest(column, paintState(column))) read(column);
       }, SETTLE_MS);
     }
 

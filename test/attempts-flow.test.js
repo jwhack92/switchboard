@@ -129,3 +129,14 @@ test('the attempts are read again with one diff of the chosen file for each', as
   await turns();
   assert.deepEqual([page.count('look'), page.count('diff')], [6, 6]);
 });
+
+test('an attempt that worked while the window was hidden is read when it is seen again, the others are not', async () => {
+  const page = await compare();
+  page.hide(true);
+  for (const state of ['running', 'ready']) { page.states.s2 = state; page.signal(); page.timer?.(); }
+  await turns();
+  assert.equal(page.count('look'), 3, 'nothing is read behind the scenes');
+  page.hide(false);
+  await turns();
+  assert.deepEqual(page.asked.filter(([action]) => action === 'look').slice(3), [['look', 't', 2]]);
+});
