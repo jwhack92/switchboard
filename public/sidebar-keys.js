@@ -43,14 +43,21 @@
   const shownStops = () => [...list.querySelectorAll(STOPS)].filter(seen);
   const set = (el, name, value) => { if (el.getAttribute(name) !== value) el.setAttribute(name, value); };
 
+  /** The buttons of a head that always show, a clock or Archive: Tab stops at them only while the keyboard is on their head. */
+  const reach = (head, yes) => { for (const button of head.querySelectorAll('button')) button.tabIndex = yes ? 0 : -1; };
+
   /** Gives a list that is about to be drawn what the one on screen has, so that a row that is the same stays untouched. */
   api.dress = (root) => {
+    const lit = list.querySelector('.has-keyboard');
+    const litKey = lit && keyOf(lit);
     for (const stop of root.querySelectorAll(STOPS)) {
       stop.setAttribute('role', 'treeitem');
+      if (keyOf(stop) === litKey) stop.classList.add('has-keyboard');
       stop.setAttribute('tabindex', keyOf(stop) === currentKey ? '0' : '-1');
       const inner = stop.closest('.worktree-group, .older-folder');
       stop.setAttribute('aria-level', stop.matches('.project-header, .older-fold-head') ? '1' : inner && !stop.matches('.worktree-header, .sessions-more-toggle') ? '3' : '2');
       if (stop.matches('.session-item')) continue;
+      reach(stop, keyOf(stop) === litKey);
       const live = stop.id ? document.getElementById(stop.id) : null;
       if (live?.hasAttribute('aria-expanded')) stop.setAttribute('aria-expanded', live.getAttribute('aria-expanded'));
     }
@@ -112,8 +119,20 @@
     return box?.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, #older-fold')?.firstElementChild || null;
   }
 
+  // A class and not :focus-within: on the way from a row to its button nothing has the
+  // focus for a moment, the button would be hidden then, and the keyboard fall out of the list.
+  list.addEventListener('focusout', (e) => {
+    const stop = e.target.closest(STOPS);
+    if (!stop || stop.contains(e.relatedTarget)) return;
+    stop.classList.remove('has-keyboard');
+    if (stop.matches(HEADS)) reach(stop, false);
+  });
   list.addEventListener('focusin', (e) => {
     const stop = e.target.closest(STOPS);
+    if (stop && e.target.tagName !== 'INPUT' && e.target.matches(':focus-visible')) {
+      stop.classList.add('has-keyboard');
+      if (stop.matches(HEADS)) reach(stop, true);
+    }
     if (!stop || keyOf(stop) === currentKey) return;
     for (const old of list.querySelectorAll('[tabindex="0"]')) if (old.matches(STOPS)) old.setAttribute('tabindex', '-1');
     currentKey = keyOf(stop);

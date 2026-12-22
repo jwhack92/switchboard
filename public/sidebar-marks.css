@@ -44,12 +44,12 @@
 #sidebar-content [role="treeitem"]:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; border-radius: 6px; }
 #sidebar-content :is(button, .session-passage):focus-visible { outline: 2px solid #8ccbff; outline-offset: -1px; }
 
-/* What is under the pointer only is there for the keyboard too. */
-.session-item:is(:focus-visible, :has(:focus-visible)):not(:has(.session-rename-input)) .session-actions { display: flex; }
-#sidebar-content .session-item:is(:focus-visible, :has(:focus-visible)):not(:has(.session-rename-input)) .session-data { display: none; }
-:is(.project-header, .worktree-header):is(:focus-visible, :has(:focus-visible)) :is(.project-new-btn, .project-more-btn, .worktree-hide-btn) { display: flex; }
-#older-fold .slug-group-header:is(:focus-visible, :has(:focus-visible)) .slug-group-archive-btn { display: flex; }
-#older-fold .slug-group-header:is(:focus-visible, :has(:focus-visible)) .slug-group-age { display: none; }
+/* What is under the pointer only is there for the keyboard too (has-keyboard: sidebar-keys.js). */
+.session-item.has-keyboard:not(:has(.session-rename-input)) .session-actions { display: flex; }
+#sidebar-content .session-item.has-keyboard:not(:has(.session-rename-input)) .session-data { display: none; }
+:is(.project-header, .worktree-header).has-keyboard :is(.project-new-btn, .project-more-btn, .worktree-hide-btn) { display: flex; }
+#older-fold .slug-group-header.has-keyboard .slug-group-archive-btn { display: flex; }
+#older-fold .slug-group-header.has-keyboard .slug-group-age { display: none; }
 
 /* ---- Contrast themes take every background and shadow away ---- */
 @media (forced-colors: active) {

@@ -63,6 +63,7 @@ async function checkListKeys({ page, hasKeyboard, id, row, picture }) {
   await page.click(`${row} .session-summary`, 'the session');
   await hasKeyboard(page, id);
   await page.eval(`document.querySelector(${JSON.stringify(row)}).focus()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 300 }); // under the pointer the buttons show anyway
   await press('ArrowDown', 40);
   await at('what comes next', `el.matches('#sidebar-content [role="treeitem"]') && !(${onRow})`);
   await press('ArrowUp', 38);

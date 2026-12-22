@@ -806,9 +806,8 @@ async function runChecks(run, out, results) {
     const { id } = SESSIONS.read; // the one that printed most
     await page.eval(`showSession(${JSON.stringify(id)})`);
     const terminal = `window._openSessions.get(${JSON.stringify(id)}).terminal`;
-    await page.waitFor('its lines to be packed', `(({ lines, packed }) => lines > 100 && packed === lines)(ScrollbackPack.count(${terminal}))`).catch(async (err) => {
-      throw new Error(`${err.message}: ${JSON.stringify(await page.eval(`ScrollbackPack.count(${terminal})`))}`);
-    });
+    // Fewer than 64 at the end are not worth it (MIN_LINES of scrollback-pack.js).
+    await page.waitFor('its lines to be packed', `(({ lines, packed }) => lines > 100 && lines - packed < 64)(ScrollbackPack.count(${terminal}))`);
     const before = await page.eval(screenOf(id));
     await sleep(500); // for a few frames a session that is shown is held at its last line
     await page.eval(`${terminal}.scrollToTop()`);
@@ -1043,9 +1042,10 @@ async function runChecks(run, out, results) {
     await hasKeyboard(page, id);
     const plus = `${await headerOf(run.lighthouse)} .project-new-btn`;
     // The next repaint of the list gives the keyboard to the terminal, so the button gets it right before the key.
-    await sleep(300); // the session that was gone back to takes the keyboard a moment later
-    await page.key('Shift', { code: 'ShiftLeft', keyCode: 16 }); // the user is at the keyboard now, not at the mouse
+    // Its buttons show for the keyboard, which is there once a key has been pressed in the list.
     await page.eval(`document.querySelector(${JSON.stringify(plus)}).parentElement.focus()`);
+    await page.key('ArrowUp', { keyCode: 38 });
+    await down();
     if (!await page.tabTo(plus, 'the + of the header')) throw new Error('a terminal took the keyboard from the header');
     await page.enter();
     await focused('the first item of the menu', '.new-session-popover .popover-option:first-child');
