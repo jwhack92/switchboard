@@ -33,7 +33,6 @@ const QUESTIONS = ['--is-bare-repository', '--is-inside-work-tree', '--absolute-
 // With one of these git does not look for .git from the folder upwards.
 const ELSEWHERE = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR'];
 const CLOCK_STEP_MS = 10; // the times of files can be that far behind
-const TAIL_BYTES = 32; // of a SHA-256
 
 const kept = new Map();   // dir → { place, guard }
 const asking = new Map(); // dir → the answer that is on its way
@@ -135,26 +134,15 @@ const forget = (dir) => kept.delete(dir);
 const indexFile = ({ root, gitDir }) => (process.env.GIT_INDEX_FILE ? path.resolve(root, process.env.GIT_INDEX_FILE) : path.join(gitDir, 'index'));
 
 /**
- * Another text once somebody has written the index, if only to refresh it. With its last
- * bytes, where git puts a hash of all before them.
+ * Another text once somebody has written the index, if only to refresh it: git makes a new file of it
+ * each time. Not opened: on Windows that could be in the way of a git that writes it.
  */
-async function indexStamp(place) {
-  const file = indexFile(place);
-  const when = await written(file);
-  if (!when) return '';
-  let handle;
-  try {
-    handle = await fsp.open(file);
-    const { size } = await handle.stat();
-    const { buffer, bytesRead } = await handle.read(Buffer.alloc(TAIL_BYTES), 0, TAIL_BYTES, Math.max(0, size - TAIL_BYTES));
-    return `${when}-${buffer.toString('hex', 0, bytesRead)}`;
-  } catch { return `? ${Math.random()}`; } finally { await handle?.close(); }
-}
+const indexStamp = (place) => written(indexFile(place));
 
 /** One text for the config, HEAD and the index as they are: what "git status" says of a file that nobody writes hangs on them. */
 async function stateStamp(place) {
-  const { gitDir } = place;
-  return (await Promise.all([configStamp(place), ...[path.join(gitDir, 'HEAD'), path.join(gitDir, 'logs', 'HEAD')].map(file => written(file)), indexStamp(place)])).join('|');
+  const files = [path.join(place.gitDir, 'HEAD'), path.join(place.gitDir, 'logs', 'HEAD'), indexFile(place)];
+  return (await Promise.all([configStamp(place), ...files.map(file => written(file))])).join('|');
 }
 
 /** The user's own config, where git looks for it. */

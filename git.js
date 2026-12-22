@@ -507,22 +507,25 @@ const placeOf = (dir) => places.placeOf(read, dir);
 // The index alone says what the submodules are, and in a large repository it takes a while to list.
 const linksIn = new Map(); // top folder → { stamp, links }
 const REPOSITORIES_KEPT = 200;
-function keep(map, key, value) {
+const LOOKS_KEPT = 20; // a list can be long
+function keep(map, key, value, most = REPOSITORIES_KEPT) {
   map.delete(key);
-  if (map.size >= REPOSITORIES_KEPT) map.delete(map.keys().next().value);
+  if (map.size >= most) map.delete(map.keys().next().value);
   map.set(key, value);
 }
 
 /** The folders of the submodules that are checked out. */
 async function submodulesOf(root, place) {
   const stamp = await places.indexStamp(place); // before git reads it
-  if (!stamp || linksIn.get(root)?.stamp !== stamp) {
+  let known = linksIn.get(root);
+  if (!stamp || known?.stamp !== stamp) {
     const { stdout, truncated } = await read(['ls-files', '--stage', '-z'], root, { maxBytes: MAX_INDEX_BYTES });
     if (truncated) throw new Error('Too many files to look for submodules');
-    keep(linksIn, root, { stamp, links: stdout.split('\0').filter(entry => entry.startsWith('160000 '))
-      .map(entry => path.join(root, entry.slice(entry.indexOf('\t') + 1))) });
+    known = { stamp, links: stdout.split('\0').filter(entry => entry.startsWith('160000 '))
+      .map(entry => path.join(root, entry.slice(entry.indexOf('\t') + 1))) };
+    keep(linksIn, root, known);
   }
-  const { links } = linksIn.get(root);
+  const { links } = known;
   // Bytes that are not UTF-8 have become U+FFFD: the folder is there under another name.
   if (links.some(folder => path.relative(root, folder).includes('\ufffd'))) throw new Error('The name of a submodule cannot be read');
   const there = await Promise.all(links.map(folder => fsp.lstat(path.join(folder, '.git')).then(() => true, () => false)));
@@ -637,7 +640,7 @@ async function look(dir, place, checkout) {
   const answer = await readList(dir, checkout);
   const changes = changesOf({ ...answer, stdout: whole('status', answer) });
   await stampChanges(place.root, changes);
-  if (checkout.steady) keep(looks, dir, { at, root: place.root, place, checkout, changes }); else looks.delete(dir);
+  if (checkout.steady) keep(looks, dir, { at, root: place.root, place, checkout, changes }, LOOKS_KEPT); else looks.delete(dir);
   return { changes, head: answer.head };
 }
 
