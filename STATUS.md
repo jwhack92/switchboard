@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 14:47
+Last round: 2026-12-22 15:03
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 15:03 ready for the switch: the tested version is in place, commands given
 - 2026-12-22 14:47 suite clean with the notes in; preview f4157665
 - 2026-12-22 14:28 candidate frozen at cfa9fa99; its run decides
 - 2026-12-22 14:26 the notes are in the preview (d48a0103); suite f18 running
