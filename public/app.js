@@ -1992,21 +1992,24 @@ initGridObservers();
     if (handleQuickSwitchKey(e)) return;
     // Cmd/Ctrl+Shift+G → toggle grid view
     const mod = isMac ? e.metaKey : e.ctrlKey;
-    if (e.key === 'g' && mod && e.shiftKey && !e.altKey) {
+    // Shift gives 'G' on Windows and Linux, Cmd+Shift 'g' on a Mac. An open
+    // dialog keeps the keyboard: grid view would hand it to a terminal.
+    const letter = mod && e.shiftKey && !e.altKey && !isDialogOpen() ? e.key?.toLowerCase() : '';
+    if (letter === 'g') {
       e.preventDefault();
-      toggleGridView();
+      if (!e.repeat) toggleGridView();
       return;
     }
     // Cmd/Ctrl+Shift+N → new window
-    if (e.key === 'n' && mod && e.shiftKey && !e.altKey) {
+    if (letter === 'n') {
       e.preventDefault();
-      window.api.newWindow();
+      if (!e.repeat) window.api.newWindow();
       return;
     }
     // Cmd/Ctrl+Shift+O → tear the active session off into its own window
-    if (e.key === 'o' && mod && e.shiftKey && !e.altKey) {
+    if (letter === 'o') {
       e.preventDefault();
-      if (activeSessionId && openSessions.has(activeSessionId)) {
+      if (!e.repeat && activeSessionId && openSessions.has(activeSessionId)) {
         const serialized = serializeSession(activeSessionId);
         window.api.moveSession(activeSessionId, null, serialized);
       }

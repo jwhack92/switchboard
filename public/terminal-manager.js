@@ -75,9 +75,9 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, i
     // Cmd/Ctrl+Shift+P → go to session, +J → next session that needs you
     if (handleQuickSwitchKey(e)) return false;
 
-    // Cmd/Ctrl+Shift+G → toggle grid view
-    if (e.key === 'g' && (isMac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey) {
-      if (e.type === 'keydown') { e._handled = true; toggleGridView(); }
+    // Cmd/Ctrl+Shift+G → toggle grid view. Shift gives 'G' on Windows and Linux.
+    if ((isMac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key?.toLowerCase() === 'g') {
+      if (e.type === 'keydown') { e._handled = true; if (!e.repeat) toggleGridView(); }
       return false;
     }
 
