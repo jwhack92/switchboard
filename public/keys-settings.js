@@ -6,13 +6,7 @@
 //
 // While a key is asked for, AppKeys answers "none" to every handler, so nothing else acts on
 // it. Reads when called: AppKeys (app-keys.js), TakenKeys (taken-keys.js), confirmDialog (dialogs.js),
-// ignoreHeldKey (quick-switcher.js).
-
-/** Every word of the query is in the text; "ctrl+shift+g" is one word. */
-function keyRowMatches(text, query) {
-  const lower = text.toLowerCase();
-  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => lower.includes(word));
-}
+// ignoreHeldKey (quick-switcher.js), helpMatches (help-view.js).
 
 (function () {
   if (typeof document === 'undefined') return;
@@ -152,7 +146,7 @@ function keyRowMatches(text, query) {
       const query = input.value.trim();
       let count = 0;
       for (const { row, text } of rows) {
-        row.hidden = !keyRowMatches(text(), query);
+        row.hidden = !helpMatches(text(), query);
         if (!row.hidden) count++;
       }
       found.textContent = !query ? '' : count ? `${count} found` : 'Nothing matches.';
@@ -185,5 +179,3 @@ function keyRowMatches(text, query) {
 
   window.KeysSettings = { attach };
 })();
-
-if (typeof module !== 'undefined' && module.exports) module.exports = { keyRowMatches };

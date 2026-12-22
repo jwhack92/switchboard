@@ -1030,9 +1030,7 @@ function showProjectHome() {
 
 /** Called when the user leaves the Projects tab. */
 function leaveProjectViews() {
-  if (projectViewer) projectViewer.style.display = 'none';
-  globalThis.showWindowTitle?.();
-  leaveWorking();
+  hideProjectChrome();
 }
 
 /**

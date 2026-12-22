@@ -141,11 +141,7 @@
 
     function select(index) {
       selected = index;
-      box.list.querySelectorAll('.cp-row').forEach((row, i) => {
-        row.classList.toggle('selected', i === index);
-        row.setAttribute('aria-selected', String(i === index));
-        if (i === index) row.scrollIntoView({ block: 'nearest' });
-      });
+      markChosen(box.list.querySelectorAll('.cp-row'), index);
       field.setAttribute('aria-activedescendant', `${id}-${index}`);
     }
 

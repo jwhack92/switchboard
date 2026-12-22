@@ -149,11 +149,7 @@
 
     function select(index) {
       selected = index;
-      [...listEl.querySelectorAll('.sp-row')].forEach((row, i) => {
-        row.classList.toggle('selected', i === index);
-        row.setAttribute('aria-selected', String(i === index));
-        if (i === index) row.scrollIntoView({ block: 'nearest' });
-      });
+      markChosen(listEl.querySelectorAll('.sp-row'), index);
       if (rows[index]) input.setAttribute('aria-activedescendant', 'sp-row-' + index);
       else input.removeAttribute('aria-activedescendant');
       const row = rows[index];

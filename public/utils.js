@@ -104,6 +104,15 @@ function makeWith(tag, className, props = {}, ...children) {
   return el;
 }
 
+/** The row at `index` is the chosen one of a list, for the eye and for a screen reader, and in view. */
+function markChosen(rows, index) {
+  [...rows].forEach((row, i) => {
+    row.classList.toggle('selected', i === index);
+    row.setAttribute('aria-selected', String(i === index));
+    if (i === index) row.scrollIntoView({ block: 'nearest' });
+  });
+}
+
 function escapeHtml(str) {
   const div = document.createElement('div');
   div.textContent = str;

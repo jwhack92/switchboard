@@ -127,11 +127,7 @@
 
     function select(index) {
       selected = index;
-      [...listEl.querySelectorAll('.start-box-option')].forEach((row, i) => {
-        row.classList.toggle('selected', i === index);
-        row.setAttribute('aria-selected', String(i === index));
-        if (i === index) row.scrollIntoView({ block: 'nearest' });
-      });
+      markChosen(listEl.querySelectorAll('.start-box-option'), index);
       if (rows[index]) folder.setAttribute('aria-activedescendant', `${id}-folder-${index}`);
       else folder.removeAttribute('aria-activedescendant');
     }
