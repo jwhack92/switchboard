@@ -44,6 +44,10 @@ contextBridge.exposeInMainWorld('api', {
   reportPromptScreen: (id, state) => ipcRenderer.invoke('report-prompt-screen', id, state),
   // part: 'hints', 'top' or 'choices' (question-screen.js)
   reportUnknownQuestion: (id, part) => ipcRenderer.send('unknown-question', id, part),
+  // The model and the effort of a session (session-model.js). choice: { what: 'model' | 'effort', value }
+  sessionModelUse: (id) => ipcRenderer.invoke('session-model-use', id),
+  sessionModelNames: () => ipcRenderer.invoke('session-model-names'),
+  sessionModelChoose: (choice, ids) => ipcRenderer.invoke('session-model-choose', choice, ids),
   // Remote Control of a session (remote-link.js). remote: { address, cols } or null
   reportRemoteLink: (id, remote) => ipcRenderer.invoke('report-remote-link', id, remote),
   openRemoteLink: (id) => ipcRenderer.invoke('open-remote-link', id),
@@ -62,7 +66,7 @@ contextBridge.exposeInMainWorld('api', {
   // mark: the last piece of output on the screen that was read (terminal-data)
   messageAllOffer: (sessionId, screen, mark) => ipcRenderer.invoke('message-all-offer', sessionId, screen, mark),
   messageAllEnter: (copyId, mark) => ipcRenderer.invoke('message-all-enter', copyId, mark),
-  messageAllDone: (copyId, outcome) => ipcRenderer.invoke('message-all-done', copyId, outcome),
+  messageAllDone: (copyId, outcome, said) => ipcRenderer.invoke('message-all-done', copyId, outcome, said),
   messageAllWait: (ms) => ipcRenderer.invoke('message-all-wait', ms),
   // look: read the sessions of this window now
   onMessageAllChanged: (callback) => {

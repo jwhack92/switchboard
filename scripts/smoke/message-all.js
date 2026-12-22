@@ -67,7 +67,7 @@ async function checkMessageAll({ page, second, picture, idle, asks, drafts, ther
   })()`);
   if (ticked !== 4) throw new Error(`${ticked} sessions are ticked`);
   await page.key('Enter', { keyCode: 13, modifiers: 2 });
-  await page.waitFor('the empty field', `document.querySelector('.message-all-text').value === '' && document.querySelectorAll('.message-all-copy').length === 4`);
+  await page.waitFor('the empty field', `document.querySelector('.message-all-text').value === '' && document.querySelectorAll('.message-all-message:first-child .message-all-copy').length === 4`);
 
   await page.waitFor('the session that is set aside to have it', includes(idle.id, heard), WAIT_MS);
   await second.waitFor('the session in the other window to have it', includes(there.id, heard), WAIT_MS);

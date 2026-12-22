@@ -99,6 +99,7 @@
         moves && moves.items.length > 0 && { label: moves.label, icon: icon.folder, submenu: moves.items },
         { label: 'More', icon: icon.more, submenu: inGroups([
           [
+            claude && alive && act.model && { label: 'Model and effort…', icon: icon.config, onClick: act.model },
             claude && act.agents && { label: 'Agents', icon: icon.agents, onClick: act.agents },
             parts.length > 1 && { label: 'All parts', icon: icon.messages, submenu: parts },
           ],

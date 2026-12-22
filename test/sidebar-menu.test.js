@@ -27,6 +27,11 @@ test('session menu of a live Claude session: reading first, stopping and archivi
   assert.deepEqual(names(more(items)), ['Agents', '-', 'Labels…', 'Mute', 'Keep a copy', '-', 'Copy session ID']);
 });
 
+test('the model is changed only where a program runs that takes it', () => {
+  const has = (facts) => labels(more(M.sessionItems(s, { ...live, ...facts }, { ...act, model() {} }))).includes('Model and effort\u2026');
+  assert.deepEqual([has({}), has({ alive: false }), has({ isTerminal: true })], [true, false, false]);
+});
+
 test('no more than ten entries come before "More", whatever the session is', () => {
   const moves = { label: 'Move to project', items: [{ label: 'Tide' }] };
   for (const facts of [live, { ...live, alive: false, dismissible: true }, { ...live, aside: 'until 3:00 PM', canSetAside: true }, { ...live, alive: false, aside: 'set aside' }]) {

@@ -11,7 +11,7 @@
 //   dialogs.js: openFirstSession, showNewSessionDialog, showAddProjectDialog, launchNewSession (app.js)
 //   worktree-groups.js: samePathKey
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
-//   saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside
+//   model-choice.js: ModelChoice; saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside
 //   message-all-view.js: messageRecipients
 //   task-list.js: TaskList
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
@@ -171,6 +171,7 @@ function switcherActions(here) {
     add(live, 'move', 'Move this session to a new window', WINDOW_SHORTCUTS['tear-off'], { also: 'tear off', shortcut: AppKeys.label('tear-off') });
   }
   const typesInto = session && session.type !== 'terminal' && !!entry && !entry.closed;
+  if (typesInto) for (const { id, name, also, where, run } of window.ModelChoice?.actionsFor(entry.session.sessionId) || []) add(true, id, name, run, { also, where });
   if (typesInto) add(true, 'prompts', 'Put a saved prompt, a command or an agent into this session', WINDOW_SHORTCUTS.prompts, { also: 'text snippet template slash skills', shortcut: AppKeys.label('prompts') });
   const suggested = typesInto && window.RunCommand?.lastOf(entry);
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });

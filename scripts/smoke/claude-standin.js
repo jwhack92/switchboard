@@ -23,6 +23,8 @@
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so
+//           "/model <name>" and "/effort <level>" are answered as Claude Code does, and written to
+//           the transcript; "busy" and "idle" say so in the status file
 //           "limit" ends the turn at a limit of the plan that was over 50 seconds ago. "unbox" ends the box
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
@@ -232,6 +234,8 @@ function drawBox(done) {
           if (waits) tellStatus('waiting', 'permission prompt');
         } else if (draft === 'suggest') answer = suggestion();
         else if (draft === 'limit') meetLimit();
+        else if (/^\/(model|effort) /.test(draft)) answer = [`\u276f ${draft}`, `  \u23bf  ${changeModel(draft)}`];
+        else if (draft === 'busy' || draft === 'idle') tellStatus(draft);
         else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(); return; }
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
@@ -253,6 +257,18 @@ function remember(text, id = sessionId) {
   }) + '\n';
   fs.appendFileSync(path.join(dir, `${id}.jsonl`),
     line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
+}
+
+/** What Claude Code says to /model and /effort. /effort reports a progress and has no turn: the app once took that for work without an end. */
+function changeModel(line) {
+  const [command, name] = line.split(' ');
+  const said = command === '/effort' ? `Set effort level to ${name} (saved as your default for new sessions)`
+    : name === 'nowhere-1' ? `Model '${name}' not found` : `Set model to ${name[0].toUpperCase()}${name.slice(1)} 5.5 and saved as your default for new sessions`;
+  if (command === '/effort') process.stdout.write('\x1b]9;4;3;\x07\x1b]9;4;0;\x07');
+  const file = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()), `${sessionId}.jsonl`);
+  const entry = (content) => JSON.stringify({ type: 'user', sessionId, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: 'user', content } }) + '\n';
+  if (fs.existsSync(file)) fs.appendFileSync(file, entry(`<command-name>${command}</command-name>`) + entry(`<local-command-stdout>${said}</local-command-stdout>`));
+  return said;
 }
 
 /** The turn ends at a limit of the plan: the line of Claude Code about it, in the form that names the second. */

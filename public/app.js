@@ -90,6 +90,7 @@ function setActiveSession(id) {
   window.AgentsPage?.showButton(id);
   if (!id && typeof showElsewhereNote === 'function') showElsewhereNote(null); // for a session: updateTerminalHeader
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(id);
+  if (typeof ModelChoice !== 'undefined') ModelChoice.showInHeader(id);
   if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(id);
   if (typeof TaskList !== 'undefined') TaskList.showInHeader(id);
   // Main records what each window shows, for the next start.
@@ -1508,6 +1509,7 @@ function updateTerminalHeader() {
   updatePtyTitle();
   if (typeof showElsewhereNote === 'function') showElsewhereNote(activeSessionId);
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(activeSessionId);
+  if (typeof ModelChoice !== 'undefined') ModelChoice.showInHeader(activeSessionId);
   if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId);
   if (typeof TaskList !== 'undefined') TaskList.showInHeader(activeSessionId);
 }

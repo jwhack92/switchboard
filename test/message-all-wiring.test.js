@@ -36,9 +36,9 @@ test("each call of a window reaches the queue, with the sender's window where it
   h.call('message-all-list');
   assert.equal(h.call('message-all-offer', 'a', 'empty', 5), 'offer answered');
   assert.equal(h.call('message-all-enter', 2, 6), 'enter answered');
-  h.call('message-all-done', 2, 'sent');
+  h.call('message-all-done', 2, 'sent', 'Set model to Opus');
   assert.deepEqual(h.calls, [['create', 'carry on', ['a']], ['cancel', 1, null], ['snapshot'],
-    ['offer', 7, 'a', 'empty', 5], ['enter', 7, 2, 6], ['done', 7, 2, 'sent']]);
+    ['offer', 7, 'a', 'empty', 5], ['enter', 7, 2, 6], ['done', 7, 2, 'sent', 'Set model to Opus']]);
 });
 
 test('the wait is bounded', async () => {
@@ -54,7 +54,7 @@ function queue(t) {
   const calls = [];
   const guard = { state: 'none' };
   const note = (name, answer) => (...args) => { calls.push([name, ...args.filter((arg) => arg !== session)]); return answer; };
-  const messageAll = peek(load(cut('main.js', '// "Message all sessions" (message-all.js).', '// The list of tasks each of them keeps for itself'), {
+  const messageAll = peek(load(cut('main.js', '// "Message all sessions" (message-all.js).', '// The model and the effort of a session, shown and changed'), {
     file: 'main.js',
     globals: {
       log: { info() {} },
@@ -118,10 +118,10 @@ test('preload passes every call on', () => {
   api.messageAllList();
   api.messageAllOffer('a', 'empty', 5);
   api.messageAllEnter(2, 6);
-  api.messageAllDone(2, 'sent');
+  api.messageAllDone(2, 'sent', 'Set model to Opus');
   api.messageAllWait(500);
   assert.deepEqual(calls, [['message-all-create', 'carry on', ['a']], ['message-all-cancel', 1, null], ['message-all-list'],
-    ['message-all-offer', 'a', 'empty', 5], ['message-all-enter', 2, 6], ['message-all-done', 2, 'sent'], ['message-all-wait', 500]]);
+    ['message-all-offer', 'a', 'empty', 5], ['message-all-enter', 2, 6], ['message-all-done', 2, 'sent', 'Set model to Opus'], ['message-all-wait', 500]]);
   const got = [];
   api.onMessageAllChanged((...args) => got.push(args));
   calls.at(-1)[1]({}, ['list'], true);
