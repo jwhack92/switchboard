@@ -12,8 +12,8 @@
 //
 // So: pointer events + setPointerCapture here, and the main process owns cursor
 // tracking, the floating ghost, and hit-testing which window is underneath
-// (session-move.js). This renderer only says "a drag started" and "it ended,
-// here is my scrollback".
+// (session-move.js). This renderer only says "a drag started" and "it ended",
+// and then moves the session to where main says it was dropped.
 //
 // Pointer capture is what makes releasing over another window work: while a
 // button is held and captured, Chromium keeps delivering pointer events to the
@@ -21,7 +21,7 @@
 // sidebar-resize handle relies on the same behaviour.
 //
 // Depends on globals: openSessions, sessionMap, activeSessionId, activePtyIds
-// Depends on: serializeSession (terminal-manager.js), cleanDisplayName,
+// Depends on: moveSessionTo (session-snapshot.js), cleanDisplayName,
 //             shortProjectPath (utils.js / sidebar.js)
 
 const DRAG_THRESHOLD_PX = 6;
@@ -110,18 +110,12 @@ async function onPointerUp(e) {
   if (!active || e.pointerId !== active.pointerId) return;
 
   const { sessionId } = active;
-  // Serialized at RELEASE, not at drag start, so anything the session printed
-  // mid-drag comes across too.
-  let serialized = '';
-  try {
-    serialized = typeof serializeSession === 'function' ? serializeSession(sessionId) : '';
-  } catch (err) {
-    console.warn('[tearoff] could not serialize, main will replay its buffer', err);
-  }
-
   finish({});
   try {
-    await window.api.sessionDragEnd(serialized);
+    const drop = await window.api.sessionDragEnd();
+    // The snapshot is taken now, not at drag start, so anything the session
+    // printed mid-drag comes across too.
+    if (drop && drop.ok && !drop.noop) await moveSessionTo(sessionId, drop.targetWindowId, drop.point);
   } catch (err) {
     console.error('[tearoff] drag-end failed', err);
   }
@@ -192,20 +186,14 @@ async function openMoveMenu(sessionId, x, y) {
   const others = windows.filter(w => w.id !== myId);
   for (const w of others) {
     const n = w.sessionCount;
-    add(`Window ${w.id}`, n ? `${n} session${n === 1 ? '' : 's'}` : 'empty', () => {
-      const serialized = typeof serializeSession === 'function' ? serializeSession(sessionId) : '';
-      window.api.moveSession(sessionId, w.id, serialized);
-    });
+    add(`Window ${w.id}`, n ? `${n} session${n === 1 ? '' : 's'}` : 'empty', () => moveSessionTo(sessionId, w.id));
   }
   if (!others.length) add('No other windows', '', () => {}, true);
 
   const sep = document.createElement('div');
   sep.className = 'session-move-menu-sep';
   menuEl.appendChild(sep);
-  add('New window', 'tear off', () => {
-    const serialized = typeof serializeSession === 'function' ? serializeSession(sessionId) : '';
-    window.api.moveSession(sessionId, null, serialized);
-  });
+  add('New window', 'tear off', () => moveSessionTo(sessionId, null));
 
   document.body.appendChild(menuEl);
   // Keep it on screen.

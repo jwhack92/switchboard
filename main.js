@@ -15,6 +15,8 @@ const registry = require('./window-registry');
 const clipboard = require('./clipboard-write').checkedClipboard(electronClipboard);
 const dragProxy = require('./drag-proxy');
 const sessionMove = require('./session-move');
+const windowPlace = require('./window-place');
+const sessionHandover = require('./session-handover').createSessionHandover();
 
 // SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
 // db.js puts switchboard.db under it, and pointing userData there gives the
@@ -435,8 +437,11 @@ function nextWindowBounds() {
   // Legacy single-slot key from before multi-window.
   const legacy = global.windowBounds ? [global.windowBounds] : [];
   const saved = (layout.length ? layout : legacy)[registry.windowCount()];
+  const open = registry.allWindows().map(w => w.isMinimized() ? w.getNormalBounds() : w.getBounds());
 
-  if (saved && saved.width && saved.height) {
+  // The layout is saved while a closing window is still there, so after a close
+  // this slot can be where the window that stayed is.
+  if (saved && saved.width && saved.height && !windowPlace.isTaken(saved, open)) {
     const bounds = { width: saved.width, height: saved.height };
     if (saved.x != null && saved.y != null && isOnSomeDisplay(saved.x, saved.y)) {
       bounds.x = saved.x;
@@ -447,17 +452,8 @@ function nextWindowBounds() {
 
   // No saved slot for this index: cascade off the focused window so a new
   // window never lands exactly on top of an existing one.
-  const anchor = registry.allWindows().find(w => w.isFocused()) || registry.allWindows()[0];
-  if (anchor) {
-    const b = anchor.getBounds();
-    const wa = screen.getDisplayNearestPoint({ x: b.x, y: b.y }).workArea;
-    return {
-      x: Math.min(b.x + 40, wa.x + wa.width - 900),
-      y: Math.min(b.y + 40, wa.y + wa.height - 600),
-      width: b.width,
-      height: b.height,
-    };
-  }
+  const anchor = open[Math.max(0, registry.allWindows().findIndex(w => w.isFocused()))];
+  if (anchor) return windowPlace.cascade(anchor, screen.getDisplayNearestPoint({ x: anchor.x, y: anchor.y }).workArea, open);
   return { width: 1400, height: 900 };
 }
 
@@ -471,8 +467,6 @@ function nextWindowBounds() {
  *
  * @param {object} [opts]
  * @param {object} [opts.bounds] explicit geometry (a tear-off drop point)
- * @param {object} [opts.adopt]  { sessionId, serialized, projectPath } to take
- *                               over as soon as the renderer is ready
  */
 function createWindow(opts = {}) {
   const bounds = opts.bounds || nextWindowBounds();
@@ -513,6 +507,15 @@ function createWindow(opts = {}) {
   });
   // The crash guard needs to know when a window has finished loading, and when Windows ends the session.
   mainFaults.noteWindow(win);
+  // The page this window had is gone: it crashed, or another one took its place
+  // (a reload). did-navigate and not did-start-navigation, which also comes for
+  // a link click that will-navigate above refuses.
+  const pageGone = () => {
+    sessionMove.cancelFrom(win.id);
+    sessionHandover.pageGone(win.id, registry.sessionsOwnedBy(win.id).map(id => activeSessions.get(id)));
+  };
+  win.webContents.on('render-process-gone', pageGone);
+  win.webContents.on('did-navigate', pageGone);
   // Override window.open so xterm WebLinksAddon's default handler (which does
   // window.open() then sets location.href) routes through our IPC instead of
   // creating a child BrowserWindow.
@@ -533,43 +536,11 @@ function createWindow(opts = {}) {
       void 0;
     `).catch(() => {});
 
-    // A torn-off window is told what to adopt only once its renderer exists.
-    // Ownership was already flipped to this window by session-move, so the
-    // source window's release cannot detach it from under us.
-    //
-    // Liveness is re-checked HERE, not at tear-off time, because this send is
-    // the far side of a real gap: session-move flips ownership synchronously,
-    // but did-finish-load lands whole window-creation later. A session that
-    // exits inside that gap broadcasts 'process-exited' to every registered
-    // window, and this window IS already registered (registry.register at
-    // main.js:303 runs before loadFile at :310) — but its renderer has not
-    // loaded, so no listener is attached and the message is simply dropped.
-    // The adopting renderer is therefore the one participant that never
-    // hears it. (Registering later would not help: then it would miss the
-    // broadcast for the other reason.) Without this check it then adopts a
-    // session main has already forgotten (activeSessions.delete in onExit),
-    // which no longer takes the reattach branch in 'open-terminal' and so
-    // falls through to the spawn path: a brand-new billed process the user
-    // never asked for, in a window they believe is just showing a moved
-    // session. Sending exited:true keeps the torn-off scrollback visible
-    // behind the normal exit banner instead.
-    if (opts.adopt && opts.adopt.sessionId) {
-      // A missing key does NOT prove the session died. A fork or a plan-accept
-      // re-keys a LIVE session and deletes the old key
-      // (session-transitions.js), so follow the re-key before concluding
-      // anything — otherwise the window is told "session exited during move"
-      // about a session that is alive and still billing, and clicking that
-      // corpse would resume the old id alongside the process still running.
-      const { id: adoptId, session: adopted } = resolveLiveSession(opts.adopt.sessionId);
-      win.webContents.send('adopt-session', {
-        sessionId: adoptId,
-        serialized: opts.adopt.serialized || '',
-        projectPath: opts.adopt.projectPath,
-        isPlainTerminal: !!opts.adopt.isPlainTerminal,
-        exited: !adopted || !!adopted.exited,
-      });
-      opts.adopt = null;
-    }
+    // A session that was moved to this window is told to its page only now: a
+    // page that is still loading has no listener. The session can have ended or
+    // been re-keyed since. The page takes it over with `adopt`, and
+    // open-terminal answers that, so it never becomes a new process.
+    for (const adopt of sessionHandover.pageLoaded(win.id)) win.webContents.send('adopt-session', adopt);
   });
 
   // Surface renderer errors in the main log. Renderer console output otherwise
@@ -633,6 +604,7 @@ function createWindow(opts = {}) {
     // old code killed every session in the app here, which with more than one
     // window would destroy the other windows' work.
     const released = registry.releaseWindow(win.id);
+    sessionHandover.windowGone(win.id);
     releaseFileWatchers(win.id);
     // Tell the survivors, so their sidebars stop showing this window as a
     // "move to" target and re-render the released sessions as unowned.
@@ -2365,23 +2337,15 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // An adopt that lost its session must never become a spawn. `adopt` means
   // "attach to something that already exists" — if it no longer exists,
   // launching a replacement is never the right answer, and silently starting
-  // a billed process is the worst of the wrong answers. This is the
-  // authoritative guard: the delivery-time check in createWindow closes the
-  // common case, but it cannot close the gap between that check and this
-  // call, and only main knows the truth here.
-  //
-  // Keyed on `adopt`, NOT on skipReplay. skipReplay only means "I brought my
-  // own scrollback", and an adopt brings none whenever the moving window was
-  // not displaying the session — serializeSession returns '' with no local
-  // entry (public/terminal-manager.js:774), and dragging a session that
-  // another window owns is an ordinary supported gesture (the handle is on
-  // every row, public/sidebar.js:941; canDrag needs only a live pty,
-  // public/session-drag.js:55). An earlier version of this guard keyed on
-  // skipReplay and left exactly that path still falling through to pty.spawn.
+  // a billed process is the worst of the wrong answers. Only main knows the
+  // truth here, so this is the one place that decides it.
   if (sessionOptions && sessionOptions.adopt) {
     const { id: liveId, session: adoptTarget } = resolveLiveSession(sessionId);
     if (!adoptTarget || adoptTarget.exited) {
-      return { ok: false, error: 'session ended before it could be adopted', exited: true };
+      return {
+        ok: false, error: 'session ended before it could be adopted', exited: true,
+        history: sessionHandover.lastOutput(sessionId, win.id),
+      };
     }
     // Alive, but re-keyed since the adopt payload was built. Attaching under
     // the id the caller asked for would bind buffers and ownership to a key
@@ -2395,7 +2359,6 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // Reattach to existing session
   if (activeSessions.has(sessionId)) {
     const session = activeSessions.get(sessionId);
-    session.rendererAttached = true;
     session.firstResize = !session.isPlainTerminal;
 
     // Claim it for the asking window. If another window was showing it, that
@@ -2413,37 +2376,15 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     // else about the window is forwarded untouched (save-containment.js).
     setMcpWindow(session.realSessionId || sessionId, panelPaths.watchWindow(win));
 
-    // A window that brought its own serialized scrollback (a tear-off) does not
-    // want main's 256KB tail replayed on top of it — that would duplicate the
-    // most recent output. It still needs the alt-screen re-entry below.
-    const skipReplay = !!(sessionOptions && sessionOptions.skipReplay);
-
-    // If TUI is in alternate screen mode, send escape to switch into it.
-    // Skipped when the caller brought its own serialized buffer: that buffer
-    // already contains the mode switch, and doing it twice can leave the TUI
-    // painting over a saved screen.
-    if (session.altScreen && !session.isPlainTerminal && !skipReplay) {
-      win.webContents.send('terminal-data', sessionId, '\x1b[?1049h');
-    }
-
-    if (!skipReplay) {
-      // Send buffered output for reattach
-      for (const chunk of session.outputBuffer) {
-        win.webContents.send('terminal-data', sessionId, chunk);
-      }
-    }
-
-    if (!session.isPlainTerminal) {
-      // Hide cursor after buffer replay — the live PTY stream or resize nudge
-      // will re-show it at the correct position, avoiding a stale cursor artifact
-      win.webContents.send('terminal-data', sessionId, '\x1b[?25l');
-    }
+    // What it printed so far, and for a session that was moved the text of the
+    // terminal it was moved from.
+    for (const message of sessionHandover.attach(session)) win.webContents.send('terminal-data', sessionId, ...message);
 
     registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
     // The busy state is sent only when it changes, so the new window is told of a turn that
     // is under way, and since when. Never of an idle session: "not busy" is what a page announces as finished.
     if (session._cliBusy) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true, session._busySince);
-    return { ok: true, reattached: true, mcpActive: !!session.mcpServer, skippedReplay: skipReplay };
+    return { ok: true, reattached: true, mcpActive: !!session.mcpServer };
   }
 
   // Spawn new PTY
@@ -2881,8 +2822,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       }
     }
 
-    // Only the window displaying this session receives its output.
-    registry.sendToOwner(currentId, 'terminal-data', currentId, data);
+    // Only the window displaying this session receives its output, and only once
+    // it has opened it: until then the output is held for it (session-handover.js).
+    const mark = sessionHandover.note(session, data);
+    if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
   });
 
   // A terminal's own connection can report an error. After a Stop or an exit
@@ -3021,16 +2964,25 @@ ipcMain.handle('get-session-meta', (_event, sessionId) => {
   };
 });
 
+// A page is about to take the snapshot for a move (public/session-snapshot.js).
+ipcMain.handle('hold-output', (_event, sessionId) => {
+  const { session } = resolveLiveSession(sessionId);
+  if (session) sessionHandover.hold(session);
+});
+
 // Move without dragging: the context-menu / keyboard path. targetWindowId null
 // means "tear off into a new window".
-ipcMain.handle('move-session', (event, { sessionId, targetWindowId, serialized }) => {
+// `snapshot` is the page's text of the terminal (public/session-snapshot.js), or
+// null when it does not show the session; `point` is where a drag was dropped.
+ipcMain.handle('move-session', (event, { sessionId, targetWindowId, snapshot, point }) => {
   const sourceWindowId = registry.windowIdOf(event);
   if (sourceWindowId == null) return { ok: false, error: 'no window' };
   return sessionMove.moveSession({
     sessionId,
     targetWindowId: targetWindowId == null ? null : targetWindowId,
-    serialized: serialized || '',
+    snapshot,
     sourceWindowId,
+    point,
   });
 });
 
@@ -3044,8 +2996,7 @@ ipcMain.handle('session-drag-start', (event, { sessionId, label, subtitle }) => 
   return sessionMove.dragStart({ sessionId, sourceWindowId, label, subtitle });
 });
 
-ipcMain.handle('session-drag-end', (_event, { serialized } = {}) =>
-  sessionMove.dragEnd({ serialized: serialized || '' }));
+ipcMain.handle('session-drag-end', () => sessionMove.dragEnd());
 
 ipcMain.handle('session-drag-cancel', () => sessionMove.dragCancel());
 
@@ -3476,10 +3427,10 @@ if (!gotSingleInstanceLock) {
       dragProxy,
       log,
       createWindow,
-      getSessionMeta: (sessionId) => {
+      handover: sessionHandover,
+      getLiveSession: (sessionId) => {
         const session = activeSessions.get(sessionId);
-        if (!session || session.exited) return null;
-        return { projectPath: session.projectPath, isPlainTerminal: !!session.isPlainTerminal };
+        return session && !session.exited ? session : null;
       },
     });
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
