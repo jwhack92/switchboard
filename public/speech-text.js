@@ -77,17 +77,16 @@
     // A path or a file:line reference read character by character is unbearable.
     out = out.replace(/\b[A-Za-z]:\\[^\s]+/g, ' that path ');     // C:\...
     out = out.replace(/(^|\s)[.~]?\/[^\s]{2,}/g, '$1 that path '); // /a/b, ./a
-    out = out.replace(/\b[\w.-]+\.(js|ts|json|md|css|html|ps1|py|java|rpgle)\b(:\d+)?/gi, ' that file ');
+    out = out.replace(/(?<![\w.-])(?!(?:node|next|vue|nuxt|nest|express|three|d3|chart|electron)\.js\b(?!:))[\w.-]{1,120}\.(js|ts|json|md|css|html|ps1|py|java|rpgle)\b(:\d+)?/gi, ' that file ');
 
     out = out.replace(/\s+/g, ' ').trim();
     return out;
   }
 
-  /** Split into sentences, keeping terminators. */
+  /** Split into sentences, keeping terminators. The point in "1.2" or after the number of an item ends none. */
   function sentences(text) {
     if (!text) return [];
-    const parts = text.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g);
-    return parts ? parts.map(s => s.trim()).filter(Boolean) : [];
+    return text.split(/(?<=[.!?]["')\]]*)(?<!(?:^|\s)\d{1,2}\.)\s+/).map(s => s.trim()).filter(Boolean);
   }
 
   function wordCount(text) {

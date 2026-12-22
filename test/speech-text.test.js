@@ -116,3 +116,8 @@ test('a code-only turn needs no summary and says nothing', () => {
   assert.equal(r.needsSummary, false);
   assert.equal(r.speak, '');
 });
+
+test('a point inside a number or a name does not cut a sentence, and nothing before it is lost', () => {
+  assert.equal(extractiveSummary('Version 1.2 is out. It needs Node.js 22.12 or later. Nothing else changed for you.', 12),
+    'Version 1.2 is out. It needs Node.js 22.12 or later.');
+});
