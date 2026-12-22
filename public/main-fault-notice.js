@@ -166,27 +166,27 @@
   position: fixed; left: 12px; bottom: 32px; z-index: ${NOTICE_LAYER};
   box-sizing: border-box; padding: 12px 14px;
   font: 12px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  color: #e8e8ea; background: #22232a;
-  border: 1px solid rgba(255,255,255,0.14); border-left: 3px solid #ffd166; border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+  color: var(--c-text-93b); background: var(--c-raised-26d);
+  border: 1px solid rgb(var(--c-veil) / 0.14); border-left: 3px solid var(--c-waiting-fill-88); border-radius: 8px;
+  box-shadow: 0 12px 32px rgb(var(--c-shadow) / 0.5);
 }
 #main-fault-notice .mfn-heading { margin: 0 0 4px; font-size: 12px; font-weight: 600; }
-#main-fault-notice .mfn-line { margin: 0 0 8px; color: #a9abb5; word-break: break-all; }
+#main-fault-notice .mfn-line { margin: 0 0 8px; color: var(--c-quiet-74e); word-break: break-all; }
 #main-fault-notice .mfn-details {
   max-height: 40vh; overflow: auto; margin: 0 0 8px;
   font-family: monospace; white-space: pre-wrap; word-break: break-all;
 }
 #main-fault-notice .mfn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#main-fault-notice .mfn-more { color: #a9abb5; }
+#main-fault-notice .mfn-more { color: var(--c-quiet-74e); }
 #main-fault-notice button {
   font: inherit; padding: 5px 10px; cursor: pointer;
-  color: #e8e8ea; background: #32343d;
-  border: 1px solid rgba(255,255,255,0.14); border-radius: 5px;
+  color: var(--c-text-93b); background: var(--c-raised-33b);
+  border: 1px solid rgb(var(--c-veil) / 0.14); border-radius: 5px;
 }
-#main-fault-notice button:hover { background: #3c3f4a; }
+#main-fault-notice button:hover { background: var(--c-raised-37); }
 #status-bar-notices {
   font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 2px;
-  color: #ffd166; border: 1px solid rgba(255,209,102,0.6); background: rgba(255,209,102,0.14);
+  color: var(--c-waiting-88); border: 1px solid rgb(var(--c-waiting-tint8) / 0.6); background: rgb(var(--c-waiting-tint8) / 0.14);
   white-space: nowrap; cursor: pointer;
 }
 `;

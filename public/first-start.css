@@ -1,25 +1,25 @@
 /* What stands where there is nothing to show yet (first-start.js). */
 .first-start { max-width: 460px; padding: 24px; text-align: center; line-height: 1.55; }
-.first-start h2 { margin-bottom: 8px; color: #e4e4f0; font-size: 17px; font-weight: 600; }
-.first-start p { color: #b9b9c5; font-size: 13.5px; }
+.first-start h2 { margin-bottom: 8px; color: var(--c-text-92b); font-size: 17px; font-weight: 600; }
+.first-start p { color: var(--c-quiet-79); font-size: 13.5px; }
 .first-start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
 .first-start-btn {
   max-width: 100%;
   padding: 7px 16px;
   overflow: hidden;
   text-overflow: ellipsis;
-  background: rgba(255,255,255,0.06);
-  border: 1px solid rgba(255,255,255,0.14);
+  background: rgb(var(--c-veil) / 0.06);
+  border: 1px solid rgb(var(--c-veil) / 0.14);
   border-radius: 8px;
-  color: #d8d8e4;
+  color: var(--c-text-89);
   font: inherit;
   font-size: 12.5px;
   cursor: pointer;
 }
-.first-start-btn:hover { background: rgba(255,255,255,0.12); }
-.first-start-btn--main { background: #2f6f9f; border-color: #4a8fc2; color: #fff; }
-.first-start-btn--main:hover { background: #3a80b4; }
-.first-start-btn:focus-visible { outline: 2px solid #8ccbff; outline-offset: 2px; }
+.first-start-btn:hover { background: rgb(var(--c-veil) / 0.12); }
+.first-start-btn--main { background: var(--c-accent-fill-52); border-color: var(--c-accent-63); color: var(--c-text-100); }
+.first-start-btn--main:hover { background: var(--c-accent-fill-58); }
+.first-start-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 2px; }
 #grid-empty { display: flex; align-items: center; justify-content: center; min-height: 60vh; }
 #grid-empty[hidden] { display: none; }
 .git-empty-state .first-start-btn, .stats-refresh-error .first-start-btn, .usage-rate-limited .first-start-btn, .gg-message .first-start-btn { margin: 8px 6px 0 0; }

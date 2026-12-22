@@ -469,21 +469,21 @@
   position: fixed; right: 16px; bottom: 16px; z-index: 100000;
   max-width: 420px; padding: 12px 14px;
   font: 12px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  color: #e8e8ea; background: #22232a;
-  border: 1px solid rgba(255,255,255,0.14); border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+  color: var(--c-text-93b); background: var(--c-raised-26d);
+  border: 1px solid rgb(var(--c-veil) / 0.14); border-radius: 8px;
+  box-shadow: 0 12px 32px rgb(var(--c-shadow) / 0.5);
 }
 .diag-toast h4 { margin: 0 0 4px; font-size: 12px; font-weight: 600; }
-.diag-toast p { margin: 0 0 8px; color: #a9abb5; word-break: break-all; }
+.diag-toast p { margin: 0 0 8px; color: var(--c-quiet-74e); word-break: break-all; }
 .diag-toast-actions { display: flex; gap: 8px; }
 .diag-toast button {
   font: inherit; padding: 5px 10px; cursor: pointer;
-  color: #e8e8ea; background: #32343d;
-  border: 1px solid rgba(255,255,255,0.14); border-radius: 5px;
+  color: var(--c-text-93b); background: var(--c-raised-33b);
+  border: 1px solid rgb(var(--c-veil) / 0.14); border-radius: 5px;
 }
-.diag-toast button:hover { background: #3c3f4a; }
-.diag-toast button.diag-primary { background: #3b5bdb; border-color: #3b5bdb; }
-.diag-toast button.diag-primary:hover { background: #4c6ef5; }
+.diag-toast button:hover { background: var(--c-raised-37); }
+.diag-toast button.diag-primary { background: var(--c-primary); border-color: var(--c-primary); color: var(--c-on-primary); }
+.diag-toast button.diag-primary:hover { background: var(--c-primary-hover); }
 `;
     document.head.appendChild(s);
   }

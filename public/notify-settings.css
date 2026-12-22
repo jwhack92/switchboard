@@ -1,4 +1,4 @@
-.settings-description.notify-refused { color: #eccb82; }
+.settings-description.notify-refused { color: var(--c-waiting-85b); }
 #sv-notify-example { white-space: nowrap; }
 #sv-notify-example:focus-visible,
-.settings-toggle input:focus-visible + .settings-toggle-slider { outline: 2px solid #8ccbff; outline-offset: 2px; }
+.settings-toggle input:focus-visible + .settings-toggle-slider { outline: 2px solid var(--c-accent-82); outline-offset: 2px; }

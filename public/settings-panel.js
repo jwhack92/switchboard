@@ -762,8 +762,8 @@
 
       const saveBtn = settingsViewerBody.querySelector('#sv-save-btn');
       saveBtn.textContent = '✓ Saved';
-      saveBtn.style.background = '#2ea043';
-      saveBtn.style.color = '#fff';
+      saveBtn.style.background = 'var(--c-running-fill-63)';
+      saveBtn.style.color = 'var(--c-on-solid)';
       // Not a page opened since, of another project.
       setTimeout(() => { if (field('sv-save-btn') === saveBtn) closeSettingsViewer(); }, 600);
     });

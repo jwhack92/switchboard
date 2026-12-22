@@ -5,7 +5,6 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
 import { LanguageDescription, syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap } from '@codemirror/language';
 import { highlightSelectionMatches } from '@codemirror/search';
-import { dracula } from '@ddietr/codemirror-themes/theme/dracula';
 import { tags } from '@lezer/highlight';
 import { MergeView, unifiedMergeView } from '@codemirror/merge';
 import { javascript } from '@codemirror/lang-javascript';
@@ -25,38 +24,25 @@ import * as DiffColors from './diff-colors-setup.js';
 import { searchField, setActiveMatch, setSearchQuery } from './find-marks.js';
 import { diskMarksField, setDiskMarks } from './disk-marks.js';
 import { highlightCode } from './code-highlight.js';
-
-const markdownExtras = HighlightStyle.define([
-  { tag: tags.monospace, color: '#8BE9FD' },
-]);
+import { editorColors } from './editor-colors-setup.js';
 
 const appThemePatch = EditorView.theme({
   '&': { height: '100%', fontSize: '12.5px' },
   '.cm-content': { padding: '10px 8px' },
   '.cm-scroller': {
     scrollbarWidth: 'thin',
-    scrollbarColor: 'rgba(255,255,255,0.08) transparent',
+    scrollbarColor: 'rgb(var(--c-veil) / 0.08) transparent',
   },
 }, { dark: true });
-
-// Dracula's comments and line numbers are 3:1 on its background; this is the
-// same hue at 6:1. style.css has it as .code-comment.
-const QUIET_CODE = '#9aa7d0';
-const quietCode = Prec.high([
-  syntaxHighlighting(HighlightStyle.define([{ tag: [tags.comment, tags.meta], color: QUIET_CODE }])),
-  EditorView.theme({
-    '.cm-lineNumbers .cm-gutterElement:not(.cm-activeLineGutter)': { color: QUIET_CODE },
-  }, { dark: true }),
-]);
 
 // ── Custom search bar (matches xterm search bar style) ───────────────
 
 // A match takes one text color, whatever the language gave its parts.
 const cmSearchTheme = EditorView.theme({
-  '.cm-find-match': { backgroundColor: '#515C6A', borderRadius: '2px' },
-  '.cm-find-match, .cm-find-match *': { color: '#f8f8f2' },
-  '.cm-find-match-active': { backgroundColor: '#EAA549' },
-  '.cm-find-match-active, .cm-find-match-active *': { color: '#111118' },
+  '.cm-find-match': { backgroundColor: 'var(--c-code-find)', borderRadius: '2px' },
+  '.cm-find-match, .cm-find-match *': { color: 'var(--c-code-find-text)' },
+  '.cm-find-match-active': { backgroundColor: 'var(--c-code-find-now)' },
+  '.cm-find-match-active, .cm-find-match-active *': { color: 'var(--c-find-text-18)' },
 });
 
 function cmFloatingSearch() {
@@ -335,9 +321,7 @@ function createPlanEditor(parent, content = '', { readOnly = false } = {}) {
       diskMarksField,
       cmFloatingSearch(),
       markdown({ base: markdownLanguage, codeLanguages: languages }),
-      dracula,
-      syntaxHighlighting(markdownExtras),
-      quietCode,
+      editorColors,
       appThemePatch,
       EditorState.readOnly.of(readOnly),
       wrapCompartment.of(EditorView.lineWrapping),
@@ -419,9 +403,7 @@ function createReadOnlyViewer(parent, content, filename) {
       cmSaveDomHandler,
       cmFloatingSearch(),
       langExt,
-      dracula,
-      syntaxHighlighting(markdownExtras),
-      quietCode,
+      editorColors,
       appThemePatch,
     ],
   });
@@ -461,9 +443,7 @@ function createEditableViewer(parent, content, filename, { wrap = false, readOnl
       diskMarksField,
       cmFloatingSearch(),
       languageCompartment.of(langExt),
-      dracula,
-      syntaxHighlighting(markdownExtras),
-      quietCode,
+      editorColors,
       appThemePatch,
       EditorState.readOnly.of(readOnly),
       wrapCompartment.of(wrap ? EditorView.lineWrapping : []),
@@ -491,9 +471,7 @@ function createMergeViewer(parent, originalContent, modifiedContent, filename) {
     cmFindDomHandler,
     cmFloatingSearch(),
     langExt,
-    dracula,
-    syntaxHighlighting(markdownExtras),
-    quietCode,
+    editorColors,
     appThemePatch,
   ];
 
@@ -546,9 +524,7 @@ function createUnifiedMergeViewer(parent, originalContent, modifiedContent, file
       cmSaveDomHandler,
       cmFloatingSearch(),
       langExt,
-      dracula,
-      syntaxHighlighting(markdownExtras),
-      quietCode,
+      editorColors,
       appThemePatch,
       unifiedMergeView({
         original: originalContent,
