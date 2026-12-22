@@ -297,6 +297,10 @@ const cliStatus = createCliStatus({
   idOf: (session) => sessionTransitions.keyOf(session),
   onStatus: createStatusEffects({
     waiting: sessionWaiting,
+    signals: { // made further down
+      noteBusy: (...args) => sessionSignals.noteBusy(...args),
+      noteNeedsYou: (...args) => sessionSignals.noteNeedsYou(...args),
+    },
     send: (id, ...args) => registry.sendToOwner(id, ...args),
     flash: (id) => flashUntilFocused(registry.ownerWindow(id)),
   }),
