@@ -1,0 +1,96 @@
+'use strict';
+// The box for a commit as it is used (public/git-commit.js): what becomes of the
+// message and of the keyboard.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const source = (name) => fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8');
+const KEY = 'gitCommitText:/w';
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+/** Just enough of an element. */
+function element(document, className = '', text = '') {
+  const el = {
+    className, textContent: text, value: '', children: [], parentElement: null, attributes: {}, listeners: {}, hidden: false,
+    append(...nodes) { for (const node of nodes) { node.parentElement = el; el.children.push(node); } },
+    setAttribute(name, value) { el.attributes[name] = value; },
+    removeAttribute(name) { delete el.attributes[name]; },
+    addEventListener(type, fn) { el.listeners[type] = fn; },
+    contains(node) { for (let at = node; at; at = at.parentElement) if (at === el) return true; return false; },
+    focus() { document.activeElement = el; },
+    classList: { toggle() {} },
+    querySelectorAll: () => el.children,
+    querySelector: () => null,
+    closest: () => el,
+  };
+  return el;
+}
+
+/** One window. `store` is the localStorage all windows share. */
+function openWindow(store, api = {}) {
+  const document = { activeElement: null };
+  const found = {};
+  const make = (className, text) => element(document, className, text);
+  const listeners = {};
+  const context = vm.createContext({
+    document, console, setTimeout, clearTimeout, requestAnimationFrame: (fn) => fn(), sessionMap: new Map(), sessionFilesName: String, stateForId: () => ({}),
+    localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: (key) => store.delete(key) },
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    gitEl: (_tag, className, text) => make(className, text),
+    gitButton: (className, text) => make(className, text),
+    gitNamesText: String, showGitChanges() {},
+    window: { api: { projectGitLastCommit: async () => ({ commit: null }), projectGitCommitStop: async () => ({}), ...api } },
+  });
+  vm.runInContext(`${source('git-commit.js')}\nthis.gitCommit = gitCommit;`, context);
+  const slot = make();
+  const walk = (el) => { if (el.id) found[el.id.replace('git-commit-', '')] = el; el.children.forEach(walk); };
+  const repo = (more) => ({ path: '/w', root: '/w', head: 'h', ahead: 1, operation: null, changes: [{ path: 'a', code: 'M ', staged: true, status: 'modified', inIndex: 'x' }], ...more });
+  const place = async (more) => { context.gitCommit.place(slot, { id: 'p' }, repo(more)); walk(slot); await settle(); };
+  const type = (text) => { found.text.value = text; found.text.oninput(); };
+  return { document, found, place, type, storage: () => listeners.storage({ key: KEY }), said: () => slot.children[0].children[0].textContent };
+}
+const held = () => { let answer; const asked = new Promise((resolve) => { answer = resolve; }); return { asked, answer }; };
+const made = { made: { id: 'i', short: 'i', subject: 's', differs: [] } };
+const textIn = (store) => JSON.parse(store.get(KEY) || '{}').text;
+
+test('a message typed in another window while the commit is made stays', async () => {
+  const store = new Map();
+  for (const [answer, name] of [[made, 'made'], [{ failed: { why: 'no', output: '' } }, 'refused']]) {
+    store.clear();
+    const commit = held();
+    const one = openWindow(store, { projectGitCommit: () => commit.asked });
+    const other = openWindow(store);
+    await one.place();
+    await other.place();
+    one.type('first');
+    other.storage();
+    one.found.btn.onclick();
+    other.type('first, and what comes next');
+    one.storage(); // it is busy
+    commit.answer(answer);
+    await settle();
+    assert.equal(textIn(store), 'first, and what comes next', name);
+    assert.equal(one.found.text.value, 'first, and what comes next', name);
+  }
+});
+
+test('a message is taken away once its commit is made, also when nothing could be kept', async () => {
+  for (const full of [false, true]) {
+    const store = new Map();
+    if (full) store.set = () => { throw new Error('full'); };
+    const answers = [{ failed: { why: 'no', output: '' } }, made];
+    const one = openWindow(store, { projectGitCommit: async () => answers.shift() });
+    await one.place();
+    one.type('first');
+    one.found.btn.onclick();
+    await settle();
+    assert.equal(one.found.text.value, 'first');
+    one.found.btn.onclick();
+    await settle();
+    assert.deepEqual([one.found.text.value, store.has(KEY)], ['', false]);
+  }
+});
