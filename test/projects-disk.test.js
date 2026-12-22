@@ -88,3 +88,14 @@ test('a branch name git would refuse is not saved', async (t) => {
   assert.equal(projects.updateProject(id, { branchName: 'feat/pier' }).ok, true);
   assert.equal(projects.updateProject(id, { branchName: '' }).ok, true);
 });
+
+test('an item whose text is corrected keeps the sessions that worked on it', async (t) => {
+  const { db, make } = setUp(t);
+  const { id, root } = await make({ name: 'Harbor' });
+  fs.writeFileSync(path.join(root, 'todos.md'), '- [x] buy roep\n- [ ] sail\n');
+  projects.recordPlanLink(id, 'todos', 'buy roep', 's1', 'ticked');
+  projects.recordPlanLink(id, 'todos', 'sail', 's2', 'started');
+  projects.recordPlanLink(id, 'plan', 'buy roep', 's3', 'started');
+  projects.editPlanItem(id, 'todos', 0, 'buy rope', '- buy roep');
+  assert.deepEqual(db.links.filter((l) => l.itemText === 'buy rope').map((l) => [l.file, l.sessionId, l.kind]), [['todos', 's1', 'ticked']]);
+});

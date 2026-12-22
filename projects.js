@@ -1886,6 +1886,14 @@ function editPlanItem(projectId, kind, lineNo, text, key) {
   if (!result.ok) return { error: 'That line is not a checkbox' };
   fs.writeFileSync(filePath, result.content, 'utf8');
   planWatchers.get(projectId)?.snapshots.set(name, result.content);
+  // The links name the item by its text: without this the sessions that worked
+  // on it are gone from its row after the smallest correction.
+  if (result.text !== result.previous) {
+    const file = kind === 'todos' ? 'todos' : 'plan';
+    for (const link of db.listPlanLinks?.(projectId) || []) {
+      if (link.file === file && link.itemText === result.previous) db.insertPlanLink({ ...link, itemText: result.text });
+    }
+  }
   return { ok: true, text: result.text, previous: result.previous, line: found.line, key: `- ${result.text}` };
 }
 
