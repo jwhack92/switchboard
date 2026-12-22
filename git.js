@@ -72,7 +72,8 @@
 //     big `stats.insertions` — one number in the Git tab's +/- line —
 //     under-counts instead. snapshot awaits it.
 //
-// Nothing else is changed: same exports, same signatures, same return shapes.
+// runBounded is this fork's own. Nothing else is changed: same signatures, same
+// return shapes.
 
 const { execFile } = require('child_process');
 const fs = require('fs');
@@ -93,14 +94,14 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const WORKTREE_TIMEOUT_MS = 10 * 60_000;
 
 /** The execFile options every git child shares. */
-function childOptions(cwd, timeout) {
+function childOptions(cwd, timeout, { maxBuffer = MAX_BUFFER, env = {} } = {}) {
   return {
     cwd,
-    maxBuffer: MAX_BUFFER,
+    maxBuffer,
     timeout,
     killSignal: 'SIGKILL',
     // Never hang on a credential prompt; a worktree add has no reason to ask.
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env },
     // No console window flashing on Windows for every status poll.
     windowsHide: true,
   };
@@ -112,8 +113,8 @@ function childOptions(cwd, timeout) {
  * writes to; a git that reads stdin would wait on it until the timeout kills
  * it. Ending it hands git EOF instead. See FORK NOTE 2.
  */
-function spawnGit(args, cwd, timeout, done) {
-  const child = execFile('git', args, childOptions(cwd, timeout), done);
+function spawnGit(args, cwd, timeout, done, options) {
+  const child = execFile('git', args, childOptions(cwd, timeout, options), done);
   if (child.stdin) {
     child.stdin.on('error', () => {}); // a child that exits first is not an error here
     child.stdin.end();
@@ -164,6 +165,25 @@ function runRaw(args, cwd, { allowExitCodes = [], timeout = DEFAULT_TIMEOUT_MS }
       }
       reject(childError(args, err, stdout, stderr, timeout));
     });
+  });
+}
+
+/**
+ * Run git and keep at most maxBytes of its output: { stdout, truncated }. Where
+ * run() treats too much output as a failure, this stops git there and hands
+ * over what came so far. For git-graph-service.js.
+ */
+function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BUFFER, env, allowExitCodes = [] } = {}) {
+  return new Promise((resolve, reject) => {
+    spawnGit(args, cwd, timeout, (err, stdout, stderr) => {
+      const truncated = !!err && err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+      const allowed = !!err && !err.killed && err.signal == null && allowExitCodes.includes(err.code);
+      if (err && !truncated && !allowed) {
+        reject(childError(args, err, stdout, stderr, timeout));
+        return;
+      }
+      resolve({ stdout: String(stdout), truncated });
+    }, { maxBuffer: maxBytes, env });
   });
 }
 
@@ -408,7 +428,7 @@ async function fileDiff(dir, filePath) {
 }
 
 module.exports = {
-  run, version, isGitRepo, repoRoot, branchExists,
+  run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, status,
   parsePorcelain, snapshot, fileDiff,
 };

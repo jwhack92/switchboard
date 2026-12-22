@@ -96,6 +96,14 @@ contextBridge.exposeInMainWorld('api', {
   getProjectGitInfo: (id) => ipcRenderer.invoke('get-project-git-info', id),
   getProjectGitDiff: (id, folderPath, filePath) => ipcRenderer.invoke('get-project-git-diff', id, folderPath, filePath),
   getFolderGitStatus: (folderPath) => ipcRenderer.invoke('get-folder-git-status', folderPath),
+  // Git history (read only; see git-graph-ipc.js). `source` is { sessionId } or { projectId, folderPath }.
+  gitGraphLog: (source, opts) => ipcRenderer.invoke('git-graph-log', source, opts),
+  gitGraphCommit: (source, hash) => ipcRenderer.invoke('git-graph-commit', source, hash),
+  gitGraphCompare: (source, from, to) => ipcRenderer.invoke('git-graph-compare', source, from, to),
+  gitGraphFileDiff: (source, spec) => ipcRenderer.invoke('git-graph-file-diff', source, spec),
+  gitGraphWatch: (viewId, source) => ipcRenderer.invoke('git-graph-watch', viewId, source),
+  gitGraphUnwatch: (viewId) => ipcRenderer.invoke('git-graph-unwatch', viewId),
+  onGitGraphChanged: (callback) => ipcRenderer.on('git-graph-changed', (_event, viewId, stamp) => callback(viewId, stamp)),
   // { ok, files, defaults } — the .env files a folder has, and the ones the
   // new-worktree dialog should tick by default.
   listEnvFiles: (folderPath) => ipcRenderer.invoke('list-env-files', folderPath),
