@@ -7,7 +7,7 @@
 // Depends on: toggleGridView, isSessionNavKey, handleSessionNavKey, focusGridCard,
 // wrapInGridCard, showGridView, handleWindowShortcut, isWordJumpKey (grid-view.js)
 // Depends on: handleQuickSwitchKey (quick-switcher.js), copyText (copy-text.js)
-// Depends on: SessionPaste (session-paste.js), focusSessionView (open-failure.js)
+// Depends on: SessionPaste (session-paste.js), TerminalMenu (terminal-menu.js), focusSessionView (open-failure.js)
 
 // --- Terminal key bindings ---
 // Enter with a modifier is typed as a kitty sequence (modifiedEnterSequence).
@@ -96,7 +96,7 @@ function modifiedEnterSequence(e, { mac, plainTerminal }) {
   return plainTerminal ? '\x1b[13;2u' : '\x1b[13;5u';
 }
 
-function setupTerminalKeyBindings(terminal, container, { onFind, isPlainTerminal = () => false } = {}) {
+function setupTerminalKeyBindings(terminal, container, { onFind, onMenu, isPlainTerminal = () => false } = {}) {
   /**
    * Is this the key of the letter? e.key alone is "C" with Caps Lock on and "\u0441"
    * on a Russian keyboard; xterm goes by the key and would send Ctrl+C for both.
@@ -111,6 +111,15 @@ function setupTerminalKeyBindings(terminal, container, { onFind, isPlainTerminal
     // Cmd/Ctrl+F → open terminal search bar
     if (isLetterKey(e, 'f') && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) {
       if (e.type === 'keydown' && onFind) onFind();
+      return false;
+    }
+
+    // The Menu key and Shift+F10 → the menu, whatever the program does with the mouse
+    if (onMenu && !e.ctrlKey && !e.altKey && !e.metaKey && (e.shiftKey ? e.key === 'F10' : e.key === 'ContextMenu')) {
+      if (e.type === 'keydown') {
+        e.preventDefault(); // or the browser reports a right click as well
+        if (!e.repeat) onMenu();
+      }
       return false;
     }
 
@@ -888,7 +897,7 @@ function createTerminalEntry(session) {
   // xterm does not await activate(), so an async rejection here would be an
   // unhandled promise rejection rather than anything the user could see.
   const activateLink = (event, uri) => {
-    if (terminal.hasSelection()) return; // the mouse was dragged over a part of it, to select that
+    if (terminal.hasSelection() && !event.fromMenu) return; // the mouse was dragged over a part of it, to select that
     linkHandler.activate(event, uri).catch(err => console.warn('[terminal] Could not open link:', err));
   };
 
@@ -1124,10 +1133,11 @@ function createTerminalEntry(session) {
     window.api.sendInput(entry.session.sessionId, data);
   });
   setupTerminalKeyBindings(terminal, container, {
-    onFind: openSearchBar, isPlainTerminal: () => entry.session.type === 'terminal',
+    onFind: openSearchBar, onMenu: () => window.TerminalMenu?.open(entry), isPlainTerminal: () => entry.session.type === 'terminal',
   });
   setupDragAndDrop(container, entry);
   window.SessionPaste.attach(entry);
+  window.TerminalMenu?.attach(entry);
   terminal.onResize(({ cols, rows }) => {
     window.api.resizeTerminal(entry.session.sessionId, cols, rows);
   });

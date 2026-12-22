@@ -50,6 +50,7 @@
       { id: 'send-now', key: '`Ctrl+Enter`', mac: '–', what: 'Send now, without waiting for the current turn. In a plain terminal: new line', where: 'Terminal', from: ['terminal-manager: Enter'] },
       { id: 'terminal-copy', key: '`Ctrl+C`', mac: '', what: 'Copy the selected text. On Windows and Linux without a selection it goes to the program', where: 'Terminal', from: ['terminal-manager: c'] },
       { id: 'terminal-paste', key: '`Ctrl+V`', mac: '', what: 'Paste text, a picture, or the paths of copied files', where: 'Terminal', from: ['terminal-manager: v'] },
+      { id: 'terminal-menu', key: '`Menu`, `Shift+F10`', mac: 'same', what: 'Open the menu of the terminal at the cursor', where: 'Terminal', from: ['terminal-manager: ContextMenu F10'] },
       { id: 'scroll', key: '`Shift+PageUp`, `Shift+PageDown`', mac: 'same', what: 'Scroll one page up, down', where: 'Terminal', from: [] },
       { id: 'stop-voice', key: '`Esc`, or hold `Space`', mac: 'same', what: 'Go to the program, and also stop the voice of Switchboard', where: 'Terminal', from: ['terminal-manager: Escape Space'] },
       { id: 'font-size', key: '`Ctrl+mouse wheel`', mac: 'same', what: 'Font size of the terminals', where: 'Over a terminal', from: [] },

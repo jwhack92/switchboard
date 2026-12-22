@@ -152,10 +152,10 @@
         const linksFor = targets => matches.flatMap(match => {
           const target = targets.get(match.reference);
           if (!target?.filePath && !target?.choices?.length) return [];
-          return [{ text: match.reference,
+          return [{ text: match.reference, kind: target.directory ? 'folder' : 'file',
             range: { start: context.positions[match.start].start, end: context.positions[match.end - 1].end },
             // Dragging over a part of it selects that part: no click on the link.
-            activate: event => { hideTooltip(); if (terminal.hasSelection()) return; return follow(event, target, { getSession, openFile, chooseFile }); },
+            activate: event => { hideTooltip(); if (terminal.hasSelection() && !event?.fromMenu) return; return follow(event, target, { getSession, openFile, chooseFile }); },
             hover: event => showTooltip(event, formatTarget(target)),
             leave: hideTooltip,
             dispose: hideTooltip,

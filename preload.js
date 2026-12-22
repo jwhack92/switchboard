@@ -83,6 +83,11 @@ contextBridge.exposeInMainWorld('api', {
   // concurrent save from another window silently reverts your keys.
   // `unset`: keys to remove in the same write.
   mergeSetting: (key, patch, unset) => ipcRenderer.invoke('merge-setting', key, patch, unset),
+  // The same paste as with the keyboard: it goes to what has the focus, with files and pictures (session-paste.js).
+  pasteHere: () => ipcRenderer.send('paste-here'),
+  // The computer is kept awake because a session works (keep-awake.js).
+  getKeepAwake: () => ipcRenderer.invoke('get-keep-awake'),
+  onKeepAwake: (cb) => ipcRenderer.on('keep-awake', (_e, on) => cb(on)),
   onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop

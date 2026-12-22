@@ -16,6 +16,7 @@ const { checkLayers, checkListKeys } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { checkSuggested } = require('./suggested');
 const { smallThings } = require('./small-things');
+const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
 const { checkScheduleRuns } = require('./schedules');
@@ -638,6 +639,12 @@ async function runChecks(run, out, results) {
 
   await check('a command Claude suggests goes to the prompt with a click, and is not sent', () =>
     checkSuggested({ page, session: SESSIONS.words, sleep, picture }));
+
+  await check('the computer is kept awake while a session works, once that is wanted', () => checkKeepAwake({
+    page, session: SESSIONS.special, waitFor, picture, last: () => outside().filter(({ what }) => what === 'awake' || what === 'asleep').at(-1)?.what }));
+
+  await check('a right click in a terminal opens a menu, and what it does reaches the right place', () => checkTerminalMenu({
+    page, session: SESSIONS.words, other: SESSIONS.special, sleep, picture }));
 
   await check('a picture and files go into a session, and into no question', async () => {
     const { id } = SESSIONS.words; // it has its input box since the check before

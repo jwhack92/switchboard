@@ -60,6 +60,7 @@
         if (!found.length) { callback(undefined); return; } // an empty list would hold up the other links
         callback(found.map((one) => ({
           text: one.command,
+          kind: 'command',
           range: one.range,
           hover: (event) => tooltip.show(event, `! ${visible(one.command)}`, one.problem ? refusal(one.problem)
             : one.sure ? `Click puts it at the prompt \u00b7 ${ctrl()}+click sends it too`
@@ -68,7 +69,7 @@
           dispose: tooltip.hide,
           activate(event) {
             tooltip.hide();
-            if (terminal.hasSelection()) return; // dragged over a part of it, to select that
+            if (terminal.hasSelection() && !event.fromMenu) return; // dragged over a part of it, to select that
             if (one.problem) { showCopyNote(refusal(one.problem)); return; }
             // What was shown is what is typed: the screen may have changed under the pointer.
             if (!commandsIn(y).some((now) => same(now, one))) { showCopyNote('Nothing was typed. The screen has changed: look again.'); return; }

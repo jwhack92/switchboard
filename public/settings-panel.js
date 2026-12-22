@@ -155,6 +155,7 @@
     const shellProfileValue = fieldValue('shellProfile', 'auto');
     const restoreValue = fieldValue('restoreOnStartup', 'ask');
     const askBeforeQuitValue = fieldValue('askBeforeQuit', true);
+    const keepAwakeValue = fieldValue('keepAwake', false);
     const speakRepliesValue = fieldValue('speakReplies', 'focused');
     const speakAlertsValue = fieldValue('speakAlerts', true);
     const speechVoiceValue = fieldValue('speechVoice', '');
@@ -460,6 +461,16 @@
             <label class="settings-toggle"><input type="checkbox" id="sv-ask-quit" aria-labelledby="sv-ask-quit-label" aria-describedby="sv-ask-quit-text"${askBeforeQuitValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
           </div>
         </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label" id="sv-keep-awake-label">Keep the computer awake while a session works</span>
+            <div class="settings-description" id="sv-keep-awake-text">The computer does not go to sleep by itself until a minute after the last session has stopped or waits for you. The screen still turns off. A laptop on battery runs down sooner, and closing its lid can still put it to sleep.</div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-keep-awake" aria-labelledby="sv-keep-awake-label" aria-describedby="sv-keep-awake-text"${keepAwakeValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
+          </div>
+        </div>
       </div>
       <div class="settings-section" data-group="folders">
         <div class="settings-section-title">Folders and shell</div>
@@ -541,7 +552,7 @@
       ...(isProject ? {} : {
         terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', uiScale: 'sv-ui-scale',
         projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup',
-        askBeforeQuit: 'sv-ask-quit', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
+        askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
         speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
         ...Object.fromEntries(Object.keys(notifyValues).map((key) => [key, 'sv-' + key])),
       }),
@@ -612,6 +623,7 @@
       form.shellProfile = field('sv-shell-profile').value || 'auto';
       form.restoreOnStartup = field('sv-restore-startup').value || 'ask';
       form.askBeforeQuit = field('sv-ask-quit').checked;
+      form.keepAwake = field('sv-keep-awake').checked;
       form.speakReplies = field('sv-speak-replies').value || 'off';
       form.speakAlerts = field('sv-speak-alerts').checked;
       form.speechVoice = field('sv-speech-voice').value || '';

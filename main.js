@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, nativeImage, Notification, protocol, screen, shell } = require('electron');
+const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, nativeImage, Notification, powerSaveBlocker, protocol, screen, shell } = require('electron');
 const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
@@ -401,6 +401,7 @@ const sessionSignals = createSessionSignals({
   onChange: (id, entry) => {
     registry.broadcast('session-signals', id, entry);
     sessionOutside.changed();
+    keepAwake.changed();
     if (sessionFiles) sessionFiles.runningChanged();
     if (scheduleRuns) scheduleRuns.changed(id, entry);
     if (whileAway) whileAway.changed(id, entry);
@@ -428,6 +429,12 @@ const sessionOutside = require('./session-outside').createSessionOutside({
   waitingIds: () => sessionSignals.waitingIds(),
   signals: () => sessionSignals.snapshot(),
   settings: () => resolveEffectiveSettings(SETTING_DEFAULTS, getSetting('global') || {}),
+});
+// The computer stays awake while a session works, if the user wants that.
+const keepAwake = require('./keep-awake').createKeepAwake({
+  electron: { app, ipcMain, powerSaveBlocker }, registry, log,
+  signals: () => sessionSignals.snapshot(),
+  settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
 });
 // "Waiting for you": the open questions, and an answer from any window.
 const sessionAnswer = require('./session-answer').createSessionAnswer({
@@ -1292,6 +1299,9 @@ ipcMain.handle('open-external', (_event, url) => {
   if (/^https?:\/\//i.test(url)) return shell.openExternal(url);
 });
 
+// Paste from the menu of a terminal: the same event as Ctrl+V makes, files and pictures too.
+ipcMain.on('paste-here', (event) => event.sender.paste());
+
 // --- IPC: clipboard write ---
 // The renderer's navigator.clipboard.writeText is gated on focus/user-activation and
 // is flaky-to-dead on Linux/Wayland (Ozone). The main-process clipboard has no such
@@ -2118,6 +2128,7 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
   if (key === 'global') sessionOutside.settingsSaved(now);
+  if (key === 'global') keepAwake.settingsSaved(now);
   if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
   return { ok: true, value };
 });
@@ -2224,6 +2235,8 @@ const SETTING_DEFAULTS = {
   restoreOnStartup: 'ask',
   // One question before a quit that would stop work (quit-question.js).
   askBeforeQuit: true,
+  // The computer does not go to sleep while a session works (keep-awake.js).
+  keepAwake: false,
 };
 
 // The settings panel needs the app's real defaults so it never renders — and

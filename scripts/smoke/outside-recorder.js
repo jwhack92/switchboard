@@ -2,7 +2,7 @@
 
 // Loaded into the main process before the app (electron -r), by more.js only.
 // Takes the place of the system's notifications and of the count on the
-// taskbar: a run has nobody to read them, and most Linux runners cannot show
+// taskbar, and notes when the computer is kept awake: a run has nobody to read them, and most Linux runners cannot show
 // any. The folder in SMOKE_OUTSIDE gets one line in `log` for each, and a file
 // `click` there is a click on the newest notification, a file `close` one on the
 // close button of the window: the debugging port can only close a page, and the
@@ -27,6 +27,11 @@ Notification.prototype.show = function show() {
   setImmediate(() => this.emit('show', {}));
 };
 Notification.prototype.close = function close() { note('closed', { title: this.title }); };
+
+// The hold on the computer's sleep: whether it is there, not what the system makes of it.
+const { start, stop } = electron.powerSaveBlocker;
+electron.powerSaveBlocker.start = (type) => { note('awake', { type }); return start.call(electron.powerSaveBlocker, type); };
+electron.powerSaveBlocker.stop = (id) => { note('asleep'); return stop.call(electron.powerSaveBlocker, id); };
 
 electron.app.setBadgeCount = (n) => { note('count', { n }); return true; };
 electron.BrowserWindow.prototype.setOverlayIcon = (_image, words) => note('count', { n: parseInt(words, 10) || 0 });
