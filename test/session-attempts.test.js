@@ -94,6 +94,13 @@ test('those that are made are written down at once, for an app that is closed be
   assert.equal(told.length, 1, 'the windows hear of it once');
 });
 
+test('a branch in a folder of the name that is wanted is in the way too', async (t) => {
+  const { repo, attempts } = setUp(t);
+  gitIn(repo, 'branch', 'fix-1/part');
+  const task = await attempts.make(repo, { name: 'Fix', from: 'refs/heads/main', attempts: TWO });
+  assert.deepEqual(task.attempts.map((one) => one.branch), ['fix-round2-1', 'fix-round2-2']);
+});
+
 test('what is asked for is looked at first', async (t) => {
   const { repo, attempts, branches } = setUp(t);
   const spec = { name: 'Fix', from: 'refs/heads/main', attempts: TWO };

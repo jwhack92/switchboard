@@ -115,7 +115,8 @@ function createSessionAttempts({
 
   /** The first names that are all free, as branches and as folders. */
   function namesFor(slug, count, { refs, taken }) {
-    const branches = new Set(refs.map((ref) => ref.toLowerCase()));
+    // "fix-1/part" is in the way of "fix-1" as well: git keeps a branch in a file.
+    const branches = new Set(refs.flatMap((ref) => [ref.toLowerCase(), ref.toLowerCase().split('/').slice(0, 3).join('/')]));
     for (let round = 1; round <= ROUNDS; round += 1) {
       const names = Array.from({ length: count }, (_, i) => `${slug}${round > 1 ? `-round${round}` : ''}-${i + 1}`);
       if (names.every((name) => !branches.has(`refs/heads/${name}`) && !taken.has(folderNameOf(name).toLowerCase()))) return names;
