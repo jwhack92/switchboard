@@ -10,12 +10,14 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const projects = require('../projects');
 
+const { initRepo, commitAll } = require('../test-support/git-repo');
+
 const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git not installed' };
 
 /** The functions projects.js wants of db.js, on arrays. */
 function setUp(t) {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-projects-disk-')));
-  t.after(() => { projects.stopPlanWatchers(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
+  t.after(() => { projects.stopPlanWatchers(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const rows = new Map();
   let folders = [];
   const links = [];
@@ -61,11 +63,8 @@ test('a folder that was there before is never taken away', async (t) => {
 
 test('a worktree deleted outside the app can be attached again, by its project and by a new one of that name', needsGit, async (t) => {
   const { dir, make } = setUp(t);
-  const repo = path.join(dir, 'app');
-  fs.mkdirSync(repo);
-  for (const args of [['init', '-q'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'init']]) {
-    assert.equal(spawnSync('git', args, { cwd: repo }).status, 0);
-  }
+  const repo = initRepo(path.join(dir, 'app'));
+  commitAll(repo, 'init');
   const spec = { name: 'Harbor', folders: [{ path: repo, mode: 'worktree' }] };
   const first = await make(spec);
   const checkout = first.folders[0].path;
@@ -104,7 +103,9 @@ test('a folder full of data does not keep a new file beside it out of Recent Fil
   const { make } = setUp(t);
   const { id, root } = await make({ name: 'Harbor' });
   fs.mkdirSync(path.join(root, 'data'));
-  for (let i = 0; i < 5200; i++) fs.writeFileSync(path.join(root, 'data', `${i}.txt`), '');
+  // Many at a time: one after the other they take five seconds on Windows.
+  let made = 0;
+  await Promise.all(Array.from({ length: 16 }, async () => { while (made < 5200) await fs.promises.writeFile(path.join(root, 'data', `${made++}.txt`), ''); }));
   await new Promise((resolve) => setTimeout(resolve, 20));
   fs.writeFileSync(path.join(root, 'notes.md'), 'new');
   // The order a folder is listed in is the disk's: named so that it is after on most.
@@ -114,6 +115,8 @@ test('a folder full of data does not keep a new file beside it out of Recent Fil
 // --- The watch on plan-tracker.md and todos.md ---
 
 const heard = () => new Promise((resolve) => setTimeout(resolve, 700)); // the watch waits 300 ms
+/** For what must come: it may take longer on a busy computer. */
+const until = async (check) => { for (const end = Date.now() + 15_000; !check() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 20)); };
 
 /** A project with todos, its watch, and one running session. */
 async function watched(t, todos) {
@@ -141,7 +144,7 @@ test('a session\'s tick is credited to it, also when the page writes right after
   const { project, file, links } = await watched(t, '- [ ] a\n- [ ] b\n');
   fs.writeFileSync(file, '- [x] a\n- [ ] b\n');
   projects.setPlanItem(project.id, 'todos', 1, true, '- b');
-  await heard();
+  await until(() => links().length);
   assert.deepEqual(links(), [['a', 's1']]);
   assert.equal(fs.readFileSync(file, 'utf8'), '- [x] a\n- [x] b\n');
 });
@@ -157,7 +160,7 @@ test('a project folder deleted and made again outside the app is watched again o
   await heard();
   sent.length = 0;
   fs.writeFileSync(file, '- [x] a\n');
-  await heard();
+  await until(() => sent.length);
   assert.equal(sent.length, 1);
   assert.deepEqual(links(), [['a', 's1']]);
 });

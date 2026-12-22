@@ -11,7 +11,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-git-filters-')));
-test.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10 }));
+test.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 // Before the first git: git.js looks at these once.
 process.env.HOME = path.join(base, 'home');
 process.env.XDG_CONFIG_HOME = path.join(base, 'home', 'xdg');
@@ -19,18 +19,13 @@ fs.mkdirSync(process.env.HOME);
 const userConfig = path.join(process.env.HOME, '.gitconfig');
 
 const git = require('../git');
+const { gitIn, initRepo, configure, commitAll, repoWith, heldTimers } = require('../test-support/git-repo');
 const { readFilters, planFilters, filtersFrom } = require('../git-filters');
 const { createGitGraphService } = require('../git-graph-service');
 
 const haveGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
 const needsGit = { skip: !haveGit && 'git not installed' };
 const needsLfs = { skip: needsGit.skip || (spawnSync('git', ['lfs', 'version']).status !== 0 && 'git-lfs not installed') };
-
-function gitIn(repo, ...args) {
-  const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(r.stderr || `git ${args[0]} failed`);
-  return r.stdout.trim();
-}
 
 const slashes = (file) => file.split(path.sep).join('/');
 const marker = (name) => slashes(path.join(base, name));
@@ -40,27 +35,17 @@ const leaves = (name, then = 'cat') => `echo ran > '${marker(name)}'; ${then}`;
 // As nbstripout: lines of output are not committed.
 const STRIP = 'sed /^out/d';
 
+let userEntries = '';
 /** The user's own config for one test: [[key, value], ...]. */
 function users(entries) {
-  fs.writeFileSync(userConfig, '[user]\n\tname = Test\n\temail = test@example.com\n[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n');
-  for (const [key, value] of entries) gitIn(base, 'config', '--file', userConfig, key, value);
+  userEntries = JSON.stringify(entries);
+  configure(null, Object.fromEntries(entries), userConfig, '[user]\n\tname = Test\n\temail = test@example.com\n[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n');
 }
 
 let count = 0;
 /** A repository whose *.nb files have the filter "z", with these files in one commit. */
 function makeRepo(files = { 'a.nb': 'code\nout 1\n', 'b.nb': 'more\nout 1\n' }, folder = path.join(base, `repo${count += 1}`)) {
-  fs.mkdirSync(folder, { recursive: true });
-  gitIn(folder, 'init', '-q', '-b', 'main');
-  fs.writeFileSync(path.join(folder, '.gitattributes'), '*.nb filter=z\n');
-  // Older than the index: git reads a file of the same second again.
-  const past = new Date(Date.now() - 100_000);
-  for (const [name, text] of Object.entries(files)) {
-    fs.writeFileSync(path.join(folder, name), text);
-    fs.utimesSync(path.join(folder, name), past, past);
-  }
-  gitIn(folder, 'add', '-A');
-  gitIn(folder, 'commit', '-q', '-m', 'init');
-  return folder;
+  return repoWith({ '.gitattributes': '*.nb filter=z\n', ...files }, folder, { key: userEntries, past: true });
 }
 
 const service = createGitGraphService();
@@ -92,8 +77,7 @@ test('Git LFS: a file with a new time is not a changed file', needsLfs, async ()
   const repo = makeRepo({});
   fs.writeFileSync(path.join(repo, '.gitattributes'), '*.bin filter=lfs diff=lfs merge=lfs -text\n');
   fs.writeFileSync(path.join(repo, 'a.bin'), 'a large file\n');
-  gitIn(repo, 'add', '-A');
-  gitIn(repo, 'commit', '-q', '-m', 'lfs');
+  commitAll(repo, 'lfs');
   assert.match(gitIn(repo, 'show', 'HEAD:a.bin'), /git-lfs/, 'the filter is on');
   const past = new Date(Date.now() - 100_000);
   fs.utimesSync(path.join(repo, 'a.bin'), past, past);
@@ -102,9 +86,7 @@ test('Git LFS: a file with a new time is not a changed file', needsLfs, async ()
   assert.deepEqual((await look(repo)).paths, ['a.bin']);
 
   // Its extensions are programs too, and here the repository names one.
-  gitIn(repo, 'config', 'lfs.extension.x.clean', `sh ${marker('extension.sh')}`);
-  gitIn(repo, 'config', 'lfs.extension.x.smudge', 'cat');
-  gitIn(repo, 'config', 'lfs.extension.x.priority', '0');
+  configure(repo, { 'lfs.extension.x.clean': `sh ${marker('extension.sh')}`, 'lfs.extension.x.smudge': 'cat', 'lfs.extension.x.priority': '0' });
   fs.writeFileSync(marker('extension.sh'), leaves('extension'));
   assert.deepEqual((await look(repo)).off, ['lfs']);
   assert.equal(ran('extension'), false);
@@ -140,7 +122,7 @@ test('Git LFS leaves nothing behind when the app only looks: no hook, no copy of
   };
   const repo = makeLfs();
   const inner = makeLfs(path.join(repo, 'lib'));
-  for (const folder of [inner, repo]) { gitIn(folder, 'add', '-A'); gitIn(folder, 'commit', '-q', '-m', 'lfs'); }
+  for (const folder of [inner, repo]) commitAll(folder, 'lfs');
   const past = new Date(Date.now() - 100_000);
   for (const folder of [repo, inner]) {
     fs.writeFileSync(path.join(folder, 'a.bin'), 'a changed file, and longer\n');
@@ -160,7 +142,7 @@ test('Git LFS leaves nothing behind when the app only looks: no hook, no copy of
     await git.fileDiff(repo, 'lib');
   };
   for (const hooks of [null, '.husky']) {
-    if (hooks) for (const folder of [repo, inner]) gitIn(folder, 'config', 'core.hooksPath', hooks);
+    if (hooks) for (const folder of [repo, inner]) configure(folder, { 'core.hooksPath': hooks });
     const before = everything(repo);
     await lookAtAll();
     const after = everything(repo);
@@ -177,13 +159,13 @@ test('Git LFS leaves nothing behind when the app only looks: no hook, no copy of
 test('the user\'s values count, also when the repository names the same filter with others', needsGit, async () => {
   users([['filter.z.clean', STRIP]]);
   const repo = makeRepo();
-  gitIn(repo, 'config', 'filter.z.clean', leaves('own-clean'));
-  gitIn(repo, 'config', 'filter.z.required', 'true');
+  configure(repo, { 'filter.z.clean': leaves('own-clean'), 'filter.z.required': 'true' });
   fs.writeFileSync(path.join(repo, 'a.nb'), 'code\nout 2\n');
   assert.deepEqual((await look(repo)), { paths: [], stats: { insertions: 0, deletions: 0 }, off: [] });
   // git has no way to put "clean" back in charge once a "process" is set.
-  gitIn(repo, 'config', 'filter.z.process', leaves('own-process'));
-  assert.deepEqual([(await look(repo)).paths, (await look(repo)).off], [['a.nb'], ['z']]);
+  configure(repo, { 'filter.z.process': leaves('own-process') });
+  const { paths, off } = await look(repo);
+  assert.deepEqual([paths, off], [['a.nb'], ['z']]);
   assert.deepEqual([ran('own-clean'), ran('own-process')], [false, false]);
 });
 
@@ -191,11 +173,11 @@ test('a filter only the repository\'s own config names does not run, and is name
   users([]);
   const include = (repo, file) => { fs.writeFileSync(path.join(repo, '.git', 'more'), fs.readFileSync(file)); fs.writeFileSync(file, '[include]\n\tpath = more\n'); };
   const kinds = {
-    local: (repo) => gitIn(repo, 'config', 'filter.z.clean', leaves('local', STRIP)),
-    included: (repo) => { gitIn(repo, 'config', 'filter.z.clean', leaves('included', STRIP)); include(repo, path.join(repo, '.git', 'config')); },
-    worktree: (repo) => { gitIn(repo, 'config', 'extensions.worktreeConfig', 'true'); gitIn(repo, 'config', '--worktree', 'filter.z.clean', leaves('worktree', STRIP)); },
+    local: (repo) => configure(repo, { 'filter.z.clean': leaves('local', STRIP) }),
+    included: (repo) => { configure(repo, { 'filter.z.clean': leaves('included', STRIP) }); include(repo, path.join(repo, '.git', 'config')); },
+    worktree: (repo) => { configure(repo, { 'extensions.worktreeConfig': 'true' }); gitIn(repo, 'config', '--worktree', 'filter.z.clean', leaves('worktree', STRIP)); },
   };
-  for (const [kind, setUp] of Object.entries(kinds)) {
+  await Promise.all(Object.entries(kinds).map(async ([kind, setUp]) => {
     const repo = makeRepo();
     fs.writeFileSync(path.join(repo, 'plain.txt'), 'x\n');
     gitIn(repo, 'add', 'plain.txt');
@@ -213,7 +195,7 @@ test('a filter only the repository\'s own config names does not run, and is name
     assert.equal(ran(kind), false, kind);
     gitIn(repo, 'status');
     assert.equal(ran(kind), true, `${kind}, plain git`);
-  }
+  }));
 });
 
 test('in a submodule the same: the user\'s filter runs, its own does not', needsGit, async () => {
@@ -221,10 +203,10 @@ test('in a submodule the same: the user\'s filter runs, its own does not', needs
   const repo = makeRepo();
   const inner = makeRepo(undefined, path.join(repo, 'lib'));
   const deep = makeRepo(undefined, path.join(inner, 'deep'));
-  for (const folder of [inner, repo]) { gitIn(folder, 'add', '-A'); gitIn(folder, 'commit', '-q', '-m', 'sub'); }
+  for (const folder of [inner, repo]) commitAll(folder, 'sub');
   const past = new Date(Date.now() - 100_000);
   for (const folder of [repo, inner, deep]) fs.writeFileSync(path.join(folder, 'a.nb'), 'code\nout 2\n');
-  gitIn(deep, 'config', 'filter.z.clean', leaves('deep'));
+  configure(deep, { 'filter.z.clean': leaves('deep') });
   const { changes: none, filtersOff: nothing } = await git.snapshot(repo);
   assert.deepEqual([none, nothing], [[], []]);
 
@@ -250,9 +232,7 @@ test('what the user\'s config has for some folders only is the user\'s as well',
 test('a git that cannot say whose a value is: asked with and without the repository', needsGit, async () => {
   users([['filter.z.clean', STRIP], ['filter.same.clean', 'cat']]);
   const repo = makeRepo();
-  gitIn(repo, 'config', 'filter.z.clean', 'other');
-  gitIn(repo, 'config', 'filter.same.clean', 'cat');
-  gitIn(repo, 'config', 'filter.own.process', 'x\ty');
+  configure(repo, { 'filter.z.clean': 'other', 'filter.same.clean': 'cat', 'filter.own.process': 'x\ty' });
   const asked = [];
   const reader = (old) => (args, root, options) => {
     asked.push(args);
@@ -296,15 +276,20 @@ test('a filter that fails is a message, not a clean tree', needsGit, async () =>
   assert.equal((await service.log(repo)).statusUnknown, true);
 });
 
-test('a filter that hangs ends at the time limit, and costs the History only the open changes', needsGit, async () => {
+test('a filter that hangs ends at the time limit, and costs the History only the open changes', needsGit, async (t) => {
   users([['filter.z.clean', 'cat']]);
   const repo = makeRepo();
   fs.writeFileSync(path.join(base, 'beat.pl'), 'while (1) { open F, ">>", $ARGV[0]; print F "x"; close F; select undef, undef, undef, 0.1 }');
   users([['filter.z.clean', `perl '${marker('beat.pl')}' '${marker('beat')}'; cat`]]);
   fs.writeFileSync(path.join(repo, 'a.nb'), 'code\nout 2\n');
-  const log = await service.log(repo);
+  const size = () => (ran('beat') ? fs.statSync(marker('beat')).size : 0);
+  const timeIsUp = heldTimers(t, 6_000); // what git-graph-service.js gives the status
+  const asked = service.log(repo);
+  for (const end = Date.now() + 30_000; !size() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.ok(size(), 'the filter has started');
+  assert.equal(timeIsUp(), 1);
+  const log = await asked;
   assert.deepEqual([log.commits.length, log.statusUnknown, log.uncommitted], [1, true, null]);
-  const size = () => fs.statSync(marker('beat')).size;
   const after = size();
   await new Promise(resolve => setTimeout(resolve, 1_000));
   assert.equal(size(), after, 'the filter runs on');
@@ -325,8 +310,7 @@ test('looking never writes the index and never takes its lock, with a filter run
   users([['filter.z.clean', leaves('looked', STRIP)]]);
   const repo = makeRepo();
   const inner = makeRepo(undefined, path.join(repo, 'lib'));
-  gitIn(repo, 'add', '-A');
-  gitIn(repo, 'commit', '-q', '-m', 'sub');
+  commitAll(repo, 'sub');
   const head = gitIn(repo, 'rev-parse', 'HEAD');
   // One file has only a new time, which a plain git would write down, and one is changed.
   const again = () => {
