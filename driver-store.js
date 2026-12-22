@@ -211,6 +211,9 @@ function readEvents({ limit = 500 } = {}) {
  * dead — never on a timeout heuristic, which two simultaneously-starting
  * processes both pass.
  *
+ * `stale` in a refusal: nobody has the lock, but its file could not be deleted
+ * just now. A virus scanner that looks at it lets go within a moment.
+ *
  * @param {(pid:number)=>boolean} isPidAlive
  */
 function acquireLock(isPidAlive) {
@@ -240,7 +243,10 @@ function acquireLock(isPidAlive) {
     return { ok: false, reason: `lock held by live pid ${existing.pid}`, pid: existing.pid, startedAtMs: existing.startedAtMs };
   }
   // Recorded holder is gone: break and retake.
-  try { _fs.unlinkSync(p); } catch {}
+  try { _fs.unlinkSync(p); } catch (err) {
+    // Tried again at once, it would call itself until the stack is full.
+    if (err.code !== 'ENOENT') return { ok: false, stale: true, reason: err.message };
+  }
   appendEvent('LOCK_BROKEN', { deadPid: existing.pid });
   return acquireLock(isPidAlive);
 }
