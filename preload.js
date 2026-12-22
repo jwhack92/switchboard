@@ -244,6 +244,9 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('process-view', (_event, list) => callback(list));
   },
 
+  // The sessions another program runs: { id: { background } }, whenever that changes (session-elsewhere.js)
+  getSessionsElsewhere: () => ipcRenderer.invoke('get-sessions-elsewhere'),
+  onSessionsElsewhere: (callback) => ipcRenderer.on('sessions-elsewhere', (_event, list) => callback(list)),
   // The files a session touched: { files } or { error }. watch: whose panel is open (null: none) and
   // whether it can be seen; touched says that its list has more, overlaps which files two sessions changed.
   sessionFilesList: (sessionId) => ipcRenderer.invoke('session-files-list', sessionId),

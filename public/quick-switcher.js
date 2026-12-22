@@ -4,6 +4,9 @@
 // by session name, folder or project, arrows to choose, Enter to go there.
 // Cmd/Ctrl+Shift+J goes straight to the next session that needs you.
 //
+// The beginning of a session's id finds it too, an archived one as well, and
+// #123 or the address of a pull request the sessions whose conversation names it.
+//
 // Typed text also finds projects and folders to start a session in, and what the
 // app can do now (switcher-actions.js). They come after the sessions.
 //
@@ -12,13 +15,13 @@
 // such a session over instead; a switcher is for going to a session, not for
 // moving it.
 //
-// Classic script, loaded before app.js. The functions down to quickSwitchItems
-// are pure and take what they need, so node --test can run them. The rest
-// reads app.js's globals when it is called:
+// Classic script, loaded before app.js and after session-lookup.js. The
+// functions down to quickSwitchItems are pure and take what they need, so
+// node --test can run them. The rest reads app.js's globals when it is called:
 //   cachedAllProjects, cachedProjectTreeAll, attentionSessions,
 //   responseReadySessions, sessionBusyState, sessionEventTime, activeSessionId,
 //   activePtyIds, openSessions, sessionMap, openSession, clearNotifications,
-//   isOwnedElsewhere, myWindowId, activeTab, isTerminalShown, setActiveSession
+//   isOwnedElsewhere, runsElsewhere (session-elsewhere.js), myWindowId, activeTab, isTerminalShown, setActiveSession
 // view-history.js (viewHistory), switcher-actions.js (switcherProjects,
 // switcherActions, findSwitcherExtras, readPicks, rememberPick)
 // and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
@@ -70,11 +73,14 @@ function rankQuickSwitchItems(items, timeOf = (item) => item.time) {
   return [...items].sort((a, b) => rank(a) - rank(b) || timeOf(b) - timeOf(a));
 }
 
-/** Every word of the query has to be in the name, the folder or the project. */
-function filterQuickSwitchItems(items, query) {
+/** Every word of the query has to be in the name, the folder or the project, or it is the beginning of the id. */
+function filterQuickSwitchItems(items, query, { id = null, also = new Set() } = {}) {
   const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return items;
   return items.filter((item) => {
+    const sessionId = item.session?.sessionId;
+    if (also.has(sessionId) || (id && sessionId?.startsWith(id))) return true;
+    if (item.archived) return false; // only what was asked for by its id or number
     const text = `${item.name}\n${item.folder}\n${item.project}`.toLowerCase().replace(/\\/g, '/');
     return words.every(word => text.includes(word.replace(/\\/g, '/')));
   });
@@ -89,13 +95,13 @@ function quickSwitchKey(e, mac) {
   return null;
 }
 
-/** Every session the switcher offers, ranked. An archived one only while it runs. */
-function quickSwitchItems() {
+/** Every session the switcher offers, ranked. An archived one only while it runs, or marked as such with `archived`. */
+function quickSwitchItems({ archived = false } = {}) {
   const projectNames = new Map();
   const sessions = new Map();
   const add = (list) => {
     for (const s of list || []) {
-      if (s && s.sessionId && (!s.archived || isQuickSwitchRunning(s.sessionId))) sessions.set(s.sessionId, s);
+      if (s && s.sessionId && (archived || !s.archived || isQuickSwitchRunning(s.sessionId))) sessions.set(s.sessionId, s);
     }
   };
   for (const folder of cachedAllProjects || []) add(folder.sessions);
@@ -111,6 +117,7 @@ function quickSwitchItems() {
     folder: session.projectPath ? shortProjectPath(session.projectPath) : '',
     project: projectNames.get(session.sessionId) || '',
     running: isQuickSwitchRunning(session.sessionId),
+    archived: !!session.archived && !isQuickSwitchRunning(session.sessionId),
     status: quickSwitchStatus(session.sessionId),
     time: sessionEventTime(session),
   })));
@@ -285,7 +292,10 @@ function openQuickSwitcher() {
   let extras = null; // asked for with the first letter: the list opens without them
   let shown = [];
   let selected = 0;
+  let closed = false;
   let left = 0; // found, but not listed
+  let everyItem = null; // the archived ones too: for an id or a number
+  let named = { query: null, ids: new Set() }; // the sessions that name a pull request, from main
 
   const make = (className, parent, tag = 'div') => {
     const el = document.createElement(tag);
@@ -333,12 +343,25 @@ function openQuickSwitcher() {
     if (!input.value.trim()) return { found: items, others: [], left: 0 };
     extras ||= { projects: switcherProjects(), actions: switcherActions(here), picks: readPicks(localStorage) };
     const picked = (item) => Math.max(item.time, extras.picks.get('session:' + item.session.sessionId) || 0);
+    const id = SessionLookup.idQuery(input.value);
+    const isNumber = named.query === input.value.trim();
+    if (id || isNumber) everyItem ||= quickSwitchItems({ archived: true });
     const more = findSwitcherExtras(input.value, extras, extras.picks);
     return {
-      found: rankQuickSwitchItems(filterQuickSwitchItems(items, input.value), picked),
+      found: rankQuickSwitchItems(filterQuickSwitchItems(id || isNumber ? everyItem : items, input.value, { id, also: isNumber ? named.ids : undefined }), picked),
       others: [...more.projects, ...more.actions],
       left: more.left,
     };
+  }
+
+  /** The conversations are main's to search. Its answer comes a moment later, and only counts for what is typed then. */
+  async function askForNumber() {
+    const query = input.value.trim();
+    if (named.query === query || !SessionLookup.pullRequestQuery(query)) return;
+    const answer = await window.api.search('session', query, false).catch(() => null);
+    if (!answer || closed || input.value.trim() !== query) return;
+    named = { query, ids: new Set(answer.ids) };
+    render();
   }
 
   function fillRow(row, { name, where, state }) {
@@ -371,7 +394,9 @@ function openQuickSwitcher() {
         fillRow(row, {
           name: item.name,
           where: [item.project, item.folder].filter(Boolean).join(' · '),
-          state: item.running && isOwnedElsewhere(id) ? `${state} · other window` : state,
+          state: item.running && isOwnedElsewhere(id) ? `${state} · other window`
+            : !item.running && runsElsewhere(id) ? `${state} · other program`
+            : item.archived ? `${state} · archived` : state,
         });
       }
       row.addEventListener('click', (e) => go(i, e));
@@ -389,6 +414,7 @@ function openQuickSwitcher() {
   }
 
   function close() {
+    closed = true;
     document.removeEventListener('focusin', onFocusIn, true);
     overlay.remove();
     quickSwitcher = null;
@@ -407,7 +433,7 @@ function openQuickSwitcher() {
     Promise.resolve(run()).catch((err) => console.error('[switcher] it did not run:', item.key, err));
   }
 
-  input.addEventListener('input', render);
+  input.addEventListener('input', () => { render(); askForNumber(); });
   overlay.addEventListener('keydown', (e) => {
     if (handleQuickSwitchKey(e)) { e.stopPropagation(); return; }
     // Nothing typed here is a shortcut of the page underneath.

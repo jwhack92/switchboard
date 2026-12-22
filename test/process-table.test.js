@@ -20,6 +20,7 @@ test('windows: tab-separated whole numbers, times in 100 ns, the name last', () 
     '11\t10\t134000000010000000\t4096\t0\t0\tname with spaces.exe',
   ].join('\r\n'));
   assert.equal(s.slackMs, 0);
+  assert.equal(s.atMs, 1755526410000, 'counted from 1970, as Date.now() does');
   assert.equal(s.atMs - s.rows[0].startMs, 10 * SEC);
   assert.equal(s.rows[1].startMs - s.rows[0].startMs, 1 * SEC);
   assert.deepEqual({ ...s.rows[0], startMs: 0 }, { pid: 10, ppid: 4, startMs: 0, memoryBytes: 2097152, cpuMs: 20, name: 'claude.exe' });

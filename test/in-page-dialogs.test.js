@@ -293,6 +293,12 @@ const QUESTIONS = {
   ],
   'saved-prompts.js': ["if (editing.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;"],
   'schedules.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return;"],
+  // A session that runs in another program. The third button is the one that opens it twice.
+  'session-elsewhere.js': [
+    "const answer = await confirmDialog(…, { title, confirm: 'Attach', other: 'View messages' });",
+    "if (!await confirmDialog(…, { title, confirm: 'View messages' })) return null;",
+    "const answer = await confirmDialog(…, { title, confirm: 'View messages', other: 'Open here anyway' });",
+  ],
   'settings-panel.js': ["if (!await confirmDialog(…, { confirm: 'Hide' })) return;"],
   'sidebar.js': [
     // Red when running sessions are stopped first: archiveQuestion, tested below.

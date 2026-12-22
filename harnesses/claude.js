@@ -437,6 +437,14 @@ function buildLaunchArgs({ sessionId, isNew, startFresh = isNew, options }) {
   return args;
 }
 
+/**
+ * Argv that shows a running background session (claude --bg) in a terminal.
+ * attachId: its short id, not the id of the conversation. Nothing else goes
+ * along: the session keeps the settings it was started with.
+ * https://code.claude.com/docs/en/agent-view#manage-sessions-from-the-shell
+ */
+const buildAttachArgs = (attachId) => ['attach', attachId];
+
 module.exports = {
   id, label, binary,
   available, sessionsRoot, listFolders, folderPath, folderForProject,
@@ -444,5 +452,5 @@ module.exports = {
   deriveProjectPath, resolveWorktreePath,
   readSessionFile, messageText, hashHead, toViewerEntries,
   parseTitleState, classifyNotification,
-  buildLaunchArgs,
+  buildLaunchArgs, buildAttachArgs,
 };

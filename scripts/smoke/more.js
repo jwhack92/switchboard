@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
 const { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const { checkTogether } = require('./together');
@@ -139,6 +139,67 @@ async function runChecks(run, out, results) {
       const { cwd } = await open(session);
       if (!sameFolder(cwd, folder)) throw new Error(`"${session.title}" was started in ${cwd}`);
     }
+  });
+
+  await check('a session of another program is marked, asks before it opens twice, and is attached to in the background', async () => {
+    const { ends } = SESSIONS;
+    const mark = `document.querySelector(${JSON.stringify(row(ends) + ' .elsewhere-chip')})?.textContent`;
+    const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+    const file = path.join(run.home, '.claude', 'sessions', `${other.pid}.json`);
+    const put = (kind, startedAt = Date.now()) => fs.writeFileSync(file, JSON.stringify({ pid: other.pid, sessionId: ends.id, startedAt, kind, status: 'idle', statusUpdatedAt: Date.now() }));
+    const question = async (button) => {
+      await page.click(`${row(ends)} .session-time`, 'its row');
+      await page.waitFor('the question', shown('.app-dialog'));
+      if (startsOf(ends.id)) throw new Error('it was started before the answer');
+      const labels = await page.eval('[...document.querySelectorAll(".app-dialog button")].map((el) => el.textContent).join()');
+      if (!labels.split(',').includes(button)) throw new Error(`the buttons are ${labels}`);
+      await sleep(700); // a click sooner than this is taken for a slip (dialogs.js)
+    };
+    try {
+      await sleep(1100); // its start is told in whole seconds
+      put('interactive');
+      await page.waitFor('the mark in its row', `${mark} === 'elsewhere'`);
+      await question('Open here anyway');
+      await picture();
+      await page.enter(); // View messages
+      await page.waitFor('its messages', shown('#jsonl-viewer'));
+      await question('View messages');
+      await page.escape();
+      await page.waitFor('the question to go', `!(${shown('.app-dialog')})`);
+      if (await page.eval(`window._openSessions.has(${JSON.stringify(ends.id)})`)) throw new Error('a terminal was left behind');
+
+      put('bg');
+      await page.waitFor('the mark of the background', `${mark} === 'background'`);
+      fs.writeFileSync(path.join(run.runDir, '..', 'agents.json'), JSON.stringify([{ kind: 'background', sessionId: ends.id, id: '7c5dcf5d' }]));
+      await question('Attach');
+      await page.enter();
+      const { args } = await programOf(run, '7c5dcf5d');
+      if (args.join(' ') !== 'attach 7c5dcf5d') throw new Error(`started with ${args.join(' ')}`);
+      await hasKeyboard(page, ends.id);
+      await page.waitFor('the note in the header', 'document.getElementById("elsewhere-note")?.textContent === "In the background"');
+      await page.eval(`window.api.stopSession(${JSON.stringify(ends.id)})`);
+      await page.waitFor('it to have ended here', `!document.querySelector(${JSON.stringify(row(ends))}).classList.contains('has-running-pty')`);
+
+      put('interactive', Date.now() - 3600000); // a file from before this process: its number was given out again
+      await page.waitFor('the mark to go', `${mark} === ''`);
+    } finally {
+      other.kill();
+      fs.rmSync(file, { force: true });
+    }
+    await open(ends); // no question
+    await page.eval(`window.api.stopSession(${JSON.stringify(ends.id)})`);
+    await page.waitFor('it to have ended', `!document.querySelector(${JSON.stringify(row(ends))}).classList.contains('has-running-pty')`);
+  });
+
+  await check('a session is found by its id, and by a pull request it names', async () => {
+    const { special } = SESSIONS;
+    await page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
+    await page.waitFor('the list', shown('.quick-switch-input'));
+    await page.send('Input.insertText', { text: ` ${special.id.slice(0, 8)} ` });
+    const names = '[...document.querySelectorAll(".quick-switch-name")].map((el) => el.textContent).join("|")';
+    await page.waitFor('that session alone', `${names} === ${JSON.stringify(special.title)}`);
+    await picture();
+    await page.escape();
   });
 
   await check('a session in a folder with special characters starts there', async () => {

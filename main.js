@@ -302,6 +302,7 @@ const { createCliStatus, createStatusEffects } = require('./cli-status');
 const cliStatus = createCliStatus({
   dir: path.join(CLAUDE_DIR, 'sessions'), sessions: activeSessions, log,
   idOf: (session) => sessionTransitions.keyOf(session),
+  onOutsiders: () => sessionElsewhere.changed(), // made further down
   onStatus: createStatusEffects({
     waiting: sessionWaiting,
     signals: { // made further down
@@ -391,6 +392,21 @@ const sessionOutside = require('./session-outside').createSessionOutside({
   waitingIds: () => sessionWaiting.ids(),
   signals: () => sessionSignals.snapshot(),
   settings: () => resolveEffectiveSettings(SETTING_DEFAULTS, getSetting('global') || {}),
+});
+// Sessions that run in another program: their mark, and the question before one is opened here too.
+const { createSessionElsewhere, askClaude } = require('./session-elsewhere');
+const sessionElsewhere = createSessionElsewhere({
+  dir: path.join(CLAUDE_DIR, 'sessions'), log, outsiders: cliStatus.outsiders, wasHere: cliStatus.wasOurs,
+  runsHere: (id) => activeSessions.has(id) && !activeSessions.get(id).exited,
+  askAgents: () => askClaude(planLaunch({
+    ...LAUNCH_HOST, binary: 'claude', args: ['agents', '--json'], env: cleanPtyEnv, target: 'child',
+    profile: resolveShell('auto'), // the chosen one may be a WSL, which has a Claude Code of its own
+  }), { env: cleanPtyEnv, cwd: os.homedir() }),
+  onChange: (list) => registry.broadcast('sessions-elsewhere', list),
+});
+ipcMain.handle('get-sessions-elsewhere', () => {
+  cliStatus.watch(); // the files are read once then, and after that when one changes
+  return sessionElsewhere.snapshot();
 });
 // Its tick is also where main reads the hook's turn markers.
 workflowScanner = createWorkflowScanner({
@@ -2298,6 +2314,17 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     }
   }
 
+  // Another program runs it: the page asks first (public/session-elsewhere.js).
+  // Before the look at activeSessions below, for this waits.
+  const resumes = !isNew && sessionOptions?.type !== 'terminal' && !sessionOptions?.adopt && !activeSessions.has(sessionId);
+  const attachedTo = resumes && sessionOptions?.elsewhere === 'attach' ? sessionElsewhere.attachId(sessionId) : null;
+  if (resumes && sessionOptions?.elsewhere !== 'open' && !attachedTo) {
+    const elsewhere = await sessionElsewhere.check(sessionId);
+    if (elsewhere) return { ok: false, error: elsewhere.background ? 'it runs in the background' : 'it runs in another program', elsewhere };
+    // Another window may have started it during the look.
+    while (sessionRestore.whenStarted(sessionId)) await sessionRestore.whenStarted(sessionId);
+  }
+
   // Reattach to existing session
   if (activeSessions.has(sessionId)) {
     const session = activeSessions.get(sessionId);
@@ -2479,7 +2506,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       // session that already made one breaks the launch.
       //   startFresh — begin a NEW CONVERSATION: --session-id over --resume.
       //   isNew      — created by THIS launch: the only gate on --worktree.
-      const claudeArgs = claudeHarness.buildLaunchArgs({
+      const claudeArgs = attachedTo ? claudeHarness.buildAttachArgs(attachedTo) : claudeHarness.buildLaunchArgs({
         sessionId, isNew, startFresh, options: sessionOptions,
       });
 
@@ -2497,7 +2524,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
 
       // Start MCP server for this session so Claude CLI sends diffs/file opens to Switchboard
       // (skip if user disabled IDE emulation in global settings)
-      if (sessionOptions?.mcpEmulation !== false) {
+      if (sessionOptions?.mcpEmulation !== false && !attachedTo) {
         // The only wait between the checks above and the terminal: what follows
         // it either gets to noteOpened or fails, with no other call in between.
         const started = sessionRestore.noteStarting(sessionId);
@@ -2561,7 +2588,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
-    isPlainTerminal,
+    isPlainTerminal, attachedTo,
     terminalKind: sessionPaste.describeTerminal({ isPlainTerminal, shell, args: shellExtraArgs, preLaunchCmd: sessionOptions?.preLaunchCmd }),
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),

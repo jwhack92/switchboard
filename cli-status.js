@@ -30,12 +30,14 @@ const HALF_WRITTEN_MS = 100;
  * sessions   the live list: Map of session id -> record (pty, exited, isPlainTerminal, realSessionId, _openedAt)
  * idOf(record)   the id the record has now, or null
  * onStatus(id, record, status, waitingFor)   the status changed. Called with 'busy', 'waiting' or 'idle'.
+ * onOutsiders()   what outsiders() answers may have changed (session-elsewhere.js)
  */
-function createCliStatus({ dir, sessions, idOf, onStatus, log, fs = require('fs'), setTimeout: later = setTimeout }) {
+function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}, log, fs = require('fs'), setTimeout: later = setTimeout }) {
   let watcher = null;
   const files = new Map();   // pid -> what its file said last
   const owners = new Map();  // pid -> the record of its terminal
   const reading = new Map(); // pid -> whether to read once more after this
+  const wereOurs = new Map(); // pid -> startedAt of a process that had a terminal here. Its file can outlive it.
 
   const isLive = (record) => !!record && !record.exited && !record.isPlainTerminal;
 
@@ -78,7 +80,7 @@ function createCliStatus({ dir, sessions, idOf, onStatus, log, fs = require('fs'
       reading.set(pid, false);
       let text = null;
       try { text = await fs.promises.readFile(path.join(dir, pid + '.json'), 'utf8'); } catch (err) {
-        if (err.code === 'ENOENT') { files.delete(pid); release(pid); }
+        if (err.code === 'ENOENT') { files.delete(pid); wereOurs.delete(pid); release(pid); onOutsiders(); }
       }
       if (text === null) continue;
       try { accept(pid, JSON.parse(text)); } catch {
@@ -101,13 +103,18 @@ function createCliStatus({ dir, sessions, idOf, onStatus, log, fs = require('fs'
 
   function accept(pid, data) {
     if (!data || typeof data !== 'object') return;
+    const before = files.get(pid);
     files.set(pid, data);
+    // Its status changes all the time, and says nothing about where it runs.
+    if (before?.sessionId !== data.sessionId || before.startedAt !== data.startedAt) onOutsiders();
     const record = owners.get(pid);
     if (record && !isLive(record)) release(pid);
     if (!owners.has(pid)) {
       const mine = recordOf(pid, data);
       if (!mine) return;
       owners.set(pid, mine);
+      wereOurs.set(pid, data.startedAt);
+      onOutsiders();
       mine._cli = { pid, status: null, at: null };
     }
     tell(owners.get(pid), data);
@@ -142,6 +149,10 @@ function createCliStatus({ dir, sessions, idOf, onStatus, log, fs = require('fs'
 
   return {
     watch, stop, knows,
+    /** Whether this process had a terminal here. */
+    wasOurs: (pid, startedAt) => wereOurs.get(pid) === startedAt,
+    /** [[pid, what its file says]] of every file that belongs to no terminal here. */
+    outsiders: () => [...files].filter(([pid, data]) => !owners.has(pid) && wereOurs.get(pid) !== data.startedAt),
     /** The terminal has ended. Its file can stay behind, its record should not. */
     ended(record) { if (record._cli) release(record._cli.pid); },
     /**

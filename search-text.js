@@ -50,6 +50,17 @@ function bestMatch(text, words) {
   return null;
 }
 
+/**
+ * Where a word stands that names something by its number (#123, /pull/123), or -1: not in #1234,
+ * nor in &#123;, which is a character in HTML. Both are folded.
+ */
+function numberedAt(text, word) {
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
+    if (!/\d/.test(text[at + word.length] || '') && !(word[0] === '#' && text[at - 1] === '&')) return at;
+  }
+  return -1;
+}
+
 /** One line around a place in a text. */
 function snippetAt(text, at) {
   const from = Math.max(0, at - SNIPPET_BEFORE);
@@ -59,4 +70,4 @@ function snippetAt(text, at) {
   return (from > 0 ? '\u2026' : '') + line + (to < text.length ? '\u2026' : '');
 }
 
-module.exports = { fold, wordsOf, isShort, quoted, bestMatch, snippetAt };
+module.exports = { fold, wordsOf, isShort, quoted, bestMatch, numberedAt, snippetAt };

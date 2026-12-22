@@ -1,0 +1,184 @@
+'use strict';
+// Sessions that run in another program: which files count (session-elsewhere.js),
+// what main does at a click, and the question of the page (public/session-elsewhere.js).
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { createSessionElsewhere, askClaude, isSameProcess, backgroundId } = require('../session-elsewhere');
+const { cut, load } = require('../test-support/source-cut');
+const { buildAttachArgs } = require('../harnesses/claude');
+
+const NOW = 1_800_000_000_000;
+const settled = () => new Promise((done) => setTimeout(done, 5));
+const file = (pid, sessionId, more) => [pid, { pid, sessionId, startedAt: NOW, kind: 'interactive', ...more }];
+
+/** processes: pid → when it started. broken: there is no process list. */
+function setup(t, { files = [], processes = {}, broken = false, agents = '[]', here = [], was = [] } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'elsewhere-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const h = { files, processes, samples: 0, stopped: 0, told: [], asked: 0, signals: [] };
+  h.write = () => { for (const [pid, data] of h.files) fs.writeFileSync(path.join(dir, `${pid}.json`), JSON.stringify(data)); };
+  h.write();
+  h.elsewhere = createSessionElsewhere({
+    dir, outsiders: () => h.files, runsHere: (id) => here.includes(id), wasHere: (pid) => was.includes(pid),
+    askAgents: async () => { h.asked++; if (agents instanceof Error) throw agents; return agents; },
+    onChange: (list) => h.told.push(list), log: { info() {}, warn() {}, error(...a) { throw a[1] || a[0]; } },
+    kill: (pid, signal) => { h.signals.push(signal); if (!(pid in h.processes)) throw Object.assign(new Error(), { code: 'ESRCH' }); if (h.processes[pid] === 'other user') throw Object.assign(new Error(), { code: 'EPERM' }); },
+    createSampler: () => ({
+      sample: async () => { h.samples++; if (broken) throw new Error('no list'); return { atMs: NOW, slackMs: 0, rows: Object.entries(h.processes).map(([pid, startMs]) => ({ pid: Number(pid), startMs: Number.isFinite(startMs) ? startMs : null })) }; },
+      stop() { h.stopped++; },
+    }),
+    setTimeout: (run, ms) => (ms > 1000 ? setTimeout(run, ms).unref() : setTimeout(run, 0)),
+  });
+  h.look = async () => { h.elsewhere.changed(); await settled(); return h.elsewhere.snapshot(); };
+  return h;
+}
+
+test('a process counts only when it was there before the file', () => {
+  const sample = { slackMs: 2000, rows: [{ pid: 1, startMs: NOW - 3000 }, { pid: 2, startMs: NOW + 2900 }, { pid: 3, startMs: NOW + 60000 }, { pid: 4, startMs: null }] };
+  assert.deepEqual([1, 2, 3, 4, 5].map((pid) => isSameProcess(sample, pid, NOW)), [true, true, false, null, false]);
+});
+
+test('the rows: a live one is marked, one that is gone or whose number another program has is not', async (t) => {
+  const h = setup(t, {
+    files: [file(10, 'live'), file(11, 'gone'), file(12, 'reused'), file(13, 'bg', { kind: 'bg' }), file(14, 'no time', { startedAt: undefined }), [15, null]],
+    processes: { 10: NOW - 500, 12: NOW + 3_600_000, 13: NOW - 500, 14: NOW, 15: NOW },
+  });
+  assert.deepEqual(await h.look(), { live: { background: false }, bg: { background: true } });
+  await h.look();
+  assert.deepEqual([h.samples, h.told.length, h.stopped], [1, 1, 1], 'the same files are not looked at again, and nobody is told');
+  delete h.processes[10];
+  assert.deepEqual(await h.look(), { bg: { background: true } });
+  assert.equal(h.samples, 1);
+  assert.ok(h.signals.every((s) => s === 0), 'no process is ever ended');
+});
+
+test('without a process list no row is marked, but a click asks', async (t) => {
+  const h = setup(t, { files: [file(10, 'S')], processes: { 10: NOW }, broken: true });
+  assert.deepEqual(await h.look(), {});
+  assert.deepEqual(await h.elsewhere.check('S'), { background: false, canAttach: false });
+});
+
+test('a click reads the files again', async (t) => {
+  const h = setup(t, { files: [file(10, 'S'), file(11, 'old')], processes: { 10: NOW, 11: NOW + 60000, 12: 'other user' } });
+  assert.deepEqual(await h.elsewhere.check('S'), { background: false, canAttach: false });
+  assert.equal(await h.elsewhere.check('old'), null, 'its number belongs to another program');
+  const before = h.samples;
+  assert.equal(await h.elsewhere.check('not there'), null);
+  assert.equal(h.samples, before, 'no process list when no file names it');
+  h.processes = {};
+  assert.equal(await h.elsewhere.check('S'), null, 'it has ended since');
+  await settled();
+  assert.deepEqual(h.elsewhere.snapshot(), {});
+  assert.equal(h.asked, 0);
+});
+
+test('one that was stopped here a moment ago gets time to end', async (t) => {
+  const h = setup(t, { files: [file(10, 'S')], processes: { 10: NOW }, was: [10] });
+  const answer = h.elsewhere.check('S');
+  h.processes = {};
+  assert.equal(await answer, null);
+  h.processes = { 10: NOW };
+  assert.deepEqual(await h.elsewhere.check('S'), { background: false, canAttach: false }, 'it did not end');
+});
+
+test('one that runs here, and no folder at all, ask nothing', async (t) => {
+  const h = setup(t, { files: [file(10, 'S')], processes: { 10: NOW }, here: ['S'] });
+  assert.equal(await h.elsewhere.check('S'), null);
+  const none = createSessionElsewhere({ dir: path.join(os.tmpdir(), 'not', 'there'), outsiders: () => [], runsHere: () => false, log: {} });
+  assert.equal(await none.check('S'), null);
+});
+
+test('a background session is attached to by the id that claude agents gives', async (t) => {
+  const agents = `hello from .bashrc [1]\n${JSON.stringify([{ kind: 'interactive', sessionId: 'S', id: 'no' }, { kind: 'background', sessionId: 'S', id: '7c5dcf5d' }])}\n`;
+  const options = { files: [file(10, 'S', { kind: 'bg' })], processes: { 10: NOW } };
+  const h = setup(t, { ...options, agents });
+  assert.equal(h.elsewhere.attachId('S'), null, 'not before it was asked');
+  assert.deepEqual(await h.elsewhere.check('S'), { background: true, canAttach: true });
+  assert.equal(h.elsewhere.attachId('S'), '7c5dcf5d');
+  for (const no of ['[]', 'agent view is off', new Error('code 1')]) {
+    const other = setup(t, { ...options, agents: no });
+    assert.deepEqual(await other.elsewhere.check('S'), { background: true, canAttach: false });
+    assert.equal(other.elsewhere.attachId('S'), null);
+  }
+  for (const id of ['--help', '$(x)', 'a b', '', 7, undefined]) assert.equal(backgroundId(JSON.stringify([{ kind: 'background', sessionId: 'S', id }]), 'S'), null, String(id));
+  assert.deepEqual(buildAttachArgs('7c5dcf5d'), ['attach', '7c5dcf5d']);
+});
+
+test('the real process list knows this process, and not a file from before it', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'elsewhere-'));
+  const child = spawn(process.execPath, ['-e', 'process.stdout.write(String(Date.now())); setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => { child.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const startedAt = Number(await new Promise((done) => child.stdout.once('data', done)));
+  const elsewhere = createSessionElsewhere({ dir, outsiders: () => [], runsHere: () => false, log: { info() {}, warn(text) { throw new Error(text); } } });
+  const put = (at) => fs.writeFileSync(path.join(dir, `${child.pid}.json`), JSON.stringify({ sessionId: 'S', startedAt: at }));
+  put(startedAt);
+  assert.deepEqual(await elsewhere.check('S'), { background: false, canAttach: false });
+  put(startedAt - 60000);
+  assert.equal(await elsewhere.check('S'), null);
+});
+
+test('askClaude: what it prints, or why not', async () => {
+  const run = (code) => askClaude({ how: 'shell', file: process.execPath, args: ['-e', code] }, { env: process.env, cwd: os.tmpdir() });
+  assert.equal(await run('process.stdin.on("end", () => console.log("[]")).resume()'), '[]\n', 'its input is closed');
+  await assert.rejects(run('process.exit(1)'));
+  await assert.rejects(askClaude({ how: 'none', error: 'claude was not found' }, {}), /not found/);
+});
+
+// --- The page ---
+
+function page(answers, found = null) {
+  const calls = [];
+  const ctx = load(fs.readFileSync(path.join(__dirname, '..', 'public', 'session-elsewhere.js'), 'utf8')
+    + cut('public/app.js', '/** Takes away the terminal of a session main did not open.', '// --- The sessions of the last run ---'), {
+    file: 'page',
+    globals: {
+      window: { api: { openTerminal: async (_id, _path, _isNew, options) => {
+        calls.push(['start', options.elsewhere || '']);
+        return found && !options.elsewhere ? { ok: false, error: 'it runs in another program', elsewhere: found } : { ok: true };
+      } } },
+      confirmDialog: async (message, options) => { calls.push(['ask', message.split('\n')[0], options.confirm, options.other || '']); return answers.shift(); },
+      showJsonlViewer: async (s) => { calls.push(['messages', s.sessionId]); },
+      cleanDisplayName: (n) => n, openSessions: new Map(), sessionMap: new Map(), gridCards: new Map(), pendingSessions: new Map(), gridViewActive: false,
+      activeSessionId: null, activePtyIds: new Set(), setActiveSession: (id) => { ctx.activeSessionId = id; }, terminalHeader: { style: {} }, placeholder: { style: {} },
+      createTerminalEntry: (s) => { ctx.openSessions.set(s.sessionId, { terminal: { write() {} } }); return ctx.openSessions.get(s.sessionId); },
+      destroySession: (id) => { calls.push(['drop']); ctx.openSessions.delete(id); },
+      resolveDefaultSessionOptions: async () => ({ model: 'm' }), RelaunchOptions: { again: async (_l, now, chosen) => chosen || now },
+      showSession: (id) => { calls.push(['show', id]); }, pollActiveSessions() {}, launchTerminalSession() {},
+    },
+  });
+  return { calls, ctx, open: (...more) => ctx.openSession({ sessionId: 'S', summary: 'Pier', projectPath: '/p' }, ...more) };
+}
+
+test('a click on one that runs elsewhere: open it anyway, look at its messages, or nothing', async () => {
+  const other = { background: false, canAttach: false };
+  const ask = ['ask', 'Pier', 'View messages', 'Open here anyway'];
+  for (const [answer, ...then] of [['other', ['start', 'open'], ['show', 'S']], [true, ['messages', 'S']], [false]]) {
+    const { calls, ctx, open } = page([answer], other);
+    await open();
+    assert.deepEqual(calls, [['start', ''], ['drop'], ask, ...then]);
+    assert.equal(ctx.openSessions.has('S'), answer === 'other');
+  }
+});
+
+test('a click on a background session: attach, messages, or nothing', async () => {
+  const ask = ['ask', 'Pier', 'Attach', 'View messages'];
+  for (const [answer, ...then] of [[true, ['start', 'attach'], ['show', 'S']], ['other', ['messages', 'S']], [false]]) {
+    const { calls, open } = page([answer], { background: true, canAttach: true });
+    await open();
+    assert.deepEqual(calls, [['start', ''], ['drop'], ask, ...then]);
+  }
+  const lost = page([true], { background: true, canAttach: false });
+  await lost.open();
+  assert.deepEqual(lost.calls.slice(2), [['ask', 'Pier', 'View messages', ''], ['messages', 'S']], 'no way to open it is offered');
+});
+
+test('the sessions of the last run are not asked about, and stay closed', async () => {
+  const { calls, open } = page([], { background: false, canAttach: false });
+  assert.equal((await open(null, { focus: false })).error, 'it runs in another program');
+  assert.deepEqual(calls, [['start', ''], ['drop']]);
+});

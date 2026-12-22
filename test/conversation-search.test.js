@@ -87,3 +87,33 @@ test('the index is asked with paths and titles', async () => {
   await search.search('caf\u00e9 red x');
   assert.deepEqual(search.requests, [{ words: ['caf\u00e9', 'red', 'x'], paths: ['G/b', 'F/a'], inTitle: [[1], [0, 1], []], passages: 200 }]);
 });
+
+// --- By id, and by the number of a pull request ---
+
+const ID = 'a1b2c3d4-0000-4000-8000-000000000001', OTHER = 'a1b2c3ff-0000-4000-8000-000000000002';
+
+test('an id finds its session beside what the words find; a whole one finds that session alone', async () => {
+  const list = [session(ID, 1), session(OTHER, 2), session('text', 3)];
+  const search = searchOver(list, { answer: { places: [0], passages: [null] }, state: READ, start: () => ['text'] });
+  assert.deepEqual((await search.search(' A1B2C3 ')).ids, ['text', OTHER, ID]);
+  const whole = await search.search(ID.toUpperCase());
+  assert.deepEqual([whole.ids, whole.shown, whole.words, search.requests.length], [[ID], 200, [], 1]);
+  assert.deepEqual(await search.within('a1b2c3d4', [ID, OTHER]), [ID]);
+  assert.deepEqual((await search.search('a1b2c3', true)).ids, ['text', OTHER, ID], 'titles only');
+  const hidden = searchOver([session(ID, 1, { listed: false })], { answer: { places: [], passages: [] }, state: READ, start: no });
+  assert.deepEqual((await hidden.search(ID)).ids, []);
+});
+
+test('a pull request: either way of naming it, an address before its number', async () => {
+  const list = [session('a', 1), session('b', 2), session('c', 3)];
+  const holds = (texts) => ({ words: [word], numbered }) => { assert.equal(numbered, true); const places = texts[word] || []; return { places, passages: places.map(() => null) }; };
+  const short = searchOver(list, { answer: holds({ '#12': [2], '/pull/12': [0] }), state: READ, start: no, titles: [{ id: 'b', title: 'See #123' }] });
+  const answer = await short.search('#12');
+  assert.deepEqual([answer.ids, answer.words, answer.coverage], [['c', 'a'], ['#12', '/pull/12'], 'whole']);
+  const asked = short.requests[0].inTitle;
+  assert.deepEqual(asked, [[]], '#123 in a title is another one');
+  const url = 'https://github.com/o/r/pull/12';
+  assert.deepEqual((await searchOver(list, { answer: holds({ '/o/r/pull/12': [1], '#12': [2] }), state: READ, start: no }).search(url)).ids, ['b']);
+  assert.deepEqual((await searchOver(list, { answer: holds({ '#12': [0] }), state: READ, start: no }).search(url)).ids, ['c'], 'no transcript has the address');
+  assert.deepEqual((await searchOver(list, { titles: [{ id: 'a', title: 'Fix #12' }, { id: 'b', title: '#120' }], start: no }).search('#12', true)).ids, ['a']);
+});
