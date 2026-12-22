@@ -78,10 +78,10 @@ function isThere(filePath) {
   }
 }
 
-/** Tells an item from another one that has its name now. */
+/** Tells an item from another one that has its name now. The number alone does not: ext4 gives it to the next file. */
 function idOf(filePath) {
-  const { dev, ino } = fs.lstatSync(filePath, { bigint: true });
-  return `${dev}:${ino}`;
+  const { dev, ino, birthtimeNs } = fs.lstatSync(filePath, { bigint: true });
+  return `${dev}:${ino}:${birthtimeNs}`;
 }
 
 function checkSame(filePath, id) {
@@ -99,6 +99,14 @@ function* namesLike(name, isFolder) {
 const isFold = process.platform === 'win32' || process.platform === 'darwin';
 const fold = (value) => (isFold ? value.toLowerCase() : value);
 const isBelow = (filePath, folder) => fold(filePath).startsWith(fold(folder + path.sep));
+
+/** Is `dir` the folder with this id, or below it? By the disk: one folder can have two paths (subst, short names). */
+function isInside(dir, id) {
+  for (let at = dir; ; at = path.dirname(at)) {
+    if (idOf(at) === id) return true;
+    if (path.dirname(at) === at) return false;
+  }
+}
 
 /** Rename and move: the item goes to `name` in the folder `folder`. */
 async function relocate(projectPath, relativePath, { folder, name, id, keepBoth }, { withoutWatches }) {
@@ -173,15 +181,22 @@ async function look(projectPath, relativePath) {
   return found;
 }
 
-async function trash(projectPath, relativePath, id, { shell, withoutWatches }) {
+async function trash(projectPath, relativePath, id, { shell, platform, withoutWatches }) {
   const { filePath } = entryAt(projectPath, relativePath);
   if (typeof id !== 'string') throw new Error('Nobody was asked');
   checkSame(filePath, id);
+  // Git and WSL can make such a name. The shell of Windows leaves the dot away, and would take "notes" for "notes.".
+  if (platform === 'win32' && filePath.split(/[\\/]/).some((part) => /[. ]$/.test(part))) {
+    throw new Refusal(`${quoted(path.basename(filePath))} cannot go to the Recycle Bin: a name in its path ends with a dot or a space. Rename that first.`, 'name');
+  }
   try { await withoutWatches(filePath, () => shell.trashItem(filePath)); } catch (err) {
     // Electron deletes nothing for good here; it says why only in English of its own.
     if (!isThere(filePath)) throw gone(path.basename(filePath));
     throw new Refusal(`${quoted(path.basename(filePath))} could not be moved: ${err.message || 'the system refused it'}. It is still where it was.`, 'failed');
   }
+  let left = null;
+  try { left = idOf(filePath); } catch { /* gone, as it should be */ }
+  if (left === id) throw new Refusal(`${quoted(path.basename(filePath))} could not be moved: the system did not take it. It is still where it was.`, 'failed');
   return { projectPath, relativePath, filePath };
 }
 
@@ -210,12 +225,14 @@ async function copyIn(projectPath, relativePath, { sources, keepBoth } = {}) {
     // Again for each: the one before may have taken a while.
     const { root, dir } = folderAt(projectPath, relativePath);
     let to = null;
+    let failed = name;
     try {
+      if (!name) throw new Refusal('A whole disk is not copied in. Choose the folders in it.', 'name');
       const from = await fs.promises.realpath(source);
       const stat = await fs.promises.stat(from);
       const isFolder = stat.isDirectory();
       if (!isFolder && !stat.isFile()) throw new Refusal(`${quoted(name)} is no file or folder.`, 'name');
-      if (isFolder && (dir === from || isBelow(dir, from))) throw new Refusal(`${quoted(name)}: a folder cannot go into itself.`, 'name');
+      if (isFolder && isInside(dir, idOf(from))) throw new Refusal(`${quoted(name)}: a folder cannot go into itself.`, 'name');
       for (const free of namesLike(name, isFolder)) {
         to = path.join(dir, free);
         try {
@@ -225,12 +242,17 @@ async function copyIn(projectPath, relativePath, { sources, keepBoth } = {}) {
           break;
         } catch (err) {
           // Inside the folder that was just made nothing can be taken but by a session.
-          if (err.code !== 'EEXIST' || (err.dest || err.path) !== to) throw Object.assign(err, { partly: isFolder && isThere(to) });
+          if (err.code !== 'EEXIST' || (err.dest || err.path) !== to) {
+            // The file in the folder that it broke off at. A folder that could not be made is named by where it goes.
+            const base = [from, to].find((one) => isFolder && err.path && isBelow(err.path, one));
+            if (base) failed = path.join(name, path.relative(base, err.path));
+            throw Object.assign(err, { partly: isFolder && isThere(to) });
+          }
           if (!keepBoth) { answer.taken.push(source); break; }
         }
       }
     } catch (err) {
-      const { message } = inWords(err, name);
+      const { message } = inWords(err, failed);
       answer.errors.push(err.partly ? `${message} Only a part of the folder was copied.` : message);
     }
   }

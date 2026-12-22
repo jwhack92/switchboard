@@ -284,3 +284,14 @@ test('a file that was deleted and comes back much later is reported by the real 
   fs.writeFileSync(filePath, 'and written\n');
   await until(() => sent.length, 'a write after that');
 });
+
+test('a file that went while its watch was held is reported as gone', async (t) => {
+  // Put in the recycle bin in one window, open in another.
+  const filePath = newFile();
+  const { w, sent } = make({ settleMs: 10, retryMs: 10, retries: 2 });
+  t.after(() => w.release(1));
+  w.watch(filePath, 1);
+  await w.without(filePath, () => fs.unlinkSync(filePath));
+  await until(() => sent.length, 'the message that it is gone');
+  assert.deepEqual(sent, [[1, filePath, { gone: true }]]);
+});

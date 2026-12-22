@@ -148,7 +148,7 @@ function createFileWatchers({ send, answers = null, watch = fs.watch, settleMs =
           try {
             start(filePath, entry);
             later(filePath, entry, settleMs, retries);
-          } catch { entries.delete(filePath); }
+          } catch { later(filePath, entry, retryMs, retries); }   // gone: said when it stays away. After a rename nobody watches the old path by then.
         }
       }
     },
