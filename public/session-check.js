@@ -3,6 +3,7 @@
 // Everything such a check can find is announced: a start, an end, a new id, a
 // signal, output. So a check follows a change, and one more after it, because
 // the change can still be on its way to the screen when the first one looks.
+// A terminal that is still behind its output counts as a change (signals-client.js).
 // With nothing changed there is only a slow check while the window can be seen,
 // and none while it cannot.
 (function () {

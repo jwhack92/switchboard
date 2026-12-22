@@ -94,8 +94,9 @@ function checkOwnedScreens() {
     if (view.closed || !signals || !signals.live || signals.busy || signals.isTerminal) continue;
     let state;
     try {
-      // The screen is behind while output waits. When it can't catch up now, the next check reads it.
-      if (typeof catchUpTerminal === 'function' && !catchUpTerminal(id)) continue;
+      // The screen is behind while output waits. When it can't catch up now, the next check
+      // reads it. Nothing is announced when it has, so that check is asked for here.
+      if (typeof catchUpTerminal === 'function' && !catchUpTerminal(id)) { checkSessionsSoon(); continue; }
       state = reader.promptScreen(handoffScreenRead(id)).state;
     } catch { continue; }
     if (state === 'unknown') continue;
