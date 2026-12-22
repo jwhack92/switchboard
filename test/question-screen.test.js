@@ -322,6 +322,15 @@ test('a terminal made narrower, and the box not drawn again: a command that is c
     assert.match(text, /echo tide;.*…\n/);
   }
   // Nothing of the text is cut, or the box is drawn at the new width: it counts again.
+  // A question drawn at the new width where the input box stood: behind the edge there is what is left of that one.
+  const narrower = new Terminal({ cols: 160, rows: 40, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
+  open.set('s', { terminal: narrower });
+  const line = '─'.repeat(160);
+  await new Promise((done) => narrower.write([line, '❯ ', line, `  ? for shortcuts${'tide.txt open in the editor'.padStart(140)}`].join('\r\n'), done));
+  narrower.resize(REAL.edit.cols, 40);
+  await new Promise((done) => narrower.write(`\x1b[H${REAL.edit.rows.map((row) => `${row}\x1b[K`).join('\r\n')}`, done));
+  assert.equal(readQuestion(look()).choices.length, 3);
+
   const { terminal, rows } = await narrowed('npm test');
   assert.equal(readQuestion(look()).choices.length, 4);
   await new Promise((done) => terminal.write(`\x1b[H${rows(100).map((row) => `${row}\x1b[K`).join('\r\n')}`, done));

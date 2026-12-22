@@ -192,8 +192,11 @@
 
     // The terminal was made narrower and the program has not drawn the box again:
     // its first line goes on behind the edge, and so does the text that is cut there.
+    // Text beside the rest of another line was drawn later, and the box with it.
     const beyond = top >= 0 && read.beyond?.[top]?.startsWith('─') ? read.beyond : [];
-    const isCut = (row, y) => y > top && y < end && !!beyond[y]?.trim() && !isEdge(row) && !DASHES.test(row);
+    const inBox = (y) => y > top && y < end;
+    const isDrawnAnew = rows.some((row, y) => inBox(y) && /^─+$/.test(beyond[y]) && beyond[y].length === beyond[top].length && !row.endsWith('─'));
+    const isCut = (row, y) => !isDrawnAnew && inBox(y) && !!beyond[y]?.trim() && !isEdge(row) && !DASHES.test(row);
 
     /** No buttons: the start of a box that is made out, or the end of the screen. */
     const unsure = ({ topUnknown = false } = {}) => {
