@@ -75,4 +75,4 @@ function createKeepAwake({
   };
 }
 
-module.exports = { createKeepAwake, LINGER_MS };
+module.exports = { createKeepAwake, works, LINGER_MS };

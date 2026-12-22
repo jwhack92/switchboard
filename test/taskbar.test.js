@@ -95,6 +95,16 @@ test('with the setting off there is no mark, and the flash stays', () => {
   assert.deepEqual(B.overlays, [['img:1', '1 session needs you'], [null, '']]);
 });
 
+test('the icon in the notification area is told the same count, whatever the setting says', () => {
+  const told = [];
+  const other = createTaskbar({ ...opts, counts: () => false, onCount: (mark) => { told.push(mark); throw new Error('x'); } });
+  other.update({ a: e({ needsYou: true }), b: e(crashed) });
+  other.update({ b: e(crashed) });
+  other.update({});
+  assert.deepEqual(told, [1, 'error', null]);
+  assert.deepEqual(T.askingIds({ a: e({ needsYou: true }), b: e(crashed), c: e({ needsYou: true, aside: { untilMs: null, error: '' } }) }, NOW), ['a']);
+});
+
 test('every count has its picture; past nine it is one', () => {
   for (let n = 1; n <= 12; n++) assert.ok(fs.existsSync(T.pictureOf(n)), String(n));
   assert.deepEqual([9, 10, 12].map((n) => path.basename(T.pictureOf(n))), ['9.png', '9plus.png', '9plus.png']);
