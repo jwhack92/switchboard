@@ -486,7 +486,7 @@ test('app.js reports the session it shows, and asks again when the windows or th
   const page = load(cut('public/app.js', 'window.api.onSessionOwnerChanged(', '// Highlight this window as a drop target'), {
     file: 'public/app.js',
     globals: {
-      knownWindows: [], sessionOwners: new Map(), isOwnedElsewhere: () => false, updateRunningIndicators() {},
+      knownWindows: [], sessionOwners: new Map(), isOwnedElsewhere: () => false, updateRunningIndicators() {}, checkSessionsSoon() {},
       sessionRestore: { check: () => { checks++; } },
       window: { api: { onSessionOwnerChanged: (fn) => { listeners.owner = fn; }, onWindowsChanged: (fn) => { listeners.windows = fn; } } },
     },

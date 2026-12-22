@@ -359,6 +359,9 @@ contextBridge.exposeInMainWorld('api', {
   onSessionSignals: (callback) => {
     ipcRenderer.on('session-signals', (_event, sessionId, entry) => callback(sessionId, entry));
   },
+  onCtxChanged: (callback) => {
+    ipcRenderer.on('ctx-changed', (_event, change) => callback(change));
+  },
   onSessionForked: (callback) => {
     ipcRenderer.on('session-forked', (_event, oldId, newId, reason, info) => callback(oldId, newId, reason, info));
   },

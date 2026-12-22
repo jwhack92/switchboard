@@ -1,12 +1,15 @@
 'use strict';
 // Counts each live Claude session's running workflows from the journals Claude
-// Code writes under its project folder, on one timer for every window.
+// Code writes under its project folder, on one timer for every window. A session
+// without a running workflow is looked at when something was written there.
 
 const path = require('path');
 
 /** A journal unchanged this long is a workflow that died inside a live session. */
 const BACKSTOP_MS = 2 * 60 * 60 * 1000;
 const SCAN_EVERY_MS = 5000;
+/** A quiet session is looked at this often all the same. */
+const QUIET_SCAN_MS = 60000;
 
 const emptyKeys = () => ({ started: new Set(), results: new Set(), failed: new Set() });
 
@@ -38,6 +41,8 @@ function createWorkflowScanner({
   now = Date.now,
   onChange = () => {},
   onTick = () => {},
+  // Whether noteChanged() is told of every change. Until then each scan looks at every session.
+  changesKnown = () => false,
   setTimer = setInterval,
   clearTimer = clearInterval,
 }) {
@@ -47,6 +52,9 @@ function createWorkflowScanner({
   const folders = new Map();
   // record key -> the counts last reported, as JSON
   const reported = new Map();
+  // folder keys, in lower case, that something was written in since they were listed
+  const touched = new Set();
+  const listedAt = new Map();
   let timer = null;
 
   const scanned = (session) => !session.exited && !session.isPlainTerminal && !!session.projectFolder;
@@ -142,15 +150,39 @@ function createWorkflowScanner({
     return { count: list.length, started: sum('started'), finished: sum('finished'), list };
   }
 
+  /** `filename` is relative to the projects folder. Null: anything can have changed. */
+  function noteChanged(filename) {
+    if (!filename) { listedAt.clear(); return; }
+    const [folder, id, inside, kind] = filename.split(path.sep);
+    if (inside === 'subagents' && kind === 'workflows') touched.add(`${folder}/${id}`.toLowerCase());
+  }
+
+  const runs = ({ file }) => {
+    const journal = journals.get(file);
+    return !!journal && fresh(journal) && !journal.ended && finishedIn(journal) < journal.started.size;
+  };
+
+  function hasToList(at) {
+    if (!changesKnown() || touched.has(at.toLowerCase())) return true;
+    const since = now() - (listedAt.get(at) ?? -Infinity);
+    return since < 0 || since >= QUIET_SCAN_MS || folders.get(at).some(runs);
+  }
+
   function scanOnce() {
     const listed = new Set();
     const seen = new Set();
     for (const [key, session] of activeSessions) {
       if (!scanned(session)) continue;
       for (const id of idsOf(key, session)) {
+        const at = folderKey(session, id);
+        listed.add(at);
+        if (!hasToList(at)) {
+          for (const { file } of folders.get(at)) seen.add(file);
+          continue;
+        }
         const workflows = listWorkflows(session, id);
-        folders.set(folderKey(session, id), workflows);
-        listed.add(folderKey(session, id));
+        folders.set(at, workflows);
+        listedAt.set(at, now());
         for (const { file, record } of workflows) {
           seen.add(file);
           readJournal(file, session._openedAt);
@@ -158,7 +190,8 @@ function createWorkflowScanner({
         }
       }
     }
-    for (const at of folders.keys()) if (!listed.has(at)) folders.delete(at);
+    touched.clear();
+    for (const at of folders.keys()) if (!listed.has(at)) { folders.delete(at); listedAt.delete(at); }
     for (const file of journals.keys()) if (!seen.has(file)) journals.delete(file);
 
     for (const key of reported.keys()) if (!activeSessions.has(key)) reported.delete(key);
@@ -183,7 +216,7 @@ function createWorkflowScanner({
     timer = null;
   }
 
-  return { scanOnce, start, stop, countsFor };
+  return { scanOnce, start, stop, countsFor, noteChanged };
 }
 
-module.exports = { createWorkflowScanner, countLines, BACKSTOP_MS, SCAN_EVERY_MS };
+module.exports = { createWorkflowScanner, countLines, BACKSTOP_MS, SCAN_EVERY_MS, QUIET_SCAN_MS };

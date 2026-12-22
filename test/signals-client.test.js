@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const { cut, load, peek } = require('../test-support/source-cut.js');
 const S = require('../public/session-state.js');
@@ -381,6 +382,32 @@ test('a terminal that is behind its output catches up before its screen is read;
   assert.deepEqual(h.reports.at(-1), ['b', 'question']);
 });
 
+test('a question behind output that xterm needs long for is found in a hidden window, and then nothing is asked any more', async () => {
+  const h = bootScreens({ b: 'question' });
+  let timer = null;
+  let behind = true;
+  Object.assign(h.ctx, {
+    SessionCheck: require('../public/session-check'),
+    document: { hidden: true },
+    setTimeout: (run, ms, ...args) => { timer = { run: () => run(...args), ms }; return timer; },
+    clearTimeout: (it) => { if (timer === it) timer = null; },
+    catchUpTerminal: () => !behind,
+    updateRunningIndicators() {}, updateTerminalHeader() {},
+  });
+  h.api.getActiveSessions = async () => ['b'];
+  vm.runInContext(cut('public/app.js', 'const POLL_FAST_MS = 3000;', 'function updateGridCardDots() {'), h.ctx);
+  h.api.snapshot = { b: sig({ live: true }) };
+  const nextCheck = async () => { const { run, ms } = timer; timer = null; await run(); return ms; };
+  h.ctx.noteOutputForCheck('b');
+  for (let i = 0; i < 20; i++) assert.equal(await nextCheck(), 3000);
+  assert.deepEqual(h.reports, []);
+  behind = false;
+  await nextCheck();
+  assert.deepEqual(h.reports, [['b', 'question']]);
+  while (timer) await nextCheck();
+  assert.ok(h.api.asks < 25, 'at rest again');
+});
+
 test('with the real prompt-screen reader, an AskUserQuestion screen is reported as a question and the input box as empty', async () => {
   const rule = '─'.repeat(40);
   const question = { rows: ['Which one?', '', '❯ 1. First', '  2. Second', '', 'Enter to select · Esc to cancel'], cursorY: 5 };
@@ -427,6 +454,8 @@ test('a question that waits in an unknown form is told to main once, when it has
   h.ctx.Date.now = () => now;
   h.api.reportUnknownQuestion = (...args) => { told.push(args); };
   h.ctx.window.QuestionScreen = { unknownPart: () => part };
+  let asked = 0;
+  h.ctx.checkSessionsSoon = () => { asked += 1; };
   const check = (ms, needsYou = true) => {
     now += ms;
     h.api.snapshot = { a: sig({ live: true, needsYou }) }; // as main sends it: without the time
@@ -435,9 +464,11 @@ test('a question that waits in an unknown form is told to main once, when it has
   await check(0);
   await check(3000);
   assert.deepEqual(told, [], 'it may be half drawn');
+  assert.equal(asked, 2, 'a still screen brings no check, so each look asks for the next');
   await check(3000);
   await check(3000);
   assert.deepEqual(told, [['a', 'hints']]);
+  assert.equal(asked, 2, 'told: no more looks');
   part = 'top'; // another question
   await check(3000);
   part = null;

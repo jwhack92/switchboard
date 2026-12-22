@@ -132,8 +132,9 @@ function checkOwnedScreens() {
     if (view.closed || !signals || !signals.live || signals.busy || signals.isTerminal) continue;
     let state;
     try {
-      // The screen is behind while output waits. When it can't catch up now, the next check reads it.
-      if (typeof catchUpTerminal === 'function' && !catchUpTerminal(id)) continue;
+      // The screen is behind while output waits. When it can't catch up now, the next check
+      // reads it. Nothing is announced when it has, so that check is asked for here.
+      if (typeof catchUpTerminal === 'function' && !catchUpTerminal(id)) { checkSessionsSoon(); continue; }
       const read = handoffScreenRead(id);
       try { window.RemoteLink?.look(id, view, read); } catch (err) { console.warn('[remote-link]', err); }
       state = reader.promptScreen(read).state;
@@ -164,6 +165,8 @@ function tellUnknownQuestion(id, signals, state, read) {
     known.told = true;
     window.api.reportUnknownQuestion?.(id, part);
   }
+  // Nothing changes on such a screen any more, so the look after that while is asked for here.
+  if (part && !unknownQuestions.get(id).told) checkSessionsSoon();
 }
 
 let projectOrder = [];    // the folder of every project, in the order the user gave them

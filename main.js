@@ -519,9 +519,25 @@ workflowScanner = createWorkflowScanner({
   projectsDir: PROJECTS_DIR,
   activeSessions,
   onChange: (key) => sessionSignals.changed(key),
-  onTick: () => { sessionSignals.refreshTurns(); sessionAside.look(); taskbar.update(sessionSignals.snapshot()); },
+  onTick: () => {
+    if (ctxWatch.blind()) sessionSignals.refreshTurns(); else sessionSignals.refreshDueTurns();
+    sessionAside.look();
+    taskbar.update(sessionSignals.snapshot());
+  },
+  changesKnown: () => !!projectsWatcher && projectsWatcher.running(),
 });
 workflowScanner.start();
+
+// The files of the context-handoff hook are read when it has written them, or
+// on a clock while their folder cannot be watched.
+const ctxWatch = require('./ctx-watch').createCtxWatch({
+  dir: claudeCtxDir(), log,
+  onChange: (change) => {
+    if (change.all || change.states.length) sessionSignals.noteMarkers(change.all ? null : change.states);
+    registry.broadcast('ctx-changed', change);
+  },
+});
+
 // The agents and background shells of the running sessions, told of a transcript by the watch further down.
 sessionWork = require('./session-work').createSessionWork({
   projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.noteWork(key),
@@ -2603,7 +2619,7 @@ ipcMain.handle('get-active-sessions', () => {
 
 // --- IPC: get-stop-states ---
 // The ids of live sessions whose Stop stalled or failed. The windows ask it in
-// the same 3 s check that asks get-active-sessions, and show "Did not stop".
+// the same check that asks get-active-sessions, and show "Did not stop".
 ipcMain.handle('get-stop-states', () => {
   const ids = [];
   for (const [sessionId, session] of activeSessions) {
@@ -3666,6 +3682,7 @@ function startProjectsWatcher() {
     report: (err) => mainFaults.report('internal', err),
     hasProjectPath: (folder) => !!getFolderMeta(folder)?.projectPath,
     noteTranscript: (filename) => {
+      workflowScanner.noteChanged(filename);
       tokenUsage.noteChanged(filename);
       sessionFiles.noteTranscript(filename);
       sessionWork.noteTranscript(filename);
@@ -3683,6 +3700,7 @@ function startProjectsWatcher() {
     notify: notifyRendererProjectsChanged,
     reindexMemory: memoryIndex.refresh,
     recover: mainStall.named('watcher recovery', () => {
+      workflowScanner.noteChanged(null);
       searchStore.check();
       tokenUsage.catchUp();
       sessionFiles.recheck();
@@ -4011,6 +4029,7 @@ if (!gotSingleInstanceLock) {
     startProjectsWatcher();
     // empty: also when an update recreated the search table.
     sessionCache.startIndexing({ empty: searchFtsRecreated || !isCachePopulated() });
+    ctxWatch.start();
     appBuild.start({ watch: process.env.SWITCHBOARD_HOT_RELOAD !== '1' });
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
@@ -4282,6 +4301,7 @@ app.on('before-quit', (event) => {
     projectsWatcher.close();
     projectsWatcher = null;
   }
+  ctxWatch.close();
   memoryIndex.close();
   sessionLinks.close();
   sessionCache.close();

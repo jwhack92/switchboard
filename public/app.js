@@ -453,6 +453,7 @@ window.api.onTerminalData((sessionId, data, mark) => {
     buf.chunks.push(data);
     buf.size += data.length;
     recordRaw(sessionId, data);
+    noteOutputForCheck(sessionId);
 
     // Track sync start/end nesting — see applySyncMarkers in terminal-manager.js
     // for why this is not an `includes` check.
@@ -888,6 +889,7 @@ window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
     ownersDrawTimer = setTimeout(() => { if (projectsLoadedOnce) refreshSidebar({ reason: 'sessions' }); }, 50);
   }
   updateRunningIndicators();
+  checkSessionsSoon();
   sessionRestore.check();
 });
 
@@ -1381,6 +1383,7 @@ async function stopSessionPlain(sessionId) {
       globalThis.sayFailure?.('The session was not stopped', err, 'Press Stop again. If that does not help, stop its program under Processes in the status bar.');
       return null;
     }
+    finally { if (typeof checkSessionsSoon === 'function') checkSessionsSoon(); }
   };
   const movedTo = (answer) => (answer && answer.error === 'not running' && typeof answer.rekeyedTo === 'string' && answer.rekeyedTo) || null;
   const stopped = (answer) => !!answer && ((answer.ok === true && answer.ended !== false) || (answer.error === 'not running' && !movedTo(answer)));
@@ -1406,25 +1409,37 @@ terminalStopBtn.addEventListener('click', () => {
 
 
 // --- Poll for active PTY sessions ---
-// Adaptive cadence: poll fast (3s) only while PTYs are running; when idle, back
-// off to 30s. Every renderer path that starts a session (launchNewSession,
-// openSession, launchTerminalSession, onSessionForked) calls
-// pollActiveSessions() explicitly, which re-arms the fast cadence immediately.
-// The 30s idle floor still catches sessions started outside the renderer
-// (scheduler-spawned PTYs, other windows) within at most 30s.
+// A check follows within 3 s when something it could find has changed: a
+// signal, an owner, output (session-check.js). With nothing changed it runs
+// every 30 s while the window can be seen, and not at all while it cannot.
+// Every renderer path that starts a session (launchNewSession, openSession,
+// launchTerminalSession, onSessionForked) calls pollActiveSessions()
+// itself.
 const POLL_FAST_MS = 3000;
 const POLL_IDLE_MS = 30000;
 let pollTimer = null;
+const sessionCheck = SessionCheck.create({ fastMs: POLL_FAST_MS, idleMs: POLL_IDLE_MS, isHidden: () => document.hidden });
 // True once loadProjects has filled the lists. Before that the status bar would read "0 sessions" from empty lists.
 let projectsLoadedOnce = false;
 
 function scheduleActiveSessionsPoll() {
   if (pollTimer) clearTimeout(pollTimer);
-  const delay = activePtyIds.size > 0 ? POLL_FAST_MS : POLL_IDLE_MS;
-  pollTimer = setTimeout(pollActiveSessions, delay);
+  const delay = sessionCheck.delay(activePtyIds.size);
+  pollTimer = delay === null ? null : setTimeout(pollActiveSessions, delay, true);
 }
 
-async function pollActiveSessions() {
+function checkSessionsSoon() {
+  if (sessionCheck.changed()) scheduleActiveSessionsPoll();
+}
+
+/** Output can bring a question on the screen, or take it off. While a session works, nothing of that is read. */
+function noteOutputForCheck(sessionId) {
+  const signals = sessionSignals.get(sessionId);
+  if (!signals?.busy && !signals?.isTerminal) checkSessionsSoon();
+}
+
+async function pollActiveSessions(byTimer = false) {
+  sessionCheck.begins(byTimer);
   try {
     const ids = await window.api.getActiveSessions();
     activePtyIds = new Set(ids);
@@ -1490,7 +1505,8 @@ function updateRunningIndicators() {
   for (const [sid, card] of gridCards) {
     const running = activePtyIds.has(sid);
     const footer = card.querySelector('.grid-card-footer');
-    if (footer) footer.children[0].textContent = running ? 'Running' : 'Stopped';
+    const text = running ? 'Running' : 'Stopped';
+    if (footer && footer.children[0].textContent !== text) footer.children[0].textContent = text;
     const stopBtn = card.querySelector('.grid-card-stop-btn');
     if (stopBtn) stopBtn.style.display = running ? '' : 'none';
   }
@@ -1502,8 +1518,11 @@ function updateTerminalHeader() {
   const didNotStop = running && typeof didNotStopIds !== 'undefined' && didNotStopIds.has(activeSessionId);
   const stopping = running && typeof isStopping === 'function' && isStopping(activeSessionId);
   const opening = !running && openSessions.get(activeSessionId)?.opening;
-  terminalHeaderStatus.className = didNotStop && !stopping ? 'did-not-stop' : (running ? 'running' : 'stopped');
-  terminalHeaderStatus.textContent = stopping ? 'Stopping\u2026' : didNotStop ? 'Did not stop' : running ? 'Running' : opening ? 'Starting\u2026' : 'Stopped';
+  const cls = didNotStop && !stopping ? 'did-not-stop' : (running ? 'running' : 'stopped');
+  const text = stopping ? 'Stopping\u2026' : didNotStop ? 'Did not stop' : running ? 'Running' : opening ? 'Starting\u2026' : 'Stopped';
+  // The same text written again is a frame drawn for nothing.
+  if (terminalHeaderStatus.className !== cls) terminalHeaderStatus.className = cls;
+  if (terminalHeaderStatus.textContent !== text) terminalHeaderStatus.textContent = text;
   terminalStopBtn.style.display = running && !stopping ? '' : 'none';
   updatePtyTitle();
   if (typeof showElsewhereNote === 'function') showElsewhereNote(activeSessionId);
@@ -1518,21 +1537,25 @@ function updatePtyTitle() {
   if (!activeSessionId || !terminalHeaderPtyTitle) return;
   const entry = openSessions.get(activeSessionId);
   const title = entry?.ptyTitle || '';
-  terminalHeaderPtyTitle.textContent = title;
+  if (terminalHeaderPtyTitle.textContent !== title) terminalHeaderPtyTitle.textContent = title;
   terminalHeaderPtyTitle.style.display = title ? '' : 'none';
 }
 
 scheduleActiveSessionsPoll();
+window.api.onSessionSignals?.(() => checkSessionsSoon());
+window.api.onMainFault?.(() => checkSessionsSoon());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollActiveSessions(); });
 
 // Refresh sidebar timeago labels every 30s so "now" ticks forward
-setInterval(() => {
+whileVisible(() => {
   for (const [sessionId, session] of sessionMap) {
     if (!session.modified) continue;
     const item = document.getElementById('si-' + sessionId);
     if (!item) continue;
     const timeEl = item.querySelector('.session-time');
     if (!timeEl) continue;
-    timeEl.textContent = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
+    const text = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
+    if (timeEl.textContent !== text) timeEl.textContent = text;
   }
 }, 30000);
 
@@ -2416,7 +2439,8 @@ function renderDefaultStatus() {
   parts.push(`${totalProjects} folder${totalProjects === 1 ? '' : 's'}`);
   const projectCount = (cachedProjectTreeAll?.projects || []).filter(p => p.status === 'active').length;
   if (projectCount > 0) parts.push(`${projectCount} project${projectCount === 1 ? '' : 's'}`);
-  statusBarInfo.textContent = parts.join(' \u00b7 ');
+  const text = parts.join(' \u00b7 ');
+  if (statusBarInfo.textContent !== text) statusBarInfo.textContent = text;
 }
 
 window.api.onStatusUpdate((text, type) => {
@@ -2589,6 +2613,12 @@ function billingChips(usage) {
 const USAGE_SIGN_IN_RECHECK_MS = 45 * 1000;
 let usageRecheckTimer = null;
 
+/** In a window that cannot be seen it waits until the window comes back. */
+function recheckUsage() {
+  if (document.hidden) document.addEventListener('visibilitychange', recheckUsage, { once: true });
+  else refreshQuotaGauge();
+}
+
 const isUsageSignInReason = (reason) => reason === 'http_401' || reason === 'no_token';
 
 async function refreshQuotaGauge() {
@@ -2596,7 +2626,7 @@ async function refreshQuotaGauge() {
   try {
     const usage = await window.api.getUsage();
     clearTimeout(usageRecheckTimer);
-    if (isUsageSignInReason(usage?._reason)) usageRecheckTimer = setTimeout(refreshQuotaGauge, USAGE_SIGN_IN_RECHECK_MS);
+    if (isUsageSignInReason(usage?._reason)) usageRecheckTimer = setTimeout(recheckUsage, USAGE_SIGN_IN_RECHECK_MS);
     // Prefer the API's self-describing rows; fall back to the flat 5-hour keys.
     const rows = Array.isArray(usage?.limits) && usage.limits.length
       ? usage.limits
@@ -2655,7 +2685,7 @@ function showQuotaUnavailable(usage) {
   quotaGaugeEl.style.display = '';
 }
 refreshQuotaGauge();
-setInterval(refreshQuotaGauge, 5 * 60 * 1000);
+whileVisible(refreshQuotaGauge, 5 * 60 * 1000);
 
 // --- Global stop control -------------------------------------------------
 //
@@ -2808,7 +2838,9 @@ async function clearStop() {
   await refreshStopState();
 }
 
-async function refreshStopState() {
+async function refreshStopState({ onlyChanges = false } = {}) {
+  const shown = () => JSON.stringify([stopState.halted, stopState.degraded, stopState.survivors]);
+  const before = shown();
   try {
     const s = await window.api.getDriverStatus();
     stopState = {
@@ -2822,6 +2854,7 @@ async function refreshStopState() {
   } catch {
     // Leave the last known state rather than implying "not stopped".
   }
+  if (onlyChanges && shown() === before) return;
   renderStopControl();
 }
 
@@ -2846,8 +2879,9 @@ if (typeof window.api.onDriverHalted === 'function') {
 renderStopControl();
 refreshStopState();
 // Catches a HALT file written by something other than this UI. Slower than the
-// broadcast on purpose — this is a fallback, not the primary path.
-setInterval(refreshStopState, 60 * 1000);
+// broadcast on purpose — this is a fallback, not the primary path. A window
+// that comes back asks at once: nobody may think that tasks run when they do not.
+whileVisible(() => refreshStopState({ onlyChanges: true }), 60 * 1000, { always: true });
 // A click on it opens Plan usage (plan-use.js).
 
 // --- Initialize file panel (MCP bridge UI) ---
