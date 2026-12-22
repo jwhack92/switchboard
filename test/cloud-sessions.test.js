@@ -169,6 +169,18 @@ test('attaching notes when it was looked at and keeps what was known', () => {
   assert.ok(one.lookedAt);
 });
 
+test('a database that refuses does not reach the terminal', () => {
+  const h = store();
+  const refuses = () => { throw new Error('disk full'); };
+  const cloud = createCloudSessions({ db: { getSetting: refuses, setSetting: refuses, listCloudReports: refuses, getMeta: refuses }, openExternal() {}, changed() {} });
+  const attached = { cloud: { attach: ID }, projectPath: '/p' }, started = { cloud: { start: 'x' }, projectPath: '/p' };
+  cloud.began(attached, UUID);
+  cloud.began(started, UUID);
+  cloud.printed(started, `View: ${at(ID)}\n`);
+  assert.equal(started.cloudPrinted, null);
+  assert.deepEqual(h.ids(), []);
+});
+
 test('a session taken over gets the id its program says, until it has a conversation', () => {
   const h = store();
   const session = { cloud: { takeOver: ID }, projectPath: '/p' };

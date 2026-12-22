@@ -144,12 +144,19 @@ function createCloudSessions({ db, openExternal, changed, hasTranscript = () => 
 
   // --- The terminals ---
 
+  /** The terminal runs by then: a list that cannot be saved must not take it down. db.js tells of the disk. */
+  function noteQuietly(...args) {
+    try { note(...args); } catch {}
+  }
+
   /** A terminal runs for it. session: its record in main, with cloud as planCloud gave it. */
   function began(session, id) {
     const { cloud, projectPath } = session;
-    if (cloud.attach) cloud.name = list().find((one) => one.id === cloud.attach)?.name || '';
+    if (cloud.attach) {
+      try { cloud.name = list().find((one) => one.id === cloud.attach)?.name; } catch {}
+    }
     if (cloud.start) session.cloudPrinted = '';
-    else note(cloud.attach || cloud.takeOver, { folder: projectPath, from: 'attached', looked: true });
+    else noteQuietly(cloud.attach || cloud.takeOver, { folder: projectPath, from: 'attached', looked: true });
     if (cloud.takeOver) session.takesOver = id;
   }
 
@@ -160,7 +167,7 @@ function createCloudSessions({ db, openExternal, changed, hasTranscript = () => 
     const id = CloudLink.idPrinted(session.cloudPrinted, session.cloud.start);
     if (!id && session.cloudPrinted.length < LOOKED_THROUGH) return;
     session.cloudPrinted = null;
-    if (id) note(id, { name: session.cloud.start, folder: session.projectPath, from: 'started', looked: true });
+    if (id) noteQuietly(id, { name: session.cloud.start, folder: session.projectPath, from: 'started', looked: true });
   }
 
   /**
