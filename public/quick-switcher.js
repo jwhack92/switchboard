@@ -32,7 +32,9 @@ const QUICK_SWITCH_ORDER = { attention: 0, ready: 1, working: 2 };
 /** Every dialog of the page. The switcher keeps out of their way. */
 const QUICK_SWITCH_DIALOGS = '.modal-overlay, .add-project-overlay, .new-session-overlay, .task-confirm-overlay';
 
-function isSessionRunning(sessionId) {
+// Not isSessionRunning: sidebar.js has a function of that name with another
+// rule, and of two top-level functions the page keeps only the later one.
+function isQuickSwitchRunning(sessionId) {
   const entry = openSessions.get(sessionId);
   return activePtyIds.has(sessionId) || !!(entry && !entry.closed);
 }
@@ -47,7 +49,7 @@ function isSessionRunning(sessionId) {
  * clears it only on rows it shows), so one that does not run has none.
  */
 function quickSwitchStatus(sessionId) {
-  if (!isSessionRunning(sessionId)) return '';
+  if (!isQuickSwitchRunning(sessionId)) return '';
   // waitingSessions covers every window and lasts until the question is answered.
   if (attentionSessions.has(sessionId) || waitingSessions.has(sessionId)) return 'attention';
   if (responseReadySessions.has(sessionId)) return 'ready';
@@ -86,7 +88,7 @@ function quickSwitchItems() {
   const sessions = new Map();
   const add = (list) => {
     for (const s of list || []) {
-      if (s && s.sessionId && (!s.archived || isSessionRunning(s.sessionId))) sessions.set(s.sessionId, s);
+      if (s && s.sessionId && (!s.archived || isQuickSwitchRunning(s.sessionId))) sessions.set(s.sessionId, s);
     }
   };
   for (const folder of cachedAllProjects || []) add(folder.sessions);
@@ -101,7 +103,7 @@ function quickSwitchItems() {
     name: cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session',
     folder: session.projectPath ? shortProjectPath(session.projectPath) : '',
     project: projectNames.get(session.sessionId) || '',
-    running: isSessionRunning(session.sessionId),
+    running: isQuickSwitchRunning(session.sessionId),
     status: quickSwitchStatus(session.sessionId),
     time: sessionEventTime(session),
   })));
