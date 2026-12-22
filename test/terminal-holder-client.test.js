@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');
+const os = require('os');
 const path = require('path');
 const { EventEmitter, once } = require('events');
 
@@ -595,6 +596,16 @@ test('a socket file that was cleared away under a holder that runs is no sign th
   assert.equal((await client(t, dir, { platform: 'linux' }).ready()).state, 'no-answer');
   // On Windows the name is there as long as the process is. Its number can be somebody else's by now.
   assert.equal((await client(t, dir, { platform: 'win32' }).find()).state, 'none');
+});
+
+test('a state file from before the computer was started: its holder has ended, whoever has its number and its socket gone', LIMIT, async (t) => {
+  const dir = tempFolder(t);
+  const booted = Date.now() - os.uptime() * 1000;
+  const state = { pipe: talk.newAddress(), secret: talk.newSecret(), pid: process.pid };
+  talk.writeState(dir, { ...state, startedAt: booted - 60000 });
+  assert.equal((await client(t, dir, { platform: 'linux' }).find()).state, 'none');
+  talk.writeState(dir, { ...state, startedAt: Date.now() });
+  assert.equal((await client(t, dir, { platform: 'linux' }).find()).state, 'no-answer');
 });
 
 // --- A holder that dies ---

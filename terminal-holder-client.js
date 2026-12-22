@@ -296,8 +296,10 @@ function createHolderClient({
         }
       });
       socket.on('error', (error) => {
-        // The name of a pipe goes only with its process. The file of a socket can be cleared away under one that runs.
-        if (error.code === 'ECONNREFUSED' || (error.code === 'ENOENT' && platform === 'win32')) settle({ state: 'none' });
+        // The name of a pipe goes only with its process. The file of a socket can be cleared away under one that
+        // runs. But a restart of the computer clears it too, and another program may have the holder's number then.
+        const isGone = error.code === 'ENOENT' && (platform === 'win32' || talk.isBeforeBoot(state.startedAt));
+        if (error.code === 'ECONNREFUSED' || isGone) settle({ state: 'none' });
         else gone(`No connection (${error.code}).`);
       });
       socket.on('close', () => {
