@@ -33,6 +33,7 @@ const NOT_LISTED = {
 };
 // Lines that handle a key without asking for one of their own.
 const READS_ONLY = {
+  'jsonl-viewer': [/typedInTerminals\+\+/], // that somebody types, not what
   'editor-load': [/CapsLock/, /e\.key\.length !== 1/, /typed \+= e\.key/], // letters for an editor that is on its way
   'editor-keys-setup': [/PASSES\.has/],
   'file-browser': [/keyAction\(event\.key/, /typeAhead\(typed, event\.key/], // read by name
