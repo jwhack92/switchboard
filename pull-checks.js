@@ -23,6 +23,8 @@ const READ_AFTER_MS = 3000;
 const PUSHED_AFTER_MS = 10000;
 const LOOK_LIMIT_MS = 30000;
 const REST_MS = { many: 60 * 60 * 1000, failed: 15 * 60 * 1000 };
+/** A computer that wakes up has no network at first. */
+const WAKE_MS = 20000;
 const KEPT = 300;
 const VARS = { GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_NO_EXTENSION_UPDATE_NOTIFIER: '1', GH_DEBUG: '', GH_FORCE_TTY: '', NO_COLOR: '1', CLICOLOR_FORCE: '0' };
 
@@ -45,9 +47,11 @@ function createPullChecks({
   const turns = new Map();    // session -> since when it works
   const pushTimers = new Set();
   const gone = new Set();     // pull requests that gh does not get
+  const failed = new Map();   // url -> when gh gave no answer for it
   let trouble = null;         // { kind, untilMs }
   let looking = false;
   let lastMs = 0;
+  let wokeMs = 0;
   let timer = null;
   let over = false;
 
@@ -74,8 +78,9 @@ function createPullChecks({
     if (!isActive()) return { on: false, trouble: null, pulls: {} };
     return {
       on: true, trouble: trouble?.kind || null,
-      pulls: Object.fromEntries([...all().values()].map(({ url, state, checks, failed, more, changes, said, seenMs }) => [url, {
-        state, checks, failed, more, changes, comments: said.filter((ms) => ms > seenMs).length,
+      pulls: Object.fromEntries([...all().values()].map((one) => [one.url, {
+        state: one.state, checks: one.checks, failed: one.failed, more: one.more, changes: one.changes,
+        comments: one.said.filter((ms) => ms > one.seenMs).length,
       }])),
     };
   }
@@ -88,9 +93,13 @@ function createPullChecks({
   function dueAt(url) {
     const one = all().get(url);
     if (gone.has(url)) return Infinity;
-    if (!one) return 0;
-    if (one.state === 'merged' || (one.state === 'closed' && one.asked)) return Infinity;
-    return Math.min(one.pushAt || Infinity, one.atMs + EVERY_MS);
+    // GitHub gives up on some that are very large. The others have their turn first.
+    const notBefore = failed.has(url) ? failed.get(url) + REST_MS.failed : 0;
+    if (!one) return notBefore;
+    if (one.state === 'merged') return Infinity;
+    // Its session may have opened a closed one again.
+    const every = one.state === 'closed' && one.asked ? Infinity : one.atMs + EVERY_MS;
+    return Math.max(notBefore, Math.min(one.pushAt || Infinity, every));
   }
 
   function next() {
@@ -110,7 +119,8 @@ function createPullChecks({
     if (!isActive() || looking || !views.size) return;
     const wanted = next();
     if (!wanted) return;
-    const at = Math.max(wanted.at, lastMs + APART_MS, trouble ? trouble.untilMs : 0);
+    // No longer than that: the clock may have been set back.
+    const at = Math.max(wanted.at, Math.min(lastMs + APART_MS, now() + WAKE_MS), trouble ? trouble.untilMs : 0);
     if (at === Infinity) return;
     timer = setTimer(() => {
       timer = null;
@@ -134,7 +144,7 @@ function createPullChecks({
     const startedMs = now();
     run(file, argsFor(link), { cwd: home, vars: VARS, timeout: LOOK_LIMIT_MS, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
       looking = false;
-      lastMs = now();
+      lastMs = Math.max(lastMs, now()); // later already, when the computer woke up
       if (!isActive()) return; // turned off meanwhile
       let kind = err ? troubleOf(err, String(stderr || '')) : null;
       if (!kind) try { learned(link, standOf(stdout), startedMs); } catch (fault) {
@@ -142,7 +152,11 @@ function createPullChecks({
         kind = 'failed';
       }
       if (kind === 'gone') { gone.add(link.url); trouble = null; tell(); }
-      else if (kind) rest(kind);
+      // Asleep in between: that says nothing about gh.
+      else if (kind && !(kind === 'failed' && wokeMs > startedMs)) {
+        if (kind === 'failed') failed.set(link.url, now());
+        rest(kind);
+      }
       plan();
     });
   }
@@ -151,6 +165,7 @@ function createPullChecks({
     const before = all().get(link.url);
     const { pushAt = 0, atMs: _at, asked: _asked, seenMs, ...had } = before || {};
     trouble = null;
+    failed.delete(link.url);
     known.set(link.url, {
       ...stand, url: link.url, atMs: now(), asked: true,
       // What was said before the app first looked is not new.
@@ -211,7 +226,11 @@ function createPullChecks({
   ipcMain.handle('pull-checks-gh', () => {
     const last = trouble?.kind || null;
     const isThere = !!find();
-    if (trouble?.untilMs === Infinity && isThere) { trouble = null; plan(); }
+    if (isThere) {
+      if (trouble?.untilMs === Infinity) trouble = null;
+      gone.clear(); // perhaps another account is signed in now
+      plan();
+    }
     return isThere ? (last === 'none' ? null : last) : 'none';
   });
 
@@ -246,15 +265,26 @@ function createPullChecks({
     /** Some global settings were saved; patch has the ones that were. */
     settingsSaved(patch) {
       if (!('pullChecks' in patch)) return;
+      const was = on;
       on = null;
-      trouble = null;
+      if (isActive() === was) return; // the settings page saves all it shows
+      if (trouble?.kind !== 'many') trouble = null;
       gone.clear();
+      failed.clear();
       if (!isActive()) quiet();
       tell();
+      plan();
+    },
+    /** The computer was asleep: timers do not count that everywhere. */
+    wake() {
+      if (!isActive()) return;
+      wokeMs = now();
+      lastMs = wokeMs + WAKE_MS - APART_MS;
+      if (trouble?.kind === 'failed') { trouble.untilMs = Math.min(trouble.untilMs, lastMs); failed.clear(); }
       plan();
     },
     shutdown() { over = true; quiet(); },
   };
 }
 
-module.exports = { createPullChecks, EVERY_MS, APART_MS, READ_AFTER_MS, PUSHED_AFTER_MS, REST_MS };
+module.exports = { createPullChecks, EVERY_MS, APART_MS, READ_AFTER_MS, PUSHED_AFTER_MS, REST_MS, WAKE_MS };

@@ -4167,6 +4167,7 @@ if (!gotSingleInstanceLock) {
   app.whenReady().then(() => {
     mainStall.start({ faultFile: mainFaults.logFile(), powerMonitor: require('electron').powerMonitor });
     require('electron').powerMonitor.on('resume', planUse.wake);
+    require('electron').powerMonitor.on('resume', pullChecks.wake);
     // First: a window created below can ask for a preview asset immediately,
     // and without a handler every switchboard-preview:// URL fails and an HTML
     // preview renders blank. The scheme itself was registered at module scope.
