@@ -2460,6 +2460,31 @@ body { display: flex; flex-direction: column; }
 }
 
 #jsonl-viewer-body::-webkit-scrollbar { width: 5px; }
+
+.jsonl-earlier {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  font-size: 12px;
+  color: #b9b9c5;
+  /* Messages are added below it: the browser must not hold on to it to keep the view still. */
+  overflow-anchor: none;
+}
+
+.jsonl-earlier-start {
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 4px;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: #ceceda;
+  cursor: pointer;
+}
+.jsonl-earlier-start:hover { background: rgba(255,255,255,0.1); }
+.jsonl-earlier-start:disabled { opacity: 0.5; cursor: default; }
+
 #jsonl-viewer-body::-webkit-scrollbar-track { background: transparent; }
 #jsonl-viewer-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.06); border-radius: 3px; }
 

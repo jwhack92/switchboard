@@ -1,6 +1,6 @@
 // The stand-in page's data. Each scenario is
 //   { build(nowMs) -> data, expect: [check] }
-// data: projects (as get-projects replies), active (running ids), order,
+// data: projects (as get-project-lists replies), active (running ids), order,
 // signals ({ id: Signals }, as get-session-signals will reply), and optionally
 // ready (finished, not read), collapsed (project paths), contexts
 // ({ id: tokens }), owners ({ id: windowId }), schedules, tasks ({ path: reply })

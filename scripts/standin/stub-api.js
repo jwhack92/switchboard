@@ -51,11 +51,15 @@
     };
   }
 
+  const projectList = (showArchived) => data.projects.map(p => ({
+    ...p, sessions: p.sessions.filter(s => showArchived || !s.archived),
+  }));
+
   const answers = {
     getSetting: (key) => (key === 'global' ? {} : null),
-    getProjects: (showArchived) => data.projects.map(p => ({
-      ...p, sessions: p.sessions.filter(s => showArchived || !s.archived),
-    })),
+    getProjectLists: () => ({
+      projects: projectList(false), allProjects: projectList(true), tree: { projects: [] }, treeAll: { projects: [] },
+    }),
     getActiveSessions: () => data.active,
     getActiveTerminals: () => [],
     getStopStates: () => Object.keys(data.signals).filter(id => data.signals[id].stop),
@@ -63,7 +67,6 @@
     getProjectOrder: () => data.order,
     syncProjectOrder: () => data.order,
     moveProject: () => data.order,
-    getProjectTree: () => ({ projects: [] }),
     getWindowInfo: () => ({
       windowId, windowCount: data.owners ? 2 : 1,
       windows: (data.owners ? [1, 2] : [1]).map(id => ({

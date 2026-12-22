@@ -131,13 +131,14 @@ function makeHarness() {
       createWorker: workers.createWorker,
       createQueryWorker: (workerPath) => { queryWorkerPaths.push(workerPath); throw new Error('no query worker in this test'); },
       broadcast: (channel, payload) => sent.push({ channel, payload, at: clock.now() }),
+      watching: o.watching,
     };
     assert.deepEqual(t.init(ctx), { ok: true, state: 'ok' });
     if (!o.noHello && workers.last) H.hello(workers.last);
     return { ctx, workers, clock };
   };
   H.hello = (w) => w.emit('message', { type: 'hello', gen: w.workerData.gen, parseVersion: 1 });
-  H.done = (w, mode) => w.emit('message', { type: 'done', gen: t._gen(), mode: mode || 'catchup', seen: [], missing: [] });
+  H.done = (w, mode) => w.emit('message', { type: 'done', gen: t._gen(), mode: mode || 'catchup', seen: 0, missing: [] });
   H.rel = (name) => 'proj/' + name + '.jsonl';
   H.touch = (rel) => {
     const abs = path.join(dirs.projectsDir, rel);
@@ -560,6 +561,108 @@ const SCENARIOS = {
     assert.equal(made(), 6);
   },
 
+  watchedCatchup(H) {
+    const { t } = H;
+    let watching = () => true;
+    const { workers, clock } = H.start({ watching: () => watching() });
+    const w = workers.last;
+    const walks = () => w.of('walk').length;
+    const TICK = 600000;
+    clock.advance(10000);
+    assert.equal(walks(), 1, 'the startup walk does not depend on the watcher');
+    H.done(w, 'backfill');
+    clock.advance(6 * TICK - 10000);
+    assert.equal(walks(), 1, 'the last walk is not an hour old yet');
+    clock.advance(TICK);
+    assert.equal(walks(), 2);
+    H.done(w);
+    clock.advance(5 * TICK);
+    assert.equal(walks(), 2);
+    clock.advance(TICK);
+    assert.equal(walks(), 3, 'hourly');
+    H.done(w);
+
+    // No watcher, or no telling: the walk is the only thing that finds a change.
+    for (const w10 of [() => false, () => { throw new Error('x'); }, () => 'yes']) {
+      const before = walks();
+      watching = w10;
+      clock.advance(TICK);
+      assert.equal(walks(), before + 1);
+      H.done(w);
+    }
+    assert.equal(t.status().state, 'ok');
+    watching = () => true;
+    clock.advance(TICK);
+    assert.equal(walks(), 6);
+
+    // Something the scanner could not read is looked at again at the next tick, once.
+    w.emit('message', { type: 'progress', gen: t._gen(), warn: 'cannot scan x: EBUSY', rel_path: 'x', code: 'EBUSY' });
+    clock.advance(TICK);
+    assert.equal(walks(), 7);
+    H.done(w);
+    clock.advance(TICK);
+    assert.equal(walks(), 7);
+    // So is a chunk that was refused.
+    w.emit('message', H.chunk(H.rel(SID), ['m1'], { msg: { seq: 5 } }));
+    clock.advance(TICK);
+    assert.equal(walks(), 8);
+  },
+
+  missedChanges(H) {
+    const { t } = H;
+    assert.equal(typeof t.catchUp().error, 'string', 'before init');
+    const { workers, clock } = H.start({ watching: () => true });
+    const w = workers.last;
+    const walks = () => w.of('walk').length;
+    assert.deepEqual(t.catchUp(), { ok: true });
+    clock.advance(9999);
+    assert.equal(walks(), 0, 'the startup walk finds it');
+    clock.advance(1);
+    assert.equal(walks(), 1);
+    // Missed while a walk runs: that walk may have passed the file already.
+    t.catchUp();
+    clock.advance(5000);
+    H.done(w, 'backfill');
+    clock.advance(54999);
+    assert.equal(walks(), 1);
+    clock.advance(1);
+    assert.equal(walks(), 2);
+    H.done(w);
+
+    // A watch that keeps failing: one walk a minute, and the last report is not lost.
+    for (let i = 0; i < 12; i++) { t.catchUp(); clock.advance(10000); }
+    assert.equal(walks(), 3);
+    H.done(w);
+    clock.advance(60000);
+    assert.equal(walks(), 4);
+    H.done(w);
+    clock.advance(300000);
+    assert.equal(walks(), 4);
+
+    // Long after the last walk it starts at once, but not inside the caller.
+    t.catchUp();
+    assert.equal(walks(), 4);
+    clock.advance(0);
+    assert.equal(walks(), 5);
+    H.done(w);
+
+    // A walk that starts for another reason covers it.
+    t.catchUp();
+    clock.advance(30000);
+    t.rescan();
+    H.hello(workers.last);
+    assert.equal(workers.last.of('walk').length, 1);
+    H.done(workers.last, 'backfill');
+    clock.advance(120000);
+    assert.equal(workers.last.of('walk').length, 1);
+
+    t.catchUp();
+    t.shutdown();
+    clock.advance(120000);
+    assert.equal(workers.last.of('walk').length, 1);
+    assert.equal(typeof t.catchUp().error, 'string');
+  },
+
   scannerSilent(H) {
     // A worker that has been posted a request (a scan here, no walk running)
     // and has sent nothing for 10 minutes is treated as gone at the catch-up
@@ -631,7 +734,7 @@ const SCENARIOS = {
     assert.equal(t.status().phase, 'backfill');
     w.emit('message', { type: 'progress', gen: g - 1, done: 50, total: 60 });
     assert.deepEqual([t.status().done, t.status().total], [0, 0]);
-    w.emit('message', { type: 'done', gen: g - 1, mode: 'backfill', seen: [], missing: [] });
+    w.emit('message', { type: 'done', gen: g - 1, mode: 'backfill', seen: 0, missing: [] });
     assert.equal(H.meta('backfill_done'), '');
     assert.equal(t.status().phase, 'backfill');
     w.emit('message', { type: 'progress', gen: g, done: 5, total: 60, warn: 'readdir failed: proj-x' });
@@ -743,6 +846,8 @@ function parentMain() {
     waitsForHello: 'noteChanged before init is a no-op; nothing is posted before the worker says hello',
     boundedPending: 'the pending set is bounded at 10,000: past that it is dropped and the next flush walks',
     catchup: 'startup walk on the deferred start, catch-up every 10 minutes, and from summary() after 60 s',
+    watchedCatchup: 'while the projects watcher runs the catch-up walk is hourly; without one, or with something owed, every 10 minutes',
+    missedChanges: 'catchUp: changes the watcher missed are found by a walk, at most one a minute, and none is dropped',
     respawnBackoff: 'worker exit: respawn after 5 s, 30 s, 120 s, at most 3 per hour; shutdown does not respawn',
     spawnFails: 'a worker that cannot start or cannot be posted to never throws into the caller',
     scannerNotRunning: 'a scanner that is not running shows in scan.reason: no hello in 30 s, the first death; a Rebuild is not left latched',
