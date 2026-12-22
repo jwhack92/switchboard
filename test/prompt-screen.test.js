@@ -390,6 +390,8 @@ test('boxState: no box is none', () => {
   const menu = boxRead(P + NB + 'run the tests');
   menu.rows.push('  Enter to confirm \u00b7 Esc to cancel');
   assert.equal(boxState(menu, 'run the tests'), 'none', 'the line of a menu under the box');
+  menu.rows[menu.rows.length - 1] = '  enter to confirm \u00b7 esc to cancel';
+  assert.equal(boxState(menu, 'run the tests'), 'none', 'the same in the words of 2.1.355');
   assert.equal(boxState(boxRead('! ' + text), text), 'none', 'a box for the shell');
   assert.equal(boxState(null, text), 'none');
 });

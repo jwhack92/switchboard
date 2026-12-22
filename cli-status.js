@@ -162,6 +162,11 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
     watch, stop, knows,
     /** The session id its program says it has now, or null. A /clear is seen here first. */
     idInProgram: (record) => files.get(record._cli?.pid)?.sessionId ?? null,
+    /** The version of Claude Code in this terminal, as its file says, or null. */
+    versionOf(record) {
+      const version = files.get(record._cli?.pid)?.version;
+      return typeof version === 'string' && /^\d+\.\d+\.\d+[\w.-]{0,30}$/.test(version) ? version : null;
+    },
     /** Whether this process had a terminal here. */
     wasOurs: (pid, startedAt) => wereOurs.get(pid) === startedAt,
     /**

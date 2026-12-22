@@ -2343,7 +2343,8 @@ function handoffScreenRead(id) {
       const line = buffer.getLine(buffer.baseY + y);
       return line ? line.translateToString(true, ...columns) : '';
     });
-    const rows = read();
+    // A row keeps what stood beyond the right edge when the terminal was made narrower. Nobody sees that.
+    const rows = read(0, terminal.cols);
     // What the program draws beside its input box is no text in the box.
     const width = window.PromptScreen?.boxWidth?.(rows);
     const number = (value) => (typeof value === 'number' ? value : null);

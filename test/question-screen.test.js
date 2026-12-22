@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readQuestion, MAX_LINES } = require('../public/question-screen');
+const { readQuestion, unknownPart, MAX_LINES } = require('../public/question-screen');
 
 const COLS = 80;
 const EDGE = '─'.repeat(COLS);
@@ -173,4 +173,87 @@ test('every cut of a box while it is drawn is either nothing or the whole of it'
     if (n > 8) assert.notEqual(key, whole, `${n} rows`);
     if (choices) assert.ok(choices.length >= 2);
   }
+});
+
+// --- As Claude Code 2.1.355 draws them: read from real sessions, only a folder is invented ---
+
+const REAL = require('../test-support/claude-questions-2.1.355.json');
+/** The box under some talk, on a screen as high as the terminal. */
+const real = (name, change = (rows) => rows) => {
+  const { cols, cursorY, cursorX, rows } = REAL[name];
+  const all = [...TALK, ...change([...rows])];
+  return { cols, cursorX, cursorY: cursorY + TALK.length, rows: [...all, ...Array(8).fill('')] };
+};
+
+test('2.1.355: permission questions are read with all of their choices', () => {
+  const found = readQuestion(real('bash'));
+  assert.equal(found.text, ' Bash command\n Run node one-liner printing 8*8\n\n' + '╌'.repeat(24) + '\n node -e "console.log(8*8)"\n' + '╌'.repeat(24) + '\n\n Do you want to proceed?');
+  assert.deepEqual(labels(real('bash')), ['1 Yes', '2 Yes, and don’t ask again for: node *', '3 Yes, and switch to auto mode · auto mode handles these prompts for you', '4 No']);
+  assert.equal(found.rest, false);
+  assert.deepEqual(labels(real('edit')).map((label) => label.slice(0, 12)), ['1 Yes', '2 Yes, and s', '3 No']);
+  const fetch = readQuestion(real('fetch'));
+  assert.deepEqual(fetch.choices.map(({ label }) => label), ['Yes', "Yes, and don't ask again for example.com"]);
+  assert.equal(fetch.rest, true, 'the last one wants text');
+});
+
+test('2.1.355: a question with choices, alone and as the first of several', () => {
+  assert.deepEqual(labels(real('one')), ['1 old\nOld boat', '2 new\nNew boat']);
+  assert.deepEqual(labels(real('several')), ['1 red\nRed', '2 green\nGreen']);
+  for (const name of ['one', 'several']) assert.equal(readQuestion(real(name)).rest, true);
+});
+
+test('2.1.355: the next one of several, and the page that sends them, while the cursor is parked at the right edge', () => {
+  assert.deepEqual(labels(real('second')), ['1 small\nSmall', '2 large\nLarge']);
+  assert.deepEqual(labels(real('submit')), ['1 Submit answers', '2 Cancel']);
+  assert.match(readQuestion(real('submit')).text, /Colour: +green\nSize: +small/);
+  const at = (cursorX) => ({ ...real('second'), cursorX });
+  for (const cursorX of [0, 12, 80, 158, null, undefined]) unsure(at(cursorX), `column ${cursorX}`);
+});
+
+test('2.1.355: somebody types into the first choice: only Open, wherever the cursor is in the text', () => {
+  for (const name of ['amend', 'amendTyped', 'amendHome', 'amendWrapped']) unsure(real(name), name);
+  // Text that reaches the right edge has the cursor there as well.
+  const full = real('amendWrapped');
+  const y = full.rows.findIndex((row) => row.includes('❯ 1. Yes, x'));
+  for (const text of ['x'.repeat(145), '海'.repeat(73)]) {
+    unsure({ ...full, cursorY: y, cursorX: 159, rows: full.rows.map((row, i) => (i === y ? ` ❯ 1. Yes, ${text}` : row)) }, text[0]);
+  }
+});
+
+test('2.1.355: boxes to tick, and whether a folder is trusted: only Open', () => {
+  assert.match(unsure(real('ticks')).text, /Which sizes\?/);
+  assert.match(unsure(real('trust')).text, /Trust this folder\?/);
+});
+
+test('the hints can come in any order and case, with ones nobody knows; only the way out has to be there', () => {
+  const hints = (row) => real('bash', (rows) => [...rows.slice(0, -1), row]);
+  for (const row of [' esc to cancel', ' Esc to cancel · Tab to amend', ' tab to amend · ESC TO CANCEL · alt+q for something new']) assert.equal(readQuestion(hints(row)).choices.length, 4, row);
+  for (const row of [' tab to amend', ' press esc to cancel', ' esc to cancel it', ' tab to amend, esc to cancel', ` ${'x'.repeat(50)} · esc to cancel`]) unsure(hints(row), row);
+});
+
+test('a second way out inside the box is a second box, in any case', () => {
+  unsure(real('bash', (rows) => rows.map((row) => row.replace('console.log(8*8)', 'esc to cancel'))));
+});
+
+test('dashed lines do not count as lines of the question', () => {
+  const lines = (n) => real('bash', (rows) => rows.flatMap((row) => (row.includes('node -e') ? Array(n).fill(' echo tide') : [row])));
+  const at = (n) => ({ ...lines(n), cursorY: 0 });
+  assert.equal(readQuestion(at(MAX_LINES - 3)).choices.length, 4);
+  unsure(at(MAX_LINES - 2));
+});
+
+test('unknownPart: null for every form that is known, also for those that are left to the user', () => {
+  for (const name of Object.keys(REAL)) assert.equal(unknownPart(real(name)), null, name);
+  assert.equal(unknownPart(screen(bash())), null);
+  assert.equal(unknownPart(screen(bash({ choices: ['   1. Yes', ' ❯ 2. No'] }))), null, 'the pointer was moved');
+  assert.equal(unknownPart(ASK(['  1. Red', '❯ 2. Blue', EDGE, '  3. Chat about this'])), null, 'and a line stands under it');
+  assert.equal(unknownPart(ASK(['❯ 1. Red   ┌──────────┐', '  2. Blue  │ a gate   │', '           └──────────┘'])), null, 'a preview');
+  for (const read of [null, {}, { rows: [1], cols: 80 }]) assert.equal(unknownPart(read), null);
+});
+
+test('unknownPart: which part of a box has a form that is not known', () => {
+  assert.equal(unknownPart(real('bash', (rows) => [...rows.slice(0, -1), ' tab to amend · press q to leave'])), 'hints');
+  assert.equal(unknownPart(real('bash', (rows) => ['═'.repeat(160), ...rows.slice(1)])), 'top');
+  assert.equal(unknownPart(real('bash', (rows) => rows.map((row) => row.replace(/ (\d)\. /, ' $1) ').replace('❯', '▶')))), 'choices');
+  assert.equal(unknownPart(real('bash', (rows) => rows.map((row) => row.replace(/^ {3}2\. /, '   b. ')))), 'choices');
 });

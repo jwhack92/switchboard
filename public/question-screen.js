@@ -20,7 +20,10 @@
 //    Esc to cancel · Tab to amend
 //
 // The language of the text and of the choices does not matter. The words of the
-// last row and of the choices that want text are Claude Code's own (2.1).
+// last row and of the choices that want text are Claude Code's own (2.1). That
+// row changes from version to version, in its order, its capitals and its other
+// hints (2.1.355: "tab to amend · ctrl+x r to report unwanted prompt · esc to
+// cancel"), so only its form and the way out of the box are asked for.
 //
 // Pure: no page and no globals.
 
@@ -33,8 +36,10 @@
   const MAX_LABEL = 300;
 
   // One row of hints: "Enter to select · ↑/↓ to navigate · Esc to cancel".
-  const HINT = /^(?:[^·]{1,40} · )*Esc to cancel(?: · [^·]{1,40})*$/;
+  const HINT = /^(?:[^·]{1,40} · )*esc to cancel(?: · [^·]{1,40})*$/i;
   const FIRST = new RegExp(`^( *)${POINTER} 1\\. +\\S`);
+  // The pointer on any choice. A message in the conversation has it too, at the edge and before no number.
+  const CHOSEN = new RegExp(`^(?: +${POINTER} |${POINTER} \\d{1,2}\\. )`);
   const OPTION = /^( *)(\d{1,2})\. +(\S.*)$/;
   // These want text after the number. The number alone is no answer.
   const WANTS_TEXT = /^(?:type (?:something|here)\b|other\b|chat about this\b|(?:yes|no), and tell claude\b)/i;
@@ -44,6 +49,19 @@
   // Characters that take no place or turn the direction: what is read is not what is there.
   const UNSEEN = /[\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu;
 
+  // The lines around a command or a change. They go from edge to edge, and would wrap in a list.
+  const DASHES = /^╌{25,}$/;
+
+  /**
+   * The cursor is at the right edge, with nothing before it: Claude Code has
+   * drawn that row again and left it there (the second of several questions).
+   * Where text is typed the cursor is in it, or right behind it.
+   */
+  function isParked(row, cursorX, cols) {
+    const cells = [...row].reduce((sum, ch) => sum + (ch.codePointAt(0) >= 0x1100 ? 2 : 1), 0); // at most
+    return Number.isInteger(cursorX) && cols >= 20 && cursorX >= cols - 1 && cells < cursorX - 2;
+  }
+
   const visible = (text) => text.replace(UNSEEN, (ch) => `<U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}>`);
   const indentOf = (row) => row.length - row.trimStart().length;
 
@@ -51,7 +69,7 @@
   function tidy(rows) {
     const full = rows.filter(Boolean);
     const indent = Math.min(...full.map(indentOf));
-    const lines = rows.map((row) => row.slice(indent)).filter((row, i, all) => row || (i > 0 && all[i - 1]));
+    const lines = rows.map((row) => row.slice(indent).replace(DASHES, '╌'.repeat(24))).filter((row, i, all) => row || (i > 0 && all[i - 1]));
     while (lines.length && !lines.at(-1)) lines.pop();
     return visible(lines.join('\n'));
   }
@@ -64,7 +82,7 @@
   }
 
   /**
-   * read: { rows, cursorY, cols }, the screen without its scrollback.
+   * read: { rows, cursorY, cursorX, cols }, the screen without its scrollback.
    * → { text, more, choices, rest, key }
    *   text     what is asked, or the end of the screen when no box is made out
    *   more     how many lines of it are left out
@@ -80,11 +98,49 @@
     }
   }
 
-  function readBox({ rows: screen, cursorY, cols }) {
+  /** The rows without what is empty at their ends, where the last one with text ends, and what a line from edge to edge is. */
+  function partsOf({ rows: screen, cols }) {
     const rows = screen.map((row) => row.replace(/\u00a0/g, ' ').trimEnd());
     let end = rows.length;
     while (end > 0 && !rows[end - 1]) end--;
-    const isEdge = (row) => cols >= 20 && row.length >= cols - 2 && /^─+$/.test(row);
+    return { rows, end, isEdge: (row) => cols >= 20 && row.length >= cols - 2 && /^─+$/.test(row) };
+  }
+
+  /** The row where the hints begin, or -1 when the last rows with text are none. */
+  function hintAt(rows, end) {
+    let hint = end;
+    while (hint > 0 && rows[hint - 1]) hint--;
+    return HINT.test(rows.slice(hint, end).map((row) => row.trim()).join(' ')) ? hint : -1;
+  }
+
+  /**
+   * For a session that waits for an answer: which part of its box has a form that
+   * is not known here, 'hints', 'top' or 'choices', or null. A new version of
+   * Claude Code can draw it in another way, and then nothing can be answered from
+   * the list. What is left to the user on purpose (boxes to tick, a preview,
+   * choices without numbers, a moved pointer) is known.
+   */
+  function unknownPart(read) {
+    try {
+      const { rows, end, isEdge } = partsOf(read);
+      const hint = hintAt(rows, end);
+      if (hint < 0) return 'hints';
+      if (!rows.slice(0, hint).some(isEdge)) return 'top';
+      const first = rows.findLastIndex((row, i) => i < hint && FIRST.test(row));
+      if (first < 0) return rows.slice(0, hint).some((row) => CHOSEN.test(row)) ? null : 'choices';
+      let last = hint - 1;
+      while (!rows[last]) last--;
+      const choices = rows.slice(first, last + 1);
+      if (choices.some((row) => DRAWN.test(row) && !isEdge(row)) || CHECKBOX.test(choices[0].replace(/^.*?1\. +/, ''))) return null;
+      return readChoices(choices, isEdge) ? null : 'choices';
+    } catch {
+      return null;
+    }
+  }
+
+  function readBox(read) {
+    const { cursorY, cursorX, cols } = read;
+    const { rows, end, isEdge } = partsOf(read);
 
     let first = end - 1;
     while (first >= 0 && !FIRST.test(rows[first])) first--;
@@ -102,22 +158,21 @@
     if (first < 0 || top < 0) return unsure(); // the box, or its beginning, is not on the screen
 
     // From the bottom: the hints, an empty row, the choices.
-    let hint = end;
-    while (hint > first && rows[hint - 1]) hint--;
-    if (hint <= first || !HINT.test(rows.slice(hint, end).map((row) => row.trim()).join(' '))) return unsure();
+    const hint = hintAt(rows, end);
+    if (hint <= first) return unsure();
     let last = hint - 1;
     while (!rows[last]) last--;
 
     const about = rows.slice(top + 1, first);
-    const lines = about.filter(Boolean);
+    const lines = about.filter((row) => row && !DASHES.test(row));
     if (!lines.length || lines.length > MAX_LINES) return unsure();
     // A second box in it, or a part that Claude Code does not show.
-    if (lines.some((row) => row.includes(POINTER) || /Esc to cancel/.test(row) || HIDDEN_PART.test(row))) return unsure();
+    if (lines.some((row) => row.includes(POINTER) || /esc to cancel/i.test(row) || HIDDEN_PART.test(row))) return unsure();
 
     const choices = readChoices(rows.slice(first, last + 1), isEdge);
     if (!choices) return unsure();
     // Somebody types into a choice.
-    if (!Number.isInteger(cursorY) || (cursorY >= first && cursorY <= last)) return unsure();
+    if (!Number.isInteger(cursorY) || (cursorY >= first && cursorY <= last && !isParked(rows[cursorY], cursorX, cols))) return unsure();
 
     const box = rows.slice(top + 1, end).join('\n');
     if (visible(box) !== box) return unsure();
@@ -154,7 +209,7 @@
     return found.map(({ n, label }) => ({ n, label }));
   }
 
-  const api = { readQuestion, MAX_LINES };
+  const api = { readQuestion, unknownPart, MAX_LINES };
   if (typeof window !== 'undefined') window.QuestionScreen = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

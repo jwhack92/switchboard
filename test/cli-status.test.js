@@ -357,3 +357,14 @@ test('main.js: what the file says reaches the signals every window draws from', 
   put('waiting', { waitingFor: 'permission prompt' }); await shows(false, true);
   put('idle'); await shows(false, false); // dismissed: no new turn begins
 });
+
+test('versionOf: what the file of the terminal says, if it looks like a version', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  assert.equal(s.status.versionOf(a), null);
+  s.status.watch();
+  s.put(700, 'A', 'idle', { version: '2.1.355' }); await s.says('A idle');
+  assert.equal(s.status.versionOf(a), '2.1.355');
+  s.put(700, 'A', 'busy', { version: 'x\ny' }); await s.says('A busy');
+  assert.equal(s.status.versionOf(a), null);
+});

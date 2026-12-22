@@ -41,7 +41,7 @@
   // so it is told by its words and by the cursor, which stands before it.
   const EXAMPLE = /^\u276f\s*Try ".*"\s*$/;
 
-  const MENU_FOOT = /Enter to confirm|Esc to cancel/;   // the line under a menu
+  const MENU_FOOT = /enter to confirm|esc to cancel/i;   // the line under a menu, as older versions and 2.1.355 write it
 
   /**
    * How many columns the input box takes, or 0 for all of them. Next to it the
