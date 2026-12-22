@@ -23,12 +23,13 @@
   'use strict';
 
   const PROMPT_MARKS = Object.freeze({
-    readOn: '2.1.289',
+    readOn: '2.1.355',
     POINTER: '❯',
     SHELL_POINTER: '!',                    // in its place once the line is a command for the shell
     RULE: /^─{10,}/,                       // a row that starts at column 0 with at least 10 line characters
     FULL_RULE: /^─{20,}\s*$/,              // a row of line characters only
-    QUESTION: Object.freeze([/^\s*❯\s*\d+\.\s/, /Enter to confirm/, /Esc to cancel/]),
+    // The line under a question had capitals until some version before 2.1.355, and none since.
+    QUESTION: Object.freeze([/^\s*❯\s*\d+\.\s/, /enter to confirm/i, /esc to cancel/i]),
     WORKING: /^\s{0,2}[^\s\w]\s+\S[^(…]{0,60}…/u,   // one symbol, a space, a short text, then an ellipsis
     // How the text the program suggests in an empty box is drawn: the dim attribute,
     // or one RGB color. Text in any other look counts as typed.
