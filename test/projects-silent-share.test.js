@@ -113,3 +113,12 @@ test('the page keeps what it showed while the share does not answer, and reads a
   assert.equal((await context.loadRecentFiles(project)).error, null);
   assert.deepEqual(asked, ['CLAUDE.md', 'plan.md', 'plan-tracker.md', 'todos.md', 'recent']);
 });
+
+test('a share that goes away between the question and the look is not called gone, and nobody is told to turn a task off', async (t) => {
+  boot(t, { root: share });
+  t.mock.method(folderAccess, 'noAnswer', () => 'share cannot be reached');
+  assert.deepEqual(projects.listRecentProjectFiles('p1'), { error: 'share cannot be reached' });
+  assert.deepEqual(projects.resolveScheduleLaunch('folder'), { name: 'F', error: 'share cannot be reached' });
+  t.mock.method(folderAccess, 'noAnswer', () => null);
+  assert.match(projects.resolveScheduleLaunch('folder').error, /^Its folder is not there: /);
+});

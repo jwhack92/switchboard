@@ -359,7 +359,7 @@ function knownAddedFiles(root) {
   return lastAdded.get(root) || { dirPath: path.join(root, ADDED_FILES_DIR), files: [] };
 }
 /** Moved or deleted outside the app: said, or the page looks like that of an empty project. */
-const folderGone = (project) => `The project folder is not there: ${project.root}`;
+const folderGone = (project) => folderAccess.noAnswer(project.root) || `The project folder is not there: ${project.root}`;
 
 // Bounds for the Overview's Recent Files walk, so a project folder that
 // collects something huge cannot stall the page.
@@ -1386,7 +1386,8 @@ function resolveScheduleLaunch(id) {
   const context = resolveScheduleContext(row);
   if (context.error) return { ...context, name: row.name };
   if (!isDirectory(context.target.projectPath)) {
-    return { name: row.name, error: `Its folder is not there: ${context.target.projectPath}. Bring the folder back, or turn the task off.` };
+    return { name: row.name, error: folderAccess.noAnswer(context.target.projectPath)
+      || `Its folder is not there: ${context.target.projectPath}. Bring the folder back, or turn the task off.` };
   }
   return { schedule: scheduleNode(row), ...context };
 }

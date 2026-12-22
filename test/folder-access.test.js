@@ -273,3 +273,17 @@ test('a share that has just let a click wait is not looked at by the lists eithe
     assert.equal(access.mayLook(DEAD), true, 'it is back');
   }
 });
+
+test('a folder that did not answer, or may not be opened, is never called gone', () => {
+  const says = (code, platform = 'win32', root = null) => createFolderAccess({
+    platform, home: 'C:\\', statSync: (p) => { if (root && p === root) return { isDirectory: () => true }; throw Object.assign(new Error(code), { code }); },
+  });
+  for (const code of ['UNKNOWN', 'ETIMEDOUT', 'EHOSTUNREACH', 'EIO']) {
+    assert.equal(says(code).whatIsWrong(DEAD), '\\\\server\\share cannot be reached. Check the network and try again.', code);
+    assert.equal(says(code).noAnswer(DEAD), '\\\\server\\share cannot be reached. Check the network and try again.', code);
+  }
+  assert.equal(says('ENOTCONN', 'linux').whatIsWrong('/mnt/share/work'), '/mnt/share/work cannot be reached. Check the network and try again.');
+  for (const root of [null, '\\\\server\\share\\']) assert.equal(says('EACCES', 'win32', root).whatIsWrong(DEAD), `This folder cannot be opened (EACCES): ${DEAD}`);
+  assert.equal(says('ENOENT', 'win32', '\\\\server\\share\\').whatIsWrong(DEAD), `This folder no longer exists: ${DEAD}`);
+  assert.equal(says('ENOENT').noAnswer(DEAD), null);
+});

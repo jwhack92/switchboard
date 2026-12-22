@@ -31,7 +31,7 @@ const RETRY_MS = 30000;    // one that did not is asked again after this, each t
 const RETRY_MAX_MS = 5 * 60 * 1000;
 
 // The server is not there, or the way to it: Node has no name of its own for most of these.
-const NO_ANSWER = new Set(['UNKNOWN', 'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH', 'ECONNREFUSED', 'ECONNRESET', 'EIO']);
+const NO_ANSWER = new Set(['UNKNOWN', 'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH', 'EHOSTDOWN', 'ECONNREFUSED', 'ECONNRESET', 'ENOTCONN', 'ESTALE', 'EIO']);
 
 class NotReachable extends Error {
   constructor(message) { super(message); this.code = 'NOT_REACHABLE'; }
@@ -133,7 +133,7 @@ function createFolderAccess({
     return false;
   }
 
-  const nameOf = (p) => (isShare(p) ? path.win32.parse(path.win32.resolve(p)).root.replace(/\\$/, '') : `Drive ${path.win32.parse(p).root.slice(0, 2)}`);
+  const nameOf = (p) => (platform !== 'win32' ? p : isShare(p) ? path.win32.parse(path.win32.resolve(p)).root.replace(/\\$/, '') : `Drive ${path.win32.parse(p).root.slice(0, 2)}`);
 
   const whyNot = (p) => `${nameOf(p)} cannot be reached. Check the network and try again.`;
 
@@ -161,7 +161,8 @@ function createFolderAccess({
   function whatIsWrong(folder, { failed = false } = {}) {
     folder = String(folder ?? '');
     let stat = null;
-    try { stat = statSync(folder); } catch {}
+    let code;
+    try { stat = statSync(folder); } catch (err) { code = err.code; }
     if (stat && !stat.isDirectory()) return `This is not a folder: ${folder}`;
     if (stat) {
       if (platform !== 'win32') return null;
@@ -173,11 +174,20 @@ function createFolderAccess({
       if (folder.length > MAX_CWD) return `The path of this folder has ${folder.length} characters. Windows can start a program only in one of at most ${MAX_CWD}: ${folder}`;
       return null;
     }
+    // Only these two say that it is not there.
+    if (NO_ANSWER.has(code)) return whyNot(folder);
+    if (code && code !== 'ENOENT' && code !== 'ENOTDIR') return `This folder cannot be opened (${code}): ${folder}`;
     if (platform === 'win32') {
       const { root } = path.win32.parse(folder);
       try { statSync(root); } catch { return `${nameOf(folder)} is not there. Connect it and try again: ${folder}`; }
     }
     return `This folder no longer exists: ${folder}`;
+  }
+
+  /** After a look at it that failed: whyNot() when it only did not answer, null when it is really not there. */
+  function noAnswer(p) {
+    try { statSync(p); } catch (err) { if (NO_ANSWER.has(err.code)) return whyNot(p); }
+    return null;
   }
 
   /** The words for an error with something in this folder: "ENOENT" says little when the whole folder is gone. */
@@ -195,7 +205,7 @@ function createFolderAccess({
   }
 
   return {
-    mayLook, answers, whyNot, mustAnswer, reachable, whatIsWrong, explain, realPath,
+    mayLook, answers, whyNot, mustAnswer, reachable, whatIsWrong, noAnswer, explain, realPath,
     /** For the end of the app. */
     end() {
       ended = true;
