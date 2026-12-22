@@ -347,9 +347,57 @@ test('Claude notification wording maps to the two states', () => {
     'Claude Code needs your approval for the plan',
     'Claude needs your permission to use Bash',
     'Claude Code wants to enter plan mode',
-  ]) assert.equal(claude.classifyNotification(m), 'attention', m);
-  assert.equal(claude.classifyNotification('Claude is waiting for your input'), 'idle');
-  assert.equal(claude.classifyNotification('some other message'), null);
+  ]) assert.deepEqual(claude.classifyNotification(m), { kind: 'attention', text: m });
+  assert.equal(claude.classifyNotification('Claude is waiting for your input').kind, 'idle');
+  assert.equal(claude.classifyNotification('some other message').kind, null);
+  assert.equal(claude.classifyNotification('Claude Code login successful').kind, null);
+  assert.deepEqual(claude.classifyNotification(undefined), { kind: null, text: '' });
+});
+
+test('Claude notification "Claude Code · <title>: <text>": the known sentences count on their own', () => {
+  const says = (text, title = 'Fix the build') => claude.classifyNotification(`Claude Code · ${title}: ${text}`, { title });
+  for (const text of [
+    'Claude needs your permission',
+    'Claude needs your permission: Bash',
+    'Claude needs your permission to use Bash',
+    'Claude Code needs your approval for the plan',
+    'Claude Code needs your attention',
+    'Claude Code wants to enter plan mode',
+  ]) assert.deepEqual(says(text), { kind: 'attention', text });
+  assert.deepEqual(says('Claude is waiting for your input'), { kind: 'idle', text: 'Claude is waiting for your input' });
+  assert.equal(says('Claude Code login successful').kind, null);
+  // A title with its own ": ", known and not known.
+  assert.equal(says('Claude needs your permission', 'Build: step 2').kind, 'attention');
+  assert.equal(claude.classifyNotification('Claude Code · Old name: Claude needs your permission', { title: 'New name' }).kind, 'attention');
+});
+
+test('Claude notification with free text: a question comes soon after the title went idle, the finished reminder a minute after', () => {
+  const at = (ctx, text = 'Which color should the button be') =>
+    claude.classifyNotification(`Claude Code · Fix the build: ${text}`, { title: 'Fix the build', ...ctx });
+  assert.deepEqual(at({ titleBusy: false, idleMs: 5970 }), { kind: 'attention', text: 'Which color should the button be' });
+  assert.equal(at({ titleBusy: false, idleMs: 22100 }).kind, 'attention', 'the latest question seen');
+  assert.equal(at({ titleBusy: false, idleMs: 30900 }).kind, 'idle', 'the earliest reminder seen');
+  assert.equal(at({ titleBusy: false, idleMs: 60000 }).kind, 'idle');
+  assert.equal(at({ titleBusy: true, idleMs: 400000 }).kind, 'attention', 'just ahead of the idle title');
+  // Nothing known about the title: no guess.
+  assert.equal(at({}).kind, null);
+  assert.equal(at({ titleBusy: false, idleMs: NaN }).kind, null);
+  assert.equal(claude.classifyNotification('Claude Code · no title here').kind, null);
+});
+
+test('Claude notification: alarm words in the session title or in the reply do not make a finished turn an alarm', () => {
+  const late = { titleBusy: false, idleMs: 60000 };
+  for (const title of [
+    'Permission needs your attention',
+    'Plan approval screen',
+    'Reword: Claude needs your permission',
+    'Claude is waiting for your input',
+  ]) assert.equal(claude.classifyNotification(`Claude Code · ${title}: All tests pass.`, { title, ...late }).kind, 'idle', title);
+  for (const text of [
+    'The permission check is fixed and needs your attention only if it fails again.',
+    'I added the approval step: Claude needs your permission is now translated.',
+    'Claude needs your permissions file to be valid, so I fixed it.',
+  ]) assert.equal(claude.classifyNotification(`Claude Code · Notes: ${text}`, { title: 'Notes', ...late }).kind, 'idle', text);
 });
 
 test('every harness can report activity', () => {

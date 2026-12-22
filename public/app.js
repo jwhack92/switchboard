@@ -162,6 +162,38 @@ let searchMatchProjectPaths = null; // Set<string> of project paths matched by n
 const attentionSessions = new Set(); // sessions needing user action (OSC 9)
 const responseReadySessions = new Set(); // Claude finished, user hasn't looked (terminal state)
 const sessionBusyState = new Map(); // sessionId → boolean (currently active)
+const finishedAway = new Set(); // on screen when it finished, but nobody was looking
+
+/** Is this session's terminal to be seen in this window? activeSessionId stays
+ *  set while Stats, a project page or another viewer covers it. */
+function isTerminalShown(sessionId) {
+  const element = sessionId === activeSessionId && openSessions.get(sessionId)?.element;
+  return !!element && element.getClientRects().length > 0;
+}
+
+function isUserLookingAt(sessionId) {
+  return document.hasFocus() && isTerminalShown(sessionId);
+}
+
+// The idle title that ends a turn also comes with a question, and the question
+// itself about 6 s later. In the logs 127 of 145 came within 7 s, so "finished"
+// is held back that long and dropped when it was not true.
+const FINISHED_HOLD_MS = 7000;
+const finishedAlerts = new Map(); // sessionId → timer
+
+function announceFinishedSoon(sessionId) {
+  if (!window.speech) return;
+  dropFinishedAlert(sessionId);
+  finishedAlerts.set(sessionId, setTimeout(() => {
+    finishedAlerts.delete(sessionId);
+    window.speech.announceFinished(sessionId, speechNameFor(sessionId));
+  }, FINISHED_HOLD_MS));
+}
+
+function dropFinishedAlert(sessionId) {
+  clearTimeout(finishedAlerts.get(sessionId));
+  return finishedAlerts.delete(sessionId);
+}
 
 // --- When something last happened to a session ---
 //
@@ -222,6 +254,13 @@ function setActivity(sessionId, active) {
     if (item) item.classList.remove('response-ready');
   }
 
+  // Working again: whatever it asked for has been answered.
+  if (active) {
+    clearAttention(sessionId);
+    finishedAway.delete(sessionId);
+    dropFinishedAlert(sessionId);
+  }
+
   if (responseReadySessions.has(sessionId)) {
     return;
   }
@@ -247,18 +286,25 @@ function setActivity(sessionId, active) {
     // A finished turn is the event the Projects tab sorts by.
     bumpSessionEvent(sessionId);
     // Activity ended → response-ready if user isn't looking at this session
-    if (sessionId !== activeSessionId) {
-      responseReadySessions.add(sessionId);
-      const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
-      if (item) {
-        item.classList.remove('cli-busy');
-        item.classList.add('response-ready');
+    if (attentionSessions.has(sessionId)) {
+      // Its question came just ahead of the idle title: blocked, not finished.
+    } else {
+      const looking = isUserLookingAt(sessionId);
+      if (!looking) {
+        responseReadySessions.add(sessionId);
+        if (sessionId === activeSessionId) finishedAway.add(sessionId);
+        const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
+        if (item) {
+          item.classList.remove('cli-busy');
+          item.classList.add('response-ready');
+        }
       }
-      // A session you are not looking at gets a short alert.
-      if (window.speech) window.speech.announceFinished(sessionId, speechNameFor(sessionId));
-    } else if (window.speech) {
-      // The focused session gets the reply itself, read from the transcript.
-      window.speech.speakReply(sessionId);
+      // A session you are not looking at gets a short alert. The one on screen
+      // gets the reply itself, read from the transcript, and the alert only when
+      // you are away and replies are not read.
+      const announce = () => announceFinishedSoon(sessionId);
+      if (sessionId !== activeSessionId) announce();
+      else if (window.speech) window.speech.speakReply(sessionId, looking ? undefined : announce);
     }
   }
 
@@ -271,8 +317,32 @@ function setActivity(sessionId, active) {
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
 }
 
+// The session is blocked on the user. The idle title that goes with a question has
+// usually marked the row finished by now; it is not, so that mark goes.
+function markAttention(sessionId) {
+  attentionSessions.add(sessionId);
+  responseReadySessions.delete(sessionId);
+  finishedAway.delete(sessionId);
+  dropFinishedAlert(sessionId);
+  const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
+  if (item) {
+    item.classList.remove('response-ready');
+    item.classList.add('needs-attention');
+  }
+  if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+}
+
+function clearAttention(sessionId) {
+  if (!attentionSessions.delete(sessionId)) return;
+  const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
+  if (item) item.classList.remove('needs-attention');
+  if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+}
+
 function clearUnread(sessionId) {
   responseReadySessions.delete(sessionId);
+  finishedAway.delete(sessionId);
+  dropFinishedAlert(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
   if (item) {
     item.classList.remove('response-ready');
@@ -297,10 +367,7 @@ function markUnread(sessionId) {
 
 function clearNotifications(sessionId) {
   clearUnread(sessionId);
-  attentionSessions.delete(sessionId);
-  const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
-  if (item) item.classList.remove('needs-attention');
-  if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+  clearAttention(sessionId);
 }
 // Terminal themes, utils (cleanDisplayName, formatDate, escapeHtml, shellEscape)
 // are defined in terminal-themes.js and utils.js (loaded before app.js).
@@ -362,9 +429,10 @@ function rekeySessionMaps(oldId, newId) {
     sessionOwners.set(newId, sessionOwners.get(oldId));
     sessionOwners.delete(oldId);
   }
-  for (const set of [attentionSessions, responseReadySessions]) {
+  for (const set of [attentionSessions, responseReadySessions, finishedAway]) {
     if (set.has(oldId)) { set.delete(oldId); set.add(newId); }
   }
+  if (dropFinishedAlert(oldId)) announceFinishedSoon(newId);
   if (sessionBusyState.has(oldId)) {
     sessionBusyState.set(newId, sessionBusyState.get(oldId));
     sessionBusyState.delete(oldId);
@@ -733,6 +801,8 @@ window.api.onReleaseSession((sessionId) => {
   const wasActive = activeSessionId === sessionId;
   releaseSessionView(sessionId);
   sessionOwners.delete(sessionId);
+  // What happens to it from now on is told to the new owner only.
+  clearNotifications(sessionId);
   if (wasActive) {
     setActiveSession(null);
     if (!gridViewActive) {
@@ -815,25 +885,26 @@ if (window.tts) {
 }
 
 // --- Terminal notifications (iTerm2 OSC 9 — "needs attention") ---
-window.api.onTerminalNotification((sessionId, message) => {
-  // Only mark as needing attention for "attention" messages, not "waiting for input"
-  // Matches all four CLI notification types:
-  // 1. "Claude Code needs your attention"         → attention
-  // 2. "Claude Code needs your approval for the plan" → approval, needs your
-  // 3. "Claude needs your permission to use {tool}"   → permission, needs your
-  // 4. "Claude Code wants to enter plan mode"         → wants to enter
-  if (/attention|approval|permission|needs your|wants to enter/i.test(message) && sessionId !== activeSessionId) {
-    attentionSessions.add(sessionId);
-    // The CLI asking for something is an event: it should move the session up
-    // the Projects tab even mid-turn, which is the one case sessionEventTime's
-    // busy pin must not suppress.
-    bumpSessionEvent(sessionId);
-    const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
-    if (item) item.classList.add('needs-attention');
-    if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
-    if (window.speech) window.speech.announceAttention(sessionId, speechNameFor(sessionId), message);
-  } else if (/waiting for your input/i.test(message)) {
-    // "Claude is waiting for your input" — delayed idle notification, mark response-ready
+// What a message means is decided once, in main, by harnesses/claude.js
+// classifyNotification; `notice` is its answer.
+window.api.onTerminalNotification((sessionId, message, notice) => {
+  if (notice?.kind === 'attention') {
+    // The session on screen is marked too, unless the user is looking at it.
+    if (!isUserLookingAt(sessionId)) {
+      markAttention(sessionId);
+      // The CLI asking for something is an event: it should move the session up
+      // the Projects tab even mid-turn, which is the one case sessionEventTime's
+      // busy pin must not suppress.
+      bumpSessionEvent(sessionId);
+      // An alert cuts off whatever is being said, so it does not interrupt the
+      // session's own reply.
+      if (window.speech && !window.speech.isReadingReply(sessionId)) {
+        window.speech.announceAttention(sessionId, speechNameFor(sessionId), notice.text);
+      }
+    }
+  } else if (notice?.kind === 'idle') {
+    // The delayed reminder of a finished turn. Normally the idle title has ended
+    // the turn a minute earlier and this changes nothing.
     setActivity(sessionId, false);
   }
 
@@ -843,6 +914,18 @@ window.api.onTerminalNotification((sessionId, message) => {
     terminalHeaderPtyTitle.style.display = '';
   }
 });
+
+// The user has the session on screen in front of him now. That it still waits for
+// an answer is the chip's to say (waiting-mark.js). A row marked unread by hand
+// keeps that mark.
+function sessionOnScreenSeen() {
+  if (!activeSessionId || !isTerminalShown(activeSessionId)) return;
+  clearAttention(activeSessionId);
+  if (finishedAway.has(activeSessionId)) clearUnread(activeSessionId);
+}
+window.addEventListener('focus', sessionOnScreenSeen);
+// The terminal area comes back from behind another view.
+new ResizeObserver(() => { if (document.hasFocus()) sessionOnScreenSeen(); }).observe(terminalArea);
 
 // --- CLI busy state (OSC 0 title spinner detection) ---
 window.api.onCliBusyState((sessionId, busy) => {
