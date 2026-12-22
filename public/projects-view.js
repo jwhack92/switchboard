@@ -3978,6 +3978,7 @@ async function removeProjectFlow(project) {
   if (projectsUi.selectedProjectId === project.id) { projectsUi.selectedProjectId = null; saveProjectsUi(); leaveProjectViews(); placeholder.style.display = ''; }
   loadProjects();
   noteRemoved(`Removed “${project.name}” from Switchboard. Its folder and sessions stay`, result.undo);
+  window.keyboardSomewhere?.(); // the button that was pressed went with the page
 }
 
 // --- "Sessions start in" select (shared by settings rows) ---

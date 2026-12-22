@@ -2230,6 +2230,8 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       runSearch();
     }
     window.FirstStart?.show();
+    // Not opened with its button, which would have the keyboard, but from the quick switcher.
+    if (tabName !== 'sessions') window.keyboardSomewhere?.();
   });
 });
 

@@ -28,7 +28,7 @@
     if (displayOf('terminal-area') !== 'none') {
       const at = document.activeElement;
       restoreFocusAfterAppDialog(settingsViewer.contains(at) ? null : at);
-    }
+    } else window.keyboardSomewhere?.();
   }
 
   /** Back to the form the user left without closing it, with what was typed. False: there is none for these. */

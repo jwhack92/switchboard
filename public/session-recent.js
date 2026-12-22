@@ -39,9 +39,12 @@ const SessionRecent = (() => {
 
   /** Call when the pane has just become empty. Shows the previous session, and says whether there was one. */
   function fill(goneId) {
-    if (activeSessionId || gridViewActive || activeTab !== 'sessions' || terminalArea.style.display === 'none') return false;
-    const id = previous(goneId, openSessions);
-    if (!id) return false;
+    const free = !activeSessionId && !gridViewActive && activeTab === 'sessions' && terminalArea.style.display !== 'none';
+    const id = free && previous(goneId, openSessions);
+    if (!id) {
+      globalThis.keyboardSomewhere?.(); // the terminal that went may have had it (dialogs.js)
+      return false;
+    }
     ignoreHeldKey(); // the Enter that said "Stop" may still be down
     showSession(id);
     return true;
