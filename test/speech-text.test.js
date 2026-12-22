@@ -196,3 +196,9 @@ test('a table is read as its cells, without the lines between them', () => {
     'Result: Test, Time. unit, 3 s. All pass.');
   assert.equal(stripForSpeech('Use a | b here.'), 'Use a | b here.');
 });
+
+test('a long run of short words with points between them does not hold up the page', () => {
+  const start = performance.now();
+  stripForSpeech('a.'.repeat(50000));
+  assert.ok(performance.now() - start < 2000, 'it took 8 s when a link could begin with a name of any length');
+});

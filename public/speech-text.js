@@ -60,7 +60,7 @@
   function stripSecrets(text) {
     return text
       .replace(/-----BEGIN [A-Z ]*KEY-----[\s\S]*?(-----END [A-Z ]*KEY-----|$)/g, ' that key ')
-      .replace(/<?\b[a-z][a-z\d+.-]*:\/\/\S*[^\s.,;:!?()[\]{}"'*<>]>?/gi, 'that link')
+      .replace(/<?\b[a-z][a-z\d+.-]{0,30}:\/\/\S*[^\s.,;:!?()[\]{}"'*<>]>?/gi, 'that link')
       // NAME=value and "name": "value". With a digit in it, for "the token: a word" is prose.
       .replace(/([\w-]{0,40}(?:password|passwd|secret|token|api[_-]?key))["']?\s*[:=]\s*["']?(?=\S*\d)[^\s"',;]{6,}["']?/gi, '$1')
       .replace(/\b(?:sk|pk|rk|ghp|gho|ghu|ghs|ghr|github_pat|glpat|npm|xox[a-z])[-_][\w-]{16,}/g, ' that key ')
