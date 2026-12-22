@@ -8,6 +8,7 @@ const { readSessionFile } = getHarness(DEFAULT_HARNESS);
 const { encodeProjectPath } = require('./encode-project-path');
 const { readFolder, projectPathPicker, emptyProjectPath } = require('./folder-projects');
 const { titleToStore } = require('./session-title');
+const { timeOf, newestFirst } = require('./newest-first');
 const { hiddenTest } = require('./public/worktree-groups');
 
 /**
@@ -328,8 +329,6 @@ function reconcileCacheFromFilesystem({ recheck = false } = {}) {
   return changed;
 }
 
-const timeOf = (row) => new Date(row?.modified || 0).getTime() || 0;
-
 /**
  * The lists every window shows, from one read of the database: { projects, allProjects }, without
  * and with the archived sessions. A session is one object in both. The project entries are not
@@ -441,7 +440,7 @@ function buildProjectLists() {
 
   const sorted = (map) => {
     const projects = [...map.values()];
-    for (const { sessions } of projects) sessions.sort((a, b) => timeOf(b) - timeOf(a));
+    for (const { sessions } of projects) newestFirst(sessions);
     // Empty projects go to the bottom
     return projects.sort((a, b) =>
       (a.sessions.length === 0) - (b.sessions.length === 0) || timeOf(b.sessions[0]) - timeOf(a.sessions[0]));
