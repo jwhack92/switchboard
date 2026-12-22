@@ -305,7 +305,7 @@ const {
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType,
   searchByType, isSearchIndexPopulated, searchFtsRecreated,
-  getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
+  getSetting, setSetting, mergeSetting, getWriteCount,
   getProjectPathsBySlug,
   // A session whose id changes (fork, plan-accept, /clear) has to take its filing
   // with it. Upstream also destructures `moveSessionAssignment`, for the
@@ -1131,23 +1131,18 @@ ipcMain.handle('add-project', (_event, typedPath) => {
 });
 
 // --- IPC: remove-project ---
-const hiddenSettings = new Map(); // folder → the settings it had, for Undo
 ipcMain.handle('remove-project', (_event, projectPath) => {
   try {
     // Add to hidden projects list
     const global = getSetting('global') || {};
     const hidden = global.hiddenProjects || [];
-    if (!hidden.includes(projectPath)) {
-      hidden.push(projectPath);
-      hiddenSettings.set(projectPath, getSetting('project:' + projectPath));
-    }
+    if (!hidden.includes(projectPath)) hidden.push(projectPath);
     global.hiddenProjects = hidden;
     setSetting('global', global);
 
     // The cached rows stay. The list leaves hidden projects out, and the folder
-    // can hold another project whose name encodes the same.
-    deleteSetting('project:' + projectPath);
-
+    // can hold another project whose name encodes the same. The settings of the
+    // folder stay too: nobody was asked whether they may go (public/hide-undo.js).
     notifyRendererProjectsChanged();
     return { ok: true };
   } catch (err) {
@@ -1155,16 +1150,12 @@ ipcMain.handle('remove-project', (_event, projectPath) => {
   }
 });
 
-// Undo of the above, in the same run of the app (public/hide-undo.js).
+// Undo of the above (public/hide-undo.js). No failure when it is back already: added again, or by Undo in another window.
 ipcMain.handle('unhide-project', (_event, projectPath) => {
   try {
-    if (!hiddenSettings.has(projectPath)) return { error: 'It is not known here any more.' };
     const global = getSetting('global') || {};
     global.hiddenProjects = (global.hiddenProjects || []).filter((folder) => folder !== projectPath);
     setSetting('global', global);
-    const settings = hiddenSettings.get(projectPath);
-    if (settings) setSetting('project:' + projectPath, settings);
-    hiddenSettings.delete(projectPath);
     notifyRendererProjectsChanged();
     return { ok: true };
   } catch (err) {

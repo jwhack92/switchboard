@@ -35,7 +35,7 @@ function boot(settings = {}) {
 test('a hidden folder comes back with Undo, with its settings, and no other does', async () => {
   const { settings, seen, page } = boot({ global: { hiddenProjects: ['/w/other'], theme: 'x' }, 'project:/w/a': { afkTimeout: 5 } });
   assert.equal(await page.hideFolder('/w/a', 'w/a'), true);
-  assert.deepEqual(settings, { global: { hiddenProjects: ['/w/other', '/w/a'], theme: 'x' } });
+  assert.deepEqual(settings.global, { hiddenProjects: ['/w/other', '/w/a'], theme: 'x' });
   assert.match(seen.notes[0].text, /^Hid the project “w\/a”/);
   assert.ok(seen.notes[0].ms > 0);
   await seen.notes[0].action.run();
@@ -57,4 +57,19 @@ test('when it does not work that is said, with what to do', async () => {
   assert.equal(await page.hideFolder('/w/a', 'a'), false);
   assert.match(seen.alerts[0], /still in the list\. The disk is full\.\n\nTry it again\./);
   assert.deepEqual(seen.notes, []);
+});
+
+test('hiding loses nothing, so it need not ask: the settings are there when the folder is added again later', async () => {
+  const { settings, page } = boot({ 'project:/w/a': { afkTimeout: 5 } });
+  await page.hideFolder('/w/a', 'a');
+  assert.deepEqual(settings['project:/w/a'], { afkTimeout: 5 });
+});
+
+test('Undo changes no settings made since, and is no failure for a folder that is back already', async () => {
+  const { settings, seen, page } = boot({ 'project:/w/a': { afkTimeout: 5 } });
+  await page.hideFolder('/w/a', 'a');
+  settings.global.hiddenProjects = []; // "Add project", or Undo in another window
+  settings['project:/w/a'] = { afkTimeout: 9 };
+  await seen.notes[0].action.run();
+  assert.deepEqual([settings['project:/w/a'], seen.alerts], [{ afkTimeout: 9 }, []]);
 });

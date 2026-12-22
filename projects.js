@@ -10,8 +10,8 @@
 //
 // Rows live in their own tables (db.js: projects, project_folders, tracks) and
 // the session ↔ project link is session_meta.projectId / trackId. Nothing here
-// is keyed on the `project:<path>` settings blob, which is deleted when a folder
-// is hidden.
+// is keyed on the `project:<path>` settings blob, which belongs to a folder of the
+// Sessions list.
 //
 // Like session-cache.js this is a singleton initialised with init(ctx) so tests
 // can hand it a fake db and a fake session list.
