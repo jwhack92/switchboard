@@ -15,7 +15,7 @@ const OVER = T0 + HOUR + AFTER_MS + 300;
 const noticeOf = (h) => h.heard.get('after-limit')();
 const goAll = (h, ids = null) => h.heard.get('after-limit-continue')({}, ids);
 const ids = (h) => h.typed().map(({ id }) => id);
-const sent = (h) => { const { request, to } = h.typed().at(-1); return h.answer(request, { ok: true }, to); };
+const sent = async (h) => { await h.goTo(h.T); const { request, to } = h.typed().at(-1); return h.answer(request, { ok: true }, to); };
 async function stopped(names, options) {
   const h = boot(options);
   for (const name of names) { h.add(name); await h.stopAt(name, T0 + HOUR); }
@@ -37,4 +37,32 @@ test('one that got the message and has not begun yet does not get it again', asy
   assert.deepEqual(ids(h), ['a', 'b']);
   await h.goTo(h.T + MIN); // it was lost: the user may send it once more
   assert.equal(goAll(h, ['b']).ok, true);
+});
+
+test('a session that went on in another program since gets nothing: its transcript says so', async () => {
+  const h = await stopped(['a', 'b'], { auto: true });
+  h.ends.a = { limit: null, atMs: h.T + 10 * MIN }; // in a terminal outside the app
+  await h.goTo(OVER);
+  assert.deepEqual(ids(h).filter((id) => id === 'a'), []);
+  assert.equal(h.row('a'), undefined, 'it does not wait for a limit any more');
+  await h.goTo(h.T + 5000);
+  assert.deepEqual(ids(h), ['b']);
+});
+
+test('a transcript that cannot be read now holds nobody up', async () => {
+  const h = await stopped(['a'], { auto: true });
+  h.ends = {};
+  await h.goTo(OVER);
+  assert.deepEqual(ids(h), ['a']);
+});
+
+test('what happens while the transcript is read counts: set aside, or at work', async () => {
+  for (const what of [(h) => h.aside.add('a'), (h) => h.busy('a', true), (h) => h.map.delete('a')]) {
+    const h = await stopped(['a']);
+    await h.goTo(OVER);
+    h.onRead = () => what(h);
+    goAll(h);
+    await h.goTo(h.T + 1000);
+    assert.deepEqual(h.typed(), []);
+  }
 });

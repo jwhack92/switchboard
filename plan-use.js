@@ -509,8 +509,24 @@ function createPlanUse({
     }
   }
 
-  async function trySend(session, tickedIn, byHand) {
+  /** Whether its transcript ends with something newer than the limit: it is held in another program too, and went on there. */
+  async function wentOn(session) {
     const id = findId(session);
+    const limit = session.sig?.limit;
+    if (id === null || !limit) return false;
+    let end = null;
+    try { end = await readLimit(id); } catch (err) { log.warn('[plan] not read:', err.message); }
+    return !!end && !end.error && end.atMs > limit.atMs && session.sig?.limit?.atMs === limit.atMs && findId(session) === id;
+  }
+
+  async function trySend(session, tickedIn, byHand) {
+    const isElsewhere = await wentOn(session); // first: nothing is awaited between the looks below and the typing
+    const id = findId(session);
+    if (isElsewhere) {
+      log.info(`[plan] session=${id} go on: not sent, it went on in another program`);
+      noteLimit(session, id, null);
+      return;
+    }
     const stop = halted();
     const windowId = id ? registry.ownerId(id) : null;
     let answer;
