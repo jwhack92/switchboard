@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const { createPreviewAssetUrl, handlePreviewAssetRequest } = require('../preview-assets');
 
-const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-preview-')));
+const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-preview-')));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 test('a previewed page gets its own files, inline styles and data: pictures, and nothing from the network', async () => {
