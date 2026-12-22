@@ -31,6 +31,10 @@ async function checkPanel(page, second, id) {
   await page.escape();
   await list('move', two.id, 1);
   await page.waitFor('the old order', `document.querySelector('.nm-text')?.textContent === 'step one'`);
+
+  // Go on stands where Pause was.
+  await page.eval(twice(`[...document.querySelectorAll('.nm-bar button')].find((el) => el.textContent === 'Go on')`));
+  if (!(await list('list')).paused) throw new Error('the second click of a double click on Pause let the list go on');
 }
 
 async function checkNextMessages({ page, second, open, picture, session }) {

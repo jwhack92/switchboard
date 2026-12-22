@@ -273,7 +273,9 @@
     }
 
     box.addEventListener('click', (e) => { // before the button's own
-      if (e.target.closest('[aria-disabled="true"]')) { e.preventDefault(); e.stopPropagation(); }
+      // The second click of a double click meets what the first has put there: Go on in the place of Pause.
+      const isSecond = e.detail > 1 && e.target.closest('button');
+      if (isSecond || e.target.closest('[aria-disabled="true"]')) { e.preventDefault(); e.stopPropagation(); }
     }, true);
     overlay.addEventListener('keydown', (e) => {
       e.stopPropagation(); // nothing typed here is a shortcut of the page
