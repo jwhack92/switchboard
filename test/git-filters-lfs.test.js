@@ -32,7 +32,8 @@ test('Git LFS: a file with a new time is not a changed file', needsLfs, async ()
   // Its extensions are programs too, and here the repository names one.
   configure(repo, { 'lfs.extension.x.clean': `sh ${marker('extension.sh')}`, 'lfs.extension.x.smudge': 'cat', 'lfs.extension.x.priority': '0' });
   fs.writeFileSync(marker('extension.sh'), leaves('extension'));
-  assert.deepEqual((await look(repo)).off, ['lfs']);
+  const [{ filtersOff }] = await Promise.all([git.snapshot(repo), service.log(repo)]);
+  assert.deepEqual(filtersOff, ['lfs']);
   assert.equal(ran('extension'), false);
   gitIn(repo, 'diff', '--stat');
   assert.equal(ran('extension'), true, 'the check itself sees it run');

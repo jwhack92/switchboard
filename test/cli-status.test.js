@@ -13,7 +13,7 @@ const { cut, load, peek } = require('../test-support/source-cut');
 
 const LOG = { debug() {}, error(...a) { throw new Error(a.join(' ')); } };
 const until = async (fn, what) => {
-  for (const end = Date.now() + 30_000; Date.now() < end;) { if (fn()) return; await new Promise((r) => setTimeout(r, 10)); }
+  for (const end = Date.now() + 10_000; Date.now() < end;) { if (fn()) return; await new Promise((r) => setTimeout(r, 10)); }
   assert.fail('timed out: ' + what);
 };
 const quiet = () => new Promise((r) => setTimeout(r, 250));
