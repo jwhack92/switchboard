@@ -19,7 +19,7 @@ async function checkLayers({ page, folder, id, session, history, hasKeyboard }) 
   const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
   await page.click(session, 'the session'); // the check before this one ends with another one on screen
   await hasKeyboard(page, id);
-  await page.eval('window.smokeSent = []; window._openSessions.get(activeSessionId).terminal.onData((data) => window.smokeSent.push(data)); 0');
+  await watchSent(page);
 
   /** Tab goes round in it, both ways. */
   const goRound = async (what, box) => {

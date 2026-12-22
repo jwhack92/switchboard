@@ -1110,7 +1110,7 @@ async function runChecks(run, out, results) {
     // Held, the Escape that closes the search would interrupt the session.
     await page.key('f', { code: 'KeyF', keyCode: 70, modifiers: 2 });
     await focused('the search bar', '.terminal-search-input');
-    await page.eval('window.smokeSent = []; window._openSessions.get(activeSessionId).terminal.onData((data) => window.smokeSent.push(data)); 0');
+    await watchSent(page);
     const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
     for (const autoRepeat of [false, true, true]) await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', autoRepeat, ...escape });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...escape });

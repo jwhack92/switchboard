@@ -66,6 +66,13 @@ const programOf = (run, sessionId) => waitFor(`the program of session ${sessionI
 
 const says = (where, id, text, ms) => where.waitFor(`"${text}" in the terminal`, `${screenOf(id)}.includes(${JSON.stringify(text)})`, ms);
 
+/**
+ * Collects in window.smokeSent what the terminal on screen sends to its program. Not the
+ * reports of the keyboard coming and going: the console of Windows 11 asks for them.
+ */
+const watchSent = (where) => where.eval(`window.smokeSent = [];
+  window._openSessions.get(activeSessionId).terminal.onData((data) => { if (!['\\x1b[I', '\\x1b[O'].includes(data)) window.smokeSent.push(data); }); 0`);
+
 /** The terminal itself, not its search bar. */
 const hasKeyboard = (where, id, when = '') => where.waitFor(`the terminal to have the keyboard ${when}`.trim(),
   `activeSessionId === ${JSON.stringify(id)} && document.activeElement === window._openSessions.get(activeSessionId)?.terminal.textarea`);
@@ -118,4 +125,4 @@ function createChecks({ run, out, results, on }) {
   return { check, picture: (where) => take(where) };
 }
 
-module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, toggleFilter, openOlder, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks };
+module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, toggleFilter, openOlder, screenOf, isAlive, programs, programOf, says, hasKeyboard, watchSent, talk, createChecks };

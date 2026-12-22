@@ -36,7 +36,8 @@ async function checkAnswers({ page, second, open, picture, mine, theirs }) {
   await open(long);
   await page.typeLine('permit long');
   await page.waitFor('three in the count', `document.getElementById('waiting-count-btn').textContent === '3 waiting' && !!document.getElementById('waiting-count-btn').offsetParent`);
-  await page.eval('getSelection().removeAllRanges(); window.smokeSent = []; window._openSessions.get(activeSessionId).terminal.onData((data) => window.smokeSent.push(data)); 0');
+  await page.eval('getSelection().removeAllRanges()');
+  await watchSent(page);
 
   await page.key(...KEY);
   let now = await until('three questions', (all) => all.length === 3 && all.every((card) => card.text));
