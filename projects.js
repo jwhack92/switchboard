@@ -1526,7 +1526,7 @@ function dueSchedules(now, isBusy = () => false, options = {}) {
     // minutes that already ran; a recorded run is proof one did. It cannot see
     // the DST repeat — that is a strictly later instant than the first fire,
     // so this comparison lets it through — which is why both exist.
-    const lastRunMs = Date.parse(row.lastRunAt || '');
+    const lastRunMs = scheduleTime.recordedTime(row.lastRunAt, nowMs);
     if (Number.isFinite(lastRunMs) && dueAt <= lastRunMs) {
       fireGate.markFired(row, dueAt);
       continue;
