@@ -430,6 +430,67 @@ test('a change is for the view it names; it keeps the place, the choice and the 
   assert.equal(page.named('commit').length, 1, 'a commit is not read again');
 });
 
+test('a change keeps all loaded rows, also more than one answer can hold', async () => {
+  const name = (n) => String(n).padStart(40, '0');
+  let all = Array.from({ length: 9000 }, (_, i) => commitOf(name(i), [name(i + 1)]));
+  let fail = false;
+  const page = harness({
+    log: (_s, { limit, skip, more }) => {
+      if (fail && more) return { ok: false, error: 'share is away' };
+      const part = { commits: all.slice(skip, skip + Math.min(limit, 5000)), hasMore: skip + limit < all.length };
+      return more ? { ok: true, state: 'ok', ...part, refs: null, stashes: [], uncommitted: null } : baseLog({ head: all[0].hash, ...part });
+    },
+  });
+  await page.open();
+  const loaded = () => /(\d+) found/.exec(page.byClass('gg-find-count')[0].textContent)[1];
+  const find = page.byClass('gg-find')[0];
+  while (page.named('log').at(-1)[1].skip + 200 < 6000) {
+    page.byClass('gg-more')[0].fire('click');
+    await page.settle();
+  }
+  find.value = 'subject';
+  find.fire('input');
+  const rows = Number(loaded());
+  assert.ok(rows > 5000 && rows < 9000, String(rows));
+  const list = page.byClass('gg-list')[0];
+  list.scrollHeight = rows * 28;
+  list.scrollTop = 5800 * 28;
+  list.fire('scroll');
+  const id = page.named('watch')[0][0];
+
+  all = [commitOf(D, [all[0].hash]), ...all];
+  const before = page.named('log').length;
+  page.onChanged(id, 's2');
+  await page.settle();
+  assert.deepEqual(page.named('log').slice(before).map(c => [c[1].skip, c[1].limit, c[1].more]), [[0, 5000, false], [5000, rows - 5000, true]]);
+  assert.equal(Number(loaded()), rows);
+  assert.equal(list.scrollTop, 5801 * 28);
+
+  fail = true;
+  all = [commitOf(C, [D]), ...all];
+  page.onChanged(id, 's3');
+  await page.settle();
+  assert.equal(Number(loaded()), rows, 'half an answer replaces nothing');
+  assert.match(page.byClass('gg-note')[0].textContent, /share is away/);
+});
+
+test('the same answer after further pages paints nothing', async () => {
+  const page = harness({
+    log: (_s, { more }) => (more
+      ? { ok: true, state: 'ok', commits: [commitOf(A, [])], hasMore: false, refs: null, stashes: [], uncommitted: null }
+      : baseLog(page.named('log').length > 1 ? {} : { commits: baseLog().commits.slice(0, 2), hasMore: true })),
+  });
+  await page.open();
+  page.byClass('gg-more')[0].fire('click');
+  await page.settle();
+  assert.equal(page.subjects().length, 3);
+  const row = page.row(0);
+  page.onChanged(page.named('watch')[0][0], 'x');
+  await page.settle();
+  assert.equal(page.named('log').length, 3);
+  assert.equal(page.row(0), row);
+});
+
 test('many changes during one load make one more load', async () => {
   const waiting = [];
   const page = harness({ log: () => new Promise(resolve => waiting.push(resolve)) });

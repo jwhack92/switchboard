@@ -18,7 +18,7 @@
   const FIRST_PAGE = 300;
   const NEXT_PAGE = 200;
   const MAX_ROWS = 10_000;     // what one page can hold and stay quick
-  const REFRESH_MAX = 5000;    // main's own limit for one answer
+  const ANSWER_MAX = 5000;     // main's own limit for one answer
   const KEY_DELAY_MS = 120;    // holding an arrow key does not load every commit
   const PREFS_KEY = 'gitGraph.ui';
 
@@ -187,25 +187,53 @@
       loading = mode;
       again = false;
       refresh.classList.toggle('gg-busy', true);
-      const have = data && data.commits ? data.commits.length : 0;
-      const limit = mode === 'more' ? NEXT_PAGE : mode === 'refresh' ? Math.min(REFRESH_MAX, Math.max(FIRST_PAGE, have)) : FIRST_PAGE;
-      let result;
-      try {
-        result = await window.api.gitGraphLog(source, {
-          ref: show.ref || null, remotes: show.remotes, tags: show.tags,
-          limit, skip: mode === 'more' ? have : 0, more: mode === 'more',
-        });
-      } catch (err) {
-        result = { ok: false, error: err.message };
-      }
-      if (destroyed || seq !== loadSeq) return;
+      const have = data ? data.commits.length : 0;
+      const current = () => !destroyed && seq === loadSeq;
+      const result = mode === 'more' ? await ask({ limit: NEXT_PAGE, skip: have, more: true })
+        : mode === 'refresh' ? await askAgain(have, current) : await ask({ limit: FIRST_PAGE });
+      if (!current()) return;
       loading = null;
       refresh.classList.toggle('gg-busy', false);
-      if (!result || !result.ok) failed(mode, (result && result.error) || 'No answer');
+      if (!result.ok) failed(mode, result.error);
       else if (mode === 'more') addPage(result);
       else setData(result, mode);
       if (again) load('refresh');
     }
+
+    async function ask({ limit, skip = 0, more = false }) {
+      try {
+        const page = { ref: show.ref || null, remotes: show.remotes, tags: show.tags, limit, skip, more };
+        return (await window.api.gitGraphLog(source, page)) || { ok: false, error: 'No answer' };
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    }
+
+    /** As many commits as are loaded now. That can take more than one answer; without all of them there is none. */
+    async function askAgain(have, current) {
+      const want = Math.max(FIRST_PAGE, have);
+      let all = await ask({ limit: Math.min(ANSWER_MAX, want) });
+      while (all.ok && all.state === 'ok' && all.hasMore && all.commits.length < want && current()) {
+        const skip = all.commits.length;
+        const part = await ask({ limit: Math.min(ANSWER_MAX, want - skip), skip, more: true });
+        if (!part.ok || part.state !== 'ok') return part;
+        all = join(all, part);
+        if (all.commits.length === skip) break; // nothing new in it
+      }
+      return all;
+    }
+
+    /** What is loaded, and a further page below it. */
+    function join(all, part) {
+      // A commit made since the first page moves the pages down by one.
+      const known = new Set(all.commits.map(commit => commit.hash));
+      const fresh = part.commits.filter(commit => !known.has(commit.hash));
+      return { ...all, commits: [...all.commits, ...fresh], hasMore: part.hasMore && part.commits.length > 0 };
+    }
+
+    /** Two answers with the same signature look the same in the list. */
+    const signatureOf = (answer) => JSON.stringify([answer.repo, answer.head, answer.commits.map(commit => commit.hash),
+      answer.hasMore, answer.refs, answer.stashes, answer.uncommitted]);
 
     function failed(mode, error) {
       // A list that is on screen stays there; only what is new is missing.
@@ -222,11 +250,8 @@
 
     function addPage(result) {
       if (result.state !== 'ok') { load('refresh'); return; }
-      // A commit made since the first page moves the pages down by one.
-      const known = new Set(data.commits.map(commit => commit.hash));
-      const fresh = result.commits.filter(commit => !known.has(commit.hash));
-      data = { ...data, commits: [...data.commits, ...fresh], hasMore: result.hasMore && result.commits.length > 0 };
-      signature = ''; // it was that of the first page
+      data = join(data, result);
+      signature = signatureOf(data);
       paintList();
     }
 
@@ -241,7 +266,7 @@
       }
       if (result.refMissing) { show.ref = ''; result.refMissing = false; note.textContent = 'That branch or tag is gone. This is the whole history.'; }
       else note.textContent = result.statusUnknown ? 'Uncommitted changes are not shown: git could not list them.' : '';
-      const now = JSON.stringify([result.repo, result.head, result.commits.map(commit => commit.hash), result.hasMore, result.refs, result.stashes, result.uncommitted]);
+      const now = signatureOf(result);
       if (mode === 'refresh' && now === signature) { readOpenChanges(); return; }
       signature = now;
       data = result;
