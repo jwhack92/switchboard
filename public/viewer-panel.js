@@ -17,13 +17,16 @@
  * and the file has changed when the disk differs from it. A change on disk is
  * shown at once only when nothing was typed; else the user is asked. Unsaved
  * text of a file that is left for another one waits in `_drafts` and comes back
- * with the file.
+ * with the file. A file that is renamed takes all of it along (relocate).
  *
  * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js,
  *   codemirror-bundle.js, markdown-sanitize.js
  */
 
 class ViewerPanel {
+  /** Every panel of this window; they live as long as it does. */
+  static all = new Set();
+
   /**
    * @param {HTMLElement} container - Parent element to render into
    * @param {Object} opts
@@ -39,6 +42,7 @@ class ViewerPanel {
    * @param {string}    opts.storageKey   - localStorage key for preview mode persistence
    */
   constructor(container, opts = {}) {
+    ViewerPanel.all.add(this);
     this.container = container;
     this.opts = opts;
 
@@ -207,30 +211,16 @@ class ViewerPanel {
     }
 
     const isMd = this._isMarkdown(filePath);
-    const isJson = this._isJson(filePath);
 
     this.editorEl.style.display = '';
     this.mediaEl.style.display = 'none';
-
-    // The preview button is the second view of the file, whatever that means
-    // for its type: rendered markdown, or the JSON reader tree.
-    if (this.toolbar.previewBtn) {
-      this.toolbar.previewBtn.style.display = (isMd || isJson) ? '' : 'none';
-      this.toolbar.previewBtn.title = isJson
-        ? 'Toggle JSON reader' : 'Toggle markdown preview';
-    }
     this._restoreTextControls();
 
     // Save preview preference before resetting
     const wantPreview = isMd && this.opts.storageKey && localStorage.getItem(this.opts.storageKey) === 'true';
 
-    // Reset to edit mode before updating content (without touching localStorage)
-    if (this.previewMode) {
-      this.previewEl.style.display = 'none';
-      this.editorEl.style.display = '';
-      if (this.toolbar.previewBtn) this.toolbar.previewBtn.classList.remove('active');
-      this.previewMode = false;
-    }
+    // Reset to edit mode before updating content
+    this._leavePreview();
 
     // A new editor for every file. The text used to be swapped in the old one,
     // which is an edit like any other: undo brought the file before back under
@@ -457,12 +447,28 @@ class ViewerPanel {
   /** Undo what _openMedia hid, for the next file that is ordinary text. */
   _restoreTextControls() {
     const { toolbar, opts } = this;
+    const isJson = this._isJson(this.filePath);
+    // The preview button is the second view of the file, whatever that means
+    // for its type: rendered markdown, or the JSON reader tree.
+    if (toolbar.previewBtn) {
+      toolbar.previewBtn.style.display = (isJson || this._isMarkdown(this.filePath)) ? '' : 'none';
+      toolbar.previewBtn.title = isJson ? 'Toggle JSON reader' : 'Toggle markdown preview';
+    }
     if (toolbar.wrapBtn) toolbar.wrapBtn.style.display = '';
     if (toolbar.gotoLineBtn) toolbar.gotoLineBtn.style.display = '';
     if (toolbar.saveBtn) toolbar.saveBtn.style.display = opts.onSave && !this._readOnly ? '' : 'none';
     // The markdown preview restores its own class; the JSON reader borrows the
     // same element and renames it.
-    this.previewEl.className = this._isJson(this.filePath) ? 'json-reader' : 'markdown-preview';
+    this.previewEl.className = isJson ? 'json-reader' : 'markdown-preview';
+  }
+
+  /** Show the text again, without changing what the user chose (localStorage). */
+  _leavePreview() {
+    if (!this.previewMode) return;
+    this.previewEl.style.display = 'none';
+    this.editorEl.style.display = '';
+    if (this.toolbar.previewBtn) this.toolbar.previewBtn.classList.remove('active');
+    this.previewMode = false;
   }
 
   _setPreview(show) {
@@ -499,6 +505,49 @@ class ViewerPanel {
     const saving = this._saving = this._saving ? this._saving.then(run) : run();
     saving.then(() => { if (this._saving === saving) this._saving = null; });
     return saving;
+  }
+
+  /** Resolves when no save is running, at once if none is. */
+  async saveDone() {
+    while (this._saving) await this._saving;
+  }
+
+  /**
+   * A file, or a folder above it, was renamed. Only paths change, also those of
+   * the text that waits in _drafts: the editor, its undo history and the notice
+   * stay as they are. The caller waits for saveDone() first, as the answer of a
+   * running save is about the old path.
+   *
+   * @param {Function} newPath  (path) => the path that file has now
+   * @param {string} [title]    of the open file; its name when not given
+   */
+  relocate(newPath, title) {
+    for (const [before, draft] of [...this._drafts]) {
+      const now = newPath(before);
+      if (now === before) continue;
+      this._drafts.delete(before);
+      this._drafts.set(now, draft);
+    }
+    if (!this.filePath) return;
+    const filePath = newPath(this.filePath);
+    if (title || filePath !== this.filePath) {
+      this._title = title || filePath.split(/[\\/]/).pop();
+      this.toolbar.setTitle(this._title);
+    }
+    if (filePath === this.filePath) return;
+
+    const watched = !!this._watchedPath;
+    this._unwatchFile();
+    const kind = (p) => [this._isMarkdown(p), this._isJson(p)].join();
+    const otherKind = kind(filePath) !== kind(this.filePath);
+    this.filePath = filePath;
+    this.toolbar.setPath(filePath);
+    this._previewUrl = undefined;   // the old path is in it
+    if (otherKind && !this._mediaMode) {
+      this._leavePreview();
+      this._restoreTextControls();
+    }
+    if (watched) this._watchFile(filePath);
   }
 
   /** Never rejects: a save that failed is said in the notice, and the text stays. */
@@ -622,12 +671,12 @@ class ViewerPanel {
       result = await window.api.readFileForPanel(filePath);
     } while (saves !== this._saves && opened === this._opened);
 
-    if (opened !== this._opened || !result.ok) return;
+    if (opened !== this._opened || filePath !== this.filePath || !result.ok) return;
     if (this._mediaMode) {
       // Nothing is typed in a preview, so it is simply opened again. An HTML page
       // keeps its address: the one it was opened with may reach the whole
       // project, the one in this answer only the folder of the file.
-      this.open(this._title, filePath, result.content, { ...result, previewUrl: this._previewUrl });
+      this.open(this._title, filePath, result.content, { ...result, previewUrl: this._previewUrl || result.previewUrl });
       return;
     }
     // read-file-for-panel now answers with project-files.js's shapes, and an

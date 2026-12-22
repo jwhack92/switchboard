@@ -40,6 +40,8 @@ function filesTab() {
     const filePath = `${root}\\${rel}`;
     return page.disk.has(filePath) ? { ok: true, filePath, previewType: 'text', content: page.disk.get(filePath) } : { ok: false, error: 'ENOENT' };
   };
+  page.run('file-actions.js', 'file-renames.js');
+  page.window.filePanelState = new Map();
   const run = (block) => vm.runInContext(block, page.window, { filename: 'projects-view.js' });
   run(cut('public/projects-view.js', '// --- Files tab: the project folder', '/** True when plan.md holds more'));
   run(cut('public/projects-view.js', 'function editingInPage() {', '/** The session ids and states a track card'));
@@ -173,4 +175,91 @@ test('a save says which file it was and what it started from', async () => {
   type(page.editor().panel, 'x');
   await page.editor().panel._save();
   assert.deepEqual(page.saves, [{ filePath: real('plan.md'), content: 'one\nx', base: 'one\n' }]);
+});
+
+// --- A rename in the file list ---
+
+/** Rename on disk, and give the page what main answers then. */
+async function rename(page, relativePath, newRelativePath) {
+  for (const [file, text] of [...page.disk]) {
+    if (file !== real(relativePath) && !file.startsWith(real(relativePath) + '\\')) continue;
+    page.disk.delete(file);
+    page.disk.set(real(newRelativePath) + file.slice(real(relativePath).length), text);
+  }
+  await page.window.applyProjectFileAction({
+    action: 'rename', projectPath: ROOT, relativePath, filePath: real(relativePath), newRelativePath, newFilePath: real(newRelativePath),
+  });
+  await page.settle();
+}
+
+test('typed text, its undo and its save follow a rename of the file and of a folder far above it', async () => {
+  const page = filesTab();
+  page.disk.set(real('one\\two\\a.txt'), 'one\n');
+  await page.render();
+  await page.open('one\\two\\a.txt');
+  const { panel } = page.editor();
+  type(panel, 'TYPED');
+  await rename(page, 'one\\two\\a.txt', 'one\\two\\b.txt');
+  await rename(page, 'one', 'uno');
+
+  const now = 'uno\\two\\b.txt';
+  assert.equal(panel.filePath, real(now));
+  await page.window.applyBrowserFileAction({ projectPath: ROOT, relativePath: 'one', filePath: real('one'), newRelativePath: 'uno', newFilePath: real('uno') });
+  assert.equal(panel.toolbar.titleEl.textContent, `Proj \u00b7 ${now}`);
+  assert.equal(panel.toolbar.pathEl.textContent, real(now));
+  assert.equal(panel.getContent(), 'one\nTYPED');
+  await page.open(now);
+  await page.render();
+  assert.deepEqual(page.opened, ['one\\two\\a.txt'], 'it is the file that is open: nothing is read again');
+  undoIn(panel);
+  assert.equal(panel.getContent(), 'one\n');
+  type(panel, 'v2');
+  await panel._save();
+  assert.equal(notice(panel), null);
+  assert.equal(page.disk.get(real(now)), 'one\nv2');
+});
+
+test('unsaved text of a file that is not on screen follows too', async () => {
+  const page = filesTab();
+  page.disk.set(real('one\\a.txt'), 'one\n');
+  await page.render();
+  await page.open('one\\a.txt');
+  type(page.editor().panel, 'TYPED');
+  await page.open('plan.md');
+  await rename(page, 'one', 'uno');
+  assert.equal(page.editor().panel.filePath, real('plan.md'));
+  await page.open('uno\\a.txt');
+  assert.equal(page.editor().panel.getContent(), 'one\nTYPED');
+});
+
+test('a file that was the brief is saved as the file it is now', async () => {
+  const page = filesTab();
+  page.api.saveProjectBrief = async () => assert.fail('not a brief any more');
+  await page.render();
+  await page.open('CLAUDE.md');
+  await rename(page, 'CLAUDE.md', 'notes.md');
+  type(page.editor().panel, 'x');
+  await page.editor().panel._save();
+  assert.equal(page.disk.get(real('notes.md')), '# brief\nx');
+});
+
+test('the text stays when the project is not in the tree at that moment', async () => {
+  const page = filesTab();
+  await page.render();
+  await page.open('plan.md');
+  type(page.editor().panel, 'TYPED');
+  page.window.findTreeProject = () => null;
+  await rename(page, 'plan.md', 'old.md');
+  assert.equal(page.editor().panel.getContent(), 'one\nTYPED');
+  assert.equal(page.editor().panel.filePath, real('old.md'));
+});
+
+test('the trash still empties the editor', async () => {
+  const page = filesTab();
+  await page.render();
+  await page.open('plan.md');
+  type(page.editor().panel, 'TYPED');
+  await page.window.applyProjectFileAction({ action: 'trash', projectPath: ROOT, relativePath: 'plan.md', filePath: real('plan.md') });
+  assert.equal(page.editor().panel.filePath, '');
+  assert.equal(page.editor().panel.holdsUnsaved(real('plan.md')), false);
 });

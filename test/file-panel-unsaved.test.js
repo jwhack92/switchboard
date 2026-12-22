@@ -25,7 +25,10 @@ async function panelPage() {
     const view = page.window.createEditableViewer(parent, text);
     return { dom: view.dom, b: view, destroy() {} };
   };
-  page.run('file-panel.js');
+  page.api.onProjectEntryRenamed = (cb) => { page.renamed = cb; };
+  page.told = 0;   // how often the Files tab, which is not on this page, was told of a rename
+  page.window.applyProjectFileAction = async () => { page.told++; };
+  page.run('file-actions.js', 'file-renames.js', 'file-panel.js');
   page.eval('initFilePanel()');
   page.viewer = page.eval('fpViewerPanel');
   page.go = async (id) => { page.eval(`switchPanel(${JSON.stringify(id)})`); await page.settle(); };
@@ -338,4 +341,44 @@ test('accepting a CRLF diff nobody edited is not an edit; an edited one keeps CR
   type({ editorView: page.eval("getSessionState('s1').currentTab.editorView.b") }, 'x\n');
   page.eval("handleDiffAction('s1', getSessionState('s1').currentTab, 'accept')");
   assert.deepEqual(page.answers, [['s1', 'd1', 'accept-edited', 'new\r\nx\r\n']]);
+});
+
+test('a rename in another window: the open file and the files under it keep their text and can be saved', async () => {
+  const page = await panelPage();
+  page.window.memoryPanel = page.panel();
+  page.window.memoryPanel.open('a.txt', FILE, 'v1\n');
+  type(page.window.memoryPanel, 'memory');
+  type(page.viewer, 'typed');
+  await page.openIn('s2', OTHER);
+  await page.go('s2');
+  type(page.viewer, 'typed 2');
+
+  const at = (file) => file.replace('C:\\w', 'C:\\x');
+  for (const file of [FILE, OTHER]) { page.disk.set(at(file), page.disk.get(file)); page.disk.delete(file); }
+  await page.renamed({ action: 'rename', projectPath: 'C:\\', relativePath: 'w', filePath: 'C:\\w', newRelativePath: 'x', newFilePath: 'C:\\x' });
+  assert.equal(page.told, 1, 'the Files tab of this window follows as well');
+  assert.equal(page.window.memoryPanel.filePath, at(FILE));
+  assert.equal(page.window.memoryPanel.getContent(), 'v1\nmemory');
+
+  assert.equal(page.viewer.getContent(), 'other\ntyped 2');
+  await page.viewer._save();
+  assert.equal(page.disk.get(at(OTHER)), 'other\ntyped 2');
+  await page.go('s1');
+  assert.equal(page.viewer.getContent(), 'v1\ntyped');
+  await page.viewer._save();
+  assert.equal(page.disk.get(at(FILE)), 'v1\ntyped');
+  assert.deepEqual([...page.disk.keys()], [at(FILE), at(OTHER)]);
+});
+
+test('a renamed file has its new name in the panel, a diff of it is saved there', async () => {
+  const page = await panelPage();
+  page.mcp.onMcpOpenDiff('s1', 'd1', { oldFilePath: FILE, oldContent: 'v1\n', newContent: 'v2\n', tabName: 'Claude: a.txt' });
+  page.disk.set('C:\\w\\c.txt', page.disk.get(FILE));
+  page.disk.delete(FILE);
+  await page.renamed({ action: 'rename', projectPath: 'C:\\w', relativePath: 'a.txt', filePath: FILE, newRelativePath: 'c.txt', newFilePath: 'C:\\w\\c.txt' });
+  await page.eval('handleDiffSave()');
+  assert.equal(page.disk.get('C:\\w\\c.txt'), 'v2\n');
+  await page.openIn('s1', 'C:\\w\\c.txt');
+  await page.renamed({ action: 'rename', projectPath: 'C:\\w', relativePath: 'c.txt', filePath: 'C:\\w\\c.txt', newRelativePath: 'd.txt', newFilePath: 'C:\\w\\d.txt' });
+  assert.equal(page.viewer.toolbar.titleEl.textContent, 'd.txt');
 });

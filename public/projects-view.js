@@ -48,7 +48,7 @@
 // terminal-manager.js: forgetTerminalHistory, persistTerminalSession,
 //   forgetPersistedTerminalSession
 // jsonl-viewer.js: renderJsonlText
-// viewer-panel.js: ViewerPanel, including its relocate(title, filePath) method
+// viewer-panel.js: ViewerPanel
 // plan-parser.js: parsePlan, parseTodos
 // project-slug.js: ProjectSlug
 // snooze.js: projectSnoozed, projectWokeAt, nextWakeDelayMs,
@@ -2142,22 +2142,24 @@ async function applyProjectFileAction(change) {
     }
   }
   const ed = projectEditor;
-  if (ed?.panel.filePath) {
-    const next = remapFileActionPath(ed.panel.filePath, change);
-    if (next !== ed.panel.filePath) {
-      const project = findTreeProject(ed.projectId);
-      if (next && project) {
-        ed.rel = remapFileActionRelative(project.root, ed.rel, change);
-        await ed.panel.relocate(`${project.name} · ${ed.rel}`, next);
-      } else {
-        // Main's question before the trash said that unsaved edits go with it.
-        ed.panel.destroy({ discard: true });
-        ed.projectId = null;
-        ed.rel = null;
-        const host = projectViewer?.querySelector('#ws-editor');
-        if (host?.contains(ed.host)) host.innerHTML = '<div class="ws-editor-empty">Pick a file to read or edit it here.</div>';
-      }
+  if (ed && change.newFilePath) {
+    await ed.panel.saveDone();
+    const project = findTreeProject(ed.projectId);
+    const rel = project ? remapFileActionRelative(project.root, ed.rel, change) : ed.rel;
+    if (rel !== ed.rel) {
+      ed.rel = rel;
+      // The same file is still open: a click on its new name must not read it
+      // again. A preview is read again: the address of an HTML page has its path in it.
+      ed.requestedPath = ed.panel._mediaMode ? null : project.root + '/' + rel;
     }
+    ed.panel.relocate(filePath => remapFileActionPath(filePath, change), project && `${project.name} · ${rel}`);
+  } else if (ed?.panel.filePath && remapFileActionPath(ed.panel.filePath, change) === null) {
+    // Main's question before the trash said that unsaved edits go with it.
+    ed.panel.destroy({ discard: true });
+    ed.projectId = null;
+    ed.rel = null;
+    const host = projectViewer?.querySelector('#ws-editor');
+    if (host?.contains(ed.host)) host.innerHTML = '<div class="ws-editor-empty">Pick a file to read or edit it here.</div>';
   }
   const project = selectedProject();
   const list = projectViewer?.querySelector('#ws-files-list');

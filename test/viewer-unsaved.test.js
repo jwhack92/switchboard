@@ -476,3 +476,62 @@ test('the file becomes UTF-8 while it is open: it can be edited then', async () 
   type(panel, 'x');
   assert.equal(panel.getContent(), 'F\u00fc\nx');
 });
+
+// --- The file is renamed ---
+
+const TEXT = 'C:\\w\\b.txt';
+const toText = (p) => (p === A ? TEXT : p);
+
+test('a rename keeps the notice and the watch, and the next change on disk is heard', async () => {
+  const { page, panel } = opened();
+  const watched = [A];
+  page.api.watchFile = (filePath) => watched.push(filePath);
+  page.api.unwatchFile = (filePath) => watched.splice(watched.indexOf(filePath), 1);
+  type(panel, 'MINE');
+  await page.write(A, 'agent\n');
+  panel.relocate(toText);
+  assert.equal(notice(panel), 'changed');
+  assert.deepEqual(watched, [TEXT]);
+  press(panel, 'Keep my text');
+  await page.write(TEXT, 'agent 2\n');
+  assert.equal(notice(panel), 'changed');
+});
+
+test('a save that runs while the file is renamed is still known as saved', async () => {
+  const { page, panel } = opened();
+  let answer;
+  panel.opts.onSave = () => new Promise((r) => { answer = r; });
+  type(panel, 'v2');
+  panel._save();
+  const moved = panel.saveDone().then(() => panel.relocate(toText));
+  answer({ ok: true });
+  await moved;
+  await page.settle();
+  assert.equal(panel.filePath, TEXT);
+  assert.equal(panel.isDirty(), false);
+});
+
+test('a markdown preview does not cover the text when the file is no markdown any more', () => {
+  const { page, panel } = opened('one\n', { storageKey: 'preview' });
+  panel._togglePreview();
+  type(panel, 'MINE');
+  panel.relocate(toText);
+  assert.equal(panel.previewMode, false);
+  assert.equal(panel.editorEl.style.display, '');
+  assert.equal(panel.previewEl.style.display, 'none');
+  assert.equal(panel.toolbar.previewBtn.style.display, 'none');
+  assert.equal(panel.getContent(), 'one\nMINE');
+  assert.equal(page.window.localStorage.getItem('preview'), 'true', 'what the user chose for markdown stays');
+  panel.relocate((p) => (p === TEXT ? A : p));
+  assert.equal(panel.toolbar.previewBtn.style.display, '');
+});
+
+test('an HTML page that was renamed is shown from its new address when it changes', async () => {
+  const page = viewerPage();
+  const panel = page.panel();
+  panel.open('a.html', 'C:\\w\\a.html', undefined, { previewType: 'html', previewUrl: 'preview://t/a.html' });
+  panel.relocate((p) => p.replace('a.html', 'b.html'));
+  page.api.readFileForPanel = async (filePath) => ({ ok: true, filePath, previewType: 'html', content: 'x', previewUrl: 'preview://t/b.html' });
+  await page.write('C:\\w\\b.html', 'x');
+  assert.equal(panel.mediaEl.children[0].src, 'preview://t/b.html');
+});
