@@ -322,8 +322,19 @@ function showGridView() {
   });
 }
 
+/** With other columns every card has another place. The one with the keyboard stays in view, if it was. */
 function updateGridColumns() {
-  if (gridViewActive) setGridColumns(gridWidth());
+  if (!gridViewActive || !terminalsEl.clientWidth) return; // behind another page it keeps what it has
+  const card = gridCards.get(gridFocusedSessionId || activeSessionId);
+  const wasSeen = !!card && isCardSeen(card);
+  const columns = terminalsEl.style.gridTemplateColumns;
+  setGridColumns(gridWidth());
+  if (wasSeen && terminalsEl.style.gridTemplateColumns !== columns) card.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+}
+
+function isCardSeen(card) {
+  const [box, view] = [card.getBoundingClientRect(), terminalsEl.getBoundingClientRect()];
+  return box.bottom > view.top && box.top < view.bottom;
 }
 
 /** The room for the cards beside each other. Lays out the page. */
