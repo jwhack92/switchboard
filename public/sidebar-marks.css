@@ -38,6 +38,9 @@
   #sidebar-content .session-data { gap: 3px; }
 }
 
+/* The Older fold can hold thousands of rows. A folder that is out of view is not laid out. */
+.older-folder { content-visibility: auto; contain-intrinsic-block-size: auto 240px; }
+
 /* ---- The keyboard ---- */
 #sidebar-content [role="treeitem"] { scroll-margin: 48px 0 26px; }    /* not under the count line, the head of the fold or a chip */
 #sidebar-content [role="treeitem"]:focus { outline: none; }

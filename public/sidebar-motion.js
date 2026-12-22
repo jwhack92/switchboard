@@ -143,10 +143,12 @@
    */
   function places(list) {
     const found = new Map();
+    if (document.hidden) return found;    // nothing slides there
     const origin = list.getBoundingClientRect().top - list.scrollTop;
     const tops = new Map([[null, origin]]);
     for (const el of list.querySelectorAll(BLOCKS)) {
-      if (!el.getClientRects().length) continue;
+      // Out of view in the Older fold, where nothing is laid out (sidebar-marks.css): it is not asked where it is.
+      if (!el.checkVisibility({ contentVisibilityAuto: true })) continue;
       const around = el.parentElement.closest(BLOCKS);
       const top = el.getBoundingClientRect().top;
       tops.set(el, top);
@@ -164,8 +166,16 @@
     const after = places(list);
     const topsOf = (found) => new Map([...found].map(([key, place]) => [key, place.top]));
     const slides = [];
+    // One that is out of view before and after is put in its place: with the Older
+    // fold open there can be a thousand of them.
+    const view = list.getBoundingClientRect();
+    const inView = (el, dy) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return Math.max(bottom, bottom + dy) > view.top && Math.min(top, top + dy) < view.bottom;
+    };
+    const moved = [...flipDeltas(topsOf(before), topsOf(after))].filter(([key, dy]) => inView(after.get(key).el, dy));
     // 'add': one that starts while another runs goes on from where the block is.
-    for (const [key, dy] of flipDeltas(topsOf(before), topsOf(after))) {
+    for (const [key, dy] of moved) {
       slides.push(after.get(key).el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }],
         { duration: ms, easing: 'ease-out', composite: 'add' }));
     }
@@ -173,7 +183,7 @@
     for (const [key, { el, around }] of after) {
       if (before.has(key)) continue;
       entered.add(el);
-      if (entered.has(around)) continue;    // comes in with its group
+      if (entered.has(around) || !inView(el, 0)) continue;    // comes in with its group, or unseen
       slides.push(el.animate([{ transform: 'translateY(-10px)', opacity: 0 }, { transform: 'none', opacity: 1 }],
         { duration: ms, easing: 'ease-out' }));
     }

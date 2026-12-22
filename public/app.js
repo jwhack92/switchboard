@@ -373,7 +373,7 @@ function clearAttention(sessionId) {
 
 function clearUnread(sessionId) {
   responseReadySessions.delete(sessionId);
-  unreadByHand.delete(sessionId);
+  const byHand = unreadByHand.delete(sessionId);
   finishedAway.delete(sessionId);
   dropFinishedAlert(sessionId);
   window.sessionAlerts?.seen(sessionId);
@@ -383,6 +383,8 @@ function clearUnread(sessionId) {
   }
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
   if (typeof paintSessionRow === 'function') paintSessionRow(sessionId);
+  // Its mark goes, and one that has ended goes below the fold.
+  if (byHand && typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' });
 }
 
 // User-initiated: put a session back into the response-ready state, as if
@@ -1110,7 +1112,7 @@ function showSessionsFound() {
   }
   // The filter buttons can leave nothing. Only its own line is taken away again, not that a search failed.
   if (searchStatus.textContent !== filterLine) return;
-  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item');
+  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item:not(.rowless)');
   filterLine = empty ? emptyFilterText({ pinned: showStarredOnly, running: showRunningOnly, today: showTodayOnly }) : '';
   showSearchStatus(filterLine);
 }
