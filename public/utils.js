@@ -73,7 +73,9 @@ function formatDate(date) {
 function escapeHtml(str) {
   const div = document.createElement('div');
   div.textContent = str;
-  return div.innerHTML;
+  // innerHTML leaves quotes alone, and this also goes into value="..." and
+  // title="...", where the first quote would end the value.
+  return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function shellEscape(path) {

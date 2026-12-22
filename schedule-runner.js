@@ -12,21 +12,44 @@ const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
 // holds, so a `__proto__:` block must not reach Object.prototype.
 const UNSAFE_FRONTMATTER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-/** Parse YAML-like frontmatter from a markdown file (simple key: value parser). */
+// What buildScheduleCommand knows. An option it does not get means no limit.
+const CLI_OPTIONS = new Set(['permission-mode', 'allowed-tools', 'max-budget-usd', 'model', 'append-system-prompt', 'add-dirs']);
+
+/** A key without quotes, dashes and capitals: `"cli"` and `- cli` give `cli`. */
+const bareKey = (key) => key.replace(/[^a-z]/gi, '').toLowerCase();
+
+/**
+ * Parse YAML-like frontmatter from a markdown file (simple key: value parser).
+ * `unread` is there, and true, when the file has a settings block that could
+ * not be read, or something under `cli:` that was not understood (a YAML list,
+ * for one). The block is what limits a run, so whoever starts one must not go
+ * on as if there were no limits.
+ */
 function parseFrontmatter(content) {
-  const match = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
-  if (!match) return { meta: {}, body: content.trim() };
+  // An editor on Windows, or git's autocrlf, writes the same file with CRLF
+  // and sometimes a byte order mark.
+  const text = content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const match = text.match(/^---[ \t]*\n([\s\S]*?)\n---[ \t]*\n?([\s\S]*)$/);
+  if (!match) {
+    const plain = { meta: {}, body: text.trim() };
+    // A NUL means UTF-16 read as UTF-8: no line of it can be recognised.
+    return /^\s*---[ \t]*(?:[#{\n]|$)|\0/.test(text) ? { ...plain, unread: true } : plain;
+  }
 
   const meta = {};
   let currentKey = null;
+  let lost = false;
   // Null prototype: a block named `hasOwnProperty` or `toString` has to start
   // a fresh inner object, not resolve to the shared built-in and write on it.
   const nested = Object.create(null);
 
   for (const line of match[1].split('\n')) {
+    // A comment must not end the block it stands in.
+    if (/^\s*(?:#|$)/.test(line)) continue;
     if (currentKey && line.match(/^\s+/) && line.includes(':')) {
       const m = line.match(/^\s+([^:]+):\s*(.*)$/);
-      if (m && !m[1].trim().startsWith('#')) {
+      if (currentKey === 'cli' && !(m && CLI_OPTIONS.has(m[1].trim()) && /^[^#]/.test(m[2]))) lost = true;
+      if (m) {
         const innerKey = m[1].trim();
         if (!UNSAFE_FRONTMATTER_KEYS.has(currentKey) && !UNSAFE_FRONTMATTER_KEYS.has(innerKey)) {
           if (!nested[currentKey]) nested[currentKey] = {};
@@ -39,18 +62,25 @@ function parseFrontmatter(content) {
     if (kv) {
       const key = kv[1].trim();
       const val = kv[2].trim();
+      if (key !== 'cli' && bareKey(key) === 'cli') lost = true;
+      // Below `cli:` without an indent, so it was not read as part of it.
+      if (currentKey === 'cli' && (key.startsWith('-') || (!nested.cli && CLI_OPTIONS.has(key)))) lost = true;
       if (val === '' || val === undefined) {
         currentKey = key;
       } else {
         if (!UNSAFE_FRONTMATTER_KEYS.has(key)) meta[key] = val;
         currentKey = null;
       }
+    } else if (currentKey === 'cli') {
+      lost = true;
     }
   }
   for (const [k, v] of Object.entries(nested)) {
     if (!UNSAFE_FRONTMATTER_KEYS.has(k)) meta[k] = v;
   }
-  return { meta, body: match[2].trim() };
+  const parsed = { meta, body: match[2].trim() };
+  // `cli: { ... }` on one line is YAML, but this parser reads only a block.
+  return lost || typeof meta.cli === 'string' ? { ...parsed, unread: true } : parsed;
 }
 
 // Check if a cron field matches a value. Supports *, ranges (1-5), lists (1,3,5), and steps.
@@ -150,7 +180,11 @@ function scanSchedules(log) {
         for (const file of files) {
           try {
             const content = fs.readFileSync(path.join(commandsDir, file), 'utf8');
-            const { meta, body } = parseFrontmatter(content);
+            const { meta, body, unread } = parseFrontmatter(content);
+            if (unread) {
+              if (log) log.warn(`[schedule] ${file}: its settings block could not be read, skipped`);
+              continue;
+            }
             if (!meta.cron || !body) continue;
             if (meta.enabled === 'false') continue;
             schedules.push({

@@ -108,7 +108,7 @@ if (launchFacts) {
 // (pty-guard.js). Nothing else in this file calls a session's pty. Required
 // after the electron-reloader line: a change in pty-guard.js needs an app restart.
 const { createPtyGuard } = require('./pty-guard');
-const { closePty } = require('./pty-close');
+const { closePty, releasePty } = require('./pty-close');
 const ptyGuard = createPtyGuard({
   log,
   setTimer: setTimeout,
@@ -127,7 +127,7 @@ const { discoverShellProfiles, getShellProfiles, resolveShell, isWindows, isWslS
 const { planLaunch, planTerminal, markAutoPick, launchLogLine } = require('./launch-plan');
 const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && launchFacts.git };
 // Every terminal of the app is started through this, so that a quit reaches all of them.
-const pty = require('./pty-quit').createPtyKeeper({ pty: require('node-pty'), closePty, log });
+const pty = require('./pty-quit').createPtyKeeper({ pty: require('node-pty'), closePty, releasePty, log });
 // The old file-based cron loop (`startScheduler`) is GONE — projects.js owns
 // scheduling now, and two tickers would each fire every schedule-*.md task.
 // What survives is `scanSchedules`, the reader for those files: it feeds
@@ -2113,6 +2113,7 @@ function effectiveShellProfileId(projectPath) {
 // mainWindow, this fork cannot.
 const taskManager = createTaskManager({
   pty,
+  endQuiet: process.platform === 'win32' ? require('./end-tree').endTree : null,
   // NOT process.env: pty-env.js strips the inherited CLAUDE_CODE_* session
   // markers, and a task that runs `claude` with them set writes its transcript
   // into the parent session's channel instead of its own.

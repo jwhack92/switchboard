@@ -1,7 +1,7 @@
 // --- JSONL Message History Viewer ---
 // Depends on globals: escapeHtml (utils.js), hideAllViewers, placeholder,
 // terminalArea, jsonlViewer, jsonlViewerTitle, jsonlViewerSessionId, jsonlViewerBody (app.js)
-// Depends on: renderMarkdownSafe (markdown-sanitize.js)
+// Depends on: renderMarkdownSafe, localImageUrl (markdown-sanitize.js)
 
 function renderJsonlText(text) {
   if (window.marked) {
@@ -580,10 +580,12 @@ function renderJsonlEntry(entry, results, agentsOf) {
       }
       // Render [Image: source: /path] as an inline image if the entire block is just that
       const imgMatch = block.text.trim().match(/^\[Image:\s*source:\s*([^\]]+)\]$/);
-      if (imgMatch) {
+      // A path that is not on this computer gives no URL and stays readable text.
+      const imgUrl = imgMatch && localImageUrl(imgMatch[1]);
+      if (imgUrl) {
         const imgEl = document.createElement('img');
         imgEl.className = 'jsonl-tool-screenshot jsonl-clickable-img';
-        imgEl.src = 'file://' + imgMatch[1].trim();
+        imgEl.src = imgUrl;
         imgEl.onclick = () => showFullscreenImage(imgEl.src);
         div.appendChild(imgEl);
         continue;
