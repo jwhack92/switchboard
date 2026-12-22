@@ -79,12 +79,10 @@ async function openPlan(plan) {
   currentPlanFilePath = result.filePath;
   currentPlanFilename = plan.filename;
 
-  // Hide terminal area and placeholder, show plan viewer
+  // Hide everything else, the message history of a session too, show plan viewer
+  hideAllViewers();
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
-  statsViewer.style.display = 'none';
-  memoryViewer.style.display = 'none';
-  settingsViewer.style.display = 'none';
   planViewer.style.display = 'flex';
 
   planPanel.open(plan.title, currentPlanFilePath, currentPlanContent, { notUtf8: result.notUtf8 });
@@ -115,8 +113,7 @@ const MOST_GROUPS_KEPT = 500;
 
 let shownNotes = null;                 // get-notes' answer; null: on its way; 'failed'
 let memoryState = null;                // null until the first get-memories; then 'ok' or 'failed'
-let memorySearch = null;               // { query, ids, failed, isCut } while the list is a search's
-let memorySearches = 0;
+let memorySearch = null;               // { query, ids, failed } while the list is a search's
 let memoryDeadLinks = new Map();       // path → how many links in it lead nowhere
 
 const memoryGroups = (() => {
@@ -161,20 +158,18 @@ window.api.onNotesChanged?.((what) => {
 
 /** The whole list; the search is over. */
 function renderMemories() {
-  memorySearches++;
   memorySearch = null;
   drawMemories();
 }
 
-async function searchMemories(query, titlesOnly) {
-  const own = ++memorySearches;
+/** isCurrent(): the search box still asks for this (searchRun in app.js). */
+async function searchMemories(query, titlesOnly, isCurrent) {
   const search = { query, ids: new Set() };
   try {
     const answers = await Promise.all(['memory', 'kb', 'handoff'].map((type) => window.api.search(type, query, titlesOnly)));
     search.ids = window.NoteList.hitIds(answers);
-    search.isCut = answers.some((rows) => rows.length >= 50);
   } catch { search.failed = true; }
-  if (own !== memorySearches) return;
+  if (!isCurrent()) return;
   memorySearch = search;
   drawMemories();
 }
@@ -443,10 +438,8 @@ async function openMemory(file) {
 
 /** The notes take the main area. */
 function showMemoryViewer() {
+  hideAllViewers();
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
-  planViewer.style.display = 'none';
-  statsViewer.style.display = 'none';
-  settingsViewer.style.display = 'none';
   memoryViewer.style.display = 'flex';
 }

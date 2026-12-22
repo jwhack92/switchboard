@@ -15,6 +15,7 @@
 // fs.watch and the timers' lengths can be given, for the tests. No Electron.
 
 const fs = require('fs');
+const path = require('path');
 
 /**
  * send(windowId, filePath) is called once after a burst of changes, when the
@@ -69,7 +70,37 @@ function createFileWatchers({ send, watch = fs.watch, settleMs = 300, retryMs = 
     try { entry.watcher.close(); } catch { /* it had ended by itself */ }
   }
 
+  /** Is the file `top`, or somewhere below it? By its real path too: it may be watched through a link. */
+  function isAtOrBelow(filePath, top) {
+    const key = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+    let real = filePath;
+    try { real = fs.realpathSync(filePath); } catch { /* gone */ }
+    return [filePath, real].some((p) => key(p) === key(top) || key(p).startsWith(key(top + path.sep)));
+  }
+
   return {
+    /**
+     * Run act(), which renames or trashes `top`. On Windows an open watch keeps
+     * the folders above it from being renamed (EPERM), so the watches at and
+     * below `top` are closed for that time. What is still there afterwards is
+     * watched again and reported: a change meanwhile was not seen.
+     */
+    async without(top, act) {
+      const held = [...entries].filter(([filePath]) => isAtOrBelow(filePath, top));
+      for (const [, entry] of held) {
+        clearTimeout(entry.timer);
+        try { entry.watcher.close(); } catch { /* it had ended by itself */ }
+      }
+      try { return await act(); } finally {
+        for (const [filePath, entry] of held) {
+          if (entries.get(filePath) !== entry) continue;   // nobody shows it any more
+          try {
+            start(filePath, entry);
+            later(filePath, entry, settleMs, retries);
+          } catch { entries.delete(filePath); }
+        }
+      }
+    },
     watch(filePath, windowId) {
       if (windowId == null) return { ok: false, error: 'no window' };
       const known = entries.get(filePath);

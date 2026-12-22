@@ -249,20 +249,28 @@
        first row it draws. -->
   <script src="copy-text.js"></script>
   <script src="file-actions.js"></script>
+  <script src="diff-draft.js"></script>
+  <script src="file-renames.js"></script>
   <script src="file-panel.js"></script>
+  <script src="view-return.js"></script>
   <script src="settings-panel.js"></script>
   <script src="session-config.js"></script>
   <script src="session-config-form.js"></script>
   <script src="utils.js"></script>
   <script src="session-state.js"></script>
   <script src="signals-client.js"></script>
+  <script src="session-marks.js"></script>
   <script src="terminal-themes.js"></script>
   <script src="terminal-links.js"></script>
   <!-- Before terminal-diagnostics.js, which wires window.FocusWatch into its
        key and focus listeners when it starts (and runs without it if absent). -->
   <script src="focus-watch.js"></script>
   <!-- Before terminal-manager.js: its recorders are called from the terminal's
-       own data and key paths, so window.TermDiag must already exist. -->
+       own data and key paths, so window.TermDiag must already exist. The same
+       goes for webgl-pool.js and terminal-font.js: terminal-manager.js creates
+       its pool and its font at load. -->
+  <script src="webgl-pool.js"></script>
+  <script src="terminal-font.js"></script>
   <script src="terminal-diagnostics.js"></script>
   <script src="main-fault-notice.js"></script>
   <script src="terminal-manager.js"></script>
@@ -279,6 +287,7 @@
   <script src="waiting-mark.js"></script>
   <script src="quick-switcher.js"></script>
   <script src="process-view.js"></script>
+  <script src="search-hits.js"></script>
   <script src="worktree-groups.js"></script>
   <script src="sidebar.js"></script>
   <script src="session-drag.js"></script>
@@ -335,6 +344,7 @@
   <script src="snooze.js"></script>
   <script src="schedule-time.js"></script>
   <script src="schedules.js"></script>
+  <script src="project-slug.js"></script>
   <script src="projects-view.js"></script>
   <script src="project-git-view.js"></script>
   <!-- The History view, in this order; after dialogs.js and the terminal header. -->
@@ -356,6 +366,7 @@
   <script src="ctx-handoff.js"></script>
   <script src="project-reload.js"></script>
   <script src="session-restore-runner.js"></script>
+  <script src="relaunch-options.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

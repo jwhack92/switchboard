@@ -66,6 +66,21 @@ test('parseFrontmatter parses a legitimate schedule file as before', () => {
   assert.equal(Object.getPrototypeOf(meta.cli), Object.prototype);
 });
 
+test('parseFrontmatter: quotes around a value are not part of it, and a cron line may end in a comment', () => {
+  const { meta, unread } = parseFrontmatter(fm([
+    'name: "Daily digest"', "cron: '0 9 * * *' # nine", 'slug: say "hi"',
+    'cli:', '  allowed-tools: "Read,Glob"', "  permission-mode: 'plan'",
+  ]));
+  assert.deepEqual(meta, {
+    name: 'Daily digest', cron: '0 9 * * *', slug: 'say "hi"',
+    cli: { 'allowed-tools': 'Read,Glob', 'permission-mode': 'plan' },
+  });
+  assert.equal(unread, undefined);
+  assert.equal(parseFrontmatter(fm(['cron: 0 9 * * *  # nine'])).meta.cron, '0 9 * * *');
+  // Without its quotes it is empty, and an empty option means no limit.
+  assert.equal(parseFrontmatter(fm(['cli:', '  allowed-tools: ""'])).unread, true);
+});
+
 test('parseFrontmatter: an empty block, two blocks and a block followed by a scalar', () => {
   assert.deepEqual(parseFrontmatter(fm(['name: a', 'cli:', 'slug: s'])).meta, { name: 'a', slug: 's' });
   assert.deepEqual(parseFrontmatter(fm(['cli:', '  model: opus', 'extra:', '  k: v', 'slug: s'])).meta,

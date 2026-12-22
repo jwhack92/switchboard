@@ -58,6 +58,58 @@ test('a snapshot that is not one of this terminal is not used', () => {
   }
 });
 
+test('an old copy (OSC 52) is not replayed, one printed during the move is', () => {
+  const OLD = '\x1b]52;c;b2xk\x07', NEW = '\x1b]52;c;bmV3\x07';
+  const replay = (before, during, snapshot = null, more = {}) => {
+    const h = createSessionHandover();
+    const s = { ...plainTerminal(), ...more };
+    print(h, s, ...before);
+    h.begin(s, { sessionId: 's', windowId: 1, snapshot });
+    print(h, s, ...during);
+    const first = texts(h.attach(s)).join('');
+    print(h, s, 'live');
+    return [first, texts(h.attach(s)).join('')];
+  };
+  // No page had a snapshot to give: the buffer is replayed.
+  assert.deepEqual(replay(['a' + OLD, 'b'], ['c', NEW + 'd']), ['abc' + NEW + 'd', 'abcdlive'], 'and the next time that one is old too');
+  assert.deepEqual(replay(['a\x1b]5', '2;c;b2', 'xk\x1b', '\\b'], [NEW]), ['ab' + NEW, 'ablive'], 'spread over chunks');
+  assert.deepEqual(replay(['a' + OLD + NEW.slice(0, 9)], [NEW.slice(9), 'b']), ['a' + NEW + 'b', 'ablive'], 'one that the move cut in two was never made');
+  assert.deepEqual(replay([OLD + 'a'], [NEW], null, { isPlainTerminal: false, altScreen: true })[0], '\x1b[?1049ha' + NEW + '\x1b[?25l');
+  // With one: all that came after it is news to the new window.
+  assert.equal(replay([OLD + 'a', NEW], ['b' + NEW], { text: 'TEXT', mark: 1 })[0], 'TEXT' + NEW + 'b' + NEW);
+});
+
+test('a move of a move keeps the copies of both, also when more is printed than the buffer keeps', () => {
+  const NEW = '\x1b]52;c;bmV3\x07';
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  print(h, s, 'a' + NEW);
+  h.begin(s, { sessionId: 's', windowId: 1, snapshot: null });
+  print(h, s, NEW + 'b');
+  h.begin(s, { sessionId: 's', windowId: 2, snapshot: null });
+  // A redraw that main leaves out of its buffer (_suppressBuffer).
+  s._suppressBuffer = true;
+  h.note(s, 'redraw');
+  s._suppressBuffer = false;
+  print(h, s, NEW + 'c');
+  assert.equal(texts(h.attach(s)).join(''), 'a' + NEW + 'b' + NEW + 'c');
+
+  h.begin(s, { sessionId: 's', windowId: 1, snapshot: null });
+  print(h, s, 'x', NEW, 'y');
+  s.outputBuffer.splice(0, s.outputBuffer.length - 2); // the oldest were dropped
+  assert.equal(texts(h.attach(s)).join(''), NEW + 'y');
+});
+
+test('the history of a session that ended on its way has no old copy in it, but the one it made last', () => {
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  print(h, s, 'a\x1b]52;c;b2xk\x07b');
+  h.begin(s, { sessionId: 's', windowId: 1, snapshot: null });
+  print(h, s, '\x1b]52;c;bmV3\x07c');
+  s.exited = true;
+  assert.equal(h.lastOutput('s', 1), 'ab\x1b]52;c;bmV3\x07c');
+});
+
 test('the page of the new window is told when it has loaded, and again after a reload, until it opens the session', () => {
   const h = createSessionHandover();
   const s = plainTerminal();
@@ -129,13 +181,14 @@ function page({ cols = 150, rows = 30 } = {}) {
   let onData = null;
   const context = load(
     cut('public/terminal-manager.js', '// --- Terminal write buffering ---', '// --- Raw output recorder')
-      + cut('public/terminal-manager.js', 'function scheduleFlush(sessionId, buf) {', '// --- Terminal lifecycle helpers ---')
+      + cut('public/terminal-manager.js', 'function windowIsHidden() {', '// --- Terminal lifecycle helpers ---')
       + cut('public/terminal-manager.js', 'function fitForHistory(entry) {', '// --- Stale-row repaint ---')
       + cut('public/app.js', 'window.api.onTerminalData(', "// A session's id can change under us")
       + read('public/session-snapshot.js'),
     { file: 'public/session-snapshot.js', globals: {
       console, setTimeout, clearTimeout,
-      openSessions: sessions, activeSessionId: null,
+      openSessions: sessions, activeSessionId: null, gridViewActive: false,
+      document: { visibilityState: 'visible', hidden: false, addEventListener() {} },
       isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {},
       requestAnimationFrame: (fn) => setTimeout(fn, 1), cancelAnimationFrame: clearTimeout,
       window: { api: { onTerminalData: (fn) => { onData = fn; }, holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },

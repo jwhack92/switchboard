@@ -7,7 +7,6 @@
 
 (function (root) {
   const OPEN_UP_TO = 30;      // files; a larger group starts closed
-  const SHORTEST_QUERY = 3;   // the search index knows pieces of three letters
 
   const plural = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
@@ -51,7 +50,7 @@
    * memory      get-memories' answer, null while it is on its way, 'failed'
    * notes       get-notes' answer, the same
    * openState   (key) → whether the user opened (true) or closed (false) the group, or undefined
-   * search      { query, ids, failed, isCut } or null
+   * search      { query, ids, failed } or null
    *
    * → [{ kind, title, source, words, offersSettings, groups }], a group being
    *   { key, label, tooltip, words, count, isOpen, files, groups }.
@@ -107,10 +106,7 @@
     const found = sections.filter((s) => s.groups.length).map((s) => ({ ...s, words: '', offersSettings: false }));
     let words = '';
     if (search.failed) words = 'The notes could not be searched.';
-    else if (!found.length) {
-      words = `Nothing found for “${search.query}”.`
-        + ([...search.query].length < SHORTEST_QUERY ? ` Type at least ${SHORTEST_QUERY} letters.` : '');
-    } else if (search.isCut) words = 'Only the 50 best matches of each source are shown.';
+    else if (!found.length) words = `Nothing found for “${search.query}”.`;
     if (!found.length) return [{ ...own, groups: [], words }];
     found[0].words = words;
     return found;

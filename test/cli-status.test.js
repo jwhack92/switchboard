@@ -8,6 +8,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { createCliStatus, createStatusEffects } = require('../cli-status');
 const { createSessionWaiting } = require('../session-waiting');
+const { createSessionSignals } = require('../session-signals');
+const { cut, load, peek } = require('../test-support/source-cut');
 
 const LOG = { debug() {}, error(...a) { throw new Error(a.join(' ')); } };
 const until = async (fn, what) => {
@@ -213,7 +215,7 @@ function effects() {
   const record = {}, out = [];
   const sessions = new Map([['A', record]]);
   const waiting = createSessionWaiting({ activeSessions: sessions, broadcast: (_c, ids) => out.push('waiting:' + ids) });
-  const changed = createStatusEffects({ waiting, flash: () => out.push('flash'), send: (_id, channel, _same, value, notice) => out.push(channel === 'cli-busy-state' ? 'busy:' + value : `${notice.kind}:${value}`) });
+  const changed = createStatusEffects({ waiting, signals: { noteBusy() {}, noteNeedsYou() {} }, flash: () => out.push('flash'), send: (_id, channel, _same, value, notice) => out.push(channel === 'cli-busy-state' ? 'busy:' + value : `${notice.kind}:${value}`) });
   return { out, record, to: (status, why) => { out.length = 0; changed('A', record, status, why); return out.slice(); } };
 }
 
@@ -239,4 +241,31 @@ test('a text of the terminal is no second question while the file decides', () =
   assert.equal(status.weigh({ _cli: { status: 'busy' } }, reminds).kind, null, 'a late reminder does not end the next turn');
   assert.equal(status.weigh({ _cli: { status: null } }, asks).kind, 'attention');
   assert.equal(status.weigh({}, asks).kind, 'attention');
+});
+
+test('main.js: what the file says reaches the signals every window draws from', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-status-'));
+  fs.mkdirSync(path.join(root, 'sessions'));
+  const record = { pty: { pid: 1 }, exited: false, isPlainTerminal: false, _openedAt: Date.now() };
+  const activeSessions = new Map([['A', record]]);
+  const signals = createSessionSignals({ activeSessions, stopStateOf: () => 'none', faults: () => [] });
+  const main = load(cut('main.js', "const { createCliStatus, createStatusEffects } = require('./cli-status');", '/**\n * Find a live session by an id that may be STALE.'), {
+    file: 'main.js', modules: { './cli-status': null },
+    globals: {
+      path, log: LOG, activeSessions, CLAUDE_DIR: root, sessionSignals: signals,
+      sessionTransitions: { keyOf: () => 'A' }, flashUntilFocused() {},
+      sessionWaiting: createSessionWaiting({ activeSessions, broadcast() {} }),
+      registry: { sendToOwner() {}, ownerWindow: () => null },
+    },
+  });
+  const status = peek(main, 'cliStatus');
+  t.after(() => { status.stop(); fs.rmSync(root, { recursive: true, force: true }); });
+  let at = 0;
+  const put = (state, extra) => fs.writeFileSync(path.join(root, 'sessions', '700.json'), JSON.stringify({ sessionId: 'A', startedAt: Date.now(), status: state, statusUpdatedAt: ++at, ...extra }));
+  const shows = (busy, needsYou) => until(() => { const e = signals.entry('A'); return e.busy === busy && e.needsYou === needsYou; }, `busy ${busy}, needs you ${needsYou}, had ${JSON.stringify(signals.entry('A'))}`);
+  status.watch();
+  put('busy'); await shows(true, false);
+  put('waiting', { waitingFor: 'permission prompt' }); await shows(false, true);
+  put('busy'); await shows(true, false);
+  put('idle'); await shows(false, false);
 });

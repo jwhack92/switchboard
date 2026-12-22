@@ -23,6 +23,7 @@ const os = require('os');
 const path = require('path');
 
 const transitions = require('../session-transitions');
+const claude = require('../harnesses/claude');
 const { createSessionSignals } = require('../session-signals');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-session-transitions-'));
@@ -125,7 +126,7 @@ function boot({ windowFunctions = true } = {}) {
   function session(id, fields = {}) {
     const record = {
       pty: {}, exited: false, isPlainTerminal: false,
-      projectFolder: FOLDER, knownJsonlFiles: new Set(listing()), sessionSlug: null, forkFrom: null,
+      projectFolder: FOLDER, knownJsonlFiles: new Set(listing()), sessionSlug: null,
       ...fields,
     };
     sessions.set(id, record);
@@ -182,7 +183,8 @@ function assertNotMovedAgain(h, record, id, priorIds, what = '') {
   assert.deepEqual(record.priorIds, priorIds, what);
 }
 
-/** What a record carries once it has moved to LIVE: started as a fork of SOURCE under TEMP, or started under OLDER. */
+/** What a record carries once it has moved to LIVE: started as a fork of SOURCE under TEMP, or started under OLDER.
+ *  forkFrom is what main.js put on the record of a fork while a fork had to be looked for. No rule may read it. */
 const MOVED_FORK = { forkFrom: SOURCE, realSessionId: LIVE, priorIds: [TEMP] };
 const MOVED_BEFORE = { realSessionId: LIVE, priorIds: [OLDER] };
 
@@ -218,7 +220,7 @@ function planPass({
 /** New transcript's modification time minus the old one's, as the file system kept them. */
 const planGap = (h) => fs.statSync(h.file(NEW)).mtimeMs - fs.statSync(h.file(LIVE)).mtimeMs;
 
-// PIN 14, changed on purpose by /clear re-key. Formerly: "session-transitions (pin, last assertion changed on purpose by /clear): fork by forkedFrom, fork-session file, snapshot-only fork, plan-accept, unrelated file, empty file retried, skipped sessions; the effects in order; one re-key per pass; the send has two arguments and comes after the owner moves; the three database functions are not called". Two subtests changed and no other: the last one (copySessionAssignment, rekeyPlanLinks and rekeyScheduleSession are now called once with (old id, new id) on every move, after rekeyOwner and before the send) and "fork by forkedFrom: of two sessions waiting ..." (a move to an id another live terminal has is refused).
+// PIN 14, changed on purpose by /clear re-key. Formerly: "session-transitions (pin, last assertion changed on purpose by /clear): fork by forkedFrom, fork-session file, snapshot-only fork, plan-accept, unrelated file, empty file retried, skipped sessions; the effects in order; one re-key per pass; the send has two arguments and comes after the owner moves; the three database functions are not called". Changed again when a fork began to be started under the id it keeps: nothing is taken any more for looking like the fork a session was started as. Of the /clear re-key: two subtests changed and no other: the last one (copySessionAssignment, rekeyPlanLinks and rekeyScheduleSession are now called once with (old id, new id) on every move, after rekeyOwner and before the send) and "fork by forkedFrom: of two sessions waiting ..." (a move to an id another live terminal has is refused).
 test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-session file, snapshot-only fork, plan-accept, unrelated file, empty file retried, skipped sessions; the effects in order; one re-key per pass; the send has two arguments and comes after the owner moves; the three database functions are called once on every move; a move to an id another live terminal has is refused', async (t) => {
   await t.test('fork by forkedFrom: a new transcript forked from the running session moves the session to it', () => {
     const h = boot();
@@ -235,18 +237,52 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
     assert.equal(h.effects.length, 3, 'one move, three calls');
   });
 
-  await t.test('fork by forkedFrom: a session started as a fork moves to the transcript forked from its source', () => {
-    const h = boot();
-    h.write(SOURCE, [userLine(SOURCE)]);
-    const record = h.session(TEMP, { forkFrom: SOURCE });
-    // Its own sessionId is the new id and it starts with no snapshot, so only forkedFrom can match it.
-    h.write(NEW, forkOf(SOURCE, NEW));
-    h.pass();
+  // The three shapes a fork's transcript has had: Claude Code 2.1.354 names the sessions it comes
+  // from in a line of its own, others put forkedFrom on the messages, and some write neither.
+  const forkShapes = (sourceId, id) => [
+    ['derived-from', [{ type: 'derived-from', v: 1, sessionId: id, sessions: [{ type: 'claude_code_session', id: sourceId }] }, userLine(id)]],
+    ['forkedFrom', forkOf(sourceId, id)],
+    ['neither', [{ type: 'mode', mode: 'default', sessionId: id }, snapshotLine(1), userLine(id)]],
+    ['the messages of the source as they were', [userLine(sourceId)]],
+    ['snapshots only', [snapshotLine(1), snapshotLine(2)]],
+  ];
+  await t.test('a session started as a fork: only the transcript under the id it was told is its own, whatever another one looks like', () => {
+    const args = claude.buildLaunchArgs({ sessionId: TEMP, isNew: true, options: { forkFrom: SOURCE } });
+    const told = args[args.indexOf('--session-id') + 1];
+    assert.equal(told, TEMP, 'claude is told the id');
+    for (const [i, [what, somebodyElses]] of forkShapes(SOURCE, NEW).entries()) {
+      const h = boot();
+      h.write(SOURCE, [userLine(SOURCE)]);
+      const first = h.session(TEMP, { forkFrom: SOURCE });
+      const second = h.session(TEMP_B, { forkFrom: SOURCE });
+      h.write(NEW, somebodyElses);
+      h.pass();
+      h.write(TEMP_B, forkShapes(SOURCE, TEMP_B)[i][1]);   // the fork started last writes first
+      h.pass();
+      h.write(told, forkShapes(SOURCE, told)[i][1]);
+      h.pass();
+      assert.deepEqual([...h.sessions], [[TEMP, first], [TEMP_B, second]], what);
+      assert.deepEqual([h.effects, h.dbCalls], [[], []], what + ': no filing, plan link or schedule went anywhere');
+      // From here on it is followed like any other session.
+      h.write(NEW2, forkOf(TEMP, NEW2));
+      h.pass();
+      assertMoved(h, first, TEMP, NEW2);
+      assert.equal(h.sessions.get(TEMP_B), second);
+    }
+  });
 
-    assertMoved(h, record, TEMP, NEW);
-    assert.deepEqual(record.priorIds, [TEMP]);
-    assert.equal(record.forkFrom, SOURCE, 'the record still says what it was started as a fork of');
-    assert.equal(h.effects.length, 3);
+  await t.test('the source of a fork runs in a terminal of its own: it does not move to the fork', () => {
+    const h = boot();
+    h.write(LIVE, [userLine(LIVE)]);
+    const source = h.session(LIVE);
+    const fork = h.session(TEMP);
+    for (const [what, lines] of forkShapes(LIVE, TEMP)) {
+      h.write(TEMP, lines);
+      h.pass();
+      assert.deepEqual([...h.sessions], [[LIVE, source], [TEMP, fork]], what);
+      source.knownJsonlFiles.delete(TEMP + '.jsonl');
+    }
+    assert.equal(h.effects.length, 0);
   });
 
   await t.test('fork by forkedFrom: a session started as a fork that has already moved is moved again by a fork of the id it has now, and not by a later fork of its source', () => {
@@ -265,41 +301,17 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
     assert.deepEqual(own.record.priorIds, [TEMP, LIVE]);
     assert.equal(own.h.effects.length, 3);
 
-    // Changed on purpose: forkFrom stays on the record for good, so a later fork of the source, or a
-    // --fork-session copy of it, used to move this session a second time. It has its fork already.
-    for (const [what, lines] of [
-      ['a transcript forked from the source:', forkOf(SOURCE, NEW)],
-      ['a --fork-session copy of the source:', [userLine(SOURCE)]],
-    ]) {
-      const { h, record } = start();
-      h.write(NEW, lines);
-      h.pass();
-      assertNotMovedAgain(h, record, LIVE, [TEMP], what);
-      assert.equal(knows(record, NEW), true, what + ' the transcript is taken as known');
-    }
-  });
-
-  await t.test('fork by forkedFrom: two forks of the same source, one after the other: each session keeps its own transcript', () => {
-    for (const fork of [(id) => forkOf(SOURCE, id), () => [userLine(SOURCE)]]) {
-      const h = boot();
-      h.write(SOURCE, [userLine(SOURCE)]);
-      const first = h.session(TEMP, { forkFrom: SOURCE });
-      h.write(NEW, fork(NEW));
-      h.pass();
-      assertMoved(h, first, TEMP, NEW);
-
-      const second = h.session(TEMP_B, { forkFrom: SOURCE });
-      h.write(NEW2, fork(NEW2));
-      h.pass();
-      assertMoved(h, second, TEMP_B, NEW2, 3);
-      assert.equal(h.sessions.get(NEW), first);
-      assert.deepEqual(first.priorIds, [TEMP]);
-      assert.equal(h.effects.length, 6, 'two moves in all');
+    // A later fork of its source, or a --fork-session copy of it, is somebody else's.
+    for (const lines of [forkOf(SOURCE, NEW), [userLine(SOURCE)]]) {
+      const bySource = start();
+      bySource.h.write(NEW, lines);
+      bySource.h.pass();
+      assertNotMovedAgain(bySource.h, bySource.record, LIVE, [TEMP]);
     }
   });
 
   await t.test('fork by forkedFrom: a transcript forked from an id the session used to have moves nothing', () => {
-    // Only the id the record is stored under now, and the source it was started as a fork of, are asked.
+    // Only the id the record is stored under now is asked.
     for (const [what, fields, usedToHave] of [
       ['a session that has moved before:', MOVED_BEFORE, OLDER],
       ['a session started as a fork that has moved:', MOVED_FORK, TEMP],
@@ -317,45 +329,8 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
     }
   });
 
-  // Changed on purpose by /clear re-key commit 1 (Jason, 2026-10-06, "Every kind (Recommended)"): the one
-  // rekey() refuses, with one warning, a move to an id another live terminal already has as its key or as
-  // an earlier id. Before this commit both sessions took the transcript and the second replaced the first
-  // in the Map, so the first terminal was stored under no id at all though it ran on.
-  await t.test('fork by forkedFrom: of two sessions waiting for a fork of the same source the first takes the transcript; the second is refused with one warning and stays under its own id', () => {
-    const h = boot();
-    h.write(SOURCE, [userLine(SOURCE)]);
-    const first = h.session(TEMP, { forkFrom: SOURCE });
-    const second = h.session(TEMP_B, { forkFrom: SOURCE });
-    h.write(NEW, forkOf(SOURCE, NEW));
-    h.pass();
-
-    assertMoved(h, first, TEMP, NEW);
-    assert.equal(h.effects.length, 3, 'one move in the pass');
-    assert.deepEqual([...h.sessions.keys()].sort(), [NEW, TEMP_B].sort());
-    assert.equal(h.sessions.get(TEMP_B), second, 'the second record is still under its own id');
-    assert.equal(second.realSessionId, undefined);
-    assert.equal(second.priorIds, undefined);
-    assert.equal(second.exited, false);
-    const refused = () => h.logLines.filter((l) => l.startsWith('warn ') && l.includes('[session-transition] refused'));
-    assert.deepEqual(refused(), [`warn [session-transition] refused old=${TEMP_B} new=${NEW} kind=fork holder=${NEW}`]);
-    assert.equal(knows(second, NEW), true, 'the transcript is taken as known');
-    h.pass();
-    assert.equal(refused().length, 1, 'so it is refused once, not on every pass');
-    assert.equal(h.effects.length, 3);
-  });
-
-  await t.test('fork-session file: a transcript that opens with the source\'s own messages moves the session started as its fork, and nobody else', () => {
-    // claude --fork-session copies the source's messages with the source's sessionId on them.
-    const h = boot();
-    h.write(SOURCE, [userLine(SOURCE)]);
-    const record = h.session(TEMP, { forkFrom: SOURCE, sessionSlug: 'kept-slug' });
-    h.write(NEW, [userLine(SOURCE, { slug: 'source-slug' })]);
-    h.pass();
-    assertMoved(h, record, TEMP, NEW);
-    assert.equal(record.sessionSlug, 'source-slug');
-    assert.equal(h.effects.length, 3);
-
-    // The same file means nothing to a session that was not started as a fork.
+  await t.test('fork-session file: a transcript that opens with another conversation\'s own messages moves nobody', () => {
+    // claude --fork-session can copy the source's messages with the source's sessionId on them.
     const plain = boot();
     const live = plain.session(LIVE);
     plain.write(NEW, [userLine(SOURCE)]);
@@ -372,54 +347,15 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
     running.pass();
     assertNeverMoved(running, source, LIVE);
     assert.equal(knows(source, NEW), true, 'it is taken as known');
-
-    // The source's own transcript, seen as a new file, is not the fork.
-    const own = boot();
-    const waiting = own.session(TEMP, { forkFrom: SOURCE });   // started before the source's file was there
-    own.write(SOURCE, [userLine(SOURCE)]);
-    own.pass();
-    assertNeverMoved(own, waiting, TEMP);
-    assert.equal(knows(waiting, SOURCE), true);
   });
 
-  await t.test('snapshot-only fork: a session waiting for its fork takes a transcript that holds only snapshots, once', () => {
-    const h = boot();
-    h.write(SOURCE, [userLine(SOURCE)]);
-    const record = h.session(TEMP, { forkFrom: SOURCE, sessionSlug: 'kept-slug' });
-    h.write(NEW, [snapshotLine(1), snapshotLine(2)]);
-    h.pass();
-    assertMoved(h, record, TEMP, NEW);
-    assert.equal(record.sessionSlug, 'kept-slug', 'no slug in the new transcript: the one it had stays');
-    assert.equal(h.effects.length, 3);
-
-    // Once it has moved it takes no second file this way.
-    h.write(NEW2, [snapshotLine(1)]);                      // snapshots only
-    h.write(OTHER, [snapshotLine(1), userLine(OTHER)]);    // a snapshot, then another conversation
-    h.pass();
-    assert.equal(h.sessions.get(NEW), record);
-    assert.equal(record.realSessionId, NEW);
-    assert.deepEqual(record.priorIds, [TEMP]);
-    assert.equal(h.effects.length, 3, 'no second move');
-    assert.equal(knows(record, NEW2), false, 'the snapshot-only file is held back like an empty one');
-    assert.equal(knows(record, OTHER), true, 'the other conversation is taken as known');
-
-    // A session that was not started as a fork: a snapshot-only file is just an empty file.
+  await t.test('a transcript that holds only snapshots is held back like an empty one', () => {
     const plain = boot();
     const live = plain.session(LIVE);
     plain.write(NEW, [snapshotLine(1)]);
     plain.pass();
     assertNeverMoved(plain, live, LIVE);
     assert.equal(knows(live, NEW), false, 'held back for the next pass');
-  });
-
-  await t.test('snapshot-only fork: today a session still waiting for its fork also takes a transcript that starts with a snapshot and goes on as another conversation', () => {
-    // Recorded as it is: nothing in this file ties it to SOURCE. Without the snapshot line it is left alone (see "unrelated file").
-    const h = boot();
-    const record = h.session(TEMP, { forkFrom: SOURCE });
-    h.write(OTHER, [snapshotLine(1), userLine(OTHER)]);
-    h.pass();
-    assertMoved(h, record, TEMP, OTHER);
-    assert.equal(h.effects.length, 3);
   });
 
   await t.test('plan-accept: a transcript with plan content and the same slug, within 30 s of an old transcript that ends in ExitPlanMode, moves the session', () => {
@@ -523,14 +459,6 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
       assert.equal(knows(plan.record, NEW), true, what);
     }
 
-    // The source's sessionId on the second message only: not a --fork-session copy.
-    const copy = boot();
-    copy.write(SOURCE, [userLine(SOURCE)]);
-    const waiting = copy.session(TEMP, { forkFrom: SOURCE });
-    copy.write(NEW, [userLine(OTHER), userLine(SOURCE, { uuid: 'u-2' })]);
-    copy.pass();
-    assertNeverMoved(copy, waiting, TEMP, 'the source\'s id on the second message:');
-
     // A line that is neither a snapshot, a user nor an assistant line is read, and the reading goes on past it.
     const early = boot();
     early.write(LIVE, [userLine(LIVE)]);
@@ -566,21 +494,6 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
     fresh.pass();
     assertNeverMoved(fresh, started, LIVE);
     assert.equal(knows(started, LIVE), true);
-
-    // A session waiting for its fork leaves another conversation alone, and still takes its fork later.
-    const fork = boot();
-    fork.write(SOURCE, [userLine(SOURCE)]);
-    const waiting = fork.session(TEMP, { forkFrom: SOURCE });
-    fork.write(OTHER, [userLine(OTHER)]);
-    fork.write(NEW2, forkOf(OTHER, NEW2));
-    fork.pass();
-    assertNeverMoved(fork, waiting, TEMP);
-    assert.equal(knows(waiting, OTHER), true);
-    assert.equal(knows(waiting, NEW2), true);
-    fork.write(NEW, [userLine(SOURCE)]);
-    fork.pass();
-    assertMoved(fork, waiting, TEMP, NEW);
-    assert.equal(fork.effects.length, 3);
   });
 
   await t.test('empty file retried: an empty or half-written transcript is held back and read again on the next pass; one older than an hour is taken as known', () => {
@@ -627,36 +540,18 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
     assertNeverMoved(stale, old, LIVE);
   });
 
-  await t.test('empty file retried: a session waiting for its fork holds an empty or half-written transcript back too, and takes it once it is whole', () => {
-    // Empty, then the fork.
-    const h = boot();
-    h.write(SOURCE, [userLine(SOURCE)]);
-    const waiting = h.session(TEMP, { forkFrom: SOURCE });
-    h.write(NEW, '');
-    h.pass();
-    assertNeverMoved(h, waiting, TEMP, 'an empty file:');
-    assert.equal(knows(waiting, NEW), false, 'the empty file is not known yet');
-    h.pass();
-    assert.equal(knows(waiting, NEW), false, 'still empty, still held back');
-    h.write(NEW, forkOf(SOURCE, NEW));
-    h.pass();
-    assertMoved(h, waiting, TEMP, NEW);
-    assert.equal(h.effects.length, 3);
-
-    // A whole snapshot line, then a line that is not whole yet. A line that does not parse makes the whole
-    // file read as empty: it is NOT taken as a snapshot-only fork, although its first line is a snapshot.
+  await t.test('empty file retried: half a line hides what stands before it, but not after the first whole message', () => {
+    // A whole snapshot line, then a line that is not whole yet.
     const half = boot();
-    half.write(SOURCE, [userLine(SOURCE)]);
-    const writing = half.session(TEMP, { forkFrom: SOURCE });
+    const writing = half.session(LIVE);
     const snapshot = JSON.stringify(snapshotLine(1)) + '\n';
     const message = JSON.stringify(userLine(OTHER));
     half.write(NEW, snapshot + message.slice(0, 40));
     half.pass();
-    assertNeverMoved(half, writing, TEMP, 'a snapshot and half a line:');
+    assertNeverMoved(half, writing, LIVE, 'a snapshot and half a line:');
     assert.equal(knows(writing, NEW), false, 'held back for the next pass');
 
-    // The same for a session that was not started as a fork: half a line hides a whole line before it
-    // that is not a message, forkedFrom and all.
+    // Half a line hides a whole line before it that is not a message, forkedFrom and all.
     const plain = boot();
     const live = plain.session(LIVE);
     const early = JSON.stringify({ type: 'summary', forkedFrom: { sessionId: LIVE, messageUuid: 'u-0' } }) + '\n';
@@ -703,34 +598,6 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
   });
 
   await t.test('skipped sessions: an ended session, a plain terminal, one with no list of known transcripts and one of another folder are not looked at', () => {
-    const start = (fields) => {
-      const h = boot();
-      h.write(SOURCE, [userLine(SOURCE)]);
-      const record = h.session(TEMP, { forkFrom: SOURCE, ...fields });
-      h.write(NEW, forkOf(SOURCE, NEW));
-      return { h, record };
-    };
-    for (const [what, fields] of [
-      ['an ended session:', { exited: true }],
-      ['a plain terminal:', { isPlainTerminal: true }],
-      ['a session with no list of known transcripts:', { knownJsonlFiles: null }],
-      ['a session of another project folder:', { projectFolder: 'C--another-project' }],
-    ]) {
-      const { h, record } = start(fields);
-      const known = record.knownJsonlFiles;
-      const knownBefore = known && [...known];
-      h.pass();
-      assertNeverMoved(h, record, TEMP, what);
-      assert.equal(record.knownJsonlFiles, known, what + ' its list of known transcripts is not replaced');
-      if (known) assert.deepEqual([...known], knownBefore, what + ' nor added to');
-    }
-
-    // The same session with none of the four is moved by the same file.
-    const { h, record } = start({});
-    h.pass();
-    assertMoved(h, record, TEMP, NEW);
-
-    // The four hold for a session that was not started as a fork as well.
     const startPlain = (fields) => {
       const plain = boot();
       plain.write(LIVE, [userLine(LIVE)]);
@@ -739,10 +606,10 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
       return { plain, live };
     };
     for (const [what, fields] of [
-      ['not a fork, ended:', { exited: true }],
-      ['not a fork, a plain terminal:', { isPlainTerminal: true }],
-      ['not a fork, no list of known transcripts:', { knownJsonlFiles: null }],
-      ['not a fork, another project folder:', { projectFolder: 'C--another-project' }],
+      ['ended:', { exited: true }],
+      ['a plain terminal:', { isPlainTerminal: true }],
+      ['no list of known transcripts:', { knownJsonlFiles: null }],
+      ['another project folder:', { projectFolder: 'C--another-project' }],
     ]) {
       const { plain, live } = startPlain(fields);
       const known = live.knownJsonlFiles;
@@ -758,9 +625,9 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
 
     // A folder that cannot be listed: nothing happens and nothing is thrown.
     const gone = boot();
-    const elsewhere = gone.session(TEMP, { forkFrom: SOURCE, projectFolder: 'C--not-there' });
+    const elsewhere = gone.session(LIVE, { projectFolder: 'C--not-there' });
     assert.doesNotThrow(() => gone.pass('C--not-there'));
-    assertNeverMoved(gone, elsewhere, TEMP);
+    assertNeverMoved(gone, elsewhere, LIVE);
   });
 
   await t.test('the effects in order: the record is whole under its new id before the first call; then the MCP server, then the owner, then the send', () => {
@@ -902,24 +769,11 @@ test('session-transitions (pin, changed by /clear): fork by forkedFrom, fork-ses
     byForkedFrom.pass();
     assertMoved(byForkedFrom, forked, LIVE, NEW);
 
-    const forkSession = boot();
-    const copied = forkSession.session(TEMP, { forkFrom: SOURCE });
-    forkSession.write(NEW, [userLine(SOURCE)]);
-    forkSession.pass();
-    assertMoved(forkSession, copied, TEMP, NEW);
-
-    const snapshotOnly = boot();
-    const waiting = snapshotOnly.session(TEMP, { forkFrom: SOURCE });
-    snapshotOnly.write(NEW, [snapshotLine(1)]);
-    snapshotOnly.pass();
-    assertMoved(snapshotOnly, waiting, TEMP, NEW);
-
     const plan = planPass({ oldAgeMs: 28 * SECOND });
     assertMoved(plan.h, plan.record, LIVE, NEW);
 
     for (const [what, h, oldId] of [
-      ['fork by forkedFrom', byForkedFrom, LIVE], ['fork-session file', forkSession, TEMP],
-      ['snapshot-only fork', snapshotOnly, TEMP], ['plan-accept', plan.h, LIVE],
+      ['fork by forkedFrom', byForkedFrom, LIVE], ['plan-accept', plan.h, LIVE],
     ]) {
       assert.deepEqual(h.dbCalls, [
         ['copySessionAssignment', oldId, NEW], ['rekeyPlanLinks', oldId, NEW], ['rekeyScheduleSession', oldId, NEW],
@@ -1181,7 +1035,7 @@ test("detector: the new id is already another live terminal's key or prior id (c
       [`warn [session-transition] refused old=${LIVE} new=${NEW} kind=plan-accept holder=${NEW}`]);
   });
 
-  await t.test("a transcript with the terminal's own id that matches a fork rule changes nothing and logs nothing", () => {
+  await t.test("a transcript with the terminal's own id that opens with the messages of the source of its fork changes nothing and logs nothing", () => {
     const h = clearBoot();
     h.write(SOURCE, [userLine(SOURCE)]);
     const waiting = h.session(TEMP, { forkFrom: SOURCE });
@@ -1216,7 +1070,7 @@ test("detector: the new id is already another live terminal's key or prior id (c
 });
 
 const MODE = (id) => ({ type: 'mode', mode: 'default', sessionId: id });
-/** A session waiting for its fork, alone in the folder, and one new transcript; then one pass. */
+/** A session started as a fork that has not written yet, alone in the folder, and one new transcript; then one pass. */
 function waitingFork(lines) {
   const h = clearBoot();
   h.write(SOURCE, [userLine(SOURCE)]);
@@ -1226,60 +1080,31 @@ function waitingFork(lines) {
   return { h, a };
 }
 
-test("detector: a real snapshot-only fork file, and a file with a snapshot whose first record names its own id but has no /clear record", async (t) => {
+test('detector: a session started as a fork does not take a conversation that begins with a snapshot', async (t) => {
   for (const [what, lines] of [
     ['snapshots only', [snapshotLine(1), snapshotLine(2)]],
     ['a mode record with its own id, then a snapshot', [MODE(NEW), snapshotLine(1)]],
     ['the same, then a first prompt', [MODE(NEW), snapshotLine(1), userLine(NEW)]],
+    ['the same with a large picture in the prompt', [MODE(NEW), snapshotLine(1), userLine(NEW, picture(700000))]],
+    ['the head of a conversation a /clear started, no note yet', clearHead(NEW)],
   ]) {
-    await t.test(`${what}: still taken by the snapshot rule, as today`, () => {
+    await t.test(what, () => {
       const { h, a } = waitingFork(lines);
-      assert.equal(h.sessions.get(NEW), a, what);
-      assert.deepEqual(a.priorIds, [TEMP], what);
-      assert.deepEqual(h.calls, moveCalls(TEMP, NEW), what + ': a fork, so the send has two arguments');
-      assert.deepEqual(h.waiting(), [], what + ': a folder whose only tagged terminal waits for its fork arms no timer');
-      assert.deepEqual(h.noteReads, [NEW], what + ': the snapshot rule asks once whether the file has a clear note');
+      assert.equal(h.sessions.get(TEMP), a);
+      assert.equal(a.realSessionId, undefined);
+      assert.deepEqual(h.calls, []);
     });
   }
 });
 
-test('detector: a transcript marked as started by /clear is never taken by the snapshot rule', async (t) => {
-  const fillers = (n) => Array.from({ length: n }, (_, i) => ({ type: 'ai-title', aiTitle: 't' + i, sessionId: NEW }));
-  const caveat = userLine(NEW, { uuid: 'u-caveat', isMeta: true, message: { role: 'user', content: '<local-command-caveat>Caveat</local-command-caveat>' } });
-  const command = (sessionId) => userLine(sessionId, { uuid: 'u-clear', message: { role: 'user', content: '<command-name>/clear</command-name>' } });
-  const noId = (line) => { const copy = { ...line }; delete copy.sessionId; return copy; };
-  const half = JSON.stringify(userLine(NEW)).slice(0, 40);
-  const text = (lines) => lines.map((line) => JSON.stringify(line) + '\n').join('');
-
-  for (const [what, lines] of [
-    ['the whole real head', clearHead(NEW)],
-    ['the /clear record and no attachment', clearHead(NEW, { attachment: false })],
-    ['the attachment and no /clear record', clearHead(NEW, { command: false })],
-    ['a /clear record with no session id', [MODE(NEW), snapshotLine(1), caveat, noId(command(NEW))]],
-    ['the /clear record as the 40th record that is not a snapshot', [MODE(NEW), snapshotLine(1), ...fillers(37), caveat, command(NEW)]],
-    ['half a line after the /clear record', text([MODE(NEW), snapshotLine(1), caveat, command(NEW)]) + half],
-  ]) {
-    await t.test(`${what}: the waiting fork does not take it`, () => {
-      const { h, a } = waitingFork(lines);
-      assert.equal(h.sessions.get(TEMP), a, what);
-      assert.equal(a.realSessionId, undefined, what);
-      assert.deepEqual(h.calls, [], what);
-      assert.equal(knows(a, NEW), true, what + ': it is read at once and taken as known');
-    });
-  }
-
-  for (const [what, lines] of [
-    ["a /clear record that carries another conversation's id", clearHead(NEW, { attachment: false, commandId: OTHER })],
-    ['the /clear record as the 41st record that is not a snapshot', [MODE(NEW), snapshotLine(1), ...fillers(38), caveat, command(NEW)]],
-    ['half a line between the caveat and the /clear record', text([MODE(NEW), snapshotLine(1), caveat]) + half + '\n' + text([command(NEW)])],
-    ['the words in an assistant message', [MODE(NEW), snapshotLine(1), { type: 'assistant', sessionId: NEW, uuid: 'a-1', message: { role: 'assistant', content: '<command-name>/clear</command-name>' } }]],
-  ]) {
-    await t.test(`${what}: not a clear head, the snapshot rule takes it as today`, () => {
-      const { h, a } = waitingFork(lines);
-      assert.equal(h.sessions.get(NEW), a, what);
-      assert.deepEqual(h.calls, moveCalls(TEMP, NEW), what);
-    });
-  }
+test('detector: a /clear before the first prompt of a fork is followed', () => {
+  const h = clearBoot();
+  h.write(SOURCE, [userLine(SOURCE)]);
+  const a = h.session(TEMP, { hostToken: TAG_A });
+  h.write(NEW, clearHead(NEW));
+  h.notes.set(NEW, note(NEW, TAG_A, TEMP));
+  h.pass();
+  assert.equal(h.sessions.get(NEW), a);
 });
 
 /** Terminal B (tag TAG_B) alone in the folder, with its transcript; returns { h, b }. */
@@ -1370,7 +1195,7 @@ test('detector: no note ever; injected clock past 60 s', () => {
   assert.equal(h.lines('info', '[clear-detect]').length, 1, 'and the line is not written again');
 });
 
-test("detector: terminal A waits for a fork and comes first in the Map; B's clear file is seen with a late note", () => {
+test("detector: terminal A, a fork, has not written yet and comes first in the Map; B's clear file is seen with a late note", () => {
   const h = clearBoot();
   h.write(SOURCE, [userLine(SOURCE)]);
   h.write(LIVE_B, [userLine(LIVE_B)]);
@@ -1388,30 +1213,28 @@ test("detector: terminal A waits for a fork and comes first in the Map; B's clea
   assert.deepEqual(h.lines('warn', ''), []);
 });
 
-test("detector: A waits for a fork, B's clear file has a valid note in the same pass", () => {
+test("detector: A, a fork, has not written yet, B's clear file has a valid note in the same pass", () => {
   const h = clearBoot();
   h.write(SOURCE, [userLine(SOURCE)]);
   h.write(LIVE_B, [userLine(LIVE_B)]);
   const a = h.session(TEMP, { forkFrom: SOURCE, hostToken: TAG_A });   // first in the Map
   const b = h.session(LIVE_B, { hostToken: TAG_B });
-  // No /clear record and no attachment in the head: only the pass order and the note keep A away.
   h.write(NEW, [MODE(NEW), snapshotLine(1)]);
   h.notes.set(NEW, note(NEW, TAG_B, LIVE_B));
   h.pass();
-  assert.equal(h.sessions.get(NEW), b, 'B is moved before any fork rule runs');
+  assert.equal(h.sessions.get(NEW), b, 'B is moved');
   assert.equal(h.sessions.get(TEMP), a);
   assert.equal(a.realSessionId, undefined);
   assert.deepEqual(h.calls, moveCalls(LIVE_B, NEW, { clearedAtMs: TS * 1000 }));
-  assert.deepEqual(h.lines('warn', ''), [], 'A did not even try: a file with a valid clear note is not a snapshot fork');
+  assert.deepEqual(h.lines('warn', ''), [], 'A did not even try');
 });
 
-test('detector: note whose tag belongs to no live terminal, or to one that is exited, plain, in another folder, or a fork waiting for its file', async (t) => {
+test('detector: note whose tag belongs to no live terminal, or to one that is exited, plain or in another folder', async (t) => {
   for (const [what, tag, fields] of [
     ['no terminal', TAG_E, {}],
     ['an exited terminal', TAG_B, { exited: true }],
     ['a plain terminal', TAG_B, { isPlainTerminal: true }],
     ['a terminal of another folder', TAG_B, { projectFolder: 'C--another-project' }],
-    ['a fork still waiting for its file', TAG_B, { forkFrom: SOURCE }],
   ]) {
     await t.test(`${what} has the tag: nobody moves, one line`, () => {
       const h = clearBoot();
@@ -1908,30 +1731,34 @@ test('detector: a copyHandoffOff that throws stops nothing and is logged once', 
 
 const picture = (length) => ({ message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(length) } }] } });
 
-test('detector: a fork whose first message holds a large picture is followed, in every shape a fork file has', async (t) => {
-  const big = picture(700000);
+test('detector: a fork whose first message holds a large picture is followed', async (t) => {
+  /** LIVE, which was forked from inside, and the new transcript; then one pass. */
+  const forked = (lines) => {
+    const h = clearBoot();
+    h.write(LIVE, [userLine(LIVE)]);
+    const a = h.session(LIVE);
+    h.write(NEW, lines);
+    h.pass();
+    return { h, a };
+  };
   // forkedFrom stands after the message in the line, as a program writes a field it adds to a copy.
+  const large = (length) => ({ ...userLine(NEW), ...picture(length), forkedFrom: { sessionId: LIVE, messageUuid: 'u-0' } });
   for (const [what, lines] of [
-    ['forkedFrom on the large line itself', [{ ...userLine(NEW), ...big, forkedFrom: { sessionId: SOURCE, messageUuid: 'u-0' } }]],
-    ['a mode record with its own id, a snapshot, the large line', [MODE(NEW), snapshotLine(1), userLine(NEW, big)]],
-    ["the source's own id on the large line", [userLine(SOURCE, big)]],
-    ['a picture of 6 MB', [{ ...userLine(NEW), ...picture(6000000), forkedFrom: { sessionId: SOURCE, messageUuid: 'u-0' } }]],
+    ['forkedFrom on the large line itself', [large(700000)]],
+    ['a mode record with its own id, a snapshot, the large line', [MODE(NEW), snapshotLine(1), large(700000)]],
+    ['a picture of 6 MB', [large(6000000)]],
   ]) {
     await t.test(what, () => {
-      const { h, a } = waitingFork(lines);
+      const { h, a } = forked(lines);
       assert.equal(h.sessions.get(NEW), a, what);
-      assert.deepEqual(h.calls, moveCalls(TEMP, NEW), what);
+      assert.deepEqual(h.calls, moveCalls(LIVE, NEW), what);
     });
   }
 
   await t.test('while the large line is still being written the file is held back, then followed', () => {
-    const h = clearBoot();
-    h.write(SOURCE, [userLine(SOURCE)]);
-    const a = h.session(TEMP, { forkFrom: SOURCE });
-    const whole = [MODE(NEW), snapshotLine(1), userLine(NEW, big)].map((line) => JSON.stringify(line) + '\n').join('');
-    h.write(NEW, whole.slice(0, 600000));
-    h.pass();
-    assertNeverMoved(h, a, TEMP);
+    const whole = [MODE(NEW), snapshotLine(1), large(700000)].map((line) => JSON.stringify(line) + '\n').join('');
+    const { h, a } = forked(whole.slice(0, 600000));
+    assertNeverMoved(h, a, LIVE);
     assert.equal(knows(a, NEW), false, 'read again on the next pass');
     h.write(NEW, whole);
     h.pass();
@@ -1939,7 +1766,7 @@ test('detector: a fork whose first message holds a large picture is followed, in
   });
 
   await t.test('a large line after the first message is not read to its end', () => {
-    const { h, a } = waitingFork([...forkOf(SOURCE, NEW), userLine(NEW, big)]);
+    const { h, a } = forked([...forkOf(LIVE, NEW), userLine(NEW, picture(700000))]);
     assert.equal(h.sessions.get(NEW), a);
   });
 });
@@ -1958,11 +1785,11 @@ test('detector: on Windows a fork and a /clear are followed when the folder on d
   for (const [platform, follows] of [['win32', true], ['linux', false]]) {
     await t.test(`${platform}: a fork`, () => {
       const h = clearBoot({ platform });
-      h.write(SOURCE, [userLine(SOURCE)]);
-      const a = h.session(TEMP, { forkFrom: SOURCE, projectFolder: 'C--work-demo' });
-      h.write(NEW, forkOf(SOURCE, NEW));
+      h.write(LIVE, [userLine(LIVE)]);
+      const a = h.session(LIVE, { projectFolder: 'C--work-demo' });
+      h.write(NEW, forkOf(LIVE, NEW));
       renamedPass(h, 'c--work-demo');
-      assert.equal(h.sessions.get(follows ? NEW : TEMP), a);
+      assert.equal(h.sessions.get(follows ? NEW : LIVE), a);
     });
     await t.test(`${platform}: a /clear whose note comes late, seen under both spellings`, () => {
       const h = clearBoot({ platform });

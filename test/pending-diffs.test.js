@@ -1,0 +1,263 @@
+'use strict';
+// An open diff belongs to its session, not to the page that shows it first: a
+// move, a reload and a closed window neither lose it nor bring an answered one
+// back. Main's half is the real mcp-bridge.js with a real connection and a home
+// folder of its own; the page's half is public/file-panel.js with a fake editor.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const WebSocket = require('ws');
+
+const { cut, load } = require('../test-support/source-cut');
+const DiffDraft = require('../public/diff-draft');
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-pending-diffs-'));
+process.env.HOME = process.env.USERPROFILE = TMP; // before the bridge asks for the home folder
+const bridge = require('../mcp-bridge');
+test.after(() => { bridge.shutdownAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
+
+const log = { debug() {}, info() {}, warn() {}, error() {} };
+
+/** A window. diffs() is what its page shows now, going by what it was sent. */
+function fakeWindow() {
+  let destroyed = false;
+  const open = new Map();
+  return {
+    isDestroyed: () => destroyed,
+    destroy() { destroyed = true; },
+    webContents: {
+      send(channel, sessionId, diffId, data) {
+        if (channel === 'mcp-open-diff') open.set(diffId, { sessionId, ...data });
+        if (channel === 'mcp-close-tab') open.delete(diffId);
+        if (channel === 'mcp-close-all-diffs') open.clear();
+      },
+    },
+    diffs: () => [...open.values()].map((d) => d.newContent),
+    ids: () => [...open.keys()],
+    first: () => [...open.values()][0],
+  };
+}
+
+let sessions = 0;
+/** A session with its CLI connected. call() resolves with the texts of the answer. */
+async function cli(win) {
+  const id = 'session-' + ++sessions;
+  const { port, authToken } = await bridge.startMcpServer(id, [TMP], win, log);
+  const connect = async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`, 'mcp', { headers: { 'x-claude-code-ide-authorization': authToken } });
+    const answers = new Map();
+    ws.on('message', (raw) => { const m = JSON.parse(raw); answers.get(m.id)?.(m.result.content.map((c) => c.text)); });
+    await new Promise((resolve, reject) => { ws.on('open', resolve); ws.on('error', reject); });
+    let calls = 0;
+    const call = (name, args = {}) => new Promise((resolve) => {
+      answers.set(++calls, resolve);
+      ws.send(JSON.stringify({ jsonrpc: '2.0', id: calls, method: 'tools/call', params: { name, arguments: args } }));
+    });
+    /** Asks for a diff and comes back when the bridge has it. */
+    const openDiff = async (name) => {
+      const answer = call('openDiff', { old_file_path: path.join(TMP, name), new_file_path: name, new_file_contents: 'new ' + name, tab_name: name });
+      let answered = false;
+      answer.then(() => { answered = true; });
+      await call('getDiagnostics');
+      return { answer, answered: () => answered };
+    };
+    return { ws, call, openDiff };
+  };
+  return { id, connect, ...(await connect()) };
+}
+
+test('the window that opens the session gets its open diffs, and its answer reaches the CLI', async () => {
+  const [a, b] = [fakeWindow(), fakeWindow()];
+  const s = await cli(a);
+  const one = await s.openDiff('one');
+  const two = await s.openDiff('two');
+  const ids = a.ids();
+  bridge.setMcpWindow(s.id, b);
+  assert.deepEqual(b.diffs(), ['new one', 'new two'], 'in the order they came');
+  assert.deepEqual(b.ids(), ids);
+  assert.equal(one.answered() || two.answered(), false);
+  bridge.resolvePendingDiff(s.id, ids[0], 'reject', null);
+  bridge.resolvePendingDiff(s.id, ids[1], 'accept-edited', 'mine');
+  assert.deepEqual(await one.answer, ['DIFF_REJECTED']);
+  assert.deepEqual(await two.answer, ['FILE_SAVED', 'mine']);
+});
+
+test('a diff that was answered or closed does not come back, nor stay in a page that still has it', async () => {
+  const [a, b] = [fakeWindow(), fakeWindow()];
+  const s = await cli(a);
+  await s.openDiff('answered');
+  await s.openDiff('closed');
+  const left = await s.openDiff('left');
+  bridge.resolvePendingDiff(s.id, a.ids()[0], 'accept', null);
+  bridge.setMcpWindow(s.id, b);
+  await s.call('close_tab', { tab_name: 'closed' });
+  assert.deepEqual(a.diffs(), ['new answered', 'new closed', 'new left'], 'the old page was told nothing');
+  bridge.setMcpWindow(s.id, a); // back in the first window
+  assert.deepEqual(a.diffs(), ['new left']);
+  await s.call('closeAllDiffTabs');
+  assert.deepEqual(await left.answer, ['TAB_CLOSED']);
+  bridge.setMcpWindow(s.id, b);
+  assert.deepEqual(b.diffs(), []);
+});
+
+test('a diff that comes while no window shows the session waits for the one that opens it', async () => {
+  const [a, b] = [fakeWindow(), fakeWindow()];
+  const s = await cli(a);
+  a.destroy();
+  const diff = await s.openDiff('one');
+  assert.equal(diff.answered(), false, 'nobody has rejected it');
+  bridge.setMcpWindow(s.id, b);
+  assert.deepEqual(b.diffs(), ['new one']);
+});
+
+test('what the user typed into a diff goes along, and the proposal stays what it was', async () => {
+  const [a, b] = [fakeWindow(), fakeWindow()];
+  const s = await cli(a);
+  await s.openDiff('one');
+  assert.equal(a.first().draft, undefined);
+  bridge.keepDiffDraft(s.id, a.ids()[0], 'half typed');
+  bridge.keepDiffDraft(s.id, 'no such diff', 'x');
+  bridge.keepDiffDraft(null, a.ids()[0], 'from a page that does not show it');
+  bridge.setMcpWindow(s.id, b);
+  assert.equal(b.first().draft, 'half typed');
+  assert.equal(b.first().newContent, 'new one');
+});
+
+test('the diffs of a connection that broke are over: no answer could reach the CLI', async () => {
+  const [a, b] = [fakeWindow(), fakeWindow()];
+  const s = await cli(a);
+  await s.openDiff('one');
+  const again = await s.connect(); // the bridge closes the first connection
+  if (s.ws.readyState !== WebSocket.CLOSED) await new Promise((resolve) => s.ws.on('close', resolve));
+  await again.openDiff('two');
+  assert.deepEqual(a.diffs(), ['new two']);
+  bridge.setMcpWindow(s.id, b);
+  assert.deepEqual(b.diffs(), ['new two']);
+});
+
+// --- main.js: who may answer ---
+
+test('only the window that shows the session answers its diffs, also under the id it had a moment ago', () => {
+  const calls = [];
+  const listeners = new Map();
+  load(cut('main.js', '/** The id the session has now, when the page that sent this shows it.', '// --- IPC: terminal file links ---'), {
+    file: 'main.js',
+    globals: {
+      ipcMain: { on: (channel, fn) => listeners.set(channel, fn) },
+      registry: { windowIdOf: (event) => event.window, isOwner: (id, windowId) => id === 'now' && windowId === 2 },
+      sessionTransitions: { resolveInputSession: (id) => (id === 'now' || id === 'before' ? { id: 'now' } : null) },
+      resolvePendingDiff: (...args) => calls.push(['answer', ...args]),
+      keepDiffDraft: (...args) => calls.push(['draft', ...args]),
+    },
+  });
+  const answer = listeners.get('mcp-diff-response');
+  answer({ window: 1 }, 'now', 'd', 'reject', null);   // the page that let it go
+  answer({ window: 2 }, 'gone', 'd', 'reject', null);
+  answer({ window: 2 }, 'before', 'd', 'accept-edited', 'text');
+  listeners.get('mcp-diff-draft')({ window: 1 }, 'now', 'd', 'text');
+  listeners.get('mcp-diff-draft')({ window: 2 }, 'now', 'd', 'text');
+  assert.deepEqual(calls, [
+    ['answer', null, 'd', 'reject', null], ['answer', null, 'd', 'reject', null],
+    ['answer', 'now', 'd', 'accept-edited', 'text'],
+    ['draft', null, 'd', 'text'], ['draft', 'now', 'd', 'text'],
+  ]);
+});
+
+// --- The page ---
+
+/** An editor that holds a text; type() changes it the way a key does. */
+function fakeEditor(text) {
+  const on = new Map();
+  const side = { state: { doc: { toString: () => text } } };
+  return {
+    ...side, b: side, destroyed: false,
+    dom: { addEventListener: (name, fn) => on.set(name, [...(on.get(name) || []), fn]), focus() {} },
+    destroy() { this.destroyed = true; },
+    type(next) { text = next; for (const fn of on.get('keyup') || []) fn(); },
+    click() { for (const fn of on.get('click') || []) fn(); },
+    /** Reject on one chunk: it acts on the press and takes its button away, so no click follows. */
+    rejectChunk(next) { text = next; for (const fn of on.get('mousedown') || []) fn(); },
+  };
+}
+
+function page() {
+  const element = () => ({ style: {}, classList: { add() {}, remove() {} }, appendChild(c) { this.children.push(c); }, children: [], addEventListener(_n, fn) { this.click = fn; }, querySelector: () => null });
+  const sent = [];
+  const editors = [];
+  const timers = [];
+  const make = (_parent, _old, text) => { const e = fakeEditor(text); editors.push(e); return e; };
+  const actions = element();
+  const ctx = load(
+    'let filePanelEl = null, currentPanelSessionId = "s", mcpIndicatorEl = null, filesToggleEl = null, diffMode = "inline";'
+      + ' const filePanelState = new Map(), DEFAULT_PANEL_WIDTH = 1;'
+      + cut('public/file-panel.js', 'function getSessionState(sessionId) {', 'function openFileTab(sessionId, data) {')
+      + cut('public/file-panel.js', 'function destroyCurrentTab(state) {', '/**\n * Open an absolute path in the panel.')
+      + cut('public/file-panel.js', 'function closeAllDiffs(sessionId) {', '// ── Panel Show/Hide')
+      + cut('public/file-panel.js', 'function renderDiffContent(sessionId, tab) {', '// ── IDE Emulation Indicator')
+      + 'function basename(file) { return file; } function showPanel() {} function hidePanel() {}'
+      + ' function renderPanel(id) { renderDiffContent(id, getSessionState(id).currentTab); }',
+    { file: 'public/file-panel.js', globals: {
+      DiffDraft: { ...DiffDraft, watchDiffDraft: (tab, send) => DiffDraft.watchDiffDraft(tab, send, (fn) => timers.push(fn)) },
+      document: { createElement: element },
+      diffBodyEl: element(), diffToolbarEl: element(), diffActionsEl: actions,
+      window: {
+        TextBase: require('../public/text-base'),
+        createUnifiedMergeViewer: make, createMergeViewer: make,
+        api: {
+          mcpDiffResponse: (...args) => sent.push(['answer', ...args]),
+          mcpDiffDraft: (...args) => sent.push(['draft', ...args]),
+        },
+      },
+    } });
+  return { ctx, sent, editors, actions, tick: () => { for (const fn of timers.splice(0)) fn(); } };
+}
+
+test('the page tells main the changed text once per change, and nothing while it is unchanged', () => {
+  const p = page();
+  p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new' });
+  p.editors[0].click();
+  p.tick();
+  assert.deepEqual(p.sent, []);
+  p.editors[0].type('n');
+  p.editors[0].type('ne!');
+  p.tick();
+  p.editors[0].click();
+  p.tick();
+  assert.deepEqual(p.sent, [['draft', 's', 'd', 'ne!']]);
+  p.editors[0].type('last');
+  p.actions.children[0].click();
+  p.tick();
+  assert.deepEqual(p.sent.slice(1), [['answer', 's', 'd', 'accept-edited', 'last']], 'no draft after the answer');
+});
+
+test('a chunk rejected inside the diff is told to main too', () => {
+  const p = page();
+  p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new' });
+  p.editors[0].rejectChunk('old');
+  p.tick();
+  assert.deepEqual(p.sent, [['draft', 's', 'd', 'old']]);
+});
+
+test('the next page shows the changed text, and Accept there gives it to the CLI', () => {
+  const p = page();
+  p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new', draft: 'mine' });
+  p.actions.children[0].click();
+  assert.deepEqual(p.sent, [['answer', 's', 'd', 'accept-edited', 'mine']]);
+});
+
+test('a page that lets a session go closes its diff without an answer', () => {
+  const release = cut('public/app.js', 'window.api.onReleaseSession((sessionId) => {', 'window.api.onSessionOwnerChanged(');
+  const p = page();
+  p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new' });
+  load(release, { file: 'public/app.js', globals: {
+    window: { api: { onReleaseSession: (fn) => fn('s') } },
+    forgetActivity() {}, openSessions: new Map([['s', {}]]), sessionOwners: new Map(), activeSessionId: null,
+    releaseSessionView() {}, refreshSidebar() {}, updateRunningIndicators() {}, closeAllDiffs: p.ctx.closeAllDiffs,
+  } });
+  assert.equal(p.ctx.getSessionState('s').currentTab, null);
+  assert.equal(p.editors[0].destroyed, true);
+  assert.deepEqual(p.sent, []);
+});

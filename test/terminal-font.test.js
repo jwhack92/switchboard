@@ -1,0 +1,202 @@
+'use strict';
+// The terminal font settings (public/terminal-font.js): what a typed family
+// and size become, which terminals are changed and refitted, Ctrl+wheel, and
+// that a save reaches every window through main.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const { createTerminalFont, cleanSize, cleanFamily, DEFAULT_SIZE, DEFAULT_FAMILY } = require('../public/terminal-font');
+const { cut, load } = require('../test-support/source-cut');
+
+const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+
+function boot() {
+  const refitted = [];
+  const saved = [];
+  const timers = [];
+  const terminal = (name, onScreen) => ({
+    name, onScreen, sets: 0,
+    terminal: { options: { fontSize: DEFAULT_SIZE, fontFamily: DEFAULT_FAMILY } },
+  });
+  const entries = [terminal('shown', true), terminal('hidden', false)];
+  const font = createTerminalFont({
+    entries: () => entries, onScreen: e => e.onScreen,
+    refit: e => refitted.push(e.name), save: size => saved.push(size),
+    setTimer: cb => timers.push(cb), clearTimer: id => { timers[id - 1] = null; },
+  });
+  const sizes = () => entries.map(e => e.terminal.options.fontSize);
+  const runTimers = () => { for (const cb of timers.splice(0)) cb?.(); };
+  return { font, entries, refitted, saved, sizes, runTimers };
+}
+
+const notch = (deltaY, extra = {}) => ({ ctrlKey: true, altKey: false, shiftKey: false, metaKey: false, deltaMode: 0, deltaY, ...extra });
+
+test('a size is a whole number from 8 to 32, and 12 when it is none', () => {
+  assert.deepEqual([14, '15', 7, 99, 12.6].map(cleanSize), [14, 15, 8, 32, 13]);
+  assert.deepEqual(['', null, undefined, 'big', NaN].map(cleanSize), [12, 12, 12, 12, 12]);
+});
+
+test('a family is quoted and followed by the built-in list', () => {
+  assert.equal(cleanFamily(''), DEFAULT_FAMILY);
+  assert.equal(cleanFamily(undefined), DEFAULT_FAMILY);
+  assert.equal(cleanFamily('Consolas'), `'Consolas', ${DEFAULT_FAMILY}`);
+  assert.equal(cleanFamily('"3270 Nerd Font", monospace,'), `'3270 Nerd Font', monospace, ${DEFAULT_FAMILY}`);
+  assert.equal(cleanFamily("x'; } body { display: none"), `'x  body  display: none', ${DEFAULT_FAMILY}`,
+    'xterm puts it in a style sheet: nothing may end the declaration');
+});
+
+test('a saved change reaches the terminals on screen at once and a hidden one when it is shown', () => {
+  const { font, entries, refitted, sizes } = boot();
+  font.apply({ terminalFontSize: 16, terminalFontFamily: 'Consolas' });
+  assert.deepEqual(sizes(), [16, 12]);
+  assert.deepEqual(refitted, ['shown']);
+  font.sync(entries[1]);
+  assert.deepEqual(sizes(), [16, 16]);
+  assert.equal(entries[1].terminal.options.fontFamily, `'Consolas', ${DEFAULT_FAMILY}`);
+  assert.deepEqual(font.options(), { fontSize: 16, fontFamily: `'Consolas', ${DEFAULT_FAMILY}` }, 'new terminals start with it');
+  font.apply({ terminalFontSize: 16, terminalFontFamily: 'Consolas' });
+  assert.equal(refitted.length, 1, 'the same font again touches nothing');
+  font.apply(null);
+  assert.equal(sizes()[0], 12);
+});
+
+test('Ctrl+wheel changes the size a step per notch and saves once it stops', () => {
+  const { font, saved, sizes, runTimers } = boot();
+  assert.equal(font.onWheel(notch(-100)), true);
+  font.onWheel(notch(-100));
+  font.onWheel(notch(100));
+  assert.equal(sizes()[0], 13);
+  assert.deepEqual(saved, []);
+  runTimers();
+  assert.deepEqual(saved, [13]);
+});
+
+test('small touchpad steps add up, and turning back starts over', () => {
+  const { font, sizes } = boot();
+  for (let i = 0; i < 3; i++) font.onWheel(notch(-15));
+  assert.equal(sizes()[0], 13, '45 pixels make one step');
+  for (let i = 0; i < 2; i++) font.onWheel(notch(-15));
+  font.onWheel(notch(15));
+  assert.equal(sizes()[0], 13);
+});
+
+test('without Ctrl, or with another key, the wheel still scrolls', () => {
+  const { font, sizes } = boot();
+  assert.equal(font.onWheel(notch(-100, { ctrlKey: false })), false);
+  assert.equal(font.onWheel(notch(-100, { shiftKey: true })), false);
+  assert.deepEqual(sizes(), [12, 12]);
+});
+
+test('the echo of an earlier save does not undo a turn in progress', () => {
+  const { font, sizes, saved, runTimers } = boot();
+  font.onWheel(notch(-100));
+  runTimers();
+  font.onWheel(notch(-100));
+  font.apply({ terminalFontSize: saved[0] });
+  assert.equal(sizes()[0], 14);
+  runTimers();
+  font.apply({ terminalFontSize: saved[1] });
+  assert.equal(sizes()[0], 14);
+});
+
+test('main tells every window when the font was saved, and only then', async () => {
+  const sent = [];
+  const handlers = new Map();
+  load(cut('main.js', "ipcMain.handle('merge-setting'", '// --- IPC: project order ---'), {
+    file: 'main.js',
+    globals: {
+      ipcMain: { handle: (name, cb) => handlers.set(name, cb) },
+      isOwnSetting: () => false,
+      mergeSetting: (key, patch) => ({ terminalFontFamily: 'Consolas', other: 1, ...patch }),
+      registry: { broadcast: (...args) => sent.push(args) },
+    },
+  });
+  const merge = handlers.get('merge-setting');
+  assert.equal(merge(null, 'global', { uiScale: 1 }).ok, true);
+  merge(null, 'project:x', { terminalFontSize: 20 });
+  assert.deepEqual(sent, []);
+  const reply = merge(null, 'global', { terminalFontSize: 14 });
+  assert.equal(reply.value.terminalFontSize, 14);
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)),
+    [['terminal-font-changed', { terminalFontSize: 14, terminalFontFamily: 'Consolas' }]]);
+});
+
+test('showing a terminal brings its font up to date before it is fitted', () => {
+  const order = [];
+  const app = load(cut('public/terminal-manager.js', 'function safeFit(entry, _isRetry)', 'function scheduleFitRetry(entry)'), {
+    file: 'public/terminal-manager.js',
+    globals: {
+      terminalFont: { sync: () => order.push('font') }, webglPool: { reveal: () => order.push('renderer') },
+      measurePaneRows: () => ({ rows: 40, measured: true }),
+    },
+  });
+  app.safeFit({
+    fitAddon: { proposeDimensions: () => { order.push('measure'); return { cols: 100, rows: 40 }; } },
+    terminal: { resize: (cols, rows) => order.push(`${cols}x${rows}`) },
+  });
+  assert.deepEqual(order, ['font', 'renderer', 'measure', '100x40']);
+});
+
+test('both kinds of terminal take the font, and the page loads it first', () => {
+  for (const file of ['public/terminal-manager.js', 'public/task-runner.js']) {
+    const options = cut(file, 'new Terminal({', 'cursorBlink: false');
+    assert.match(options, /\.\.\.terminalFont\.options\(\)/, file);
+  }
+  const html = read('public/index.html');
+  const at = html.indexOf('<script src="terminal-font.js">');
+  assert.ok(at !== -1 && at < html.indexOf('<script src="terminal-manager.js">'));
+});
+
+/** Open the global settings, change some inputs, press Save. Returns what was merged. */
+async function saveSettings(stored, edits) {
+  const element = (id) => ({
+    id, style: {}, dataset: {}, value: '', checked: false, textContent: '', html: '', listeners: {},
+    addEventListener(type, cb) { this.listeners[type] = cb; },
+    querySelectorAll: () => [],
+  });
+  const body = element('body');
+  const inputs = new Map();
+  Object.defineProperty(body, 'innerHTML', { set(html) { this.html = html; }, get() { return this.html; } });
+  body.querySelector = (selector) => {
+    const id = selector.slice(1);
+    if (!inputs.has(id)) {
+      const input = element(id);
+      const tag = body.html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`));
+      input.value = tag?.[0].match(/value="([^"]*)"/)?.[1] ?? '';
+      inputs.set(id, input);
+    }
+    return inputs.get(id);
+  };
+  const elements = { 'settings-viewer-body': body };
+  let merged = null;
+  const window = { api: {
+    getSetting: async () => stored, getSettingDefaults: async () => ({ terminalFontSize: 12, terminalFontFamily: '', mcpEmulation: false }),
+    getShellProfiles: async () => [], getAppVersion: async () => '0', onUpdaterEvent() {}, updaterCheck() {},
+    mergeSetting: async (_key, patch) => { merged = patch; },
+  } };
+  vm.runInNewContext(read('public/settings-panel.js'), {
+    window, document: { getElementById: id => (elements[id] ||= element(id)) },
+    escapeHtml: String, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [],
+    sessionStorage: { getItem: () => null }, setTimeout() {},
+  });
+  await window.openSettingsViewer('global');
+  for (const [id, value] of Object.entries(edits)) body.querySelector('#' + id).value = value;
+  await inputs.get('sv-save-btn').listeners.click();
+  return { merged, shown: body.html };
+}
+
+test('the settings panel saves an edited font and leaves an unedited one out', async () => {
+  const stored = { terminalFontSize: 15, terminalFontFamily: 'Consolas' };
+  const untouched = await saveSettings(stored, {});
+  assert.match(untouched.shown, /id="sv-terminal-font-size"[^>]*value="15"/);
+  assert.ok(!('terminalFontSize' in untouched.merged), 'Ctrl+wheel may have saved another size since');
+  assert.ok(!('terminalFontFamily' in untouched.merged));
+
+  const edited = await saveSettings(stored, { 'sv-terminal-font-size': '99', 'sv-terminal-font': '' });
+  assert.equal(edited.merged.terminalFontSize, 32);
+  assert.equal(edited.merged.terminalFontFamily, '', 'emptied means back to the built-in list');
+});

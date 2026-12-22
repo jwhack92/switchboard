@@ -110,7 +110,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run smoke -- --out smoke-output 2>&1 | tee smoke.log
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run smoke -- --all --out smoke-output 2>&1 | tee smoke.log
 
       # One notice with all the lines, because a step may only make ten.
       - name: Smoke results

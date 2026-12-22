@@ -23,7 +23,8 @@ Module._load = function (name, ...rest) {
   return realLoad.call(this, name, ...rest);
 };
 const runs = [];
-require('../schedule-ipc').init({ info() {}, warn() {}, error() {} }, (args) => runs.push(args));
+let refusal = null; // what runScheduleCommand of main.js answers when nothing was started
+require('../schedule-ipc').init({ info() {}, warn() {}, error() {} }, (args) => { runs.push(args); return refusal; });
 Module._load = realLoad;
 const { parseFrontmatter } = require('../schedule-runner');
 
@@ -117,4 +118,15 @@ test('a file without a settings block still runs', () => {
   const { result, args } = runNow('Tidy the docs folder.\n\n---\n\nThen stop.\n');
   assert.equal(result.ok, true);
   assert.equal(args[args.indexOf('--permission-mode') + 1], 'acceptEdits');
+});
+
+test('a run that was not started is not reported as launched, and leaves no session behind', () => {
+  const transcripts = () => fs.readdirSync(path.join(HOME, '.claude', 'projects'), { recursive: true }).filter(f => f.endsWith('.jsonl')).length;
+  runNow(LF);
+  const before = transcripts();
+  refusal = 'claude was not found on PATH';
+  const { result } = runNow(LF);
+  refusal = null;
+  assert.deepEqual([result.ok, result.error], [false, 'claude was not found on PATH']);
+  assert.equal(transcripts(), before);
 });

@@ -39,7 +39,7 @@ function boot(t) {
     /** The record open-terminal in main.js makes for a launch with --worktree, a fork's too. */
     launch(id, fields = {}) {
       const session = {
-        pty: {}, exited: false, isPlainTerminal: false, projectFolder: PROJECT, sessionSlug: null, forkFrom: null,
+        pty: {}, exited: false, isPlainTerminal: false, projectFolder: PROJECT, sessionSlug: null,
         hostToken: TAG, worktreeLaunch: true, knownJsonlFiles: new Set(worktreeTranscripts(root, PROJECT)), ...fields,
       };
       sessions.set(id, session);

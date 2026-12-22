@@ -50,6 +50,7 @@ const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
 const planParser = require('./public/plan-parser');
+const { slugify, saysTheName } = require('./public/project-slug');
 const { plainText, keepFileFormat } = require('./public/text-base');
 const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile } = require('./text-file');
 const sessionConfig = require('./public/session-config');
@@ -58,7 +59,6 @@ const DEFAULT_ROOT_NAME = 'Switchboard';
 const REPOS_DIR = 'repos';
 const ADDED_FILES_DIR = 'added-files';
 const BRANCH_NAME_RE = /^(?!-)[A-Za-z0-9._\/-]+$/;
-const SLUG_MAX = 60;
 const FOLDER_MODES = new Set(['in-place', 'worktree']);
 const PROJECT_STATUSES = new Set(['active', 'done']);
 // A .env is a few lines; anything larger under that name is something else.
@@ -97,23 +97,21 @@ function projectsRoot() {
   return configured ? path.resolve(expandHome(configured)) : path.join(os.homedir(), DEFAULT_ROOT_NAME);
 }
 
-/** Lowercase, runs of non [a-z0-9] become "-", trimmed, at most SLUG_MAX chars. */
-function slugify(name) {
-  let slug = String(name || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  if (slug.length > SLUG_MAX) slug = slug.slice(0, SLUG_MAX).replace(/-+$/g, '');
-  return slug;
-}
-
-/** slugify(name), with -2, -3, … appended while a project already uses it. */
+/**
+ * slugify(name), with -2, -3, … appended while a project already uses it.
+ *
+ * A folder that is there without a project (removing a project keeps its folder)
+ * is stepped over too, but only when the name is not the one the user typed:
+ * createProject answers a typed name with "a folder named … already exists",
+ * and nobody can do anything with that about a name they never saw.
+ */
 function uniqueSlug(name) {
   const base = slugify(name) || 'project';
-  if (!db.getProjectBySlug(base)) return base;
+  const folderExists = (slug) => fs.existsSync(path.join(projectsRoot(), slug));
+  if (!db.getProjectBySlug(base) && (saysTheName(name) || !folderExists(base))) return base;
   for (let n = 2; ; n++) {
     const candidate = `${base}-${n}`;
-    if (!db.getProjectBySlug(candidate)) return candidate;
+    if (!db.getProjectBySlug(candidate) && !folderExists(candidate)) return candidate;
   }
 }
 
@@ -460,6 +458,22 @@ async function addProjectFiles(projectId, sourcePaths) {
   return { ok: true, ...addedFilesAtRoot(project.root), added, errors };
 }
 
+/** Where the managed block is in a brief ("\n" line ends): [start, end], or null without its markers. */
+function managedRange(text) {
+  const start = text.indexOf(MANAGED_START);
+  const end = text.indexOf(MANAGED_END);
+  return start !== -1 && end > start ? [start, end + MANAGED_END.length] : null;
+}
+
+/** The user's part of a brief: without the managed block and the blank lines beside it. */
+function ownText(content) {
+  const text = plainText(content);
+  const [start, end] = managedRange(text) || [0, 0];
+  return [text.slice(0, start), text.slice(end)]
+    .map(part => part.replace(/^\n+|\n+$/g, ''))
+    .filter(Boolean).join('\n\n');
+}
+
 /**
  * Replace the managed block in one brief file. When the markers are missing —
  * the user deleted them — the block goes back at the top, where a new brief
@@ -472,10 +486,9 @@ function syncBriefFile(filePath, block) {
   // Compared and cut with "\n" line ends, like the block itself; written back
   // with the file's own.
   const text = plainText(disk.content);
-  const start = text.indexOf(MANAGED_START);
-  const end = text.indexOf(MANAGED_END);
-  const next = start !== -1 && end !== -1 && end > start
-    ? text.slice(0, start) + block.trimEnd() + '\n' + text.slice(end + MANAGED_END.length).replace(/^\n+/, '')
+  const range = managedRange(text);
+  const next = range
+    ? text.slice(0, range[0]) + block.trimEnd() + '\n' + text.slice(range[1]).replace(/^\n+/, '')
     : block.trimEnd() + '\n\n' + text.trimStart();
   if (next !== text) fs.writeFileSync(filePath, keepFileFormat(next, disk.content), 'utf8');
   return true;
@@ -518,9 +531,12 @@ async function syncAllProjectBriefs() {
 }
 
 /**
- * Save the brief from the project page. CLAUDE.md and AGENTS.md always carry
- * the same text in the project root. The managed folder block is re-synced, which
- * puts it back if the user deleted it. Returns the text as written.
+ * Save the brief from the project page. CLAUDE.md and AGENTS.md start with the
+ * same text, and a save goes to both as long as they have it. A session often
+ * writes in only one of them. From then on they are two texts: only the open one
+ * is saved, and `note` in the answer says that the other was left alone. The
+ * managed folder block is re-synced, which puts it back if the user deleted it.
+ * Returns the text as written.
  *
  * `file` is the one of the two that was open in the editor, `base` the text it
  * held then: a newer one is not overwritten (text-file.js).
@@ -531,10 +547,10 @@ async function saveBrief(projectId, content, { file = 'CLAUDE.md', base } = {}) 
   if (typeof content !== 'string') return { error: 'Brief must be text' };
   if (!BRIEF_FILES.includes(file)) return { error: `Unknown file: ${String(file)}` };
   const text = content.endsWith('\n') || content === '' ? content : content + '\n';
+  let note;
   try {
     // Asked for both files first, so that a refusal leaves both as they were.
-    // The other file was not open, so it has no base: it gets this text whatever
-    // it holds, as long as it is UTF-8.
+    // The other file was not open, so its base is what it holds.
     const saves = BRIEF_FILES.map((name) => {
       const filePath = path.join(project.root, name);
       return { name, filePath, base: name === file ? base : readTextOrEmpty(filePath) };
@@ -543,13 +559,17 @@ async function saveBrief(projectId, content, { file = 'CLAUDE.md', base } = {}) 
       const refused = refuseTextSave(s.filePath, text, s.base);
       if (refused) return { ...refused, error: `${s.name}: ${refused.error}` };
     }
-    for (const s of saves) saveTextFile(s.filePath, text, s.base);
+    for (const s of saves) {
+      const known = s.name === file || !fs.existsSync(s.filePath) || [base, text].some(t => ownText(t) === ownText(s.base));
+      if (known) saveTextFile(s.filePath, text, s.base);
+      else note = `${s.name} has different text and was left as it is.`;
+    }
   } catch (err) {
     return { error: `Could not write the brief: ${err.message}` };
   }
   await syncProjectBrief(projectId);
   const saved = fs.readFileSync(path.join(project.root, file), 'utf8');
-  return { ok: true, content: saved };
+  return { ok: true, content: saved, note };
 }
 
 // --- Validation helpers ---
@@ -1278,6 +1298,10 @@ function updateSchedule(id, patch) {
   if (patch?.enabled !== undefined) clean.enabled = !!patch.enabled;
   if (patch?.catchUp !== undefined) clean.catchUp = !!patch.catchUp;
   if (!Object.keys(clean).length) return { ok: true, schedule: scheduleNode(row) };
+  // From now on it can miss a run. A time that passed while it was off, or
+  // before it had this time, was none (schedule-time.js missedRun).
+  if ((clean.enabled && !row.enabled) || (clean.catchUp && !row.catchUp)
+      || SCHEDULE_TIMING_KEYS.some(k => k in clean && clean[k] !== (row[k] ?? null))) clean.armedAt = new Date().toISOString();
   db.updateSchedule(id, clean);
   if (row.projectId) db.updateProject(row.projectId, { modified: new Date().toISOString() });
   notifyRendererProjectsChanged();
@@ -1326,8 +1350,8 @@ function resolveScheduleLaunch(id) {
   const row = db.getSchedule(id);
   if (!row) return { error: 'Schedule not found' };
   const context = resolveScheduleContext(row);
-  if (context.error) return context;
-  if (!isDirectory(context.target.projectPath)) return { error: `Not a directory: ${context.target.projectPath}` };
+  if (context.error) return { ...context, name: row.name };
+  if (!isDirectory(context.target.projectPath)) return { name: row.name, error: `Not a directory: ${context.target.projectPath}` };
   return { schedule: scheduleNode(row), ...context };
 }
 

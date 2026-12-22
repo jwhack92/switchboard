@@ -14,7 +14,8 @@
 //   1. Only main seeds the set. Nothing the renderer sends can add to it; the
 //      renderer can only ask main to read a file, and it is main's successful
 //      read that records the path. So "savable" always means "Switchboard
-//      showed you this file", never "the renderer asserted it had".
+//      showed you this file", never "the renderer asserted it had". A file
+//      main has renamed stays savable under its new path (`moved`).
 //
 //   2. A path is recorded under BOTH its resolved spelling and its realpath,
 //      and a save is allowed if either matches. The browser hands back
@@ -107,6 +108,19 @@ function createPanelPathGuard(options = {}) {
     return true;
   }
 
+  /** Main renamed `from`, a file or a folder. The files recorded at or below it
+   *  may be written where they are now, and no longer where they were. */
+  function moved(from, to) {
+    const before = canonical(from);
+    const now = canonical(to);
+    if (!before || !now) return;
+    for (const key of [...surfaced.keys()]) {
+      if (key !== before && !key.startsWith(before + paths.sep)) continue;
+      surfaced.delete(key);
+      remember(now + key.slice(before.length), now + key.slice(before.length));
+    }
+  }
+
   /** May the panel write this path back? */
   function allows(filePath) {
     const key = canonical(filePath);
@@ -180,6 +194,7 @@ function createPanelPathGuard(options = {}) {
   return {
     allows,
     surface,
+    moved,
     watchWindow,
     size: () => surfaced.size,
     // Test/diagnostic seam only; the app never reads this.

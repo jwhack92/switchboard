@@ -60,9 +60,9 @@ test('a search shows the hits of every source, open, with the name of the source
   assert.deepEqual(shape(sections), [['', [['w/app', 1, true]]], ['Knowledge', [['kb', 1, true]]], ['', [['Handoffs', 1, true]]]]);
   assert.deepEqual(sections.map((s) => s.source), ['Memory', 'Knowledge', 'Handoff']);
   assert.match(search([])[0].words, /Nothing found for .tide/);
-  assert.match(noteSections({ memory, notes: all, openState: none, search: { query: 'ti', ids: new Set() } })[0].words, /3 letters/);
+  assert.equal(noteSections({ memory, notes: all, openState: none, search: { query: 'ti', ids: new Set() } })[0].words, 'Nothing found for “ti”.', 'one or two letters are searched like any others');
   assert.match(search([], { failed: true })[0].words, /could not be searched/);
-  assert.match(search(['/m/n.md'], { isCut: true })[0].words, /50/);
+  assert.equal(search(['/m/n.md'])[0].words, '');
 });
 
 test('hits: a long note is several rows and one hit', () => {
