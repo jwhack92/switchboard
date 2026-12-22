@@ -94,12 +94,34 @@ function createWorkflowScanner({
     }
   }
 
+  function finishedIn(journal) {
+    let finished = 0;
+    for (const agent of journal.started) {
+      if (journal.results.has(agent) || journal.failed.has(agent)) finished += 1;
+    }
+    return finished;
+  }
+
+  /**
+   * Claude Code writes a workflow's record when it completes, fails or is
+   * stopped; the journal of a stopped one just breaks off. A resume writes to
+   * the journal again, which makes that the newer of the two.
+   */
+  function noteEnd(file, record) {
+    const journal = journals.get(file);
+    if (!journal || !fresh(journal) || finishedIn(journal) >= journal.started.size) return;
+    try { journal.ended = fs.statSync(record).mtimeMs >= journal.mtimeMs; } catch { journal.ended = false; }
+  }
+
   function listWorkflows(session, id) {
-    const dir = path.join(projectsDir, session.projectFolder, id, 'subagents', 'workflows');
+    const base = path.join(projectsDir, session.projectFolder, id);
+    const dir = path.join(base, 'subagents', 'workflows');
     let names;
     try { names = fs.readdirSync(dir); } catch { return []; }
     return names.filter((name) => name.startsWith('wf_')).sort()
-      .map((name) => ({ id: name, file: path.join(dir, name, 'journal.jsonl') }));
+      .map((name) => ({
+        id: name, file: path.join(dir, name, 'journal.jsonl'), record: path.join(base, 'workflows', name + '.json'),
+      }));
   }
 
   /** What the last scan found for a record, or null when no workflow is running. */
@@ -110,11 +132,8 @@ function createWorkflowScanner({
       for (const workflow of folders.get(folderKey(session, id)) || []) {
         const journal = journals.get(workflow.file);
         // A journal older than the terminal belongs to a process that has ended.
-        if (!journal || !(journal.birthtimeMs >= session._openedAt) || !fresh(journal)) continue;
-        let finished = 0;
-        for (const agent of journal.started) {
-          if (journal.results.has(agent) || journal.failed.has(agent)) finished += 1;
-        }
+        if (!journal || !(journal.birthtimeMs >= session._openedAt) || !fresh(journal) || journal.ended) continue;
+        const finished = finishedIn(journal);
         if (finished < journal.started.size) list.push({ id: workflow.id, started: journal.started.size, finished });
       }
     }
@@ -132,9 +151,10 @@ function createWorkflowScanner({
         const workflows = listWorkflows(session, id);
         folders.set(folderKey(session, id), workflows);
         listed.add(folderKey(session, id));
-        for (const { file } of workflows) {
+        for (const { file, record } of workflows) {
           seen.add(file);
           readJournal(file, session._openedAt);
+          noteEnd(file, record);
         }
       }
     }

@@ -95,6 +95,15 @@ test('a journal created before the PTY was spawned is not counted, nor read', (t
   assert.equal(h.bytes, 0);
 });
 
+test('a workflow counted before stops counting for a terminal opened after its journal was made', (t) => {
+  const h = rig(t);
+  h.write('s1', 'wf_a', started(2));
+  h.sc.scanOnce();
+  assert.deepEqual(h.pill(), [0, 2]);
+  h.rec._openedAt = Date.now() + 60000;
+  assert.equal(h.counts(), null, 'already read, so only the count can leave it out');
+});
+
 test('a file system that keeps no creation time is judged by the last change', (t) => {
   const h = rig(t);
   h.write('s1', 'wf_a', started(2));
@@ -135,6 +144,30 @@ test('a failed agent has ended: a workflow whose other agents have results is ov
   h.write('s1', 'wf_b', [...started(3), ...failed(1, 0)]);
   h.sc.scanOnce();
   assert.deepEqual(h.pill(), [1, 3]);
+});
+
+test('a workflow Claude Code has written its record for has ended, whatever the journal lacks; a resume makes the journal the newer one again', (t) => {
+  const h = rig(t);
+  const journal = h.write('s1', 'wf_a', [...started(8), ...result(3)]);
+  h.write('s1', 'wf_b', started(2));
+  h.sc.scanOnce();
+  assert.equal(h.counts().count, 2);
+  h.changed.length = 0;
+
+  const record = path.join(h.dir, 'C--work-demo', 's1', 'workflows', 'wf_a.json');
+  fs.mkdirSync(path.dirname(record), { recursive: true });
+  fs.writeFileSync(record, '{"status":"killed"}');
+  const at = Date.now() / 1000;
+  fs.utimesSync(journal, at, at);
+  fs.utimesSync(record, at, at);
+  h.sc.scanOnce();
+  assert.deepEqual(h.counts().list.map((w) => w.id), ['wf_b']);
+  assert.deepEqual(h.changed, ['s1']);
+
+  fs.appendFileSync(journal, lines(started(1, 8)));
+  fs.utimesSync(journal, at + 5, at + 5);
+  h.sc.scanOnce();
+  assert.deepEqual(h.counts().list.map((w) => [w.id, w.finished, w.started]), [['wf_a', 3, 9], ['wf_b', 0, 2]]);
 });
 
 test('a failed agent that is started again is unfinished again', (t) => {
