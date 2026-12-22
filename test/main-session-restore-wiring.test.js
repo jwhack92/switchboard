@@ -83,6 +83,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     flushWindowLayout() { steps.push('layout'); },
     releaseFileWatchers() {},
     dragProxy: { destroy() { steps.push('ghost'); } },
+    taskbar: { noteWindow() {} },
   };
   const controller = run('controller', shared, { './session-restore': null });
   shared.sessionRestore = peek(controller, 'sessionRestore');

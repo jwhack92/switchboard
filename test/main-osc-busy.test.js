@@ -76,7 +76,7 @@ function sessionRecord(extra = {}) {
  * events the block sent for it.
  */
 function boot({ startId = 'sess-1', session = {} } = {}) {
-  return { startId, session: sessionRecord(session), events: [], signals: [], kinds: [], flashed: [] };
+  return { startId, session: sessionRecord(session), events: [], signals: [], kinds: [] };
 }
 
 /**
@@ -111,7 +111,6 @@ const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_S
     log: SILENT_LOG,
     sessionSignals,
     Date: FakeDate,
-    flashUntilFocused: (win) => { reading.flashed.push(win); },
     registry: {
       // (ownerKey, channel, ...args): only the fields the page reads are kept.
       sendToOwner(ownerKey, channel, id, value, notice) {
@@ -119,7 +118,6 @@ const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_S
         if (notice) reading.kinds.push(notice.kind);
         return true;
       },
-      ownerWindow: (ownerKey) => `window of ${ownerKey}`,
     },
   },
 });
@@ -186,8 +184,7 @@ function bootWithRules(rules) {
       claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
       log: { debug: record, info: record, warn() {}, error() {} },
       sessionSignals: realSignals(),
-      flashUntilFocused() {},
-      registry: { sendToOwner(ownerKey, channel, id, value) { sink.events.push({ to: ownerKey, channel, id, value }); return true; }, ownerWindow: () => null },
+      registry: { sendToOwner(ownerKey, channel, id, value) { sink.events.push({ to: ownerKey, channel, id, value }); return true; } },
     },
   });
   const session = sessionRecord();
@@ -793,17 +790,19 @@ test('main osc busy (pin): isSessionBusy is true only for a live session with th
   });
 });
 
-test('main osc notifications: what a message means is worked out from the title and its time, and only "needs you" flashes the owning window', () => {
+test('main osc notifications: what a message means is worked out from the title and its time, and only "needs you" is noted as a question', () => {
   const note = (text, name = 'Fix the build') => osc9(`Claude Code · ${name}: ${text}`);
+  // The taskbar flashes from this note (taskbar.js).
+  const asked = (term) => term.signals.filter(([what]) => what === 'needsYou').map(([, id]) => id);
   const h = boot({ session: { realSessionId: 'sess-2' } });
   feed(h, note('Which color?'));
-  assert.deepEqual([h.kinds, h.flashed], [[null], []], 'before any title: no guess');
+  assert.deepEqual([h.kinds, asked(h)], [[null], []], 'before any title: no guess');
 
   feed(h, working(), finished());
   clock.now += 6000;
   feed(h, finished(), note('Which color?'));   // the idle title written again does not restart the time
   assert.equal(h.kinds.at(-1), 'attention');
-  assert.deepEqual(h.flashed, ['window of sess-2']);
+  assert.deepEqual(asked(h), ['sess-2']);
 
   // An ordinary finished turn: the reminder a minute later is no alarm.
   feed(h, working());
@@ -814,12 +813,12 @@ test('main osc notifications: what a message means is worked out from the title 
   clock.now += 20000;
   feed(h, note('All tests pass.'));
   assert.equal(h.kinds.at(-1), 'idle');
-  assert.equal(h.flashed.length, 1);
+  assert.equal(asked(h).length, 1);
 
   // A question just ahead of its idle title, which comes in a later chunk.
   feed(h, working(), note('Go on?'), finished());
   assert.equal(h.kinds.at(-1), 'attention');
-  assert.equal(h.flashed.length, 2);
+  assert.equal(asked(h).length, 2);
 
   // An open question is announced again minutes later: still a question, until the next turn.
   clock.now += 488000;
@@ -845,12 +844,12 @@ test('main osc notifications: what a message means is worked out from the title 
   feed(named, title(`${SPIN} ${name}`), title(`${IDLE} ${name}`));
   clock.now += 60000;
   feed(named, note('Done.', name));
-  assert.deepEqual([named.kinds, named.flashed], [['idle'], []]);
+  assert.deepEqual([named.kinds, asked(named)], [['idle'], []]);
 
   // The old sentences need no title.
   const old = boot();
   feed(old, osc9('Claude needs your permission'), osc9('Claude is waiting for your input'), osc9('Build finished'));
-  assert.deepEqual([old.kinds, old.flashed], [['attention', 'idle', null], ['window of sess-1']]);
+  assert.deepEqual([old.kinds, asked(old)], [['attention', 'idle', null], ['sess-1']]);
 });
 
 test('main-osc-busy (main.js source cut, run in a vm)', async (t) => {

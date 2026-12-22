@@ -151,7 +151,6 @@ const { encodeProjectPath } = require('./encode-project-path');
 // makes for every other module of its kind.
 const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDue } = require('./harnesses');
 const claudeHarness = getHarness(DEFAULT_HARNESS);
-const { flashUntilFocused } = require('./window-flash');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -331,14 +330,24 @@ const sessionSignals = createSessionSignals({
   faults: () => mainFaults.list(),
   readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
-  onChange: (id, entry) => registry.broadcast('session-signals', id, entry),
+  onChange: (id, entry) => {
+    registry.broadcast('session-signals', id, entry);
+    taskbar.update(sessionSignals.snapshot());
+  },
 });
-// Its tick is also where main reads the hook's turn markers.
+const { createTaskbar, overlayBitmap } = require('./taskbar');
+const taskbar = createTaskbar({
+  allWindows: () => registry.allWindows(),
+  ownerWindow: (id) => registry.ownerWindow(id),
+  makeImage: (kind) => require('electron').nativeImage.createFromBitmap(overlayBitmap(kind), { width: 16, height: 16 }),
+});
+// Its tick is also where main reads the hook's turn markers, and where a fault
+// or a stop that hangs reaches the taskbar: neither is a change of the signals.
 workflowScanner = createWorkflowScanner({
   projectsDir: PROJECTS_DIR,
   activeSessions,
   onChange: (key) => sessionSignals.changed(key),
-  onTick: () => sessionSignals.refreshTurns(),
+  onTick: () => { sessionSignals.refreshTurns(); taskbar.update(sessionSignals.snapshot()); },
 });
 workflowScanner.start();
 
@@ -593,6 +602,7 @@ function createWindow(opts = {}) {
   win.on('move', saveWindowLayout);
   win.on('resize', sessionRestore.schedule);
   win.on('move', sessionRestore.schedule);
+  taskbar.noteWindow(win);
   win.on('close', () => {
     // Closing the last window quits the app (window-all-closed). The record is
     // made here, because 'closed' below takes this window's sessions from it.
@@ -2798,10 +2808,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           });
           log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
           registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
-          if (notice.kind === 'attention') {
-            sessionSignals.noteNeedsYou(session, currentId, notice.text);
-            flashUntilFocused(registry.ownerWindow(currentId));
-          }
+          if (notice.kind === 'attention') sessionSignals.noteNeedsYou(session, currentId, notice.text);
         }
       }
     }

@@ -51,6 +51,7 @@ Switchboard monitors all your sessions in the background and shows status indica
 - **Waiting for input** — A session that needs your response is highlighted so you don't miss it.
 - **Permission approval** — When Claude is blocked waiting for a permission grant, the session badge lets you know immediately.
 - **Activity indicators** — See which sessions are actively running, idle, or finished.
+- **Taskbar (Windows)** — The taskbar button carries a mark while any session needs you or has an error, and flashes for a few seconds when that is new and its window is not in front.
 
 ## Keyboard
 
