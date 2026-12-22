@@ -1824,6 +1824,7 @@ const sessionLinks = require('./session-links').createSessionLinks({
   readNote: (id) => (CTX_ID_RE.test(id) ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value : null),
   isRunning: (id) => { const session = activeSessions.get(id); return !!session && !session.exited; },
   found: () => notifyRendererProjectsChanged('sessions'),
+  pinned: (id) => sessionKeep.choiceChanged(id), // a pinned one has a copy
 });
 ipcMain.handle('set-one-row', (_event, on) => {
   setSetting(ONE_ROW, on !== false);
