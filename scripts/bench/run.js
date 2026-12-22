@@ -140,7 +140,7 @@ async function runAll(run, options, data, numbers) {
     await page.click(selector);
     return page.eval('__bench.waiting', ms + 1000);
   }
-  const show = (session) => clickUntil(`${row(session)} .session-summary`, `__bench.showsText(${quoted(session.id)})`);
+  const show = async (session) => clickUntil(`${row(session)} ${await page.value('__bench.rowPart()')}`, `__bench.showsText(${quoted(session.id)})`);
 
   /** From the write to the new title in the row. */
   async function change(transcript) {

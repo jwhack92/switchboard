@@ -181,5 +181,5 @@
     else moveTo(headOver(stop));
   });
   // A click opens and closes heads without a render.
-  list.addEventListener('click', () => api.sync());
+  list.addEventListener('click', (e) => { if (!e.target.closest('.session-item')) api.sync(); });
 })();
