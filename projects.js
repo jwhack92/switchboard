@@ -834,15 +834,47 @@ function armSchedules(rows) {
   for (const row of rows) db.updateSchedule(row.id, { armedAt });
 }
 
+// --- Undo ---
+
+const UNDO_KEPT = 20;
+const removals = new Map(); // number → what puts it back
+
+/** Keeps the way back for what goes. Answers its number. */
+function keepRemoval(putBack) {
+  const undo = crypto.randomUUID();
+  removals.set(undo, putBack);
+  for (const old of [...removals.keys()].slice(0, -UNDO_KEPT)) removals.delete(old);
+  return undo;
+}
+
+/** Undo of a removal above or below, in the same run of the app. → { ok, ... } with what putBack answers, or { error } */
+async function undoRemoval(undo) {
+  const putBack = removals.get(undo);
+  if (!putBack) return { error: 'This can no longer be undone.' };
+  removals.delete(undo);
+  let result;
+  try { result = putBack(); } catch (err) {
+    log.error?.('[projects] not undone:', err);
+    const isTaken = /UNIQUE/.test(err.message);
+    return { error: isTaken ? 'There is another one with this name now. Rename it, and add this one again.' : `It could not be put back. ${err.message}` };
+  }
+  if (result.projectId) await syncProjectBrief(result.projectId);
+  refreshPlanWatchers();
+  notifyRendererProjectsChanged();
+  return { ok: true, ...result };
+}
+
 /** Rows only. The folder on disk and every session stay. */
 function deleteProject(id) {
   const row = db.getProject(id);
   if (!row) return { error: 'Project not found' };
+  const rows = db.projectRows?.(id);
   db.deleteProject(id);
+  const undo = rows && keepRemoval(() => { db.putBackProject(rows); return { projectId: id }; });
   log.info?.(`[projects] removed "${row.name}" (folder kept at ${row.root})`);
   refreshPlanWatchers();
   notifyRendererProjectsChanged();
-  return { ok: true, root: row.root };
+  return { ok: true, root: row.root, undo };
 }
 
 async function attachFolder(id, spec) {
@@ -1027,16 +1059,23 @@ async function detachFolder(id, folderPath, opts = {}) {
   db.deleteProjectFolder(id, folderPath);
   // A default or track cwd that pointed into the detached folder falls back
   // to the project folder rather than a place the project no longer works in.
-  if (row.defaultCwd && isInside(realOrResolved(row.defaultCwd), realOrResolved(folderPath))) {
-    db.updateProject(id, { defaultCwd: null });
-  }
-  for (const track of db.listTracks(id)) {
-    if (track.cwd && isInside(realOrResolved(track.cwd), realOrResolved(folderPath))) db.updateTrack(track.id, { cwd: null });
-  }
+  const startedThere = !!row.defaultCwd && isInside(realOrResolved(row.defaultCwd), realOrResolved(folderPath));
+  if (startedThere) db.updateProject(id, { defaultCwd: null });
+  const tracksThere = db.listTracks(id).filter(track => track.cwd && isInside(realOrResolved(track.cwd), realOrResolved(folderPath)));
+  for (const track of tracksThere) db.updateTrack(track.id, { cwd: null });
+  // A checkout that was removed is not made again.
+  const undo = folder && !worktreeRemoved ? keepRemoval(() => {
+    if (!db.getProject(id)) throw new Error('Its project is gone.');
+    db.upsertProjectFolder({ ...folder, projectId: id });
+    // Not what was chosen since.
+    if (startedThere && !db.getProject(id).defaultCwd) db.updateProject(id, { defaultCwd: row.defaultCwd });
+    for (const track of tracksThere) if (db.getTrack(track.id) && !db.getTrack(track.id).cwd) db.updateTrack(track.id, { cwd: track.cwd });
+    return { projectId: id };
+  }) : null;
   db.updateProject(id, { modified: new Date().toISOString() });
   await syncProjectBrief(id);
   notifyRendererProjectsChanged();
-  return { ok: true, project: loadProjectNode(id), worktreeRemoved };
+  return { ok: true, project: loadProjectNode(id), worktreeRemoved, undo };
 }
 
 /** Source repository of a project worktree folder, for task inheritance. */
@@ -1179,10 +1218,15 @@ function updateTrack(id, patch) {
 function deleteTrack(id, { archiveSessions = false } = {}) {
   const track = db.getTrack(id);
   if (!track) return { error: 'Track not found' };
+  const rows = db.trackRows?.(id);
   const sessionIds = db.deleteTrack(id, { archiveSessions }) || [];
+  const undo = rows && keepRemoval(() => {
+    if (!db.getProject(track.projectId)) throw new Error('Its project is gone.');
+    return { projectId: track.projectId, trackId: id, sessionIds: db.putBackTrack(rows, { archived: archiveSessions }) };
+  });
   db.updateProject(track.projectId, { modified: new Date().toISOString() });
   notifyRendererProjectsChanged();
-  return { ok: true, projectId: track.projectId, formerTrackName: track.name, sessionIds };
+  return { ok: true, projectId: track.projectId, formerTrackName: track.name, sessionIds, undo };
 }
 
 // --- Schedules ---
@@ -2220,7 +2264,7 @@ async function projectGitIgnore(projectId, folderPath, filePath) {
 module.exports = {
   init,
   projectsRoot, slugify, uniqueSlug, defaultBrief,
-  createProject, updateProject, deleteProject, attachFolder, detachFolder,
+  createProject, updateProject, deleteProject, attachFolder, detachFolder, undoRemoval,
   folderGitStatus, folderGitInfo, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listAddedFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,

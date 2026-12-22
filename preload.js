@@ -147,6 +147,7 @@ contextBridge.exposeInMainWorld('api', {
   setSessionAssignment: (sessionId, projectId, trackId) => ipcRenderer.invoke('set-session-assignment', sessionId, projectId, trackId),
   createTrack: (projectId, spec) => ipcRenderer.invoke('create-track', projectId, spec),
   updateTrack: (id, patch) => ipcRenderer.invoke('update-track', id, patch),
+  undoProjectRemoval: (undo) => ipcRenderer.invoke('undo-project-removal', undo),
   deleteTrack: (id, options) => ipcRenderer.invoke('delete-track', id, options),
   getProjectsRoot: () => ipcRenderer.invoke('get-projects-root'),
   getProjectGitStatus: (id, opts) => ipcRenderer.invoke('get-project-git-status', id, opts),

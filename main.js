@@ -1239,6 +1239,15 @@ ipcMain.handle('delete-track', guarded((id, options = {}) => {
   }
   return result;
 }));
+ipcMain.handle('undo-project-removal', guarded(async (undo) => {
+  const result = await projects.undoRemoval(undo);
+  // Those that run have their track here as well.
+  for (const id of result.trackId ? result.sessionIds : []) {
+    const session = activeSessions.get(id);
+    if (session) Object.assign(session, { trackId: result.trackId, formerTrackName: null });
+  }
+  return result;
+}));
 ipcMain.handle('get-projects-root', guarded(() => projects.projectsRoot()));
 ipcMain.handle('get-project-git-status', guarded((id, opts) => projects.folderGitStatus(id, opts || {})));
 ipcMain.handle('get-project-git-info', guarded((id) => projects.projectGitInfo(id)));

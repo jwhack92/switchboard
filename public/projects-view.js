@@ -2714,9 +2714,11 @@ function renderSettings(project, body) {
       `<span class="ws-frow-name">${escapeHtml(pathBasename(folder.path))}</span>` +
       `<span class="ws-card-meta mono ws-frow-detail">${escapeHtml(folderSettingsText(project, folder))}</span>` +
       `<button type="button" class="ws-ghost ws-ghost--sm ws-item-open" title="Open in Finder">${PICONS.open(11)}<span>Open</span></button>` +
-      `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x" title="Detach">${PICONS.x(12)}</button>`;
+      (isWorktree ? `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-checkout" title="Delete the checkout…">${PICONS.trash(12)}</button>` : '') +
+      `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-detach" title="Detach. Nothing on disk changes">${PICONS.x(12)}</button>`;
     row.querySelector('.ws-item-open').onclick = () => window.api.openPath(folder.path);
-    row.querySelector('.ws-item-x').onclick = () => detachFolderFlow(project, folder);
+    row.querySelector('.ws-item-detach').onclick = () => detachFolderFlow(project, folder);
+    if (isWorktree) row.querySelector('.ws-item-checkout').onclick = () => removeCheckoutFlow(project, folder);
     foldersEl.appendChild(row);
   }
   q('#ws-set-attach').onclick = () => attachFolderAsk(project);
@@ -3423,7 +3425,8 @@ function trackMenuItems(project, track) {
       ] },
     { sep: true },
     { label: track.status === 'done' ? 'Reopen track' : 'Mark as done', icon: PICONS.check(14), onClick: () => toggleTrackDone(project, track, patch) },
-    { label: 'Delete track…', icon: PICONS.trash(14), danger: true, onClick: () => deleteTrackFlow(project, track) },
+    { label: 'Delete track', icon: PICONS.trash(14), danger: true, onClick: () => deleteTrackFlow(project, track) },
+    sessions.length ? { label: 'Delete track and archive its sessions', icon: ICONS.archive(14), danger: true, onClick: () => deleteTrackAndArchiveFlow(project, track) } : null,
   ].filter(Boolean);
 }
 
@@ -3598,66 +3601,48 @@ async function attachFolderFlow(project, mode, folderPath = null) {
   loadProjects();
 }
 
+/** Nothing on disk changes, so it is done at once and has Undo. */
 async function detachFolderFlow(project, folder) {
-  const worktree = folder.mode === 'worktree';
-  // A worktree is asked about twice, so that there is a way out. In one box
-  // both answers detached, and Escape or a click beside the box counted as
-  // "Keep on disk": the folder left the project on a dismissal.
-  if (!await confirmDialog(`Detach ${pathBasename(folder.path)} from ${project.name}?\n\n${worktree ? 'What happens to its checkout is the next question.' : 'Nothing on disk changes.'}`, { confirm: 'Detach' })) return;
-  let opts = {};
-  if (worktree) {
-    // The detach is settled by now: this decides only the checkout, and
-    // dismissing it keeps the checkout.
-    opts = { removeWorktree: await confirmDialog(`Also remove the checkout at ${folder.path}?\n\nThe branch "${folder.branch}" stays either way.`, { confirm: 'Remove checkout', cancel: 'Keep on disk', danger: true }) };
-  }
-  let result = await window.api.detachProjectFolder(project.id, folder.path, opts);
-  if (result?.dirty && await confirmDialog(`The worktree has uncommitted changes.\n\n${result.error}\n\nRemove it anyway and lose those changes?`, { confirm: 'Remove anyway', danger: true })) {
+  const name = pathBasename(folder.path);
+  const result = await window.api.detachProjectFolder(project.id, folder.path, {});
+  if (result?.error) { alert(`${name} is still attached. ${result.error}`); return; }
+  loadProjects();
+  noteRemoved(`Detached “${name}” from ${project.name}${folder.mode === 'worktree' ? '. Its checkout stays on disk' : ''}`, result.undo);
+}
+
+/** Detaches a worktree and deletes its checkout. What is only there is lost, so it is asked first. */
+async function removeCheckoutFlow(project, folder) {
+  const name = pathBasename(folder.path);
+  if (!await confirmDialog(`Delete the checkout ${name} of ${project.name}?\n\n${folder.path}\n\nFiles that git does not keep, such as .env, are lost. The branch "${folder.branch}" and its commits stay.`, { confirm: 'Delete checkout', danger: true })) return;
+  let result = await window.api.detachProjectFolder(project.id, folder.path, { removeWorktree: true });
+  if (result?.dirty) {
+    if (!await confirmDialog(`The checkout has uncommitted changes.\n\n${result.error}\n\nDelete it anyway and lose those changes?`, { confirm: 'Delete anyway', danger: true })) return;
     result = await window.api.detachProjectFolder(project.id, folder.path, { removeWorktree: true, force: true });
   }
-  if (result?.error) { alert(result.error); return; }
+  if (result?.error) { alert(`The checkout is still there. ${result.error}\n\nStop what runs in ${folder.path}, close the programs that have it open, and try again.`); return; }
   loadProjects();
 }
 
-async function deleteTrackFlow(project, track) {
-  globalThis.logShown?.('question before something is stopped or lost', shownPlace());
-  const choice = await new Promise(resolve => {
-    const overlay = document.createElement('div');
-    overlay.className = 'add-project-overlay';
-    const dialog = document.createElement('div');
-    dialog.className = 'add-project-dialog ws-prompt';
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-labelledby', 'delete-track-title');
-    dialog.innerHTML = `
-      <h3 id="delete-track-title">Delete track ${escapeHtml(track.name)}?</h3>
-      <div class="add-project-hint">Sessions stay in ${escapeHtml(project.name)} and retain their former track name.</div>
-      <label class="new-project-label"><input type="checkbox" class="delete-track-archive"> Also archive all sessions in this track</label>
-      <div class="add-project-hint">Running sessions stop, and plain terminals close.</div>
-      <div class="add-project-actions">
-        <button class="add-project-cancel-btn" type="button">Cancel</button>
-        <button class="add-project-add-btn" type="button">Delete track</button>
-      </div>`;
-    const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(value); };
-    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); finish(null); } };
-    dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(null);
-    dialog.querySelector('.add-project-add-btn').onclick = () => finish({ archiveSessions: dialog.querySelector('input').checked });
-    overlay.appendChild(dialog);
-    document.body.appendChild(overlay);
-    const keys = holdDialogKeys(overlay);
-    document.addEventListener('keydown', onKey);
-    dialog.querySelector('.add-project-cancel-btn').focus();
-  });
-  if (!choice) return;
-  const result = await window.api.deleteTrack(track.id, choice);
-  if (result?.error) { alert(result.error); return; }
+/** Its sessions and scheduled tasks stay in the project, so it is done at once and has Undo. */
+async function deleteTrackFlow(project, track, { archiveSessions = false } = {}) {
+  const result = await window.api.deleteTrack(track.id, { archiveSessions });
+  if (result?.error) { alert(`The track “${track.name}” is still there. ${result.error}`); return; }
   for (const session of sessionMap.values()) {
     if (session.trackId !== track.id && !result.sessionIds?.includes(session.sessionId)) continue;
     session.trackId = null;
     session.formerTrackName = result.formerTrackName;
-    if (choice.archiveSessions) session.archived = 1;
+    if (archiveSessions) session.archived = 1;
   }
   if (projectsUi.trackByProject[project.id] === track.id) delete projectsUi.trackByProject[project.id];
   await loadProjects();
+  noteRemoved(`Deleted the track “${track.name}”. Its sessions are ${archiveSessions ? 'archived' : 'in General'}`, result.undo);
+}
+
+/** Asks only when some of them run: these are stopped, and Undo does not start them again. */
+async function deleteTrackAndArchiveFlow(project, track) {
+  const question = archiveQuestion(sessionsOfTrack(project, track.id), `Delete the track “${track.name}” and archive its sessions?`);
+  if (question.danger && !await confirmDialog(question.message, { confirm: 'Delete and archive', danger: true })) return;
+  await deleteTrackFlow(project, track, { archiveSessions: true });
 }
 
 /** After marking a project done: offer to remove its worktrees, one confirm each for dirty ones. */
@@ -3921,12 +3906,15 @@ async function removeProjectFlow(project) {
   if (unsaved.length) goes.push(`Unsaved text in ${unsaved.join(', ')} is lost.`);
   const schedules = schedulesForProject(project).length;
   if (schedules) goes.push(`Its ${schedules === 1 ? 'scheduled task is' : `${schedules} scheduled tasks are`} deleted.`);
-  if (!await confirmDialog([`Remove ${project.name} from Switchboard?`, ...goes, `The folder ${project.root} and all sessions stay on disk.`].join('\n\n'), { confirm: 'Remove', danger: true })) return;
+  const tracks = (project.tracks || []).length;
+  if (tracks) goes.push(`Its ${tracks === 1 ? 'track is' : `${tracks} tracks are`} deleted.`);
+  if (goes.length && !await confirmDialog([`Remove ${project.name} from Switchboard?`, goes.join('\n'), `The folder ${project.root} and all sessions stay on disk.`].join('\n\n'), { confirm: 'Remove', danger: true })) return;
   const result = await window.api.deleteProject(project.id);
-  if (result?.error) { alert(result.error); return; }
+  if (result?.error) { alert(`${project.name} was not removed. ${result.error}`); return; }
   projectsUi.navigationByProject.delete(project.id);
   if (projectsUi.selectedProjectId === project.id) { projectsUi.selectedProjectId = null; saveProjectsUi(); leaveProjectViews(); placeholder.style.display = ''; }
   loadProjects();
+  noteRemoved(`Removed “${project.name}” from Switchboard. Its folder and sessions stay`, result.undo);
 }
 
 // --- "Sessions start in" select (shared by settings rows) ---

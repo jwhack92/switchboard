@@ -253,8 +253,7 @@ test('every question is awaited: a Promise is truthy, so one that is not would g
 
 // Every confirmDialog call, in the order of the file: its own line, with the
 // message left out. One entry for each of the 17 native confirms that were
-// replaced; the two detach questions are now a shared first question and the
-// checkout question.
+// replaced; a detach asks nothing any more, only the end of a checkout does.
 //
 // Two things are pinned by each entry:
 //   - the options. The label is the action's own verb, and the button is red
@@ -284,13 +283,13 @@ const QUESTIONS = {
   'projects-view.js': [
     "&& !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",                // a running session, from its row on either tab
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
-    "if (!await confirmDialog(…, { confirm: 'Detach' })) return;",                             // a folder out of its project
-    "opts = { removeWorktree: await confirmDialog(…, { confirm: 'Remove checkout', cancel: 'Keep on disk', danger: true }) };",
-    "if (result?.dirty && await confirmDialog(…, { confirm: 'Remove anyway', danger: true })) {",   // with uncommitted changes
+    "if (!await confirmDialog(…, { confirm: 'Delete checkout', danger: true })) return;",       // the checkout of a worktree
+    "if (!await confirmDialog(…, { confirm: 'Delete anyway', danger: true })) return;",         // with uncommitted changes
+    "if (question.danger && !await confirmDialog(…, { confirm: 'Delete and archive', danger: true })) return;",   // a track with running sessions
     "if (!await confirmDialog(…, { confirm: 'Remove', cancel: 'Keep on disk', danger: true })) return;",   // a done project's worktrees
     "if (result?.dirty && await confirmDialog(…, { confirm: 'Remove anyway', danger: true })) {",   // with uncommitted changes
     "if (paused.length && !await confirmDialog(…, { confirm: 'Mark as done' })) return;",      // a track with scheduled tasks
-    "if (!await confirmDialog(…, { confirm: 'Remove', danger: true })) return;",               // the project itself
+    "if (goes.length && !await confirmDialog(…, { confirm: 'Remove', danger: true })) return;", // the project itself, when something is lost
   ],
   'saved-prompts.js': ["if (editing.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;"],
   'schedules.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return;"],
@@ -367,8 +366,9 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // "Add to .gitignore" reads the list again after it. A Restart of a
   // task that was refused has its log back on screen before the message.
   // A file that was not opened outside the app has nothing after its message, nor a Scratch folder that cannot be made,
-  // nor a session that could not be set aside, nor a folder that was not hidden or not shown again.
-  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'git-file-viewer.js', 'git-graph-panel.js', 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
+  // nor a session that could not be set aside, nor a folder that was not hidden or not shown again,
+  // nor an Undo in the Projects tab that did not work.
+  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'git-file-viewer.js', 'git-graph-panel.js', 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {
@@ -1276,62 +1276,44 @@ const WORKTREE = { path: 'C:\\wt\\api', mode: 'worktree', branch: 'build' };
 // Any mode but 'worktree': nothing of it is on disk for the project to remove.
 const LINKED = { path: 'C:\\src\\docs', mode: 'shared' };
 
-test('detaching a folder: Cancel, Escape and the backdrop detach nothing, a worktree included', async () => {
-  // Found in review: the worktree's one box asked only about the checkout, and
-  // both of its answers detached, so there was no way out of it.
+test('detaching asks nothing, changes nothing on disk, and has Undo', async () => {
   for (const folder of [LINKED, WORKTREE]) {
-    const flow = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [false], api: { detachProjectFolder: () => ({ ok: true }) } });
+    const notes = [];
+    const flow = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [], api: { detachProjectFolder: () => ({ ok: true, undo: 'u1' }) }, globals: { noteRemoved: (...args) => notes.push(args) } });
     await flow.ctx.detachFolderFlow(BUILD, folder);
-    assert.deepEqual(flow.calls.api, [], folder.mode);
-    assert.equal(flow.calls.reloads, 0);
-    assert.equal(flow.calls.asked.length, 1, 'the checkout is not asked about once the detach is refused');
-    assert.match(flow.calls.asked[0].message, /^Detach \w+ from Build\?/);
-    assert.deepEqual(flow.calls.asked[0].options, { confirm: 'Detach' }, 'detaching alone loses nothing: not a red button');
-  }
-});
-
-test('detaching a folder that is not a worktree: one question, and nothing is said about a checkout', async () => {
-  const flow = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [true], api: { detachProjectFolder: () => ({ ok: true }) } });
-  await flow.ctx.detachFolderFlow(BUILD, LINKED);
-  assert.equal(flow.calls.asked.length, 1);
-  assert.match(flow.calls.asked[0].message, /Nothing on disk changes\./);
-  assert.deepEqual(flow.calls.api, [['detachProjectFolder', 'p1', 'C:\\src\\docs', {}]]);
-  assert.equal(flow.calls.reloads, 1);
-});
-
-test('detaching a worktree: the checkout is removed for "Remove checkout" and for nothing else', async () => {
-  for (const [second, removeWorktree] of [[true, true], [false, false]]) {
-    const flow = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [true, second], api: { detachProjectFolder: () => ({ ok: true }) } });
-    await flow.ctx.detachFolderFlow(BUILD, WORKTREE);
-    assert.equal(flow.calls.asked.length, 2);
-    assert.equal(/Nothing on disk changes/.test(flow.calls.asked[0].message), false, 'not said of a worktree, where the next answer may change it');
-    assert.match(flow.calls.asked[1].message, /^Also remove the checkout at C:\\wt\\api\?/);
-    assert.match(flow.calls.asked[1].message, /The branch "build" stays either way\./);
-    // true, the confirm button, is "Remove checkout". Escape and the backdrop
-    // are false, with Cancel: "Keep on disk".
-    assert.deepEqual(flow.calls.asked[1].options, { confirm: 'Remove checkout', cancel: 'Keep on disk', danger: true });
-    assert.deepEqual(flow.calls.api, [['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree }]]);
+    assert.deepEqual(flow.calls.api, [['detachProjectFolder', 'p1', folder.path, {}]]);
+    assert.deepEqual(flow.calls.asked, []);
     assert.equal(flow.calls.reloads, 1);
+    assert.equal(notes[0][1], 'u1');
+    assert.equal(/checkout stays on disk/.test(notes[0][0]), folder === WORKTREE);
   }
 });
 
-test('detaching a worktree with uncommitted changes: forced only for "Remove anyway"', async () => {
+test('the checkout of a worktree goes only for "Delete checkout", and what is lost with it is said', async () => {
+  for (const yes of [false, true]) {
+    const flow = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [yes], api: { detachProjectFolder: () => ({ ok: true }) } });
+    await flow.ctx.removeCheckoutFlow(BUILD, WORKTREE);
+    assert.match(flow.calls.asked[0].message, /Files that git does not keep, such as \.env, are lost\. The branch "build" and its commits stay\./);
+    assert.deepEqual(flow.calls.asked[0].options, { confirm: 'Delete checkout', danger: true });
+    assert.deepEqual(flow.calls.api, yes ? [['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true }]] : []);
+    assert.equal(flow.calls.reloads, yes ? 1 : 0);
+  }
+});
+
+test('a checkout with uncommitted changes: forced only for "Delete anyway"', async () => {
   const dirty = (id, folderPath, opts) => (opts.force ? { ok: true } : { dirty: true, error: ' M src/api.js' });
-  const forced = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [true, true, true], api: { detachProjectFolder: dirty } });
-  await forced.ctx.detachFolderFlow(BUILD, WORKTREE);
-  assert.match(forced.calls.asked[2].message, /uncommitted changes\.\n\n M src\/api\.js\n\nRemove it anyway/);
-  assert.deepEqual(forced.calls.asked[2].options, { confirm: 'Remove anyway', danger: true });
-  assert.deepEqual(forced.calls.api, [
-    ['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true }],
-    ['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true, force: true }],
-  ]);
+  const forced = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [true, true], api: { detachProjectFolder: dirty } });
+  await forced.ctx.removeCheckoutFlow(BUILD, WORKTREE);
+  assert.match(forced.calls.asked[1].message, /uncommitted changes\.\n\n M src\/api\.js\n\nDelete it anyway/);
+  assert.deepEqual(forced.calls.asked[1].options, { confirm: 'Delete anyway', danger: true });
+  assert.deepEqual(forced.calls.api[1], ['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true, force: true }]);
   assert.deepEqual(forced.calls.alerts, []);
   assert.equal(forced.calls.reloads, 1);
 
-  const kept = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [true, true, false], api: { detachProjectFolder: dirty } });
-  await kept.ctx.detachFolderFlow(BUILD, WORKTREE);
+  const kept = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [true, false], api: { detachProjectFolder: dirty } });
+  await kept.ctx.removeCheckoutFlow(BUILD, WORKTREE);
   assert.equal(kept.calls.api.length, 1, 'no forced removal');
-  assert.deepEqual(kept.calls.alerts, [' M src/api.js']);
+  assert.deepEqual(kept.calls.alerts, [], 'the user has just read why');
   assert.equal(kept.calls.reloads, 0);
 });
 
@@ -1387,7 +1369,7 @@ test('deleting a scheduled task, removing a project and stopping a session each 
       api: 'deleteProject', globals: () => ({
         projectsUi: { navigationByProject: new Map([['p1', {}]]), selectedProjectId: 'p2' },
         saveProjectsUi() {}, leaveProjectViews() {}, placeholder: { style: {} },
-        unsavedProjectFiles: () => [], schedulesForProject: () => [],
+        unsavedProjectFiles: () => [], schedulesForProject: () => [{}], noteRemoved() {},
       }),
       run: (ctx) => ctx.removeProjectFlow(BUILD),
       asks: /^Remove Build from Switchboard\?/, options: { confirm: 'Remove', danger: true }, call: ['deleteProject', 'p1'],
