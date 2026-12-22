@@ -378,6 +378,8 @@ function buildProjectLists() {
       name: meta?.name || null,
       starred: meta?.starred || 0,
       archived: meta?.archived || 0,
+      scheduleId: meta?.scheduleId || null,
+      scheduledAt: meta?.scheduledAt || null,
     };
     entry(all, row.projectPath).sessions.push(s);
     if (s.archived) archiveFiltered.add(row.projectPath);

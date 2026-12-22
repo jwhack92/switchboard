@@ -416,7 +416,6 @@ async function runChecks(run, out, results) {
     // armNextTick in main.js: a timer that fires a millisecond before the minute can aim the next one a whole minute on.
   }, { known: 'it ran a minute late', rare: true });
 
-  // session-cache.js does not hand out the scheduleId that is stored, so only the page that started the session knows it.
   const scheduleClock = () => check('a scheduled session keeps its clock when the page is loaded again', async () => {
     if (!scheduled) throw new Error('no schedule ran');
     const clock = `!!document.querySelector(${JSON.stringify(`${scheduled} .session-schedule-chip`)})`;
@@ -424,7 +423,7 @@ async function runChecks(run, out, results) {
     await page.send('Page.reload');
     await page.waitFor('the new page', `!window.smokeOldPage && (${shown(scheduled)})`, 15000);
     await page.waitFor('the clock in its row', clock, 1000);
-  }, { known: 'the clock in its row' });
+  });
 
   // Not over a restart: a minute that passes while the app is closed is not made up for.
   const early = due - Date.now() < 12000;
