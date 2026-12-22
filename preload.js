@@ -95,6 +95,7 @@ contextBridge.exposeInMainWorld('api', {
   getProjectGitStatus: (id, opts) => ipcRenderer.invoke('get-project-git-status', id, opts),
   getProjectGitInfo: (id) => ipcRenderer.invoke('get-project-git-info', id),
   getProjectGitDiff: (id, folderPath, filePath) => ipcRenderer.invoke('get-project-git-diff', id, folderPath, filePath),
+  projectGitIgnore: (id, folderPath, filePath) => ipcRenderer.invoke('project-git-ignore', id, folderPath, filePath),
   getFolderGitStatus: (folderPath) => ipcRenderer.invoke('get-folder-git-status', folderPath),
   // Git history (read only; see git-graph-ipc.js). `source` is { sessionId } or { projectId, folderPath }.
   gitGraphLog: (source, opts) => ipcRenderer.invoke('git-graph-log', source, opts),

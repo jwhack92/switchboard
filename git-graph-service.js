@@ -26,7 +26,7 @@
 
 const fsp = require('fs/promises');
 const path = require('path');
-const { parsePorcelain } = require('./git');
+const { parsePorcelain, safeRelative, noFilters, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS } = require('./git');
 
 const LIMITS = {
   commitsPerPage: 5000,
@@ -40,17 +40,6 @@ const LIMITS = {
 };
 const MB = 1024 * 1024;
 const DEFAULT_PAGE = 300;
-
-// Before the command: nothing in a repository's config may name a program to
-// run or change the shape of what is parsed below.
-const GLOBAL_ARGS = [
-  '--no-pager', '--literal-pathspecs',
-  '-c', 'core.fsmonitor=', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.quotepath=false', '-c', 'i18n.logOutputEncoding=UTF-8',
-];
-// LC_ALL: two messages ("not a git repository", and MISSING) are recognised by
-// their text.
-const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', LC_ALL: 'C' };
-const DIFF_ARGS = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', '-M'];
 
 // What git says when a file's text was left out of a partial clone.
 const MISSING = /unable to read [0-9a-f]{40}|from promisor remote|lazy fetching disabled/i;
@@ -77,16 +66,6 @@ function revspecFor({ ref = null, remotes = true, tags = true } = {}) {
     && /^refs\/(?:heads|remotes|tags)\/[^\x00-\x20\x7f~^:?*[\\]+$/.test(ref) && !/\.\.|@\{/.test(ref);
   if (!ok) throw new Error('This is not a branch or tag name');
   return [ref];
-}
-
-/** A path inside the repository, the way git writes it ("/" on every system). */
-function safeRelative(root, filePath) {
-  if (typeof filePath !== 'string' || !filePath || filePath.length > 4096 || filePath.includes('\0')) throw new Error('This is not a file path');
-  const relative = path.relative(root, path.resolve(root, filePath));
-  if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
-    throw new Error('The path is outside the repository');
-  }
-  return relative.split(path.sep).join('/');
 }
 
 const whole = (value, fallback, min, max) => {
@@ -311,7 +290,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const [page, stashes, uncommitted] = await Promise.all([
       nothing ? { commits: [], hasMore: false } : commitsOf(root, revspec, skip, limit),
       more ? [] : stashesOf(root),
-      more || !repo.worktree ? null : noFilters(root).then(off => read([...off, ...statusArgs('normal')], root, { timeout: 6_000, maxBytes: MB }))
+      more || !repo.worktree ? null : noFilters(read, root).then(off => read([...off, ...statusArgs('normal')], root, { timeout: 6_000, maxBytes: MB }))
         .then((out) => { const { length } = parsePorcelain(out.stdout); return length ? { count: length, more: out.truncated } : null; })
         .catch(() => { statusUnknown = true; return null; }),
     ]);
@@ -329,20 +308,6 @@ function createGitGraphService({ git = require('./git') } = {}) {
       statusUnknown,
       refMissing,
     };
-  }
-
-  /**
-   * What goes before a command that reads the files on disk: no filter runs.
-   * git has no one switch for this, so each filter the config has is emptied.
-   */
-  async function noFilters(root) {
-    // Exit code 1: there is none.
-    const { stdout, truncated } = await read(['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|process)$'], root,
-      { timeout: 5_000, maxBytes: 8192, allowExitCodes: [1] });
-    const names = new Set(stdout.split('\0').filter(Boolean).map(key => key.replace(/\.[^.]*$/, '')));
-    // "-c" ends a name at the first "=".
-    if (truncated || [...names].some(name => name.includes('='))) throw new Error('the filters of this repository cannot be switched off, so the files on disk are not read');
-    return [...names].flatMap(name => ['-c', `${name}.clean=`, '-c', `${name}.process=`, '-c', `${name}.required=false`]);
   }
 
   /** The two sides of a diff: a hash, or null for nothing (from) and for the files on disk (to). */
@@ -365,7 +330,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
 
   async function changes(root, from, to) {
     const revs = sides(from, to);
-    const off = to == null ? await noFilters(root) : [];
+    const off = to == null ? await noFilters(read, root) : [];
     const raw = (...more) => read([...off, ...DIFF_ARGS, '--raw', '-z', ...more, ...revs, '--'], root);
     const [names, numbers, extra] = await Promise.all([
       // To see a rename git compares texts, and in a partial clone some are missing.
@@ -412,7 +377,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const revs = sides(from, to);
     const { root } = await repository(folder);
     const names = [...(oldPath ? [safeRelative(root, oldPath)] : []), safeRelative(root, filePath)];
-    const off = to == null ? await noFilters(root) : [];
+    const off = to == null ? await noFilters(read, root) : [];
     let out = await read([...off, ...DIFF_ARGS, '--unified=3', ...revs, '--', ...names], root, { maxBytes: MB }).catch((err) => {
       throw MISSING.test(err.message) ? new Error('the text of this file is not on this computer (a partial clone), and History does not fetch it') : err;
     });

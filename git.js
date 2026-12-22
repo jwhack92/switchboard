@@ -72,8 +72,8 @@
 //     big `stats.insertions` — one number in the Git tab's +/- line —
 //     under-counts instead. snapshot awaits it.
 //
-// runBounded is this fork's own. Nothing else is changed: same signatures, same
-// return shapes.
+// runBounded, addToGitignore and the hardened calls fileDiff makes are this
+// fork's own. Nothing else is changed: same signatures, same return shapes.
 
 const { execFile } = require('child_process');
 const fs = require('fs');
@@ -389,46 +389,145 @@ async function snapshot(dir, { commitLimit = 20 } = {}) {
   };
 }
 
-function safeRelativePath(dir, filePath) {
-  if (typeof filePath !== 'string' || !filePath) throw new Error('File path is required');
-  const absolute = path.resolve(dir, filePath);
-  const relative = path.relative(dir, absolute);
-  if (!relative || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
-    throw new Error('File is outside the repository');
+// --- Hardened calls, shared with git-graph-service.js, whose header says why ---
+
+// Before the command: nothing in a repository's config may name a program to
+// run or change the shape of what is parsed below.
+const GLOBAL_ARGS = [
+  '--no-pager', '--literal-pathspecs',
+  '-c', 'core.fsmonitor=', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.quotepath=false', '-c', 'i18n.logOutputEncoding=UTF-8',
+];
+// LC_ALL: git-graph-service.js recognizes two messages by their text.
+const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', LC_ALL: 'C' };
+const DIFF_ARGS = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', '-M'];
+
+/** A path inside the repository, the way git writes it ("/" on every system). */
+function safeRelative(root, filePath) {
+  if (typeof filePath !== 'string' || !filePath || filePath.length > 4096 || filePath.includes('\0')) throw new Error('This is not a file path');
+  const relative = path.relative(root, path.resolve(root, filePath));
+  if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+    throw new Error('The path is outside the repository');
   }
-  return { absolute, relative };
+  return relative.split(path.sep).join('/');
+}
+
+/**
+ * What goes before a command that reads the files on disk: no filter runs.
+ * git has no one switch for this, so each filter the config has is emptied.
+ */
+async function noFilters(read, root) {
+  // Exit code 1: there is none.
+  const { stdout, truncated } = await read(['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|process)$'], root,
+    { timeout: 5_000, maxBytes: 8192, allowExitCodes: [1] });
+  const names = new Set(stdout.split('\0').filter(Boolean).map(key => key.replace(/\.[^.]*$/, '')));
+  // "-c" ends a name at the first "=".
+  if (truncated || [...names].some(name => name.includes('='))) throw new Error('the filters of this repository cannot be switched off, so the files on disk are not read');
+  return [...names].flatMap(name => ['-c', `${name}.clean=`, '-c', `${name}.process=`, '-c', `${name}.required=false`]);
+}
+
+/** One hardened command, bounded in time and output. */
+function read(args, root, options) {
+  return runBounded([...GLOBAL_ARGS, ...args], root, { env: GIT_ENV, ...options });
+}
+
+/** What git lists as changed, or only the entries under one path. */
+async function listChanges(root, off, ...names) {
+  const { stdout, truncated } = await read([...off, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...names], root);
+  // The last name can be cut short, and would then be another file's.
+  if (truncated) throw new Error('Git lists too many changed files');
+  return parsePorcelain(stdout);
+}
+
+/** The top of the repository: git names files from there, also when asked in a subfolder. */
+async function topOf(dir) {
+  const { stdout } = await read(['rev-parse', '--show-toplevel'], dir);
+  return path.resolve(stdout.replace(/\r?\n$/, ''));
 }
 
 /** Return a read-only unified diff for one currently changed file. */
 async function fileDiff(dir, filePath) {
-  const { absolute, relative } = safeRelativePath(dir, filePath);
-  const changes = parsePorcelain(await runRaw(['status', '--porcelain=v1', '-z', '--untracked-files=all'], dir));
-  const change = changes.find(item => item.path === relative || item.path === filePath);
+  const root = await topOf(dir);
+  const relative = safeRelative(root, filePath);
+  const off = await noFilters(read, root);
+  const change = (await listChanges(root, off)).find(item => item.path === relative || item.path === filePath);
   if (!change) throw new Error('File is not currently changed');
 
-  let diff = '';
+  const bounded = { maxBytes: 1024 * 1024 };
+  // A submodule with changes inside is in the list, so its diff says so.
+  const args = [...off, ...DIFF_ARGS, '--ignore-submodules=none', '--unified=3'];
+  let out;
   if (change.status === 'untracked') {
     const nullPath = process.platform === 'win32' ? 'NUL' : '/dev/null';
-    diff = await runRaw(['diff', '--no-index', '--no-ext-diff', '--unified=3', '--', nullPath, absolute], dir, { allowExitCodes: [1] });
+    out = await read([...args, '--no-index', '--', nullPath, path.join(root, relative)], root, { ...bounded, allowExitCodes: [1] });
   } else {
+    const names = [relative];
+    // Without the old name git sees a new file. That the two belong together
+    // is git's own word, for the index; later edits can leave them less alike
+    // than the usual 50%. A copy's source is still there: it is not named.
+    if (change.oldPath && change.code.includes('R')) {
+      names.unshift(change.oldPath);
+      args.push('-M1%');
+    }
     try {
-      diff = await runRaw(['diff', '--no-ext-diff', '--unified=3', 'HEAD', '--', relative], dir);
+      out = await read([...args, 'HEAD', '--', ...names], root, bounded);
     } catch {
-      const [staged, unstaged] = await Promise.all([
-        runOr(['diff', '--cached', '--no-ext-diff', '--unified=3', '--', relative], dir, ''),
-        runOr(['diff', '--no-ext-diff', '--unified=3', '--', relative], dir, ''),
-      ]);
-      diff = [staged, unstaged].filter(Boolean).join('\n');
+      const [staged, unstaged] = await Promise.all([['--cached'], []].map(side => (
+        read([...args, ...side, '--', ...names], root, bounded).catch(() => ({ stdout: '', truncated: false })))));
+      out = { stdout: [staged.stdout, unstaged.stdout].filter(Boolean).join('\n'), truncated: staged.truncated || unstaged.truncated };
     }
   }
 
-  const truncated = diff.length > MAX_DIFF_LENGTH;
+  let diff = out.stdout;
+  const truncated = out.truncated || diff.length > MAX_DIFF_LENGTH;
   if (truncated) diff = diff.slice(0, MAX_DIFF_LENGTH) + '\n\n… diff truncated by Switchboard …\n';
   return { path: relative, diff, truncated };
+}
+
+/** The .gitignore line that matches this one path, from the top of the repository. */
+function ignoreLine(name) {
+  if (/[\r\n]/.test(name)) throw new Error('A file name with a line break cannot be written in .gitignore');
+  // The first "/" ties it to the top, and keeps "#" and "!" from being the
+  // first character. git drops blanks at the end unless each is escaped.
+  return '/' + name.replace(/[\\*?[]/g, '\\$&').replace(/[ \t]+$/, blanks => blanks.replace(/./g, '\\$&'));
+}
+
+// One at a time: two clicks at once would both find the line missing.
+let ignoring = Promise.resolve();
+
+/** Append one untracked file to the .gitignore at the top of the repository. */
+function addToGitignore(dir, filePath) {
+  const result = ignoring.then(() => appendIgnoreLine(dir, filePath));
+  ignoring = result.catch(() => {});
+  return result;
+}
+
+async function appendIgnoreLine(dir, filePath) {
+  const root = await topOf(dir);
+  const name = safeRelative(root, filePath);
+  const line = ignoreLine(name);
+  const file = path.join(root, '.gitignore');
+  const stat = await fsp.lstat(file).catch((err) => { if (err.code === 'ENOENT') return null; throw err; });
+  // A link could lead out of the repository, and git does not read one here.
+  if (stat && !stat.isFile()) throw new Error('.gitignore is not a regular file');
+  // latin1 only to look: the file is appended to, so its own bytes stay.
+  const text = stat ? await fsp.readFile(file, 'latin1') : '';
+  const present = text.split(/\r?\n/).includes(Buffer.from(line).toString('latin1'));
+  // The name as git lists it: a repository inside this one ends in "/".
+  const listed = (await listChanges(root, await noFilters(read, root), name))
+    .some(change => change.status === 'untracked' && change.path === filePath);
+  if (present && !listed) return { added: false };
+  if (!listed) throw new Error('This is not an untracked file');
+  if (present) throw new Error(`.gitignore already has the line ${line}, but another rule keeps the file in the list`);
+
+  const eol = text[text.lastIndexOf('\n') - 1] === '\r' ? '\r\n' : '\n';
+  const complete = !text || text.endsWith('\n');
+  await fsp.appendFile(file, complete ? line + eol : eol + line);
+  return { added: true };
 }
 
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, status,
-  parsePorcelain, snapshot, fileDiff,
+  parsePorcelain, snapshot, fileDiff, addToGitignore,
+  safeRelative, noFilters, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS,
 };

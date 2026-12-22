@@ -6174,6 +6174,28 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .git-file-row:hover { background: rgba(255,255,255,0.035); }
 .git-file-row.selected { background: rgba(122,132,255,0.11); }
 
+/* The button covers the end of the row's name, so it shows only when needed. */
+.git-file-line { position: relative; }
+.git-file-ignore {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  padding: 3px 7px;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 5px;
+  background: #24242e;
+  color: #bdbdd0;
+  font-family: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  opacity: 0;
+}
+.git-file-line:hover .git-file-ignore,
+.git-file-ignore:focus-visible,
+.git-file-ignore:disabled { opacity: 1; }
+.git-file-ignore:hover { background: #2f2f3c; }
+.git-file-ignore:disabled { color: #636378; cursor: default; }
+
 .git-file-code {
   width: 17px;
   flex: 0 0 17px;
