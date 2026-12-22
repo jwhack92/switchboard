@@ -169,6 +169,13 @@
   /** All parts of the work a session belongs to, the first one first; only itself when there are no others. */
   api.partsOf = (session) => chains.get(session.sessionId) || [session];
 
+  /** The parts before a session that have a row of their own: archiving its row is not about them. */
+  api.ownRows = (id) => {
+    const parts = chains.get(id) || [];
+    return parts.slice(0, Math.max(0, parts.findIndex((part) => part.sessionId === id)))
+      .map((part) => part.sessionId).filter((part) => !shown.rowOf.has(part));
+  };
+
   const isOurs = (id, name) => { try { return !!handoffNameStore()?.isOurs(id, name); } catch { return false; } };
 
   /** What the row of a session is called: its own title, or for the newest part that of the work. */

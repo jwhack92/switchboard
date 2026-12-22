@@ -200,6 +200,18 @@ test('archive and pin: of the newest part they are for all before it, and a part
   assert.deepEqual(h.links.pinnedBehind(D), []);
 });
 
+test('archive leaves alone what has a row of its own in the list, and Undo brings back only what went', (t) => {
+  const h = boot(t);
+  for (const n of [1, 2, 3]) h.session(id(n), [n, n + 1], 'Words');
+  h.links.moved(A, B, 'clear');
+  h.links.moved(B, C, 'clear');
+  assert.deepEqual(h.links.archiveWith(C, true, [A, 'x']), [B]);
+  for (const one of [B, C]) h.of(one).archived = 1;
+  assert.deepEqual(h.links.archiveWith(C, false), [B]);
+  for (const one of [B, C]) h.of(one).archived = 0;
+  assert.deepEqual(h.links.archiveWith(C, true, 'no list'), [A, B]);
+});
+
 test('after close() nothing is written any more', async (t) => {
   const h = boot(t);
   h.session(A, [1, 2], 'Words');

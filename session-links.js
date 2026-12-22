@@ -300,12 +300,13 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
         if (MAY_BE_REQUEST.test(row.firstPrompt || '')) look();
       }
     },
-    /** What has to be archived, or taken out of the archive, with a session: ids. A part that runs stays. */
-    archiveWith(id, archived) {
+    /** What has to be archived, or taken out of the archive, with a session: ids. A part that runs stays, and one of ownRows. */
+    archiveWith(id, archived, ownRows) {
+      const stays = new Set(Array.isArray(ownRows) ? ownRows : []);
       const meta = db.getAllMeta();
       const isArchived = (part) => !!meta.get(part)?.archived;
       if (archived) {
-        const parts = partsBehind(id).filter((part) => !isArchived(part) && !isRunning(part));
+        const parts = partsBehind(id).filter((part) => !isArchived(part) && !isRunning(part) && !stays.has(part));
         archivedWith.set(id, parts);
         return parts;
       }

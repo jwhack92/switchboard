@@ -167,6 +167,17 @@ test('page: an earlier part that is pinned while the newest is not keeps its row
   assert.deepEqual(bootPage(three({ a: { starred: 1 } })).rows(), ['a', 'c']);
 });
 
+test('page: what has a row of its own is told to main, which archives a row with only what is behind it', () => {
+  const sessions = three();
+  const page = bootPage(sessions, { above: ['a'] });
+  page.rows();
+  assert.deepEqual([...page.chains.ownRows('c')], ['a']);
+  assert.deepEqual([...page.chains.ownRows('elsewhere')], []);
+  const all = bootPage(three());
+  all.rows();
+  assert.deepEqual([...all.chains.ownRows('c')], []);
+});
+
 test('page: switched off, every session has its row and its own name, and the parts are still listed', () => {
   const sessions = three();
   const { chains, rows, calls } = bootPage(sessions);
