@@ -8,8 +8,8 @@
 //
 // That a session has stopped at a limit is read off the end of its transcript when
 // a turn ends, on the thread of session-files.js. It is kept with the signals of
-// the session (session-signals.js), so it follows it to a new id, and ends when the
-// session works again.
+// the session (session-signals.js), and ends when the session works again or its
+// terminal gets another id: after /clear there is nothing to go on with.
 //
 // Going on: at the time each session the user ticked gets one message. The tick is
 // taken off before it is tried, so there is never a second one. The window that
@@ -42,9 +42,10 @@ const cleanWords = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u
  * recent(q)         token-usage.js: who used the tokens
  * noticeOn()        the setting
  * halted()          why everything automatic is stopped now, or ''
+ * programId(session)   the id its Claude Code says it has, or null (cli-status.js): it knows of a /clear first
  */
 function createPlanUse({
-  activeSessions, registry, log, load, save, findSession, noteLimit, readLimit, lastUsage, recent, titleOf, noticeOn, halted,
+  activeSessions, registry, log, load, save, findSession, noteLimit, readLimit, lastUsage, recent, titleOf, noticeOn, halted, programId = () => null,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let saved = {};
@@ -55,6 +56,7 @@ function createPlanUse({
   const told = { five: Number(saved.told?.five) || 0, week: Number(saved.told?.week) || 0 }; // the end of the span the note was about
   const wasBusy = new WeakMap(); // record -> since when
   const listed = new Set();      // the records that stopped at a limit, as the pages know them
+  const limitIds = new WeakMap(); // record -> the id under which it stopped
   const goOn = new Set();        // the ones among them the user ticked
   const toldOver = new WeakSet(); // the windows know that its limit is over
   const seen = new WeakSet();
@@ -96,6 +98,12 @@ function createPlanUse({
     }
   }
 
+  /** Tells the user that a message to go on was not sent. */
+  function tellNotSent(id, why, { windowId = null } = {}) {
+    const win = registry.windowById(windowId) || registry.allWindows()[0];
+    if (win) registry.sendTo(win.id, 'plan-use-not-sent', (id && titleOf(id)) || 'A session', why);
+  }
+
   // --- The sessions that stopped ---
 
   const stopped = () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal && session.sig?.limit);
@@ -116,23 +124,26 @@ function createPlanUse({
     if (isSame && known.untilMs === untilMs) return;
     toldOver.delete(session);
     listed.add(session);
+    limitIds.set(session, id);
     noteLimit(session, id, { which: limit.which, atMs: limit.atMs, textMs: limit.textMs, untilMs });
   }
 
   async function look(session, sinceMs, { tries = LOOK_AGAIN_MS, onlyOpen = false } = {}) {
-    const isRest = () => activeSessions.get(findId(session)) === session && !session.exited && !session.sig?.busy;
+    const lookedAt = findId(session);
+    const isRest = () => findId(session) === lookedAt && !session.exited && !session.sig?.busy;
+    if (lookedAt === null) return;
     for (const ms of tries) {
       await new Promise((resolve) => { setTimer(resolve, ms); });
       if (!isRest()) return;
       let end = null;
-      try { end = await readLimit(findId(session)); } catch (err) { log.warn('[plan] not read:', err.message); }
+      try { end = await readLimit(lookedAt); } catch (err) { log.warn('[plan] not read:', err.message); }
       if (!end || end.error || !isRest()) return;
       if (end.limit) {
         const { which, atMs, untilMs } = end.limit;
         if (onlyOpen && !(untilMs > now())) return;
-        log.info(`[plan] session=${findId(session)} stopped at a limit (${which})`);
+        log.info(`[plan] session=${lookedAt} stopped at a limit (${which})`);
         said.delete(session);
-        setLimit(session, findId(session), { which, atMs, textMs: untilMs });
+        setLimit(session, lookedAt, { which, atMs, textMs: untilMs });
         arm();
         changed();
         return;
@@ -153,9 +164,25 @@ function createPlanUse({
     changed();
   }
 
+  /** Takes the tick off, and says why nothing is sent. */
+  function refuse(session, why) {
+    goOn.delete(session);
+    const id = findId(session);
+    log.info(`[plan] session=${id} go on: not sent, ${why}`);
+    said.set(session, { ok: false, why, atMs: now() });
+    tellNotSent(id, why, { windowId: id && registry.ownerId(id) });
+    changed();
+  }
+
   /** A session's signals changed (session-signals.js). */
   function signals(id, entry) {
-    for (const one of listed) if (findId(one) === null || one.exited || !one.sig?.limit) forget(one); // ended, or it goes on
+    for (const one of listed) {
+      const at = findId(one);
+      const isOther = at !== null && at !== limitIds.get(one);
+      if (at !== null && !isOther && !one.exited && one.sig?.limit) continue;
+      forget(one); // ended, it goes on, or another conversation is in its terminal
+      if (isOther && one.sig?.limit) noteLimit(one, at, null);
+    }
     const session = activeSessions.get(id);
     if (!session || session.isPlainTerminal || !entry?.live) return;
     if (entry.busy) {
@@ -222,21 +249,18 @@ function createPlanUse({
 
   async function send(session) {
     const id = findId(session);
-    const name = id && titleOf(id);
     const stop = halted();
     const windowId = id ? registry.ownerId(id) : null;
     let answer;
     if (!id || session.exited) answer = { ok: false, why: 'It has ended.' };
-    else if (!session.sig?.limit || session.sig.busy) return; // it goes on already
+    else if (!session.sig?.limit || session.sig.busy || id !== limitIds.get(session)) return; // it goes on already, or there is nothing to go on with
     else if (stop) answer = { ok: false, why: `Everything automatic is stopped: ${stop}` };
     else if (windowId == null) answer = { ok: false, why: 'No window shows it.' };
+    else if (![null, id, session.realSessionId].includes(programId(session))) answer = { ok: false, why: 'There is another conversation in its terminal now.' };
     else answer = await typeInto(windowId, id, words);
-    log.info(`[plan] session=${id} go on: ${answer.ok ? 'sent' : `not sent, ${answer.why}`}`);
+    if (!answer.ok) { refuse(session, answer.why); return; }
+    log.info(`[plan] session=${id} go on: sent`);
     said.set(session, { ...answer, atMs: now() });
-    if (!answer.ok) {
-      const win = registry.windowById(windowId) || registry.allWindows()[0];
-      if (win) registry.sendTo(win.id, 'plan-use-not-sent', name || 'A session', answer.why);
-    }
     changed();
   }
 

@@ -26,10 +26,10 @@ function boot({ saved = null, notice = true } = {}) {
     },
     load: () => h.saved, save: (value) => { h.saved = structuredClone(value); },
     findSession: (id) => ({ id, session: h.map.get(id) || null }),
-    noteLimit: (session, id, limit) => { session.sig.limit = limit; h.limits.push([id, limit.untilMs]); },
+    noteLimit: (session, id, limit) => { session.sig.limit = limit; h.limits.push([id, limit?.untilMs ?? null]); if (h.map.get(id) === session) h.plan.signals(id, { live: true, busy: session.sig.busy }); },
     readLimit: async (id) => h.ends[id] ?? null,
     lastUsage: () => h.usage, recent: async (q) => { h.queries.push(q); return { sessions: [], hints: [], guessed: [] }; },
-    titleOf: (id) => `title of ${id}`, noticeOn: () => h.notice, halted: () => h.stop,
+    titleOf: (id) => `title of ${id}`, noticeOn: () => h.notice, halted: () => h.stop, programId: (session) => session.program ?? null,
     now: () => h.T,
     setTimer: (fn, ms) => { const timer = { fn, at: h.T + ms }; h.timers.push(timer); return timer; },
     clearTimer: (timer) => { h.timers = h.timers.filter((one) => one !== timer); },
@@ -64,6 +64,9 @@ function boot({ saved = null, notice = true } = {}) {
   };
   h.typed = () => h.sent.filter(([, channel]) => channel === 'plan-go-on').map(([to, , request, id, text]) => ({ to, request, id, text }));
   h.answer = (request, answer, window = 1) => { h.heard.get('plan-went-on')({ window }, request, answer); return settle(); };
+  h.notSent = () => h.sent.filter(([, channel]) => channel === 'plan-use-not-sent').map((one) => one.slice(2));
+  /** The same terminal under another id, as after /clear. */
+  h.rekey = (from, to) => { const one = h.map.get(from); h.map.delete(from); h.map.set(to, one); h.plan.signals(from, null); h.plan.signals(to, { live: true, busy: false }); };
   h.row = (id) => h.plan.state().stopped.find((one) => one.sessionId === id);
   return h;
 }
@@ -118,7 +121,7 @@ test('one that was not typed says why, in the page and in a line', async () => {
   await h.answer(request, { ok: false, why: 'There is text at the prompt already.' });
   assert.equal(h.row('a').said.why, 'There is text at the prompt already.');
   assert.equal(h.row('a').goOn, false);
-  assert.deepEqual(h.sent.filter(([, channel]) => channel === 'plan-use-not-sent').map((one) => one.slice(2)), [['title of a', 'There is text at the prompt already.']]);
+  assert.deepEqual(h.notSent(), [['title of a', 'There is text at the prompt already.']]);
 });
 
 test('no window, the global stop, a window that gives no answer: nothing is typed, or not a second time', async () => {
@@ -144,6 +147,46 @@ test('the user went on by hand, or took the tick off: no message', async () => {
   await h.goTo(T0 + 2 * HOUR);
   assert.deepEqual(h.typed(), []);
   assert.equal(h.plan.setGoOn('a', true).ok, false);
+});
+
+test('another conversation in the same terminal gets nothing, and has stopped at no limit', async () => {
+  const h = boot();
+  h.add('a');
+  await h.stopAt('a', T0 + HOUR);
+  h.plan.setGoOn('a', true);
+  h.rekey('a', 'b');
+  assert.equal(h.row('b'), undefined);
+  assert.equal(h.plan.waiting(), 0);
+  await h.goTo(T0 + 2 * HOUR);
+  assert.deepEqual(h.typed(), []);
+});
+
+test('a /clear that only the program knows of yet: nothing is typed', async () => {
+  const h = boot();
+  h.add('a');
+  h.map.get('a').program = 'a';
+  await h.stopAt('a', T0 + HOUR);
+  h.plan.setGoOn('a', true);
+  h.map.get('a').program = 'new';
+  await h.goTo(T0 + 2 * HOUR);
+  assert.deepEqual(h.typed(), []);
+  assert.match(h.row('a').said.why, /another conversation/);
+});
+
+test('a clock set back or forward: once, and not before the time it shows', async () => {
+  const h = boot();
+  h.add('a');
+  await h.stopAt('a', T0 + HOUR);
+  h.plan.setGoOn('a', true);
+  const shift = (ms) => { h.T += ms; for (const timer of h.timers) timer.at += ms; };
+  shift(-30 * MIN);
+  await h.goTo(T0 + HOUR);
+  assert.deepEqual(h.typed(), []);
+  await h.goTo(T0 + HOUR + 2 * MIN);
+  assert.equal(h.typed().length, 1);
+  shift(-HOUR);
+  await h.goTo(T0 + 3 * HOUR);
+  assert.equal(h.typed().length, 1);
 });
 
 test('a computer that slept past the time sends when it wakes', async () => {

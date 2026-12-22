@@ -52,6 +52,17 @@ test('busy, waiting and idle are told as they change, by the session id in the f
   assert.equal(s.said.length, n, 'the same status again is no change');
 });
 
+test('the id a program has now is known, also before its terminal has it', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  assert.equal(s.status.idInProgram(a), null);
+  s.status.watch();
+  s.put(700, 'A', 'idle'); await s.says('A idle');
+  assert.equal(s.status.idInProgram(a), 'A');
+  s.put(700, 'cleared', 'idle');
+  await until(() => s.status.idInProgram(a) === 'cleared', 'the new id');
+});
+
 test('a menu the user opened is no question', async (t) => {
   const s = setup(t);
   s.open('A');

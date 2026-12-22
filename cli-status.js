@@ -160,6 +160,8 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onOutsiders = () => {}
 
   return {
     watch, stop, knows,
+    /** The session id its program says it has now, or null. A /clear is seen here first. */
+    idInProgram: (record) => files.get(record._cli?.pid)?.sessionId ?? null,
     /** Whether this process had a terminal here. */
     wasOurs: (pid, startedAt) => wereOurs.get(pid) === startedAt,
     /**
