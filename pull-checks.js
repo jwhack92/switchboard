@@ -258,6 +258,8 @@ function createPullChecks({
   }
 
   return {
+    /** What gh has said so far, also before a restart: for worktree-pulls.js. It asks nothing. */
+    seen: () => [...all().values()],
     /** The signals of a session changed: at the end of a turn that pushed, its pull requests are looked at anew. */
     signals(id, entry) {
       if (!isActive()) return;
