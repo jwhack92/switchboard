@@ -1994,7 +1994,7 @@ function quitFakes({ failing = [] } = {}) {
     shutdownAllMcp: step('shutdownAllMcp'),
     taskManager: { shutdown: step('taskManager.shutdown') },
     sessionMove: { dragCancel: step('sessionMove.dragCancel') },
-    dragProxy: { destroy: step('dragProxy.destroy') },
+    dragProxy: { destroy: step('dragProxy.destroy') }, answerBox: { destroy() {} },
     projectsWatcher: { close: step('projectsWatcher.close') },
     memoryIndex: { close: step('memoryIndex.close') },
     sessionCache: { close: step('sessionCache.close') }, sessionLinks: { close() {} },

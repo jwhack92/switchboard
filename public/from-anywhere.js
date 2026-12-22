@@ -1,4 +1,4 @@
-// From other programs: the part of the global settings about the key that works
+// From other programs: the part of the global settings about the two keys that work
 // everywhere and the icon in the notification area, and what a window does when
 // one of them brought it to the front. Main does the rest (from-anywhere.js there).
 //
@@ -49,31 +49,39 @@ function everywhereKeyUses(platform) {
 
 const EVERYWHERE_TAKEN = (key) => `Another program or the system has ${key}, so it does not work here. Press another key.`;
 
+/** The two fields: the name of the setting, and what stands beside it. */
+const EVERYWHERE_FIELDS = [
+  { name: 'everywhereKey', label: 'Key that works everywhere', other: 'the key for a small answer window',
+    text: 'While you are in another program, it brings up the next session that needs you, or the quick switcher when none does. Pressed in Switchboard, it takes you back to that program.' },
+  { name: 'answerKey', label: 'Key for a small answer window', other: 'the key that works everywhere',
+    text: 'In any program it opens a small window with what waits for you, the oldest first: answer a question or send the next message there, and go on with your work. Press it again, or Esc, to close it.' },
+];
+
 const anywhereSettings = {
   /** What is stored, or the app's default. valueOf(key) is fieldValue of the panel. */
   values(valueOf) {
-    const key = valueOf('everywhereKey', '');
-    return { everywhereKey: typeof key === 'string' ? key : '', trayIcon: valueOf('trayIcon', false) === true };
+    const key = (name) => { const value = valueOf(name, ''); return typeof value === 'string' ? value : ''; };
+    return { everywhereKey: key('everywhereKey'), answerKey: key('answerKey'), trayIcon: valueOf('trayIcon', false) === true };
   },
 
-  html({ everywhereKey, trayIcon }) {
-    const example = isMac ? 'Ctrl+Option+J' : 'Ctrl+Alt+J';
-    return `
+  html({ trayIcon, ...keys }) {
+    const example = { everywhereKey: isMac ? 'Ctrl+Option+J' : 'Ctrl+Alt+J', answerKey: isMac ? 'Ctrl+Option+K' : 'Ctrl+Alt+K' };
+    return `${EVERYWHERE_FIELDS.map(({ name, label, text }) => `
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label" id="sv-everywhereKey-label">Key that works everywhere</span>
-            <div class="settings-description" id="sv-everywhereKey-text">While you are in another program, it brings up the next session that needs you, or the quick switcher when none does. Pressed in Switchboard, it takes you back to that program.</div>
-            <div class="settings-description anywhere-says" id="sv-everywhereKey-says" role="status">Click the field and press the key, for example ${example}. If nothing happens, another program has that one.</div>
+            <span class="settings-label" id="sv-${name}-label">${label}</span>
+            <div class="settings-description" id="sv-${name}-text">${text}</div>
+            <div class="settings-description anywhere-says" id="sv-${name}-says" role="status">Click the field and press the key, for example ${example[name]}. If nothing happens, another program has that one.</div>
           </div>
           <div class="settings-field-control">
-            <input type="text" class="settings-input anywhere-key" id="sv-everywhereKey" readonly placeholder="Off" value="${escapeHtml(everywhereKey || '')}" aria-labelledby="sv-everywhereKey-label" aria-describedby="sv-everywhereKey-text sv-everywhereKey-says">
+            <input type="text" class="settings-input anywhere-key" id="sv-${name}" readonly placeholder="Off" value="${escapeHtml(keys[name] || '')}" aria-labelledby="sv-${name}-label" aria-describedby="sv-${name}-text sv-${name}-says">
           </div>
         </div>
-
+`).join('')}
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label" id="sv-trayIcon-label">Icon in the notification area</span>
-            <div class="settings-description" id="sv-trayIcon-text">An icon ${isMac ? 'in the menu bar' : 'beside the clock'} that says how many sessions need you. A click does what the key does in another program, and its menu lists the sessions that need you or work.${window.api.platform === 'win32' ? ' Windows may put it behind the arrow there: drag it out to keep it in view.' : ''} ${isMac ? 'After its last window is closed the app goes on running without a window, as before. Quit in the menu ends it.' : 'Closing the last window still quits.'}</div>
+            <div class="settings-description" id="sv-trayIcon-text">An icon ${isMac ? 'in the menu bar' : 'beside the clock'} that says how many sessions need you. A click does what the key does in another program, and its menu lists the sessions that need you or work and opens the small answer window.${window.api.platform === 'win32' ? ' Windows may put it behind the arrow there: drag it out to keep it in view.' : ''} ${isMac ? 'After its last window is closed the app goes on running without a window, as before. Quit in the menu ends it.' : 'Closing the last window still quits.'}</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-trayIcon" aria-labelledby="sv-trayIcon-label" aria-describedby="sv-trayIcon-text"${trayIcon ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
@@ -83,17 +91,23 @@ const anywhereSettings = {
 
   /** Main is asked when the settings open, and at each key that is pressed in the field. */
   wire(root) {
-    const field = root.querySelector('#sv-everywhereKey');
-    const line = root.querySelector('#sv-everywhereKey-says');
+    for (const field of EVERYWHERE_FIELDS) this.wireKey(root, field);
+  },
+
+  wireKey(root, { name, other }) {
+    const field = root.querySelector(`#sv-${name}`);
+    const line = root.querySelector(`#sv-${name}-says`);
     if (!field || !line) return;
     const say = (text, refused) => {
       line.textContent = text;
       line.classList.toggle('notify-refused', refused);
     };
+    const otherField = root.querySelector(`#sv-${EVERYWHERE_FIELDS.find((one) => one.name !== name).name}`);
     let asked = 0;
-    window.api.everywhereKey().then(({ key, held }) => { if (key && !held && !asked) say(EVERYWHERE_TAKEN(key), true); }, () => {});
+    window.api.everywhereKey(name).then(({ key, held }) => { if (key && !held && !asked) say(EVERYWHERE_TAKEN(key), true); }, () => {});
     field.addEventListener('keydown', async (e) => {
-      const pressed = everywhereKeyOf(e, window.api.platform, everywhereKeyUses(window.api.platform));
+      const uses = [...everywhereKeyUses(window.api.platform), ...(otherField?.value ? [{ key: otherField.value, what: other }] : [])];
+      const pressed = everywhereKeyOf(e, window.api.platform, uses);
       if (!pressed) return;
       e.preventDefault();
       e.stopPropagation();
@@ -101,7 +115,7 @@ const anywhereSettings = {
       const turn = ++asked;
       const answer = (...args) => { say(...args); window.SettingsSay?.show(line); };
       if (pressed.why) { answer(pressed.why, true); return; }
-      const free = await window.api.everywhereKeyFree(pressed.key).catch(() => false);
+      const free = await window.api.everywhereKeyFree(pressed.key, name).catch(() => false);
       if (turn !== asked) return; // another one was pressed since
       if (!free) { answer(EVERYWHERE_TAKEN(pressed.key), true); return; }
       field.value = pressed.key;
@@ -111,13 +125,14 @@ const anywhereSettings = {
   },
 
   read(root) {
-    return { everywhereKey: root.querySelector('#sv-everywhereKey').value, trayIcon: root.querySelector('#sv-trayIcon').checked };
+    return { ...Object.fromEntries(EVERYWHERE_FIELDS.map(({ name }) => [name, root.querySelector(`#sv-${name}`)?.value ?? ''])), trayIcon: root.querySelector('#sv-trayIcon').checked };
   },
 };
 
 if (typeof window !== 'undefined' && window.api?.onFromAnywhere) {
   window.api.onFromAnywhere((what) => {
     if (what === 'key-taken') { showQuickSwitchNote('Another program has the key that works everywhere'); return; }
+    if (what === 'answer-key-taken') { showQuickSwitchNote('Another program has the key for the small answer window'); return; }
     if (what === 'ended') { showQuickSwitchNote('That session has ended'); return; }
     // A question on screen keeps the keyboard: it is asked before anything else.
     if (isDialogOpen() || document.querySelector('dialog[open]')) return;

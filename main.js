@@ -539,7 +539,21 @@ const fromAnywhere = require('./from-anywhere').createFromAnywhere({
   settings: settingsNow,
   ending: () => sessionRestore.isFrozen(),
   newWindow: () => createWindow(),
+  answerBox: { toggle: () => answerBox.toggle(), open: () => answerBox.open() },
   name: nameOf(isSecondCopy()),
+});
+// The small window with what waits for the user, made when it is first opened.
+const answerBox = require('./answer-box').createAnswerBox({
+  electron: { BrowserWindow, screen }, log, titleOf, findSession: resolveLiveSession,
+  waitingIds: () => sessionSignals.waitingIds(),
+  finished: () => whileAway.rows().filter((row) => row.state === 'done'),
+  questions: sessionAnswer.list, answer: sessionAnswer.answer,
+  send: (id, text) => nextMessages.sendAlone(id, text),
+  lastWords: async (id, since) => (await sessionFiles.away(id, since))?.text || '',
+  seen: (id) => whileAway.mark([id], Date.now()),
+  show: (id) => fromAnywhere.show(id),
+  ground: () => appLook.ground(), textSize: () => settingsNow().uiScale,
+  ending: () => sessionRestore.isFrozen(),
 });
 const taskbar = createTaskbar({
   allWindows: () => registry.allWindows(),
@@ -547,7 +561,7 @@ const taskbar = createTaskbar({
   counts: () => sessionOutside.isOn('taskbarCount'),
   setBadge: (count) => app.setBadgeCount(count),
   makeImage,
-  onCount: (mark) => fromAnywhere.changed(mark),
+  onCount: (mark) => { fromAnywhere.changed(mark); answerBox.changed(); },
 });
 // Its tick is also where main reads the hook's turn markers, and where a fault
 // or a stop that hangs reaches the taskbar: neither is a change of the signals.
@@ -993,6 +1007,8 @@ function createWindow(opts = {}) {
     // old code killed every session in the app here, which with more than one
     // window would destroy the other windows' work.
     const released = registry.releaseWindow(win.id);
+    // The small window for answers may be there still, hidden: with it window-all-closed would not come.
+    if (process.platform !== 'darwin' && !registry.windowCount()) answerBox.destroy();
     windowReturn.closed(win.id, { sessions: released, activeSessionId: sessionRestore.activeIn(win.id), bounds: lastPlace });
     sessionHandover.windowGone(win.id);
     sessionRestore.windowGone(win.id);
@@ -2564,6 +2580,7 @@ const SETTING_DEFAULTS = {
   taskbarCount: true,
   // From other programs (from-anywhere.js): a key that works everywhere, '' for none, and the icon in the notification area.
   everywhereKey: '',
+  answerKey: '', // the same for the small window with what waits (answer-box.js)
   trayIcon: false,
   // A note in the status bar when a limit of the plan will be met long before it begins anew (plan-use.js).
   planNotice: true,
@@ -4489,7 +4506,7 @@ if (!gotSingleInstanceLock) {
     }
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (registry.windowCount() === 0) createWindow(); // the ghost of a drag and the small window for answers are none
     });
   }); // end app.whenReady
 } // end gotSingleInstanceLock else-branch
@@ -4519,6 +4536,7 @@ app.on('before-quit', (event) => {
   // explicitly or the app will not exit.
   sessionMove.dragCancel();
   dragProxy.destroy();
+  answerBox.destroy();
 
   // Close filesystem watcher
   if (projectsWatcher) {
