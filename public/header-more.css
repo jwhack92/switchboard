@@ -1,0 +1,7 @@
+/* The "…" at the end of the terminal header (header-more.js). */
+#header-more-btn { display: inline-flex; align-items: center; }
+#header-more-btn[hidden] { display: none; }
+
+/* The ID tells nobody anything until it is looked for: its first part, and all of it under
+   the pointer. Beside the log of a task a folder stands here, which is not cut. */
+.of-session #terminal-header-id:not(:hover) { max-width: 8ch; text-overflow: clip; }

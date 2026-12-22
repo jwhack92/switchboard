@@ -87,13 +87,13 @@ function setActiveSession(id) {
   if (typeof onActiveSessionChanged === 'function') onActiveSessionChanged(id);
   if (typeof viewHistory !== 'undefined') viewHistory.changed();
   if (typeof showSessionFilesNote === 'function') showSessionFilesNote(id);
-  window.AgentsPage?.showButton(id);
   if (!id && typeof showElsewhereNote === 'function') showElsewhereNote(null); // for a session: updateTerminalHeader
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(id);
   if (typeof ModelChoice !== 'undefined') ModelChoice.showInHeader(id);
   if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(id);
   if (typeof TaskList !== 'undefined') TaskList.showInHeader(id);
   if (typeof NextMessages !== 'undefined') NextMessages.showInHeader(id);
+  window.HeaderMore?.showInHeader(id);
   // Main records what each window shows, for the next start.
   window.api.noteActiveSession(id);
 }
