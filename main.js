@@ -2973,6 +2973,7 @@ ipcMain.handle('updater-install', () => {
 // hidden or backgrounded, and a schedule has to fire at the minute it names.
 // Each fire is one 'schedule-due' event and the RENDERER starts the session,
 // because the terminal lives there.
+const { MAX_TICK_CATCHUP_MINUTES } = require('./public/schedule-time');
 let scheduleTickerStop = null;
 
 // "Still working" is the CLI being busy, not the PTY being open: an
@@ -3051,6 +3052,8 @@ function startScheduleTicker() {
   if (scheduleTickerStop) return;
   let timer = null;
   let stopped = false;
+  // When the due minutes were last looked at.
+  let lookedAt = Date.now();
 
   function armNextTick() {
     // Re-aimed at the next wall-clock minute after EVERY tick, rather than a
@@ -3081,7 +3084,19 @@ function startScheduleTicker() {
       // EXACTLY TWO ARGUMENTS. The [lastTick, now] window is projects.js's own
       // state; a `since` passed from here would be a second clock, and the
       // slot one path burns would not be the slot the other reads.
-      fireSchedules(projects.dueSchedules(new Date(), isSessionBusy), 'due');
+      const now = new Date();
+      const due = projects.dueSchedules(now, isSessionBusy);
+      fireSchedules(due, 'due');
+      // The computer slept, or there was no window for a while: what is older
+      // than the tick looks back was missed, as if the app had been closed.
+      const missed = now.getTime() - lookedAt > MAX_TICK_CATCHUP_MINUTES * 60 * 1000;
+      lookedAt = now.getTime();
+      if (missed) {
+        // In place of the one after the start, if that is still to come: a
+        // session that is only starting is not recorded yet.
+        clearTimeout(catchUp);
+        fireSchedules(projects.missedSchedules(now, isSessionBusy).filter(id => !due.includes(id)), 'catch-up');
+      }
     } catch (err) {
       log.error('[schedule] tick failed', err);
     } finally {
@@ -3118,6 +3133,7 @@ function startScheduleTicker() {
       catchUp = setTimeout(tryCatchUp, CATCHUP_RETRY_MS);
       return;
     }
+    lookedAt = Date.now();
     try { fireSchedules(projects.missedSchedules(new Date(), isSessionBusy), 'catch-up'); } catch (err) {
       log.error('[schedule] catch-up failed', err);
     }

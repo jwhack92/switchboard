@@ -287,7 +287,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
       <div class="settings-field-control"><label class="settings-toggle"><input type="checkbox" id="sd-enabled" ${schedule ? (schedule.enabled ? 'checked' : '') : 'checked'}><span class="settings-toggle-slider"></span></label></div>
     </div>
     <div class="settings-field">
-      <div class="settings-field-info"><span class="settings-label">Catch up on missed runs</span><div class="settings-description">If it was due while Switchboard was closed, run once at the next launch</div></div>
+      <div class="settings-field-info"><span class="settings-label">Catch up on missed runs</span><div class="settings-description">If it was due while Switchboard was closed or the computer slept, run once afterwards</div></div>
       <div class="settings-field-control"><label class="settings-toggle"><input type="checkbox" id="sd-catchup" ${schedule?.catchUp ? 'checked' : ''}><span class="settings-toggle-slider"></span></label></div>
     </div>
     ${editing ? `<div class="sd-runs mono">Last run: ${escapeHtml(scheduleLastRunLabel(schedule))} · Next run: <span id="sd-next"></span></div>` : ''}
