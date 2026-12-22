@@ -35,6 +35,11 @@
       line: () => 'It crashed or was ended from outside (Task Manager, or Windows shutting down).',
       buttons: ['Open log folder', 'Dismiss'],
     },
+    database: {
+      heading: 'Switchboard could not use its database',
+      line: (firstLine) => firstLine,
+      buttons: ['Open log folder', 'Dismiss'],
+    },
     schedule: {
       heading: 'A scheduled task failed',
       line: (firstLine) => firstLine,

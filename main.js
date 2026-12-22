@@ -256,6 +256,9 @@ if (app.isPackaged || process.env.FORCE_UPDATER) {
     registry.broadcast('updater-event', 'error', { message: err?.message || String(err) });
   });
 }
+// One fault that comes back all the time must not push everything else out of the log.
+log.hooks.push(require('./log-repeats').createRepeatHook());
+
 // Before db.js opens it: a database that is damaged, in use or on a full disk.
 // This start then only says so, waits or asks, and starts the app again.
 if (require('./db-trouble').takeOver({ app, dialog, log, mainFaults }) === true) return;
@@ -265,6 +268,7 @@ if (require('./db-trouble').takeOver({ app, dialog, log, mainFaults }) === true)
 // setSessionAssignment, rekeyScheduleSession), and projects.init wants the
 // whole module.
 const dbModule = require('./db');
+dbModule.onFault((meaning, err) => mainFaults.report('database', require('./db-trouble').faultText(meaning, err)));
 const {
   getMeta, getAllMeta, toggleStar, setName, setArchived,
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, upsertCachedSessions,
@@ -374,6 +378,13 @@ workflowScanner.start();
 // would race: every writer does read → mutate → write-whole-blob, so two windows
 // saving bounds at the same moment lose one of the updates.
 let layoutTimer = null;
+// From a timer and while a window closes, where nobody can catch it: db.js has
+// told the user already, and the next move or the quit writes it again.
+function storeWindowLayout(layout) {
+  if (!layout.length) return;
+  try { mergeSetting('global', { windowLayout: layout }); } catch {}
+}
+
 function saveWindowLayout() {
   if (layoutTimer) clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => {
@@ -384,7 +395,7 @@ function saveWindowLayout() {
         const b = w.getBounds();
         return { x: b.x, y: b.y, width: b.width, height: b.height };
       });
-    if (layout.length) mergeSetting('global', { windowLayout: layout });
+    storeWindowLayout(layout);
   }, 500);
 }
 
@@ -396,7 +407,7 @@ function flushWindowLayout() {
       const b = w.getBounds();
       return { x: b.x, y: b.y, width: b.width, height: b.height };
     });
-  if (layout.length) mergeSetting('global', { windowLayout: layout });
+  storeWindowLayout(layout);
 }
 
 // The record of the open sessions, for the next start (session-restore.js).

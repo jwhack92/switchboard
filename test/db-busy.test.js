@@ -42,3 +42,24 @@ test('a setting waits for a database that is in use for a moment', async () => {
     out.held = held; out.did = attempt(() => db.mergeSetting('global', { b: 2 }))[0]; await free; out.value = db.getSetting('global')`);
   assert.deepEqual(out, { held: 'held', did: 'ok', value: { a: 1, b: 2 } });
 });
+
+test('a database that stays in use is said, and only the first write waits long for it', async () => {
+  const out = await run(`const told = []; db.onFault((meaning, err) => told.push(meaning + ' ' + err.code));
+    db.setSetting('a', 1); const free = hold(8000); await new Promise((r) => setTimeout(r, 500));
+    const first = attempt(() => db.setName('s', 'x')); const second = attempt(() => db.setName('s', 'y')); const read = attempt(() => db.getSetting('a'));
+    out.codes = [first[0], second[0], read[0]]; out.quick = first[1] > 3000 && second[1] < 1000; out.told = told;
+    await free; out.after = attempt(() => db.setName('s', 'z'))[0];
+    const again = hold(700); await new Promise((r) => setTimeout(r, 200)); out.waitsAgain = attempt(() => db.setName('s', 'w'))[0]; await again`);
+  assert.deepEqual(out, { codes: ['SQLITE_BUSY', 'SQLITE_BUSY', 'ok'], quick: true, told: ['busy SQLITE_BUSY', 'busy SQLITE_BUSY'], after: 'ok', waitsAgain: 'ok' });
+});
+
+test('damage met while the app runs is said, and the next start checks the whole file', async () => {
+  const out = await run(`const told = []; db.onFault((meaning) => told.push(meaning)); const fs = require('fs'); const store = require('./db-store');
+    db.upsertCachedSessions(Array.from({ length: 300 }, (_, i) => ({ sessionId: 'x' + i, folder: 'f', summary: 'y'.repeat(200) }))); db.closeDb();
+    const D = require('better-sqlite3'); const d = new D(file); const page = d.prepare("SELECT rootpage FROM sqlite_master WHERE name = 'session_cache'").pluck().get(); d.close();
+    const fd = fs.openSync(file, 'r+'); fs.writeSync(fd, Buffer.alloc(4096, 0xAB), 0, 4096, (page - 1) * 4096); fs.closeSync(fd);
+    out.first = store.check().state;
+    delete require.cache[require.resolve('./db')]; const again = require('./db'); again.onFault((meaning) => told.push(meaning));
+    out.read = attempt(() => again.getAllCached())[0]; again.closeDb(); out.told = told; out.next = store.check().state`);
+  assert.deepEqual(out, { first: 'ok', read: 'SQLITE_CORRUPT', told: ['damaged'], next: 'damaged' });
+});

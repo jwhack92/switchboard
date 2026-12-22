@@ -33,7 +33,8 @@ if (!fs.existsSync(DB_PATH)) {
 const db = new Database(DB_PATH);
 
 db.pragma('journal_mode = WAL');
-db.pragma('busy_timeout = 5000');
+const BUSY_WAIT_MS = 5000;
+db.pragma(`busy_timeout = ${BUSY_WAIT_MS}`);
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS session_meta (
@@ -1253,6 +1254,45 @@ function closeDb() {
   try { db.close(); } catch {}
 }
 
+// --- Faults ---
+// Most callers can do nothing about a full disk or a database in use, and some
+// swallow the error. So it is told in one place: onFault(meaning, err), with a
+// meaning of db-store.js.
+let tellFault = () => {};
+function onFault(tell) {
+  tellFault = tell;
+}
+
+const BUSY_AGAIN_WAIT_MS = 50;
+/** While another program holds the database: the write count at the first refusal. Else null. */
+let heldSince = null;
+
+function noteFault(err) {
+  const meaning = store.meaningOf(err);
+  if (!meaning) return;
+  if (meaning === 'damaged') store.markSuspect();
+  if (meaning === 'busy' && heldSince === null) {
+    // Every wait stops the whole app. One long wait is enough to know: until a
+    // write goes through again, the next ones only ask.
+    heldSince = getWriteCount();
+    db.pragma(`busy_timeout = ${BUSY_AGAIN_WAIT_MS}`);
+  }
+  tellFault(meaning, err);
+}
+
+const watched = (fn) => (...args) => {
+  let answer;
+  try { answer = fn(...args); } catch (err) {
+    try { noteFault(err); } catch {}
+    throw err;
+  }
+  if (heldSince !== null && getWriteCount() !== heldSince) {
+    heldSince = null;
+    db.pragma(`busy_timeout = ${BUSY_WAIT_MS}`);
+  }
+  return answer;
+};
+
 module.exports = {
   getMeta, getAllMeta, setName, toggleStar, setArchived,
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, upsertCachedSessions,
@@ -1271,3 +1311,7 @@ module.exports = {
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
   copyDb, closeDb,
 };
+for (const [name, value] of Object.entries(module.exports)) {
+  if (typeof value === 'function' && name !== 'closeDb') module.exports[name] = watched(value);
+}
+module.exports.onFault = onFault;

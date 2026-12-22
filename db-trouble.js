@@ -13,6 +13,18 @@ const WAITS = {
   closed: ['Switchboard cannot read and write its database.', 'Check that this folder is there, is not read-only, and that your account may write to it. Switchboard starts by itself then.'],
 };
 
+const FAULTS = {
+  busy: 'Another program is using the database, so a change was not saved. Make it again in a moment.',
+  full: 'The disk is full, so a change was not saved. Free some space and make it again.',
+  closed: 'The database could not be read or written, so a change may not be saved. Check that its folder is there and not read-only.',
+  damaged: 'The database is damaged. Close Switchboard and start it again: it then repairs the database, or asks to restore a copy.',
+};
+
+/** The sentence for a database call that failed while the app runs. */
+function faultText(meaning, err) {
+  return `${FAULTS[meaning]} (${err.code}, ${store.DATA_DIR})`;
+}
+
 /**
  * Called before db.js is loaded. True: the database cannot be used, this start
  * is taken over, and main.js must not go on.
@@ -101,4 +113,4 @@ function takeOver({ app, dialog, log, mainFaults, dir = store.DATA_DIR, lookEver
   return true;
 }
 
-module.exports = { takeOver };
+module.exports = { takeOver, faultText };
