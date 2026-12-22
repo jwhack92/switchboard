@@ -45,6 +45,7 @@ const { checkNextMessages, nextOverQuit, nextStill } = require('./next-messages'
 const { checkSettingsCarry } = require('./settings-carry');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
+const { checkFoundRows, checkGridPlace } = require('./found-rows');
 const { writeFolded, checkFolded } = require('./folded');
 const { checkTextLinks } = require('./text-links');
 const { checkReplace } = require('./replace');
@@ -301,6 +302,8 @@ async function runChecks(run, out, results) {
     await page.click('#search-clear', 'Clear');
     await page.waitFor('the others to be back', shown(row(SESSIONS.main)));
   });
+
+  await check('a found row out of view has the height it has in view', () => checkFoundRows({ page, picture }));
 
   await check('the message history finds a word', async () => {
     await viewMessages(page, SESSIONS.words);
@@ -958,6 +961,7 @@ async function runChecks(run, out, results) {
     await page.eval('toggleGridView()');
     await sleep(1000);
     await picture();
+    await checkGridPlace({ page, waitFor });
     await page.eval('toggleGridView()');
     await sleep(500);
     await type('halt');

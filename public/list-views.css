@@ -17,6 +17,8 @@
 /* With no room beside the name it stands under it. */
 @container sidebar (max-width: 300px) {
   #sidebar-content .session-item.names-folder { height: calc(var(--row-h, 32px) + 12px); }
+  /* The lines of a search come below that. Of a row out of view only this height is known (sidebar-marks.css). */
+  #sidebar-content .session-item.names-folder.has-passage { --head-h: calc(var(--row-h, 32px) + 12px); height: auto; }
   #sidebar-content .names-folder .session-row { padding-bottom: 13px; }
   #sidebar-content .names-folder .session-folder {
     position: absolute;
@@ -32,9 +34,6 @@
 @container sidebar (max-width: 200px) {
   #sidebar-content .names-folder .session-folder { left: 28px; }
 }
-/* A search has its own second line. */
-#sidebar-content .names-folder.has-passage { height: auto; }
-#sidebar-content .names-folder.has-passage .session-row { height: auto; min-height: var(--row-h, 32px); }
 
 /* The head and the sign of the row say it, and the room is the name's. */
 #list-calls .session-pill.attention { display: none; }
