@@ -112,6 +112,7 @@ test('main tells every window when the font was saved, and only then', async () 
       ipcMain: { handle: (name, cb) => handlers.set(name, cb) },
       mergeSetting: (key, patch) => ({ terminalFontFamily: 'Consolas', other: 1, ...patch }),
       registry: { broadcast: (...args) => sent.push(args) },
+      sessionOutside: { settingsSaved() {} },
     },
   });
   const merge = handlers.get('merge-setting');
@@ -179,7 +180,7 @@ async function saveSettings(stored, edits) {
   } };
   vm.runInNewContext(read('public/settings-panel.js'), {
     window, document: { getElementById: id => (elements[id] ||= element(id)) },
-    escapeHtml: String, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [],
+    ...require('../test-support/no-notify-settings'), escapeHtml: String, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [],
     sessionStorage: { getItem: () => null }, setTimeout() {},
   });
   await window.openSettingsViewer('global');

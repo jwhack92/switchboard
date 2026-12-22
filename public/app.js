@@ -171,10 +171,15 @@ const finishedAway = new Set(); // on screen when it finished, but nobody was lo
 /** Is this session's terminal to be seen in this window? activeSessionId stays
  *  set while Stats, a project page or another viewer covers it. */
 function isTerminalShown(sessionId) {
+  return sessionId === activeSessionId && isTerminalUncovered(sessionId);
+}
+
+/** The same for any session of this window: the grid shows several. */
+function isTerminalUncovered(sessionId) {
   // The History panel and the process view lie over the whole window.
   if (typeof historyPanel !== 'undefined' && historyPanel) return false;
   if (typeof processView !== 'undefined' && processView) return false;
-  const element = sessionId === activeSessionId && openSessions.get(sessionId)?.element;
+  const element = openSessions.get(sessionId)?.element;
   return !!element && element.getClientRects().length > 0;
 }
 
@@ -186,20 +191,25 @@ function isUserLookingAt(sessionId) {
 // itself about 6 s later. In the logs 127 of 145 came within 7 s, so "finished"
 // is held back that long and dropped when it was not true.
 const FINISHED_HOLD_MS = 7000;
-const finishedAlerts = new Map(); // sessionId → timer
+const finishedAlerts = new Map(); // sessionId → { timer, aloud }
 
-function announceFinishedSoon(sessionId) {
-  if (!window.speech) return;
+/** aloud: false when the voice reads the reply itself, and only the notification is wanted. */
+function announceFinishedSoon(sessionId, aloud = true) {
   dropFinishedAlert(sessionId);
-  finishedAlerts.set(sessionId, setTimeout(() => {
+  const timer = setTimeout(() => {
     finishedAlerts.delete(sessionId);
-    window.speech.announceFinished(sessionId, speechNameFor(sessionId));
-  }, FINISHED_HOLD_MS));
+    if (aloud && window.speech) window.speech.announceFinished(sessionId, speechNameFor(sessionId));
+    window.sessionAlerts?.finished(sessionId);
+  }, FINISHED_HOLD_MS);
+  finishedAlerts.set(sessionId, { timer, aloud });
 }
 
+/** Returns what was held back, if anything. */
 function dropFinishedAlert(sessionId) {
-  clearTimeout(finishedAlerts.get(sessionId));
-  return finishedAlerts.delete(sessionId);
+  const held = finishedAlerts.get(sessionId);
+  clearTimeout(held?.timer);
+  finishedAlerts.delete(sessionId);
+  return held;
 }
 
 // --- When something last happened to a session ---
@@ -310,7 +320,8 @@ function setActivity(sessionId, active) {
       // you are away and replies are not read.
       const announce = () => announceFinishedSoon(sessionId);
       if (sessionId !== activeSessionId) announce();
-      else if (window.speech) window.speech.speakReply(sessionId, looking ? undefined : announce);
+      else if (!looking) announceFinishedSoon(sessionId, false);
+      if (sessionId === activeSessionId && window.speech) window.speech.speakReply(sessionId, looking ? undefined : announce);
     }
   }
 
@@ -348,6 +359,7 @@ function clearUnread(sessionId) {
   unreadByHand.delete(sessionId);
   finishedAway.delete(sessionId);
   dropFinishedAlert(sessionId);
+  window.sessionAlerts?.seen(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
   if (item) {
     item.classList.remove('response-ready');
@@ -442,6 +454,7 @@ function rekeySessionMaps(oldId, newId) {
   }
   try { window.TermDiag && window.TermDiag.rekeySession(oldId, newId); } catch {}
   if (window.speech) window.speech.rekey(oldId, newId);
+  window.sessionAlerts?.rekey(oldId, newId);
   if (sessionOwners.has(oldId)) {
     sessionOwners.set(newId, sessionOwners.get(oldId));
     sessionOwners.delete(oldId);
@@ -449,7 +462,8 @@ function rekeySessionMaps(oldId, newId) {
   for (const set of [attentionSessions, responseReadySessions, finishedAway, unreadByHand]) {
     if (set.has(oldId)) { set.delete(oldId); set.add(newId); }
   }
-  if (dropFinishedAlert(oldId)) announceFinishedSoon(newId);
+  const heldAlert = dropFinishedAlert(oldId);
+  if (heldAlert) announceFinishedSoon(newId, heldAlert.aloud);
   if (sessionBusyState.has(oldId)) {
     sessionBusyState.set(newId, sessionBusyState.get(oldId));
     sessionBusyState.delete(oldId);
@@ -854,12 +868,14 @@ window.api.onSessionDragHover(({ hoverWindowId, sourceWindowId, mode }) => {
 // renamed is titled with its whole first prompt, and reading that aloud is not
 // an announcement.
 const SPOKEN_NAME_MAX = 48;
-function speechNameFor(sessionId) {
+/** The whole name, or ''. */
+function sessionNameOf(sessionId) {
   const session = sessionMap.get(sessionId);
-  if (!session) return 'a session';
-  const raw = cleanDisplayName(session.name || session.aiTitle || session.summary) || session.slug;
-  if (!raw) return 'a session';
-  const name = String(raw).trim();
+  return String((session && (cleanDisplayName(session.name || session.aiTitle || session.summary) || session.slug)) || '').trim();
+}
+function speechNameFor(sessionId) {
+  const name = sessionNameOf(sessionId);
+  if (!name) return 'a session';
   if (name.length <= SPOKEN_NAME_MAX) return name;
   const cut = name.slice(0, SPOKEN_NAME_MAX);
   const lastSpace = cut.lastIndexOf(' ');
@@ -914,6 +930,7 @@ window.api.onTerminalNotification((sessionId, message, notice) => {
       if (window.speech && !window.speech.isReadingReply(sessionId)) {
         window.speech.announceAttention(sessionId, speechNameFor(sessionId), notice.text);
       }
+      window.sessionAlerts?.question(sessionId, notice.text);
     }
   } else if (notice?.kind === 'idle') {
     // The delayed reminder of a finished turn. Normally the idle title has ended
@@ -934,6 +951,7 @@ window.api.onTerminalNotification((sessionId, message, notice) => {
 function sessionOnScreenSeen() {
   if (!activeSessionId || !isTerminalShown(activeSessionId)) return;
   clearAttention(activeSessionId);
+  window.sessionAlerts?.seen(activeSessionId);
   if (finishedAway.has(activeSessionId)) clearUnread(activeSessionId);
 }
 window.addEventListener('focus', sessionOnScreenSeen);

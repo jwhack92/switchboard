@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, protocol, screen, shell } = require('electron');
+const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, nativeImage, Notification, protocol, screen, shell } = require('electron');
 const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
@@ -288,7 +288,10 @@ const MAX_BUFFER_SIZE = 256 * 1024;
 
 // Active PTY sessions
 const activeSessions = new Map();
-const sessionWaiting = createSessionWaiting({ activeSessions, broadcast: (...args) => registry.broadcast(...args) });
+const sessionWaiting = createSessionWaiting({
+  activeSessions,
+  broadcast: (...args) => { registry.broadcast(...args); sessionOutside.waitingChanged(); }, // made further down
+});
 ipcMain.handle('get-waiting-sessions', () => sessionWaiting.ids());
 // Busy, waiting and idle from Claude Code's own files; the terminal's output is the second source.
 const { createCliStatus, createStatusEffects } = require('./cli-status');
@@ -355,7 +358,15 @@ const sessionSignals = createSessionSignals({
   faults: () => mainFaults.list(),
   readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
-  onChange: (id, entry) => registry.broadcast('session-signals', id, entry),
+  onChange: (id, entry) => { registry.broadcast('session-signals', id, entry); sessionOutside.changed(); },
+});
+// Notifications of the system, and the count on the taskbar button.
+const sessionOutside = require('./session-outside').createSessionOutside({
+  electron: { app, ipcMain, nativeImage, Notification }, registry, log,
+  findSession: resolveLiveSession,
+  waitingIds: () => sessionWaiting.ids(),
+  signals: () => sessionSignals.snapshot(),
+  settings: () => resolveEffectiveSettings(SETTING_DEFAULTS, getSetting('global') || {}),
 });
 // Its tick is also where main reads the hook's turn markers.
 workflowScanner = createWorkflowScanner({
@@ -595,6 +606,7 @@ function createWindow(opts = {}) {
     // been re-keyed since. The page takes it over with `adopt`, and
     // open-terminal answers that, so it never becomes a new process.
     for (const adopt of sessionHandover.pageLoaded(win.id)) win.webContents.send('adopt-session', adopt);
+    sessionOutside.windowLoaded(win);
   });
 
   // Surface renderer errors in the main log. Renderer console output otherwise
@@ -1835,6 +1847,7 @@ ipcMain.handle('merge-setting', (_event, key, patch) => {
     const { terminalFontSize, terminalFontFamily } = value;
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
+  if (key === 'global') sessionOutside.settingsSaved(patch);
   return { ok: true, value };
 });
 
@@ -1904,6 +1917,11 @@ const SETTING_DEFAULTS = {
   speechVoice: '',
   speechRate: 1,
   speechWindowSec: 30,
+  // Outside the app (session-outside.js): a notification when a session needs an
+  // answer, one when it has finished, and the count on the taskbar button.
+  notifyNeedsYou: false,
+  notifyFinished: false,
+  taskbarCount: true,
   permissionMode: null,
   dangerouslySkipPermissions: false,
   worktree: false,

@@ -127,16 +127,21 @@
     return window.tts.speak(text, speakOpts(cachedSettings));
   }
 
+  /** The same for an alert, by the rule the notifications use too (session-alerts.js). */
+  function shouldAlertFor(sessionId) {
+    return shouldSpeakFor(sessionId) && !window.sessionAlerts?.staysQuiet(sessionId);
+  }
+
   /** A background session wants something. */
   function announceAttention(sessionId, name, message) {
-    if (!shouldSpeakFor(sessionId)) return false;
+    if (!shouldAlertFor(sessionId)) return false;
     const who = (name || 'a session').trim();
     return say(who + ' ' + stateFromMessage(message) + '.');
   }
 
   /** A background session finished its turn. */
   function announceFinished(sessionId, name) {
-    if (!shouldSpeakFor(sessionId)) return false;
+    if (!shouldAlertFor(sessionId)) return false;
     const who = (name || 'a session').trim();
     return say(who + ' finished.');
   }

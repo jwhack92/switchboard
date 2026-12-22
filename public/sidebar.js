@@ -847,7 +847,7 @@ function buildSessionItem(session) {
   const speechMuted = !!(window.speech && window.speech.isMuted(session.sessionId));
   const mute = document.createElement('span');
   mute.className = 'session-mute' + (speechMuted ? ' muted' : '');
-  mute.title = speechMuted ? 'Muted — click to let this session speak' : 'Mute this session';
+  mute.title = speechMuted ? 'Muted: no voice, no notifications. Click to undo' : 'Mute this session';
   mute.innerHTML = speechMuted ? ICONS.speakerMuted(12) : ICONS.speakerOn(12);
 
   // Running status dot

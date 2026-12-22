@@ -868,3 +868,49 @@ test('the session on screen in a window that is not focused: the four wordings m
   page.notify('front', ATTENTION[0].message);
   assert.deepEqual(page.said, []);
 });
+
+test('app activity: what is told outside the app comes with the same events as the voice, and needs no voice', () => {
+  const boot = (options) => {
+    const page = bootPage({ hold: true, ...options });
+    page.told = [];
+    page.window.sessionAlerts = Object.fromEntries(['question', 'finished', 'seen', 'rekey']
+      .map((what) => [what, (...args) => { if (what !== 'seen') page.told.push([what, ...args]); }]));
+    return page;
+  };
+  for (const speech of ['recorder', 'none']) {
+    const page = boot({ speech });
+    page.busy('back', true);
+    page.busy('back', false);
+    assert.deepEqual(page.told, [], 'held back like the voice');
+    page.passHold();
+    assert.deepEqual(page.told, [['finished', 'back']]);
+    page.busy('back', true);
+    page.busy('back', false);
+    page.notify('back', 'Claude needs your permission to use Bash');
+    page.passHold();
+    assert.deepEqual(page.told.slice(1), [['question', 'back', 'Claude needs your permission to use Bash']], 'it was not finished, it asks');
+  }
+
+  // On screen: nothing while the user looks. While he is away the voice reads the reply, and the notification comes all the same.
+  const page = boot();
+  page.busy('front', true);
+  page.busy('front', false);
+  page.notify('front', 'Claude needs your permission to use Bash');
+  page.passHold();
+  assert.deepEqual(page.told, []);
+  page.blur();
+  page.busy('front', true);
+  page.busy('front', false);
+  page.ctx.rekeySessionMaps('front', 'front-2');
+  page.passHold();
+  assert.deepEqual(page.told, [['rekey', 'front', 'front-2'], ['finished', 'front-2']]);
+  assert.equal(page.said.filter(([what]) => what === 'announceFinished').length, 0, 'the voice has read the reply');
+
+  // Replies are not read aloud: one alert of each kind, not two.
+  const quiet = boot({ focused: false });
+  quiet.page.replies = false;
+  quiet.busy('front', true);
+  quiet.busy('front', false);
+  quiet.passHold();
+  assert.deepEqual([quiet.told.length, quiet.said.filter(([what]) => what === 'announceFinished').length], [1, 1]);
+});

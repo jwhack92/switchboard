@@ -1,0 +1,4 @@
+.settings-description.notify-refused { color: #eccb82; }
+#sv-notify-example { white-space: nowrap; }
+#sv-notify-example:focus-visible,
+.settings-toggle input:focus-visible + .settings-toggle-slider { outline: 2px solid #8ccbff; outline-offset: 2px; }
