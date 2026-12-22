@@ -33,6 +33,7 @@
 
   const KEYS = 'Up and Down go through the sessions \u00b7 a number goes to that choice, Enter sends it \u00b7 Esc closes';
   const { choicesOf, whyNoChoices, sendChoice, sentLeft, isCurrent } = window.QuestionCard;
+  const CLOSED_MS = 700; // so long a key may still be meant for the list
 
   // --- For main: the screen of a session of this window ---
 
@@ -84,7 +85,7 @@
     note.setAttribute('role', 'status');
 
     const shown = list = {
-      box, cardsEl, empty, note, closeButton, cards: new Map(), reading: false, old: false,
+      box, cardsEl, empty, note, closeButton, cards: new Map(), reading: false, old: false, answered: false,
       keys: null, timer: 0, close,
     };
 
@@ -124,6 +125,22 @@
     document.addEventListener('visibilitychange', refresh);
     closeButton.focus({ preventScroll: true });
     refresh();
+  }
+
+  /**
+   * The list closed by itself, after the last answer. An Escape that was meant for it would
+   * stop the turn of the session behind it, and an Enter would send what stands there. The key
+   * of the list would open it again. Letters are for the session.
+   */
+  function swallowKeys() {
+    const swallow = (e) => {
+      const isForList = e.key === 'Escape' || e.key === 'Enter' || AppKeys.actionOf(e) === 'answers';
+      if (!isForList) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', swallow, true);
+    setTimeout(() => window.removeEventListener('keydown', swallow, true), CLOSED_MS);
   }
 
   function focusCard(card) {
@@ -194,6 +211,7 @@
       shown.cards.set(row.sessionId, { el, looks, sentAt: 0, busy: false, movedAt: 0 });
     }
     for (const card of shown.cards.values()) if (before.get(card) !== at(card)) card.movedAt = Date.now();
+    if (!shown.cards.size && shown.answered) { shown.close(); swallowKeys(); return; }
     shown.empty.hidden = shown.cards.size > 0;
     shown.empty.textContent = 'No session waits for an answer.';
 
@@ -264,6 +282,7 @@
       return;
     }
     const { what } = answer;
+    shown.answered = true;
     const hadKeyboard = card.el.contains(document.activeElement);
     card.el.classList.add('ao-sent');
     card.el.querySelector('.ao-choices').remove();

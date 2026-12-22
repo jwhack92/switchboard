@@ -51,6 +51,9 @@
   font-size: 12.5px;
 }
 .message-all > * { flex-shrink: 0; }
+.message-all-every { display: flex; align-items: center; gap: 8px; padding: 0 4px 6px; border-bottom: 1px solid rgb(var(--c-veil) / 0.08); font-weight: 600; cursor: pointer; }
+.message-all-every[hidden] { display: none; }
+.message-all-every input { margin: 0; accent-color: var(--c-accent-82); cursor: inherit; }
 .message-all-title { margin: 0; font-size: 15px; font-weight: 600; }
 .message-all-text {
   resize: vertical;

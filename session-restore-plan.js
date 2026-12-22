@@ -17,6 +17,13 @@ const isKeptTerminal = (session, meta) => !!session.isPlainTerminal && !session.
 /** Whether an open session belongs in the record: a Claude session or a kept terminal that nobody stopped. */
 const isRecorded = (session) => !((session.isPlainTerminal && !session.keptTerminal) || session.exited || session.stopRequested);
 
+/**
+ * closed   [{ bounds, activeSessionId, sessions: [id] }] (window-return.js): windows that were closed, with
+ *          those of their sessions that still run and that no window shows. Without a "Quit" several windows
+ *          are closed one after the other at night, and each comes back as it was.
+ */
+const placeOfClosed = (closed) => new Map(closed.flatMap((w, index) => w.sessions.map((id) => [id, index])));
+
 const toEntry = ({ sessionId, projectPath, projectFolder, type }) => ({ sessionId, projectPath, projectFolder, ...(type === 'terminal' && { type }) });
 
 /**
@@ -26,21 +33,22 @@ const toEntry = ({ sessionId, projectPath, projectFolder, type }) => ({ sessionI
  * pending   [{ windowIndex, sessionId, projectPath, projectFolder, isKept }]: sessions of the last run that
  *           are still waiting to be reopened. They stay in the record, or a quit partway through a
  *           restore would lose them. One that is live already is listed where it lives.
+ * closed    see placeOfClosed. They come last, so that windowIndex still counts the others.
  */
-function buildSnapshot({ windows, sessions, pending, nowIso }) {
+function buildSnapshot({ windows, sessions, pending, closed = [], nowIso }) {
   const saved = windows.map(({ bounds, activeSessionId }) => ({ bounds, activeSessionId, sessions: [] }));
+  const gone = closed.map(({ bounds, activeSessionId }) => ({ bounds, activeSessionId, sessions: [] }));
+  const goneAt = placeOfClosed(closed);
   const unowned = [];
   const keptUnowned = [];
   const seen = new Set();
 
   for (const session of sessions) {
     const index = windows.findIndex((w) => w.id === session.ownerWindowId);
-    if (session.isKept && !session.exited) {
-      if (index === -1) keptUnowned.push(session.id);
-      else (saved[index].kept ||= []).push(session.id);
-    }
+    const place = index !== -1 ? saved[index] : gone[goneAt.get(session.id)];
+    if (session.isKept && !session.exited) (place ? (place.kept ||= []) : keptUnowned).push(session.id);
     if (!isRecorded(session)) continue;
-    const list = index === -1 ? unowned : saved[index].sessions;
+    const list = place?.sessions || unowned;
     list.push(toEntry({ ...session, sessionId: session.id, type: session.isPlainTerminal ? 'terminal' : undefined }));
     seen.add(session.id);
   }
@@ -53,7 +61,10 @@ function buildSnapshot({ windows, sessions, pending, nowIso }) {
     if (entry.isKept) (saved[entry.windowIndex].kept ||= []).push(entry.sessionId);
   }
 
-  return { version: VERSION, savedAt: nowIso, windows: saved, unowned, ...(keptUnowned.length && { keptUnowned }) };
+  return {
+    version: VERSION, savedAt: nowIso, unowned, ...(keptUnowned.length && { keptUnowned }),
+    windows: [...saved, ...gone.filter((w) => w.sessions.length || w.kept)],
+  };
 }
 
 const isText = (value) => typeof value === 'string' && value !== '';

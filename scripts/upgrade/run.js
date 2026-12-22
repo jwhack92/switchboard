@@ -109,6 +109,8 @@ async function there(run, old) {
   await at.page.screenshot(path.join(out, 'first-start.png'));
   const task = await at.page.eval(`window.api.startTask(${JSON.stringify(run.harbor)}, 'build', {})`);
   if (task.needsConfirmation || task.error) asked.push(`the task that was allowed: ${JSON.stringify(task)}`);
+  // A quit asks about a task that still runs, and PowerShell alone takes a second to start.
+  else await waitFor('the task to end', async () => !(await at.page.eval(`window.api.getTaskRun(${JSON.stringify(run.harbor)}, 'build')`))?.running, 30000);
   await quit(at);
   const held = has(run);
   say('first start: all is on screen as before', differences(meant(run, old.seen), seen));

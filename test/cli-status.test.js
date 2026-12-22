@@ -489,8 +489,12 @@ test('without a session that is taken over nobody asks for the processes, and on
   s.status.watch();
   s.put(700, 'unknown', 'idle');
   await until(() => s.outsiders.length, 'the file to be read');
-  s.open('B', { takesOver: 'B' });
-  s.put(701, 'unknown too', 'idle', { kind: 'bg' });
+  // Well after the first one, whose file may be read once more: only being in the background speaks against the second.
+  const later = Date.now() + 60_000;
+  s.open('B', { takesOver: 'B', _openedAt: later });
+  const told = s.outsiders.length;
+  s.put(701, 'unknown too', 'idle', { kind: 'bg', startedAt: later });
+  await until(() => s.outsiders.length > told, 'the second file to be read');
   await quiet();
   assert.equal(questions, 0);
   assert.deepEqual(s.said, []);

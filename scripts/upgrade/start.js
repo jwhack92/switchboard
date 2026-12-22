@@ -48,6 +48,12 @@ function putBack(run, name) {
 
 /** The folder of a run. folders: { key: name }, the folders the user works in. */
 function makeRun(folders) {
+  // From a git worktree this version takes a data folder of its own (worktree-data-dir.js),
+  // and everything would look lost.
+  if (fs.existsSync(path.join(REPO, '.git')) && fs.statSync(path.join(REPO, '.git')).isFile()) {
+    console.error('This folder is a git worktree. Use a clone, or an export with git archive.');
+    process.exit(2);
+  }
   const run = makeRunFolder('switchboard-upgrade-', (at) => ({
     home: at('home'), data: at('home', '.switchboard'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'),
     ...Object.fromEntries(Object.entries(folders).map(([key, name]) => [key, at('work', name)])),

@@ -189,3 +189,34 @@ test('planRestore: when nobody can tell whether those that went on still run, th
     assert.equal(plan.total, reopens ? 2 : 0);
   }
 });
+
+test('a window that was closed while its sessions run on comes back as a window of its own', () => {
+  const snapshot = build({
+    windows: [win(3, { activeSessionId: 'c' })],
+    closed: [{ bounds: OTHER, activeSessionId: 'b', sessions: ['a', 'b'] }, { bounds: BOUNDS, activeSessionId: 'x', sessions: ['x'] }],
+    sessions: [live('a', null), live('b', null), live('c', 3), live('free', null), live('x', null, { stopRequested: true })],
+    pending: [waiting(1, 'p')],
+  });
+  assert.deepEqual(snapshot.windows.map((w) => ids(w.sessions)), [['c'], ['p'], ['a', 'b']], 'after the ones that still wait, and not an empty one');
+  assert.deepEqual(ids(snapshot.unowned), ['free']);
+  const { windows } = planRestore(snapshot, ALL);
+  assert.deepEqual(windows[2], { bounds: OTHER, activeSessionId: 'b', held: [], sessions: [entry('a'), entry('b')], kept: [] });
+});
+
+test('a session that a window shows again is not in the closed one too', () => {
+  const snapshot = build({ windows: [win(1)], closed: [{ bounds: OTHER, activeSessionId: 'a', sessions: ['a'] }], sessions: [live('a', 1)] });
+  assert.deepEqual(snapshot.windows.map((w) => ids(w.sessions)), [['a']]);
+});
+
+test('a window that was closed while its sessions go on without the app comes back with them, plain terminals too', () => {
+  const kept = { isKept: true };
+  const snapshot = build({
+    windows: [win(3)],
+    closed: [{ bounds: OTHER, activeSessionId: 'b', sessions: ['a', 'b'] }, { bounds: BOUNDS, activeSessionId: 'term', sessions: ['term'] }],
+    sessions: [live('a', null, kept), live('b', null, kept), live('term', null, { ...kept, isPlainTerminal: true }), live('free', null, kept)],
+  });
+  assert.deepEqual([snapshot.keptUnowned, ids(snapshot.unowned)], [['free'], ['free']]);
+  const { windows, total } = planRestore(snapshot, { ...ALL, running: ['a', 'b', 'term', 'free'] });
+  assert.deepEqual(windows.map((w) => [w.bounds, w.activeSessionId, w.kept, ids(w.sessions)]), [[OTHER, 'b', ['a', 'b'], []], [BOUNDS, 'term', ['term'], []]]);
+  assert.equal(total, 0);
+});
