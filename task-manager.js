@@ -251,6 +251,8 @@ function createTaskManager(options = {}) {
     else if (children.some(child => child.state === 'failed' || (child.exitCode ?? 0) !== 0)) run.state = 'failed';
     else run.state = 'exited';
     emitState(run);
+    // A task with a command that never came to it: its dependencies go their own way.
+    if (run.type !== 'compound') dropDependencies(run);
   }
 
   function finishRun(run, exitCode, signal) {
@@ -457,10 +459,12 @@ function createTaskManager(options = {}) {
         .finally(() => {
           rootRun.orchestrationPending = false;
           const neverStarted = rootRun.virtual && graph.task.type !== 'compound';
-          // It is over, also when a background task it needed goes on.
-          if (neverStarted) rootRun.children = new Set([...rootRun.children].filter(key => runs.get(key)?.state !== 'running'));
+          // It is over, also when a background task it needed goes on. After a
+          // Stop none does: it is over when they have ended, so that a new Start
+          // does not take one that is going away for one that runs.
+          if (neverStarted && !rootRun.stopRequested) rootRun.children = new Set([...rootRun.children].filter(key => runs.get(key)?.state !== 'running'));
           syncCompound(rootRun);
-          if (neverStarted) dropDependencies(rootRun);
+          if (neverStarted && rootRun.state !== 'running') dropDependencies(rootRun);
         });
       return serializeRun(rootRun, true);
     } catch (error) {

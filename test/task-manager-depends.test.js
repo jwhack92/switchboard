@@ -173,7 +173,41 @@ test('a task that is not started is over, also while a background dependency goe
   manager.stopTask(PROJECT, 'check');
   assert.deepEqual(procs.map(proc => proc.kills), [1, 0, 1]);
   await end('lint', null);
+  await end('server', null);
   assert.equal(run('check').state, 'stopped');
+});
+
+test('a stopped task is over when the background dependency it stopped has ended, not before', async () => {
+  const { manager, procs, started, run, start, end } = boot([leaf('server', [], { isBackground: true }), leaf('lint'), leaf('check', ['server', 'lint'])]);
+  await start('check');
+  manager.stopTask(PROJECT, 'check');
+  await end('lint', null);
+  assert.equal(run('check').state, 'running', 'the server is still shutting down');
+  await start('check');
+  assert.deepEqual(started(), ['server', 'lint'], 'nothing is started next to a server that is going away');
+  await end('server', null);
+  assert.equal(run('check').state, 'stopped');
+
+  // From here the server is a task of its own.
+  const before = run('check').output;
+  await start('server');
+  procs.at(-1).say('on its own');
+  assert.equal(run('check').output, before);
+  await end('server', null);
+
+  await start('check');
+  await end('lint');
+  assert.deepEqual(started(), ['server', 'lint', 'server', 'server', 'lint', 'check']);
+});
+
+test('Restart while a stopped background dependency shuts down starts it again', async () => {
+  const { manager, started, start, end } = boot([leaf('server', [], { isBackground: true }), leaf('lint'), leaf('check', ['server', 'lint'])]);
+  await start('check');
+  manager.stopTask(PROJECT, 'check');
+  await end('lint', null);
+  manager.restartTask(PROJECT, 'check', { confirmed: true });
+  await end('server', null);
+  assert.deepEqual(started(), ['server', 'lint', 'server', 'lint']);
 });
 
 test('Restart of a compound that is in its first step starts over', async () => {
