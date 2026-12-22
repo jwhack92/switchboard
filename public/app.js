@@ -2532,7 +2532,7 @@ const quotaGaugeEl = document.getElementById('status-bar-quota');
 function shortQuotaLabel(row) {
   if (row.kind === 'session') return '5h';
   if (row.kind === 'weekly_all') return 'Week';
-  return row.model || 'Week';
+  return row.model || row.label;
 }
 
 function buildQuotaBar(row) {
@@ -2599,6 +2599,9 @@ function billingChips(usage) {
     }));
   }
 
+  // Only a reading with numbers says what comes next.
+  if (usage && usage.ahead && window.PlanUse) chips.unshift(buildStateChip({ ...window.PlanUse.aheadChip(usage.ahead, Date.now()), tone: usage.ahead.kind === 'reached' ? 'bad' : 'warn' }));
+
   if (usage && usage.tokenExpiresAtMs) {
     const leftMs = usage.tokenExpiresAtMs - Date.now();
     if (leftMs < 45 * 60 * 1000) {
@@ -2640,7 +2643,7 @@ async function refreshQuotaGauge() {
     const rows = Array.isArray(usage?.limits) && usage.limits.length
       ? usage.limits
       : (usage?.session !== undefined
-        ? [{ kind: 'session', label: 'Current session', percent: usage.session, reset: usage.sessionReset }]
+        ? [{ kind: 'session', label: 'Five hours', percent: usage.session, reset: usage.sessionReset }]
         : []);
     const chips = billingChips(usage);
 

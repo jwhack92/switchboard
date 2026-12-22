@@ -42,6 +42,16 @@ async function checkPlanUse({ page, open, picture, goes, typing }) {
     await page.waitFor('its tick', `(${line(session)})?.querySelector('input').checked || (${line(session)})?.querySelector('.pu-when').textContent.includes('ent at')`);
   }
   await page.waitFor('who used it', `document.querySelectorAll('.pu-row').length > 0`);
+  await page.waitFor('why there are no limits', `document.querySelector('.pu-problem')?.textContent.includes('/login')`);
+  const press = (key) => page.eval(`document.querySelector('.pu-used [data-key="${key}"]').click()`);
+  for (const kind of ['models', 'projects']) {
+    await press(`by ${kind}`);
+    await page.waitFor(`the ${kind}`, `/^\\d+ sessions?$/.test(document.querySelector('.pu-row-where')?.textContent)`);
+    await page.eval(`document.querySelector('.pu-row').click()`);
+    await page.waitFor(`the sessions of the first of the ${kind}, with the keyboard on the way back`, `document.activeElement.dataset.key === 'all sessions' && document.querySelectorAll('.pu-row').length > 0`);
+    await press('all sessions');
+    await page.waitFor('all sessions', `!document.querySelector('.pu-only') && document.activeElement.dataset.key === 'by sessions'`);
+  }
   await picture();
   await page.waitFor('the message to be sent, and the session to leave the list, for it works again', `!(${line(goes)})`, 30000);
   await page.waitFor('the other one to be left alone', `(${line(typing)})?.querySelector('.pu-when').textContent.includes('There is text at the prompt already')`, 30000);

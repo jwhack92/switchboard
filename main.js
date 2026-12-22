@@ -2215,6 +2215,7 @@ ipcMain.handle('get-usage', async () => {
       billing: v.billing,
       schemaChanged: !!v.schemaChanged,
       tokenExpiresAtMs: v.tokenExpiresAtMs || null,
+      ahead: planUse.ahead(),
       ageMs: v.ageMs,
       halted: driverStore.isHalted(),
     };
