@@ -639,3 +639,56 @@ test('an env file that is not there stops its own task, not every task of the fi
   assert.match(byLabel(tasks, 'serve').error, /Could not read task env file .*\.env\.not-there/);
   assert.equal(byLabel(tasks, 'lint').supported, true);
 });
+
+test('an npm task with a path runs in that folder, as in VS Code', () => {
+  const [task] = load({ tasks: [{ label: 'client', type: 'npm', script: 'build', path: 'packages/client' }] });
+  assert.equal(task.cwd, path.join(ROOT, 'packages', 'client'));
+  const [plain] = load({ tasks: [{ label: 'client', type: 'npm', script: 'build', path: '', options: { cwd: 'web' } }] });
+  assert.equal(plain.cwd, path.join(ROOT, 'web'));
+});
+
+test('one task that is not complete does not take the others of the file away', () => {
+  const tasks = load({ tasks: [
+    { label: 'dev', type: 'shell', command: 'run-dev' },
+    { label: 'half', type: 'shell' },
+    { type: 'shell', command: 'nameless' },
+    { label: 'odd', type: 'shell', command: 'x', args: 'one' },
+    { type: 'npm', script: 'build' },
+    null,
+  ] });
+  assert.deepEqual(tasks.map(t => [t.label, t.supported]),
+    [['dev', true], ['half', false], ['Task 3', false], ['odd', false], ['npm: build', true], ['Task 6', false]]);
+  assert.match(tasks[1].error, /missing its command/);
+  assert.match(tasks[2].error, /"label"/, 'it says what to add');
+  assert.deepEqual(tasks[4].args, ['run', 'build']);
+});
+
+test('a description with a variable that has no value here does not stop the task', () => {
+  const [task] = load({ tasks: [{ label: 'x', type: 'shell', command: 'lint', detail: 'Lints ${file} and more' }] });
+  assert.equal(task.supported, true);
+  assert.equal(task.detail, 'Lints ${file} and more');
+});
+
+test('dependsOn may name a task by its type and script, as VS Code writes it', () => {
+  const tasks = load({ tasks: [
+    { type: 'npm', script: 'build' },
+    { label: 'types', type: 'npm', script: 'types' },
+    { label: 'serve', type: 'shell', command: 'serve', dependsOn: [{ type: 'npm', script: 'build' }, { type: 'npm', script: 'types' }] },
+  ] });
+  assert.deepEqual(describeTaskRun(tasks, 'serve').steps.map(step => step.label), ['npm: build', 'types', 'serve']);
+  const [lost] = load({ tasks: [{ label: 'serve', type: 'shell', command: 'serve', dependsOn: { type: 'gulp', task: 'css' } }] });
+  assert.throws(() => describeTaskRun([lost], 'serve'), /gulp.*css/, 'one that is not there is named');
+});
+
+test('an argument of a shell task is shell text, unless it needs quotes', () => {
+  const shown = (args, more = {}) => load({ tasks: [{ label: 'x', type: 'shell', command: 'run', args, ...more }] }, { env: { EVIL: ';rm', DIR: 'out' } })[0].commandLine;
+  assert.equal(shown(['dist/*', '&&', 'echo', '$HOME']), 'run dist/* && echo $HOME');
+  assert.equal(shown(['"$HOME/x y"']), 'run "$HOME/x y"', 'quoted by its author');
+  assert.equal(shown(['${env:DIR}/*']), 'run out/*');
+  assert.equal(shown(['a b*']), "run 'a b*'", 'one with a space is one argument');
+  assert.equal(shown(["it's"]), "run 'it'\\''s'", 'a quote that is not closed is a letter');
+  assert.equal(shown([{ value: '*.js', quoting: 'strong' }]), "run '*.js'", 'the author asked for quotes');
+  assert.equal(shown(['${env:EVIL}', '*${env:EVIL}']), "run ';rm' '*;rm'", 'what a variable holds is never shell text');
+  assert.equal(shown(['dist\\*']), "run 'dist\\*'", 'a backslash is a path on Windows, and an escape in bash');
+  assert.equal(shown(['*.js'], { type: 'process' }), "run '*.js'");
+});

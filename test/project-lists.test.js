@@ -142,6 +142,16 @@ test('both lists come from one read of each table, in the order the sidebar show
   assert.notEqual(shown[1].sessions, all[2].sessions);
 });
 
+test('a session that a schedule started is listed with that schedule', (t) => {
+  cacheOf(t, {
+    rows: [row('plain', '/a', 10), row('due', '/a', 30)],
+    metas: [{ sessionId: 'due', scheduleId: 'digest', scheduledAt: '2026-01-01T00:29:00.000Z' }],
+  });
+  const [{ sessions: [due, plain] }] = sessionCache.buildProjectLists().projects;
+  assert.deepEqual([due.scheduleId, due.scheduledAt], ['digest', '2026-01-01T00:29:00.000Z']);
+  assert.equal(plain.scheduleId, null);
+});
+
 test('the stamp moves with a database write, an announced change and a plain terminal, and with nothing else', (t) => {
   const h = cacheOf(t, {});
   const stamps = [sessionCache.listStamp()];

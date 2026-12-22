@@ -347,7 +347,7 @@ function renderTaskPopover(project, popover) {
   headerLabel.textContent = project.taskError ? 'Task configuration error' : 'Project tasks';
   header.appendChild(headerLabel);
   const runningCount = runningTaskCount(project);
-  if (!project.taskError && runningCount > 0) {
+  if (runningCount > 0) {
     const stopAllButton = document.createElement('button');
     stopAllButton.className = 'task-popover-stop-all';
     stopAllButton.title = `Stop all ${runningCount} running task${runningCount === 1 ? '' : 's'}`;
@@ -368,7 +368,8 @@ function renderTaskPopover(project, popover) {
     error.className = 'task-popover-error';
     error.textContent = project.taskError;
     popover.appendChild(error);
-    return;
+    // What runs, and the tasks of the project's other folders, stay below it.
+    if (!(project.tasks || []).length) return;
   }
 
   if (!(project.tasks || []).length) {
@@ -402,10 +403,12 @@ function renderTaskPopover(project, popover) {
     }
     const row = document.createElement('div');
     row.className = 'task-popover-row';
-    row.classList.toggle('unsupported', task.supported === false);
+    // A task that cannot be started can still run, and have a log.
+    const inert = task.supported === false && !task.run;
+    row.classList.toggle('unsupported', inert);
     row.classList.toggle('unconfirmed', task.supported !== false && !task.trusted);
     row.setAttribute('role', 'button');
-    row.tabIndex = task.supported === false ? -1 : 0;
+    row.tabIndex = inert ? -1 : 0;
     row.dataset.taskLabel = task.label;
 
     const copy = document.createElement('span');
@@ -463,7 +466,7 @@ function renderTaskPopover(project, popover) {
     action.innerHTML = task.run?.running
       ? '<svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>'
       : '<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.8a1 1 0 0 1 1.52-.85l8 5.2a1 1 0 0 1 0 1.7l-8 5.2A1 1 0 0 1 4 13.2V2.8Z"/></svg>';
-    action.disabled = task.supported === false;
+    action.disabled = task.supported === false && !task.run?.running;
     action.addEventListener('click', async event => {
       event.stopPropagation();
       // Start, restart and stop all keep the menu open: the row's state
@@ -477,7 +480,7 @@ function renderTaskPopover(project, popover) {
       }
     });
     row.append(copy, state);
-    if (task.run?.running) {
+    if (task.run?.running && task.supported !== false) {
       // A running server gets restart beside stop, the same pair as the log header.
       const restart = document.createElement('button');
       restart.className = 'task-row-action restart';
@@ -494,7 +497,7 @@ function renderTaskPopover(project, popover) {
 
     row.addEventListener('keydown', pressTaskRow);
     row.addEventListener('click', async () => {
-      if (task.supported === false) return;
+      if (inert) return;
       if (task.run) {
         closeTaskPopover();
         await showTaskLog(taskPath, task.label);
@@ -791,9 +794,10 @@ async function restartProjectTask(projectPath, label, { showLog = true } = {}) {
   }
   const run = await withTaskConfirmation(projectPath, label, opts =>
     window.api.restartTask(projectPath, label, opts));
-  if (!run) {
-    // Not confirmed: the old run goes on, and so does its log.
+  if (!run || run.notRestarted) {
+    // Not confirmed, or it could not start again: the old run goes on, and so does its log.
     if (activeTaskView?.projectPath === projectPath && activeTaskView.label === label) await showTaskLog(projectPath, label);
+    if (run?.notRestarted) await alertDialog(run.notRestarted);
     return;
   }
   applyTaskRun(run);
