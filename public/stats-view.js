@@ -139,7 +139,7 @@ async function renderActivity() {
         dailyMap[date] = typeof data === 'number' ? data : (data?.messageCount || data?.messages || data?.count || 0);
       }
     }
-    buildHeatmap(dailyMap);
+    buildHeatmap(dailyMap, stats.lastComputedDate);
     buildDailyBarChart(stats);
     buildStatsSummary(stats, dailyMap);
   }
@@ -373,7 +373,7 @@ function buildDailyBarChart(stats) {
   statsViewerBody.appendChild(container);
 }
 
-function buildHeatmap(counts) {
+function buildHeatmap(counts, counted) {
   const container = document.createElement('div');
   container.className = 'heatmap-container';
 
@@ -459,7 +459,7 @@ function buildHeatmap(counts) {
     cell.className = `heatmap-cell heatmap-level-${level}`;
     const displayDate = cursor.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     if (count > 0) statsPicture(cell, `${displayDate}: ${count} messages`);
-    else cell.title = `${displayDate}: No activity`;
+    else cell.title = `${displayDate}: ${STATS_DAY_RE.test(counted) && dateStr > counted ? 'Not counted yet' : 'No activity'}`;
     grid.appendChild(cell);
 
     cursor.setDate(cursor.getDate() + 1);

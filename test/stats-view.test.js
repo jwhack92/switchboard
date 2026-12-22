@@ -108,7 +108,7 @@ if (process.env.STATS_VIEW_SCENARIO) {
       const got = await inZone(tz, 'days', { now });
       assert.deepEqual(got.bars, ['Dec 19 / 5.0K tokens / 5 messages', 'Dec 20 / 7.0K tokens / 7 messages', 'Dec 21 / 9.0K tokens / 9 messages', 'Dec 22 / Not counted yet']);
       assert.deepEqual(got.labels, ['21', '22']);
-      assert.deepEqual(got.cells, ['Dec 19, 2026: 5 messages', 'Dec 20, 2026: 7 messages', 'Dec 21, 2026: 9 messages', 'Dec 22, 2026: No activity']);
+      assert.deepEqual(got.cells, ['Dec 19, 2026: 5 messages', 'Dec 20, 2026: 7 messages', 'Dec 21, 2026: 9 messages', 'Dec 22, 2026: Not counted yet']);
       assert.equal(got.cards['Current Streak'], '3d');
     });
   }
