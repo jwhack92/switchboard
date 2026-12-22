@@ -61,7 +61,10 @@ function setActiveSession(id) {
   // It was written to on a slow timer until now (terminal-manager.js).
   if (id && typeof catchUpTerminal === 'function') catchUpTerminal(id);
   if (id) sessionStorage.setItem('activeSessionId', id);
-  else sessionStorage.removeItem('activeSessionId');
+  else {
+    sessionStorage.removeItem('activeSessionId');
+    document.querySelectorAll('.session-item.active').forEach((el) => el.classList.remove('active'));
+  }
   // A session and a task log are two modes of the SAME pane, and
   // #terminal-stop-btn carries one handler per mode: this file's, guarded by
   // activeSessionId, and task-runner.js's, guarded by activeTaskView. That is
@@ -1318,6 +1321,8 @@ async function confirmAndStopSession(sessionId) {
     setActiveSession(null);
     terminalHeader.style.display = 'none';
     placeholder.style.display = '';
+    // It can take seconds to end. Until then its terminal stood there without a name, and took what was typed.
+    openSessions.get(id)?.element.classList.remove('visible');
     if (typeof SessionRecent !== 'undefined') SessionRecent.fill(id);
   }
   refreshSidebar();
@@ -2110,9 +2115,10 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         for (const entry of openSessions.values()) {
           if (!entry.closed) fitAndScroll(entry);
         }
+        markGridCardAgain();
       } else if (activeSessionId && openSessions.has(activeSessionId)) {
         showSession(activeSessionId);
-      } else {
+      } else if (activeTaskView || !SessionRecent.fill(null)) { // the one from before the project; a task log stays
         placeholder.style.display = '';
       }
       // Catch up on changes that happened while on another tab
@@ -2151,6 +2157,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       memoryContent.style.display = '';
       loadMemories();
     }
+    if (leftTab === 'projects' && (tabName === 'plans' || tabName === 'memory')) showPaneAfterProject();
     // Plans and agent files are read anew each time: a search there starts over.
     const query = typeof ListPlace !== 'undefined' && (tabName === 'sessions' || tabName === 'projects') ? ListPlace.queryOf(tabName) : '';
     if (query) {

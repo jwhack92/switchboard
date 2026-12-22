@@ -119,6 +119,7 @@ function wrapInGridCard(sessionId) {
   // Click header or footer to focus
   header.addEventListener('mousedown', (e) => {
     e.stopPropagation();
+    e.preventDefault(); // or the browser takes the keyboard from the terminal again: a header cannot have it
     focusGridCard(currentId());
   });
   // Double-click header to switch to full terminal view
@@ -129,6 +130,7 @@ function wrapInGridCard(sessionId) {
   });
   footer.addEventListener('mousedown', (e) => {
     e.stopPropagation();
+    e.preventDefault();
     focusGridCard(currentId());
   });
 
@@ -201,6 +203,11 @@ function focusGridCard(sessionId, { focus = true } = {}) {
   if (entry && focus) focusSessionView(entry);
 }
 
+/** Choosing a project lets go of the active session (selectProject). Back in the grid its card is the marked one again. */
+function markGridCardAgain() {
+  if (!activeSessionId && gridCards.has(gridFocusedSessionId)) focusGridCard(gridFocusedSessionId, { focus: false });
+}
+
 function showGridView() {
   gridViewActive = true;
   // sessionStorage, not localStorage: localStorage is shared by every window on
@@ -257,6 +264,13 @@ function showGridView() {
       heading.textContent = shortProjectPath(projectPath);
       terminalsEl.appendChild(heading);
     }
+    wrapInGridCard(sid);
+    sessionIds.push(sid);
+  }
+  // The list can leave some out: a search, a filter button, an archived one that
+  // still runs. The session on screen could be among them.
+  for (const sid of openSet) {
+    if (gridCards.has(sid)) continue;
     wrapInGridCard(sid);
     sessionIds.push(sid);
   }

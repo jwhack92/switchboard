@@ -20,6 +20,8 @@
 //           pastes. There "menu" puts a question on the screen, any key takes it off,
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell
+// With SMOKE_HEARD set, a file, every start and everything it gets is added there
+// as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
 
 const fs = require('fs');
@@ -63,6 +65,11 @@ fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sess
 fs.renameSync(record + '.part', record);
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
+if (process.env.SMOKE_HEARD && sessionId) {
+  const note = (data) => fs.appendFileSync(process.env.SMOKE_HEARD, JSON.stringify({ pid: process.pid, sessionId, data }) + '\n');
+  note(null);
+  process.stdin.on('data', (chunk) => note(String(chunk)));
+}
 process.stdin.resume(); // stays until it is stopped, or until the run has cleaned up
 setInterval(() => { if (!fs.existsSync(record)) process.exit(0); }, 500).unref();
 
@@ -90,7 +97,9 @@ if (isStats) {
   process.stdin.on('data', (chunk) => {
     if (box) { box(String(chunk)); return; }
     for (const ch of String(chunk)) {
-      if (ch !== '\r') { typed += ch; process.stdout.write(ch); continue; }
+      // Escape sequences and Backspace are not echoed as they are: no program does, and the terminal would take them for its own.
+      if (ch !== '\r') { typed += ch; if (ch >= ' ' && ch !== '\x7f') process.stdout.write(ch); continue; }
+      typed = typed.replace(/[^ -~\u00a0-\uffff]/g, '');
       process.stdout.write(`\r\nheard: ${typed}\r\n> `);
       remember(typed);
       // Like a program that will not go: then the app has to end it, not only close its terminal.

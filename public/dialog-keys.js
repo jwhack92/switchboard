@@ -34,6 +34,12 @@ const KEY_LAYERS = [
 
 const KEY_STOPS = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
 
+/** Does this one lie on top? Only that one may take the keyboard back: two that both do pass it to each other for ever. */
+function isTopLayer(overlay) {
+  const layers = document.querySelectorAll(KEY_LAYERS);
+  return layers[layers.length - 1] === overlay;
+}
+
 let dialogNameId = 0;
 
 function holdDialogKeys(overlay, { box = overlay.firstElementChild, modal = true, leave, start } = {}) {
@@ -51,10 +57,7 @@ function holdDialogKeys(overlay, { box = overlay.firstElementChild, modal = true
   // What was wrong is written into a line that is empty until then.
   for (const line of box.querySelectorAll('.add-project-error, .session-config-error, .sd-error, .sp-error')) line.setAttribute('role', 'alert');
 
-  function isOnTop() {
-    const layers = document.querySelectorAll(KEY_LAYERS);
-    return layers[layers.length - 1] === overlay;
-  }
+  const isOnTop = () => isTopLayer(overlay);
 
   /** What Tab stops at, in order. A radio group is one stop, which the browser finds: it is left as it is. */
   function stops() {
@@ -102,4 +105,4 @@ function holdDialogKeys(overlay, { box = overlay.firstElementChild, modal = true
   return { release };
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { holdDialogKeys };
+if (typeof module !== 'undefined' && module.exports) module.exports = { holdDialogKeys, isTopLayer };
