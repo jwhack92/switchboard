@@ -21,10 +21,12 @@ const MESSAGE_WAIT_TEXT = {
   draft: 'text in its input box',
   typing: 'you are typing in it',
   screen: 'no empty input box on its screen',
-  starting: 'it is still starting',
+  starting: 'it has not said yet that it is ready',
   settling: 'making sure no question opens',
   stopping: 'it is being stopped',
   hidden: 'no window shows it: open it to send',
+  silent: 'its window does not answer',
+  changing: 'its screen is changing',
 };
 const MESSAGE_DROP_TEXT = {
   ended: 'Not sent: the session ended',
@@ -49,8 +51,20 @@ function isMessageAllKey(e, mac) {
 
 let messageAllBox = null;      // { close, paint, settle } while the box is on screen
 let messageAllDraft = '';      // what was written and not sent, kept while the box is closed
+let messageAllError = '';      // what main said about it after the box was closed
 let messageAllSending = false; // of all boxes: one closed and opened again must not send the text twice
 let messageAllPainted = '';    // the list as the chip and the box last showed it
+
+// The store of this window, which a reload of its page leaves alone (as app.js does).
+try { messageAllDraft = sessionStorage.getItem('messageAllDraft') || ''; } catch { /* none: it starts empty */ }
+
+function keepMessageDraft(text) {
+  messageAllDraft = text;
+  try {
+    if (text) sessionStorage.setItem('messageAllDraft', text);
+    else sessionStorage.removeItem('messageAllDraft');
+  } catch { /* full or off: kept until the page goes */ }
+}
 
 function messageSessionName(sessionId) {
   const session = sessionMap.get(sessionId);
@@ -131,7 +145,7 @@ function openMessageAll() {
   function chosen() { return ticks.filter(({ tick }) => tick.checked).map(({ id }) => id); }
 
   function update() {
-    messageAllDraft = field.value;
+    keepMessageDraft(field.value);
     const n = chosen().length;
     send.textContent = n === 1 ? 'Send to 1 session' : `Send to ${n} sessions`;
     send.disabled = messageAllSending || n === 0 || !field.value.trim();
@@ -147,21 +161,27 @@ function openMessageAll() {
     let reply;
     try { reply = await window.api.messageAllCreate(text, ids); } catch { reply = null; }
     messageAllSending = false;
-    if (reply && reply.ok && messageAllDraft === text) messageAllDraft = '';
-    // The box can have been closed and opened again: the one on screen is told.
-    messageAllBox?.settle(text, reply, ids.length);
+    if (reply && reply.ok && messageAllDraft === text) keepMessageDraft('');
+    // The box can have been closed and opened again: the one on screen is told, or the next one.
+    const words = replyText(reply, ids.length);
+    if (messageAllBox) messageAllBox.settle(reply && reply.ok ? text : null, words);
+    else messageAllError = words;
   }
 
-  /** What main said about a message that was sent from this box or the one before. */
-  function settle(text, reply, asked) {
-    if (reply && reply.ok && field.value === text) field.value = '';
+  /** What there is to say about main's answer to a message for `asked` sessions, or ''. */
+  function replyText(reply, asked) {
+    if (!reply) return 'Whether the message was taken is not known. Look at the list before you send it again.';
+    if (!reply.ok) return reply.error || 'The message was not sent.';
+    const gone = asked - reply.count;
+    if (gone <= 0) return '';
+    return gone === 1 ? 'One of the ticked sessions no longer runs.' : `${gone} of the ticked sessions no longer run.`;
+  }
+
+  /** A message sent from this box or the one before has its answer. taken: its text, when main took it. */
+  function settle(taken, words) {
+    if (taken !== null && field.value === taken) field.value = '';
     update();
-    if (!reply) error.textContent = 'Whether the message was taken is not known. Look at the list before you send it again.';
-    else if (!reply.ok) error.textContent = reply.error || 'The message was not sent.';
-    else if (reply.count < asked) {
-      const gone = asked - reply.count;
-      error.textContent = gone === 1 ? 'One of the ticked sessions no longer runs.' : `${gone} of the ticked sessions no longer run.`;
-    }
+    error.textContent = words;
   }
 
   const cancelButton = (parent, text, messageId, copyId) => {
@@ -170,23 +190,47 @@ function openMessageAll() {
     return button;
   };
 
-  function paint() {
-    list.replaceChildren(...[...messageAllList].reverse().map((message) => {
-      const el = make('div', 'message-all-message');
-      const head = make('div', 'message-all-message-head', el);
-      make('span', 'message-all-message-text', head, message.text).title = message.text;
+  /** A message of the list: { el, update(message) }. Its copies stay the same ones, in the same order. */
+  function drawMessage({ id, text, copies }) {
+    const el = make('div', 'message-all-message');
+    const head = make('div', 'message-all-message-head', el);
+    make('span', 'message-all-message-text', head, text).title = text;
+    const cancelAll = cancelButton(head, '', id, null);
+    const rows = copies.map(({ copyId }) => {
+      const row = make('div', '', el);
+      return { row, name: make('span', 'message-all-name', row), state: make('span', 'message-all-state', row), cancel: cancelButton(row, 'Cancel', id, copyId) };
+    });
+    function update(message) {
       const waiting = message.copies.filter((c) => c.state === 'waiting').length;
-      if (waiting) cancelButton(head, `Cancel ${waiting} waiting`, message.id, null);
-      for (const copy of message.copies) {
-        const row = make('div', 'message-all-copy is-' + copy.state, el);
-        const { name } = messageSessionName(copy.sessionId);
-        make('span', 'message-all-name', row, name);
-        make('span', 'message-all-state', row, messageCopyText(copy));
-        if (copy.state === 'waiting') cancelButton(row, 'Cancel', message.id, copy.copyId).setAttribute('aria-label', `Cancel the message to ${name}`);
+      if (waiting) cancelAll.textContent = `Cancel ${waiting} waiting`;
+      else cancelAll.remove();
+      for (const [i, copy] of message.copies.entries()) {
+        const { row, name, state, cancel } = rows[i];
+        row.className = 'message-all-copy is-' + copy.state;
+        name.textContent = messageSessionName(copy.sessionId).name;
+        state.textContent = messageCopyText(copy);
+        if (copy.state === 'waiting') cancel.setAttribute('aria-label', `Cancel the message to ${name.textContent}`);
+        else cancel.remove(); // it never waits again
       }
-      return el;
-    }));
-    // The button that had the keyboard may just have been replaced.
+    }
+    return { el, update };
+  }
+
+  // What stays in the list is not made anew or moved: a button that goes between
+  // the press of the mouse and its release is not clicked, and right after a
+  // message is sent the list changes several times a second.
+  const drawn = new Map(); // message id -> drawMessage's
+  function paint() {
+    const kept = new Set(messageAllList.map(({ id }) => id));
+    for (const [id, { el }] of drawn) if (!kept.has(id)) { el.remove(); drawn.delete(id); }
+    for (const message of messageAllList) { // oldest first; the newest stands on top
+      const known = drawn.get(message.id) || drawMessage(message);
+      known.update(message);
+      if (drawn.has(message.id)) continue;
+      drawn.set(message.id, known);
+      list.prepend(known.el);
+    }
+    // The button that had the keyboard may just have gone.
     if (document.activeElement === document.body) field.focus();
   }
 
@@ -213,6 +257,8 @@ function openMessageAll() {
   const keys = holdDialogKeys(overlay, { start });
   messageAllBox = { close, paint, settle };
   update();
+  error.textContent = messageAllError;
+  messageAllError = '';
   paint();
   start();
 }

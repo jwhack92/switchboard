@@ -20,7 +20,7 @@ const chord = (more = {}) => ({ type: 'keydown', code: 'KeyY', key: 'Y', ctrlKey
 const signals = (more = {}) => ({ live: true, isTerminal: false, ...more });
 
 /** `reply`: what main answers to a message; a function is asked each time. */
-function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ ok: true, id: 1, count: ids.length }), mac = false } = {}) {
+function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ ok: true, id: 1, count: ids.length }), mac = false, stored = new Map() } = {}) {
   const page = keyPage();
   const calls = [];
   const terminal = page.make('textarea', { className: 'xterm-helper-textarea' });
@@ -33,6 +33,7 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
     globals: {
       ...page.globals,
       console,
+      sessionStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); }, removeItem: (key) => { stored.delete(key); } },
       isMac: mac,
       messageAllList: [],
       sessionSignals: new Map(Object.keys(sessions).map((id) => [id, signals()])),
@@ -175,6 +176,57 @@ test('a refusal keeps the text, and a call that fails does not claim that nothin
   assert.equal(failed.field().value, 'carry on');
 });
 
+test('nothing written, nothing sent', () => {
+  const h = boot();
+  h.open();
+  for (const text of ['', ' \n ']) {
+    h.type(text);
+    h.press('Enter', { ctrlKey: true });
+  }
+  assert.deepEqual(h.sent(), []);
+});
+
+test('a refusal that comes after the box was closed is shown when it opens, once', async () => {
+  const h = boot({ reply: () => ({ ok: false, error: 'no' }) });
+  const error = () => h.one('message-all-error').textContent;
+  h.open();
+  h.type('/compact');
+  h.press('Enter', { ctrlKey: true });
+  h.press('Escape');
+  await h.settle();
+  h.open();
+  assert.deepEqual([h.field().value, error()], ['/compact', 'no']);
+  h.type('compact');
+  assert.equal(error(), '');
+  h.press('Escape');
+  h.open();
+  assert.equal(error(), '');
+});
+
+test('the text outlives a reload of the page, until it is sent', async () => {
+  const stored = new Map();
+  const first = boot({ stored });
+  first.open();
+  first.type('half a thought');
+  const second = boot({ stored });
+  second.open();
+  assert.equal(second.field().value, 'half a thought');
+  second.send().click();
+  await second.settle();
+  const third = boot({ stored });
+  third.open();
+  assert.equal(third.field().value, '');
+});
+
+test('without the store of the page the box works all the same', () => {
+  const h = boot({ stored: { get() { throw new Error('off'); }, set() { throw new Error('full'); }, delete() { throw new Error('off'); } } });
+  h.open();
+  h.type('carry on');
+  h.press('Escape');
+  h.open();
+  assert.equal(h.field().value, 'carry on');
+});
+
 test('after sending the field is empty, the ticks stay and the list shows the message', async () => {
   const h = boot({ reply: () => ({ ok: true, id: 7, count: 1 }) });
   h.open();
@@ -250,6 +302,30 @@ test('a list drawn anew keeps the keyboard in the box', () => {
   h.all('message-all-cancel')[1].focus();
   h.paint([message([copy(8, 'a', 'canceled')])]);
   assert.equal(h.document.activeElement, h.field());
+});
+
+test('a Cancel that is pressed while the list changes is still there for the release', () => {
+  const h = boot();
+  h.open();
+  h.paint([message([copy(8, 'a', 'waiting'), copy(9, 'b', 'waiting')])]);
+  const [every, , second] = h.all('message-all-cancel');
+  second.focus();
+  h.paint([message([copy(8, 'a', 'sending'), copy(9, 'b', 'waiting', 'draft')]), message([copy(11, 'a', 'waiting')], 10)]);
+  assert.deepEqual([every.isConnected, second.isConnected], [true, true]);
+  assert.equal(h.document.activeElement, second);
+  assert.deepEqual(h.texts('message-all-cancel'), ['Cancel 1 waiting', 'Cancel', 'Cancel 1 waiting', 'Cancel'], 'none for the copy that is typed');
+  assert.deepEqual(h.texts('message-all-state'), ['Waiting', 'Typing it now', 'Waiting: text in its input box']);
+  second.click();
+  every.click();
+  assert.deepEqual(h.calls.filter(([what]) => what === 'cancel'), [['cancel', 7, 9], ['cancel', 7, null]]);
+});
+
+test('the list follows a new id and drops what main has dropped', () => {
+  const h = boot({ sessions: { a: 'Alpha', c: 'Gamma' } });
+  h.open();
+  h.paint([message([copy(8, 'a', 'waiting')]), message([copy(9, 'a', 'sent')], 8)]);
+  h.paint([message([copy(9, 'c', 'sent')], 8)]);
+  assert.deepEqual(h.all('message-all-copy').map((row) => [row.children[0].textContent, row.className]), [['Gamma', 'message-all-copy is-sent']]);
 });
 
 test('an unchanged list is not drawn again', () => {
@@ -338,7 +414,7 @@ test('a session that is set aside is listed and ticked like the others: aside is
 });
 
 test('every state and reason of a copy has words', () => {
-  const waiting = [null, 'question', 'draft', 'typing', 'screen', 'starting', 'settling', 'stopping', 'hidden'];
+  const waiting = [null, 'question', 'draft', 'typing', 'screen', 'starting', 'settling', 'stopping', 'hidden', 'silent', 'changing'];
   const dropped = ['ended', 'unsent', 'stuck', 'lost'];
   const words = [
     ...waiting.map((reason) => messageCopyText({ state: 'waiting', reason })),
