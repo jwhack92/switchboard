@@ -122,6 +122,8 @@ test('refused: a folder that is back, a file, a relative path, a drive that is n
   assert.match(await ask(gone, path.parse(dir).root), /whole drive/);
   projects = [{ name: 'Boats', root: here }, { name: 'Old', root: gone }];
   assert.match(await ask(gone, here), /project Boats already/);
+  projects = [{ name: 'Boats', root: path.join(here, 'app') }, { name: 'Old', root: path.join(gone, 'app') }];
+  assert.match(await ask(gone, here), /project Boats already/, 'one below it');
   assert.deepEqual(calls, []);
   projects = [];
   assert.equal((await handlers['count-folder-moved'](null, gone, here)).ok, true);

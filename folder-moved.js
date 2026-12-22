@@ -154,10 +154,13 @@ function registerFolderMoved({ ipcMain, moveFolderData, listProjects, done, log 
     if (!await fsp.stat(to).then((stat) => stat.isDirectory(), () => false)) return 'There is no folder at this path.';
     if (paths.parse(to).root === to) return 'Choose the folder itself, not a whole drive.';
     const moves = mover(from, to, platform);
-    const same = mover(to, to, platform);
     const projects = listProjects();
-    const taken = projects.find((p) => same(p.root) === to);
-    if (taken && projects.some((p) => moves(p.root) === to)) return `This is the folder of the project ${taken.name} already.`;
+    // Two projects with one folder: the second would have no sessions. Those below the folder move as well.
+    for (const root of projects.map((p) => moves(p.root)).filter(Boolean)) {
+      const same = mover(root, root, platform);
+      const taken = projects.find((p) => moves(p.root) === null && same(p.root) === root);
+      if (taken) return `${root} is the folder of the project ${taken.name} already.`;
+    }
     return null;
   }
 
