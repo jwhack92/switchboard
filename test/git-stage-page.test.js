@@ -8,7 +8,7 @@ const { createGitStage } = require('../public/git-stage');
 /** Runs it with an element that knows only what this module uses. */
 function page(t, changes, answer, options = {}) {
   const said = { asked: [], done: [], alerts: [], questions: [] };
-  const element = () => ({ children: [], attributes: {}, append(...all) { this.children.push(...all); }, focus() {},
+  const element = () => ({ children: [], attributes: {}, append(...all) { this.children.push(...all); }, focus() { document.activeElement = this; },
     setAttribute(name, value) { this.attributes[name] = value; }, getAttribute(name) { return this.attributes[name]; } });
   const before = Object.fromEntries(['document', 'alertDialog', 'confirmDialog'].map((name) => [name, globalThis[name]]));
   t.after(() => Object.assign(globalThis, before));
@@ -62,4 +62,24 @@ test('a file that is staged and gone from the disk: its only copy goes after a q
   const { stage, said } = page(t, kept, { changes: [], left: [] });
   for (const one of kept) await stage.toggle(one);
   assert.deepEqual([said.questions.length, said.asked.length], [0, 3]);
+});
+
+test('"Stage all" and "Unstage all" are there only when they can do something, and the keyboard goes to the other one', async (t) => {
+  const files = [change('a', ' M')];
+  const { stage } = page(t, files, { changes: [], left: [] }, { ask: async () => { files[0] = change('a', files[0].code === ' M' ? 'M ' : ' M'); return { changes: [], left: [] }; } });
+  const [, all, none] = stage.el.children;
+  const seen = () => [!all.hidden, !none.hidden];
+  stage.paintAll();
+  assert.deepEqual(seen(), [true, false]);
+  all.focus();
+  all.onclick();
+  await new Promise(setImmediate);
+  assert.deepEqual(seen(), [false, true]);
+  assert.equal(document.activeElement, none);
+  none.onclick();
+  await new Promise(setImmediate);
+  assert.equal(document.activeElement, all);
+  files.push(change('b', 'M '));
+  stage.paintAll();
+  assert.deepEqual(seen(), [true, true]);
 });

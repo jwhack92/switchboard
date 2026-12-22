@@ -159,7 +159,7 @@
   const ENDS_IT = '.ctx-menu > .ctx-item:nth-last-child(2)';
   /** Clicks an item of one of the two menus above the list. */
   const inMenu = (buttonId, label) => `document.getElementById('${buttonId}').click();
-    [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === 'More')?._openSub();
+    for (const el of document.querySelectorAll('.ctx-item')) if (['More', 'Group and order'].includes(el.querySelector('.ctx-label').textContent)) el._openSub();
     [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === '${label}').click();`;
   const ASKS = `__standin.data.signals['${sid(31)}'] = { ...__standin.data.signals['${sid(1)}'], needsYou: true }; refreshSessionSignals();`;
   /** In closed-recent: a closed project gets a running session, and the only open one ends. */

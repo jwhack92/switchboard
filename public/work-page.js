@@ -347,19 +347,5 @@ function openSessionWork(sessionId) {
   openPanelOver({ sessionId, title: 'Work of this session', view: () => createSessionWorkView(sessionId) });
 }
 
-/** The header has it wherever it has "Changed files" (session-files.js). */
-function addSessionWorkButton() {
-  const files = document.getElementById('session-files-btn');
-  if (!files) return;
-  const button = sessionFilesEl('button', 'fp-toolbar-btn header-icon-btn');
-  button.id = 'session-work-btn';
-  button.title = 'Work of this session: commits, open files, pull requests and tasks';
-  button.setAttribute('aria-label', 'Work of this session');
-  button.append(sessionFilesEl('span', 'header-btn-label', 'Work'));
-  button.addEventListener('click', () => { if (activeSessionId) openSessionWork(activeSessionId); });
-  files.before(button);
-  window.api.onSessionWorkTouched?.((id) => { if (sessionWorkOpen?.sessionId === id) sessionWorkOpen.load(); });
-}
-
-if (typeof document !== 'undefined') addSessionWorkButton();
+if (typeof document !== 'undefined') window.api.onSessionWorkTouched?.((id) => { if (sessionWorkOpen?.sessionId === id) sessionWorkOpen.load(); });
 if (typeof module !== 'undefined' && module.exports) module.exports = { createSessionWorkView };

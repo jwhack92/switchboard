@@ -181,6 +181,7 @@ async function runChecks(run, out, results) {
       await first.menu('Session', `openSessionMenu(sessionMap.get(${id}), ${at})`);
       await first.menu('Session that does not run', `openSessionMenu(sessionMap.get(${JSON.stringify(SESSIONS.agents.id)}), ${at})`, { skip: /^(Archive|Dismiss|Mark as)/ });
       await first.menu('Folder', `openHeaderMenu(cachedAllProjects.find((one) => one.projectPath === ${folder}), ${at})`);
+      await first.menu('More in the header', `document.getElementById('header-more-btn').click()`);
       await first.buttons('Header of the terminal', '#terminal-header-controls', { skip: /^Stop$/ });
       await first.buttons('Status bar', '#status-bar');
       await first.buttons('Sidebar', '.sidebar-tab, #sidebar-collapse-btn, #sidebar-expand-btn, #global-settings-btn');

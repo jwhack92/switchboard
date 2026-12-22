@@ -65,6 +65,10 @@
         ...oneOf('order', ORDERS),
         { sep: true },
         { ...tick(ONE_ROW, oneRow, () => act.oneRow()), title: 'After /clear or Hand off, the list has one row: the newest session' },
+        { sep: true },
+        { label: 'Sort the list now', icon: RESORT_ICON, onClick: () => act.resort() },
+        { label: 'Fold all groups', icon: FOLD_ICON, disabled: !groups.open, onClick: () => act.fold(true) },
+        { label: 'Unfold all groups', icon: UNFOLD_ICON, disabled: !groups.folded, onClick: () => act.fold(false) },
       ] },
       { sep: true },
       { label: 'Session grid', icon: GRID_ICON, hint: keys.grid, onClick: () => act.overview() },
@@ -82,10 +86,6 @@
         { label: 'Cloud sessions', onClick: () => act.cloud() },
         { label: 'Scheduled tasks', onClick: () => act.schedules() },
         { label: 'Tidy up sessions…', icon: TIDY_ICON, onClick: () => act.tidy() },
-        { sep: true },
-        { label: 'Sort the list now', icon: RESORT_ICON, onClick: () => act.resort() },
-        { label: 'Fold all groups', icon: FOLD_ICON, disabled: !groups.open, onClick: () => act.fold(true) },
-        { label: 'Unfold all groups', icon: UNFOLD_ICON, disabled: !groups.folded, onClick: () => act.fold(false) },
       ] },
     ];
   }
