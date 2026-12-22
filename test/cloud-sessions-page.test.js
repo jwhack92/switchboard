@@ -109,3 +109,21 @@ test('a text main would refuse is refused in the dialog, which keeps it', async 
   await h.press('Start in the cloud');
   assert.deepEqual(h.terminals.map(([folder, cloud]) => [folder, cloud.start]), [['/p', 'Mend the net']]);
 });
+
+test('Cancel holds, also while the settings are read', async () => {
+  const h = page({ list: [ONE] });
+  let answer;
+  h.ctx.resolveDefaultSessionOptions = () => new Promise((resolve) => { answer = resolve; });
+  h.api.open();
+  await settle();
+  await h.press('Take it over here');
+  await h.press('Take over');
+  await h.press('Cancel');
+  answer({});
+  await settle();
+  assert.deepEqual(h.launched, []);
+  h.ctx.resolveDefaultSessionOptions = async () => ({ worktree: true, preLaunchCmd: 'x' });
+  await h.press('Take it over here');
+  await h.press('Take over');
+  assert.deepEqual(JSON.parse(JSON.stringify(h.launched)), [['/p', { preLaunchCmd: 'x', cloud: { takeOver: ID } }]]);
+});

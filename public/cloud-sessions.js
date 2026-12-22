@@ -77,7 +77,8 @@
   /**
    * A dialog that stays until submit() answers without a problem. It is over the page
    * of the list, or over nothing.
-   *   submit()   resolves to a sentence that says what is wrong, or to nothing: then the dialog closes
+   *   submit(close)   resolves to a sentence that says what is wrong, or to nothing: then the dialog closes
+   *              close() answers false when the user has closed it: then nothing is to start
    *   leaves     the user goes on to a terminal, not back to where the keyboard was
    */
   function showDialog({ title, hint, fields, confirm, submit, start, leaves = false }) {
@@ -98,9 +99,11 @@
 
     let busy = false;
     function close(back) {
+      if (!overlay.isConnected) return false;
       document.removeEventListener('keydown', onKey);
       overlay.remove();
       keys.release(back);
+      return true;
     }
     async function press() {
       if (busy) return; // a second press would be a second session
@@ -230,7 +233,7 @@
         const options = await resolveDefaultSessionOptions({ projectPath });
         delete options.worktree;
         delete options.worktreeName;
-        close();
+        if (!close()) return;
         await launchInView(() => {
           closeCoveringViews({ focus: false });
           return launchNewSession({ projectPath }, { ...options, cloud: { takeOver: one.id } });
