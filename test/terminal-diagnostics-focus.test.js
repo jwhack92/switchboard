@@ -173,8 +173,8 @@ function keydown(over = {}) {
 
 test('index.html loads focus-watch.js before terminal-diagnostics.js', () => {
   const html = fs.readFileSync(INDEX_HTML, 'utf8');
-  const watch = html.indexOf('<script src="focus-watch.js"></script>');
-  const diag = html.indexOf('<script src="terminal-diagnostics.js"></script>');
+  const watch = html.indexOf('<script defer src="focus-watch.js"></script>');
+  const diag = html.indexOf('<script defer src="terminal-diagnostics.js"></script>');
   assert.notEqual(watch, -1, 'index.html does not load focus-watch.js');
   assert.notEqual(diag, -1);
   assert.ok(watch < diag, 'terminal-diagnostics.js wires window.FocusWatch when it starts, so it must load second');

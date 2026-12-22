@@ -385,8 +385,8 @@ test('index.html loads continue-name.js before ctx-handoff.js', () => {
   // window.ContinueName up on each click, so the order is not strictly needed;
   // it is kept so the file is there by the time anything could ask.
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  const names = html.indexOf('<script src="continue-name.js"></script>');
-  const handoff = html.indexOf('<script src="ctx-handoff.js"></script>');
+  const names = html.indexOf('<script defer src="continue-name.js"></script>');
+  const handoff = html.indexOf('<script defer src="ctx-handoff.js"></script>');
   assert.ok(names > 0, 'continue-name.js has a script tag');
   assert.ok(handoff > names, 'and it comes before ctx-handoff.js');
 });

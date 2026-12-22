@@ -27,9 +27,9 @@ function nodeModuleRefs(html) {
 // The stub goes before the first app script, not only before app.js: some
 // scripts call window.api while they load.
 function rewriteIndex(page) {
-  const first = page.match(/<script src="(?!\.\.\/)[^"]+"><\/script>/);
+  const first = page.match(/<script defer src="(?!\.\.\/)[^"]+"><\/script>/);
   if (!first) throw new Error('index.html has no app script tag');
-  const tags = HARNESS_FILES.map(f => `<script src="${f}"></script>`).join('\n  ');
+  const tags = HARNESS_FILES.map(f => `<script defer src="${f}"></script>`).join('\n  ');
   return page.slice(0, first.index) + tags + '\n  ' + page.slice(first.index);
 }
 

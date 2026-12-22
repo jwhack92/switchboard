@@ -499,9 +499,9 @@ test('app.js reports the session it shows, and asks again when the windows or th
 
 test('index.html loads the runner once, before app.js', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-  const tag = '<script src="session-restore-runner.js"></script>';
+  const tag = '<script defer src="session-restore-runner.js"></script>';
   assert.equal(html.split(tag).length - 1, 1);
-  assert.ok(html.indexOf(tag) < html.indexOf('<script src="app.js"></script>'));
+  assert.ok(html.indexOf(tag) < html.indexOf('<script defer src="app.js"></script>'));
 });
 
 // --- The setting ---

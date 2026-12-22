@@ -705,7 +705,7 @@
     note('started');
   }
 
-  if (document.readyState === 'loading') {
+  if (document.readyState !== 'complete') { // the scripts are deferred: 'interactive' by now
     document.addEventListener('DOMContentLoaded', init, { once: true });
   } else {
     init();

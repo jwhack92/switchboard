@@ -84,6 +84,6 @@ test('header menu: Tasks…, Create scheduled task…, Project settings…, Arch
 
 test('the menu code is loaded before the list that opens it', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  const at = html.indexOf('<script src="sidebar-menu.js">');
-  assert.ok(at > 0 && at < html.indexOf('<script src="sidebar.js">'));
+  const at = html.indexOf('<script defer src="sidebar-menu.js">');
+  assert.ok(at > 0 && at < html.indexOf('<script defer src="sidebar.js">'));
 });

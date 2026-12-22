@@ -226,35 +226,39 @@
     <button id="update-dismiss-btn">Later</button>
   </div>
   <div id="status-bar"><span id="status-bar-info"></span><button id="waiting-count-btn" class="stop-btn" type="button" hidden></button><button id="keep-awake-btn" class="stop-btn" type="button" title="A session works, so the computer does not go to sleep. It may again a minute after the last one stops. Click for the setting." hidden>Kept awake</button><span id="status-bar-speech"></span><button id="saved-prompts-btn" class="stop-btn" type="button" title="Put a saved prompt into the session on screen, or edit the list (Ctrl/Cmd+Shift+E)">Prompts</button><button id="process-view-btn" class="stop-btn" type="button" title="Show how much memory and CPU each running session uses">Processes</button><button id="help-btn" class="stop-btn" type="button" title="What is new, and all keys (F1)">Help</button><span id="status-bar-quota" style="display:none;"><span class="quota-track"><span class="quota-fill"></span></span><span class="quota-pct"></span></span><span id="status-bar-stop"></span><span id="status-bar-activity"></span><span id="status-bar-updater"></span></div>
-  <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
-  <script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
-  <script src="../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
-  <script src="../node_modules/@xterm/addon-search/lib/addon-search.js"></script>
-  <script src="../node_modules/@xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.js"></script>
-  <script src="../node_modules/@xterm/addon-webgl/lib/addon-webgl.js"></script>
+  <!-- Every script has `defer`: they still run one after the other in this order,
+       but are fetched together and run in one go. Without it the first row of the
+       list came 200 ms later. One tag without it would run before all the others;
+       test/editor-load.test.js looks for that. -->
+  <script defer src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script defer src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script defer src="../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
+  <script defer src="../node_modules/@xterm/addon-search/lib/addon-search.js"></script>
+  <script defer src="../node_modules/@xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.js"></script>
+  <script defer src="../node_modules/@xterm/addon-webgl/lib/addon-webgl.js"></script>
   <!-- Serializes a terminal's whole buffer so a session torn off into another
        window keeps its scrollback; main's replay buffer is only a 256KB tail. -->
-  <script src="../node_modules/@xterm/addon-serialize/lib/addon-serialize.js"></script>
-  <script src="../node_modules/morphdom/dist/morphdom-umd.js"></script>
-  <script src="../node_modules/marked/lib/marked.umd.js"></script>
-  <script src="morph-same.js"></script>
+  <script defer src="../node_modules/@xterm/addon-serialize/lib/addon-serialize.js"></script>
+  <script defer src="../node_modules/morphdom/dist/morphdom-umd.js"></script>
+  <script defer src="../node_modules/marked/lib/marked.umd.js"></script>
+  <script defer src="morph-same.js"></script>
   <!-- Not here: codemirror-bundle.js, which editor-load.js loads when the first
        file or diff is opened, and the one of the
        diagrams (markdown-diagrams.js). -->
-  <script src="editor-load.js"></script>
+  <script defer src="editor-load.js"></script>
   <!-- Early: its key listener has to come before every other one on the window. -->
-  <script src="quit-question.js"></script>
-  <script src="icons.js"></script>
-  <script src="shown-log.js"></script>
+  <script defer src="quit-question.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="shown-log.js"></script>
   <!-- Must precede viewer-toolbar.js, viewer-panel.js and jsonl-viewer.js: all
        three call renderMarkdownSafe(), and it publishes onto window at load.
        Without this tag they throw ReferenceError on the first markdown render
        and nothing displays — the CSP is a backstop against injected script, not
        a substitute for the sanitiser running at all. -->
-  <script src="markdown-sanitize.js"></script>
-  <script src="front-matter.js"></script>
-  <script src="markdown-diagrams.js"></script>
-  <script src="viewer-toolbar.js"></script>
+  <script defer src="markdown-sanitize.js"></script>
+  <script defer src="front-matter.js"></script>
+  <script defer src="markdown-diagrams.js"></script>
+  <script defer src="viewer-toolbar.js"></script>
   <!-- json-reader.js reads .json and .jsonc. Its full path wants jsonc-parser
        (key order, duplicate keys, exact number text taken from the file,
        comments and trailing commas), and this fork does not have it: not in
@@ -279,14 +283,14 @@
        package.json dependency, an esbuild script beside bundle:codemirror, a
        .gitignore line, and this tag back. Any subset of those is worse than
        none of them. -->
-  <script src="json-reader.js"></script>
-  <script src="text-base.js"></script>
-  <script src="viewer-notice.js"></script>
-  <script src="text-changes.js"></script>
-  <script src="viewer-follow.js"></script>
-  <script src="find-matches.js"></script>
-  <script src="find-in-view.js"></script>
-  <script src="viewer-panel.js"></script>
+  <script defer src="json-reader.js"></script>
+  <script defer src="text-base.js"></script>
+  <script defer src="viewer-notice.js"></script>
+  <script defer src="text-changes.js"></script>
+  <script defer src="viewer-follow.js"></script>
+  <script defer src="find-matches.js"></script>
+  <script defer src="find-in-view.js"></script>
+  <script defer src="viewer-panel.js"></script>
   <!-- The shared file context menu for the project Files tab and the session
        file browser. Declarations only at load; its calls back into
        showContextMenu / showPromptDialog / applyProjectFileAction
@@ -295,102 +299,102 @@
        openUnsupportedFile, :2114/:2117/:2121/:2130 remapFileActionRelative,
        :2126 remapFileActionPath. Without this tag the Files tab throws on the
        first row it draws. -->
-  <script src="copy-text.js"></script>
-  <script src="file-actions.js"></script>
-  <script src="diff-draft.js"></script>
-  <script src="file-renames.js"></script>
-  <script src="panel-tabs.js"></script>
-  <script src="file-browser.js"></script>
-  <script src="find-in-files.js"></script>
-  <script src="file-menu.js"></script>
-  <script src="recent-files.js"></script>
-  <script src="file-panel.js"></script>
-  <script src="view-return.js"></script>
-  <script src="notify-settings.js"></script>
-  <script src="settings-list.js"></script>
-  <script src="settings-marks.js"></script>
-  <script src="settings-find.js"></script>
-  <script src="settings-panel.js"></script>
-  <script src="session-config.js"></script>
-  <script src="session-config-form.js"></script>
-  <script src="utils.js"></script>
-  <script src="snooze.js"></script>
-  <script src="session-state.js"></script>
-  <script src="signals-client.js"></script>
-  <script src="session-marks.js"></script>
-  <script src="session-recent.js"></script>
-  <script src="window-title.js"></script>
-  <script src="list-place.js"></script>
-  <script src="scratch-session.js"></script>
-  <script src="sidebar-model.js"></script>
-  <script src="sidebar-row.js"></script>
-  <script src="sidebar-motion.js"></script>
-  <script src="sidebar-layout.js"></script>
-  <script src="sidebar-menu.js"></script>
-  <script src="sidebar-keys.js"></script>
-  <script src="sidebar-details.js"></script>
-  <script src="terminal-themes.js"></script>
-  <script src="terminal-links.js"></script>
-  <script src="file-refs.js"></script>
+  <script defer src="copy-text.js"></script>
+  <script defer src="file-actions.js"></script>
+  <script defer src="diff-draft.js"></script>
+  <script defer src="file-renames.js"></script>
+  <script defer src="panel-tabs.js"></script>
+  <script defer src="file-browser.js"></script>
+  <script defer src="find-in-files.js"></script>
+  <script defer src="file-menu.js"></script>
+  <script defer src="recent-files.js"></script>
+  <script defer src="file-panel.js"></script>
+  <script defer src="view-return.js"></script>
+  <script defer src="notify-settings.js"></script>
+  <script defer src="settings-list.js"></script>
+  <script defer src="settings-marks.js"></script>
+  <script defer src="settings-find.js"></script>
+  <script defer src="settings-panel.js"></script>
+  <script defer src="session-config.js"></script>
+  <script defer src="session-config-form.js"></script>
+  <script defer src="utils.js"></script>
+  <script defer src="snooze.js"></script>
+  <script defer src="session-state.js"></script>
+  <script defer src="signals-client.js"></script>
+  <script defer src="session-marks.js"></script>
+  <script defer src="session-recent.js"></script>
+  <script defer src="window-title.js"></script>
+  <script defer src="list-place.js"></script>
+  <script defer src="scratch-session.js"></script>
+  <script defer src="sidebar-model.js"></script>
+  <script defer src="sidebar-row.js"></script>
+  <script defer src="sidebar-motion.js"></script>
+  <script defer src="sidebar-layout.js"></script>
+  <script defer src="sidebar-menu.js"></script>
+  <script defer src="sidebar-keys.js"></script>
+  <script defer src="sidebar-details.js"></script>
+  <script defer src="terminal-themes.js"></script>
+  <script defer src="terminal-links.js"></script>
+  <script defer src="file-refs.js"></script>
   <!-- Before terminal-diagnostics.js, which wires window.FocusWatch into its
        key and focus listeners when it starts (and runs without it if absent). -->
-  <script src="focus-watch.js"></script>
+  <script defer src="focus-watch.js"></script>
   <!-- Before terminal-manager.js: its recorders are called from the terminal's
        own data and key paths, so window.TermDiag must already exist. The same
        goes for webgl-pool.js and terminal-font.js: terminal-manager.js creates
        its pool and its font at load. -->
-  <script src="scrollback-pack.js"></script>
-  <script src="webgl-pool.js"></script>
-  <script src="terminal-font.js"></script>
-  <script src="terminal-diagnostics.js"></script>
-  <script src="main-fault-notice.js"></script>
-  <script src="terminal-manager.js"></script>
-  <script src="session-snapshot.js"></script>
-  <script src="task-runner.js"></script>
-  <script src="grid-view.js"></script>
-  <script src="stats-view.js"></script>
-  <script src="token-stats-view.js"></script>
-  <script src="history-text.js"></script>
-  <script src="history-page.js"></script>
-  <script src="history-find.js"></script>
-  <script src="history-read.js"></script>
-  <script src="history-jump.js"></script>
-  <script src="history-save.js"></script>
-  <script src="history-agents.js"></script>
-  <script src="history-seek.js"></script>
-  <script src="history-place.js"></script>
-  <script src="jsonl-viewer.js"></script>
-  <script src="dialog-keys.js"></script>
-  <script src="menu-keys.js"></script>
-  <script src="press-keys.js"></script>
-  <script src="field-names.js"></script>
-  <script src="status-note.js"></script>
-  <script src="keep-awake.js"></script>
-  <script src="closed-window.js"></script>
-  <script src="view-turn.js"></script>
-  <script src="unsaved-reload.js"></script>
-  <script src="open-failure.js"></script>
-  <script src="archive-undo.js"></script>
-  <script src="dialogs.js"></script>
-  <script src="program-notice.js"></script>
-  <script src="session-elsewhere.js"></script>
-  <script src="remote-link.js"></script>
-  <script src="session-lookup.js"></script>
-  <script src="view-history.js"></script>
-  <script src="switcher-actions.js"></script>
-  <script src="quick-switcher.js"></script>
-  <script src="new-session-key.js"></script>
-  <script src="open-menus.js"></script>
-  <script src="process-view.js"></script>
-  <script src="session-memory.js"></script>
-  <script src="search-view.js"></script>
-  <script src="worktree-groups.js"></script>
-  <script src="repo-link.js"></script>
-  <script src="scripted-runs.js"></script>
-  <script src="sidebar.js"></script>
-  <script src="project-drag.js"></script>
-  <script src="view-menu.js"></script>
-  <script src="session-drag.js"></script>
+  <script defer src="scrollback-pack.js"></script>
+  <script defer src="webgl-pool.js"></script>
+  <script defer src="terminal-font.js"></script>
+  <script defer src="terminal-diagnostics.js"></script>
+  <script defer src="main-fault-notice.js"></script>
+  <script defer src="terminal-manager.js"></script>
+  <script defer src="session-snapshot.js"></script>
+  <script defer src="task-runner.js"></script>
+  <script defer src="grid-view.js"></script>
+  <script defer src="stats-view.js"></script>
+  <script defer src="token-stats-view.js"></script>
+  <script defer src="history-text.js"></script>
+  <script defer src="history-page.js"></script>
+  <script defer src="history-find.js"></script>
+  <script defer src="history-read.js"></script>
+  <script defer src="history-jump.js"></script>
+  <script defer src="history-save.js"></script>
+  <script defer src="history-agents.js"></script>
+  <script defer src="history-seek.js"></script>
+  <script defer src="history-place.js"></script>
+  <script defer src="jsonl-viewer.js"></script>
+  <script defer src="dialog-keys.js"></script>
+  <script defer src="menu-keys.js"></script>
+  <script defer src="press-keys.js"></script>
+  <script defer src="field-names.js"></script>
+  <script defer src="status-note.js"></script>
+  <script defer src="keep-awake.js"></script>
+  <script defer src="closed-window.js"></script>
+  <script defer src="view-turn.js"></script>
+  <script defer src="unsaved-reload.js"></script>
+  <script defer src="open-failure.js"></script>
+  <script defer src="archive-undo.js"></script>
+  <script defer src="dialogs.js"></script>
+  <script defer src="program-notice.js"></script>
+  <script defer src="session-elsewhere.js"></script>
+  <script defer src="remote-link.js"></script>
+  <script defer src="session-lookup.js"></script>
+  <script defer src="view-history.js"></script>
+  <script defer src="switcher-actions.js"></script>
+  <script defer src="quick-switcher.js"></script>
+  <script defer src="new-session-key.js"></script>
+  <script defer src="open-menus.js"></script>
+  <script defer src="process-view.js"></script>
+  <script defer src="session-memory.js"></script>
+  <script defer src="search-view.js"></script>
+  <script defer src="worktree-groups.js"></script>
+  <script defer src="repo-link.js"></script>
+  <script defer src="scripted-runs.js"></script>
+  <script defer src="sidebar.js"></script>
+  <script defer src="project-drag.js"></script>
+  <script defer src="view-menu.js"></script>
+  <script defer src="session-drag.js"></script>
   <!-- ===== Project View, scheduling and snooze =====
        Order below is upstream d4a51aa's (index.html:137-142). Each file
        publishes plain globals as it loads and every cross-file call is made at
@@ -442,63 +446,63 @@
        purpose: a missing src logs one load error and the rest of the page still
        runs, which is the same failure a missing feature would give, whereas a
        missing tag is the silent one this fork has already been bitten by. -->
-  <script src="plan-parser.js"></script>
-  <script src="schedule-time.js"></script>
-  <script src="schedules.js"></script>
-  <script src="project-slug.js"></script>
-  <script src="projects-view.js"></script>
-  <script src="project-git-view.js"></script>
-  <script src="git-diff-model.js"></script>
-  <script src="changed-by.js"></script>
-  <script src="git-pictures.js"></script>
-  <script src="git-changes-view.js"></script>
-  <script src="git-file-viewer.js"></script>
+  <script defer src="plan-parser.js"></script>
+  <script defer src="schedule-time.js"></script>
+  <script defer src="schedules.js"></script>
+  <script defer src="project-slug.js"></script>
+  <script defer src="projects-view.js"></script>
+  <script defer src="project-git-view.js"></script>
+  <script defer src="git-diff-model.js"></script>
+  <script defer src="changed-by.js"></script>
+  <script defer src="git-pictures.js"></script>
+  <script defer src="git-changes-view.js"></script>
+  <script defer src="git-file-viewer.js"></script>
   <!-- The History view, in this order; after dialogs.js and the terminal header. -->
-  <script src="git-graph-layout.js"></script>
-  <script src="git-graph-render.js"></script>
-  <script src="git-graph-view.js"></script>
-  <script src="git-graph-panel.js"></script>
-  <script src="session-files.js"></script>
+  <script defer src="git-graph-layout.js"></script>
+  <script defer src="git-graph-render.js"></script>
+  <script defer src="git-graph-view.js"></script>
+  <script defer src="git-graph-panel.js"></script>
+  <script defer src="session-files.js"></script>
   <!-- After git-graph-panel.js, whose panel it opens in. -->
-  <script src="help-news.js"></script>
-  <script src="keyboard-keys.js"></script>
-  <script src="help-view.js"></script>
-  <script src="schedule-run-text.js"></script>
-  <script src="schedules-page.js"></script>
-  <script src="turn-files.js"></script>
-  <script src="plans-memory-view.js"></script>
-  <script src="speech-text.js"></script>
-  <script src="tts.js"></script>
-  <script src="voice-queue.js"></script>
-  <script src="speech.js"></script>
-  <script src="session-alerts.js"></script>
-  <script src="while-away.js"></script>
-  <script src="set-aside.js"></script>
+  <script defer src="help-news.js"></script>
+  <script defer src="keyboard-keys.js"></script>
+  <script defer src="help-view.js"></script>
+  <script defer src="schedule-run-text.js"></script>
+  <script defer src="schedules-page.js"></script>
+  <script defer src="turn-files.js"></script>
+  <script defer src="plans-memory-view.js"></script>
+  <script defer src="speech-text.js"></script>
+  <script defer src="tts.js"></script>
+  <script defer src="voice-queue.js"></script>
+  <script defer src="speech.js"></script>
+  <script defer src="session-alerts.js"></script>
+  <script defer src="while-away.js"></script>
+  <script defer src="set-aside.js"></script>
   <!-- Before ctx-handoff.js, whose Continue asks window.ContinueName what to
        call the new session (and starts it unnamed if this is absent).
        prompt-screen.js is loaded before ctx-handoff.js too, which reads the
        session's screen through window.PromptScreen and asks first when it is
        absent. -->
-  <script src="continue-name.js"></script>
-  <script src="prompt-screen.js"></script>
-  <script src="ctx-handoff.js"></script>
+  <script defer src="continue-name.js"></script>
+  <script defer src="prompt-screen.js"></script>
+  <script defer src="ctx-handoff.js"></script>
   <!-- After worktree-groups.js, prompt-screen.js and ctx-handoff.js, whose rules they use. -->
-  <script src="prompt-text.js"></script>
-  <script src="prompt-typing.js"></script>
-  <script src="question-screen.js"></script>
-  <script src="answer-outside.js"></script>
-  <script src="command-find.js"></script>
-  <script src="run-command.js"></script>
-  <script src="session-paste.js"></script>
-  <script src="terminal-menu.js"></script>
-  <script src="saved-prompts.js"></script>
-  <script src="project-reload.js"></script>
-  <script src="session-restore-runner.js"></script>
-  <script src="relaunch-options.js"></script>
-  <script src="released-sessions.js"></script>
-  <script src="start-box.js"></script>
-  <script src="first-start.js"></script>
-  <script src="app.js"></script>
-  <script src="look-change.js"></script>
+  <script defer src="prompt-text.js"></script>
+  <script defer src="prompt-typing.js"></script>
+  <script defer src="question-screen.js"></script>
+  <script defer src="answer-outside.js"></script>
+  <script defer src="command-find.js"></script>
+  <script defer src="run-command.js"></script>
+  <script defer src="session-paste.js"></script>
+  <script defer src="terminal-menu.js"></script>
+  <script defer src="saved-prompts.js"></script>
+  <script defer src="project-reload.js"></script>
+  <script defer src="session-restore-runner.js"></script>
+  <script defer src="relaunch-options.js"></script>
+  <script defer src="released-sessions.js"></script>
+  <script defer src="start-box.js"></script>
+  <script defer src="first-start.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="look-change.js"></script>
 </body>
 </html>

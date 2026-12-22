@@ -696,6 +696,6 @@ test("main-fault-notice: the notice's layer is below the in-page box layer, and 
 
 test('main-fault-notice: index.html loads main-fault-notice.js once, directly below terminal-diagnostics.js', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-  assert.equal(html.split('<script src="main-fault-notice.js"></script>').length - 1, 1);
-  assert.match(html, /<script src="terminal-diagnostics\.js"><\/script>\r?\n\s*<script src="main-fault-notice\.js"><\/script>\r?\n\s*<script src="terminal-manager\.js"><\/script>/);
+  assert.equal(html.split('<script defer src="main-fault-notice.js"></script>').length - 1, 1);
+  assert.match(html, /<script defer src="terminal-diagnostics\.js"><\/script>\r?\n\s*<script defer src="main-fault-notice\.js"><\/script>\r?\n\s*<script defer src="terminal-manager\.js"><\/script>/);
 });

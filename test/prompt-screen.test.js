@@ -143,10 +143,10 @@ test('prompt-screen: words in the conversation do not trip the check', () => {
 
 test('prompt-screen: index.html loads prompt-screen.js directly above ctx-handoff.js, once', () => {
   const lines = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8').split(/\r?\n/).map(line => line.trim());
-  const at = lines.indexOf('<script src="ctx-handoff.js"></script>');
+  const at = lines.indexOf('<script defer src="ctx-handoff.js"></script>');
   assert.notEqual(at, -1);
-  assert.equal(lines[at - 1], '<script src="prompt-screen.js"></script>');
-  assert.equal(lines.filter(line => line === '<script src="prompt-screen.js"></script>').length, 1);
+  assert.equal(lines[at - 1], '<script defer src="prompt-screen.js"></script>');
+  assert.equal(lines.filter(line => line === '<script defer src="prompt-screen.js"></script>').length, 1);
 });
 
 test('prompt-screen: a draft that takes more than one row is never an empty prompt and never a question', () => {

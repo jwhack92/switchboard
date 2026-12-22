@@ -365,7 +365,7 @@ test('nothing of a row is drawn from the classes that this window sets by itself
 test('index.html loads the model and the row code after the signals and before the lists that use them', () => {
   const html = read('public/index.html');
   const at = ['session-state.js', 'signals-client.js', 'sidebar-model.js', 'sidebar-row.js', 'sidebar-motion.js', 'sidebar-layout.js', 'sidebar.js', 'app.js']
-    .map((name) => html.indexOf(`<script src="${name}">`));
+    .map((name) => html.indexOf(`<script defer src="${name}">`));
   assert.ok(at.every((n) => n > 0));
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
 });

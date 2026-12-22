@@ -824,7 +824,7 @@ test('a link in the panel opens a tab, and edits stay in theirs', async () => {
 // name silently replaces an earlier one. The pages above load only a few of them.
 test('no other script declares a global name of the panel scripts', () => {
   const scripts = [...fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8')
-    .matchAll(/<script src="([\w.-]+\.js)"/g)].map(match => match[1])
+    .matchAll(/<script defer src="([\w.-]+\.js)"/g)].map(match => match[1])
     .filter(name => !name.endsWith('-bundle.js') && fs.existsSync(path.join(__dirname, '..', 'public', name)));
   const declared = name => [...source(name).matchAll(/^(?:async )?(?:function\*? |const |let |var |class )([A-Za-z_$][\w$]*)/gm)]
     .map(match => match[1]);

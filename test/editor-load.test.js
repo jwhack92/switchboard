@@ -32,9 +32,10 @@ const USERS = {
 // Who calls open() of a ViewerPanel.
 const OPENERS = ['file-panel.js', 'git-file-viewer.js', 'plans-memory-view.js', 'projects-view.js', 'session-files.js'];
 
-test('editor: no script tag loads a bundle', () => {
+test('editor: no script tag loads a bundle, and every one is deferred', () => {
   assert.ok(scripts.length > 150);
   assert.deepEqual(scripts.filter((src) => src.endsWith('-bundle.js')), []);
+  assert.deepEqual(tags.filter((tag) => !/ defer /.test(tag)), [], 'this one would run before all the others');
 });
 
 test('editor: only the listed scripts use what the bundle brings, and they ask for it', () => {

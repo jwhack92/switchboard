@@ -375,7 +375,7 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {
   const html = fs.readFileSync(INDEX_HTML, 'utf8');
-  const at = (name) => html.indexOf(`<script src="${name}"></script>`);
+  const at = (name) => html.indexOf(`<script defer src="${name}"></script>`);
   const dialogs = at('dialogs.js');
   assert.notEqual(dialogs, -1);
   assert.equal(html.indexOf('"dialogs.js"', dialogs + 20), -1, 'loaded once');

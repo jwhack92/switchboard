@@ -145,7 +145,7 @@ test('details: a render brings an open card up to date, opens none, and closes t
 test('details: loaded before the list, which refreshes the card after a render', () => {
   const read = (name) => fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8');
   const html = read('index.html');
-  const tag = html.indexOf('<script src="sidebar-details.js">');
-  assert.ok(tag > html.indexOf('<script src="session-state.js">') && tag < html.indexOf('<script src="sidebar.js">'));
+  const tag = html.indexOf('<script defer src="sidebar-details.js">');
+  assert.ok(tag > html.indexOf('<script defer src="session-state.js">') && tag < html.indexOf('<script defer src="sidebar.js">'));
   assert.match(read('sidebar.js'), /SidebarDetails\.refresh\(\);/);
 });

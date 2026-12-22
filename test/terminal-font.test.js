@@ -146,8 +146,8 @@ test('both kinds of terminal take the font, and the page loads it first', () => 
     assert.match(options, /\.\.\.terminalFont\.options\(\)/, file);
   }
   const html = read('public/index.html');
-  const at = html.indexOf('<script src="terminal-font.js">');
-  assert.ok(at !== -1 && at < html.indexOf('<script src="terminal-manager.js">'));
+  const at = html.indexOf('<script defer src="terminal-font.js">');
+  assert.ok(at !== -1 && at < html.indexOf('<script defer src="terminal-manager.js">'));
 });
 
 /** Open the global settings, change some inputs, press Save. Returns what was merged. */
