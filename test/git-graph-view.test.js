@@ -756,6 +756,9 @@ test('errors and cut answers in the pane are said, not hidden', async () => {
   await again();
   assert.match(pane(), /5000 files and more, the first 1 shown/);
   assert.match(pane(), /rest of the message is not shown/);
+  commit = { ...full, commit: { ...full.commit, body: '' } };
+  await again();
+  assert.match(pane(), /rest of the message is not shown/, 'also when all of it was the subject');
   assert.match(pane(), /against its first parent/);
   assert.match(pane(), /Bob <b@example\.com>/);
   assert.match(pane(), /no text to compare/);

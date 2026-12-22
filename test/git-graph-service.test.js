@@ -480,6 +480,21 @@ test('commit: message, people, and the files against the first parent', needsGit
   assert.deepEqual(root.files.map(f => [f.path, f.status]), [['README.md', 'added']], 'the first commit is shown against nothing');
 });
 
+test('commit: a message that is cut says so, also one without an empty line', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const { service } = setup();
+  const lines = Array.from({ length: 5000 }, (_, i) => `line ${i}`).join('\n');
+  const read = async (message) => (await service.commit(repo, gitWith(message, repo, 'commit-tree', 'HEAD^{tree}', '-F', '-'))).commit;
+  const plain = await read('short\n');
+  assert.deepEqual([plain.subject, plain.body, plain.bodyCut], ['short', '', false]);
+  const body = await read(`short\n\n${lines}\n`);
+  assert.deepEqual([body.subject, body.body.length, body.bodyCut], ['short', LIMITS.bodyChars, true]);
+  const subject = await read(`${lines}\n`);
+  assert.deepEqual([subject.subject.length, subject.body, subject.bodyCut], [LIMITS.subjectChars + 1, '', true]);
+  const huge = await read('x'.repeat(3 * 1024 * 1024));
+  assert.deepEqual([huge.subject.length, huge.bodyCut], [LIMITS.subjectChars + 1, true]);
+});
+
 test('parseChanges: a rename, a type change, a name with a tab, and an entry cut short', () => {
   const entry = (code, ...names) => [`:100644 100644 aaaaaaa bbbbbbb ${code}`, ...names];
   const raw = [...entry('T', 'link'), ...entry('R090', 'old name', 'new\tname'), ...entry('A', 'Data'), ...entry('D', 'gone'), ''].join('\0');
