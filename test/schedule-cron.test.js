@@ -48,3 +48,15 @@ test('a monthly run that was missed is caught up', () => {
   assert.equal(missedRun(cron('0 9 1 * *', { catchUp: true, lastRunAt }), NOON), true);
   assert.equal(missedRun(cron('0 9 3 * *', { catchUp: true, lastRunAt: new Date(2026, 10, 3, 9, 0, 5).toISOString() }), NOON), false);
 });
+
+test('the day of the next run is the calendar day, also on the days the clock changes', () => {
+  const { execFileSync } = require('node:child_process');
+  const probe = `const { describeNextRun } = require('./public/schedule-time');
+    const at = (...a) => new Date(...a).getTime();
+    console.log(JSON.stringify([describeNextRun(at(2026, 10, 1, 23, 30), at(2026, 10, 1, 12)), describeNextRun(at(2026, 2, 9, 0, 30), at(2026, 2, 8, 12))]));`;
+  const [longDay, shortDay] = JSON.parse(execFileSync(process.execPath, ['-e', probe], {
+    cwd: require('node:path').join(__dirname, '..'), env: { ...process.env, TZ: 'America/Los_Angeles' }, encoding: 'utf8',
+  }));
+  assert.match(longDay, /^today /);
+  assert.match(shortDay, /^tomorrow /);
+});

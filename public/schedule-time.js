@@ -427,7 +427,10 @@
     const time = due.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     const startOfToday = new Date(nowMs);
     startOfToday.setHours(0, 0, 0, 0);
-    const dayDelta = Math.floor((dueMs - startOfToday.getTime()) / (24 * 60 * MINUTE_MS));
+    const startOfDue = new Date(dueMs);
+    startOfDue.setHours(0, 0, 0, 0);
+    // Rounded: a day on which the clock changes has 23 or 25 hours.
+    const dayDelta = Math.round((startOfDue.getTime() - startOfToday.getTime()) / (24 * 60 * MINUTE_MS));
     if (dayDelta === 0) return `today ${time}`;
     if (dayDelta === 1) return `tomorrow ${time}`;
     if (dayDelta > 1 && dayDelta < 7) return `${due.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`;
