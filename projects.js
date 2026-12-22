@@ -1986,11 +1986,17 @@ async function projectGitInfo(projectId) {
   return { ok: true, repositories };
 }
 
-/** Diff one changed file, restricted to a folder already attached to the project. */
-async function projectGitDiff(projectId, folderPath, filePath) {
+/** The project's row for a folder attached to it. Throws for any other folder. */
+function attachedFolder(projectId, folderPath) {
   if (!db.getProject(projectId)) throw new Error('Project not found');
   const folder = db.listProjectFolders(projectId).find(item => item.path === folderPath);
   if (!folder) throw new Error('Repository is not attached to this project');
+  return folder;
+}
+
+/** Diff one changed file, restricted to a folder already attached to the project. */
+async function projectGitDiff(projectId, folderPath, filePath) {
+  const folder = attachedFolder(projectId, folderPath);
   return { ok: true, ...(await git.fileDiff(folder.path, filePath)) };
 }
 
@@ -1998,7 +2004,7 @@ module.exports = {
   init,
   projectsRoot, slugify, uniqueSlug, defaultBrief,
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
-  folderGitStatus, folderGitInfo, projectGitInfo, projectGitDiff,
+  folderGitStatus, folderGitInfo, projectGitInfo, projectGitDiff, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listAddedFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   PROJECT_FILES, ADDED_FILES_DIR,

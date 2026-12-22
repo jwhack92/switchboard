@@ -661,6 +661,15 @@ projects.initPlanWatch({
   send: (channel, ...args) => registry.broadcast(channel, ...args),
 });
 
+// --- Git history (read only) ---
+// A session's folder: where its transcript was written (its worktree, if it
+// has one), else where it was started.
+require('./git-graph-ipc').registerGitGraphIpc({
+  ipcMain, log, registry,
+  projectFolder: (id, folderPath) => projects.attachedFolder(id, folderPath).path,
+  sessionFolders: (id) => [getCachedSession(id), resolveLiveSession(id).session].map(s => s && s.projectPath).filter(Boolean),
+});
+
 // --- IPC: browse-folder ---
 ipcMain.handle('browse-folder', async (event) => {
   const global = getSetting('global') || {};
