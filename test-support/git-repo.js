@@ -12,6 +12,8 @@
 //   commitAll(repo, message)      "add -A" and "commit"; answers the hash
 //   hashOf(repo, ref)             "rev-parse" of HEAD or a full ref, without starting one
 //   setRef(repo, ref, hash)       "update-ref", without starting one
+//   bareOf(repo, place)           "clone --bare", without starting one
+//   checkoutNew(repo, branch)     "checkout -b", without starting one
 //   commitSame(repo, message)     "commit --allow-empty" with nothing staged, without starting one
 //   repoWith(files, folder)       a repository with these files in one commit; the second one starts none
 //   worktreeWith(repo, place, branch, commits)
@@ -90,8 +92,8 @@ function stored(name) {
 }
 
 // Git compares size and time of a file, and not what a copy cannot have (inode,
-// time of creation, parts of a second).
-const REPO_CONFIG = { 'core.checkStat': 'minimal' };
+// time of creation, parts of a second). And no tidying up after what the app does there either.
+const REPO_CONFIG = { 'core.checkStat': 'minimal', 'maintenance.auto': 'false' };
 
 function initRepo(folder) {
   const empty = stored('empty');
@@ -129,6 +131,7 @@ const readText = (file) => { try { return fs.readFileSync(file, 'utf8').trim(); 
 /** { own, common }: the .git folder of a checkout, and the one its worktrees share. */
 function gitFolders(repo) {
   const at = path.join(repo, '.git');
+  if (!fs.existsSync(at)) return { own: repo, common: repo }; // a bare one
   if (fs.statSync(at).isDirectory()) return { own: at, common: at };
   const own = path.resolve(repo, readText(at).replace(/^gitdir: /, ''));
   return { own, common: path.resolve(own, readText(path.join(own, 'commondir')) || '.') };
@@ -173,6 +176,17 @@ function setRef(repo, ref, hash) {
   const file = path.join(gitFolders(repo).common, ref);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, hash + '\n');
+}
+function bareOf(repo, place) {
+  copyTree(path.join(repo, '.git'), place);
+  for (const name of ['index', 'logs']) fs.rmSync(path.join(place, name), { recursive: true, force: true });
+  configure(place, { 'core.bare': 'true' }, path.join(place, 'config')); // the last one counts
+  return place;
+}
+/** The new branch begins at HEAD, so neither the files nor the index change. */
+function checkoutNew(repo, branch) {
+  setRef(repo, `refs/heads/${branch}`, hashOf(repo));
+  fs.writeFileSync(path.join(gitFolders(repo).own, 'HEAD'), `ref: refs/heads/${branch}\n`);
 }
 const objectFile = ({ common }, hash) => path.join(common, 'objects', hash.slice(0, 2), hash.slice(2));
 const appendLog = (file, line) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.appendFileSync(file, line); };
@@ -293,4 +307,4 @@ async function stopsGrowing(size) {
   return false;
 }
 
-module.exports = { gitIn, gitWith, gitRaw, initRepo, configure, commitAll, hashOf, setRef, commitSame, repoWith, worktreeWith, heldTimers, stopsGrowing };
+module.exports = { gitIn, gitWith, gitRaw, initRepo, configure, commitAll, hashOf, setRef, bareOf, checkoutNew, commitSame, repoWith, worktreeWith, heldTimers, stopsGrowing };

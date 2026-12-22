@@ -666,8 +666,18 @@ async function changedFiles(dir, { all = false } = {}) {
     const all = (some) => JSON.stringify([[...some.named].sort(), planFilters([some]).args]);
     if (all(now) !== all(filters)) throw new Error('The config of this repository names other filters than a moment ago. Look at the list again first');
   };
+  return { root, place, head, changes, mustNameNoOther, named: filters.named, ...withoutFilters(root, checkout) };
+}
+
+function withoutFilters(root, checkout) {
   const names = checkout.leftOff.find(repo => !path.relative(root, repo.folder))?.names || [];
-  return { root, place, head, changes, mustNameNoOther, named: filters.named, off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
+  return { off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
+}
+
+/** { off, leftOff, ownFilters } of changedFiles(), for who does not need the list: that one reads all files. fresh: as for filtersNow. */
+async function filtersLeftOff(dir, options) {
+  const { root, checkout } = await openCheckout(dir, null, options);
+  return withoutFilters(root, checkout);
 }
 
 /**
@@ -880,6 +890,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
-  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
+  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, filtersLeftOff, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING, openCheckout, listChanges, read, placeOf,
 };
