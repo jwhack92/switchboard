@@ -76,6 +76,19 @@ test('label: with words looks for them in those sessions only', async () => {
   assert.deepEqual(asked[0], ['F/b', 'F/a']);
 });
 
+test('labels that another window has changed since the box was opened are kept as they are there', () => {
+  assert.deepEqual(L.mergeLabels(['old'], ['old'], ['old', 'mine']), ['old', 'mine']);
+  assert.deepEqual(L.mergeLabels(['old'], ['theirs'], ['old', 'mine']), ['mine', 'theirs']);
+  assert.deepEqual(L.mergeLabels(['old', 'b'], ['old', 'b', 'Theirs'], ['b', 'theirs']), ['b', 'theirs']);
+  const handlers = {}, kept = [];
+  registerSessionLabels({
+    ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, log: { error() {} }, changed() {},
+    db: { getMeta: () => ({ labels: '["theirs"]' }), setLabels: (_id, labels) => kept.push(labels) },
+  });
+  handlers['set-session-labels']({}, 's1', ['old', 'mine'], ['old']);
+  assert.deepEqual(kept, [['mine', 'theirs']]);
+});
+
 test('main keeps clean labels, tells the windows, and says when it could not', async () => {
   const handlers = {}, kept = [];
   let told = 0, broken = false;

@@ -91,7 +91,7 @@ contextBridge.exposeInMainWorld('api', {
   setKeepCopy: (id, on) => ipcRenderer.invoke('set-keep-copy', id, on),
   putSessionBack: (id) => ipcRenderer.invoke('put-session-back', id),
   deleteSessionCopy: (id) => ipcRenderer.invoke('delete-session-copy', id),
-  setSessionLabels: (id, labels) => ipcRenderer.invoke('set-session-labels', id, labels),
+  setSessionLabels: (id, labels, before) => ipcRenderer.invoke('set-session-labels', id, labels, before),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived, ownRows) => ipcRenderer.invoke('archive-session', id, archived, ownRows),
