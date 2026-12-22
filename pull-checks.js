@@ -12,6 +12,9 @@
 // A timer runs only while a page shows such a session. When gh gives no answer
 // everything rests: until the app starts again, the settings are opened or the
 // switch is turned when gh is missing, too old or signed out, else for a while.
+//
+// What was seen before is still shown then. The page is told of when it is
+// (oldMs), and also for one that nobody looked at for long.
 
 const { askable, argsFor, findGh, standOf, troubleOf } = require('./pull-checks-read');
 
@@ -23,6 +26,8 @@ const READ_AFTER_MS = 3000;
 const PUSHED_AFTER_MS = 10000;
 const LOOK_LIMIT_MS = 30000;
 const REST_MS = { many: 60 * 60 * 1000, failed: 15 * 60 * 1000 };
+/** Longer than two looks are apart: a state from before that is an old one. */
+const OLD_MS = 15 * 60 * 1000;
 /** A computer that wakes up has no network at first. */
 const WAKE_MS = 20000;
 const KEPT = 300;
@@ -49,6 +54,7 @@ function createPullChecks({
   const gone = new Set();     // pull requests that gh does not get
   const failed = new Map();   // url -> when gh gave no answer for it
   let trouble = null;         // { kind, untilMs }
+  let toldOld = '[]';         // the old ones the pages know of
   let looking = false;
   let lastMs = 0;
   let wokeMs = 0;
@@ -74,17 +80,25 @@ function createPullChecks({
     return on && !over;
   };
 
+  const isOld = (one) => one.state !== 'merged' && (!!trouble || gone.has(one.url) || now() - one.atMs > OLD_MS);
+  const oldOnes = () => JSON.stringify([...all().values()].filter(isOld).map(({ url }) => url));
+
   function snapshot() {
     if (!isActive()) return { on: false, trouble: null, pulls: {} };
     return {
       on: true, trouble: trouble?.kind || null,
       pulls: Object.fromEntries([...all().values()].map((one) => [one.url, {
         state: one.state, checks: one.checks, failed: one.failed, more: one.more, changes: one.changes,
-        comments: one.said.filter((ms) => ms > one.seenMs).length,
+        comments: one.said.filter((ms) => ms > one.seenMs).length, ...(isOld(one) ? { oldMs: one.atMs } : {}),
       }])),
     };
   }
-  const tell = () => registry.broadcast('pull-checks', snapshot());
+  const tell = () => {
+    toldOld = isActive() ? oldOnes() : '[]';
+    registry.broadcast('pull-checks', snapshot());
+  };
+  /** Time makes them old, and nobody waits for that: asked when somebody looks again. */
+  const tellOld = () => { if (isActive() && oldOnes() !== toldOld) tell(); };
 
   const shownIds = () => [...new Set([...views.values()].flat())];
   const linksOf = (id) => pullsOf(id).map(askable).filter(Boolean);
@@ -199,6 +213,7 @@ function createPullChecks({
   function setView(windowId, ids) {
     if (ids.length) views.set(windowId, ids);
     else if (!views.delete(windowId)) return;
+    if (ids.length) tellOld();
     plan();
   }
 
@@ -281,6 +296,7 @@ function createPullChecks({
       wokeMs = now();
       lastMs = wokeMs + WAKE_MS - APART_MS;
       if (trouble?.kind === 'failed') { trouble.untilMs = Math.min(trouble.untilMs, lastMs); failed.clear(); }
+      tellOld();
       plan();
     },
     shutdown() { over = true; quiet(); },

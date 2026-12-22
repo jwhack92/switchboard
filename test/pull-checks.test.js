@@ -312,12 +312,39 @@ test('one that gh did not get is asked for once more when the settings are opene
   assert.deepEqual([h.numbers(), h.last().state], [[1, 1], 'open']);
 });
 
-test('after a sleep gh is asked when the network had time to come back', () => {
+test('what is known from long ago, or is not to be had any more, says of when it is', () => {
+  const h = boot();
+  h.shows(['a']);
+  h.pass(0); h.say({});
+  const seenMs = h.ms;
+  assert.equal(h.last().oldMs, undefined);
+  h.pass(EVERY_MS); h.fail(1, 'no network');
+  assert.equal(h.last().oldMs, seenMs, 'gh gives no answer');
+  h.pass(REST_MS.failed); h.say({});
+  assert.equal(h.last().oldMs, undefined);
+  h.pass(EVERY_MS); h.fail(1, 'Could not resolve to a Repository');
+  assert.ok(h.last().oldMs, 'gone');
+
+  const hidden = boot();
+  hidden.shows(['a', 'b']);
+  hidden.pass(0); hidden.say({});
+  hidden.pass(APART_MS); hidden.say({ state: 'MERGED' });
+  hidden.shows([]);
+  hidden.pass(60 * 60 * 1000);
+  const told = hidden.sent.length;
+  hidden.shows(['a', 'b']);
+  assert.deepEqual([hidden.sent.length, !!hidden.last(1).oldMs, hidden.last(2).oldMs], [told + 1, true, undefined], 'merged is the end');
+  hidden.shows(['a']);
+  assert.equal(hidden.sent.length, told + 1, 'said once');
+});
+
+test('after a sleep the old state is marked at once, and gh is asked when the network had time to come back', () => {
   const h = boot();
   h.shows(['a']);
   h.pass(0); h.say({});
   h.ms += 60 * 60 * 1000; // no timer ran
   h.checks.wake();
+  assert.ok(h.last().oldMs);
   h.pass(APART_MS);
   assert.equal(h.looks.length, 1);
   h.pass(WAKE_MS);

@@ -128,6 +128,7 @@
       const sign = document.createElement('span');
       sign.className = 'pull-sign';
       sign.dataset.kind = window.PullChecks.kindOf(pull);
+      if (pull.oldMs) sign.dataset.old = 'true';
       sign.innerHTML = window.PullChecks.iconOf(pull);
       button.prepend(sign);
     }
