@@ -51,7 +51,7 @@ class ViewerPanel {
     this._base = '';       // the file's text as last loaded or saved here (plainText)
     this._readOnly = false; // not UTF-8: reading it already lost letters, so it is never written
     this._disk = '';       // the file's text the notice is about
-    this._drafts = new Map(); // path -> { text, base }: typed, not saved, not on screen
+    this._drafts = new Map(); // path -> { text, base, failed }: typed, not saved, not on screen
     this._opened = 0;      // counts open() and destroy(), to drop answers that come too late
     this._saving = null;   // the promise of the save that is running
     this._saves = 0;
@@ -242,6 +242,7 @@ class ViewerPanel {
       this._diskHolds(content);
       // Not when the file was on screen a moment ago: the user never left it.
       if (!again && !options.returning && !this.notice.kind && this.isDirty()) this.notice.show('restored');
+      if (draft.failed) this._saveFailed(draft.failed);
     }
     if (this._readOnly) this.notice.show('readOnly');
 
@@ -508,20 +509,33 @@ class ViewerPanel {
       result = { ok: false, error: err.message };
     }
     const saved = !!result && result.ok !== false;
+    const error = result?.error || 'the file could not be written.';
     if (saved) this._savedAs(filePath, window.TextBase.plainText(content));
-    // Another file is open by now. Text that was not saved waits in _drafts.
-    if (opened !== this._opened) return;
+    // Another file is open by now. Text that was not saved waits in _drafts, and
+    // so does the word that it was not. A newer file is noticed on the way back.
+    if (opened !== this._opened) {
+      if (saved || typeof result?.disk === 'string') return;
+      const draft = this._drafts.get(filePath);
+      if (draft) draft.failed = error;
+      else if (this.filePath === filePath) this._saveFailed(error);
+      return;
+    }
     if (typeof result?.disk === 'string') {
       this._diskHolds(result.disk, { refused: true });
       return;
     }
     if (!saved) {
-      this.notice.show('failed', result?.error || 'the file could not be written.');
+      this.notice.show('failed', error);
       return;
     }
     this.notice.hide();
     this.toolbar.flashSave();
     if (typeof result.content === 'string') this._diskHolds(result.content);
+  }
+
+  /** A save failed while its file was away. That the file has changed is worth more: it has to be answered. */
+  _saveFailed(error) {
+    if (this.isDirty() && (!this.notice.kind || this.notice.kind === 'restored')) this.notice.show('failed', error);
   }
 
   /** The file holds `text` now, whether it is still on screen or was left meanwhile. */

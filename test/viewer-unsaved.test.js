@@ -325,8 +325,36 @@ test('a save that fails after the file was left: the text is not lost', async ()
   panel.open('b.md', B, 'two\n');
   await saving;
   assert.equal(notice(panel), null, 'nothing about a.md over b.md');
-  panel.open('a.md', A, 'one\n');
+  panel.open('a.md', A, 'one\n', { returning: true });
   assert.equal(panel.getContent(), 'one\nv2');
+  assert.match(panel.notice.el.textContent, /Not saved: File does not exist/, 'said when it is back');
+  panel.open('b.md', B, 'two\n');
+  panel.open('a.md', A, 'one\n', { returning: true });
+  assert.equal(notice(panel), null, 'said once');
+});
+
+test('a save that fails when its file is back on screen says so there', async () => {
+  const { panel } = opened();
+  let answer;
+  panel.opts.onSave = () => new Promise((r) => { answer = r; });
+  type(panel, 'v2');
+  const saving = panel._save();
+  panel.open('b.md', B, 'two\n');
+  panel.open('a.md', A, 'one\n');
+  assert.equal(notice(panel), 'restored');
+  answer({ ok: false, error: 'EBUSY' });
+  await saving;
+  assert.match(panel.notice.el.textContent, /Not saved: EBUSY/);
+});
+
+test('a failed save does not hide that the file changed meanwhile', async () => {
+  const { panel } = opened('one\n', { onSave: async () => ({ ok: false, error: 'EBUSY' }) });
+  type(panel, 'v2');
+  const saving = panel._save();
+  panel.open('b.md', B, 'two\n');
+  await saving;
+  panel.open('a.md', A, 'agent\n');
+  assert.equal(notice(panel), 'changed');
 });
 
 test('Ctrl+S over an image writes nothing', async () => {
