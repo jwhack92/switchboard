@@ -325,7 +325,11 @@ body { display: flex; flex-direction: column; }
   color: #bdbdc8;
   font-size: 13px;
   font-weight: 600;
-  padding: 8px 12px;
+  /* Closer together in a narrow sidebar, so that the settings and hide buttons
+     after them stay in view. */
+  flex: 0 1 42px;
+  min-width: 20px;
+  padding: 8px 0;
   cursor: pointer;
   transition: all 0.15s;
   font-family: inherit;
@@ -336,6 +340,7 @@ body { display: flex; flex-direction: column; }
 }
 
 .sidebar-tab svg {
+  flex-shrink: 0;
   width: 18px;
   height: 18px;
 }
@@ -987,6 +992,14 @@ body { display: flex; flex-direction: column; }
 #sidebar-content .worktree-group { margin-top: 0; margin-bottom: 0; }
 #sidebar-content .worktree-header { height: 25px; padding: 0 8px; }
 #sidebar-content .worktree-sessions { padding: 0; }
+/* No margins: fitRows() adds up their heights. */
+#sidebar-content .sessions-more-toggle {
+  display: flex;
+  width: fit-content;
+  height: 20px;
+  margin: 0 0 0 20px;
+  padding: 0 10px;
+}
 
 #sidebar-content .session-item {
   height: var(--row-h, 32px);    /* fitRows() in sidebar-layout.js */
@@ -1174,8 +1187,25 @@ body { display: flex; flex-direction: column; }
   #sidebar-content .session-archive-btn,
   #sidebar-content .session-pill.error .pill-text,
   #sidebar-content .session-pill.attention .pill-text,
+  #sidebar-content .session-pill.workflow .pill-sym,    /* its text begins with 'wf' */
   #sidebar-content .pill-word { display: none; }
   #sidebar-content .session-data:has(.ctx-bar.over) .handoff-chip { color: #b07a4a; }
+  #sidebar-header { padding-left: 10px; padding-right: 10px; }
+  /* The name goes first. A mark that no longer fits beside it wraps out of
+     sight, whole; the details card names them all. */
+  #sidebar-content .session-row { gap: 4px; }
+  #sidebar-content .session-summary { min-width: 32px; }
+  #sidebar-content .session-pill { padding: 0 4px; }
+  #sidebar-content .session-time { min-width: 0; }
+  #sidebar-content .session-marks {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: 2px;
+    min-width: 0;
+    height: 14px;
+    overflow: hidden;
+  }
+  #sidebar-content .session-marks > * { height: 14px; }
 }
 
 /* ---- Speech toggle (status bar) ---- */

@@ -187,8 +187,11 @@ function decorateScheduleButton(btn, schedules) {
 
 // --- The chip on a session row ---
 
-/** "clock Name · 9:00 AM" for a session a schedule started, else ''. */
-/** `compact` has no time, and a narrow sidebar drops the name (.mark-label); the tooltip has both. */
+/**
+ * "clock Name · 9:00 AM" for a session a schedule started, else ''. `compact`
+ * has no time, and a narrow sidebar drops the name (.mark-label); the tooltip
+ * has both.
+ */
 function scheduleChipHtml(session, { compact = false } = {}) {
   if (!session?.scheduleId) return '';
   const schedule = scheduleById(session.scheduleId);

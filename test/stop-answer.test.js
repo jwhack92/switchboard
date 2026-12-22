@@ -242,12 +242,15 @@ function fiveSessions() {
  *   'forget <id>'         forgetTerminalHistory (Projects tab only)
  * stop(id) is what main answers; it may throw, which rejects the call.
  * archive(id, value) is what main answers the archive call; it may throw too.
+ * dismissed: the ids whose alarm was dismissed (dismissAlarm).
  */
 function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }), archive = () => undefined, yes = true } = {}) {
   const log = [];
   const stopCalls = [];
+  const dismissed = [];
   const activePtyIds = new Set(running);
   const globals = {
+    dismissAlarm: (id) => { dismissed.push(id); },
     activePtyIds,
     confirmDialog: async () => { log.push('ask'); return yes; },
     window: {
@@ -269,7 +272,7 @@ function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }),
   };
   // The real helper, cut out of public/app.js, on this world's window; undefined until the helper exists.
   globals.stopSessionForArchive = load(STOP_FLOW, { file: 'public/app.js', globals: { window: globals.window } }).stopSessionForArchive;
-  return { log, stopCalls, activePtyIds, globals };
+  return { log, stopCalls, dismissed, activePtyIds, globals };
 }
 
 /** An element that answers only the selectors a test put in it. */
@@ -922,6 +925,33 @@ test('stop answer: the Stop button stops the id its session has when the box is 
     assert.deepEqual(paneState(page), PANE_CLEARED);
     assert.equal(page.seen.redraws, 1);
   });
+});
+
+// Else its error would come back under "Not listed here", to be dismissed there.
+test('stop answer: an archived session leaves no alarm behind; one that was not archived, or was taken back out of the archive, keeps its own', async () => {
+  for (const path of LIST_PATHS) {
+    const page = bootSidebar({ list: path.list, stop: (id) => ({ ok: id === 'run1' }), archive: (id) => { if (id === 'idle2') throw new Error('not saved'); } });
+    await path.run(page);
+    assert.deepEqual(page.dismissed, ['run1', 'idle1'], path.name);
+  }
+  for (const path of ONE_PATHS) {
+    const page = path.boot({ stop: () => ({ ok: false }) });
+    for (const id of ['idle1', 'done1', 'run1']) await path.run(page, id);
+    assert.deepEqual(page.dismissed, ['idle1'], path.name);
+  }
+});
+
+test('a mark does not keep the click of the pin or mute that was in its place before', () => {
+  const [bolt, other] = [{ onclick: () => {} }, { onclick: () => {} }];
+  const pin = { onclick: () => {} };
+  const stale = pin.onclick;
+  const row = element({ '.session-pin': pin }, { '.session-marks > *': [pin, bolt, other] }, { dataset: { sessionId: 's1' } });
+  load(SIDEBAR_ARCHIVE, {
+    file: 'public/sidebar.js',
+    globals: { sessionMap: new Map([['s1', { sessionId: 's1' }]]), sidebarContent: element({}, { '.session-item': [row] }), activeSessionId: null },
+  }).rebindSidebarEvents([]);
+  assert.deepEqual([bolt.onclick, other.onclick], [null, null]);
+  assert.ok(pin.onclick && pin.onclick !== stale, 'the pin has its own');
 });
 
 // An empty list: every row of the group is archived already or unknown to the page.

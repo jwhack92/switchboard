@@ -18,6 +18,7 @@ test('ageText: now under a minute, then minutes, hours, days, weeks', () => {
     [86400e3, '1d'], [6 * 86400e3, '6d'], [7 * 86400e3, '1w'], [60 * 86400e3, '8w'], [-5e3, 'now']]) {
     assert.equal(M.ageText(NOW - ago, NOW), text);
   }
+  assert.equal(M.ageText(NOW - 119000, NOW), '1m', 'only full minutes count');
   assert.equal(M.ageText(NaN, NOW), '', 'a session with no time yet');
 });
 
@@ -74,6 +75,17 @@ test('rowlessAlarms: only alarm ids with no row, in order', () => {
 test('fitRowHeight: 12 rows in 7 groups fit at 32; 15 rows shrink to 30; 18 rows stop at the 26 floor; no rows is 32', () => {
   const fit = (rows) => M.fitRowHeight({ availablePx: 658, rows, headers: 7 });   // 658 - 22 - 7 * 25 = 461
   assert.deepEqual([12, 15, 18, 0].map(fit), [32, 30, 26, 32]);
+});
+
+test('fitRowHeight: the lines of folded sessions take room from the rows', () => {
+  assert.equal(M.fitRowHeight({ availablePx: 658, rows: 14, headers: 7 }), 32);
+  assert.equal(M.fitRowHeight({ availablePx: 658, rows: 14, headers: 7, foldsPx: 60 }), 28);   // 401 / 14 = 28.6
+});
+
+test('a plan folded in two folders is two groups on the page', () => {
+  const { slugId } = load(cut('public/sidebar.js', 'function slugId(', 'function buildSlugGroup('), { file: 'public/sidebar.js' });
+  assert.notEqual(slugId('project-a', 'same-plan'), slugId('project-b', 'same-plan'));
+  assert.equal(slugId('project-a', 'odd plan!'), 'slug-project-a-odd_plan_');
 });
 
 test('the sidebar drag minimum is 185 app px', () => {
@@ -204,6 +216,7 @@ test('a long-turn pill has its word apart from its minutes, so that a narrow row
   const { pill } = bootRow({ long: st({ busy: true, busySinceMs: 59 * 60000 }) }).row('long');
   const text = pill.children[1];
   assert.deepEqual([text.textContent, text.querySelector('.pill-word').textContent], ['long turn 41m', 'long turn ']);
+  assert.match(pill.title, /^Long turn/, 'the tooltip has it');
 });
 
 // --- alarms with no row in this window (public/sidebar-layout.js) ---

@@ -125,6 +125,9 @@
     delete d.signals[first.sessionId];
     d.active[0] = 'cleared';
     ${REREAD}`;
+  /** Puts what an expression says into the page, for a check no other kind can make. */
+  const say = (code) => `document.body.insertAdjacentHTML('beforeend', '<i id="said"></i>'); document.getElementById('said').textContent = ${code};`;
+  const NO_ROW_CUT = after(say("[...document.querySelectorAll('#sidebar-content .session-row')].every((row) => row.scrollWidth <= row.clientWidth)"), text('#said', 'true'));
   const rightClick = (n) => `document.querySelector('#si-${sid(n)} .session-summary')
     .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))`;
   const hoverRow = (n) => [{ action: 'hover', selector: `#si-${sid(n)} .session-summary` }];
@@ -175,6 +178,16 @@
         // Marks only for what applies, and the buttons only under the pointer.
         visible('.session-marks', { equals: 0 }),
         visible('.session-actions button', { equals: 0 }),
+        // The tabs and the two buttons after them.
+        after(say("document.getElementById('sidebar-collapse-btn').getBoundingClientRect().right <= document.getElementById('sidebar').getBoundingClientRect().right"),
+          text('#said', 'true')),
+        { check: 'px', selector: `#si-${sid(4)} .session-summary`, prop: 'width', min: 32 },
+        // No name pushes an age out of its row.
+        NO_ROW_CUT,
+        // Ended with /exit: main has no signal for it any more, and its id leaves the running ones a moment later.
+        after(`const d = __standin.data; delete d.signals['${sid(3)}'];
+          __standin.listeners.onSessionSignals.forEach((f) => f('${sid(3)}', null));
+          d.active = d.active.filter((id) => id !== '${sid(3)}'); pollActiveSessions();`, count('#si-' + sid(3) + '[data-state=""]', 1)),
         { ...visible(actionsOf(1), { equals: 3 }), before: hoverRow(1), at: [340, 444] },
         { ...visible(actionsOf(1), { equals: 2 }), before: hoverRow(1), at: [185] },
         { ...visible(`#si-${sid(1)} .session-data`, { equals: 0 }), before: hoverRow(1) },
@@ -190,6 +203,33 @@
         after('showStarredOnly = true; refreshSidebar();', count('#rowless-alarms .session-item.rowless[data-state="attention"]', 1)),
         // Read by hand: the row follows without a render of the list.
         after("clearUnread('" + sid(2) + "');", count('#si-' + sid(2) + '[data-state="idle"]', 1)),
+      ],
+    },
+    // Three folders with old sessions, two of each of one plan.
+    'fit-older': {
+      build(nowMs) {
+        const data = emptyData();
+        running(data, nowMs, [5, 5, 5]);
+        for (let i = 0; i < 9; i++) {
+          project(data, DIRS[i % 3]).sessions.push(session(30 + i, DIRS[i % 3], nowMs - (10 + i) * DAY, i < 6 ? { slug: 'same-plan' } : {}));
+        }
+        return data;
+      },
+      expect: [
+        count('.sessions-more-toggle', 3), count('.sessions-older > .slug-group', 3),
+        after(say('new Set([...document.querySelectorAll("#sidebar-content [id]")].map((el) => el.id)).size === document.querySelectorAll("#sidebar-content [id]").length'),
+          text('#said', 'true')),
+        { check: 'noScroll' },
+        { check: 'metric', name: 'rowPx', min: 26, max: 31 },
+        // One in a closed fold asks something while the pointer holds the list: the fold is in view.
+        ...[count('.edge-chip', 0), text('#sidebar-countline', '1 needs you · 15 idle')].map((check) => ({ ...check,
+          before: [HOVER, { action: 'inject', code: `__standin.data.signals['${sid(31)}'] = { ...__standin.data.signals['${sid(1)}'], needsYou: true }; refreshSessionSignals();` }] })),
+        // Out of view, its chip draws it and goes there.
+        ...[[count('.edge-chips-bottom .edge-chip.attention', 1), ''], [visible(`#si-${sid(31)}.jumped`, { equals: 1 }), "document.querySelector('.edge-chip.attention').click();"]]
+          .map(([check, then]) => ({ ...check, before: [
+            { action: 'inject', code: "document.getElementById('app-container').style.flex = '0 0 400px';" }, { action: 'wait', ms: 200 }, HOVER,
+            { action: 'inject', code: `__standin.data.signals['${sid(31)}'] = { ...__standin.data.signals['${sid(1)}'], needsYou: true }; refreshSessionSignals();` },
+            { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
       ],
     },
     // What comes while the pointer is over the sidebar: the second session was
@@ -292,6 +332,13 @@
       },
       expect: [
         visible('.session-pin, .session-mute, .handoff-bolt, .session-schedule-chip, .session-elsewhere', { equals: 5 }),
+        { check: 'px', selector: `#si-${sid(2)} .session-summary`, prop: 'width', min: 32 },
+        // What the narrow row leaves out, the card has.
+        { ...text('#said', 'Pinned, Muted, Ultracode, Open in another window'),
+          before: [...hoverRow(2), { action: 'wait', ms: 700 }, { action: 'inject', code: say("[...document.querySelectorAll('#sidebar-details-card span')].at(-1).textContent") }] },
+        // A mark must not take over the click of the one that was in its place.
+        after(`speech.toggleMuted('${sid(2)}'); __standin.data.projects[0].sessions[1].starred = 0; loadProjects().then(() => {
+          for (const mark of document.querySelectorAll('#si-${sid(2)} .session-marks > *')) mark.onclick?.({ stopPropagation() {} }); });`, visible('.session-pin, .session-mute', { equals: 0 })),
         visible(`#si-${sid(1)} .session-marks`, { equals: 0 }),
         { ...visible('.session-schedule-chip .mark-label', { equals: 1 }), at: [340, 444] },
         { ...visible('.session-schedule-chip .mark-label', { equals: 0 }), at: [185] },
@@ -308,6 +355,7 @@
       },
       expect: [
         count(RUNNING_ROWS, 18), count(GROUPS, 7),
+        NO_ROW_CUT,
         { check: 'metric', name: 'rowPx', equals: 26 },
         { ...visible('.session-pill.error .pill-text, .session-pill.attention .pill-text', { equals: 0 }), at: [185] },
         { ...visible('.session-pill.error .pill-text, .session-pill.attention .pill-text', { equals: 2 }), at: [340, 444] },

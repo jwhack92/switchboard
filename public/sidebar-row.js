@@ -8,6 +8,7 @@
 
 const PILL_TITLES = {
   attention: 'Asked you something and has no answer yet',
+  long: 'Long turn: how long it has been working on one request',
   workflow: 'Agents finished / started in its running workflows',
 };
 

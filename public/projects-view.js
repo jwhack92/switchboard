@@ -586,6 +586,7 @@ async function toggleArchiveSession(session) {
   }
   await window.api.archiveSession(session.sessionId, newVal);
   if (newVal) forgetTerminalHistory(session.sessionId);
+  if (newVal && typeof dismissAlarm === 'function') dismissAlarm(session.sessionId);
   session.archived = newVal;
   loadProjects();
 }

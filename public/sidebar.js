@@ -26,17 +26,18 @@ function isSessionRunning(sessionId) {
   return !!pending && !pending.exited;
 }
 
-function slugId(slug) {
-  return 'slug-' + slug.replace(/[^a-zA-Z0-9_-]/g, '_');
+/** With its folder: one plan can have old sessions in two of them, and an id is on the page once. */
+function slugId(fId, slug) {
+  return 'slug-' + fId + '-' + slug.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
 function folderId(projectPath) {
   return 'project-' + projectPath.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
-function buildSlugGroup(slug, sessions) {
+function buildSlugGroup(fId, slug, sessions) {
   const group = document.createElement('div');
-  const id = slugId(slug);
+  const id = slugId(fId, slug);
   const expanded = getExpandedSlugs().has(id);
   group.className = expanded ? 'slug-group' : 'slug-group collapsed';
   group.id = id;
@@ -247,14 +248,14 @@ function renderProjects(projects, resort) {
     };
   }
 
-  const buildListItem = (item) => (item.kind === 'slug' ? buildSlugGroup(item.slug, item.sessions) : buildSessionItem(item.session));
+  const buildListItem = (fId, item) => (item.kind === 'slug' ? buildSlugGroup(fId, item.slug, item.sessions) : buildSessionItem(item.session));
 
   // Build the sessions list DOM (shared between projects and worktrees)
   function buildSessionsList(fId, visible, older) {
     const sessionsList = document.createElement('div');
     sessionsList.className = 'project-sessions';
     sessionsList.id = 'sessions-' + fId;
-    for (const item of visible) sessionsList.appendChild(buildListItem(item));
+    for (const item of visible) sessionsList.appendChild(buildListItem(fId, item));
     if (older.length > 0) {
       const moreBtn = document.createElement('div');
       moreBtn.className = 'sessions-more-toggle';
@@ -275,7 +276,7 @@ function renderProjects(projects, resort) {
       olderList.className = 'sessions-older';
       olderList.id = 'older-list-' + fId;
       olderList.style.display = 'none';
-      for (const item of older) olderList.appendChild(buildListItem(item));
+      for (const item of older) olderList.appendChild(buildListItem(fId, item));
       // An older render item can be a slug group containing several sessions.
       // Count the actual unarchived session rows so this label matches the
       // archive confirmation and the work the archive button will perform.
@@ -701,6 +702,9 @@ function rebindSidebarEvents(projects) {
       openSessionMenu(session, { x: e.clientX, y: e.clientY });
     };
 
+    // A render reuses the elements of the marks by their place, clicks included:
+    // the mark that stands where the pin was would still unpin.
+    item.querySelectorAll('.session-marks > *').forEach((mark) => { mark.onclick = null; });
     const pin = item.querySelector('.session-pin');
     if (pin) pin.onclick = (e) => { e.stopPropagation(); togglePin(session); };
 
@@ -773,6 +777,8 @@ async function toggleArchived(session) {
     if (!mayArchive) return;
   }
   await window.api.archiveSession(session.sessionId, newVal);
+  // Else its error would come back at once under "Not listed here".
+  if (newVal && typeof dismissAlarm === 'function') dismissAlarm(session.sessionId);
   session.archived = newVal;
   loadProjects();
 }
@@ -835,6 +841,7 @@ async function archiveSessionList(sessions) {
       console.error('[archive] not archived:', session.sessionId, err);
       continue;
     }
+    if (typeof dismissAlarm === 'function') dismissAlarm(session.sessionId);
     session.archived = 1;
   }
   pollActiveSessions();

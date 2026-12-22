@@ -403,7 +403,7 @@ const LAUNCH = cut(fs.readFileSync(APP, 'utf8'), 'async function launchNewSessio
  */
 function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
   let n = 0;
-  const calls = { order: [], renames: [], opens: [], warns: [], shown: [], namesAtRefresh: [], namesAtInject: [] };
+  const calls = { letGo: 0, letGoAtRefresh: [], order: [], renames: [], opens: [], warns: [], shown: [], namesAtRefresh: [], namesAtInject: [] };
   const api = {
     openTerminal: async (...args) => { calls.order.push('open'); calls.opens.push(args); return open; },
   };
@@ -417,11 +417,11 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     cachedProjects: [],
     cachedAllProjects: [],
     injectPendingIntoTree: (session) => { calls.namesAtInject.push(session.name); },
-    refreshSidebar: () => { calls.namesAtRefresh.push([...ctx.sessionMap.values()].map((s) => s.name)); },
+    refreshSidebar: () => { calls.letGoAtRefresh.push(calls.letGo); calls.namesAtRefresh.push([...ctx.sessionMap.values()].map((s) => s.name)); },
     createTerminalEntry: () => ({ terminal: { write() {} }, closed: false }),
     showSession: (id) => { calls.shown.push(id); },
     pollActiveSessions() {},
-    window: { api },
+    window: { api, SidebarMotion: { letGo: () => { calls.letGo += 1; } } },
   };
   vm.createContext(ctx);
   vm.runInContext(LAUNCH, ctx, { filename: APP });
@@ -462,6 +462,16 @@ test('launchNewSession: without a name nothing is saved and the row is the place
     assert.deepEqual(app.calls.order, ['open']);
     assert.equal(app.calls.opens[0][3], null, 'no options is still null');
   }
+});
+
+test('a session the user starts is in the list at once, though the pointer is on it; a scheduled one waits', async () => {
+  const app = bootLaunch();
+  await app.ctx.launchNewSession(TARGET, null);
+  assert.deepEqual(app.calls.letGoAtRefresh, [1]);
+  await app.ctx.launchNewSession(TARGET, null, { focus: false });
+  assert.equal(app.calls.letGo, 1);
+  const dialogs = fs.readFileSync(path.join(path.dirname(APP), 'dialogs.js'), 'utf8');
+  assert.equal(dialogs.match(/letGo\(\);\s+refreshSidebar\(\);/g).length, 2, 'the schedule creator and a plain terminal too');
 });
 
 test('launchNewSession: the name is trimmed, and a scheduled launch can carry one without taking the view', async () => {

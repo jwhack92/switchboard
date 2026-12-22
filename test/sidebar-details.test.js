@@ -26,7 +26,7 @@ const stateLine = (state) => new Map(D.detailsLines(session, { st: st(state) }))
 
 test('details: every line for a long turn with context, workflows and a schedule', () => {
   assert.deepEqual(D.detailsLines(session, {
-    st: st({ state: 'long', longMinutes: 34, workflows }), name: 'Fix the total', tokens: 412345, scheduleName: 'Nightly audit',
+    st: st({ state: 'long', longMinutes: 34, workflows }), name: 'Fix the total', tokens: 412345, scheduleName: 'Nightly audit', marks: ['Pinned', 'Ultracode'],
   }), [
     ['Name', 'Fix the total'],
     ['Project', 'C:/work/apps/storefront'],
@@ -38,6 +38,7 @@ test('details: every line for a long turn with context, workflows and a schedule
     ['Session id', '0a1b2c3d-1111'],
     ['Workflows', 'wf_03b9574f-911 11/12, wf_199d7286-51c 3/8'],
     ['Schedule', 'Nightly audit'],
+    ['Marks', 'Pinned, Ultracode'],
   ]);
 });
 
@@ -79,6 +80,7 @@ function bootCard(t) {
       sessionMap: new Map([['a', { ...session, sessionId: 'a', name: 'Fix the total' }]]),
       stateForSession: ({ sessionId }) => states[sessionId],
       handoffContextFill: () => ({ tokens: 5000 }),
+      handoffBoltState: () => null,
       scheduleById: () => null,
       cleanDisplayName: (name) => name,
     },

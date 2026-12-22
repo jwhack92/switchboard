@@ -1284,13 +1284,16 @@ function updateRunningIndicators() {
   document.querySelectorAll('.session-item').forEach(item => {
     const id = item.dataset.sessionId;
     const running = activePtyIds.has(id);
+    let changed = item.classList.contains('has-running-pty') !== running;
     item.classList.toggle('has-running-pty', running);
     if (!running) {
       item.classList.remove('needs-attention', 'response-ready', 'cli-busy');
       attentionSessions.delete(id);
-      if (responseReadySessions.delete(id) && typeof paintSessionRow === 'function') paintSessionRow(id);
+      if (responseReadySessions.delete(id)) changed = true;
       sessionBusyState.delete(id);
     }
+    // A clean exit leaves no signal, so nothing else draws the row again.
+    if (changed && typeof paintSessionRow === 'function') paintSessionRow(id);
   });
   // Update slug group running dots
   document.querySelectorAll('.slug-group').forEach(group => {
@@ -1553,6 +1556,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
     proj.sessions.unshift(session);
   }
   if (typeof injectPendingIntoTree === 'function') injectPendingIntoTree(session);
+  if (focus) window.SidebarMotion?.letGo();    // asked for just now: its row does not wait for the pointer to leave
   refreshSidebar();
 
   const entry = createTerminalEntry(session);

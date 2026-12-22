@@ -86,20 +86,28 @@ function closedHeadersOver(row) {
   return headers;
 }
 
-/** Each alarm row, or the closed header that hides it, by its place in the list. */
+/** What is on the page in place of a row inside a closed group or a closed fold; else the row itself. */
+function shownFor(row) {
+  const [header] = closedHeadersOver(row);
+  if (header) return header;
+  if (row.getClientRects().length) return row;
+  // A session in a fold is an alarm there only while the pointer holds the list.
+  const older = row.closest('.sessions-older');
+  if (older && !older.getClientRects().length) return older.previousElementSibling;
+  return row.closest('.slug-group')?.firstElementChild || row;
+}
+
+/** Each alarm row, or what is shown for it, by its place in the list. */
 function alarmItems() {
   const origin = sidebarList.getBoundingClientRect().top - sidebarList.scrollTop;
   const items = [];
-  const byHeader = new Map();
   for (const row of sidebarList.querySelectorAll('.session-item[data-state="error"], .session-item[data-state="attention"]')) {
     const kind = row.dataset.state;
-    const header = closedHeadersOver(row)[0];
-    const key = header && header.id + ' ' + kind;
-    if (key && byHeader.has(key)) { byHeader.get(key).count += 1; continue; }
-    const box = (header || row).getBoundingClientRect();
-    const item = { top: box.top - origin, bottom: box.bottom - origin, kind, count: 1, row };
-    if (key) byHeader.set(key, item);
-    items.push(item);
+    const shown = shownFor(row);
+    const same = items.find((item) => item.shown === shown && item.kind === kind);
+    if (same) { same.count += 1; continue; }
+    const box = shown.getBoundingClientRect();
+    items.push({ top: box.top - origin, bottom: box.bottom - origin, kind, count: 1, row, shown });
   }
   return items;
 }
@@ -139,6 +147,8 @@ function jumpToAlarm(kind, edge) {
   let at;
   if (edge === 'top') {
     at = items.findLastIndex((item) => item.kind === kind && item.bottom <= view.top);
+    // Drawing what waited can have brought it into view.
+    if (at < 0) at = SidebarModel.nextAlarm(items, kind, -Infinity);
   } else if (edge === 'bottom') {
     at = SidebarModel.nextAlarm(items, kind, view.bottom - 1);
   } else {
@@ -159,19 +169,22 @@ function jumpToAlarm(kind, edge) {
 
 /**
  * Lowers the rows when that is what it takes to show all of them. Older rows are
- * folded away and do not count, nor does a closed group below the last row.
+ * folded away, so only the line of the fold counts; a closed group below the
+ * last row does not count at all.
  * With `hold` a change waits until the pointer has left the sidebar.
  */
 function fitRows({ hold = false } = {}) {
   let rows = 0;
   let headers = 0;
+  let foldsPx = 0;
   let headersSoFar = 0;
-  for (const el of sidebarList.querySelectorAll('.project-header, .worktree-header, .rowless-header, .session-item')) {
+  for (const el of sidebarList.querySelectorAll('.project-header, .worktree-header, .rowless-header, .sessions-more-toggle, .session-item')) {
     if (!el.getClientRects().length) continue;    // inside a closed group
-    if (!el.classList.contains('session-item')) headersSoFar++;
+    if (el.classList.contains('sessions-more-toggle')) foldsPx += el.offsetHeight;
+    else if (!el.classList.contains('session-item')) headersSoFar++;
     else if (!el.closest('.sessions-older, .slug-group')) { rows++; headers = headersSoFar; }
   }
-  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight, rows, headers }) + 'px';
+  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight, rows, headers, foldsPx }) + 'px';
   if (sidebarList.style.getPropertyValue('--row-h') === px) return;
   if (hold) SidebarMotion.owe();
   else sidebarList.style.setProperty('--row-h', px);

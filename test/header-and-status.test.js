@@ -465,6 +465,19 @@ test('header-and-status (pin): the running check replaces the set with a new Set
     assert.equal(page.card.dot.className, 'grid-card-dot stopped', 'a card whose session stopped is not left busy');
   });
 
+  await t.test('a row is painted again when its session started or ended, and not otherwise', async () => {
+    const page = bootRunningCheck({ running: ['row-a', 'row-b'] });
+    const painted = [];
+    page.ctx.paintSessionRow = (id) => painted.push(id);
+    page.rows[0].classList.add('has-running-pty');
+    page.rows[1].classList.add('has-running-pty');
+    page.answer = async () => ['row-a', 'row-c'];
+    await page.ctx.pollActiveSessions();
+    assert.deepEqual(painted, ['row-b', 'row-c']);
+    await page.ctx.pollActiveSessions();
+    assert.deepEqual(painted, ['row-b', 'row-c']);
+  });
+
   await t.test('the header follows the answer', async () => {
     const page = bootRunningCheck({ running: [], active: 'row-a' });
     page.answer = async () => ['row-a'];

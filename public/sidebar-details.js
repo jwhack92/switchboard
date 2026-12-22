@@ -14,7 +14,7 @@
   const timeText = (iso) => (iso ? new Date(iso).toLocaleString() : '');
 
   /** [label, value] for each line that has something to say. */
-  function detailsLines(session, { st, name, tokens, scheduleName }) {
+  function detailsLines(session, { st, name, tokens, scheduleName, marks = [] }) {
     const state = [
       SessionState.stateText(st),
       st.longMinutes === null ? '' : `${st.longMinutes}m`,
@@ -33,6 +33,7 @@
       ['Session id', session.sessionId],
       ['Workflows', workflows.join(', ')],
       ['Schedule', scheduleName],
+      ['Marks', marks.join(', ')],
     ].filter(([, value]) => value);
   }
 
@@ -63,6 +64,13 @@
       name: cleanDisplayName(session.name || session.aiTitle || session.summary),
       tokens: handoffContextFill(session.sessionId)?.tokens,
       scheduleName: scheduleById(session.scheduleId)?.name,
+      // A narrow row has no room for all of them.
+      marks: [
+        session.starred && 'Pinned',
+        window.speech?.isMuted(session.sessionId) && 'Muted',
+        handoffBoltState(session.sessionId) && 'Ultracode',
+        window._isOwnedElsewhere?.(session.sessionId) && 'Open in another window',
+      ].filter(Boolean),
     });
     card.replaceChildren(...lines.flat().map((text) => {
       const cell = document.createElement('span');
