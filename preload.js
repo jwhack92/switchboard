@@ -115,9 +115,9 @@ contextBridge.exposeInMainWorld('api', {
   listRecentProjectFiles: (id) => ipcRenderer.invoke('list-recent-project-files', id),
   getProjectPlan: (id) => ipcRenderer.invoke('get-project-plan', id),
   readProjectSideFile: (id, name) => ipcRenderer.invoke('read-project-side-file', id, name),
-  setPlanItem: (id, kind, line, done) => ipcRenderer.invoke('set-plan-item', id, kind, line, done),
+  setPlanItem: (id, kind, line, done, key) => ipcRenderer.invoke('set-plan-item', id, kind, line, done, key),
   appendPlanItem: (id, kind, text) => ipcRenderer.invoke('append-plan-item', id, kind, text),
-  editPlanItem: (id, kind, line, text) => ipcRenderer.invoke('edit-plan-item', id, kind, line, text),
+  editPlanItem: (id, kind, line, text, key) => ipcRenderer.invoke('edit-plan-item', id, kind, line, text, key),
   adoptPlan: (id, filename, opts) => ipcRenderer.invoke('adopt-plan', id, filename, opts),
   listTemplates: () => ipcRenderer.invoke('list-templates'),
   // A plan tracker or todos file changed on disk (main watches every project

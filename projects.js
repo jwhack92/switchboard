@@ -1796,17 +1796,30 @@ function readProjectSideFile(projectId, name) {
   return { ok: true, content: readTextOrEmpty(path.join(project.root, name)) };
 }
 
-/** Tick or untick one line of the tracker ('plan') or the todos ('todos'). */
-function setPlanItem(projectId, kind, lineNo, done) {
+/**
+ * The checklist and the line of one item in it, for a change by the page. The
+ * page names the line it saw and the item's key (plan-parser.js): a session may
+ * have added lines above it since, and the number alone would hit another item.
+ */
+function findPlanItem(filePath, name, lineNo, key) {
+  const disk = readTextFile(filePath);
+  if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
+  const line = planParser.findLine(disk.content, Number(lineNo), key);
+  if (line === -1) return { error: `${name} has changed, and this item could not be found in it. Nothing was written.` };
+  return { content: disk.content, line };
+}
+
+/** Tick or untick one item of the tracker ('plan') or the todos ('todos'). */
+function setPlanItem(projectId, kind, lineNo, done, key) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
   const name = PLAN_FILE_BY_KIND[kind];
   if (!name) return { error: `Unknown file: ${kind}` };
   const filePath = path.join(project.root, name);
   if (!fs.existsSync(filePath)) return { error: `${name} does not exist yet` };
-  const disk = readTextFile(filePath);
-  if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
-  const result = planParser.toggleLine(disk.content, Number(lineNo), !!done);
+  const found = findPlanItem(filePath, name, lineNo, key);
+  if (found.error) return found;
+  const result = planParser.toggleLine(found.content, found.line, !!done);
   if (!result.ok) return { error: 'That line is not a checkbox' };
   fs.writeFileSync(filePath, result.content, 'utf8');
   // The page did this, not a session: the watcher must not link it.
@@ -1815,7 +1828,7 @@ function setPlanItem(projectId, kind, lineNo, done) {
 }
 
 /** Rewrite the text of one checkbox line of the tracker ('plan') or the todos ('todos'). */
-function editPlanItem(projectId, kind, lineNo, text) {
+function editPlanItem(projectId, kind, lineNo, text, key) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
   const name = PLAN_FILE_BY_KIND[kind];
@@ -1823,13 +1836,13 @@ function editPlanItem(projectId, kind, lineNo, text) {
   const filePath = path.join(project.root, name);
   if (!fs.existsSync(filePath)) return { error: `${name} does not exist yet` };
   if (!String(text || '').trim()) return { error: 'Nothing to save' };
-  const disk = readTextFile(filePath);
-  if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
-  const result = planParser.setLineText(disk.content, Number(lineNo), text);
+  const found = findPlanItem(filePath, name, lineNo, key);
+  if (found.error) return found;
+  const result = planParser.setLineText(found.content, found.line, text);
   if (!result.ok) return { error: 'That line is not a checkbox' };
   fs.writeFileSync(filePath, result.content, 'utf8');
   planWatchers.get(projectId)?.snapshots.set(name, result.content);
-  return { ok: true, text: result.text, previous: result.previous };
+  return { ok: true, text: result.text, previous: result.previous, line: found.line, key: `- ${result.text}` };
 }
 
 /** Append "- [ ] text" to the todos (or the tracker), creating the file when missing. */

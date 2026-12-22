@@ -1578,12 +1578,12 @@ function editItemInline(project, kind, item, textEl, afterSave) {
     const text = input.value.trim();
     if (!text || text === item.text) { restore(); return; }
     input.disabled = true;
-    const result = await window.api.editPlanItem(project.id, kind, item.line, text);
+    const result = await window.api.editPlanItem(project.id, kind, item.line, text, item.key);
     // Awaited: the box takes the focus, and the field gets it back only once
     // the message has been dismissed.
     if (result?.error) { await alertDialog(result.error); input.disabled = false; input.focus(); return; }
     finished = true;
-    item.text = text;
+    Object.assign(item, { text, line: result.line, key: result.key });
     textEl.textContent = text;
     input.replaceWith(textEl);
     afterSave?.();
@@ -1594,8 +1594,8 @@ function editItemInline(project, kind, item, textEl, afterSave) {
   input.select();
 }
 
-async function toggleFileLine(project, name, lineNo, done) {
-  const result = await window.api.setPlanItem(project.id, planKindFor(name), lineNo, done);
+async function toggleFileLine(project, name, item, done) {
+  const result = await window.api.setPlanItem(project.id, planKindFor(name), item.line, done, item.key);
   if (result?.error) { alert(result.error); return false; }
   await loadProjectFiles(project, { force: true });
   return true;
@@ -1856,7 +1856,7 @@ function buildPhaseRow(project, state, phase, index) {
   box.onclick = (e) => e.stopPropagation();
   box.onchange = async () => {
     box.disabled = true;
-    const result = await window.api.setPlanItem(project.id, 'plan', phase.line, box.checked);
+    const result = await window.api.setPlanItem(project.id, 'plan', phase.line, box.checked, phase.key);
     if (result?.error) { alert(result.error); box.disabled = false; box.checked = !box.checked; return; }
     await reloadPlanAndRender(project, state);
   };
@@ -1905,7 +1905,7 @@ function buildPhaseRow(project, state, phase, index) {
       itemBox.checked = item.done;
       itemBox.onchange = async () => {
         itemBox.disabled = true;
-        const result = await window.api.setPlanItem(project.id, 'plan', item.line, itemBox.checked);
+        const result = await window.api.setPlanItem(project.id, 'plan', item.line, itemBox.checked, item.key);
         if (result?.error) { alert(result.error); itemBox.disabled = false; itemBox.checked = !itemBox.checked; return; }
         await reloadPlanAndRender(project, state);
       };
@@ -1948,7 +1948,7 @@ function buildTodoRow(project, state, item) {
   box.title = item.done ? 'Mark open' : 'Mark done';
   box.onchange = async () => {
     box.disabled = true;
-    const result = await window.api.setPlanItem(project.id, 'todos', item.line, box.checked);
+    const result = await window.api.setPlanItem(project.id, 'todos', item.line, box.checked, item.key);
     if (result?.error) { alert(result.error); box.disabled = false; box.checked = !box.checked; return; }
     await loadProjectFiles(project, { force: true });
     await reloadPlanAndRender(project, state);
@@ -2401,17 +2401,19 @@ function renderSideCards(project, side) {
   side.querySelector('#ws-folders-add').onclick = () => attachFolderAsk(project);
   bindAddedFilesCard(project, side);
   bindRecentFilesCard(project, side);
+  // The item is looked up now: an edit in place can give it another line later.
   side.querySelectorAll('.ws-todo input').forEach(box => {
+    const item = open.find(t => t.line === Number(box.dataset.line));
     box.onchange = async () => {
       box.disabled = true;
-      if (await toggleFileLine(project, 'todos.md', Number(box.dataset.line), box.checked)) renderSideCards(project, side);
-      else box.disabled = false;
+      if (await toggleFileLine(project, 'todos.md', item, box.checked)) renderSideCards(project, side);
+      else { box.disabled = false; box.checked = !box.checked; }
     };
   });
   // Double-click the text to edit it in place; a single click does nothing.
   side.querySelectorAll('.ws-todo .ws-todo-text').forEach(span => {
+    const item = open.find(t => t.line === Number(span.parentElement.dataset.line));
     span.ondblclick = () => {
-      const item = open.find(t => t.line === Number(span.parentElement.dataset.line));
       if (item) editItemInline(project, 'todos', item, span, () => loadProjectFiles(project, { force: true }));
     };
   });

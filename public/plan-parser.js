@@ -27,9 +27,33 @@
     return parts.join('');
   }
 
+  /**
+   * What a line is, without its tick: "- text" for an item, "## title" for a
+   * heading, null for the rest. The page sends an item's key back with its line
+   * number, because the file may have moved on since the page read it.
+   */
+  function lineKey(line) {
+    const m = line.match(CHECKBOX_RE);
+    if (m) return `- ${m[4].trim()}`;
+    const h = line.match(HEADING_RE);
+    return h ? `${h[1]} ${h[4].trim()}` : null;
+  }
+
+  /**
+   * The line that holds `key`: lineNo when it still does, else the only line
+   * that does. -1 when there is none, or more than one to choose from.
+   */
+  function findLine(content, lineNo, key) {
+    const keys = splitLines(content).map(lineKey);
+    if (typeof key !== 'string') return -1;
+    if (keys[lineNo] === key) return lineNo;
+    const first = keys.indexOf(key);
+    return first === keys.lastIndexOf(key) ? first : -1;
+  }
+
   function itemAt(lines, i) {
     const m = lines[i].match(CHECKBOX_RE);
-    return m ? { line: i, text: m[4].trim(), done: m[2] !== ' ' } : null;
+    return m ? { line: i, key: lineKey(lines[i]), text: m[4].trim(), done: m[2] !== ' ' } : null;
   }
 
   function parsePlan(content) {
@@ -42,7 +66,7 @@
       const h = lines[i].match(HEADING_RE);
       if (h && h[1].length === 2) {
         sawHeading = true;
-        current = { title: h[4].trim(), line: i, headingDone: h[3] ? h[3] !== ' ' : null, items: [] };
+        current = { title: h[4].trim(), line: i, key: lineKey(lines[i]), headingDone: h[3] ? h[3] !== ' ' : null, items: [] };
         phases.push(current);
         continue;
       }
@@ -53,7 +77,7 @@
       // No phases written yet: each top-level item stands for one.
       for (let i = 0; i < lines.length; i++) {
         const item = itemAt(lines, i);
-        if (item && !/^\s/.test(lines[i])) phases.push({ title: item.text, line: i, headingDone: item.done, items: [], single: true });
+        if (item && !/^\s/.test(lines[i])) phases.push({ title: item.text, line: i, key: item.key, headingDone: item.done, items: [], single: true });
       }
     }
     for (const p of phases) {
@@ -127,7 +151,7 @@
     return out;
   }
 
-  const api = { CHECKBOX_RE, HEADING_RE, parsePlan, parseTodos, toggleLine, setLineText, appendItem, tickedTexts };
+  const api = { CHECKBOX_RE, HEADING_RE, parsePlan, parseTodos, lineKey, findLine, toggleLine, setLineText, appendItem, tickedTexts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

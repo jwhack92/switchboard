@@ -163,8 +163,8 @@ test('a checklist that is not UTF-8 is refused and stays as it is', () => {
   const p = project();
   fs.writeFileSync(p.at('todos.md'), LATIN1);
   for (const answer of [
-    projects.setPlanItem('p', 'todos', 1, true, 'a'),
-    projects.editPlanItem('p', 'todos', 1, 'b', 'a'),
+    projects.setPlanItem('p', 'todos', 1, true, '- a'),
+    projects.editPlanItem('p', 'todos', 1, 'b', '- a'),
     projects.appendPlanItem('p', 'todos', 'c'),
   ]) assert.match(answer.error, /^todos\.md: .*not UTF-8/);
   assert.deepEqual(fs.readFileSync(p.at('todos.md')), LATIN1);
