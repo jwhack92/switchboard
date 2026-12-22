@@ -36,7 +36,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { App, Page, PATIENCE, waitFor, sleep } = require('./app');
-const { row, shown, viewMessages, newWindow, openOlder, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
+const { row, shown, rowMenu, viewMessages, newWindow, openOlder, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const more = require('./more');
 const firstStart = require('./first-start');
 const endurance = require('./endurance');
@@ -155,8 +155,8 @@ async function runChecks(run, out, results) {
 
   await check('a pin set in one window is there in the other, and goes from there', async () => {
     const pin = `${row(SESSIONS.long)} .session-pin`;
-    const isPinned = `!!document.querySelector(${JSON.stringify(pin + '.pinned')})`;
-    await page.click(pin, 'the pin');
+    const isPinned = `!!document.querySelector(${JSON.stringify(pin)})`;
+    await rowMenu(page, SESSIONS.long, 'Pin');
     await second.waitFor('the pin in the other window', isPinned);
     await second.click(pin, 'the pin in the other window');
     await page.waitFor('the pin to go here', `!(${isPinned})`);

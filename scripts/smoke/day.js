@@ -16,7 +16,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { App, sleep } = require('./app');
-const { row, shown, newWindow, toggleFilter, isAlive, programOf, createChecks } = require('./checks');
+const { row, shown, choose, newWindow, toggleFilter, openOlder, isAlive, programOf, createChecks } = require('./checks');
 const { makeTranscript, LONG_BYTES } = require('./transcripts');
 
 const NAMES = ['harbor', 'lighthouse', 'pier', 'dock', 'anchor', 'buoy', 'canal', 'delta', 'estuary', 'ferry'];
@@ -80,6 +80,15 @@ async function runChecks(run, out, results) {
   };
   const onScreen = ({ id }) => `activeSessionId === '${id}' && openSessions.get('${id}')?.element.getClientRects().length > 0`;
   const go = (where, session, name = 'switch to an open session') => timed(where, name, onScreen(session), () => where.click(`${row(session)} .session-time`, 'the row'));
+  /** The time is that of the choice, without opening the menu. */
+  const fromMenu = async (session, label, name, cond) => {
+    await page.click(`${row(session)} .session-more-btn`, 'the menu of the row');
+    await timed(page, name, cond, () => choose(page, label));
+  };
+  const overview = async (name, cond) => {
+    await page.click('#view-menu-btn', 'the View menu');
+    await timed(page, name, cond, () => choose(page, 'Session overview'));
+  };
   const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
   const isRowInView = ({ id }) => page.eval(`(() => {
     const at = document.querySelector('.session-item[data-session-id="${id}"]').getBoundingClientRect(), box = sidebarContent.getBoundingClientRect();
@@ -87,6 +96,7 @@ async function runChecks(run, out, results) {
   })()`);
   const same = (what, was, is) => { if (JSON.stringify(was) !== JSON.stringify(is)) throw new Error(`${what}: ${JSON.stringify(was)} before, ${JSON.stringify(is)} after`); };
   const ready = async (where) => {
+    await openOlder(where);
     await where.waitFor('the list', `window._getMyWindowId() != null && (${shown(row(OPEN[0]))})`, WAIT_MS);
     await where.value(WATCH);
   };
@@ -154,18 +164,18 @@ async function runChecks(run, out, results) {
 
   await check('the grid fills the window', async () => {
     const cards = await page.eval('[...openSessions.values()].filter((e) => !e.closed).length');
-    await timed(page, `the grid with ${cards} cards`, `document.querySelectorAll('.grid-card').length === ${cards}`, () => page.click('#grid-toggle-btn', 'the grid button'));
+    await overview(`the grid with ${cards} cards`, `document.querySelectorAll('.grid-card').length === ${cards}`);
     await sleep(1000);
     await picture();
     const [columns, rows] = await page.eval('(() => { const boxes = [...document.querySelectorAll(".grid-card")].map((el) => el.getBoundingClientRect()); return ["left", "top"].map((side) => new Set(boxes.map((b) => Math.round(b[side]))).size); })()');
     console.log(`     ${cards} cards in ${rows} rows of ${columns}`);
     if (rows > Math.ceil(cards / columns)) throw new Error('a row is not full');
     if (columns < 2) throw new Error('one column');
-    await timed(page, 'leave the grid', '!document.querySelector(".grid-card")', () => page.click('#grid-toggle-btn', 'the grid button'));
+    await overview('leave the grid', '!document.querySelector(".grid-card")');
   });
 
   await check('a message history opens where it was left', async () => {
-    const open = () => timed(page, 'message history of 5 MB', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-slice > *').length > 5`, () => page.click(`${row(LONG)} .session-jsonl-btn`, 'View messages'));
+    const open = () => fromMenu(LONG, 'View messages', 'message history of 5 MB', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-slice > *').length > 5`);
     const place = () => page.eval('(() => { const p = historyPlace(); return [p.entry.dataset.uuid, Math.round(p.from / 4)]; })()');
     await open();
     await sleep(300);
@@ -195,7 +205,7 @@ async function runChecks(run, out, results) {
     await timed(page, `all ${all} again`, `${listed} === ${all}`, () => toggleFilter(page, 'Running'));
     await timed(page, 'the quick switcher', shown('.quick-switch'), () => page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 }));
     await page.escape();
-    await timed(page, 'archive a session', `!document.querySelector('${row(OLD[0])}')`, () => page.click(`${row(OLD[0])} .session-archive-btn`, 'Archive'));
+    await fromMenu(OLD[0], 'Archive', 'archive a session', `!document.querySelector('${row(OLD[0])}')`);
   });
 
   await check('after a stop the session shown before is on screen, and one click starts the stopped one', async () => {
