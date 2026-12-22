@@ -63,13 +63,14 @@
 
   /**
    * Where each project or worktree goes, the order kept: open ones first, below
-   * them a header for each closed one still near at hand. The rest are only in
-   * the Older fold. lastUsedMs: of its newest session, 0 for none.
+   * them a header for each closed one still near at hand, or with a task that
+   * runs or failed: the header is what shows it. The rest are only in the Older
+   * fold. lastUsedMs: of its newest session, 0 for none.
    */
   function classifyGroups(groups, nowMs) {
     const places = { open: [], recent: [], rest: [] };
-    for (const { path, hasAboveFold, lastUsedMs } of groups) {
-      const place = hasAboveFold ? 'open' : nowMs - lastUsedMs <= RECENT_CLOSED_MS ? 'recent' : 'rest';
+    for (const { path, hasAboveFold, hasTaskBadge, lastUsedMs } of groups) {
+      const place = hasAboveFold ? 'open' : hasTaskBadge || nowMs - lastUsedMs <= RECENT_CLOSED_MS ? 'recent' : 'rest';
       places[place].push(path);
     }
     return places;
@@ -84,11 +85,12 @@
   function olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs }) {
     const usedMs = (session) => new Date(session.modified).getTime() || 0;
     const oldest = nowMs - sessionMaxAgeDays * DAY;
-    const listed = folders.map(({ path, name, sessions }) => {
+    const listed = folders.map((folder) => {
+      const { sessions } = folder;
       const newestFirst = [...sessions].sort((a, b) => usedMs(b) - usedMs(a));
       const newest = newestFirst.slice(0, visibleSessionCount);
       const recent = newest.filter((session) => usedMs(session) >= oldest);
-      return { path, name, lastUsedMs: newest.length ? usedMs(newest[0]) : 0, sessions: newestFirst, preview: recent.length ? recent : newest, total: sessions.length };
+      return { ...folder, lastUsedMs: newest.length ? usedMs(newest[0]) : 0, sessions: newestFirst, preview: recent.length ? recent : newest, total: sessions.length };
     });
     return {
       sessionCount: listed.reduce((sum, folder) => sum + folder.total, 0),

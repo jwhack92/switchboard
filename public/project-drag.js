@@ -2,8 +2,8 @@
 // inside this window, so the browser's own drag and drop does it (session-drag.js
 // says why a session needs more). Main keeps the order (project-order.js), and
 // every window follows it.
-// Depends on: SidebarModel, SidebarMotion, projectOrder and takeProjectOrder
-// (signals-client.js), refreshSidebar (app.js)
+// Depends on: SidebarModel, SidebarMotion, projectOrder, takeProjectOrder and
+// syncProjects (signals-client.js), cachedAllProjects and refreshSidebar (app.js)
 (function () {
   'use strict';
 
@@ -61,8 +61,12 @@
     if (!drop) return;
     e.preventDefault();
     const from = dragged.dataset.projectPath;
-    const before = SidebarModel.dropBefore(projectOrder, from, drop.group.dataset.projectPath, drop.after);
+    const over = drop.group.dataset.projectPath;
     stop();
+    // A folder whose first session was just started is not in main's order yet,
+    // and main moves only what it knows.
+    await syncProjects(cachedAllProjects);
+    const before = SidebarModel.dropBefore(projectOrder, from, over, drop.after);
     takeProjectOrder(await window.api.moveProject(from, before));
     // Asked for here, so it does not wait for the pointer to leave.
     SidebarMotion.letGo();
@@ -70,4 +74,7 @@
   });
 
   list.addEventListener('dragend', stop);
+  // A search can take the dragged header off the page, and then no dragend comes.
+  // The page hears nothing of the pointer during a drag, so this is after it.
+  document.addEventListener('pointermove', stop);
 })();

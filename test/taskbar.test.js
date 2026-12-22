@@ -81,6 +81,7 @@ test('a new alarm flashes the window that shows the session when it is not focus
   ownerOf.a = B;
   tb.update({ a: e({ needsYou: true }) });
   assert.deepEqual([A.flashes, B.flashes], [[], [true]]);
+  assert.equal(T.FLASH_MS, 10000);
   fire(T.FLASH_MS);
   assert.deepEqual(B.flashes, [true, false]);
 });
@@ -110,6 +111,7 @@ test('no flash for the session in front; a minimized window is never in front', 
 test('a session no window shows flashes the window that had the focus last', () => {
   tb.noteWindow(A);
   tb.noteWindow(B);
+  A.emit('focus');
   B.emit('focus');
   tb.update({ a: e({ needsYou: true }) });
   assert.deepEqual([A.flashes, B.flashes], [[], [true]]);

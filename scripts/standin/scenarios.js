@@ -125,6 +125,10 @@
     delete d.signals[first.sessionId];
     d.active[0] = 'cleared';
     ${REREAD}`;
+  /** It ended: main has no signal for it, and its id leaves the running ones a moment later. */
+  const ENDS = (n) => `{ const d = __standin.data; delete d.signals['${sid(n)}'];
+    __standin.listeners.onSessionSignals.forEach((f) => f('${sid(n)}', null));
+    d.active = d.active.filter((id) => id !== '${sid(n)}'); pollActiveSessions(); }`;
   /** Puts what an expression says into the page, for a check no other kind can make. */
   const say = (code) => `document.body.insertAdjacentHTML('beforeend', '<i id="said"></i>'); document.getElementById('said').textContent = ${code};`;
   /** The projects from top to bottom, by the last part of their folder. */
@@ -161,6 +165,13 @@
     target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, clientY: target.getBoundingClientRect().top + 3, dataTransfer: new DataTransfer() }));
   }`;
   const DROPPED = `document.querySelector('${header(3)}').dispatchEvent(new DragEvent('dragend', { bubbles: true }));`;
+  /** A name is being typed in a row, and the session ends elsewhere. */
+  const RENAMING = (n) => `document.querySelector('#si-${sid(n)} .session-summary').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    document.querySelector('.session-rename-input').value = 'half'; ${ENDS(n)}`;
+  const press = (key) => `document.querySelector('.session-rename-input').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}' }));`;
+  /** Only the names of projects match a search: this one's. */
+  const FOUND_BY_NAME = `searchMatchIds = new Set(); searchMatchProjectPaths = new Set(['${DIRS[0]}']); refreshSidebar();`;
+  const taskRun = (state) => `__standin.listeners.onTaskStateChanged.forEach((f) => f({ projectPath: '${DIRS[5]}', label: 'watch', state: '${state}', running: ${state === 'running'}, exitCode: 0 }));`;
   /** Opens the Older fold, or closes it. */
   const FOLD = "document.querySelector('.older-fold-head').click();";
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
@@ -235,10 +246,8 @@
         { check: 'px', selector: `#si-${sid(4)} .session-summary`, prop: 'width', min: 32 },
         // No name pushes an age out of its row.
         NO_ROW_CUT,
-        // Ended with /exit: main has no signal for it any more, and its id leaves the running ones a moment later.
-        after(`sessionStorage.setItem('olderFoldOpen', '1'); const d = __standin.data; delete d.signals['${sid(3)}'];
-          __standin.listeners.onSessionSignals.forEach((f) => f('${sid(3)}', null));
-          d.active = d.active.filter((id) => id !== '${sid(3)}'); pollActiveSessions();`, count('.sessions-older > #si-' + sid(3) + '[data-state=""]', 1)),
+        // Ended with /exit.
+        after("sessionStorage.setItem('olderFoldOpen', '1');" + ENDS(3), count('.sessions-older > #si-' + sid(3) + '[data-state=""]', 1)),
         { ...visible(actionsOf(1), { equals: 3 }), before: hoverRow(1), at: [340, 444] },
         { ...visible(actionsOf(1), { equals: 2 }), before: hoverRow(1), at: [185] },
         { ...visible(`#si-${sid(1)} .session-data`, { equals: 0 }), before: hoverRow(1) },
@@ -296,10 +305,17 @@
           text('#said', 'true')),
         // An old one is pinned: it goes to its group. Unpinned it is old again.
         after(`${FOLD} __standin.data.projects[0].sessions.at(-1).starred = 1; loadProjects();`, count(`.project-sessions > #si-${sid(50)}`, 1)),
-        // It ended: main has no signal for it, and its id leaves the running ones a moment later.
-        after(`const d = __standin.data; delete d.signals['${sid(3)}'];
-          __standin.listeners.onSessionSignals.forEach((f) => f('${sid(3)}', null));
-          d.active = d.active.filter((id) => id !== '${sid(3)}'); pollActiveSessions();`, text('.fold-label', 'Older · 22 sessions in 3 folders')),
+        after(ENDS(3), text('.fold-label', 'Older · 22 sessions in 3 folders')),
+        // Its row stays while a name is typed in it, and goes once the box is closed.
+        ...[['', count(`#si-${sid(3)} .session-rename-input`, 1)],
+          ...['Enter', 'Escape'].map((key) => [press(key), count('#si-' + sid(3), 0)])]
+          .map(([then, check]) => ({ ...check, before: [{ action: 'inject', code: RENAMING(3) }, { action: 'wait', ms: 300 }, { action: 'inject', code: then || '0' }] })),
+        // Under the pointer the fold shows the rows it showed, though one of them starts elsewhere.
+        ...[[], [{ action: 'inject', code: runs(36) }, { action: 'wait', ms: 200 }]]
+          .map((then) => ({ ...visible('.older-folder:first-child .sessions-older > *', { equals: 9 }), before: [HOVER, { action: 'inject', code: FOLD }, HOVER, ...then] })),
+        // A header found by its name alone has nothing to open.
+        ...[visible('.project-header .arrow', { equals: 0 }), count('.project-header.collapsed', 0)]
+          .map((check) => after(FOUND_BY_NAME + `document.querySelector('${header(0)}').click();`, check)),
         // An old one asks something while the pointer holds the list: it is counted, and the count goes to it.
         ...[[count('.edge-chip', 0), ''], [text('#sidebar-countline', '1 needs you · 15 idle'), ''],
           [visible(`#si-${sid(31)}.jumped`, { equals: 1 }), "document.querySelector('#sidebar-countline [data-part=attention]').click();"]]
@@ -530,6 +546,8 @@
           project(data, dir).sessions.push(session(20 + i, dir, nowMs - days * DAY));
         });
         project(data, 'C:/work/never-used');
+        data.tasks = { [DIRS[5]]: { tasks: [{ label: 'watch', run: null }], error: null, hasTaskFile: true } };
+        data.schedules = [{ id: 1, name: 'Nightly audit', cwd: DIRS[5], projectId: null, trackId: null, enabled: true, prompt: 'x' }];
         data.projects.push(data.projects.shift());    // the open one is lifted over the closed ones
         data.order = data.projects.map((p) => p.projectPath);
         return data;
@@ -545,6 +563,21 @@
           .map((check) => ({ ...check, before: [{ action: 'click', selector: header(3) }] })),
         after(FOLD + say("[...document.querySelectorAll('.older-folder')].at(-1).innerText.replace(/\\s+/g, ' ')"), text('#said', 'work/never-used no sessions')),
         { ...visible(header(3) + ' button', { equals: 2 }), before: [{ action: 'hover', selector: header(3) }] },
+        // A folder that stands only in the fold has the same badges and buttons there, and "+" starts a session in it.
+        after(FOLD, visible(`#older-${folderKey(5)} .project-schedule-btn`, { equals: 1 })),
+        after(FOLD, visible('.older-folder :is(.project-new-btn, .project-task-btn)', { equals: 0 })),
+        ...[[visible(`#older-${folderKey(5)} :is(.project-new-btn, .project-more-btn)`, { equals: 2 }), ''],
+          [visible('.new-session-popover', { equals: 1 }), `document.querySelector('#older-${folderKey(5)} .project-new-btn').click();`],
+          [count('.sessions-more-toggle.expanded', 0), `document.querySelector('#older-${folderKey(5)} .project-new-btn').click();`]]
+          .map(([check, then]) => ({ ...check, before: [{ action: 'inject', code: FOLD }, { action: 'hover', selector: '#older-' + folderKey(5) }, { action: 'inject', code: then || '0' }] })),
+        // While a task runs in it, its header is there to show it.
+        after(taskRun('running'), visible(`${CLOSED} ${header(5)} .project-task-btn.running`, { equals: 1 })),
+        after(taskRun('running') + taskRun('exited'), count(CLOSED, 3)),
+        // It starts elsewhere under the pointer: a click on its header opens the group, and not the fold.
+        ...[count(CLOSED, 2), count('.older-folder', 0)]
+          .map((check) => ({ ...check, before: [{ action: 'hover', selector: header(3) }, { action: 'inject', code: START }, { action: 'wait', ms: 200 }, { action: 'click', selector: header(3) }] })),
+        // A search takes the dragged project off the page, and no dragend comes.
+        { ...text('#said', 'false'), before: [{ action: 'inject', code: DRAGGING + `searchMatchIds = new Set(['${sid(1)}']); refreshSidebar();` }, { action: 'leave' }, { action: 'inject', code: say('SidebarMotion.isHeld()') }] },
         // Its new session shows, though the group was closed by hand before.
         { ...visible(`${header(0)} + .project-sessions .session-item`, { equals: 1 }), before: [
           { action: 'inject', code: `document.querySelector('${header(0)}').click();` + STOP }, { action: 'wait', ms: 300 },
@@ -583,6 +616,10 @@
           count('.sidebar-tab.active[data-tab="sessions"]', 1),
           count(`${header(1)}.collapsed`, 1),
         ].map((check) => after('window.api.openTerminal = async () => ({ ok: true }); void startScratchSession();', check)),
+        // Its header can be dragged at once, before main has been told of the folder, and be dropped on.
+        ...[[SCRATCH_HEADER, '#' + folderKey(0), 5, 'Scratch storefront mobile-client'], [header(0), SCRATCH_HEADER, 5, 'mobile-client storefront Scratch']].map(([from, to, y, equals]) => (
+          { ...text('#said', equals), before: [{ action: 'inject', code: 'window.api.openTerminal = async () => ({ ok: true }); void startScratchSession();' }, { action: 'wait', ms: 300 },
+            { action: 'drag', selector: from, to, y }, { action: 'wait', ms: 400 }, { action: 'inject', code: ORDER }] })),
         // The other ways to start something there.
         ...["document.getElementById('new-tmp-btn').click();",
           "document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', ctrlKey: true, shiftKey: true }));",

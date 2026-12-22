@@ -377,7 +377,7 @@ function showAddProjectDialog() {
 
   dialog.innerHTML = `
     <h3>Add Project</h3>
-    <div class="add-project-hint">Select a folder to create a new project. To start a session in an existing project, use the + on its project header.</div>
+    <div class="add-project-hint">Select a folder to create a new project. To start a session in an existing project, use the + beside its name in the Sessions list.</div>
     <div class="folder-input-row">
       <input type="text" id="add-project-path" placeholder="/path/to/project" autocomplete="off" spellcheck="false">
       <button class="add-project-browse-btn">Browse</button>
