@@ -10,14 +10,16 @@
 //     typing: nothing is awaited between the two.
 //   - Enter goes by itself, and only once the box shows this text and nothing
 //     else. A half-typed line stays, and is never sent along.
+//   - no other part of the app types into it at the same time: the turn for it
+//     is taken from main first (typing-turn.js), and the look comes after that.
 //
 // main.js looks at every write again: it takes none from a window that does
 // not show the session (terminal-input).
 //
 // Reads when called: openSessions, isOwnedElsewhere, sessionOnScreen
 // (app.js, quick-switcher.js), handoffInputs, handoffScreenRead, typingGate
-// (ctx-handoff.js), catchUpTerminal (terminal-manager.js), PromptScreen and
-// PromptText.
+// (ctx-handoff.js), catchUpTerminal (terminal-manager.js), PromptScreen,
+// PromptText and TypingTurn.
 
 (function () {
   'use strict';
@@ -98,12 +100,33 @@
   }
 
   /**
+   * type() in the turn of this window. inTurn: main has it already, for this very text.
+   * keep: the turn is in the answer as `turn`, for send() or sendCommand(), which gives it back.
+   * taken in the answer: another part of the app types into the session.
+   */
+  async function takingTurn(target, { inTurn = false, keep = false, wanted = () => true }, type) {
+    if (inTurn) return type();
+    const turn = await window.TypingTurn.take(liveIdOf(target) || target.id);
+    if (!turn.ok) return { typed: false, why: wanted() ? turn.why : '', taken: true };
+    let isTyped = false;
+    let isKept = false;
+    try {
+      const result = await type();
+      isTyped = result.typed;
+      isKept = keep && isTyped;
+      return isKept ? { ...result, turn } : result;
+    } finally { if (!isKept) turn.give(isTyped); }
+  }
+
+  /**
    * Pastes the text at the prompt; what is there stays. wanted(): asked last,
    * whether the user still wants it. onScreen: false for a session that was
    * chosen by its name and need not be the one on screen. atEmpty: only at an
-   * empty prompt. → { typed, why, before }
+   * empty prompt. inTurn, keep: as for takingTurn. → { typed, why, before }
    */
-  async function typeText(target, text, { wanted = () => true, onScreen = true, atEmpty = false } = {}) {
+  const typeText = (target, text, how = {}) => takingTurn(target, how, () => pasteText(target, text, how));
+
+  async function pasteText(target, text, { wanted = () => true, onScreen = true, atEmpty = false }) {
     const still = await settled(target);
     if (!wanted()) return { typed: false, why: '' };
     if (!text.trim()) return { typed: false, why: 'The text is empty.' };
@@ -137,11 +160,12 @@
     const until = Date.now() + READY_MS;
     const whyNotYet = () => whyNot(target, { onScreen: false }) || (boxOf(liveIdOf(target)) === '' ? '' : TEXT_THERE);
     for (;;) {
-      const why = await settled(target) ? whyNotYet() : 'The screen of the session does not come to rest.';
+      let why = await settled(target) ? whyNotYet() : 'The screen of the session does not come to rest.';
       if (!why) {
         const result = await typeText(target, text, { onScreen: false, atEmpty: true });
-        // Something came between the two looks: wait on. Else the text itself is at fault.
-        if (result.typed || !whyNotYet()) return result;
+        // Something came between the two looks, or another part of the app types: wait on. Else the text itself is at fault.
+        if (result.typed || (!result.taken && !whyNotYet())) return result;
+        why = result.why;
       }
       if (!liveIdOf(target) || target.entry.closed || Date.now() >= until) return { typed: false, why: why || whyNotYet() };
       await drawnAnew(target, READY_LOOK_MS);
@@ -152,9 +176,13 @@
    * Presses Enter for a text that typeText typed. The session need not be on
    * screen any more: it is this one, whichever the user looks at. False when
    * the box never showed the text alone, or when stop() says so, asked in the
-   * same step.
+   * same step. turn: from typeText, given back at the end.
    */
-  async function send(target, text, { before, stop = () => '' }) {
+  async function send(target, text, { turn = null, ...how }) {
+    try { return await enter(target, text, how); } finally { turn?.give(true); }
+  }
+
+  async function enter(target, text, { before, stop = () => '' }) {
     for (const ms of LOOK_MS) {
       await wait(ms);
       if (!await settled(target) || whyNot(target, { onScreen: false })) continue;
@@ -175,16 +203,18 @@
    * screen: it is that of the terminal or the history the command stands in.
    * → { typed, why }
    */
-  const typeCommand = (target, command) => typeAtEmpty(target, command, '!');
+  const typeCommand = (target, command, how) => typeAtEmpty(target, command, '!', how);
 
   /** The same for a command ("/name") or an agent ("@agent-name") of Claude Code: a message like any other, without the "!". */
   const typeSlashCommand = (target, command, how) => typeAtEmpty(target, command, '', how);
 
   /**
-   * how: wanted() and onScreen as for typeText.
+   * how: wanted(), onScreen, inTurn and keep as for typeText.
    * stop(): asked last, in the same step as the typing: a sentence why it must not be, or ''.
    */
-  async function typeAtEmpty(target, command, key, { wanted = () => true, onScreen = false, stop = () => '' } = {}) {
+  const typeAtEmpty = (target, command, key, how = {}) => takingTurn(target, how, () => pasteAtEmpty(target, command, key, how));
+
+  async function pasteAtEmpty(target, command, key, { wanted = () => true, onScreen = false, stop = () => '' }) {
     const still = await settled(target);
     if (!wanted()) return { typed: false, why: '' };
     const why = stop() || (still ? whyNot(target, { onScreen, box: (at) => boxOf(at) ?? shellBoxOf(at) }) : 'The screen of the session does not come to rest.');
@@ -197,8 +227,12 @@
     return { typed: true, why: '' };
   }
 
-  /** Presses Enter for typeCommand, once the box is one for the shell and shows the command itself, whole. */
-  async function sendCommand(target, command) {
+  /** Presses Enter for typeCommand, once the box is one for the shell and shows the command itself, whole. turn: from typeCommand, given back at the end. */
+  async function sendCommand(target, command, turn = null) {
+    try { return await enterCommand(target, command); } finally { turn?.give(true); }
+  }
+
+  async function enterCommand(target, command) {
     for (const ms of LOOK_MS) {
       await wait(ms);
       if (!await settled(target) || whyNot(target, { onScreen: false, box: shellBoxOf })) continue;

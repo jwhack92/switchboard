@@ -48,7 +48,7 @@
     const typing = window.PromptTyping;
     const target = { id: sessionId, entry };
     watch(entry); // before the look: what is drawn in between counts
-    const typed = await typing.typeText(target, text, { onScreen: false, wanted: () => !typing.whyNot(target, { onScreen: false }) && isEmpty(entry) });
+    const typed = await typing.typeText(target, text, { inTurn: true, onScreen: false, wanted: () => !typing.whyNot(target, { onScreen: false }) && isEmpty(entry) });
     if (!typed.typed) return { outcome: 'not', why: typed.why || typing.whyNot(target, { onScreen: false }) || DRAFT };
     watches.get(entry)?.();
     return await typing.send(target, text, typed) ? { outcome: 'sent' } : { outcome: 'typed', why: TYPED };
