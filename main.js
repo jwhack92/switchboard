@@ -2519,6 +2519,9 @@ speechIpc.init({
   getCachedFolder,
   driverStore,
   custody,
+  planClaude: process.platform === 'win32' ? (args) => planLaunch({
+    ...LAUNCH_HOST, binary: 'claude', args, env: cleanPtyEnv, target: 'child', profile: resolveShell('auto'),
+  }) : null,
 });
 
 const SETTING_DEFAULTS = {
