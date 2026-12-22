@@ -12,6 +12,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
 const { scanLines } = require('./jsonl-scan');
 const speechText = require('./public/speech-text');
 
@@ -20,6 +21,9 @@ const speechText = require('./public/speech-text');
 // than none — the terminal has moved on.
 const SUMMARY_TIMEOUT_MS = 45_000;
 const MAX_INPUT_CHARS = 60_000;   // ~15k tokens; longer replies are truncated for the prompt only
+
+// The main process reads it, and every window waits meanwhile. A longer turn is read from its later part.
+const MAX_TURN_BYTES = 8 * 1024 * 1024;
 
 let log, cleanEnv, PROJECTS_DIR, getCachedFolder, driverStore, custody;
 
@@ -79,10 +83,11 @@ function newTextSince(sessionId, sinceBytes) {
   let entries = [];
   let consumed = sinceBytes;
   try {
-    const r = scanLines(file, sinceBytes, (line) => {
+    // Starting inside a line is fine: what is left of it is no JSON.
+    const r = scanLines(file, Math.max(sinceBytes, size - MAX_TURN_BYTES), (line) => {
       let entry;
       try { entry = JSON.parse(line); } catch { return; }
-      if (beginsTurn(entry)) entries = [];
+      if (beginsTurn(entry)) entries = []; // what came before is an older reply
       else if (entry && !entry.isSidechain) entries.push(entry);
     }, size);
     // Up to the last whole line. A partial one behind it is a write caught
@@ -142,6 +147,8 @@ const WARM_ARGS = [
 const RECYCLE_AFTER = 20;
 const IDLE_SHUTDOWN_MS = 10 * 60_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
+// The network comes back, a login is done: then it is tried once more.
+const RETRY_AFTER_MS = 10 * 60_000;
 
 class WarmSummarizer {
   constructor() {
@@ -152,6 +159,7 @@ class WarmSummarizer {
     this.tail = Promise.resolve();    // serializes turns: one conversation, one at a time
     this.idleTimer = null;
     this.failures = 0;
+    this.lastTryAt = 0;
   }
 
   isRunning() { return !!this.child; }
@@ -207,16 +215,17 @@ class WarmSummarizer {
 
     // A process that was stopped says its last words, and ends, after the next
     // one was started: only the present one may answer or end a turn.
-    child.stdout.on('data', (d) => { if (this.child === child) this._consume(d.toString()); });
+    const ifPresent = (run) => (arg) => { if (this.child === child) run(arg); };
+    const utf8 = new StringDecoder('utf8'); // a letter can be cut in two by the pipe
+    child.stdout.on('data', ifPresent((d) => this._consume(utf8.write(d))));
     child.stderr.on('data', (d) => {
       const t = d.toString().trim();
       if (t) log.warn(`[speech] warm stderr: ${t.slice(0, 200)}`);
     });
-    // Written to after it had gone. The exit says so too; an 'error' event
-    // nobody hears would end the app.
+    child.on('error', ifPresent((err) => this._died('process-error: ' + (err && err.message))));
+    child.on('exit', ifPresent((code) => this._died('exited with code ' + code)));
+    // A write to a program that has just ended fails here, not in write(). Unheard it would end the app.
     child.stdin.on('error', (err) => log.warn('[speech] warm summarizer takes no more input:', err.message));
-    child.on('error', (err) => { if (this.child === child) this._died('process-error: ' + (err && err.message)); });
-    child.on('exit', (code) => { if (this.child === child) this._died('exited with code ' + code); });
 
     this._touchIdle();
     return { ok: true };
@@ -229,11 +238,14 @@ class WarmSummarizer {
     const child = this.child;
     this.child = null;
     this.buf = '';
+    // Nobody answers it any more.
+    const p = this.pending;
+    this.pending = null;
+    if (p) { clearTimeout(p.timer); p.resolve({ error: 'stopped', detail: reason }); }
     if (!child) return;
     log.info(`[speech] warm summarizer stopping (${reason}), pid ${child.pid}`);
     try { custody.unregister(child.pid); } catch {}
     try { custody.killTree(child.pid); } catch {}
-    this._failTurn('stopped: ' + reason);
   }
 
   /** The child went away on its own: fail the turn in flight. The next request
@@ -241,11 +253,7 @@ class WarmSummarizer {
   _died(why) {
     const child = this.child;
     this.child = null;
-    if (child) { try { custody.unregister(child.pid); } catch {} }
-    this._failTurn(why);
-  }
-
-  _failTurn(why) {
+    try { custody.unregister(child.pid); } catch {}
     const p = this.pending;
     this.pending = null;
     if (p) {
@@ -288,7 +296,12 @@ class WarmSummarizer {
         this.pending = null;
         clearTimeout(p.timer);
         const summary = p.text.trim();
-        if (summary) { this.failures = 0; p.resolve({ summary }); }
+        // "Not logged in", "API Error: ...": the program's own words, not a summary.
+        if (event.is_error) {
+          this.failures++;
+          log.warn(`[speech] no summary: ${summary.slice(0, 200)}`);
+          p.resolve({ error: 'refused' });
+        } else if (summary) { this.failures = 0; p.resolve({ summary }); }
         else { this.failures++; p.resolve({ error: 'no-output' }); }
       }
     }
@@ -354,6 +367,7 @@ class WarmSummarizer {
 }
 
 const warm = new WarmSummarizer();
+const givenUp = () => warm.failures >= MAX_CONSECUTIVE_FAILURES && Date.now() - warm.lastTryAt < RETRY_AFTER_MS;
 
 /**
  * Condense a reply with Haiku, through the warm process so startup is paid once
@@ -368,11 +382,11 @@ async function summarize(text, maxWords) {
   if (!clean) return { error: 'empty' };
   if (!Number.isFinite(words) || words <= 0) return { error: 'bad-budget' };
 
-  if (warm.failures >= MAX_CONSECUTIVE_FAILURES) {
+  if (givenUp()) {
     return { error: 'giving-up', detail: `${warm.failures} consecutive failures` };
   }
 
-  const startedAtMs = Date.now();
+  const startedAtMs = warm.lastTryAt = Date.now();
   const res = await warm.request(buildPrompt(clean, Math.round(words)));
   if (res.summary) res.ms = Date.now() - startedAtMs;
   return res;
@@ -396,6 +410,7 @@ function init(ctx) {
   // the time its reply lands.
   ipcMain.handle('speech-warmup', () => {
     if (warm.isRunning()) return { ok: true, already: true };
+    if (givenUp()) return { ok: false, error: 'giving-up' };
     return warm.start();
   });
 
@@ -410,5 +425,5 @@ function init(ctx) {
 module.exports = {
   init, newTextSince, summarize, buildPrompt, resolveClaudeBin,
   warm, WarmSummarizer, WARM_ARGS,
-  SUMMARY_TIMEOUT_MS, RECYCLE_AFTER, IDLE_SHUTDOWN_MS, MAX_CONSECUTIVE_FAILURES,
+  MAX_TURN_BYTES, SUMMARY_TIMEOUT_MS, RECYCLE_AFTER, IDLE_SHUTDOWN_MS, MAX_CONSECUTIVE_FAILURES, RETRY_AFTER_MS,
 };

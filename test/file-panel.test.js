@@ -995,3 +995,37 @@ test('an error names its path once', async () => {
   await page.open('A', A);
   assert.deepEqual(page.messageText(), ['EACCES: permission denied', A]);
 });
+
+test('Escape in the folder list goes to what the window shows of the session: the terminal, or the panel over one that did not open', async () => {
+  const page = panelPage();
+  const at = [];
+  vm.runInContext(source('open-failure.js'), page.context);
+  const entry = { terminal: { focus: () => at.push('terminal') } };
+  page.context.openSessions = new Map([['A', entry]]);
+  page.show('A');
+  page.context.focusTerminal();
+  entry.openFailure = { panel: { contains: () => false, focus: () => at.push('open failure') } };
+  page.context.focusTerminal();
+  page.show('B');
+  page.context.focusTerminal();
+  assert.deepEqual(at, ['terminal', 'open failure']);
+});
+
+test('the unsaved text beside a session that is gone comes back with the file; the rest of its tabs goes', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  page.show('A');
+  await page.open('A', A);
+  page.type('mine ');
+  await page.open('A', B);
+  page.diff('A', 'd1');
+  page.show('B');
+  const tabs = [...page.tabs('A')];
+  page.context.forgetFilePanel('A');
+  assert.equal(page.state('A'), undefined);
+  assert.equal(tabs.every(tab => tab.closed && !tab.editorView), true);
+  await page.open('B', A);
+  assert.equal(page.text(), 'mine alpha');
+  await page.open('B', B);
+  assert.equal(page.text(), 'beta');
+  page.context.forgetFilePanel('unknown');
+});

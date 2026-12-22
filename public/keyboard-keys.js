@@ -42,7 +42,7 @@
       ['`Ctrl+C`', '', 'Copy the selected text. On Windows and Linux without a selection it goes to the program', 'Terminal'],
       ['`Ctrl+V`', '', 'Paste text, a picture, or the paths of copied files', 'Terminal'],
       ['`Shift+PageUp`, `Shift+PageDown`', 'same', 'Scroll one page up, down', 'Terminal'],
-      ['`Esc`, `Space`', 'same', 'Go to the program, and also stop the voice of Switchboard', 'Terminal'],
+      ['`Esc`, or hold `Space`', 'same', 'Go to the program, and also stop the voice of Switchboard', 'Terminal'],
       ['`Ctrl+mouse wheel`', '', 'Font size of the terminals', 'Over a terminal'],
     ] },
     { place: 'Find', keys: [
