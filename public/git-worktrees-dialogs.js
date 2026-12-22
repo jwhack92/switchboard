@@ -46,10 +46,18 @@
 
   const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+  const more = (n, names) => names.join(', ') + (n > names.length ? ` and ${n - names.length} more` : '');
+
+  /** Commits that only the history of this folder has: git-worktrees.js lostWith(). */
+  function lostText({ lost, lostNames }) {
+    if (!lost) return '';
+    return `${count(lost, 'older commit')} that no branch has ${lost === 1 ? 'goes' : 'go'} with it: ${more(lost, lostNames)}.`;
+  }
+
   /** What one more line says about a worktree that is about to go. */
   function ignoredText({ ignored, ignoredNames }) {
     if (!ignored) return '';
-    return `Files that Git ignores are deleted with it: ${ignoredNames.join(', ')}${ignored > ignoredNames.length ? ` and ${ignored - ignoredNames.length} more` : ''}.`;
+    return `Files that Git ignores are deleted with it: ${more(ignored, ignoredNames)}.`;
   }
 
   function cleanUp({ ask, title }) {
@@ -96,7 +104,7 @@
           label.htmlFor = check.id;
           label.append(el('b', '', pathBasename(one.path)), el('span', 'wt-branch mono', one.branch),
             el('span', 'wt-quiet', one.commit ? `last commit ${formatDate(new Date(one.commit.at))}` : ''));
-          const note = el('div', 'wt-clean-note', ignoredText(one));
+          const note = el('div', 'wt-clean-note', [lostText(one), ignoredText(one)].filter(Boolean).join('\n'));
           note.id = `${check.id}-note`;
           check.setAttribute('aria-describedby', note.id);
           label.title = one.path;
@@ -125,7 +133,7 @@
           for (const { one, note, row } of those) {
             if (box.closed) break; // the one that is under way goes on to its end
             note.textContent = 'Removing…';
-            const result = await ask('remove', one.path, { branch: one.branch, head: one.head });
+            const result = await ask('remove', one.path, { branch: one.branch, head: one.head, question: one.question });
             row.classList.add(result.ok ? 'done' : 'failed');
             note.textContent = result.ok ? 'Removed.' : result.error;
             if (result.ok) removed += 1; else failed += 1;
@@ -259,5 +267,5 @@
     });
   }
 
-  root.WorktreeDialogs = { cleanUp, create, ignoredText };
+  root.WorktreeDialogs = { cleanUp, create, ignoredText, lostText };
 })(typeof window !== 'undefined' ? window : globalThis);

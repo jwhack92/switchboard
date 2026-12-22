@@ -27,8 +27,9 @@ Looking changes nothing in the repository. Staging does, and so do **Add to .git
 
 **Worktrees**, in the Git tab of a project, lists the worktrees of the repository: the branch, the last commit, the sessions in each, how many files are not committed, and how many commits are on no other branch and not pushed. **Size** measures one when you ask. From each you can start a session or a terminal, see its changes, or open its folder.
 
-- **Remove…** deletes the folder of one with `git worktree remove`, after a question. The branch always stays. A worktree cannot be removed while a session or a task runs in it, while it is locked, has files that are not committed or not tracked, holds commits that are on no branch, or has another repository or a link that leads out of it. The row says which it is.
-- Files that Git ignores, such as `.env` or `node_modules`, are deleted with the folder. The question names them.
+- **Remove…** deletes the folder of one with `git worktree remove`, after a question. The branch always stays. A worktree cannot be removed while a session or a task runs in it, while it is locked, has files that are not committed or not tracked, holds commits that are on no branch or tag, is in the middle of a merge, a rebase or a series of cherry-picks, or has another repository, a mounted disk or a link that leads out of it. The row or the answer to **Remove…** says which it is.
+- Files that Git ignores, such as `.env` or `node_modules`, are deleted with the folder. The question names them, those that nobody can make again first.
+- Commits that only the history of that folder still has, such as one made on no branch before you changed to another, go with it too. The question names them.
 - **Clean up…** lists those that can go and whose branch is merged into the main one. Nothing is chosen at first. A branch that was squashed into the main one does not count as merged.
 - **New worktree…** makes a new branch and its folder, and starts a session in it.
 

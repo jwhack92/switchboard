@@ -104,9 +104,17 @@ async function checkWorktrees({ page, run, out, tab, picture, sleep, git }) {
   if (running.stays?.[0] !== 'A session is running in it.') throw new Error(`with a session in it: ${JSON.stringify(running)}`);
   await page.eval(`window.api.stopSession(${JSON.stringify(id)}, { wait: true })`);
   await tab('projects');
+  // A commit made on no branch, and an ignored file: the question names both.
+  git('-C', made, 'checkout', '-q', '--detach');
+  git('-C', made, 'commit', '-q', '--allow-empty', '-m', 'Lose the anchor');
+  git('-C', made, 'checkout', '-q', 'berth/new');
+  fs.writeFileSync(path.join(made, 'chart.tmp'), 'invented\n');
   await page.eval(`GitWorktrees.changed(); selectProject(${JSON.stringify(project)}, { tab: 'git' })`);
   await press('Remove berth-new');
   await says('the question', '.app-dialog-message', 'The branch “berth/new” stays');
+  await says('the commit that goes', '.app-dialog-message', '1 older commit that no branch has goes with it: ');
+  await says('its text', '.app-dialog-message', 'Lose the anchor');
+  await says('the ignored file', '.app-dialog-message', 'chart.tmp');
   await page.screenshot(path.join(out, 'worktrees-remove.png'));
   await sleep(700);
   await page.enter();
