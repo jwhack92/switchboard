@@ -83,6 +83,8 @@ const WATCH_FOCUS = `(() => {
     const real = HTMLElement.prototype[name];
     HTMLElement.prototype[name] = function (...args) { note(name + '()', this, ', ' + by()); return real.apply(this, args); };
   }
+  // The session whose terminal had the keyboard as the last key went down.
+  window.addEventListener('keydown', (e) => { window.randomUserKeyTo = [...openSessions].find(([, entry]) => entry.terminal.textarea === e.target)?.[0] || null; }, true);
   for (const type of ['focusin', 'focusout', 'pointerdown', 'keydown']) window.addEventListener(type, (e) => note(type + (e.key ? ' ' + e.key : ''), e.target), true);
 })()`;
 
@@ -185,6 +187,12 @@ const BY_ITSELF = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\|\x1b\[[
 /** What was typed, out of all that a program got. An Enter from before the program took over its terminal comes as a line end. */
 const typedIn = (raw) => raw.replace(BY_ITSELF, '').replace(/\n/g, '\r');
 
+/** Every line that had to come has come, in that order. A key or an answer can stand between two. */
+function inOrder(typed, wanted = '') {
+  let at = 0;
+  return (wanted.match(/[^\r]*\r|[^\r]+$/g) || []).every((line) => { const found = typed.indexOf(line, at); at = found + line.length; return found >= 0; });
+}
+
 /**
  * Whether the programs got what they should.
  *   got       { sessionId: what each has got since the last look }
@@ -197,7 +205,7 @@ function judgeTyped(got, expected = {}, anything = [], maybe = {}) {
   const say = JSON.stringify;
   for (const [id, raw] of Object.entries(got)) {
     const typed = typedIn(raw);
-    if (anything.includes(id) && (!(id in expected) || typed.includes(expected[id]))) continue;
+    if (anything.includes(id) && inOrder(typed, expected[id])) continue;
     if (id in expected) {
       const early = typed.endsWith(expected[id]) ? typed.slice(0, typed.length - expected[id].length) : null;
       if (early === null || !(maybe[id] || '').endsWith(early)) found.push({ rule: 'typed text is wrong', text: `${short(id)} got ${say(typed)} and not ${say(expected[id])}` });

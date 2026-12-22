@@ -74,9 +74,10 @@ function createHands({ run, inMain, typing, isStarted, openPrograms, noteStopped
     if (terminal && !layer) typing.anything.set(terminal, Date.now());
     // Enter and the like can lead to a session that is just coming on screen, and the key is over by then.
     await page.key(key, more);
-    // A redraw of the list can give a terminal the keyboard just before the key. Not for the keys
-    // that open something: what they open must not get them.
-    if (!terminal && !layer && !/Enter|Space/.test(name)) { const now = (await keyboard(page)).terminal; if (now) typing.anything.set(now, Date.now()); }
+    // Something can close, or the list be drawn again, just before the key: then it is for the terminal. A
+    // key that closes something itself went down there, and what a session still gets of it is a fault.
+    const to = await page.value('window.randomUserKeyTo || null').catch(() => null);
+    if (to) typing.anything.set(to, Date.now());
     return true;
   }
 
