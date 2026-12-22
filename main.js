@@ -3580,6 +3580,16 @@ if (!gotSingleInstanceLock) {
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
       });
 
+      // Not started (no such program, no such folder): there is no process to
+      // take custody of, and an 'error' event nobody hears would end the app.
+      if (child.pid === undefined) {
+        child.once('error', (err) => {
+          log.error(`[schedule] ${name} could not start:`, err.message);
+          if (onDone) onDone();
+        });
+        return;
+      }
+
       // Take custody BEFORE anything else. Until this write lands there is no
       // record of the child, so nothing could stop it: the registry is what
       // makes a halt real rather than cosmetic. A failed write is fatal to the

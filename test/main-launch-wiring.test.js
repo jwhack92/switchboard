@@ -42,7 +42,7 @@ const windowsFs = (...files) => ({
 });
 
 /** The scheduler's function, loaded with exactly the names it is handed. */
-function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe', args: [] }, halted = false, cleanPtyEnv = { Path: 'C:\\bin;C:\\Windows\\System32' } }) {
+function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe', args: [] }, halted = false, cleanPtyEnv = { Path: 'C:\\bin;C:\\Windows\\System32' }, spawn = null }) {
   once(SCHEDULE_START);
   once(SCHEDULE_END);
   const log = fakeLog();
@@ -61,11 +61,17 @@ function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe
       },
       log,
       cpSpawn: (file, args, options) => {
-        const child = { pid: 7000 + spawns.length, stderr: { on() {} }, on() {} };
+        const child = spawn ? spawn() : { pid: 7000 + spawns.length, stderr: { on() {} }, on() {} };
         spawns.push({ file, args, options });
         return child;
       },
-      custody: { register: (entry) => registered.push(entry), unregister() {}, killTree() {} },
+      custody: {
+        register: (entry) => {
+          if (!Number.isInteger(entry.pid)) throw new Error('custody.register needs a numeric pid'); // as driver-custody.js does
+          registered.push(entry);
+        },
+        unregister() {}, killTree() {},
+      },
       cleanPtyEnv,
       LAUNCH_HOST: host,
       planLaunch: launchPlan.planLaunch,
@@ -128,6 +134,22 @@ test('main-launch-wiring: the scheduler asks launch-plan.js; the HALT gate decid
     assert.equal(s.spawns.length, 1);
     assert.equal(s.spawns[0].file, 'C:\\pwsh\\pwsh.exe');
     assert.ok(Array.isArray(s.spawns[0].args), 'an array, so .join and child_process both hold');
+  });
+
+  await t.test('a child that cannot be started: its error is heard and logged, and onDone is called once', async () => {
+    // A real spawn of a program that is not there: no pid, and an 'error' event a moment later.
+    let child;
+    const spawn = () => { child = require('child_process').spawn(path.join(__dirname, 'no-such-program')); return child; };
+    const s = bootScheduler({ host: { platform: 'win32', fs: windowsFs(CLAUDE_EXE), gitBash: null }, spawn });
+    s.run();
+    assert.equal(child.pid, undefined);
+    assert.ok(child.listenerCount('error') > 0, 'without a listener the event ends the app');
+    await new Promise((resolve) => child.once('error', resolve));
+    assert.equal(s.done(), 1);
+    assert.equal(s.registered.length, 0);
+    const errors = s.log.lines.filter((line) => line.startsWith('error '));
+    assert.equal(errors.length, 1, errors.join('\n'));
+    assert.match(errors[0], /nightly could not start: .*ENOENT/);
   });
 
   await t.test('on linux: cpSpawn(shell, shellArgs(...)) as today', () => {
