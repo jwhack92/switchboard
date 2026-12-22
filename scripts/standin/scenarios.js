@@ -797,6 +797,8 @@
         // In the Projects tab it stays with what moved, and after dissolving goes to what stands there now.
         ...[['proj-p2', `void FolderGroups.put(['${DIRS[6]}'], { id: 'shop' });`, 'proj-p2'], ['fgh-projects-shop', "void FolderGroups.dissolve('shop');", 'proj-p1']]
           .map(([id, then, equals]) => ({ ...text('#said', equals), before: [{ action: 'inject', code: `document.querySelector('[data-tab=projects]').click(); ${FOCUS(id)} ${then}` }, { action: 'wait', ms: 300 }, { action: 'inject', code: FOCUSED }] })),
+        // A name from right to left that is too long is cut at its end, which is on the left.
+        { ...css('#fgh-list-shop .folder-group-name', 'direction', 'rtl'), before: [{ action: 'inject', code: "void FolderGroups.rename('shop', '\u05D7\u05E0\u05D5\u05EA');" }, { action: 'wait', ms: 200 }] },
         // One folder on another asks for the name of their group, and without one nothing happens.
         ...[['', 'h3', 'Group apps/mobile-client and release-bot'],
           ["document.querySelector('.ws-prompt input').value = 'Phones'; document.querySelector('.ws-prompt .add-project-add-btn').click();", '#sidebar-content .folder-group-name', 'Phones'],
