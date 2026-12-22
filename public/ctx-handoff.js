@@ -379,6 +379,8 @@ function staleTitle(clock) {
  * → { allowed, override, reason, advice, why, overrideTitle }
  *   allowed   false = never typed into, and `reason` says why
  *   override  allowed, but a click asks first, and `reason` says why
+ *   draft     true, and only there, when it asks first for another reason and
+ *             there is text in the input box as well
  *   reason    one bare sentence without a full stop, the stronger first; ''
  *             when a click types plainly
  *   advice    '' or one sentence that says what to do
@@ -435,8 +437,11 @@ function typingGate(input) {
     else if (screenState === 'unknown') reason = "Switchboard cannot see an empty prompt on this session's screen";
   }
   const override = allowed && reason !== '';
+  // Only one reason is named, and a draft is behind the stronger ones. The box
+  // has to say it all the same: a yes puts the line into the user's own text.
+  const draft = override && screenState === 'draft' && !reason.startsWith('There is text');
   return {
-    allowed, override, reason, advice,
+    allowed, override, reason, advice, ...(draft ? { draft } : {}),
     why: allowed ? '' : reason,
     overrideTitle: ended ? OVERRIDE_TITLE_UNSEEN : OVERRIDE_TITLE,
   };
@@ -464,8 +469,9 @@ function gateText(gate, use, opts) {
   if (use === 'box') {
     const lines = [];
     if (reason) lines.push(reason + '.');
+    if (g.draft === true) lines.push("There is also text in this session's input box.");
     lines.push('Type "' + o.line + '" into this session anyway?');
-    if (reason === "There is text in this session's input box") {
+    if (g.draft === true || reason === "There is text in this session's input box") {
       lines.push(o.hold === true
         ? 'If your own text is there, the line is typed after it and is not sent.'
         : 'If your own text is there, it is sent together with this line.');

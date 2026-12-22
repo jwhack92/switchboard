@@ -7378,3 +7378,13 @@ test('browser: Continue looks at the handoff file once more, and starts nothing 
     assert.equal(h.header().note, 'Not started: the handoff is gone or no longer current.');
   }
 });
+
+test('gateText: the box names a draft in the input box beside the stronger reason', () => {
+  const box = (over) => gateText(typingGate(buttonArgs(over)), 'box', { line: 'LINE', hold: true });
+  assert.equal(box({ state: null, screen: scr('draft') }),
+    'This session has not reported the end of its turn.\n\n'
+    + "There is also text in this session's input box.\n\n"
+    + 'Type "LINE" into this session anyway?\n\n'
+    + 'If your own text is there, the line is typed after it and is not sent.');
+  assert.doesNotMatch(box({ state: null, screen: scr('empty') }), /input box/);
+});
