@@ -108,3 +108,14 @@ test('a session left while its reply is still being fetched is not read aloud', 
   await reading;
   assert.deepEqual(w.spoken, []);
 });
+
+test('a change in Settings counts for the next alert', async () => {
+  const w = await openWindow();
+  w.settings.speakAlerts = false;
+  await w.speech.settingsChanged();
+  assert.equal(w.speech.announceFinished('a', 'Harbor'), false);
+  Object.assign(w.settings, { speakAlerts: true, speechRate: 2, speechVoice: 'Zira' });
+  await w.speech.settingsChanged();
+  w.speech.announceFinished('a', 'Harbor');
+  assert.deepEqual({ ...w.opts.at(-1) }, { rate: 2, voice: 'Zira' });
+});

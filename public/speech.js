@@ -292,6 +292,7 @@
     warmUp,
     forget,
     rekey,
+    settingsChanged: currentSettings,
     onChanged,
     isEnabled,
     setEnabled,

@@ -111,7 +111,7 @@ test('main tells every window when the font was saved, and only then', async () 
     globals: {
       ipcMain: { handle: (name, cb) => handlers.set(name, cb) },
       mergeSetting: (key, patch) => ({ terminalFontFamily: 'Consolas', other: 1, ...patch }),
-      registry: { broadcast: (...args) => sent.push(args) },
+      registry: { broadcast: (...args) => { if (args[0] === 'terminal-font-changed') sent.push(args); } },
     },
   });
   const merge = handlers.get('merge-setting');

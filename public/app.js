@@ -148,6 +148,15 @@ window._applyTerminalTheme = (themeName) => {
     entry.element.style.backgroundColor = TERMINAL_THEME.background;
   }
 };
+
+/** Global settings at startup, and what any window has just saved. A damaged value is left out: this window keeps what it has. */
+function useSettings(settings) {
+  const { uiScale, visibleSessionCount: count, sessionMaxAgeDays: days, terminalTheme } = settings || {};
+  if (count >= 1) visibleSessionCount = Number(count);
+  if (days >= 1) sessionMaxAgeDays = Number(days);
+  if (uiScale >= 0.5 && uiScale <= 3 && typeof window.api.setZoomFactor === 'function') window.api.setZoomFactor(Number(uiScale));
+  if (Object.hasOwn(TERMINAL_THEMES, terminalTheme)) window._applyTerminalTheme(terminalTheme);
+}
 let searchMatchIds = null; // null = no search active; Set<string> = matched session IDs
 let searchMatchProjectPaths = null; // Set<string> of project paths matched by name
 
@@ -2066,6 +2075,11 @@ initGridObservers();
 terminalsEl.addEventListener('wheel', (e) => {
   if (terminalFont.onWheel(e)) { e.preventDefault(); e.stopPropagation(); }
 }, { capture: true, passive: false });
+window.api.onSettingsChanged?.(patch => {
+  useSettings(patch);
+  if (window.speech) window.speech.settingsChanged();
+  refreshSidebar();
+});
 window.api.onTerminalFontChanged?.(settings => terminalFont.apply(settings));
 
 // Warm up xterm.js renderer so first terminal open is fast
@@ -2092,19 +2106,7 @@ setTimeout(() => {
     if (global.sidebarWidth) {
       document.getElementById('sidebar').style.width = global.sidebarWidth + 'px';
     }
-    if (global.visibleSessionCount) {
-      visibleSessionCount = global.visibleSessionCount;
-    }
-    if (global.sessionMaxAgeDays) {
-      sessionMaxAgeDays = global.sessionMaxAgeDays;
-    }
-    if (global.uiScale && typeof window.api.setZoomFactor === 'function') {
-      window.api.setZoomFactor(global.uiScale);
-    }
-    if (global.terminalTheme && TERMINAL_THEMES[global.terminalTheme]) {
-      currentThemeName = global.terminalTheme;
-      TERMINAL_THEME = getTerminalTheme();
-    }
+    useSettings(global);
     terminalFont.apply(global);
   }
 })();
