@@ -22,7 +22,8 @@
         return letters.every((letter) => (at = name.indexOf(letter, at + 1)) >= 0);
       });
     }
-    const points = ({ name }) => (name === words[0] ? 3 : name.startsWith(words[0]) ? 2 : new RegExp(`(?:^|[^a-z0-9])${words[0].replace(/[^a-z0-9]/g, '\\$&')}`, 'u').test(name) ? 1 : 0);
+    const begins = new RegExp(`(?:^|[^a-z0-9])${words[0].replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}`, 'u');
+    const points = ({ name }) => (name === words[0] ? 3 : name.startsWith(words[0]) ? 2 : begins.test(name) ? 1 : 0);
     let best = 0;
     found.forEach((one, i) => { if (points(one) > points(found[best])) best = i; });
     return { rows: found.map(({ item }) => item), best: found.length ? best : -1 };

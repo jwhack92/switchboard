@@ -89,3 +89,11 @@ test('all words count, in any order; letters in order when no name has the words
   assert.deepEqual(names('<b>'), ['<b>x</b>']);
   assert.deepEqual(filter([], 'x'), { rows: [], best: -1 });
 });
+
+test('any sign can be typed, also one that a name does not begin with', () => {
+  const items = ['a_b', 'x-é', 'k #1', '(q)', 'tail😀'].map((name) => ({ name }));
+  for (const [typed, name] of [['_b', 'a_b'], ['-é', 'x-é'], ['é', 'x-é'], ['#1', 'k #1'], ['q)', '(q)'], ['😀', 'tail😀']]) {
+    const { rows, best } = filter(items, typed);
+    assert.equal(rows[best].name, name);
+  }
+});
