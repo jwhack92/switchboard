@@ -1,6 +1,7 @@
 // main.js loads this file after its reloader line: a change here needs an app restart.
 const path = require('path');
-const { exeExists, quoteArgForShell, quoteArgvForShell, shellArgs } = require('./shell-profiles');
+const { exeExists, isCmdShell, quoteArgForShell, quoteArgvForShell, quoteProgramForShell, shellArgs } = require('./shell-profiles');
+const { windowsCommandLine, cmdCommandLine } = require('./windows-quote');
 
 const DIRECT_EXTS = ['.com', '.exe'];
 const SEARCH_EXTS = ['.com', '.exe', '.bat', '.cmd'];
@@ -56,27 +57,6 @@ function findExecutable(name, env, fs, { cwd } = {}) {
   return null;
 }
 
-function windowsCommandLine(argv) {
-  return argv.map((arg) => {
-    const s = String(arg);
-    let out = '"';
-    let slashes = 0;
-    for (const ch of s) {
-      if (ch === '\\') {
-        slashes++;
-        continue;
-      }
-      if (ch === '"') {
-        out += '\\'.repeat(slashes * 2 + 1) + '"';
-      } else {
-        out += '\\'.repeat(slashes) + ch;
-      }
-      slashes = 0;
-    }
-    return out + '\\'.repeat(slashes * 2) + '"';
-  }).join(' ');
-}
-
 const EXIT_SUFFIX = '$ok=$?; $c=$LASTEXITCODE; exit $(if ($c) {$c} elseif ($ok) {0} else {1})';
 
 function withExitSuffix(command, { raw = false } = {}) {
@@ -94,7 +74,7 @@ function commandForShell(shellPath, executable, args, { afterPreLaunch = false }
     if (afterPreLaunch) return `${executable}${quotedArgs}`;
     return `& ${quoteArgForShell(shellPath, executable)}${quotedArgs}`;
   }
-  return `${quoteArgForShell(shellPath, executable)}${quotedArgs}`;
+  return `${quoteProgramForShell(shellPath, executable)}${quotedArgs}`;
 }
 
 const WINDOWS_AUTO_ORDER = ['pwsh', 'powershell', 'git-bash'];
@@ -134,9 +114,15 @@ function launchLogLine({ kind, id, name, plan }, fs) {
 
 function planLaunch({ platform, fs, gitBash, binary, args, flags = [], preLaunchCmd = '', profile, env, target = 'pty', shellCommand }) {
   const flagText = flags.map((f) => ' ' + f).join('');
-  const todayCommand = (shellPath) => shellCommand
-    || (preLaunchCmd ? preLaunchCmd + ' ' : '') + binary + ' ' + quoteArgvForShell(shellPath, args) + flagText;
+  const todayCommand = (shellPath, { batch = false } = {}) => shellCommand
+    || (preLaunchCmd ? preLaunchCmd + ' ' : '') + binary + ' ' + quoteArgvForShell(shellPath, args, { batch }) + flagText;
   const throughShell = (shellPath, extraArgs, command, reason) => {
+    if (platform === 'win32' && isCmdShell(shellPath)) {
+      const line = cmdCommandLine(command);
+      const plan = { how: 'shell', reason, file: shellPath, args: line, shell: shellPath, error: null };
+      // child_process wants an array; verbatim tells the caller to have it passed on unquoted.
+      return target === 'pty' ? plan : { ...plan, args: [line], verbatim: true };
+    }
     const argv = shellArgs(shellPath, command, extraArgs, platform);
     const asString = platform === 'win32' && target === 'pty' && isPowerShell(shellPath);
     return { how: 'shell', reason, file: shellPath, args: asString ? windowsCommandLine(argv) : argv, shell: shellPath, error: null };
@@ -161,11 +147,14 @@ function planLaunch({ platform, fs, gitBash, binary, args, flags = [], preLaunch
     const base = path.win32.basename(String(profile.path)).toLowerCase();
     if (base.includes('pwsh')) return powerShellPreLaunch('pre-launch');
     if (base.includes('powershell')) return gitBash ? gitBashLogin('ps51') : powerShellPreLaunch(profile.id === 'auto' ? 'pre-launch' : 'ps51');
-    return throughShell(profile.path, profileArgs, todayCommand(profile.path), 'pre-launch');
+    // After "set X=1 &&" cmd itself runs the claude.cmd; a program such as
+    // aws-vault gets the arguments first and passes them on its own way.
+    const batch = !found.direct && /&\s*$/.test(preLaunchCmd);
+    return throughShell(profile.path, profileArgs, todayCommand(profile.path, { batch }), 'pre-launch');
   }
   if (!found.direct) {
     if (gitBash) return gitBashLogin('cmd-shim');
-    return throughShell(profile.path, profileArgs, todayCommand(profile.path), 'cmd-shim');
+    return throughShell(profile.path, profileArgs, todayCommand(profile.path, { batch: true }), 'cmd-shim');
   }
   const argv = [...args, ...flags];
   return { how: 'direct', reason: null, file: found.path, args: target === 'pty' ? windowsCommandLine(argv) : argv, shell: null, error: null };

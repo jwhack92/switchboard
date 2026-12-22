@@ -233,8 +233,8 @@ test('launch-plan: commandForShell under PowerShell is & \'<exe>\' with quoted a
   assert.equal(commandForShell(PWSH7, 'claude', [], { afterPreLaunch: true }), 'claude');
 });
 
-test('launch-plan: commandForShell under bash and cmd is today\'s quoted executable and quoted args', () => {
-  for (const shell of ['/bin/bash', GIT_BASH, CMD, '/usr/bin/fish']) {
+test('launch-plan: commandForShell under bash is the quoted executable and quoted args; under cmd a plain name stays bare', () => {
+  for (const shell of ['/bin/bash', GIT_BASH, '/usr/bin/fish']) {
     assert.equal(
       commandForShell(shell, 'node', ['a b', "it's"]),
       shellProfiles.quoteArgForShell(shell, 'node') + ' ' + shellProfiles.quoteArgvForShell(shell, ['a b', "it's"]),
@@ -243,7 +243,8 @@ test('launch-plan: commandForShell under bash and cmd is today\'s quoted executa
     assert.equal(commandForShell(shell, 'node', []), shellProfiles.quoteArgForShell(shell, 'node'), shell);
   }
   assert.equal(commandForShell('/bin/bash', 'node', ['a b']), "'node' 'a b'");
-  assert.equal(commandForShell(CMD, 'node', ['a b']), '"node" "a b"');
+  assert.equal(commandForShell(CMD, 'node', ['a b']), 'node ^"a b^"');
+  assert.equal(commandForShell(CMD, 'C:\\my tools\\x.exe', []), '"C:\\my tools\\x.exe"');
 });
 
 const P_CMD = { id: 'cmd', name: 'Command Prompt', path: CMD };
@@ -402,7 +403,11 @@ test('launch-plan: planLaunch on win32 sends a claude found only as .cmd to a Gi
   assert.equal(child.args[child.args.length - 2], '-Command');
   assert.deepEqual(win({ fs: CMD_FS, gitBash: null, profile: P_CMD }), {
     how: 'shell', reason: 'cmd-shim', file: CMD,
-    args: ['/C', 'claude "--session-id" "id-1" --ide'], shell: CMD, error: null,
+    args: '/s /c "claude ^"--session-id^" ^"id-1^" --ide"', shell: CMD, error: null,
+  });
+  assert.deepEqual(win({ fs: CMD_FS, gitBash: null, profile: P_CMD, target: 'child' }), {
+    how: 'shell', reason: 'cmd-shim', file: CMD,
+    args: ['/s /c "claude ^"--session-id^" ^"id-1^" --ide"'], shell: CMD, error: null, verbatim: true,
   });
 });
 
@@ -455,16 +460,16 @@ test('launch-plan: planLaunch on win32 with a pre-launch on a picked Windows Pow
   assert.equal(child.args[child.args.length - 1], PRE_PS_TEXT);
 });
 
-test('launch-plan: planLaunch on win32 with a pre-launch on cmd runs today\'s form through cmd', () => {
+test('launch-plan: planLaunch on win32 with a pre-launch on cmd hands cmd one string, quoted for cmd', () => {
   for (const gitBash of [GIT, null]) {
     assert.deepEqual(win({ preLaunchCmd: PRE, profile: P_CMD, gitBash }), {
       how: 'shell', reason: 'pre-launch', file: CMD,
-      args: ['/C', 'aws-vault exec p -- claude "--session-id" "id-1" --ide'], shell: CMD, error: null,
+      args: '/s /c "aws-vault exec p -- claude ^"--session-id^" ^"id-1^" --ide"', shell: CMD, error: null,
     });
   }
 });
 
-test('launch-plan: planLaunch for target child gives an array in every row that spawns; for target pty a string for direct and PowerShell forms, an array for Git Bash and cmd', () => {
+test('launch-plan: planLaunch for target child gives an array in every row that spawns; for target pty a string for direct, PowerShell and cmd forms, an array for Git Bash', () => {
   const rows = [
     {},
     { fs: COM_FS },
@@ -489,7 +494,7 @@ test('launch-plan: planLaunch for target child gives an array in every row that 
     assert.ok(Array.isArray(child.args), `child: ${JSON.stringify(row)}`);
     const pty = win({ ...row, target: 'pty' });
     const shell = pty.how === 'direct' ? null : pty.file;
-    const wantString = pty.how === 'direct' || /powershell|pwsh/i.test(shell);
+    const wantString = pty.how === 'direct' || /powershell|pwsh|cmd\.exe$/i.test(shell);
     assert.equal(typeof pty.args === 'string', wantString, `pty: ${JSON.stringify(row)}`);
     assert.equal(Array.isArray(pty.args), !wantString, `pty: ${JSON.stringify(row)}`);
   }

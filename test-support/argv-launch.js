@@ -1,0 +1,88 @@
+'use strict';
+// Runs a launch for real: the shells of this computer, node-pty or
+// child_process, and at the end a small program that writes down the arguments
+// it was given. What a quoting rule is worth is only seen at that end.
+//
+// Windows only. It lives in test-support/, outside test/, and asserts nothing.
+
+const childProcess = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { findGitBash, pwshCandidates, exeExists } = require('../shell-profiles');
+
+const SYSTEM32 = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+const slashed = (p) => p.replace(/\\/g, '/');
+
+/** The shells to try, as the profiles main.js hands on. A missing one is null. */
+function realShells() {
+  const pwsh = pwshCandidates(process.env).find((p) => exeExists(p));
+  const git = findGitBash();
+  return {
+    git,
+    cmd: { id: 'cmd', name: 'Command Prompt', path: path.win32.join(SYSTEM32, 'cmd.exe') },
+    powershell: { id: 'powershell', name: 'Windows PowerShell', path: path.win32.join(SYSTEM32, 'WindowsPowerShell', 'v1.0', 'powershell.exe') },
+    pwsh: pwsh ? { id: 'pwsh', name: 'PowerShell 7', path: pwsh } : null,
+    gitBash: git ? { id: 'git-bash', name: 'Git Bash', path: git.bash } : null,
+  };
+}
+
+/**
+ * A folder, with a space in its name, that holds a stand-in for claude:
+ *   shimDir   claude.cmd and the sh script beside it, as npm installs them
+ *   exeDir    an empty claude.exe: found on PATH, never started
+ *   printer   the program itself; its path is what a pre-launch command runs
+ */
+function argvFixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb argv-'));
+  const shimDir = path.join(root, 'shim');
+  const exeDir = path.join(root, 'exe');
+  fs.mkdirSync(shimDir);
+  fs.mkdirSync(exeDir);
+  const printer = path.join(root, 'print-argv.js');
+  const out = path.join(root, 'argv.json');
+  fs.writeFileSync(printer, "require('fs').writeFileSync(process.env.ARGV_OUT, JSON.stringify(process.argv.slice(2)));\n");
+  fs.writeFileSync(path.join(shimDir, 'claude.cmd'), `@ECHO off\r\nSETLOCAL\r\n"${process.execPath}" "%~dp0..\\print-argv.js" %*\r\n`);
+  fs.writeFileSync(path.join(shimDir, 'claude'), `#!/bin/sh\nexec "${slashed(process.execPath)}" "${slashed(printer)}" "$@"\n`);
+  fs.writeFileSync(path.join(exeDir, 'claude.exe'), '');
+
+  /** The environment of the launch, with claude found in dir. */
+  function env(dir, more = {}) {
+    const base = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PATH' && key.toUpperCase() !== 'MSYS2_ARG_CONV_EXCL'));
+    return { ...base, Path: [dir, SYSTEM32].join(';'), ARGV_OUT: out, ...more };
+  }
+
+  /** Starts file with args and answers the argv the program got, or null when it never ran. */
+  async function run({ file, args, verbatim, env: childEnv, target = 'pty' }) {
+    fs.rmSync(out, { force: true });
+    const child = target === 'child'
+      ? childProcess.spawn(file, args, { cwd: root, env: childEnv, stdio: 'ignore', windowsVerbatimArguments: !!verbatim })
+      : childProcess.spawn(process.execPath, [__filename], { stdio: ['pipe', 'ignore', 'inherit'] });
+    if (target !== 'child') child.stdin.end(JSON.stringify({ file, args, options: { name: 'xterm-256color', cols: 120, rows: 30, cwd: root, env: childEnv } }));
+    await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', resolve); });
+    try { return JSON.parse(fs.readFileSync(out, 'utf8')); } catch { return null; }
+  }
+
+  return {
+    root, shimDir, exeDir, printer, env, run,
+    /** The printer as a pre-launch command of cmd or Git Bash; what follows it is its argv. */
+    preLaunch: `"${slashed(process.execPath)}" "${slashed(printer)}"`,
+    remove: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }),
+  };
+}
+
+/**
+ * This file as a program: one node-pty terminal, then the end. Outside
+ * Electron node-pty keeps the process that used it alive, so the test itself
+ * never holds a terminal.
+ */
+function runTerminal() {
+  const { file, args, options } = JSON.parse(fs.readFileSync(0, 'utf8'));
+  const term = require('node-pty').spawn(file, args, options);
+  term.onData(() => {});
+  term.onExit(() => process.exit(0));
+}
+
+module.exports = { argvFixture, realShells };
+if (require.main === module) runTerminal();

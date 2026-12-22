@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const { quoteCmdArg, quoteCmdProgram } = require('./windows-quote');
 
 // --- Cross-platform shell resolution ---
 const isWindows = process.platform === 'win32';
@@ -193,8 +194,14 @@ function isWslShell(shellPath) {
   return base === 'wsl.exe' || base === 'wsl';
 }
 
-// Shell-quote one argv token per shell family
-function quoteArgForShell(shellPath, value) {
+function isCmdShell(shellPath) {
+  const base = path.win32.basename(String(shellPath)).toLowerCase();
+  return base === 'cmd.exe' || base === 'cmd';
+}
+
+// Shell-quote one argv token per shell family. batch is for cmd.exe only: the
+// program is a .cmd or .bat (see quoteCmdArg).
+function quoteArgForShell(shellPath, value, { batch = false } = {}) {
   const s = value == null ? '' : String(value);
   const base = path.basename(shellPath).toLowerCase();
   const isBashLike = base.includes('bash') || base.includes('zsh') || base === 'sh' || base === 'dash' || base === 'ksh' || base === 'fish' || base === 'nu' || isWslShell(shellPath);
@@ -208,13 +215,16 @@ function quoteArgForShell(shellPath, value) {
     // PowerShell: single-quoted string, escape ' as ''
     return "'" + s.replace(/'/g, "''") + "'";
   }
-  // cmd.exe: double-quote, escape " as \" and ^-escape shell metachars
-  const escaped = s.replace(/"/g, '\\"').replace(/([&|<>^%])/g, '^$1');
-  return '"' + escaped + '"';
+  return quoteCmdArg(s, { batch });
 }
 
-function quoteArgvForShell(shellPath, argv) {
-  return argv.map(a => quoteArgForShell(shellPath, a)).join(' ');
+function quoteArgvForShell(shellPath, argv, options) {
+  return argv.map(a => quoteArgForShell(shellPath, a, options)).join(' ');
+}
+
+// The program at the start of a command: as an argument, except in cmd.exe.
+function quoteProgramForShell(shellPath, value) {
+  return isCmdShell(shellPath) ? quoteCmdProgram(value) : quoteArgForShell(shellPath, value);
 }
 
 // Returns spawn args appropriate for the resolved shell
@@ -245,4 +255,4 @@ function shellArgs(shellPath, cmd, extraArgs, platform = process.platform) {
   return [];
 }
 
-module.exports = { discoverShellProfiles, getShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgForShell, quoteArgvForShell, exeExists, pwshCandidates, findGitBash, windowsEnvFacts };
+module.exports = { discoverShellProfiles, getShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgForShell, quoteArgvForShell, quoteProgramForShell, isCmdShell, exeExists, pwshCandidates, findGitBash, windowsEnvFacts };

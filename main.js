@@ -3473,6 +3473,7 @@ if (!gotSingleInstanceLock) {
         cwd,
         stdio: ['ignore', 'ignore', 'pipe'],
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
+        windowsVerbatimArguments: !!plan.verbatim,
       });
 
       // Take custody BEFORE anything else. Until this write lands there is no
