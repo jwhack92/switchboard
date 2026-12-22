@@ -134,13 +134,14 @@
     ].filter(Boolean);
   }
 
-  /** What starts in a folder. The same four, in this order, wherever a session can be started. */
+  /** What starts in a folder. The same five, in this order, wherever a session can be started. */
   function newSessionItems(act) {
     const icon = glyphs({});
     return [
       { label: 'Claude', icon: icon.claude, onClick: act.claude },
       { label: 'Claude with options…', icon: icon.claude, onClick: act.options },
       { label: 'Claude with a saved prompt…', icon: icon.claude, onClick: act.prompt },
+      { label: 'Several attempts…', icon: icon.fork, onClick: act.attempts },
       { label: 'Terminal', icon: icon.terminal, onClick: act.terminal },
     ];
   }

@@ -3357,14 +3357,15 @@ function terminalLaunchItems(project, target) {
 
 function newSessionItems(project, track) {
   const target = launchTargetFor(project, track);
-  const [claude, options, prompt] = SidebarMenu.newSessionItems({
+  const [claude, options, prompt, attempts] = SidebarMenu.newSessionItems({
     claude: async () => { const o = await resolveDefaultSessionOptions(target); o.runtime = 'claude'; launchNewSession(target, o); },
     // dialogs.js takes the project alone: this fork has one CLI, so the
     // runtime argument upstream passes here would be a dead parameter.
     options: () => showNewSessionDialog(target),
     prompt: () => window.SavedPrompts.startSession(target),
+    attempts: () => window.AttemptsStart.open(target),
   });
-  return [claude, options, prompt, ...terminalLaunchItems(project, target)];
+  return [claude, options, prompt, attempts, ...terminalLaunchItems(project, target)];
 }
 
 function showNewSessionMenu(project, track, anchor) {

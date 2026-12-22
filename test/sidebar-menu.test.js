@@ -123,12 +123,12 @@ test('folder menu: a new session first, archiving last, each calling its action'
   const project = { projectPath: 'C:/work/tools', sessions: [{ sessionId: 's1', archived: 0 }] };
   const did = [];
   const does = (names) => Object.fromEntries(names.map((name) => [name, () => did.push(name)]));
-  const { first, last } = M.headerItems(project, { ...does(['tasks', 'schedule', 'search', 'group', 'settings', 'archiveAll']), star: { label: 'Star: keep at the top', onClick: () => did.push('star') }, start: does(['claude', 'options', 'prompt', 'terminal']) });
+  const { first, last } = M.headerItems(project, { ...does(['tasks', 'schedule', 'search', 'group', 'settings', 'archiveAll']), star: { label: 'Star: keep at the top', onClick: () => did.push('star') }, start: does(['claude', 'options', 'prompt', 'attempts', 'terminal']) });
   assert.deepEqual(names(first), ['New session', '-', 'Tasks…', 'New scheduled task…', '-', 'Search in this folder', 'Star: keep at the top', 'Group…', 'Folder settings…']);
-  assert.deepEqual(names(first[0].submenu), ['Claude', 'Claude with options…', 'Claude with a saved prompt…', 'Terminal']);
+  assert.deepEqual(names(first[0].submenu), ['Claude', 'Claude with options…', 'Claude with a saved prompt…', 'Several attempts…', 'Terminal']);
   assert.deepEqual(names(last), ['Archive all sessions…']);
   for (const item of all([...first, ...last])) item.onClick?.();
-  assert.deepEqual(did, ['claude', 'options', 'prompt', 'terminal', 'tasks', 'schedule', 'search', 'star', 'group', 'settings', 'archiveAll']);
+  assert.deepEqual(did, ['claude', 'options', 'prompt', 'attempts', 'terminal', 'tasks', 'schedule', 'search', 'star', 'group', 'settings', 'archiveAll']);
   // Nothing there to archive.
   assert.deepEqual(disabled(M.headerItems({ ...project, sessions: [{ sessionId: 's1', archived: 1 }] }, { start: {} }).last), ['Archive all sessions…']);
 });

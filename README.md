@@ -124,6 +124,7 @@ This is off by default: turn on **IDE emulation** in **Global settings**. It app
 
 - **Changes** — On the Git tab of a project: the branch, the changed files and their diffs, and which session changed each file. A file can be staged, taken back, and marked as reviewed, and what is staged can be committed. [More about it](docs/reviewing-changes.md)
 - **History** — Another view of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
+- **Several attempts** — For a hard task, two to four sessions try the same text, each in a worktree with a branch of its own, with the model and effort you choose for each. They stand together under the name of the task. **Compare** shows them beside each other, and **Keep this one** stops the others. Nothing is merged or pushed. [More about it](docs/reviewing-changes.md#several-attempts-at-one-task)
 - **Worktrees** — The third view of the Git tab. It lists the worktrees of the repository with their sessions and what is not committed or pushed in each, makes new ones, and removes those that nothing is lost with. [More about it](docs/reviewing-changes.md)
 - **In the browser** — A right-click on a project, or on a folder in the Sessions tab, opens the repository in the browser when its origin is on GitHub, GitLab or Bitbucket.
 - **Not merged yet** — A card on the Overview of a project: the branches with commits that are not in the main branch, newest first, and the session that made the last commit where that is known.
@@ -255,11 +256,12 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Right`, `Left` | same | Open, close a folder; `Left` on a file goes to its folder | List of files in Changes, by folder |
 | `Up`, `Down` | same | Choose a commit | Git history |
 | `Home`, `End` | same | First, last loaded commit | Git history |
-| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside |
+| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside, files of Compare |
 | `Home`, `End` | same | First, last row | Menus, My messages, Bookmarks |
 | `Right`, `Left` | same | Open, close a submenu | Menus |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus |
 | `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; dialogs; name fields |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Start the sessions | Several attempts… |
 | `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
 | `Enter` | same | Start the session and go there. In the folder field: take the folder | New session field |
 | `Alt+Enter` | `Option+Enter` | Start the session with the text at its prompt, not sent | New session field |
