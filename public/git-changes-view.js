@@ -455,7 +455,9 @@ function createGitChangesView(firstProject, firstRepo) {
     const { model } = file;
     const parts = [];
     const note = (text) => parts.push(gitEl('div', 'gd-note', text));
-    for (const text of model.notes) note(text);
+    const pictures = gitPicturesEl(file.path, file.pictures);
+    for (const text of model.notes) if (!pictures || text !== GIT_NO_TEXT) note(text);
+    if (pictures) parts.push(pictures);
     file.plain = model.lines > GIT_COLOR_LINES || model.chars > GIT_COLOR_CHARS;
     if (model.clipped) note(`This diff is too long to show all of it. These are its first ${model.lines.toLocaleString('en-US')} lines.`);
     if (file.plain) note('Shown without colors: this diff is too large for them.');
@@ -642,10 +644,13 @@ function createGitChangesView(firstProject, firstRepo) {
     const { key } = file;
     loading += 1;
     file.stale = false;
+    const { oldPath, code } = file.change;
+    const pictures = readGitPictures(file.path, () => window.api.getProjectGitPictures(project.id, repo.path, file.path, code.includes('R') ? oldPath : null));
     return file.reading = window.api.getProjectGitDiff(project.id, repo.path, file.path)
       .then(result => (result?.ok ? { diff: result.diff || '' } : { error: result?.error || 'Could not load this diff.' }))
       .catch(err => ({ error: err?.message || 'Could not load this diff.' }))
-      .then(({ diff = '', error = '' }) => {
+      .then(async (answer) => ({ ...answer, seen: await pictures }))
+      .then(({ diff = '', error = '', seen }) => {
         loading -= 1;
         file.reading = null;
         if (destroyed || byPath.get(file.path) !== file) return;
@@ -659,6 +664,7 @@ function createGitChangesView(firstProject, firstRepo) {
           const keep = file.model ? holdPlace() : null;
           file.diff = diff;
           file.error = error;
+          file.pictures = seen; // another picture has another diff: the hash of its content is in it
           file.model = parseGitDiff(diff);
           file.rows = null;
           if (current?.file === file) current = null;
@@ -673,14 +679,15 @@ function createGitChangesView(firstProject, firstRepo) {
 
   /** The diffs far away go when all of them are too much. They are read again on the way back. */
   function letGo() {
-    let chars = files.reduce((sum, file) => sum + (file.diff?.length || 0), 0);
+    const sizeOf = (file) => (file.diff?.length || 0) + gitPicturesLength(file.pictures);
+    let chars = files.reduce((sum, file) => sum + sizeOf(file), 0);
     if (chars < GIT_KEPT_CHARS) return;
     for (const file of files) {
       if (chars < GIT_KEPT_CHARS) return;
       if (file.near || file === selected || !file.diff) continue;
-      chars -= file.diff.length;
+      chars -= sizeOf(file);
       file.height = file.folded ? 0 : file.body?.offsetHeight || 0;
-      Object.assign(file, { diff: null, model: null, rows: null, stale: true });
+      Object.assign(file, { diff: null, pictures: null, model: null, rows: null, stale: true });
       paintBody(file);
     }
   }

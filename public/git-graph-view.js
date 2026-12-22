@@ -614,14 +614,17 @@
         line.classList.toggle('gg-chosen', true);
         const mine = ++diffSeq;
         if (!quiet) diff.replaceChildren(el('div', 'gg-diff-title', file.path), el('div', 'gg-pane-text', 'Reading…'));
+        const spec = { ...sides, path: file.path, oldPath: file.oldPath };
+        const pictures = readGitPictures(file.path, () => window.api.gitGraphFilePictures(source, spec));
         let answer;
         try {
-          answer = await window.api.gitGraphFileDiff(source, { ...sides, path: file.path, oldPath: file.oldPath });
+          answer = await window.api.gitGraphFileDiff(source, spec);
         } catch (err) {
           answer = { ok: false, error: err.message };
         }
+        const seen = gitPicturesEl(file.path, await pictures);
         if (destroyed || seq !== paneSeq || mine !== diffSeq) return;
-        paintDiff(diff, file, answer);
+        paintDiff(diff, file, answer, seen);
       }
       const kept = keep ? files.findIndex(file => file.path === keep) : -1;
       const start = Math.max(0, kept);
@@ -630,13 +633,15 @@
       return box;
     }
 
-    function paintDiff(diff, file, answer) {
+    function paintDiff(diff, file, answer, pictures) {
       const title = el('div', 'gg-diff-title', file.path);
+      // Of a binary file the diff only says that it is one.
+      if (pictures && (!answer?.ok || !answer.diff || /^Binary files /m.test(answer.diff))) { diff.replaceChildren(title, pictures); return; }
       if (!answer || !answer.ok) { diff.replaceChildren(title, el('div', 'gg-pane-text', `This diff could not be read: ${(answer && answer.error) || 'no answer'}`)); return; }
       if (!answer.diff) { diff.replaceChildren(title, el('div', 'gg-pane-text', 'There is no text to compare.')); return; }
       const text = el('div', 'gg-lines');
       for (const { kind, text: line } of gitGraphDiffLines(answer.diff)) text.append(el('div', `gg-line${kind ? ` gg-line-${kind}` : ''}`, line || ' '));
-      diff.replaceChildren(title, text);
+      diff.replaceChildren(title, ...(pictures ? [pictures] : []), text);
       if (answer.truncated) diff.append(el('div', 'gg-hint', 'This diff is too large to show in full.'));
     }
 

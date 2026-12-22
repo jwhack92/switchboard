@@ -39,6 +39,7 @@ function registerGitGraphIpc({
   handle('git-graph-commit', service.commit);
   handle('git-graph-compare', service.compare);
   handle('git-graph-file-diff', service.fileDiff);
+  handle('git-graph-file-pictures', service.filePictures);
 
   // viewId is the page's own number for the view, sent back with each change.
   ipcMain.handle('git-graph-watch', async (event, viewId, source) => {

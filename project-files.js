@@ -39,6 +39,9 @@ function previewType(filePath) {
   return 'text';
 }
 
+/** The type of what is shown as a picture, or null. */
+const pictureMimeType = (filePath) => IMAGE_MIME_TYPES[path.extname(filePath).toLowerCase()] || null;
+
 function previewLimit(filePath) {
   return ['image', 'pdf', 'pptx'].includes(previewType(filePath)) ? MAX_MEDIA_PREVIEW_BYTES : MAX_PREVIEW_BYTES;
 }
@@ -184,4 +187,5 @@ module.exports = {
   readProjectFile,
   readPreviewFile,
   resolveProjectEntry,
+  pictureMimeType,
 };
