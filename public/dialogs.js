@@ -244,7 +244,7 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
   dialog.className = 'new-session-dialog';
 
   dialog.innerHTML = `
-    <h3>New Session — ${escapeHtml(shortProjectPath(project.projectPath))}</h3>
+    <h3>New session — ${escapeHtml(shortProjectPath(project.projectPath))}</h3>
     <div class="session-config-fields"></div>
     <div class="session-config-error"></div>
     <div class="new-session-actions">
@@ -310,7 +310,7 @@ async function showResumeSessionDialog(session) {
   const sessionName = session.name || session.aiTitle || session.summary || session.sessionId.slice(0, 8);
 
   dialog.innerHTML = `
-    <h3>Resume Session — ${escapeHtml(sessionName)}</h3>
+    <h3>Resume session — ${escapeHtml(sessionName)}</h3>
     <div class="session-config-fields"></div>
     <div class="session-config-error"></div>
     <div class="new-session-actions">
