@@ -235,6 +235,73 @@ async function runChecks(run, out, results) {
     await page.waitFor('the mark to go', `${chip(SESSIONS.main)} === ''`);
   });
 
+  await check('a saved prompt is made, put at the prompt, sent, and kept out of a question', async () => {
+    const { id } = SESSIONS.words;
+    const onScreen = (what, text) => page.waitFor(what, `${screenOf(id)}.includes(${JSON.stringify(text)})`);
+    const never = async (text) => { await sleep(400); if ((await page.eval(screenOf(id))).includes(text)) throw new Error(`"${text}" is in the terminal`); };
+    const listKey = () => page.key('E', { code: 'KeyE', keyCode: 69, modifiers: 10 });
+    const list = async (filter) => {
+      await listKey();
+      await page.waitFor('the prompts', '!!document.querySelector(".sp-list .sp-row")');
+      await page.send('Input.insertText', { text: filter });
+      await page.waitFor('one prompt', 'document.querySelectorAll(".sp-row").length === 1');
+    };
+    const make = async (name, text) => {
+      await page.click('.sp-new', 'New prompt');
+      await page.send('Input.insertText', { text: name });
+      await page.click('.sp-text', 'the text');
+      await page.send('Input.insertText', { text });
+      await page.key('Enter', { keyCode: 13, modifiers: 2 });
+      await page.waitFor('it in the list', `[...document.querySelectorAll('.sp-item .sp-name')].some((el) => el.textContent === ${JSON.stringify(name)})`);
+    };
+    await open(SESSIONS.words);
+    await page.typeLine('box');
+    await onScreen('the input box', '\u276f');
+    await listKey();
+    await page.click('.sp-list .sp-footer .sp-btn', 'Edit list');
+    await make('Pier', 'Look at the pier.\nThen {?What next?} in {folder}.');
+    await make('Tide', 'low tide');
+    await page.escape();
+    await hasKeyboard(page, id, 'after the list to edit');
+
+    await list('tide');
+    await picture();
+    await page.enter();
+    await onScreen('the text at the prompt', '\u276f low tide');
+    await never('heard: "low tide');
+    await hasKeyboard(page, id, 'after a saved prompt');
+    await page.enter();
+    await onScreen('it to be sent by Enter', 'heard: "low tide"');
+
+    await list('pier');
+    await page.key('Enter', { keyCode: 13, modifiers: 2 });
+    await page.waitFor('the question', 'document.activeElement.matches(".sp-form input")');
+    await page.send('Input.insertText', { text: 'paint' });
+    await page.enter();
+    await onScreen('it to be sent whole', `heard: "Look at the pier.\\rThen paint in ${run.lighthouse}."`);
+
+    await hasKeyboard(page, id);
+    await page.typeLine('menu');
+    await onScreen('a question', 'Enter to confirm');
+    await list('tide');
+    await page.key('Enter', { keyCode: 13, modifiers: 2 });
+    await page.waitFor('the reason', '/^Nothing was typed/.test(document.querySelector(".sp-note")?.textContent)');
+    await never('menu got');
+    await page.typeLine('y');
+    await onScreen('the box again', 'menu got y');
+  });
+
+  await check('a new session starts with a saved prompt', async () => {
+    await page.click(`${await headerOf(run.harbor)} .project-new-btn`, 'the + of the folder');
+    await page.eval('[...document.querySelectorAll(".new-session-popover .popover-option")].find((b) => b.textContent.includes("saved prompt")).id = "smoke-prompt"');
+    await page.click('#smoke-prompt', 'Claude with a saved prompt');
+    await page.waitFor('the prompts', '!!document.querySelector(".sp-list .sp-row")');
+    await page.send('Input.insertText', { text: 'tide' });
+    await page.enter();
+    const started = await waitFor('its program', () => programs(run).find((p) => p.args.at(-1) === 'low tide'));
+    await says(page, started.sessionId, 'heard: low tide');
+  });
+
   await check('a session that ends by itself says so', async () => {
     const { pid } = await open(SESSIONS.ends);
     await page.typeLine('fail');
@@ -412,4 +479,4 @@ async function runChecks(run, out, results) {
 }
 
 // Its time allows for the minute a late schedule takes more.
-module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 170000 };
+module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 185000 };
