@@ -118,6 +118,18 @@ test('what is gone is dropped, what cannot be read is not', () => {
   });
 });
 
+test('a report about a folder while the projects folder is away drops nothing', () => {
+  const out = inSearchIndex(`${TEXTS}
+    put('f/a', say('user', 'aa')); put('f/b', say('user', 'bb'));
+    readAll(index);
+    fs.renameSync(projects, projects + '-away');
+    const seen = [index.changedIn('f', ['a']), index.changedIn('f')];
+    const kept = texts().sort();
+    fs.renameSync(projects + '-away', projects);
+    return { seen, kept, back: index.changed() };`);
+  assert.deepEqual(out, { seen: [[], []], kept: ['aa', 'bb'], back: { files: 2, changed: [] } });
+});
+
 test('a file of another version, or that is no database', () => {
   const out = inSearchIndex(`${TEXTS}
     put('f/a', say('user', 'aa'));

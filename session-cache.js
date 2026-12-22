@@ -86,6 +86,9 @@ function nameOnDisk(folder) {
   } catch { return folder; }
 }
 
+/** The whole projects folder is not there, on a drive that went away: that no folder and no file is found says nothing. */
+const isAway = () => !fs.existsSync(PROJECTS_DIR);
+
 /** The folder is gone from disk. What the user gave its sessions (name, pin) stays, in case it comes back. */
 function forgetFolder(folder) {
   deleteCachedFolder(folder);
@@ -117,6 +120,7 @@ function refreshNow(folder, changedIds = null) {
   const folderPath = path.join(PROJECTS_DIR, folder);
   const known = getFolderMeta(folder);
   if (!fs.existsSync(folderPath)) {
+    if (isAway()) return false;
     const wasListed = !!known?.projectPath || getCachedByFolder(folder).length > 0;
     forgetFolder(folder);
     return wasListed;
@@ -151,6 +155,7 @@ function refreshNow(folder, changedIds = null) {
       if (err.code === 'ENOENT') goneIds.add(sessionId);
     }
   }
+  if (goneIds.size > 0 && isAway()) return false;
   // With its last transcript a project leaves the list: a question to the whole folder.
   if (partial && goneIds.size > 0) return refreshNow(folder);
 

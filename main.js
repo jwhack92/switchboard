@@ -406,7 +406,8 @@ const sessionRestore = createRestoreController({
   transcriptExists: (projectFolder, sessionId) => {
     const isIn = (folder) => fs.existsSync(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl'));
     if (isIn(projectFolder)) return true;
-    try { return fs.readdirSync(PROJECTS_DIR).some(isIn); } catch { return false; }
+    // Not readable: on a drive that is not there. They stay on offer until it is back.
+    try { return fs.readdirSync(PROJECTS_DIR).some(isIn); } catch { return true; }
   },
   collect: () => ({
     // Ids count up, so this is the order the windows were made in. A minimized

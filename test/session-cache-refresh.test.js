@@ -405,3 +405,20 @@ test('a projects folder that does not exist yet is an empty one, not a failed sc
   assert.equal(sessionCache.reconcileCacheFromFilesystem({ recheck: true }), true);
   assert.deepEqual(lists.read(), ['/w/app']);
 });
+
+test('the drive goes away while a folder is being read: its sessions are not taken for deleted', (t) => {
+  const h = boot(t);
+  const project = path.dirname(h.root); // one that is still there
+  h.append('F', 's1', user(project));
+  h.append('F', 's2', user(project));
+  h.refresh('F');
+  const real = fs.readdirSync;
+  t.after(() => fs.renameSync(h.root + '-away', h.root));
+  t.mock.method(fs, 'readdirSync', (dir, ...rest) => {
+    const names = real(dir, ...rest);
+    if (dir === path.join(h.root, 'F') && fs.existsSync(h.root)) fs.renameSync(h.root, h.root + '-away');
+    return names;
+  });
+  assert.equal(h.refresh('F'), false);
+  assert.deepEqual([...h.cache.keys()], ['s1', 's2']);
+});

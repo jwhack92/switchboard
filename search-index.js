@@ -136,9 +136,11 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
 
   /**
    * The transcripts of one folder that have to be read: [{ path, mtimeMs }]. ids: look only at
-   * these. What is gone is dropped; a folder that cannot be read is not taken for an empty one.
+   * these. What is gone is dropped; a folder that cannot be read is not taken for an empty one, and
+   * nothing is dropped while the whole projects folder is away (a drive that is not there).
    */
   function changedIn(folder, ids = null) {
+    if (!fs.existsSync(projectsDir)) return [];
     const known = new Map(stmts.filesOf.all(folder, folder).map((f) => [f.path, f]));
     let names = ids;
     if (!names) {

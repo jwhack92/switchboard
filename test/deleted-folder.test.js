@@ -46,6 +46,19 @@ test('while the projects folder itself cannot be read, nothing is forgotten', (t
   } finally { fs.renameSync(p.root + '-away', p.root); }
 });
 
+test('a report about a folder while the whole projects folder is away forgets nothing', (t) => {
+  const p = twoProjects(t);
+  for (const folder of ['w-gone', 'w-stays']) p.cache.refreshFolder(folder);
+  fs.renameSync(p.root, p.root + '-away');
+  try {
+    assert.equal(p.cache.refreshFolder('w-gone', ['s1']), false);
+    assert.equal(p.cache.refreshFolder('w-stays'), false);
+    assert.equal(p.db.rows.size, 2);
+    assert.equal(p.db.search.size, 2);
+  } finally { fs.renameSync(p.root + '-away', p.root); }
+  assert.deepEqual(p.list(), { '/w/gone': ['s1'], '/w/stays': ['s2'] });
+});
+
 test('on Windows a folder whose name changed only in case is the same folder', { skip: process.platform !== 'win32' }, (t) => {
   const p = twoProjects(t);
   fs.renameSync(path.join(p.root, 'w-gone'), path.join(p.root, 'W-Gone'));
