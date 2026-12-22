@@ -28,6 +28,7 @@ function element(page, tag, className = '') {
     appendChild: (child) => { child.parent = el; return child; },
     remove: () => { el.parent = null; if (page.active !== el && !page.active.closest('body')) page.active = page.body; },
     focus: () => { page.active = el; },
+    select() {},
     addEventListener() {},
     querySelector: (selector) => {
       if (!parts.has(selector)) {
@@ -125,4 +126,52 @@ test('every dialog of the page counts as open, and nothing else does', () => {
     overlay.remove();
   }
   assert.equal(page.ctx.isDialogOpen(), false);
+});
+
+for (const [name, open, does] of DIALOGS) {
+  test(`${name}: Enter does what the focused button says, and starts from anywhere but a field`, async () => {
+    for (const target of ['cancel', 'button', 'select', 'input', 'textarea']) {
+      const page = bootPage();
+      await open(page);
+      const dialog = page.dialog();
+      const at = target === 'cancel' ? dialog.querySelector('.new-session-cancel-btn') : dialog.appendChild(element(page, target));
+      page.enter(at);
+      assert.deepEqual(page.calls, [], target);
+      assert.equal(page.ctx.isDialogOpen(), target !== 'cancel', target);
+    }
+    for (const target of ['start', 'body']) {
+      const page = bootPage();
+      await open(page);
+      page.enter(target === 'start' ? page.dialog().querySelector('.new-session-start-btn') : page.body);
+      assert.deepEqual(page.calls, [does], target + ': once');
+      assert.equal(page.ctx.isDialogOpen(), false);
+    }
+  });
+}
+
+test('Add Project: Enter on Cancel or Browse adds nothing, in the path or on Add it adds once', async () => {
+  for (const [target, calls] of [
+    ['.add-project-cancel-btn', []], ['.add-project-browse-btn', []],
+    ['#add-project-path', ['add /work/p']], ['.add-project-add-btn', ['add /work/p']],
+  ]) {
+    const page = bootPage();
+    page.ctx.showAddProjectDialog();
+    const dialog = page.dialog();
+    dialog.querySelector('#add-project-path').value = '/work/p';
+    page.enter(dialog.querySelector(target));
+    assert.deepEqual(page.calls, calls, target);
+  }
+});
+
+test('the one-line question of the Projects tab: Enter on Cancel cancels', async () => {
+  const code = cut('public/projects-view.js', 'function showPromptDialog({', 'async function promptNewTrack(project) {');
+  for (const [target, answer] of [['.add-project-cancel-btn', null], ['#ws-prompt-input', 'Build'], ['.add-project-add-btn', 'Build']]) {
+    const page = bootPage();
+    vm.runInContext(code, page.ctx, { filename: 'public/projects-view.js' });
+    const asked = page.ctx.showPromptDialog({ title: 'New track' });
+    const dialog = page.dialog();
+    dialog.querySelector('#ws-prompt-input').value = 'Build';
+    page.enter(dialog.querySelector(target));
+    assert.equal(await asked, answer, target);
+  }
 });
