@@ -66,7 +66,7 @@ Switchboard can also act as an IDE for Claude. This is off by default: turn on *
 
 ## Git
 
-- **Git tab** — On a project page, **Changes** shows the branch, the changed files and their diffs. It is read only, except for **Add to .gitignore** on untracked files.
+- **Git tab** — On a project page, **Changes** shows the branch, the changed files and their diffs. One file or all of them below each other, unified or side by side, in the colors of the language. `N` and `P` go to the next and previous change, `O` or a click on a line number opens the file there, and `R` marks a file as reviewed until it changes again. Looking changes nothing in the repository; **Add to .gitignore** and saving a file you opened do.
 - **History** — The other half of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
 
 ## Schedules and Tasks

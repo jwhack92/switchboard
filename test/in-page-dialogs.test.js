@@ -278,6 +278,9 @@ const QUESTIONS = {
     "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // the panel's close button
     "if (!await confirmDialog(…, { title: 'File changed', confirm: 'Replace the file', danger: true })) return;",   // a diff saved over a newer file
   ],
+  'git-file-viewer.js': [
+    "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // a file opened from its diff
+  ],
   'projects-view.js': [
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
     "if (!await confirmDialog(…, { confirm: 'Detach' })) return;",                             // a folder out of its project
@@ -343,8 +346,9 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // on to the next checkout, the new project opens its session. Each of the
   // three only after the message was dismissed; a fourth belongs here.
   // The History button and a schedule file's Run now have nothing after their
-  // message. "Add to .gitignore" reads the list again after it.
-  assert.deepEqual(files(uses.awaited), ['git-graph-panel.js', 'plans-memory-view.js', 'project-git-view.js', 'projects-view.js', 'projects-view.js', 'projects-view.js']);
+  // message, nor has a changed file that cannot be opened. "Add to .gitignore"
+  // reads the list again after it.
+  assert.deepEqual(files(uses.awaited), ['git-file-viewer.js', 'git-graph-panel.js', 'plans-memory-view.js', 'project-git-view.js', 'projects-view.js', 'projects-view.js', 'projects-view.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

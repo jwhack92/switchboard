@@ -194,12 +194,57 @@ async function runChecks(run, out, results) {
     await page.click('.ws-tab[data-tab="git"]', 'the tab Git');
     await page.click('.git-file-row[title="README.md"]', 'the changed file');
     await page.waitFor('its diff', `(() => {
-      const lines = (kind) => [...document.querySelectorAll('.git-diff-line.' + kind)].map((el) => el.textContent).join();
-      return lines('remove') === '-The gate is red.' && lines('add') === '+The gate is green.';
+      const lines = (kind) => [...document.querySelectorAll('.gd-row.' + kind + ' .gd-code')].map((el) => el.textContent).join();
+      return lines('del') === 'The gate is red.' && lines('add') === 'The gate is green.';
     })()`);
+    await page.waitFor('the word that changed to be marked', `document.querySelector('.gd-row.add .gd-word')?.textContent.includes('green')`);
+    await page.waitFor('the colors of the language', `!!document.querySelector('.gd-code .tok-heading')`);
     await picture();
     await page.click('.git-file-ignore', 'Add to .gitignore');
     await page.waitFor('the ignored file to go from the list', `!document.querySelector('.git-file-row[title="crew.log"]') && !!document.querySelector('.git-file-row[title=".gitignore"]')`);
+    await tab('sessions');
+  });
+
+  await check('changes are reviewed from the keyboard, and a file that changes again loses its mark', async () => {
+    const press = (key) => page.key(key, { code: `Key${key.toUpperCase()}`, keyCode: key.toUpperCase().charCodeAt(0), text: key });
+    const countIs = (text) => page.waitFor(`"${text}"`, `document.querySelector('.gd-count')?.textContent === ${JSON.stringify(text)}`);
+    const readme = `[...document.querySelectorAll('.gd-file')].find((el) => el.getAttribute('aria-label') === 'README.md')`;
+    await tab('projects');
+    await page.click('.gd-switch-btn:nth-child(2)', 'All files');
+    await page.waitFor('both files below each other', `document.querySelectorAll('.gd-file').length === 2 && document.querySelectorAll('.gd-row.add').length === 2`);
+    await press('n');
+    await page.waitFor('the first change', `document.querySelector('.gd-row.current')?.closest('.gd-file') === ${readme}`);
+    await press('o');
+    await page.waitFor('the file at its line', `document.querySelector('.git-file-viewer .cm-activeLine')?.textContent === 'The gate is green.'`);
+    await picture();
+    await page.escape();
+    await page.waitFor('the changes again', `!document.querySelector('.git-file-viewer')`);
+    await countIs('0 of 2 reviewed');
+    await press('r');
+    await countIs('1 of 2 reviewed');
+    await page.waitFor('it to be folded', `${readme}.classList.contains('folded')`);
+    // What a session's write does. Without a change the mark stays.
+    const readAgain = async () => {
+      await page.eval('window._smokeRepo = gitTabState(selectedProject().id).repositories; refreshSideData(selectedProject())');
+      await page.waitFor('the list to be read again', 'gitTabState(selectedProject().id).repositories !== window._smokeRepo');
+    };
+    await readAgain();
+    await countIs('1 of 2 reviewed');
+    // Another window takes the mark off and sets it: this one shows both.
+    await page.eval('window._smokeMark = gitTabState(selectedProject().id).repositories[0].reviewed[0]; 1');
+    const inMain = (mark) => page.eval(`window.api.setProjectGitReviewed(selectedProject().id, gitTabState(selectedProject().id).selectedRepo, 'README.md', ${mark})`);
+    await inMain('null');
+    await readAgain();
+    await countIs('0 of 2 reviewed');
+    await page.waitFor('it to be unfolded', `!!${readme}.querySelector('.gd-row.add')`);
+    await inMain('window._smokeMark[1]');
+    await readAgain();
+    await countIs('1 of 2 reviewed');
+    await page.waitFor('it to be folded again', `!${readme}.querySelector('.gd-row')`);
+    fs.writeFileSync(path.join(run.harbor, 'README.md'), '# Harbor\n\nThe gate is blue.\n');
+    await readAgain();
+    await countIs('0 of 2 reviewed');
+    await page.waitFor('its new text', `${readme}.textContent.includes('The gate is blue.') && !${readme}.querySelector('.gd-since').hidden`);
     await tab('sessions');
   });
 

@@ -381,6 +381,7 @@ function page(changes, ignore) {
     document: { createElement: (tag) => new El(tag), getElementById: (id) => (id === 'git-workspace-view' ? ctx.live : null) },
     live: body,
     escapeHtml: String, formatDate: String, pathBasename: String, PICONS: { branch: () => '' },
+    gitMarksSet: 0, attachGitFile() {}, mountGitChanges() {}, // git-changes-view.js, git-file-viewer.js
     selectedProject: () => ({ id: 'p1' }), projectTab: () => 'git',
     alertDialog: async (text) => { calls.push(['alert', text]); },
     api: {
@@ -393,7 +394,8 @@ function page(changes, ignore) {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'project-git-view.js'), 'utf8'), ctx);
   const repo = { path: '/work/repo', git: true, changes };
-  ctx.paintGitChanges({ id: 'p1' }, Object.assign(ctx.gitTabState('p1'), { selectedRepo: repo.path }), repo, body);
+  Object.assign(ctx.gitTabState('p1'), { selectedRepo: repo.path });
+  ctx.paintGitFileList(body.querySelector('#git-file-list'), changes, { onPick() {}, onIgnore: (change, button) => ctx.addGitIgnore({ id: 'p1' }, repo, change, button) });
   const buttons = body.querySelector('#git-file-list').all().filter(el => el.textContent === 'Add to .gitignore');
   return { ctx, calls, buttons, body, El };
 }
