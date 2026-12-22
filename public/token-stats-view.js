@@ -489,12 +489,12 @@ function tokBuildSkeleton(body) {
   ui.status.setAttribute('role', 'status');
   bar.appendChild(ui.status);
 
-  ui.rebuild = tokEl('button', 'token-btn', 'Rebuild');
-  ui.rebuild.title = 'Set the token store aside and rescan every transcript';
+  ui.rebuild = tokEl('button', 'token-btn', 'Count again');
+  ui.rebuild.title = 'Read every conversation again and count from the start';
   ui.rebuild.addEventListener('click', tokRebuild);
   bar.appendChild(ui.rebuild);
 
-  ui.disable = tokEl('button', 'token-btn token-btn-quiet', 'Disable');
+  ui.disable = tokEl('button', 'token-btn token-btn-quiet', 'Turn off');
   ui.disable.title = 'Stop counting tokens. What was counted is kept.';
   ui.disable.addEventListener('click', tokDisable);
   bar.appendChild(ui.disable);
@@ -567,12 +567,12 @@ function tokRenderScan(scan) {
   tokUi.rebuild.disabled = scanning;
   // The query worker could not start and main answers the queries itself: the
   // only visible sign of it, and the reason the whole app feels slower.
-  const inline = s.queryMode === 'inline' ? ' · queries are running in the main process (slower)' : '';
+  const inline = s.queryMode === 'inline' ? ' · slower than usual: restart Switchboard' : '';
   if (scanning) {
-    tokUi.status.textContent = 'Scanning transcripts… ' + tokNum(done) + ' / ' + tokNum(total) + inline;
+    tokUi.status.textContent = 'Reading the conversations… ' + tokNum(done) + ' / ' + tokNum(total) + inline;
   } else {
     const at = s.lastScanMs ? ' · updated ' + tokClock(s.lastScanMs) : '';
-    tokUi.status.textContent = 'Scanned ' + tokNum(tokFileCount(s)) + ' files' + at + inline;
+    tokUi.status.textContent = tokNum(tokFileCount(s)) + ' conversations read' + at + inline;
   }
   const notices = [];
   // An open store with a reason: the scanner is not running (it died, never
@@ -580,14 +580,14 @@ function tokRenderScan(scan) {
   // Without this line the only hint is an ageing "updated HH:MM". The reason is
   // main's text (it can carry a path): it is shown as text.
   if (s.state === 'ok' && typeof s.reason === 'string' && s.reason.trim()) {
-    notices.push('Scanning is not running: ' + s.reason.trim().replace(/[.\s]+$/, '') + '. Totals may be out of date.');
+    notices.push('New tokens are not counted: ' + s.reason.trim().replace(/[.\s]+$/, '') + '. Restart Switchboard to go on.');
   }
   // The bar and the "totals are partial" notice are for the first full scan
   // only: a catch-up touches a handful of files and the totals are already whole.
   if (s.phase === 'backfill') {
     tokUi.progress.style.display = '';
     tokUi.progressFill.style.width = (total > 0 ? Math.min(100, Math.max(1, (done / total) * 100)) : 1) + '%';
-    notices.push('Scanning transcripts (' + tokNum(done) + ' / ' + tokNum(total) + ' files). Totals are partial until the scan finishes.');
+    notices.push('Reading the conversations (' + tokNum(done) + ' / ' + tokNum(total) + '). The numbers are not complete until all are read.');
   } else {
     tokUi.progress.style.display = 'none';
   }
@@ -708,7 +708,7 @@ function tokRenderOff(body, outcome, note) {
   // Untrusted text: the reason can carry a path or a driver message.
   notice.appendChild(tokEl('span', '', outcome.text));
   const action = outcome.action || (outcome.killSwitch ? 'enable' : 'retry');
-  const btn = tokEl('button', 'token-btn', action === 'enable' ? 'Enable' : 'Try again');
+  const btn = tokEl('button', 'token-btn', action === 'enable' ? 'Turn on' : 'Try again');
   if (action === 'enable') btn.addEventListener('click', tokEnable);
   else btn.addEventListener('click', () => tokRetry(body, notice, btn, outcome));
   notice.appendChild(btn);
@@ -834,23 +834,23 @@ async function tokRebuild() {
   // instead of deleting it, and this text says both things before the click.
   const missing = Number(tokScan && tokScan.filesMissing) || 0;
   const gone = missing > 0
-    ? '\n\nThe history of ' + tokNum(missing) + (missing === 1 ? ' transcript file that is' : ' transcript files that are') +
-      ' no longer on disk will leave the views: a rebuild counts only the transcripts that are on disk now.'
+    ? '\n\nThe history of ' + tokNum(missing) + (missing === 1 ? ' conversation that is' : ' conversations that are') +
+      ' no longer on disk goes: only what is on disk now is counted.'
     : '';
-  if (!await tokConfirm('Count all tokens again?\n\nEvery transcript is read again from the start. ' +
-    'Transcripts are only read. Totals are partial until the scan finishes.\n\n' +
-    'The old store is kept beside the new one as token-usage.db.before-rebuild-<time> (only the latest one is kept).' + gone, 'Rebuild')) return;
-  return tokAction('rescanTokenStats', () => { tokLimit = TOK_PAGE; }, 'Rebuild');
+  if (!await tokConfirm('Count all tokens again?\n\nEvery conversation is read again from the start, and none is changed. ' +
+    'The numbers are not complete until all are read.\n\n' +
+    'The old numbers are kept in the file token-usage.db.before-rebuild-<time>, the latest ones only.' + gone, 'Count again')) return;
+  return tokAction('rescanTokenStats', () => { tokLimit = TOK_PAGE; }, 'Counting again');
 }
 
 async function tokDisable() {
   if (!await tokConfirm('Turn token counting off?\n\nThe Tokens page shows nothing until you turn it on again. What was counted is kept.', 'Turn off')) return;
-  return tokAction('disableTokenStats', null, 'Disable');
+  return tokAction('disableTokenStats', null, 'Turning it off');
 }
 
 async function tokEnable() {
-  if (!await tokConfirm('Turn token counting on?\n\nSwitchboard reads the transcripts again, in the background.', 'Turn on')) return;
-  return tokAction('enableTokenStats', null, 'Enable');
+  if (!await tokConfirm('Turn token counting on?\n\nSwitchboard reads the conversations again, in the background.', 'Turn on')) return;
+  return tokAction('enableTokenStats', null, 'Turning it on');
 }
 
 // Registered ONCE, at script load: a preload listener cannot be removed, so
@@ -913,7 +913,7 @@ function tokRenderHeadline(container, outcome) {
   if (!data) return;
   const t = data.totals || {};
   if (!(t.responses > 0)) {
-    tokEmpty(container, tokRange === 'all' || (data.scan && !tokFileCount(data.scan)) ? 'No tokens are counted yet. They come from the transcripts of your sessions.'
+    tokEmpty(container, tokRange === 'all' || (data.scan && !tokFileCount(data.scan)) ? 'No tokens are counted yet. They come from the conversations of your sessions.'
       : 'No tokens in this range. “All” shows everything that was counted.');
     return;
   }
@@ -971,7 +971,7 @@ function tokRenderDaily(container, data) {
   const wrap = tokEl('div', 'daily-chart-container token-daily');
   const unit = tokMeasure === 'raw' ? 'raw tokens' : 'weighted tokens (est.)';
   const perCol = cols[0].from === cols[0].to ? 'day' : 'column';
-  tokTitle(wrap, 'Per project and per day · ' + unit + ' · peak ' + formatTokens(max) + ' / ' + perCol);
+  tokTitle(wrap, 'Per folder and per day · ' + unit + ' · peak ' + formatTokens(max) + ' / ' + perCol);
 
   const projects = Array.isArray(data.projects) ? data.projects : [];
   const series = projects.map(p => ({ slug: p.slug, label: p.label || p.projectPath || p.slug, cls: tokSeriesClass(p.colorIndex) }));
@@ -981,7 +981,7 @@ function tokRenderDaily(container, data) {
 
   const chart = tokEl('div', 'daily-chart token-chart');
   chart.setAttribute('role', 'group');
-  chart.setAttribute('aria-label', 'Tokens per project and per ' + perCol);
+  chart.setAttribute('aria-label', 'Tokens per folder and per ' + perCol);
   const every = Math.max(1, Math.ceil(cols.length / 15));
   // In two years of days "Oct 3" is there twice.
   const years = cols[0].from.slice(0, 4) !== cols[cols.length - 1].to.slice(0, 4);
@@ -1465,15 +1465,15 @@ function tokRenderFooter(container, outcome) {
   const version = (data.weighted && data.weighted.pricesVersion) || scan.pricesVersion || 'an unknown date';
   const unfin = (data.totals && data.totals.unfinalized) || 0;
   const notice = tokEl('div', 'stats-notice token-footer-text',
-    'Each API response is counted once (deduplicated by message id across resumed and forked sessions; copied history ' +
-    'belongs to the original session). Weighted total is an estimate using API price ratios as of ' + version +
+    'Each response is counted once, also when a session was resumed or forked. ' +
+    'Weighted total is an estimate using API price ratios as of ' + version +
     ' — not a bill. Output is a lower bound: ' + tokNum(unfin) + ' responses never recorded a final count. ' +
-    'Days follow this machine’s clock. Scanned ' + tokNum(tokFileCount(scan)) + ' files, last update ' +
+    'Days follow this machine’s clock. ' + tokNum(tokFileCount(scan)) + ' conversations read, last update ' +
     (scan.lastScanMs ? tokDateTime(scan.lastScanMs) : 'not yet') + '.');
   container.appendChild(notice);
   if (scan.filesMissing > 0) {
     container.appendChild(tokEl('div', 'stats-notice token-footer-text',
-      tokNum(scan.filesMissing) + ' transcript files are no longer on disk; their history is kept.'));
+      tokNum(scan.filesMissing) + ' conversations are no longer on disk; what they used is kept.'));
   }
 }
 

@@ -41,7 +41,7 @@ const T0 = 1800000000000;   // the fake clock; no test reads the real one
 // The four messages the CLI sends when it wants something, and what the real
 // speech module makes of each.
 const ATTENTION = [
-  { message: 'Claude Code needs your attention', spoken: 'needs your attention' },
+  { message: 'Claude Code needs your attention', spoken: 'needs you' },
   { message: 'Claude Code needs your approval for the plan', spoken: 'needs plan approval' },
   { message: 'Claude needs your permission to use Bash', spoken: 'needs permission' },
   { message: 'Claude Code wants to enter plan mode', spoken: 'wants to enter plan mode' },
@@ -717,7 +717,7 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     assert.equal(page.spoken.length, 3);
     page.notify('front', ASKS, JUST_IDLE);
     await settle();
-    assert.equal(page.spoken.at(-1), 'Phase 7 needs your input.');
+    assert.equal(page.spoken.at(-1), 'Phase 7 needs you.');
   });
 
   await t.test('the real speech module: the short permission sentence, old and new form, and a question', async () => {
@@ -729,7 +729,7 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     await settle();
     page.notify('back', 'Claude Code · Review Pass: Is the approval for the plan still open', JUST_IDLE);
     await settle();
-    assert.deepEqual(page.spoken, ['Review Pass needs permission.', 'Review Pass needs permission.', 'Review Pass needs your input.']);
+    assert.deepEqual(page.spoken, ['Review Pass needs permission.', 'Review Pass needs permission.', 'Review Pass needs you.']);
   });
 });
 

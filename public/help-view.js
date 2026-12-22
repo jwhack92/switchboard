@@ -3,7 +3,7 @@
 // Opened with the Help button in the status bar, from the quick switcher and with F1.
 // In a terminal F1 goes to the program: mc, htop, vim and others have their help on it.
 // Ctrl+Shift+H (Cmd on a Mac) opens it at the keys, from a terminal too: xterm.js sends
-// nothing for Ctrl+Shift and a letter, so no program can want it. So do Global Settings,
+// nothing for Ctrl+Shift and a letter, so no program can want it. So do Global settings,
 // the quick switcher and the page before the first session.
 // It is one more view of the panel that lies over the window (git-graph-panel.js),
 // which brings Close, Escape, Alt+Left and the way back of the keyboard.

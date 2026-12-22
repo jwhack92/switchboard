@@ -103,7 +103,7 @@ test('a program that Windows refused after open-terminal had answered ok: the pa
   const p = page();
   await p.ctx.launchNewSession(PROJECT, { initialPrompt: 'do it', scheduleId: 'n' });
   const entry = p.ctx.openSessions.get('new-id');
-  p.exit('new-id', 193, undefined, false, 'Error spawning PTY: Cannot create process, error code: 193');
+  p.exit('new-id', 193, undefined, false, 'The terminal could not be started: Cannot create process, error code: 193');
   assert.ok(entry.openFailure, 'the panel, not the line of a session that ended');
   assert.equal(entry.closed, true);
   assert.equal(p.ctx.pendingSessions.get('new-id').exited, true);

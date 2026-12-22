@@ -198,7 +198,7 @@ function page() {
       + cut('public/file-panel.js', 'function sendDraft(tab, draft) {', 'async function handleDiffSave() {')
       + cut('public/file-panel.js', 'function getSessionState(sessionId) {', 'function openFileTab(sessionId, data) {')
       + cut('public/file-panel.js', 'function closeDiffs(sessionId, wanted) {', '// ── Panel Show/Hide')
-      + cut('public/file-panel.js', 'function renderDiffContent(tab) {', '// ── IDE Emulation Indicator')
+      + cut('public/file-panel.js', 'function renderDiffContent(tab) {', '// ── IDE emulation Indicator')
       + 'function basename(file) { return file; }'
       + ' function renderPanel() { const { active } = getSessionState("s").tabs; if (active) renderDiffContent(active); }',
     { file: 'public/file-panel.js', globals: { switchPanel() {},

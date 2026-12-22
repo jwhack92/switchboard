@@ -48,5 +48,5 @@ test('a name outside the list is refused', () => {
 });
 
 test('an unknown project is an error', () => {
-  assert.deepEqual(projects.readProjectSideFile('nope', 'CLAUDE.md'), { error: 'Project not found' });
+  assert.deepEqual(projects.readProjectSideFile('nope', 'CLAUDE.md'), { error: 'This project is not there any more. It may have been removed in another window.' });
 });

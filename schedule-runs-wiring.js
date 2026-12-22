@@ -53,7 +53,7 @@ function wireScheduleRuns({ ipcMain, registry, db, projects, sessions, idOf, pro
 
   ipcMain.handle('list-schedule-runs', guarded(() => core.list()));
   ipcMain.handle('start-schedule-run', guarded((scheduleId, makesUp) => {
-    if (!db.getSchedule(scheduleId)) return { error: 'Schedule not found' };
+    if (!db.getSchedule(scheduleId)) return { error: 'This scheduled task is not there any more. It may have been deleted in another window.' };
     return runs.launch(scheduleId, { makesUp: typeof makesUp === 'string' ? makesUp : null });
   }));
   return runs;

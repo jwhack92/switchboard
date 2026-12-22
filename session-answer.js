@@ -1,5 +1,5 @@
 'use strict';
-// "Waiting for you": the questions of the sessions that wait for an answer, for
+// "Needs you": the questions of the sessions that wait for an answer, for
 // any window, and an answer typed into one of them.
 //
 // Main owns the terminals, but a screen is only drawn in the window that shows

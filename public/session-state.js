@@ -9,7 +9,7 @@
   const STATE_ORDER = ['error', 'attention', 'long', 'running', 'ready', 'idle', 'aside'];
   const STATE_LABEL = {
     error: 'Error', attention: 'Needs you', long: 'Long turn', running: 'Working',
-    ready: 'Finished, not read yet', idle: 'Open', aside: 'Set aside',
+    ready: 'Finished, not read yet', idle: 'Idle', aside: 'Set aside',
   };
 
   /** The user set it aside (session-aside.js) and it has not come back. Then it calls for nobody, whatever it does. */

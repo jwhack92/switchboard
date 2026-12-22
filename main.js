@@ -451,7 +451,7 @@ const keepAwake = require('./keep-awake').createKeepAwake({
   signals: () => sessionSignals.snapshot(),
   settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
 });
-// "Waiting for you": the open questions, and an answer from any window.
+// "Needs you": the open questions, and an answer from any window.
 const sessionAnswer = require('./session-answer').createSessionAnswer({
   ipcMain, registry, log, findSession: resolveLiveSession, signals: sessionSignals,
   write(session, data) {
@@ -1194,7 +1194,7 @@ ipcMain.handle('create-track', guarded((projectId, spec) => projects.createTrack
 ipcMain.handle('update-track', guarded((id, patch) => projects.updateTrack(id, patch || {})));
 ipcMain.handle('delete-track', guarded((id, options = {}) => {
   const track = dbModule.getTrack(id);
-  if (!track) return { error: 'Track not found' };
+  if (!track) return { error: 'This track is not there any more. It may have been deleted in another window.' };
   const archiveSessions = options.archiveSessions === true;
   // Raw terminals have no transcript row, but participate in track deletion.
   for (const [sid, session] of activeSessions) {
@@ -2817,7 +2817,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // No terminal, so no exit that would end it: each try would leave a server
     // that listens, and its lock file.
     if (mcpServer) shutdownMcpServer(sessionId);
-    return { ok: false, error: `Error spawning PTY: ${err.message}` };
+    return { ok: false, error: `The terminal could not be started: ${err.message}` };
   }
 
   // The window can have closed while the MCP server started. The session then
@@ -2916,7 +2916,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     if (started || session.stopRequested) return;
     undoOpened();
     // This call has answered ok by then, so the exit report carries it (public/open-failure.js).
-    session.startError = `Error spawning PTY: ${reason}`;
+    session.startError = `The terminal could not be started: ${reason}`;
   });
   registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 

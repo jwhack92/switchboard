@@ -704,7 +704,7 @@ test('a name finds sessions, then new sessions, then actions; the folder of a pr
   h.typeText('new shop');
   assert.deepEqual(h.names(), ['New session in Webshop']);
   h.typeText('new');
-  assert.deepEqual(h.names(), ['Move this session to a new window', 'Start Claude with a first message', 'Open Help', 'New window'], 'the words of the label alone list no project');
+  assert.deepEqual(h.names(), ['Move this session to a new window', 'New session with a first message', 'Open Help', 'New window'], 'the words of the label alone list no project');
   h.typeText('session');
   assert.equal(h.names().length, 0, 'nearly every action has that word');
 });
@@ -761,7 +761,7 @@ test('only what makes sense now is offered', () => {
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');
   assert.equal(named(here({ handoff: button('Hand off', true) })), undefined, 'the button is off');
   const grid = here({ view: 'grid' }).switcherActions('fix the tools').find((a) => a.key === 'action:grid');
-  assert.deepEqual([grid.name, grid.shortcut], ['Leave the grid', 'Ctrl+Shift+G']);
+  assert.deepEqual([grid.name, grid.shortcut], ['Leave the session grid', 'Ctrl+Shift+G']);
 });
 
 test('a session that is set aside: no place among those that need you, its own label, and the way back', () => {
@@ -771,7 +771,7 @@ test('a session that is set aside: no place among those that need you, its own l
   h.aside.add('fix the tools');
   assert.equal(h.quickSwitchStatus('fix the tools'), 'aside');
   const names = h.switcherActions('fix the tools').filter((a) => /aside|take-back/.test(a.key)).map((a) => a.name);
-  assert.deepEqual([...names], ['Take this session back', 'Set this session aside until another time…']);
+  assert.deepEqual([...names], ['Bring this session back', 'Set this session aside until another time…']);
 });
 
 test('what was picked rises in its group and never above another one', async () => {

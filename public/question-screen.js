@@ -1,7 +1,7 @@
 // --- The question on a session's screen ----------------------------------------
 //
 // Reads the box in which Claude Code asks something: its text, and its choices
-// when there is no doubt about them. "Waiting for you" (answer-outside.js) makes
+// when there is no doubt about them. "Needs you" (answer-outside.js) makes
 // buttons of the choices, and a press types the number into the session. A wrong
 // answer to a permission question is the worst that can come of it, so every rule
 // here is a reason to say "not certain", and then there is only "Open".

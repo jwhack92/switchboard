@@ -341,7 +341,7 @@ async function runChecks(run, out, results) {
     await page.click('#smoke-diagrams', 'diagrams.md');
     await page.waitFor('its text', 'document.getElementById("file-panel-viewer").textContent.includes("# Diagrams")');
     const preview = '#file-panel-viewer .markdown-preview';
-    if (!await page.eval(shown(preview))) await page.eval('document.querySelector(\'#file-panel-viewer [title="Toggle markdown preview"]\').click()');
+    if (!await page.eval(shown(preview))) await page.eval('document.querySelector(\'#file-panel-viewer [title="Preview"]\').click()');
     const from = Date.now();
     await page.waitFor('the first drawing', `!!document.querySelector('${preview} .md-diagram-view')`);
     console.log(`     the first drawing after about ${Date.now() - from} ms, with the bundle`);

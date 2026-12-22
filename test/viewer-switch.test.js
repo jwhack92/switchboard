@@ -57,7 +57,7 @@ test('a plan, an agent file and the Stats page take the place of the message his
   assert.deepEqual(stats.shown(), ['statsViewer']);
 });
 
-test('the Plans and Agent Files tabs alone leave the history on screen until something is opened', () => {
+test('the Plans and Agent files tabs alone leave the history on screen until something is opened', () => {
   for (const name of ['plans', 'memory']) {
     const page = boot();
     page.click(name);

@@ -8,7 +8,7 @@ const { repoWebUrl, registerRepoWebUrl } = require('../repo-web-url');
 const { originUrl } = require('../git');
 const { initRepo, configure } = require('../test-support/git-repo');
 
-// "Open the repository in the browser": which address is made from a remote, and
+// "Open repository in the browser": which address is made from a remote, and
 // how the menu gets it.
 
 test('every way to write a remote on the three hosts gives the page', () => {

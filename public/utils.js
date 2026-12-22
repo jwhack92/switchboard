@@ -29,9 +29,9 @@ function shortProjectPath(projectPath) {
 const PERMISSION_MODES = [
   { value: null, label: 'Default', desc: 'Asks before every action' },
   { value: 'auto', label: 'Auto', desc: 'Does routine work, stops before risky actions' },
-  { value: 'acceptEdits', label: 'Accept Edits', desc: 'Changes files without asking, asks for the rest' },
-  { value: 'plan', label: 'Plan Mode', desc: 'Reads and plans, changes nothing' },
-  { value: 'dontAsk', label: "Don't Ask", desc: 'Refuses what is not allowed, never asks' },
+  { value: 'acceptEdits', label: 'Accept edits', desc: 'Changes files without asking, asks for the rest' },
+  { value: 'plan', label: 'Plan mode', desc: 'Reads and plans, changes nothing' },
+  { value: 'dontAsk', label: "Don't ask", desc: 'Refuses what is not allowed, never asks' },
   { value: 'bypassPermissions', label: 'Bypass', desc: 'Does everything without asking' },
 ];
 

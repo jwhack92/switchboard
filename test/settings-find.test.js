@@ -36,10 +36,10 @@ test('every setting of the form is in the list, by the same name and in the same
 });
 
 test('a setting is found by the beginning of its words, in any order', () => {
-  assert.equal(settingMatches('Terminal Font Size', 'size term'), true);
-  assert.equal(settingMatches('Terminal Font Size', 'size theme'), false);
+  assert.equal(settingMatches('Terminal font size', 'size term'), true);
+  assert.equal(settingMatches('Terminal font size', 'size theme'), false);
   assert.equal(settingMatches('the message', 'age'), false, 'not in the middle of one');
-  assert.equal(settingMatches('Pre-launch Command', 'pre-launch'), true);
+  assert.equal(settingMatches('Pre-launch command', 'pre-launch'), true);
   assert.equal(settingMatches('anything', ' / '), true, 'no word says nothing');
 });
 
@@ -53,8 +53,8 @@ test('what people call a setting finds it', () => {
 
 test('the quick switcher finds global settings by their label, at most five, and "settings" alone finds none', () => {
   const labels = (query) => settingsByLabel(query).map((one) => one.label);
-  assert.deepEqual(labels('terminal theme'), ['Terminal Theme']);
-  assert.deepEqual(labels('setting theme'), ['Terminal Theme']);
+  assert.deepEqual(labels('terminal theme'), ['Terminal theme']);
+  assert.deepEqual(labels('setting theme'), ['Terminal theme']);
   assert.deepEqual(labels('settings'), []);
   assert.deepEqual(labels('badge'), [], 'the other words are for the filter');
   assert.deepEqual(labels('handoff limit'), [], 'that one belongs to a project');

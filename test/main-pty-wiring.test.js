@@ -1385,7 +1385,7 @@ test('main pty wiring: a terminal that cannot be started leaves no MCP server be
   env.globals.pty.spawn = () => { throw new Error('no such program'); };
   const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
   const answer = await h.invoke('open-terminal', h.window(), 's1', PROJECT, true, undefined);
-  assert.equal(answer.error, 'Error spawning PTY: no such program');
+  assert.equal(answer.error, 'The terminal could not be started: no such program');
   assert.deepEqual(env.mcpStarted, ['s1']);
   assert.deepEqual(env.mcpShutdowns, ['s1']);
 });
@@ -1849,7 +1849,7 @@ test('main pty wiring (pin): delete-track with archive marks and kills each live
   await t.test('a track that is not there, and a delete that answers an error: nothing is marked, killed or changed', async () => {
     const notThere = trackFakes();
     const failed = trackFakes({ result: { error: 'the database said no' } });
-    for (const [fakes, trackId, error, deletes] of [[notThere, 'track-9', 'Track not found', 0], [failed, 'track-1', 'the database said no', 1]]) {
+    for (const [fakes, trackId, error, deletes] of [[notThere, 'track-9', 'This track is not there any more. It may have been deleted in another window.', 0], [failed, 'track-1', 'the database said no', 1]]) {
       const h = boot({ blocks: ['guarded', 'deleteTrack'], globals: fakes.globals });
       const a = h.window();
       const session = h.session('s1', { trackId });
@@ -3624,7 +3624,7 @@ test('main-pty-wiring: a program that did not start is no reopened session and n
   for (const { proc } of [good, bad, stopped]) proc.emitExit({ exitCode: 193 });
   assert.deepEqual(got(a, 'process-exited'), [
     ['process-exited', 's1', 193, undefined, false],
-    ['process-exited', 's2', 193, undefined, false, 'Error spawning PTY: error code: 193'],
+    ['process-exited', 's2', 193, undefined, false, 'The terminal could not be started: error code: 193'],
     ['process-exited', 's3', 193, undefined, true],
   ], 'open-terminal has answered ok by then, so the exit report says why');
 });

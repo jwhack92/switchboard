@@ -538,7 +538,7 @@
     if (entry) note('repair', { steps, aggressive: false });
 
     const actions = [];
-    if (entry) actions.push({ label: 'Force full redraw', primary: !fixed, onClick: forceRedraw });
+    if (entry) actions.push({ label: 'Redraw everything', primary: !fixed, onClick: forceRedraw });
     actions.push({ label: 'Open folder', onClick: () => window.api.diagOpenFolder() });
 
     // There is one toast at a time, so this one replaces the stuck-keyboard
@@ -550,17 +550,17 @@
     // read "Captured ... Saved to the diagnostics folder" when capture() had
     // returned nothing at all.
     if (!saved) {
-      const why = alreadyRunning ? ' (the previous capture has not finished)'
+      const why = alreadyRunning ? ' (the one before is still being written)'
         : before && before.error ? ' (' + String(before.error).slice(0, 160) + ')' : '';
       toast(
-        'Capture failed',
-        'Nothing was saved' + why + '.' + (fixed ? ' A repaint did fix the display.' : '') + stuck,
+        'The report was not saved',
+        'Try once more' + why + '.' + (fixed ? ' A repaint did fix the display.' : '') + stuck,
         actions,
       );
       return;
     }
     if (!entry) {
-      toast('Captured', 'No session is open in this window, so nothing was repainted. Saved to ' + before.json + (stuck && '.' + stuck), actions);
+      toast('Report saved', 'No session is open in this window, so nothing was repainted. Saved to ' + before.json + (stuck && '.' + stuck), actions);
       return;
     }
     // Claim a repair only when the detector saw damage and then stopped seeing
@@ -568,10 +568,10 @@
     // detected" is not "nothing wrong" — say what was saved and offer the
     // redraw, rather than reporting success.
     toast(
-      fixed ? 'Captured, and repaired' : 'Captured',
+      fixed ? 'Report saved, and the display repaired' : 'Report saved',
       fixed
         ? 'A repaint fixed it. Saved to ' + before.json + (stuck && '.' + stuck)
-        : 'Saved to ' + before.json + '. If it still looks wrong, Force full redraw makes the CLI repaint everything.' + stuck,
+        : 'Saved to ' + before.json + '. If it still looks wrong, “Redraw everything” makes the program in it draw all of it again.' + stuck,
       actions,
     );
   }
@@ -583,7 +583,7 @@
     const steps = repair(entry, { aggressive: true });
     note('repair', { steps, aggressive: true });
     await capture('after-repair', entry);
-    toast('Full redraw sent', 'The session was resized and restored, which makes the CLI repaint everything.', [
+    toast('Drawn again', 'The program was told to draw everything again.', [
       { label: 'Open folder', onClick: () => window.api.diagOpenFolder() },
     ], { timeout: 6000 });
   }

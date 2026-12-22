@@ -160,7 +160,7 @@
         const next = buttons.find((one) => one.dataset.key === at.dataset.key) || itemOf(focused)?.querySelector('button');
         if (next) next.focus({ preventScroll: true }); else root.closest('.gg-panel').focus();
       }
-      note.textContent = cachedSchedules.length ? '' : 'There are no scheduled tasks. The clock on a folder or a project makes one.';
+      note.textContent = cachedSchedules.length ? '' : 'There are no scheduled tasks. “New scheduled task…” in the menu of a folder or a project makes one.';
       if (toShow) {
         const target = itemOf(toShow);
         toShow = null;

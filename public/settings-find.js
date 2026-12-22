@@ -142,7 +142,7 @@ function settingsKey(e, { mac, typing }) {
     if (!count) {
       const elsewhere = form.project ? SettingsList.SETTINGS
         .filter((one) => one.only === 'global' && SettingsList.settingMatches(`${one.group} ${one.label} ${one.words}`, query)).map((one) => one.label) : [];
-      form.nothing.textContent = elsewhere.length ? `Not in the settings of a project. In Global Settings: ${elsewhere.join(', ')}.` : 'Nothing matches.';
+      form.nothing.textContent = elsewhere.length ? `Not in the settings of a folder. In Global settings: ${elsewhere.join(', ')}.` : 'Nothing matches.';
     }
     chosen = null;
     showPlace();

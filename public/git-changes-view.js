@@ -107,7 +107,7 @@ function createGitChangesView(firstProject, firstRepo) {
   const bar = gitEl('div', 'gd-bar');
   const count = gitEl('span', 'gd-count');
   const scopeSwitch = switchOf('Files shown', [['one', 'One file'], ['all', 'All files']], () => scope, setScope);
-  const layoutSwitch = switchOf('Layout of the diff', [['unified', 'Unified'], ['split', 'Side by side']], () => layout, setLayout);
+  const layoutSwitch = switchOf('Layout of the diff', [['unified', 'Inline'], ['split', 'Side by side']], () => layout, setLayout);
   const groupSwitch = switchOf('Groups of the list', [['kind', 'By kind'], ['session', 'By session']], () => groups, setGroups);
   const whose = gitEl('span', 'gd-whose');
   let whoseSwitch = null;
@@ -456,7 +456,7 @@ function createGitChangesView(firstProject, firstRepo) {
     if (model.clipped) note(`This diff is too long to show all of it. These are its first ${model.lines.toLocaleString('en-US')} lines.`);
     if (file.plain) note('Shown without colors: this diff is too large for them.');
     const rows = rowsOf(file);
-    if (!rows.length && !parts.length) { say(file.diff ? 'The file is empty.' : 'No textual diff is available.'); return; }
+    if (!rows.length && !parts.length) { say(file.diff ? 'The file is empty.' : 'There is no text to compare.'); return; }
     const digits = Math.max(3, String(Math.max(0, ...model.hunks.map(hunk => Math.max(hunk.oldNext, hunk.newNext)))).length);
     file.body.style.setProperty('--gd-digits', digits);
     for (let from = 0; from < rows.length; from += GIT_BLOCK) {
@@ -641,8 +641,8 @@ function createGitChangesView(firstProject, firstRepo) {
     const { oldPath, code } = file.change;
     const pictures = readGitPictures(file.path, () => window.api.getProjectGitPictures(project.id, repo.path, file.path, code.includes('R') ? oldPath : null));
     return file.reading = window.api.getProjectGitDiff(project.id, repo.path, file.path)
-      .then(result => (result?.ok ? { diff: result.diff || '' } : { error: result?.error || 'Could not load this diff.' }))
-      .catch(err => ({ error: err?.message || 'Could not load this diff.' }))
+      .then(result => (result?.ok ? { diff: result.diff || '' } : { error: result?.error || 'This diff could not be read. Read the changes again, or open the file.' }))
+      .catch(err => ({ error: err?.message || 'This diff could not be read. Read the changes again, or open the file.' }))
       .then(async (answer) => ({ ...answer, seen: await pictures }))
       .then(({ diff = '', error = '', seen }) => {
         loading -= 1;

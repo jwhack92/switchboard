@@ -84,7 +84,7 @@
     bar.style.display = 'none';
     const input = make('input', 'terminal-search-input');
     input.type = 'text';
-    input.placeholder = 'Find...';
+    input.placeholder = 'Find…';
     bar.appendChild(input);
     const count = make('span', 'terminal-search-count');
     bar.appendChild(count);

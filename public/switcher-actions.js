@@ -39,7 +39,7 @@ function matchesProject(project, words) {
  */
 function matchesAction(action, words) {
   const text = `${action.name} ${action.also || ''}`.toLowerCase();
-  const own = text.replace(/\b(this session|the|of|to|a)\b/g, '');
+  const own = text.replace(/\b((this )?session|the|of|to|a)\b/g, '');
   return words.every((word) => startsAWord(text, word)) && words.some((word) => startsAWord(own, word));
 }
 
@@ -139,7 +139,7 @@ function switcherActions(here) {
     add(true, 'star', session.starred ? 'Unpin this session' : 'Pin this session', () => toggleSessionStar(sessionNow()), { also: 'star unstar' });
     add(!!window.speech, 'mute', muted ? 'Unmute this session' : 'Mute this session', () => toggleSessionMute(sessionNow()), { also: 'mute voice speak notifications' });
     const isAside = isSessionSetAside(here);
-    add(isAside, 'take-back', 'Take this session back', () => window.SetAside.takeBack(idNow()), { also: 'set aside later snooze' });
+    add(isAside, 'take-back', 'Bring this session back', () => window.SetAside.takeBack(idNow()), { also: 'set aside later snooze take back' });
     add(isAside || live, 'aside', isAside ? 'Set this session aside until another time…' : 'Set this session aside…', () => window.SetAside.open(sessionNow()), { also: 'later snooze remind postpone' });
     add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
     add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
@@ -153,17 +153,17 @@ function switcherActions(here) {
   if (typesInto) add(true, 'prompts', 'Put a saved prompt into this session', WINDOW_SHORTCUTS.KeyE, { also: 'text snippet template', shortcut: shortcut('E') });
   const suggested = typesInto && window.RunCommand?.lastOf(entry);
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
-  add(true, 'waiting', 'Waiting for you: answer the open questions', WINDOW_SHORTCUTS.KeyA, { also: 'attention permission', shortcut: shortcut('A') });
+  add(true, 'waiting', 'Needs you: answer the open questions', WINDOW_SHORTCUTS.KeyA, { also: 'attention permission', shortcut: shortcut('A') });
   add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: shortcut('S') });
-  add(true, 'start', 'Start Claude with a first message', WINDOW_SHORTCUTS.KeyB, { also: 'new field', shortcut: shortcut('B') });
+  add(true, 'start', 'New session with a first message', WINDOW_SHORTCUTS.KeyB, { also: 'new field', shortcut: shortcut('B') });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
-  if (view === 'grid' && !covered) add(true, 'grid', 'Leave the grid', toggleGridView, { also: 'overview hide', shortcut: shortcut('G') });
+  if (view === 'grid' && !covered) add(true, 'grid', 'Leave the session grid', toggleGridView, { also: 'overview hide', shortcut: shortcut('G') });
   // The key only switches the grid itself: behind a page it would not be seen.
-  else add([...openSessions.values()].some((e) => !e.closed), 'grid', 'Show the grid', onPage(() => showGrid(openSessions.has(activeSessionId) ? activeSessionId : null)),
+  else add([...openSessions.values()].some((e) => !e.closed), 'grid', 'Show the session grid', onPage(() => showGrid(openSessions.has(activeSessionId) ? activeSessionId : null)),
     { also: 'overview', shortcut: view === 'session' && !covered ? shortcut('G') : '' });
-  add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global Settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
+  add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
-  add(!processView, 'processes', 'Show processes', onPage(openProcessView), { also: 'memory cpu' });
+  add(!processView, 'processes', 'Processes: memory and CPU', onPage(openProcessView), { also: 'show stop' });
   add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedule cron missed results' });
   add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: 'F1' });
   add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: shortcut('H') });

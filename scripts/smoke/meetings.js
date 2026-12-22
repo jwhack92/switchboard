@@ -50,7 +50,7 @@ async function checkMeetings({ page, run, SESSIONS, open, sleep, picture }) {
   });
 
   // Another window, or a notification, goes to a session: no list stays over it.
-  await step('a way to a session while Waiting for you is open', async () => {
+  await step('a way to a session while Needs you is open', async () => {
     await open(main);
     await open(special);
     await chord('A');

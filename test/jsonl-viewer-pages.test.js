@@ -192,7 +192,7 @@ test('pages with little to show are followed by more until the screen is full; o
 test('a tool result whose call is on the page before moves under the call', async () => {
   const v = viewer([[...many('a', 9), call('t1'), call('t2'), result('t2')], [result('t1'), result('gone'), ...many('b', 9)]]);
   await v.show();
-  assert.match(v.shown()[1], /^Tool Result \(1 line, 9 characters\) output t1$/);
+  assert.match(v.shown()[1], /^Tool result \(1 line, 9 characters\) output t1$/);
   await v.scroll(0);
   const text = v.shown();
   assert.match(text[9], /run t1.*output t1/);

@@ -38,7 +38,7 @@ async function rowMenu(page, session, label) {
   await page.click(`${row(session)} .session-more-btn`, 'the menu of the row');
   await choose(page, label);
 }
-const viewMessages = (page, session) => rowMenu(page, session, 'View messages');
+const viewMessages = (page, session) => rowMenu(page, session, 'Message history');
 
 async function newWindow(page) {
   await page.click('#view-menu-btn', 'the View menu');

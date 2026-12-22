@@ -182,10 +182,10 @@ test('the link under the pointer is opened, also while something is selected', a
   const [link] = await new Promise((done) => provider.provideLinks(1, done));
   link.activate({});
   assert.deepEqual(opened, [], 'a click at the end of a selection');
-  assert.equal(page.labels({ link, event: {} })[0], 'Open the file');
-  page.press('Open the file', { link, event: { clientX: 1, clientY: 1 } });
+  assert.equal(page.labels({ link, event: {} })[0], 'Open file');
+  page.press('Open file', { link, event: { clientX: 1, clientY: 1 } });
   assert.deepEqual(opened, [['here', '/w/notes.md']]);
-  assert.equal(page.labels({ link: { text: 'https://x.example', activate() {} }, event: {} })[0], 'Open the link');
+  assert.equal(page.labels({ link: { text: 'https://x.example', activate() {} }, event: {} })[0], 'Open link');
 });
 
 test('the Menu key and Shift+F10 open it once, and the program gets neither', () => {

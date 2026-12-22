@@ -1,5 +1,5 @@
 'use strict';
-// Part of the second set (more.js): "Waiting for you" (public/answer-outside.js)
+// Part of the second set (more.js): "Needs you" (public/answer-outside.js)
 // with real terminals, two windows and the real keyboard focus. That a wrong
 // answer is refused is tested in test/session-answer.test.js; here once more, whole.
 

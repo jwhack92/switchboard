@@ -94,7 +94,7 @@ Welcome! This session will help you create a **scheduled task** that runs automa
 - Describe **what** you want the task to do and **when** it should run
 - I'll generate a schedule file with the right cron expression and prompt
 - The schedule file gets saved to this project's \`.claude/commands/\` directory as a command — so it can also be run manually from any Claude session using \`/schedule-<name>\`
-- Once saved, it appears in the **brain tab** with a clock icon where you can edit it directly
+- Once saved, it appears in the **Agent files tab** with a clock icon where you can edit it directly
 - To edit, you can also ask use this schedule claude session to ask to edit existing commands.
 - Switchboard imports a new schedule file the next time it starts, switched off; once you turn it on in the schedule list it runs in the background — each run creates a session grouped under the task's slug
 
@@ -200,7 +200,7 @@ function init(log, runCommand) {
 
       // A second press would be a second Claude on the same files, and the same bill.
       if (running.has(filePath)) {
-        return { ok: false, error: `“${schedule.name}” is still running, so it was not started again. Stop tasks in the status bar ends it.` };
+        return { ok: false, error: `“${schedule.name}” is still running, so it was not started again. “Stop scheduled tasks” in the status bar ends it.` };
       }
 
       const { sessionId, jsonlPath } = createScheduleSession(schedule);

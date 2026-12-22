@@ -61,6 +61,7 @@ const DEFAULT_ROOT_NAME = 'Switchboard';
 const REPOS_DIR = 'repos';
 const ADDED_FILES_DIR = 'added-files';
 const BRANCH_NAME_RE = /^(?!-)[A-Za-z0-9._\/-]+$/;
+const badBranch = (name) => `“${name}” cannot be the name of a branch. Use letters, digits, “.”, “_”, “/” and “-”, and no “-” at the start.`;
 const FOLDER_MODES = new Set(['in-place', 'worktree']);
 const PROJECT_STATUSES = new Set(['active', 'done']);
 // A .env is a few lines; anything larger under that name is something else.
@@ -210,7 +211,7 @@ function writeProjectFiles(root, name, folderPaths) {
  */
 function createProjectFile(projectId, name, content) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   if (!PROJECT_FILES.includes(name)) return { error: `Not a project file: ${name}` };
   const filePath = path.join(project.root, name);
   if (fs.existsSync(filePath)) return { ok: true, filePath, created: false };
@@ -258,7 +259,7 @@ const RECENT_FILES_MAX_ENTRIES = 5000;
  */
 function listRecentProjectFiles(projectId, limit = 5) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   if (!isDirectory(project.root)) return { error: folderGone(project) };
   const count = Math.max(1, Math.min(50, Number(limit) || 5));
   const root = project.root;
@@ -310,7 +311,7 @@ function uniqueAddedFilePath(dirPath, name) {
  */
 async function addProjectFiles(projectId, sourcePaths) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   if (!Array.isArray(sourcePaths) || !sourcePaths.length) return { error: 'No files were dropped' };
   // Not made anew for them: it would stand where the real one has to come back to.
   if (!isDirectory(project.root)) return { error: folderGone(project) };
@@ -435,7 +436,7 @@ async function syncAllProjectBriefs() {
  */
 async function saveBrief(projectId, content, { file = 'CLAUDE.md', base } = {}) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   if (typeof content !== 'string') return { error: 'Brief must be text' };
   if (!BRIEF_FILES.includes(file)) return { error: `Unknown file: ${String(file)}` };
   const text = content.endsWith('\n') || content === '' ? content : content + '\n';
@@ -473,8 +474,8 @@ function isDirectory(p) {
 function normalizeFolderSpec(spec) {
   if (!spec || typeof spec !== 'object') return { error: 'Folder must be an object' };
   const folderPath = typeof spec.path === 'string' ? spec.path.trim() : '';
-  if (!folderPath || !path.isAbsolute(folderPath)) return { error: 'Folder path must be absolute' };
-  if (!isDirectory(folderPath)) return { error: `This folder does not exist: ${folderPath}` };
+  if (!folderPath || !path.isAbsolute(folderPath)) return { error: 'Enter the full path of the folder.' };
+  if (!isDirectory(folderPath)) return { error: `This folder does not exist: ${folderPath}. Choose another one.` };
   const mode = spec.mode || 'in-place';
   if (!FOLDER_MODES.has(mode)) return { error: `Unknown folder mode: ${mode}` };
   // Only a worktree needs .env copied; an in-place folder already has its own.
@@ -566,7 +567,7 @@ function loadProjectNode(id) {
 
 async function createProject(spec) {
   const name = typeof spec?.name === 'string' ? spec.name.trim() : '';
-  if (!name) return { error: 'Project name is required' };
+  if (!name) return { error: 'Give the project a name.' };
 
   const folders = [];
   for (const raw of (Array.isArray(spec.folders) ? spec.folders : [])) {
@@ -576,7 +577,7 @@ async function createProject(spec) {
     folders.push(normalized);
   }
   const branchName = typeof spec.branchName === 'string' && spec.branchName.trim() ? spec.branchName.trim() : null;
-  if (branchName && !BRANCH_NAME_RE.test(branchName)) return { error: `Invalid branch name: ${branchName}` };
+  if (branchName && !BRANCH_NAME_RE.test(branchName)) return { error: badBranch(branchName) };
 
   const slug = uniqueSlug(name);
   const rootDir = projectsRoot();
@@ -626,11 +627,11 @@ async function createProject(spec) {
 
 function updateProject(id, patch) {
   const row = db.getProject(id);
-  if (!row) return { error: 'Project not found' };
+  if (!row) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const clean = {};
   if (typeof patch?.name === 'string') {
     const name = patch.name.trim();
-    if (!name) return { error: 'Project name is required' };
+    if (!name) return { error: 'Give the project a name.' };
     clean.name = name;
   }
   if (patch?.status !== undefined) {
@@ -641,7 +642,7 @@ function updateProject(id, patch) {
   if (patch?.branchName !== undefined) {
     clean.branchName = typeof patch.branchName === 'string' && patch.branchName.trim() ? patch.branchName.trim() : null;
     // Asked here as when a project is made: else it is "Saved", and every worktree fails later.
-    if (clean.branchName && !BRANCH_NAME_RE.test(clean.branchName)) return { error: `Invalid branch name: ${clean.branchName}` };
+    if (clean.branchName && !BRANCH_NAME_RE.test(clean.branchName)) return { error: badBranch(clean.branchName) };
   }
   if (patch?.defaultCwd !== undefined) {
     const cwd = normalizeCwdWithinProject(row, patch.defaultCwd);
@@ -683,8 +684,8 @@ function normalizeSnooze(row, value, status) {
   if (typeof value !== 'string') return { error: 'Wake time must be an ISO date' };
   const wake = Date.parse(value);
   if (!Number.isFinite(wake)) return { error: 'Wake time must be an ISO date' };
-  if (wake <= Date.now()) return { error: 'Wake time must be in the future' };
-  if (status === 'done') return { error: 'A finished project cannot be snoozed' };
+  if (wake <= Date.now()) return { error: 'Pick a time in the future.' };
+  if (status === 'done') return { error: 'A project that is done cannot be set aside. Reopen it first.' };
   const iso = new Date(wake).toISOString();
   const sameWake = row.snoozedUntil && Date.parse(row.snoozedUntil) === wake && row.snoozedAt;
   return { snoozedUntil: iso, snoozedAt: sameWake ? row.snoozedAt : new Date().toISOString() };
@@ -699,7 +700,7 @@ function armSchedules(rows) {
 /** Rows only. The folder on disk and every session stay. */
 function deleteProject(id) {
   const row = db.getProject(id);
-  if (!row) return { error: 'Project not found' };
+  if (!row) return { error: 'This project is not there any more. It may have been removed in another window.' };
   db.deleteProject(id);
   log.info?.(`[projects] removed "${row.name}" (folder kept at ${row.root})`);
   refreshPlanWatchers();
@@ -709,7 +710,7 @@ function deleteProject(id) {
 
 async function attachFolder(id, spec) {
   const row = db.getProject(id);
-  if (!row) return { error: 'Project not found' };
+  if (!row) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const normalized = normalizeFolderSpec(spec);
   if (normalized.error) return { error: normalized.error };
   if (normalized.mode === 'worktree') return attachWorktree(row, normalized);
@@ -820,20 +821,20 @@ function worktreeBranchFor(project, requested) {
  */
 async function attachWorktree(project, spec, { notify = true } = {}) {
   const source = typeof spec?.path === 'string' ? path.resolve(spec.path.trim()) : '';
-  if (!source || !isDirectory(source)) return { error: `This folder does not exist: ${source || spec?.path}` };
+  if (!source || !isDirectory(source)) return { error: `This folder does not exist: ${source || spec?.path}. Choose another one.` };
   let top;
   try { top = await git.repoRoot(source); } catch { return { error: `${source} is not inside a git repository` }; }
   if (realOrResolved(top) !== realOrResolved(source)) {
     return { error: `${source} is not the root of a git repository (${top} is)` };
   }
   const branch = worktreeBranchFor(project, spec.branch);
-  if (!BRANCH_NAME_RE.test(branch)) return { error: `Invalid branch name: ${branch}` };
+  if (!BRANCH_NAME_RE.test(branch)) return { error: badBranch(branch) };
 
   const existing = db.listProjectFolders(project.id);
-  if (existing.some(f => f.sourcePath === source)) return { error: 'That repository is already attached on a branch' };
+  if (existing.some(f => f.sourcePath === source)) return { error: 'This repository is attached already.' };
   const target = path.join(project.root, REPOS_DIR, path.basename(source));
   if (fs.existsSync(target)) return { error: `${target} already exists` };
-  if (existing.some(f => f.path === target)) return { error: 'That folder is already attached' };
+  if (existing.some(f => f.path === target)) return { error: 'This folder is attached already.' };
 
   try {
     fs.mkdirSync(path.join(project.root, REPOS_DIR), { recursive: true });
@@ -873,7 +874,7 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
  */
 async function detachFolder(id, folderPath, opts = {}) {
   const row = db.getProject(id);
-  if (!row) return { error: 'Project not found' };
+  if (!row) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const folder = db.listProjectFolders(id).find(f => f.path === folderPath) || null;
   let worktreeRemoved = false;
   if (folder?.mode === 'worktree') {
@@ -964,9 +965,9 @@ function mergeAddDirs(existing, extra) {
  */
 function normalizeCwdWithinProject(project, cwd) {
   if (cwd === undefined || cwd === null || cwd === '') return { cwd: null };
-  if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return { error: 'Folder must be an absolute path' };
+  if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return { error: 'Enter the full path of the folder.' };
   const resolved = path.resolve(cwd);
-  if (!isDirectory(resolved)) return { error: `This folder does not exist: ${resolved}` };
+  if (!isDirectory(resolved)) return { error: `This folder does not exist: ${resolved}. Choose another one.` };
   const real = realOrResolved(resolved);
   const allowed = [project.root, ...db.listProjectFolders(project.id).map(f => f.path)];
   if (!allowed.some(p => isInside(real, realOrResolved(p)))) {
@@ -984,9 +985,9 @@ function normalizeTrackCli(cli) {
 
 function createTrack(projectId, spec) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const name = typeof spec?.name === 'string' ? spec.name.trim() : '';
-  if (!name) return { error: 'Track name is required' };
+  if (!name) return { error: 'Give the track a name.' };
   const cwd = normalizeTrackCwd(project, spec.cwd);
   if (cwd.error) return { error: cwd.error };
   const cli = normalizeTrackCli(spec.cli);
@@ -1005,13 +1006,13 @@ function createTrack(projectId, spec) {
 
 function updateTrack(id, patch) {
   const track = db.getTrack(id);
-  if (!track) return { error: 'Track not found' };
+  if (!track) return { error: 'This track is not there any more. It may have been deleted in another window.' };
   const project = db.getProject(track.projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const clean = {};
   if (typeof patch?.name === 'string') {
     const name = patch.name.trim();
-    if (!name) return { error: 'Track name is required' };
+    if (!name) return { error: 'Give the track a name.' };
     clean.name = name;
   }
   if (patch?.cwd !== undefined) {
@@ -1040,7 +1041,7 @@ function updateTrack(id, patch) {
 /** Sessions keep their project and a snapshot of the deleted track's name. */
 function deleteTrack(id, { archiveSessions = false } = {}) {
   const track = db.getTrack(id);
-  if (!track) return { error: 'Track not found' };
+  if (!track) return { error: 'This track is not there any more. It may have been deleted in another window.' };
   const sessionIds = db.deleteTrack(id, { archiveSessions }) || [];
   db.updateProject(track.projectId, { modified: new Date().toISOString() });
   notifyRendererProjectsChanged();
@@ -1062,7 +1063,7 @@ const SCHEDULE_TIMING_KEYS = ['every', 'atHour', 'atMinute', 'weekday', 'cron'];
 /** Validate the timing fields of a spec. Returns { timing } or { error }. */
 function normalizeScheduleTiming(spec, existing = null) {
   const every = spec.every === undefined ? existing?.every : spec.every;
-  if (!scheduleTime.EVERY_VALUES.has(every)) return { error: 'Pick when the task runs' };
+  if (!scheduleTime.EVERY_VALUES.has(every)) return { error: 'Choose when the task runs.' };
   const pick = (key, name, lo, hi, fallback) => {
     const raw = spec[key] === undefined ? existing?.[key] : spec[key];
     if (raw === null || raw === undefined || raw === '') return fallback;
@@ -1102,17 +1103,17 @@ function normalizeSchedulePlace(spec) {
   const projectId = spec.projectId || null;
   if (projectId) {
     const project = db.getProject(projectId);
-    if (!project) return { error: 'Project not found' };
+    if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
     let trackId = spec.trackId || null;
     if (trackId) {
       const track = db.getTrack(trackId);
-      if (!track || track.projectId !== projectId) return { error: 'Track not found in that project' };
+      if (!track || track.projectId !== projectId) return { error: 'This track is not there any more. Choose another one.' };
     }
     return { projectId, trackId, cwd: null };
   }
   const cwd = typeof spec.cwd === 'string' ? spec.cwd.trim() : '';
-  if (!cwd || !path.isAbsolute(cwd)) return { error: 'A folder schedule needs a folder' };
-  if (!isDirectory(cwd)) return { error: `This folder does not exist: ${cwd}` };
+  if (!cwd || !path.isAbsolute(cwd)) return { error: 'Choose a folder for the task.' };
+  if (!isDirectory(cwd)) return { error: `This folder does not exist: ${cwd}. Choose another one.` };
   return { projectId: null, trackId: null, cwd: path.resolve(cwd) };
 }
 
@@ -1132,9 +1133,9 @@ function normalizeScheduleConfig(value) {
 
 function createSchedule(spec) {
   const name = typeof spec?.name === 'string' ? spec.name.trim() : '';
-  if (!name) return { error: 'Give the task a name' };
+  if (!name) return { error: 'Give the task a name.' };
   const prompt = typeof spec?.prompt === 'string' ? spec.prompt.trim() : '';
-  if (!prompt) return { error: 'The task needs a prompt' };
+  if (!prompt) return { error: 'Type what the task is to do.' };
   const place = normalizeSchedulePlace(spec || {});
   if (place.error) return { error: place.error };
   const timing = normalizeScheduleTiming(spec || {});
@@ -1158,7 +1159,7 @@ function createSchedule(spec) {
 
 function updateSchedule(id, patch) {
   const row = db.getSchedule(id);
-  if (!row) return { error: 'Schedule not found' };
+  if (!row) return { error: 'This scheduled task is not there any more. It may have been deleted in another window.' };
   const clean = {};
   if (patch?.sessionConfig !== undefined) {
     const config = normalizeScheduleConfig(patch.sessionConfig);
@@ -1167,12 +1168,12 @@ function updateSchedule(id, patch) {
   }
   if (typeof patch?.name === 'string') {
     const name = patch.name.trim();
-    if (!name) return { error: 'Give the task a name' };
+    if (!name) return { error: 'Give the task a name.' };
     clean.name = name;
   }
   if (typeof patch?.prompt === 'string') {
     const prompt = patch.prompt.trim();
-    if (!prompt) return { error: 'The task needs a prompt' };
+    if (!prompt) return { error: 'Type what the task is to do.' };
     clean.prompt = prompt;
   }
   // A schedule can move between tracks of its project, but never between a
@@ -1182,7 +1183,7 @@ function updateSchedule(id, patch) {
     const trackId = patch.trackId || null;
     if (trackId) {
       const track = db.getTrack(trackId);
-      if (!track || track.projectId !== row.projectId) return { error: 'Track not found in that project' };
+      if (!track || track.projectId !== row.projectId) return { error: 'This track is not there any more. Choose another one.' };
     }
     clean.trackId = trackId;
   }
@@ -1211,7 +1212,7 @@ function updateSchedule(id, patch) {
 
 function deleteSchedule(id) {
   const row = db.getSchedule(id);
-  if (!row) return { error: 'Schedule not found' };
+  if (!row) return { error: 'This scheduled task is not there any more. It may have been deleted in another window.' };
   db.deleteSchedule(id);
   // Drop its fire slots now rather than at the next tick, so a schedule
   // recreated under the same id is not suppressed by its predecessor's slot.
@@ -1249,7 +1250,7 @@ function schedulePausedReason(row) {
  */
 function resolveScheduleLaunch(id) {
   const row = db.getSchedule(id);
-  if (!row) return { error: 'Schedule not found' };
+  if (!row) return { error: 'This scheduled task is not there any more. It may have been deleted in another window.' };
   const context = resolveScheduleContext(row);
   if (context.error) return { ...context, name: row.name };
   if (!isDirectory(context.target.projectPath)) {
@@ -1265,9 +1266,9 @@ function resolveScheduleContext(row) {
   let runtime = row.cli || null;
   if (row.projectId) {
     const project = db.getProject(row.projectId);
-    if (!project) return { error: 'Project not found' };
+    if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
     const track = row.trackId ? db.getTrack(row.trackId) : null;
-    if (row.trackId && (!track || track.projectId !== project.id)) return { error: 'Track not found in that project' };
+    if (row.trackId && (!track || track.projectId !== project.id)) return { error: 'This track is not there any more. Choose another one.' };
     target = {
       projectPath: track?.cwd || project.defaultCwd || project.root,
       projectId: project.id,
@@ -1276,7 +1277,7 @@ function resolveScheduleContext(row) {
     };
     if (!runtime && track?.cli) runtime = track.cli;
   } else {
-    if (typeof row.cwd !== 'string' || !path.isAbsolute(row.cwd)) return { error: 'A folder schedule needs a folder' };
+    if (typeof row.cwd !== 'string' || !path.isAbsolute(row.cwd)) return { error: 'Choose a folder for the task.' };
     target = { projectPath: row.cwd, projectId: null, trackId: null, projectName: null };
   }
   // FORK: upstream is `runtime || 'claude'`. createSchedule/updateTrack already
@@ -1560,11 +1561,11 @@ function assignSession(sessionId, projectId, trackId) {
     notifyRendererProjectsChanged();
     return { ok: true };
   }
-  if (!db.getProject(projectId)) return { error: 'Project not found' };
+  if (!db.getProject(projectId)) return { error: 'This project is not there any more. It may have been removed in another window.' };
   let cleanTrack = null;
   if (trackId) {
     const track = db.getTrack(trackId);
-    if (!track || track.projectId !== projectId) return { error: 'Track not found in that project' };
+    if (!track || track.projectId !== projectId) return { error: 'This track is not there any more. Choose another one.' };
     cleanTrack = trackId;
   }
   db.setSessionAssignment(sessionId, projectId, cleanTrack);
@@ -1710,7 +1711,7 @@ function hasBody(content) {
 /** Everything the Plan tab shows: parsed tracker and todos, which files exist, and the session links. */
 function readProjectPlan(projectId) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   watchPlanFolder(project);
   const planPath = path.join(project.root, 'plan.md');
   const trackerPath = path.join(project.root, TRACKER_FILE);
@@ -1738,7 +1739,7 @@ function readProjectPlan(projectId) {
 function readProjectSideFile(projectId, name) {
   if (!PROJECT_SIDE_FILES.includes(name)) return { error: `Unknown file: ${String(name)}` };
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   watchPlanFolder(project);
   return { ok: true, content: readTextOrEmpty(path.join(project.root, name)) };
 }
@@ -1759,7 +1760,7 @@ function findPlanItem(filePath, name, lineNo, key) {
 /** Tick or untick one item of the tracker ('plan') or the todos ('todos'). */
 function setPlanItem(projectId, kind, lineNo, done, key) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const name = PLAN_FILE_BY_KIND[kind];
   if (!name) return { error: `Unknown file: ${kind}` };
   const filePath = path.join(project.root, name);
@@ -1767,7 +1768,7 @@ function setPlanItem(projectId, kind, lineNo, done, key) {
   const found = findPlanItem(filePath, name, lineNo, key);
   if (found.error) return found;
   const result = planParser.toggleLine(found.content, found.line, !!done);
-  if (!result.ok) return { error: 'That line is not a checkbox' };
+  if (!result.ok) return { error: 'This item has changed in the file. Refresh, and try again.' };
   writeTextInPlace(filePath, result.content);
   pageWrote(projectId, name, found.content, result.content);
   return { ok: true, text: result.text };
@@ -1776,7 +1777,7 @@ function setPlanItem(projectId, kind, lineNo, done, key) {
 /** Rewrite the text of one checkbox line of the tracker ('plan') or the todos ('todos'). */
 function editPlanItem(projectId, kind, lineNo, text, key) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const name = PLAN_FILE_BY_KIND[kind];
   if (!name) return { error: `Unknown file: ${kind}` };
   const filePath = path.join(project.root, name);
@@ -1785,7 +1786,7 @@ function editPlanItem(projectId, kind, lineNo, text, key) {
   const found = findPlanItem(filePath, name, lineNo, key);
   if (found.error) return found;
   const result = planParser.setLineText(found.content, found.line, text);
-  if (!result.ok) return { error: 'That line is not a checkbox' };
+  if (!result.ok) return { error: 'This item has changed in the file. Refresh, and try again.' };
   writeTextInPlace(filePath, result.content);
   pageWrote(projectId, name, found.content, result.content);
   // The links name the item by its text: without this the sessions that worked
@@ -1802,7 +1803,7 @@ function editPlanItem(projectId, kind, lineNo, text, key) {
 /** Append "- [ ] text" to the todos (or the tracker), creating the file when missing. */
 function appendPlanItem(projectId, kind, text) {
   const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
+  if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const name = PLAN_FILE_BY_KIND[kind];
   if (!name) return { error: `Unknown file: ${kind}` };
   const clean = String(text || '').trim();
@@ -2001,7 +2002,7 @@ async function folderGitBranch(folderPath) {
 
 /** { ok, byPath: { [folderPath]: folderGitInfo(folderPath) } } for every folder of a project. */
 async function folderGitStatus(projectId, { force = false } = {}) {
-  if (!db.getProject(projectId)) throw new Error('Project not found');
+  if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
   const byPath = {};
   await Promise.all(db.listProjectFolders(projectId).map(async (folder) => {
     byPath[folder.path] = await folderGitInfo(folder.path, { force });
@@ -2013,7 +2014,7 @@ const withReviewed = (folderPath) => (info) => (info.git ? { ...info, reviewed: 
 
 /** Detailed, read-only Git information for the repositories attached to a project. */
 async function projectGitInfo(projectId) {
-  if (!db.getProject(projectId)) throw new Error('Project not found');
+  if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
   const folders = db.listProjectFolders(projectId);
   const repositories = await Promise.all(folders.map(async (folder) => ({
     path: folder.path,
@@ -2030,9 +2031,9 @@ async function projectGitInfo(projectId) {
 
 /** The project's row for a folder attached to it. Throws for any other folder. */
 function attachedFolder(projectId, folderPath) {
-  if (!db.getProject(projectId)) throw new Error('Project not found');
+  if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
   const folder = db.listProjectFolders(projectId).find(item => item.path === folderPath);
-  if (!folder) throw new Error('Repository is not attached to this project');
+  if (!folder) throw new Error('This repository is not attached to the project any more.');
   return folder;
 }
 

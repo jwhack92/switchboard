@@ -80,9 +80,9 @@ async function openUnsupportedFile(result, filePath, projectRoot) {
   if (typeof window.api.openFileExternally !== 'function') { alert(result.error || 'This file cannot be shown here.'); return true; }
   try {
     const opened = await window.api.openFileExternally(filePath, projectRoot);
-    if (!opened?.ok) throw new Error(opened?.error || 'Could not open the file in its default application.');
+    if (!opened?.ok) throw new Error(opened?.error || 'The file could not be opened in the default program. Show it in its folder and open it there.');
   } catch (error) {
-    alert(error.message || 'Could not open the file in its default application.');
+    alert(error.message || 'The file could not be opened in the default program. Show it in its folder and open it there.');
   }
   return true;
 }
@@ -107,12 +107,12 @@ function fileEntryMenuItems(root, entry, open) {
       // open-folder: a marker for the focus watch, named by the action.
       try { window.TermDiag && window.TermDiag.focusMark('manage-' + action); } catch {}
       const result = await window.api.manageProjectEntry(root, entry.relativePath, action, name);
-      if (!result?.ok) throw new Error(result?.error || 'Could not complete the file action.');
+      if (!result?.ok) throw new Error(result?.error || 'This did not work. Refresh the files and try again.');
       if (result.cancelled || (action !== 'rename' && action !== 'trash')) return;
       if (typeof applyProjectFileAction === 'function') await applyProjectFileAction(result);
       if (typeof applyBrowserFileAction === 'function') await applyBrowserFileAction(result);
     } catch (err) {
-      alert(err.message || 'Could not complete the file action.');
+      alert(err.message || 'This did not work. Refresh the files and try again.');
     }
   };
   // Only offer what this tree can actually do.
@@ -144,11 +144,11 @@ function fileEntryMenuItems(root, entry, open) {
     if (canManage) rows.push({ label: 'Open folder', icon: PICONS.folder(14), onClick: run('open-folder') });
   } else if (entry.viewable || canOpenExternally) {
     rows.push({
-      label: entry.viewable ? 'Open in editor / preview' : 'Open in default application',
+      label: entry.viewable ? 'Open here' : 'Open in the default program',
       icon: PICONS.file(14), disabled: entry.type !== 'file', onClick: open,
     });
   }
-  if (canManage) rows.push({ label: 'Reveal in ' + manager, icon: PICONS.open(14), onClick: run('reveal') });
+  if (canManage) rows.push({ label: 'Show in ' + manager, icon: PICONS.open(14), onClick: run('reveal') });
   rows.push({ sep: true });
   rows.push({ label: 'Copy path', onClick: () => copyText(projectEntryPath(root, entry.relativePath)) });
   rows.push({ label: 'Copy relative path', onClick: () => copyText(entry.relativePath) });

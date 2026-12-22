@@ -71,7 +71,7 @@ function createCMSearchBar(parent, view) {
   bar.className = 'terminal-search-bar';
   bar.style.display = 'none';
   bar.innerHTML = `
-    <input type="text" class="terminal-search-input" aria-label="Find in the file" placeholder="Find..." />
+    <input type="text" class="terminal-search-input" aria-label="Find in the file" placeholder="Find…" />
     <span class="terminal-search-count" role="status"></span>
     <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
     <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>

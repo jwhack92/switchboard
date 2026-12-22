@@ -94,7 +94,7 @@ async function checkTerminalMenu({ page, session, other, sleep, picture }) {
   await mouse('mouseMoved', { x: link.x + 20, y: link.y });
   await page.waitFor('the link to be underlined', `${terminalOf(other.id)}._core.linkifier.currentLink?.link.text === 'https://harbor.example/tide'`);
   await rightClick({ x: link.x + 20, y: link.y });
-  await page.waitFor('it in the menu', `!!(${rowOf('Open the link')})`);
+  await page.waitFor('it in the menu', `!!(${rowOf('Open link')})`);
   await page.escape();
   await hasKeyboard(page, other.id, 'after the menu of a link');
 

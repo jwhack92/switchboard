@@ -23,7 +23,7 @@ function setup({ windows = true } = {}) {
     log: { warn() {} },
     registry: { windowOf: (event) => (windows && event.sender === 'page' ? win : null) },
     projectFolder: (id, folder) => {
-      if (id !== 'p1' || folder !== here) throw new Error('Repository is not attached to this project');
+      if (id !== 'p1' || folder !== here) throw new Error('This repository is not attached to the project any more.');
       return folder;
     },
     sessionFolders: (id) => ({ live: [here], moved: [path.join(here, 'gone'), here], lost: [path.join(here, 'gone')] })[id] || [],

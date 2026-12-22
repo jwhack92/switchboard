@@ -146,7 +146,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     stats: viaTab('stats'),
     processes: (page) => click(page, '#process-view-btn'),
     files: (page) => click(page, '.fp-files-btn'),
-    messages: (page, { s }) => inRowMenu(page, SESSIONS[s].id, 'View messages'),
+    messages: (page, { s }) => inRowMenu(page, SESSIONS[s].id, 'Message history'),
     git: (page) => click(page, '#terminal-history-btn'),
     changed: (page) => click(page, '#session-files-btn'),
     switcher: (page) => press(page, 'Ctrl+Shift+P'),

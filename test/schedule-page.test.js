@@ -29,9 +29,9 @@ test('Save pressed again while the first one is under way creates one schedule',
   context.save();
   await settle();
   assert.equal(created.length, 1);
-  answer({ error: 'Give the task a name' });
+  answer({ error: 'Give the task a name.' });
   await settle();
-  assert.deepEqual(errors, ['Give the task a name']);
+  assert.deepEqual(errors, ['Give the task a name.']);
   context.save();
   await settle();
   assert.equal(created.length, 2, 'after a refusal it can be saved again');

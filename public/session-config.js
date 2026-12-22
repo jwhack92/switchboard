@@ -17,9 +17,9 @@
   const PERMISSION_MODES = [
     { value: null, label: 'Default', desc: 'Asks before every action' },
     { value: 'auto', label: 'Auto', desc: 'Does routine work, stops before risky actions' },
-    { value: 'acceptEdits', label: 'Accept Edits', desc: 'Changes files without asking, asks for the rest' },
-    { value: 'plan', label: 'Plan Mode', desc: 'Reads and plans, changes nothing' },
-    { value: 'dontAsk', label: "Don't Ask", desc: 'Refuses what is not allowed, never asks' },
+    { value: 'acceptEdits', label: 'Accept edits', desc: 'Changes files without asking, asks for the rest' },
+    { value: 'plan', label: 'Plan mode', desc: 'Reads and plans, changes nothing' },
+    { value: 'dontAsk', label: "Don't ask", desc: 'Refuses what is not allowed, never asks' },
     { value: 'bypassPermissions', label: 'Bypass', desc: 'Does everything without asking' },
   ];
   // Effort levels. Not decorative: harnesses/claude.js holds EFFORT_LEVELS
@@ -32,7 +32,7 @@
   // handoffContinue) and it is deliberately not offered here.
   const CLAUDE_EFFORTS = [
     { value: '', label: 'Default' }, { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' },
-    { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra High' }, { value: 'max', label: 'Max' },
+    { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra high' }, { value: 'max', label: 'Max' },
   ];
   // Every field below was checked against what this fork actually consumes:
   //   permissionMode / dangerouslySkipPermissions  harnesses/claude.js:402-406
@@ -50,14 +50,14 @@
   //                                                server and appends --ide
   const FIELDS = {
     claude: [
-      { key: 'permissionMode', label: 'Permission Mode', type: 'permission', default: null, choices: PERMISSION_MODES },
+      { key: 'permissionMode', label: 'Permission mode', type: 'permission', default: null, choices: PERMISSION_MODES },
       { key: 'dangerouslySkipPermissions', type: 'boolean', default: false, hidden: true },
       { key: 'model', label: 'Model', type: 'text', default: '', more: true, placeholder: 'default', suggestions: ['fable', 'opus', 'sonnet'], description: "Blank uses Claude's default. An alias or a full model name" },
       { key: 'effort', label: 'Effort', type: 'select', default: '', more: true, choices: CLAUDE_EFFORTS, description: "Default uses Claude's own setting" },
-      { key: 'allowedTools', label: 'Allowed Tools', type: 'text', default: '', more: true, wide: true, description: 'Tools Claude may use without asking, separated by commas' },
-      { key: 'appendSystemPrompt', label: 'Additional System Prompt', type: 'textarea', default: '', more: true, wide: true, description: "Instructions added to Claude's system prompt" },
-      { key: 'worktree', label: 'Worktree', type: 'boolean', default: false, description: 'Run each new session in an isolated git worktree' },
-      { key: 'worktreeName', label: 'Worktree Name', type: 'text', default: '', placeholder: 'name (optional)' },
+      { key: 'allowedTools', label: 'Allowed tools', type: 'text', default: '', more: true, wide: true, description: 'Tools Claude may use without asking, separated by commas' },
+      { key: 'appendSystemPrompt', label: 'Additional system prompt', type: 'textarea', default: '', more: true, wide: true, description: "Instructions added to Claude's system prompt" },
+      { key: 'worktree', label: 'Worktree', type: 'boolean', default: false, description: 'Work in a git worktree of its own, apart from your files' },
+      { key: 'worktreeName', label: 'Worktree name', type: 'text', default: '', placeholder: 'name (optional)' },
       { key: 'chrome', label: 'Chrome', type: 'boolean', default: false, description: 'Let Claude use the Chrome browser' },
       // Hidden, and default FALSE on purpose. Upstream defaults this true; this
       // fork's own default is false (main.js:1094, SETTING_DEFAULTS), while the
@@ -70,8 +70,8 @@
     ],
   };
   const COMMON_FIELDS = [
-    { key: 'preLaunchCmd', label: 'Pre-launch Command', type: 'text', default: '', more: true, wide: true, placeholder: 'e.g. aws-vault exec profile --', description: 'Stands before the claude command' },
-    { key: 'addDirs', label: 'Additional Directories', type: 'text', default: '', more: true, wide: true, placeholder: '/path/to/dir1, /path/to/dir2', description: 'More folders that Claude may work in, separated by commas. Project attachments are included automatically.' },
+    { key: 'preLaunchCmd', label: 'Pre-launch command', type: 'text', default: '', more: true, wide: true, placeholder: 'e.g. aws-vault exec profile --', description: 'Stands before the claude command' },
+    { key: 'addDirs', label: 'Additional folders', type: 'text', default: '', more: true, wide: true, placeholder: '/path/to/dir1, /path/to/dir2', description: 'More folders that Claude may work in, separated by commas. The folders attached to a project are included.' },
   ];
   const DEFAULT_RUNTIME = 'claude';
   const own = (o, key) => Object.prototype.hasOwnProperty.call(o || {}, key);

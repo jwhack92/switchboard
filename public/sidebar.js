@@ -937,7 +937,7 @@ function buildMark(className, title, html) {
 function buildRowActions(session) {
   const id = session.sessionId;
   const looks = {
-    back: ['session-back-btn', 'Take it back', SidebarMenu.BACK_ICON],
+    back: ['session-back-btn', 'Bring back', SidebarMenu.BACK_ICON],
     stop: ['session-stop-btn', 'Stop session', SidebarMenu.STOP_ICON],
     dismiss: ['session-dismiss-btn', 'Dismiss', SidebarMenu.DISMISS_ICON],
     archive: ['session-archive-btn', session.archived ? 'Unarchive' : 'Archive', ICONS.archive(15)],
@@ -1068,7 +1068,7 @@ function buildSessionItem(session) {
   // source makes ordinary clicking feel unreliable.
   const dragHandle = document.createElement('span');
   dragHandle.className = 'session-drag-handle';
-  dragHandle.title = 'Drag to another window, or out to tear off';
+  dragHandle.title = 'Drag to another window, or outside all of them for a new one. A right-click lists the windows';
   dragHandle.setAttribute('aria-hidden', 'true');    // for the pointer; the menu moves a session too
   dragHandle.innerHTML = '<svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor"><circle cx="2" cy="2" r="1.1"/><circle cx="6" cy="2" r="1.1"/><circle cx="2" cy="7" r="1.1"/><circle cx="6" cy="7" r="1.1"/><circle cx="2" cy="12" r="1.1"/><circle cx="6" cy="12" r="1.1"/></svg>';
 

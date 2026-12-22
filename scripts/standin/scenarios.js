@@ -154,6 +154,7 @@
   ];
   /** Clicks an item of one of the two menus above the list. */
   const inMenu = (buttonId, label) => `document.getElementById('${buttonId}').click();
+    [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === 'More')?._openSub();
     [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === '${label}').click();`;
   const ASKS = `__standin.data.signals['${sid(31)}'] = { ...__standin.data.signals['${sid(1)}'], needsYou: true }; refreshSessionSignals();`;
   /** In closed-recent: a closed project gets a running session, and the only open one ends. */
@@ -296,7 +297,7 @@
         after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').click();" + say("document.querySelector('.older-folder .sessions-more-toggle').innerText.trim()"), text('#said', 'apps/storefront show fewer')),
         // The menu of a folder that has no group of its own.
         after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 300 }))",
-          text('.ctx-menu', 'Tasks…Create scheduled task…Project settings…Archive all sessions…')),
+          text('.ctx-menu', 'New sessionTasks…New scheduled task…Folder settings…Open folderCopy pathArchive all sessions…')),
         { ...text('.app-dialog-message', 'Archive all 15 older sessions?'), before: [{ action: 'inject', code: FOLD + "document.querySelector('.sessions-older-archive-btn').click()" }] },
         // With a search or a filter on, what matches is in its group.
         after(`searchLimit = 200; searchMatchIds = new Set(['${sid(30)}', '${sid(1)}']); refreshSidebar();`, count('#older-fold', 0)),
@@ -354,7 +355,7 @@
         ].map((check) => ({ ...check, before: [HOVER, CHANGES, { action: 'leave' }] })),
         // What was asked for from the sidebar itself does not wait.
         { ...count('#sidebar-content .project-group', 0), before: [HOVER, { action: 'inject', code: inMenu('view-menu-btn', 'Pinned') }] },
-        { ...count('#si-new1', 1), before: [HOVER, CHANGES, { action: 'inject', code: inMenu('view-menu-btn', 'Re-sort now') }] },
+        { ...count('#si-new1', 1), before: [HOVER, CHANGES, { action: 'inject', code: inMenu('view-menu-btn', 'Sort the list now') }] },
         // A counted alarm whose row still waits can be gone to.
         { ...count('#si-new1.jumped', 1), before: [HOVER, CHANGES,
           { action: 'inject', code: "__standin.data.signals.new1.needsYou = true; refreshSessionSignals();" }, { action: 'wait', ms: 200 },
@@ -723,7 +724,7 @@
         css('.project-schedule-btn', 'color', 'rgb(181, 204, 224)'),
         // Under the pointer a header has its badges, "+" and the menu.
         ...[[1, 2], [2, 3]].map(([n, buttons]) => ({ ...visible(`${header(n)} button`, { equals: buttons }), before: [{ action: 'hover', selector: header(n) }] })),
-        ...[...MENU_WAYS.map((how) => [...how, text('.ctx-menu', 'Tasks…Create scheduled task…Project settings…Archive all sessions…')]),
+        ...[...MENU_WAYS.map((how) => [...how, text('.ctx-menu', 'New sessionTasks…New scheduled task…Folder settings…Open folderCopy pathArchive all sessions…')]),
           // The button is off the page by the time the task list opens.
           [...MENU_WAYS[0], { action: 'inject', code: "document.querySelector('.ctx-menu .ctx-item').click()" }, { check: 'px', selector: '.task-popover', prop: 'top', min: 300 }],
         ].map((steps) => ({ ...steps.at(-1), before: steps.slice(0, -1) })),

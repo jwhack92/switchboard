@@ -674,7 +674,7 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
 // ── Session tear-off (see session-drag.js for the gesture) ──────────────
 
 /** The banner an adopt shows when the session it was carrying is already gone. */
-const ADOPT_EXIT_BANNER = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── session exited during move ──\x1b[0m\r\n';
+const ADOPT_EXIT_BANNER = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── the session ended while it moved ──\x1b[0m\r\n';
 
 /**
  * Mount a session that died while it was being dragged between windows.
@@ -803,7 +803,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
         });
         return;
       }
-      try { entry.terminal.write(`\r\nError adopting session: ${result && result.error}\r\n`); } catch {}
+      try { entry.terminal.write(`\r\nThis session could not be shown here: ${result && result.error}. Click it in the list to try again.\r\n`); } catch {}
       // Do NOT mark the entry closed when the session is alive and we simply
       // ran out of retries: `closed` is what makes a later click take the
       // destroy-then-reopen path, which for an id main no longer holds is a
@@ -2072,7 +2072,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     if (tabName === 'sessions') {
       sessionFilters.style.display = '';
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search sessions...';
+      searchInput.placeholder = 'Search sessions…';
       sidebarContent.style.display = '';
       // Restore terminal area
       hideAllViewers();
@@ -2099,7 +2099,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       // The Projects tab shares the main area with Sessions: the same grid,
       // the same active terminal, wrapped in the project strip and pane.
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search projects...';
+      searchInput.placeholder = 'Search projects…';
       if (projectsContent) projectsContent.style.display = '';
       if (projectReload.pending()) {
         loadProjects().then(() => { if (typeof showProjectHome === 'function') showProjectHome(); });
@@ -2109,7 +2109,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       }
     } else if (tabName === 'plans') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search plans...';
+      searchInput.placeholder = 'Search plans…';
       plansContent.style.display = '';
       loadPlans();
     } else if (tabName === 'stats') {
@@ -2122,7 +2122,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       loadStats();
     } else if (tabName === 'memory') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search agent files...';
+      searchInput.placeholder = 'Search agent files…';
       memoryContent.style.display = '';
       loadMemories();
     }
@@ -2474,7 +2474,7 @@ function billingChips(usage) {
 
   if (usage && usage._verdict === 'unknown') {
     chips.push(buildStateChip({
-      text: usage._reason === 'http_429' ? 'usage: asked too often' : 'usage: not known',
+      text: usage._reason === 'http_429' ? 'Usage: asked too often' : 'Usage: not known',
       title: 'Your usage could not be read. That does not mean that nothing was used.',
       tone: 'warn',
     }));
@@ -2510,7 +2510,7 @@ function billingChips(usage) {
 
   if (usage && usage.schemaChanged) {
     chips.push(buildStateChip({
-      text: 'usage may be wrong',
+      text: 'Usage may be wrong',
       title: 'Anthropic changed how it reports usage. The percentages may belong to other limits than before.',
       tone: 'warn',
     }));
@@ -2562,11 +2562,11 @@ async function refreshQuotaGauge() {
 // Why the numbers are missing, in the few words a status bar has room for.
 function quotaUnavailableText(usage) {
   switch (usage && usage._reason) {
-    case 'http_429': return 'usage: asked too often';
-    case 'http_401': return 'usage: sign-in expired';
-    case 'no_token': return 'usage: not signed in';
-    case 'network':  return 'usage: offline';
-    default:         return 'usage: not known';
+    case 'http_429': return 'Usage: asked too often';
+    case 'http_401': return 'Usage: sign-in expired';
+    case 'no_token': return 'Usage: not signed in';
+    case 'network':  return 'Usage: offline';
+    default:         return 'Usage: not known';
   }
 }
 
@@ -2628,7 +2628,7 @@ function renderStopControl() {
     const btn = document.createElement('button');
     btn.id = 'stop-tasks-btn';
     btn.className = 'stop-btn';
-    btn.textContent = 'Stop tasks';
+    btn.textContent = 'Stop scheduled tasks';
     btn.title = 'Stop every scheduled task, also the ones that run now.\n'
       + 'They stay stopped, after a restart too, until you press Resume.';
     btn.addEventListener('click', engageStop);
@@ -2702,8 +2702,8 @@ async function engageStop() {
     }
   } catch (err) {
     console.error('[stop] halt failed:', err);
-    setStopOutcome('the tasks could not be stopped', 'bad');
-    if (btn) { btn.disabled = false; btn.textContent = 'Stop tasks'; }
+    setStopOutcome('the scheduled tasks could not be stopped: try again', 'bad');
+    if (btn) { btn.disabled = false; btn.textContent = 'Stop scheduled tasks'; }
     renderStopControl();
     return;
   }
@@ -2738,7 +2738,7 @@ async function clearStop() {
     setStopOutcome('scheduled tasks may run again', 'ok');
   } catch (err) {
     console.error('[stop] clear failed:', err);
-    setStopOutcome('the tasks could not be resumed', 'bad');
+    setStopOutcome('the scheduled tasks could not be resumed: try again', 'bad');
   }
   await refreshStopState();
 }

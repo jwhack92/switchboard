@@ -62,7 +62,7 @@ test('a live session never shows an exit: alive is never an error from exit, wha
 test('STATE_ORDER puts error first, and every state has a word', () => {
   assert.deepEqual(S.STATE_ORDER, ['error', 'attention', 'long', 'running', 'ready', 'idle', 'aside']);
   assert.deepEqual(S.STATE_ORDER.map((s) => S.STATE_LABEL[s]),
-    ['Error', 'Needs you', 'Long turn', 'Working', 'Finished, not read yet', 'Open', 'Set aside']);
+    ['Error', 'Needs you', 'Long turn', 'Working', 'Finished, not read yet', 'Idle', 'Set aside']);
   assert.equal(S.LONG_TURN_MS, 30 * MIN);
   assert.equal(S.TURN_LAG_MS, 2000);
 });
@@ -237,7 +237,7 @@ test('projects-view: groupState puts error first; the snooze wake still asks for
 
   assert.doesNotMatch(PROJECTS, /groupState\(projectSessionsAll\(project\)\) === 'attention'/);
   assert.equal(PROJECTS.split("groupHas(projectSessionsAll(project), 'attention')").length - 1, 2);
-  assert.match(PROJECTS, /if \(groupHas\(sessions, 'attention'\)\) parts\.push\('needs input'\);/);
+  assert.match(PROJECTS, /if \(groupHas\(sessions, 'attention'\)\) parts\.push\('needs you'\);/);
 });
 
 test('projects-view: the State grouping lists a session in error, so none drops out of the pane', () => {

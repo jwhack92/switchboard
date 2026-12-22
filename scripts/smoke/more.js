@@ -180,9 +180,9 @@ async function runChecks(run, out, results) {
       await page.waitFor('the mark in its row', `${mark} === 'elsewhere'`);
       await question('Open here anyway');
       await picture();
-      await page.enter(); // View messages
+      await page.enter(); // Message history
       await page.waitFor('its messages', shown('#jsonl-viewer'));
-      await question('View messages');
+      await question('Message history');
       await page.escape();
       await page.waitFor('the question to go', `!(${shown('.app-dialog')})`);
       if (await page.eval(`window._openSessions.has(${JSON.stringify(ends.id)})`)) throw new Error('a terminal was left behind');
@@ -976,7 +976,7 @@ async function runChecks(run, out, results) {
     await page.eval(`document.querySelector(${JSON.stringify(row(SESSIONS.words))}).focus()`);
     await page.key('F10', { keyCode: 121, modifiers: 8 });
     await page.waitFor('the menu of the row to have the keyboard', '!!document.activeElement.closest(".ctx-menu")');
-    while (!await page.eval('document.activeElement.textContent.startsWith("View messages")')) await page.key('ArrowDown', { keyCode: 40 });
+    while (!await page.eval('document.activeElement.matches(".ctx-item") && document.activeElement.textContent.startsWith("Message history")')) await page.key('ArrowDown', { keyCode: 40 });
     await page.enter();
     await page.waitFor('the message history to open', shown('#jsonl-viewer'));
     await goTo(SESSIONS.special, 'weigh the parts');
