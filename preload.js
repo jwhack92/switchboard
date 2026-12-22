@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   // file holds something else by now (text-file.js).
   savePlan: (filePath, content, base) => ipcRenderer.invoke('save-plan', filePath, content, base),
   getStats: () => ipcRenderer.invoke('get-stats'),
-  refreshStats: () => ipcRenderer.invoke('refresh-stats'),
+  refreshStats: (options) => ipcRenderer.invoke('refresh-stats', options),
   getUsage: () => ipcRenderer.invoke('get-usage'),
   // Token analytics (Stats > Tokens). Each resolves to its result or to
   // { error }; with an OLD main process (no handler yet) the invoke rejects,
@@ -76,7 +76,8 @@ contextBridge.exposeInMainWorld('api', {
   },
   // Atomic merge — use this, not setSetting, for any partial update, or a
   // concurrent save from another window silently reverts your keys.
-  mergeSetting: (key, patch) => ipcRenderer.invoke('merge-setting', key, patch),
+  // `unset`: keys to remove in the same write.
+  mergeSetting: (key, patch, unset) => ipcRenderer.invoke('merge-setting', key, patch, unset),
   onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop

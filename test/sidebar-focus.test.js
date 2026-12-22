@@ -12,14 +12,14 @@ function takesFocusFrom(className, { tag = 'BUTTON', dialog = false } = {}) {
   load(`(() => {${RESTORE}})()`, { file: 'public/sidebar.js', globals: {
     document: { activeElement: { tagName: tag, closest: (list) => (list.split(', ').includes('.' + className) ? {} : null) } },
     isDialogOpen: () => dialog,
-    activeSessionId: 'a',
+    activeSessionId: 'a', focusSessionView: (entry) => entry.terminal.focus(),
     openSessions: new Map([['a', { terminal: { focus: () => { taken = true; } } }]]),
   } });
   return taken;
 }
 
 test('a repaint of the sidebar leaves the focus in a dialog, History and the process view', () => {
-  for (const name of ['modal-overlay', 'add-project-overlay', 'gg-overlay', 'process-view-overlay']) assert.equal(takesFocusFrom(name), false, name);
+  for (const name of ['modal-overlay', 'add-project-overlay', 'gg-overlay', 'process-view-overlay', 'open-failure']) assert.equal(takesFocusFrom(name), false, name);
   assert.equal(takesFocusFrom('session-item', { dialog: true }), false, 'while any dialog is open, wherever the focus is');
   assert.equal(takesFocusFrom('settings', { tag: 'SELECT' }), false, 'a list to choose from is a field too');
   assert.equal(takesFocusFrom('session-item'), true, 'from a row it goes back to the terminal');

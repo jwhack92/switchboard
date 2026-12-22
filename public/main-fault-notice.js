@@ -40,6 +40,21 @@
       line: (firstLine) => firstLine,
       buttons: ['Dismiss'],
     },
+    'db-recovered': {
+      heading: 'Switchboard rebuilt its database',
+      line: (firstLine) => firstLine,
+      buttons: ['Show details', 'Dismiss'],
+    },
+    'db-damaged': {
+      heading: 'The Switchboard database is damaged',
+      line: () => 'Quit and start Switchboard when it suits you: it then makes a new database and brings your names, settings, projects and schedules over. Until then changes to them may not be saved.',
+      buttons: ['Show details', 'Open log folder', 'Dismiss'],
+    },
+    'backup-failed': {
+      heading: 'The daily backup did not work',
+      line: (firstLine) => `Names, settings, projects and schedules were not backed up: ${firstLine}`,
+      buttons: ['Open log folder', 'Dismiss'],
+    },
     pty: {
       heading: 'A terminal reported an error',
       line: (firstLine, title) => (firstLine ? `${title}: ${firstLine}` : title),

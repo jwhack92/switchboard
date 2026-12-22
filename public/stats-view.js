@@ -88,31 +88,85 @@ function loadStats() {
   return renderActivity();
 }
 
-async function renderActivity() {
-  statsViewerBody.innerHTML = '';
+let cachedUsage = null; // the limits as this render read them
 
-  // Show spinner while refreshing
-  const spinner = document.createElement('div');
-  spinner.className = 'stats-spinner';
-  spinner.innerHTML = `<div class="stats-spinner-icon"></div><span>Updating stats\u2026</span>`;
-  statsViewerBody.appendChild(spinner);
+/** An answer about the limits, with the time it is from: it can be drawn again much later. */
+function usageReadNow(usage) {
+  return { ...usage, _readAt: Date.now() - (Number.isFinite(usage?.ageMs) ? Math.max(0, usage.ageMs) : 0) };
+}
 
-  // Refresh the stats cache via PTY and fetch rate limits via API.
-  let stats, usage, statsError;
-  try {
-    const result = await window.api.refreshStats();
-    stats = result?.stats;
-    usage = result?.usage || {};
-    statsError = result?.statsError;
-  } catch {
-    // Fallback to cached stats. There is none for the limits: an older reading
-    // would look like the current one.
-    stats = await window.api.getStats().catch(() => null);
-    usage = { _error: true };
-    statsError = 'Could not refresh stats.';
+// Counts the renders, so that only the latest one writes when several wait.
+let activityRender = 0;
+
+// A refresh with nothing to do answers at once; its note would only flicker.
+const STATS_NOTE_AFTER_MS = 300;
+
+// The cached numbers are drawn at once. The refresh goes on in the main process
+// and is drawn when it is done, also after the page was left and opened again
+// (every caller gets the same run). It stops after a minute unless `long` is set
+// (stats-refresh.js); the page then offers the long one.
+async function renderActivity({ long = false } = {}) {
+  const render = ++activityRender;
+  const current = () => render === activityRender;
+  const refresh = window.api.refreshStats({ long }).catch(() => ({ statsError: 'Could not refresh stats.' }));
+  // An older reading of the limits would look like the current one.
+  cachedUsage = null;
+  window.api.getUsage().catch(() => ({ _error: true })).then((usage) => {
+    if (!current()) return;
+    cachedUsage = usageReadNow(usage);
+    buildUsageSection(cachedUsage);
+  });
+
+  const cached = await window.api.getStats().catch(() => null);
+  if (!current()) return;
+  if (cached) drawActivity(cached);
+  else {
+    statsViewerBody.replaceChildren();
+    if (cachedUsage) buildUsageSection(cachedUsage); // its answer was the quicker one
   }
 
-  statsViewerBody.innerHTML = '';
+  const atOnce = cached && await Promise.race([refresh, new Promise((resolve) => setTimeout(resolve, STATS_NOTE_AFTER_MS))]);
+  if (!current()) return;
+  if (!atOnce) statsViewerBody.insertBefore(statsUpdatingNote(cached, long), statsViewerBody.firstChild);
+
+  const result = await refresh;
+  if (!current()) return;
+  drawActivity(result?.stats || cached, { statsError: result?.statsError, done: true });
+  if (result?.tooLong) statsViewerBody.insertBefore(statsTooLongNote(result.stats), statsViewerBody.firstChild);
+}
+
+function statsTooLongNote(stats) {
+  const note = document.createElement('div');
+  note.className = 'stats-refresh-error';
+  note.setAttribute('role', 'status');
+  const text = document.createElement('span');
+  text.textContent = `${stats ? `These numbers go up to ${stats.lastComputedDate || 'the last update'}` : 'There are no numbers yet'}, and a minute was not enough to update them. `
+    + 'Claude Code reads every transcript on this computer for that. With a long history it can take an hour or more and slow other work down. ';
+  const button = document.createElement('button');
+  button.className = 'stats-long-update';
+  button.textContent = 'Update anyway';
+  button.onclick = () => renderActivity({ long: true });
+  note.append(text, button);
+  return note;
+}
+
+function statsUpdatingNote(cached, long) {
+  const note = document.createElement('div');
+  note.className = 'stats-spinner';
+  note.setAttribute('role', 'status');
+  const icon = document.createElement('div');
+  icon.className = 'stats-spinner-icon';
+  const text = document.createElement('span');
+  text.textContent = `Updating stats\u2026${cached ? ` The numbers below go up to ${cached.lastComputedDate || 'the last update'}.` : ''}`
+    + (long ? ' This can take an hour or more. It goes on when you leave this page, and stops when Switchboard closes.' : '');
+  note.append(icon, text);
+  return note;
+}
+
+function drawActivity(stats, { statsError = null, done = false } = {}) {
+  const scrollTop = statsViewerBody.scrollTop;
+  const usage = cachedUsage; // null while the answer is under way: it draws itself
+  statsViewerBody.replaceChildren();
 
   // A refresh that fails must say so. Falling back to the cache and rendering it
   // without comment is how this page showed April data for five months.
@@ -124,7 +178,12 @@ async function renderActivity() {
     statsViewerBody.appendChild(notice);
   }
 
-  if (!stats && !statsError) statsViewerBody.innerHTML = '<div class="plans-empty">No stats data found. Run some Claude sessions first.</div>';
+  if (!stats && done && !statsError) {
+    const empty = document.createElement('div');
+    empty.className = 'plans-empty';
+    empty.textContent = 'No stats data found. Run some Claude sessions first.';
+    statsViewerBody.appendChild(empty);
+  }
 
   if (stats) {
     // dailyActivity may be an array of {date, messageCount, ...} or an object
@@ -145,7 +204,7 @@ async function renderActivity() {
   }
 
   // Build usage section below charts (from /usage output)
-  buildUsageSection(usage);
+  if (usage) buildUsageSection(usage);
 
   if (stats) {
     const notice = document.createElement('div');
@@ -154,6 +213,7 @@ async function renderActivity() {
     notice.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:-2px;margin-right:6px;flex-shrink:0"><circle cx="8" cy="8" r="7"/><line x1="8" y1="5" x2="8" y2="9"/><circle cx="8" cy="11.5" r="0.5" fill="currentColor" stroke="none"/></svg>Data sourced from Claude\u2019s stats cache (last updated ${escapeHtml(lastDate)}).`;
     statsViewerBody.appendChild(notice);
   }
+  statsViewerBody.scrollTop = scrollTop;
 }
 
 /** The limits an answer names: { label, pct, reset }, pct null for a value that is no percentage. */
@@ -192,7 +252,7 @@ function buildUsageSection(usage) {
   title.className = 'daily-chart-title';
   const items = usage._rateLimited || usage._error ? [] : usageItems(usage);
   // The page can stay open for hours, and nothing reads the limits again by itself.
-  const readAt = new Date(Date.now() - (Number.isFinite(usage.ageMs) ? Math.max(0, usage.ageMs) : 0));
+  const readAt = new Date(usage._readAt ?? usageReadNow(usage)._readAt);
   title.textContent = items.length
     ? `Rate Limits \u00b7 as of ${String(readAt.getHours()).padStart(2, '0')}:${String(readAt.getMinutes()).padStart(2, '0')}`
     : 'Rate Limits';
@@ -210,7 +270,9 @@ function buildUsageSection(usage) {
     let freshUsage;
     try { freshUsage = await window.api.getUsage(); } catch { freshUsage = { _error: true }; }
     // The page was drawn again meanwhile: that reading is the newer one.
-    if (container.parentNode) buildUsageSection(freshUsage || {});
+    if (!container.parentNode) return;
+    cachedUsage = usageReadNow(freshUsage);
+    buildUsageSection(cachedUsage);
   };
   titleRow.appendChild(refreshBtn);
   container.appendChild(titleRow);

@@ -80,10 +80,15 @@
     document.getElementById('jsonl-viewer').style.display = 'none';
     settingsViewer.style.display = 'flex';
 
-    // The project has no value of its own. A permission mode of null is one:
-    // "Default (none)", which wins over the global mode (resolve-effective-settings.js).
-    const usesGlobal = (fieldName) => current[fieldName] === undefined
-      || (current[fieldName] === null && fieldName !== 'permissionMode');
+    // The permission picker is one control over two keys, and "Default (none)"
+    // is saved as permissionMode null, so for it the project's own choice is
+    // "either key is stored", whatever the value.
+    function usesGlobal(fieldName) {
+      if (fieldName === 'permissionMode') {
+        return current.permissionMode === undefined && current.dangerouslySkipPermissions === undefined;
+      }
+      return current[fieldName] === undefined || current[fieldName] === null;
+    }
 
     function useGlobalCheckbox(fieldName) {
       if (!isProject) return '';
@@ -93,7 +98,7 @@
 
     function fieldValue(fieldName, fallback) {
       const base = appDefaults[fieldName] !== undefined ? appDefaults[fieldName] : fallback;
-      if (isProject && usesGlobal(fieldName)) {
+      if (isProject && (fieldName === 'permissionMode' ? current[fieldName] === undefined : usesGlobal(fieldName))) {
         return globalSettings[fieldName] !== undefined ? globalSettings[fieldName] : base;
       }
       return current[fieldName] !== undefined ? current[fieldName] : base;
@@ -594,7 +599,10 @@
       // second window wrote in between, which is how a tightened setting could
       // silently revert to its default.
       try {
-        const reply = await window.api.mergeSetting(settingsKey, settings);
+        // "Use global default": the project's own value goes away in the same write.
+        const unset = Object.keys(settings).filter((key) => settings[key] === undefined);
+        for (const key of unset) delete settings[key];
+        const reply = await window.api.mergeSetting(settingsKey, settings, unset);
         if (reply && reply.ok === false) throw new Error(reply.error);
       } catch (err) {
         saveError.textContent = 'Not saved: ' + err.message;

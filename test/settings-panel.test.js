@@ -62,9 +62,10 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
     api: {
       getSetting: async (key) => (store[key] ? structuredClone(store[key]) : null),
       getSettingDefaults: async () => ({ ...DEFAULTS }), getShellProfiles: async () => [], getAppVersion: async () => '0', onUpdaterEvent() {},
-      mergeSetting: async (key, patch) => {
+      mergeSetting: async (key, patch, unset = []) => {
         patches.push({ ...patch });
         store[key] = JSON.parse(JSON.stringify({ ...store[key], ...patch }));
+        for (const name of unset) delete store[key][name];
         return { ok: true, value: store[key] };
       },
       ...api,

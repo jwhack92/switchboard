@@ -427,11 +427,13 @@ function buildLaunchArgs({ sessionId, isNew, startFresh = isNew, options }) {
 
   // A first prompt, as the positional argument. Only for a brand-new session:
   // a resume continues where it was, and a fork carries its parent's prompt.
+  // One that starts with '-' ("- fix the tests") would be read as an option and
+  // the launch refused, so a '--' goes before it. launch-plan.js puts main's own
+  // flags ahead of that '--'.
   if (startFresh && !options?.forkFrom && options?.initialPrompt) {
-    // A list ("- check the build") would be read as an option, and claude ends
-    // with "unknown option". Not "--" before it: flags may follow (--ide).
     const prompt = String(options.initialPrompt);
-    args.push(prompt.startsWith('-') ? ` ${prompt}` : prompt);
+    if (prompt.startsWith('-')) args.push('--');
+    args.push(prompt);
   }
 
   return args;
