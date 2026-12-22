@@ -3371,6 +3371,7 @@ sessionTransitions.init({
   //   broadcast,        after a re-key every window is told the new owner,
   //   ownerId           the one ownerId gives under the new id
   copyStar: dbModule.copyStar,
+  copyStartOptions: dbModule.copyStartOptions,
   rekeyAside: (oldId, newId) => sessionAside.rekey(oldId, newId),
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.
@@ -3434,6 +3435,9 @@ function startProjectsWatcher() {
 
 // --- IPC: app version ---
 ipcMain.handle('get-app-version', () => app.getVersion());
+
+// --- What was chosen for a session at its start ---
+require('./session-start-options').registerStartOptions({ ipcMain, db: dbModule, changed: () => notifyRendererProjectsChanged('sessions') });
 
 // --- "Delete for good…" of an archived session ---
 // It waits at the gate of open-terminal: nothing starts a session whose files are on their way to the bin.

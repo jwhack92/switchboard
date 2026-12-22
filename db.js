@@ -574,6 +574,7 @@ requireShape('saved_prompts', {
 ensureColumns('session_meta', [
   'projectId TEXT', 'trackId TEXT', 'formerTrackName TEXT',
   'scheduleId TEXT', 'scheduledAt TEXT',
+  'startOptions TEXT', // JSON, null for none (public/start-options.js)
 ]);
 
 // Indexes last — after every CREATE TABLE, every ensureColumns and every
@@ -626,6 +627,10 @@ const stmts = {
   upsertArchived: db.prepare(`
     INSERT INTO session_meta (sessionId, archived) VALUES (?, ?)
     ON CONFLICT(sessionId) DO UPDATE SET archived = excluded.archived
+  `),
+  upsertStartOptions: db.prepare(`
+    INSERT INTO session_meta (sessionId, startOptions) VALUES (?, ?)
+    ON CONFLICT(sessionId) DO UPDATE SET startOptions = excluded.startOptions
   `),
   // Session cache statements
   cacheCount: db.prepare('SELECT COUNT(*) as cnt FROM session_cache'),
@@ -806,6 +811,16 @@ function toggleStar(sessionId) {
 
 function setArchived(sessionId, archived) {
   stmts.upsertArchived.run(sessionId, archived ? 1 : 0);
+}
+
+function setStartOptions(sessionId, text) {
+  stmts.upsertStartOptions.run(sessionId, text);
+}
+
+/** The session goes on under another id. */
+function copyStartOptions(fromId, toId) {
+  const text = stmts.get.get(fromId)?.startOptions;
+  if (text) stmts.upsertStartOptions.run(toId, text);
 }
 
 // --- Session cache functions ---
@@ -1319,7 +1334,7 @@ function closeDb() {
 }
 
 return {
-  getMeta, getAllMeta, setName, toggleStar, setArchived,
+  getMeta, getAllMeta, setName, toggleStar, setArchived, setStartOptions, copyStartOptions,
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,

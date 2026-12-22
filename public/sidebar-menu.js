@@ -40,6 +40,12 @@
     ].filter(Boolean);
   }
 
+  /** What was chosen for it at its start, and is used again at the next one. A click leads to where it is changed. */
+  function startedWithItem(session, alive, onClick) {
+    const options = typeof StartOptions === 'undefined' ? null : StartOptions.describe(session.startOptions);
+    return options && { label: `Started with: ${options.short}`, title: `${options.long}\n\nUsed again when it is started from its row.`, muted: true, disabled: alive, onClick };
+  }
+
   /**
    * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside }: the last two for asideItems
    * act: one function per item. The items are for showContextMenu (projects-view.js).
@@ -64,6 +70,7 @@
         { label: unread ? 'Mark as read' : 'Mark as unread', icon: icon.unread, onClick: act.toggleUnread },
         // A session that runs is not to be started a second time.
         claude && { label: 'Resume with config…', icon: icon.config, disabled: alive, onClick: act.resumeWithConfig },
+        claude && startedWithItem(session, alive, act.resumeWithConfig),
       ],
       [
         { label: starred ? 'Unpin' : 'Pin', icon: icon.pin, onClick: act.togglePin },
@@ -103,7 +110,7 @@
     ];
   }
 
-  const api = { BACK_ICON, STOP_ICON, DISMISS_ICON, asideItems, sessionItems, rowActions, headerItems };
+  const api = { BACK_ICON, STOP_ICON, DISMISS_ICON, asideItems, startedWithItem, sessionItems, rowActions, headerItems };
 
   if (typeof window !== 'undefined') window.SidebarMenu = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

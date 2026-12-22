@@ -61,7 +61,7 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
     openSessions,
     sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),
     pendingSessions: new Map(Object.entries(pending)),
-    RelaunchOptions, gridCards: new Map(),
+    StartOptions: require('../public/start-options'), RelaunchOptions, gridCards: new Map(),
     sessionBusyState: new Map(),
     activePtyIds: new Set(),
     activeSessionId: null,

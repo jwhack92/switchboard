@@ -846,7 +846,8 @@ function openSessionMenu(session, position) {
     isTerminal: session.type === 'terminal',
     archived: !!session.archived,
   };
-  const items = SidebarMenu.sessionItems(session, facts, {
+  // As it is now: a row waits with its new content while the pointer is on the list.
+  const items = SidebarMenu.sessionItems(sessionMap.get(id) || session, facts, {
     stop: () => confirmAndStopSession(session.sessionId),
     dismiss: () => dismissRow(session),
     rename: () => askSessionName(sessionMap.get(session.sessionId) || session),    // switcher-actions.js

@@ -56,6 +56,9 @@ contextBridge.exposeInMainWorld('api', {
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),
+  // What was chosen for a session when it was started, over the settings (start-options.js).
+  keepStartOptions: (id, chosen) => ipcRenderer.invoke('keep-start-options', id, chosen),
+  getStartOptions: (id) => ipcRenderer.invoke('get-start-options', id),
   // An archived one: { bytes, usedMs }, then with that usedMs to the recycle bin: { ok, left }. Or { error }.
   lookAtSessionToDelete: (id) => ipcRenderer.invoke('session-delete-look', id),
   deleteSession: (id, usedMs) => ipcRenderer.invoke('session-delete', id, usedMs),

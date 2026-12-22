@@ -3215,6 +3215,7 @@ function buildMenu(items, depth = 0) {
       (item.hint ? `<span class="ctx-hint">${escapeHtml(item.hint)}</span>` : '') +
       (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
     if (item.disabled) row.setAttribute('aria-disabled', 'true');
+    if (item.title) row.title = item.title;
     if (item.submenu) {
       row.setAttribute('aria-haspopup', 'menu');
       row.setAttribute('aria-expanded', 'false');
@@ -3503,6 +3504,7 @@ function sessionMenuItems(session) {
     : folder;
   const sessionActions = [
     session.type !== 'terminal' && !running ? { label: 'Resume with config…', icon: ICONS.launchConfig(14), onClick: () => showResumeSessionDialog(session) } : null,
+    session.type !== 'terminal' ? SidebarMenu.startedWithItem(session, running, () => showResumeSessionDialog(session)) : null,
     session.type !== 'terminal' ? { label: 'Fork', icon: PICONS.fork(14), onClick: () => forkSession(session, forkTarget) } : null,
     session.type !== 'terminal' ? { label: unread ? 'Mark as read' : 'Mark as unread', icon: unread ? ICONS.markRead(14) : ICONS.markUnread(14), onClick: () => { if (unread) clearUnread(session.sessionId); else markUnread(session.sessionId); refreshSidebar(); } } : null,
     ...window.SetAside.menuItems(session),
