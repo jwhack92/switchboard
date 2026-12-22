@@ -29,7 +29,8 @@ function stateForId(sessionId, nowMs = Date.now()) {
   const signals = sessionSignals.get(sessionId) || null;
   return SessionState.sessionStateOf({
     signals,
-    alive: !!(signals && signals.live) || (typeof isSessionRunning === 'function' && isSessionRunning(sessionId)),
+    // isSessionRunning is sidebar.js's, and reads what app.js makes.
+    alive: !!(signals && signals.live) || (typeof activePtyIds !== 'undefined' && isSessionRunning(sessionId)),
     responseReady: typeof responseReadySessions !== 'undefined' && responseReadySessions.has(sessionId),
     nowMs,
   });
