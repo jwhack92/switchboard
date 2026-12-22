@@ -524,8 +524,9 @@ const FORKED = cut(fs.readFileSync(APP, 'utf8'), 'window.api.onSessionForked((ol
  *   rename    what window.api.renameSession does, or null for none
  *   names     what handoffNameStore() answers; undefined = ctx-handoff.js is
  *             not loaded
+ *   active    the id of the session in view (activeSessionId), or null for none
  */
-function bootForked({ session = {}, rename = async () => ({}), names } = {}) {
+function bootForked({ session = {}, rename = async () => ({}), names, active = null } = {}) {
   const calls = { order: [], renames: [], warns: [] };
   let forked = null;
   const api = { onSessionForked: (cb) => { forked = cb; } };
@@ -536,7 +537,7 @@ function bootForked({ session = {}, rename = async () => ({}), names } = {}) {
     openSessions: new Map([['old-id', { session: row }]]),
     pendingSessions: new Map(),
     sessionMap: new Map([['old-id', row]]),
-    activeSessionId: null,
+    activeSessionId: active,
     setActiveSession() {},
     rekeySessionMaps() {},
     terminalHeaderId: { textContent: '' },
@@ -613,7 +614,7 @@ test('session id change: nothing in carrying the name can stop the re-key', asyn
     [{}, 0],                                                // nor ctx-handoff.js
   ];
   for (const [has, warnings] of ways) {
-    const app = bootForked({ session: { name: 'Relaunch work 2' }, ...has });
+    const app = bootForked({ session: { name: 'Relaunch work 2' }, active: 'old-id', ...has });
     assert.doesNotThrow(() => app.fork('old-id', 'new-id'));
     await settle();
     assert.equal(app.ctx.sessionMap.get('new-id'), app.row);
@@ -757,7 +758,7 @@ test('session id change (clear): the header id moves, the header title is not wr
     [{ names: brokenStore, rule: () => 'Relaunch work 2' }, 0],
   ];
   for (const [has, warnings] of ways) {
-    const app = bootRekey({ session: { name: 'Relaunch work' }, ...has });
+    const app = bootRekey({ session: { name: 'Relaunch work' }, active: 'old-id', ...has });
     assert.doesNotThrow(() => app.rekey('old-id', 'new-id', ...CLEAR));
     await settle();
     assert.equal(app.ctx.sessionMap.get('new-id'), app.row);
@@ -772,7 +773,7 @@ test('session id change (clear): the header id moves, the header title is not wr
   assert.doesNotMatch(REKEY, /terminalHeaderName\.textContent\s*=/);
 });
 
-// The cleared session is the one in view: every boot above has no session in view.
+// The cleared session is the one in view.
 test('session id change (clear): the session in view moves to the new id once, after the rule was asked under the old id and before the lists are read again', async () => {
   const app = bootRekey({ session: { name: 'Relaunch work' }, active: 'old-id' });
   app.rekey('old-id', 'new-id', ...CLEAR);
