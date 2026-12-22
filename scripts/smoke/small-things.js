@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { row, shown } = require('./checks');
+const { row, shown, programOf, hasKeyboard } = require('./checks');
 const { waitFor } = require('./app');
 const { makeTranscript } = require('./transcripts');
 const { encodeProjectPath } = require('../../encode-project-path');
@@ -127,6 +127,25 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
         await page.eval(`localStorage.setItem('gitDiffScope', ${JSON.stringify(scope || 'one')}); window.api.deleteProject(${JSON.stringify(made.id || made.project?.id)}).then(() => loadProjects())`);
         await tab('sessions');
       }
+    }],
+
+    ['a key starts a session next to the one in view, without a worktree where there is no repository', async (picture) => {
+      const page = now();
+      const from = SESSIONS.read;
+      await open(from);
+      const worktree = (on) => page.eval(`window.api.mergeSetting('global', { worktree: ${on} })`);
+      await worktree(true);
+      try {
+        await page.key('T', { code: 'KeyT', keyCode: 84, modifiers: 10 });
+        const id = await page.waitFor('the new session', `activeSessionId !== ${JSON.stringify(from.id)} && activeSessionId`);
+        const program = await programOf(run, id);
+        if (!program.args.includes('--session-id') || program.args.includes('--worktree')) throw new Error(`started with ${program.args.join(' ')}`);
+        if (fs.realpathSync.native(program.cwd) !== fs.realpathSync.native(run.lighthouse)) throw new Error(`started in ${program.cwd}`);
+        await hasKeyboard(page, id);
+        await page.waitFor('the line about the worktree', `document.querySelector('#status-bar-note').textContent.includes('not a git repository: lighthouse')`);
+        await picture();
+        await page.eval(`window.api.stopSession(${JSON.stringify(id)})`);
+      } finally { await worktree(false); }
     }],
 
     ['a question is one line in the log, without its words', async () => {

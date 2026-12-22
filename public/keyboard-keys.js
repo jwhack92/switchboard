@@ -25,6 +25,7 @@
       { id: 'prompts', key: '`Ctrl+Shift+E`', mac: '', what: 'Open the saved prompts; close them again', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyE', 'saved-prompts: KeyE'] },
       { id: 'grid', key: '`Ctrl+Shift+G`', mac: '', what: 'Show or leave the grid', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyG'] },
       { id: 'recent-files', key: '`Ctrl+Shift+L`', mac: '', what: 'Open or close the list of the files last opened in this session', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyL', 'recent-files: KeyL'] },
+      { id: 'new-session', key: '`Ctrl+Shift+T`', mac: '', what: 'New session in the project or folder of the current one, with the usual settings', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyT'] },
       { id: 'new-window', key: '`Ctrl+Shift+N`', mac: '', what: 'New window', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyN'] },
       { id: 'tear-off', key: '`Ctrl+Shift+O`', mac: '', what: 'Move the current session to a new window', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyO'] },
       { id: 'next-session', key: '`Ctrl+Shift+[`, `Ctrl+Shift+]`', mac: '', what: 'Previous, next open session', where: 'Everywhere except the editors, where they fold', global: true, from: ['grid-view: BracketLeft BracketRight'] },
