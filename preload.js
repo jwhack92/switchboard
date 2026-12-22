@@ -359,6 +359,8 @@ contextBridge.exposeInMainWorld('api', {
   // those rows back on.
   manageProjectEntry: (projectPath, relativePath, action, newName) =>
     ipcRenderer.invoke('manage-project-entry', projectPath, relativePath, action, newName),
+  // Another window renamed something: the same object manageProjectEntry answers there.
+  onProjectEntryRenamed: (callback) => ipcRenderer.on('project-entry-renamed', (_event, change) => callback(change)),
 
   // ── Terminal file links ──────────────────────────────────────────────
   // Batch-validates references scraped from terminal output. Main stats them;
