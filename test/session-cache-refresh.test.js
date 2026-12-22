@@ -450,7 +450,7 @@ test('what is reported while the whole folder is being scanned is found right af
 /** The list request as main.js wires it, on this cache. Counts the scans. */
 function bootLists(h) {
   const { createProjectLists } = require('../project-lists');
-  const src = require('../test-support/source-cut').cut('main.js', "const projectLists = require('./project-lists').createProjectLists({", '});\nipcMain.handle(\'get-project-lists\'') + '});';
+  const src = require('../test-support/source-cut').cut('main.js', "const projectLists = require('./project-lists').createProjectLists({", '});\n// As text: the bridge') + '});';
   const count = { scans: 0 };
   const lists = new Function('require', 'log', 'isCachePopulated', 'isSearchIndexPopulated', 'populateCacheViaWorker',
     'reconcileCacheFromFilesystem', 'projectsWatcher', 'sessionCache', 'projects', src + '\nreturn projectLists;')(
