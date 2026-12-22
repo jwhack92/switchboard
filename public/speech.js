@@ -55,7 +55,14 @@
   const marking = new Map();       // sessionId -> the mark that is being set (noteTurn)
   const turnToken = new Map();     // sessionId -> generation, to drop stale summaries
   // Everything that is said goes through here, one after the other (voice-queue.js).
-  const queue = window.VoiceQueue.create({ tts: window.tts, locks: typeof navigator === 'undefined' ? null : navigator.locks });
+  const queue = window.VoiceQueue.create({ tts: window.tts, locks: typeof navigator === 'undefined' ? null : navigator.locks, onResult });
+  let trouble = null;              // why the last text could not be spoken, or null
+
+  function onResult(error) {
+    if (error === trouble) return;
+    trouble = error;
+    window.speech.onTrouble?.();
+  }
 
   // The last known settings, for when they cannot be read.
   let cachedSettings = {};
@@ -267,7 +274,8 @@
 
     let spokenText = '';
     try {
-      const sum = await window.api.speechSummarize(fit.clean, maxWords);
+      // While nothing can be heard, no summary is paid for.
+      const sum = trouble ? null : await window.api.speechSummarize(fit.clean, maxWords);
       if (sum && sum.summary) spokenText = sum.summary;
     } catch { /* fall through to extractive */ }
 
@@ -316,6 +324,8 @@
   }
 
   window.speech = {
+    trouble: () => trouble,
+    onTrouble: null,   // the page's: called when that changes
     speakReply,
     noteTurn,
     isReadingReply,

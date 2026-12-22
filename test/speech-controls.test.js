@@ -59,3 +59,16 @@ test('the voice button keeps the keyboard when it is pressed, and says whether i
   assert.equal(bar.ctx.refreshed, undefined, 'a redrawn list gives the keyboard to the terminal');
   assert.deepEqual([button.textContent, button.attributes['aria-pressed']], ['Voice on', 'true']);
 });
+
+test('a voice that fails says so on its button, until it speaks again', () => {
+  const speech = { isEnabled: () => true, setEnabled() {}, trouble: () => speech.failed, failed: null };
+  const bar = statusBar(speech);
+  assert.equal(bar.button().textContent, 'Voice on');
+  speech.failed = 'audio-hardware';
+  speech.onTrouble();
+  assert.equal(bar.button().textContent, 'Voice fails');
+  assert.match(bar.button().title, /audio-hardware/);
+  speech.failed = null;
+  speech.onTrouble();
+  assert.equal(bar.button().textContent, 'Voice on');
+});

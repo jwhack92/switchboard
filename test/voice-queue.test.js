@@ -215,3 +215,24 @@ test('a muted session starts no helper', async () => {
   speech.warmUp('front');
   assert.equal(started, 1);
 });
+
+test('while the voice fails it says why, and no summary is paid for', async () => {
+  const pc = computer();
+  let asked = 0;
+  const api = { ...replies('One word after the other. '.repeat(60)), speechSummarize: async () => { asked++; return { summary: 'Short.' }; } };
+  const page = await openWindow(pc, { api });
+  let told = 0;
+  page.speech.onTrouble = () => { told++; };
+  page.speech.announceFinished('a', 'Harbor');
+  await settle();
+  await pc.fail('audio-hardware');
+  assert.deepEqual([page.speech.trouble(), told], ['audio-hardware', 1]);
+  await readReply(page, 'front');
+  assert.equal(asked, 0);
+  assert.match(pc.said.at(-1), /^One word/, 'it is tried all the same');
+  await pc.finish();
+  assert.deepEqual([page.speech.trouble(), told], [null, 2]);
+  await page.speech.speakReply('front');
+  await settle();
+  assert.equal(asked, 1);
+});

@@ -898,14 +898,17 @@ function renderSpeechControl() {
   const available = !!(window.tts && window.tts.isAvailable());
   const on = available && window.speech && window.speech.isEnabled();
 
+  const trouble = on && window.speech.trouble?.();
+
   const btn = speechBtn || document.createElement('button');
   btn.className = 'stop-btn' + (on ? ' speech-on' : '');
   btn.setAttribute('aria-pressed', String(!!on));
-  btn.textContent = on ? 'Voice on' : 'Voice off';
+  btn.textContent = trouble ? 'Voice fails' : on ? 'Voice on' : 'Voice off';
   btn.title = available
     ? (on ? 'Replies and alerts are read aloud, as chosen in Settings. Click to silence.'
           : 'Click to have replies and alerts read aloud, as chosen in Settings.')
     : 'Speech synthesis is unavailable in this build';
+  if (trouble) btn.title = `The last text could not be spoken (${trouble}). Check the sound output and the voices of the system. Click to silence.`;
   btn.disabled = !available;
   if (speechBtn) return;
   speechBtn = btn;
@@ -922,6 +925,7 @@ function renderSpeechControl() {
 // on them, so render once now and again once the list settles.
 if (window.tts) {
   renderSpeechControl();
+  if (window.speech) window.speech.onTrouble = renderSpeechControl;
   window.tts.loadVoices().then(renderSpeechControl).catch(() => {});
 }
 
