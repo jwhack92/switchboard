@@ -1808,8 +1808,8 @@ const projectLists = require('./project-lists').createProjectLists({
   buildLists: sessionCache.buildProjectLists,
   buildTrees: projects.buildProjectTrees,
 });
-ipcMain.handle('get-project-lists', () => {
-  const lists = projectLists.read();
+ipcMain.handle('get-project-lists', async () => {
+  const lists = await projectLists.read();
   sessionLinks.listsRead(sessionCache.hasScanned());
   return { ...lists, oneRow: isOneRow() };
 });

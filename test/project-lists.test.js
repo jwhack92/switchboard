@@ -295,3 +295,16 @@ test('a session without pull requests and without a source says so: a window lay
   assert.deepEqual([fork.pulls, fork.forkedFrom], ['["x"]', 'plain']);
   assert.deepEqual([plain.pulls, plain.forkedFrom], [null, null]);
 });
+
+test('the handler in main.js answers the lists themselves, not the promise of them', async () => {
+  const { cut, load } = require('../test-support/source-cut');
+  const seen = [];
+  let handler;
+  load(cut('main.js', "ipcMain.handle('get-project-lists'", '// Which session goes on from which'), { file: 'main.js', globals: {
+    ipcMain: { handle: (_name, run) => { handler = run; } }, isOneRow: () => true,
+    projectLists: { read: async () => { seen.push('read'); return { projects: ['p'], allProjects: ['a'] }; } },
+    sessionCache, sessionLinks: { listsRead: (state) => seen.push(typeof state) },
+  } });
+  assert.deepEqual({ ...await handler() }, { projects: ['p'], allProjects: ['a'], oneRow: true });
+  assert.deepEqual(seen, ['read', 'boolean'], 'the links are looked at after the read');
+});
