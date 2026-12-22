@@ -67,6 +67,7 @@ async function checkSettingsCarry({ page, second, folders, outsideDir, picture, 
   await everywhere('the key', `AppKeys.label('switcher') === 'Ctrl+Shift+X'`);
   await everywhere('the look', `matchMedia('(prefers-color-scheme: light)').matches`);
   await page.waitFor('the form with the new look', `document.getElementById('sv-look').value === 'light' && !document.getElementById('sv-carry-undo').disabled && document.activeElement.id === 'sv-carry-import'`);
+  await page.waitFor('the words about it in view', `(() => { const box = document.getElementById('sv-carry-says').getBoundingClientRect(); return box.height > 0 && box.top > 0 && box.bottom < innerHeight; })()`);
   const now = () => page.eval(`Promise.all([window.api.savedPrompts('list'), window.api.getSetting('global'), window.api.listSchedules()])
     .then(([prompts, global, tasks]) => ({ prompts: prompts.map((one) => one.name), skip: !!global.dangerouslySkipPermissions, task: (tasks.schedules || tasks).find((one) => one.name === 'Carried task') || null }))`);
   const after = await now();
