@@ -221,7 +221,7 @@ function showGitChanges(project, repoPath, changes, now = null) {
     return;
   }
   // marksAsked -1: a mark may have been set meanwhile, so those on screen count.
-  state.repositories[at] = { ...state.repositories[at], ...now, changes, marksAsked: -1 };
+  state.repositories = state.repositories.with(at, { ...state.repositories[at], ...now, changes, marksAsked: -1 });
   if (view) paintGitAgain(project, state, view, back);
 }
 
