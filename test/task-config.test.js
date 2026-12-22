@@ -620,3 +620,10 @@ test('JSONC: an emoji before a comment or a trailing comma does not shift what i
   assert.deepEqual(parseJsonc('{"label": "\u{1F680}\u{1F680} Build", // the build\n"args": ["x", ], /* \u{1F527} */ "b": 1}'),
     { label: '\u{1F680}\u{1F680} Build', args: ['x'], b: 1 });
 });
+
+test('${env:PATH} finds Path on Windows, and only there', () => {
+  const text = JSON.stringify({ version: '2.0.0', tasks: [{ label: 'a', type: 'shell', command: 'x', options: { env: { PATH: 'bin;${env:PATH}' } } }] });
+  const pathOn = (platform) => loadTasksFromText(text, { workspaceFolder: ROOT, env: { Path: 'C:\\Windows' }, platform })[0].env.PATH;
+  assert.equal(pathOn('win32'), 'bin;C:\\Windows');
+  assert.equal(pathOn('linux'), 'bin;');
+});

@@ -229,6 +229,12 @@ function valueOf(value) {
   return value;
 }
 
+/** Windows has one variable for all spellings of its name (Path, PATH); the last one set is the one that counts. */
+function envValue({ env, windows }, name) {
+  if (!env || !windows) return env?.[name];
+  return env[Object.keys(env).findLast(key => key.toLowerCase() === name.toLowerCase())];
+}
+
 function expandString(value, context) {
   if (typeof value !== 'string') return value;
   const variables = {
@@ -242,7 +248,7 @@ function expandString(value, context) {
 
   return value.replace(/\$\{([^}]+)\}/g, (match, name) => {
     if (Object.prototype.hasOwnProperty.call(variables, name)) return variables[name];
-    if (name.startsWith('env:')) return context.env?.[name.slice(4)] ?? '';
+    if (name.startsWith('env:')) return envValue(context, name.slice(4)) ?? '';
     const error = new Error(`Unsupported task variable ${match}`);
     error.unsupportedVariable = true;
     throw error;
@@ -555,6 +561,7 @@ function loadTasksFromText(text, options) {
     fallbackWorkspaceFolder: options.fallbackWorkspaceFolder,
   };
   const key = platformKey(options.platform);
+  context.windows = key === 'windows';
   const tasks = root.tasks.map(rawTask => {
     try {
       return normalizeTask(rawTask, root, context, key);
