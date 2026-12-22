@@ -4,11 +4,15 @@
 // Only readings the app had anyway (usage-source.js) go in, and all times are
 // instants, so a change of the clock's hour makes no difference. The service
 // gives mostly whole percents: a rise of 1 can be next to nothing or nearly 2. So
-// something is said only when it holds for both ends of that.
+// something is said only when it holds for both ends of that, a time only when
+// they are not far apart, and nothing about what is further away than HORIZON_MS:
+// half an hour of work, or of a break, does not go on for days.
 
 const PACE_MS = 30 * 60 * 1000;
 const SPAN_MIN_MS = 15 * 60 * 1000;
 const READINGS_MIN = 3;
+const HORIZON_MS = 5 * 60 * 60 * 1000 + SPAN_MIN_MS; // the five hours limit always ends within it
+const RISE_MIN = 3;                   // whole percents, to name a time
 const OLD_MS = 12 * 60 * 1000;        // the status bar asks every 5 minutes: two in a row failed
 const SAME_RESET_MS = 5 * 60 * 1000;  // the service names one end a second earlier or later each time
 const KEEP_MS = 8 * 60 * 60 * 1000;
@@ -59,17 +63,19 @@ function addReading(readings, reading) {
 function paceOf(readings, key, nowMs) {
   const last = readings.at(-1);
   const now = last?.[key];
-  if (!now || nowMs - last.atMs > OLD_MS || now.resetsAtMs <= nowMs) return null;
+  if (!now || nowMs < last.atMs || nowMs - last.atMs > OLD_MS || now.resetsAtMs <= nowMs) return null;
   if (now.percent >= 100) return { kind: 'reached' };
   const same = readings.filter((one) => one.atMs >= last.atMs - PACE_MS && one[key] && sameReset(one[key].resetsAtMs, now.resetsAtMs));
   const spanMs = last.atMs - same[0].atMs;
   if (same.length < READINGS_MIN || spanMs < SPAN_MIN_MS) return null;
   const rise = now.percent - same[0][key].percent;
-  if (rise < 0) return null; // the plan was changed, or the service corrected itself
+  // It went down: the plan was changed, or the service corrected itself.
+  if (same.some((one, i) => i > 0 && one[key].percent < same[i - 1][key].percent)) return null;
   const slack = same.every((one) => Number.isInteger(one[key].percent)) ? 1 : 0;
   const fullAt = (by) => (by <= 0 ? Infinity : last.atMs + ((100 - now.percent) * spanMs) / by);
-  if (fullAt(rise + slack) >= now.resetsAtMs) return { kind: 'lasts' };
-  if (fullAt(rise - slack) < now.resetsAtMs) return { kind: 'until', atMs: Math.max(nowMs, fullAt(rise)) };
+  const horizon = last.atMs + HORIZON_MS;
+  if (fullAt(rise + slack) >= now.resetsAtMs) return now.resetsAtMs <= horizon ? { kind: 'lasts' } : null;
+  if (rise >= RISE_MIN * slack && fullAt(rise) <= horizon && fullAt(rise - slack) < now.resetsAtMs) return { kind: 'until', atMs: Math.max(nowMs, fullAt(rise)) };
   return null;
 }
 

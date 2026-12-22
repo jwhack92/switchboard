@@ -40,8 +40,23 @@ test('whole percents: nothing is said when the rounding alone would decide', () 
   // One percent in 30 minutes can be nearly none or nearly two: a week is too long for that.
   assert.equal(paceOf(every5([20, 20, 20, 20, 20, 21, 21], T0 + 100 * HOUR, 'week'), 'week', T0), null);
   assert.equal(paceOf(every5([20, 20, 20, 20, 20, 20, 20], T0 + 100 * HOUR, 'week'), 'week', T0), null);
-  assert.deepEqual(paceOf(every5([20, 20, 20, 20, 20, 20, 20], T0 + 30 * HOUR, 'week'), 'week', T0), { kind: 'lasts' });
-  assert.equal(paceOf(every5([20.1, 20.1, 20.1, 20.1, 20.1, 20.1, 20.6], T0 + 90 * HOUR, 'week'), 'week', T0).kind, 'until');
+  // Two percent can be one or three: the time could be half or three times as far away.
+  assert.equal(paceOf(every5([92, 92, 92, 93, 93, 93, 94], T0 + 4 * HOUR), 'five', T0), null);
+  assert.equal(paceOf(every5([89, 89, 90, 90, 91, 91, 92], T0 + 4 * HOUR), 'five', T0).kind, 'until');
+});
+
+test('half an hour says nothing about the days after it', () => {
+  const days = (percents, hours) => paceOf(every5(percents, T0 + hours * HOUR, 'week'), 'week', T0);
+  assert.equal(days([20, 21, 22, 23, 24, 25, 26], 100), null, 'a busy half hour: used up in 6 hours, if the user never slept');
+  assert.equal(days([20.1, 20.1, 20.1, 20.1, 20.1, 20.1, 20.6], 90), null);
+  assert.equal(days([20, 20, 20, 20, 20, 20, 20], 30), null, 'a break: it need not last');
+  assert.equal(days([60, 62, 64, 66, 68, 70, 72], 100).kind, 'until');
+  assert.deepEqual(days([20, 20, 20, 20, 20, 20, 20], 4), { kind: 'lasts' });
+});
+
+test('nothing is said over a reading that went down in between, or for one from the future', () => {
+  assert.equal(paceOf(every5([50, 60, 70, 40, 50, 60, 70], T0 + 4 * HOUR), 'five', T0), null);
+  assert.equal(paceOf(every5([50, 52, 54, 56, 58, 60, 62], T0 + 4 * HOUR), 'five', T0 - HOUR), null, 'the clock was set back');
 });
 
 test('a limit that began anew counts from there, also when its end is named a second differently', () => {
