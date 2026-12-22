@@ -47,3 +47,43 @@ test('the current match is coloured above the selection, on every row it is on',
   find.markCurrentMatch(none.terminal)();
   assert.deepEqual(none.marks, []);
 });
+
+// --- After the terminal got narrower: a line keeps what is behind the edge ---
+
+const { Terminal } = require('@xterm/xterm');
+const { SearchAddon } = require('@xterm/addon-search');
+
+test('what is behind the edge of a terminal that got narrower is not found, and all else is, in its place', async (t) => {
+  const terminal = new Terminal({ cols: 40, rows: 6, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
+  t.after(() => terminal.dispose());
+  // Without a page xterm selects nothing.
+  let at = null;
+  terminal.select = (x, y, width) => { at = { start: { x, y }, end: { x: x + width, y } }; };
+  terminal.clearSelection = () => { at = null; };
+  terminal.getSelectionPosition = () => at;
+  const search = new SearchAddon();
+  terminal.loadAddon(find.searchOnScreen(search));
+  await new Promise((done) => terminal.write(`boat ${'x'.repeat(30)}boat\r\n${'x'.repeat(18)}boat\r\n${'y'.repeat(40)}yboat\r\nlast boat`, done));
+  const counts = [];
+  search.onDidChangeResults(({ resultCount }) => counts.push(resultCount));
+  const rows = () => {
+    const found = [];
+    for (let i = 0; i < counts.at(-1); i++) {
+      search.findNext('boat', { decorations });
+      const { start, end } = terminal.getSelectionPosition();
+      found.push(`${start.y}:${start.x}-${end.x}`);
+    }
+    return found.sort();
+  };
+  const decorations = { matchOverviewRuler: '#515C6A', activeMatchColorOverviewRuler: '#EAA549' };
+  search.findNext('boat', { decorations });
+  assert.deepEqual(rows(), ['0:0-4', '0:35-39', '1:18-22', '3:1-5', '4:5-9']);
+  search.clearDecorations();
+  terminal.resize(20, 6);
+  search.findNext('boat', { decorations });
+  assert.deepEqual(rows(), ['0:0-4', '3:1-5', '4:5-9'], 'one is cut by the edge, one is behind it');
+  search.clearDecorations();
+  terminal.resize(40, 6);
+  search.findNext('boat', { decorations });
+  assert.equal(counts.at(-1), 5, 'wider again, it is all there');
+});
