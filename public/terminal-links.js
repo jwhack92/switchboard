@@ -12,7 +12,7 @@
 // stat, not a wrong file.
 (function (root) {
   // How a name can be written otherwise, and names that the edge of the window cut.
-  const { readings, choose } = typeof module !== 'undefined' && module.exports ? require('./reference-shapes.js') : root.ReferenceShapes;
+  const { readings, choose, unbalanced } = typeof module !== 'undefined' && module.exports ? require('./reference-shapes.js') : root.ReferenceShapes;
   const { cutTokens } = typeof module !== 'undefined' && module.exports ? require('./cut-rows.js') : root.CutRows;
   const ABSOLUTE = /^(?:\/(?![/\\])|~[/\\]|[a-z]:[/\\]|(?:file|vscode|vscode-insiders|cursor|windsurf):\/\/)/i;
   // `:12`, `:12:3`, `:300-320` or `#L10-L20` after a name.
@@ -42,9 +42,7 @@
         const leading = value.match(/^[([{*]+/)?.[0].length || 0;
         value = value.slice(leading); start += leading;
         value = value.replace(/[.,;:!?*]+$/, '');
-        for (const [open, close] of [['(', ')'], ['[', ']'], ['{', '}']]) {
-          while (value.endsWith(close) && value.split(close).length > value.split(open).length) value = value.slice(0, -1);
-        }
+        value = unbalanced(value, null);
         const inner = value.match(CALL)?.[1].replace(/[.,;:!?*]+$/, '');
         if (inner && looksLikeFile(inner)) { start += value.indexOf('(') + 1; value = inner; }
       }
@@ -52,7 +50,7 @@
     };
     // A Markdown link is matched first so a target containing spaces survives
     // and its label is not read as a second path.
-    const markdown = /\[[^\]\r\n]*\]\((<[^>\r\n]+>|[^)\r\n]+)\)/g;
+    const markdown = /\[[^\]\r\n]{0,1000}\]\((<[^>\r\n]{1,4096}>|[^)\r\n]{1,4096})\)/g;
     for (const match of text.matchAll(markdown)) {
       const target = match[1];
       const start = match.index + match[0].indexOf('](') + 2;
