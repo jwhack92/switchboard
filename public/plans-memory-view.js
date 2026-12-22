@@ -82,7 +82,7 @@ async function openPlan(plan) {
 
   const [result, noEditor] = await Promise.all([window.api.readPlan(plan.filename), needEditor()]);
   if (!stillWanted()) return;
-  if (noEditor) { await alertDialog(noEditor, { title: plan.title }); return; }
+  if (noEditor || result.error) { await alertDialog(noEditor || result.error, { title: plan.title }); return; }
   currentPlanContent = result.content;
   currentPlanFilePath = result.filePath;
   currentPlanFilename = plan.filename;
