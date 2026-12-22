@@ -55,6 +55,14 @@ test('needs you: set by noteNeedsYou, kept through an idle edge, cleared only by
   assert.equal(s.entry('a').needsYou, false);
 });
 
+test('a plain terminal is never busy here: a program\'s progress report says it works and never that it ended', () => {
+  const h = rig();
+  const term = { isPlainTerminal: true, _openedAt: h.T };
+  h.map.set('t', term);
+  h.s.noteBusy(term, 't', true);
+  assert.deepEqual([h.s.entry('t').busy, h.s.entry('t').busySinceMs, h.changes.length], [false, null, 0]);
+});
+
 test('a plain terminal never needs you', () => {
   const { s, map, T } = rig();
   map.set('t', { isPlainTerminal: true, _openedAt: T });

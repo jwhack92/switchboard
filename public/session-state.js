@@ -14,21 +14,24 @@
   const isAlarm = (state) => state === 'error' || state === 'attention';
 
   /**
-   * Whether a turn is running and since when. The hook's turn marker decides
-   * when there is one, because the title stays busy while a workflow is pending.
+   * Whether a turn is running and since when. A busy title is needed, and
+   * the hook's turn marker decides when there is one, because the title stays
+   * busy while a workflow is pending.
    */
   function turnOf(signals) {
     const busy = !!signals?.busy;
     const since = signals?.busySinceMs ?? null;
     const t = signals?.turn || null;
     if (!t) return { running: busy, sinceMs: busy ? since : null, by: 'title' };
+    // An idle title ends a turn too: no Stop hook runs when the user interrupts.
+    if (!busy) return { running: false, sinceMs: null, by: 'marker' };
     // A turn cannot outlive its process: one begun before this PTY has ended.
     if (t.promptAtMs !== null && t.promptAtMs > t.stopAtMs && t.promptAtMs >= (signals.spawnedAtMs ?? -Infinity)) {
       return { running: true, sinceMs: t.promptAtMs, by: 'marker' };
     }
     // The title went busy after the last stop and the marker has not been read
     // late enough since to say otherwise.
-    if (busy && since !== null && since > t.stopAtMs && (t.readAtMs ?? -Infinity) < since + TURN_LAG_MS) {
+    if (since !== null && since > t.stopAtMs && (t.readAtMs ?? -Infinity) < since + TURN_LAG_MS) {
       return { running: true, sinceMs: since, by: 'marker' };
     }
     return { running: false, sinceMs: null, by: 'marker' };

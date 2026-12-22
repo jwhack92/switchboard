@@ -137,7 +137,8 @@ const wf = { count: 1, started: 12, finished: 11, list: [{ id: 'wf_a', started: 
 const st2 = (signals, extra = {}) => S.sessionStateOf({ signals: { spawnedAtMs: NOW - 120 * MIN, ...signals }, alive: true, responseReady: false, nowMs: NOW, ...extra });
 
 test('turnOf: the marker decides when it is there; the title went busy after the stop also counts; no marker falls back to the title', () => {
-  assert.deepEqual(S.turnOf({ busy: false, turn: turn(2, 5), spawnedAtMs: NOW - 3600e3 }), { running: true, sinceMs: NOW - 2 * MIN, by: 'marker' });   // idle title at a permission prompt mid-turn
+  assert.deepEqual(S.turnOf({ busy: true, busySinceMs: NOW - MIN, turn: turn(2, 5), spawnedAtMs: NOW - 3600e3 }), { running: true, sinceMs: NOW - 2 * MIN, by: 'marker' });
+  assert.deepEqual(S.turnOf({ busy: false, turn: turn(2, 5), spawnedAtMs: NOW - 3600e3 }), { running: false, sinceMs: null, by: 'marker' });             // interrupted: no Stop hook ran
   assert.deepEqual(S.turnOf({ busy: true, busySinceMs: NOW - 10 * MIN, turn: turn(10, 4) }), { running: false, sinceMs: null, by: 'marker' });         // spinner kept for a workflow
   assert.deepEqual(S.turnOf({ busy: true, busySinceMs: NOW - 1000, turn: turn(10, 4) }), { running: true, sinceMs: NOW - 1000, by: 'marker' });         // the hook lags the title (no read since the edge)
   assert.deepEqual(S.turnOf({ busy: true, busySinceMs: NOW - 1000, turn: { ...turn(10, 4), readAtMs: NOW } }), { running: true, sinceMs: NOW - 1000, by: 'marker' });   // read 1 s after the edge: inside TURN_LAG_MS
@@ -157,6 +158,14 @@ test('long turn: the clock starts at last_prompt_at, not at busy-since; no marke
   assert.deepEqual([b.state, b.longMinutes], ['long', 34]);
   const c = st2({ busy: true, busySinceMs: NOW - 40 * MIN, turn: { ...turn(50, 45), readAtMs: NOW - 5000 } });   // a busy edge with no prompt, 40 min ago
   assert.deepEqual([c.state, c.longMinutes], ['idle', null]);
+});
+
+test('a turn the user interrupted is over when the title goes idle, though the hook wrote no stop', () => {
+  const of = (busy, minutes) => st2({ busy, busySinceMs: busy ? NOW - minutes * MIN : null, turn: turn(minutes, 50) });
+  assert.equal(of(true, 1).state, 'running');
+  assert.equal(of(false, 1).state, 'idle');
+  assert.equal(of(false, 41).state, 'idle');
+  assert.deepEqual([st2({ busy: false, turn: turn(41, 50), workflows: wf }).waiting], [true]);
 });
 
 test('waiting on workflows: the wf pill, counted under workflows only, never working, never long, never idle in the count', () => {

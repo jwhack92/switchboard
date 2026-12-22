@@ -191,6 +191,8 @@ function createSessionSignals({
   }
 
   function noteBusy(session, sessionId, busy) {
+    // A program in a plain terminal reports that it works, never reliably that it ended.
+    if (session.isPlainTerminal) return;
     const sig = sigOf(session);
     if (sig.busy === !!busy) return;
     sig.busy = !!busy;
