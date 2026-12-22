@@ -774,6 +774,9 @@
         // One that is cleared stays where it was, also after a restart, when no signal knows its old id.
         after(BY('none') + BY('none', 'hand') + `const old = '${sid(9)}'; __standin.listeners.onSessionForked.forEach((f) => f(old, 'cleared', 'clear', {}));`
           + say("(() => { const ids = JSON.parse(localStorage.getItem('sessionHandOrder')); return String(ids.indexOf('cleared') > 0 && ids.indexOf('cleared') + 1 === ids.indexOf(old)); })()"), text('#said', 'true')),
+        // With more ids than are kept, the last one in the list stays the last.
+        after(`localStorage.setItem('sessionHandOrder', JSON.stringify([...Array.from({ length: 2999 }, (_, i) => 'gone' + i), '${sid(6)}']));` + BY('none') + BY('none', 'hand') + 'refreshSidebar();'
+          + say("document.querySelector('#list-all .session-item:last-child').id + ' of ' + JSON.parse(localStorage.getItem('sessionHandOrder')).length"), text('#said', `si-${sid(6)} of 3000`)),
         // What another window has moved and this one was not told yet stays.
         after(BY('none') + BY('none', 'hand') + `const ids = JSON.parse(localStorage.getItem('sessionHandOrder')); const last = ids.pop(); localStorage.setItem('sessionHandOrder', JSON.stringify([last, ...ids]));`
           + ALT('ArrowUp', 6) + say("String(document.querySelector('#list-all .session-item').dataset.sessionId === last && JSON.parse(localStorage.getItem('sessionHandOrder'))[0] === last)"), text('#said', 'true')),

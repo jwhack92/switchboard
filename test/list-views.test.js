@@ -77,6 +77,15 @@ test('moved: before or after another one; nothing happens for one that is not th
   for (const [id, over] of [['a', 'a'], ['x', 'a'], ['a', 'x']]) assert.equal(H.moved(abc, id, over, true), abc);
 });
 
+test('trimmed: what is in the list stays, the ones that are gone go first', () => {
+  const worth = (id) => ({ g: 0, o: 1, l: 2 })[id[0]];
+  const ids = ['l1', 'g1', 'o1', 'g2', 'o2', 'l2'];
+  assert.equal(H.trimmed(ids, 6, worth), ids);
+  assert.deepEqual(H.trimmed(ids, 5, worth), ['l1', 'g1', 'o1', 'o2', 'l2'], 'from the end');
+  assert.deepEqual(H.trimmed(ids, 3, worth), ['l1', 'o1', 'l2']);
+  assert.deepEqual(H.trimmed(ids, 1, worth), ['l1', 'l2']);
+});
+
 test('the letters of a sign in the strip', () => {
   assert.deepEqual(['Fix the checkout', 'deploy', '/clear', '  «Über» 2 Dinge', 'x', '', '…'].map(initials), ['FT', 'DE', 'CL', 'Ü2', 'X', '?', '?']);
 });

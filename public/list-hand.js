@@ -6,14 +6,14 @@
 // One order for all windows, in localStorage: which windows use it is each
 // one's own choice.
 //
-// Looks up when it is called: sidebarContent, refreshSidebar, cachedAllProjects (app.js),
+// Looks up when it is called: sidebarContent, refreshSidebar, sessionMap, cachedAllProjects (app.js), isListedAbove (sidebar.js),
 // sessionSignals, projectOrder, takeProjectOrder, syncProjects (signals-client.js),
 // ListViews, SidebarMotion, SidebarModel, showStatusNote (status-note.js).
 (function () {
   'use strict';
 
   const KEY = 'sessionHandOrder';
-  const MOST = 3000;    // ids of sessions that are long gone fall off the end
+  const MOST = 3000;
 
   /**
    * The order with what is on screen in it. A session it does not hold yet stands on top of the
@@ -41,7 +41,25 @@
     return rest;
   }
 
-  const api = { withShown, moved };
+  /**
+   * No more than `most` ids, taken off from the end: first of sessions that are gone, then of old
+   * ones. worth(id): 0 gone, 1 old, 2 in the list, which stays: its row would go to the top.
+   */
+  function trimmed(order, most, worth) {
+    let kept = order;
+    for (const least of [0, 1]) {
+      let over = kept.length - most;
+      if (over <= 0) break;
+      kept = kept.reduceRight((rest, id) => {
+        if (over > 0 && worth(id) === least) over--;
+        else rest.push(id);
+        return rest;
+      }, []).reverse();
+    }
+    return kept;
+  }
+
+  const api = { withShown, moved, trimmed };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -67,7 +85,8 @@
   }
 
   function save(next) {
-    take(next.slice(0, MOST));
+    const shown = new Set(next.length > MOST ? shownIds() : []);
+    take(trimmed(next, MOST, (id) => (shown.has(id) || (sessionMap.has(id) && isListedAbove(sessionMap.get(id))) ? 2 : sessionMap.has(id) ? 1 : 0)));
     localStorage.setItem(KEY, JSON.stringify(order));
   }
 
