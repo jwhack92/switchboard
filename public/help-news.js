@@ -27,6 +27,7 @@ const HELP_NEWS_GROUPS = [
 const HELP_NEWS = [
   { title: '22 December 2026, 20:00', entries: [
     { id: 'model', group: 'sessions', text: 'See the model and the effort of a session, and change them with a click, also while it works.', where: 'The button in the terminal header, and More in the menu of a session' },
+    { id: 'row-card', group: 'sessions', text: 'See where a session works when it went into another folder, and how much memory its programs use.', where: 'The card beside its row: rest the pointer on the row' },
     { id: 'pin-colors', group: 'sessions', text: 'Give a pinned session or a folder a color, to find it again in the list, the grid and the quick switcher.', where: 'Color, under More in the menu of a pinned session, and in the menu of a folder' },
   ] },
   { title: '22 December 2026', entries: [
