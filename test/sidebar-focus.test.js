@@ -29,7 +29,8 @@ test('a repaint of the sidebar leaves the focus in a dialog, History and the pro
 
 test('a repaint of the sidebar leaves the file panel alone: its keys, and the text selected in it', () => {
   // Every session that writes brings one, with twenty of them every other second.
-  assert.equal(takesFocusFrom('#file-panel', { tag: 'DIV' }), false);
+  assert.equal(takesFocusFrom('#file-panel.open', { tag: 'DIV' }), false);
+  assert.equal(takesFocusFrom('#file-panel', { tag: 'DIV' }), true, 'not when it is closed');
 });
 
 test('a repaint of the sidebar leaves a button that was reached with the Tab key, and text selected to copy it', () => {

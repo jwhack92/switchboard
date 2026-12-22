@@ -845,6 +845,7 @@ function bootRename(session) {
   const ctx = {
     document: { createElement: (tag) => fakeEl(tag, null) },
     window: { api: { renameSession: async (id, name) => { calls.renames.push([id, name]); return { name }; } } },
+    ignoreHeldKey() {}, restoreFocusAfterAppDialog() {},
   };
   vm.createContext(ctx);
   vm.runInContext(RENAME, ctx, { filename: SIDEBAR });

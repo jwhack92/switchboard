@@ -1011,6 +1011,26 @@ test('Escape in the folder list goes to what the window shows of the session: th
   assert.deepEqual(at, ['terminal', 'open failure']);
 });
 
+test('closing the panel from inside it gives the keyboard to the terminal, or it stays on a button nobody sees', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  const at = [];
+  vm.runInContext(source('open-failure.js'), page.context);
+  page.context.openSessions = new Map([['A', { terminal: { focus: () => at.push('terminal') } }]]);
+  page.show('A');
+  await page.open('A', A);
+  page.focused = page.viewer.toolbar.closeBtn;
+  page.viewer.toolbar.closeBtn.click();
+  assert.deepEqual(at, ['terminal']);
+  await page.open('A', A);
+  page.focused = page.viewer.editorEl;
+  await page.context.closeTab(page.tabs('A')[0]);
+  assert.deepEqual(at, ['terminal', 'terminal'], 'the last file of the panel');
+  await page.open('A', A);
+  page.focused = null;
+  await page.context.closeTab(page.tabs('A')[0]);
+  assert.equal(at.length, 2, 'the keyboard was somewhere else, and stays there');
+});
+
 test('the unsaved text beside a session that is gone comes back with the file; the rest of its tabs goes', async () => {
   const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
   page.show('A');

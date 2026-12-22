@@ -504,7 +504,7 @@ function renderProjects(projects, resort) {
   // text, the focus is on the page, and Escape would stop the turn behind it.
   if (typeof isDialogOpen === 'function' && isDialogOpen()) return;
   const ae = document.activeElement;
-  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel')
+  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open')
     // A button reached with the Tab key: its Enter would send what stands in the prompt.
     || ae.matches?.(':focus-visible')
     // Text selected to copy it would no longer be, and Ctrl+C would interrupt the session.
@@ -1076,9 +1076,15 @@ function startRename(summaryEl, session) {
     input.replaceWith(newSummary);
   };
 
+  // The box goes, and the keyboard with it. Held, the key would go on into the session.
+  const keyboardBack = () => {
+    ignoreHeldKey();
+    restoreFocusAfterAppDialog(null);
+  };
+
   input.addEventListener('blur', save);
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') input.blur();
+    if (e.key === 'Enter') { input.blur(); keyboardBack(); }
     if (e.key === 'Escape') {
       input.removeEventListener('blur', save);
       const restored = document.createElement('div');
@@ -1089,6 +1095,7 @@ function startRename(summaryEl, session) {
         startRename(restored, session);
       });
       input.replaceWith(restored);
+      keyboardBack();
     }
   });
 }
