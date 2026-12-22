@@ -81,7 +81,7 @@ const currentId = (session, key) => session.realSessionId || key;
 
 /**
  * statusFile: cli-status.js. knows(session): its file decides; look(session): read it again.
- * aside: session-aside.js. of(id), ids(), and news(id, kind), true when that brings the session back.
+ * aside: session-aside.js. of(id), ids(), began(id), and news(id, kind), true when that brings the session back.
  */
 function createSessionSignals({
   activeSessions, stopStateOf, faults,
@@ -90,7 +90,7 @@ function createSessionSignals({
   onChange = () => {},
   readTurnMarker = () => ({ ok: true, marker: null }),
   statusFile = { knows: () => false, look() {} },
-  aside = { of: () => null, ids: () => [], news: () => false },
+  aside = { of: () => null, ids: () => [], news: () => false, began() {} },
   now = Date.now,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
@@ -218,6 +218,7 @@ function createSessionSignals({
 
   function noteSpawn(sessionId) {
     const dropped = dropExit(sessionId);
+    aside.began(sessionId);
     changed(sessionId);
     for (const id of dropped) if (id !== sessionId) changed(id);
   }

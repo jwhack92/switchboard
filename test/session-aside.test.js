@@ -21,7 +21,7 @@ function rig({ saved = null, file = false } = {}) {
     activeSessions: h.map, stopStateOf: () => 'none', faults: () => h.faults, now: () => h.T, setTimer: () => 0, clearTimer() {},
     onChange: (id, entry) => h.changes.push([id, entry]),
     statusFile: { knows: () => file, look() {} },
-    aside: { of: (id) => aside?.of(id) ?? null, ids: () => aside?.ids() ?? [], news: (id, kind) => !!aside?.news(id, kind) },
+    aside: { of: (id) => aside?.of(id) ?? null, ids: () => aside?.ids() ?? [], news: (id, kind) => !!aside?.news(id, kind), began: (id) => aside?.began(id) },
   });
   h.aside = aside = createSessionAside({
     ipcMain: { handle: (name, run) => { h.handlers[name] = (...args) => run({}, ...args); } },
@@ -161,6 +161,19 @@ test('a turn that leaves agents behind has not ended it: what brings the session
   h.set({ untilMs: null });
   agents(1); agents(0);
   assert.equal(h.state(), 'aside', 'its turn had ended before it was set aside, and told of that');
+});
+
+test('the same error again, after a new start, is a new one', () => {
+  const h = rig();
+  const fail = () => { h.map.delete('a'); h.signals.noteExit(h.rec, ['a'], { exitCode: 1 }); };
+  fail();
+  h.set({ untilMs: NOW + HOUR });
+  assert.equal(h.state(), 'aside');
+  h.map.set('a', h.rec);
+  h.signals.noteSpawn('a');
+  assert.equal(h.state(), 'aside');
+  fail();
+  assert.equal(h.state(), 'error');
 });
 
 test('an error that comes later shows; the one it was set aside with does not', () => {

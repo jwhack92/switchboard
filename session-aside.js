@@ -127,6 +127,11 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, e
       if (!isOver(one) && !(kind === 'question' ? one.sooner : one.untilMs === null)) return false;
       return remove(id, kind);
     },
+    /** Its program was started: an error from before that is over, and the same one again is a new one. */
+    began(id) {
+      const one = list.get(id);
+      if (one) one.error = errorOf(id);
+    },
     look() {
       for (const [id, one] of [...list]) {
         if (one.isTerminal && !findSession(id).session) { if (remove(id, 'the terminal has ended')) changed(id); continue; }

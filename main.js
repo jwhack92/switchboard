@@ -401,6 +401,7 @@ const sessionSignals = createSessionSignals({
     of: (id) => sessionAside?.of(id) ?? null,
     ids: () => sessionAside?.ids() ?? [],
     news: (id, kind) => !!sessionAside?.news(id, kind),
+    began: (id) => sessionAside?.began(id),
   },
   onChange: (id, entry) => {
     registry.broadcast('session-signals', id, entry);
