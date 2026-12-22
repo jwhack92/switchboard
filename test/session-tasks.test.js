@@ -179,6 +179,15 @@ test('after a restart the list is there again, read when the session is asked fo
   assert.equal(h.tasks.bytesRead(), had);
 });
 
+test('after a restart a list that was only looked at near the end is as old as before', async (t) => {
+  const h = rig(t);
+  h.append('a', typed('go'), create(1, 'Read', { activeForm: 'Reading' }), update(1, 'in_progress'), answer(), typed('else'), answer(),
+    filler(FIRST_STEP + 1e5), call('TaskList', {}, { tasks: [{ id: '1', subject: 'Read', status: 'in_progress', blockedBy: [] }] }), answer());
+  h.of();
+  await h.tasks.settled();
+  assert.deepEqual([h.says(), h.of().turnsSince], ['0/1 Reading', 2]);
+});
+
 test('a window that cannot be told does not keep the other sessions from being read', async (t) => {
   const h = rig(t);
   h.sessions.set('b', { projectFolder: 'P' });

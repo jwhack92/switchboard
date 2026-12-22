@@ -44,6 +44,7 @@ function createTaskLines() {
   const calls = new Map();   // id of a call without its result -> { name, input }
   let isWhole = false;       // nothing further forward in the file belongs to the list
   let hasCalls = false;
+  let isTouched = false;     // since when the list was left alone is known
   let turnsSince = 0;        // turns that were answered since the list was touched
   let isAsked = false;       // the user typed something, and there is no answer yet
 
@@ -104,6 +105,7 @@ function createTaskLines() {
       if (block.is_error === true || !apply(call, isRecord(entry.toolUseResult) ? entry.toolUseResult : {})) return;
       turnsSince = 0;
       isAsked = false;
+      isTouched = true;
     }
   }
 
@@ -149,7 +151,7 @@ function createTaskLines() {
     };
   }
 
-  return { onLine, current, get isWhole() { return isWhole; }, get hasCalls() { return hasCalls; } };
+  return { onLine, current, get isWhole() { return isWhole && (isTouched || !tasks.size); }, get hasCalls() { return hasCalls; } };
 }
 
 module.exports = { createTaskLines, TEXT_MOST, LISTED_MOST };
