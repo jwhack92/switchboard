@@ -1,4 +1,5 @@
 const test = require('node:test');
+const { mock, beforeEach, afterEach } = test;
 const assert = require('node:assert/strict');
 
 const {
@@ -17,6 +18,13 @@ const {
 // These pin the two properties that make that cheap and safe: a still-streaming
 // session must not pay for a repaint on every flush, and a torn-down session
 // must not be refreshed at all.
+
+// A clock the tests move themselves. On real timers a loaded computer could
+// stretch ten 30 ms waits past MAX_REPAINT_WAIT_MS, and the repaint that is
+// then due failed the test.
+beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1 }));
+afterEach(() => mock.timers.reset());
+const wait = (ms) => mock.timers.tick(ms);
 
 function makeEntry({ rows = 40, closed = false } = {}) {
   const calls = [];
@@ -57,11 +65,11 @@ test('streaming output pays for one repaint, not one per flush', async () => {
   // window — as a busy session produces.
   for (let i = 0; i < 10; i++) {
     scheduleSettledRepaint(entry);
-    await new Promise(r => setTimeout(r, SETTLE_REPAINT_MS / 4));
+    wait(SETTLE_REPAINT_MS / 4);
   }
   assert.equal(entry.calls.length, 0, 'nothing repaints while output keeps arriving');
 
-  await new Promise(r => setTimeout(r, SETTLE_REPAINT_MS * 2));
+  wait(SETTLE_REPAINT_MS * 2);
   assert.equal(entry.calls.length, 1, 'exactly one repaint once it settles');
   assert.deepEqual(entry.calls[0], [0, 39]);
 });
@@ -70,11 +78,11 @@ test('a later burst repaints again', async () => {
   const entry = makeEntry();
 
   scheduleSettledRepaint(entry);
-  await new Promise(r => setTimeout(r, SETTLE_REPAINT_MS * 2));
+  wait(SETTLE_REPAINT_MS * 2);
   assert.equal(entry.calls.length, 1);
 
   scheduleSettledRepaint(entry);
-  await new Promise(r => setTimeout(r, SETTLE_REPAINT_MS * 2));
+  wait(SETTLE_REPAINT_MS * 2);
   assert.equal(entry.calls.length, 2, 'each settled burst gets its own repaint');
 });
 
@@ -89,7 +97,7 @@ test('output that never settles still gets repainted', async () => {
   const started = Date.now();
   while (Date.now() - started < MAX_REPAINT_WAIT_MS * 1.5) {
     scheduleSettledRepaint(entry);
-    await new Promise(r => setTimeout(r, SETTLE_REPAINT_MS / 3));
+    wait(SETTLE_REPAINT_MS / 3);
   }
 
   assert.ok(entry.calls.length >= 1,
@@ -101,13 +109,13 @@ test('output that never settles still gets repainted', async () => {
 test('the deadline resets, so a later burst is debounced from scratch', async () => {
   const entry = makeEntry();
   scheduleSettledRepaint(entry);
-  await new Promise(r => setTimeout(r, SETTLE_REPAINT_MS * 2));
+  wait(SETTLE_REPAINT_MS * 2);
   assert.equal(entry.calls.length, 1);
   assert.ok(!entry._repaintDeadline, 'the deadline is cleared when the repaint fires');
 
   scheduleSettledRepaint(entry);
   assert.ok(entry._repaintDeadline > Date.now(), 'a fresh burst gets a fresh deadline');
-  await new Promise(r => setTimeout(r, SETTLE_REPAINT_MS * 2));
+  wait(SETTLE_REPAINT_MS * 2);
   assert.equal(entry.calls.length, 2);
 });
 
@@ -115,6 +123,6 @@ test('the scheduled repaint clears its own timer handle when it fires', async ()
   const entry = makeEntry();
   scheduleSettledRepaint(entry);
   assert.notEqual(entry._repaintTimer, 0, 'a timer is pending while waiting');
-  await new Promise(r => setTimeout(r, SETTLE_REPAINT_MS * 2));
+  wait(SETTLE_REPAINT_MS * 2);
   assert.equal(entry._repaintTimer, 0);
 });

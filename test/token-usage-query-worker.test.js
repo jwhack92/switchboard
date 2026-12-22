@@ -657,8 +657,11 @@ const SCENARIOS = {
     const seeded = H.seed();
     assert.equal((await t.summary(ALL)).totals.responses, seeded.rows.length);
 
-    const doomed = t.sessions(ALL);          // posted to the worker in this turn
+    // Killed first, asked second, in one turn: the store has not heard of the
+    // exit yet, so it still posts to this worker, which can no longer answer.
+    // The other way round the worker could answer before it was killed.
     const exited = workers.made[0].w.terminate();
+    const doomed = t.sessions(ALL);
     const lost = await doomed;
     await exited;
     assert.match(lost.error, /^query worker stopped \(/);
