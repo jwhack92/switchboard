@@ -35,6 +35,15 @@ test('unix-shell-args: every one of them gets single quotes; csh and tcsh also a
   }
 });
 
+test('unix-shell-args: PowerShell gets every apostrophe twice, the typographic ones too', () => {
+  for (const shell of ['/usr/bin/pwsh', 'C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe']) {
+    assert.equal(quoteArgForShell(shell, "it's"), "'it''s'", shell);
+    assert.equal(quoteArgForShell(shell, 'a\u2018b\u2019c\u201ad\u201be'), "'a\u2018\u2018b\u2019\u2019c\u201a\u201ad\u201b\u201be'", shell);
+    assert.equal(quoteArgForShell(shell, '\u201cx\u201d'), "'\u201cx\u201d'", shell);
+  }
+  for (const shell of ['/bin/bash', '/usr/bin/fish', '/usr/bin/nu']) assert.equal(quoteArgForShell(shell, 'don\u2019t'), "'don\u2019t'", shell);
+});
+
 // Off Windows: whichever of the shells this computer has. On Windows: the dash that Git brings.
 function shellsHere() {
   if (process.platform !== 'win32') {

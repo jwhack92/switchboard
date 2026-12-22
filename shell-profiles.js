@@ -239,8 +239,9 @@ function quoteArgForShell(shellPath, value, { batch = false } = {}) {
     return "'" + s.replace(/'/g, "'\\''") + "'";
   }
   if (isPowerShell) {
-    // PowerShell: single-quoted string, escape ' as ''
-    return "'" + s.replace(/'/g, "''") + "'";
+    // PowerShell: single-quoted string, each apostrophe doubled. A typographic
+    // one ends the string as well.
+    return "'" + s.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&') + "'";
   }
   if (base === 'csh' || base === 'tcsh') {
     // The two shells that read ! and a line break inside single quotes too.

@@ -33,6 +33,8 @@ const WINDOWS_ONLY = { skip: process.platform !== 'win32' && 'real Windows shell
 const HARD = [
   '--session-id', 'id-1', 'two words', 'C:\\R&D docs', 'say "hi" & 100% ^x', 'a"b & c', 'C:\\dir end\\', 'C:\\bare\\',
   '%PATH%', '%PATH:~0,3%', 'x^y', '\u00fcml\u00e4ut \u00df', '!x! (a|b) <c>', '', "it's", 'a,b;c=d', 'two\\\\"q', 'tail"\\',
+  // To PowerShell each of these four is an apostrophe too.
+  'don\u2019t', '\u2018a\u2019; \u201ab\u201b', '\u2019; echo x; echo \u2019', "'\u2019'",
 ];
 
 test('launch-quoting: an argument for cmd has a ^ before every quote and sign, and before what follows a %', () => {
