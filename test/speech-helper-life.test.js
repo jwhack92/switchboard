@@ -86,3 +86,18 @@ test('an error message of the program is not a summary', async () => {
   assert.equal(res.summary, undefined);
   assert.equal(res.error, 'refused');
 });
+
+test('after it has given up it is tried again later', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1e12 });
+  const h = boot();
+  for (let i = 0; i < h.mod.MAX_CONSECUTIVE_FAILURES; i++) {
+    const { answer, child } = await ask(h, 'text');
+    child.emit('exit', 1);
+    await answer;
+  }
+  assert.equal((await h.mod.summarize('text', 40)).error, 'giving-up');
+  t.mock.timers.tick(h.mod.RETRY_AFTER_MS ?? 86400000);
+  const { answer, child } = await ask(h, 'text');
+  child.out?.(says('back again') + DONE);
+  assert.equal((await answer).summary, 'back again');
+});

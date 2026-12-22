@@ -131,6 +131,8 @@ const WARM_ARGS = [
 const RECYCLE_AFTER = 20;
 const IDLE_SHUTDOWN_MS = 10 * 60_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
+// The network comes back, a login is done: then it is tried once more.
+const RETRY_AFTER_MS = 10 * 60_000;
 
 class WarmSummarizer {
   constructor() {
@@ -141,6 +143,7 @@ class WarmSummarizer {
     this.tail = Promise.resolve();    // serializes turns: one conversation, one at a time
     this.idleTimer = null;
     this.failures = 0;
+    this.lastTryAt = 0;
   }
 
   isRunning() { return !!this.child; }
@@ -346,6 +349,7 @@ class WarmSummarizer {
 }
 
 const warm = new WarmSummarizer();
+const givenUp = () => warm.failures >= MAX_CONSECUTIVE_FAILURES && Date.now() - warm.lastTryAt < RETRY_AFTER_MS;
 
 /**
  * Condense a reply with Haiku, through the warm process so startup is paid once
@@ -360,11 +364,11 @@ async function summarize(text, maxWords) {
   if (!clean) return { error: 'empty' };
   if (!Number.isFinite(words) || words <= 0) return { error: 'bad-budget' };
 
-  if (warm.failures >= MAX_CONSECUTIVE_FAILURES) {
+  if (givenUp()) {
     return { error: 'giving-up', detail: `${warm.failures} consecutive failures` };
   }
 
-  const startedAtMs = Date.now();
+  const startedAtMs = warm.lastTryAt = Date.now();
   const res = await warm.request(buildPrompt(clean, Math.round(words)));
   if (res.summary) res.ms = Date.now() - startedAtMs;
   return res;
@@ -388,6 +392,7 @@ function init(ctx) {
   // the time its reply lands.
   ipcMain.handle('speech-warmup', () => {
     if (warm.isRunning()) return { ok: true, already: true };
+    if (givenUp()) return { ok: false, error: 'giving-up' };
     return warm.start();
   });
 
@@ -402,5 +407,5 @@ function init(ctx) {
 module.exports = {
   init, newTextSince, summarize, buildPrompt, resolveClaudeBin,
   warm, WarmSummarizer, WARM_ARGS,
-  SUMMARY_TIMEOUT_MS, RECYCLE_AFTER, IDLE_SHUTDOWN_MS, MAX_CONSECUTIVE_FAILURES,
+  SUMMARY_TIMEOUT_MS, RECYCLE_AFTER, IDLE_SHUTDOWN_MS, MAX_CONSECUTIVE_FAILURES, RETRY_AFTER_MS,
 };
