@@ -1,0 +1,275 @@
+'use strict';
+
+// What the random user does: one function per kind of step (steps.js). Each does
+// it the way a user would, with real mouse and key events, and never waits long:
+// what is not there at this moment is passed over, and it answers false.
+//
+// It also says who has to get what is typed, in `typing` (see judgeTyped in rules.js).
+
+const fs = require('fs');
+const path = require('path');
+const { encodeProjectPath } = require('../../encode-project-path');
+const { sleep } = require('../smoke/app');
+const { parseKey, word, SESSIONS, PROJECTS } = require('./steps');
+
+const MOST_OPEN = 9; // sessions that run at the same time: each is a program of its own
+const DIALOG_GUARD_MS = 650; // an answer sooner than this is taken for a slip (dialogs.js)
+const rowOf = (id) => `#sidebar-content .session-item[data-session-id="${id}"]`;
+const RUNNING = `(id) => { const e = openSessions.get(id); return !!e && !e.closed && !e.opening && !e.openFailure; }`;
+
+/** Where the element can be clicked now, or null when it is not there or something covers it. */
+const PLACE = `(selector) => {
+  const el = document.querySelector(selector);
+  if (!el || !el.getClientRects().length || el.disabled) return null;
+  el.scrollIntoView({ block: 'nearest' });
+  const box = el.getBoundingClientRect();
+  return { x: box.left + Math.min(box.width / 2, 200), y: box.top + box.height / 2 };
+}`;
+
+/** run: { harbor, ..., home }. inMain(expression): runs it in the main process. */
+function createHands({ run, inMain, typing, isStarted, windows }) {
+  const mouse = (page, type, at, more) => page.send('Input.dispatchMouseEvent', { type, ...at, ...more });
+
+  async function click(page, selector, { count = 1 } = {}) {
+    const js = JSON.stringify(selector);
+    let at = await page.value(`(${PLACE})(${js})`);
+    if (!at) return false;
+    await mouse(page, 'mouseMoved', at); // some buttons only show under the pointer
+    at = await page.value(`(() => { const at = (${PLACE})(${js}); return at && document.querySelector(${js}).contains(document.elementFromPoint(at.x, at.y)) ? at : null; })()`);
+    if (!at) return false;
+    for (let i = 1; i <= count; i++) {
+      await mouse(page, 'mousePressed', at, { button: 'left', clickCount: i });
+      await mouse(page, 'mouseReleased', at, { button: 'left', clickCount: i });
+    }
+    return true;
+  }
+
+  /** Of those that are on screen: number n, counted round. */
+  async function clickNth(page, selector, n) {
+    const found = await page.value(`(() => {
+      const all = [...document.querySelectorAll(${JSON.stringify(selector)})].filter((el) => el.getClientRects().length);
+      document.querySelectorAll('[data-random-user]').forEach((el) => el.removeAttribute('data-random-user'));
+      if (all.length) all[${n} % all.length].setAttribute('data-random-user', '');
+      return all.length > 0;
+    })()`);
+    return found && click(page, '[data-random-user]');
+  }
+
+  /** What has the keyboard: { terminal: its session, or null, layer, covered }. */
+  const keyboard = (page) => page.value(`(() => {
+    const at = document.activeElement;
+    const found = [...openSessions].find(([, e]) => e.terminal.textarea === at);
+    return { terminal: found ? found[0] : null, running: !!found && (${RUNNING})(found[0]), field: isTextEditingTarget(at) && !found, search: at === searchInput,
+      layer: !!document.querySelector(KEY_LAYERS) };
+  })()`);
+
+  async function press(page, name) {
+    const { key, ...more } = parseKey(name);
+    const { terminal, layer } = await keyboard(page);
+    // The terminal gets it, or the app takes it. No other session may hear of it.
+    if (terminal && !layer) typing.anything.push(terminal);
+    // Enter and the like can lead to a session that is just coming on screen, and the key is over by then.
+    await page.key(key, more);
+    return true;
+  }
+
+  async function letters(page, text) {
+    for (const ch of text) await page.key(ch, { code: `Key${ch.toUpperCase()}`, keyCode: ch.toUpperCase().charCodeAt(0), text: ch });
+  }
+
+  const countOpen = async () => (await Promise.all(windows().map((page) => page.value('activePtyIds.size').catch(() => 0)))).reduce((a, b) => Math.max(a, b), 0);
+
+  /** Session number s, or one that runs when one more program would be too many. */
+  async function wanted(page, s) {
+    const { id } = SESSIONS[s];
+    if (isStarted(id) || await countOpen() < MOST_OPEN) return id;
+    const running = SESSIONS.map((one) => one.id).filter(isStarted);
+    return running.length ? running[s % running.length] : id;
+  }
+
+  async function answerQuestion(page, answer) {
+    if (answer === 'later') return;
+    for (let i = 0; i < 20 && !await page.value('!!document.querySelector(".app-dialog")'); i++) await sleep(25);
+    if (!await page.value('!!document.querySelector(".app-dialog")')) return;
+    await sleep(DIALOG_GUARD_MS);
+    if (answer === 'yes') await page.enter(); else await page.escape();
+  }
+
+  /** The app takes this as typed into a session that is not on screen. */
+  async function sayTo(id, text) {
+    for (const page of windows()) {
+      if (!await page.value(`(${RUNNING})(${JSON.stringify(id)})`).catch(() => false)) continue;
+      typing.expected[id] = (typing.expected[id] || '') + text + '\r';
+      await page.value(`window.api.sendInput(${JSON.stringify(id)}, ${JSON.stringify(text + '\r')})`);
+      return true;
+    }
+    return false;
+  }
+
+  async function typeHere(page, text) {
+    const { terminal, running, layer } = await keyboard(page);
+    if (!terminal || !running || layer || !isStarted(terminal)) return false;
+    typing.expected[terminal] = (typing.expected[terminal] || '') + text + '\r';
+    await letters(page, text.replace(/ /g, ''));
+    await page.enter();
+    return true;
+  }
+
+  const viaTab = (name) => (page) => click(page, `.sidebar-tab[data-tab="${name}"]`);
+  const VIEWS = {
+    settings: (page) => click(page, '#global-settings-btn'),
+    help: (page) => press(page, 'Ctrl+Shift+H'),
+    stats: viaTab('stats'),
+    processes: (page) => click(page, '#process-view-btn'),
+    files: (page) => click(page, '.fp-files-btn'),
+    messages: (page, { s }) => click(page, `${rowOf(SESSIONS[s].id)} .session-jsonl-btn`),
+    git: (page) => click(page, '#terminal-history-btn'),
+    changed: (page) => click(page, '#session-files-btn'),
+    switcher: (page) => press(page, 'Ctrl+Shift+P'),
+    prompts: (page) => press(page, 'Ctrl+Shift+E'),
+    answers: (page) => press(page, 'Ctrl+Shift+A'),
+    recent: (page) => press(page, 'Ctrl+Shift+L'),
+    projects: viaTab('projects'),
+    plans: viaTab('plans'),
+    memory: viaTab('memory'),
+    project: async (page) => await viaTab('projects')(page) && (await sleep(100), click(page, '#projects-content .proj-row')),
+    projectSettings: (page) => click(page, '#sidebar-content .project-settings-btn'),
+    newDialog: async (page) => await click(page, '#sidebar-content .project-new-btn') && click(page, '.new-session-popover .popover-option:nth-child(2)'),
+  };
+
+  const STEPS = {
+    async open(page, { s, how }) {
+      const id = await wanted(page, s);
+      if (how !== 'switcher') return click(page, `${rowOf(id)} .session-time`);
+      const { title } = SESSIONS.find((one) => one.id === id);
+      await press(page, 'Ctrl+Shift+P');
+      if (!await page.value('!!quickSwitcher')) return false;
+      await page.send('Input.insertText', { text: title });
+      await page.enter();
+      return true;
+    },
+    // Someone who clicks and goes on typing at once. The letters are for that session, or lost while it starts.
+    async openThenType(page, { s, at }) {
+      const id = await wanted(page, s);
+      const wasRunning = await page.value(`(${RUNNING})(${JSON.stringify(id)})`) && isStarted(id);
+      if (!await click(page, `${rowOf(id)} .session-time`)) return false;
+      const { terminal, layer } = await keyboard(page);
+      if (layer || !terminal) return true; // it is on its way: what has the keyboard now is a rule's business
+      const text = `now${word(at)}`;
+      if (terminal === id && wasRunning) typing.expected[id] = (typing.expected[id] || '') + text + '\r';
+      else typing.maybe[id] = `${text}\r`;
+      await letters(page, text);
+      await page.enter();
+      return true;
+    },
+    type: (page, { at }) => typeHere(page, `word${word(at)}`),
+    say: (page, { text }) => typeHere(page, text.replace(/ /g, '')),
+    background: (page, { s, text }) => sayTo(SESSIONS[s].id, text),
+    /** Another program goes on with the session, or Claude does: its transcript grows. */
+    async write(page, { s, at }) {
+      const { id, project } = SESSIONS[s];
+      const file = path.join(run.home, '.claude', 'projects', encodeProjectPath(run[project]), `${id}.jsonl`);
+      fs.appendFileSync(file, JSON.stringify({ type: 'user', sessionId: id, cwd: run[project], timestamp: new Date().toISOString(), message: { role: 'user', content: `And number ${at}?` } }) + '\n');
+      return true;
+    },
+    async stop(page, { from, answer }) {
+      const id = await page.value('activeSessionId');
+      if (!id || !await click(page, from === 'row' ? `${rowOf(id)} .session-stop-btn` : '#terminal-stop-btn')) return false;
+      await answerQuestion(page, answer);
+      return true;
+    },
+    async rename(page, { s, end, at }) {
+      const { id } = SESSIONS[s];
+      if (!await click(page, `${rowOf(id)} .session-summary`, { count: 2 })) return false;
+      if (!await page.value('document.activeElement.matches(".session-rename-input")')) return true; // the first click has opened it
+      await page.send('Input.insertText', { text: `Name ${word(at)}` });
+      if (end === 'Enter') await page.enter();
+      else if (end === 'Escape') await page.escape();
+      else if (end === 'click') await click(page, '#terminals');
+      return true;
+    },
+    pin: (page, { s }) => click(page, `${rowOf(SESSIONS[s].id)} .session-pin`),
+    unread: (page, { s }) => click(page, `${rowOf(SESSIONS[s].id)} .session-unread-btn`),
+    async archive(page, { s, undo }) {
+      if (!await click(page, `${rowOf(SESSIONS[s].id)} .session-archive-btn`)) return false;
+      await sleep(50);
+      if (await page.value('!!document.querySelector(".app-dialog")')) await answerQuestion(page, 'yes');
+      if (undo) { await sleep(150); await click(page, '#status-bar-note button'); }
+      return true;
+    },
+    async search(page, { text }) {
+      if (!await click(page, '#search-input')) return false;
+      await page.key('a', { code: 'KeyA', keyCode: 65, modifiers: 2 });
+      await page.send('Input.insertText', { text });
+      return true;
+    },
+    async clearSearch(page, { how }) {
+      if (how === 'button') return click(page, '#search-clear');
+      return (await keyboard(page)).search && press(page, 'Esc');
+    },
+    filter: (page, { id }) => click(page, `#${id}`),
+    grid: (page, { how }) => (how === 'key' ? press(page, 'Ctrl+Shift+G') : click(page, '#grid-toggle-btn')),
+    async card(page, { n, twice }) {
+      const id = await page.value(`(() => { const cards = [...document.querySelectorAll('.grid-card')]; return cards.length ? cards[${n} % cards.length].dataset.sessionId : null; })()`);
+      return !!id && click(page, `.grid-card[data-session-id="${id}"] .grid-card-name`, { count: twice ? 2 : 1 });
+    },
+    // What the menu of the drag handle does.
+    async move(page, { to }) {
+      const other = windows().find((p) => p !== page);
+      if (to === 'new' ? windows().length > 2 : !other) return false;
+      const target = to === 'new' ? null : await other.value('myWindowId');
+      return page.value(`(() => { const id = activeSessionId; if (!id || !openSessions.has(id) || openSessions.get(id).closed) return false; moveSessionTo(id, ${target}); return true; })()`);
+    },
+    newWindow: (page) => (windows().length > 2 ? false : click(page, '#new-window-btn')),
+    async closeWindow(page) {
+      if (windows().length < 2) return false; // the last one ends the app
+      page.leaving = Date.now();
+      page.send('Page.close').catch(() => {});
+      return true;
+    },
+    reopenWindow: async (page) => await page.value('document.querySelector("#status-bar-note button")?.textContent === "Open the window again"') && click(page, '#status-bar-note button'),
+    async reload(page) { page.send('Page.reload').catch(() => {}); await sleep(100); return true; },
+    view: (page, step) => VIEWS[step.view](page, step),
+    async leave(page, { how }) {
+      if (how === 'sessions') return click(page, '.sidebar-tab[data-tab="sessions"]');
+      return press(page, 'Esc');
+    },
+    async resize(page, { width, height }) {
+      const id = await page.value('myWindowId');
+      return inMain(`(() => { const w = BrowserWindow.fromId(${id}); if (w) w.setSize(${width}, ${height}); return !!w; })()`);
+    },
+    async zoom(page, { by }) {
+      const id = await page.value('myWindowId');
+      return inMain(`(() => { const w = BrowserWindow.fromId(${id}); if (w) w.webContents.zoomLevel = ${by} ? Math.max(-1, Math.min(2, w.webContents.zoomLevel + ${by} / 2)) : 0; return !!w; })()`);
+    },
+    async key(page, { key }) {
+      if (/Shift\+[NO]$/.test(key) && windows().length > 2) return false;
+      return press(page, key);
+    },
+    async tab(page, { times, back }) {
+      for (let i = 0; i < times; i++) await press(page, back ? 'Shift+Tab' : 'Tab');
+      return true;
+    },
+    async back(page, { by }) {
+      const at = { x: 500, y: 300 }, button = by < 0 ? 'back' : 'forward';
+      await mouse(page, 'mousePressed', at, { button, clickCount: 1 });
+      await mouse(page, 'mouseReleased', at, { button, clickCount: 1 });
+      return true;
+    },
+    async newSession(page, { p, plain }) {
+      if (await countOpen() >= MOST_OPEN) return false;
+      const n = await page.value(`[...document.querySelectorAll('#sidebar-content .project-header')].findIndex((h) => h.textContent.includes(${JSON.stringify(PROJECTS[p])}))`);
+      if (n < 0) return false;
+      const id = await page.value(`[...document.querySelectorAll('#sidebar-content .project-header')][${n}].id`);
+      return await click(page, `#${id} .project-new-btn`) && click(page, `.new-session-popover .popover-option${plain ? '-terminal' : ''}`);
+    },
+    projectTab: (page, { n }) => clickNth(page, '.ws-tab', n),
+    projectRow: (page, { n }) => clickNth(page, '.pane-session .pane-title', n),
+    async sidebar(page) { return await click(page, '#sidebar-collapse-btn') || click(page, '#sidebar-expand-btn'); },
+    async pause(page, { ms }) { await sleep(ms); return true; },
+  };
+
+  return { do: (page, step) => STEPS[step.kind](page, step), click, keyboard };
+}
+
+module.exports = { createHands, MOST_OPEN };

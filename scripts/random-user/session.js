@@ -1,0 +1,262 @@
+'use strict';
+
+// One run of the random user: the real app in a folder of its own, the steps,
+// and what must hold after each of them (rules.js).
+
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const { App, Page, waitFor, sleep } = require('../smoke/app');
+const { encodeProjectPath } = require('../../encode-project-path');
+const { makeTranscript } = require('../smoke/transcripts');
+const { makeRunFolder, cleanUp } = require('../smoke/run-folder');
+const { smokeEnv } = require('../smoke/folders');
+const { writeStandin, pathDirs, proveStandin } = require('../smoke/standin');
+const { alive } = require('../smoke/measure');
+const { createHands } = require('./hands');
+const { LOOK, judge, judgeTyped, typedIn, short } = require('./rules');
+const { PROJECTS, SESSIONS } = require('./steps');
+
+const SETTLE_MS = 3000; // what is wrong for less was on its way
+const STALL_MS = 300;
+const COUNT_EVERY = 100; // steps
+const READY = 'document.readyState === "complete" && typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && window._getMyWindowId() != null';
+
+// The longest time in which main did nothing else. Only its own work counts: with
+// several copies side by side it can also just wait for the processor.
+const WATCH_MAIN = `(() => {
+  const { createRequire } = process.getBuiltinModule('module');
+  Object.assign(globalThis, createRequire(process.execPath)('electron'));
+  // Nobody is there to answer a window of the system, and nothing may leave this computer.
+  dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+  dialog.showSaveDialog = async () => ({ canceled: true });
+  shell.openExternal = async () => {};
+  shell.openPath = async () => '';
+  shell.showItemInFolder = () => {};
+  const used = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
+  let at = performance.now(), cpu = used();
+  globalThis.randomUserStall = 0;
+  setInterval(() => {
+    const now = performance.now(), spent = used();
+    globalThis.randomUserStall = Math.max(randomUserStall, Math.min(now - at, spent - cpu));
+    at = now; cpu = spent;
+  }, 20);
+})()`;
+
+function fill(run) {
+  run.heard = path.join(run.runDir, 'heard.log');
+  fs.writeFileSync(run.heard, '');
+  run.env.SMOKE_HEARD = run.heard;
+  for (const name of PROJECTS) fs.writeFileSync(path.join(run[name], 'README.md'), `# ${name}\n\nThe gate is red.\n`);
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: run.harbor, env: run.env, stdio: 'pipe' });
+  git('init', '-q');
+  git('add', '.');
+  git('commit', '-q', '-m', 'Open the harbor');
+  fs.writeFileSync(path.join(run.harbor, 'README.md'), '# harbor\n\nThe gate is green.\n');
+  fs.mkdirSync(path.join(run.home, '.claude', 'sessions'), { recursive: true });
+  fs.mkdirSync(path.join(run.home, '.claude', 'plans'), { recursive: true });
+  fs.writeFileSync(path.join(run.home, '.claude', 'plans', 'paint.md'), '# Paint the gate\n\n- [ ] red\n');
+  SESSIONS.forEach((session, i) => {
+    const dir = path.join(run.home, '.claude', 'projects', encodeProjectPath(run[session.project]));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${session.id}.jsonl`), makeTranscript({
+      sessionId: session.id, cwd: run[session.project], title: session.title, startMs: Date.now() - (3600 + i * 60) * 1000, turns: 2 + i % 5,
+    }));
+  });
+}
+
+/** An error in a few words that are the same each time it happens. */
+const nameOfError = (text) => text.split('\n')[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/g, '<id>').replace(/file:\/\/\S*\//g, '').replace(/\d+/g, 'n').slice(0, 120);
+
+/**
+ * Does the steps in the real app. Answers { done, failure, passedOver }; failure is
+ * { rule, text, step, looks }, the first thing that did not hold.
+ *   ignore   rules that are not looked at
+ *   tell     is called with each step and what came of it
+ *   shoot    a folder for pictures of the windows after a failure; each: and of the window of each step
+ */
+async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null, each = false, logName = 'app.log' }) {
+  const run = Object.assign(makeRunFolder('switchboard-random-', (at) => ({
+    home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'),
+    ...Object.fromEntries(PROJECTS.map((name) => [name, at('work', name)])),
+  })), {});
+  let done = 0;
+  const passedOver = new Map();
+  try {
+    run.word = Math.random().toString(36).slice(2, 10);
+    run.env = smokeEnv(process.env, { ...run, pathDirs: pathDirs(process.env.PATH, run.bin) });
+    writeStandin(run);
+    proveStandin(run);
+    fill(run);
+    const app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, logName), inspect: true });
+    const main = await app.main();
+    const inMain = (expression) => main.value(expression);
+    await app.windows(1);
+    await app.pages[0].waitFor('the page', READY, 20000);
+    await inMain(WATCH_MAIN);
+    await app.pages[0].waitFor('the list', `document.querySelectorAll('#sidebar-content .session-item').length === ${SESSIONS.length}`, 20000);
+    const made = await app.pages[0].eval(`window.api.createProject({ name: 'Smoke harbor', folders: [{ path: ${JSON.stringify(run.harbor)}, mode: 'in-place' }] })`);
+    if (made.error) throw new Error(made.error);
+    for (const { id } of SESSIONS.filter(({ project }) => project === 'harbor').slice(0, 6)) {
+      const filed = await app.pages[0].eval(`window.api.setSessionAssignment('${id}', ${JSON.stringify((made.project || made).id)}, null)`);
+      if (filed?.error || !(made.project || made).id) throw new Error(filed.error);
+    }
+    await app.pages[0].eval('loadProjects()');
+    await app.pages[0].click('#new-window-btn', 'the button for a new window');
+    await app.windows(2);
+    await app.pages[1].waitFor('the page', READY, 20000);
+
+    // --- What the programs got ---
+    let readTo = 0;
+    const started = new Map(); // sessionId: the pid that started last
+    const startedAt = new Map();
+    function heard() {
+      const all = fs.readFileSync(run.heard);
+      const end = all.lastIndexOf(10) + 1;
+      const got = {};
+      for (const line of all.subarray(readTo, end).toString().split('\n').filter(Boolean)) {
+        const { pid, sessionId, data } = JSON.parse(line);
+        if (data === null) { started.set(sessionId, pid); startedAt.set(sessionId, Date.now()); } else got[sessionId] = (got[sessionId] || '') + data;
+      }
+      readTo = end;
+      return got;
+    }
+    const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const isStarted = (id) => started.has(id) && isAlive(started.get(id));
+
+    // --- The windows, which come and go ---
+    async function findWindows() {
+      const targets = await app.targets();
+      for (const page of [...app.pages]) {
+        if (targets.some((t) => t.id === page.targetId)) {
+          if (page.leaving && Date.now() - page.leaving > 5000) throw new Error('a window that was closed is still there');
+          continue;
+        }
+        page.ws.terminate();
+        app.pages.splice(app.pages.indexOf(page), 1);
+      }
+      for (const target of targets) {
+        if (app.pages.some((page) => page.targetId === target.id)) continue;
+        app.pages.push(await new Page(target, (text) => app.errors.push(text)).open());
+      }
+      return app.pages.filter((page) => !page.leaving);
+    }
+
+    const typing = { expected: {}, maybe: {}, anything: [], got: {} };
+    const hands = createHands({ run, inMain, typing, isStarted, windows: () => app.pages.filter((page) => !page.leaving) });
+
+    /** What is wrong now. */
+    async function look() {
+      const pages = await findWindows();
+      const looks = [];
+      for (const page of pages) {
+        if (!await page.value(READY)) return { looks, found: [{ rule: 'page not loaded', text: 'a window does not finish loading' }] };
+        looks.push(await page.value(LOOK));
+      }
+      for (const [id, data] of Object.entries(heard())) typing.got[id] = (typing.got[id] || '') + data;
+      return { looks, found: [...judge(looks), ...judgeTyped(typing.got, typing.expected, typing.anything, typing.maybe)] };
+    }
+
+    /** Looks until nothing is wrong. What still is after SETTLE_MS is a fault. */
+    async function settle() {
+      const until = Date.now() + SETTLE_MS;
+      for (let wait = 20; ; wait = Math.min(wait * 1.5, 200)) {
+        let state;
+        try { state = await look(); } catch (err) {
+          app.assertRunning();
+          state = { looks: [], found: [{ rule: 'window does not answer', text: err.message }] };
+        }
+        state.found = state.found.filter(({ rule }) => !ignore.includes(rule));
+        if (!state.found.length || Date.now() > until) return state;
+        await sleep(wait);
+      }
+    }
+
+    async function errors() {
+      const found = app.takeErrors().map((text) => ({ rule: `error: ${nameOfError(text)}`, text }));
+      const faults = await app.pages.find((page) => !page.leaving).eval(`window.api.getMainFaults().then((list) => list.map((f) => { window.api.clearMainFault(f.id); return f.kind + ' ' + f.firstLine; }))`);
+      found.push(...faults.map((text) => ({ rule: `main: ${nameOfError(text)}`, text })));
+      const stall = await inMain('(() => { const ms = Math.round(randomUserStall); randomUserStall = 0; return ms; })()');
+      if (stall > STALL_MS) found.push({ rule: 'main is slow', text: `main worked for ${stall} ms without a pause` });
+      return found.filter(({ rule }) => !ignore.includes(rule));
+    }
+
+    /** Terminals and listeners that nobody lets go of. */
+    async function count() {
+      const found = [];
+      for (const page of await findWindows()) {
+        await page.send('HeapProfiler.collectGarbage', {}, 60000);
+        const terminals = await alive(page, 'Terminal.prototype');
+        const wanted = await page.value('openSessions.size + taskLogViews.size');
+        // One more can be held by what is on the way out; the debugger keeps the last error's too.
+        if (terminals > wanted + 3) found.push({ rule: 'terminals grow', text: `${terminals} terminals are alive, and ${wanted} are open` });
+        const listeners = await page.send('Runtime.evaluate', { expression: 'document' })
+          .then(({ result }) => page.send('DOMDebugger.getEventListeners', { objectId: result.objectId })).then((r) => r.listeners);
+        const onWindow = await page.send('Runtime.evaluate', { expression: 'window' })
+          .then(({ result }) => page.send('DOMDebugger.getEventListeners', { objectId: result.objectId })).then((r) => r.listeners);
+        const n = listeners.length + onWindow.length;
+        const layers = await page.value('document.querySelectorAll(KEY_LAYERS).length');
+        if (layers) continue; // each has a few of its own
+        page.listeners = [...(page.listeners || []), n];
+        const first = page.listeners[0];
+        if (n > first + 12) found.push({ rule: 'listeners grow', text: `${n} listeners on the document and the window, and ${first} before` });
+      }
+      // What was measured was work for main too.
+      await inMain('randomUserStall = 0');
+      return found.filter(({ rule }) => !ignore.includes(rule));
+    }
+
+    /** Nothing may lie over the page that Escape does not take away. */
+    async function wayOut(page) {
+      for (let i = 0; i < 6; i++) {
+        if (!await page.value('!!document.querySelector(KEY_LAYERS)')) return [];
+        if (await page.value('!!document.querySelector(".app-dialog, .quit-question")')) await sleep(650);
+        await page.escape();
+        await sleep(60);
+      }
+      return [{ rule: 'no way out', text: `Escape does not close ${await page.value('[...document.querySelectorAll(KEY_LAYERS)].at(-1)?.className')}` }];
+    }
+
+    await settle();
+    await errors(); // what the start took is not the user's
+    for (const step of steps) {
+      const there = app.pages.filter((p) => !p.leaving);
+      const page = there[step.w % there.length];
+      const before = app.pages.length;
+      let acted;
+      try { acted = await hands.do(page, step); } catch (err) {
+        app.assertRunning();
+        acted = `not done: ${err.message}`; // its window closed or was loaded again under it
+      }
+      done++;
+      if (!acted) passedOver.set(step.kind, (passedOver.get(step.kind) || 0) + 1);
+      tell(step, acted);
+      if (each) { await sleep(300); if (!page.closed) await page.screenshot(path.join(shoot, `step-${String(step.at).padStart(4, '0')}.png`)).catch(() => {}); }
+      const isLast = step === steps.at(-1);
+      // Not after a move: the session comes on screen there, and who goes to another window looks first.
+      if (step.hurry && !isLast && acted && step.kind !== 'move') { if (step.kind.endsWith('Window')) await findWindows().catch(() => {}); continue; }
+      if (!acted && !isLast) continue;
+      if (/Window|move|reload/.test(step.kind) || app.pages.length !== before) await sleep(60);
+      let { looks, found } = await settle();
+      if (!found.length) found = await errors();
+      if (!found.length && step.kind === 'leave' && step.how === 'Escape' && app.pages.includes(page)) { found = await wayOut(page).catch(() => []); if (!found.length) ({ looks, found } = await settle()); }
+      if (!found.length && step.at % COUNT_EVERY === 0) found = await count();
+      // What was typed while a session started can arrive some steps later.
+      for (const id of Object.keys(typing.got)) if (typedIn(typing.got[id])) delete typing.maybe[id];
+      const isNew = (id) => !isStarted(id) || Date.now() - startedAt.get(id) < 2000;
+      Object.assign(typing, { expected: {}, anything: typing.anything.filter(isNew), got: {} });
+      if (!found.length) continue;
+      if (shoot) for (const [i, p] of app.pages.entries()) await p.screenshot(path.join(shoot, `window-${i + 1}.png`)).catch(() => {});
+      return { done, passedOver, failure: { ...found[0], step, all: found, looks } };
+    }
+    return { done, passedOver, failure: null };
+  } catch (err) {
+    const ended = run.app && run.app.exit;
+    return { done, passedOver, failure: { rule: ended ? 'the app ended' : `the run broke: ${nameOfError(err.message)}`, text: err.stack, step: steps[done - 1] || null, all: [], looks: [] } };
+  } finally {
+    if (run.app) for (const page of run.app.pages) page.ws.terminate();
+    await cleanUp(run);
+  }
+}
+
+module.exports = { runSteps, short };
