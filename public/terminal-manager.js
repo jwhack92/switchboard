@@ -849,8 +849,10 @@ function createTerminalEntry(session) {
   const linkHandler = TerminalFileLinks.createLinkHandler({ getSession: () => entry.session, ...linkActions });
   // xterm does not await activate(), so an async rejection here would be an
   // unhandled promise rejection rather than anything the user could see.
-  const activateLink = (event, uri) => linkHandler.activate(event, uri)
-    .catch(err => console.warn('[terminal] Could not open link:', err));
+  const activateLink = (event, uri) => {
+    if (terminal.hasSelection()) return; // the mouse was dragged over a part of it, to select that
+    linkHandler.activate(event, uri).catch(err => console.warn('[terminal] Could not open link:', err));
+  };
 
   const terminal = new Terminal({
     ...terminalFont.options(),

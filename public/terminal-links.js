@@ -118,7 +118,8 @@
             // id is replaced once the real one is detected and again on a fork
             // (public/app.js rekeying). The third argument carries line/column;
             // an opener that ignores it just opens the file at the top.
-            activate: () => { hideTooltip(); return openFile(getSession().sessionId, target.filePath, target); },
+            // Dragging over a part of it selects that part: no click on the link.
+            activate: () => { hideTooltip(); if (terminal.hasSelection()) return; return openFile(getSession().sessionId, target.filePath, target); },
             hover: event => showTooltip(event, formatTarget(target)),
             leave: hideTooltip,
             dispose: hideTooltip,
