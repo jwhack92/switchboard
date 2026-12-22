@@ -110,3 +110,31 @@ test('of two copies of a session the one that was written on last is listed, whi
   assert.equal(h.db.rows.has('new'), true);
   assert.equal(h.db.rows.get('s1').folder, 'B', 'a check of the other folder does not bring the old copy back');
 });
+
+test('a worker that answers twice, or fails after its answer, is heard once', async (t) => {
+  const h = projectsFolder(t);
+  h.session('F', 's1', '/p');
+  const worker = path.join(h.root, 'scan.js');
+  const result = { folder: 'F', projectPath: '/p', sessions: [], indexMtimeMs: 1, emptyPaths: [], unread: [] };
+  fs.writeFileSync(worker, `const { parentPort } = require('worker_threads');
+    parentPort.postMessage({ type: 'folder', result: ${JSON.stringify(result)} });
+    parentPort.postMessage({ ok: true });
+    parentPort.postMessage({ ok: true });
+    throw new Error('too late');`);
+  t.mock.method(console, 'error', () => {});
+  const said = [];
+  let told = 0;
+  h.reboot({
+    scanWorker: worker,
+    broadcast: (channel, text) => {
+      if (channel === 'status-update') said.push(text);
+      else if (++told === 1) h.cache.buildProjectLists();
+    },
+  });
+  h.cache.populateCacheViaWorker();
+  await until(() => h.db.settings.sessionScanWanted === false, 'the search');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(said.filter((text) => /^Indexed/.test(text)), ['Indexed 0 sessions across 1 projects']);
+  assert.deepEqual(said.filter((text) => /could not be read/.test(text)), []);
+  assert.deepEqual(h.list(), { '/p': ['s1'] });
+});

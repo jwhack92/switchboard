@@ -763,7 +763,7 @@ function populateCacheViaWorker() {
   });
 
   let againMs = null; // set once this scan has failed
-  const fail = (why) => { if (againMs === null && !closed) againMs = sayScanFailed(why); };
+  const fail = (why) => { if (againMs === null && !answered && !closed) againMs = sayScanFailed(why); };
   let silent = null;
   const heard = () => {
     clearTimeout(silent);
@@ -777,7 +777,7 @@ function populateCacheViaWorker() {
 
   const results = [];
   worker.on('message', async (msg) => {
-    if (againMs !== null) return;
+    if (againMs !== null || answered) return;
     heard();
     if (msg.type === 'alive') return;
     if (msg.type === 'progress') {
