@@ -170,3 +170,10 @@ test('after a move every window hears of the saved prompts too', async () => {
   await wired.done('/w/old', '/w/new');
   assert.deepEqual(sent, [['project-order', ['/w/new']], ['saved-prompts-changed'], ['projects']]);
 });
+
+test('the question says that the sessions still need the old folder, and that there is no way back', () => {
+  const { questionText } = require('../public/folder-moved');
+  const text = questionText('/w/old "one"', '/w/new \u{1F6A2}', { settings: 0, schedules: 0, prompts: 0, projects: 0, sessions: 0 });
+  assert.ok(text.startsWith('/w/old "one"\nis now\n/w/new \u{1F6A2}\n\nThis goes along: its place in the list. Switchboard cannot take this back.\n\n'), text);
+  assert.match(text, /stay listed under it, and open only when there is a folder there\./);
+});
