@@ -171,7 +171,8 @@
       const item = shown[index];
       if (!item) return;
       close({ focus: false });
-      await openFileInPanel(sessionId, item.filePath);
+      // The session on screen is still this one, but /clear may have given it another id.
+      await openFileInPanel(sessionOnScreen() || sessionId, item.filePath);
       focusPanel();
     }
 

@@ -24,6 +24,7 @@ const SOURCE = [
 function boot() {
   const page = keyPage();
   const calls = [];
+  page.onScreen = 'a';
   const note = (name) => () => { calls.push(name); };
   Object.assign(page.window, { api: { platform: 'win32', onViewHistory: (cb) => { page.command = cb; } }, ICONS: { fileIcon: () => '' }, FileBrowser: { breadcrumbFor: () => null } });
 
@@ -34,7 +35,7 @@ function boot() {
       localStorage: { getItem: () => JSON.stringify([{ id: 'a', files: ['/w/one.js', '/w/two.js'] }]), setItem() {} },
       MutationObserver: class { observe() {} },
       viewHistory: { changed() {}, go: async (step) => { calls.push(`go ${step}`); } },
-      sessionOnScreen: () => 'a', sessionRoots: () => [], fileOnScreen: () => null,
+      sessionOnScreen: () => page.onScreen, openFileInPanel: async (id, file) => { calls.push(`file ${id} ${file}`); }, focusPanel() {}, sessionRoots: () => [], fileOnScreen: () => null,
       filterQuickSwitchItems: (items) => items, ignoreHeldKey() {}, closeOpenMenus: note('menus'),
       restoreFocusAfterAppDialog: (previous) => previous.focus(),
       closeCoveringViews: note('uncover'), openQuickSwitcher: note('switcher'), goToNextNeedingYou: note('next'),
@@ -102,4 +103,12 @@ test('no way back and no key of the switcher under the question before a quit', 
   app.handleQuickSwitchKey({ type: 'keydown', code: 'KeyP', ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, preventDefault() {} });
   assert.deepEqual(calls, []);
   assert.equal(peek(app, 'isDialogOpen()'), true);
+});
+
+test('a file is opened in the session under the id it has by then: /clear gives it another', () => {
+  const { window, press, page, calls } = boot();
+  window.RecentFiles.toggle();
+  page.onScreen = 'after-clear';
+  press('Enter');
+  assert.ok(calls.includes('file after-clear /w/one.js'), calls.join());
 });
