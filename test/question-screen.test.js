@@ -351,3 +351,11 @@ test('Claude Code leaves a part of a command out, in whatever words: only Open',
   }
   for (const row of ['echo loading...', 'git diff a...b', 'echo "…and on"']) assert.equal(readQuestion(screen(bash({ command: [row] }))).choices.length, 3, row);
 });
+
+test('more characters that cannot be seen; a joined emoji and a word in Persian stay as they are', () => {
+  for (const ch of ['\u034f', '\u115f', '\u3164', '\uffa0', '\u180b', '\u2800', '\u{e0101}', '\u200c', '\u200d', '\ufe0f']) {
+    const name = `<U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}>`;
+    assert.ok(unsure(screen(bash({ command: [`rm harbor${ch}`] })), name).text.includes(name), name);
+  }
+  for (const text of ['👨‍👩‍👧', '⚓️', '1️⃣', 'می‌خواهم']) assert.equal(readQuestion(screen(bash({ command: [`echo ${text}`] }))).choices.length, 3, text);
+});
