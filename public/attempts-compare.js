@@ -213,7 +213,7 @@
       if (at) [...files.children].find((line) => line.dataset.path === at)?.focus({ preventScroll: true });
       const row = rows.find((one) => one.path === chosen) || rows[0];
       if (row) choose(row, { quiet: row.path === chosen });
-      else { chosen = null; diffTitle.hidden = true; diffs.replaceChildren(); }
+      else { chosen = null; diffRequest += 1; diffTitle.hidden = true; diffs.replaceChildren(); }
     }
 
     /** quiet: the diffs on screen are older ones of this file, and stay until the new ones are there. */
@@ -230,6 +230,8 @@
       if (!quiet) diffs.replaceChildren(...columns.map(({ attempt }, i) => diffColumn(attempt, row.by[i] ? 'Reading…' : 'Not changed in this attempt.')));
       const answers = await Promise.all(columns.map(({ attempt }, i) => row.by[i] && Attempts.ask('diff', id, attempt.n, { path: row.path, oldPath: row.by[i].oldPath })));
       if (gone || request !== diffRequest) return;
+      // The user can be in the middle of one, with the keyboard in it.
+      const places = quiet ? [...diffs.children].map((node) => ({ name: node.dataset.name, top: node.scrollTop, left: node.scrollLeft, focused: node === document.activeElement })) : [];
       diffs.replaceChildren(...columns.map(({ attempt }, i) => {
         const answer = answers[i];
         if (!answer) return diffColumn(attempt, 'Not changed in this attempt.');
@@ -237,10 +239,18 @@
         if (!answer.diff || /^Binary files /m.test(answer.diff.slice(0, 2000))) return diffColumn(attempt, 'There is no text to compare.');
         return diffColumn(attempt, '', answer);
       }));
+      for (const { name, top, left, focused } of places) {
+        const node = [...diffs.children].find((one) => one.dataset.name === name);
+        if (!node) continue;
+        if (focused) node.focus({ preventScroll: true });
+        node.scrollTop = top;
+        node.scrollLeft = left;
+      }
     }
 
     function diffColumn(attempt, text, answer) {
       const node = el('div', 'at-diff');
+      node.dataset.name = String(attempt.n);
       node.tabIndex = 0; // it scrolls
       node.setAttribute('role', 'region');
       node.setAttribute('aria-label', `Changes of attempt ${attempt.n}`);

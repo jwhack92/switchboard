@@ -140,3 +140,14 @@ test('an attempt that worked while the window was hidden is read when it is seen
   await turns();
   assert.deepEqual(page.asked.filter(([action]) => action === 'look').slice(3), [['look', 't', 2]]);
 });
+
+test('a diff that is read anew stays where the user was reading it', async () => {
+  const page = await compare();
+  const second = () => page.body.querySelectorAll('.at-diff')[1];
+  Object.assign(second(), { scrollTop: 400, scrollLeft: 30 }).focus();
+  const before = second();
+  page.body.querySelector('.gg-btn').onclick();
+  await turns();
+  assert.notEqual(second(), before);
+  assert.deepEqual([second().scrollTop, second().scrollLeft, page.document.activeElement === second()], [400, 30, true]);
+});
