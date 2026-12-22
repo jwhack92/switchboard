@@ -67,11 +67,17 @@ function readFolderFromFilesystem(folder) {
   return { projectPath, sessions };
 }
 
+/** The folder is gone from disk. What the user gave its sessions (name, pin) stays, in case it comes back. */
+function forgetFolder(folder) {
+  deleteCachedFolder(folder);
+  deleteSearchFolder(folder);
+}
+
 /** Refresh a single folder incrementally: only re-read changed/new .jsonl files */
 function refreshFolder(folder) {
   const folderPath = path.join(PROJECTS_DIR, folder);
   if (!fs.existsSync(folderPath)) {
-    deleteCachedFolder(folder);
+    forgetFolder(folder);
     return;
   }
 
@@ -183,6 +189,9 @@ function refreshFolder(folder) {
  * the app was closed, or that predates the build which first indexed it, is
  * otherwise never picked up, because the cold-start full scan
  * (populateCacheViaWorker) only runs when the cache is completely empty.
+ *
+ * And forgets the folders that were deleted in the meantime. When the projects
+ * folder cannot be read (a drive that is not there), nothing is forgotten.
  */
 function reconcileCacheFromFilesystem() {
   try {
@@ -197,6 +206,14 @@ function reconcileCacheFromFilesystem() {
       if (!meta || getFolderIndexMtimeMs(folderPath) > (meta.indexMtimeMs || 0)) {
         refreshFolder(folder);
       }
+    }
+
+    // Case is not looked at on Windows, where a folder can be cached under
+    // another spelling than the one on disk.
+    const key = (name) => (process.platform === 'win32' ? name.toLowerCase() : name);
+    const onDisk = new Set(folders.map(key));
+    for (const folder of metaMap.keys()) {
+      if (!onDisk.has(key(folder))) forgetFolder(folder);
     }
   } catch (err) {
     console.error('Error reconciling cache:', err);

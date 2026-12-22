@@ -762,9 +762,12 @@ function deleteCachedSession(sessionId) {
   stmts.cacheDeleteSession.run(sessionId);
 }
 
+// Its search entries go too: one that is left is still found, and takes one of
+// the places in the limited list of hits.
 function deleteCachedFolder(folder) {
   stmts.cacheDeleteFolder.run(folder);
   stmts.metaDelete.run(folder);
+  deleteSearchFolder(folder);
 }
 
 function getFolderMeta(folder) {
