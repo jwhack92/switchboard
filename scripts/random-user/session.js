@@ -297,7 +297,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (each) { await sleep(300); if (!page.closed) await page.screenshot(path.join(shoot, `step-${String(step.at).padStart(4, '0')}.png`)).catch(() => {}); }
       const isLast = step === steps.at(-1);
       // Not after a move: the session comes on screen there, and who goes to another window looks first.
-      if (step.hurry && !isLast && acted && step.kind !== 'move') { if (step.kind.endsWith('Window')) await findWindows().catch(() => {}); continue; }
+      const moves = step.kind === 'move' || (step.kind === 'key' && step.key === 'Ctrl+Shift+O');
+      if (step.hurry && !isLast && acted && !moves) { if (step.kind.endsWith('Window')) await findWindows().catch(() => {}); continue; }
       if (!acted && !isLast) continue;
       if (/Window|move|reload/.test(step.kind) || app.pages.length !== before) await sleep(60);
       let { looks, found } = await settle();
