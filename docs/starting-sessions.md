@@ -12,7 +12,7 @@
 
 ## Start one with options
 
-**+** on a folder starts Claude, Claude with options, Claude with a saved prompt, several attempts at one task, a cloud session, or a plain terminal.
+**+** on a folder, or **New session in a folder…** beside the **+** above the list, starts Claude, Claude with options, Claude with a saved prompt, several attempts at one task, a cloud session, or a plain terminal.
 
 **Claude with options…** sets the permission mode, worktree, Chrome, model, effort, allowed tools, additional system prompt, additional folders and a pre-launch command. In a folder that is not in a git repository a session starts without the worktree, and the status bar says so. With a `WorktreeCreate` hook in the settings of Claude Code it keeps the worktree.
 
