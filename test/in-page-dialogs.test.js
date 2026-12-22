@@ -266,6 +266,7 @@ test('every question is awaited: a Promise is truthy, so one that is not would g
 //     (the sidebar's archive and hide buttons, the settings panel, the
 //     session menu), Cancel did the thing and every other test still passed.
 const QUESTIONS = {
+  'git-discard.js': ["if (!await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;"],
   'git-stage.js': ["if (only.length && !await confirmDialog(…, { title: 'Lose the staged text?', confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {"],
   'app.js': [
     "if (!await confirmDialog(…, { confirm: 'Stop', danger: true })) return;",                 // stop a session
@@ -370,8 +371,8 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // "Add to .gitignore" reads the list again after it. A Restart of a
   // task that was refused has its log back on screen before the message.
   // A file that was not opened outside the app has nothing after its message, nor a Scratch folder that cannot be made,
-  // nor a session that could not be set aside, nor a file that was not staged.
-  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-stage.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
+  // nor a session that could not be set aside, nor a file that was not staged, or whose changes were not discarded.
+  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'git-discard.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-stage.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

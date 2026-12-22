@@ -51,6 +51,8 @@ const crypto = require('crypto');
 const git = require('./git');
 const gitReviewed = require('./git-reviewed');
 const gitStage = require('./git-stage');
+const gitCommit = require('./git-commit');
+const gitDiscard = require('./git-discard');
 const planParser = require('./public/plan-parser');
 const { newestFirst } = require('./newest-first');
 const { slugify, saysTheName } = require('./public/project-slug');
@@ -2068,11 +2070,28 @@ async function projectGitStage(projectId, folderPath, files, on) {
   return { ok: true, ...(await gitStage.setStaged(folder.path, files, !!on)) };
 }
 
+/** Commit what is staged (git-commit.js), end that, and the commit that could be amended. Same restriction. */
+async function projectGitCommit(projectId, folderPath, request) {
+  return { ok: true, ...(await gitCommit.commit(attachedFolder(projectId, folderPath).path, request || {})) };
+}
+async function projectGitCommitStop(projectId, folderPath) {
+  return { ok: true, ...(await gitCommit.stop(attachedFolder(projectId, folderPath).path)) };
+}
+async function projectGitLastCommit(projectId, folderPath) {
+  return { ok: true, commit: await gitCommit.lastCommit(attachedFolder(projectId, folderPath).path) };
+}
+
+/** Take changes back (git-discard.js). trash(path): into the recycle bin. Same restriction. */
+async function projectGitDiscard(projectId, folderPath, files, trash) {
+  return { ok: true, ...(await gitDiscard.discard(attachedFolder(projectId, folderPath).path, files, { trash })) };
+}
+
 module.exports = {
   init,
   projectsRoot, slugify,
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
-  folderGitStatus, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, projectGitStage, attachedFolder,
+  folderGitStatus, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, projectGitStage,
+  projectGitCommit, projectGitCommitStop, projectGitLastCommit, projectGitDiscard, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   readProjectPlan, readProjectSideFile, PROJECT_SIDE_FILES, setPlanItem, appendPlanItem, recordPlanLink,
