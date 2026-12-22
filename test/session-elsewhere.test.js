@@ -213,6 +213,20 @@ test('a click on a background session: attach, messages, or nothing', async () =
   assert.deepEqual(lost.calls.slice(3), [['ask', 'Pier', 'View messages', ''], ['messages', 'S']], 'no way to open it is offered');
 });
 
+test('the question does not come over a session that was clicked in the meantime', async () => {
+  const { calls, ctx, open } = page(['other'], { background: false, canAttach: false });
+  const notes = [];
+  ctx.showStatusNote = (note) => notes.push(note);
+  const opening = open();
+  ctx.activeSessionId = 'another';
+  await opening;
+  assert.deepEqual(calls, [['show', 'S'], ['start', ''], ['drop']], 'nobody is asked');
+  assert.equal(ctx.activeSessionId, 'another');
+  assert.equal(notes[0].text, 'Pier was not opened: it runs in another program.');
+  await notes[0].action.run();
+  assert.deepEqual(calls.slice(3), [['ask', 'Pier', 'View messages', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
+});
+
 test('the sessions of the last run are not asked about, and stay closed', async () => {
   const { calls, open } = page([], { background: false, canAttach: false });
   assert.equal((await open(null, { focus: false })).error, 'it runs in another program');

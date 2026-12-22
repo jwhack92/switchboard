@@ -4,7 +4,8 @@
 // the answer is there.
 //
 // Loaded before sidebar.js and projects-view.js, which put the mark on their
-// rows. Reads app.js's globals when it is called: activeSessionId, activePtyIds.
+// rows. Reads globals when it is called: activeSessionId, activePtyIds (app.js),
+// showStatusNote (status-note.js).
 
 let sessionsElsewhere = {}; // session id → { background, state }
 
@@ -93,10 +94,25 @@ async function askAboutElsewhere(name, { background, canAttach }) {
   return answer === 'other' ? 'open' : answer ? 'messages' : null;
 }
 
+const elsewhereName = (session) => {
+  const name = cleanDisplayName(session.name || session.aiTitle || session.summary) || 'Session';
+  return name.length > 120 ? `${name.slice(0, 120).trim()}…` : name;
+};
+
+/** Instead of the question when the user has gone on to something else: one line, whose button asks it. */
+function noteElsewhere(session, { background }, ask) {
+  const name = elsewhereName(session);
+  showStatusNote({
+    key: 'elsewhere',
+    text: `${name.length > 40 ? `${name.slice(0, 40).trim()}…` : name} was not opened: it runs in ${background ? 'the background' : 'another program'}.`,
+    ms: 15000,
+    action: { label: 'Open…', run: ask },
+  });
+}
+
 /** open(how): opens it after all, 'open' or 'attach'. */
 async function settleElsewhere(session, found, open) {
-  const name = cleanDisplayName(session.name || session.aiTitle || session.summary) || 'Session';
-  const answer = await askAboutElsewhere(name.length > 120 ? `${name.slice(0, 120).trim()}…` : name, found);
+  const answer = await askAboutElsewhere(elsewhereName(session), found);
   if (answer === 'messages') await showJsonlViewer(session);
   else if (answer) await open(answer);
 }

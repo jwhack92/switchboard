@@ -2004,7 +2004,10 @@ async function openSession(session, customOptions, { focus = true, projectPath =
     dropUnopened(sessionId);
     // Opened by the app and not by a click: nobody is asked, it just stays closed.
     if (!focus) return result;
-    return settleElsewhere(session, result.elsewhere, (elsewhere) => openSession(session, { ...options, elsewhere }, { focus, projectPath }));
+    const settle = () => settleElsewhere(session, result.elsewhere, (elsewhere) => openSession(session, { ...options, elsewhere }, { focus, projectPath }));
+    // Main can take seconds to find it out. A question then would take the
+    // keyboard from the session that was clicked in the meantime.
+    return isWanted ? settle() : noteElsewhere(session, result.elsewhere, settle);
   }
   if (!result.ok) {
     sessionOpenFailed(entry, result.error, { ...entry.startedWith, focus: isWanted });
