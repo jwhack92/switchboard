@@ -6,10 +6,12 @@
 const DEFAULTS = Object.freeze({
   projects: 25, transcripts: 1200, big: 3, bigMb: 60, subagents: 300, memories: 300, sessions: 8, printing: 4,
   runs: 3, workSeconds: 30, idleSeconds: 20,
-  app: null, json: null, profile: null,
+  app: null, json: null, profile: null, only: null,
 });
 
 const PATHS = new Set(['app', 'json', 'profile']);
+/** --only: the sessions alone, after one start. For a change to the terminals, which wants many runs. */
+const ONLY = ['sessions'];
 const MAY_BE_ZERO = new Set(['big', 'subagents', 'memories', 'printing']);
 
 /** Transcripts the run changes, and those that a search for the rare word finds. */
@@ -27,6 +29,11 @@ function parseOptions(argv) {
     if (!name) throw new Error(`unknown option ${flag}. There are: ${[...names.keys()].join(' ')}`);
     if (value === undefined) throw new Error(`${flag} needs a value`);
     if (PATHS.has(name)) { options[name] = value; continue; }
+    if (name === 'only') {
+      if (!ONLY.includes(value)) throw new Error(`${flag} can be: ${ONLY.join(', ')}`);
+      options.only = value;
+      continue;
+    }
     if (!/^\d+$/.test(value)) throw new Error(`${flag} needs a whole number, not "${value}"`);
     options[name] = Number(value);
     if (options[name] < 1 && !MAY_BE_ZERO.has(name)) throw new Error(`${flag} has to be at least 1`);
