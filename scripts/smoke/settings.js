@@ -39,7 +39,28 @@ async function checkSettings({ page, project, picture }) {
   await expect('the keyboard after it', has('sv-taskbarCount'), true);
   await page.key('f', { code: 'KeyF', keyCode: 70, modifiers: 2 });
   await page.waitFor('the filter after Ctrl+F', has('settings-filter'));
+  await type('scratch'); // in no setting, but the name of a key
+  await page.waitFor('the keys that are found', `[...document.querySelectorAll('.ks-row')].some((row) => row.checkVisibility())`);
   await page.escape();
+  await page.escape();
+  await page.waitFor('the settings to close', `!(${isOpen})`);
+
+  // A refusal is above the row with Save, for a key and for a number, wherever the page stood.
+  const inView = (selector) => `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el?.textContent) return false;
+    const at = el.getBoundingClientRect(), page = document.getElementById('settings-viewer-body').getBoundingClientRect();
+    return at.height > 0 && at.top >= page.top && at.bottom <= document.querySelector('.settings-foot').getBoundingClientRect().top; })()`;
+  await open();
+  await page.eval(`document.querySelector('#ks-row-switcher').scrollIntoView({ block: 'end' }); document.querySelector('#ks-row-switcher .ks-main').click()`);
+  await page.key('C', { code: 'KeyC', keyCode: 67, modifiers: 2 });
+  await page.waitFor('why the key cannot be used, in view', inView('#ks-row-switcher .ks-say'));
+  await picture();
+  await page.escape();
+  await page.fill('#sv-terminal-font-size', '99', 'the font size');
+  await page.eval(`document.getElementById('settings-viewer-body').scrollTop = 1e6`);
+  await page.click('#sv-save-btn', 'Save');
+  await page.waitFor('what is wrong with the number, in view', inView('.settings-field:has(#sv-terminal-font-size) .settings-wrong'));
+  await expect('the keyboard at the number', has('sv-terminal-font-size'), true);
+  await page.click('#sv-cancel-btn', 'Cancel');
   await page.waitFor('the settings to close', `!(${isOpen})`);
 
   // The groups.
@@ -47,12 +68,12 @@ async function checkSettings({ page, project, picture }) {
   await open();
   await expect('the group at the top', at, 'Claude');
   await expect('the order of the groups', `[...document.querySelectorAll('.settings-group-btn')].map((el) => el.textContent).join()`,
-    'Claude,Appearance,Sessions,Notifications,Folders and shell,Keys,Voice,From other programs,Another computer,Help and updates');
+    'Claude,Appearance,Sessions,Notifications,Folders and shell,Keys,Voice,From other programs,Another computer,Updates and log');
   await page.eval(`[...document.querySelectorAll('.settings-group-btn')].find((el) => el.textContent === 'Voice').id = 'smoke-group'`);
   await page.click('#smoke-group', 'the group Voice');
   await page.waitFor('the group Voice', `${at} === 'Voice' && document.activeElement.textContent === 'Voice'`);
   await page.eval(`document.getElementById('settings-viewer-body').scrollTop = 1e6`);
-  await page.waitFor('the last group at the end', `${at} === 'Help and updates'`);
+  await page.waitFor('the last group at the end', `${at} === 'Updates and log'`);
 
   // What was typed is asked about, and a default comes back without a trace in the store.
   const save = async () => { await page.click('#sv-save-btn', 'Save'); await page.waitFor('them to be saved and closed', `!(${isOpen})`); };
@@ -67,6 +88,8 @@ async function checkSettings({ page, project, picture }) {
   await save();
   await expect('the stored size', stored, 15);
   await open();
+  await page.click('#sv-show-changed', 'Show only those');
+  await page.waitFor('only what is changed', `${found} === 'Terminal font size'`);
   await page.click('.settings-field:has(#sv-terminal-font-size) .settings-reset', 'Reset');
   await expect('the mark after Reset', mark('sv-terminal-font-size'), '');
   await expect('the keyboard after Reset', has('sv-terminal-font-size'), true);

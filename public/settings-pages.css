@@ -52,7 +52,14 @@
 
 /* Save is in reach wherever the page stands. */
 .settings-foot { position: sticky; bottom: 0; z-index: 1; padding: 10px 4px 14px; background: var(--c-ground); border-top: 1px solid rgb(var(--c-veil) / 0.08); }
+.settings-foot > .session-config-error { margin-top: 0; }
+.settings-foot > .session-config-error:not(:empty) { margin-bottom: 8px; }
 .settings-foot > .settings-btn-row { margin-top: 0; flex-wrap: wrap; }
+
+/* ---- What counts for a group, and for all ---- */
+.settings-about, .settings-group-note { margin: 0 4px 10px; color: var(--c-text-80c); font-size: 12.5px; line-height: 1.45; }
+.settings-about { margin-bottom: 18px; }
+.settings-section-title:has(+ .settings-group-note) { margin-bottom: 2px; }
 
 /* ---- What is wrong with a setting (settings-say.js) ---- */
 .settings-wrong:not(:empty) { margin-top: 4px; color: var(--c-failed-82); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }

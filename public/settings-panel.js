@@ -185,15 +185,17 @@
 
     settingsViewerBody.innerHTML = `
     <div class="settings-form">
+      ${isProject ? '' : `<p class="settings-about" id="settings-about">What differs from its default is marked “Changed”, with Reset beside it. <button type="button" class="settings-reset" id="sv-show-changed">Show only those</button></p>`}
       <div class="settings-section" data-group="claude">
         <div class="settings-section-title">Claude</div>
+        <p class="settings-group-note">For sessions started after you save. One that runs keeps what it has.</p>
         <div class="settings-field">
           <div class="settings-field-info">
             <div class="settings-field-header">
               <span class="settings-label">Permission mode</span>
               ${useGlobalCheckbox('permissionMode')}
             </div>
-            <div class="settings-description">What Claude may do without asking you first.</div>
+            <div class="settings-description">What Claude may do without asking you first. “Default” leaves it to the settings of Claude Code.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-perm-mode" ${fieldDisabled('permissionMode')}>
@@ -212,7 +214,7 @@
               <span class="settings-label">Worktree</span>
               ${useGlobalCheckbox('worktree')}
             </div>
-            <div class="settings-description">Each new session works in a git worktree of its own, apart from your files.</div>
+            <div class="settings-description">Each new session works in a git worktree, a second copy of the files with a branch of its own.</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-worktree" ${worktreeValue ? 'checked' : ''} ${fieldDisabled('worktree')}><span class="settings-toggle-slider"></span></label>
@@ -225,7 +227,7 @@
               <span class="settings-label">Worktree name</span>
               ${useGlobalCheckbox('worktreeName')}
             </div>
-            <div class="settings-description">The name of the worktree and its branch. Leave it empty to let Claude choose one.</div>
+            <div class="settings-description">Only used when Worktree is on. Every new session goes into the one of this name; leave it empty and each gets its own.</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-worktree-name" placeholder="auto" value="${escapeHtml(worktreeNameValue)}" ${fieldDisabled('worktreeName')} style="width:140px">
@@ -238,7 +240,7 @@
               <span class="settings-label">Chrome</span>
               ${useGlobalCheckbox('chrome')}
             </div>
-            <div class="settings-description">Let Claude use the Chrome browser.</div>
+            <div class="settings-description">Let Claude use the Chrome browser. Its extension Claude in Chrome has to be installed.</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-chrome" ${chromeValue ? 'checked' : ''} ${fieldDisabled('chrome')}><span class="settings-toggle-slider"></span></label>
@@ -248,7 +250,7 @@
         ${isProject ? '' : `<div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">IDE emulation</span>
-            <div class="settings-description">Claude shows files and changes in a panel beside the terminal, not in your own editor. It counts for sessions started after the change.</div>
+            <div class="settings-description">Claude shows files and changes in a panel beside the terminal, not in your own editor.</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-mcp-emulation" ${mcpEmulationValue ? 'checked' : ''}><span class="settings-toggle-slider"></span></label>
@@ -327,7 +329,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Text size</span>
-            <div class="settings-description">Makes everything in the window larger or smaller.</div>
+            <div class="settings-description">Makes everything in all windows larger or smaller, the terminals too.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-ui-scale">
@@ -404,6 +406,7 @@
       </div>
       <div class="settings-section" data-group="voice">
         <div class="settings-section-title">Voice</div>
+        <p class="settings-group-note">Nothing is spoken while the status bar says “Voice off”: click that to turn the voice on.</p>
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Speak replies</span>
@@ -430,7 +433,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Voice</span>
-            <div class="settings-description">${speechVoices.length ? 'The voices of this computer' : 'No voice was found on this computer, so nothing can be spoken'}</div>
+            <div class="settings-description">${speechVoices.length ? 'The voices of this computer.' : 'No voice was found on this computer, so nothing can be spoken.'}</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-speech-voice">
@@ -577,7 +580,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Shell</span>
-            <div class="settings-description">For terminals, tasks and pre-launch commands. On Windows, Claude itself starts without a shell, and PowerShell profiles are not loaded.</div>
+            <div class="settings-description">For terminals, tasks and pre-launch commands. On Windows, Claude itself starts without a shell, and PowerShell profiles are not loaded. What is open keeps its shell.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-shell-profile">
@@ -598,6 +601,16 @@
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-keys" placeholder="Find an action or a key" spellcheck="false">
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">All keys</span>
+            <div class="settings-description">Also those you cannot set, by place, with a search.</div>
+          </div>
+          <div class="settings-field-control">
+            <button type="button" class="settings-check-updates-btn" id="sv-keys-btn">Show the list</button>
           </div>
         </div>
       </div>
@@ -635,17 +648,7 @@
         <div id="sv-carry-says" role="status"></div>
       </div>
       <div class="settings-section" data-group="help">
-        <div class="settings-section-title">Help and updates</div>
-        <div class="settings-field">
-          <div class="settings-field-info">
-            <span class="settings-label">Keyboard shortcuts</span>
-            <div class="settings-description">Every key of the app, by place, with a search.</div>
-          </div>
-          <div class="settings-field-control">
-            <button type="button" class="settings-check-updates-btn" id="sv-keys-btn">Show the list</button>
-          </div>
-        </div>
-
+        <div class="settings-section-title">Updates and log</div>
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Version</span>
@@ -1016,6 +1019,7 @@
       closeSettingsViewer();
     });
 
+    field('sv-show-changed')?.addEventListener('click', () => window.SettingsFind.search('changed'));
     settingsViewerBody.querySelector('#sv-keys-btn')?.addEventListener('click', () => window.Help.open('keys'));
 
     // Check for updates button + current version + inline status

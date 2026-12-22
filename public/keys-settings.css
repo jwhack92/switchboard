@@ -4,7 +4,8 @@
 .ks-found { min-height: 18px; margin: 4px 0; color: var(--c-quiet-79); font-size: 12px; }
 .ks-list { border-top: 1px solid rgb(var(--c-veil) / 0.08); }
 .ks-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; padding: 2px 0; border-bottom: 1px solid rgb(var(--c-veil) / 0.06); }
-.ks-row[hidden], .ks-all[hidden] { display: none; }
+.ks-more { margin-top: 10px; }
+.ks-row[hidden], .ks-more[hidden], .ks-all[hidden] { display: none; }
 .ks-main {
   flex: 1 1 230px;
   display: flex;
