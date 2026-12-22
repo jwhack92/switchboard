@@ -2779,7 +2779,8 @@ ipcMain.handle('move-session', (event, { sessionId, targetWindowId, snapshot, po
   const sourceWindowId = registry.windowIdOf(event);
   if (sourceWindowId == null) return { ok: false, error: 'no window' };
   return sessionMove.moveSession({
-    sessionId,
+    // It can have got a new id while the snapshot was taken.
+    sessionId: resolveLiveSession(sessionId).id,
     targetWindowId: targetWindowId == null ? null : targetWindowId,
     snapshot,
     sourceWindowId,
