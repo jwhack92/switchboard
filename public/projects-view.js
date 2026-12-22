@@ -2273,7 +2273,7 @@ async function renderFileTree(project, list, state) {
         await renderFileTree(project, list, state);
         return;
       }
-      if (entry.type !== 'file') return;
+      // A link too: main opens the file it leads to, or says why not.
       openFileInProjectEditor(project, entry.relativePath, { allowExternal: true });
     };
     list.appendChild(row);

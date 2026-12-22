@@ -286,3 +286,11 @@ test('a folder that main lists only in part, or cannot read, says so', async () 
   const notes = page.list().children.filter((row) => !row.classList.contains('ws-file-row')).map((row) => row.textContent);
   assert.deepEqual(notes, ['EACCES: permission denied', `${(20000).toLocaleString()} more are not shown`]);
 });
+
+test('a click on a link opens the file it leads to', async () => {
+  const page = await fileList({ '': { ok: true, entries: [entry('plan.md', 'other')] }, data: { ok: true, entries: [] } });
+  page.list().children[0].onclick();
+  await page.settle();
+  assert.deepEqual(page.opened, ['plan.md']);
+  assert.equal(page.editor().panel.getContent(), 'one\n');
+});
