@@ -29,6 +29,7 @@ const CHANGE_TIMEOUT_MS = 10 * 60_000;
 const MB = 1024 * 1024;
 const MAX_INDEX_BYTES = 64 * MB;
 const NAMED = 3;
+const IGNORED_NAMED = 10;
 const QUESTIONS_KEPT = 500;
 const WALKER = path.join(__dirname, 'workers', 'walk-folder.js');
 
@@ -41,6 +42,21 @@ function named(names, total = names.length) {
   return shown.join(', ') + (total > shown.length ? ` and ${total - shown.length} more` : '');
 }
 const OPERATIONS = { rebase: 'A rebase', merge: 'A merge', 'cherry-pick': 'A cherry-pick', revert: 'A revert', bisect: 'A bisect' };
+
+// What Git ignores is deleted with a worktree. The question has room for a few
+// names, so what nobody can make again comes first, and what a program makes last.
+const PACKAGES = /^(?:.*?\/)?(?:node_modules|\.?venv|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.tox|\.gradle|\.next|\.nuxt|\.turbo|\.parcel-cache)\//;
+const RANKS = [
+  [/(^|\/)\.env[^/]*\/?$|\.(env|db3?|sqlite3?|mdb|key|pem|pfx|p12|sql|dump|bak)(-\w+)?$|(^|\/)(secret|credential)[^/]*\/?$|\.local(\.[^/]*)?$/i, 0],
+  [PACKAGES, 3], [/(^|\/)(dist|build|out|target|coverage|bin|obj|\.cache)\//, 3],
+  [/\.(log|tmp|pyc|o|obj|class|tsbuildinfo)$|(^|\/)(\.DS_Store|Thumbs\.db)$/i, 2],
+];
+const rankOf = (name) => (RANKS.find(([is]) => is.test(name)) || [null, 1])[1];
+/** A folder of packages is one name, also where Git lists each file in it. */
+function ignoredOnes(names) {
+  const all = [...new Set(names.map((name) => PACKAGES.exec(name)?.[0] || name))];
+  return all.map((name) => [rankOf(name), name]).sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1)).map(([, name]) => name);
+}
 
 /** What speaks against removing a worktree, as sentences. facts: what describe() found, as far as it is known. */
 function reasonsToStay(entry, facts = {}) {
@@ -213,10 +229,11 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const changes = git.parsePorcelain(out.stdout);
     if (out.truncated) changes.pop(); // its name can be cut short
     const names = (is) => changes.filter(is).map((change) => change.path);
-    const [changed, untracked, left] = [names(({ code }) => code !== '??' && code !== '!!'), names(({ code }) => code === '??'), names(({ code }) => code === '!!')];
+    const [changed, untracked, given] = [names(({ code }) => code !== '??' && code !== '!!'), names(({ code }) => code === '??'), names(({ code }) => code === '!!')];
+    const left = ignoredOnes(given);
     return {
       changed: changed.length, changedNames: changed.slice(0, NAMED), untracked: untracked.length, untrackedNames: untracked.slice(0, NAMED),
-      ignored: left.length, ignoredNames: left.slice(0, NAMED), cut: out.truncated,
+      ignored: left.length, ignoredNames: left.slice(0, IGNORED_NAMED), ignoredAll: left, cut: out.truncated,
     };
   }
 
@@ -269,7 +286,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   async function details(folder, target) {
     const entries = lists.get(folder) || await entriesOf(folder);
     const entry = entryIn(entries, target);
-    const facts = await describe(entry, folder, entries[0].path);
+    const { ignoredAll, ...facts } = await describe(entry, folder, entries[0].path);
     return { ...facts, stays: reasonsToStay(entry, facts) };
   }
 
@@ -335,13 +352,13 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   async function checkEntry(entry, entries, by) {
     const first = reasonsToStay(entry, { only: 0 });
     if (first.length) return { stays: first };
-    const facts = await describe(entry, entries[0].path, entries[0].path, { ignored: true });
+    const { ignoredAll, ...facts } = await describe(entry, entries[0].path, entries[0].path, { ignored: true });
     const stays = reasonsToStay(entry, facts);
     if (!stays.length && facts.cut) stays.push('It has too many files to look at.');
     if (!stays.length) stays.push(...await deepReasons(entry, entries, by));
     if (stays.length) return { ...facts, stays };
     const lost = await lostWith(entry, entries[0].path);
-    return { ...facts, ...toldOf(lost), stays, goes: new Set(lost) };
+    return { ...facts, ...toldOf(lost), stays, goes: new Set([...lost, ...ignoredAll]) };
   }
 
   // What each question named, for the removal that follows it. The page gets a number.

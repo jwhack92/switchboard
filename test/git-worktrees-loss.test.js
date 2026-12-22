@@ -74,4 +74,32 @@ test('what is known of one without a folder: the commits that go when it is forg
   assert.deepEqual([facts.only, facts.lost], [0, 1]);
 });
 
+test('of the ignored files the ones that nobody can make again are named first', async (t) => {
+  const { repo, make, trees } = setUp(t);
+  write(path.join(repo, '.git', 'info', 'exclude'), 'build/\ncoverage/\ndeps/node_modules/*\nnotes/\n');
+  const place = make('fix');
+  for (const name of ['build/x.js', 'coverage/y', 'node_modules/z/index.js', 'out/w', '1.log', '2.log', '3.log', 'notes/plan.md', 'sub/shop.db', 'sub/.env.local']) write(path.join(place, name));
+  for (let i = 0; i < 400; i += 1) write(path.join(place, 'deps/node_modules', `m${i}.js`));
+  const seen = await trees.check(repo, place);
+  assert.deepEqual(seen.stays, []);
+  assert.deepEqual(seen.ignoredNames, ['sub/.env.local', 'sub/shop.db', 'notes/', '1.log', '2.log', '3.log', 'build/', 'coverage/', 'deps/node_modules/', 'node_modules/']);
+  assert.equal(seen.ignored, 11); // a folder of packages counts as one, however Git lists it
+});
+
+test('an ignored file that comes after the question keeps the folder', async (t) => {
+  const { repo, make, trees } = setUp(t);
+  const place = make('fix');
+  write(path.join(place, 'debug.log'));
+  const seen = await trees.check(repo, place);
+  write(path.join(place, '.env'), 'KEY=invented\n');
+  await assert.rejects(trees.remove(repo, place, seen), /more would go/i);
+  assert.ok(fs.existsSync(path.join(place, '.env')));
+  const again = await trees.check(repo, place);
+  assert.deepEqual(again.ignoredNames, ['.env', 'debug.log']);
+  // Less than was agreed to is no reason to ask again.
+  fs.rmSync(path.join(place, 'debug.log'));
+  await trees.remove(repo, place, again);
+  assert.ok(!fs.existsSync(place));
+});
+
 });
