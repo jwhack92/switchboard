@@ -54,7 +54,10 @@
     const words = [...text.matchAll(/\S+/g)];
     if (/[\\/]/.test(text)) spacedNames(text, words, add);
     found.push(...plain);
-    for (const word of words) partsOfWord(word[0], word.index, add);
+    const seen = new Set(plain.map(one => one.start));
+    for (const word of words) partsOfWord(word[0], word.index, (reference, start, end) => {
+      if (!seen.has(start) || !plain.some(one => one.start === start && one.reference === reference)) add(reference, start, end);
+    });
     return withLines(text, found);
   }
 
@@ -145,7 +148,7 @@
       if (!/\.java$/i.test(name) || !folders.length) add(`${name}:${line}`, start, end);
       return;
     }
-    const pieces = [];
+    const pieces = [[0, word.length]]; // whole as well: in a quoted command only the quotes were seen
     let from = 0;
     for (const cut of word.matchAll(BETWEEN)) {
       pieces.push([from, cut.index]);
