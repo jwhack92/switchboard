@@ -167,7 +167,7 @@ async function apply(dir, files, on, options) {
       if (gone.size) await index(['--force-remove', '-z', '--stdin'], list([...gone]));
     } else await unstage(root, names, index, !!head.oid);
   };
-  try { await git.writingIndex(place, wanted, write); } catch (err) {
+  try { await write(); } catch (err) {
     // One started between the look and this.
     if (/index\.lock.*File exists/.test(err.message)) throw lockedError(lock, undone);
     throw err;

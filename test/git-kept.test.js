@@ -67,6 +67,24 @@ test('a config that is a link, as git-new-workdir makes it: what is written wher
   assert.equal(hasRun(repo), false);
 });
 
+test('a submodule that a session adds while files are staged here: its filter does not run', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const sub = repoWith({ 'x.txt': 'x\n', '.gitattributes': '*.txt filter=z\n' }, path.join(repo, 'sub'));
+  configure(sub, { 'filter.z.clean': program(repo) });
+  write(sub, 'x.txt', 'X\n');
+  write(repo, 'b.md', 'B\n');
+  const seen = await seenIn(repo, 'b.md');
+  onStart = (args) => {
+    if (!args.includes('update-index')) return;
+    onStart = null;
+    gitIn(repo, '-c', 'advice.addEmbeddedRepo=false', 'add', 'sub');
+  };
+  const { state } = await stage.setStaged(repo, seen, true);
+  assert.equal(onStart, null);
+  assert.deepEqual(state.changes.map(({ path: name, code }) => [name, code]), [['b.md', 'M '], ['sub', 'AM']]);
+  assert.equal(hasRun(repo), false);
+});
+
 test('a clock that is set back does not keep an answer for longer', needsGit, async (t) => {
   const repo = makeRepo(t);
   write(repo, 'a.txt', 'A\n');

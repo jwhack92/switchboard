@@ -672,20 +672,6 @@ async function stateAfter(dir) {
   return state;
 }
 
-/**
- * act() writes the index, for `changes` and nothing else. Then the submodules in it are those that were
- * known, unless one of these is a submodule, and the index is not listed again to look for them.
- */
-async function writingIndex(place, changes, act) {
-  const before = await places.indexStamp(place);
-  const result = await act();
-  const known = linksIn.get(place.root);
-  if (before && known?.stamp === before && !changes.some(({ inIndex }) => /(^| )160000 /.test(inIndex))) {
-    keep(linksIn, place.root, { stamp: await places.indexStamp(place), links: known.links });
-  }
-  return result;
-}
-
 /** The top of the repository: git names files from there, also when asked in a subfolder. */
 const topOf = async (dir) => topIn(await placeOf(dir));
 function topIn({ inside, root }) {
@@ -886,6 +872,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
-  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, stateAfter, writingIndex, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
+  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING, openCheckout, listChanges, read, placeOf,
 };

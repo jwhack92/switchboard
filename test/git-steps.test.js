@@ -111,9 +111,9 @@ test('stage, unstage, commit, amend, discard: with all that the page shows after
   const step = async (act, wanted) => { const { answer, gits } = await gitsOf(act); assert.equal(gits, wanted); await same(answer); return answer; };
 
   let seen = await seenIn(repo, 'a.txt', 'b.txt');
-  await step(() => setStaged(repo, seen, true), 'config, diff, log, status, status, update-index');
+  await step(() => setStaged(repo, seen, true), 'config, diff, log, ls-files, status, status, update-index');
   seen = await seenIn(repo, 'b.txt');
-  await step(() => setStaged(repo, seen, false), 'config, diff, diff-index, log, status, status, update-index');
+  await step(() => setStaged(repo, seen, false), 'config, diff, diff-index, log, ls-files, status, status, update-index');
   seen = await seenIn(repo, 'a.txt');
   const { made, last } = await step(() => commit(repo, { message: 'one\n\nmore', seen }), 'commit, config, diff, diff-tree, log, log, ls-files, rev-list, status, status');
   assert.deepEqual([made.subject, made.differs, made.short], ['one', [], gitIn(repo, 'rev-parse', '--short', 'HEAD')]);

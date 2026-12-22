@@ -177,8 +177,7 @@ async function apply(dir, files, { trash, now = new Date(), ...options }) {
   try {
     const names = wanted.filter(needsIndex).flatMap(({ change, kind }) => (kind === 'renamed' ? [change.oldPath, change.path] : [change.path]));
     if (names.length) {
-      await git.writingIndex(place, wanted.map(({ change }) => change),
-        () => unstage(root, names, (more, input) => look(root, [...off, 'update-index', '--replace', ...more], { timeout: TIMEOUT_MS, input }), !!head.oid));
+      await unstage(root, names, (more, input) => look(root, [...off, 'update-index', '--replace', ...more], { timeout: TIMEOUT_MS, input }), !!head.oid);
     }
     const back = wanted.map(target).filter(Boolean);
     if (back.length) await look(root, [...off, ...filters.args, 'checkout-index', '-f', '-z', '--stdin'], { timeout: TIMEOUT_MS, input: list(back) });
