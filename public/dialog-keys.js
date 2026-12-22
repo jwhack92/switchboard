@@ -32,13 +32,20 @@ const KEY_LAYERS = [
   '.ctx-menu', '.new-session-popover', '.session-move-menu',
 ].join(', ');
 
+/** These lie over all of them, also over one that opens later (style.css), and hold the keyboard
+ *  themselves (quit-question.js, dialogs.js). */
+const ALWAYS_ON_TOP = ['.quit-question', '.app-dialog-overlay'];
+
 const KEY_STOPS = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
 
 /** Does this one lie on top? Only that one is meant by an Escape, and only it may
  *  take the keyboard back: two that both do pass it to each other for ever. */
 function isTopLayer(overlay) {
-  const layers = document.querySelectorAll(KEY_LAYERS);
-  return layers[layers.length - 1] === overlay;
+  for (const kind of [...ALWAYS_ON_TOP, KEY_LAYERS]) {
+    const layers = document.querySelectorAll(kind);
+    if (layers.length) return layers[layers.length - 1] === overlay;
+  }
+  return false;
 }
 
 let dialogNameId = 0;
