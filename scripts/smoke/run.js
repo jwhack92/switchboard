@@ -49,7 +49,7 @@ const day = require('./day');
 const pageSpeed = require('./page-speed');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
-const { checkNarrow, checkLook } = require('./looks');
+const { checkNarrow, checkLook, checkPressable } = require('./looks');
 const { checkSettings } = require('./settings');
 const { checkEditor } = require('./editor');
 const { checkOwnKeys } = require('./own-keys');
@@ -582,6 +582,8 @@ async function runChecks(run, out, results) {
   await check('in a narrow window every setting and every button of a file is in reach', () => checkNarrow({
     page, session: short, file: path.join(run.harbor, 'README.md'), picture,
   }));
+
+  await check('every button of the list and the status bar is large enough, and nothing moves with "reduce motion"', () => checkPressable({ page, picture }));
 
   const tab = async (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
 

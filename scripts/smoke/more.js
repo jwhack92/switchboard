@@ -437,7 +437,8 @@ async function runChecks(run, out, results) {
 
   await check('files are renamed, made, moved, copied in and binned by hand, and a move is taken back', () => checkByHand({
     page, outsideFolder: run.home, tab, picture,
-    binned: () => { try { return fs.readdirSync(path.join(outsideDir, 'bin')); } catch { return []; } },
+    hold: (on) => { const file = path.join(outsideDir, 'hold'); if (on) fs.writeFileSync(file, ''); else fs.rmSync(file, { force: true }); },
+    binned: () => { try { return fs.readdirSync(path.join(outsideDir, 'bin')).map((name) => name.replace(/^\d+-/, '')); } catch { return []; } },
   }));
 
   await check('changes are reviewed from the keyboard, and a file that changes again loses its mark', async () => {
@@ -556,7 +557,7 @@ async function runChecks(run, out, results) {
   for (const [name, body] of gaps({ run, SESSIONS, tab, open, sleep, page: () => page })) await check(name, () => body(picture));
   for (const [name, body] of smallGets3({ run, out, outsideDir, outside, SESSIONS, tab, open, page: () => page, git: (...args) => inHarbor(run, ...args) })) await check(name, () => body(picture));
 
-  await check('many old sessions are archived, taken back and deleted at a time', () => checkTidySessions({ run, out, outside, page, picture }));
+  await check('many old sessions are archived, taken back and deleted at a time', () => checkTidySessions({ run, out, outside, outsideDir, page, picture }));
   await check('what is staged is committed with the hooks, and changes are taken back into the recycle bin', () => checkGitCommit({ page, run, out, tab, picture }));
   await check('the work of a session is on one page, follows it, is copied as text and leads to its diffs', () => checkWorkPage({ run, out, page, picture, open, tab, SESSIONS, git: (...args) => String(inHarbor(run, ...args)).trim() }));
 

@@ -33,11 +33,11 @@ const { start, stop } = electron.powerSaveBlocker;
 electron.powerSaveBlocker.start = (type) => { note('awake', { type }); return start.call(electron.powerSaveBlocker, type); };
 electron.powerSaveBlocker.stop = (id) => { note('asleep'); return stop.call(electron.powerSaveBlocker, id); };
 
-// The recycle bin: a folder of the run.
-electron.shell.trashItem = async (file) => {
-  const bin = path.join(dir, 'bin');
-  fs.mkdirSync(bin, { recursive: true });
-  fs.renameSync(file, path.join(bin, path.basename(file)));
+// A copy that takes long: while there is a file `hold`, none ends.
+const { copyFile } = fs.promises;
+fs.promises.copyFile = async (...args) => {
+  while (fs.existsSync(path.join(dir, 'hold'))) await new Promise((resolve) => setTimeout(resolve, 50));
+  return copyFile(...args);
 };
 
 // The browser: a run opens none.

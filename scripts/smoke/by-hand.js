@@ -13,8 +13,8 @@ const CTRL = 2;
 const FILES = { 'notes.md': 'one\n', 'two words.md': 'two\n', 'docs/a.md': 'a\n', 'docs/sub/b.md': 'b\n', 'docs/sub/c.md': 'c\n' };
 const RENAMED = 'Größe 🚢 neu.md';
 
-/** The page has a project; its folder is one of the run's. `binned()`: what went to the recycle bin. */
-async function checkByHand({ page, outsideFolder, tab, picture, binned }) {
+/** The page has a project; its folder is one of the run's. `binned()`: what went to the recycle bin. `hold(on)`: no copy ends until it is off. */
+async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) {
   const root = await page.eval('cachedProjectTree.projects[0].root');
   const at = (...rel) => path.join(root, ...rel);
   const is = (...rel) => fs.existsSync(at(...rel));
@@ -159,6 +159,83 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned }) {
   await said('Moved “docs” to the');
   await page.waitFor('the keyboard in the list', 'document.activeElement?.matches(".ws-file-row")');
   await page.waitFor('the editor to let go of it', '!document.querySelector("#ws-editor .cm-content")');
+
+  // From here on in a folder of its own.
+  const calm = { ' first.md': 'first\n', 'one.md': 'one\n', 'cut.md': 'mine\n', 'to/x.md': '' };
+  for (const [file, text] of Object.entries(calm)) {
+    fs.mkdirSync(path.dirname(at('calm', file)), { recursive: true });
+    fs.writeFileSync(at('calm', file), text);
+  }
+  await page.click('#ws-files-refresh', 'Refresh files');
+  await hasRow('calm');
+  await page.click(rowOf('calm'), 'the folder calm');
+
+  // A name with a space in front, looked at and left as it is.
+  await hasRow('calm', ' first.md');
+  await focus('calm', ' first.md');
+  await f2();
+  await field();
+  await page.enter();
+  await focused('calm', ' first.md');
+  if (!is('calm', ' first.md')) throw new Error('F2 and Enter renamed a file');
+
+  // A copy that ends while a name is typed.
+  fs.writeFileSync(path.join(outsideFolder, 'late.txt'), '');
+  hold(true);
+  try {
+    await dropOn(rowOf('calm', 'to'), { items: [], files: [path.join(outsideFolder, 'late.txt')], dragOperationsMask: 1 });
+    await said('Copying 1 item');
+    await focus('calm', 'one.md');
+    await f2();
+    await name('hal');
+  } finally { hold(false); }
+  await said('Copied “late.txt”');
+  await field();
+  if (!is('calm', 'one.md')) throw new Error('half a name was taken');
+  await page.escape();
+  await focused('calm', 'one.md');
+
+  // The same with a copy that did not work: its box takes the keyboard, and gives it back.
+  hold(true);
+  try {
+    await dropOn(rowOf('calm', 'to'), { items: [], files: ['late.txt', 'nowhere.txt'].map((one) => path.join(outsideFolder, one)), dragOperationsMask: 1 });
+    await focus('calm', 'one.md');
+    await f2();
+    await name('hal');
+  } finally { hold(false); }
+  await box('“nowhere.txt” is not there any more.');
+  await sleep(700);
+  await page.enter();
+  await box('Already in “to”');
+  if (await page.eval('document.getElementById("status-bar-note")?.textContent.includes("Copied 0")')) throw new Error('it says that 0 items were copied');
+  await sleep(700);
+  await page.escape();
+  await page.waitFor('the question to close', '!document.querySelector(".app-dialog")');
+  await field();
+  if (!is('calm', 'one.md')) throw new Error('a box that opened took half a name');
+  await page.escape();
+  await focused('calm', 'one.md');
+
+  // Cut, renamed, and a session writes another file with the old name: the one that was cut moves.
+  await focus('calm', 'cut.md');
+  await ctrl('x');
+  await f2();
+  await name('mine.md');
+  await page.enter();
+  await focused('calm', 'mine.md');
+  fs.writeFileSync(at('calm', 'cut.md'), 'a session\n');
+  await focus('calm', 'to');
+  await ctrl('v');
+  await said('Moved “mine.md” to “to”');
+  if (!is('calm', 'cut.md') || is('calm', 'to', 'cut.md')) throw new Error('the file of the session was moved');
+
+  // A picture out of a browser has no file.
+  await page.eval(`(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['x'], 'p.png', { type: 'image/png' }));
+    document.querySelector(${JSON.stringify(rowOf('calm', 'to'))}).dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+  })()`);
+  await said('Nothing was copied: this is no file');
 
   await page.click('.ws-tab[data-tab="git"]', 'the tab Git, where the next checks begin');
   await tab('sessions');

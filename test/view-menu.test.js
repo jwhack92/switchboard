@@ -24,6 +24,7 @@ test('View menu: four checkboxes, how the list is put together, the grid and the
   const items = V.items(OFF, act(calls), { keys });
   assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', '-', 'Group and order', '-', 'Session grid', 'New window', '-', 'Quick switcher', 'Needs you', 'Since you were away', 'More']);
   assert.deepEqual(items.filter((item) => item.hint).map((item) => item.hint), ['Folder, last used', 'Ctrl+Shift+G', 'Ctrl+Shift+N', 'Ctrl+Shift+P', 'Ctrl+Shift+A', 'Ctrl+Shift+S']);
+  assert.deepEqual(V.items({ ...OFF, today: true }, act([])).slice(0, 6).map((item) => item.checked), [false, false, true, false, undefined, undefined]);
   assert.deepEqual(labels(behind(items, 'Group and order')), ['Group by', 'Folder', 'State', 'Nothing', 'Order', 'Last used', 'Name', 'By hand', '-', 'One row for work that goes on in a new session']);
   const more = behind(items, 'More');
   assert.deepEqual(labels(more), ['Back', 'Forward', '-', 'Scheduled tasks', 'Tidy up sessions…', '-', 'Sort the list now', 'Fold all groups', 'Unfold all groups']);
@@ -52,6 +53,7 @@ test('View menu: scripted runs have a line only when there are any, or while the
   const shown = items({ count: 0, shown: true })[0];
   assert.equal(shown.label, 'Scripted runs');
   assert.notEqual(shown.icon, line.icon);
+  assert.deepEqual([line.checked, shown.checked], [false, true]);
 });
 
 test('View menu: the labels in use are behind one line, ticked when the search has them', () => {
