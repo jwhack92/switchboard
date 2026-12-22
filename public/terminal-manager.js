@@ -237,6 +237,11 @@ function safeFit(entry, _isRetry) {
 function resizeInPlace(terminal, cols, rows) {
   const marker = rows === terminal.rows || isAtBottom(terminal) ? null : markTopLine(terminal);
   terminal.resize(cols, rows);
+  // xterm puts off the redraw of a terminal it takes for hidden, as one just moved
+  // into a card is. Its scroll area then has the old height for a while, cannot
+  // reach the last line, and xterm takes the jump back for the user scrolling up:
+  // the session no longer followed its output, and ended at its first line.
+  terminal._core?._renderService?._pausedResizeTask?.flush();
   if (!marker) return;
   if (!marker.isDisposed) moveView(terminal, marker.line - terminal.buffer.active.viewportY);
   marker.dispose();

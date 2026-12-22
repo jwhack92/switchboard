@@ -284,6 +284,22 @@ async function runChecks(run, out, results) {
     await picture();
   });
 
+  await check('sessions that print while the grid opens and closes still follow their output', async () => {
+    const ids = [SESSIONS.words.id, SESSIONS.special.id, SESSIONS.dashed.id, SESSIONS.spaced.id];
+    const type = (text) => page.eval(`${JSON.stringify(ids)}.forEach((id) => window.api.sendInput(id, ${JSON.stringify(text + '\r')}))`);
+    await type('run');
+    await sleep(500);
+    await page.eval('toggleGridView()');
+    await sleep(1000);
+    await picture();
+    await page.eval('toggleGridView()');
+    await sleep(500);
+    await type('halt');
+    for (const id of ids) await page.waitFor('the end of the run', `${screenOf(id)}.trimEnd().endsWith(' lines')`);
+    const left = await page.eval(`${JSON.stringify(ids)}.map((id) => window._openSessions.get(id).terminal.buffer.active).filter((b) => b.viewportY < b.baseY).length`);
+    if (left) throw new Error(`${left} of ${ids.length} stand somewhere above their last line`);
+  });
+
   await check('output that runs while a session moves arrives once and in order', async () => {
     const { id } = SESSIONS.main;
     const first = page;

@@ -4,6 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const { Terminal } = require('@xterm/xterm');
 const { cut, load } = require('../test-support/source-cut');
 
@@ -78,4 +79,18 @@ test('fewer rows and more again leave the text the user has scrolled up to where
     assert.equal(topLine(terminal), before, `${cols} x ${rows}`);
   }
   assert.equal(terminal.markers.length, 0, 'no marker is left behind');
+});
+
+test('the redraw xterm puts off for a hidden terminal is done with the resize', () => {
+  const order = [];
+  const terminal = {
+    rows: 10, buffer: { active: { viewportY: 0, baseY: 0 } },
+    resize: () => order.push('resize'),
+    _core: { _renderService: { _pausedResizeTask: { flush: () => order.push('redraw') } } },
+  };
+  page().resizeInPlace(terminal, 40, 4);
+  assert.deepEqual(order, ['resize', 'redraw']);
+  // And xterm still has it under this name; without it a session stands still after the grid.
+  const xterm = fs.readFileSync(require.resolve('@xterm/xterm'), 'utf8');
+  assert.match(xterm, /_pausedResizeTask\.flush\(\)/);
 });
