@@ -28,3 +28,6 @@
 
 /* The list of recent files (recent-files.js); the rest is the quick switcher's. */
 .recent-file-icon { display: inline-flex; flex-shrink: 0; color: var(--c-quiet-73); }
+
+/* The place that waits for the editor (editor-load.js). */
+.editor-waits { padding: 12px; text-align: center; color: var(--c-quiet-79); font-size: 13px; }

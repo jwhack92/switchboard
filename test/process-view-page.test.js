@@ -332,9 +332,9 @@ test('index.html: the button in the status bar, the script after the dialogs and
   const bar = /<div id="status-bar">.*<\/div>/.exec(html)[0];
   assert.match(bar, /<button id="process-view-btn"[^>]*>Processes<\/button>/);
   const at = (s) => { assert.equal(html.split(s).length, 2, s); return html.indexOf(s); };
-  assert.ok(at('id="process-view-btn"') < at('<script src="process-view.js">'));
-  assert.ok(at('<script src="dialogs.js">') < at('<script src="process-view.js">'));
-  assert.ok(at('<script src="process-view.js">') < at('<script src="app.js">'));
+  assert.ok(at('id="process-view-btn"') < at('<script defer src="process-view.js">'));
+  assert.ok(at('<script defer src="dialogs.js">') < at('<script defer src="process-view.js">'));
+  assert.ok(at('<script defer src="process-view.js">') < at('<script defer src="app.js">'));
   at('<link rel="stylesheet" href="process-view.css">');
   // Under the question that End asks.
   const layer = Number(/\.process-view-overlay\s*\{[^}]*z-index:\s*(\d+)/.exec(read('public/process-view.css'))[1]);

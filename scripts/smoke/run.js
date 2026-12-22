@@ -45,6 +45,7 @@ const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { checkNarrow, checkLook } = require('./looks');
 const { checkSettings } = require('./settings');
+const { checkEditor } = require('./editor');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 const { KINDS, WIDE, HOSTILE } = require('./diagrams');
@@ -312,6 +313,11 @@ async function runChecks(run, out, results) {
     await page.click('.process-view-close', 'Close');
     await page.waitFor('it to close', '!document.querySelector(".process-view")');
     await page.waitFor('the memory of both beside the button', `/^\\d.* (MB|GB)$/.test(document.getElementById('session-memory').textContent) && document.getElementById('session-memory').title.includes('all 2 running sessions')`, 35000);
+  });
+
+  await check('the editor is loaded by the first file, which says that it waits and keeps what is typed', async () => {
+    await backToSession();
+    await checkEditor({ page, folder: run.harbor, picture });
   });
 
   await check('the file panel opens and closes', async () => {

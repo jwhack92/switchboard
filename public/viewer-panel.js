@@ -26,7 +26,8 @@
  * unsaved text waits in `_aside`.
  *
  * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js, viewer-follow.js,
- * codemirror-bundle.js, markdown-sanitize.js, file-refs.js for the links of a
+ * codemirror-bundle.js, which the caller of open() has asked for (editor-load.js),
+ * markdown-sanitize.js, file-refs.js for the links of a
  * preview (looked up when a panel is made) and find-in-view.js for finding in a
  * preview.
  */
@@ -612,7 +613,7 @@ class ViewerPanel {
     const shown = this._shown;
     const request = ++this._linkRequest;
     let result;
-    try { result = await window.api.readFileForPanel(target.filePath, { view: true }); }
+    try { result = await readWithEditor(window.api.readFileForPanel(target.filePath, { view: true }), this.editorEl); }
     catch (err) { result = { ok: false, error: err.message }; }
     if (shown !== this._shown || request !== this._linkRequest) return;
     if (!result.ok && result.code !== 'PREVIEW_UNAVAILABLE') {

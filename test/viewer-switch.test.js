@@ -31,6 +31,7 @@ function boot({ tab = 'sessions', search = null } = {}) {
     currentPlanContent: '', currentPlanFilePath: '', currentPlanFilename: '', currentMemoryFilePath: '', currentMemoryContent: '',
     document: { querySelectorAll: () => tabs },
     CSS: { escape: String },
+    needEditor: async () => '',
     window: { api: { readPlan: async () => ({ content: '# Plan', filePath: '/plans/p.md' }), readMemory: async () => 'text' } },
     planPanel: { open: () => calls.push('plan opened') }, memoryPanel: { open: () => calls.push('file opened') },
     loadPlans: () => calls.push('load plans'), loadMemories: () => calls.push('load files'), loadStats: () => calls.push('load stats'),

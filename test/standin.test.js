@@ -16,25 +16,20 @@ const { rewriteIndex, nodeModuleRefs, refuseOut } = require('../scripts/standin/
 const { evaluate } = require('../scripts/standin/shoot');
 
 const html = fs.readFileSync(path.join(repo, 'public', 'index.html'), 'utf8');
-const stubTags = '<script src="scenarios.js"></script>\n  <script src="stub-api.js"></script>';
+const stubTags = '<script defer src="scenarios.js"></script>\n  <script defer src="stub-api.js"></script>';
 
 function scripts(page) {
-  return [...page.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
+  return [...page.matchAll(/<script defer src="([^"]+)"><\/script>/g)].map(m => m[1]);
 }
 
 test('standin: the stub is loaded after the libraries and before every app script', () => {
-  const list = scripts(rewriteIndex(html, { codemirror: true }));
+  const list = scripts(rewriteIndex(html));
   const at = list.indexOf('scenarios.js');
   assert.equal(list[at + 1], 'stub-api.js');
   assert.ok(list.slice(0, at).every(s => s.startsWith('../node_modules/')));
   assert.ok(at > 0);
   assert.deepEqual(list.slice(at + 2), scripts(html).filter(s => !s.startsWith('../')));
-  assert.ok(rewriteIndex(html, { codemirror: true }).includes(stubTags));
-});
-
-test('standin: the codemirror tag is dropped when the bundle was not built', () => {
-  assert.ok(scripts(rewriteIndex(html, { codemirror: true })).includes('codemirror-bundle.js'));
-  assert.ok(!scripts(rewriteIndex(html, { codemirror: false })).includes('codemirror-bundle.js'));
+  assert.ok(rewriteIndex(html).includes(stubTags));
 });
 
 test('standin: every node_modules file the page names is listed, the stylesheet included', () => {

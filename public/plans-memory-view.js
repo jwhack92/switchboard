@@ -2,7 +2,7 @@
 // Depends on globals: cachedPlans, plansContent, planPanel, planViewer,
 // memoryContent, memoryPanel, memoryViewer, placeholder, terminalArea,
 // statsViewer, settingsViewer, jsonlViewer (app.js)
-// Depends on: formatDate (utils.js), pressable (press-keys.js)
+// Depends on: formatDate (utils.js), pressable (press-keys.js), needEditor (editor-load.js)
 
 let currentPlanContent = "";
 let currentPlanFilePath = "";
@@ -77,7 +77,8 @@ async function openPlan(plan) {
     }
   });
 
-  const result = await window.api.readPlan(plan.filename);
+  const [result, noEditor] = await Promise.all([window.api.readPlan(plan.filename), needEditor()]);
+  if (noEditor) { await alertDialog(noEditor, { title: plan.title }); return; }
   currentPlanContent = result.content;
   currentPlanFilePath = result.filePath;
   currentPlanFilename = plan.filename;
@@ -274,7 +275,8 @@ async function openMemory(file) {
   const target = memoryContent.querySelector(`.memory-item[data-filepath="${CSS.escape(file.filePath)}"]`);
   if (target) target.classList.add('active');
 
-  const { content, notUtf8 } = await window.api.readMemory(file.filePath);
+  const [{ content, notUtf8 }, noEditor] = await Promise.all([window.api.readMemory(file.filePath), needEditor()]);
+  if (noEditor) { await alertDialog(noEditor, { title: file.filename }); return; }
   currentMemoryFilePath = file.filePath;
   currentMemoryContent = content;
 

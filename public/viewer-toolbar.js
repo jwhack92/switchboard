@@ -56,10 +56,12 @@ const fenceLanguage = code => /(?:^|\s)language-([\w#+.-]+)/.exec(code.className
 
 /** Color one `pre > code` of rendered Markdown. False when it stays plain. */
 async function colorCodeBlock(code) {
+  const language = fenceLanguage(code);
+  if (!language || code.dataset.colored) return false;
+  await needEditor();
   // Missing with an old bundle.
   const highlight = window.highlightCodeBlock;
-  const language = fenceLanguage(code);
-  if (!highlight || !language || code.dataset.colored) return false;
+  if (!highlight) return false;
   const text = code.textContent;
   let pieces;
   try { pieces = await highlight(text, language); } catch { return false; }

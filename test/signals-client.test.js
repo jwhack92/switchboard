@@ -250,7 +250,7 @@ test('the project order of main redraws the list when it changed, and an answer 
 
 test('index.html loads schedule-run-text.js, snooze.js, session-state.js and then signals-client.js, directly after utils.js: a signal can come between two of them', () => {
   assert.match(read('public', 'index.html'),
-    /<script src="utils\.js"><\/script>\r?\n\s*<script src="schedule-run-text\.js"><\/script>\r?\n\s*<script src="snooze\.js"><\/script>\r?\n\s*<script src="session-state\.js"><\/script>\r?\n\s*<script src="signals-client\.js"><\/script>/);
+    /<script defer src="utils\.js"><\/script>\r?\n\s*<script defer src="schedule-run-text\.js"><\/script>\r?\n\s*<script defer src="snooze\.js"><\/script>\r?\n\s*<script defer src="session-state\.js"><\/script>\r?\n\s*<script defer src="signals-client\.js"><\/script>/);
 });
 
 test('a grid card\'s dot reads the one answer when stateForId is there, and the 3 s check paints it with the same code', () => {

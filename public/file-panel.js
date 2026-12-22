@@ -818,7 +818,7 @@ function loadTab(state, tab) {
   tab.loading = true;
   tab.pending = (async () => {
     let result;
-    try { result = await (tab.read ? tab.read() : window.api.readFileForPanel(tab.filePath, { asText: !!tab.asText })); }
+    try { result = await readWithEditor(tab.read ? tab.read() : window.api.readFileForPanel(tab.filePath, { asText: !!tab.asText }), messageBodyEl); }
     catch (err) { result = { ok: false, error: err.message }; }
     if (request !== tab.request) return;
     tab.loading = false;
@@ -1048,7 +1048,11 @@ function renderPanel() {
   showPanel();
   renderTabStrip(state);
 
-  if (tab.type === 'diff') {
+  if (tab.type === 'diff' && !window.createMergeViewer) {
+    showView('file-panel-message');
+    renderMessage(tab);
+    if (!tab.error) waitForDiffEditor(state, tab);
+  } else if (tab.type === 'diff') {
     showView('file-panel-diff');
     renderDiffContent(tab);
   } else if (tab.type === 'folder') {
@@ -1060,6 +1064,12 @@ function renderPanel() {
   } else {
     renderFileTab(state, tab);
   }
+}
+
+/** The first diff of the window can come before the editor (editor-load.js). */
+async function waitForDiffEditor(state, tab) {
+  tab.error = await needEditor(messageBodyEl) || null;
+  if (isOnScreen(state, tab)) renderPanel();
 }
 
 function showView(id) {
