@@ -42,8 +42,13 @@
   #sidebar-content .session-data { gap: 3px; }
 }
 
-/* Nor is a row out of view: a change of one of 200 would lay out all of them. */
-#sidebar-content .session-item:not(.has-passage) { content-visibility: auto; }
+/* Nor is a row out of view: a change of one of 200 would lay out all of them. One with lines
+   of a search has no height of its own, so it is said what it will be: 4px below, and for each
+   line what .session-passage takes, 1.4 times its letters less the 3px it goes up. */
+#sidebar-content .session-item { content-visibility: auto; }
+#sidebar-content .session-item.has-passage { --passage-h: calc(11.5px * 1.4 - 3px); contain-intrinsic-block-size: auto calc(var(--row-h, 32px) + var(--passage-h)); }
+#sidebar-content .session-item.has-passage:has(.session-passage + .session-passage) { contain-intrinsic-block-size: auto calc(var(--row-h, 32px) + 2 * var(--passage-h)); }
+#sidebar-content .session-item.has-passage:has(.session-passage + .session-passage + .session-passage) { contain-intrinsic-block-size: auto calc(var(--row-h, 32px) + 3 * var(--passage-h)); }
 
 /* The Older fold can hold thousands of rows. A folder that is out of view is not laid out. */
 .older-folder { content-visibility: auto; contain-intrinsic-block-size: auto 240px; }
