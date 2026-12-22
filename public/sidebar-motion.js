@@ -49,8 +49,20 @@
   let over = false;     // the pointer is over the sidebar
   let owed = false;     // a change waits for it to leave
 
-  const isHeld = () => over;
+  let dragging = false;    // a project is being dragged, and the page hears nothing of the pointer
+  const isHeld = () => over || dragging;
   const owe = () => { owed = true; };
+
+  function release() {
+    if (!owed || isHeld()) return;
+    owed = false;
+    refreshSidebar({ reason: 'sessions' });
+  }
+
+  function setDragging(on) {
+    dragging = on;
+    release();
+  }
 
   // The elements whose children have places that can be held.
   const BOXES = '.project-sessions, .worktree-sessions, .older-folders, .sessions-older, .slug-group-sessions, .slug-group-older, #rowless-alarms';
@@ -180,7 +192,7 @@
     if (slides.length) Promise.allSettled(slides.map((s) => s.finished)).then(done);
   }
 
-  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, holdList, flush, letGo, places, slide };
+  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, setDragging, holdList, flush, letGo, places, slide };
 
   if (typeof window !== 'undefined') {
     window.SidebarMotion = api;
@@ -191,9 +203,7 @@
     document.getElementById('sidebar-content').addEventListener('pointerenter', enter);
     sidebar.addEventListener('pointerleave', () => {
       over = false;
-      if (!owed) return;
-      owed = false;
-      refreshSidebar({ reason: 'sessions' });
+      release();
     });
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

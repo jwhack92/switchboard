@@ -904,6 +904,21 @@ body { display: flex; flex-direction: column; }
 #sidebar-content .worktree-group { margin-top: 0; margin-bottom: 0; }
 #sidebar-content .worktree-header { height: 25px; padding: 0 8px; }
 #sidebar-content .worktree-sessions { padding: 0; }
+/* Where a dragged project would go: a line on top of the group it is over, or under it. */
+#sidebar-content .project-group.dragging { opacity: 0.5; }
+#sidebar-content .project-group:is(.drop-before, .drop-after) { position: relative; }
+.project-group:is(.drop-before, .drop-after)::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: #8ccbff;
+  pointer-events: none;
+}
+.project-group.drop-before::after { top: 0; }
+.project-group.drop-after::after { bottom: 0; }
 /* A project with nothing open: a header alone, whose click goes to its older sessions. */
 #sidebar-content .closed > .project-header { background: none; font-weight: 500; color: #a4a4b4; }
 #sidebar-content .closed > .project-header:hover { background: rgba(255,255,255,0.06); color: #d8d8f0; }
