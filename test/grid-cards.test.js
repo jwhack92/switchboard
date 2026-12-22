@@ -8,7 +8,8 @@ const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
 
-const CARDS = cut('public/grid-view.js', 'let gridCards = new Map();', 'function updateGridColumns() {');
+const CARDS = cut('public/grid-view.js', 'let gridCards = new Map();', 'function updateGridColumns() {')
+  + '\nfunction gridCardIds() { return gridCards.keys(); }\n';
 
 function element() {
   const on = {};
@@ -19,7 +20,7 @@ function element() {
     appendChild(child) { this.children.push(child); },
     insertBefore(child) { this.children.push(child); },
     addEventListener: (type, fn) => { on[type] = fn; },
-    fire: (type, target) => on[type]({ target, stopPropagation() {} }),
+    fire: (type, target) => { const e = { target, stopPropagation() {}, preventDefault() { e.defaultPrevented = true; } }; on[type](e); return e; },
     querySelectorAll: () => [], scrollIntoView() {}, remove() {},
   };
 }
@@ -60,6 +61,26 @@ test('a card whose session got a new id selects and stops that one, not the id i
   footer.fire('mousedown');
   header.children.at(-1).onclick({ stopPropagation() {} });
   assert.deepEqual(log.filter((line) => /^(active|stop)/.test(line)), ['active a-new', 'active a-new', 'stop a-new']);
+});
+
+test('a click on the header or the footer of a card leaves the keyboard in its terminal', () => {
+  const { page, log } = boot();
+  page.wrapInGridCard('a');
+  const card = page.terminalsEl.children.find((el) => el.children.length === 3);
+  const [header, , footer] = card.children;
+  for (const bar of [header, footer]) {
+    // Without this the browser gives the keyboard to what was pressed, after the handler, and that is the page.
+    assert.equal(bar.fire('mousedown').defaultPrevented, true);
+    assert.equal(log.at(-1), 'keyboard to the terminal of a');
+  }
+});
+
+test('the grid shows every open session, also one that a search or a filter leaves out of the list', () => {
+  const { page, openSessions } = boot();
+  page.sidebarContent.querySelectorAll = () => [{ dataset: { sessionId: 'b' } }];
+  openSessions.set('ended', { ...openSessions.get('a'), closed: true });
+  page.showGridView();
+  assert.deepEqual([...page.gridCardIds()], ['b', 'a']);
 });
 
 test('a click in the find field of another card selects the card and leaves the keyboard in the field', () => {
