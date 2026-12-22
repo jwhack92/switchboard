@@ -83,6 +83,7 @@ function nearestParts(links, isThere) {
 /**
  * db             { listSessionLinks, putSessionLink, copyStar, copyLabels, copyKeepCopy, getAllMeta }
  * sessions()     the indexed sessions (getAllCached of db.js)
+ * gone()         those of which only the copy is left (session-keep.js): they are in the list too
  * notesDir()     the folder of the ctx-handoff hook
  * handoffsDir    where the hook lists the last handoffs of each project
  * readNote(id)   the note of a session /clear began, or null
@@ -90,7 +91,7 @@ function nearestParts(links, isThere) {
  * found()        links were added: the lists look different now
  * pinned(id)     this part has a pin, or "Keep a copy", that the user did not click
  */
-function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, readNote, isRunning, log, found, pinned = () => {}, platform = process.platform, pause = () => new Promise(setImmediate) }) {
+function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, gone = () => [], readNote, isRunning, log, found, pinned = () => {}, platform = process.platform, pause = () => new Promise(setImmediate) }) {
   const seen = new Set(); // sessions whose first message was looked at in this run
   let looking = null, again = false, closed = false, lookedAt = null;
 
@@ -291,7 +292,7 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
     const links = db.listSessionLinks();
     // Asked for each of hundreds that are archived together, and most are all of their work.
     if (!links.some((link) => link.sessionId === id && link.continues)) return [];
-    const rows = sessions();
+    const rows = [...sessions(), ...gone()];
     const ids = new Set(rows.map((row) => row.sessionId));
     const goesOn = nearestParts(links, (one) => ids.has(one));
     if (!goesOn.size) return [];
@@ -305,7 +306,7 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
 
   const archivedWith = new Map(); // session id -> the earlier parts that were archived with it
   return {
-    moved, started, look,
+    moved, started, look, partsBehind,
     /** The lists are there. state: another one means that more sessions may be indexed than at the last look. */
     listsRead(state) {
       if (state === lookedAt || !sessions().length) return;

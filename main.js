@@ -1923,7 +1923,7 @@ const ONE_ROW = 'oneRowForWork';
 const isOneRow = () => getSetting(ONE_ROW) !== false;
 const sessionLinks = require('./session-links').createSessionLinks({
   projectsDir: PROJECTS_DIR, notesDir: claudeCtxDir, handoffsDir: path.join(os.homedir(), '.claude', 'handoffs'),
-  db: dbModule, sessions: getAllCached, log,
+  db: dbModule, sessions: getAllCached, gone: sessionKeep.goneRows, log,
   readNote: (id) => (CTX_ID_RE.test(id) ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value : null),
   isRunning: (id) => { const session = activeSessions.get(id); return !!session && !session.exited; },
   found: () => notifyRendererProjectsChanged('sessions'),
