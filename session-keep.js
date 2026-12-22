@@ -284,6 +284,15 @@ function createSessionKeep({
   }
 
   async function deleteCopy(id) {
+    // Its session can have been deleted while the first copy of it was made: nobody has noted that one.
+    const isUnknown = () => isId(id) && !kept.has(id) && !db.getCachedFolder(id);
+    if (working && isUnknown()) {
+      await working;
+      if (isUnknown()) {
+        await inTurn(() => send([{ does: 'drop', id, sure: true }], () => {}));
+        return { ok: true };
+      }
+    }
     const { state } = await forGone(id, 'drop', { sure: true });
     if (state !== 'dropped') return { ok: false, error: 'Claude Code has this session again.' };
     kept.delete(id);
