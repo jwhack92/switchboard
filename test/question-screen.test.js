@@ -232,6 +232,28 @@ test('2.1.355: the line over the input box is left in the last row, under the qu
   unsure(read([...rows.slice(0, -1), '── short ─']));
 });
 
+test('2.1.355: a question left of the panel with the changed files is read without the panel', () => {
+  const found = readQuestion(real('panel'));
+  assert.equal(found.choices.length, 4);
+  assert.doesNotMatch(found.key + found.text, /│/);
+  // What the panel shows is no part of the question.
+  const files = real('panel', (rows) => rows.map((row, i) => (i % 3 ? row : `${row}reef.txt | 1 +`)));
+  assert.equal(readQuestion(files).key, found.key);
+  // Two cells for one character: the line stands at the same place of the screen.
+  const wide = real('panel', (rows) => rows.map((row) => row.replace('node -e "console.log(13*13)"', 'echo "海の灯"'.padEnd(25))));
+  assert.equal(readQuestion(wide).choices.length, 4);
+  assert.match(readQuestion(wide).text, /海の灯/);
+});
+
+test('a command that draws such a line hides nothing of itself', () => {
+  const line = (rows, text) => rows.map((row) => (row.includes('node -e') ? text : row));
+  const command = ` echo ok${' '.repeat(82)}│ rm -rf tide`;
+  assert.match(readQuestion(real('bash', (rows) => line(rows, command))).text, /│ rm -rf tide/);
+  // One row in which the line of the panel is not where it was.
+  unsure(real('panel', (rows) => line(rows, ` echo ok${' '.repeat(70)}│`)));
+  unsure(real('panel', (rows) => line(rows, ` echo ok${' '.repeat(100)}│`)));
+});
+
 test('2.1.355: a plan and a workflow have to be read first: only Open, and nothing unknown about them', () => {
   assert.match(unsure(real('plan')).text, /Would you like to proceed\?/);
   assert.match(unsure(real('workflow')).text, /Run a dynamic workflow\?/);

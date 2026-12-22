@@ -47,6 +47,8 @@
   const WANTS_TEXT = /^(?:type (?:something|here)\b|other\b|chat about this\b|(?:yes|no), and tell claude\b)/i;
   const CHECKBOX = /^(?:\[.?\]|[☐☑☒◯◉◻◼✔] )/u;
   const DRAWN = /[\u2500-\u257f]/;             // a frame or a preview beside the choices
+  const PANEL = '│';
+  const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u; // takes two cells
   const HIDDEN_PART = /(?:…|\.\.\.) *\+\d+ /;  // "… +12 lines"
   // Characters that take no place or turn the direction: what is read is not what is there.
   const UNSEEN = /[\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu;
@@ -100,15 +102,46 @@
     }
   }
 
+  /** The text of a row up to a cell, when that cell holds the line of a panel. Else null. */
+  function leftOf(row, cell) {
+    let cells = 0, at = 0;
+    for (const ch of row) {
+      if (cells >= cell) return cells === cell && ch === PANEL ? row.slice(0, at) : null;
+      cells += WIDE.test(ch) ? 2 : 1;
+      at += ch.length;
+    }
+    return null;
+  }
+
+  /**
+   * Claude Code shows the changed files in a panel at the right of the
+   * conversation (2.1.355), and the box stands left of it. The line between them
+   * goes through every row of the box, its first line and the empty ones too,
+   * so no command can draw it. → { rows, cols } without the panel
+   */
+  function withoutPanel(rows, cols, end) {
+    const last = rows[end - 1] || '';
+    for (let cell = last.indexOf(PANEL); cell >= 0; cell = last.indexOf(PANEL, cell + 1)) {
+      if (cell < 20 || cell >= cols) continue;
+      for (let y = end - 1; y >= 0; y--) {
+        const left = leftOf(rows[y], cell);
+        if (left === null) break;
+        if (/^─+$/.test(left)) return { rows: rows.map((row, i) => (i < y || i >= end ? row : leftOf(row, cell).trimEnd())), cols: cell };
+      }
+    }
+    return { rows, cols };
+  }
+
   /** The rows without what is empty at their ends, where the last one with text ends, and what a line from edge to edge is. */
-  function partsOf({ rows: screen, cols }) {
-    const rows = screen.map((row) => row.replace(/\u00a0/g, ' ').trimEnd());
-    let end = rows.length;
-    while (end > 0 && !rows[end - 1]) end--;
+  function partsOf(read) {
+    const screen = read.rows.map((row) => row.replace(/\u00a0/g, ' ').trimEnd());
+    let end = screen.length;
+    while (end > 0 && !screen[end - 1]) end--;
+    const { rows, cols } = withoutPanel(screen, read.cols, end);
     // When a change opens beside the terminal, the terminal gets narrower, and
     // the line over the input box can stay in its very last row.
     if (end > 1 && end === rows.length && cols >= 20 && rows[end - 1].length >= cols - 2 && BOX_LINE.test(rows[end - 1])) end--;
-    return { rows, end, isEdge: (row) => cols >= 20 && row.length >= cols - 2 && /^─+$/.test(row) };
+    return { rows, end, cols, isEdge: (row) => cols >= 20 && row.length >= cols - 2 && /^─+$/.test(row) };
   }
 
   /** The row where the hints begin, or -1 when the last rows with text are none. */
@@ -145,8 +178,8 @@
   }
 
   function readBox(read) {
-    const { cursorY, cursorX, cols } = read;
-    const { rows, end, isEdge } = partsOf(read);
+    const { cursorY, cursorX } = read;
+    const { rows, end, cols, isEdge } = partsOf(read);
 
     let first = end - 1;
     while (first >= 0 && !FIRST.test(rows[first])) first--;
