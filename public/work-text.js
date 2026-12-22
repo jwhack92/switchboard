@@ -42,8 +42,8 @@
       ...answer,
       commits: answer.commits.filter((commit) => (commit.onHead || !onHead.has(keyOf(answer, commit))) && first(seen, keyOf(answer, commit))),
       branches: answer.branches.filter((branch) => first(branches, `${answer.common}\n${branch.name}`)),
-      // All worktrees of a repository have the same stashes.
-      ...(first(repositories, answer.common) ? {} : { stashes: 0 }),
+      // All worktrees of a repository have the same stashes, and the same commits that are on no branch.
+      ...(first(repositories, answer.common) ? {} : { stashes: 0, lost: 0 }),
     }));
   }
 
@@ -61,6 +61,8 @@
     const commits = sum((answer) => answer.commits.filter((commit) => !commit.pushed).length);
     const branches = sum((answer) => answer.branches.length);
     const stashes = sum((answer) => answer.stashes);
+    const lost = sum((answer) => answer.lost);
+    const elsewhere = read.length ? read[0].elsewhere.filter((hash) => read.every((answer) => answer.elsewhere.includes(hash))).length : 0;
     const parts = [
       files && `${count(files, 'file')} not committed`,
       commits && `${count(commits, 'commit')} not pushed`,
@@ -69,7 +71,12 @@
     ].filter(Boolean);
     const isPartly = read.length < answers.length || facts.shares > 0 || facts.more > 0 || read.some((answer) => answer.problems.length);
     const unmerged = branches ? `Not merged: ${count(branches, 'branch', 'branches')}` : '';
-    if (parts.length) return { state: 'only', text: `Only on this computer: ${parts.join(', ')}${isPartly ? ', and maybe more' : ''}`, unmerged };
+    if (parts.length) return { state: 'only', text: `Only on this computer: ${parts.join(', ')}${isPartly || lost || elsewhere ? ', and maybe more' : ''}`, unmerged };
+    const but = [
+      lost && `${count(lost, 'commit')} of it ${lost === 1 ? 'is' : 'are'} on no branch any more`,
+      elsewhere && `it made ${count(elsewhere, 'commit')} in a repository that is not on this page`,
+    ].filter(Boolean);
+    if (but.length) return { state: 'unknown', text: `Nothing else found that is only on this computer, but ${but.join(', and ')}${isPartly ? ', and not everything could be looked at' : ''}`, unmerged };
     return isPartly ? { state: 'unknown', text: 'Not everything could be looked at. In the rest, nothing is only on this computer.', unmerged }
       : { state: 'none', text: 'Nothing found that is only on this computer', unmerged };
   }

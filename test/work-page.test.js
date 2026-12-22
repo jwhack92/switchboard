@@ -325,6 +325,7 @@ async function found(t, during, { remote = true, says: said = () => '' } = {}) {
   return { h, repo, facts, answers, answer: answers[0], subjects: answers[0].commits.map((one) => [one.subject, one.pushed]), only: T.onlyHere(facts, answers) };
 }
 const OLD = NOW - 900 * MIN;
+const told = (hash, subject) => result(NOW - 36 * MIN, 'told', `[main ${hash.slice(0, 7)}] ${subject}\n 1 file changed`);
 
 test('a commit with an old date hides none before it, and makes none look pushed', needsGit, async (t) => {
   const branch = await found(t, (repo) => {
@@ -368,12 +369,35 @@ test('what was put into a stash while it worked is only here', needsGit, async (
   assert.deepEqual([answer.stashes, only.state, only.text], [1, 'only', 'Only on this computer: 1 stash']);
 });
 
-test('a commit that another worktree has on no branch', needsGit, async (t) => {
+test('commits on no branch: in another worktree, and left behind; not one that was amended', needsGit, async (t) => {
   const tree = await found(t, (repo, h) => {
     gitIn(repo, 'worktree', 'add', '-q', '--detach', path.join(h.root, 'tree'));
     commit(path.join(h.root, 'tree'), 'In the tree', NOW - 35 * MIN);
   });
   assert.deepEqual([tree.subjects, tree.only.state, T.commitNotes(tree.answer.commits[0], tree.answer)], [[['In the tree', false]], 'only', ['on no branch', 'not pushed']]);
+
+  const left = await found(t, (repo) => {
+    gitIn(repo, 'checkout', '-q', '--detach');
+    const hash = commit(repo, 'Left', NOW - 35 * MIN);
+    gitIn(repo, 'checkout', '-q', 'main');
+    return hash;
+  }, { says: (hash) => told(hash, 'Left') });
+  assert.deepEqual([left.subjects, left.answer.lost, left.only.state], [[], 1, 'unknown']);
+  assert.match(left.only.text, /1 commit .* on no branch any more/);
+
+  const amended = await found(t, (repo) => {
+    const hash = commit(repo, 'Before', NOW - 35 * MIN);
+    gitIn(repo, 'commit', '-q', '--allow-empty', '--amend', '-m', 'After');
+    gitIn(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    return hash;
+  }, { says: (hash) => told(hash, 'Before') });
+  assert.deepEqual([amended.subjects, amended.answer.lost, amended.only.state], [[['After', true]], 0, 'none']);
+});
+
+test('a commit in a repository that is not on the page is not passed over', needsGit, async (t) => {
+  const { only } = await found(t, (repo, h) => commit(makeRepo(h.root, 'other'), 'Elsewhere', NOW - 35 * MIN), { says: (hash) => told(hash.replace(/^\d{7}/, 'abcdef0'), 'Elsewhere') });
+  assert.equal(only.state, 'unknown');
+  assert.match(only.text, /1 commit .*in a repository that is not on this page/);
 });
 
 // --- The page: when it asks, and the order in which it fills ---
@@ -443,7 +467,7 @@ test('the page asks at once, then at most every five seconds, never while it is 
 // --- Words ---
 
 const FACTS = { transcript: true, folder: '/w/app', spans: [], repos: ['/w/app'], outside: { count: 0, paths: [] }, shares: 0, more: 0, pulls: [], tasks: { total: 0, open: [] }, agents: { total: 0, failed: 0 }, said: '' };
-const ANSWER = { common: '/w/app/.git', branch: 'main', remote: true, commits: [], files: [], branches: [], others: 0, stashes: 0, base: 'main', problems: [] };
+const ANSWER = { common: '/w/app/.git', branch: 'main', remote: true, commits: [], files: [], branches: [], others: 0, stashes: 0, lost: 0, elsewhere: [], base: 'main', problems: [] };
 const COMMIT = { hash: 'a'.repeat(40), short: 'aaaaaaa', subject: 'Paint', ms: 0, onHead: true, branch: null, sure: true, pushed: false, maybe: [] };
 
 test('the line at the top: what is only here, and never "nothing" when something could not be looked at', () => {

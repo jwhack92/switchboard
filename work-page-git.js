@@ -71,10 +71,10 @@ async function countNew(root, files) {
 /**
  * spans      [[from, to]] in ms, when the session worked; named: the hashes git answered it with
  * changedOf  (root, [{ path, oldPath }]) -> [[path, ms]], those the session changed, and when
- * Answers { root, common, branch, detached, worktree, commits, remote, files, others, stashes,
- * branches, base, problems }. files: not committed and changed by the session; others: how many
+ * Answers { root, common, branch, detached, worktree, commits, remote, files, others, stashes, lost,
+ * elsewhere, branches, base, problems }. files: not committed and changed by the session; others: how many
  * more are not committed; stashes: how many were made while it
- * worked.
+ * worked; lost: how many of `named` are on no branch any more; elsewhere: those of `named` that are not here.
  * problems: what could not be read, as sentences for the page.
  */
 async function workIn(folder, { spans, named, changedOf }) {
@@ -101,7 +101,7 @@ async function workIn(folder, { spans, named, changedOf }) {
    * with a wrong date would hide all that come before it. The dates only bound the pushed ones.
    */
   async function commitsOf() {
-    if (!since) return [];
+    if (!since) return { commits: [], lost: 0, elsewhere: [] };
     const log = (...of) => text(['log', '-z', FORMAT, `-${COMMITS_LOOKED_AT}`, ...of, '--']);
     const head = hasHead ? ['HEAD'] : [];
     const trees = (await text(['worktree', 'list', '--porcelain'])).split(/\r?\n\r?\n/)
@@ -116,11 +116,28 @@ async function workIn(folder, { spans, named, changedOf }) {
     }
     const all = new Map(dated.flat().map((commit) => [commit.hash, { ...commit, pushed: true }]));
     for (const commit of open.flat()) all.set(commit.hash, { ...commit, pushed: false });
-    return [...all.values()].flatMap(({ email: author, committedMs, ...commit }) => {
-      const isSure = !!sure.get(commit.hash.slice(0, 7))?.some((hash) => commit.hash.startsWith(hash));
+    const found = new Set();
+    const commits = [...all.values()].flatMap(({ email: author, committedMs, ...commit }) => {
+      const names = (sure.get(commit.hash.slice(0, 7)) || []).filter((hash) => commit.hash.startsWith(hash));
+      for (const name of names) found.add(name);
       const inTime = (!user || author.toLowerCase() === user) && spans.some(([from, to]) => commit.ms >= from - BEFORE_MS && commit.ms <= to + AFTER_MS);
-      return isSure || inTime ? [{ ...commit, sure: isSure }] : [];
+      return names.length || inTime ? [{ ...commit, sure: names.length > 0 }] : [];
     });
+    return { commits, ...await missing(named.filter((name) => !found.has(name)), [...head, ...trees], new Set([...all.values()].map((commit) => commit.ms))) };
+  }
+
+  /** Of the commits git told the session about, those on no branch, and those of another repository. */
+  async function missing(names, tips, times) {
+    if (!names.length) return { lost: 0, elsewhere: [] };
+    const known = (await text(['cat-file', '--batch-check=%(objectname) %(objecttype)'], { input: names.map((name) => `${name}\n`).join('') })).split(/\r?\n/);
+    const here = names.flatMap((_, i) => /^([0-9a-f]{40,64}) commit$/.exec(known[i])?.[1] || []);
+    // Digits alone can be any number in brackets.
+    const elsewhere = names.filter((name, i) => known[i]?.endsWith(' missing') && /[a-f]/.test(name));
+    if (!here.length) return { lost: 0, elsewhere };
+    const loose = new Set(here);
+    const left = commitsFrom(await text(['log', '-z', FORMAT, '--stdin', '--not', ...tips, '--branches', '--remotes', '--tags'], { input: here.map((hash) => `${hash}\n`).join('') }), false);
+    // One that was amended or rebased has the time it was written in common with what took its place.
+    return { lost: left.filter((commit) => loose.has(commit.hash) && !times.has(commit.ms)).length, elsewhere };
   }
 
   /** git lists a stash as a commit, with the time it was made. */
@@ -147,15 +164,15 @@ async function workIn(folder, { spans, named, changedOf }) {
     return { files: files.sort((a, b) => b.ms - a.ms), others: changes.length - files.length };
   }
 
-  const [commits, { files, others }, stashes, open] = await Promise.all([
-    commitsOf().catch(or('Its commits cannot be told', [])),
+  const [{ commits, lost, elsewhere }, { files, others }, stashes, open] = await Promise.all([
+    commitsOf().catch(or('Its commits cannot be told', { commits: [], lost: 0, elsewhere: [] })),
     filesOf().catch(or('What is not committed cannot be told', { files: [], others: 0 })),
     stashesOf().catch(or('The stashes cannot be told', 0)),
     unmergedBranches(root).catch(or('The branches cannot be told', { base: null, branches: [] })),
   ]);
   const hashes = new Set(commits.map((commit) => commit.hash));
   return {
-    root, common, ...place, remote: isRemote, commits: commits.sort((a, b) => b.ms - a.ms), files, others, stashes,
+    root, common, ...place, remote: isRemote, commits: commits.sort((a, b) => b.ms - a.ms), files, others, stashes, lost, elsewhere,
     base: open.base, branches: open.branches.filter((branch) => hashes.has(branch.hash)).map(({ name, hash, ahead }) => ({ name, hash, ahead })), problems,
   };
 }
