@@ -48,6 +48,11 @@
     return `“${failed.branch}” was not merged${untried && `, and ${untried}`}. ${failed.why}`;
   }
 
+  /** What Undo would take back, before the main branch comes in. The main branch itself is where origin is after a fast-forward. */
+  const undoText = ({ branch, remote }, into, isForward) => (remote && isForward && branch === `origin/${into}`
+    ? `There is no Undo here: “${into}” is then where “${branch}” is.`
+    : `Undo takes just this out of “${into}” again, until it has a newer commit or is pushed.`);
+
   const canGo = (source) => source.fits && !source.why;
 
   /** The names of files are from the repository: one line each, and nothing that a terminal would act on. */
@@ -362,7 +367,7 @@
 
     function whereText() {
       if (!seen.target.place) return `“${into}” is checked out in no folder, so no file on disk changes. The hooks of the repository do not run.`;
-      return `The merge runs in ${seen.target.place}, with hooks and signing as in a terminal.`;
+      return `${bring ? 'The files change in' : 'The merge runs in'} ${seen.target.place}, with hooks and signing as in a terminal.`;
     }
 
     function paint() {
@@ -378,7 +383,7 @@
       // Of one that would fit: what keeps it out is in the folder, and the session there can wait for it or end it.
       if (bring && why.length && canAsk() && seen.sources.every(canGo)) stops.push(askFor(seen.sources[0]));
       if (seen.sources[0].remote) stops.push(el('div', 'gl-note', `“${chosen[0]}” is taken as this computer has it. Nothing is fetched.`));
-      body.replaceChildren(...stops, ...parts, ...addPart(), ...programs, ...howParts(), el('div', 'gl-note', whereText()));
+      body.replaceChildren(...stops, ...parts, ...addPart(), ...programs, ...howParts(), el('div', 'gl-note', whereText()), ...(bring && going().length ? [el('div', 'gl-note gl-undo')] : []));
       refresh();
     }
 
@@ -387,6 +392,8 @@
       const those = going();
       const written = isForward || those.every((source) => messageOf(source).trim());
       for (const part of body.querySelectorAll('.gl-message')) part.hidden = !!isForward;
+      const undo = body.querySelector('.gl-undo');
+      if (undo) undo.textContent = undoText(those[0], into, isForward);
       go.disabled = busy || !those.length || !!seen.target?.why.length || !written;
       go.textContent = bring ? 'Bring in' : those.length > 1 ? `Merge ${those.length} branches` : 'Merge';
       if (!seen.target) return;
@@ -485,7 +492,7 @@
     look();
   }
 
-  const api = { open, askSession, askPart, verdictOf, promptFor, bringPrompt, sessionsIn, troubleOf };
+  const api = { open, askSession, askPart, verdictOf, undoText, promptFor, bringPrompt, sessionsIn, troubleOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GitLand = api;
 })(typeof window !== 'undefined' ? window : globalThis);

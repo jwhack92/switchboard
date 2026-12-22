@@ -38,8 +38,12 @@ const BODY_MAX = 65536;  // too
 const TEMPLATE_BYTES = 64 * 1024;
 const TEMPLATE = /^(?:\.github\/|docs\/)?pull_request_template(?:\.(?:md|txt))?$/i;
 
-/** What git and gh printed, to be shown: an address in it can hold a password. */
-const asText = (output) => plain(output).replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)[^\s/?#]+@/gi, '$1');
+/**
+ * What git and gh printed, to be shown: an address in it can hold a password. Also one with a "/" in
+ * it, which git takes for a part of the path and does not hide, and a token behind the "?".
+ */
+const asText = (output) => plain(output).replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)(?:[^\s/?#'"<>]+@|[^\s/?#'"<>:]*:[^\s<>]*?@)/gi, '$1')
+  .replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/[^\s?'"<>]*)\?[^\s'"<>]+/gi, '$1');
 /** What git asks the other side with. Nobody can type anything here. */
 const netEnv = () => ({ ...NO_TERMINAL, SSH_ASKPASS: process.env.SSH_ASKPASS || 'false' });
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;

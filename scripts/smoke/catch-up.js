@@ -129,6 +129,8 @@ async function runChecks(run, out, results) {
     await pictures('git-tab');
     await press(`Bring origin/main into ${BRANCHES.pier}`);
     await saysIn('that it fits', '.gl-verdict', 'Fits: 2 commits, 1 file.');
+    await saysIn('which folder changes', '.gl-note', `The files change in ${run.pier}`);
+    await saysIn('what Undo takes back', '.gl-undo', `Undo takes just this out of “${BRANCHES.pier}”`);
     if (head('pier') !== was) throw new Error('the look changed something');
     await pictures('dialog');
     await picture();

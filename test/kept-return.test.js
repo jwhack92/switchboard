@@ -16,6 +16,8 @@ class Held extends EventEmitter {
   constructor(from) { super(); Object.assign(this, { position: from, cols: 100, rows: 30, sizes: [] }); }
   onData(listener) { this.on('data', listener); }
   onExit(listener) { this.on('exit', listener); }
+  keepEnd() { this.end = 'kept'; }
+  endSeen() { this.end = 'seen'; }
   say(text) { this.position += Buffer.byteLength(text); this.emit('data', text); }
 }
 
@@ -140,6 +142,21 @@ test('coming back: one that ended meanwhile takes the way of every end, and its 
   assert.deepEqual(ended.map((e) => [e.sessionId, e.history, e.exitCode, e.at, e.cols]), [['gone', 'a b', 3, 4000, 100]]);
   assert.equal(p.back.take(7), null);
   assert.equal(p.back.take(8), null);
+});
+
+test('coming back: an end is let go of when its window has it, or when no window will ask for it, and not before', async () => {
+  const p = parts();
+  const end = { exitCode: 0, endedAt: 4000 };
+  const [first, second, nobodys, runs] = [p.leave('one', { exit: end }), p.leave('two', { exit: end }), p.leave('none', { exit: end }), p.leave('runs')];
+  const stopped = p.leave('stopped', { exit: end, session: { stopRequested: true } });
+  await come(p);
+  assert.deepEqual([first, second, nobodys, stopped, runs].map((term) => term.end), ['kept', 'kept', 'kept', 'seen', undefined]);
+  p.back.show(1, ['one', 'runs']);
+  p.back.show(2, ['two']);
+  p.back.take(1);
+  assert.deepEqual([first, second, nobodys].map((term) => term.end), ['seen', 'kept', 'seen']);
+  p.back.take(2);
+  assert.equal(second.end, 'seen');
 });
 
 test('coming back: one that got a new id meanwhile is in the window it was in, and on screen there', async () => {

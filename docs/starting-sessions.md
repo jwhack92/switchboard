@@ -30,7 +30,13 @@ Defaults for some of these are in **Global settings**, and for one folder in **F
 
 A click on a session that does not run resumes it. What you chose for it in the start dialog, such as the permission mode, the model or more folders, is used again. **Started with** in its menu shows it, and **Resume with options…** changes it. Everything you did not choose follows the settings. **Resume with options…** has the same fields as **Claude with options…**, without the worktree.
 
+A session that failed while you were elsewhere is different: the first click shows what it printed, and the next one starts it again.
+
 **Fork** in the menu of a session starts a new session that continues from the old one. The old one stays as it is.
+
+### When it goes the wrong way
+
+`Esc` in the session stops what Claude is doing, and `Esc` twice at an empty prompt lists your messages, to go back to before one and say it differently. **Stop** ends the whole session; while it works, its question also offers **Only this turn**, which is that `Esc`.
 
 ### When the context is full
 

@@ -648,7 +648,15 @@ sessionTasks = require('./session-tasks').createSessionTasks({
   projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.changed(key),
   isSeen: () => registry.allWindows().some((win) => win.isVisible() && !win.isMinimized()),
 });
-app.on('browser-window-created', (_event, win) => { for (const name of ['show', 'restore']) win.on(name, sessionTasks.seen); });
+// Windows says only 'maximize' of a minimized window that was maximized before.
+app.on('browser-window-created', (_event, win) => { for (const name of ['show', 'restore', 'maximize', 'focus']) win.on(name, sessionTasks.seen); });
+
+// What no watch told of is found by a look at the files of the running sessions.
+const slowLook = require('./slow-look').createSlowLook({
+  projectsDir: PROJECTS_DIR, activeSessions, log,
+  readStatuses: () => { cliStatus.readAgain(); sessionTasks.seen(); },
+  tell: (filename) => projectsWatcher?.missed(filename),
+});
 
 // --- The files of a session, and those two sessions changed (session-files.js) ---
 sessionFiles = require('./session-files').createSessionFiles({
@@ -685,6 +693,7 @@ planUse = require('./plan-use').createPlanUse({
   activeSessions, registry, log, findSession: resolveLiveSession, turns: typingTurns,
   load: () => getSetting('planUse'), save: (value) => setSetting('planUse', value),
   noteLimit: (session, id, limit) => sessionSignals.noteLimit(session, id, limit),
+  noteFailed: (session, id, text) => sessionSignals.noteFailed(session, id, text),
   readLimit: (id) => sessionFiles.limit(id),
   lastDone: (id) => sessionFiles.lastDone(id),
   isAside: (id) => isAside(id) || !!getMeta(id)?.archived, // put away for good
@@ -754,6 +763,19 @@ function sessionHasTranscript(projectFolder, sessionId) {
   try { return fs.readdirSync(PROJECTS_DIR).some(isIn); } catch { return true; }
 }
 
+/** What the record is made from, of one session. */
+const inRecord = (id, session) => ({
+  id,
+  projectPath: session.projectPath,
+  projectFolder: session.projectFolder,
+  ownerWindowId: registry.ownerId(id),
+  isPlainTerminal: session.isPlainTerminal,
+  keptTerminal: session.isPlainTerminal && isKeptTerminal(session, getMeta(id)),
+  exited: session.exited,
+  stopRequested: session.stopRequested,
+  isKept: keptSessions.isKept(session),
+});
+
 const sessionRestore = createRestoreController({
   readSnapshot: () => getSetting('sessionRestore'),
   writeSnapshot: (snapshot) => setSetting('sessionRestore', snapshot),
@@ -763,19 +785,10 @@ const sessionRestore = createRestoreController({
     // window is kept (its sessions are open), at the place it restores to.
     windows: registry.allWindows().sort((a, b) => a.id - b.id)
       .map((w) => ({ id: w.id, bounds: w.isMinimized() ? w.getNormalBounds() : w.getBounds() })),
-    sessions: [...activeSessions].map(([id, session]) => ({
-      id,
-      projectPath: session.projectPath,
-      projectFolder: session.projectFolder,
-      ownerWindowId: registry.ownerId(id),
-      isPlainTerminal: session.isPlainTerminal,
-      keptTerminal: session.isPlainTerminal && isKeptTerminal(session, getMeta(id)),
-      exited: session.exited,
-      stopRequested: session.stopRequested,
-      isKept: keptSessions.isKept(session),
-    })),
+    sessions: [...activeSessions].map(([id, session]) => inRecord(id, session)),
     closed: windowReturn.all(),
   }),
+  isArchived: (id) => !!getMeta(id)?.archived,
   setTimeout, clearTimeout,
   nowIso: () => new Date().toISOString(),
   onError: (err) => log.error('[restore] the record of the open sessions could not be read or saved:', err),
@@ -3158,12 +3171,13 @@ function listenTo(sessionId, session, ptyProcess) {
     ptyGuard.noteExit(session);
     const lostWith = lost ? 'The part of Switchboard that keeps sessions running has ended, and this session with it. The log file says more.' : null;
     // Only one whose program had not come yet did not open. The text of the others stays.
-    if (lost && !ptyProcess.pid) session.startError = lostWith;
+    if (lost && !session.pty.pid) session.startError = lostWith;
     session.exited = true;
     messageAll.ended(session);
     if (session.cloud) cloudSessions.ended(session);
     scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
     cliStatus.ended(session);
+    if (lost) sessionRestore.noteLost(inRecord(session.realSessionId || sessionId, session)); // before its window lets go of it
     sessionRestore.schedule();
     // Clean up MCP server
     const mcpId = session.realSessionId || sessionId;
@@ -4380,6 +4394,7 @@ if (!gotSingleInstanceLock) {
     mainStall.start({ faultFile: mainFaults.logFile(), powerMonitor: require('electron').powerMonitor });
     require('electron').powerMonitor.on('resume', planUse.wake);
     require('electron').powerMonitor.on('resume', pullChecks.wake);
+    require('electron').powerMonitor.on('resume', slowLook.now); // a drive may be back without its watch
     // First: a window created below can ask for a preview asset immediately,
     // and without a handler every switchboard-preview:// URL fails and an HTML
     // preview renders blank. The scheme itself was registered at module scope.
@@ -4404,6 +4419,7 @@ if (!gotSingleInstanceLock) {
     // empty: also when an update recreated the search table.
     sessionCache.startIndexing({ empty: searchFtsRecreated || !isCachePopulated() });
     ctxWatch.start();
+    slowLook.start();
     appBuild.start({ watch: process.env.SWITCHBOARD_HOT_RELOAD !== '1' });
     // Everything that asks for the running sessions has to find those that went on without the app.
     const returns = keptReturn.start();
@@ -4692,6 +4708,7 @@ app.on('before-quit', (event) => {
     projectsWatcher = null;
   }
   ctxWatch.close();
+  slowLook.stop();
   memoryIndex.close();
   sessionLinks.close();
   sessionCache.close();

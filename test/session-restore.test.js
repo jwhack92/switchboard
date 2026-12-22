@@ -28,6 +28,7 @@ function make({ write, collect, record = null, mode = 'off', gone = [] } = {}) {
   const h = {
     writes: [],
     errors: [],
+    archived: [],
     state: { windows: [{ id: 1, bounds: BOUNDS, activeSessionId: null }], sessions: record ? [] : [live('a')] },
     addWindow: (id) => { h.state.windows.push({ id, bounds: at(id), activeSessionId: null }); },
     /** open-terminal's part: the session runs, and the controller is told. */
@@ -47,6 +48,7 @@ function make({ write, collect, record = null, mode = 'off', gone = [] } = {}) {
     writeSnapshot: write || ((snapshot) => { h.writes.push(snapshot); }),
     collect: collect || (() => h.state),
     transcriptExists: (_folder, id) => !gone.includes(id),
+    isArchived: (id) => h.archived.includes(id),
     setTimeout: (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; },
     clearTimeout: (t) => { timers = timers.filter((x) => x !== t); },
     nowIso: () => 'at ' + now,
@@ -445,4 +447,27 @@ test('whether a session waits to be reopened: from the start until it is open, o
   assert.deepEqual(['a', 'b'].map(h.controller.waits), [false, true]);
   h.controller.dismiss();
   assert.equal(h.controller.waits('b'), false);
+});
+
+test('sessions that were lost with the process that kept them stay in the record, in their windows, until they are open or put away', () => {
+  const h = make();
+  h.addWindow(2);
+  const lose = (id, windowId, more) => h.controller.noteLost({ id, projectPath: '/p', projectFolder: '-p', ownerWindowId: windowId, exited: true, ...more });
+  lose('b', 2);
+  lose('c', 7); // of no window that is open
+  lose('d', 1, { stopRequested: true });
+  lose('e', 1, { isPlainTerminal: true });
+  h.controller.flush();
+  assert.deepEqual(h.lastIds(), [['a', 'c'], ['b']]);
+  // It may only not have answered. As long as nobody can tell, the next start must not start them a second time.
+  const nextStart = (unsure) => make({ record: h.last(), mode: null }).controller.startup('auto', { unsure }).plan.windows;
+  assert.deepEqual(nextStart(true).map((w) => [w.held, w.sessions].map((list) => list.map((e) => e.sessionId))), [[['c'], ['a']], [['b'], []]]);
+  assert.deepEqual(nextStart(false).map((w) => w.sessions.map((e) => e.sessionId)), [['a', 'c'], ['b']]);
+  h.open('b', 1);
+  h.controller.flush();
+  assert.deepEqual(h.lastIds(), [['a', 'b', 'c'], []]);
+  h.state.sessions = h.state.sessions.filter(({ id }) => id !== 'b');
+  h.archived.push('c');
+  h.controller.flush();
+  assert.deepEqual(h.lastIds(), [['a'], []]);
 });

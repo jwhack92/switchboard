@@ -26,6 +26,7 @@ function boot({ saved = null, notice = true, auto = false, turns } = {}) {
     load: () => h.saved, save: (value) => { h.saved = structuredClone(value); },
     findSession: (id) => ({ id, session: h.map.get(id) || null }),
     noteLimit: (session, id, limit) => { session.sig.limit = limit; h.limits.push([id, limit?.untilMs ?? null]); if (h.map.get(id) === session) h.plan.signals(id, { live: true, busy: session.sig.busy }); },
+    noteFailed: (_session, id, text) => { (h.failed ||= []).push([id, text]); },
     readLimit: async (id) => { h.onRead?.(id); return h.ends[id] ?? null; },
     lastUsage: () => h.usage, recent: async (q) => { h.queries.push(q); return { sessions: [], hints: [], guessed: [] }; },
     titleOf: (id) => `title of ${id}`, noticeOn: () => h.notice, halted: () => h.stop, programId: (session) => session.program ?? null,

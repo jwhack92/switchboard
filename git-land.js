@@ -271,7 +271,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const { working = 0, tasks = [] } = entry.sessions || {};
     if (working) why.push(`${working === 1 ? 'A session is' : `${working} sessions are`} working in its folder. Wait until ${working === 1 ? 'it has' : 'they have'} finished.`);
     if (tasks.length) why.push(`${tasks.length === 1 ? 'A task is' : 'Tasks are'} running in its folder: ${named(tasks)}.`);
-    const operation = git.gitOperation(line(await text(['rev-parse', '--absolute-git-dir'], at)));
+    const operation = await worktrees.operationIn(line(await text(['rev-parse', '--absolute-git-dir'], at)));
     if (operation) why.push(`${OPERATIONS[operation]} is not finished in its folder.`);
     const files = await worktrees.filesOf(at, { fresh: true });
     const open = files.names.filter((name) => !ignoreModules.has(name));
@@ -494,7 +494,9 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       if (run.stopped) why.splice(0, why.length, await refused(dir, { error: { timedOut: true }, stopped: true }, !done.length));
       if (why.length) return { done, failed: { branch, why: why.join('\n'), output: '' }, is: at, isOurs };
       const how = forward ? ['--ff-only'] : ['--no-ff', '--cleanup=whitespace', '-m', message];
-      const ran = await runOwn([...off, 'merge', '--commit', '--no-squash', '--no-autostash', '--no-edit', '--no-log', '--no-stat', ...how, head], dir, { env, ...options }, run);
+      // --quiet: git says at the end that it is done, and when the app is gone and nobody reads that,
+      // it dies there: the commit is made, and MERGE_HEAD stays. Conflicts are named all the same.
+      const ran = await runOwn([...off, 'merge', '--quiet', '--commit', '--no-squash', '--no-autostash', '--no-edit', '--no-log', '--no-stat', ...how, head], dir, { env, ...options }, run);
       // Not what git said counts, but what is there: a hook that runs after the merge can fail too.
       // And there is the branch: with "checkout -b" in a hook the merge goes to another one.
       const now = await headAt(dir, refOf(target.branch));

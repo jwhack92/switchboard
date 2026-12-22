@@ -5,7 +5,7 @@
 ![Status Notifications](../build/screenshot-notifications.png)
 
 - **Needs you** — A session that asks a question or wants a permission says **needs you** in every window until you answer. The taskbar button of its window flashes for some seconds if you are not in that window. The line above the list counts these sessions; click it to find the next one in the list.
-- **Working, finished and broken** — The sign in front of a session shows whether it works, has finished and was not looked at yet, or ended with an error.
+- **Working, finished and broken** — The sign in front of a session shows whether it works, has finished and was not looked at yet, or ended with an error. **turn failed** means that the service ended the turn while the session still runs, as when it is overloaded: rest the pointer on it for the reason, and tell the session to go on.
 - **Outside this window** — A mark says that another window shows the session, that it runs in another program, or that it works or asks in the background.
 
 ## Answer without opening the session
@@ -46,7 +46,7 @@
 
 - **Plan usage** — Click the usage in the status bar: every limit of your plan, how much is left, when it begins anew and whether it lasts at your pace; and which sessions, projects and models used most today, in five hours and in the week. The status bar says when a limit will be full before it begins anew. Sessions that stopped at a limit are listed there and can go on by themselves when it is over.
 - **After a usage limit** — When the limit is over, a notice says how many sessions it stopped, with **Continue all** and **Choose…**. One session gets “continue” first, and the others follow when it works. **Plan usage** is where you change that message. A session with text at its prompt or an open question gets none.
-- **By itself** — To let a session go on by itself, use **Go on after** in its menu while the limit lasts, or turn on **Go on by itself after a usage limit** in **Global settings** for all of them. A click on the mark in its row takes that back.
+- **By itself** — To let a session go on by itself, use **Go on after** in its menu while the limit lasts, or turn on **Go on by itself after a usage limit** in **Global settings** for all of them. In **Plan usage** you tick those that stopped, or **All sessions** at once. A click on the mark in its row takes that back.
 - **Stats** — **Activity** shows a heatmap of your activity and your usage limits. **Tokens** counts tokens per folder and day, per model and per session. Click a session to see how its context grew.
 
 ## When the computer gets slow

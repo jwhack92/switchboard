@@ -534,3 +534,61 @@ test('a session that went on without the app: one that its program left meanwhil
   await s.status.whenRead();
   assert.deepEqual(moves, ['after-a-clear'], 'of the other nobody knows what it was on');
 });
+
+/** fs whose watch says nothing, as on a network drive. */
+const silent = { ...fs, watch: () => ({ on() {}, close() {} }) };
+
+test('what a silent watch did not tell is found by reading all again: a change, a new file, one that is gone', async (t) => {
+  const s = setup(t, { fs: silent });
+  const a = s.open('A');
+  s.status.watch();
+  await quiet();
+  s.put(700, 'A', 'waiting', { waitingFor: 'permission prompt' });
+  s.put(701, 'elsewhere', 'busy');
+  await quiet();
+  assert.deepEqual(s.said, []);
+  s.status.readAgain();
+  await s.says('A waiting permission prompt');
+  await until(() => s.status.outsiders().length === 1, 'the one that runs elsewhere');
+  const n = s.said.length;
+  s.status.readAgain();
+  await quiet();
+  assert.equal(s.said.length, n, 'nothing is told twice');
+  fs.rmSync(path.join(s.dir, '700.json'));
+  s.status.readAgain();
+  await until(() => !s.status.knows(a), 'the file to be gone');
+});
+
+test('reading again looks whether a program elsewhere still runs, and starts the watch when the folder came later', async (t) => {
+  const s = setup(t, { folder: false });
+  s.open('A');
+  s.status.readAgain();
+  fs.mkdirSync(s.dir);
+  s.put(700, 'A', 'busy');
+  s.status.readAgain();
+  await s.says('A busy');
+  s.put(700, 'A', 'idle');
+  await s.says('A idle');
+  await quiet();
+  const n = s.outsiders.length;
+  s.status.readAgain();
+  await until(() => s.outsiders.length > n, 'the question whether they run');
+});
+
+test('a notice of a question is a reason to read a file that says nothing of one', async (t) => {
+  const s = setup(t, { fs: silent });
+  const a = s.open('A');
+  s.put(700, 'A', 'busy');
+  s.status.watch(); await s.says('A busy');
+  s.put(700, 'A', 'waiting', { waitingFor: 'permission prompt' });
+  assert.equal(s.status.weigh(a, { kind: 'attention', text: 'Claude needs your permission' }).kind, null, 'the file decides');
+  await s.says('A waiting permission prompt');
+});
+
+test('a folder that does not answer is asked once, however often it is to be read again', async (t) => {
+  let asks = 0;
+  const s = setup(t, { fs: { ...silent, promises: { ...fs.promises, readdir: () => { asks += 1; return new Promise(() => {}); } } } });
+  s.status.watch();
+  for (let i = 0; i < 5; i++) s.status.readAgain();
+  assert.equal(asks, 2, 'by the watch, and once more');
+});

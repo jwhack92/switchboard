@@ -85,7 +85,7 @@ test('a typed word is looked for at the start of words, not in the middle', () =
 // What somebody types who does not know the name the app has for it.
 test('every feature is found by a word the user would type', () => {
   const words = {
-    'dark mode': 'light', theme: 'terminal-look', font: 'terminal-look', zoom: 'reading-size', snooze: 'aside', later: 'aside', mute: 'mute', voice: 'voice', speech: 'voice', sound: 'sound',
+    rewind: 'interrupt', undo: 'interrupt', 'dark mode': 'light', theme: 'terminal-look', font: 'terminal-look', zoom: 'reading-size', snooze: 'aside', later: 'aside', mute: 'mute', voice: 'voice', speech: 'voice', sound: 'sound',
     notifications: 'notify', hotkey: 'own-keys', shortcuts: 'all-keys', tray: 'everywhere', fork: 'fork', duplicate: 'fork', resume: 'restore', startup: 'restore', rename: 'name', tag: 'name',
     label: 'name', star: 'name', favorite: 'name', archive: 'archive', delete: 'tidy', cleanup: 'keep-copy', backup: 'carry', sort: 'list-views', hide: 'filter-turn', shell: 'shell', bash: 'plain-terminal',
     worktree: 'worktrees', branch: 'merge-into', commit: 'commit-staged', push: 'session-work', merge: 'merge-into', diff: 'changes', discard: 'commit-staged', revert: 'edit-change', blame: 'changed-by',

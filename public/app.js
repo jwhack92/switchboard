@@ -20,7 +20,7 @@ const planViewer = document.getElementById('plan-viewer');
 const planPanel = new ViewerPanel(planViewer, {
   copyPath: true, copyContent: true,
   language: 'markdown', storageKey: 'markdownPreviewMode',
-  onSave: (filePath, content, base) => window.api.savePlan(filePath, content, base),
+  onSave: (filePath, content, base) => PlanSession.save(filePath, content, base), // plan-session.js
 });
 
 // currentPlanContent, currentPlanFilePath, currentPlanFilename → plans-memory-view.js
@@ -212,7 +212,8 @@ function isTerminalUncovered(sessionId) {
 }
 
 function isUserLookingAt(sessionId) {
-  return document.hasFocus() && isTerminalShown(sessionId);
+  // A window that is hidden can still say that it has the focus.
+  return document.hasFocus() && !document.hidden && isTerminalShown(sessionId);
 }
 
 // The idle title that ends a turn also comes with a question, and the question
@@ -652,7 +653,8 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
         entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── ${session?.cloud ? 'this terminal has ended' : 'session exited'} (${reason}) ──\x1b[0m\r\n`;
         // What a shell answers when there is no such program: Claude Code itself, or one of the pre-launch command.
         if (exitCode === 127) entry.exitBanner += `\x1b[33mA program was not found. If it is claude: install Claude Code, then ${session?.cloud ? 'try again on the page Cloud sessions' : 'click the session again'}.\x1b[0m\r\n`;
-        if (endReason) entry.exitBanner += `\x1b[33m${endReason}\x1b[0m\r\n`;
+        else if (endReason) entry.exitBanner += `\x1b[33m${endReason}\x1b[0m\r\n`;
+        else if (!session?.cloud) entry.exitBanner += '\x1b[33mClick it in the list to start it again and go on.\x1b[0m\r\n';
         entry.terminal.write(entry.exitBanner);
       } catch {}
     }
@@ -1036,6 +1038,8 @@ function sessionOnScreenSeen() {
 window.addEventListener('focus', sessionOnScreenSeen);
 // The terminal area comes back from behind another view.
 new ResizeObserver(() => { if (document.hasFocus()) sessionOnScreenSeen(); }).observe(terminalArea);
+// Hidden with the focus, and back with it: no 'focus' comes then.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && document.hasFocus()) sessionOnScreenSeen(); });
 
 // --- CLI busy state (OSC 0 title spinner detection) ---
 window.api.onCliBusyState((sessionId, busy) => {
@@ -1334,7 +1338,11 @@ async function confirmAndStopSession(sessionId) {
   const currentId = () => (held && held.session && held.session.sessionId) || sessionId;
   // Named, for the row under the pointer may have moved just before the click.
   const name = stopQuestionName(sessionMap.get(sessionId) || held?.session, sessionId);
-  if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
+  if (globalThis.StopTurn?.works(currentId())) {
+    const what = await StopTurn.ask(name); // stop-turn.js
+    if (what === 'other') StopTurn.stop(currentId());
+    if (what !== true) return;
+  } else if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
   const stopping = currentId();
   noteStopping(stopping, true);
   const stopped = await stopSessionPlain(stopping);
@@ -1460,14 +1468,24 @@ function noteOutputForCheck(sessionId) {
   if (!signals?.busy && !signals?.isTerminal) checkSessionsSoon();
 }
 
+function showWhoRuns() {
+  updateRunningIndicators();
+  updateTerminalHeader();
+  if (projectsLoadedOnce) { try { renderDefaultStatus(); } catch {} }
+}
+
+/** Main says of a session that it runs, before the next check has asked (signals-client.js). */
+function noteRunning(sessionId) {
+  activePtyIds.add(sessionId);
+  showWhoRuns();
+}
+
 async function pollActiveSessions(byTimer = false) {
   sessionCheck.begins(byTimer);
   try {
     const ids = await window.api.getActiveSessions();
     activePtyIds = new Set(ids);
-    updateRunningIndicators();
-    updateTerminalHeader();
-    if (projectsLoadedOnce) { try { renderDefaultStatus(); } catch {} }
+    showWhoRuns();
   } catch {}
   try {
     if (typeof window.api.getStopStates === 'function') {

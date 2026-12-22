@@ -6,6 +6,7 @@
 const HELP_MORE = [
   { id: 'options', group: 'sessions', text: 'Start a session with a permission mode, model, worktree, more folders or other options.', where: 'Claude with options…, behind the + of a folder', also: 'launch plan accept bypass dangerously skip permissions chrome effort tools system prompt directories' },
   { id: 'fork', group: 'sessions', text: 'Continue from a session in a new one, and leave the old one as it is.', where: 'Fork, in the menu of a session', also: 'clone branch duplicate copy' },
+  { id: 'interrupt', group: 'sessions', text: 'Stop what Claude is doing, and go back to before a message to say it differently.', where: 'Esc in the session stops the turn. Esc twice at an empty prompt lists your messages to go back to', also: 'rewind undo interrupt cancel wrong edit resend checkpoint' },
   { id: 'name', group: 'sessions', text: 'Rename a session, pin it, or give it labels to find it by.', where: 'The menu of a session. Labels… is under More', also: 'title tag star favorite' },
   { id: 'archive', group: 'sessions', text: 'Archive a session, and delete an archived one for good.', where: 'The menu of a session. The filter Archived in the View menu shows them again', also: 'remove hide trash unarchive restore' },
   { id: 'plain-terminal', group: 'sessions', text: 'Open a plain terminal, or a session that belongs to no project.', where: 'New terminal in the menu beside the +, and the + itself', key: 'scratch', also: 'scratch shell bash powershell console temporary' },
@@ -22,7 +23,7 @@ const HELP_MORE = [
 
   { id: 'bookmarks', group: 'files', text: 'Set a bookmark on a message, with a note, and list them.', where: 'Message history of a session', key: 'bookmark', also: 'star favorite save' },
   { id: 'recent', group: 'files', text: 'Open a file again that you had open in this session.', where: 'The key, with a session on screen', key: 'recent-files', also: 'recent last history' },
-  { id: 'plans', group: 'files', text: 'Read and edit the plans of Claude, CLAUDE.md and its memory files.', where: 'The tabs Plans and Agent files', also: 'instructions rules' },
+  { id: 'plans', group: 'files', text: 'Read and edit the plans of Claude, CLAUDE.md and its memory files, and go from a plan back to its session.', where: 'The tabs Plans and Agent files', also: 'instructions rules' },
   { id: 'ide', group: 'files', text: 'See the changes Claude proposes as a diff, and edit, accept or reject them.', where: 'Settings: IDE emulation. It is off at first', show: 'setting:sv-mcp-emulation', also: 'vscode cursor editor mcp approve' },
   { id: 'tasks-json', group: 'files', text: 'Run the tasks of .vscode/tasks.json, and keep their output.', where: 'Tasks…, in the menu of a folder', also: 'build script npm' },
   { id: 'repository', group: 'git', text: 'Open the repository of a folder in the browser.', where: 'The menu of a folder or project, with an origin on GitHub, GitLab or Bitbucket', also: 'remote web url' },

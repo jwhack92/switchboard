@@ -9,12 +9,15 @@
 //  - The main branch is that of origin as this computer has it, else the local one.
 //  - Nothing here fetches by itself: fetch() is a click of the user. The hooks and the
 //    sign-in are those of a "git fetch" in a terminal, but nobody can type a password.
+//  - Only what is known of the remotes changes, also where the settings of origin name
+//    branches or tags of the user as the place for what comes (a mirror).
 //  - All branches are counted by one git. One before 2.41 cannot, and is asked for each.
 
 const fsp = require('fs/promises');
 const path = require('path');
 const { asText, netEnv } = require('./pull-make');
 const { withoutFolders } = require('./log-detail');
+const { fileKey } = require('./file-identity');
 
 const ANSWER_MS = 30_000;
 const FETCH_MS = 10 * 60_000;
@@ -43,8 +46,8 @@ function inParts(names, most = ARGS_MAX) {
   return parts;
 }
 
-/** Why origin could not be read, in words: [sentence, whether what git printed says more]. */
-function refusal(err) {
+/** Why origin could not be read, in words: [sentence, whether what git printed says more]. partly: it has answered before. */
+function refusal(err, partly = false) {
   const said = String(err.stderr || '');
   if (err.timedOut) return ['The remote “origin” gave no answer. Look at the connection, then try again.', false];
   if (/Authentication failed|Permission denied|could not read (?:Username|Password)|terminal prompts disabled|returned error: 40[13]|Host key verification failed/i.test(said)) {
@@ -53,7 +56,7 @@ function refusal(err) {
   if (/Could not resolve host|Connection (?:refused|timed out|reset|closed)|Failed to connect|Could not connect|Network is unreachable|No route to host/i.test(said)) {
     return ['The remote “origin” gave no answer. Look at the connection, then try again. Git said:', true];
   }
-  return ['The remote “origin” could not be read. Git said:', true];
+  return [partly ? 'Not all of “origin” could be fetched. Git said:' : 'The remote “origin” could not be read. Git said:', true];
 }
 
 /** worktrees: git-worktrees.js of the same repositories. */
@@ -135,16 +138,26 @@ function createBranchBehind({ git = require('./git'), worktrees, log, answerMs =
 
   // --- The newest state ---
 
-  const runs = new Map(); // the repository → { by: Set of who asked, end, stopped, done }
+  const runs = new Map(); // the key of the repository → { by: Set of who asked, end, stopped, done }
 
-  /** An error has what git printed as `output`. Two that ask for one repository wait for the same answer. */
+  /** What "git fetch" gets as its settings say, but only what goes to the branches of a remote: its last arguments. */
+  async function whatToFetch(folder) {
+    const all = (await read(['config', '-z', '--get-all', 'remote.origin.fetch'], folder, { allowExitCodes: [1] })).stdout.split('\0').filter(Boolean);
+    const isRemote = (one) => /:(?:refs\/)?remotes\//.test(one);
+    if (!all.some(isRemote)) throw new Error('This repository is not set up to keep the branches of “origin” beside your own, as after “git clone --bare” or “--mirror”. Nothing was fetched.');
+    const those = all.filter((one) => isRemote(one) || one.startsWith('^'));
+    // With --refmap= the settings do not count any more. Without it git would follow them as well.
+    return those.length === all.length ? ['origin'] : ['--refmap=', 'origin', ...those];
+  }
+
+  /** An error has what git printed as `output`, and `partly` when something may have come all the same. Two that ask for one repository wait for the same answer. */
   async function fetch(folder, { by = null } = {}) {
-    const { commonDir } = await git.placeOf(folder);
-    let run = runs.get(commonDir);
+    const key = fileKey((await git.placeOf(folder)).commonDir); // two windows can know it by two names
+    let run = runs.get(key);
     if (!run) {
       run = { by: new Set(), end: () => {}, stopped: false };
-      runs.set(commonDir, run);
-      run.done = fetchNow(folder, run).finally(() => runs.delete(commonDir));
+      runs.set(key, run);
+      run.done = fetchNow(folder, run).finally(() => runs.delete(key));
     }
     run.by.add(by);
     await run.done;
@@ -157,15 +170,18 @@ function createBranchBehind({ git = require('./git'), worktrees, log, answerMs =
       return git.runBounded(args, folder, { env: netEnv(), timeout, onStart: (stop) => { run.end = stop; }, ...more });
     };
     if (!await hasOrigin(folder)) throw new Error('This repository has no remote “origin”, so there is nothing to fetch.');
+    const what = await whatToFetch(folder);
+    let partly = false;
     try {
       // First whether it answers at all: git forgets when it fetched last as soon as a fetch fails, and one that brings much can take minutes.
       await ask(['ls-remote', 'origin', 'HEAD'], answerMs);
-      await ask(['fetch', '--no-recurse-submodules', '--no-auto-gc', 'origin'], FETCH_MS, { hooks: true });
+      partly = true;
+      await ask(['fetch', '--no-recurse-submodules', '--no-auto-gc', '--no-prune-tags', ...what], FETCH_MS, { hooks: true });
     } catch (err) {
-      if (run.stopped) throw new Error('The fetch was stopped.');
+      if (run.stopped) throw Object.assign(new Error('The fetch was stopped.'), { partly });
       log.info(`[fetch] ${err.timedOut ? 'no answer' : withoutFolders(asText(err.message))}`);
-      const [why, more] = refusal(err);
-      throw Object.assign(new Error(why), { output: more ? asText(err.stderr) : '' });
+      const [why, more] = refusal(err, partly);
+      throw Object.assign(new Error(why), { output: more ? asText(err.stderr) : '', partly });
     }
     log.info('[fetch] done');
   }

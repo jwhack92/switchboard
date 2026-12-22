@@ -60,7 +60,7 @@ function createKeptReturn({
 }) {
   const returning = new Map(); // id -> a promise, until its old output is read
   const cameBack = new Map();  // id at the return -> its session, also of those that have ended
-  const ended = new Map();     // id -> what a window shows of one that has ended
+  const ended = new Map();     // id -> { shown, terminal }: what a window shows of one that has ended
   const windows = new Map();   // window id -> the ids it had, until its page asks
   let busy = null;
   let looking = null; // one more look, for those out of reach
@@ -159,6 +159,8 @@ function createKeptReturn({
 
   /** The output from the time without an app, and after it the live one. */
   function read(id, session, terminal, { info, screen, from, gap, readBefore }) {
+    // A start can be broken off before a window has shown it. Then the next one has it again.
+    if (info.exit) terminal.keepEnd();
     const older = [];
     let isLive = false;
     let done;
@@ -190,7 +192,7 @@ function createKeptReturn({
         if (!isLive) goLive();
         // For the window that had it. One that ends later, with no window, is gone from the list as ever.
         const isAwaited = busy || [...windows.values()].some((list) => list.includes(id));
-        if (isAwaited && !session.stopRequested) noteEnd(id, session, info, exit);
+        if (isAwaited && !session.stopRequested) noteEnd(id, session, info, exit); else terminal.endSeen();
         tell(exit);
         ready();
       }),
@@ -200,10 +202,10 @@ function createKeptReturn({
   }
 
   function noteEnd(id, session, { cols, rows, exit }, { exitCode, signal, lost }) {
-    ended.set(id, {
+    ended.set(id, { terminal: session.pty, shown: {
       sessionId: id, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined,
       history: handover.textOf(session), cols, rows, exitCode, signal, lost, at: exit?.endedAt || now(),
-    });
+    } });
   }
 
   /** Whether the session has ended a turn that nobody has seen. One that ended without the app ended then, and not now. */
@@ -237,9 +239,17 @@ function createKeptReturn({
     const list = windows.get(windowId);
     if (!list) return null;
     windows.delete(windowId);
-    const found = list.map((id) => ended.get(id)).filter(Boolean);
-    for (const { sessionId } of found) ended.delete(sessionId);
+    const found = list.filter((id) => ended.has(id)).map(letGo);
+    // Those of no window: nobody is going to ask.
+    if (!busy) for (const id of [...ended.keys()]) if (![...windows.values()].some((others) => others.includes(id))) letGo(id);
     return { ended: found };
+  }
+
+  function letGo(id) {
+    const { shown, terminal } = ended.get(id);
+    ended.delete(id);
+    terminal.endSeen();
+    return shown;
   }
 
   return {

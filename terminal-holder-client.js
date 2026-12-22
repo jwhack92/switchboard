@@ -24,6 +24,7 @@
 //              output from that number on; without, from the stored screen on, or all
 //              there is. gap: something before `from` is lost. Nothing is told before
 //              somebody listens, so add the listeners when you have the answer
+//              terminal.keepEnd(): its end stays for the next app too, until terminal.endSeen()
 //   forget(key)  drops one that has ended, unseen
 //   clear()    deletes the output of terminals that ended with no app there
 //   onStarted(terminal, tell)  as pty-spawn.js: tell(true) or tell(false, reason)
@@ -71,9 +72,9 @@ function call(listener, value) {
 
 /** A terminal with the interface of node-pty that main.js uses. `ask` sends a request, `ended` is called when its end was told. */
 class HeldTerminal {
-  constructor({ key, pid = 0, cols, rows }, { ask, askScreen, ended }) {
+  constructor({ key, pid = 0, cols, rows }, { ask, askScreen, ended, seen }) {
     Object.assign(this, { key, pid, cols, rows });
-    this._to = { ask, askScreen, ended };
+    this._to = { ask, askScreen, ended, seen };
     this._listeners = { data: new Set(), exit: new Set(), error: new Set(), gap: new Set() };
     this._waiting = []; // output that nobody has been told yet: { text, end }
     this._listening = false;
@@ -147,6 +148,10 @@ class HeldTerminal {
     return true;
   }
 
+  /** This app may be gone before anybody has seen how it ended. To be called before the first listener. */
+  keepEnd() { this._keepsEnd = true; }
+  endSeen() { if (this._keepsEnd) this._to.seen(this); this._keepsEnd = false; }
+
   _ask(message) { if (!this._over) this._to.ask(this, message); }
 
   _output(at, bytes) {
@@ -207,6 +212,7 @@ function createHolderClient({
   const attaching = new Map(); // key -> { from, resolve, screen }
   let found = new Map();       // key -> what the holder has that this app has not taken over
   const onDisk = new Map();    // key -> one that ended before its holder did
+  const unseen = new Set();    // keys whose end was told here, and is to be told to the next app as well
   const told = new Set();      // keys of those whose end was told; their file goes a moment later
   let waiting = [];            // frames for the holder, while there is no connection
   let link = null;
@@ -296,8 +302,10 @@ function createHolderClient({
         }
       });
       socket.on('error', (error) => {
-        // The name of a pipe goes only with its process. The file of a socket can be cleared away under one that runs.
-        if (error.code === 'ECONNREFUSED' || (error.code === 'ENOENT' && platform === 'win32')) settle({ state: 'none' });
+        // The name of a pipe goes only with its process. The file of a socket can be cleared away under one that
+        // runs. But a restart of the computer clears it too, and another program may have the holder's number then.
+        const isGone = error.code === 'ENOENT' && (platform === 'win32' || talk.isBeforeBoot(state.startedAt));
+        if (error.code === 'ECONNREFUSED' || isGone) settle({ state: 'none' });
         else gone(`No connection (${error.code}).`);
       });
       socket.on('close', () => {
@@ -364,8 +372,8 @@ function createHolderClient({
   }
 
   async function answer(got) {
-    const known = new Set([...onDisk.keys(), ...terminals.keys(), ...told]);
-    for (const ended of await talk.readEnded(dir, known)) if (!told.has(ended.key) && !terminals.has(ended.key)) onDisk.set(ended.key, ended);
+    const known = new Set([...onDisk.keys(), ...terminals.keys(), ...told, ...unseen]);
+    for (const ended of await talk.readEnded(dir, known)) if (![told, terminals, unseen].some((keys) => keys.has(ended.key))) onDisk.set(ended.key, ended);
     const theirs = [...onDisk.values()].map(({ output: _output, screen: _screen, ...info }) => info);
     return { ...got, terminals: [...(got.state === 'ready' ? found.values() : []), ...theirs] };
   }
@@ -397,6 +405,7 @@ function createHolderClient({
     for (const key of [...taken]) {
       if (found.delete(key)) send({ type: 'taken', key }); else taken.delete(key);
     }
+    for (const key of unseen) found.delete(key);
     for (const term of [...terminals.values()]) {
       const info = found.get(term.key);
       const start = starts.get(term.key);
@@ -495,8 +504,10 @@ function createHolderClient({
       terminals.delete(term.key);
       starts.delete(term.key);
       // A lost one may go on in a holder that did not answer. Then it is found again.
-      if (!term._exit.lost) take(term.key, term.fromDisk);
+      if (term._exit.lost) return;
+      if (term._keepsEnd) unseen.add(term.key); else take(term.key, term.fromDisk);
     },
+    seen: (term) => { if (unseen.delete(term.key)) take(term.key, term.fromDisk); },
   };
 
   function take(key, fromDisk) {

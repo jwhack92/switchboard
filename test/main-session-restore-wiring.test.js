@@ -323,7 +323,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     sessionMove: { dragCancel: noop },
     dragProxy: { destroy: noop }, answerBox: { destroy: noop },
     projectsWatcher: null,
-    ctxWatch: { close: noop },
+    ctxWatch: { close: noop }, slowLook: { stop: noop },
     memoryIndex: { close: noop },
     sessionCache: { close: noop }, sessionLinks: { close: noop },
     searchStore: { close: noop },

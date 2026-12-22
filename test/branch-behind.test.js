@@ -10,13 +10,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 require('../test-support/patient-git'); // before git.js
 const git = require('../git');
 const { createGitWorktrees } = require('../git-worktrees');
 const { createGitLand } = require('../git-land');
 const { createBranchBehind, inParts, refusal } = require('../branch-behind');
+const { asText } = require('../pull-make');
 const { registerGitLandIpc } = require('../git-land-ipc');
 const { gitIn, configure, commitAll, hashOf, repoWith, worktreeWith } = require('../test-support/git-repo');
 
@@ -203,6 +204,101 @@ test('the channel finds the folder of a session, and hands on what git said', as
   gitIn(repo, 'remote', 'set-url', 'origin', path.join(base, 'nowhere'));
   const failed = await call('fetch', { session: 's' });
   assert.deepEqual([failed.ok, /nowhere/.test(failed.output), told.length], [false, true, 1]);
+});
+
+test('Fetch moves no branch and no tag of the user, whatever the settings of origin say', async (t) => {
+  const { repo, main, pushed, head } = setUp(t);
+  for (const args of [['branch', 'mine'], ['tag', 'v-mine'], ['checkout', '-q', '--detach']]) gitIn(repo, ...args);
+  const [was, gone] = [head('main'), 'refs/remotes/origin/gone'];
+  gitIn(repo, 'update-ref', gone, 'HEAD');
+  for (const [key, value] of [['fetch.prune', 'true'], ['fetch.pruneTags', 'true']]) gitIn(repo, 'config', key, value);
+  const own = () => gitIn(repo, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/tags');
+  const before = own();
+  pushed({ 'n.txt': '1\n' });
+  gitIn(repo, 'config', '--add', 'remote.origin.fetch', '+refs/heads/main:refs/heads/main');
+  await main.fetch(repo);
+  assert.equal(own(), before);
+  assert.notEqual(hashOf(repo, 'refs/remotes/origin/main'), was);
+  assert.equal(gitIn(repo, 'for-each-ref', gone), '', 'what the user has set up for the branches of origin holds');
+  gitIn(repo, 'config', '--replace-all', 'remote.origin.fetch', '+refs/*:refs/*');
+  pushed({ 'n.txt': '2\n' });
+  await assert.rejects(main.fetch(repo), /not set up to keep the branches of “origin”.*Nothing was fetched/);
+  assert.equal(own(), before);
+  gitIn(repo, 'config', '--unset-all', 'remote.origin.fetch'); // as "git clone --bare" leaves it
+  await assert.rejects(main.fetch(repo), /not set up to keep the branches of “origin”/);
+});
+
+test('a fetch that gets only a part says so, and the pages read again', async (t) => {
+  const { repo, far, main, worktrees, branch, pushed, at } = setUp(t);
+  branch('one', { 'x.txt': 'x\n' });
+  gitIn(repo, 'update-ref', 'refs/remotes/origin/zz', 'HEAD');
+  pushed({ 'n.txt': '1\n' });
+  gitIn(far, 'push', '-q', 'origin', 'HEAD:refs/heads/zz/deep');
+  await assert.rejects(main.fetch(repo), (err) => err.partly && /Not all of “origin” could be fetched/.test(err.message) && /zz\/deep/.test(err.output));
+  assert.deepEqual((await main.behind(repo, { branches: ['one'] })).counts, { one: 1 });
+  const told = [];
+  let call;
+  registerGitLandIpc({ ipcMain: { handle: (_name, act) => { call = (...args) => act({ sender: { id: 1 } }, ...args); } }, log, worktrees, projects: {}, sessionFolders: () => [at('one')], told: (_event, folder) => told.push(folder) });
+  const answer = await call('fetch', { folder: at('one') });
+  assert.deepEqual([answer.ok, answer.partly, told], [false, true, [at('one')]]);
+});
+
+test('two windows that know the folder by two names wait for one fetch', async (t) => {
+  let asked = 0;
+  const { base, repo, main } = setUp(t, { gitWith: { ...git, runBounded: (args, ...rest) => { asked += args[0] === 'fetch'; return git.runBounded(args, ...rest); } } });
+  const other = path.join(base, 'other way');
+  fs.symlinkSync(repo, other, 'junction');
+  await Promise.all([main.fetch(repo, { by: 1 }), main.fetch(other, { by: 2 })]);
+  assert.equal(asked, 1);
+});
+
+test('no password of an address is told, also one that git cannot read as such', () => {
+  for (const address of ['https://me:SECRET@host/r.git', 'https://me:p/SECRET@host/r.git', 'https://me:p#SECRET@host/r.git', 'https://SECRET@host/r.git', 'https://host/r.git?private_token=SECRET']) {
+    const text = asText(`fatal: unable to access '${address}/': no`);
+    assert.ok(!text.includes('SECRET') && text.includes('host') && text.endsWith("': no"), text);
+  }
+  assert.equal(asText("fatal: unable to access 'https://host:8443/a/b.git/': no"), "fatal: unable to access 'https://host:8443/a/b.git/': no");
+});
+
+test('nothing comes in between two commits of a series of cherry-picks', needsGit, async (t) => {
+  const { repo, main, land, branch, pushed, at, head } = setUp(t);
+  branch('source', { 'a.txt': 'S\n' }, { 'c.txt': 'c\n' });
+  branch('one', { 'a.txt': 'mine\n' });
+  assert.throws(() => gitIn(at('one'), 'cherry-pick', 'source~1', 'source'));
+  fs.writeFileSync(path.join(at('one'), 'a.txt'), 'both\n');
+  gitIn(at('one'), 'commit', '-qam', 'solved'); // not "--continue": the second one is still to come
+  pushed({ 'n.txt': '1\n' });
+  await main.fetch(repo);
+  const was = head('one');
+  await assert.rejects(land.merge(repo, { into: 'one', ...bring }), /A series of cherry-picks or reverts is not finished in its folder/);
+  assert.equal(head('one'), was);
+});
+
+test('an app that is killed leaves no merge that is done and looks unfinished', { skip: needsGit.skip || (process.platform === 'win32' && 'a hook that waits is not the same there') }, async (t) => {
+  const { base, repo, main, branch, pushed, at, head } = setUp(t);
+  branch('one', { 'x.txt': 'x\n' });
+  pushed({ 'n.txt': '1\n' });
+  await main.fetch(repo);
+  const [begun, over] = [path.join(base, 'begun'), path.join(base, 'over')];
+  fs.mkdirSync(path.join(repo, '.git/hooks'), { recursive: true });
+  // It says nothing: what a hook prints when nobody reads any more can end the hook.
+  fs.writeFileSync(path.join(repo, '.git/hooks/pre-merge-commit'), `#!/bin/sh\n: > '${begun}'\nwhile [ ! -e '${over}' ]; do sleep 0.05; done\n`, { mode: 0o755 });
+  const code = `const log = { info() {}, warn() {} }; const worktrees = require('./git-worktrees').createGitWorktrees({ log });
+    require('./git-land').createGitLand({ worktrees, log }).merge(${JSON.stringify(repo)}, { into: 'one', bring: true, asItIs: true });`;
+  const app = spawn(process.execPath, ['-e', code], { cwd: path.join(__dirname, '..'), stdio: 'ignore' });
+  t.after(() => app.kill('SIGKILL'));
+  const until = async (is) => { for (let i = 0; i < 600 && !is(); i += 1) await new Promise((resolve) => { setTimeout(resolve, 50); }); assert.ok(is()); };
+  await until(() => fs.existsSync(begun));
+  const was = head('one');
+  const ended = new Promise((resolve) => { app.once('exit', resolve); });
+  app.kill('SIGKILL');
+  await ended;
+  fs.writeFileSync(over, '');
+  await until(() => head('one') !== was);
+  const left = path.join(repo, '.git/worktrees/one/MERGE_HEAD');
+  for (let i = 0; i < 60 && fs.existsSync(left); i += 1) await new Promise((resolve) => { setTimeout(resolve, 50); });
+  assert.equal(fs.existsSync(left), false, 'the merge is made, and git still says that it goes on');
+  assert.equal(gitIn(at('one'), 'status', '--porcelain'), '');
 });
 
 });
