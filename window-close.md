@@ -1,0 +1,8 @@
+# claude/window-close: four confirmed faults around closing windows and failed starts
+Another run is changing pty-close.js, pty-quit.js, pty-spawn.js and quit-wait.js at the same time: do not edit them; a fault there goes into the report.
+Read the code first; each was confirmed by reading, not in a running app. Write a failing test for each before you repair it.
+1. Two windows closed right after each other: close needs windowCount() === 1 at the moment of the event to save the open sessions, but a window outlives its close. The last snapshot is then written after the windows are gone, and at the next start all sessions come back in one window. Suggested: window-registry.js notes which windows are closing (noteClosing(id), allClosing(), dropped in releaseWindow); the snapshot is written and frozen when all windows left are closing. A normal close of one window must not freeze it, and a close that the user cancels takes the note back.
+2. A window that closes while its session is being started: the session then runs without a window that shows it. It must become a session that any window can show, or go to the window that is left.
+3. A program that is refused at the start leaves the server for its diffs behind (check: one path was repaired tonight, look for the others: an early return, a project that is gone, a second start that attaches).
+4. "Run now" of a schedule whose program cannot be started: no reason is shown and its entry stays as running. Look at every place that spawns without an error handler (schedules, tasks, git, stats).
+Then try by hand in the real app: close windows in every order, with and without the title bar's own button, during a start, during a move of a session between windows, with a dialog open. Repair what you find.
