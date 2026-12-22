@@ -29,8 +29,7 @@ test('the names are found in every form of declaration, and only at the top leve
 
 test('no top-level name is declared in two scripts of the page', () => {
   const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
-  const files = [...html.matchAll(/<script src="([\w-]+\.js)"><\/script>/g)].map((m) => m[1])
-    .filter((file) => file !== 'codemirror-bundle.js'); // built, and one closed function
+  const files = [...html.matchAll(/<script src="([\w-]+\.js)"><\/script>/g)].map((m) => m[1]);
   assert.ok(files.length > 40 && files.includes('app.js') && files.includes('sidebar.js'), String(files));
   const places = new Map();
   for (const file of files) {

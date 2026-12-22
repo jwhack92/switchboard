@@ -37,6 +37,7 @@ const LIBRARIES = {
   'addon-webgl.js': ['WebglAddon'],
   'addon-serialize.js': ['SerializeAddon'],
   'morphdom-umd.js': ['morphdom'],
+  'marked.umd.js': ['marked'],
 };
 // Made by "npm run bundle:codemirror" from this file, and not in the repository.
 const BUNDLE = 'codemirror-bundle.js';
@@ -80,7 +81,7 @@ function checkPage(scripts, { given = [], api = new Set() } = {}) {
 }
 
 const pageScripts = scriptsOf('index.html');
-const own = pageScripts.filter((src) => !src.startsWith('../') && src !== BUNDLE);
+const own = pageScripts.filter((src) => !src.startsWith('../'));
 
 test('every script a page names is there', () => {
   assert.ok(own.length > 60, 'the script tags were read');

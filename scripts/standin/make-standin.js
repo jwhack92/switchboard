@@ -26,8 +26,7 @@ function nodeModuleRefs(html) {
 
 // The stub goes before the first app script, not only before app.js: some
 // scripts call window.api while they load.
-function rewriteIndex(html, { codemirror }) {
-  let page = codemirror ? html : html.replace(/[ \t]*<script src="codemirror-bundle\.js"><\/script>\r?\n/, '');
+function rewriteIndex(page) {
   const first = page.match(/<script src="(?!\.\.\/)[^"]+"><\/script>/);
   if (!first) throw new Error('index.html has no app script tag');
   const tags = HARNESS_FILES.map(f => `<script src="${f}"></script>`).join('\n  ');
@@ -67,8 +66,7 @@ function makeStandin(src, out) {
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.copyFileSync(path.join(src, ref), to);
   }
-  const codemirror = fs.existsSync(path.join(publicOut, 'codemirror-bundle.js'));
-  fs.writeFileSync(indexPath, rewriteIndex(html, { codemirror }));
+  fs.writeFileSync(indexPath, rewriteIndex(html));
   for (const file of HARNESS_FILES) fs.copyFileSync(path.join(__dirname, file), path.join(publicOut, file));
   return indexPath;
 }

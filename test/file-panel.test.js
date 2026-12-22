@@ -135,6 +135,8 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   });
   window.cmOpenSearch = view => page.searched.push(view);
   const run = name => vm.runInContext(source(name), context);
+  run('editor-load.js');
+  Object.assign(context, { needEditor: window.needEditor, readWithEditor: window.readWithEditor });
   run('icons.js');
   context.ICONS = window.ICONS;
   run('viewer-toolbar.js');
@@ -697,6 +699,27 @@ test('a diff over a file with edits returns to the file, edits and all', async (
   await tick();
   assert.equal(page.shown('file-panel-viewer'), true);
   assert.equal(page.text(), 'xalpha');
+});
+
+test('a diff that comes before the editor waits for it, and says why when there is none', async () => {
+  const page = panelPage();
+  const { createMergeViewer } = page.context.window;
+  delete page.context.window.createMergeViewer;
+  const asked = [];
+  page.context.needEditor = () => new Promise(resolve => { asked.push(resolve); });
+  page.show('A');
+  page.diff('A', 'd1');
+  assert.equal(page.shown('file-panel-message'), true);
+  asked[0]('It is not there.');
+  await tick();
+  const retry = page.message().querySelector('.fp-message-retry');
+  assert.ok(retry, 'the reason has a Retry');
+  retry.click();
+  page.context.window.createMergeViewer = createMergeViewer;
+  asked[1]('');
+  await tick();
+  assert.equal(page.shown('file-panel-diff'), true);
+  assert.ok(page.diffButton('accept'));
 });
 
 test('switching the diff layout keeps what was edited in it', () => {

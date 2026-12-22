@@ -518,7 +518,7 @@ function createGitChangesView(firstProject, firstRepo) {
   }
 
   function wordsOf(line) {
-    if (!line.mate) return [];
+    if (!line.mate || !window.DiffColors) return [];
     if (line.words === undefined) {
       const [before, after] = line.kind === 'del' ? [line, line.mate] : [line.mate, line];
       const found = window.DiffColors.wordChanges(before.text, after.text);
@@ -564,6 +564,7 @@ function createGitChangesView(firstProject, firstRepo) {
   /** Colors the lines of a block, or leaves it for the next time when `ms` for each text is not enough. */
   function colorBlock(block, ms) {
     const { file } = block._at;
+    if (!window.DiffColors) { toColor.delete(block); return; } // the bundle could not be loaded
     if (file.language === undefined) {
       file.language = null;
       window.DiffColors.languageFor(file.path).then((language) => {
@@ -645,11 +646,13 @@ function createGitChangesView(firstProject, firstRepo) {
     loading += 1;
     file.stale = false;
     const { oldPath, code } = file.change;
+    const editor = needEditor();
     const pictures = readGitPictures(file.path, () => window.api.getProjectGitPictures(project.id, repo.path, file.path, code.includes('R') ? oldPath : null));
     return file.reading = window.api.getProjectGitDiff(project.id, repo.path, file.path)
       .then(result => (result?.ok ? { diff: result.diff || '' } : { error: result?.error || 'Could not load this diff.' }))
       .catch(err => ({ error: err?.message || 'Could not load this diff.' }))
-      .then(async (answer) => ({ ...answer, seen: await pictures }))
+      // The words and the colors of a diff need the bundle; without it the text is plain.
+      .then(async (answer) => { await editor; return { ...answer, seen: await pictures }; })
       .then(({ diff = '', error = '', seen }) => {
         loading -= 1;
         file.reading = null;

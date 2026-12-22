@@ -82,7 +82,8 @@
       "!node_modules/{better-sqlite3,node-pty}/build/deps/**",
       "!node_modules/{better-sqlite3,node-pty}/build/Release/{.deps,obj,obj.target}/**",
       "!node_modules/{better-sqlite3,node-pty}/build/Release/*.{exp,iobj,ipdb,lib}",
-      "!node_modules/{marked,node-addon-api}/**"
+      "!node_modules/marked/{bin,man}/**",
+      "!node_modules/node-addon-api/**"
     ],
     "asarUnpack": [
       "node_modules/better-sqlite3/**",

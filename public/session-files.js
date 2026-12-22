@@ -232,7 +232,7 @@ function createSessionFilesView(sessionId) {
 
   async function openFile(path, name, failed) {
     const mine = ++opening;
-    const got = await window.api.readFileForPanel(path).catch((err) => ({ error: err.message }));
+    const got = await readWithEditor(window.api.readFileForPanel(path), failed).catch((err) => ({ error: err.message }));
     if (gone || mine !== opening) return;
     if (!got.ok && got.code !== 'PREVIEW_UNAVAILABLE') {
       failed.textContent = got.code === 'ENOENT' ? 'This file is not there any more.' : `It cannot be opened: ${got.error}`;

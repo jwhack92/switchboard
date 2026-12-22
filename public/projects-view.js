@@ -2221,7 +2221,7 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false, ta
     return;
   }
   let result;
-  try { result = await window.api.readProjectFile(project.root, rel, { asText: !!target?.length }); } catch (err) { result = { ok: false, error: err.message }; }
+  try { result = await readWithEditor(window.api.readProjectFile(project.root, rel, { asText: !!target?.length }), host); } catch (err) { result = { ok: false, error: err.message }; }
   // The project's own files are not made up front; opening one to write it
   // is the moment it comes into being.
   if (!result?.ok && PROJECT_OWN_FILES.includes(rel)) {

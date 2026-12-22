@@ -27,11 +27,13 @@ const NOT_LISTED = {
     forceReload: 'its key is the one kept back above',
     about: 'has no key', unhide: 'has no key',
   },
+  'editor-load': { Space: 'a letter that is kept, unless it presses a button' },
   'focus-watch': { Process: 'an input method', Dead: 'an accent that waits for its letter' },
   'quick-switcher': { Control: 'a held key', Shift: 'a held key', Alt: 'a held key', Meta: 'a held key' },
 };
 // Lines that handle a key without asking for one of their own.
 const READS_ONLY = {
+  'editor-load': [/CapsLock/, /e\.key\.length !== 1/, /typed \+= e\.key/], // letters for an editor that is on its way
   'file-browser': [/keyAction\(event\.key/, /typeAhead\(typed, event\.key/], // read by name
   'focus-watch': [/MODIFIER_KEYS\.has/, /Array\.from\(e\.key\)\.length/],
   'grid-view': [/Object\.hasOwn\(WINDOW_SHORTCUTS, e\.code\)/, /WINDOW_SHORTCUTS\[e\.code\]\(\)/, /dirMap\[e\.key\]/],
