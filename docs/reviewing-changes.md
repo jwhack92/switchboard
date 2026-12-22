@@ -12,7 +12,7 @@
 
 ## One session: what it left behind
 
-**Work** in the terminal header, or **Work of this session** in the menu of a session and in the quick switcher, opens one page about a session, also about one that has ended.
+**Work of this session**, behind **…** in the terminal header, in the menu of a session and in the quick switcher, opens one page about a session, also about one that has ended.
 
 - The line at the top says whether any of its work is only on this computer: files not committed, commits not pushed, files in no repository. "Pushed" is what the last fetch or push from this computer knew; the page asks no server.
 - Each repository or worktree has its commits, the files the session changed that are not committed yet, and its branches that are not merged. A click on a file opens its diff in the Changes view when the folder is attached to a project, else the Git history.

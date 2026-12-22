@@ -89,3 +89,23 @@ test('all words count, in any order; letters in order when no name has the words
   assert.deepEqual(names('<b>'), ['<b>x</b>']);
   assert.deepEqual(filter([], 'x'), { rows: [], best: -1 });
 });
+
+test('any sign can be typed, also one that a name does not begin with', () => {
+  const items = ['a_b', 'x-é', 'k #1', '(q)', 'tail😀'].map((name) => ({ name }));
+  for (const [typed, name] of [['_b', 'a_b'], ['-é', 'x-é'], ['é', 'x-é'], ['#1', 'k #1'], ['q)', '(q)'], ['😀', 'tail😀']]) {
+    const { rows, best } = filter(items, typed);
+    assert.equal(rows[best].name, name);
+  }
+});
+
+test('the field is under the toolbar the first time too: its place is measured from the viewer', () => {
+  const page = { focused: null };
+  const body = new Element('body');
+  const document = { body, activeElement: body, createElement: (tag) => Object.assign(new Element(tag), { focus() { page.focused = this; } }) };
+  const container = body.appendChild(new Element());
+  const toolbar = new Element();
+  // Until the viewer has the class, the browser measures from an element further out.
+  Object.defineProperties(toolbar, { offsetTop: { get: () => (container.classList.contains('has-symbol-picker') ? 0 : 140) }, offsetHeight: { get: () => 36 } });
+  const view = open({ container, toolbar: { el: toolbar } }, { document, source: { items: ITEMS, current: 0, note: '', show() {}, keep() {}, back() {} } });
+  assert.equal(view.el.style.top, '36px');
+});

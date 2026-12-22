@@ -244,3 +244,66 @@ test('its key: Ctrl+H, and not Cmd+H, which hides the app', () => {
   assert.equal(isReplaceKey(key({ metaKey: true }), true), false);
   assert.equal(isReplaceKey(key({ key: 'ƒ', code: 'KeyF', metaKey: true, altKey: true }), true), true);
 });
+
+/** An answer that comes when the test says so. */
+function held() {
+  let give;
+  const answer = new Promise((resolve) => { give = resolve; });
+  return { answer, give };
+}
+
+test('Stop reaches an Undo that runs', async () => {
+  const { answer, give } = held();
+  const page = field({ answers: [{ files: [done('a.txt', 1)], undo: 7 }, answer] });
+  page.list();
+  page.key('Enter');
+  page.key('Enter');
+  await tick();
+  page.el('.ff-undo').click();
+  page.key('Escape');
+  assert.deepEqual([page.undone, page.stopped], [[7], ['undo 7']]);
+  give({ files: [], stopped: true, undo: 7 });
+  await tick();
+});
+
+test('after an Undo a file that is left alone changed since the replace, not since the search', () => {
+  assert.match(outcome({ files: [{ path: 'a', state: 'changed' }] }, { back: true }).text, /a \(changed since the replace\)/);
+});
+
+test('another folder while a replace runs is searched when it has ended', async () => {
+  const { answer, give } = held();
+  const page = field({ answers: [answer] });
+  page.list();
+  page.key('Enter');
+  page.key('Enter');
+  page.finder.setFolder('/work/other');
+  page.settle();
+  const before = page.asked.length;
+  give({ files: [done('a.txt', 1)], undo: 1 });
+  await tick();
+  assert.deepEqual(page.asked.slice(before).map(({ root }) => root), ['/work/other']);
+});
+
+test('a question that was asked for one folder replaces nothing in another', async () => {
+  const { answer, give } = held();
+  const page = field({ answers: [{ files: [] }] });
+  page.list();
+  globalThis.confirmDialog = () => answer;
+  page.key('Enter', { ctrlKey: true });
+  page.finder.setFolder('/work/copy');
+  page.settle();
+  page.say('lines', { files: [entry('a.txt', 1, 2), entry('b.txt', 5)] });
+  page.say('done', { limits: [], large: 0 });
+  give(true);
+  await tick();
+  assert.deepEqual(page.sent, []);
+});
+
+test('a match that is already as wanted does not hold up the ones behind it', async () => {
+  const page = field({ answers: [{ files: [{ path: 'a.txt', state: 'same', count: 0 }], undo: null }] });
+  page.list();
+  page.key('Enter');
+  page.key('Enter');
+  await tick();
+  assert.equal(page.selected(), '2 the oldnew one');
+});

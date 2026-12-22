@@ -80,6 +80,11 @@ test('every key in the list is in the code', () => {
   assert.deepEqual(exceptions.filter((one) => !code.has(one)), [], 'an exception that is gone leaves the list');
 });
 
+test('no row names a place twice, as two sides of a merge put behind each other do', () => {
+  const twice = rows.filter(({ where = '' }) => { const places = where.split(/[,;] /); return new Set(places).size < places.length; });
+  assert.deepEqual(twice.map((entry) => `${entry.id}: ${entry.where}`), []);
+});
+
 test('no script handles a key in a way the scan cannot read', () => {
   const unread = scripts().flatMap((file) => keysOf(file).left
     .filter((line) => !READS_ONLY[shortName(file)]?.some((known) => known.test(line)))

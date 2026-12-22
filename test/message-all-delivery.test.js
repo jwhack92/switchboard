@@ -218,3 +218,16 @@ test('after a change of the model the answer is waited for, and told to main', a
   await silent.look();
   assert.deepEqual(silent.calls.at(-1), ['done', 9, 'sent']);
 });
+
+test('an old answer to the same line is not taken for the new one', async () => {
+  const LINE = '/model opus';
+  const offer = { typed: true, copyId: 9, text: LINE, isCommand: true };
+  const OLD = [`❯ ${LINE}`, "  ⎿  Model 'opus' not found", ''];
+  const screen = (box, ...more) => ({ rows: [...OLD, ...more, RULE, BOX + box, RULE, '  status'], cursorY: 4 + more.length });
+  const h = boot([screen(''), screen(LINE), screen(''), screen('', `❯ ${LINE}`, '  ⎿  Set model to Opus 5.5')], { offer });
+  await h.look();
+  assert.deepEqual(h.calls.at(-1), ['done', 9, 'sent', 'Set model to Opus 5.5']);
+  const silent = boot([screen(''), screen(LINE), screen('')], { offer });
+  await silent.look();
+  assert.deepEqual(silent.calls.at(-1), ['done', 9, 'sent'], 'then the transcript says it');
+});

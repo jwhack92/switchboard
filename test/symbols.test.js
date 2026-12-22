@@ -88,3 +88,14 @@ test('a name is one line of text and has its place; a file without any has none'
   assert.deepEqual((await read('a.css', '')).symbols, []);
   assert.deepEqual(symbolsOf(EditorState.create({ doc: 'plain\n' })).symbols, []);
 });
+
+test('C++: a function has its own name, not that of the type it gives back', async () => {
+  assert.deepEqual(await listed('a.cpp', 'Foo make() { return {}; }\nstd::string text(int a) { return ""; }\nFoo *Bar::next() { return 0; }\nBar::Bar() {}\ntemplate<class T> T max(T a) { return a; }\n'),
+    ['function make', 'function text', 'function Bar::next', 'function Bar::Bar', 'function max']);
+});
+
+test('a file with more symbols than are listed says up to where they are', async () => {
+  const { symbols, line } = await read('a.sh', 'f() { :; }\n'.repeat(5001));
+  assert.deepEqual([symbols.length, line], [5000, 5000]);
+  assert.equal((await read('b.sh', 'f() { :; }\n'.repeat(5000))).line, undefined);
+});

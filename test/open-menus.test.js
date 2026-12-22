@@ -36,13 +36,13 @@ function boot() {
 }
 
 test('the menu of a + button is gone through with the arrows, and one key moves one step', () => {
-  const { press, at, calls, menu, document } = boot();
+  const { press, at, calls, menu } = boot();
   assert.equal(at(), 0);
   press('ArrowDown');
   assert.equal(at(), 1);
   press('ArrowUp');
   press('ArrowUp');
-  assert.equal(at(), document.querySelectorAll('.popover-option').length - 1);
+  assert.equal(at(), menu().children.length - 1, 'from the first one up to the last');
   press('Enter');
   assert.deepEqual(calls, ['terminal']);
   assert.equal(menu(), null);

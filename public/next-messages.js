@@ -58,10 +58,11 @@
       controls.append(header);
     }
     const session = id ? sessionOf(id) : null;
-    header.hidden = !id || session?.type === 'terminal';
     header.dataset.sessionId = id || '';
     const info = infoOf(id);
     const { count } = info;
+    // Only while something waits. The first one is written from "…" beside it (header-more.js).
+    header.hidden = !id || session?.type === 'terminal' || !count;
     header.querySelector('.nm-count').textContent = count || '';
     header.classList.toggle('nm-paused', pausedNow(info));
     const state = count ? `${count} ${count === 1 ? 'waits' : 'wait'}${info.paused ? ', paused' : ''}` : 'none waits';

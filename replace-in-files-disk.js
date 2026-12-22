@@ -45,7 +45,18 @@ function unsavedBelow(root, texts = []) {
     const key = keyOf(below.split(path.sep).join('/'));
     found.set(key, found.has(key) ? { several: true } : { text });
   }
-  return (file) => found.get(keyOf(file));
+  if (!found.size) return () => undefined;
+  // A folder that git knows can have become a link to another one in here.
+  const folders = new Map();
+  return (file) => {
+    const folder = path.posix.dirname(file);
+    if (!folders.has(folder)) {
+      let real = folder;
+      try { real = path.relative(root, fs.realpathSync(path.join(root, folder))).split(path.sep).join('/'); } catch {} // gone
+      folders.set(folder, real);
+    }
+    return found.get(keyOf(path.posix.join(folders.get(folder), path.posix.basename(file))));
+  };
 }
 
 const statOf = (full) => fs.lstatSync(full, { bigint: true });

@@ -18,6 +18,7 @@ const goAll = (h, ids = null) => h.heard.get('after-limit-continue')({}, ids);
 const ids = (h) => h.typed().map(({ id }) => id);
 /** Answers the newest request as its window does, and the session begins to work. */
 async function goesOn(h, works = true) {
+  await h.goTo(h.T); // its transcript is looked at first
   const { request, to, id } = h.typed().at(-1);
   await h.answer(request, { ok: true }, to);
   if (works) h.busy(id, true);
@@ -116,6 +117,7 @@ test('one that is refused is no proof: the next one is the first', async () => {
   const h = await stopped(['a', 'b', 'c']);
   await h.goTo(OVER);
   goAll(h);
+  await h.goTo(h.T);
   await h.answer(h.typed()[0].request, { ok: false, why: 'There is text at the prompt already.' });
   await h.goTo(h.T + 4000);
   assert.deepEqual(ids(h), ['a', 'b']);
@@ -212,6 +214,7 @@ test('no time in the message: never by itself, only by hand', async () => {
   assert.deepEqual(h.typed(), []);
   assert.equal(noticeOf(h), null);
   assert.deepEqual(goAll(h, ['a']), { ok: true, count: 1 });
+  await h.goTo(h.T);
   assert.deepEqual(ids(h), ['a']);
 });
 

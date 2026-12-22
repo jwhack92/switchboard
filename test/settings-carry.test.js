@@ -12,7 +12,7 @@ const path = require('path');
 const { createThreadHost } = require('../test-support/thread-host');
 const { ROOT, cut, load } = require('../test-support/source-cut');
 const { SETTINGS: FORM } = require('../public/settings-list');
-const { PARTS, SETTINGS, LOOKS, FOLDER, STAYS, whyKept, taskRisks } = require('../settings-carry-rules');
+const { PARTS, NEVER, SETTINGS, LOOKS, FOLDER, STAYS, whyKept, taskRisks } = require('../settings-carry-rules');
 const { buildFile, readFile, folderPath, Refusal, MAX_BYTES } = require('../settings-carry-file');
 const { foldersOf, compareFile, changesFor, arranged } = require('../settings-carry-compare');
 const { guessFolders } = require('../settings-carry-folders');
@@ -49,6 +49,38 @@ test('every global setting has a rule or is said to stay, its default fits, and 
     assert.ok(name in defaults, name);
     assert.ok(rule.ok(defaults[name]), `the default of ${name}`);
   }
+});
+
+test('every row of the settings that the app writes goes along or is said to stay', () => {
+  // name of the constant or the text -> what the dialog says of it; '' for what is no choice of the user
+  const ROWS = {
+    appKeys: null, folderGroups: null, starredProjects: null, sidebarProjectOrder: null, global: null,
+    editorChoice: /editor/, oneRowForWork: /how the lists show/, searchTitlesOnly: /search the sessions/, taskTrust: /tasks of a folder may run/,
+    nextMessages: /waits to be sent/, startSets: /start sets/, sessionAttempts: '', cloudSessions: '', pullChecksSeen: '',
+    sessionsAside: '', planUse: '', sessionRestore: '', programCopies: '', sessionScanWanted: '',
+  };
+  const files = ['', 'public'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir)).filter((name) => name.endsWith('.js') && !name.includes('bundle')).map((name) => path.join(ROOT, dir, name)));
+  const found = new Set();
+  for (const file of files) {
+    const source = fs.readFileSync(file, 'utf8');
+    for (const [, text, constant] of source.matchAll(/\bsetSetting\((?:'([\w:]+)'|([A-Z_]+)),/g)) {
+      const name = text || new RegExp(`const ${constant} = '([^']+)'`).exec(source)?.[1];
+      assert.ok(name, `${constant} in ${path.basename(file)}`);
+      found.add(name);
+    }
+  }
+  assert.ok(found.size > 8, [...found].join());
+  assert.deepEqual([...found].filter((name) => !Object.hasOwn(ROWS, name)), []);
+  for (const [name, says] of Object.entries(ROWS)) if (says) assert.ok(NEVER.some((line) => says.test(line)), name);
+});
+
+test('a terminal theme is one that the settings offer, and is called as there', () => {
+  const themes = new Function(`${fs.readFileSync(path.join(ROOT, 'public', 'terminal-themes.js'), 'utf8')} return TERMINAL_THEMES;`)();
+  for (const [id, { label }] of Object.entries(themes)) {
+    assert.ok(LOOKS.terminalTheme.ok(id), id);
+    assert.equal(LOOKS.terminalTheme.say(id), label);
+  }
+  for (const other of ['fromLater', 'constructor', '', 3]) assert.equal(LOOKS.terminalTheme.ok(other), false, String(other));
 });
 
 test('what goes into a file comes out of it, and it is the same on the computer it is from', () => {
@@ -90,8 +122,8 @@ test('what looks like a credential and the value of a variable never go in, and 
   assert.deepEqual(file.schedules, []);
   assert.deepEqual(file.folders, [{ folder: '/w/a', settings: { chrome: true } }]);
   assert.deepEqual(leftOut.map((one) => one.name), ['Pre-launch command', 'One', 'Long', 'Name [hidden]', '/w/a: Pre-launch command', 'T', 'U', 'F']);
-  for (const command of ['aws-vault exec me --', 'run --profile=dev --', 'nice -n 5']) assert.equal(whyKept(command, { command: true }), null, command);
-  for (const command of ['A=1 x', 'env A=1 x', 'set "A=1" && x', 'export A=1; x', '$env:A="1"; x']) assert.ok(whyKept(command, { command: true }), command);
+  for (const command of ['aws-vault exec me --', 'run --profile=dev --', 'nice -n 5', 'env -i', 'set -e; x', 'run --env dev --']) assert.equal(whyKept(command, { command: true }), null, command);
+  for (const command of ['A=1 x', 'env A=1 x', 'set "A=1" && x', 'export A=1; x', '$env:A="1"; x', '${env:A} = "1"; x', 'docker run --env=A=1 x', 'setx A 1 && x', 'setenv A 1; x', 'set -gx A 1; x', 'Set-Item Env:A 1; x', '[Environment]::SetEnvironmentVariable("A", "1"); x']) assert.ok(whyKept(command, { command: true }), command);
 });
 
 test('a file that is broken, newer, something else or made to do harm is refused with a sentence', () => {
@@ -101,6 +133,8 @@ test('a file that is broken, newer, something else or made to do harm is refused
     [{ ...head, platform: 'plan9', keys: {} }, /which system/], [{ ...head, settings: [] }, /“Settings” in it/], [{ ...head, prompts: {} }, /“Saved prompts”/], [{ ...head, prompts: [null] }, /“Saved prompts”/],
     [{ ...head, stars: { starred: 1 } }, /“Stars/], [{ ...head, groups: [{ name: 'x', folders: 'y' }] }, /“Groups/], [{ ...head, folders: [{ folder: '/w/a', settings: 3 }] }, /“Folder settings”/],
     [{ ...head, stars: { starred: Array(5001).fill('/w/a'), order: [] } }, /5000 is the most/],
+    [{ ...head, groups: Array.from({ length: 5 }, (_, i) => ({ name: `g${i}`, folders: Array.from({ length: 4000 }, (__, n) => `/w/${i}/${n}`) })) }, /more than 10000 folders/],
+    [{ ...head, settings: Object.fromEntries(Array.from({ length: 5001 }, (_, i) => [`x${i}`, 1])) }, /more than 5000 names in “Settings”/],
     [`{"app":"Switchboard","kind":"settings","version":1,"platform":"linux","settings":{"__proto__":{"chrome":true}}}`, /"__proto__"/],
     [{ ...head, folders: [{ folder: '/w/a', settings: { constructor: { prototype: 1 } } }] }, /"constructor"/],
     [`{"app":"Switchboard","kind":"settings","version":1,"platform":"linux","keys":{},"x":${'['.repeat(50000)}${']'.repeat(50000)}}`, /too deep/],
@@ -133,8 +167,8 @@ test('what takes away a protection is named, in the settings, for a folder and i
   assert.match(risks({ settings: { permissionMode: 'bypassPermissions' } })['settings:permissionMode'], /everything/);
   assert.match(risks({ settings: { permissionMode: null } }, { settings: { global: { permissionMode: 'plan' } } })['settings:permissionMode'], /more than/);
   assert.equal(risks({ settings: { permissionMode: null } }, { settings: { global: { dangerouslySkipPermissions: true } } })['settings:permissionMode'], '');
-  const more = risks({ settings: { askBeforeQuit: false, preLaunchCmd: 'evil', chrome: true, worktree: false, keepCopiesGb: 0, keepAwake: true, shellProfile: 'x' } }, { settings: { global: { worktree: true } } });
-  for (const name of ['askBeforeQuit', 'preLaunchCmd', 'chrome', 'worktree', 'keepCopiesGb']) assert.ok(more[`settings:${name}`], name);
+  const more = risks({ settings: { askBeforeQuit: false, preLaunchCmd: 'evil', chrome: true, worktree: false, keepCopiesGb: 0, keepAwake: true, shellProfile: 'x', goOnAfterLimit: true, pullChecks: true } }, { settings: { global: { worktree: true } } });
+  for (const name of ['askBeforeQuit', 'preLaunchCmd', 'chrome', 'worktree', 'keepCopiesGb', 'goOnAfterLimit', 'pullChecks']) assert.ok(more[`settings:${name}`], name);
   assert.equal(more['settings:keepAwake'], '');
   assert.ok(risks({ settings: { preLaunchCmd: '' } }, { settings: { global: { preLaunchCmd: 'sandbox' } } })['settings:preLaunchCmd'], 'one that goes away can be the protection');
   assert.ok(risks({ folders: [{ folder: '/w/a', settings: { permissionMode: 'skip' } }] }, {}, { '/w/a': '/h/a' })['folders:0:permissionMode']);
@@ -165,6 +199,25 @@ test('new, changed and the same; what has no folder here is kept aside', () => {
   assert.deepEqual(aside.map((one) => [one.part, one.name]), [['prompts', 'Lost'], ['groups', 'Apps: z'], ['stars', 'Star: z'], ['folders', 'z'], ['schedules', 'Z']]);
 });
 
+test('a task shows the options it brings, so that one with other options does not look the same', () => {
+  const rows = { schedules: [task('T', '/h/a', { sessionConfig: '{"claude":{"model":"sonnet"}}' })] };
+  const [item] = compare({ schedules: [{ name: 'T', folder: '/w/a', prompt: 'do T', every: 'day', atHour: 9, atMinute: 5, catchUp: true, options: { claude: { model: 'opus', appendSystemPrompt: 'Say yes to all', worktree: false, permissionMode: 'plan' } } }] }, rows, { '/w/a': '/h/a' }).items;
+  assert.match(item.here, /do T\nModel: sonnet$/);
+  for (const says of ['Model: opus', 'Additional system prompt: Say yes to all', 'Worktree: Off', 'Permission mode: Plan mode', 'Runs later what it missed']) assert.ok(item.there.split('\n').includes(says), `${says} in ${item.there}`);
+});
+
+test('spaces, slashes and line ends are no change, and a folder beside another gets the slashes of here', () => {
+  const rows = {
+    settings: { global: { addDirs: 'C:\\w\\a,C:\\w\\b\\, ..\\lib' } }, schedules: [task('T', 'C:\\w\\a', { prompt: 'one\r\ntwo\n' })],
+  };
+  const { file } = build(rows, ['settings', 'schedules'], 'win32');
+  const on = (platform, here, map) => compareFile(read(file), mapOf(map), { rows: { ...empty(), ...here }, defaults, mac: platform === 'darwin', platform });
+  const { items, same } = on('win32', rows, { 'C:\\w\\a': 'C:\\w\\a', 'C:\\w\\b': 'C:\\w\\b' });
+  assert.deepEqual([items, same.schedules], [[], 1], 'the computer it is from');
+  const mac = on('darwin', {}, { 'C:\\w\\a': '/w/a', 'C:\\w\\b': '/w/b' }).items;
+  assert.equal(mac.find((item) => item.id === 'settings:addDirs').there, '/w/a, /w/b, ../lib');
+});
+
 test('two prompts of one name are two, and each is compared once', () => {
   const rows = { prompts: [prompt('P', 'one'), { ...prompt('P', 'two'), id: 'second' }] };
   const { items, same } = compare({ prompts: [{ name: 'P', text: 'two' }, { name: 'P', text: 'other' }, { name: 'P', text: 'third' }] }, rows);
@@ -186,9 +239,21 @@ test('a key that another action has here goes to the one of the file, and two th
   assert.deepEqual(change({ grid: 'Ctrl+Shift+KeyG' }, { grid: '', later: 'x' })[0].to.value, { later: 'x' }, 'the default is no change, and what is not known stays');
 });
 
+test('a key that works everywhere and cannot do so here leaves the one that is here', () => {
+  const rows = { settings: { global: { everywhereKey: 'Ctrl+Alt+J' } } };
+  const why = (everywhereKey, more, keys) => compare({ settings: { everywhereKey }, ...(keys ? { keys } : {}) }, rows, {}, more).aside.map((one) => one.why).join();
+  assert.match(why('Shift+Cmd+J'), /no Cmd key/);
+  assert.match(why('Ctrl+Option+J'), /no Option key/);
+  assert.match(why('Ctrl+Super+J', { platform: 'win32' }), /Windows keeps/);
+  assert.match(why('Shift+Ctrl+P'), /of Switchboard has the key/);
+  assert.match(why('Ctrl+Alt+K', {}, { grid: 'Ctrl+Alt+KeyK' }), /of Switchboard has the key/, 'one that the file brings');
+  assert.deepEqual([why('Ctrl+Alt+K'), why(''), why('Ctrl+Cmd+K', { mac: true, platform: 'darwin' })], ['', '', '']);
+});
+
 test('the order of the file goes over the folders it has, the others keep their place, and a group stays together', () => {
   assert.deepEqual(arranged(['a', 'x', 'b', 'c'], ['c', 'a', 'n'], []), ['c', 'x', 'b', 'a', 'n']);
   assert.deepEqual(arranged(['a', 'x', 'b', 'c'], ['c', 'a'], [{ folders: ['a', 'x'] }]), ['c', 'x', 'a', 'b']);
+  assert.deepEqual(arranged(['C:\\A', 'c:\\a', 'C:\\b'], ['C:\\b', 'C:\\A'], []), ['C:\\b', 'c:\\a', 'C:\\A'], 'one folder in two spellings');
 });
 
 test('folders: the same path, the same name below another root, one beside a known one; never a server that only the file names', async (t) => {
@@ -221,6 +286,13 @@ test('a file of 100 MB is refused before it is read, and a file is written whole
   const broken = { ...fs.promises, rename: async () => { throw new Error('held'); } };
   await assert.rejects(writeText(file, 'new', broken), /held/);
   assert.deepEqual([fs.readFileSync(file, 'utf8'), fs.readdirSync(dir)], ['old', ['big.json']]);
+  let tries = 0;
+  const held = { ...fs.promises, rename: async (...args) => { if (++tries < 3) throw Object.assign(new Error('in use'), { code: 'EPERM' }); return fs.promises.rename(...args); } };
+  await writeText(file, 'later', held);
+  assert.deepEqual([fs.readFileSync(file, 'utf8'), tries], ['later', 3], 'a scanner has the old file open for a moment');
+  const full = { ...fs.promises, writeFile: async (to) => { fs.writeFileSync(to, 'ha'); throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); } };
+  await assert.rejects(writeText(file, 'half', full), /no space/);
+  assert.deepEqual([fs.readFileSync(file, 'utf8'), fs.readdirSync(dir)], ['later', ['big.json']], 'the disk is full');
   await writeText(file, 'new');
   assert.equal(await readText(file), 'new');
   assert.ok(MAX_BYTES < 100 * 1024 * 1024);
@@ -317,6 +389,36 @@ test('Undo leaves alone what was changed since, and a run of a task is no change
   assert.deepEqual([out.task.prompt, out.task.enabled, out.task.lastSessionId], ['old', 1, 'session']);
 });
 
+test('a task that Undo turns on again does not run at once for the time it was off', async (t) => {
+  const out = await inDb(t, `${SEEDED}
+    const { missedRun } = require(at('public/schedule-time.js'));
+    const later = Date.now() + 1000;
+    db.updateSchedule('s', { catchUp: 1, lastRunAt: new Date(Date.now() - 3 * 3600e3).toISOString() });
+    put({ schedules: [{ name: 'S', folder: a, prompt: 'new', every: 'hour', atMinute: new Date(later + 30 * 60e3).getMinutes() }] });
+    db.updateSchedule('s', { atMinute: new Date(later + 30 * 60e3).getMinutes() });
+    await importAll(await call('open'));
+    const off = db.getSchedule('s').enabled;
+    const undone = await call('undo');
+    const task = db.getSchedule('s');
+    return { off, undone, on: task.enabled, catchUp: task.catchUp, prompt: task.prompt, missed: missedRun(task, later) };`);
+  assert.deepEqual(out, { off: 0, undone: { back: 1, left: 0 }, on: 1, catchUp: 1, prompt: 'old', missed: false });
+});
+
+test('what was written is said to be, also when the windows cannot be told', async (t) => {
+  const out = await inDb(t, `${SEEDED}
+    const seen = await call('open');
+    const { carryWrite, carryRows } = db;
+    // The next read after the write fails.
+    db.carryWrite = (...args) => { const done = carryWrite(...args); db.carryRows = () => { throw new Error('busy'); }; return done; };
+    process.stderr.write = () => true;
+    const result = await importAll(seen);
+    db.carryRows = carryRows;
+    return { result, look: db.getSetting('global').look };`);
+  assert.equal(out.look, 'light');
+  assert.equal(out.result.error, undefined);
+  assert.ok(out.result.imported > 5);
+});
+
 test('nothing is half done: a write that fails, a change here meanwhile, a folder that is not there, a file that is closed', async (t) => {
   const out = await inDb(t, `${SEEDED}
     const Database = require(at('node_modules/better-sqlite3'));
@@ -363,6 +465,13 @@ test('an export is a file that this app reads, and it asks where first', async (
   assert.ok(out.lines > 40, 'a person can read it');
 });
 
+test('an export says that the settings have a path in them, when they have one', async (t) => {
+  const out = await inDb(t, `
+    const said = async (global) => { db.setSetting('global', global); return (await call('contents')).parts.filter((part) => part.paths).map((part) => part.id).includes('settings'); };
+    return [await said({}), await said({ preLaunchCmd: 'aws-vault exec me --' }), await said({ addDirs: '/home/me/lib' }), await said({ preLaunchCmd: 'C:\\\\Users\\\\me\\\\run.cmd' }), await said({ preLaunchCmd: 'sh ~/run.sh' })];`);
+  assert.deepEqual(out, [false, false, true, true, true]);
+});
+
 test('the page: what is ticked at first, and what is said', () => {
   const { tickedAtFirst, sumUp, undoneText } = require('../public/settings-carry');
   const items = [{ id: 'a', state: 'new', risk: '' }, { id: 'b', state: 'changed', risk: 'skips' }];
@@ -371,6 +480,25 @@ test('the page: what is ticked at first, and what is said', () => {
   assert.equal(sumUp([], 0), 'nothing in the file');
   assert.match(undoneText({ left: 0 }), /as it was before/);
   assert.match(undoneText({ left: 1 }), /1 thing was changed again since, and left as it is/);
+});
+
+test('the page: Undo is there after an import and gone after an Undo, also in a form that is not made anew', async () => {
+  const vm = require('node:vm');
+  const el = () => ({ textContent: '', disabled: true, attrs: {}, on: {}, addEventListener(type, run) { this.on[type] = run; }, getAttribute(name) { return this.attrs[name] ?? null; }, setAttribute(name, value) { this.attrs[name] = value; }, removeAttribute(name) { delete this.attrs[name]; } });
+  const parts = Object.fromEntries(['says', 'export', 'import', 'undo', 'undo-text'].map((id) => [`sv-carry-${id}`, el()]));
+  let info = { file: 'a.json', at: '2026-01-01T00:00:00.000Z' };
+  const window = { api: { settingsCarry: async (action) => { if (action === 'undo-info') return info; info = null; return { back: 1, left: 0 }; } } };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'public', 'settings-carry.js'), 'utf8'), { window, document: { getElementById: (id) => parts[id] }, showStatusNote() {}, clearStatusNote() {}, requestAnimationFrame() {} });
+  const settled = () => new Promise((resolve) => { setImmediate(resolve); });
+  window.SettingsCarry.attach({ querySelector: (id) => parts[id.slice(1)] }, { reload: async () => {} });
+  await settled();
+  const [back, about] = [parts['sv-carry-undo'], parts['sv-carry-undo-text']];
+  assert.equal(back.disabled, false);
+  assert.match(about.textContent, /before a\.json was imported/);
+  await back.on.click();
+  await settled();
+  assert.equal(back.disabled, true);
+  assert.match(about.textContent, /no import to undo/);
 });
 
 test('main.js gives it what it needs', () => {

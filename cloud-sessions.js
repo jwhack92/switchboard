@@ -17,18 +17,16 @@
 // main.js loads this file after its reloader line: a change here needs an app restart.
 
 const CloudLink = require('./public/cloud-link');
+const { nameOf } = CloudLink;
 
 const KEY = 'cloudSessions';
-const NAME_MAX = 120;
 const REMOVED_KEPT = 500;
 const LISTED_KEPT = 300;
-const TEXT_MAX = 20000;
 const LOOKED_THROUGH = 64 * 1024; // of what a start prints; later it is the conversation
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const nameOf = (text) => (typeof text === 'string' ? text.trim().split(/[\r\n]/)[0].replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, NAME_MAX) : '');
 const isPath = (value) => typeof value === 'string' && value !== '';
-const timeOf = (value) => (Number.isFinite(value) && value > 0 ? value : null);
+const timeOf = (value) => (typeof value === 'number' && value > 0 && value <= 8.64e15 ? value : null); // the last one a Date can have
 
 /** What is stored, whatever it is: { list, removed }. */
 function cleanStored(stored) {
@@ -47,10 +45,8 @@ function cleanStored(stored) {
 function planCloud(cloud) {
   if (cloud?.start !== undefined) {
     const text = typeof cloud.start === 'string' ? cloud.start.replace(/\0/g, '').trim() : '';
-    if (!text) return { error: 'Write what the cloud session is to do.' };
-    if (text.length > TEXT_MAX) return { error: `The text is too long: ${TEXT_MAX} characters at most.` };
-    // Claude Code would attach to it, or send it a message.
-    if (/^(?:(?:https?:\/\/)?claude\.ai\/|session_|cse_)\S*$/i.test(text)) return { error: 'This is the link of a session. Add it to the list instead.' };
+    const error = CloudLink.whyNotStart(text);
+    if (error) return { error };
     // One that begins with "-" would be read as an option. A space before it changes nothing for Claude.
     return { args: ['--cloud', text.startsWith('-') ? ` ${text}` : text], plain: true, cloud: { start: text } };
   }
@@ -63,9 +59,10 @@ function planCloud(cloud) {
  * db            { getSetting, setSetting, listCloudReports, getMeta }
  * openExternal(address)
  * changed()     the list is another one
+ * terminalOf(id)   the terminal that is attached to it, in whichever window, or null
  * hasTranscript(id), follow(session, id, newId)   for a session that was taken over (session-transitions.js)
  */
-function createCloudSessions({ db, openExternal, changed, hasTranscript = () => false, follow = () => {}, now = Date.now }) {
+function createCloudSessions({ db, openExternal, changed, terminalOf = () => null, hasTranscript = () => false, follow = () => {}, now = Date.now }) {
   const undo = new Map(); // id -> what was removed in this run of the app
   const read = () => cleanStored(db.getSetting(KEY));
   function save({ list, removed }) {
@@ -92,7 +89,10 @@ function createCloudSessions({ db, openExternal, changed, hasTranscript = () => 
     const all = new Map([...reported()].filter(([id]) => !removed.includes(id)));
     for (const one of own) all.set(one.id, one);
     const last = (one) => Math.max(one.lookedAt || 0, one.addedAt || 0);
-    return [...all.values()].sort((a, b) => last(b) - last(a)).map((one) => ({ ...one, address: CloudLink.addressFor(one.id) }));
+    return [...all.values()].sort((a, b) => last(b) - last(a)).map((one) => {
+      const terminal = terminalOf(one.id);
+      return { ...one, address: CloudLink.addressFor(one.id), ...(terminal && { terminal }) };
+    });
   }
 
   /** Puts one into the list, or brings what it says up to date. */
@@ -104,6 +104,7 @@ function createCloudSessions({ db, openExternal, changed, hasTranscript = () => 
       addedAt: known?.addedAt || now(), lookedAt: looked ? now() : known?.lookedAt || null,
     };
     save({ list: [one, ...stored.list.filter((other) => other.id !== id)], removed: stored.removed.filter((other) => other !== id) });
+    undo.delete(id); // it is there again: an Undo would put the old one over it
   }
 
   function add(link, name, folder) {
@@ -138,7 +139,7 @@ function createCloudSessions({ db, openExternal, changed, hasTranscript = () => 
     if (!one) return false;
     // The reason of a failure can have the address in it.
     try { await openExternal(one.address); } catch { return false; }
-    note(id, { looked: true });
+    if (list().some((other) => other.id === id)) note(id, { looked: true }); // removed meanwhile, it stays so
     return true;
   }
 

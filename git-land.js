@@ -26,6 +26,7 @@ const path = require('path');
 const { inTurn: afterStaging, committing, notWhileCommitting, indexFree, lockFile, lockedError } = require('./git-stage');
 const { NO_TERMINAL, asText } = require('./git-commit');
 const { count, named, OPERATIONS } = require('./git-worktrees');
+const { withoutFolders } = require('./log-detail');
 
 const MERGE_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
 const MAX_BRANCHES = 20;
@@ -251,6 +252,12 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     return [...found];
   }
 
+  /** "git worktree add --force" has one branch in two folders: the second would not know of a merge, and its next commit would take it back. */
+  function whyTwice(entries, branch) {
+    const places = entries.filter((entry) => entry.branch === branch && !entry.gone).map((entry) => entry.path);
+    return places.length > 1 ? [`It is checked out in ${places.length} folders, and only one of them would get the files: ${named(places)}.`] : [];
+  }
+
   /** What speaks against changing this folder now, as sentences. What is quick to know. */
   async function whyNotIn(entry, { ignoreModules = new Set() } = {}) {
     const at = entry.path;
@@ -339,7 +346,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /**
    * { targets, main, target, sources, programs }. target: null when none is
    * chosen and none stands out. target.why: why it cannot be merged into now.
-   * programs: merge programs that only the repository names, and that did not run.
+   * places: the folders of all worktrees. programs: merge programs that only the repository names, and that did not run.
    */
   async function look(folder, { into = '', branches } = {}) {
     let all = await gather(folder, { into, branches });
@@ -356,7 +363,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const { entry } = target;
       const why = held.has(target.branch) ? [heldText(held.get(target.branch))] : [];
       if (entry) {
-        why.push(...await whyNotIn(entry));
+        why.push(...whyTwice(all.entries, target.branch), ...await whyNotIn(entry));
         if (!why.length && end !== target.head) why.push(...(await whyNotThese(entry, env, target.head, end)).why);
       }
       const isShallow = found.some((one) => one.unrelated) && line(await text(['rev-parse', '--is-shallow-repository'], cwd)) === 'true';
@@ -368,7 +375,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
               : 'The two branches have no commit in common.',
         message: messageFor(one.branch, target.branch),
       })));
-      return { targets, main, programs, target: { branch: target.branch, head: target.head, place: entry?.path || '', why }, sources: told };
+      return { targets, main, programs, places: all.entries.map((one) => one.path), target: { branch: target.branch, head: target.head, place: entry?.path || '', why }, sources: told };
     });
   }
 
@@ -376,7 +383,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
 
   const made = new Map(); // number → { common, into, was, is, branches, at }: what undo() may take back
   let lastMade = 0;
-  const runs = new Set(); // the merges that were asked for: { by, stopped, end }
+  const runs = new Set(); // the merges that were asked for: { by, folder, into, stopped, end }
 
   const headAt = async (cwd, ref) => line((await read(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd, { allowExitCodes: [1] })).stdout);
   /** Whether a remote branch has it, as of the last fetch or push. */
@@ -394,69 +401,107 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     return { error, stopped: run.stopped, stdout: input };
   }
 
-  async function refused(dir, { error, stopped }) {
-    if (error.timedOut) return stopped ? 'It was stopped, and nothing was merged.' : 'It took too long and was ended. Nothing was merged.';
-    if (dir && /index\.lock.*File exists/.test(error.message)) return lockedError(await lockFile(dir), 'nothing was merged').message;
-    if (/^CONFLICT /m.test(error.stdout)) return 'It does not fit after all, so nothing was merged:';
-    if (/sign|passphrase|pinentry|secret key|private key/i.test(error.stderr) && /failed to write commit object|gpg failed|failed to sign/i.test(error.stderr)) {
-      return 'Nothing was merged: the signature could not be made. If the key asks for a passphrase, a terminal is needed: merge there.';
+  /** Why git made no merge. dir: '' without a folder. isFirst: false when others were merged before it. */
+  async function refused(dir, { error, stopped }, isFirst = true) {
+    const none = (alone, after) => (isFirst ? alone : after);
+    if (error.timedOut) return stopped ? none('It was stopped, and nothing was merged.', 'It was stopped.') : none('It took too long and was ended. Nothing was merged.', 'It took too long and was ended.');
+    if (dir && /index\.lock.*File exists/.test(error.message)) return lockedError(await lockFile(dir), none('nothing was merged', 'it stopped there')).message;
+    if (/^CONFLICT /m.test(error.stdout)) return none('It does not fit after all, so nothing was merged:', 'It does not fit after all:');
+    // Without a folder no hook runs, and git says less when ssh does not sign.
+    if (/sign|passphrase|pinentry|secret key|private key/i.test(error.stderr) && (!dir || /failed to write commit object|gpg failed|failed to sign/i.test(error.stderr))) {
+      return `${none('Nothing was merged: the', 'The')} signature could not be made. If the key asks for a passphrase, a terminal is needed: merge there.`;
     }
-    return 'Nothing was merged. This is what Git and the hooks said:';
+    return none('Nothing was merged. This is what Git and the hooks said:', 'This is what Git and the hooks said:');
   }
 
   /**
    * After a merge that failed: the folder as it was before it. It had nothing
-   * uncommitted then, so what is different in the files of the merge comes from
-   * the merge, from a hook, or from somebody who has written since. What "git merge
-   * --abort" does not take back, and is not just what the merge wrote (tree), is put
-   * into the stash first, so nothing is lost.
-   * Answers a sentence when it did that, or ''.
+   * uncommitted then, so what is staged now, and what is different in the files of
+   * the merge, comes from the merge, from a hook, or from somebody who has written
+   * since. Where that is not just what the merge wrote (tree), it is put into the
+   * stash first, so nothing is lost. Other files that somebody has changed and not
+   * staged stay as they are.
+   * Answers a sentence when it put something there, or ''.
    */
   async function takeBack(dir, { tree, changes, off }) {
     const lock = await lockFile(dir);
     await indexFree(lock);
-    const isMerging = () => headAt(dir, 'MERGE_HEAD');
-    if (await isMerging()) await own([...off, 'merge', '--abort'], dir, { timeout: MERGE_TIMEOUT_MS }).catch((err) => log.warn(`[merge] not aborted: ${err.message}`));
+    // The user can have told git to go into submodules: what is not committed there would go.
+    const more = { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) };
+    const list = (...args) => text([...args, '-z'], dir, { maxBytes: MAX_LIST_BYTES }).then((out) => out.split('\0').filter(Boolean));
+    // Conflicts have their marks in the files, and no hook has run.
+    if ((await list('ls-files', '--unmerged')).length) await own([...off, 'merge', '--abort'], dir, more);
     const left = (await worktrees.filesOf(dir)).names.filter((name) => changes.has(name));
-    if (!left.length && !await isMerging()) return '';
-    const input = left.map((name) => `${name}\0`).join('');
-    if (left.length) await own(['--literal-pathspecs', ...off, 'add', '--all', '--pathspec-from-file=-', '--pathspec-file-nul'], dir, { input });
+    if (!left.length && !await headAt(dir, 'MERGE_HEAD')) return '';
+    const isFile = (name) => { const { was, is } = changes.get(name) || {}; return was !== 'module' && is !== 'module'; };
+    const staged = await list('diff-index', '--cached', '--name-only', '--no-renames', '--ignore-submodules=all', 'HEAD');
+    const input = [...new Set([...left, ...staged])].filter(isFile).map((name) => `${name}\0`).join('');
+    // Not "add": it fails for a file that the merge has deleted.
+    if (input) await own([...off, 'update-index', '--add', '--remove', '--replace', '-z', '--stdin'], dir, { ...more, input });
     const isOnlyOurs = line((await own(['write-tree'], dir).catch(() => ({ stdout: '' }))).stdout) === tree;
-    const kept = isOnlyOurs ? '' : line((await own([...off, 'stash', 'create', 'A merge that was taken back'], dir)).stdout);
+    const kept = isOnlyOurs ? '' : line((await own([...off, 'stash', 'create', 'A merge that was taken back'], dir, more)).stdout);
     if (kept) await own(['stash', 'store', '-m', 'Switchboard: from a merge that was taken back', kept], dir);
-    // To where the branch is now: a commit that somebody has made meanwhile stays.
-    await own([...off, 'reset', '--hard', '--quiet', 'HEAD'], dir, { timeout: MERGE_TIMEOUT_MS });
-    return kept ? `What a hook or another program had written into the files of the merge is in the stash (${kept.slice(0, 10)}).` : '';
+    // To where the branch is now: a commit that somebody has made meanwhile stays. Not --hard: that takes every change along.
+    await own([...off, 'reset', '--merge', '--quiet', 'HEAD'], dir, more);
+    return kept ? `What a hook or another program had changed in the folder meanwhile is in the stash (${kept.slice(0, 10)}).` : '';
   }
 
-  /** In the folder where the target is checked out, one after the other: { done, failed, hookFailed }. */
+  /**
+   * What has come up in the folder since the look, as sentences: the hooks of the merge
+   * before this one can have taken minutes. at: the commit the target has to be at.
+   */
+  async function whyNotAnyMore({ branch, head, entry }, at, changes) {
+    const dir = entry.path;
+    const now = (await entriesOf(dir)).find((one) => one.path === dir);
+    if (now?.branch !== branch) return [`“${branch}” is not checked out in its folder any more.`];
+    if (now.head !== at) return [`“${branch}” has another commit now than a moment ago.`];
+    const why = await whyNotIn(now, { ignoreModules: new Set([...changes].filter(([, { was, is }]) => was === 'module' || is === 'module').map(([name]) => name)) });
+    if (why.length) return why;
+    // Those of the merges before this one are on disk by right.
+    const there = at === head ? new Map() : await changesBetween(dir, git.GIT_ENV, head, at);
+    const blocking = await inTheWay(dir, new Map([...changes].filter(([name]) => there.get(name)?.is !== 'file')));
+    return blocking.length ? [`${count(blocking.length, 'file', 'files')} in its folder that Git does not keep would be written over: ${named(blocking)}.`] : [];
+  }
+
+  /** In the folder where the target is checked out, one after the other: { done, failed, hookFailed, is, isOurs }.
+   *  isOurs: there is no commit of somebody else among those from the target to `is`. */
   async function mergeInFolder({ target, found, settings }, { off, changes }, options, run) {
     const dir = target.entry.path;
     const done = [];
     const env = configEnv(settings.entries);
+    let at = target.head;
+    let isOurs = true;
     for (const { branch, head, tree, message, forward } of found) {
-      const before = await headAt(dir, 'HEAD');
+      const before = at;
+      const why = await whyNotAnyMore(target, before, changes);
+      if (run.stopped) why.splice(0, why.length, await refused(dir, { error: { timedOut: true }, stopped: true }, !done.length));
+      if (why.length) return { done, failed: { branch, why: why.join('\n'), output: '' }, is: at, isOurs };
       const how = forward ? ['--ff-only'] : ['--no-ff', '--cleanup=whitespace', '-m', message];
       const ran = await runOwn([...off, 'merge', '--commit', '--no-squash', '--no-autostash', '--no-edit', '--no-log', '--no-stat', ...how, head], dir, { env, ...options }, run);
       // Not what git said counts, but what is there: a hook that runs after the merge can fail too.
-      const now = await headAt(dir, 'HEAD');
+      // And there is the branch: with "checkout -b" in a hook the merge goes to another one.
+      const now = await headAt(dir, refOf(target.branch));
       const isMerged = now !== before && !await headAt(dir, 'MERGE_HEAD') && await isIn(dir, git.GIT_ENV, head, now);
       if (isMerged) {
         done.push(branch);
-        if (ran.error) return { done, hookFailed: { why: 'It is merged, but a hook that runs after it did not end well:', output: asText(ran.error.stderr) } };
+        at = now;
+        isOurs &&= now === head || line(await text(['rev-list', '--max-count=1', '--parents', now, '--'], dir)) === `${now} ${before} ${head}`;
+        if (ran.error) return { done, is: at, isOurs, hookFailed: { why: 'It is merged, but a hook that runs after it did not end well:', output: asText(ran.error.stderr) } };
         continue;
       }
       if (!ran.error) ran.error = Object.assign(new Error('Git made no merge'), { stdout: '', stderr: 'Git made no merge' });
-      const why = await refused(dir, ran);
+      const reason = await refused(dir, ran, !done.length);
       const output = asText(`${ran.error.stdout}\n${ran.error.stderr}`);
-      let kept;
+      let kept = '';
+      // Somebody has written there since the look: git says so before it does anything, and the text stays where it is.
+      if (/would be overwritten by merge/.test(ran.error.stderr)) return { done, is: at, isOurs, failed: { branch, why: reason, output } };
       try { kept = await takeBack(dir, { tree, changes, off }); } catch (err) {
-        log.warn(`[merge] not taken back: ${err.message}`);
+        log.warn(`[merge] not taken back: ${withoutFolders(err.message)}`);
         kept = `But not all of it could be taken back: ${err.message}\n“git merge --abort” in a terminal in ${dir} does it.`;
       }
-      return { done, failed: { branch, why: [why, kept].filter(Boolean).join('\n'), output } };
+      return { done, is: at, isOurs, failed: { branch, why: (reason.endsWith(':') ? [kept, reason] : [reason, kept]).filter(Boolean).join('\n'), output } }; // the output comes under it
     }
-    return { done };
+    return { done, is: at, isOurs };
   }
 
   /** Where it is checked out nowhere: all of them, or none. */
@@ -476,7 +521,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     if ((await entriesOf(folder)).some((entry) => entry.branch === target.branch)) throw stale(`“${target.branch}” was checked out in a folder meanwhile. Look at it again.`);
     await own(['update-ref', '--no-deref', '-m', `merge ${found.map(({ branch }) => branch).join(', ')}: made by Switchboard`, refOf(target.branch), at, target.head], cwd)
       .catch((err) => { throw /cannot lock ref/.test(err.message) ? stale(`“${target.branch}” has another commit now, or another Git command is changing it. Nothing was merged. Look at it again.`) : err; });
-    return { done: found.map(({ branch }) => branch) };
+    return { done: found.map(({ branch }) => branch), is: at, isOurs: true };
   }
 
   function checkRequest({ into, head, sources } = {}) {
@@ -499,7 +544,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
    * Answers { done, was, is, undo, failed, hookFailed }. undo: a number for undo(), or null.
    */
   function merge(folder, request, { by = null, ...options } = {}) {
-    const run = { by, stopped: false, end: () => {} };
+    const run = { by, folder, into: request?.into, stopped: false, end: () => {} };
     runs.add(run);
     return inTurn(() => mergeNow(folder, request, options, run)).finally(() => runs.delete(run));
   }
@@ -513,7 +558,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     }
     for (const branch of [target.branch, ...sources.map((one) => one.branch)]) if (held.has(branch)) throw new Error(`“${branch}”: ${heldText(held.get(branch))}`);
     const { entry } = target;
-    const before = entry ? await whyNotIn(entry) : [];
+    const before = entry ? [...whyTwice(all.entries, target.branch), ...await whyNotIn(entry)] : [];
     if (before.length) throw new Error(before.join('\n'));
     const ready = await withLook(all, async (env, cwd, settings) => {
       const { found, end } = await tryAll(cwd, env, target.head, sources);
@@ -538,9 +583,10 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       committing.add(root);
       try { result = await mergeInFolder(ready, ready.folderReady, { timeoutMs }, run); } finally { committing.delete(root); }
     } else result = await mergeWithoutFolder(folder, ready, { timeoutMs }, run);
-    const is = await headAt(ready.cwd, refOf(target.branch));
+    const { is = target.head, isOurs, ...told } = result;
     log.info(`[merge] ${result.done.length} of ${sources.length} merged`);
-    return { ...result, was: target.head, is, undo: result.done.length ? await keep(ready.cwd, { into: target.branch, was: target.head, is, branches: result.done }) : null };
+    // Not when a hook or a session has made a commit in between: it would go too.
+    return { ...told, was: target.head, is, undo: result.done.length && isOurs ? await keep(ready.cwd, { into: target.branch, was: target.head, is, branches: result.done }) : null };
   }
 
   // --- Undo ---
@@ -554,7 +600,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       if (made.size > MERGES_KEPT) made.delete(made.keys().next().value);
       return await whyNotUndo(cwd, made.get(id)) ? null : id;
     } catch (err) {
-      log.warn(`[merge] no undo: ${err.message}`);
+      log.warn(`[merge] no undo: ${withoutFolders(err.message)}`);
       return null;
     }
   }
@@ -588,7 +634,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const entry = entries.find((other) => other.branch === into);
     if (entry) {
       const modules = new Set([...await changesBetween(folder, git.GIT_ENV, is, was)].filter(([, change]) => change.is === 'module' || change.was === 'module').map(([name]) => name));
-      const against = await whyNotIn(entry, { ignoreModules: modules });
+      const against = [...whyTwice(entries, into), ...await whyNotIn(entry, { ignoreModules: modules })];
       if (against.length) throw new Error(against.join('\n'));
       const { why: these, off } = await whyNotThese(entry, git.GIT_ENV, is, was);
       if (these.length) throw new Error(these.join('\n'));
@@ -597,6 +643,8 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const lock = await lockFile(root);
       await indexFree(lock).catch(() => { throw lockedError(lock, 'nothing was undone'); });
       if (await headAt(entry.path, 'HEAD') !== is) throw new Error(`“${into}” has other commits now, so this merge cannot be undone here.`);
+      const { stdout: on } = await read(['symbolic-ref', '--quiet', 'HEAD'], entry.path, { allowExitCodes: [1] });
+      if (line(on) !== refOf(into)) throw new Error(`“${into}” is not checked out in its folder any more. Nothing was undone. Try again.`);
       await own([...off, 'reset', '--keep', '--quiet', was], entry.path, { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) });
     } else await own(['update-ref', '--no-deref', '-m', 'undo a merge: made by Switchboard', refOf(into), was, is], entries[0].path);
     made.delete(id);
@@ -607,7 +655,10 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /** Ends the merges that this window has asked for, also one that has not begun yet. */
   const stop = (by) => { for (const run of runs) if (run.by === by) { run.stopped = true; run.end(); } };
 
-  return { look, merge, merges, undo, stop };
+  /** For the question before a quit, as the tasks tell it: nobody would take back a merge that fails then. */
+  const running = () => [...runs].map(({ folder, into }) => ({ label: `Merge into ${into}`, projectPath: folder }));
+
+  return { look, merge, merges, undo, stop, running };
 }
 
 module.exports = { createGitLand, parseNumstat, configEnv };

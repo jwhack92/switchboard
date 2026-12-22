@@ -78,6 +78,12 @@ function createReplaceInFiles({
 
   // ── A job ───────────────────────────────────────────────────────────────
 
+  function forget(page, id) {
+    const running = jobs.get(page);
+    running?.delete(id);
+    if (!running?.size) jobs.delete(page);
+  }
+
   /** Runs the thread to its end: { files, stopped, error }. */
   function runThread(page, id, message) {
     return new Promise((resolve) => {
@@ -89,9 +95,7 @@ function createReplaceInFiles({
         if (over) return;
         over = true;
         clearTimer(timer);
-        const running = jobs.get(page);
-        running?.delete(id);
-        if (!running?.size) jobs.delete(page);
+        forget(page, id);
         Promise.resolve(worker.terminate()).catch(() => {});
         resolve({ files, ...how });
       };
@@ -105,7 +109,6 @@ function createReplaceInFiles({
       worker.on('exit', () => end({ error: 'The replace ended unexpectedly.' }));
       const late = { stopped: true, error: 'One file took too long, so the replace was stopped there.' };
       let stopping = false;
-      if (!jobs.has(page)) jobs.set(page, new Map());
       jobs.get(page).set(id, () => {
         stopping = true;
         try { worker.postMessage({ type: 'stop' }); } catch {}
@@ -131,7 +134,13 @@ function createReplaceInFiles({
   }
 
   async function job(page, id, message) {
-    const unsaved = await textsOfWindows();
+    // Stop and a quit also count while the windows are asked.
+    let halted = false;
+    if (!jobs.has(page)) jobs.set(page, new Map());
+    jobs.get(page).set(id, () => { halted = true; });
+    let unsaved;
+    try { unsaved = await textsOfWindows(); } catch (err) { forget(page, id); throw err; }
+    if (halted) { forget(page, id); return { files: [], stopped: true }; }
     const answer = await runThread(page, id, { ...message, unsaved: plain(unsaved) });
     await intoEditors(answer.files, unsaved, realRoot(message.root));
     return answer;
@@ -173,7 +182,9 @@ function createReplaceInFiles({
 
   async function undo(page, id) {
     const entry = undos.get(page)?.find((one) => one.id === id);
-    if (!entry || entry.busy) return { error: 'This cannot be taken back any more.', files: [] };
+    if (!entry) return { error: 'This cannot be taken back any more.', files: [] };
+    // The other list of this folder in the same window does it.
+    if (entry.busy) return { error: 'This is being taken back already.', files: [], undo: id };
     entry.busy = true;
     try {
       const { files, stopped, error } = await job(page, `undo ${id}`, { type: 'undo', root: entry.root, files: entry.files });
@@ -183,6 +194,9 @@ function createReplaceInFiles({
       const kept = undos.get(page);
       if (!entry.files.length && kept) kept.splice(kept.indexOf(entry), 1);
       return { files: files.map(({ type: _type, ...file }) => file), left: 0, stopped, error, undo: entry.files.length ? id : null };
+    } catch (err) {
+      log.warn('[replace-in-files]', err.message);
+      return { error: err.message, files: [], undo: id }; // nothing was begun: it can be tried again
     } finally { entry.busy = false; }
   }
 

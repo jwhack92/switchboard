@@ -54,7 +54,12 @@ function settingsKey(e, { mac, typing }) {
   const control = (row) => row.querySelector('.settings-field-control :is(input, select, button):not(:disabled)')
     || row.querySelector('input:not(:disabled)'); // a project that uses the global value
 
+  // What is changed most comes first, what is needed once in a long while last. A group that is not named here stays before the last.
+  const ORDER = ['claude', 'handoff', 'look', 'sessions', 'alerts', 'folders', 'keys', 'voice', 'anywhere', 'carry', 'help'];
+
   function attach({ project = false, leave }) {
+    const place = (el) => { const at = ORDER.indexOf(el.dataset.group); return at < 0 ? ORDER.length - 1.5 : at; };
+    body.querySelector('.settings-foot').before(...[...body.querySelectorAll('.settings-section')].sort((a, b) => place(a) - place(b)));
     const groups = [...body.querySelectorAll('.settings-section')].filter((el) => el.style.display !== 'none').map((el) => {
       const title = el.querySelector('.settings-section-title');
       title.tabIndex = -1;

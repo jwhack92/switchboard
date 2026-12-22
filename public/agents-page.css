@@ -76,8 +76,6 @@
   font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent;
 }
 
-#agents-page-btn[hidden] { display: none !important; }
-#agents-page-btn { --header-icon: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Crect x='9' y='3' width='6' height='6' rx='1.5'/%3E%3Crect x='3' y='15' width='6' height='6' rx='1.5'/%3E%3Crect x='15' y='15' width='6' height='6' rx='1.5'/%3E%3Cpath d='M12 9v3M6 15v-3h12v3'/%3E%3C/svg%3E"); }
 
 /* The names of the agents in the card beside a session (sidebar-details.js). */
 #sidebar-details-card .details-agent { display: block; width: 100%; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }

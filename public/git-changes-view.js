@@ -857,6 +857,10 @@ function createGitChangesView(firstProject, firstRepo) {
   function paintList() {
     const { known } = who;
     hint.textContent = known ? who.hint : 'Reading which session changed what…';
+    // How it is known is of use where the sessions are the order, or when something is missing.
+    hint.hidden = groups !== 'session' && (!known || who.hint === CHANGED_BY_HINT);
+    // "No session known" says something only beside a file that has one.
+    const some = !!known && listed.some(({ change }) => known.get(change.path)?.length);
     const names = new Map(); // a renamed session, or one that can be opened now, is written anew
     const nameOf = (id) => { if (!names.has(id)) names.set(id, [sessionFilesName(id), sessionMap.has(id)]); return names.get(id); };
     const key = JSON.stringify([!!known, groups, !!parts, groups === 'folder' && [...closed], listed.map(({ change }) => [change.path, change.oldPath, change.code, (known?.get(change.path) || []).map(one => [one.sessionId, nameOf(one.sessionId)])])]);
@@ -871,7 +875,7 @@ function createGitChangesView(firstProject, firstRepo) {
       paintGitFileList(list, listed.map(file => file.change), {
         tree: groups === 'folder' ? { closed, onFold: foldFolder } : null,
         groups: parts?.map(([id, changes]) => [changedByHeading(id), changes]),
-        by: (change) => known && changedByLine(change, known.get(change.path), { grouped: !!parts, unfolded }),
+        by: (change) => some && changedByLine(change, known.get(change.path), { grouped: !!parts, unfolded }),
         onPick: (change) => pick(byPath.get(change.path)),
         onIgnore: (change, button) => addGitIgnore(project, repo, change, button),
       });

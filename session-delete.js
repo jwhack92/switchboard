@@ -13,6 +13,7 @@
 
 const fsp = require('fs/promises');
 const path = require('path');
+const { withoutFolders } = require('./log-detail');
 const { whyNotBinned } = require('./not-binned');
 
 // It becomes part of a path.
@@ -114,7 +115,7 @@ function createSessionDelete({ claudeDir, projectsDir, trash, isArchived, runsHe
           if (transcripts.includes(file)) gone.push(...foldersOf(file));
           continue;
         }
-        log.warn(`[session-delete] ${id}: the recycle bin did not take ${path.basename(path.dirname(file))}/${path.basename(file)}: ${err.message}`);
+        log.warn(`[session-delete] ${id}: the recycle bin did not take ${path.basename(path.dirname(file))}/${path.basename(file)}: ${withoutFolders(err.message)}`);
         if (transcripts.includes(file) && !gone.length) return { error: `It could not be put in the recycle bin, so nothing was deleted. ${whyNotBinned(err)}` };
         left.push(file);
       }

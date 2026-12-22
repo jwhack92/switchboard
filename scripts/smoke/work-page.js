@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { sleep } = require('./app');
-const { row, shown, rowMenu, hasKeyboard } = require('./checks');
+const { row, shown, rowMenu, choose, hasKeyboard } = require('./checks');
 const { appendTurn } = require('./transcripts');
 const { encodeProjectPath } = require('../../encode-project-path');
 
@@ -60,7 +60,8 @@ async function checkWorkPage({ run, out, page, picture, open, tab, SESSIONS, git
     result('toolu_todo', 'ok');
     write({ type: 'pr-link', prNumber: 12, prUrl: 'https://github.com/harbor/pier/pull/12' });
 
-    await page.click('#session-work-btn', 'Work in the header');
+    await page.click('#header-more-btn', 'More in the header');
+    await choose(page, 'Work of this session');
     await page.waitFor('what is only here', `/^Only on this computer: \\d files? not committed, 1 commit not pushed/.test(${text('.wp-only')})`, 15000);
     await page.waitFor('the commit, the file, the task and the pull request', `${text('.wp-subject')} === 'Paint the <b>pier</b>' && ${text('button.wp-file')}.includes('+3 \u22120')
       && ${text('.wp-task')} === 'Second coat' && ${text('.wp-right')}.includes('#12') && ${text('.wp-said')}.includes('The pier is')`);

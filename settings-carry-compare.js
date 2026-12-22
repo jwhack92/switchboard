@@ -8,12 +8,12 @@
 
 const { randomUUID } = require('crypto');
 const { ACTIONS, resolveKeys, keyLabel } = require('./public/app-keys');
-const { promptProjectKey } = require('./public/prompt-text');
+const { promptProjectKey, storedPromptText } = require('./public/prompt-text');
 const { describeTiming } = require('./public/schedule-time');
 const { samePathKey } = require('./public/worktree-groups');
 const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
 const { STARS_KEY, createProjectStars } = require('./project-stars');
-const { FOLDER, SETTINGS, LOOKS, valueIn, written, taskRisks } = require('./settings-carry-rules');
+const { FOLDER, SETTINGS, LOOKS, valueIn, written, taskRisks, taskOptions } = require('./settings-carry-rules');
 const { fullDirs, pathsOf } = require('./settings-carry-file');
 
 const ORDER_KEY = 'sidebarProjectOrder';
@@ -73,16 +73,32 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
   const noFolder = (path) => `there is no folder here for ${path}`;
   const settingsRow = (key) => (isObject(rows.settings[key]) ? rows.settings[key] : {});
 
+  /** The same folders in the same sequence, whatever stands between them or behind them. */
+  const sameDirs = (a, b) => {
+    const keys = (text) => fullDirs(text, platform).map(({ dir, full }) => samePathKey(full || dir)).join('\n');
+    return keys(a) === keys(b);
+  };
   /** The folders of a text with commas, as they are here: { dirs, missing }. */
   const dirsHere = (text) => {
     const missing = [];
     const dirs = fullDirs(text, file.platform).flatMap(({ dir, full }) => {
-      if (!full) return [dir];
+      // One beside its folder: with the slashes of here. Windows takes both.
+      if (!full) return [file.platform === 'win32' && platform !== 'win32' ? dir.replace(/\\/g, '/') : dir];
       if (place(full)) return [place(full)];
       missing.push(full);
       return [];
     });
     return { dirs: dirs.join(', '), missing };
+  };
+
+  /** Why the key that works everywhere cannot be this one here, or null: the rules of its field (public/from-anywhere.js). */
+  const whyNoKey = (key) => {
+    if (!mac && /(?:^|\+)(?:Cmd|Option)\+/.test(key)) return `this computer has no ${/Cmd\+/.test(key) ? 'Cmd' : 'Option'} key`;
+    if (platform === 'win32' && /(?:^|\+)(?:Super|Cmd)\+/.test(key)) return 'Windows keeps the keys with the Windows key for itself';
+    const same = (text) => text.toLowerCase().split('+').sort().join('+');
+    const now = resolveKeys(rows.settings.appKeys, mac);
+    const has = ACTIONS.find(({ id }) => same(keyLabel(parts.keys?.[id] ?? now.get(id), mac)) === same(key));
+    return has ? `“${has.name}” of Switchboard has the key ${key}` : null;
   };
 
   /** The settings in one row, those of the app or of a folder. */
@@ -100,10 +116,12 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
         value = dirs;
       }
       if (name === 'shellProfile' && value !== 'auto' && shells && !shells.includes(value)) { aside.push({ part, name: label, why: `the shell ${value} is not on this computer` }); continue; }
+      const noKey = name === 'everywhereKey' && value && whyNoKey(value);
+      if (noKey) { aside.push({ part, name: label, why: noKey }); continue; }
       const own = valueIn(rules, name, row);
       const usable = own !== undefined && rule.ok(own);
       const counts = usable ? own : broader(name);
-      if (key === 'global' || usable ? counts === value : false) { isSame(part); continue; }
+      if (key === 'global' || usable ? counts === value || (name === 'addDirs' && sameDirs(counts, value)) : false) { isSame(part); continue; }
       const isDefault = key === 'global' && valueIn(rules, name, defaults) === value;
       put(part, idOf(name), {
         name: label, state: key === 'global' || usable ? 'changed' : 'new',
@@ -225,12 +243,15 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
       }
       const where = { projectId: project ? project.id : null, trackId: track ? track.id : null, cwd: project ? null : folder };
       const next = { name: task.name, ...where, prompt: task.prompt, atHour: null, atMinute: null, weekday: null, cron: null, ...task.timing, cli: task.cli, catchUp: task.catchUp ? 1 : 0 };
-      const configOf = (row) => { try { return JSON.parse(row.sessionConfig || '{}'); } catch { return {}; } };
+      const configOf = (row) => { try { const config = JSON.parse(row.sessionConfig || '{}'); return isObject(config) ? config : {}; } catch { return {}; } };
       const old = left.take(keyOf(next));
-      if (old && Object.keys(next).every((name) => name === 'name' || name === 'cwd' || (old[name] ?? null) === (next[name] ?? null)) && inOrder(configOf(old)) === inOrder(options)) { isSame('schedules'); continue; }
+      // The file has the text as a saved prompt is kept: other line ends are no change that switches a task off.
+      const isText = !!old && storedPromptText(old.prompt).trim() === next.prompt;
+      if (isText && Object.keys(next).every((name) => name === 'name' || name === 'cwd' || name === 'prompt' || (old[name] ?? null) === (next[name] ?? null)) && inOrder(configOf(old)) === inOrder(options)) { isSame('schedules'); continue; }
+      const say = (row, config) => [`${describeTiming(row)}: ${row.prompt}`, ...taskOptions(config), ...(row.catchUp ? ['Runs later what it missed'] : [])].join('\n');
       if (old?.enabled) notes.push('It is on here, and is switched off.');
       put('schedules', i, {
-        name: `${task.name} (${project ? project.name : pathsOf(platform).basename(folder)})`, state: old ? 'changed' : 'new', here: old ? `${describeTiming(old)}: ${old.prompt}` : '', there: `${describeTiming(next)}: ${task.prompt}`,
+        name: `${task.name} (${project ? project.name : pathsOf(platform).basename(folder)})`, state: old ? 'changed' : 'new', here: old ? say(old, configOf(old)) : '', there: say(next, options),
         note: notes.join(' '), risk: taskRisks(options).join(' '),
         // Off, whatever the file says: nothing runs here until somebody has looked at it.
         write: (draft) => draft.schedule({
@@ -248,15 +269,18 @@ const orderOf = (settings) => (settings[ORDER_KEY]?.v === 1 && Array.isArray(set
 /** The order with the wanted folders in their sequence, each other one in its place, and every group together. */
 function arranged(order, wanted, groups) {
   const keys = new Set(wanted.map(samePathKey));
-  const known = new Map(order.map((folder) => [samePathKey(folder), folder]));
+  // On Windows the order can have one folder in two spellings (project-order.js): the first one moves, the other stays.
+  const known = new Map();
+  for (const folder of order) if (!known.has(samePathKey(folder))) known.set(samePathKey(folder), folder);
   const next = wanted.map((folder) => known.get(samePathKey(folder)) || folder);
-  const all = [...order, ...next.filter((folder) => !known.has(samePathKey(folder)))].map((folder) => (keys.has(samePathKey(folder)) ? next.shift() : folder));
+  const moves = (folder) => keys.has(samePathKey(folder)) && (known.get(samePathKey(folder)) ?? folder) === folder;
+  const all = [...order, ...next.filter((folder) => !known.has(samePathKey(folder)))].map((folder) => (moves(folder) ? next.shift() : folder));
   const done = new Set();
   return all.flatMap((folder) => {
-    if (done.has(samePathKey(folder))) return [];
+    if (done.has(folder)) return [];
     const group = groups.find((one) => one.folders.some((own) => samePathKey(own) === samePathKey(folder)));
     const together = group ? all.filter((one) => group.folders.some((own) => samePathKey(own) === samePathKey(one))) : [folder];
-    for (const one of together) done.add(samePathKey(one));
+    for (const one of together) done.add(one);
     return together;
   });
 }

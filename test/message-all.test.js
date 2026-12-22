@@ -653,3 +653,25 @@ test('a /resume in the terminal: what waited for the conversation that was left 
   r.t += 60000;
   assert.deepEqual(r.offer('other'), { typed: false });
 });
+
+test('no Enter for a change once a turn has begun by itself', () => {
+  for (const work of [{ _titleBusy: true }, { _cli: { status: 'busy', at: 0 } }]) {
+    const r = rig();
+    r.all.choose(OPUS, ['a']);
+    const { copyId } = r.offer();
+    const typed = r.writes.length;
+    Object.assign(r.a, work);
+    assert.equal(r.enter(copyId), 'later');
+    assert.equal(r.writes.length, typed);
+  }
+});
+
+test('what Claude Code said is passed on before the windows are told', () => {
+  const heard = [];
+  const r = rig({ onAnswer: (...answer) => heard.push(answer) });
+  r.all.choose(OPUS, ['a']);
+  const { copyId } = r.offer();
+  r.enter(copyId);
+  r.all.done(1, copyId, 'sent', 'Set model to Opus 5.5');
+  assert.deepEqual(heard, [[r.a, 'model', 'Set model to Opus 5.5', r.t]]);
+});

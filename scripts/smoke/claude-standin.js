@@ -250,7 +250,9 @@ function drawBox(done) {
       process.stdout.write(`\x1b[2J\x1b[H${[...head, rule, ' Do you want to proceed?', ' \u276f 1. Yes', '   2. No', '', ' Enter to confirm \u00b7 Esc to cancel'].join('\r\n')}`);
       return;
     }
-    const rows = draft.split(/[\r\n]/);
+    // A key that types nothing, an arrow or Backspace, is not drawn as it came: no program does that.
+    // eslint-disable-next-line no-control-regex
+    const rows = draft.replace(/\x1b(?:\[[\d;?]*[ -~]|O.|[^[O])?|[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/g, '').split(/[\r\n]/);
     // The cursor stands behind the draft, however many rows the terminal makes of it.
     process.stdout.write(`\x1b[2J\x1b[H${[...head, '', rule, `${shell ? '!' : '\u276f'} ${rows.join('\r\n  ')}\x1b7`, rule, `  status${remote}`].join('\r\n')}\x1b8`);
   };
