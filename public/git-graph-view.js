@@ -247,11 +247,16 @@
 
     /** Two answers with the same signature look the same in the list. */
     const signatureOf = (answer) => JSON.stringify([answer.repo, answer.head, answer.commits.map(commit => commit.hash),
-      answer.hasMore, answer.refs, answer.stashes, answer.uncommitted]);
+      answer.hasMore, answer.refs, answer.stashes, answer.uncommitted, answer.statusUnknown, answer.refsUnknown, answer.refsTruncated]);
+
+    /** The lines above the list: `first`, and what the answer leaves out. */
+    function paintNote(answer, first = '') {
+      note.textContent = [first, ...gitGraphNotes(answer, !show.ref)].filter(Boolean).join('\n');
+    }
 
     function failed(mode, error) {
       // A list that is on screen stays there; only what is new is missing.
-      if (mode !== 'first' && data) { note.textContent = `The history could not be read again: ${error}`; paintMore(); return; }
+      if (mode !== 'first' && data) { paintNote(data, `The history could not be read again: ${error}`); paintMore(); return; }
       data = null;
       signature = '';
       where.replaceChildren();
@@ -266,6 +271,7 @@
       if (result.state !== 'ok') { load('refresh'); return; }
       data = join(data, result);
       signature = signatureOf(data);
+      paintNote(data);
       paintList();
     }
 
@@ -278,8 +284,9 @@
         showMessage(result.problem || STATES[result.state] || 'There is no history to show', { detail: result.folder, retry: true });
         return;
       }
-      if (result.refMissing) { show.ref = ''; result.refMissing = false; note.textContent = 'That branch or tag is gone. This is the whole history.'; }
-      else note.textContent = result.statusUnknown ? 'Uncommitted changes are not shown: git could not list them.' : '';
+      if (result.refMissing) show.ref = '';
+      paintNote(result, result.refMissing ? 'That branch or tag is gone. This is the whole history.' : '');
+      result.refMissing = false;
       const now = signatureOf(result);
       if (mode === 'refresh' && now === signature) { readOpenChanges(); return; }
       signature = now;
@@ -332,6 +339,8 @@
         for (const ref of refs) group.append(option(ref.ref, ref.name));
         options.push(group);
       }
+      // What is shown stays the choice, also when its name is not in the answer.
+      if (show.ref && show.ref !== 'HEAD' && !(data.refs || []).some(ref => ref.ref === show.ref)) options.push(option(show.ref, show.ref.replace(/^refs\/[^/]+\//, '')));
       refSelect.replaceChildren(...options);
       refSelect.value = show.ref;
     }
@@ -552,7 +561,9 @@
     function commitHead(commit) {
       const box = el('div', 'gg-head');
       box.append(el('div', 'gg-title', commit.subject || '(no message)'));
-      if (commit.body) box.append(el('div', 'gg-body', commit.body + (commit.bodyCut ? '\n… the rest of the message is not shown' : '')));
+      if (commit.body || commit.bodyCut) {
+        box.append(el('div', 'gg-body', [commit.body, commit.bodyCut && '… the rest of the message is not shown'].filter(Boolean).join('\n')));
+      }
       const hash = el('span', 'gg-full-hash', commit.hash);
       const copy = button('gg-link', 'Copy', 'Copy the commit hash', () => {
         copyText(commit.hash).then((copied) => { if (copied) copy.textContent = 'Copied'; });
@@ -638,9 +649,10 @@
       try { answer = await window.api.gitGraphWatch(id, source); } catch {}
       if (destroyed || !visible) return;
       const seen = (answer && answer.stamp) || null;
-      const changed = seen !== stamp;
+      // Files that are put back as they were leave no trace in the stamp.
+      const changed = seen !== stamp || !!(data && data.uncommitted);
       stamp = seen;
-      // The first time, or something happened while nobody looked.
+      // The first time, or something happened while nobody looked, or can have.
       if (!data && !loading) load('first');
       else if (changed) load('refresh');
     }

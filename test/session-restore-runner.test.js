@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { ROOT, cut, load } = require('../test-support/source-cut');
+const { OPEN_FAILURE, panelElement } = require('../test-support/open-failure');
 const { runRestore, renderRestoreBar, startSessionRestore } = require('../public/session-restore-runner');
 
 const entry = (sessionId) => ({ sessionId, projectPath: '/work/' + sessionId, projectFolder: '-work-' + sessionId });
@@ -277,6 +278,25 @@ test('Forget takes the sessions that did not reopen off the list: one that never
   assert.ok(both.page.button('Forget them'));
 });
 
+test('a session that opened and whose program then did not start is counted too, during the restore or after it', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const late = {};
+  const h = start({ list: { sessions: ['a', 'b', 'c', 'd'].map(entry), activeSessionId: null }, auto: true, openOne: async (e, notStarted) => {
+    late[e.sessionId] = notStarted;
+    if (e.sessionId === 'b') { late.a('error code: 193'); throw new Error('no folder'); }
+  } });
+  await settle();
+  assert.equal(h.page.message(), '2 of 4 sessions did not reopen (error code: 193). They stay on the list for the next start.');
+  late.c('x');
+  assert.equal(h.page.bars().length, 1);
+  assert.match(h.page.message(), /^3 of 4 sessions/);
+  h.page.button('Close').click();
+  late.d('x');
+  assert.match(h.page.message(), /^4 of 4 sessions/);
+  h.page.button('Forget them').click();
+  assert.equal(h.calls.at(-1), 'forget');
+});
+
 // --- app.js: opening one session behind whatever is on screen ---
 
 function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok: true }, grid = false, active = null, focus = 'BODY', area = '', task = null, clicked = false } = {}) {
@@ -284,7 +304,7 @@ function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok:
   const openSessions = new Map(Object.entries(open));
   const sessionMap = new Map(sessions.map((s) => [s.sessionId, s]));
   const ctx = load(
-    cut('public/app.js', 'async function openSession(session, customOptions', '// Handle window resize'), {
+    OPEN_FAILURE + cut('public/app.js', 'async function openSession(session, customOptions', '// Handle window resize'), {
       file: 'public/app.js',
       globals: {
         openSessions, sessionMap,
@@ -294,27 +314,29 @@ function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok:
         gridCards: new Map(),
         pendingSessions: new Map(),
         terminalArea: { style: { display: area } },
-        document: { activeElement: { matches: (selector) => selector.split(', ').includes(focus) } },
+        document: { createElement: panelElement, activeElement: { matches: (selector) => selector.split(', ').includes(focus) } },
         isOwnedElsewhere: (id) => ownedElsewhere.includes(id),
         resolveDefaultSessionOptions: async ({ projectPath }) => ({ from: projectPath }),
         RelaunchOptions: require('../public/relaunch-options'),
         createTerminalEntry: (session) => {
-          const made = { session, closed: false, terminal: { cols: 100, rows: 40, write: (text) => calls.push('write ' + text.trim()) } };
+          const made = { session, closed: false, element: panelElement(), terminal: { cols: 100, rows: 40, write: (text) => calls.push('write ' + text.trim()) } };
           openSessions.set(session.sessionId, made);
           return made;
         },
         destroySession: (id) => { calls.push('destroy ' + id); openSessions.delete(id); },
-        showSession: (id) => calls.push('show ' + id),
+        releaseSessionView: (id) => { calls.push('release ' + id); openSessions.delete(id); },
+        showSession: (id) => calls.push('show ' + id), takeViewTurn: () => () => true,
         wrapInGridCard: (id) => calls.push('card ' + id),
         updateGridCount: () => calls.push('count'),
         fitAndScroll: (made) => calls.push('fit ' + made.session.sessionId),
         fitUnseen: (made) => calls.push('fit unseen ' + made.session.sessionId),
         pollActiveSessions: () => calls.push('poll'),
+        activePtyIds: new Set(), refreshSidebar() {}, flushTerminalBuffer() {},
         window: { api: {
           openTerminal: async (id, projectPath, isNew, options) => {
             calls.push(['open', id, projectPath, isNew, { ...options }]);
             if (clicked) ctx.activeSessionId = id;
-            return reply;
+            return reply.openElsewhere && !options.unlessOpenElsewhere ? { ok: true } : reply;
           },
           resizeTerminal: (id, cols, rows) => calls.push(`size ${id} ${cols}x${rows}`),
         } },
@@ -327,7 +349,7 @@ test('openRestoredSession resumes from the recorded directory, and shows and foc
   const known = { sessionId: 'a', projectPath: '/work/a/.worktrees/x', name: 'A' };
   const h = bootOpen({ sessions: [known] });
   await h.ctx.openRestoredSession(entry('a'));
-  assert.deepEqual(h.calls, [['open', 'a', '/work/a', false, { from: '/work/a', hasTranscript: true }], 'fit unseen a', 'poll']);
+  assert.deepEqual(h.calls, [['open', 'a', '/work/a', false, { from: '/work/a', hasTranscript: true, unlessOpenElsewhere: true }], 'fit unseen a', 'poll']);
   assert.equal(h.openSessions.get('a').session, known, "the row's own session, not a copy: a re-key changes it in place");
 });
 
@@ -347,10 +369,48 @@ test('openRestoredSession leaves alone what was opened by hand in the meantime, 
   assert.deepEqual(there.calls, []);
 });
 
+test('openRestoredSession leaves a session where it is that another window was just opening, unless it was clicked here too', async () => {
+  const reply = { ok: false, openElsewhere: true, error: 'x' };
+  const h = bootOpen({ sessions: [entry('a')], reply });
+  await h.ctx.openRestoredSession(entry('a'), () => {});
+  assert.deepEqual(h.calls.slice(1), ['release a']);
+  assert.equal(h.openSessions.size, 0, 'no panel: it did not fail');
+  const clicked = bootOpen({ sessions: [entry('a')], reply, clicked: true });
+  await clicked.ctx.openRestoredSession(entry('a'), () => {});
+  assert.deepEqual(clicked.calls[1], ['open', 'a', '/work/a', false, { from: '/work/a', hasTranscript: true }]);
+  assert.equal(clicked.openSessions.get('a').closed, false);
+});
+
+test('openRestoredSession leaves word for a program that does not start after all, and Retry then starts the same', async () => {
+  const h = bootOpen({ sessions: [entry('a')] });
+  const said = [];
+  await h.ctx.openRestoredSession(entry('a'), (error) => said.push(error));
+  const made = h.openSessions.get('a');
+  h.ctx.sessionNotStarted(made, 'error code: 193');
+  h.ctx.sessionNotStarted(made, 'again');
+  assert.deepEqual(said, ['error code: 193'], 'once');
+  h.calls.length = 0;
+  await h.ctx.retryOpen(made);
+  assert.deepEqual(h.calls[0], ['open', 'a', '/work/a', false, { from: '/work/a', hasTranscript: true }]);
+});
+
 test('openRestoredSession throws what main answered when the terminal could not be opened', async () => {
   const h = bootOpen({ sessions: [entry('a')], reply: { ok: false, error: 'project directory no longer exists: /work/a' } });
   await assert.rejects(h.ctx.openRestoredSession(entry('a')), { message: 'project directory no longer exists: /work/a' });
-  assert.equal(h.openSessions.get('a').closed, true, 'a click on the row tries again');
+  const made = h.openSessions.get('a');
+  assert.equal(made.closed, true);
+  assert.equal(h.calls.length, 1, 'nothing is shown: the bar says it');
+  h.ctx.window.api.openTerminal = async (...args) => { h.calls.push(['open', ...args.slice(0, 3), { ...args[3] }]); return { ok: true }; };
+  await h.ctx.retryOpen(made);
+  assert.deepEqual(h.calls[1], ['open', 'a', '/work/a', false, { from: '/work/a', hasTranscript: true }], 'Retry: the recorded directory, and that there is a transcript');
+});
+
+test('a restored session that the user has tried by hand without success is tried again behind the view, and reported', async () => {
+  const h = bootOpen({ sessions: [entry('a')], reply: { ok: false, error: 'no' } });
+  await h.ctx.openSession(entry('a'));
+  h.calls.length = 0;
+  await assert.rejects(h.ctx.openRestoredSession(entry('a')), { message: 'no' });
+  assert.deepEqual(h.calls, [['open', 'a', '/work/a', false, { from: '/work/a', hasTranscript: true }]]);
 });
 
 test('in the grid a restored session gets its card, without taking the focus', async () => {
@@ -446,7 +506,7 @@ async function settingsPanel(stored) {
   const el = (key) => {
     if (!elements.has(key)) {
       elements.set(key, {
-        style: {}, textContent: '', innerHTML: '', value: '', checked: false, listeners: {},
+        focus() {}, style: {}, textContent: '', innerHTML: '', value: '', checked: false, listeners: {},
         addEventListener(type, fn) { this.listeners[type] = fn; },
         querySelector: (selector) => el(selector),
         querySelectorAll: () => [],
@@ -466,7 +526,7 @@ async function settingsPanel(stored) {
   } };
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'public', 'settings-panel.js'), 'utf8'), vm.createContext({
     window, document: { getElementById: el, createElement: () => el('new') },
-    escapeHtml: String, shortProjectPath: String, setTimeout() {},
+    escapeHtml: String, nameFields() {}, shortProjectPath: String, setTimeout() {},
     TERMINAL_THEMES: {}, PERMISSION_MODES: [], sessionStorage: { getItem: () => null },
   }), { filename: 'public/settings-panel.js' });
   await window.openSettingsViewer('global');

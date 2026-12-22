@@ -1,0 +1,125 @@
+'use strict';
+// The cards of the grid (public/grid-view.js): which session one stands for
+// after it got a new id, and what may lie over the grid while the user goes
+// from one to the next. Runs the shipped text on a small stand-in for the page.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { cut, load } = require('../test-support/source-cut');
+
+const CARDS = cut('public/grid-view.js', 'let gridCards = new Map();', 'function updateGridColumns() {')
+  + '\nfunction gridCardIds() { return gridCards.keys(); }\n';
+
+function element() {
+  const on = {};
+  const classes = new Set();
+  return {
+    style: {}, dataset: {}, children: [],
+    classList: { add: (...names) => names.forEach((n) => classes.add(n)), remove: (...names) => names.forEach((n) => classes.delete(n)), contains: (n) => classes.has(n) },
+    appendChild(child) { this.children.push(child); },
+    insertBefore(child) { this.children.push(child); },
+    addEventListener: (type, fn) => { on[type] = fn; },
+    fire: (type, target) => { const e = { target, stopPropagation() {}, preventDefault() { e.defaultPrevented = true; } }; on[type](e); return e; },
+    querySelectorAll: () => [], scrollIntoView() {}, remove() {},
+  };
+}
+
+function boot({ tab = 'sessions' } = {}) {
+  const log = [];
+  const open = (id) => [id, { closed: false, session: { sessionId: id, projectPath: '/p' }, element: element(), terminal: { focus() {} } }];
+  const openSessions = new Map([open('a'), open('b')]);
+  const page = load(CARDS, {
+    file: 'public/grid-view.js',
+    globals: {
+      gridViewActive: true, activeSessionId: null, activeTab: tab, sortedOrder: [], cachedProjects: [], openSessions,
+      sessionMap: new Map(), activePtyIds: new Set(['a', 'b']),
+      cleanDisplayName: String, shortProjectPath: String, formatDate: String,
+      terminalsEl: element(), placeholder: element(), terminalHeader: element(), gridViewer: element(),
+      ...Object.fromEntries(['planViewer', 'statsViewer', 'memoryViewer', 'settingsViewer', 'jsonlViewer', 'terminalArea'].map((name) => [name, element()])),
+      sidebarContent: { querySelectorAll: () => [...openSessions.keys()].map((sessionId) => ({ dataset: { sessionId } })) },
+      document: { createElement: element, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null },
+      sessionStorage: { setItem() {} }, requestAnimationFrame: (fn) => fn(),
+      hideAllViewers: () => log.push('viewers away'), hideProjectChrome: () => log.push('project page away'),
+      setActiveSession: (id) => log.push('active ' + id), clearNotifications: (id) => log.push('marks away ' + id),
+      confirmAndStopSession: (id) => log.push('stop ' + id),
+      updateRunningIndicators() {}, updateGridCount() {}, fitAndScroll() {}, focusSessionView: (entry) => log.push('keyboard to the terminal of ' + entry.session.sessionId),
+      takeViewTurn: () => () => true,
+    },
+  });
+  return { page, log, openSessions };
+}
+
+test('a card whose session got a new id selects and stops that one, not the id it was made with', () => {
+  const { page, log, openSessions } = boot();
+  page.wrapInGridCard('a');
+  const { element: terminal } = openSessions.get('a');
+  const card = page.terminalsEl.children.find((el) => el.children.includes(terminal));
+  card.dataset.sessionId = 'a-new'; // rekeySessionMaps in app.js
+  const [header, , footer] = card.children;
+  header.fire('mousedown');
+  footer.fire('mousedown');
+  header.children.at(-1).onclick({ stopPropagation() {} });
+  assert.deepEqual(log.filter((line) => /^(active|stop)/.test(line)), ['active a-new', 'active a-new', 'stop a-new']);
+});
+
+test('a click on the header or the footer of a card leaves the keyboard in its terminal', () => {
+  const { page, log } = boot();
+  page.wrapInGridCard('a');
+  const card = page.terminalsEl.children.find((el) => el.children.length === 3);
+  const [header, , footer] = card.children;
+  for (const bar of [header, footer]) {
+    // Without this the browser gives the keyboard to what was pressed, after the handler, and that is the page.
+    assert.equal(bar.fire('mousedown').defaultPrevented, true);
+    assert.equal(log.at(-1), 'keyboard to the terminal of a');
+  }
+});
+
+test('the grid shows every open session, also one that a search or a filter leaves out of the list', () => {
+  const { page, openSessions } = boot();
+  page.sidebarContent.querySelectorAll = () => [{ dataset: { sessionId: 'b' } }];
+  openSessions.set('ended', { ...openSessions.get('a'), closed: true });
+  page.showGridView();
+  assert.deepEqual([...page.gridCardIds()], ['b', 'a']);
+});
+
+test('a click in the find field of another card selects the card and leaves the keyboard in the field', () => {
+  const { page, log, openSessions } = boot();
+  page.wrapInGridCard('a');
+  const { element: container, terminal } = openSessions.get('a');
+  container.fire('focusin', { tagName: 'INPUT' });
+  assert.ok(log.includes('active a'), log.join());
+  assert.ok(!log.includes('keyboard to the terminal of a'), 'what is typed next is looked for, not sent to the session');
+  page.focusGridCard('b');
+  terminal.textarea = { tagName: 'TEXTAREA' };
+  container.fire('focusin', terminal.textarea);
+  assert.equal(log.filter((line) => line === 'active a').length, 2);
+});
+
+test('going to a card puts away what lies over the grid before the marks of its session go', () => {
+  const { page, log } = boot();
+  page.focusGridCard('a');
+  assert.ok(log.indexOf('viewers away') !== -1 && log.indexOf('viewers away') < log.indexOf('marks away a'), log.join());
+  assert.ok(!log.includes('project page away'), 'the other tabs have none');
+});
+
+test('the grid that opens on the Projects tab takes the page of the project away, also without a session', () => {
+  const { page, log, openSessions } = boot({ tab: 'projects' });
+  openSessions.clear();
+  page.showGridView();
+  assert.deepEqual(log, ['viewers away', 'project page away']);
+});
+
+test('the columns of the overview: as many as have room for a card, never more than there are cards', () => {
+  const columns = (width, cards) => {
+    const terminalsEl = { clientWidth: width, style: {}, querySelectorAll: () => ({ length: cards }) };
+    load(cut('public/grid-view.js', 'function updateGridColumns() {', '// initGridObservers is called'), {
+      file: 'public/grid-view.js',
+      globals: { gridViewActive: true, terminalsEl, getComputedStyle: () => ({ paddingLeft: '14px', paddingRight: '20px' }) },
+    }).updateGridColumns();
+    return Number(/repeat\((\d+),/.exec(terminalsEl.style.gridTemplateColumns)[1]);
+  };
+  // 1043 px is what a 1400 px window has left at 125 % beside the sidebar.
+  assert.deepEqual([400, 1007, 1008, 1043, 1501, 1502].map((width) => columns(width, 7)), [1, 1, 2, 2, 2, 3]);
+  assert.deepEqual([0, 1, 2].map((cards) => columns(2600, cards)), [1, 1, 2]);
+});

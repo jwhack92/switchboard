@@ -10,7 +10,7 @@ const { createMemoryIndex } = require('../memory-index');
 
 function setup(t, overrides = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-memory-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const at = (...parts) => path.join(root, ...parts);
   const write = (parts, text, time) => {
     const file = at(...parts);

@@ -13,6 +13,7 @@ const { SerializeAddon } = require('@xterm/addon-serialize');
 
 const { cut, load, peek, ROOT } = require('../test-support/source-cut');
 const { createSessionHandover, RECENT_MAX, MOVING_MAX } = require('../session-handover');
+const { noteScreen } = require('../screen-switch');
 
 const plainTerminal = () => ({ outputBuffer: [], isPlainTerminal: true, projectPath: '/proj', rendererAttached: true });
 const texts = (messages) => messages.map(([text]) => text);
@@ -77,6 +78,73 @@ test('an old copy (OSC 52) is not replayed, one printed during the move is', () 
   assert.deepEqual(replay([OLD + 'a'], [NEW], null, { isPlainTerminal: false, altScreen: true })[0], '\x1b[?1049ha' + NEW + '\x1b[?25l');
   // With one: all that came after it is news to the new window.
   assert.equal(replay([OLD + 'a', NEW], ['b' + NEW], { text: 'TEXT', mark: 1 })[0], 'TEXT' + NEW + 'b' + NEW);
+});
+
+test('a question the terminal has answered is not asked again by a replay, one printed during the move is', () => {
+  const asked = ['\x1b[c', '\x1b[>0c', '\x1b[6n', '\x1b[?6n', '\x1b[?2026$p', '\x1b[>0q', '\x1bP$qm\x1b\\', '\x1b]11;?\x07', '\x1b]10;?;?\x1b\\', '\x1b]4;1;?\x07'];
+  for (const question of asked) {
+    const h = createSessionHandover();
+    const s = plainTerminal();
+    print(h, s, 'a' + question.slice(0, 2), question.slice(2) + 'b');
+    assert.equal(texts(h.attach(s)).join(''), 'ab', JSON.stringify(question));
+    h.begin(s, { sessionId: 's', windowId: 1, snapshot: null });
+    print(h, s, question);
+    assert.equal(texts(h.attach(s)).join(''), 'ab' + question);
+  }
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  const other = '\x1b[31mred\x1b[0m\x1b[2 q\x1b[>4;1m\x1b[?25l\x1b]0;What is 11;?\x07';
+  print(h, s, other);
+  assert.equal(texts(h.attach(s)).join(''), other, 'the rest stays');
+});
+
+test('what was printed before a full-screen program is replayed onto the normal screen', async () => {
+  const h = createSessionHandover();
+  const s = { ...plainTerminal(), isPlainTerminal: false, altScreen: true };
+  print(h, s, 'early\r\n', '\x1b[?1049h\x1b[Hfull screen');
+  const terminal = new Terminal({ cols: 40, rows: 5, allowProposedApi: true });
+  await new Promise((done) => terminal.write(texts(h.attach(s)).join('') + '\x1b[?1049l', done));
+  assert.equal(terminal.buffer.active.getLine(0).translateToString(true), 'early');
+});
+
+test('a replay that begins after a program switched the mouse and the paste marks on has both, and neither once they are off', async () => {
+  const drawn = async (s, h) => {
+    const terminal = new Terminal({ cols: 40, rows: 5, allowProposedApi: true });
+    await new Promise((done) => terminal.write(texts(h.attach(s)).join(''), done));
+    const { mouseTrackingMode, bracketedPasteMode, applicationCursorKeysMode } = terminal.modes;
+    return [mouseTrackingMode, terminal._core.coreMouseService.activeEncoding, bracketedPasteMode, applicationCursorKeysMode];
+  };
+  const printed = (s, h, text) => { print(h, s, text); noteScreen(s, text); };
+  for (const isPlainTerminal of [false, true]) {
+    const h = createSessionHandover();
+    const s = { ...plainTerminal(), isPlainTerminal };
+    printed(s, h, '\x1b[?1h\x1b[?1000;1006h\x1b[?2004');
+    printed(s, h, 'h\x1b[?1002h');
+    s.outputBuffer.length = 0; // more was printed than main keeps
+    printed(s, h, 'text \x1b[3');
+    assert.deepEqual(await drawn(s, h), ['drag', 'SGR', true, true]);
+    assert.ok(texts(h.attach(s)).join('').endsWith('\x1b[3'), 'the half sequence stays the last');
+    printed(s, h, '1m\x1b[?1l\x1b[?1000l\x1b[?1006l\x1b[?2004l');
+    s.outputBuffer.length = 0;
+    assert.deepEqual(await drawn(s, h), ['none', 'DEFAULT', false, false]);
+    printed(s, h, '\x1b[?1003h\x1bc');
+    s.outputBuffer.length = 0;
+    assert.deepEqual(await drawn(s, h), ['none', 'DEFAULT', false, false], 'a full reset ends them too');
+  }
+});
+
+test('a move takes along how the mouse is reported, the shape of the cursor and the title', async () => {
+  const from = page();
+  const { terminal } = Object.assign(from.open('s'), { outputMark: 1, ptyTitle: 'Invented task' });
+  await new Promise((done) => terminal.write('\x1b[?1002h\x1b[?1006h\x1b[4 qtext', done));
+  const { text } = await from.context.snapshotSession('s');
+  const to = new Terminal({ allowProposedApi: true });
+  let title = '';
+  to.onTitleChange((said) => { title = said; });
+  await new Promise((done) => to.write(text, done));
+  assert.equal(to._core.coreMouseService.activeEncoding, 'SGR');
+  assert.equal(to._core.coreService.decPrivateModes.cursorStyle, 'underline');
+  assert.equal(title, 'Invented task');
 });
 
 test('a move of a move keeps the copies of both, also when more is printed than the buffer keeps', () => {
@@ -482,6 +550,7 @@ function adopting(answers, { meta = null, known = [], fitted: [cols, rows] = [13
     } },
     openSessions: sessions, sessionMap: new Map(known.map((id) => [id, { sessionId: id, projectPath: '/known' }])),
     sessionOwners: new Map(), myWindowId: 2,
+    pendingSessions: new Map(), encodeProjectPath: (projectPath) => projectPath.replaceAll('/', '-'),
     createTerminalEntry: (session) => {
       const entry = { session, closed: false, terminal: { cols: 80, rows: 24, write: (text) => log.push(['write', text]) } };
       sessions.set(session.sessionId, entry);
@@ -503,6 +572,33 @@ test('adopt: the session is opened as one that must exist, and nothing is writte
   assert.deepEqual(h.log.filter(([what]) => what === 'open'), [['open', 's1', '/proj', { adopt: true }]]);
   assert.deepEqual(wrote(h), []);
   assert.equal(h.sessions.get('s1').session.type, 'terminal');
+});
+
+test('adopt of a session this window has no row for: it gets one, that ends with it', async () => {
+  const meta = { sessionId: 's1', projectPath: '/proj', isPlainTerminal: false, exited: false };
+  const message = { ...MESSAGE, isPlainTerminal: false };
+  const h = adopting([{ ok: true }], { meta });
+  await h.adopt(message);
+  const { session, projectPath, folder, exited } = h.context.pendingSessions.get('s1');
+  assert.equal(session, h.context.sessionMap.get('s1'));
+  assert.deepEqual([projectPath, folder, session.summary, exited], ['/proj', '-proj', 'New session', undefined]);
+
+  const ended = adopting([{ ok: false, exited: true, history: '' }], { meta });
+  await ended.adopt(message);
+  assert.equal(ended.context.pendingSessions.get('s1').exited, true, 'it does not count as running');
+
+  // The new id came between the two questions, and the page was not told of it.
+  const rekeyed = adopting([{ ok: false, rekeyedTo: 's2' }, { ok: true }], { meta });
+  rekeyed.context.window.api.getSessionMeta = async (sessionId) => ({ ...meta, sessionId });
+  await rekeyed.adopt(message);
+  assert.deepEqual([...rekeyed.context.pendingSessions.keys()], ['s2'], 'no row is left for the old id');
+
+  const known = adopting([{ ok: true }], { known: ['s1'] });
+  await known.adopt(message);
+  assert.equal(known.context.pendingSessions.size, 0);
+  const terminal = adopting([{ ok: true }], { meta: { ...meta, isPlainTerminal: true } });
+  await terminal.adopt(MESSAGE);
+  assert.equal(terminal.context.pendingSessions.size, 0, 'main lists the plain terminals itself');
 });
 
 test('adopt of a session that ended on the way: its history, then the banner; the exit code when it is known', async () => {
@@ -639,4 +735,22 @@ test('main.js tells a page what was moved to it once it has loaded, each time un
   handover.attach(s);
   loaded();
   assert.deepEqual(sent.map(([channel, message]) => [channel, message.sessionId]), [['adopt-session', 's'], ['adopt-session', 's']]);
+});
+
+test('once a window has opened the session, no more than usual is kept of it', () => {
+  // The limit stayed up for the rest of the 30 seconds, and a session that is
+  // moved again within them never came down.
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  const piece = 'x'.repeat(64 * 1024);
+  const fill = () => { for (let size = 0; size < 2 * RECENT_MAX; size += piece.length) h.note(s, piece); };
+  for (const windowId of [1, 2]) {
+    h.hold(s);
+    fill();
+    assert.ok(s.recentSize > RECENT_MAX, 'more, while a page takes the snapshot');
+    h.begin(s, { sessionId: 's', windowId, snapshot: { text: 'ALL', mark: s.outputMark } });
+    h.attach(s);
+    fill();
+    assert.ok(s.recentSize <= RECENT_MAX, `${s.recentSize} characters are kept`);
+  }
 });

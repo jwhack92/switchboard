@@ -11,7 +11,7 @@ const START = new Date(2026, 11, 21, 8, 0).getTime();
 
 /** The ticker against a clock and timers that only move when the test says so. */
 function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target: {} }), answers = async () => true } = {}) {
-  const h = { now: START, window: { id: 1 }, missed: [], due: [], timers: [], sent: [], asked: 0, reports: [], halted: false, vetoed: [] };
+  const h = { now: START, window: { id: 1 }, missed: [], due: [], timers: [], sent: [], asked: 0, ticks: [], work: 0, early: 0, reports: [], halted: false, vetoed: [] };
   class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [h.now])); } static now() { return h.now; } }
   const context = load('let scheduleTickerStop = null;\n'
     + cut('main.js', 'function fireSchedules(ids, reason) {', '// --- App lifecycle ---'), {
@@ -23,7 +23,7 @@ function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target
       driverStore: { isHalted: () => ({ halted: h.halted }), appendEvent: (_type, { name }) => h.vetoed.push(name) },
       registry: { sendTo: (_id, _channel, sent) => h.sent.push(sent.schedule.id) },
       projects: {
-        dueSchedules: () => h.due.splice(0), missedSchedules: () => { h.asked++; return h.missed.splice(0); },
+        dueSchedules: (now) => { h.ticks.push(now.getTime()); h.now += h.work; return h.due.splice(0); }, missedSchedules: () => { h.asked++; return h.missed.splice(0); },
         resolveScheduleLaunch: launch, scheduleFolder: (id) => `/work/${id}`,
       },
       dbModule: { getSchedule: (id) => ({ name: `Task ${id}` }) },
@@ -36,7 +36,7 @@ function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target
   /** The clock goes on. A sleep is one jump: every timer that is over by then runs after it. */
   h.pass = async (ms) => {
     h.now += ms;
-    for (const timer of h.timers.filter(t => t.at <= h.now).sort((a, b) => a.at - b.at)) {
+    for (const timer of h.timers.filter(t => t.at <= h.now + h.early).sort((a, b) => a.at - b.at)) {
       if (!h.timers.includes(timer)) continue;
       h.timers = h.timers.filter(t => t !== timer);
       timer.fn();
@@ -127,4 +127,18 @@ test('the global stop and a closed window count at the moment of the start, afte
   answers.pop()(true);
   await h.pass(0);
   assert.deepEqual(h.sent, []);
+});
+
+test('a timer that fires just before the minute does not make the run of that minute late', async () => {
+  const h = boot();
+  h.work = 5; // the look at the schedules goes over the full minute
+  h.early = 1;
+  await h.pass(MIN - 1);
+  h.early = 0;
+  await h.pass(1);
+  assert.deepEqual(h.ticks.map(at => new Date(at).getMinutes()), [0, 1], 'the minute that has begun is looked at now, not a minute later');
+  await h.pass(MIN - 20);
+  assert.equal(h.ticks.length, 2);
+  await h.pass(10);
+  assert.equal(h.ticks.length, 3);
 });

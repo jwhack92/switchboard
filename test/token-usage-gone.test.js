@@ -45,7 +45,7 @@ test('a link to another folder, or a real name that cannot be read, is not gone'
 
 test('on the real disk: a folder renamed only in case', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'token-usage-gone-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   fs.mkdirSync(path.join(root, 'C--myapp'));
   fs.writeFileSync(path.join(root, REL), '{}\n');
   assert.equal(isGone(fs, root, REL), false);

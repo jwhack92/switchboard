@@ -24,7 +24,7 @@ fs.writeFileSync(path.join(outer, 'secret.md'), 'secret');
 
 projects.init({ db: { getProject: (id) => (id === 'p1' ? { id: 'p1', root } : null) }, log: {} });
 
-test.after(() => fs.rmSync(outer, { recursive: true, force: true }));
+test.after(() => fs.rmSync(outer, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 test("reads CLAUDE.md from the project's own root", () => {
   assert.deepEqual(projects.readProjectSideFile('p1', 'CLAUDE.md'), { ok: true, content: '# rules' });

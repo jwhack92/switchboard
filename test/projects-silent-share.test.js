@@ -24,15 +24,17 @@ function boot(t, { projectsRoot = here, root = here, folders = [] } = {}) {
   t.mock.method(folderAccess, 'mayLook', (p) => !onShare(p));
   t.mock.method(folderAccess, 'realPath', (p) => p);
   const looks = ['existsSync', 'realpathSync', 'statSync', 'lstatSync', 'readdirSync', 'mkdirSync', 'writeFileSync'].map((name) => t.mock.method(fs, name));
+  const watched = t.mock.method(fs, 'watch', () => ({ on() {}, close() {} }));
   const removed = [];
   const schedules = { folder: { id: 'folder', name: 'F', cwd: share }, track: { id: 'track', name: 'T', projectId: 'p1', trackId: 't1' }, root: { id: 'root', name: 'R', projectId: 'p1' } };
   projects.init({ log: {}, db: {
     getSetting: () => ({ projectsRoot }), getProjectBySlug: () => null,
     getProject: (id) => (id === 'p1' ? { id, name: 'P', slug: 'p', root } : null), updateProject() {},
+    listProjects: () => [{ id: 'p1', name: 'P', slug: 'p', root }], listAllProjectFolders: () => [], listAllTracks: () => [], listSchedules: () => [], getAllMeta: () => new Map(),
     listProjectFolders: () => folders, deleteProjectFolder: (_id, p) => removed.push(p),
     listTracks: () => [], getTrack: () => ({ id: 't1', projectId: 'p1', cwd: share }), listSchedulesByProject: () => [], getSchedule: (id) => schedules[id] || null,
   } });
-  return { removed, looked: () => looks.flatMap((m) => m.mock.calls.map((c) => String(c.arguments[0]))).filter(onShare) };
+  return { removed, watched: () => watched.mock.callCount(), looked: () => looks.flatMap((m) => m.mock.calls.map((c) => String(c.arguments[0]))).filter(onShare) };
 }
 
 test('a new project is not started when the folder of the projects does not answer', async (t) => {
@@ -53,6 +55,30 @@ test('a worktree whose repository does not answer is not removed, and stays atta
   assert.deepEqual(removed, []);
   assert.equal((await projects.detachFolder('p1', path.join(here, 'repos', 'a'))).ok, true);
   assert.deepEqual(looked(), []);
+});
+
+test('the lists of projects are built, and their plans watched, without a look at the share', (t) => {
+  const { looked, watched } = boot(t, { root: share });
+  const trees = projects.buildProjectTrees([[], []]);
+  assert.deepEqual(trees.map((tree) => tree.projects.map((p) => p.addedFiles)), [[[]], [[]]]);
+  const heard = t.mock.method(folderAccess, 'onAnswer', () => {});
+  projects.initPlanWatch({ activeSessions: new Map() });
+  t.after(() => projects.stopPlanWatchers());
+  assert.deepEqual([looked(), watched()], [[], 0]);
+  t.mock.method(folderAccess, 'mayLook', () => true);
+  fs.mkdirSync(share);
+  t.after(() => fs.rmdirSync(share));
+  heard.mock.calls[0].arguments[0]();
+  assert.equal(watched(), 1, 'once it answers');
+});
+
+test('a folder that is only picked, on a share that does not answer: no git is started', async (t) => {
+  boot(t);
+  const asked = t.mock.method(require('../git'), 'isGitRepo', async () => true);
+  t.mock.method(require('../git'), 'currentBranch', async () => 'main');
+  assert.deepEqual(await projects.folderGitBranch(share), { git: false });
+  assert.equal(asked.mock.callCount(), 0);
+  assert.deepEqual(await projects.folderGitBranch(here), { git: true, branch: 'main' });
 });
 
 test('the folder a schedule starts in is known without a look at it', (t) => {

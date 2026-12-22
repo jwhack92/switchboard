@@ -148,3 +148,12 @@ test('preload.js offers each channel and the change event', () => {
   heard[0][1]({}, 1, 'stamp');
   assert.deepEqual([heard[0][0], ...told], ['git-graph-changed', [1, 'stamp']]);
 });
+
+test('a folder on a share that does not answer is not looked at; the service says so', async (t) => {
+  const { ask, calls } = setup();
+  t.mock.method(require('../folder-access'), 'reachable', async () => []);
+  const looks = t.mock.method(fs.promises, 'stat');
+  await ask('git-graph-log', { sessionId: 'moved' });
+  assert.equal(looks.mock.callCount(), 0);
+  assert.equal(calls[0][1], path.join(here, 'gone'));
+});

@@ -5,8 +5,8 @@ const fs = require('fs');
 const os = require('os');
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
-const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
-const { fetchAndTransformUsage, transformUsageResponse } = require('./claude-auth');
+const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
+const { transformUsageResponse } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
 const driverStore = require('./driver-store');
@@ -21,13 +21,18 @@ const sessionHandover = require('./session-handover').createSessionHandover();
 // SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
 // db.js puts switchboard.db under it, and pointing userData there gives the
 // instance its own single-instance lock (requestSingleInstanceLock keys on
-// userData), so both can run side by side.
+// userData), so both can run side by side. A start from a git worktree gets a
+// folder of its own when none is named (worktree-data-dir.js).
+const worktreeData = require('./worktree-data-dir').useOwnDataDir({ appDir: __dirname });
 if (process.env.SWITCHBOARD_DATA_DIR) {
   app.setPath('userData', path.resolve(process.env.SWITCHBOARD_DATA_DIR, 'electron'));
 }
 
 log.transports.file.level = app.isPackaged ? 'info' : 'debug';
 log.transports.console.level = app.isPackaged ? 'info' : 'debug';
+// One older file is kept. At electron-log's 1 MiB the two held about 9 days of a busy week.
+log.transports.file.maxSize = 4 * 1024 * 1024;
+if (worktreeData) log.warn(`[startup] started from a git worktree without SWITCHBOARD_DATA_DIR: using ${worktreeData}, not the real data folder`);
 
 // Windows taskbar identity. Without this an unpackaged Electron app is grouped
 // and iconed as "Electron", so a pinned shortcut shows Electron's icon and a
@@ -109,6 +114,7 @@ if (launchFacts) {
 // after the electron-reloader line: a change in pty-guard.js needs an app restart.
 const { createPtyGuard } = require('./pty-guard');
 const { closePty, releasePty } = require('./pty-close');
+const { consoleLimitReason } = require('./console-limit');
 const ptyGuard = createPtyGuard({
   log,
   setTimer: setTimeout,
@@ -116,6 +122,7 @@ const ptyGuard = createPtyGuard({
   // node-pty's own kill() freezes this thread about 1 s per terminal on Windows
   // ConPTY (a synchronous fork; 21 s at a 14-session quit); closePty does not.
   killPty: (p) => closePty(p),
+  shape: require('./paste-lines').pasteLines,
   // A stop that has not ended its terminal after 8 s. The id is asked at that
   // moment: a re-key may have moved the record since the kill.
   onStall: (session) => mainFaults.report('stop-stalled', null, { sessionId: sessionTransitions.keyOf(session) }),
@@ -123,11 +130,15 @@ const ptyGuard = createPtyGuard({
 
 // Shell profiles → shell-profiles.js
 const { resolveEffectiveSettings } = require('./resolve-effective-settings');
-const { discoverShellProfiles, getShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgvForShell } = require('./shell-profiles');
+const { refreshShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgvForShell } = require('./shell-profiles');
 const { planLaunch, planTerminal, markAutoPick, launchLogLine } = require('./launch-plan');
+const { renewLocaleAfterStart } = require('./launch-locale');
 const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && launchFacts.git };
 // Every terminal of the app is started through this, so that a quit reaches all of them.
-const pty = require('./pty-quit').createPtyKeeper({ pty: require('node-pty'), closePty, releasePty, log });
+// Under it, pty-spawn.js creates the programs off this thread.
+const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node-pty'), log, mode: process.env.SWITCHBOARD_PTY_CONNECT });
+const pty = require('./pty-quit').createPtyKeeper({ pty: ptyLaunches, closePty, releasePty, log });
+const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log });
 // The old file-based cron loop (`startScheduler`) is GONE — projects.js owns
 // scheduling now, and two tickers would each fire every schedule-*.md task.
 // What survives is `scanSchedules`, the reader for those files: it feeds
@@ -156,6 +167,8 @@ const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { flashUntilFocused } = require('./window-flash');
 const { createSessionWaiting } = require('./session-waiting');
 const { isOsc9Command, takeOscText } = require('./osc-text');
+const { noteScreen } = require('./screen-switch');
+const { keepOutput } = require('./output-tail');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -165,7 +178,10 @@ const { isOsc9Command, takeOscText } = require('./osc-text');
 // tasks and dead-link every preview URL already handed to the renderer. The
 // cost is the usual one — editing any of these needs a manual restart before it
 // is in effect.
-const { resolveTerminalFiles } = require('./terminal-file-links');
+const { needsFolders, resolveFileReferences } = require('./terminal-file-links');
+const { createSessionFolders } = require('./session-folders');
+const { createFileNameIndex } = require('./file-name-index');
+const { rendererLogLevel } = require('./renderer-log');
 const { readProjectFile, readPreviewFile, isViewableFile, resolveProjectEntry } = require('./project-files');
 const { manageProjectEntry } = require('./file-management');
 const { PREVIEW_SCHEME, PREVIEW_SCHEMES, handlePreviewAssetRequest } = require('./preview-assets');
@@ -175,6 +191,16 @@ const { readMemoryFile } = require('./memory-read');
 const { readTextFile, saveTextFile } = require('./text-file');
 const folderAccess = require('./folder-access');
 const { createFileWatchers } = require('./file-watch');
+const { registerOpenOutside } = require('./open-outside');
+
+// The stall log (main-stall.js): what held this thread when it stood still.
+// Every IPC handler registered below is timed under its channel; other calls
+// known to take long are named where their module is loaded.
+const mainStall = require('./main-stall').createMainStall({ log });
+mainStall.watchQuit(app, process);
+mainStall.wrapIpc(ipcMain);
+mainStall.nameMethods(pty, { spawn: 'pty.spawn' });
+mainStall.nameMethods(custody, { reap: 'custody.reap' });
 
 // Token analytics (the Stats > Tokens tab). The store is derived data and must
 // never be able to stop the app: a syntax error, a missing file or a missing
@@ -261,7 +287,19 @@ if (app.isPackaged || process.env.FORCE_UPDATER) {
 // for db functions that are only needed in one place (getTrack,
 // setSessionAssignment, rekeyScheduleSession), and projects.init wants the
 // whole module.
-const dbModule = require('./db');
+//
+// A database that is in use, on a full disk or not writable is waited for: this
+// start then only says so, and the app starts anew when it is over.
+const dbTrouble = require('./db-trouble');
+const DB_DIR = process.env.SWITCHBOARD_DATA_DIR ? path.resolve(process.env.SWITCHBOARD_DATA_DIR) : path.join(os.homedir(), '.switchboard');
+const loadDb = () => require('./db');
+let dbModule;
+try { dbModule = loadDb(); } catch (err) {
+  if (!dbTrouble.waitForDatabase(err, { app, dialog, log, mainFaults, dbPath: path.join(DB_DIR, 'switchboard.db'), load: loadDb })) throw err;
+  return;
+}
+dbModule.onFault((meaning, err) => mainFaults.report('db-not-saved', dbTrouble.faultText(meaning, err, DB_DIR)));
+mainStall.nameMethods(dbModule, { upsertSearchEntries: 'search index write', keepSearchEntries: 'search index write', closeDb: 'close database' });
 const {
   getMeta, getAllMeta, toggleStar, setName, setArchived,
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, upsertCachedSessions,
@@ -270,6 +308,7 @@ const {
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType,
   searchByType, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
+  getProjectPathsBySlug,
   // A session whose id changes (fork, plan-accept, /clear) has to take its filing
   // with it. Upstream also destructures `moveSessionAssignment`, for the
   // temp-id launch of a harness that only learns its id from its
@@ -371,6 +410,13 @@ workflowScanner.start();
 // would race: every writer does read → mutate → write-whole-blob, so two windows
 // saving bounds at the same moment lose one of the updates.
 let layoutTimer = null;
+// From a timer and while a window closes, where nobody can catch it: db.js has
+// told the user already, and the next move or the quit writes it again.
+function storeWindowLayout(layout) {
+  if (!layout.length) return;
+  try { mergeSetting('global', { windowLayout: layout }); } catch {}
+}
+
 function saveWindowLayout() {
   if (layoutTimer) clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => {
@@ -381,7 +427,7 @@ function saveWindowLayout() {
         const b = w.getBounds();
         return { x: b.x, y: b.y, width: b.width, height: b.height };
       });
-    if (layout.length) mergeSetting('global', { windowLayout: layout });
+    storeWindowLayout(layout);
   }, 500);
 }
 
@@ -393,7 +439,7 @@ function flushWindowLayout() {
       const b = w.getBounds();
       return { x: b.x, y: b.y, width: b.width, height: b.height };
     });
-  if (layout.length) mergeSetting('global', { windowLayout: layout });
+  storeWindowLayout(layout);
 }
 
 // The record of the open sessions, for the next start (session-restore.js).
@@ -506,6 +552,7 @@ function recoverFromCrashes(win) {
   // It may only be busy, and a reload would lose what is typed in it.
   win.on('unresponsive', () => log.warn(`[window] window ${id} does not respond`));
   win.on('close', () => { closing = true; });
+  win.webContents.on('will-prevent-unload', () => { closing = false; });
   win.on('closed', () => crashedWindows.delete(id));
 }
 
@@ -538,6 +585,7 @@ function createWindow(opts = {}) {
     },
   });
   registry.register(win);
+  sessionRestore.letGo(); // the others may all be closing, but this one stays
 
   // Set position after creation to prevent macOS from clamping size
   if (hasPosition) {
@@ -614,9 +662,8 @@ function createWindow(opts = {}) {
       } else {
         [, level, message, line, sourceId] = args;
       }
-      if (level === 'error' || level === 3 || level === 'warning' || level === 2) {
-        log.error(`[renderer:${win.id}] ${message} (${sourceId}:${line})`);
-      }
+      const logLevel = rendererLogLevel(level, message, sourceId);
+      if (logLevel) log[logLevel](`[renderer:${win.id}] ${message} (${sourceId}:${line})`);
     });
   }
 
@@ -637,15 +684,23 @@ function createWindow(opts = {}) {
   win.on('close', () => {
     // Closing the last window quits the app (window-all-closed). The record is
     // made here, because 'closed' below takes this window's sessions from it.
-    if (process.platform !== 'darwin' && registry.windowCount() === 1) {
+    // Several can be closing at once ("Close all windows" of the taskbar), and
+    // then none of them is alone at its 'close': the last one asked makes it.
+    registry.noteClosing(win.id);
+    if (process.platform !== 'darwin' && registry.allClosing()) {
       sessionRestore.flush();
-      sessionRestore.freeze();
+      sessionRestore.hold();
       // The drag ghost is a window too, hidden but alive after the first drag.
       // With it window-all-closed never comes, and the app would live on with
       // no window and a frozen record.
       dragProxy.destroy();
     }
     flushWindowLayout();
+  });
+  // Its page keeps it open after all.
+  win.webContents.on('will-prevent-unload', () => {
+    registry.cancelClosing(win.id);
+    sessionRestore.letGo();
   });
   // Windows is shutting down or logging off: no quit event follows.
   win.on('session-end', () => {
@@ -660,6 +715,7 @@ function createWindow(opts = {}) {
     // window would destroy the other windows' work.
     const released = registry.releaseWindow(win.id);
     sessionHandover.windowGone(win.id);
+    sessionRestore.windowGone(win.id);
     releaseFileWatchers(win.id);
     // Tell the survivors, so their sidebars stop showing this window as a
     // "move to" target and re-render the released sessions as unowned.
@@ -740,10 +796,11 @@ sessionCache.init({
   log,
   db: {
     deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession,
-    deleteSearchFolder, deleteSearchSession, upsertSearchEntries,
-    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, getMeta, setName, getWriteCount,
+    deleteSearchFolder, deleteSearchSession, upsertSearchEntries, keepSearchEntries: dbModule.keepSearchEntries,
+    setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, getMeta, setName, getWriteCount,
   },
 });
+mainStall.nameMethods(sessionCache, { refreshFolder: 'refresh folder', reconcileCacheFromFilesystem: 'reconcile sessions', buildProjectLists: 'build session list' });
 const { readSessionFile, readFolderFromFilesystem, refreshFolder, reconcileCacheFromFilesystem,
         notifyRendererProjectsChanged, sendStatus, populateCacheViaWorker } = sessionCache;
 folderAccess.onAnswer(() => notifyRendererProjectsChanged());
@@ -1005,7 +1062,7 @@ ipcMain.handle('get-project-git-status', guarded((id, opts) => projects.folderGi
 ipcMain.handle('get-project-git-info', guarded((id) => projects.projectGitInfo(id)));
 ipcMain.handle('get-project-git-diff', guarded((id, folderPath, filePath) => projects.projectGitDiff(id, folderPath, filePath)));
 ipcMain.handle('project-git-ignore', guarded((id, folderPath, filePath) => projects.projectGitIgnore(id, folderPath, filePath)));
-ipcMain.handle('get-folder-git-status', guarded((folderPath) => projects.folderGitInfo(String(folderPath || ''))));
+ipcMain.handle('get-folder-git-status', guarded((folderPath) => projects.folderGitBranch(String(folderPath || ''))));
 // The .env files a folder has, and the ones the dialog ticks by default,
 // so a new worktree can be offered its repository's local environment.
 ipcMain.handle('list-env-files', thereFirst((folderPath) => folderPath, (folderPath) => ({
@@ -1054,6 +1111,7 @@ ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, 
     if (result.newFilePath) {
       // Unsaved text goes with the file, in every window (public/file-renames.js).
       for (const guard of [panelPaths, memoryPaths]) guard.moved(result.filePath, result.newFilePath);
+      moveDiffFiles(result.filePath, result.newFilePath);
       for (const win of registry.allWindows()) if (win !== registry.windowOf(event)) registry.sendTo(win.id, 'project-entry-renamed', result);
     }
     return { ok: true, ...result };
@@ -1226,8 +1284,36 @@ ipcMain.on('mcp-diff-draft', (event, sessionId, diffId, text) => keepDiffDraft(i
 
 // --- IPC: terminal file links ---
 // fs.stat only. The reference is a path to check, never a string handed to a
-// shell — see terminal-file-links.js.
-ipcMain.handle('resolve-terminal-files', (_event, references) => resolveTerminalFiles(references));
+// shell — see terminal-file-links.js. The window names a session; main works
+// out the folders a relative name is looked up in (session-folders.js).
+function recentProjectPaths() {
+  const newest = new Map();
+  for (const { projectPath, modified } of getAllCached()) {
+    if (projectPath && !(newest.get(projectPath) >= (modified || ''))) newest.set(projectPath, modified || '');
+  }
+  return [...newest].sort((a, b) => b[1].localeCompare(a[1])).map(([projectPath]) => projectPath);
+}
+const sessionFolders = createSessionFolders({
+  projectsDir: PROJECTS_DIR,
+  plansDir: PLANS_DIR,
+  getCachedFolder,
+  getCachedSession,
+  resolveLiveSession,
+  getSessionProjectId: (sessionId) => getMeta(sessionId)?.projectId || null,
+  sessionProjectFolders: (query) => projects.sessionProjectFolders(query),
+  getProjectPathsBySlug,
+  getFolderProjectPath: (folder) => getFolderMeta(folder)?.projectPath || null,
+  getRecentProjectPaths: recentProjectPaths,
+});
+// Bare names are searched for under the session's trees, in a worker.
+const fileNames = createFileNameIndex();
+ipcMain.handle('resolve-terminal-files', async (_event, references, context) => {
+  let options = {};
+  // Without folders, absolute references still resolve.
+  try { if (needsFolders(references, context)) options = await sessionFolders.forContext(context); } catch (err) { log.warn('[file-links] folders:', err?.message || String(err)); }
+  return resolveFileReferences(references, { ...options, names: fileNames });
+});
+ipcMain.handle('session-file-roots', (_event, sessionId) => sessionFolders.rootsFor(sessionId));
 
 // --- IPC: project file browser + panel previews ---
 
@@ -1347,7 +1433,7 @@ ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) =>
     await folderAccess.mustAnswer(projectPath);
     const result = readProjectFile(projectPath, relativePath);
     // Main read it and is about to show it, so the panel may write it back.
-    panelPaths.surface(result.filePath);
+    if (!result.tail) panelPaths.surface(result.filePath);
     return { ok: true, ...result };
   } catch (err) {
     // err.code carries PREVIEW_UNAVAILABLE, which means "a real file, just not
@@ -1359,11 +1445,13 @@ ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) =>
 // Was a bare readFileSync(utf8): no size cap, no binary sniff, and no way to
 // preview an image, a PDF or sandboxed HTML. readPreviewFile still returns
 // `content` for text, which is all the existing callers read.
-ipcMain.handle('read-file-for-panel', async (_event, filePath) => {
+ipcMain.handle('read-file-for-panel', async (_event, filePath, options) => {
   try {
     await folderAccess.mustAnswer(filePath);
-    const result = readPreviewFile(filePath);
-    panelPaths.surface(result.filePath);
+    const result = readPreviewFile(filePath, undefined, { asText: options?.asText === true });
+    // A view is read-only in the window, so it does not make the path savable.
+    // The end of a long text must not either: it would replace the whole.
+    if (options?.view !== true && !result.tail) panelPaths.surface(result.filePath);
     return { ok: true, ...result };
   } catch (err) {
     return { ok: false, error: err.message, code: err.code };
@@ -1378,11 +1466,11 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) =>
   try {
     if (typeof content !== 'string') return { ok: false, error: 'Nothing to save' };
     const resolved = path.resolve(filePath);
+    await folderAccess.mustAnswer(resolved);
     if (!panelPaths.allows(resolved)) {
       log.warn(`[panel] refused a save to a path Switchboard never opened: ${resolved}`);
       return { ok: false, error: 'Switchboard did not open this file, so it will not save it.' };
     }
-    await folderAccess.mustAnswer(resolved);
     if (!fs.existsSync(resolved)) return { ok: false, error: 'File does not exist' };
     return saveTextFile(resolved, content, base);
   } catch (err) {
@@ -1391,7 +1479,7 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) =>
 });
 
 // ── File Watching (for viewer panels) ────────────────────────────────
-const fileWatchers = createFileWatchers({ send: (windowId, filePath) => registry.sendTo(windowId, 'file-changed', filePath), answers: folderAccess.answers });
+const fileWatchers = createFileWatchers({ send: (windowId, ...change) => registry.sendTo(windowId, 'file-changed', ...change), answers: folderAccess.answers });
 folderAccess.onAnswer(fileWatchers.again);
 ipcMain.handle('watch-file', (event, filePath) => fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event)));
 ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.resolve(filePath), registry.windowIdOf(event)));
@@ -1401,6 +1489,9 @@ function releaseFileWatchers(windowId) {
   fileWatchers.release(windowId);
 }
 
+// A file of the viewer in its default program or the file manager.
+registerOpenOutside(ipcMain, { shell });
+
 // The first read also picks up folders changed while the app was closed, or never
 // indexed by an older build, so sessions and worktrees don't silently go missing.
 const projectLists = require('./project-lists').createProjectLists({
@@ -1409,6 +1500,7 @@ const projectLists = require('./project-lists').createProjectLists({
   indexed: () => sessionCache.hasScanned() || (isCachePopulated() && isSearchIndexPopulated()),
   populate: populateCacheViaWorker,
   reconcile: reconcileCacheFromFilesystem,
+  recheck: sessionCache.reconcileInBackground,
   watching: () => !!projectsWatcher?.running(),
   stamp: sessionCache.listStamp,
   buildLists: sessionCache.buildProjectLists,
@@ -1606,22 +1698,26 @@ try {
 // slash into a Windows path, so Claude was handed "C:/Program Files/Git/stats"
 // as a prompt in place of the command /stats. statsPtyEnv (pty-env.js) exempts
 // that one argument, for this run only. Measured 2026-10-06 with Git Bash:
-// /stats arrives unchanged and /c/Users is still converted. NOT measured:
-// whether Stats > Activity then finishes inside the 10 second limit.
+// /stats arrives unchanged and /c/Users is still converted.
 // On Windows the run starts claude.exe directly (launch-plan.js), with no shell between.
+//
+// A run without `long` gets a minute (stats-refresh.js says why). When that was
+// not enough the answer has tooLong, and until a long run has finished no other
+// short one is tried.
 let statsRefreshInFlight = null;
-ipcMain.handle('refresh-stats', async () => {
+let statsTooLong = false;
+ipcMain.handle('refresh-stats', async (_event, { long = false } = {}) => {
   if (statsRefreshInFlight) return statsRefreshInFlight;
 
   statsRefreshInFlight = (async () => {
-    const usagePromise = fetchAndTransformUsage().catch(() => ({}));
-    const result = await refreshStatsCache(STATS_CACHE_PATH, () => {
+    const result = await refreshStatsCache(STATS_CACHE_PATH, async ({ isRefreshed }) => {
+      if (statsTooLong && !long) return { error: 'too long' };
       const globalSettings = getSetting('global') || {};
       const profile = resolveShell(globalSettings.shellProfile || SETTING_DEFAULTS.shellProfile);
       const plan = planLaunch({ ...LAUNCH_HOST, binary: 'claude', args: ['/stats'], shellCommand: 'claude "/stats"', profile, env: cleanPtyEnv, target: 'pty' });
       log.info(launchLogLine({ kind: 'stats', plan }, LAUNCH_HOST.fs));
       if (plan.how === 'none') return { error: plan.error };
-      return runStatsCommand({
+      const outcome = await runStatsCommand({
         spawn: (...args) => pty.spawn(...args),
         shell: plan.file,
         args: plan.args,
@@ -1629,10 +1725,17 @@ ipcMain.handle('refresh-stats', async () => {
           name: 'xterm-256color', cols: 120, rows: 40, cwd: os.homedir(),
           env: statsPtyEnv(cleanPtyEnv),
         },
+        ...(long ? { timeoutMs: require('./stats-refresh').LONG_RUN_MS } : {}),
+        isRefreshed,
+        onStarted: ptyLaunches.onStarted,
       });
+      if (long || outcome.timedOut) statsTooLong = !!outcome.error;
+      if (outcome.screen) log.info('[stats] last on the screen: ' + outcome.screen);
+      return outcome;
     });
+    if (result.statsError && statsTooLong && !long) return { stats: result.stats, statsError: null, tooLong: true };
     if (result.statsError) log.warn('Error refreshing stats:', result.statsError);
-    return { ...result, usage: await usagePromise || {} };
+    return result;
   })();
   try { return await statsRefreshInFlight; }
   finally { statsRefreshInFlight = null; }
@@ -1765,14 +1868,16 @@ try {
 // --- IPC: get-memories ---
 // The scan and its search rows → memory-index.js. Read by the Memory tab, once at the start (files
 // written while the app was closed) and by the projects watcher (files written while it is open).
+// A pass is asynchronous: what of it holds this thread is named for the stall log here.
+const inMemoryIndex = (fn) => mainStall.named('memory index', fn);
 const memoryIndex = require('./memory-index').createMemoryIndex({
   claudeDir: CLAUDE_DIR,
   projectsDir: PROJECTS_DIR,
   hiddenProjects: () => new Set((getSetting('global') || {}).hiddenProjects || []),
-  folderMeta: getAllFolderMeta,
-  deriveProjectPath,
+  folderMeta: inMemoryIndex(getAllFolderMeta),
+  deriveProjectPath: inMemoryIndex(deriveProjectPath),
   reachable: folderAccess.reachable,
-  surface: (filePath) => memoryPaths.surface(filePath),
+  surface: inMemoryIndex((filePath) => memoryPaths.surface(filePath)),
   keepRows: (ids) => dbModule.keepSearchEntries('memory', ids),
   writeRows: upsertSearchEntries,
   log,
@@ -1870,15 +1975,17 @@ ipcMain.handle('delete-setting', (_event, key) => {
 // getSetting -> spread -> setSetting sequence in settings-panel.js loses any
 // key a second window wrote in between — the lost-update race db.js:403-410
 // already warns about. mergeSetting does the same merge inside a transaction.
-ipcMain.handle('merge-setting', (_event, key, patch) => {
+ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'patch must be an object' };
   }
-  const value = mergeSetting(key, patch);
+  if (!Array.isArray(unset)) return { ok: false, error: 'unset must be a list of keys' };
+  const value = mergeSetting(key, patch, unset);
   if (key === 'global' && ('terminalFontSize' in patch || 'terminalFontFamily' in patch)) {
     const { terminalFontSize, terminalFontFamily } = value;
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
+  if (key === 'global' && Object.keys(patch).length) registry.broadcast('settings-changed', patch);
   return { ok: true, value };
 });
 
@@ -1955,9 +2062,9 @@ const SETTING_DEFAULTS = {
   chrome: false,
   preLaunchCmd: '',
   addDirs: '',
-  visibleSessionCount: 5,
+  visibleSessionCount: 10,
   sidebarWidth: 340,
-  terminalTheme: 'switchboard',
+  terminalTheme: 'switchboardNeutral',
   terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js
   terminalFontSize: 12,
   // Whole-renderer zoom. Reading research puts angular character size among the
@@ -1977,10 +2084,7 @@ const SETTING_DEFAULTS = {
 // then stores — a value the app itself would not have used.
 ipcMain.handle('get-setting-defaults', () => ({ ...SETTING_DEFAULTS }));
 
-ipcMain.handle('get-shell-profiles', () => {
-  _shellProfiles = null; // refresh on each request
-  return markAutoPick(getShellProfiles(), process.platform, process.env);
-});
+ipcMain.handle('get-shell-profiles', async () => markAutoPick(await refreshShellProfiles(), process.platform, process.env));
 
 ipcMain.handle('get-effective-settings', (_event, projectPath) => {
   const global = getSetting('global') || {};
@@ -2154,6 +2258,7 @@ ipcMain.handle('stop-session', async (_event, sessionId, options) => {
 // --- IPC: toggle-star ---
 ipcMain.handle('toggle-star', (_event, sessionId) => {
   const starred = toggleStar(sessionId);
+  notifyRendererProjectsChanged('sessions'); // the lists of the other windows
   return { starred };
 });
 
@@ -2164,6 +2269,7 @@ ipcMain.handle('rename-session', (_event, sessionId, name) => {
   const cached = getCachedSession(sessionId);
   const summary = cached?.summary || '';
   updateSearchTitle(sessionId, 'session', (name ? name + ' ' : '') + summary);
+  notifyRendererProjectsChanged('sessions');
   return { name: name || null };
 });
 
@@ -2193,6 +2299,7 @@ ipcMain.handle('read-session-jsonl', (_event, sessionId, before) => (
 ipcMain.handle('archive-session', (_event, sessionId, archived) => {
   const val = archived ? 1 : 0;
   setArchived(sessionId, val);
+  notifyRendererProjectsChanged('sessions');
   return { archived: val };
 });
 
@@ -2212,13 +2319,19 @@ ipcMain.handle('read-session-agent', (_event, sessionId, key, before) => {
 });
 
 // --- IPC: open-terminal ---
-ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, sessionOptions) => {
-  // First, because it can wait: below, nothing may come between the checks and the start.
-  if (!activeSessions.has(sessionId) && !await folderAccess.answers(projectPath)) {
+// One launch at a time per id: the call of a second window, or of this one after a
+// reload, waits, then attaches (launch-gate.js).
+const oneLaunchPerSession = require('./launch-gate').createLaunchGate();
+ipcMain.handle('open-terminal', (event, sessionId, ...rest) => oneLaunchPerSession(sessionId, () => openTerminal(event, sessionId, ...rest)));
+
+async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions) {
+  // First, because it can wait: the checks below hold only until the next wait.
+  if (!activeSessions.has(sessionId) && !sessionOptions?.adopt && !await folderAccess.answers(projectPath)) {
     return { ok: false, error: folderAccess.whyNot(projectPath) };
   }
   const win = registry.windowOf(event);
   if (!win) return { ok: false, error: 'no window' };
+  const windowId = win.id;
 
   // An adopt that lost its session must never become a spawn. `adopt` means
   // "attach to something that already exists" — if it no longer exists,
@@ -2244,6 +2357,11 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
 
   // Reattach to existing session
   if (activeSessions.has(sessionId)) {
+    // The restore of the last run may have waited here (launch-gate.js) while the
+    // user opened this one in another window. It stays there.
+    if (sessionOptions?.unlessOpenElsewhere && ![null, win.id].includes(registry.ownerId(sessionId))) {
+      return { ok: false, openElsewhere: true, error: 'session is open in another window' };
+    }
     const session = activeSessions.get(sessionId);
     session.firstResize = !session.isPlainTerminal;
 
@@ -2335,8 +2453,12 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // which the CLI refuses outright: "Session ID <id> is already in use."
   // (verified against claude 2.x on this machine). A caller that knows it laid
   // the transcript down says so, and --resume is used instead.
+  //
+  // It is wrong as well while the first scan after an update runs, which takes
+  // minutes: the cache is empty then. So the disk is asked before a new start.
   let startFresh = isNew;
-  if (!isNew && !isPlainTerminal && !sessionOptions?.hasTranscript && !getCachedSession(sessionId)) {
+  if (!isNew && !isPlainTerminal && !sessionOptions?.hasTranscript && !getCachedSession(sessionId)
+      && !sessionRelaunch.hasTranscript(sessionId, PROJECTS_DIR)) {
     log.info(`[open-terminal] ${sessionId} has no transcript; starting a new session instead of resuming`);
     startFresh = true;
   }
@@ -2394,7 +2516,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     if (isPlainTerminal) {
       // Plain terminal: interactive login shell, no claude command
       // Inject a shell function to override `claude` with a helpful message
-      const claudeShim = 'claude() { echo "\\033[33mTo start a Claude session, use the + button in the sidebar.\\033[0m"; return 1; }; export -f claude 2>/dev/null;';
+      const claudeShim = 'claude() { printf "\\033[33mTo start a Claude session, use the + button in the sidebar.\\033[0m\\n"; return 1; }; export -f claude 2>/dev/null;';
       const tplan = planTerminal({ platform: LAUNCH_HOST.platform, profile: { path: shell, args: shellExtraArgs } });
       ptyProcess = pty.spawn(tplan.file, tplan.args, {
         name: 'xterm-256color',
@@ -2433,7 +2555,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       if (sessionOptions?.preLaunchCmd) {
         const pre = String(sessionOptions.preLaunchCmd);
         if (/[\r\n]/.test(pre)) {
-          return { ok: false, error: 'preLaunchCmd must not contain newlines' };
+          return { ok: false, error: 'The pre-launch command must be on one line.' };
         }
         preLaunchCmd = pre;
       }
@@ -2441,9 +2563,6 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       // Start MCP server for this session so Claude CLI sends diffs/file opens to Switchboard
       // (skip if user disabled IDE emulation in global settings)
       if (sessionOptions?.mcpEmulation !== false) {
-        // The only wait between the checks above and the terminal: what follows
-        // it either gets to noteOpened or fails, with no other call in between.
-        const started = sessionRestore.noteStarting(sessionId);
         try {
           // panelPaths.watchWindow for the same reason as the reattach path
           // above: the bridge's own pushes are what make an MCP diff savable.
@@ -2451,8 +2570,6 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           flags.push('--ide');
         } catch (err) {
           log.error(`[mcp] Failed to start MCP server for ${sessionId}: ${err.message}`);
-        } finally {
-          started();
         }
       }
 
@@ -2469,7 +2586,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       hostToken = require('crypto').randomUUID();
       ptyEnv.SWITCHBOARD_TERMINAL_ID = hostToken;
 
+      const planning = Date.now();
       const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty', texts: [sessionOptions?.initialPrompt, sessionOptions?.appendSystemPrompt], cwd: projectPath });
+      const planMs = Date.now() - planning;
       if (plan.how === 'none') {
         if (mcpServer) shutdownMcpServer(sessionId);
         return { ok: false, error: plan.error };
@@ -2484,14 +2603,21 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       });
       log.info(`[terminal-tag] session=${sessionId} tag=${hostToken.slice(0, 8)}`);
       log.info(launchLogLine({ kind: 'session', id: sessionId, plan }, LAUNCH_HOST.fs));
+      if (planMs >= 100) log.info(`[launch] id=${sessionId} planned in ${planMs} ms`);
 
     }
   } catch (err) {
+    // No terminal, so no exit that would end it: each try would leave a server
+    // that listens, and its lock file.
+    if (mcpServer) shutdownMcpServer(sessionId);
     return { ok: false, error: folderAccess.whatIsWrong(projectPath, { failed: true }) || `Error spawning PTY: ${err.message}` };
   }
 
+  // The window can have closed while the MCP server started. The session then
+  // runs on without one, like those the window showed, for any window to open.
+  const isShown = !!registry.windowById(windowId);
   const session = {
-    pty: ptyProcess, rendererAttached: true, exited: false,
+    pty: ptyProcess, rendererAttached: isShown, exited: false,
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
@@ -2539,23 +2665,50 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // guard (projects.js dueSchedules), and the in-memory half does not
   // survive a restart. Without this write, a restart inside the catch-up
   // window replays a run that already happened.
+  // It waits for the program (pty-spawn.js): a run that never started is not one,
+  // and the next start of the app catches it up.
   if (startFresh && !isPlainTerminal && sessionOptions?.scheduleId) {
-    try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {
-      log.error('[schedule] could not record the run', err);
-    }
+    ptyLaunches.onStarted(ptyProcess, (started) => {
+      if (!started) {
+        // The window that shows it says so (schedules.js launchScheduledSession). This is for when there is none.
+        if (!session.rendererAttached && !session.stopRequested && !sessionRestore.isFrozen()) mainFaults.report('schedule', 'A scheduled task was not started. Its terminal shows why.', { sessionId });
+        return;
+      }
+      try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {
+        log.error('[schedule] could not record the run', err);
+      }
+    });
   }
   // A resumed project session is a project session too, for the plan watcher.
   if (!isPlainTerminal && !session.projectId) {
     const meta = getMeta(session.realSessionId || sessionId);
     if (meta?.projectId) { session.projectId = meta.projectId; session.trackId = meta.trackId || null; }
   }
+  // Opening an archived session takes it out of the archive, once its program is there.
+  if (!isPlainTerminal && getMeta(sessionId)?.archived) {
+    ptyLaunches.onStarted(ptyProcess, (started) => {
+      if (!started || session.stopRequested) return;
+      try {
+        setArchived(sessionId, 0);
+        notifyRendererProjectsChanged();
+      } catch (err) {
+        log.error('[archive] an opened session could not be taken out of the archive', err);
+      }
+    });
+  }
 
   // The window that spawned it owns it. Without this a brand-new session has no
   // owner, and since every push goes through sendToOwner that means its PTY
   // output is delivered nowhere — the terminal opens and stays blank.
-  registry.setOwner(sessionId, win.id);
-  sessionRestore.noteOpened(sessionId);
-  registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
+  if (isShown) registry.setOwner(sessionId, windowId);
+  const undoOpened = sessionRestore.noteOpened(sessionId);
+  ptyLaunches.onStarted(ptyProcess, (started, reason) => {
+    if (started || session.stopRequested) return;
+    undoOpened();
+    // This call has answered ok by then, so the exit report carries it (public/open-failure.js).
+    session.startError = (folderAccess.mayLook(projectPath) && folderAccess.whatIsWrong(projectPath, { failed: true })) || `Error spawning PTY: ${reason}`;
+  });
+  registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 
   ptyProcess.onData(data => {
     const currentId = session.realSessionId || sessionId;
@@ -2686,26 +2839,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       log.info(`[BEL] session=${currentId}`);
     }
 
-    // Track alternate screen mode (only if data contains the marker)
-    if (data.includes('\x1b[?')) {
-      if (data.includes('\x1b[?1049h') || data.includes('\x1b[?47h')) {
-        session.altScreen = true;
-        log.info(`[altscreen] session=${currentId} ON`);
-      }
-      if (data.includes('\x1b[?1049l') || data.includes('\x1b[?47l')) {
-        session.altScreen = false;
-        log.info(`[altscreen] session=${currentId} OFF`);
-      }
-    }
+    if (noteScreen(session, data)) log.info(`[altscreen] session=${currentId} ${session.altScreen ? 'ON' : 'OFF'}`);
 
     // Buffer output (skip resize-triggered redraws for plain terminals)
-    if (!session._suppressBuffer) {
-      session.outputBuffer.push(data);
-      session.outputBufferSize += data.length;
-      while (session.outputBufferSize > MAX_BUFFER_SIZE && session.outputBuffer.length > 1) {
-        session.outputBufferSize -= session.outputBuffer.shift().length;
-      }
-    }
+    if (!session._suppressBuffer) keepOutput(session, data, MAX_BUFFER_SIZE);
 
     // Only the window displaying this session receives its output, and only once
     // it has opened it: until then the output is held for it (session-handover.js).
@@ -2716,6 +2853,15 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // A terminal's own connection can report an error. After a Stop or an exit
   // that is teardown noise; on a live terminal it goes on the fault list.
   ptyGuard.watchPtyErrors(session, ptyProcess, (err) => mainFaults.report('pty', err, { sessionId: session.realSessionId || sessionId }));
+
+  // Windows can take seconds to create the program; until then the pid is 0
+  // (pty-spawn.js). The terminal's first drawing clears the word, so it does not
+  // go into the buffer a reattach replays.
+  setTimeout(() => {
+    if (session.exited || ptyProcess.pid !== 0) return;
+    const id = session.realSessionId || sessionId;
+    registry.sendToOwner(id, 'terminal-data', id, '\x1b[2mStarting...\x1b[0m');
+  }, 400);
 
   ptyProcess.onExit(({ exitCode, signal }) => {
     ptyGuard.noteExit(session);
@@ -2740,7 +2886,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     // The owning window needs to render the exit banner. Every OTHER window
     // needs it too, because they all show this session as "running" in their
     // sidebar (activePtyIds is app-wide by design), so they must stop.
-    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested);
+    session.startError ||= consoleLimitReason(session, exitCode);
+    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : []));
     // If a fork/plan-accept transition re-keyed this session under realId
     // but the PTY exited before transition detection ran, also notify the
     // renderer for the original sessionId so it doesn't stay stuck as "Running".
@@ -2752,8 +2899,11 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     if (startIdIsOurs) activeSessions.delete(sessionId);
     sessionSignals.noteExit(session, realId !== sessionId && startIdIsOurs ? [realId, sessionId] : [realId],
       { exitCode, signal, stopRequested });
-    registry.clearOwner(realId);
-    if (startIdIsOurs) registry.clearOwner(sessionId);
+    // Told like every other change of owner: each window keeps a list of who
+    // shows what, and an ended session would stay "open in another window" in it.
+    for (const id of startIdIsOurs ? [realId, sessionId] : [realId]) {
+      if (registry.clearOwner(id)) registry.broadcast('session-owner-changed', { sessionId: id, windowId: null });
+    }
   });
 
   if (sessionOptions?.forkFrom) {
@@ -2761,7 +2911,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   }
 
   return { ok: true, reattached: false, mcpActive: !!mcpServer };
-});
+}
 
 // ── Multi-window + session tear-off ──────────────────────────────────
 
@@ -3038,26 +3188,39 @@ function startProjectsWatcher() {
     report: (err) => mainFaults.report('internal', err),
     hasProjectPath: (folder) => !!getFolderMeta(folder)?.projectPath,
     noteTranscript: (filename) => tokenUsage.noteChanged(filename),
-    refresh: (folder, sessionIds) => {
+    refresh: mainStall.named('watcher flush', (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);
       detectSessionTransitions(folder);
       return refreshFolder(folder, sessionIds);
-    },
+    }),
     notify: notifyRendererProjectsChanged,
     reindexMemory: memoryIndex.refresh,
-    recover: () => {
+    recover: mainStall.named('watcher recovery', () => {
       searchStore.check();
       tokenUsage.catchUp();
       for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
         if (folder) detectSessionTransitions(folder);
       }
       return reconcileCacheFromFilesystem({ recheck: true });
-    },
+    }),
   });
 }
 
 // --- IPC: app version ---
 ipcMain.handle('get-app-version', () => app.getVersion());
+
+// Which Switchboard this is, and whether the one on disk is another by now.
+const appBuild = require('./app-build').createAppBuild({
+  app, log, root: __dirname, getSetting, setSetting, updater: autoUpdater, windowOf: registry.windowById,
+  loaded: () => Object.keys(require.cache),
+  running: () => [...activeSessions.values()].filter((session) => !session.exited).length,
+});
+ipcMain.handle('get-program-state', (event) => appBuild.state(registry.windowIdOf(event)));
+ipcMain.handle('dismiss-program-notice', () => appBuild.later());
+ipcMain.handle('restart-program', () => {
+  mainFaults.noteExitPath('restart-program');
+  appBuild.restart();
+});
 
 // --- IPC: auto-updater ---
 ipcMain.handle('updater-check', () => {
@@ -3082,6 +3245,8 @@ ipcMain.handle('updater-install', () => {
 // Each fire is one 'schedule-due' event and the RENDERER starts the session,
 // because the terminal lives there.
 const { MAX_TICK_CATCHUP_MINUTES } = require('./public/schedule-time');
+const { waitForDriverLock } = require('./driver-lock');
+const { createProcessSampler } = require('./process-sampler');
 let scheduleTickerStop = null;
 
 // "Still working" is the CLI being busy, not the PTY being open: an
@@ -3164,6 +3329,7 @@ function startScheduleTicker() {
   let stopped = false;
   // When the due minutes were last looked at.
   let lookedAt = Date.now();
+  let tickedAt = lookedAt;
 
   function armNextTick() {
     // Re-aimed at the next wall-clock minute after EVERY tick, rather than a
@@ -3178,12 +3344,16 @@ function startScheduleTicker() {
     // decided in exactly one place, projects.dueSchedules, over
     // (its previous call, now] -- that window is what makes a late tick
     // survivable, and re-aiming only decides when we next ask.
-    const now = new Date();
-    const delay = 60000 - (now.getSeconds() * 1000 + now.getMilliseconds());
-    timer = setTimeout(tick, Math.max(1, delay));
+    //
+    // The minute after the one last LOOKED AT, not after the clock now: a timer
+    // may fire a millisecond early, and when the look takes it over the full
+    // minute, the minute that has just begun would wait for the next tick.
+    const next = (Math.floor(tickedAt / 60000) + 1) * 60000;
+    timer = setTimeout(tick, Math.min(60000, Math.max(1, next - Date.now())));
   }
 
   function tick() {
+    tickedAt = Date.now();
     try {
       // No window means nothing can launch. Returning BEFORE dueSchedules is
       // the whole point of the check: that call burns each due slot whether
@@ -3276,6 +3446,7 @@ if (!gotSingleInstanceLock) {
 } else {
   // Focus the existing window when a second launch is attempted.
   app.on('second-instance', () => {
+    if (quitWait.startAgain()) return;
     const win = registry.allWindows().find(w => w.isFocused()) || registry.allWindows()[0];
     if (win) {
       if (win.isMinimized()) win.restore();
@@ -3286,6 +3457,7 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
+    mainStall.start({ faultFile: mainFaults.logFile(), powerMonitor: require('electron').powerMonitor });
     // First: a window created below can ask for a preview asset immediately,
     // and without a handler every switchboard-preview:// URL fails and an HTML
     // preview renders blank. The scheme itself was registered at module scope.
@@ -3303,13 +3475,24 @@ if (!gotSingleInstanceLock) {
       },
     });
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
+    if (!app.isPackaged) require('./page-bundles').buildStaleBundles({ root: __dirname, log });
     buildMenu();
+    appBuild.start({ watch: process.env.SWITCHBOARD_HOT_RELOAD !== '1' });
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
     const { plan: lastRun } = sessionRestore.startup(restoreMode);
     const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     startProjectsWatcher();
+    require('./older-main').watchForOlderMain({ dir: app.getPath('userData'), log });
+    require('./db-backup').startForApp({ db: dbModule, log, report: mainFaults.report });
+
+    // Git's name for the locale, for later launches. cleanPtyEnv is filled in
+    // place: the task manager holds the same object.
+    renewLocaleAfterStart(launchFacts, {
+      log,
+      apply: (facts) => Object.assign(cleanPtyEnv, buildPtyEnv(process.env, process.platform, facts)),
+    });
 
     // Token store: opened 3 s later so it does not compete with the first
     // window's project lists and with every session resuming after a relaunch.
@@ -3363,7 +3546,7 @@ if (!gotSingleInstanceLock) {
     scheduleIpc.ensureScheduleCreatorCommand();
 
     // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string.
-    // Returns null when the run has started, else the reason, for whoever asked for it.
+    // Returns null when the run has started, else the reason, or a promise of it, for whoever asked for it.
     const { spawn: cpSpawn } = require('child_process');
     function runScheduleCommand(claudeArgv, cwd, name, onDone) {
       const globalSettings = getSetting('global') || {};
@@ -3395,19 +3578,22 @@ if (!gotSingleInstanceLock) {
       const startedAtMs = Date.now();
       const child = cpSpawn(plan.file, plan.args, {
         cwd,
-        stdio: ['ignore', 'ignore', 'pipe'],
+        stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
         windowsVerbatimArguments: !!plan.verbatim,
       });
 
       // First of all: a program that cannot be started reports it here, a moment
-      // later, and without a listener that is an uncaught error.
+      // later, and without a listener that is an uncaught error. The caller waits for the reason.
+      let sayWhy = () => {};
+      const reason = new Promise((resolve) => { sayWhy = resolve; });
       child.on('error', (err) => {
         if (child.pid !== undefined) custody.unregister(child.pid);
         log.error(`[schedule] ${name} error:`, err.message);
         if (onDone) onDone();
+        sayWhy(`${plan.file} could not be started: ${err.message}`);
       });
-      if (child.pid === undefined) return `${plan.file} could not be started. The log says why.`;
+      if (child.pid === undefined) return reason;
 
       // Take custody BEFORE anything else. Until this write lands there is no
       // record of the child, so nothing could stop it: the registry is what
@@ -3431,6 +3617,9 @@ if (!gotSingleInstanceLock) {
       let stderr = '';
       // Only the end is kept: it goes into the log as it is.
       child.stderr.on('data', (data) => { stderr = (stderr + data).slice(-64 * 1024); });
+      // Its answer. The transcript has it too, but not the reason of a run that failed before it began.
+      let answer = '';
+      child.stdout?.on('data', (data) => { answer = (answer + data).slice(-4 * 1024); });
 
       child.on('exit', (code) => {
         custody.unregister(child.pid);
@@ -3438,7 +3627,8 @@ if (!gotSingleInstanceLock) {
         log.info(`[schedule] ${name} finished (exit ${code})`);
         // Without a code it was ended from outside, by the global stop for one.
         if (code && !driverStore.isHalted().halted) {
-          mainFaults.report('schedule', `${name}: Claude ended with code ${code}. ${stderr.trim().split('\n').pop()}`.trim());
+          if (!stderr.trim() && answer.trim()) log.error(`[schedule] ${name} said last:\n${answer.trim()}`);
+          mainFaults.report('schedule', `${name}: Claude ended with code ${code}. ${(stderr.trim() || answer.trim()).split('\n').pop()}`.trim());
         }
         if (onDone) onDone();
       });
@@ -3463,11 +3653,6 @@ if (!gotSingleInstanceLock) {
       // would otherwise present a clean slate while something still runs.
       log.error('[custody] SURVIVORS after reap:', JSON.stringify(reaped.survivors));
       driverStore.halt('orphan survived reap — investigate before scheduling again');
-    }
-
-    const lock = driverStore.acquireLock(custody.isPidAlive);
-    if (!lock.ok) {
-      log.warn(`[custody] another instance holds the driver lock (${lock.reason}); this one will not schedule`);
     }
 
     const startupHalt = driverStore.isHalted();
@@ -3505,13 +3690,22 @@ if (!gotSingleInstanceLock) {
     // startScheduler ran whatever `lock.ok` said, which made the warning
     // above untrue: a second instance did schedule. A scheduled run is a
     // Claude session, so two instances ticking is two of every run.
-    if (lock.ok) startScheduleTicker();
-    else log.warn('[schedule] ticker not started - another instance holds the driver lock');
+    const waiting = waitForDriverLock({
+      store: driverStore, isPidAlive: custody.isPidAlive, createSampler: createProcessSampler, log,
+      onLocked: () => { scheduleTickerStop = null; startScheduleTicker(); },
+      onRefused: (lock) => {
+        log.warn(`[schedule] ticker not started - another instance holds the driver lock (${lock.reason})`);
+        if (!projects.listSchedules().some(s => s.enabled)) return;
+        mainFaults.report('schedule', `Scheduled tasks do not start here, because another Switchboard is running${lock.pid ? ` (process ${lock.pid})` : ''}. Close that one, and they start here within a minute.`);
+      },
+    });
+    scheduleTickerStop ||= waiting.stop; // until the ticker has its own
 
     // Re-index search if FTS table was recreated (e.g. tokenizer config change).
     // The same for a cache that an update emptied, before the watcher has filled
     // in one folder: from then on every transcript is read on the main thread.
-    if (searchFtsRecreated || !isCachePopulated()) populateCacheViaWorker();
+    // And for one whose rows have to be read again, or whose scan was cut off.
+    if (searchFtsRecreated || !isCachePopulated() || getSetting('sessionScanWanted')) populateCacheViaWorker();
 
     // Check for updates after launch
     if (autoUpdater) {
@@ -3531,6 +3725,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  if (quitWait.begun()) return;
   // The pending fault counts are written first. No try: no entry point of main-faults throws.
   mainFaults.flush();
   // Before anything ends: the sessions open now are what the next start offers.
@@ -3556,6 +3751,7 @@ app.on('before-quit', () => {
     projectsWatcher = null;
   }
   memoryIndex.close();
+  sessionCache.close();
   searchStore.close();
 
   // Token store: stop the scanner and its timers (and an init that has not run
@@ -3583,6 +3779,11 @@ app.on('before-quit', () => {
     log.error('[projects] plan watcher shutdown failed:', err.message);
   }
 
+  // The file name worker, and no new one for a link hovered during the quit.
+  try { fileNames.stop(); } catch (err) {
+    log.error('[file-links] index shutdown failed:', err.message);
+  }
+
   // A DUE schedule now starts an ordinary PTY session, so the loop above did
   // reach those. What it did not reach is a legacy "run now", which is still
   // a separate child process. Stop the tick first, then kill what custody is
@@ -3604,9 +3805,10 @@ app.on('quit', () => pty.endLeft());
 
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {
-  folderAccess.end();
+  if (quitWait.holding()) return;
   closeDb();
   try { tokenUsage.close(); } catch {}
+  folderAccess.end();
 });
 
 // The last statement of the file: from here on a fault no longer means the start failed while main.js was loading.

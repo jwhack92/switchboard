@@ -124,8 +124,8 @@ test('a damage found by a search is repaired too', async () => {
   assert.ok(!posted.some((m) => m.type === 'failed'));
 });
 
-test('the thread, the file and the store together', () => {
-  const out = inSearchIndex(`
+test('the thread, the file and the store together', async () => {
+  const out = await inSearchIndex(`
     index.close();
     put('f/a', say('user', 'red apple')); put('f/b', say('user', 'yellow banana'));
     const { createSearchStore } = require('./search-store');
@@ -137,7 +137,7 @@ test('the thread, the file and the store together', () => {
       return store;
     };
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    const until = async (is) => { for (let i = 0; i < 200; i++) { if (await is()) return true; await wait(50); } return false; };
+    const until = async (is) => { for (const end = Date.now() + 10_000; Date.now() < end;) { if (await is()) return true; await wait(50); } return false; };
     const places = async (store, word) => (await store.query({ words: [word], paths: ['f/a', 'f/b'], inTitle: [[]] }))?.places.join('') ?? null;
     let store = open();
     const ready = await until(() => store.state().ready);
@@ -150,10 +150,11 @@ test('the thread, the file and the store together', () => {
     const gone = await until(async () => await places(store, 'banana') === '');
     store.close();
     await wait(200);
+    // First these: on Windows they cannot go before the thread has let go of them. Only with recursive is it tried again.
+    for (const end of ['-wal', '-shm']) fs.rmSync(dbPath + end, { force: true, recursive: true, maxRetries: 20, retryDelay: 100 });
     const fd = fs.openSync(dbPath, 'r+');
     fs.writeSync(fd, Buffer.alloc(4096, 'x'), 0, 4096, 0);
     fs.closeSync(fd);
-    for (const end of ['-wal', '-shm']) fs.rmSync(dbPath + end, { force: true });
     store = open();
     const again = await until(() => store.state().ready);
     const second = [await places(store, 'apple'), await places(store, 'cherry')];

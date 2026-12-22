@@ -27,12 +27,15 @@ function memoryDb() {
     deleteCachedSession: (id) => { rows.delete(id); },
     deleteSearchFolder: (folder) => drop(search, folder),
     deleteSearchSession: (id) => { search.delete(id); },
+    keepSearchEntries: (_type, ids) => { for (const id of [...search.keys()]) if (!ids.includes(id)) search.delete(id); },
     upsertSearchEntries: (list) => { for (const e of list) search.set(e.id, e); },
+    keepSearchEntries: (_type, ids) => { for (const id of search.keys()) if (!ids.includes(id)) search.delete(id); },
     setFolderMeta: (folder, projectPath, indexMtimeMs, emptyPaths) => { folders.set(folder, { folder, projectPath, indexMtimeMs, emptyPaths: emptyPaths || [] }); },
     getAllFolderMeta: () => new Map(folders),
     getAllMeta: () => new Map(meta),
     getAllCached: () => [...rows.values()],
     getSetting: (key) => settings[key] || null,
+    setSetting: (key, value) => { settings[key] = value; },
     getMeta: (id) => meta.get(id) || null,
     setName: (id, name) => { meta.set(id, { ...meta.get(id), sessionId: id, name }); },
   };
@@ -46,10 +49,11 @@ function projectsFolder(t) {
   const onChanged = [];
   // Ahead of the real clock, so that every write is also later than the folder itself.
   let clock = Date.now() + 60000;
-  const boot = () => sessionCache.init({
+  const boot = (more = {}) => sessionCache.init({
     PROJECTS_DIR: root, activeSessions: new Map(), db,
     log: { info() {}, debug() {}, warn() {}, error() {} },
     broadcast: (channel) => { if (channel === 'projects-changed') for (const fn of onChanged.splice(0)) fn(); },
+    ...more,
   });
   boot();
 
@@ -63,6 +67,8 @@ function projectsFolder(t) {
   };
   return {
     root, db, cache: sessionCache, file, append,
+    /** The next start of the app, on the same database. */
+    reboot: boot,
     /** A conversation: a question that names the directory, and its answer. */
     session: (folder, id, cwd, text = 'question of ' + id) => append(folder, id,
       { type: 'user', cwd, message: { content: text } }, { type: 'assistant', cwd, message: { content: 'answer' } }),

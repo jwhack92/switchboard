@@ -8,6 +8,7 @@ const { spawnSync } = require('child_process');
 
 const git = require('../git');
 const projects = require('../projects');
+const { gitRaw: gitIn, configure, repoWith } = require('../test-support/git-repo');
 
 // The Changes view of a project's Git tab: the diff of a renamed file, and "Add
 // to .gitignore", against throwaway repositories. The page's part runs
@@ -19,12 +20,6 @@ const needsGit = { skip: !haveGit && 'git not installed' };
 // Windows has no file names with these in them.
 const needsAnyName = { skip: needsGit.skip || (process.platform === 'win32' && 'not a file name on Windows') };
 
-function gitIn(repo, ...args) {
-  const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(r.stderr || `git ${args[0]} failed`);
-  return r.stdout;
-}
-
 function write(repo, name, text) {
   fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true });
   fs.writeFileSync(path.join(repo, name), text);
@@ -35,21 +30,17 @@ const TEXT = Array.from({ length: 20 }, (_, i) => `line ${i + 1}\n`).join('');
 /** A throwaway repository with the given files in one commit, removed when the test ends. */
 function makeRepo(t, files = { 'old.txt': TEXT }) {
   const repo = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-gc-')));
-  t.after(() => fs.rmSync(repo, { recursive: true, force: true, maxRetries: 5 }));
-  gitIn(repo, 'init', '-q', '-b', 'main');
-  gitIn(repo, 'config', 'user.email', 'test@example.com');
-  gitIn(repo, 'config', 'user.name', 'Test');
-  gitIn(repo, 'config', 'core.autocrlf', 'false');
-  for (const [name, text] of Object.entries(files)) write(repo, name, text);
-  gitIn(repo, 'add', '-A');
-  gitIn(repo, 'commit', '-q', '-m', 'init');
-  return repo;
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  return repoWith(files, repo);
 }
 
 /** The lines a diff adds and removes, without its headers. */
 const changed = (diff) => diff.split('\n').filter(line => /^[+-](?!\+\+ |-- )/.test(line));
 const untracked = (repo) => gitIn(repo, 'ls-files', '-z', '--others', '--exclude-standard').split('\0').filter(Boolean);
 const ignoreFile = (repo) => fs.readFileSync(path.join(repo, '.gitignore'), 'utf8');
+
+// Each test has a repository of its own, so some run at the same time. (The body is not indented: it is the larger part of the file.)
+test.describe('the repositories', { concurrency: 4 }, () => {
 
 // --- The diff of a renamed file ---
 
@@ -156,8 +147,7 @@ test('fileDiff runs no program the repository\'s config names', needsGit, async 
   const program = `touch '${ran.replace(/\\/g, '/')}'; cat`;
   gitIn(repo, 'mv', 'old.txt', 'new.txt');
   write(repo, 'new.txt', TEXT.replace('line 3\n', 'edited\n'));
-  for (const key of ['core.fsmonitor', 'diff.external', 'diff.own.textconv', 'diff.own.command', 'filter.own.clean']) gitIn(repo, 'config', key, program);
-  gitIn(repo, 'config', 'color.ui', 'always');
+  configure(repo, { 'core.fsmonitor': program, 'diff.external': program, 'diff.own.textconv': program, 'diff.own.command': program, 'filter.own.clean': program, 'color.ui': 'always' });
   assert.deepEqual(changed((await git.fileDiff(repo, 'new.txt')).diff), ['-line 3', '+edited']);
   assert.equal(fs.existsSync(ran), false);
 });
@@ -169,18 +159,23 @@ test('a file added to .gitignore leaves the list, and nothing else does', needsG
   if (process.platform !== 'win32') names.push('star*.txt', 'what?.txt', 'back\\slash', 'end\\', 'space ', 'two  ', 'tab\t', 'in\tside', '\\ ', ' ');
   // Each is what one of the names above would match as a pattern, or without its folder.
   const others = ['a.txt', 'sub/plain.log', 'starry.txt', 'whats.txt', 'hash', 'bang', 'space', 'two', 'tab', 'backslash', 'end', 'x/a b/deep file.txt'];
+  const repo = makeRepo(t);
+  for (const each of others) write(repo, each, 'x\n');
   for (const name of names) {
-    const repo = makeRepo(t);
-    for (const each of [name, ...others]) write(repo, each, 'x\n');
+    fs.rmSync(path.join(repo, '.gitignore'), { force: true });
+    write(repo, name, 'x\n');
     const before = untracked(repo);
     assert.ok(before.includes(name), name);
     assert.deepEqual(await git.addToGitignore(repo, name), { added: true });
     assert.deepEqual(untracked(repo).sort(), [...before.filter(each => each !== name), '.gitignore'].sort(), JSON.stringify(name));
     assert.equal(ignoreFile(repo).split('\n').length, 2, 'one line');
+    if (!others.includes(name)) fs.rmSync(path.join(repo, name));
   }
 });
 
 test('the line endings and the end of .gitignore stay as they are', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'x.log', 'x\n');
   for (const [before, after] of [
     [null, '/x.log\n'],
     ['', '/x.log\n'],
@@ -190,22 +185,63 @@ test('the line endings and the end of .gitignore stay as they are', needsGit, as
     ['a\r\nb', 'a\r\nb\r\n/x.log'],
     ['b', 'b\n/x.log'],
   ]) {
-    const repo = makeRepo(t);
-    if (before !== null) write(repo, '.gitignore', before);
-    write(repo, 'x.log', 'x\n');
+    if (before === null) fs.rmSync(path.join(repo, '.gitignore'), { force: true });
+    else write(repo, '.gitignore', before);
     await git.addToGitignore(repo, 'x.log');
     assert.equal(ignoreFile(repo), after, JSON.stringify(before));
     assert.ok(!untracked(repo).includes('x.log'), JSON.stringify(before));
   }
 });
 
-test('bytes of .gitignore that are not UTF-8 are kept', needsGit, async (t) => {
+test('a .gitignore that is not UTF-8 text is refused and stays as it is', needsGit, async (t) => {
+  const utf16 = (text) => Buffer.from(text, 'utf16le');
+  for (const [kind, before] of Object.entries({
+    'UTF-16 with its mark': Buffer.concat([Buffer.from([0xff, 0xfe]), utf16('*.tmp\r\n')]),
+    'UTF-16 without': utf16('*.tmp\r\n'),
+    'an older 8-bit one': Buffer.from([0x67, 0xf6, 0xdf, 0x0a]),
+  })) {
+    const repo = makeRepo(t);
+    write(repo, '.gitignore', before);
+    write(repo, 'x.log', 'x\n');
+    await assert.rejects(git.addToGitignore(repo, 'x.log'), /\.gitignore is not UTF-8 text/, kind);
+    assert.deepEqual(fs.readFileSync(path.join(repo, '.gitignore')), before, kind);
+  }
+  // A byte order mark is no reason: git reads such a file.
   const repo = makeRepo(t);
-  const before = Buffer.from([0x67, 0xf6, 0xdf, 0x0a]);
-  write(repo, '.gitignore', before);
+  write(repo, '.gitignore', '\ufeffgröße\r\n');
   write(repo, 'x.log', 'x\n');
-  await git.addToGitignore(repo, 'x.log');
-  assert.deepEqual(fs.readFileSync(path.join(repo, '.gitignore')), Buffer.concat([before, Buffer.from('/x.log\n')]));
+  assert.deepEqual(await git.addToGitignore(repo, 'x.log'), { added: true });
+  assert.equal(ignoreFile(repo), '\ufeffgröße\r\n/x.log\r\n');
+});
+
+test('a .gitignore of the repository that is not on disk is not replaced by one line', needsGit, async (t) => {
+  const repo = makeRepo(t, { 'old.txt': TEXT, '.gitignore': '*.tmp\n' });
+  write(repo, 'x.log', 'x\n');
+  fs.rmSync(path.join(repo, '.gitignore'));
+  await assert.rejects(git.addToGitignore(repo, 'x.log'), /\.gitignore .*not on disk/);
+  gitIn(repo, 'update-index', '--skip-worktree', '.gitignore'); // as a sparse checkout leaves it
+  await assert.rejects(git.addToGitignore(repo, 'x.log'), /\.gitignore .*not on disk/);
+  assert.equal(fs.existsSync(path.join(repo, '.gitignore')), false);
+  gitIn(repo, 'update-index', '--no-skip-worktree', '.gitignore');
+  gitIn(repo, 'rm', '-q', '--cached', '.gitignore');
+  assert.deepEqual(await git.addToGitignore(repo, 'x.log'), { added: true }, 'the user has taken it out of the repository');
+});
+
+test('a file that stays in the list is not called ignored: the rule that keeps it is named', needsGit, async (t) => {
+  const repo = makeRepo(t, { 'sub/.gitignore': 'a\n!*.log\n' });
+  write(repo, 'sub/x.log', 'x\n');
+  await assert.rejects(git.addToGitignore(repo, 'sub/x.log'), {
+    message: 'The line /sub/x.log is in .gitignore now, but the file is still listed because of the rule "!*.log" in sub/.gitignore, line 2',
+  });
+  assert.equal(ignoreFile(repo), '/sub/x.log\n');
+  await assert.rejects(git.addToGitignore(repo, 'sub/x.log'), /^Error: \.gitignore already has the line \/sub\/x\.log, but the file is still listed because of the rule "!\*\.log" in sub\/\.gitignore, line 2/);
+  assert.equal(ignoreFile(repo), '/sub/x.log\n');
+  // A later rule in the same file, and a name that git would take for a pattern with a meaning.
+  write(repo, '.gitignore', '/a\n![[]y].log\n');
+  write(repo, '[y].log', 'x\n');
+  assert.deepEqual(await git.addToGitignore(repo, '[y].log'), { added: true }, 'the new line is the last one');
+  fs.appendFileSync(path.join(repo, '.gitignore'), '![[]y].log\n');
+  await assert.rejects(git.addToGitignore(repo, '[y].log'), /already has the line .*because of the rule "!\[\[\]y\]\.log" in \.gitignore, line 4/);
 });
 
 test('a line is never added twice, not even by two clicks at once', needsGit, async (t) => {
@@ -273,6 +309,10 @@ test('a .gitignore that is a link is not written through', needsAnyName, async (
   assert.equal(fs.readFileSync(target, 'utf8'), 'a\n');
 });
 
+});
+
+// projects.js has one database for the whole process: these run one after the other.
+
 test('only a folder attached to the project is written to', needsGit, async (t) => {
   const repo = makeRepo(t);
   write(repo, 'x.log', 'x\n');
@@ -288,7 +328,7 @@ test('a folder that is not there is a problem, not "no repository"; one on a sil
   let folder = gone;
   projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: folder }] }, log: {} });
   const info = async () => (await projects.projectGitInfo('p1')).repositories[0];
-  assert.deepEqual([(await info()).git, (await info()).problem], [false, `This folder does not exist any more: ${gone}`]);
+  assert.deepEqual([(await info()).git, (await info()).problem], [false, `This folder no longer exists: ${gone}`]);
 
   folder = '\\\\server\\share\\work';
   t.mock.method(require('../folder-access'), 'mustAnswer', async () => { throw new Error('cannot be reached'); });
@@ -312,6 +352,36 @@ test('a folder "app." does not show the repository of "app" beside it', { skip: 
   assert.match(history.problem, /ends with a dot or a space/);
 });
 
+test('a repository that cannot be read says so, and the others are still shown', needsGit, async (t) => {
+  const good = makeRepo(t);
+  const bad = makeRepo(t);
+  fs.writeFileSync(path.join(bad, '.git', 'index'), 'not an index\n');
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: bad, mode: 'worktree', sourcePath: good }, { path: good }] }, log: {} });
+  const { ok, repositories } = await projects.projectGitInfo('p1');
+  assert.equal(ok, true);
+  const { error, ...rest } = repositories[0];
+  assert.deepEqual(rest, { path: bad, mode: 'worktree', sourcePath: good, git: false });
+  assert.match(error, /index/);
+  assert.deepEqual([repositories[1].path, repositories[1].git, repositories[1].branch, repositories[1].error], [good, true, 'main', undefined]);
+});
+
+test('a repository that git refuses to open says why; a folder that is none does not', needsGit, async (t) => {
+  const damaged = makeRepo(t);
+  fs.appendFileSync(path.join(damaged, '.git', 'config'), '[broken\n');
+  const unknown = makeRepo(t);
+  gitIn(unknown, 'config', 'core.repositoryformatversion', '99');
+  const plain = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-no-repo-')));
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const folders = [damaged, unknown, plain, path.join(plain, 'gone')];
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => folders.map(folder => ({ path: folder })) }, log: {} });
+  const { repositories } = await projects.projectGitInfo('p1');
+  assert.deepEqual(repositories.map(repo => repo.git), [false, false, false, false]);
+  assert.match(String(repositories[0].error), /bad config/);
+  assert.match(String(repositories[1].error), /version/);
+  assert.deepEqual(repositories.slice(2).map(repo => repo.error), [undefined, undefined]);
+  assert.equal(await git.isGitRepo(damaged), false);
+});
+
 test('main.js and preload.js offer the call', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   assert.match(read('main.js'), /ipcMain\.handle\('project-git-ignore', guarded\(\(id, folderPath, filePath\) => projects\.projectGitIgnore\(id, folderPath, filePath\)\)\)/);
@@ -325,6 +395,7 @@ function page(changes, ignore) {
   const calls = [];
   class El {
     constructor(tag) { Object.assign(this, { tag, className: '', textContent: '', innerHTML: '', dataset: {}, children: [], isConnected: true }); }
+    setAttribute() {}
     get classList() { return { toggle() {} }; }
     appendChild(el) { this.children.push(el); return el; }
     append(...els) { this.children.push(...els); }
@@ -337,6 +408,7 @@ function page(changes, ignore) {
   const ctx = {
     document: { createElement: (tag) => new El(tag), getElementById: (id) => (id === 'git-workspace-view' ? ctx.live : null) },
     live: body,
+    rememberFocus: () => () => {}, // public/press-keys.js, tested in press-keys.test.js
     escapeHtml: String, formatDate: String, pathBasename: String, PICONS: { branch: () => '' },
     selectedProject: () => ({ id: 'p1' }), projectTab: () => 'git',
     alertDialog: async (text) => { calls.push(['alert', text]); },
@@ -354,6 +426,33 @@ function page(changes, ignore) {
   const buttons = body.querySelector('#git-file-list').all().filter(el => el.textContent === 'Add to .gitignore');
   return { ctx, calls, buttons, body, El };
 }
+
+test('the page shows the message of the one that cannot be read, and opens with one that can', () => {
+  const { ctx, body } = page([], () => ({}));
+  const repositories = [
+    { path: '/work/bad', git: false, error: 'fatal: index file corrupt' },
+    { path: '/work/plain', git: false },
+    { path: '/work/good', git: true, changes: [], commits: [], stats: {}, ahead: null, behind: null, branch: 'main' },
+  ];
+  const paint = (selectedRepo) => { ctx.paintGitRepository({ id: 'p1' }, { repositories, selectedRepo }, body); return body.innerHTML; };
+  assert.match(paint(null), /Working tree clean/);
+  assert.match(paint('/work/bad'), /Git information unavailable[^]*fatal: index file corrupt/);
+  assert.match(paint('/work/plain'), /Not a Git repository/);
+});
+
+test('the page says in one line which filter was left off', () => {
+  const { ctx, body } = page([], () => ({}));
+  ctx.escapeHtml = (text) => String(text).replace(/</g, '&lt;');
+  const paint = (filtersOff) => {
+    ctx.paintGitRepository({ id: 'p1' }, { repositories: [{ path: '/r', git: true, changes: [], commits: [], stats: {}, ahead: null, behind: null, branch: 'main', filtersOff }] }, body);
+    return (/<div class="git-alert">(.*)<\/div>/.exec(body.innerHTML) || [])[1];
+  };
+  assert.equal(paint(['lfs']), "This repository has its own filter (lfs), which is not run here: a file may show changes that are only the filter's.");
+  assert.match(paint(['a', '<b>']), /own filters \(a, &lt;b>\), which are not run here/);
+  assert.match(paint(['a', 'b', 'c', 'd']), /\(a, b, c, …\)/);
+  assert.match(paint(['x'.repeat(500)]), /\(x{40}…\)/);
+  assert.deepEqual([paint([]), paint(undefined)], [undefined, undefined]);
+});
 
 const change = (name, status) => ({ path: name, oldPath: null, status, indexStatus: ' ', worktreeStatus: 'M' });
 
@@ -382,4 +481,33 @@ test('the page may be built again, or gone, before main answers', async () => {
   const left = page([change('x.log', 'untracked')], () => { left.ctx.selectedProject = () => ({ id: 'p2' }); return { ok: true }; });
   await left.buttons[0].onclick();
   assert.equal(left.calls.at(-1)[0], 'ignore', 'another project\'s page is left alone');
+});
+
+test('what is on screen stays while a refresh finds the same, and a changed file shows its new text', async () => {
+  const files = [change('m.txt', 'modified')];
+  const { ctx, body, El } = page(files, () => ({}));
+  let diff = '+one';
+  let painted = 0;
+  ctx.api.getProjectGitDiff = async () => ({ ok: true, diff });
+  ctx.api.getProjectGitInfo = async () => ({ ok: true, repositories: [{ path: '/work/repo', git: true, changes: files.map((f) => ({ ...f })) }] });
+  // The parts of the page around the list are for the app to show.
+  ctx.paintGitRepository = (project, state, el) => { painted++; el.found = { '.git-tab-shell': new El('div') }; ctx.paintGitChanges(project, state, state.repositories[0], el); };
+  body.querySelector = (selector) => (selector === '.git-tab-shell' ? body.found?.[selector] || null : (body.found ||= {})[selector] ||= new El('div'));
+  const refresh = async () => { ctx.renderProjectGitTab({ id: 'p1' }, body); for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  const text = () => body.querySelector('#git-diff-pane').innerHTML;
+  body.found = null;
+  await refresh();
+  assert.match(text(), /\+one/);
+  painted = 0;
+  await refresh();
+  assert.equal(painted, 0);
+  diff = '+two';
+  await refresh();
+  assert.equal(painted, 0);
+  assert.match(text(), /\+two/);
+  files.push(change('n.txt', 'modified'));
+  body.scrollTop = 700;
+  await refresh();
+  assert.equal(painted, 1);
+  assert.equal(body.scrollTop, 700);
 });

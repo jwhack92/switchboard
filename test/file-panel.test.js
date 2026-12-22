@@ -1,0 +1,1051 @@
+'use strict';
+// public/file-panel.js with the shipped tabs, viewer and toolbar, run together
+// in a context of their own. The page, the editors and main are fakes.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const { Element, fakeEditor, watchList } = require('../test-support/fake-page');
+
+const source = name => fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8');
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+const PNG = { previewType: 'image', mimeType: 'image/png', base64: 'AA==' };
+
+function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
+  const page = {
+    files, reads: [], saves: [], responses: [], questions: [], answer: true, held: new Map(),
+    watched: watchList(), saveAnswer: { ok: true }, listings: { '': [] }, mcp: {}, keys: [],
+    roots: [], menus: [], copied: [], alerts: [], outside: [], opens: false, searched: [], drafts: [],
+  };
+  const byId = new Map();
+  const make = (tag, id) => { const el = new Element(tag); if (id) { el.id = id; byId.set(id, el); } return el; };
+  const root = make('body');
+  const terminalArea = root.appendChild(make('div', 'terminal-area'));
+  terminalArea.appendChild(make('div', 'terminals'));
+  root.appendChild(make('div', 'terminal-header-controls')).appendChild(make('button', 'terminal-stop-btn'));
+
+  const answerRead = (filePath, options) => {
+    const file = page.files[filePath];
+    // A page or a picture that is text, or a text too large for a preview.
+    if (options?.asText && file?.source) return { ok: true, filePath, previewType: 'text', content: file.source };
+    if (file === undefined) return { ok: false, error: `ENOENT: no such file, open '${filePath}'` };
+    return typeof file === 'string' ? { ok: true, filePath, previewType: 'text', content: file } : { ok: true, filePath, ...file };
+  };
+  const window = {
+    createEditableViewer: (parent, content, filename, options) => fakeEditor(parent, content, { ...options, filename }),
+    createPlanEditor: (parent, content, options) => fakeEditor(parent, content, { ...options, plan: true }),
+    createMergeViewer: (parent, _old, content) => {
+      const b = fakeEditor(null, content, {});
+      const dom = parent.appendChild(new Element());
+      return { dom, b, destroy() { b.destroy(); parent.removeChild(dom); } };
+    },
+    createUnifiedMergeViewer: (parent, _old, content) => {
+      const view = fakeEditor(null, content, {});
+      parent.appendChild(view.dom);
+      return view;
+    },
+    CMEditorView: { lineWrapping: 'wrap', scrollIntoView: (position, options) => ({ position, ...options }) },
+    JsonReader: null,
+    api: {
+      platform: 'win32',
+      getSessionFileRoots: async () => page.roots,
+      canOpenInDefaultProgram: async () => page.opens,
+      openInDefaultProgram: async filePath => { page.outside.push(['open', filePath]); return { ok: false, error: 'No program is set.' }; },
+      showFileInFolder: async filePath => { page.outside.push(['show', filePath]); return { ok: true }; },
+      openPath: async folder => { page.outside.push(['folder', folder]); return { ok: true }; },
+      readFileForPanel: (filePath, options) => {
+        page.reads.push(filePath);
+        const held = page.held.get(filePath);
+        if (!held) return Promise.resolve(answerRead(filePath, options));
+        return new Promise(resolve => held.push(() => resolve(answerRead(filePath, options))));
+      },
+      readProjectFile: async (projectPath, relativePath) => {
+        page.reads.push(`${projectPath}|${relativePath}`);
+        return answerRead(`${projectPath}\\${relativePath.replace(/\//g, '\\')}`);
+      },
+      listProjectDirectory: async (_projectPath, relativePath) => ({ ok: true, entries: page.listings[relativePath] || [] }),
+      saveFileForPanel: async (filePath, content) => {
+        page.saves.push({ filePath, content });
+        if (page.saveAnswer.ok) page.files[filePath] = content;
+        return page.saveAnswer;
+      },
+      watchFile: filePath => page.watched.add(filePath),
+      unwatchFile: filePath => page.watched.delete(filePath),
+      onFileChanged: fn => { page.changed = fn; },
+      mcpDiffDraft: (sessionId, diffId, text) => page.drafts.push([sessionId, diffId, text]),
+      mcpDiffResponse: (sessionId, diffId, action, content) => page.responses.push([sessionId, diffId, action, content]),
+      onMcpOpenDiff: fn => { page.mcp.openDiff = fn; },
+      onMcpOpenFile: fn => { page.mcp.openFile = fn; },
+      onMcpCloseAllDiffs: fn => { page.mcp.closeAllDiffs = fn; },
+      onMcpCloseTab: fn => { page.mcp.closeTab = fn; },
+    },
+  };
+  const stored = new Map(Object.entries(storage));
+  const context = vm.createContext({
+    window,
+    document: {
+      body: root,
+      // An element that left the page takes the focus with it.
+      get activeElement() { return root.contains(page.focused) ? page.focused : root; },
+      set activeElement(element) { page.focused = element; },
+      createElement: tag => {
+        const el = new Element(tag);
+        el.focus = () => { page.focused = el; };
+        return el;
+      },
+      getElementById: id => byId.get(id) || root.querySelector('#' + id),
+      addEventListener: (type, fn) => { if (type === 'keydown') page.keys.push(fn); },
+      hidden: false,
+      removeEventListener() {},
+    },
+    navigator: { platform: 'Win32', clipboard: { writeText() {} } },
+    localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, String(value)) },
+    renderMarkdownSafe: text => `<p>${text}</p>`,
+    requestAnimationFrame: fn => fn(),
+    // At once, but for the time limit of an answer of main (file-menu.js).
+    setTimeout: (fn, ms) => { if (ms !== 400) fn(); },
+    clearTimeout() {},
+    ignoreHeldKey() {},
+    sessionMap: new Map([['A', { projectPath: 'C:\\work\\app' }], ['B', { projectPath: 'C:\\work\\other' }]]),
+    confirmDialog: async (message, options) => { page.questions.push({ message, ...options }); return page.answer; },
+    URL, Blob, atob,
+    CustomEvent: class {},
+    copyText: async text => { page.copied.push(text); return true; },
+    alertDialog: async message => { page.alerts.push(message); },
+    // The shared menu, as far as the panel reaches into it.
+    showContextMenu: items => {
+      const menu = new Element();
+      for (const item of items.filter(one => one && !one.head && !one.sep)) {
+        const row = menu.appendChild(new Element());
+        row.className = 'ctx-item';
+        row.pick = item.onClick;
+        for (const name of ['ctx-label', 'ctx-hint']) row.appendChild(new Element()).className = name;
+      }
+      page.menus.push({ items, menu });
+      return menu;
+    },
+  });
+  window.cmOpenSearch = view => page.searched.push(view);
+  const run = name => vm.runInContext(source(name), context);
+  run('icons.js');
+  context.ICONS = window.ICONS;
+  run('viewer-toolbar.js');
+  context.toggleMarkdownPreview = window.toggleMarkdownPreview;
+  run('text-base.js');
+  run('text-changes.js');
+  run('viewer-follow.js');
+  run('viewer-notice.js');
+  context.TextBase = window.TextBase;
+  run('viewer-panel.js');
+  context.ViewerPanel = window.ViewerPanel;
+  run('diff-draft.js');
+  context.DiffDraft = window.DiffDraft;
+  run('panel-tabs.js');
+  run('find-matches.js');
+  run('file-browser.js');
+  run('file-menu.js');
+  run('recent-files.js');
+  run('file-panel.js');
+  context.initFilePanel();
+
+  const get = expression => vm.runInContext(expression, context);
+  const split = root.querySelector('#terminal-split');
+  split.clientWidth = splitWidth;
+  page.context = context;
+  page.storage = stored;
+  page.split = split;
+  page.panel = root.querySelector('#file-panel');
+  page.handle = root.querySelector('#file-panel-resize-handle');
+  page.viewer = get('fpViewerPanel');
+  page.show = id => context.switchPanel(id);
+  page.open = async (sessionId, filePath, target) => { await context.openFileInPanel(sessionId, filePath, target); await tick(); };
+  page.state = id => get('filePanelState').get(id);
+  page.tabs = id => page.state(id).tabs.tabs;
+  page.visible = () => page.panel.classList.contains('open');
+  page.strip = () => root.querySelector('#file-panel-tabs');
+  page.stripTabs = () => (page.strip().style.display === 'none' ? [] : page.strip().all('.fp-tab'));
+  page.stripNames = () => page.stripTabs().map(tab => tab.all('.fp-tab-name')[0].textContent
+    + (tab.all('.fp-tab-dir')[0] ? ` (${tab.all('.fp-tab-dir')[0].textContent})` : '')
+    + (tab.all('.fp-tab-dot')[0] ? ' *' : ''));
+  page.shown = id => get(`document.getElementById('${id}')`).style.display !== 'none';
+  page.message = () => root.querySelector('#file-panel-message');
+  page.messageText = () => page.message().all('.fp-message-line').map(line => line.textContent);
+  page.type = text => page.viewer.editorView.dispatch({ changes: { from: 0, to: 0, insert: text } });
+  page.text = () => page.viewer.getContent();
+  page.closePanel = () => page.viewer.toolbar.closeBtn.click();
+  page.filesButton = () => root.querySelector('.fp-files-btn').click();
+  page.diff = (sessionId, diffId, file = 'C:\\work\\app\\d.js') =>
+    page.mcp.openDiff(sessionId, diffId, { oldFilePath: file, oldContent: 'old', newContent: 'new', tabName: diffId });
+  page.diffButton = name => root.querySelector(`.file-panel-${name}-btn`);
+  return page;
+}
+
+const A = 'C:\\work\\app\\a.md';
+const B = 'C:\\work\\app\\b.js';
+
+test('a file shows at once as loading, then as text', async () => {
+  const page = panelPage({ files: { [A]: 'one' } });
+  page.held.set(A, []);
+  page.show('A');
+  const opened = page.context.openFileInPanel('A', A);
+  assert.equal(page.visible(), true);
+  assert.equal(page.shown('file-panel-viewer'), false);
+  assert.deepEqual(page.messageText(), ['Loading...', A]);
+  page.held.get(A).shift()();
+  await opened;
+  assert.equal(page.shown('file-panel-viewer'), true);
+  assert.equal(page.shown('file-panel-message'), false);
+  assert.equal(page.text(), 'one');
+  assert.deepEqual(page.stripTabs(), [], 'no strip for one tab');
+});
+
+test('a file that cannot be read gets an error tab, and Retry reads it again', async () => {
+  const page = panelPage();
+  page.show('A');
+  await page.open('A', A);
+  assert.equal(page.visible(), true);
+  assert.equal(page.shown('file-panel-viewer'), false);
+  assert.equal(page.messageText()[0], 'There is no file here (any more).');
+  const retry = page.message().querySelector('.fp-message-retry');
+  assert.equal(retry.textContent, 'Retry');
+
+  page.files[A] = 'now it is there';
+  retry.click();
+  await tick();
+  assert.equal(page.text(), 'now it is there');
+});
+
+test('two fast clicks: the second file is shown although the first answers last', async () => {
+  const page = panelPage({ files: { [A]: 'first', [B]: 'second' } });
+  page.held.set(A, []);
+  page.show('A');
+  const first = page.context.openFileInPanel('A', A);
+  await page.open('A', B);
+  page.held.get(A).shift()();
+  await first;
+  assert.equal(page.text(), 'second');
+  assert.equal(page.viewer.filePath, B);
+});
+
+test('edits stay with their session and their tab', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  page.show('A');
+  await page.open('A', A);
+  page.type('mine ');
+  page.viewer.editorView.scrollDOM.scrollTop = 40;
+  page.show('B');
+  assert.equal(page.visible(), false);
+  assert.equal(page.watched.size, 0);
+  page.show('A');
+  await tick();
+  assert.equal(page.text(), 'mine alpha');
+  assert.equal(page.viewer.isDirty(), true);
+  assert.equal(page.viewer.editorView.scrollDOM.scrollTop, 40);
+  page.type('more ');
+  page.show('B');
+  page.show('A');
+  await tick();
+  assert.equal(page.text(), 'more mine alpha', 'what was typed after coming back is there too');
+
+  await page.open('A', B);
+  assert.equal(page.text(), 'beta');
+  assert.equal(page.viewer.editorView.options.filename, B, 'an editor of its own');
+  await page.open('A', A);
+  assert.equal(page.text(), 'more mine alpha');
+
+  await page.viewer._save();
+  page.show('B');
+  page.show('A');
+  await tick();
+  assert.equal(page.text(), 'more mine alpha');
+  assert.equal(page.viewer.isDirty(), false);
+  assert.equal(page.viewer.notice.el.style.display, 'none');
+});
+
+test('on return a changed file is reloaded; with edits they stay and the notice asks', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  page.show('A');
+  await page.open('A', A);
+  await page.open('A', B);
+  page.files[A] = 'alpha two';
+  await page.open('A', A);
+  assert.equal(page.text(), 'alpha two');
+  assert.equal(page.viewer.notice.el.style.display, 'none');
+
+  page.type('mine ');
+  await page.open('A', B);
+  page.files[A] = 'alpha three';
+  await page.open('A', A);
+  assert.equal(page.text(), 'mine alpha two');
+  assert.match(page.viewer.notice.el.textContent, /changed on disk/);
+  assert.deepEqual(page.viewer.notice.el.all('.viewer-notice-action').map(b => b.textContent), ['Load the file', 'Keep my text']);
+});
+
+test('a refused save says why and the tab stays edited', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  page.saveAnswer = { ok: false, error: 'Switchboard did not open this file' };
+  page.show('A');
+  await page.open('A', A);
+  await page.open('A', B);
+  await page.open('A', A);
+  page.type('x');
+  assert.deepEqual(page.stripNames(), ['a.md *', 'b.js']);
+  await page.viewer._save();
+  assert.equal(page.viewer.notice.el.textContent, 'Not saved: Switchboard did not open this file');
+  assert.equal(page.viewer.isDirty(), true);
+  assert.equal(page.viewer.toolbar.saveBtn.style.color, undefined, 'no green flash');
+  assert.deepEqual(page.stripNames(), ['a.md *', 'b.js']);
+
+  page.saveAnswer = { ok: true };
+  await page.viewer._save();
+  assert.equal(page.viewer.notice.el.style.display, 'none');
+  assert.deepEqual(page.stripNames(), ['a.md', 'b.js']);
+});
+
+test('mcp-open-file reads the path itself and selects the start text', async () => {
+  const image = 'C:\\work\\app\\p.png';
+  const page = panelPage({ files: { [A]: 'one\ntwo three', [image]: PNG } });
+  page.show('A');
+  page.mcp.openFile('A', { filePath: A, content: '', startText: 'two', endText: '' });
+  await tick();
+  assert.equal(page.text(), 'one\ntwo three');
+  assert.deepEqual({ ...page.viewer.editorView.state.selection }, { anchor: 4, head: 7 });
+
+  page.mcp.openFile('A', { filePath: image, content: 'PNG as text', startText: '' });
+  await tick();
+  assert.equal(page.viewer.mediaEl.querySelector('.viewer-panel-image').src, 'data:image/png;base64,AA==');
+  assert.equal(page.viewer.toolbar.saveBtn.style.display, 'none');
+
+  const reads = page.reads.length;
+  await page.open('A', A);
+  await page.open('A', image);
+  assert.equal(page.reads.length, reads + 2, 'the text is read again, and so is the image, which only keeps its path');
+});
+
+const PAGE = 'C:\\work\\app\\page.html';
+const LOG = 'C:\\work\\app\\big.txt';
+const sourceFiles = () => ({
+  [A]: 'one',
+  [PAGE]: { previewType: 'html', previewUrl: 'switchboard-preview://x', content: '<p>', source: '<p>' },
+  [LOG]: { ok: false, code: 'PREVIEW_UNAVAILABLE', error: 'File is too large to preview', source: 'long' },
+});
+
+test('an HTML page or a large text that Claude opens can be edited and saved, also after a reload and a tab switch', async () => {
+  for (const [file, text] of [[PAGE, '<p>'], [LOG, 'long']]) {
+    const page = panelPage({ files: sourceFiles() });
+    page.show('A');
+    page.mcp.openFile('A', { filePath: file, content: text, startText: '' });
+    await tick();
+    assert.equal(page.text(), text);
+    assert.equal(page.viewer.toolbar.saveBtn.style.display, '');
+
+    page.files[file].source = text + ' new';
+    page.changed(file);
+    await tick();
+    assert.equal(page.text(), text + ' new', 'a change on disk is read the same way');
+
+    page.context.releaseFilePanel('A');
+    await page.open('A', A);
+    page.context.activateTab(page.tabs('A')[0]);
+    await tick();
+    assert.equal(page.text(), text + ' new', 'and so is a tab that kept only its path');
+    page.type('my ');
+    await page.viewer._save();
+    assert.deepEqual(page.saves, [{ filePath: file, content: 'my ' + text + ' new' }]);
+  }
+});
+
+test('a page the user opened is a page, and its source when Claude opens it then', async () => {
+  const page = panelPage({ files: sourceFiles() });
+  page.show('A');
+  await page.open('A', PAGE);
+  assert.ok(page.viewer.mediaEl.querySelector('.viewer-frame-html'));
+  page.mcp.openFile('A', { filePath: PAGE, content: '<p>', startText: 'p' });
+  await tick();
+  assert.equal(page.text(), '<p>');
+  assert.deepEqual({ ...page.viewer.editorView.state.selection }, { anchor: 1, head: 2 });
+  assert.equal(page.tabs('A').length, 1);
+
+  // Also while the page is still being read.
+  page.context.closeTab(page.tabs('A')[0]);
+  const held = [];
+  page.held.set(PAGE, held);
+  page.open('A', PAGE);
+  page.mcp.openFile('A', { filePath: PAGE, content: '<p>', startText: '' });
+  for (const answer of held) answer();
+  await tick();
+  assert.equal(page.text(), '<p>');
+});
+
+test('a file Claude opens does not take the keyboard; one the user opens at a line does', async () => {
+  const page = panelPage({ files: { [A]: 'one\ntwo three' } });
+  let focused = 0;
+  const create = page.context.window.createEditableViewer;
+  page.context.window.createEditableViewer = (...args) => Object.assign(create(...args), { focus: () => { focused++; } });
+  page.show('A');
+  const push = async startText => { page.mcp.openFile('A', { filePath: A, content: '', startText }); await tick(); };
+  await push('two');
+  await push('three');
+  assert.equal(focused, 0);
+  const editor = page.viewer.editorView;
+  assert.deepEqual({ ...editor.state.selection }, { anchor: 8, head: 13 });
+
+  // The user types in this very file: the next key must not replace a selection.
+  editor.hasFocus = true;
+  await push('one');
+  assert.deepEqual({ ...editor.state.selection }, { anchor: 8, head: 13 });
+  assert.equal(editor.dispatched.at(-1).effects.position, 0, 'it is scrolled to all the same');
+
+  await page.open('A', A, { line: 1 });
+  assert.equal(focused, 1);
+});
+
+test('a diff that is on screen is not put in again when another one closes', () => {
+  const page = panelPage();
+  page.show('A');
+  page.diff('A', 'd1');
+  page.diff('A', 'd2');
+  const body = page.panel.querySelector('#file-panel-body');
+  const [editor] = body.children;
+  let added = 0;
+  const append = body.appendChild;
+  body.appendChild = child => { added++; return append.call(body, child); };
+  body._cmSearchBar = 'open';
+  page.mcp.closeTab('A', 'd1');
+  assert.equal(added, 0);
+  assert.deepEqual([body.children.length, body.children[0] === editor, body._cmSearchBar], [1, true, 'open']);
+
+  page.diff('A', 'd3');
+  page.mcp.closeTab('A', 'd3');
+  assert.deepEqual([body.children.length, body.children[0] === editor, body._cmSearchBar], [1, true, undefined], 'one that was away is');
+});
+
+test('the tab strip shows from two tabs on, and equal names show their folder', async () => {
+  const other = 'C:\\work\\app\\docs\\a.md';
+  const page = panelPage({ files: { [A]: 'alpha', [other]: 'other' } });
+  page.show('A');
+  await page.open('A', A);
+  assert.equal(page.strip().style.display, 'none');
+  await page.open('A', other);
+  assert.deepEqual(page.stripNames(), ['a.md (app)', 'a.md (docs)']);
+  assert.equal(page.stripTabs()[1].classList.contains('active'), true);
+  assert.equal(page.stripTabs()[1].title, other);
+  page.stripTabs()[0].click();
+  await tick();
+  assert.equal(page.text(), 'alpha');
+});
+
+const rowsOf = page => Array.from(page.menus.at(-1).items).filter(item => item && !item.sep);
+const labelsOf = page => rowsOf(page).map(item => item.label);
+const choose = async (page, label) => { rowsOf(page).find(item => item.label === label).onClick(); await tick(); await tick(); };
+
+test('the menu of the toolbar: outside the app only what main allows, and both ways to copy the path', async () => {
+  const file = 'C:\\work\\app\\docs\\a.md';
+  const page = panelPage({ files: { [file]: 'alpha', 'D:\\else\\x.bin': 'x' } });
+  page.show('A');
+  await page.open('A', file);
+  const more = async () => { page.viewer.toolbar.moreBtn.click(); await tick(); await tick(); };
+  await more();
+  assert.deepEqual(labelsOf(page), ['Find', 'Go to line', 'Wrap lines', 'Show in folder', 'Copy path', 'Copy relative path', 'Recent files...']
+    .map(label => (label === 'Wrap lines' ? 'Do not wrap lines' : label)));
+  await choose(page, 'Copy relative path');
+  await choose(page, 'Copy path');
+  assert.deepEqual(page.copied, ['docs\\a.md', file]);
+  await choose(page, 'Show in folder');
+  page.opens = true;
+  await more();
+  await choose(page, 'Open in the default program');
+  assert.deepEqual(page.outside, [['show', file], ['open', file]]);
+  assert.deepEqual(page.alerts, ['No program is set.'], 'only the one that failed is said');
+
+  await page.open('A', 'D:\\else\\x.bin');
+  await more();
+  assert.equal(labelsOf(page).includes('Copy relative path'), false, 'outside the folders of the session');
+});
+
+test('the menu of a tab closes it, or the others that lose nothing', async () => {
+  const C = 'C:\\work\\app\\c.js';
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta', [C]: 'gamma' } });
+  page.show('A');
+  await page.open('A', A);
+  page.type('mine ');
+  await page.open('A', B);
+  await page.open('A', C);
+  const menuOf = async index => { page.stripTabs()[index].emit('contextmenu', { clientX: 5, clientY: 5, preventDefault() {} }); await tick(); await tick(); };
+  await menuOf(2);
+  assert.deepEqual(labelsOf(page).slice(-2), ['Close', 'Close the others']);
+  await choose(page, 'Close the others');
+  assert.deepEqual(page.stripNames(), ['a.md *', 'c.js']);
+  assert.deepEqual(page.questions, []);
+  await menuOf(1);
+  await choose(page, 'Close');
+  assert.deepEqual(Array.from(page.tabs('A'), tab => tab.filePath), [A]);
+});
+
+test('files are remembered for the list once they are shown, and follow a rename and a new id', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  const recent = id => Array.from(JSON.parse(page.storage.get('recentFiles') || '[]').find(one => one.id === id)?.files || []);
+  page.show('A');
+  await page.open('A', A);
+  await page.open('A', B);
+  await page.open('A', 'C:\\work\\app\\missing.js');
+  assert.deepEqual(recent('A'), [B, A], 'one that could not be read is not in it');
+  page.stripTabs()[0].click();
+  await tick();
+  assert.deepEqual(recent('A'), [A, B]);
+  page.context.moveTabs(filePath => (filePath === B ? 'C:\\work\\app\\c.js' : filePath));
+  assert.deepEqual(recent('A'), [A, 'C:\\work\\app\\c.js']);
+  page.context.rekeyFilePanelState('A', 'A2');
+  assert.deepEqual([recent('A'), recent('A2').length], [[], 2]);
+});
+
+test('the menu of a folder opens and copies that folder', async () => {
+  const page = panelPage();
+  page.show('A');
+  await page.open('A', 'C:\\work\\app\\src\\lib', { directory: true });
+  page.context.document.getElementById('file-panel-browser').querySelector('.viewer-more-btn').click();
+  await tick();
+  await choose(page, 'Open this folder outside');
+  await choose(page, 'Copy relative path');
+  assert.deepEqual(page.outside, [['folder', 'C:\\work\\app\\src\\lib']]);
+  assert.deepEqual(page.copied, ['src\\lib']);
+});
+
+test('closing a tab with edits asks first; the close button and the middle click close', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  page.show('A');
+  await page.open('A', A);
+  page.type('x');
+  await page.open('A', B);
+
+  page.answer = false;
+  page.stripTabs()[0].querySelector('.fp-tab-close').click();
+  await tick();
+  assert.equal(page.tabs('A').length, 2);
+  assert.equal(page.questions[0].confirm, 'Close the file');
+  assert.match(page.questions[0].message, /a\.md/);
+
+  page.answer = true;
+  page.stripTabs()[0].emit('auxclick', { button: 1 });
+  await tick();
+  assert.equal(page.tabs('A').length, 1);
+  assert.equal(page.text(), 'beta');
+
+  await page.open('A', A);
+  assert.equal(page.text(), 'xalpha', 'the text waited for the file');
+  page.viewer.notice.el.all('.viewer-notice-action').find(button => button.textContent === 'Load the file').click();
+  page.stripTabs()[1].querySelector('.fp-tab-close').click();
+  await tick();
+  assert.equal(page.questions.length, 2, 'a clean tab closes without a question');
+  assert.equal(page.tabs('A').length, 1);
+});
+
+test('closing the panel hides it and keeps the files; Files brings it back as it was', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.show('A');
+  await page.open('A', A);
+  page.type('x');
+  page.closePanel();
+  assert.equal(page.visible(), false);
+  page.filesButton();
+  await tick();
+  assert.equal(page.visible(), true);
+  assert.equal(page.text(), 'xalpha');
+  page.filesButton();
+  assert.equal(page.visible(), false, 'pressed again it hides');
+});
+
+test('with nothing open, Files lists the launch folder; a file from it opens in a tab of its own', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.listings = {
+    '': [{ name: 'docs', relativePath: 'docs', type: 'directory' }, { name: 'a.md', relativePath: 'a.md', type: 'file', viewable: true, size: 5 }],
+    docs: [],
+  };
+  page.show('A');
+  page.filesButton();
+  await tick();
+  const rows = () => page.panel.all('.file-browser-row');
+  const list = page.panel.querySelector('.file-browser-list');
+  assert.equal(page.shown('file-panel-browser'), true);
+  assert.equal(rows().length, 2);
+  list.emit('click', { target: rows()[0] });
+  await tick();
+  page.viewer.opts.history.back();
+  await tick();
+  assert.equal(page.tabs('A')[0].path, '', 'back walks folders');
+  list.emit('click', { target: rows()[1] });
+  await tick();
+  await tick();
+  assert.equal(page.reads.at(-1), 'C:\\work\\app|a.md', 'the contained read, as before');
+  assert.equal(page.text(), 'alpha');
+  assert.equal(page.viewer.filePath, A);
+  assert.equal(page.tabs('A').length, 2);
+});
+
+test('a reference to a folder lists it, below the session folder or on its own', async () => {
+  const page = panelPage();
+  page.show('A');
+  await page.open('A', 'C:\\work\\app\\src\\lib', { directory: true });
+  const folder = () => { const { type, root, path } = page.state('A').tabs.active; return { type, root, path }; };
+  assert.deepEqual(folder(), { type: 'folder', root: 'C:\\work\\app', path: 'src/lib' });
+  await page.open('A', 'C:\\work\\app', { directory: true });
+  assert.deepEqual(folder(), { type: 'folder', root: 'C:\\work\\app', path: '' });
+  await page.open('A', 'D:\\else', { directory: true });
+  assert.deepEqual(folder(), { type: 'folder', root: 'D:\\else', path: '' });
+});
+
+test('the folder button opens the folder of the file on screen', async () => {
+  const deep = 'C:\\work\\app\\src\\x\\y.js';
+  const page = panelPage({ files: { [deep]: 'y', 'C:\\elsewhere\\z.js': 'z' } });
+  page.show('A');
+  await page.open('A', deep);
+  page.viewer.toolbar.folderBtn.click();
+  await tick();
+  assert.equal(page.tabs('A').at(-1).path, 'src/x');
+  await page.open('A', 'C:\\elsewhere\\z.js');
+  page.viewer.toolbar.folderBtn.click();
+  await tick();
+  assert.equal(page.tabs('A').find(tab => tab.type === 'folder').path, '', 'outside the project: the launch folder');
+});
+
+test('Alt+Left and Alt+Right and the side buttons walk the history, only over or in the panel', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  page.show('A');
+  await page.open('A', A);
+  await page.open('A', B);
+  const press = key => {
+    const event = { key, altKey: true, prevented: false, preventDefault() { event.prevented = true; }, stopPropagation() {} };
+    for (const fn of page.keys) fn(event);
+    return event.prevented;
+  };
+  assert.equal(press('ArrowLeft'), false, 'the terminal keeps the key');
+  assert.equal(page.text(), 'beta');
+  page.panel.hovered = true;
+  assert.equal(press('ArrowLeft'), true);
+  await tick();
+  assert.equal(page.text(), 'alpha');
+  press('ArrowRight');
+  await tick();
+  assert.equal(page.text(), 'beta');
+  page.panel.hovered = false;
+  page.context.document.activeElement = page.viewer.editorEl;
+  press('ArrowLeft');
+  await tick();
+  assert.equal(page.text(), 'alpha');
+  page.panel.emit('mouseup', { button: 4 });
+  await tick();
+  assert.equal(page.text(), 'beta');
+  page.panel.emit('mouseup', { button: 3 });
+  await tick();
+  assert.equal(page.text(), 'alpha');
+  assert.equal(page.viewer.toolbar.backBtn.disabled, true);
+  assert.equal(page.viewer.toolbar.forwardBtn.disabled, false);
+});
+
+// ── Diffs ───────────────────────────────────────────────────────────
+
+test('the panel X rejects every unanswered diff, once each', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.show('A');
+  await page.open('A', A);
+  page.diff('A', 'd1');
+  page.diff('A', 'd2');
+  await page.open('A', A);
+  page.closePanel();
+  assert.deepEqual(page.responses.map(r => r.slice(0, 3)), [['A', 'd1', 'reject'], ['A', 'd2', 'reject']]);
+  page.filesButton();
+  page.closePanel();
+  assert.equal(page.responses.length, 2);
+  assert.equal(page.tabs('A').length, 1, 'the file stays');
+});
+
+test('a diff the CLI closes sends no answer; an accepted one is answered once', () => {
+  const page = panelPage();
+  page.show('A');
+  page.diff('A', 'd1');
+  assert.equal(page.shown('file-panel-diff'), true);
+  page.mcp.closeTab('A', 'd1');
+  assert.equal(page.visible(), false);
+  page.diff('A', 'd2');
+  page.mcp.closeAllDiffs('A');
+  assert.equal(page.visible(), false);
+  assert.deepEqual(page.responses, []);
+
+  page.diff('A', 'd3');
+  page.diffButton('accept').click();
+  page.panel.querySelector('#file-panel-diff').querySelector('.fp-close-btn').click();
+  assert.deepEqual(page.responses, [['A', 'd3', 'accept', null]]);
+});
+
+test('a diff over a file with edits returns to the file, edits and all', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.show('A');
+  await page.open('A', A);
+  page.type('x');
+  page.diff('A', 'd1');
+  assert.equal(page.shown('file-panel-viewer'), false);
+  page.mcp.closeTab('A', 'd1');
+  await tick();
+  assert.equal(page.shown('file-panel-viewer'), true);
+  assert.equal(page.text(), 'xalpha');
+});
+
+test('switching the diff layout keeps what was edited in it', () => {
+  const page = panelPage();
+  page.show('A');
+  page.diff('A', 'd1');
+  const tab = page.tabs('A')[0];
+  tab.editorView.b.dispatch({ changes: { from: 0, to: 0, insert: 'my ' } });
+  const toggle = page.panel.querySelector('#file-panel-diff').children[0].children[1].children[0];
+  toggle.click();
+  assert.equal(tab.editorView.state.doc.toString(), 'my new');
+  page.diffButton('accept').click();
+  assert.deepEqual(page.responses, [['A', 'd1', 'accept-edited', 'my new']]);
+});
+
+test('closing an unanswered diff from the strip rejects it', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.show('A');
+  await page.open('A', A);
+  page.diff('A', 'd1');
+  page.stripTabs()[1].querySelector('.fp-tab-close').click();
+  await tick();
+  assert.deepEqual(page.responses.map(r => r.slice(1, 3)), [['d1', 'reject']]);
+  assert.equal(page.text(), 'alpha');
+});
+
+test('Files never hides a diff that still waits for an answer, however often it is pressed', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.show('A');
+  await page.open('A', A);
+  page.diff('A', 'd1');
+  page.diff('A', 'd2');
+  page.stripTabs()[1].click();
+  for (const view of ['file-panel-browser', 'file-panel-diff', 'file-panel-browser', 'file-panel-diff']) {
+    page.filesButton();
+    await tick();
+    assert.equal(page.shown(view), true, view);
+    assert.equal(page.visible(), true);
+  }
+  assert.equal(page.state('A').tabs.active.diffId, 'd1', 'back to the one that was looked at last');
+  assert.deepEqual(page.responses, []);
+
+  page.diffButton('accept').click();
+  page.filesButton();
+  page.mcp.closeTab('A', 'd2');
+  await tick();
+  page.filesButton();
+  assert.equal(page.visible(), false, 'nothing waits, so Files hides again');
+});
+
+// ── Width and session ids ───────────────────────────────────────────
+
+test('one width for all sessions, held within what the split leaves', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' }, storage: { filePanelWidth: '900' }, splitWidth: 700 });
+  page.show('A');
+  await page.open('A', A);
+  assert.equal(page.panel.style.width, '496px');
+  page.split.clientWidth = 1400;
+  page.show('A');
+  assert.equal(page.panel.style.width, '900px');
+
+  page.handle.emit('dblclick');
+  assert.equal(page.panel.style.width, '450px');
+  await page.open('B', A);
+  page.show('B');
+  assert.equal(page.panel.style.width, '450px');
+  page.storage.set('filePanelWidth', '100');
+  page.show('B');
+  assert.equal(page.panel.style.width, '280px');
+});
+
+test('a session id change keeps tabs and edits, in the order app.js calls', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  page.show('A');
+  await page.open('A', B);
+  await page.open('A', A);
+  page.type('x');
+  page.show('A2');
+  page.context.rekeyFilePanelState('A', 'A2');
+  await tick();
+  assert.equal(page.visible(), true);
+  assert.equal(page.text(), 'xalpha');
+  assert.equal(page.tabs('A2').length, 2);
+  assert.equal(page.state('A'), undefined);
+});
+
+test('a link in the panel opens a tab, and edits stay in theirs', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'one\ntwo' } });
+  page.show('A');
+  await page.open('A', A);
+  page.type('x');
+  await page.viewer.opts.openTarget({ filePath: B, line: 2 });
+  await tick();
+  assert.equal(page.viewer.filePath, B);
+  assert.equal(page.viewer.editorView.state.selection.anchor, 4);
+  page.viewer.toolbar.backBtn.click();
+  await tick();
+  assert.equal(page.text(), 'xalpha');
+});
+
+// The window's scripts share one global scope, and a later declaration of a
+// name silently replaces an earlier one. The pages above load only a few of them.
+test('no other script declares a global name of the panel scripts', () => {
+  const scripts = [...fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8')
+    .matchAll(/<script src="([\w.-]+\.js)"/g)].map(match => match[1])
+    .filter(name => !name.endsWith('-bundle.js') && fs.existsSync(path.join(__dirname, '..', 'public', name)));
+  const declared = name => [...source(name).matchAll(/^(?:async )?(?:function\*? |const |let |var |class )([A-Za-z_$][\w$]*)/gm)]
+    .map(match => match[1]);
+  const clashes = [];
+  for (const own of ['panel-tabs.js', 'file-panel.js', 'viewer-panel.js', 'file-browser.js', 'find-matches.js', 'find-in-view.js']) {
+    assert.ok(scripts.includes(own), own);
+    const names = new Set(declared(own));
+    for (const other of scripts.filter(name => name !== own)) {
+      clashes.push(...declared(other).filter(name => names.has(name)).map(name => `${own} and ${other}: ${name}`));
+    }
+  }
+  assert.deepEqual(clashes, []);
+});
+
+// ── Breadcrumb, folder list and find ────────────────────────────────
+
+const crumbsOf = toolbar => toolbar.pathEl.all('.crumb')
+  .filter(crumb => !crumb.classList.contains('crumb-more')).map(crumb => crumb.textContent);
+
+test('a file in the session folders shows a breadcrumb, and a folder in it opens the list there', async () => {
+  const deep = 'C:\\work\\app\\src\\x\\y.js';
+  const page = panelPage({ files: { [deep]: 'y', 'C:\\elsewhere\\z.js': 'z' } });
+  page.show('A');
+  await page.open('A', deep);
+  const { toolbar } = page.viewer;
+  assert.deepEqual(crumbsOf(toolbar), ['app', 'src', 'x', 'y.js']);
+  toolbar.pathEl.all('.crumb').find(crumb => crumb.textContent === 'src').click();
+  await tick();
+  assert.equal(page.shown('file-panel-browser'), true);
+  const folder = page.tabs('A').find(tab => tab.type === 'folder');
+  assert.deepEqual([folder.root, folder.path], ['C:\\work\\app', 'src']);
+  const listToolbar = page.panel.querySelector('#file-panel-browser').querySelector('.viewer-toolbar-path');
+  assert.deepEqual(crumbsOf({ pathEl: listToolbar }), ['app', 'src']);
+
+  await page.open('A', 'C:\\elsewhere\\z.js');
+  assert.equal(toolbar.pathEl.textContent, 'C:\\elsewhere\\z.js', 'outside every root: plain text');
+  assert.deepEqual(toolbar.pathEl.all('.crumb'), []);
+  assert.equal(toolbar.el.classList.contains('has-crumbs'), false);
+});
+
+test("main's folders join the launch folder: the deepest wins and the root is a menu", async () => {
+  const outer = 'C:\\work\\lib\\a.js';
+  const page = panelPage({ files: { [outer]: 'a' } });
+  page.roots = [{ path: 'C:\\work\\app', label: 'Launch folder' }, { path: 'C:\\work', label: 'Repository root' }];
+  page.show('A');
+  await page.open('A', outer);
+  const { toolbar } = page.viewer;
+  assert.deepEqual(crumbsOf(toolbar), ['work', 'lib', 'a.js']);
+  const root = toolbar.pathEl.all('.crumb-root')[0];
+  assert.equal(root.classList.contains('has-menu'), true);
+  root.click();
+  const [{ items, menu }] = page.menus;
+  assert.equal(items.every(item => !String(item.label || '').includes('work')), true, 'paths are not markup');
+  assert.deepEqual(menu.all('.ctx-label').map(label => label.children[0].textContent), ['C:\\work\\app', 'C:\\work']);
+  assert.equal(menu.classList.contains('file-choice-menu'), true);
+  menu.all('.ctx-item')[1].pick();
+  await tick();
+  let folder = page.tabs('A').find(tab => tab.type === 'folder');
+  assert.deepEqual([folder.root, folder.path], ['C:\\work', '']);
+
+  await page.open('A', outer);
+  toolbar.folderBtn.click();
+  await tick();
+  folder = page.tabs('A').find(tab => tab.type === 'folder');
+  assert.deepEqual([folder.root, folder.path], ['C:\\work', 'lib']);
+  // Files hides and shows: the list comes back at the same root.
+  page.filesButton();
+  page.filesButton();
+  await tick();
+  assert.deepEqual([folder.root, folder.path], ['C:\\work', 'lib']);
+});
+
+test('the list marks the file last shown', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.listings = { '': [{ name: 'a.md', relativePath: 'a.md', type: 'file', viewable: true, size: 5 }] };
+  page.show('A');
+  await page.open('A', A);
+  page.viewer.toolbar.folderBtn.click();
+  await tick();
+  assert.deepEqual(page.panel.all('.fb-open').length, 1);
+});
+
+test('Ctrl+F finds in whatever text is on screen, and not in an image', async () => {
+  const image = 'C:\\work\\app\\p.png';
+  const page = panelPage({ files: { [A]: 'alpha', [image]: PNG } });
+  page.show('A');
+  await page.open('A', A);
+  const press = target => target.emit('keydown', { key: 'f', ctrlKey: true });
+  assert.equal(press(page.panel).defaultPrevented, true, 'the panel itself has the keyboard');
+  press(page.viewer.container);
+  assert.equal(page.searched.length, 2, 'once each, not again on the way up');
+  assert.equal(page.searched[0], page.viewer.editorView);
+  page.viewer.toolbar.findBtn.click();
+  assert.equal(page.searched.length, 3);
+  page.viewer.editorEl.emit('keydown', { key: 'f', ctrlKey: true, defaultPrevented: true });
+  assert.equal(page.searched.length, 3, 'the editor has its own binding');
+
+  await page.open('A', image);
+  assert.equal(page.viewer.toolbar.findBtn.style.display, 'none');
+  press(page.panel);
+  press(page.viewer.container);
+  assert.equal(page.searched.length, 3);
+
+  page.diff('A', 'd1');
+  press(page.panel);
+  assert.equal(page.searched.length, 4);
+  assert.equal(page.searched[3], page.tabs('A').at(-1).editorView.b, 'the side that can be edited');
+});
+
+// ── The tab strip and the keyboard ──────────────────────────────────
+
+test('a tab picked or closed from the strip keeps the keyboard in the panel', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  page.show('A');
+  await page.open('A', A);
+  await page.open('A', B);
+  const { document } = page.context;
+  page.stripTabs()[0].focus();
+  page.stripTabs()[0].emit('keydown', { key: 'Enter' });
+  await tick();
+  assert.equal(page.text(), 'alpha');
+  assert.equal(document.activeElement, page.stripTabs()[0], 'the same tab, drawn again');
+  document.activeElement.emit('keydown', { key: 'f', ctrlKey: true });
+  assert.equal(page.searched.length, 1);
+
+  const close = page.stripTabs()[0].querySelector('.fp-tab-close');
+  close.focus = undefined;
+  page.focused = close;
+  close.click();
+  await tick();
+  assert.equal(page.text(), 'beta');
+  assert.equal(document.activeElement, page.panel, 'one tab shows no strip');
+
+  await page.open('A', A);
+  page.focused = page.viewer.editorEl;
+  page.type('x');
+  assert.equal(document.activeElement, page.viewer.editorEl, 'the edit mark does not take the focus');
+});
+
+test('the wheel scrolls the strip sideways, and a faded end says where more tabs are', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  page.show('A');
+  await page.open('A', A);
+  const strip = page.strip();
+  Object.assign(strip, { clientWidth: 200, scrollWidth: 200 });
+  assert.equal(strip.emit('wheel', { deltaX: 0, deltaY: 50 }).defaultPrevented, false, 'nothing to scroll to');
+  strip.scrollWidth = 500;
+  await page.open('A', B);
+  const ends = () => ['more-left', 'more-right'].filter(name => strip.classList.contains(name));
+  strip.scrollLeft = 0;
+  strip.emit('scroll');
+  assert.deepEqual(ends(), ['more-right']);
+  assert.equal(strip.emit('wheel', { deltaX: 0, deltaY: 100 }).defaultPrevented, true);
+  assert.equal(strip.scrollLeft, 100);
+  strip.emit('scroll');
+  assert.deepEqual(ends(), ['more-left', 'more-right']);
+  strip.emit('wheel', { deltaX: 0, deltaY: 10, deltaMode: 1 });
+  assert.ok(strip.scrollLeft >= 300, 'a wheel that counts in lines');
+  strip.scrollLeft = 300;
+  strip.emit('scroll');
+  assert.deepEqual(ends(), ['more-left']);
+  assert.equal(strip.emit('wheel', { deltaX: 40, deltaY: 1 }).defaultPrevented, false, 'a touchpad scrolls sideways on its own');
+  assert.equal(strip.emit('wheel', { deltaX: 0, deltaY: 40, ctrlKey: true }).defaultPrevented, false, 'zoom');
+});
+
+test('when the session is gone its unedited files keep only their path', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta', 'C:\\work\\app\\c.js': 'c' } });
+  page.show('A');
+  await page.open('A', A);
+  page.type('mine ');
+  await page.open('A', B);
+  await page.open('A', 'C:\\work\\app\\c.js');
+  const snapshots = () => [...page.tabs('A')].map(tab => !!tab.snapshot);
+  assert.deepEqual(snapshots(), [true, true, false]);
+  page.context.releaseFilePanel('A');
+  page.show('B');
+  assert.deepEqual(snapshots(), [true, false, false], 'the one on screen is not kept either');
+  page.show('A');
+  await tick();
+  assert.equal(page.text(), 'c');
+  await page.open('A', A);
+  assert.equal(page.text(), 'mine alpha');
+  page.show('B');
+  await page.open('A', B);
+  page.show('A');
+  await tick();
+  page.show('B');
+  assert.deepEqual(snapshots(), [true, true, true], 'open again, they are kept as before');
+  page.context.releaseFilePanel('unknown');
+  assert.match(source('terminal-manager.js'), /releaseFilePanel\(sessionId\)/);
+});
+
+test('an error names its path once', async () => {
+  const page = panelPage({ files: { [A]: { ok: false, error: `EACCES: permission denied, open '${A}'` } } });
+  page.show('A');
+  await page.open('A', A);
+  assert.deepEqual(page.messageText(), ['EACCES: permission denied', A]);
+});
+
+test('Escape in the folder list goes to what the window shows of the session: the terminal, or the panel over one that did not open', async () => {
+  const page = panelPage();
+  const at = [];
+  vm.runInContext(source('open-failure.js'), page.context);
+  const entry = { terminal: { focus: () => at.push('terminal') } };
+  page.context.openSessions = new Map([['A', entry]]);
+  page.show('A');
+  page.context.focusTerminal();
+  entry.openFailure = { panel: { contains: () => false, focus: () => at.push('open failure') } };
+  page.context.focusTerminal();
+  page.show('B');
+  page.context.focusTerminal();
+  assert.deepEqual(at, ['terminal', 'open failure']);
+});
+
+test('closing the panel from inside it gives the keyboard to the terminal, or it stays on a button nobody sees', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  const at = [];
+  vm.runInContext(source('open-failure.js'), page.context);
+  page.context.openSessions = new Map([['A', { terminal: { focus: () => at.push('terminal') } }]]);
+  page.show('A');
+  await page.open('A', A);
+  page.focused = page.viewer.toolbar.closeBtn;
+  page.viewer.toolbar.closeBtn.click();
+  assert.deepEqual(at, ['terminal']);
+  await page.open('A', A);
+  page.focused = page.viewer.editorEl;
+  await page.context.closeTab(page.tabs('A')[0]);
+  assert.deepEqual(at, ['terminal', 'terminal'], 'the last file of the panel');
+  await page.open('A', A);
+  page.focused = null;
+  await page.context.closeTab(page.tabs('A')[0]);
+  assert.equal(at.length, 2, 'the keyboard was somewhere else, and stays there');
+});
+
+test('the unsaved text beside a session that is gone comes back with the file; the rest of its tabs goes', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  page.show('A');
+  await page.open('A', A);
+  page.type('mine ');
+  await page.open('A', B);
+  page.diff('A', 'd1');
+  page.show('B');
+  const tabs = [...page.tabs('A')];
+  page.context.forgetFilePanel('A');
+  assert.equal(page.state('A'), undefined);
+  assert.equal(tabs.every(tab => tab.closed && !tab.editorView), true);
+  await page.open('B', A);
+  assert.equal(page.text(), 'mine alpha');
+  await page.open('B', B);
+  assert.equal(page.text(), 'beta');
+  page.context.forgetFilePanel('unknown');
+});

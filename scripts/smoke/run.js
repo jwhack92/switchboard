@@ -3,10 +3,19 @@
 
 // Starts the REAL app and checks that the main things work.
 //
-//   npm run smoke [-- --out <dir>]        on Linux without a screen: xvfb-run -a npm run smoke
+//   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
+//
+// --all: afterwards the second set too (more.js), in folders and an app of its own.
+// --second: only that one, to run both at the same time (each with an --out of its own).
+//
+//   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
+//
+// Something else: 20 busy sessions for that long, and what grows (endurance.js).
 //
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
+// A built app instead of this folder, in a copy without resources/app-update.yml:
+//   npm run smoke -- --all --program dist/linux-unpacked/switchboard
 // The folders are made in the system's temporary one: with TEMP (TMPDIR on Linux)
 // set to a folder with a long name or accents, everything runs in there.
 //
@@ -17,55 +26,27 @@
 // one never runs. Prints PASS|FAIL <check>, and leaves one screenshot per check
 // and the app's output in <dir> (default: smoke-output in the temporary folder
 // of the system). Exits 1 when a check failed, 2 when it could not start.
-//
-// A check also fails when a page reported an error, or the main process a
-// fault, while it ran.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
-const { App, waitFor, sleep } = require('./app');
-const { realFolders, refuseFolders, smokeEnv, accountHomes } = require('./folders');
+const { execFileSync, spawn } = require('child_process');
+const { App, Page, PATIENCE, waitFor, sleep } = require('./app');
+const { row, shown, isAlive, programs, programOf, says, talk, createChecks } = require('./checks');
+const more = require('./more');
+const endurance = require('./endurance');
+const { smokeEnv } = require('./folders');
+const { makeRunFolder, cleanUp } = require('./run-folder');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 
-const TOTAL_MS = 100000;
 const QUIT_MS = 15000;
 
-const row = (session) => `.session-item[data-session-id="${session.id}"]`;
-const shown = (selector) => `!!document.querySelector(${JSON.stringify(selector)})?.offsetParent`;
-
-/** The text of a session's terminal in this window, or '' without one. */
-const screenOf = (id) => `(() => {
-  const entry = window._openSessions.get(${JSON.stringify(id)});
-  const buffer = entry && entry.terminal.buffer.active;
-  return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
-})()`;
-
-const at = process.argv.indexOf('--electron');
-const SWITCHES = at > 0 ? process.argv.slice(at + 1) : [];
-
-function isAlive(pid) {
-  try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
-}
-
-/** Everything of one run in one temporary folder. Refuses before it writes anything into it. */
-function setUp() {
-  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'switchboard-smoke-'));
-  const at = (...parts) => path.join(root, ...parts);
-  const folders = {
-    home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'),
-    harbor: at('work', 'harbor'), lighthouse: at('work', 'lighthouse'),
-  };
-  const why = refuseFolders(root, folders, realFolders(process.env, accountHomes()));
-  if (why) {
-    fs.rmdirSync(root);
-    throw new Error(`refused: ${why}`);
-  }
-  for (const dir of Object.values(folders)) fs.mkdirSync(dir, { recursive: true });
-  return { root, ...folders };
-}
+/** Everything of one run in one temporary folder. projects: { key: the name of its folder }. */
+const setUp = (projects) => makeRunFolder('switchboard-smoke-', (at) => ({
+  home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'),
+  ...Object.fromEntries(Object.entries(projects).map(([key, name]) => [key, at('work', name)])),
+}));
 
 function fill(run) {
   fs.writeFileSync(path.join(run.harbor, 'README.md'), '# Harbor\n\nAn invented project.\n');
@@ -78,57 +59,17 @@ function fill(run) {
   writeTranscripts(run.home, run, Date.now());
 }
 
-/** What the stand-in left behind for each start (claude-standin.js). */
-const programs = (run) => fs.readdirSync(run.runDir).filter((f) => f.endsWith('.json'))
-  .map((f) => JSON.parse(fs.readFileSync(path.join(run.runDir, f), 'utf8')));
-
-const programOf = (run, sessionId) => waitFor(`the program of session ${sessionId.slice(0, 8)}`,
-  () => programs(run).find((p) => p.sessionId === sessionId && isAlive(p.pid)));
-
-async function runChecks(run, out) {
-  const results = [];
+async function runChecks(run, out, results) {
   let app = null;
   let page = null;   // the window a check works in, and the one on its screenshot
   let second = null;
   let newId = null;
   const start = () => {
     if (run.over) throw new Error('the run is over'); // it was cut off, and is being cleaned up
-    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), switches: SWITCHES });
+    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log') });
   };
 
-  /** One per check: a body calls it while what it opened is on screen, or it is taken at the end. */
-  let picture = async () => {};
-
-  async function check(name, body) {
-    const from = Date.now();
-    const file = path.join(out, `${String(results.length + 1).padStart(2, '0')}-${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`);
-    let taken = false;
-    picture = async (where = page) => { await where.screenshot(file); taken = true; };
-    const errors = [];
-    run.now = name;
-    try { await body(); } catch (err) { errors.push(err.message); }
-    if (app && app.pages.includes(page)) {
-      try {
-        errors.push(...await page.eval(`window.api.getMainFaults().then((list) => list.map((f) => {
-          window.api.clearMainFault(f.id);
-          return 'main process: ' + f.kind + ' ' + f.firstLine;
-        }))`));
-        if (errors.length || !taken) await picture();
-      } catch (err) { errors.push(`after the check: ${err.message}`); }
-    }
-    if (app) errors.push(...app.takeErrors());
-    const detail = errors.join(' | ').replace(/\s*\n\s*/g, ' ');
-    results.push({ name, pass: !detail });
-    console.log(`${detail ? 'FAIL' : 'PASS'} ${name} (${((Date.now() - from) / 1000).toFixed(1)} s)${detail ? `: ${detail}` : ''}`);
-  }
-
-  const says = (where, id, text, ms) => where.waitFor(`"${text}" in the terminal`, `${screenOf(id)}.includes(${JSON.stringify(text)})`, ms);
-  /** Waits until the terminal has the keyboard, types there, and reads the program's answer. */
-  async function talk(where, id, text) {
-    await where.waitFor('the terminal to have the keyboard', `activeSessionId === ${JSON.stringify(id)} && !!document.activeElement.closest('.terminal-container')`);
-    await where.typeLine(text);
-    await says(where, id, `heard: ${text}`);
-  }
+  const { check, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
 
   await check('the app starts and shows its window', async () => {
     start();
@@ -136,7 +77,7 @@ async function runChecks(run, out) {
     await page.waitFor('the page to be loaded', 'document.readyState === "complete" && window._getMyWindowId() != null');
     await page.waitFor('the window to be visible', 'document.visibilityState === "visible" && innerWidth > 0');
   });
-  if (!page) return results; // nothing to look at
+  if (!page) return; // nothing to look at
 
   await check('the list shows the invented sessions', async () => {
     for (const session of Object.values(SESSIONS)) {
@@ -145,9 +86,9 @@ async function runChecks(run, out) {
     }
   });
 
-  if (!results.at(-1).pass) {
+  if (results.at(-1).outcome !== 'PASS') {
     await check('the other checks', () => { throw new Error('not run: they all need the list'); });
-    return results;
+    return;
   }
 
   const { short } = SESSIONS;
@@ -199,6 +140,15 @@ async function runChecks(run, out) {
     if (!isAlive(pid)) throw new Error('the program was started again');
   });
 
+  await check('a pin set in one window is there in the other, and goes from there', async () => {
+    const pin = `${row(SESSIONS.long)} .session-pin`;
+    const isPinned = `!!document.querySelector(${JSON.stringify(pin + '.pinned')})`;
+    await page.click(pin, 'the pin');
+    await second.waitFor('the pin in the other window', isPinned);
+    await second.click(pin, 'the pin in the other window');
+    await page.waitFor('the pin to go here', `!(${isPinned})`);
+  });
+
   await check('the quick switcher opens, finds and goes to a session', async () => {
     const open = () => page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
     await open();
@@ -223,7 +173,12 @@ async function runChecks(run, out) {
     await page.click(`${row(SESSIONS.long)} .session-jsonl-btn`, 'View messages');
     await page.waitFor('the newest messages', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-slice > *').length > 5`);
     // Main reads it in pages from the end: the earlier ones come when they are wanted.
-    await page.click('.jsonl-earlier-start', 'Go to the first message');
+    // The button moves while they are written, so a click can miss it.
+    await waitFor('Go to the first message to be pressed', async () => {
+      const pressed = 'document.querySelector(".jsonl-earlier-start")?.disabled !== false';
+      if (!await page.eval(pressed)) await page.click('.jsonl-earlier-start', 'Go to the first message');
+      return page.eval(pressed);
+    });
     await page.waitFor('all of the transcript', 'historyPage && !historyPage.loading && historyPage.count > 1000', 20000);
     await picture();
     await backToSession();
@@ -298,15 +253,78 @@ async function runChecks(run, out) {
     await page.click('#smoke-readme', 'README.md');
     await page.waitFor('its text', `(${shown('#file-panel-viewer')}) && document.getElementById('file-panel-viewer').textContent.includes('An invented project.')`);
     await picture();
-    await page.click('.fp-files-btn', 'Files, back to the list');
+    await page.click('#file-panel-viewer .viewer-folder-btn', 'the folder of the file');
     await page.waitFor('the list', shown('#file-panel-browser'));
     await page.click('.fp-files-btn', 'Files, to close');
     await page.waitFor('it to close', '!document.getElementById("file-panel").classList.contains("open")');
   });
 
+  await check('an open file follows what is written, and only a harmless one is opened outside', async () => {
+    const file = path.join(run.harbor, 'crew.txt');
+    const lines = Array.from({ length: 300 }, (_, i) => `sailor ${i + 1}\n`);
+    fs.writeFileSync(file, lines.join(''));
+    fs.writeFileSync(path.join(run.harbor, 'tide.sh'), 'exit 0\n');
+    await page.eval(`openFileInPanel(activeSessionId, ${JSON.stringify(file)}, { line: 150 })`);
+    const firstLine = `(() => {
+      const view = fpViewerPanel.editorView;
+      return view.state.doc.lineAt(view.lineBlockAtHeight(view.scrollDOM.scrollTop).from).text;
+    })()`;
+    await page.waitFor('line 150 in view', `fpViewerPanel.editorView?.scrollDOM.scrollTop > 0`);
+    await sleep(300);
+    const before = await page.eval(firstLine);
+    fs.writeFileSync(file, 'the captain\n' + lines.join('').replace('sailor 151\n', 'the cook\n'));
+    await page.waitFor('the new line, marked', `[...document.querySelectorAll('.cm-from-disk')].some((el) => el.textContent === 'the cook')`);
+    await sleep(100);
+    if (await page.eval(firstLine) !== before) throw new Error('the reading place moved');
+    await picture();
+    const can = (name) => page.eval(`window.api.canOpenInDefaultProgram(${JSON.stringify(path.join(run.harbor, name))})`);
+    if (!await can('crew.txt') || await can('tide.sh')) throw new Error('main allows the wrong files');
+    if ((await page.eval(`window.api.openInDefaultProgram(${JSON.stringify(path.join(run.harbor, 'tide.sh'))})`)).ok) throw new Error('a script was opened');
+    await page.click('#file-panel-viewer .viewer-more-btn', 'More actions');
+    await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Open in the default program')`);
+    await page.escape();
+    await page.key('L', { code: 'KeyL', keyCode: 76, modifiers: 10 });
+    await page.waitFor('the file in the recent files', `document.querySelector('.recent-file')?.textContent.includes('crew.txt')`);
+    await page.escape();
+    await page.waitFor('the list to close', `!document.querySelector('.recent-file')`);
+    await page.click('.fp-files-btn', 'Files, to close');
+  });
+
+  await check('a session that writes leaves the keyboard in the file, and unsaved text outlives a reload', async () => {
+    const file = path.join(run.harbor, 'unsaved.txt');
+    fs.writeFileSync(file, 'moored\n');
+    const open = () => page.eval(`openFileInPanel(activeSessionId, ${JSON.stringify(file)})`);
+    await open();
+    await page.waitFor('the file', 'fpViewerPanel.getContent() === "moored\\n"');
+    await page.eval('filePanelEl.focus()');
+    await page.eval('window.smokeDrawn = 0; new MutationObserver(() => window.smokeDrawn++).observe(sidebarContent, { childList: true, subtree: true, characterData: true, attributes: true })');
+    const transcripts = path.join(run.home, '.claude', 'projects');
+    const [name] = fs.readdirSync(transcripts, { recursive: true }).filter((f) => f.endsWith(`${SESSIONS.agents.id}.jsonl`));
+    fs.appendFileSync(path.join(transcripts, name), JSON.stringify({
+      type: 'user', sessionId: SESSIONS.agents.id, cwd: run.lighthouse, timestamp: new Date().toISOString(), message: { role: 'user', content: 'And low tide?' },
+    }) + '\n');
+    await page.waitFor('the list to be drawn again', 'window.smokeDrawn > 0');
+    await sleep(300);
+    if (!await page.eval('document.activeElement === filePanelEl')) throw new Error('the keyboard left the file');
+    await page.click('#file-panel-viewer .cm-content', 'the text of the file');
+    await page.send('Input.insertText', { text: 'not saved ' });
+    await picture();
+    await page.eval('window.smokeOldPage = true');
+    await page.send('Page.reload');
+    await page.waitFor('the new page', `!window.smokeOldPage && (${shown(row(short))}) && openSessions.has(activeSessionId)`, 15000);
+    await page.waitFor('the note about it', `document.querySelector('.status-note-text')?.textContent.includes('unsaved.txt')`);
+    await open();
+    await page.waitFor('the text to be back', 'fpViewerPanel.getContent().includes("not saved ") && fpViewerPanel.isDirty()');
+    if (fs.readFileSync(file, 'utf8') !== 'moored\n') throw new Error('it was written to the file');
+    await page.eval('fpViewerPanel._save()');
+    await page.click('#file-panel-viewer .fp-close-btn', 'Close');
+    await page.waitFor('the keyboard in the terminal', 'document.activeElement === openSessions.get(activeSessionId).terminal.textarea');
+  });
+
   await check('Settings open and close', async () => {
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));
+    await page.waitFor('which copy of Switchboard this is', `/^(Runs from source|Installed) in ./.test(document.getElementById('sv-program').textContent)`);
     await picture();
     await page.click('#sv-cancel-btn', 'Cancel');
     await page.waitFor('them to close', `!(${shown('#settings-viewer')})`);
@@ -322,6 +340,8 @@ async function runChecks(run, out) {
     await picture();
     await page.click('.stats-subtab[data-subtab="tokens"]', 'Tokens');
     await page.waitFor('the token view', `(${shown('#stats-tokens-body')}) && document.getElementById('stats-tokens-body').textContent.trim() !== ''`);
+    // The price table is a file beside the program: an installed app was without it.
+    await page.waitFor('the price table', `window.api.getTokenStatsSummary({}).then((s) => /^\\d{4}-/.test(s.weighted?.pricesVersion))`, 15000);
     await tab('sessions');
     await page.waitFor('them to close', `!(${shown('#stats-viewer')})`);
   });
@@ -370,20 +390,94 @@ async function runChecks(run, out) {
     }
   });
 
+  /** Another program has the right to write to the database until free() is called. */
+  const holdDatabase = async () => {
+    // Electron as Node: the database module is built for it.
+    const holder = spawn(require('electron'), ['-e', `
+      const db = new (require('better-sqlite3'))(process.argv[1]); db.exec('BEGIN IMMEDIATE'); console.log('held');
+      process.stdin.on('end', () => process.exit(0)).resume();`, path.join(run.data, 'switchboard.db')],
+    { cwd: path.join(__dirname, '..', '..'), env: { ...run.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+    const ended = new Promise((resolve) => holder.once('exit', resolve));
+    await Promise.race([new Promise((resolve) => holder.stdout.once('data', resolve)), ended.then(() => { throw new Error('the database could not be held'); })]);
+    return { free: () => { holder.stdin.end(); return ended; } };
+  };
+
+  await check('a change that the database does not take is said', async () => {
+    const held = await holdDatabase();
+    try {
+      await page.eval(`window.api.setSetting('smoke', 1).then(() => 'saved', () => 'refused')`, 20000);
+      await page.waitFor('the notice', 'document.getElementById("main-fault-notice")?.textContent.includes("Another program is using the database")');
+      await picture();
+    } finally { await held.free(); }
+    await page.eval(`window.api.getMainFaults().then((list) => Promise.all(list.filter((f) => f.kind === 'db-not-saved').map((f) => window.api.clearMainFault(f.id))))`);
+    await page.eval(`window.api.setSetting('smoke', null)`);
+  });
+
   await check('the second quit ends everything too', quit);
-  return results;
+
+  await check('a start while another program has the database waits, and starts anew when it is free', async () => {
+    const held = await holdDatabase();
+    try {
+      const from = fs.statSync(path.join(out, 'app.log')).size;
+      start();
+      page = null; // it has no window
+      await waitFor('the app to wait for the database', () => {
+        app.assertRunning();
+        return fs.readFileSync(path.join(out, 'app.log')).subarray(from).includes('waiting for the database: busy');
+      }, 20000);
+      if ((await app.targets()).length) throw new Error('it opened a window without its database');
+    } catch (err) {
+      await app.kill(); // before the database is free: it would start anew by itself
+      throw err;
+    } finally { await held.free(); }
+    // The new one is no child of this program. Chromium writes its port into the folder main.js gives it.
+    const portFile = path.join(run.data, 'electron', 'DevToolsActivePort');
+    const next = await waitFor('the app to start anew with a window', async () => {
+      const [port] = fs.readFileSync(portFile, 'utf8').split('\n');
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2000) })).json();
+      return app.exit && list.find((t) => t.type === 'page' && t.url.endsWith('/public/index.html'));
+    }, 30000);
+    if (app.exit.code !== 0) throw new Error(`the start that waited ended with code ${app.exit.code}, signal ${app.exit.signal}`);
+    const other = await new Page(next, () => {}).open();
+    try {
+      await other.waitFor('the list', `!!document.querySelector(${JSON.stringify(row(short))})`, 15000);
+    } finally {
+      other.send('Page.close').catch(() => {});
+      await waitFor('it to end', () => fetch(next.webSocketDebuggerUrl.replace(/^ws(:\/\/[^/]+).*/, 'http$1/json/version')).then(() => false, () => true), 15000);
+    }
+  });
 }
 
-async function cleanUp(run) {
-  run.over = true;
-  if (run.app) await run.app.kill().catch((err) => console.log(`NOTE ${err.message}`));
-  // A stand-in that is left ends when its record goes. No kill by pid: Windows gives those out again soon.
-  fs.rmSync(run.runDir, { recursive: true, force: true });
-  // A program that has just ended can still hold a file (Windows) or write one.
-  await waitFor('the temporary folder to be removable', () => {
-    fs.rmSync(run.root, { recursive: true, force: true });
-    return !fs.existsSync(run.root);
-  }).catch((err) => console.log(`NOTE ${err.message}: ${run.root}`));
+const SETS = {
+  first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 240000 },
+  more,
+  // The start, the last round and the two snapshots come on top of the minutes.
+  endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
+};
+
+/** One set of checks, in folders and with a stand-in of its own. Adds to results. */
+async function runSet(set, out, results, options) {
+  const from = Date.now();
+  const run = Object.assign(setUp(set.projects), { endurance: options });
+  const totalMs = set.totalMs * PATIENCE;
+  let timer;
+  try {
+    run.word = Math.random().toString(36).slice(2, 10);
+    run.env = smokeEnv(process.env, { ...run, pathDirs: pathDirs(process.env.PATH, run.bin) });
+    writeStandin(run);
+    proveStandin(run);
+    console.log(`PASS the stand-in is what "claude" starts (${((Date.now() - from) / 1000).toFixed(1)} s)`);
+    set.fill(run);
+    const cutOff = new Promise((_, reject) => {
+      const stop = (why) => reject(new Error(`${why}, at: ${run.now}`));
+      timer = setTimeout(stop, totalMs - (Date.now() - from), `not finished after ${totalMs / 1000} s`);
+      for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop); // the folder has to go then too
+    });
+    await Promise.race([set.runChecks(run, out, results), cutOff]);
+  } finally {
+    clearTimeout(timer);
+    await cleanUp(run);
+  }
 }
 
 async function main() {
@@ -394,26 +488,18 @@ async function main() {
   for (const file of fs.readdirSync(out)) if (/^(\d\d-.*\.png|app\.log)$/.test(file)) fs.unlinkSync(path.join(out, file));
 
   const from = Date.now();
-  const run = setUp();
-  try {
-    run.word = Math.random().toString(36).slice(2, 10);
-    run.env = smokeEnv(process.env, { ...run, pathDirs: pathDirs(process.env.PATH, run.bin) });
-    writeStandin(run);
-    proveStandin(run);
-    console.log(`PASS the stand-in is what "claude" starts (${((Date.now() - from) / 1000).toFixed(1)} s)`);
-    fill(run);
-    const cutOff = new Promise((_, reject) => {
-      const stop = (why) => reject(new Error(`${why}, at: ${run.now}`));
-      setTimeout(stop, TOTAL_MS - (Date.now() - from), `not finished after ${TOTAL_MS / 1000} s`);
-      for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop); // the folder has to go then too
-    });
-    const results = await Promise.race([runChecks(run, out), cutOff]);
-    const failed = results.filter((r) => !r.pass).length;
-    console.log(`${results.length - failed} of ${results.length} checks passed in ${Math.round((Date.now() - from) / 1000)} s. Screenshots: ${out}`);
-    return failed ? 1 : 0;
-  } finally {
-    await cleanUp(run);
-  }
+  const results = [];
+  const forHowLong = process.argv.indexOf('--endurance');
+  if (forHowLong > 0) {
+    const minutes = Number(process.argv[forHowLong + 1]);
+    if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
+    await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
+  } else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
+  if (process.argv.includes('--all') || process.argv.includes('--second')) await runSet(SETS.more, out, results);
+  const count = (outcome) => results.filter((r) => r.outcome === outcome).length;
+  const known = count('NOTE') ? `, ${count('NOTE')} known to fail` : '';
+  console.log(`${count('PASS')} of ${results.length} checks passed${known} in ${Math.round((Date.now() - from) / 1000)} s. Screenshots: ${out}`);
+  return count('FAIL') ? 1 : 0;
 }
 
 main().then((code) => process.exit(code), (err) => {

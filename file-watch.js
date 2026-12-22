@@ -12,19 +12,29 @@
 // old file, which nobody writes to any more. So after such a change the file is
 // watched anew, and the windows are told either way.
 //
+// A session can write a file without a pause, so a burst is reported at least
+// once a second and not only when it ends. A file that stays away is reported as
+// gone, once. Its folder is watched then, so that its return is seen too: a
+// branch that is switched back brings it back after any time.
+//
 // fs.watch and the timers' lengths can be given, for the tests. No Electron.
 
 const fs = require('fs');
 const path = require('path');
 
 /**
- * send(windowId, filePath) is called once after a burst of changes, when the
- * file is there. Paths are taken as they are: the caller resolves them.
+ * send(windowId, filePath) is called once after a burst of changes, and during a
+ * long one every maxWaitMs, when the file is there; send(windowId, filePath,
+ * { gone: true }) when it is not. Paths are taken as they are: the caller
+ * resolves them.
  * answers(filePath) is folder-access.js's: a promise of whether its share may be looked at. With it
  * watch() gives a promise too. A viewer counts from the call on, so one that closes meanwhile is not forgotten.
  */
-function createFileWatchers({ send, answers = null, watch = fs.watch, settleMs = 300, retryMs = 200, retries = 10 }) {
-  const entries = new Map(); // filePath -> { watcher, inode, real, timer, asked, lost, windows: Map<windowId, viewers> }
+function createFileWatchers({ send, answers = null, watch = fs.watch, settleMs = 300, maxWaitMs = 1000, retryMs = 200, retries = 10 }) {
+  // filePath -> { watcher, inode, real, timer, since, gone, asked, lost, windows: Map<windowId, viewers> }
+  // since: when the burst that is not reported yet began, or null.
+  // lost: its share did not answer when it was to be looked at.
+  const entries = new Map();
 
   const whenAsked = (filePath, act) => (answers ? answers(filePath).then(act) : act(true));
 
@@ -34,17 +44,39 @@ function createFileWatchers({ send, answers = null, watch = fs.watch, settleMs =
     const inode = inodeOf(filePath);
     const watcher = watch(filePath, (eventType) => {
       if (eventType === 'rename') entry.inode = null;
-      later(filePath, entry, settleMs, retries);
+      heard(filePath, entry);
     });
     // Windows reports a deleted folder this way. Unheard, it is an uncaught error.
     watcher.on('error', () => {
       entry.inode = null;
-      later(filePath, entry, settleMs, retries);
+      heard(filePath, entry);
     });
     try { entry.watcher?.close(); } catch { /* it had ended by itself */ }
     entry.watcher = watcher;
     entry.inode = inode;
     try { entry.real = fs.realpathSync(filePath); } catch { /* gone again */ }
+    entry.gone = false;
+  }
+
+  /** The file is gone: hear of it when something of its name appears in its folder. */
+  function awaitReturn(filePath, entry) {
+    try { entry.watcher?.close(); } catch { /* it had ended by itself */ }
+    entry.watcher = null;
+    entry.gone = true;
+    const key = (name) => (process.platform === 'linux' ? name : name.toLowerCase());
+    const wanted = key(path.basename(filePath));
+    try {
+      entry.watcher = watch(path.dirname(filePath), (_eventType, name) => {
+        // Not every system names the file.
+        if (!name || key(String(name)) === wanted) heard(filePath, entry);
+      });
+      entry.watcher.on('error', () => {});
+    } catch { /* the folder is gone as well */ }
+  }
+
+  function heard(filePath, entry) {
+    entry.since ??= Date.now();
+    later(filePath, entry, Math.max(0, Math.min(settleMs, entry.since + maxWaitMs - Date.now())), retries);
   }
 
   function later(filePath, entry, ms, left) {
@@ -70,9 +102,14 @@ function createFileWatchers({ send, answers = null, watch = fs.watch, settleMs =
       if (inode === null) throw new Error('not there');
       if (inode !== entry.inode) start(filePath, entry);
     } catch {
-      if (left > 0) later(filePath, entry, retryMs, left - 1);
+      if (left > 0) { later(filePath, entry, retryMs, left - 1); return; }
+      entry.since = null;
+      if (entry.gone) return;   // said already
+      awaitReturn(filePath, entry);
+      for (const windowId of entry.windows.keys()) send(windowId, filePath, { gone: true });
       return;
     }
+    entry.since = null;
     for (const windowId of entry.windows.keys()) send(windowId, filePath);
   }
 
@@ -99,14 +136,15 @@ function createFileWatchers({ send, answers = null, watch = fs.watch, settleMs =
      * watched again and reported: a change meanwhile was not seen.
      */
     async without(top, act) {
-      const held = [...entries].filter(([filePath, entry]) => entry.watcher && isAtOrBelow(filePath, entry.real, top));
+      const held = [...entries].filter(([filePath, entry]) => (entry.watcher || entry.gone) && isAtOrBelow(filePath, entry.real, top));
       for (const [, entry] of held) {
         clearTimeout(entry.timer);
-        try { entry.watcher.close(); } catch { /* it had ended by itself */ }
+        try { entry.watcher?.close(); } catch { /* it had ended by itself */ }
       }
       try { return await act(); } finally {
         for (const [filePath, entry] of held) {
           if (entries.get(filePath) !== entry) continue;   // nobody shows it any more
+          if (entry.gone) { awaitReturn(filePath, entry); continue; }
           try {
             start(filePath, entry);
             later(filePath, entry, settleMs, retries);
@@ -118,7 +156,7 @@ function createFileWatchers({ send, answers = null, watch = fs.watch, settleMs =
       if (windowId == null) return { ok: false, error: 'no window' };
       const known = entries.get(filePath);
       if (known) { known.windows.set(windowId, (known.windows.get(windowId) || 0) + 1); return known.asked; }
-      const entry = { watcher: null, inode: null, real: filePath, timer: null, asked: null, lost: false, windows: new Map([[windowId, 1]]) };
+      const entry = { watcher: null, inode: null, real: filePath, timer: null, since: null, gone: false, asked: null, lost: false, windows: new Map([[windowId, 1]]) };
       entries.set(filePath, entry);
       entry.asked = whenAsked(filePath, (there) => {
         if (entries.get(filePath) !== entry) return { ok: true };   // nobody shows it any more

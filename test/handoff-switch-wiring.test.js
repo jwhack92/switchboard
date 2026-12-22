@@ -109,7 +109,7 @@ function boot(opts = {}) {
       activeSessions: sessions,
     } });
   } catch (err) {
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     throw err;
   }
 
@@ -126,7 +126,7 @@ function boot(opts = {}) {
     mode: (p, mode) => fs.chmodSync(mine(p), mode),
     /** The names in the claude-ctx folder, sorted. */
     listing: () => fs.readdirSync(ctxDir).sort(),
-    cleanup: () => fs.rmSync(root, { recursive: true, force: true }),
+    cleanup: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }),
   };
 }
 
@@ -495,5 +495,5 @@ test('handoff switch (main): main.js hands the detector copyHandoffOff; it makes
     assert.equal(fs.readFileSync(path.join(ctxDir, OLD + '.state.json'), 'utf8'), '{"pending":true}');
     assert.deepEqual(fsCalls.filter((c) => /^(unlink|rm|rename|truncate)/.test(c)), [], 'no call that deletes');
     assert.deepEqual([...new Set(fsCalls.map((c) => c.slice(c.indexOf(' ') + 1)))].sort(), [file(OLD), file(NEW)].sort(), 'nothing but the two markers is touched');
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });

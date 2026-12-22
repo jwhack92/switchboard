@@ -11,8 +11,12 @@ const WebSocket = require('ws');
 const repo = path.join(__dirname, '..', '..');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** On a computer that is busy with other work: SMOKE_PATIENCE=4 waits four times as long. */
+const PATIENCE = Math.max(1, Number(process.env.SMOKE_PATIENCE) || 1);
+
 /** Asks until the answer is truthy. what: named in the error, so a timeout says what was missing. */
 async function waitFor(what, ask, ms = 8000) {
+  ms *= PATIENCE;
   const until = Date.now() + ms;
   let last = '';
   for (;;) {
@@ -34,6 +38,8 @@ class Page {
     this.targetId = target.id;
     this.pending = new Map();
     this.seq = 0;
+    this.onEvent = null; // takes the events for a while, a heap snapshot for one
+    this.clicks = 0; // so that a check can say it used none
     this.ws = new WebSocket(target.webSocketDebuggerUrl, { perMessageDeflate: false });
     this.ws.on('message', (raw) => {
       const { id, method, params, result, error } = JSON.parse(raw);
@@ -41,6 +47,8 @@ class Page {
       if (call) {
         this.pending.delete(id);
         if (error) call.reject(new Error(error.message)); else call.resolve(result);
+      } else if (this.onEvent) {
+        this.onEvent(method, params);
       } else if (method === 'Runtime.exceptionThrown') {
         const { exception, text } = params.exceptionDetails;
         onError(`uncaught: ${(exception && exception.description) || text}`);
@@ -58,9 +66,9 @@ class Page {
     });
   }
 
-  async open() {
+  async open(ms) {
     await waitFor('the connection to a window', () => this.ws.readyState === WebSocket.OPEN);
-    for (const domain of ['Runtime', 'Log', 'Page']) await this.send(`${domain}.enable`);
+    for (const domain of ['Runtime', 'Log', 'Page']) await this.send(`${domain}.enable`, {}, ms);
     // Without a window manager no window has the focus, and the page would not take keys.
     await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     return this;
@@ -78,11 +86,14 @@ class Page {
   }
 
   /** The value of an expression in the page, where the names of its scripts are known. */
-  async eval(expression) {
-    const { result, exceptionDetails: thrown } = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  async eval(expression, ms, awaitPromise = true) {
+    const { result, exceptionDetails: thrown } = await this.send('Runtime.evaluate', { expression, awaitPromise, returnByValue: true }, ms);
     if (thrown) throw new Error((thrown.exception && thrown.exception.description) || thrown.text);
     return result.value;
   }
+
+  /** The same for what is no promise. Waiting for one can fail while the page cleans up a lot of memory. */
+  value(expression, ms) { return this.eval(expression, ms, false); }
 
   waitFor(what, expression, ms) {
     return waitFor(what, () => this.eval(expression), ms);
@@ -107,6 +118,7 @@ class Page {
       const isOnTop = await this.eval(`document.querySelector(${JSON.stringify(selector)})?.contains(document.elementFromPoint(${place.x}, ${place.y}))`);
       return isOnTop && place;
     });
+    this.clicks++;
     await mouse('mousePressed', { ...at, button: 'left', clickCount: 1 });
     await mouse('mouseReleased', { ...at, button: 'left', clickCount: 1 });
   }
@@ -124,6 +136,26 @@ class Page {
     await this.enter();
   }
 
+  /** Any text at once, in place of what the clicked field holds. */
+  async fill(selector, text, what) {
+    await this.click(selector, what);
+    await this.key('a', { code: 'KeyA', keyCode: 65, modifiers: 2 });
+    await this.send('Input.insertText', { text });
+  }
+
+  /** Tab until the element has the keyboard. False when a terminal got it on the way: it keeps the Tab key. */
+  async tabTo(selector, what = selector) {
+    for (let i = 0; i < 200; i++) {
+      const at = await this.eval(`(() => {
+        const el = document.activeElement;
+        return el.matches(${JSON.stringify(selector)}) ? 'there' : el.matches('.xterm-helper-textarea') ? 'terminal' : '';
+      })()`);
+      if (at) return at === 'there';
+      await this.key('Tab', { keyCode: 9 });
+    }
+    throw new Error(`the Tab key does not reach ${what}`);
+  }
+
   enter() { return this.key('Enter', { keyCode: 13, text: '\r' }); }
   escape() { return this.key('Escape', { keyCode: 27 }); }
 
@@ -133,25 +165,61 @@ class Page {
   }
 }
 
-/** One start of the app. errors: what its windows reported since they were last taken. */
+/** The main process, over the debugger of Node (inspect: true). A connection like the one to a window, without a page. */
+class MainProcess extends Page {
+  async open() {
+    await waitFor('the connection to the main process', () => this.ws.readyState === WebSocket.OPEN);
+    await this.send('Runtime.enable');
+    return this;
+  }
+}
+
+// What stands after --electron on the command line of run.js, for the apps of both sets.
+const at = process.argv.indexOf('--electron');
+const SWITCHES = at > 0 ? process.argv.slice(at + 1) : [];
+// The program after --program: a built app instead of this folder (npx electron-builder --dir).
+const ownArgs = at > 0 ? process.argv.slice(0, at) : process.argv;
+const PROGRAM = ownArgs.includes('--program') ? path.resolve(ownArgs[ownArgs.indexOf('--program') + 1] || '') : null;
+
+/** Why a built app may not be started for a check, or null. One that knows where updates are would fetch and install them. */
+function refuseProgram(program) {
+  if (!fs.existsSync(program) || !fs.statSync(program).isFile()) return `there is no program ${program}`;
+  const folders = [path.join(path.dirname(program), 'resources'), path.join(path.dirname(program), '..', 'Resources')];
+  const updates = folders.map((dir) => path.join(dir, 'app-update.yml')).find((file) => fs.existsSync(file));
+  return updates ? `it would look for updates: delete ${updates} from this copy first` : null;
+}
+
+/**
+ * One start of the app. errors: what its windows reported since they were last taken.
+ * appDir: the folder of the app, with its own Electron. extraArgs: options for Electron itself,
+ * before the app; switches: the ones after it. inspect: with main().
+ * program: a built app, which needs no folder and no Electron.
+ */
 class App {
-  constructor({ env, userData, logFile, switches = [] }) {
+  constructor({ env, userData, logFile, appDir = repo, extraArgs = [], switches = SWITCHES, inspect = false, program = appDir === repo ? PROGRAM : null }) {
     this.pages = [];
     this.errors = [];
     this.exit = null; // { code, signal } once the process has ended
+    const why = program && refuseProgram(program);
+    if (why) throw new Error(`refused: ${why}`);
     const args = [
-      repo, `--user-data-dir=${userData}`,
+      ...extraArgs, ...(program ? [] : [appDir]), `--user-data-dir=${userData}`,
       '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', // 0: a free port, which it prints
       // Chromium asks for updates and dictionaries on its own; a check needs no network.
       '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
       // A covered window must keep drawing, or its screenshot never comes.
       '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+      ...(inspect ? ['--inspect=127.0.0.1:0'] : []),
       ...switches,
     ];
     // Neither root nor the runners of GitHub can use Chromium's sandbox on Linux.
     if (process.platform === 'linux') args.push('--no-sandbox');
     // On Linux a process group of its own, so that kill() reaches Chromium's helpers too.
-    this.child = spawn(require('electron'), args, { env, cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+    const electron = program || require(require.resolve('electron', { paths: [appDir] }));
+    // A page that crashes on Linux may first be written out whole for the system's crash
+    // reports, for a minute on a runner of GitHub. With this limit it is not.
+    const command = process.platform === 'linux' ? ['prlimit', '--core=1:1', electron, ...args] : [electron, ...args];
+    this.child = spawn(command[0], command.slice(1), { env, cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     this.child.on('error', (err) => { this.exit = { code: null, signal: err.message }; });
     this.child.on('exit', (code, signal) => { this.exit = { code, signal }; });
     const log = fs.createWriteStream(logFile, { flags: 'a' });
@@ -159,16 +227,24 @@ class App {
     for (const stream of [this.child.stdout, this.child.stderr]) {
       stream.on('data', (chunk) => {
         log.write(chunk);
-        if (this.port) return;
+        if (this.port && (this.mainUrl || !inspect)) return;
         printed += chunk;
+        this.onPrinted?.(printed);
         const found = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(printed);
         if (found) this.port = Number(found[1]);
+        this.mainUrl = /Debugger listening on (ws:\/\/\S+)/.exec(printed)?.[1];
       });
     }
   }
 
   assertRunning() {
     if (this.exit) throw new Error(`the app has ended (code ${this.exit.code}, signal ${this.exit.signal})`);
+  }
+
+  /** The connection to the main process. Only of an app that was started with inspect. */
+  async main() {
+    const webSocketDebuggerUrl = await waitFor('the debugger of the main process', () => { this.assertRunning(); return this.mainUrl; }, 20000);
+    return new MainProcess({ webSocketDebuggerUrl }, () => {}).open();
   }
 
   /** The app's windows as the debugging port lists them. */
@@ -192,6 +268,24 @@ class App {
     return this.pages;
   }
 
+  /** Ends the page of a window as a crash does, and connects to the one the app puts in its place. */
+  async crash(page) {
+    const target = (await this.targets()).find((t) => t.id === page.targetId);
+    let gone = false;
+    page.ws.on('message', (raw) => { gone = gone || JSON.parse(raw).method === 'Inspector.targetCrashed'; });
+    await page.send('Inspector.enable');
+    page.send('Page.crash').catch(() => {}); // a page that is gone does not answer
+    await waitFor('the page to crash', () => gone || page.closed, 30000);
+    page.ws.terminate();
+    // Between the two pages a connection can be made that never gets an answer.
+    const next = await waitFor('the new page to answer', async () => {
+      const attempt = new Page(target, (text) => this.errors.push(text));
+      try { return await attempt.open(2000); } catch { attempt.ws.terminate(); return null; }
+    }, 20000);
+    this.pages[this.pages.indexOf(page)] = next;
+    return next;
+  }
+
   /** Closes a window as its close button does. The list says when it is gone: its connection can stay open. */
   async closeWindow(page) {
     page.send('Page.close').catch(() => {}); // the answer can be lost with the window
@@ -213,4 +307,4 @@ class App {
   }
 }
 
-module.exports = { App, waitFor, sleep };
+module.exports = { App, Page, PATIENCE, waitFor, sleep, refuseProgram };

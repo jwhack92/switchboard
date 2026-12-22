@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { historyTextIndex, historyMatches, historyMatchAt, historyNodesOf, historySpan } = require('../public/history-find');
+const { historyTextIndex, historyMatches, historyMatchAt, historyNodesOf, historySpan, historyReplaceNodes, historyBlockOf } = require('../public/history-find');
 
 /** Text nodes; a string with '|' in front starts a new block. */
 const index = (...parts) => {
@@ -117,4 +117,28 @@ test('a match before the message a search result names is not taken', () => {
   const ix = index('an x', '|nothing', '|the x again', '|x');
   const span = historySpan(ix, oneOf('the x again'));
   assert.equal(historyMatchAt(historyMatches(ix, 'x'), span.from), 1);
+});
+
+test('a code block that is colored after the search was built keeps its matches', () => {
+  const ix = index('see ', '|const a = 1;\n', 'const b = 2;', '|after');
+  const { text } = ix;
+  const colored = ['const', ' a = ', '1', ';\nconst', ' b = 2;'].map((data) => ({ data }));
+  historyReplaceNodes(ix, 1, 2, colored);
+  assert.equal(ix.text, text);
+  assert.deepEqual(ix.nodes.map((n) => n.data), ['see ', ...colored.map((n) => n.data), 'after']);
+  const m = historyMatches(ix, 'const b');
+  const n = historyNodesOf(ix, m.starts[0], m.ends[0]);
+  assert.deepEqual([n.startNode.data, n.startOffset, n.endNode.data, n.endOffset], [';\nconst', 2, ' b = 2;', 2]);
+  const last = historyMatches(ix, 'after');
+  assert.equal(historyNodesOf(ix, last.starts[0], last.ends[0]).startNode.data, 'after');
+});
+
+test('a file link and the colors of code do not cut a line of text in two', () => {
+  const paragraph = { tagName: 'P', className: '' };
+  const inside = (tagName, className, parentElement = paragraph) => ({ parentElement: { tagName, className, parentElement } });
+  for (const className of ['', 'file-ref', 'file-ref-missing', 'code-keyword', 'language-js', 'file-ref code-name']) {
+    assert.equal(historyBlockOf(inside('SPAN', className)), paragraph, className);
+  }
+  const own = inside('SPAN', 'jsonl-tool-name');
+  assert.equal(historyBlockOf(own), own.parentElement);
 });

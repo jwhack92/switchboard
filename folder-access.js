@@ -171,7 +171,7 @@ function createFolderAccess({
       const { root } = path.win32.parse(folder);
       try { statSync(root); } catch { return `${nameOf(folder)} is not there. Connect it and try again: ${folder}`; }
     }
-    return `This folder does not exist any more: ${folder}`;
+    return `This folder no longer exists: ${folder}`;
   }
 
   /** The words for an error with something in this folder: "ENOENT" says little when the whole folder is gone. */

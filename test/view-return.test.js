@@ -21,7 +21,7 @@ function boot(shown, { active = null, open = active ? [active] : [], grid = fals
     const parts = {};
     const heard = {};
     return {
-      style: { display }, textContent: '', innerHTML: '', value: '', classList: { add() {}, remove() {} },
+      focus() {}, style: { display }, contains: (el) => !!el && el.inSettings === true, textContent: '', innerHTML: '', value: '', classList: { add() {}, remove() {} },
       addEventListener: (type, fn) => { heard[type] = fn; }, click: () => heard.click(),
       querySelector: (selector) => (parts[selector] ||= element('')), querySelectorAll: () => [],
     };
@@ -34,15 +34,17 @@ function boot(shown, { active = null, open = active ? [active] : [], grid = fals
       getSetting: async () => ({}), getSettingDefaults: async () => ({}), getShellProfiles: async () => [], getAppVersion: async () => '0', onUpdaterEvent() {},
     },
   };
+  const focus = [];
+  const page = { activeElement: { inSettings: true }, getElementById: (id) => (elements[id] ||= element('')) };
   const ctx = vm.createContext({
-    window, activeTaskView: task,
-    document: { getElementById: (id) => (elements[id] ||= element('')) },
+    window, activeTaskView: task, document: page,
+    restoreFocusAfterAppDialog: (previous) => focus.push(previous),
     sessionStorage: { getItem: (key) => storage[key] ?? null },
-    escapeHtml: String, shortProjectPath: String, clampNum: (n) => n, TERMINAL_THEMES: {}, PERMISSION_MODES: [], DANGEROUS_SKIP: 'skip',
+    escapeHtml: String, nameFields() {}, shortProjectPath: String, clampNum: (n) => n, TERMINAL_THEMES: {}, PERMISSION_MODES: [], DANGEROUS_SKIP: 'skip',
   });
   for (const file of ['public/view-return.js', 'public/settings-panel.js']) vm.runInContext(read(file), ctx, { filename: file });
   return {
-    ctx, storage, window,
+    ctx, storage, window, page, focus,
     set: (id, display) => { elements[id].style.display = display; },
     views: () => Object.fromEntries(VIEWS.map((id) => [id, elements[id].style.display]).filter(([, display]) => display !== 'none')),
     settingsShown: () => elements['settings-viewer'].style.display !== 'none',
@@ -75,6 +77,24 @@ test('closing Settings shows what was there before', async (t) => {
       assert.deepEqual(p.views(), shown);
     });
   }
+});
+
+test('closing Settings gives the keyboard back, but not out of a field the user is in, or behind another view', async () => {
+  const terminal = boot(TERMINAL, { active: 'a' });
+  await terminal.openSettings();
+  terminal.cancel();
+  assert.deepEqual(terminal.focus, [null], 'to the terminal: the button that was pressed is gone');
+
+  const elsewhere = boot(TERMINAL, { active: 'a' });
+  await elsewhere.openSettings();
+  const field = elsewhere.page.activeElement = { name: 'search' };
+  elsewhere.cancel();
+  assert.deepEqual(elsewhere.focus, [field]);
+
+  const stats = boot({ 'stats-viewer': 'flex' }, { active: 'a' });
+  await stats.openSettings();
+  stats.cancel();
+  assert.deepEqual(stats.focus, []);
 });
 
 test('a session that ended behind Settings leaves the placeholder, a view that covered it stays', async () => {

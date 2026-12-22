@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { createPreviewAssetUrl } = require('./preview-assets');
-const { readTextFile } = require('./text-file');
+const { readTextFile, readTextEnd } = require('./text-file');
 const { isOnlineOnly } = require('./cloud-file');
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
@@ -84,6 +84,10 @@ function resolveProjectEntry(projectPath, relativePath = '') {
 function isViewableFile(filePath, stat, { forList = false } = {}) {
   if (!stat.isFile() || stat.size > previewLimit(filePath)) return false;
   if (['image', 'pdf', 'pptx'].includes(previewType(filePath))) return true;
+  return holdsText(filePath, stat, forList);
+}
+
+function holdsText(filePath, stat, forList = false) {
   if (BINARY_EXTENSIONS.has(path.extname(filePath).toLowerCase())) return false;
   if (!stat.size || (forList && isOnlineOnly(stat))) return true;
 
@@ -132,12 +136,30 @@ function readProjectFile(projectPath, relativePath) {
   return readPreviewFile(resolved, root);
 }
 
-function readPreviewFile(filePath, projectRoot) {
+/** Text over the limit, a log most of all. Not HTML: half a page is none. */
+function isLongText(filePath, stat) {
+  return stat.size > MAX_PREVIEW_BYTES && previewType(filePath) === 'text' && holdsText(filePath, stat);
+}
+
+/**
+ * What a viewer shows of a file. Of text over the limit only the end:
+ * `tail` is then { size }, the size of the whole file.
+ * `asText`: whatever is text comes as its source, of any size. An HTML page or
+ * an SVG is then not a page or a picture. The rest is read as without it.
+ */
+function readPreviewFile(filePath, projectRoot, { asText = false } = {}) {
   const stat = fs.statSync(filePath);
+  if (asText && stat.isFile() && holdsText(filePath, stat)) {
+    return { filePath, previewType: 'text', fileUrl: pathToFileURL(filePath).href, ...readTextFile(filePath) };
+  }
+  if (stat.isFile() && isLongText(filePath, stat)) {
+    return { filePath, previewType: 'text', fileUrl: pathToFileURL(filePath).href, tail: { size: stat.size },
+      ...readTextEnd(filePath, stat.size, MAX_PREVIEW_BYTES) };
+  }
   if (!isViewableFile(filePath, stat)) {
     const error = new Error(stat.size > previewLimit(filePath)
-      ? 'File is too large to preview'
-      : 'File type cannot be previewed');
+      ? 'This file is too large for a preview.'
+      : 'This kind of file has no preview here.');
     if (stat.isFile()) error.code = 'PREVIEW_UNAVAILABLE';
     throw error;
   }

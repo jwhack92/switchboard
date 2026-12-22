@@ -41,6 +41,20 @@ test('one that has written something, or on another system, gets kill()', async 
   assert.deepEqual([ended, spoke.proc.kills, unix.proc.kills], [[], 1, 1]);
 });
 
+test('a task whose program is still being created (pid 0) is ended when it is there; taskkill never gets pid 0', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ended = [];
+  const h = await boot((pid) => ended.push(pid));
+  h.proc.pid = 0;
+  h.stop();
+  t.mock.timers.tick(100);
+  assert.deepEqual([ended, h.proc.kills], [[], 0]);
+  h.proc.pid = 78;
+  t.mock.timers.tick(100);
+  t.mock.timers.tick(60000);
+  assert.deepEqual([ended, h.proc.kills], [[78], 0]);
+});
+
 test('when that fails, a second Stop tries again', async () => {
   const answers = [];
   const h = await boot((_pid, done) => answers.push(done));

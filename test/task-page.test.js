@@ -58,18 +58,23 @@ test('a task that main does not start, because of its folder, says why', async (
 
 test('Restart that is not confirmed brings the log on screen back', async () => {
   const shown = [];
+  const said = [];
+  let answer = null;
   const entry = { terminal: { reset() {} }, outputMirror: 'old', loading: false, queued: [] };
   const page = load(cut(FILE, 'async function restartProjectTask(', 'function applyTaskRun(run) {'), {
     file: FILE,
     globals: {
       taskLogViews: new Map([['a', entry]]), taskViewKey: (_p, label) => label, activeTaskView: { projectPath: 'p', label: 'a' },
-      withTaskConfirmation: async () => null, applyTaskRun() {}, showTaskLog: async (...args) => shown.push(args), window: { api: {} },
+      withTaskConfirmation: async () => answer, alertDialog: (text) => said.push(text), applyTaskRun() {}, showTaskLog: async (...args) => shown.push(args), window: { api: {} },
     },
   });
   await page.restartProjectTask('p', 'a', { showLog: false });
   assert.deepEqual(shown, [['p', 'a']]);
   await page.restartProjectTask('p', 'b', { showLog: false });
   assert.equal(shown.length, 1, 'a log that is not on screen is not opened');
+  answer = { running: true, notRestarted: 'it goes on' };
+  await page.restartProjectTask('p', 'a', { showLog: false });
+  assert.deepEqual([shown.length, said], [2, ['it goes on']]);
 });
 
 test('the task menu answers the keyboard: Enter on a row, Escape to close', () => {
@@ -87,19 +92,25 @@ test('the task menu answers the keyboard: Enter on a row, Escape to close', () =
 
   const listeners = {};
   let focused = 0;
+  let held = 0;
+  let first = 0;
+  let withKey = false;
   const body = { appendChild() {} };
   const menu = load('let openTaskPopover = null;\n' + cut(FILE, 'function closeTaskPopover() {', 'function taskStateText(run) {')
     + cut(FILE, 'function showTaskPopover(project, anchor) {', 'function dismissTaskPopover(event) {'), {
     file: FILE,
     globals: {
       document: {
-        createElement: () => ({ style: {}, offsetHeight: 10, contains: () => false, remove() { this.gone = true; } }), body,
+        createElement: () => ({ style: {}, offsetHeight: 10, contains: () => false, remove() { this.gone = true; }, querySelector: () => ({ focus: () => { first++; } }) }), body,
         addEventListener: (type, fn) => { listeners[type] = fn; }, removeEventListener: (type) => { delete listeners[type]; },
       },
       window: { innerWidth: 800, innerHeight: 600 }, setTimeout() {}, renderTaskPopover() {}, dismissTaskPopover() {},
+      ignoreHeldKey: () => { held++; },
     },
   });
-  menu.showTaskPopover({ projectPath: 'p' }, { getBoundingClientRect: () => ({ right: 400, bottom: 40, top: 20 }), contains: () => false, focus: () => { focused++; } });
+  const anchor = { matches: () => withKey, getBoundingClientRect: () => ({ right: 400, bottom: 40, top: 20 }), contains: () => false, focus: () => { focused++; } };
+  menu.showTaskPopover({ projectPath: 'p' }, anchor);
+  assert.deepEqual([first, held], [0, 0], 'opened with the mouse, the terminal keeps the keyboard');
   const { element } = peek(menu, 'openTaskPopover');
   const escape = (target) => listeners.keydown({ key: 'Escape', target, preventDefault() {}, stopPropagation() {} });
   escape({ terminal: true });
@@ -109,4 +120,7 @@ test('the task menu answers the keyboard: Enter on a row, Escape to close', () =
   assert.equal(peek(menu, 'openTaskPopover'), null);
   assert.equal(focused, 1, 'the keyboard goes back to the button of the menu');
   assert.equal(listeners.keydown, undefined);
+  withKey = true;
+  menu.showTaskPopover({ projectPath: 'p' }, anchor);
+  assert.deepEqual([first, held], [1, 1], 'opened with a key it starts in the menu, and the held key starts no task');
 });

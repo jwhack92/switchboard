@@ -35,7 +35,7 @@ test('the project seed still resolves the folder back to its directory', () => {
   try {
     writeSeed(path.join(dir, 'folder'), SEED);
     assert.equal(deriveProjectPath(path.join(dir, 'folder')), PROJECT_PATH);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('the project seed does not read as a session', () => {
@@ -44,7 +44,7 @@ test('the project seed does not read as a session', () => {
     const file = writeSeed(path.join(dir, 'folder'), SEED);
     assert.equal(readSessionFile(file, 'folder', PROJECT_PATH), null,
       'a seed must not surface in the sidebar as a session');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('the old user-message seed is what produced the phantom "New project" session', () => {
@@ -61,5 +61,5 @@ test('the old user-message seed is what produced the phantom "New project" sessi
     const s = readSessionFile(file, 'folder', PROJECT_PATH);
     assert.ok(s, 'sanity: the legacy shape did read as a session');
     assert.equal(s.summary, 'New project', 'and its title came from the fabricated text');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });

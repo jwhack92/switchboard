@@ -2,6 +2,8 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const os = require('os');
 const { isShort, quoted } = require('./search-text');
+const dbBackup = require('./db-backup');
+const { meaningOf } = require('./db-trouble');
 
 // SWITCHBOARD_DATA_DIR overrides the data dir so a dev/test instance can run
 // alongside the installed app without sharing its DB (main.js also isolates
@@ -31,10 +33,60 @@ if (!fs.existsSync(DB_PATH)) {
     }
   }
 }
-const db = new Database(DB_PATH);
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+// Left when a query finds damage: the next start then repairs the file although
+// it opens. Written at once, since not every end is a proper quit.
+const REPAIR_MARK = DB_PATH + '.repair-at-start';
+
+let db;
+const BUSY_WAIT_MS = 5000;
+
+/**
+ * Tell the user the database is unusable, then throw.
+ *
+ * This is not a developer-only diagnostic. db.js is required at main.js top
+ * level, so a bare throw here is an uncaught error during main-process module
+ * load. main-faults.js, installed right after main.js's reloader line, takes
+ * it: it logs the stack and, this early in a start, shows at most its one
+ * start-up box, titled "A JavaScript error occurred in the main process",
+ * with the raw stack, and then closes the app (the comment above main.js's
+ * stdout guard describes the same path). That tells a user nothing about
+ * which table is wrong or where the file is. Refusing to start is right — a
+ * database this process cannot use must not be written to — but it has to
+ * say why.
+ *
+ * dialog.showErrorBox is documented as callable before the app `ready` event
+ * (node_modules/electron/electron.d.ts:7600-7607) and is the only API that can
+ * speak this early, so the named message lands first and the start-up box with the stack, if one is shown,
+ * follows it. It is resolved lazily and defensively: under
+ * ELECTRON_RUN_AS_NODE — how the tests load this module — require('electron')
+ * yields the binary's path, a string with no `dialog`, and on Linux before
+ * ready the text goes to stderr rather than to a window.
+ */
+function fatalSchema(message) {
+  try {
+    const electron = require('electron');
+    if (electron && typeof electron === 'object' && electron.dialog) {
+      electron.dialog.showErrorBox('Switchboard cannot open its database', message);
+    }
+  } catch {}
+  throw new Error(message);
+}
+
+// Opening the file, its schema and every prepared statement, as one function:
+// damage can show up in any of them, and then all of it is done again on a new
+// file (the end of this file, and db-backup.js). The body is not indented.
+function openStore() {
+db = new Database(DB_PATH);
 
 db.pragma('journal_mode = WAL');
-db.pragma('busy_timeout = 5000');
+// Without it every write waits for the disk, on the thread all terminals go through: seven times
+// as long, and seconds while a scan reads. The file stays whole either way. A power cut can take
+// the last changes with it; a crash or a quit of the app cannot.
+db.pragma('synchronous = NORMAL');
+// A long write leaves a large file beside the database, which would stay that large.
+db.pragma('journal_size_limit = 16777216');
+db.pragma(`busy_timeout = ${BUSY_WAIT_MS}`);
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS session_meta (
@@ -127,6 +179,7 @@ const currentDbVersion = (() => {
   } catch { return 0; }
 })();
 
+if (currentDbVersion < migrations.length) dbBackup.backupBeforeMigration(db, BACKUP_DIR);
 for (let i = currentDbVersion; i < migrations.length; i++) {
   migrations[i](db);
 }
@@ -172,15 +225,31 @@ if (migrations.length > currentDbVersion) {
   // cwd: the directory a session ran in. projectPath is made from it since two
   // projects can share one folder (folder-projects.js). Rows from before that
   // may name the other project, and a dormant one would never be read again, so
-  // the cache is emptied: the next get-projects has the worker read everything.
-  // In one transaction, or a crash in between would keep those rows for good.
-  // cache_meta keeps its folder names, by which reconcile finds a deleted one.
+  // the worker reads everything once more. The rows stay on screen until then:
+  // with a few GB of transcripts that takes a minute. In one transaction, or a
+  // crash in between would keep those rows for good.
   ensureColumns('cache_meta', ['emptyPaths TEXT']);
-  if (!cols.has('cwd')) {
+  const addCwd = !cols.has('cwd');
+  if (addCwd) dbBackup.backupBeforeMigration(db, BACKUP_DIR);
+  const wantScan = "INSERT OR REPLACE INTO settings (key, value) VALUES ('sessionScanWanted', 'true')";
+  if (addCwd) {
     db.transaction(() => {
       db.exec('ALTER TABLE session_cache ADD COLUMN cwd TEXT');
-      db.exec('DELETE FROM session_cache');
-      db.exec('UPDATE cache_meta SET indexMtimeMs = 0');
+      db.prepare(wantScan).run();
+    })();
+  }
+  // The same for rows of a version from before cwd that ran on this database
+  // since: it gives a session the path of its folder, and the head hash says
+  // 'v1:' (hashHead in harnesses/claude.js). They are marked as seen, so that one
+  // the scan does not come to is no reason for a scan at every start. The index
+  // holds only such rows; an older version keeps it up to date too.
+  const olderRow = "headHash >= 'v1:' AND headHash < 'v1;'";
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_session_cache_older ON session_cache(headHash) WHERE ${olderRow}`);
+  const scanWanted = db.prepare("SELECT value FROM settings WHERE key = 'sessionScanWanted'").get()?.value === 'true';
+  if (!scanWanted && db.prepare(`SELECT 1 FROM session_cache WHERE ${olderRow} LIMIT 1`).get()) {
+    db.transaction(() => {
+      db.exec(`UPDATE session_cache SET headHash = 'older ' || headHash WHERE ${olderRow}`);
+      db.prepare(wantScan).run();
     })();
   }
 }
@@ -219,38 +288,6 @@ function ensureColumns(table, specs) {
   for (const spec of specs) {
     if (!cols.has(spec.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${spec}`);
   }
-}
-
-/**
- * Tell the user the database is unusable, then throw.
- *
- * This is not a developer-only diagnostic. db.js is required at main.js top
- * level, so a bare throw here is an uncaught error during main-process module
- * load. main-faults.js, installed right after main.js's reloader line, takes
- * it: it logs the stack and, this early in a start, shows at most its one
- * start-up box, titled "A JavaScript error occurred in the main process",
- * with the raw stack, and then closes the app (the comment above main.js's
- * stdout guard describes the same path). That tells a user nothing about
- * which table is wrong or where the file is. Refusing to start is right — a
- * database this process cannot use must not be written to — but it has to
- * say why.
- *
- * dialog.showErrorBox is documented as callable before the app `ready` event
- * (node_modules/electron/electron.d.ts:7600-7607) and is the only API that can
- * speak this early, so the named message lands first and the start-up box with the stack, if one is shown,
- * follows it. It is resolved lazily and defensively: under
- * ELECTRON_RUN_AS_NODE — how the tests load this module — require('electron')
- * yields the binary's path, a string with no `dialog`, and on Linux before
- * ready the text goes to stderr rather than to a window.
- */
-function fatalSchema(message) {
-  try {
-    const electron = require('electron');
-    if (electron && typeof electron === 'object' && electron.dialog) {
-      electron.dialog.showErrorBox('Switchboard cannot open its database', message);
-    }
-  } catch {}
-  throw new Error(message);
 }
 
 /** True when `a` and `b` name the same columns, in any order. */
@@ -592,6 +629,7 @@ const stmts = {
   cacheGetByFolder: db.prepare('SELECT sessionId, fileMtime, projectPath FROM session_cache WHERE folder = ?'),
   cacheGetFolder: db.prepare('SELECT folder FROM session_cache WHERE sessionId = ?'),
   cacheGetSession: db.prepare('SELECT * FROM session_cache WHERE sessionId = ?'),
+  cachePathsBySlug: db.prepare('SELECT DISTINCT projectPath FROM session_cache WHERE slug = ?'),
   cacheDeleteSession: db.prepare('DELETE FROM session_cache WHERE sessionId = ?'),
   cacheDeleteFolder: db.prepare('DELETE FROM session_cache WHERE folder = ?'),
   // Cache meta statements
@@ -698,6 +736,22 @@ const stmts = {
   planLinksRekey: db.prepare('UPDATE plan_links SET sessionId = ? WHERE sessionId = ?'),
 };
 
+/**
+ * A transaction that takes the right to write at its start, and so waits for it
+ * when another program has it. One that reads first and writes then does not
+ * wait: SQLite refuses it at once, and a setting was lost to a lock of a moment.
+ */
+const writing = (fn) => db.transaction(fn).immediate;
+
+/**
+ * Waits for the disk, which other writes do not (synchronous = NORMAL). For what
+ * would start a session again, or one that was turned off, if a power cut took it.
+ */
+const onDisk = (fn) => (...args) => {
+  db.pragma('synchronous = FULL');
+  try { return fn(...args); } finally { db.pragma('synchronous = NORMAL'); }
+};
+
 function getMeta(sessionId) {
   return stmts.get.get(sessionId) || null;
 }
@@ -733,7 +787,7 @@ function getAllCached() {
   return stmts.cacheGetAll.all();
 }
 
-const upsertCachedSessionsBatch = db.transaction((sessions) => {
+const upsertCachedSessionsBatch = writing((sessions) => {
   for (const s of sessions) {
     stmts.cacheUpsert.run(
       s.sessionId, s.folder, s.projectPath, s.summary,
@@ -762,17 +816,22 @@ function getCachedSession(sessionId) {
   return stmts.cacheGetSession.get(sessionId) || null;
 }
 
+function getProjectPathsBySlug(slug) {
+  return stmts.cachePathsBySlug.all(slug).map(row => row.projectPath).filter(Boolean);
+}
+
 function deleteCachedSession(sessionId) {
   stmts.cacheDeleteSession.run(sessionId);
 }
 
 // Its search entries go too: one that is left is still found, and takes one of
 // the places in the limited list of hits.
-function deleteCachedFolder(folder) {
+// All or nothing: without the first two nobody would look for what is left of the third.
+const deleteCachedFolder = writing((folder) => {
   stmts.cacheDeleteFolder.run(folder);
   stmts.metaDelete.run(folder);
   deleteSearchFolder(folder);
-}
+});
 
 const folderMetaOf = (row) => ({ ...row, emptyPaths: row.emptyPaths ? JSON.parse(row.emptyPaths) : [] });
 
@@ -800,7 +859,7 @@ function searchContentMatches(existing, e) {
   return !!row && row.title === (e.title || '').toWellFormed() && row.body === (e.body || '').toWellFormed();
 }
 
-const upsertSearchEntriesBatch = db.transaction((entries) => {
+const upsertSearchEntriesBatch = writing((entries) => {
   for (const e of entries) {
     // Delete any existing FTS row for this (id, type) pair before inserting.
     // search_map uses INSERT OR REPLACE which deletes the old row and creates
@@ -829,7 +888,7 @@ function deleteSearchFolder(folder) {
 }
 
 /** Drops the search rows of one type whose id is not in `ids`. */
-const keepSearchEntries = db.transaction((type, ids) => {
+const keepSearchEntries = writing((type, ids) => {
   const keep = new Set(ids);
   for (const { rowid, id } of stmts.searchMapByType.all(type)) {
     if (keep.has(id)) continue;
@@ -839,7 +898,7 @@ const keepSearchEntries = db.transaction((type, ids) => {
 });
 
 /** Makes the search rows of one type exactly `entries`, writing only what differs. Of two entries with one id the last counts. */
-const syncSearchType = db.transaction((type, entries) => {
+const syncSearchType = writing((type, entries) => {
   const byId = new Map(entries.map((e) => [e.id, e]));
   keepSearchEntries(type, byId.keys());
   upsertSearchEntriesBatch([...byId.values()]);
@@ -873,10 +932,11 @@ function searchByType(type, words, { titleOnly = false } = {}) {
     ...(match ? ['search_fts MATCH ?'] : []),
     ...short.map(() => `instr(lower(${text}), ?) > 0`),
   ];
-  // Without a match search_map has to come first, so that only rows of the wanted type are read.
+  // CROSS JOIN keeps the order of the tables. With a match the full-text index comes first, or SQLite
+  // asks it once for every session. Without one search_map does, so that only rows of the wanted type are read.
   return db.prepare(`
     SELECT search_map.id
-    FROM ${match ? 'search_fts JOIN search_map' : 'search_map CROSS JOIN search_fts'} ON search_fts.rowid = search_map.rowid
+    FROM ${match ? 'search_fts CROSS JOIN search_map' : 'search_map CROSS JOIN search_fts'} ON search_fts.rowid = search_map.rowid
     WHERE ${where.join(' AND ')}
     ${match && type !== 'session' ? 'ORDER BY rank' : ''}
   `).pluck().all(type, ...(match ? [titleOnly ? `title : (${match})` : match] : []), ...short);
@@ -912,8 +972,12 @@ function setSetting(key, value) {
  * lost-update data loss, because two windows can interleave read/read/write/write
  * on the shared `global` row. Doing it inside one better-sqlite3 transaction
  * makes read-modify-write indivisible.
+ *
+ * `unset` lists keys to take out of the row, in the same write: a patch can only
+ * add or change a key, and a key that is not there is what "use the broader
+ * scope" means.
  */
-const mergeSettingTxn = db.transaction((key, patch) => {
+const mergeSettingTxn = writing((key, patch, unset) => {
   const row = stmts.settingsGet.get(key);
   let current = {};
   if (row) {
@@ -923,13 +987,14 @@ const mergeSettingTxn = db.transaction((key, patch) => {
     } catch {}
   }
   const merged = { ...current, ...patch };
+  for (const name of unset) delete merged[name];
   stmts.settingsUpsert.run(key, JSON.stringify(merged));
   return merged;
 });
 
-function mergeSetting(key, patch) {
+function mergeSetting(key, patch, unset = []) {
   if (!patch || typeof patch !== 'object') return getSetting(key);
-  return mergeSettingTxn(key, patch);
+  return mergeSettingTxn(key, patch, unset);
 }
 
 function deleteSetting(key) {
@@ -988,7 +1053,7 @@ function updateProject(id, patch) {
   return updatePatch('projects', PROJECT_PATCH_KEYS, id, patch);
 }
 
-const deleteProjectTx = db.transaction((id) => {
+const deleteProjectTx = writing((id) => {
   stmts.assignmentClearProject.run(id);
   stmts.tracksDeleteByProject.run(id);
   stmts.schedulesDeleteByProject.run(id);
@@ -1060,7 +1125,7 @@ function updateTrack(id, patch) {
   return updatePatch('tracks', TRACK_PATCH_KEYS, id, patch);
 }
 
-const deleteTrackTx = db.transaction((id, archiveSessions) => {
+const deleteTrackTx = writing((id, archiveSessions) => {
   const track = stmts.trackGet.get(id);
   if (!track) return [];
   const sessionIds = stmts.trackSessionIds.all(id).map(row => row.sessionId);
@@ -1110,7 +1175,7 @@ function getImportedScheduleFiles() {
 
 // Both writes commit together. A failed schedule insert leaves the file
 // eligible for retry; a repeated scan cannot create a second schedule.
-const importLegacySchedule = db.transaction((row) => {
+const importLegacySchedule = writing((row) => {
   if (!row.sourceFile) throw new Error('An imported schedule needs a source file');
   const recorded = stmts.scheduleImportRecord.run(row.sourceFile, row.created);
   if (!recorded.changes) return false;
@@ -1118,30 +1183,32 @@ const importLegacySchedule = db.transaction((row) => {
   return true;
 });
 
+const patchSchedule = onDisk((id, clean) => updatePatch('schedules', SCHEDULE_PATCH_KEYS, id, clean));
+
 function updateSchedule(id, patch) {
   const clean = { ...patch };
   if ('sessionConfig' in clean) clean.sessionConfig = JSON.stringify(clean.sessionConfig || {});
   if ('enabled' in clean) clean.enabled = clean.enabled ? 1 : 0;
   if ('catchUp' in clean) clean.catchUp = clean.catchUp ? 1 : 0;
-  return updatePatch('schedules', SCHEDULE_PATCH_KEYS, id, clean);
+  return patchSchedule(id, clean);
 }
 
-const deleteScheduleTx = db.transaction((id) => {
+const deleteScheduleTx = onDisk(writing((id) => {
   const row = stmts.scheduleGet.get(id);
   if (row?.sourceFile) stmts.scheduleImportRecord.run(row.sourceFile, row.created);
   stmts.scheduleLinkClear.run(id);
   stmts.scheduleDelete.run(id);
-});
+}));
 
 function deleteSchedule(id) {
   deleteScheduleTx(id);
 }
 
 /** A session started by a schedule: the row remembers it, and the schedule remembers the run. */
-const recordScheduleRunTx = db.transaction((scheduleId, sessionId, at) => {
+const recordScheduleRunTx = onDisk(writing((scheduleId, sessionId, at) => {
   stmts.scheduleLinkSet.run(sessionId, scheduleId, at);
   stmts.scheduleRecordRun.run(at, sessionId, scheduleId);
-});
+}));
 
 function recordScheduleRun(scheduleId, sessionId, at) {
   recordScheduleRunTx(scheduleId, sessionId, at);
@@ -1150,7 +1217,7 @@ function recordScheduleRun(scheduleId, sessionId, at) {
 // A session that started under a temporary id keeps its schedule link once the
 // real id is known. A session whose id changes while it runs takes that path
 // here (rekey in session-transitions.js).
-const rekeyScheduleSessionTx = db.transaction((fromId, toId) => {
+const rekeyScheduleSessionTx = writing((fromId, toId) => {
   const row = stmts.get.get(fromId);
   if (row?.scheduleId) {
     stmts.scheduleLinkSet.run(toId, row.scheduleId, row.scheduledAt);
@@ -1204,9 +1271,9 @@ function closeDb() {
   try { db.close(); } catch {}
 }
 
-module.exports = {
+return {
   getMeta, getAllMeta, setName, toggleStar, setArchived,
-  isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, upsertCachedSessions,
+  isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
@@ -1222,3 +1289,102 @@ module.exports = {
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
   closeDb,
 };
+}
+
+/** A second instance of the app loads this file too, before it finds out and quits. */
+function isFirstInstance() {
+  const { app } = require('electron');
+  return !app || app.requestSingleInstanceLock();
+}
+
+let opened;
+try {
+  opened = dbBackup.openWithRecovery({
+    Database, dbPath: DB_PATH, dir: BACKUP_DIR, repairMark: REPAIR_MARK,
+    open: openStore, connection: () => db, mayRecover: isFirstInstance,
+  });
+} catch (err) {
+  if (err.syscall !== 'rename') {
+    // main.js may load this file again (db-trouble.js). A damaged file is left as it is: closing writes to it.
+    if (!dbBackup.isDamage(err)) { try { db?.close(); } catch {} }
+    throw err;
+  }
+  // Moving the damaged file failed: something else has it open.
+  fatalSchema(`The database at ${DB_PATH} is damaged and could not be moved aside (${err.code}). ` +
+    'Close every other copy of Switchboard and start it again.');
+}
+const { store, recovery } = opened;
+
+let damage = null;
+let damageListener = null;
+function noteDamage(err) {
+  if (damage) return;
+  damage = err;
+  try { fs.writeFileSync(REPAIR_MARK, String(err.message)); } catch {}
+  if (damageListener) damageListener(err);
+}
+
+// Most callers can do nothing about a full disk or a database in use, and some
+// swallow the error. So a change that got lost is told in one place. The index
+// is read out of the transcripts again, so nobody has to know about that.
+const INDEX_CALLS = new Set(['isCachePopulated', 'getAllCached', 'getCachedByFolder', 'getCachedFolder', 'getCachedSession', 'getProjectPathsBySlug',
+  'upsertCachedSessions', 'deleteCachedSession', 'deleteCachedFolder', 'getFolderMeta', 'getAllFolderMeta', 'setFolderMeta',
+  'upsertSearchEntries', 'updateSearchTitle', 'deleteSearchSession', 'deleteSearchFolder', 'syncSearchType', 'keepSearchEntries',
+  'searchByType', 'getSearchTitles', 'isSearchIndexPopulated']);
+let faultListener = null;
+const BUSY_AGAIN_WAIT_MS = 50;
+/** While another program holds the database: the write count at the first refusal. Else null. */
+let heldSince = null;
+
+function noteFault(name, err) {
+  if (dbBackup.isDamage(err)) { noteDamage(err); return; }
+  const meaning = meaningOf(err);
+  if (!meaning) return;
+  if (meaning === 'busy' && heldSince === null) {
+    // Every wait stops the whole app. One long wait is enough to know: until a
+    // write goes through again, the next ones only ask.
+    heldSince = store.getWriteCount();
+    db.pragma(`busy_timeout = ${BUSY_AGAIN_WAIT_MS}`);
+  }
+  if (faultListener && !INDEX_CALLS.has(name)) faultListener(meaning, err);
+}
+
+function noteAnswer() {
+  if (heldSince === null || !db.open || store.getWriteCount() === heldSince) return;
+  heldSince = null;
+  db.pragma(`busy_timeout = ${BUSY_WAIT_MS}`);
+}
+
+module.exports = {};
+for (const [name, value] of Object.entries(store)) {
+  module.exports[name] = typeof value !== 'function' ? value : (...args) => {
+    let answer;
+    try {
+      answer = value(...args);
+    } catch (err) {
+      try { noteFault(name, err); } catch {}
+      throw err;
+    }
+    noteAnswer();
+    return answer;
+  };
+}
+Object.assign(module.exports, {
+  recovery,
+  /** listener(meaning, err) hears of every call about the user's own data that failed: see meaningOf in db-trouble.js. */
+  onFault(listener) { faultListener = listener; },
+  /** The first time a query finds the file damaged, now or already. */
+  onDamage(listener) {
+    damageListener = listener;
+    if (damage) listener(damage);
+  },
+  backupIfDue() {
+    if (!db.open) return null;
+    try {
+      return dbBackup.backupIfDue(db, BACKUP_DIR);
+    } catch (err) {
+      if (dbBackup.isDamage(err)) noteDamage(err);
+      throw err;
+    }
+  },
+});

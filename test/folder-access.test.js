@@ -203,7 +203,7 @@ test('what is wrong with the folder of a session', () => {
     },
   });
   assert.equal(access.whatIsWrong('C:\\'), null);
-  assert.equal(access.whatIsWrong('C:\\gone'), 'This folder does not exist any more: C:\\gone');
+  assert.equal(access.whatIsWrong('C:\\gone'), 'This folder no longer exists: C:\\gone');
   assert.equal(access.whatIsWrong('C:\\a.txt'), 'This is not a folder: C:\\a.txt');
   assert.equal(access.whatIsWrong('X:\\work'), 'Drive X: is not there. Connect it and try again: X:\\work');
   assert.equal(access.whatIsWrong('C:\\' + 'x'.repeat(MAX_CWD - 3)), null);
@@ -242,7 +242,7 @@ test('on Windows itself: every folder this module lets through is the one a prog
 test('an error of a file in a folder that is gone names the folder; any other stays as it is', () => {
   const access = createFolderAccess();
   const enoent = Object.assign(new Error('ENOENT: lstat'), { code: 'ENOENT' });
-  assert.match(access.explain(enoent, __dirname + '-gone'), /^This folder does not exist any more: /);
+  assert.match(access.explain(enoent, __dirname + '-gone'), /^This folder no longer exists: /);
   assert.equal(access.explain(enoent, __dirname), 'ENOENT: lstat');
   assert.equal(access.explain(new Error('too large'), __dirname + '-gone'), 'too large');
 });
@@ -250,6 +250,6 @@ test('an error of a file in a folder that is gone names the folder; any other st
 test('the real file system: this folder, and one that is gone', () => {
   const access = createFolderAccess();
   assert.equal(access.whatIsWrong(__dirname), null);
-  assert.match(access.whatIsWrong(__dirname + '-gone'), /does not exist any more/);
+  assert.match(access.whatIsWrong(__dirname + '-gone'), /no longer exists/);
   assert.equal(access.realPath(__dirname), fs.realpathSync(__dirname));
 });

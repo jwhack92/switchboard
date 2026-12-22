@@ -361,7 +361,8 @@
     }
 
     /** One line per page load. It also shows the log route works: main writes
-     *  a renderer warning to the app log (main.js, 'console-message'). */
+     *  a renderer warning to the app log (main.js, 'console-message'; this one at
+     *  debug, renderer-log.js). */
     function start() {
       mark('page-load', '');
       warn('[focus] page-load hasFocus=' + hasFocus() + ' visible=' + isVisible());

@@ -55,7 +55,7 @@ test('archiving the only session in a project removes the project from the sideb
     const projects = sessionCache.buildProjectsFromCache(false);
     assert.equal(projects.find(p => p.projectPath === P_ARCHIVED), undefined,
       'project whose only session is archived must not appear');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('the same project is still listed when showing archived sessions', () => {
@@ -68,7 +68,7 @@ test('the same project is still listed when showing archived sessions', () => {
     const p = projects.find(x => x.projectPath === P_ARCHIVED);
     assert.ok(p, 'archived view must still show the project');
     assert.equal(p.sessions.length, 1);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('a project directory with no sessions at all is still shown', () => {
@@ -82,7 +82,7 @@ test('a project directory with no sessions at all is still shown', () => {
     const p = projects.find(x => x.projectPath === P_FRESH);
     assert.ok(p, 'a project with no sessions yet must still be listed');
     assert.equal(p.sessions.length, 0);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('archiving one of several sessions leaves the project visible', () => {
@@ -98,5 +98,5 @@ test('archiving one of several sessions leaves the project visible', () => {
     const p = projects.find(x => x.projectPath === P_LIVE);
     assert.ok(p, 'project with a surviving session must remain');
     assert.deepEqual(p.sessions.map(s => s.sessionId), ['s2']);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });

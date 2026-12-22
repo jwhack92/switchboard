@@ -168,7 +168,8 @@ async function openSessionHere(session) {
     if (activeTab === 'projects') hideProjectChrome();
   }
   await openSession(session);
-  if (activeTab === 'projects') onSessionShown(session.sessionId);
+  // Not when the user went on to another one while it was opening.
+  if (activeTab === 'projects' && activeSessionId === session.sessionId) onSessionShown(session.sessionId);
 }
 
 /** Main brought this window to the front for a session it shows. */
