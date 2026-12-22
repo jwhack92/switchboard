@@ -24,7 +24,7 @@ function createConversationSearch({ index, sessions, titles, searchStart, labels
   /** What "label:x" in a search leaves of a list, and the other words. */
   function byLabel(query, list) {
     const { labels: wanted, rest } = labelQuery(query);
-    if (!wanted.length) return { list: list(), rest, all: false };
+    if (!wanted.length) return { list: list(), rest: query, all: false };
     const found = sessionsWithLabels(wanted, labels());
     return { list: list().filter((s) => found.has(s.sessionId)), rest, all: !wordsOf(rest).length };
   }
