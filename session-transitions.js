@@ -209,6 +209,8 @@ function rekey(session, oldId, newId, kind, signals) {
   // exited, when in fact it is alive under a new id and still billing.
   // See the adopt delivery in main.js's createWindow.
   session.priorIds = [...(session.priorIds || []), ...missed, oldId];
+  // What a /resume left is no part of what goes on here: whoever wants that conversation has to open it.
+  if (kind === 'resume') session.leftByResume = [...session.priorIds];
   session.rekeyedAtMs = now();
   activeSessions.delete(oldId);
   activeSessions.set(newId, session);

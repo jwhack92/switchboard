@@ -156,6 +156,7 @@
     const mcpEmulationValue = fieldValue('mcpEmulation', true);
     const shellProfileValue = fieldValue('shellProfile', 'auto');
     const restoreValue = fieldValue('restoreOnStartup', 'ask');
+    const startSetValue = fieldValue('startSetOnStartup', '');
     const askBeforeQuitValue = fieldValue('askBeforeQuit', true);
     const keepAwakeValue = fieldValue('keepAwake', false);
     const keepCopiesValue = fieldValue('keepCopiesGb', 2);
@@ -466,6 +467,19 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
+            <span class="settings-label">Start a set with the app</span>
+            <div class="settings-description">The sessions of this set open when Switchboard starts. Sets are made under Start sets, beside the + above the list of sessions.</div>
+          </div>
+          <div class="settings-field-control">
+            <select class="settings-select" id="sv-start-set">
+              <option value="">Off</option>
+              ${(window.StartSets?.all() || []).map(({ id, name }) => `<option value="${escapeHtml(id)}"${startSetValue === id ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
             <span class="settings-label" id="sv-ask-quit-label">Ask before quitting</span>
             <div class="settings-description" id="sv-ask-quit-text">Ask once when quitting would stop something that runs or lose text that is not saved.</div>
           </div>
@@ -635,7 +649,7 @@
       preLaunchCmd: 'sv-pre-launch', addDirs: 'sv-add-dirs',
       ...(isProject ? {} : {
         look: 'sv-look', terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', uiScale: 'sv-ui-scale', readingSize: 'sv-reading-size',
-        projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup',
+        projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup', startSetOnStartup: 'sv-start-set',
         askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', keepCopiesGb: 'sv-keep-copies', sidebarStrip: 'sv-sidebar-strip', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
         speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
         ...Object.fromEntries(Object.keys({ ...notifyValues, ...anywhereValues }).map((key) => [key, 'sv-' + key])),
@@ -712,6 +726,7 @@
       form.mcpEmulation = field('sv-mcp-emulation').checked;
       form.shellProfile = field('sv-shell-profile').value || 'auto';
       form.restoreOnStartup = field('sv-restore-startup').value || 'ask';
+      form.startSetOnStartup = field('sv-start-set').value;
       form.askBeforeQuit = field('sv-ask-quit').checked;
       form.keepAwake = field('sv-keep-awake').checked;
       form.sidebarStrip = field('sv-sidebar-strip').checked;

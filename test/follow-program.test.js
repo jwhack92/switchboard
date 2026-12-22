@@ -145,6 +145,7 @@ test('several /clear in a row, one of them with nothing written, then /resume ba
   s.moved(700, A); await s.on(a, A);
   assert.deepEqual(s.kinds(), ['1>3 clear', '3>4 clear', '4>1 resume']);
   assert.deepEqual(a.priorIds, [C, D], 'the id it has is no earlier one');
+  assert.deepEqual(a.leftByResume, [C, D]);
   // C once began with a /clear of A. Going back to it is no /clear, though its file still says so.
   s.moved(700, C, { sessionSince: Date.now() + 5000 }); await s.on(a, C);
   assert.equal(s.kinds().at(-1), '1>3 resume');
@@ -169,6 +170,7 @@ test('/resume of an old conversation: followed at once, and nothing of the one t
   await s.on(a, X);
   assert.deepEqual(s.told, [['1>e', 'resume', undefined, undefined]]);
   assert.deepEqual(s.calls, ['mcp 1>e', 'resumed 1>e']);
+  assert.deepEqual(a.leftByResume, [A], 'the one that was left does not go on here');
 });
 
 test('a piece of work stays one: each /clear is one more part of it, and /resume between its parts is none', async (t) => {

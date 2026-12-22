@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
@@ -45,6 +45,7 @@ const more = require('./more');
 const keepHistory = require('./keep-history');
 const attempts = require('./attempts');
 const firstStart = require('./first-start');
+const startSets = require('./start-sets');
 const endurance = require('./endurance');
 const day = require('./day');
 const pageSpeed = require('./page-speed');
@@ -714,6 +715,7 @@ const SETS = {
   keepHistory,
   attempts,
   firstStart,
+  startSets,
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
 };
@@ -771,6 +773,7 @@ async function main() {
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
   else if (process.argv.includes('--keep-history')) await runSet(SETS.keepHistory, out, results);
   else if (process.argv.includes('--attempts')) await runSet(SETS.attempts, out, results);
+  else if (process.argv.includes('--start-sets')) await runSet(SETS.startSets, out, results);
   else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
@@ -778,6 +781,7 @@ async function main() {
     await runSet(SETS.keepHistory, out, results);
     await runSet(SETS.attempts, out, results);
     await runSet(SETS.firstStart, out, results);
+    await runSet(SETS.startSets, out, results);
     if (process.platform === 'linux' && !process.argv.includes('--program')) results.push(await randomUser(out));
   }
   const count = (outcome) => results.filter((r) => r.outcome === outcome).length;

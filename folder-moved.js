@@ -3,7 +3,7 @@
 // the new one. All of it is in the database, so it is one transaction: all or nothing.
 //
 // Moves: the settings of the folder, its place in the list and in a group of folders, whether it is hidden, the
-// schedules that run in it, the saved prompts for it, and it as the folder of a project,
+// schedules that run in it, the saved prompts for it, the new sessions of a start set in it, and it as the folder of a project,
 // as one attached to a project and as where a track starts. The same for every folder
 // below it.
 //
@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
+const { cleanSets, SETS_KEY } = require('./start-sets');
 const { samePathKey } = require('./public/worktree-groups');
 
 const ORDER_KEY = 'sidebarProjectOrder';
@@ -142,6 +143,14 @@ function folderMovedStore(db, { writing, platform = process.platform }) {
       }
       put.run(GROUPS_KEY, JSON.stringify({ v: 1, groups: groups.filter((group) => group.folders.length) }));
     }
+    // A session of a set stays where it ran, as in the lists. What starts new goes along.
+    const sets = cleanSets(setting(SETS_KEY));
+    let inSets = 0;
+    for (const entry of sets.flatMap((set) => set.entries)) {
+      const next = entry.kind === 'new' ? moved(entry.projectPath) : null;
+      if (next !== null) { entry.projectPath = next; inSets++; }
+    }
+    if (inSets) put.run(SETS_KEY, JSON.stringify({ v: 1, sets }));
     if (countOnly) throw Object.assign(new Error('only counted'), { [NOTHING_WRITTEN]: count });
     return count;
   });
