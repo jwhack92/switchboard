@@ -51,8 +51,10 @@
       : '');
     const moreToggle = container.querySelector('.session-config-more-toggle');
     if (moreToggle) moreToggle.onclick = () => {
+      const back = rememberFocus(container);
       container.querySelector('.session-config-more').hidden = false;
       moreToggle.remove();
+      back();
     };
     function inheritance(row, field) {
       if (!inherit) return;
@@ -65,6 +67,7 @@
       inheritance(row, field);
       const changed = () => { inheritance(row, field); onChange({ ...saved }); };
       row.addEventListener('click', e => {
+        const back = rememberFocus(row); // the buttons are written anew
         if (e.target.closest('.session-config-reset')) {
           for (const key of keys(field)) delete saved[key];
           values = SessionConfig.resolveOptions(runtime, defaults, saved);
@@ -73,6 +76,7 @@
           else if (field.type === 'boolean') input.checked = values[field.key];
           else input.value = values[field.key];
           changed();
+          back();
           return;
         }
         const button = e.target.closest('[data-permission]');
@@ -83,6 +87,7 @@
         values = SessionConfig.resolveOptions(runtime, defaults, saved);
         row.querySelector('.permission-grid').innerHTML = permissionButtons(field);
         changed();
+        back();
       });
       const input = row.querySelector('[data-config-input]');
       if (input) input.addEventListener('input', () => {

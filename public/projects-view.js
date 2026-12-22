@@ -3974,6 +3974,10 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
   }
 
   function renderFolders() {
+    const hadKeys = foldersEl.contains(document.activeElement);
+    const back = rememberFocus(foldersEl);
+    // Held, the Enter that chose would press what has the focus next: Remove.
+    if (hadKeys) ignoreHeldKey();
     foldersEl.replaceChildren();
     if (!folders.length) {
       const none = document.createElement('div');
@@ -4102,6 +4106,8 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     const undecided = folders.some(f => f.mode === null && f.git?.git === true);
     createBtn.disabled = undecided;
     createBtn.title = undecided ? 'Choose how to work in each repository first.' : '';
+    back();
+    if (hadKeys && document.activeElement === document.body) q('#np-add-folder').focus();
   }
 
   function renderPreview() {

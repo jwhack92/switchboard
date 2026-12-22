@@ -89,3 +89,18 @@ test('a field that has the keyboard by then keeps it, and so does what is elsewh
   nothing();
   assert.equal(page.document.activeElement, page.document.body);
 });
+
+test('a button that is gone once it is pressed leaves the keyboard to what stands there now', () => {
+  const page = boot();
+  const form = page.make('div');
+  page.make('input', { parent: form });
+  const more = page.make('button', { parent: form, className: 'more' });
+  const field = page.make('textarea', { parent: form });
+  field.hidden = true;
+  more.focus();
+  const back = page.app.rememberFocus(form);
+  field.hidden = false;
+  more.remove();
+  back();
+  assert.equal(page.document.activeElement, field);
+});

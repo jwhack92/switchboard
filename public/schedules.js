@@ -424,8 +424,9 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   }
 
   function renderPresets() {
+    const back = rememberFocus(presetsEl);
     presetsEl.innerHTML = PRESETS.map(p =>
-      `<button type="button" class="permission-option sd-preset${state.every === p.every ? ' selected' : ''}" data-every="${p.every}"><span class="perm-name">${escapeHtml(p.label)}</span></button>`
+      `<button type="button" class="permission-option sd-preset${state.every === p.every ? ' selected' : ''}" aria-pressed="${state.every === p.every}" data-every="${p.every}"><span class="perm-name">${escapeHtml(p.label)}</span></button>`
     ).join('') + (state.every === 'cron'
       ? `<div class="sd-cron-note">Keeps the file's timing: <strong>${escapeHtml(describeTiming({ every: 'cron', cron: state.cron }))}</strong>. Pick a preset to replace it — there is no way back.</div>`
       : '');
@@ -437,6 +438,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     dialog.querySelector('#sd-time-wrap').hidden = !['day', 'weekdays', 'week'].includes(state.every);
     dialog.querySelector('#sd-minute-wrap').hidden = state.every !== 'hour';
     updateWhenDesc();
+    back();
   }
 
   function updateWhenDesc() {
