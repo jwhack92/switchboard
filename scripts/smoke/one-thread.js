@@ -109,6 +109,8 @@ async function checkOneThread({ run, page, second, picture, project }) {
   await page.waitFor('both again', rows(FIRST, THIRD));
   await pin(false);
   await page.waitFor('one row again', rows(THIRD));
+  // The copy of the pinned one (session-keep.js) goes only while its file is there.
+  await page.waitFor('its copy to be gone', `window.api.sessionKeepInfo(${JSON.stringify(FIRST.id)}).then((info) => !info?.copiedAt)`);
 
   await pointerAway();
   for (const { id } of [FIRST, SECOND, THIRD]) fs.rmSync(path.join(dir, `${id}.jsonl`));
