@@ -289,6 +289,8 @@ function setActivity(sessionId, active) {
     if (pinned) sessionEventTimes.set(sessionId, sessionEventTime(pinned));
   }
 
+  if (!wasActive && active) window.speech?.noteTurn?.(sessionId);
+
   // Idle → busy on the focused session: start the summarizer now so its ~4s
   // startup overlaps the work rather than delaying the spoken reply.
   if (!wasActive && active && sessionId === activeSessionId && window.speech) {
@@ -905,6 +907,7 @@ function renderSpeechControl() {
   btn.addEventListener('click', () => {
     if (!window.speech) return;
     window.speech.setEnabled(!window.speech.isEnabled());
+    for (const [id, busy] of sessionBusyState) if (busy) window.speech.noteTurn(id);
     renderSpeechControl();
     if (typeof refreshSidebar === 'function') refreshSidebar();
   });

@@ -52,6 +52,7 @@
   });
 
   const spokenBytes = new Map();   // sessionId -> byte offset already spoken
+  const marking = new Map();       // sessionId -> the mark that is being set (noteTurn)
   const turnToken = new Map();     // sessionId -> generation, to drop stale summaries
   // Everything that is said goes through here, one after the other (voice-queue.js).
   const queue = window.VoiceQueue.create({ tts: window.tts, locks: typeof navigator === 'undefined' ? null : navigator.locks });
@@ -212,6 +213,19 @@
   }
 
   /**
+   * Called when a turn begins, on screen or not: its reply is what comes after
+   * this place. Without a mark the first reply of every session would be taken
+   * for history. A session that has one keeps it.
+   */
+  function noteTurn(sessionId) {
+    if (!enabled || spokenBytes.has(sessionId) || marking.has(sessionId)) return;
+    marking.set(sessionId, window.api.speechNewText(sessionId).then((res) => {
+      // A new session has no transcript yet, or is not in the index: all of it is new.
+      if (res && !spokenBytes.has(sessionId)) spokenBytes.set(sessionId, res.error ? 0 : res.bytes);
+    }).catch(() => {}).then(() => { marking.delete(sessionId); }));
+  }
+
+  /**
    * Called when the FOCUSED session finishes a turn.
    *
    * Measured on real transcripts: the median reply is ~88 seconds of speech and
@@ -232,6 +246,7 @@
 
     let res;
     try {
+      await marking.get(sessionId);
       res = await window.api.speechNewText(sessionId, spokenBytes.get(sessionId));
     } catch { return; }
     if (!res || res.error) return;
@@ -285,6 +300,7 @@
     readMuted(); // as in toggleMuted
     if (muted.delete(oldId)) { muted.add(newId); writeStore(STORE_MUTED, [...muted]); }
     queue.rename(oldId, newId);
+    noteTurn(newId);
   }
 
   /** Forget a session's offset, so a re-opened session re-baselines. */
@@ -300,6 +316,7 @@
 
   window.speech = {
     speakReply,
+    noteTurn,
     isReadingReply,
     warmUp,
     forget,

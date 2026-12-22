@@ -154,3 +154,45 @@ test('"Speak Alerts" off: background sessions say nothing, and a changed voice s
   await settle();
   assert.deepEqual(spoken, [['Harbor finished.', 2]]);
 });
+
+/** A transcript on disk, as speech-ipc.js answers for it. */
+function transcript() {
+  const file = { size: null, text: '' };
+  const api = {
+    speechNewText: async (_id, from) => {
+      if (file.size === null) return { error: 'no-transcript', text: '', bytes: 0 };
+      if (from === undefined) return { baseline: true, bytes: file.size, text: '' };
+      return { bytes: file.size, text: file.size > from ? file.text : '' };
+    },
+  };
+  return { api, write: (text) => { file.size = (file.size || 0) + 100; file.text = text; } };
+}
+
+test('the first reply after the start is read, in an old session and in a new one', async () => {
+  for (const isNew of [false, true]) {
+    const pc = computer();
+    const t = transcript();
+    if (!isNew) t.write('History.');
+    const { speech } = await openWindow(pc, { api: t.api });
+    speech.noteTurn('front');
+    await settle();
+    t.write('The build passed.');
+    speech.speakReply('front');
+    await settle();
+    assert.deepEqual(pc.said, ['The build passed.'], `new: ${isNew}`);
+  }
+});
+
+test('a session that goes on under a new id in its turn is read as well', async () => {
+  const pc = computer();
+  const t = transcript();
+  t.write('History.');
+  const { speech } = await openWindow(pc, { api: t.api });
+  speech.noteTurn('front');
+  speech.rekey('front', 'front-2');
+  await settle();
+  t.write('The build passed.');
+  speech.speakReply('front-2');
+  await settle();
+  assert.deepEqual(pc.said, ['The build passed.']);
+});

@@ -340,12 +340,12 @@ test('app activity (pin): working then finished on a background session speaks o
     page.busy('back', false);
     await settle();
     assert.deepEqual(page.spoken, ['Review Pass finished.']);
-    assert.deepEqual(page.asked, [], 'no transcript is read for a background session');
+    assert.deepEqual(page.asked, [['back', undefined]], 'of a background session only the place is noted where its turn begins');
 
     page.busy('front', true);
     page.busy('front', false);
     await settle();
-    assert.deepEqual(page.asked.map(([id]) => id), ['front'], 'the new text of the session on screen is asked for once');
+    assert.deepEqual(page.asked.slice(1), [['front', undefined], ['front', 120]], 'the new text of the session on screen is asked for once');
     assert.deepEqual(page.spoken, ['Review Pass finished.', 'The build passed.']);
 
     const off = bootPage({ onScreen: 'front', speech: 'real', voiceOn: false });
@@ -555,7 +555,7 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     page.ctx.rekeySessionMaps('front', 'front-2');
     assert.equal(page.window.speech.isReadingReply('front-2'), true);
     await page.window.speech.speakReply('front-2');
-    assert.deepEqual(page.asked, [['front', undefined], ['front-2', undefined]], 'the offset was a place in the old transcript');
+    assert.deepEqual(page.asked.slice(1), [['front', undefined], ['front-2', undefined], ['front-2', 120]], 'the offset was a place in the old transcript');
     assert.equal(stored.length, count, 'one that is not muted writes nothing');
   });
 
