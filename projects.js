@@ -928,8 +928,8 @@ async function detachFolder(id, folderPath, opts = {}) {
   // A checkout that was removed is not made again.
   const undo = folder && !worktreeRemoved ? keepRemoval(() => {
     if (!db.getProject(id)) throw new Error('Its project is gone.');
-    db.upsertProjectFolder({ ...folder, projectId: id });
-    // Not what was chosen since.
+    // Not what was attached or chosen since.
+    if (!db.listProjectFolders(id).some(f => f.path === folder.path)) db.upsertProjectFolder({ ...folder, projectId: id });
     if (startedThere && !db.getProject(id).defaultCwd) db.updateProject(id, { defaultCwd: row.defaultCwd });
     for (const track of tracksThere) if (db.getTrack(track.id) && !db.getTrack(track.id).cwd) db.updateTrack(track.id, { cwd: track.cwd });
     return { projectId: id };
