@@ -63,10 +63,11 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
       await sleep(200);
       if (!fs.existsSync(file)) throw new Error('it was deleted without a yes');
       await ask();
+      const before = outside().length; // other checks have binned something too
       await page.enter();
       await page.waitFor('it to leave the list', `!document.querySelector(${JSON.stringify(row(DOOMED))}) && !sessionMap.has(${JSON.stringify(DOOMED.id)})`);
       await page.waitFor('the line that says so', `document.querySelector('#status-bar-note')?.textContent.startsWith('Deleted “${DOOMED.title}”')`);
-      const binned = outside().filter((entry) => entry.what === 'binned').map((entry) => path.basename(path.dirname(entry.file)));
+      const binned = outside().slice(before).filter((entry) => entry.what === 'binned').map((entry) => path.basename(path.dirname(entry.file)));
       if (binned.join() !== `${encodeProjectPath(run.harbor)},file-history`) throw new Error(`in the bin: ${binned.join()}`);
       await toggleFilter(page, 'Archived');
     }],
