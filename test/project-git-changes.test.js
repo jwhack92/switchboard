@@ -298,6 +298,20 @@ test('a folder that is not there is a problem, not "no repository"; one on a sil
   await assert.rejects(projects.projectGitDiff('p1', folder, 'a.txt'), /cannot be reached/);
 });
 
+test('a folder "app." does not show the repository of "app" beside it', { skip: needsGit.skip || process.platform !== 'win32' }, async (t) => {
+  const repo = makeRepo(t);
+  const odd = repo + '.';
+  fs.mkdirSync('\\\\?\\' + odd);
+  t.after(() => fs.rmSync('\\\\?\\' + odd, { recursive: true, force: true }));
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: odd }] }, log: {} });
+  const [info] = (await projects.projectGitInfo('p1')).repositories;
+  assert.equal(info.git, false);
+  assert.match(info.problem, /ends with a dot or a space/);
+  assert.deepEqual(await projects.folderGitInfo(odd), { git: false });
+  const history = await require('../git-graph-service').createGitGraphService().log(odd);
+  assert.match(history.problem, /ends with a dot or a space/);
+});
+
 test('main.js and preload.js offer the call', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   assert.match(read('main.js'), /ipcMain\.handle\('project-git-ignore', guarded\(\(id, folderPath, filePath\) => projects\.projectGitIgnore\(id, folderPath, filePath\)\)\)/);

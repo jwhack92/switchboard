@@ -5,6 +5,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { createFolderAccess, TRUST_MS, RETRY_MS, MAX_CWD } = require('../folder-access');
 
 const settle = () => new Promise(setImmediate);
@@ -105,6 +108,35 @@ test('what is wrong with the folder of a session', () => {
   assert.equal(access.whatIsWrong('X:\\work'), 'Drive X: is not there. Connect it and try again: X:\\work');
   assert.equal(access.whatIsWrong('C:\\' + 'x'.repeat(MAX_CWD - 3)), null);
   assert.match(access.whatIsWrong('C:\\' + 'x'.repeat(MAX_CWD - 2)), /has 259 characters. Windows can start a program only in one of at most 258/);
+});
+
+test('names Windows changes: a program must not start in "work" when the folder is "work."', () => {
+  const access = createFolderAccess({ platform: 'win32', home: 'C:\\', statSync: () => ({ isDirectory: () => true }) });
+  for (const p of ['C:\\w\\dot.', 'C:\\w\\dot.\\sub', 'C:\\w\\space ', 'C:\\w\\a..']) {
+    assert.match(access.whatIsWrong(p), /Windows cannot start a program in this folder, because a name in its path ends with a dot or a space: /, p);
+  }
+  for (const p of ['C:\\w\\.git', 'C:\\w\\v1.2', 'C:\\w\\a b\\sub', 'C:\\w\\dots..\\sub', 'C:\\']) assert.equal(access.whatIsWrong(p), null, p);
+  // Some versions of Windows can: said only when it failed.
+  for (const p of ['C:\\w\\aux', 'C:\\w\\COM1.txt']) {
+    assert.equal(access.whatIsWrong(p), null, p);
+    assert.match(access.whatIsWrong(p, { failed: true }), /Windows cannot start a program in this folder, because it keeps its name for a device: /, p);
+  }
+  for (const p of ['C:\\w\\com0', 'C:\\w\\auxiliary', 'C:\\w\\work']) assert.equal(access.whatIsWrong(p, { failed: true }), null, p);
+  const linux = createFolderAccess({ platform: 'linux', statSync: () => ({ isDirectory: () => true }) });
+  assert.equal(linux.whatIsWrong('/w/dot.', { failed: true }), null);
+});
+
+test('on Windows itself: every folder this module lets through is the one a program stands in', { skip: process.platform !== 'win32' }, (t) => {
+  const access = createFolderAccess();
+  const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'sb-names-'));
+  t.after(() => fs.rmSync('\\\\?\\' + base, { recursive: true, force: true }));
+  for (const name of ['dot', 'dot.', 'space', 'space ', 'com0', "it's", '100% %OS%', 'a & b']) {
+    const folder = base + '\\' + name;
+    fs.mkdirSync('\\\\?\\' + folder);
+    if (access.whatIsWrong(folder)) continue;
+    const ran = spawnSync('cmd', ['/d', '/c', 'cd'], { cwd: folder, encoding: 'utf8' });
+    assert.equal(ran.stdout.trim(), folder);
+  }
 });
 
 test('the real file system: this folder, and one that is gone', () => {

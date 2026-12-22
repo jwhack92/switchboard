@@ -2028,7 +2028,7 @@ async function folderGitInfo(folderPath, { force = false } = {}) {
   let status = { git: false };
   try {
     await folderAccess.mustAnswer(folderPath);
-    if (await git.isGitRepo(folderPath)) status = { git: true, ...(await git.status(folderPath)) };
+    if (!folderAccess.whatIsWrong(folderPath) && await git.isGitRepo(folderPath)) status = { git: true, ...(await git.status(folderPath)) };
   } catch (err) {
     log.info?.('[projects] git status failed for', folderPath, err.message);
   }
@@ -2049,8 +2049,10 @@ async function folderGitStatus(projectId, { force = false } = {}) {
 /** git.snapshot, with a `problem` when the folder itself cannot be used: that is not "not a repository". */
 async function folderSnapshot(folderPath) {
   try { await folderAccess.mustAnswer(folderPath); } catch (err) { return { git: false, problem: err.message }; }
+  const problem = folderAccess.whatIsWrong(folderPath);
+  if (problem) return { git: false, problem };
   const state = await git.snapshot(folderPath);
-  return state.git ? state : { ...state, problem: folderAccess.whatIsWrong(folderPath) };
+  return state.git ? state : { ...state, problem: folderAccess.whatIsWrong(folderPath, { failed: true }) };
 }
 
 /** Detailed, read-only Git information for the repositories attached to a project. */

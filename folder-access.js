@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 
 /**
- * Which folders the main thread may look at. (main.js loads this file after its reloader line.)
+ * Which folders the main thread may look at.
  *
  * A look at a share whose server does not answer takes Windows about 27 s, and again after half a
  * minute. fs.existsSync, or starting a program there, stops every window and terminal for that long.
@@ -15,6 +15,9 @@ const path = require('path');
  */
 
 const MAX_CWD = 258;
+// Windows drops these when it starts a program: in "work." it would run in "work" beside it.
+const DROPPED_END = /[^.\\]\.\\|[^\\][. ]$/;
+const DEVICE_NAME = /\\(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.[^\\]*)?$/i;
 
 const WAIT_MS = 4000;      // for something the user asked for
 const TRUST_MS = 20000;    // a share that answered may be looked at directly for this long
@@ -102,15 +105,23 @@ function createFolderAccess({
     return paths.filter((_p, i) => good[i]);
   }
 
-  /** What is wrong with a folder that a program is to start in, or null. For a share only after answers(). */
-  function whatIsWrong(folder) {
+  /**
+   * What is wrong with a folder that a program is to start in, or null. For a share only after answers().
+   * failed: it was tried and did not work.
+   */
+  function whatIsWrong(folder, { failed = false } = {}) {
     folder = String(folder ?? '');
     let stat = null;
     try { stat = statSync(folder); } catch {}
     if (stat && !stat.isDirectory()) return `This is not a folder: ${folder}`;
     if (stat) {
+      if (platform !== 'win32') return null;
+      const name = folder.replace(/\//g, '\\');
+      const cannot = 'Windows cannot start a program in this folder, because';
+      if (DROPPED_END.test(name)) return `${cannot} a name in its path ends with a dot or a space: ${folder}`;
+      if (failed && DEVICE_NAME.test(name)) return `${cannot} it keeps its name for a device: ${folder}`;
       // Windows starts no program in a longer one, whatever its long path setting is.
-      if (platform === 'win32' && folder.length > MAX_CWD) return `The path of this folder has ${folder.length} characters. Windows can start a program only in one of at most ${MAX_CWD}: ${folder}`;
+      if (folder.length > MAX_CWD) return `The path of this folder has ${folder.length} characters. Windows can start a program only in one of at most ${MAX_CWD}: ${folder}`;
       return null;
     }
     if (platform === 'win32') {

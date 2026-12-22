@@ -193,13 +193,15 @@ function createGitGraphService({ git = require('./git') } = {}) {
     try { await folderAccess.mustAnswer(folder); } catch (err) { return { state: 'no-folder', problem: err.message }; }
     const stat = await fsp.stat(folder).catch(() => null);
     if (!stat || !stat.isDirectory()) return { state: 'no-folder', problem: folderAccess.whatIsWrong(folder) };
+    const problem = folderAccess.whatIsWrong(folder);
+    if (problem) return { state: 'no-folder', problem };
     const top = textOr(['rev-parse', '--show-toplevel'], folder, '');
     let out;
     try {
       out = await text(['rev-parse', '--is-bare-repository', '--is-inside-work-tree', '--absolute-git-dir', '--git-common-dir'], folder);
     } catch (err) {
       await top;
-      if (err.code === 'ENOENT') return { state: 'no-git', problem: folderAccess.whatIsWrong(folder) };
+      if (err.code === 'ENOENT') return { state: 'no-git', problem: folderAccess.whatIsWrong(folder, { failed: true }) };
       if (/not a git repository/i.test(err.message)) return { state: 'not-a-repo' };
       throw err;
     }

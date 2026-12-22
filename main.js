@@ -2471,7 +2471,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
 
     }
   } catch (err) {
-    return { ok: false, error: `Error spawning PTY: ${err.message}` };
+    return { ok: false, error: folderAccess.whatIsWrong(projectPath, { failed: true }) || `Error spawning PTY: ${err.message}` };
   }
 
   const session = {
