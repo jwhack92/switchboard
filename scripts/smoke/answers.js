@@ -4,7 +4,7 @@
 // answer is refused is tested in test/session-answer.test.js; here once more, whole.
 
 const { sleep } = require('./app');
-const { screenOf, says, hasKeyboard, talk } = require('./checks');
+const { screenOf, says, hasKeyboard, talk, watchSent } = require('./checks');
 
 const KEY = ['A', { code: 'KeyA', keyCode: 65, modifiers: 10 }];
 const SETTLE_MS = 700; // SETTLE_MS of answer-outside.js, and a bit

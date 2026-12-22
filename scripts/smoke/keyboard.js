@@ -3,6 +3,8 @@
 // key, and closes with Escape without the session hearing it. The small page of
 // the unit tests has no layout and no Tab of its own; Chromium has both.
 
+const { watchSent } = require('./checks');
+
 /** Every layer that a session can be behind: [what, how it opens, its box]. */
 const layersOf = (folder) => [
   ['the saved prompts', 'SavedPrompts.openForSession()', '.sp-list-box'],

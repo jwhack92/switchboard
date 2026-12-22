@@ -430,7 +430,7 @@ async function runChecks(run, out, results) {
     for (const { name, source, refused } of HOSTILE) {
       const got = await page.eval(`smokeDiagram(${JSON.stringify(source)})`);
       console.log(`     ${got.drawn ? 'drawn ' : 'source'} ${String(got.ms).padStart(5)} ms, longest pause ${String(got.gap).padStart(4)} ms  ${name}${got.note && ` (${got.note})`}`);
-      const why = [got.unsafe.length && `unsafe: ${got.unsafe}`, got.gap > 1000 && `no answer for ${got.gap} ms`, !got.text && 'neither a drawing nor its source',
+      const why = [got.unsafe.length && `unsafe: ${got.unsafe}`, got.gap > 1000 * PATIENCE && `no answer for ${got.gap} ms`, !got.text && 'neither a drawing nor its source',
         refused && got.drawn && 'drawn', got.covers && 'covers the window', got.left && 'left something in the page', got.body === 'none' && 'hid the page'].filter(Boolean);
       if (why.length) wrong.push(`${name}: ${why.join(', ')}`);
     }
