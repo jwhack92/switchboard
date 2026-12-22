@@ -181,6 +181,13 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+S` | | Save | Editors, not diffs |
 | `Ctrl+G` | | Go to line | Editors, inline diff |
 | `Tab`, `Shift+Tab` | same | Indent more, less | Editors |
+| `Ctrl+M` | `Shift+Option+M` | `Tab` goes to the next button; press it again and `Tab` indents. For once: `Esc`, then `Tab` | Editors |
+| `Ctrl+D` | | Select the word, then the next same one too | Editors |
+| `Alt+click`, `Ctrl+Alt+Up`, `Ctrl+Alt+Down` | `Option+click`, `Option+Cmd+Up`, `Option+Cmd+Down` | One more cursor: there, above, below. `Esc` leaves one | Editors |
+| `Alt+drag` | `Option+drag` | Select a column | Editors |
+| `Ctrl+/` | | Turn the lines into a comment, or back | Editors |
+| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Move the lines up, down. With `Shift`: copy them | Editors |
+| `Ctrl+Shift+K` | | Delete the lines | Editors |
 | `Ctrl+Shift+[`, `Ctrl+Shift+]` | `Option+Cmd+[`, `Option+Cmd+]` | Fold, unfold | Editors, diffs |
 | `Ctrl+Alt+[`, `Ctrl+Alt+]` | `Ctrl+Option+[`, `Ctrl+Option+]` | Fold all, unfold all | Editors, diffs |
 | `Ctrl+Z`, `Ctrl+Y` | `Cmd+Z`, `Cmd+Shift+Z` | Undo, redo | Editors, text fields |

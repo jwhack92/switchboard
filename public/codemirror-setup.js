@@ -1,6 +1,6 @@
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, highlightSpecialChars, ViewPlugin } from '@codemirror/view';
 import { EditorState, Compartment, Prec } from '@codemirror/state';
-import { defaultKeymap, indentWithTab, history, historyKeymap } from '@codemirror/commands';
+import { history } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
 import { LanguageDescription, syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap } from '@codemirror/language';
@@ -25,6 +25,7 @@ import { searchField, setActiveMatch, setSearchQuery } from './find-marks.js';
 import { diskMarksField, setDiskMarks } from './disk-marks.js';
 import { highlightCode } from './code-highlight.js';
 import { editorColors } from './editor-colors-setup.js';
+import { editorKeys } from './editor-keys-setup.js';
 
 const appThemePatch = EditorView.theme({
   '&': { height: '100%', fontSize: '12.5px' },
@@ -308,12 +309,7 @@ function createPlanEditor(parent, content = '', { readOnly = false } = {}) {
       bracketMatching(),
       highlightActiveLine(),
       highlightSelectionMatches(),
-      keymap.of([
-        indentWithTab,
-        ...defaultKeymap,
-        ...historyKeymap,
-        ...foldKeymap,
-      ]),
+      editorKeys(content),
       cmFindKeymap,
       cmGotoLineKeymap,
       cmSaveKeymap,
@@ -430,12 +426,7 @@ function createEditableViewer(parent, content, filename, { wrap = false, readOnl
       bracketMatching(),
       highlightActiveLine(),
       highlightSelectionMatches(),
-      keymap.of([
-        indentWithTab,
-        ...defaultKeymap,
-        ...historyKeymap,
-        ...foldKeymap,
-      ]),
+      editorKeys(content),
       cmFindKeymap,
       cmGotoLineKeymap,
       cmSaveKeymap,
