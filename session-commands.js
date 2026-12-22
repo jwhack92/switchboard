@@ -26,6 +26,7 @@ const { COMMANDS, AGENTS } = require('./claude-commands');
 const HEAD_BYTES = 16 * 1024;     // the block at the top of a file
 const JSON_BYTES = 4 * 1024 * 1024;
 const MOST_FILES = 1000;          // of one folder with everything in it
+const MOST_ENTRIES = 5000;        // looked at for them
 const DEEPEST = 5;
 const AT_ONCE = 2;
 const LONGEST_MS = 5000;
@@ -101,9 +102,10 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
   /** Every .md under a folder: [{ file, parts: ['frontend', 'component'] }]. Links to folders are not followed: they can go round. */
   async function markdownIn(dir) {
     const found = [];
+    let seen = 0;
     async function walk(at, parts) {
       for (const entry of await entries(at)) {
-        if (found.length >= MOST_FILES) return;
+        if (found.length >= MOST_FILES || ++seen > MOST_ENTRIES) return;
         const file = path.join(at, entry.name);
         if (entry.isDirectory()) { if (parts.length < DEEPEST) await walk(file, [...parts, entry.name]); }
         else if (/\.md$/i.test(entry.name)) found.push({ file, parts: [...parts, entry.name.slice(0, -3)] });

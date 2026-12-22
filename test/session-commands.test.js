@@ -127,6 +127,15 @@ test('a line full of spaces takes no time', () => {
   assert.ok(performance.now() - from < 1000);
 });
 
+test('of a folder with thousands of folders only a part is looked at', async () => {
+  let looked = 0;
+  const folder = (name) => ({ name, isDirectory: () => true, isSymbolicLink: () => false });
+  const no = async () => { throw new Error('ENOENT'); };
+  const fs = { stat: no, lstat: no, open: no, readlink: no, readdir: async (dir) => { looked++; return /commands/.test(dir) ? Array.from({ length: 100 }, (_, i) => folder(`d${i}`)) : []; } };
+  await createSessionCommands({ configDir: path.resolve('/home/.claude'), fs }).read(null);
+  assert.ok(looked < 6000, String(looked));
+});
+
 test('the own commands of Claude Code are whole, and each is there once', () => {
   assert.ok(COMMANDS.length > 60);
   assert.equal(new Set(COMMANDS.map(([name]) => name)).size, COMMANDS.length);
