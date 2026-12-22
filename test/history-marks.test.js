@@ -67,3 +67,17 @@ test('the table: a second write changes the note only, and it is there after a n
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
+
+test('every window is told of a bookmark that was saved or removed, and of no other', () => {
+  const handlers = {};
+  let told = 0;
+  const db = { putBookmark() {}, deleteBookmark() {}, listBookmarks: () => [] };
+  registerBookmarks({ ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, db, log: { error() {} }, changed: () => { told++; } });
+  handlers['put-bookmark']({}, { messageId: 'm', sessionId: 's' });
+  handlers['delete-bookmark']({}, 'm');
+  assert.equal(told, 2);
+  handlers['put-bookmark']({}, {});
+  handlers['delete-bookmark']({}, 7);
+  handlers['get-bookmarks']({});
+  assert.equal(told, 2);
+});

@@ -109,8 +109,28 @@ const HistoryMarks = (() => {
       note.append(input);
       el.prepend(note);
     }
-    note.firstElementChild.value = mark.note;
+    // What is being typed stays: it is saved, or taken back, when the keyboard leaves.
+    if (note.firstElementChild !== document.activeElement) note.firstElementChild.value = mark.note;
   }
+
+  /** Any window has set, changed or removed one: this one must not go by what was before, and write over a note. */
+  async function changed() {
+    const id = sessionId;
+    if (!id) return;
+    let answer;
+    try { answer = await window.api.getBookmarks(); } catch { return; }
+    if (!answer.ok || id !== sessionId) return;
+    marks = new Map(answer.marks.map((mark) => [mark.messageId, mark]));
+    seen = new Set([...seen].filter((one) => marks.has(one)));
+    for (const button of body.querySelectorAll('.jsonl-mark')) {
+      const el = button.parentElement, mark = markOf(el);
+      if (mark) seen.add(mark.messageId);
+      if (mark || el.classList.contains('jsonl-marked')) paint(el);
+    }
+    count();
+    if (shown) list();
+  }
+  window.api.onBookmarksChanged?.(changed);
 
   async function save(call, undo) {
     let answer;
@@ -282,7 +302,7 @@ const HistoryMarks = (() => {
 
   function list() {
     const all = own();
-    const key = all.map((mark) => mark.messageId).join();
+    const key = JSON.stringify(all.map((mark) => [mark.messageId, mark.note]));
     if (shown.key !== key) {
       const had = document.activeElement?.dataset?.mark;
       shown.key = key;
