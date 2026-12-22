@@ -373,9 +373,13 @@ function createGitGraphService({ git = require('./git') } = {}) {
       newFilesOf(root, parents).then(commit => commit && changes(root, null, commit)),
     ]);
     if (!held) return own;
+    // A file taken out of the index and then changed is on both sides, with
+    // the same text. The stash's own side says what changed in it.
+    const known = new Set(own.files.map(file => file.path));
+    const added = held.files.filter(file => !known.has(file.path));
     return {
-      files: [...own.files, ...held.files.map(file => ({ ...file, status: 'untracked' }))].slice(0, LIMITS.files),
-      fileCount: own.fileCount + held.fileCount,
+      files: [...own.files, ...added.map(file => ({ ...file, status: 'untracked' }))].slice(0, LIMITS.files),
+      fileCount: own.fileCount + held.fileCount - (held.files.length - added.length),
       filesCut: own.filesCut || held.filesCut,
     };
   }

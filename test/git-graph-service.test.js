@@ -392,6 +392,20 @@ test('commit: a stash lists the new files it holds, each with its diff', needsGi
   assert.deepEqual((await service.commit(repo, without.hash)).files.map(f => [f.path, f.status]), [['README.md', 'modified']]);
 });
 
+test('commit: a file taken out of the index before the stash is listed once', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  gitIn(repo, 'rm', '-q', '--cached', 'README.md');
+  write(repo, 'README.md', '# hallo\n');
+  write(repo, 'new.txt', 'one\n');
+  gitIn(repo, 'stash', 'push', '-q', '-u');
+  const { service } = setup();
+  const [stash] = (await service.log(repo)).stashes;
+  assert.match(gitIn(repo, 'ls-tree', '--name-only', stash.hash + '^3'), /README\.md/, 'git keeps it on both sides');
+  const { files, fileCount } = await service.commit(repo, stash.hash);
+  assert.deepEqual(files.map(f => [f.path, f.status]), [['README.md', 'modified'], ['new.txt', 'untracked']]);
+  assert.equal(fileCount, 2);
+});
+
 test('commit: a merge of three is not taken for a stash', needsGit, async (t) => {
   const repo = makeRepo(t);
   const [, second, third] = ['main', 'b', 'c'].map((name) => {
