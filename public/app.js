@@ -901,7 +901,7 @@ function renderSpeechControl() {
   const trouble = on && window.speech.trouble?.();
 
   const btn = speechBtn || document.createElement('button');
-  btn.className = 'stop-btn' + (on ? ' speech-on' : '');
+  btn.className = 'stop-btn' + (trouble ? ' speech-fails' : on ? ' speech-on' : '');
   btn.setAttribute('aria-pressed', String(!!on));
   btn.textContent = trouble ? 'Voice fails' : on ? 'Voice on' : 'Voice off';
   btn.title = available
