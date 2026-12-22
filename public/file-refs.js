@@ -165,6 +165,7 @@
         // Null for a file on another computer: showing it would connect to that.
         const url = localImageUrl(answers?.[n]?.filePath);
         if (url) image.setAttribute('src', url);
+        else image.classList.add('image-missing');
       });
     }
   }

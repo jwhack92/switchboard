@@ -186,10 +186,12 @@ class ViewerPanel {
     // big tree is not undone by a save.
     this._jsonState = null;
 
+    const openTarget = target => (this.opts.openTarget ? this.opts.openTarget(target) : this.openLinked(target));
+    this.editorRefs = window.EditorRefs?.attach(this, { open: openTarget, openFolder: opts.openFolder, context: () => this._linkContext() });
     this.refs = window.FileRefs?.attach(this.previewEl, {
       getContext: () => this._linkContext(),
       openFolder: opts.openFolder,
-      open: target => (this.opts.openTarget ? this.opts.openTarget(target) : this.openLinked(target)),
+      open: openTarget,
       notice: message => this.notice.say(message),
     });
 
@@ -443,6 +445,7 @@ class ViewerPanel {
       ...(this._isMarkdown(this.filePath) ? [{ label: 'Headings', icon: window.ICONS.outline(14), onClick: () => this._openOutline(this.toolbar.moreBtn) }] : []),
       { label: 'Go to symbol', icon: window.ICONS.symbol(14), hint: `${mod}+J`, onClick: () => this.goToSymbol() },
       ...(this.previewMode ? [] : [
+        ...(this.editorRefs ? [{ label: 'Open the file named here', icon: window.ICONS.file(14), hint: 'F12', onClick: () => this.editorRefs.openAtCursor() }] : []),
         ...(this._options.tail ? [] : [{ label: 'Go to line', icon: window.ICONS.gotoLine(14), hint: `${mod}+G`,
           onClick: () => window.cmOpenGotoLine?.(this.editorView) }]),
         { label: this.wrapMode ? 'Do not wrap lines' : 'Wrap lines', icon: window.ICONS.wrap(14), onClick: () => this._toggleWrap() },
