@@ -12,17 +12,12 @@ const { spawnSync } = require('node:child_process');
 const git = require('../git');
 const projects = require('../projects');
 const { cut } = require('../test-support/source-cut');
+const { gitIn, gitWith, initRepo, configure, commitAll, repoWith } = require('../test-support/git-repo');
 
 projects.init({ db: {}, log: { info() {}, warn() {}, error() {} } });
 
 const haveGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
 const needsGit = { skip: !haveGit && 'git not installed' };
-
-function gitIn(repo, ...args) {
-  const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(r.stderr || `git ${args[0]} failed`);
-  return r.stdout.trim();
-}
 
 /**
  * A repository with one commit, and a.txt changed since without a new size, so
@@ -31,18 +26,8 @@ function gitIn(repo, ...args) {
  */
 function makeRepo(t) {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-git-config-')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
-  const repo = path.join(base, 'repo');
-  fs.mkdirSync(repo);
-  gitIn(repo, 'init', '-q', '-b', 'main');
-  for (const [key, value] of [['user.email', 'test@example.com'], ['user.name', 'Test'], ['core.autocrlf', 'false'], ['commit.gpgsign', 'false']]) {
-    gitIn(repo, 'config', key, value);
-  }
-  fs.writeFileSync(path.join(repo, '.gitattributes'), '*.txt filter=z\n*.bin diff=t\n');
-  fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n');
-  fs.writeFileSync(path.join(repo, 'b.bin'), 'one\n');
-  gitIn(repo, 'add', '-A');
-  gitIn(repo, 'commit', '-q', '-m', 'init');
+  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const repo = repoWith({ '.gitattributes': '*.txt filter=z\n*.bin diff=t\n', 'a.txt': 'one\n', 'b.bin': 'one\n' }, path.join(base, 'repo'));
   fs.writeFileSync(path.join(repo, 'a.txt'), 'two\n');
   fs.writeFileSync(path.join(repo, 'b.bin'), 'two\n');
   const marker = (name) => path.join(base, name).split(path.sep).join('/');
@@ -55,8 +40,7 @@ function makeRepo(t) {
 
 test('looking at a folder before it is attached starts nothing its config names', needsGit, async (t) => {
   const { repo, command, ran } = makeRepo(t);
-  gitIn(repo, 'config', 'core.fsmonitor', command('fsmonitor', 'false'));
-  gitIn(repo, 'config', 'filter.z.clean', command('filter', 'cat'));
+  configure(repo, { 'core.fsmonitor': command('fsmonitor', 'false'), 'filter.z.clean': command('filter', 'cat') });
 
   assert.deepEqual(await projects.folderGitBranch(repo), { git: true, branch: 'main' });
   gitIn(repo, 'update-ref', '--no-deref', 'HEAD', gitIn(repo, 'rev-parse', 'HEAD'));
@@ -87,23 +71,21 @@ test('the question for a picked folder goes through folderGitBranch', () => {
 
 test('status, snapshot and fileDiff start no monitor, hook, filter, text converter or signature check', needsGit, async (t) => {
   const { repo, command, ran, marker } = makeRepo(t);
-  gitIn(repo, 'config', 'core.fsmonitor', command('fsmonitor', 'false'));
-  gitIn(repo, 'config', 'filter.z.clean', command('filter', 'cat'));
-  gitIn(repo, 'config', 'filter.z.smudge', 'cat');
-  gitIn(repo, 'config', 'filter.z.required', 'true');
-  gitIn(repo, 'config', 'diff.t.textconv', command('textconv', 'cat'));
-  gitIn(repo, 'config', 'diff.external', command('external', 'true'));
+  configure(repo, {
+    'core.fsmonitor': command('fsmonitor', 'false'),
+    'filter.z.clean': command('filter', 'cat'), 'filter.z.smudge': 'cat', 'filter.z.required': 'true',
+    'diff.t.textconv': command('textconv', 'cat'), 'diff.external': command('external', 'true'),
+  });
   const script = (file, name) => {
     fs.writeFileSync(file, `#!/bin/sh\necho ran > '${marker(name)}'\ncat > /dev/null\nexit 1\n`, { mode: 0o755 });
     return file.split(path.sep).join('/');
   };
+  fs.mkdirSync(path.join(repo, '.git', 'hooks'), { recursive: true });
   script(path.join(repo, '.git', 'hooks', 'post-index-change'), 'hook');
   // A commit that carries a signature, so that a log that checks them asks the program.
   const signed = gitIn(repo, 'cat-file', 'commit', 'HEAD').replace(/\n\n/, '\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n') + '\n';
-  const made = spawnSync('git', ['hash-object', '-t', 'commit', '-w', '--stdin'], { cwd: repo, input: signed, encoding: 'utf8' });
-  gitIn(repo, 'update-ref', 'HEAD', made.stdout.trim());
-  gitIn(repo, 'config', 'log.showSignature', 'true');
-  gitIn(repo, 'config', 'gpg.program', script(path.join(repo, '..', 'gpg.sh'), 'gpg'));
+  gitIn(repo, 'update-ref', 'HEAD', gitWith(signed, repo, 'hash-object', '-t', 'commit', '-w', '--stdin'));
+  configure(repo, { 'log.showSignature': 'true', 'gpg.program': script(path.join(repo, '..', 'gpg.sh'), 'gpg') });
 
   const status = await git.status(repo);
   assert.deepEqual({ branch: status.branch, dirty: status.dirty }, { branch: 'main', dirty: true });
@@ -136,21 +118,20 @@ test('a worktree is still made and removed', needsGit, async (t) => {
 });
 
 test('a new worktree with a filter is clean from the start', needsGit, async (t) => {
-  const { base, repo } = makeRepo(t);
-  gitIn(repo, 'config', 'filter.z.clean', 'tr a-z A-Z');
-  gitIn(repo, 'config', 'filter.z.smudge', 'tr A-Z a-z');
-  for (const name of ['a', 'c', 'd']) fs.writeFileSync(path.join(repo, `${name}.txt`), 'one\n');
-  gitIn(repo, 'add', '-A');
-  gitIn(repo, 'commit', '-q', '-m', 'filtered');
-  // More than one: whether the clock moves on in between is chance.
-  for (const name of ['first', 'second', 'third']) {
-    const target = path.join(base, name);
-    await git.worktreeAdd(repo, target, name);
+  // More than one, begun at different parts of a second: whether the clock moves on in between is chance.
+  await Promise.all([0, 300, 600].map(async (wait) => {
+    await new Promise(resolve => setTimeout(resolve, wait));
+    const { base, repo } = makeRepo(t);
+    configure(repo, { 'filter.z.clean': 'tr a-z A-Z', 'filter.z.smudge': 'tr A-Z a-z' });
+    for (const name of ['a', 'c', 'd']) fs.writeFileSync(path.join(repo, `${name}.txt`), 'one\n');
+    commitAll(repo, 'filtered');
+    const target = path.join(base, 'tree');
+    await git.worktreeAdd(repo, target, 'tree');
     assert.equal(fs.readFileSync(path.join(target, 'a.txt'), 'utf8'), 'one\n', 'the filter ran');
-    assert.equal((await git.status(target)).dirty, false, name);
+    assert.equal((await git.status(target)).dirty, false, `after ${wait} ms`);
     const { changes, stats } = await git.snapshot(target);
     assert.deepEqual({ changes, stats }, { changes: [], stats: { insertions: 0, deletions: 0 } });
-  }
+  }));
 });
 
 test('looking leaves the repository as it is, so no lock is in the way of a session', needsGit, async (t) => {
@@ -191,7 +172,7 @@ test('a list that is too long is an error that names the command, not a list cut
   // Files the index knows and the disk does not have: 5 MB of names.
   const blob = gitIn(repo, 'rev-parse', 'HEAD:a.txt');
   const names = Array.from({ length: 20_000 }, (_, i) => `100644 ${blob}\t${'n'.repeat(240)}${i}\n`).join('');
-  assert.equal(spawnSync('git', ['update-index', '--index-info'], { cwd: repo, input: names }).status, 0);
+  gitWith(names, repo, 'update-index', '--index-info');
   await assert.rejects(git.status(repo), /^Error: git status produced more than \d+ bytes of output$/);
   await assert.rejects(git.snapshot(repo), /git status produced more than/);
 });
@@ -203,14 +184,11 @@ test('a submodule\'s filters do not run either, also in one below another', need
   const inner = path.join(repo, 'lib');
   const below = path.join(inner, 'deep er');
   for (const [folder, name] of [[below, 'below'], [inner, 'inner']]) {
-    fs.mkdirSync(folder, { recursive: true });
-    gitIn(folder, 'init', '-q', '-b', 'main');
-    for (const [key, value] of [['user.email', 'test@example.com'], ['user.name', 'Test'], ['core.autocrlf', 'false']]) gitIn(folder, 'config', key, value);
+    initRepo(folder);
     fs.writeFileSync(path.join(folder, '.gitattributes'), `*.txt filter=${name}\n`);
     fs.writeFileSync(path.join(folder, 'a.txt'), 'one\n');
-    gitIn(folder, 'add', '-A');
-    gitIn(folder, 'commit', '-q', '-m', 'init');
-    gitIn(folder, 'config', `filter.${name}.clean`, command(name, 'cat'));
+    commitAll(folder, 'init');
+    configure(folder, { [`filter.${name}.clean`]: command(name, 'cat') });
   }
   gitIn(repo, 'add', 'lib');
   gitIn(repo, 'commit', '-q', '-m', 'lib');
@@ -227,7 +205,7 @@ test('a submodule\'s filters do not run either, also in one below another', need
   for (const name of ['inner', 'below']) assert.equal(ran(name), false, name);
 
   // What cannot be switched off is not looked into; the rest is still shown.
-  gitIn(inner, 'config', 'filter.a=b.clean', command('odd', 'cat'));
+  configure(inner, { 'filter.a=b.clean': command('odd', 'cat') });
   fs.writeFileSync(path.join(repo, 'a.txt'), 'two\n');
   assert.deepEqual((await git.snapshot(repo)).changes.map(change => change.path), ['a.txt']);
   await git.fileDiff(repo, 'a.txt');

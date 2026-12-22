@@ -12,6 +12,7 @@ const { spawnSync } = require('node:child_process');
 
 const git = require('../git');
 const { findGit } = require('../git-program');
+const { heldTimers } = require('../test-support/git-repo');
 
 const GIT_JS = path.join(__dirname, '..', 'git.js');
 const haveGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
@@ -125,11 +126,14 @@ test('a time limit ends git itself', needsGit, async (t) => {
   const server = net.createServer((socket) => { sockets.push(socket); socket.on('error', () => {}); socket.on('close', () => closed('ended')); socket.resume(); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => { sockets.forEach(socket => socket.destroy()); server.close(); });
+  const connected = new Promise(resolve => server.once('connection', resolve));
+  const timeIsUp = heldTimers(t, 3_000);
+  const asked = assert.rejects(git.run(['ls-remote', `git://127.0.0.1:${server.address().port}/x`], tmp(t), { timeout: 3_000 }), { timedOut: true });
+  await connected;
+  assert.equal(timeIsUp(), 1);
+  await asked;
   let timer;
   const late = new Promise((resolve) => { timer = setTimeout(resolve, 10_000, 'still running'); });
-  const connected = new Promise(resolve => server.once('connection', resolve));
-  await assert.rejects(git.run(['ls-remote', `git://127.0.0.1:${server.address().port}/x`], tmp(t), { timeout: 3_000 }), { timedOut: true });
-  await connected;
   assert.equal(await Promise.race([over, late]), 'ended');
   clearTimeout(timer);
 });
