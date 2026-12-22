@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 01:54
-integ/2026-12-21: 20bfe51
-integ/next: f062f07
+Last round: 2026-12-22 02:19
+integ/2026-12-21: f062f07
+integ/next: eb71f16
 
 ## Rounds, newest first
+- 2026-12-22 02:19 02:20 first start repaired (list at 7.7 s, was 53.7 s); settings filter and many-sessions work merged; CI running
 - 2026-12-22 01:54 01:55 tested 20bfe51; next f062f07; features 7b4b9e8 with Waiting for you; sidebar merge started in the cloud; 12 cloud runs
 - 2026-12-22 01:49 02:00 tested 20bfe51; integ/next f062f07; integ/features with Help, looks, background marks; 9 cloud runs
 - 2026-12-22 01:39 01:42 integ/next: viewer-more, memory (part), git test repair; integ/features 21e9fa1; 11 cloud runs
