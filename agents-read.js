@@ -393,13 +393,15 @@ function createAgentsOf({ dir, send, now = Date.now }) {
     const runs = new Set([...known.values()].map(({ place }) => place.run).filter((run) => run && (!only || only.has(run))));
     for (const run of runs) {
       const file = path.join(dir, 'subagents', 'workflows', run, 'journal.jsonl');
+      let states = new Map(), writtenMs = 0;
       try {
         const { mtimeMs } = mustBeFile(await fsp.lstat(file));
-        const states = readJournal(await fsp.readFile(file, 'utf8'));
-        // Written when it completes, fails or is stopped. A resume writes to the journal again.
-        const record = await fsp.stat(path.join(dir, 'workflows', `${run}.json`)).catch(() => null);
-        journals.set(run, { states, ended: !!record && record.mtimeMs >= mtimeMs });
-      } catch { journals.delete(run); }
+        states = readJournal(await fsp.readFile(file, 'utf8'));
+        writtenMs = mtimeMs;
+      } catch {} // gone, or not to be read: the record can still say that it ended
+      // Written when it completes, fails or is stopped. A resume writes to the journal again.
+      const record = await fsp.stat(path.join(dir, 'workflows', `${run}.json`)).catch(() => null);
+      journals.set(run, { states, ended: !!record && record.mtimeMs >= writtenMs });
     }
   }
 

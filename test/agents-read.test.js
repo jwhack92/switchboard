@@ -286,3 +286,16 @@ test('the journal of a workflow is not read through a link', { skip: process.pla
   fs.symlinkSync(path.join(h.dir, 'outside'), path.join(h.dir, 'subagents', 'workflows', 'wf_1', 'journal.jsonl'));
   assert.equal((await h.open()).all.get('wf_1/agent-b1').ended, null);
 });
+
+test('a workflow without a journal that can be read has ended when its record says so', async (t) => {
+  const h = boot(t);
+  h.put('subagents/workflows/wf_1/agent-b1.jsonl', lines(user(1, 'Go')));
+  h.put('subagents/workflows/wf_2/agent-b2.jsonl', lines(user(1, 'Go')));
+  fs.mkdirSync(path.join(h.dir, 'subagents/workflows/wf_2/journal.jsonl'));
+  assert.equal((await h.open()).runs.wf_1.ended, false);
+  h.put('workflows/wf_1.json', {});
+  h.put('workflows/wf_2.json', {});
+  h.add('', lines(user(9, 'x')));
+  await h.agents.changed(['']); // no agent of it writes any more
+  assert.deepEqual(Object.values(h.news.at(-1).runs).map((run) => run.ended), [true, true]);
+});
