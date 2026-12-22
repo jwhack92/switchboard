@@ -44,7 +44,8 @@ const KEPT_MARK = '.before-rebuild-';   // token-usage.db.before-rebuild-<epoch 
 const QUIET_MS = 3000;                  // flush after 3 s without a new event ...
 const MAX_WAIT_MS = 10000;              // ... or 10 s after the first pending event
 const CATCHUP_EVERY_MS = 10 * 60 * 1000;
-const CATCHUP_ON_OPEN_MS = 60 * 1000;   // Tokens tab opened: walk if the last one is older
+const CATCHUP_WATCHED_MS = 60 * 60 * 1000; // ... but while the projects watcher runs, walk only when the last one is older
+const CATCHUP_ON_OPEN_MS = 60 * 1000;   // Tokens tab opened, or changes were missed: walk if the last one is older
 const DEFERRED_START_MS = 10000;        // zone recompute + startup walk, after init
 const PENDING_MAX = 10000;
 const TZ_BATCH = 5000;
@@ -263,6 +264,7 @@ let unansweredSinceMs = null; // when the oldest walk or scan was posted that no
 let respawnTimes = [];
 let walk = null;              // { mode, startedMs, level } while a walk is running
 let walkWanted = false;
+let walkOwed = false;         // something could not be read or stored: the next tick walks
 let walkDoneSinceOpen = false; // a walk has finished since init: later catch-up walks log at debug
 let rescanRunning = false;
 let phase = 'idle';
@@ -296,6 +298,7 @@ let quietTimer = null;
 let maxTimer = null;
 let deferredTimer = null;
 let catchupTimer = null;
+let missedTimer = null;       // the walk catchUp() asked for
 let respawnTimer = null;
 let helloTimer = null;        // armed at every scanner spawn, cancelled by its hello
 let broadcastTimer = null;
@@ -688,6 +691,7 @@ function initImpl(c) {
   catchupNeeded = false;
   rescanRunning = false;
   walkWanted = false;
+  walkOwed = false;
   walkDoneSinceOpen = false;
   tzPending = false;
   respawnTimes = [];
@@ -768,6 +772,7 @@ function stopScanner() {
   dropInFlight();
   cancel(deferredTimer); deferredTimer = null;
   cancel(catchupTimer); catchupTimer = null;
+  cancel(missedTimer); missedTimer = null;
   cancel(broadcastTimer); broadcastTimer = null;
   cancel(tzTimer); tzTimer = null;
   changedSessions.clear();
@@ -1386,7 +1391,10 @@ function onWorkerMessage(w, msg) {
   if (msg.type === 'chunk') { applyChunkImpl(msg); return; }
   if (msg.gen !== gen) return;      // progress and done of an older generation
   if (msg.type === 'progress') {
-    if (msg.warn) logOnce('warn', '[token-usage] scanner: ' + String(msg.warn));
+    if (msg.warn) {
+      walkOwed = true;
+      logOnce('warn', '[token-usage] scanner: ' + String(msg.warn));
+    }
     if (Number.isFinite(msg.done)) progressDone = msg.done;
     if (Number.isFinite(msg.total)) progressTotal = msg.total;
     scheduleBroadcast();
@@ -1455,6 +1463,8 @@ function requestWalk() {
   if (!post({ type: 'walk', gen, mode, known: knownFiles() })) { walkWanted = true; return false; }
   walk = { mode, startedMs: now, level: walkLogLevel(mode) };
   walkWanted = false;
+  walkOwed = false;
+  cancel(missedTimer); missedTimer = null;    // this walk sees whatever was missed before it
   lastWalkMs = now;
   phase = mode;
   progressDone = 0;
@@ -1469,10 +1479,10 @@ function walkName(mode) { return mode === 'backfill' ? 'backfill' : 'catch-up'; 
 
 // Where a walk's two lines go. Every backfill, and every walk until one has
 // finished since the store was opened, is at info: those are the lines to look
-// for after a relaunch. The catch-up walks after that run every 10 minutes for
-// as long as the app is open (about 290 lines a day at info), so they say the
-// same at debug. "Until one has finished", not "the first one": a first walk
-// whose worker died leaves the next walk at info too.
+// for after a relaunch. The catch-up walks after that repeat for as long as the
+// app is open, so they say the same at debug. "Until one has finished", not
+// "the first one": a first walk whose worker died leaves the next walk at info
+// too.
 function walkLogLevel(mode) {
   return mode === 'backfill' || !walkDoneSinceOpen ? 'info' : 'debug';
 }
@@ -1732,6 +1742,7 @@ function ack(msg, dropped) {
 function dropProtocol(msg, rel, why) {
   passes.delete(rel);       // the rest of this pass has no pass to continue, so it is dropped too
   S.setScanError.run('protocol', rel);
+  walkOwed = true;
   logOnce('warn', '[token-usage] dropped a chunk for ' + rel + ': ' + why);
   ack(msg, true);
   return { dropped: 'protocol' };
@@ -1913,6 +1924,7 @@ function flushImpl() {
     const code = statCode(rel);
     if (code === 'ENOENT') { gone.push(rel); continue; }   // ENOENT only; decision: keep the rows, mark missing
     if (code !== null) {
+      walkOwed = true;
       logOnce('warn', '[token-usage] cannot stat ' + rel + ' (' + code + '); left for the next walk');
       continue;
     }
@@ -1934,7 +1946,30 @@ function armCatchupTimer() {
   catchupTimer = later(CATCHUP_EVERY_MS, 'catch-up', catchupTick);
 }
 
-// Every 10 minutes: this is what recovers a dropped watcher event or a dead watcher.
+// A walk checks every transcript there is, so while the watcher runs it is only
+// the net under it: about hourly. Without a watcher nothing else reports a
+// change, and with something owed there is a reason to look: then every tick.
+function walkDue(now) {
+  if (walkWanted || walkOwed) return true;
+  let watched = false;
+  try { watched = ctx.watching() === true; } catch { /* not known: as if it did not run */ }
+  return !watched || now - lastWalkMs >= CATCHUP_WATCHED_MS;
+}
+
+// The watcher missed changes (it failed and is running again, or an event came
+// without a name). A watch that keeps failing says so again and again, hence at
+// most one such walk a minute; the last one always runs.
+function catchUpImpl() {
+  if (state !== 'ok' || stopped) return unavailable();
+  // The startup walk is still to come and finds them.
+  if (missedTimer !== null || deferredTimer !== null || tzPending) return { ok: true };
+  const now = clock.now();
+  const wait = walk ? CATCHUP_ON_OPEN_MS : Math.max(0, lastWalkMs + CATCHUP_ON_OPEN_MS - now);
+  missedTimer = later(wait, 'missed changes', () => { missedTimer = null; requestWalk(); });
+  return { ok: true };
+}
+
+// Every 10 minutes: is the scanner alive, and is a walk due.
 function catchupTick() {
   catchupTimer = null;
   if (state !== 'ok' || stopped) return;
@@ -1948,12 +1983,12 @@ function catchupTick() {
   }
   // The same for a scan request, which has no `walk` state: a request was
   // posted, and since then the worker has sent nothing for 10 minutes. A
-  // healthy worker answers the walk of every tick, so this cannot age.
+  // healthy worker answers every request, so this cannot age.
   if (unansweredSinceMs !== null && now - unansweredSinceMs >= WORKER_SILENT_MS) {
     onWorkerGone(worker, 'no message for 10 minutes after a request');
     return;
   }
-  if (!walk) requestWalk();
+  if (!walk && walkDue(now)) requestWalk();
 }
 
 function deferredStart() {
@@ -2104,6 +2139,7 @@ module.exports = {
   // the store off (state 'disabled') instead of repeating on every event.
   init: guard('init', initImpl, true),
   noteChanged: guard('noteChanged', noteChangedImpl, false),
+  catchUp: guard('catchUp', catchUpImpl, false),
   flush: guard('flush', flushImpl, true),
   rescan: guard('rescan', rescanImpl, true),
   disable: guard('disable', disableImpl, true),

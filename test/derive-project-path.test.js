@@ -66,6 +66,20 @@ test('a folder that holds only subagent transcripts still names its directory', 
   assert.equal(deriveProjectPath(dir), '/w/app');
 });
 
-test('the harness answers with the same function, not with a copy', () => {
-  assert.equal(require('../harnesses/claude').deriveProjectPath, deriveProjectPath);
+test('a directory that a message only mentions does not count', (t) => {
+  const dir = folder(t, { 'a.jsonl': line({ type: 'user', message: { content: '"cwd"', cwd: '/w/nested' } }) + line({ type: 'user', cwd: '/w/app' }) });
+  assert.equal(deriveProjectPath(dir), '/w/app');
+});
+
+test('the next transcript is asked when one names no directory; other files and a missing folder name none', (t) => {
+  const mute = line({ type: 'summary' });
+  assert.equal(deriveProjectPath(folder(t, { 'a.jsonl': mute, 'b.jsonl': line({ type: 'user', cwd: '/w/app' }) })), '/w/app');
+  assert.equal(deriveProjectPath(folder(t, { 'a.jsonl': mute, 'memory/MEMORY.md': 'cwd' })), null);
+  assert.equal(deriveProjectPath(path.join(os.tmpdir(), 'sb-derive-not-there')), null);
+});
+
+test('the harness answers with the same functions, not with copies', () => {
+  const claude = require('../harnesses/claude'), shared = require('../derive-project-path');
+  assert.equal(claude.deriveProjectPath, shared.deriveProjectPath);
+  assert.equal(claude.resolveWorktreePath, shared.resolveWorktreePath);
 });

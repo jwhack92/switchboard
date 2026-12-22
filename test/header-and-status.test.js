@@ -637,7 +637,7 @@ const FOLDER_PATH = 'C:\\work\\demo';
  * launchNewSession and showTerminalHeader (public/app.js) with the real running
  * check behind them, and the real showSession (public/terminal-manager.js) in
  * between, in the single-terminal view.
- *   page.rows       what main's get-projects answers: () => [folder, ...]
+ *   page.rows       the folders main's get-project-lists answers: () => [folder, ...]
  *   page.running    the ids main reports as running
  *   page.titles     every text written to the header title, in order
  */
@@ -670,9 +670,10 @@ function bootTypedName() {
       crypto: { randomUUID: () => 'typed-' + (page.order.length + 1) },
       window: {
         api: {
-          // Each call answers objects of its own, as two IPC replies do.
-          getProjects: async () => JSON.parse(JSON.stringify(page.rows())),
-          getProjectTree: async () => ({ projects: [] }),
+          getProjectLists: async () => {
+            const rows = JSON.stringify(page.rows());
+            return { projects: JSON.parse(rows), allProjects: JSON.parse(rows), tree: { projects: [] }, treeAll: { projects: [] } };
+          },
           getActiveTerminals: async () => [],
           getActiveSessions: async () => [...page.running],
           renameSession: async (id, name) => { page.order.push('rename'); page.renames.push([id, name]); return { name }; },
@@ -681,6 +682,7 @@ function bootTypedName() {
           getShellProfiles: async () => [],
         },
       },
+      ProjectReload: require('../public/project-reload'),
       // The page's own state (declared above these blocks in public/app.js).
       cachedProjects: [],
       cachedAllProjects: [],

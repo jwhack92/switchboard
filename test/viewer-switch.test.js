@@ -26,7 +26,7 @@ function boot({ tab = 'sessions', search = null } = {}) {
     memoryViewer: box('none'), settingsViewer: box('none'), jsonlViewer: box('flex'), gridViewer: box('none'),
     sidebarContent: box(''), projectsContent: box('none'), plansContent: box('none'), statsContent: box('none'), memoryContent: box('none'),
     sessionFilters: box(''), searchBar: box(''), searchInput: { value: search ? 'foo' : '' },
-    searchMatchIds: search, searchMatchProjectPaths: null, projectsChangedWhileAway: false,
+    searchMatchIds: search, searchMatchProjectPaths: null, projectReload: { pending: () => ctx.changedWhileAway },
     activeTab: tab, gridViewActive: false, activeSessionId: null, openSessions: new Map(),
     currentPlanContent: '', currentPlanFilePath: '', currentPlanFilename: '', currentMemoryFilePath: '', currentMemoryContent: '',
     document: { querySelectorAll: () => tabs },
@@ -81,7 +81,7 @@ test('back on the Sessions tab, the list is no longer filtered by a search that 
   for (const search of [new Set(['s1']), null]) {
     const changed = boot({ search });
     changed.click('plans');
-    changed.ctx.projectsChangedWhileAway = true;
+    changed.ctx.changedWhileAway = true;
     changed.click('sessions');
     assert.deepEqual(changed.calls, ['load plans', ['load projects', { resort: search !== null }]], 'a reload repaints by itself');
   }

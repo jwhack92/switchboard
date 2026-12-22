@@ -11,18 +11,22 @@
 // historyPage (jsonl-viewer.js), historyPlace, historyGoTo, historyLayOut
 // (history-page.js).
 
-/** (tool_use block) -> the agents it started, out of `list`. */
-function historyAgentLookup(list, entries) {
-  const facts = new Map(); // tool call -> { agentId, runId } of its result
+/**
+ * (tool_use block) -> the agents it started, out of `list`.
+ * facts is kept from page to page, last page first: tool call -> { agentId, runId } of its result.
+ */
+function historyAgentLookup(list, entries, facts = new Map()) {
+  const here = new Map();
   for (const entry of entries) {
     const said = entry && entry.toolUseResult;
     const blocks = entry && entry.message && entry.message.content;
     if (!said || typeof said !== 'object' || !Array.isArray(blocks)) continue;
     if (typeof said.agentId !== 'string' && typeof said.runId !== 'string') continue;
     for (const block of blocks) {
-      if (block && block.type === 'tool_result' && block.tool_use_id) facts.set(block.tool_use_id, said);
+      if (block && block.type === 'tool_result' && block.tool_use_id) here.set(block.tool_use_id, said);
     }
   }
+  for (const [id, { agentId, runId }] of here) if (!facts.has(id)) facts.set(id, { agentId, runId });
   const byCall = Map.groupBy(list, (agent) => agent.toolUseId);
   return (block) => {
     if (!block.id) return [];
@@ -109,9 +113,10 @@ const historyAgents = (() => {
   }
 
   async function open(agent) {
-    const mine = ++opening;
+    const mine = ++opening, id = sessionId;
+    const read = (before) => window.api.readSessionAgent(id, agent.key, before);
     let result;
-    try { result = await window.api.readSessionAgent(sessionId, agent.key); } catch (err) { result = { error: err.message }; }
+    try { result = await read(); } catch (err) { result = { error: err.message }; }
     if (mine !== opening || !jsonlViewer.getClientRects().length) return;
     historyFind.reset();
     // The page is kept as it is, for Back: writing a long one again takes seconds.
@@ -123,7 +128,7 @@ const historyAgents = (() => {
     jsonlViewerTitle.textContent = historyAgentName(agent);
     jsonlViewerSessionId.textContent = `agent ${agent.agentId}`;
     showBack();
-    writeHistory(result, list);
+    writeHistory(result, list, read);
   }
 
   function goBack() {
@@ -139,6 +144,7 @@ const historyAgents = (() => {
     for (const [el, y, x] of to.boxes) { historyLayOut(el); el.scrollTop = y; el.scrollLeft = x; }
     historyGoTo(to.place);
     showBack();
+    to.page.readOn(); // it may have come near its top just before
   }
 
   return { start, links };

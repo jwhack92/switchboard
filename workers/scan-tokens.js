@@ -24,7 +24,8 @@ const { PARSE_VERSION, classifyPath, scanTranscript } = require('../token-usage-
  *                     fullRescan, lines_skipped, resumed_from[, discarded] }
  *   worker -> main  { type: 'progress', gen, done, total }            during a walk
  *   worker -> main  { type: 'progress', gen, warn[, rel_path, code] } something could not be read
- *   worker -> main  { type: 'done', gen, mode, seen, missing }
+ *   worker -> main  { type: 'ignored', gen, rel_path }                a scan request for a path that is no transcript
+ *   worker -> main  { type: 'done', gen, mode, seen, missing }        seen: how many files the walk found
  *
  * `resumed_from` is the byte offset the pass started at (0 unless it resumed).
  * It is not in the design; it lets the store tell a chunk computed from an
@@ -244,8 +245,12 @@ function createScanner(opts) {
   // not cost the rest of the walk, or the worker.
   async function scanFile(rel, mainPrev, at, ep) {
     // The store queues any '.jsonl' path the watcher reports (it never loads
-    // the parser); only the three transcript shapes are scanned.
-    if (!transcriptRel(rel)) return 'ignored';
+    // the parser); only the three transcript shapes are scanned. The rest is
+    // answered too: the store takes a worker that stays silent for dead.
+    if (!transcriptRel(rel)) {
+      post({ type: 'ignored', gen, rel_path: rel });
+      return 'ignored';
+    }
     const prev = pickPrev(rel, mainPrev, at);
     let res;
     try {
@@ -472,7 +477,7 @@ function createScanner(opts) {
       missing = [];
     }
     if (ep !== epoch) return;
-    post({ type: 'done', gen, mode, seen: st.seen, missing });
+    post({ type: 'done', gen, mode, seen: st.seen.length, missing });
   }
 
   return { handle, hello };

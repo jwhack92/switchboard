@@ -56,8 +56,8 @@ test('titleToStore: only a title that is new, or a session without a name', () =
   assert.equal(titleToStore({ customTitle: null }, null, null), null);
   assert.equal(titleToStore({ customTitle: 'A' }, null, null), 'A');
   assert.equal(titleToStore({ customTitle: 'A' }, null, 'Mine'), null);
-  assert.equal(titleToStore({ customTitle: 'A' }, { customTitle: 'A' }, 'Mine'), null);
-  assert.equal(titleToStore({ customTitle: 'A' }, { customTitle: 'A' }, null), 'A', 'the name was taken away again');
-  assert.equal(titleToStore({ customTitle: 'B' }, { customTitle: 'A' }, 'Mine'), 'B');
-  assert.equal(titleToStore({ customTitle: 'A' }, { customTitle: null }, 'Mine'), 'A', 'its first title, given after the rename');
+  assert.equal(titleToStore({ customTitle: 'A' }, { headHash: 'h', customTitle: 'A' }, 'Mine'), null);
+  assert.equal(titleToStore({ customTitle: 'A' }, { headHash: 'h', customTitle: 'A' }, null), 'A', 'the name was taken away again');
+  assert.equal(titleToStore({ customTitle: 'B' }, { headHash: 'h', customTitle: 'A' }, 'Mine'), 'B');
+  assert.equal(titleToStore({ customTitle: 'A' }, { headHash: 'h', customTitle: null }, 'Mine'), 'A', 'its first title, given after the rename');
 });
