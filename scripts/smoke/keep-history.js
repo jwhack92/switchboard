@@ -206,7 +206,7 @@ async function runChecks(run, out, results) {
     await page.click(`${row(rope)} .session-summary`, 'the row');
     await page.waitFor('its messages', `(${shown('#jsonl-viewer')}) && document.getElementById('jsonl-viewer-session-id').textContent === ${JSON.stringify(rope.id)} && document.getElementById('jsonl-viewer-body').textContent.includes('Answer 30.')`);
     await page.click(`${row(rope)} .session-more-btn`, 'the menu of the row');
-    await page.waitFor('its menu', `[...document.querySelectorAll('.ctx-label')].some((el) => el.textContent === 'Delete the copy…')`);
+    await page.waitFor('its menu', `[...document.querySelectorAll('.ctx-label')].some((el) => el.textContent === 'Delete copy…')`);
     await picture();
     await choose(page, 'Put back');
     await waitFor('the transcript to be back', () => fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text && fs.existsSync(path.join(dir, 'subagents', 'agent-a1.jsonl')));

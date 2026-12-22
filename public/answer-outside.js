@@ -1,4 +1,4 @@
-// --- "Waiting for you" -----------------------------------------------------------
+// --- "Needs you" -----------------------------------------------------------
 //
 // The sessions that wait for an answer, of all windows, the one that waits
 // longest first: what each asks as it stands on its screen, and its choices as
@@ -125,7 +125,7 @@
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-modal', 'true');
     const head = make('div', 'ao-head', box);
-    make('h3', 'ao-title', head, 'Waiting for you');
+    make('h3', 'ao-title', head, 'Needs you');
     const closeButton = make('button', 'ao-btn', head, 'Close');
     const cardsEl = make('div', 'ao-list', box);
     cardsEl.setAttribute('role', 'list');

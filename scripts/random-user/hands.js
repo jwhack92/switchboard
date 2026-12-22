@@ -82,7 +82,13 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     for (let i = 0; i < 16; i++) {
       const found = await page.value(`(() => {
         document.querySelectorAll('[data-random-user]').forEach((el) => el.removeAttribute('data-random-user'));
-        const item = [...document.querySelectorAll('.ctx-item:not(.disabled)')].find((el) => ${JSON.stringify(labels)}.some((label) => el.querySelector('.ctx-label').textContent.startsWith(label)));
+        const find = () => [...document.querySelectorAll('.ctx-item:not(.disabled)')].find((el) => ${JSON.stringify(labels)}.some((label) => el.querySelector('.ctx-label').textContent.startsWith(label)));
+        // Behind an entry of the menu: under "More", or how the list is put together.
+        for (const behind of ['More', 'Group and order']) {
+          if (find()) break;
+          [...document.querySelectorAll('.ctx-menu:not(.ctx-submenu) .ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === behind)?._openSub();
+        }
+        const item = find();
         item?.setAttribute('data-random-user', '');
         return !!item;
       })()`);
@@ -171,7 +177,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     stats: viaTab('stats'),
     processes: (page) => click(page, '#process-view-btn'),
     files: (page) => click(page, '.fp-files-btn'),
-    messages: (page, { s }) => inRowMenu(page, SESSIONS[s].id, 'View messages'),
+    messages: (page, { s }) => inRowMenu(page, SESSIONS[s].id, 'Message history'),
     git: (page) => click(page, '#terminal-history-btn'),
     changed: (page) => click(page, '#session-files-btn'),
     switcher: (page) => press(page, 'Ctrl+Shift+P'),
@@ -182,7 +188,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     plans: viaTab('plans'),
     memory: viaTab('memory'),
     project: async (page) => await viaTab('projects')(page) && (await sleep(100), click(page, '#projects-content .proj-row')),
-    projectSettings: (page) => choose(page, '#sidebar-content .project-more-btn', 'Project settings'),
+    projectSettings: (page) => choose(page, '#sidebar-content .project-more-btn', 'Folder settings'),
     newDialog: async (page) => await click(page, '#sidebar-content .project-new-btn') && click(page, '.new-session-popover .popover-option:nth-child(2)'),
   };
 
@@ -257,7 +263,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     async aside(page, { s, until }) {
       const id = runningOne(s);
       if (!id) return false;
-      if (until === 'back') return inRowMenu(page, id, 'Take it back');
+      if (until === 'back') return inRowMenu(page, id, 'Bring back');
       if (!await inRowMenu(page, id, 'Set aside')) return false;
       for (let i = 0; i < 20 && !await page.value('!!document.querySelector(".sa-box")'); i++) await sleep(25);
       if (until === 'Escape') await page.escape();
@@ -302,9 +308,11 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     },
     async filter(page, { label }) {
       if (!await choose(page, VIEW_MENU, label)) return false;
-      return press(page, 'Esc'); // it opens again for the next tick
+      await press(page, 'Esc'); // it opens again for the next tick
+      // A line behind "More": the first one closed only that part.
+      return await page.value(`!!document.querySelector('.ctx-menu')`) ? press(page, 'Esc') : true;
     },
-    grid: (page, { how }) => (how === 'key' ? press(page, 'Ctrl+Shift+G') : choose(page, VIEW_MENU, 'Session grid', 'Session overview')),
+    grid: (page, { how }) => (how === 'key' ? press(page, 'Ctrl+Shift+G') : choose(page, VIEW_MENU, 'Session grid')),
     async card(page, { n, twice }) {
       const id = await page.value(`(() => { const cards = [...document.querySelectorAll('.grid-card')]; return cards.length ? cards[${n} % cards.length].dataset.sessionId : null; })()`);
       return !!id && click(page, `.grid-card[data-session-id="${id}"] .grid-card-name`, { count: twice ? 2 : 1 });

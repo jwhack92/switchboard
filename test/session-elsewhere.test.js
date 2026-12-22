@@ -197,7 +197,7 @@ function page(answers, found = null) {
 
 test('a click on one that runs elsewhere: open it anyway, look at its messages, or nothing', async () => {
   const other = { background: false, canAttach: false };
-  const ask = ['ask', 'Pier', 'View messages', 'Open here anyway'];
+  const ask = ['ask', 'Pier', 'Message history', 'Open here anyway'];
   for (const [answer, ...then] of [['other', ['show', 'S'], ['start', 'open']], [true, ['messages', 'S']], [false]]) {
     const { calls, ctx, open } = page([answer], other);
     await open();
@@ -207,7 +207,7 @@ test('a click on one that runs elsewhere: open it anyway, look at its messages, 
 });
 
 test('a click on a background session: attach, messages, or nothing', async () => {
-  const ask = ['ask', 'Pier', 'Attach', 'View messages'];
+  const ask = ['ask', 'Pier', 'Attach', 'Message history'];
   for (const [answer, ...then] of [[true, ['show', 'S'], ['start', 'attach']], ['other', ['messages', 'S']], [false]]) {
     const { calls, open } = page([answer], { background: true, canAttach: true });
     await open();
@@ -215,7 +215,7 @@ test('a click on a background session: attach, messages, or nothing', async () =
   }
   const lost = page([true], { background: true, canAttach: false });
   await lost.open();
-  assert.deepEqual(lost.calls.slice(3), [['ask', 'Pier', 'View messages', ''], ['messages', 'S']], 'no way to open it is offered');
+  assert.deepEqual(lost.calls.slice(3), [['ask', 'Pier', 'Message history', ''], ['messages', 'S']], 'no way to open it is offered');
 });
 
 test('the question does not come over a session that was clicked in the meantime', async () => {
@@ -229,7 +229,7 @@ test('the question does not come over a session that was clicked in the meantime
   assert.equal(ctx.activeSessionId, 'another');
   assert.equal(notes[0].text, 'Pier was not opened: it runs in another program.');
   await notes[0].action.run();
-  assert.deepEqual(calls.slice(3), [['ask', 'Pier', 'View messages', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
+  assert.deepEqual(calls.slice(3), [['ask', 'Pier', 'Message history', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
 });
 
 test('the sessions of the last run are not asked about, and stay closed', async () => {

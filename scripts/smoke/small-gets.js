@@ -50,7 +50,7 @@ async function checkPulls({ page, run, session, open, opened, waitFor, picture }
 async function checkSearchIn({ page, header, here, other, picture }) {
   const found = (what, ids) => page.waitFor(what, `searchMatchIds && ${JSON.stringify(ids)}.every(([id, yes]) => searchMatchIds.has(id) === yes)`);
   await page.click(`${header} .project-more-btn`, 'the menu of the folder');
-  await choose(page, 'Search in this project');
+  await choose(page, 'Search in this folder');
   await page.waitFor('the word in the box, with the keyboard behind it', `(${shown('#search-in')}) && document.activeElement === searchInput`);
   await page.send('Input.insertText', { text: 'the' });
   await found('the sessions of the folder alone', [[here.id, true], [other.id, false]]);
@@ -61,7 +61,7 @@ async function checkSearchIn({ page, header, here, other, picture }) {
   await page.waitFor('the whole list', 'searchMatchIds === null');
   // The same with the keyboard: Escape in the empty box takes the word, and leaves the keyboard there.
   await page.click(`${header} .project-more-btn`, 'the menu of the folder');
-  await choose(page, 'Search in this project');
+  await choose(page, 'Search in this folder');
   await page.waitFor('the word again', shown('#search-in'));
   await page.escape();
   await page.waitFor('it to go', `!(${shown('#search-in')}) && document.activeElement === searchInput`);
@@ -155,7 +155,7 @@ async function checkSkills({ page, run, picture }) {
   };
   write(run.home, 'tide-table');
   write(run.harbor, 'paint-boats');
-  await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Agent Files');
+  await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Agent files');
   for (const name of ['tide-table', 'paint-boats']) {
     const item = `.memory-item[data-filepath*="${name}"]`;
     await page.waitFor(`the skill ${name}`, `document.querySelector(${JSON.stringify(item + ' .session-summary')})?.textContent === '${name}'`);

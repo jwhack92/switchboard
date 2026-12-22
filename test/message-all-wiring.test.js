@@ -75,7 +75,7 @@ test('the queue finds a session under an earlier id, types through the gate, and
   const [, channel, list, look] = calls.pop();
   assert.deepEqual([channel, list[0].copies[0].sessionId, look], ['message-all-changed', 'new', true]);
   const { copyId } = messageAll.offer(3, 'new', 'empty', 5);
-  assert.ok(session._typedAt > 0, 'an answer from "Waiting for you" looks again first');
+  assert.ok(session._typedAt > 0, 'an answer from "Needs you" looks again first');
   assert.equal(messageAll.enter(3, copyId, 5), 'entered');
   assert.deepEqual(calls.filter(([name]) => name !== 'broadcast'),
     [['write', '\x1b[200~carry on\x1b[201~'], ['write', '\r'], ['noteInput', 'new', '\r'], ['run typed', '\r']]);
@@ -95,7 +95,7 @@ test('a session that is being stopped gets neither the text nor the Enter', (t) 
   assert.equal(written(), 1);
 });
 
-test('an answer from "Waiting for you" is a key of the user for the queue too', () => {
+test('an answer from "Needs you" is a key of the user for the queue too', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const [, writes] = /createSessionAnswer\(\{[^]*?\n {2}write\(session, data\) \{([^]*?)\n {2}\},/.exec(source);
   assert.match(writes, /messageAll\.typed\(session, data\);/);

@@ -63,7 +63,7 @@ test('words are searched for once they are quiet, and what ran before is ended a
 test('names and lines come one after the other, the lines below their file', () => {
   const page = field();
   page.search('a');
-  assert.equal(page.status(), 'Searching...');
+  assert.equal(page.status(), 'Searching…');
   page.say('lines', { files: [LINES.files[0]] });
   page.say('names', NAMES);
   page.say('lines', { files: [{ path: 'x.txt', lines: [line(12, 'a twelve')] }, LINES.files[1]] });

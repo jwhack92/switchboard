@@ -81,7 +81,7 @@
 
     const shortName = isProject ? shortProjectPath(projectPath) : '';
 
-    settingsViewerTitle.textContent = isProject ? 'Project Settings — ' + shortName : 'Global Settings';
+    settingsViewerTitle.textContent = isProject ? 'Folder settings — ' + shortName : 'Global settings';
 
     // Show settings viewer, hide others
     // Another page than the one on screen begins at its top, not where the last one was left.
@@ -185,45 +185,19 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <div class="settings-field-header">
-              <span class="settings-label">Permission Mode</span>
+              <span class="settings-label">Permission mode</span>
               ${useGlobalCheckbox('permissionMode')}
             </div>
-            <div class="settings-description">What Claude may do without asking you first</div>
+            <div class="settings-description">What Claude may do without asking you first.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-perm-mode" ${fieldDisabled('permissionMode')}>
               ${PERMISSION_MODES.map(m => m.value === null
-                ? '<option value="">Default (none)</option>'
+                ? '<option value="">Default</option>'
                 : `<option value="${m.value}" ${permModeValue === m.value ? 'selected' : ''}>${escapeHtml(m.label)}</option>`
               ).join('')}
-              <option value="${DANGEROUS_SKIP}" ${permModeValue === DANGEROUS_SKIP ? 'selected' : ''}>Dangerous Skip (--dangerously-skip-permissions)</option>
+              <option value="${DANGEROUS_SKIP}" ${permModeValue === DANGEROUS_SKIP ? 'selected' : ''}>Skip permissions (--dangerously-skip-permissions)</option>
             </select>
-          </div>
-        </div>
-
-        <div class="settings-field settings-field-wide">
-          <div class="settings-field-info">
-            <div class="settings-field-header">
-              <span class="settings-label">Pre-launch Command</span>
-              ${useGlobalCheckbox('preLaunchCmd')}
-            </div>
-            <div class="settings-description">Stands before the claude command. On Windows it runs in Git Bash unless the project picks another shell.</div>
-          </div>
-          <div class="settings-field-control">
-            <input type="text" class="settings-input" id="sv-pre-launch" placeholder="e.g. aws-vault exec profile --" value="${escapeHtml(preLaunchValue)}" ${fieldDisabled('preLaunchCmd')}>
-          </div>
-        </div>
-
-        <div class="settings-field settings-field-wide">
-          <div class="settings-field-info">
-            <div class="settings-field-header">
-              <span class="settings-label">Additional Directories</span>
-              ${useGlobalCheckbox('addDirs')}
-            </div>
-            <div class="settings-description">More folders that Claude may work in, separated by commas</div>
-          </div>
-          <div class="settings-field-control">
-            <input type="text" class="settings-input" id="sv-add-dirs" placeholder="/path/to/dir1, /path/to/dir2" value="${escapeHtml(addDirsValue)}" ${fieldDisabled('addDirs')}>
           </div>
         </div>
 
@@ -233,7 +207,7 @@
               <span class="settings-label">Worktree</span>
               ${useGlobalCheckbox('worktree')}
             </div>
-            <div class="settings-description">Run each new session in an isolated git worktree</div>
+            <div class="settings-description">Each new session works in a git worktree of its own, apart from your files.</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-worktree" ${worktreeValue ? 'checked' : ''} ${fieldDisabled('worktree')}><span class="settings-toggle-slider"></span></label>
@@ -243,10 +217,10 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <div class="settings-field-header">
-              <span class="settings-label">Worktree Name</span>
+              <span class="settings-label">Worktree name</span>
               ${useGlobalCheckbox('worktreeName')}
             </div>
-            <div class="settings-description">Name for the worktree and its branch. Leave empty to let Claude choose one.</div>
+            <div class="settings-description">The name of the worktree and its branch. Leave it empty to let Claude choose one.</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-worktree-name" placeholder="auto" value="${escapeHtml(worktreeNameValue)}" ${fieldDisabled('worktreeName')} style="width:140px">
@@ -259,7 +233,7 @@
               <span class="settings-label">Chrome</span>
               ${useGlobalCheckbox('chrome')}
             </div>
-            <div class="settings-description">Let Claude use the Chrome browser</div>
+            <div class="settings-description">Let Claude use the Chrome browser.</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-chrome" ${chromeValue ? 'checked' : ''} ${fieldDisabled('chrome')}><span class="settings-toggle-slider"></span></label>
@@ -268,21 +242,47 @@
 
         ${isProject ? '' : `<div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">IDE Emulation</span>
-            <div class="settings-description">Claude shows files and diffs in a panel beside the terminal. Turn it off to use your own editor. Only new sessions follow a change.</div>
+            <span class="settings-label">IDE emulation</span>
+            <div class="settings-description">Claude shows files and changes in a panel beside the terminal, not in your own editor. It counts for sessions started after the change.</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-mcp-emulation" ${mcpEmulationValue ? 'checked' : ''}><span class="settings-toggle-slider"></span></label>
           </div>
         </div>`}
+
+        <div class="settings-field settings-field-wide">
+          <div class="settings-field-info">
+            <div class="settings-field-header">
+              <span class="settings-label">Additional folders</span>
+              ${useGlobalCheckbox('addDirs')}
+            </div>
+            <div class="settings-description">More folders that Claude may work in, separated by commas.</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="text" class="settings-input" id="sv-add-dirs" placeholder="/path/to/dir1, /path/to/dir2" value="${escapeHtml(addDirsValue)}" ${fieldDisabled('addDirs')}>
+          </div>
+        </div>
+
+        <div class="settings-field settings-field-wide">
+          <div class="settings-field-info">
+            <div class="settings-field-header">
+              <span class="settings-label">Pre-launch command</span>
+              ${useGlobalCheckbox('preLaunchCmd')}
+            </div>
+            <div class="settings-description">Put before the claude command, for example one that sets up an environment. On Windows it runs in Git Bash unless another shell is chosen.</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="text" class="settings-input" id="sv-pre-launch" placeholder="e.g. aws-vault exec profile --" value="${escapeHtml(preLaunchValue)}" ${fieldDisabled('preLaunchCmd')}>
+          </div>
+        </div>
       </div>
 
       ${isProject ? `<div class="settings-section" data-group="handoff" id="sv-ctx-limits-section">
-        <div class="settings-section-title">Context Handoff</div>
+        <div class="settings-section-title">Context handoff</div>
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Handoff Limit (K tokens)</span>
-            <div class="settings-description">A session in this project is asked for a handoff when its context passes this. 100 to 950. Leave empty for the default (<span id="sv-ctx-limit-default">400</span>K).</div>
+            <span class="settings-label">Handoff limit (thousand tokens)</span>
+            <div class="settings-description">A session in this folder is asked for a handoff when its context passes this. 100 to 950. Leave it empty for the default (<span id="sv-ctx-limit-default">400</span>K).</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-ctx-limit" min="100" max="950" step="1" placeholder="400">
@@ -291,8 +291,8 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Ask Again After (K tokens)</span>
-            <div class="settings-description">After a handoff the session is asked again this far past it. 25 to 500. Leave empty for the default (<span id="sv-ctx-rearm-default">150</span>K). Both have their own Save button. Running sessions use them from their next step on.</div>
+            <span class="settings-label">Ask again after (thousand tokens)</span>
+            <div class="settings-description">After a handoff the session is asked again this far past it. 25 to 500. Leave it empty for the default (<span id="sv-ctx-rearm-default">150</span>K). Running sessions use both from their next step on.</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-ctx-rearm" min="25" max="500" step="1" placeholder="150">
@@ -304,7 +304,7 @@
             <div class="settings-description" id="sv-ctx-limits-note"></div>
           </div>
           <div class="settings-field-control">
-            <button class="settings-check-updates-btn" id="sv-ctx-limits-save">Save Handoff Limits</button>
+            <button class="settings-check-updates-btn" id="sv-ctx-limits-save">Save handoff limits</button>
           </div>
         </div>
       </div>` : `<div class="settings-section" data-group="look">
@@ -312,7 +312,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Look</span>
-            <div class="settings-description">Colors of all windows.</div>
+            <div class="settings-description">The colors of all windows.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-look">
@@ -339,7 +339,7 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Text Size in Files and Messages</span>
+            <span class="settings-label">Text size in files and messages</span>
             <div class="settings-description">60 to 250 percent, for the file editor, previews and the message history. Ctrl+mouse wheel over one of them changes it too, in every window.</div>
           </div>
           <div class="settings-field-control">
@@ -349,8 +349,8 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Terminal Theme</span>
-            <div class="settings-description">Colors of the terminals. Switchboard Neutral is light when the look is light; the others stay as they are.</div>
+            <span class="settings-label">Terminal theme</span>
+            <div class="settings-description">The colors of the terminals. Only Switchboard Neutral goes along with the look.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-terminal-theme">
@@ -363,7 +363,7 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Terminal Font Size</span>
+            <span class="settings-label">Terminal font size</span>
             <div class="settings-description">8 to 32. Ctrl+mouse wheel over a terminal changes it too, in every window.</div>
           </div>
           <div class="settings-field-control">
@@ -373,8 +373,8 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Terminal Font</span>
-            <div class="settings-description">An installed monospaced font, or several separated by commas. Leave empty for the built-in list.</div>
+            <span class="settings-label">Terminal font</span>
+            <div class="settings-description">An installed monospaced font, or several separated by commas. Leave it empty for the built-in list.</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-terminal-font" placeholder="built-in"
@@ -394,21 +394,21 @@
         <div class="settings-section-title">Voice</div>
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Speak Replies</span>
-            <div class="settings-description">Read the focused session's reply aloud when it finishes a turn. Long replies are summarized to fit the time below.</div>
+            <span class="settings-label">Speak replies</span>
+            <div class="settings-description">Read the reply of the session on screen aloud when it finishes a turn.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-speak-replies">
               <option value="off"${speakRepliesValue === 'off' ? ' selected' : ''}>Off</option>
-              <option value="focused"${speakRepliesValue === 'focused' ? ' selected' : ''}>Focused session</option>
+              <option value="focused"${speakRepliesValue === 'focused' ? ' selected' : ''}>Session on screen</option>
             </select>
           </div>
         </div>
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Speak Alerts</span>
-            <div class="settings-description">Announce background sessions that finish or need your input</div>
+            <span class="settings-label">Speak alerts</span>
+            <div class="settings-description">Say it when another session finishes or needs you.</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-speak-alerts"${speakAlertsValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
@@ -430,7 +430,7 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Speech Rate</span>
+            <span class="settings-label">Speech speed</span>
             <div class="settings-description">1 is normal, 3 the fastest, 0.5 the slowest.</div>
           </div>
           <div class="settings-field-control">
@@ -440,8 +440,8 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Longest Spoken Reply (seconds)</span>
-            <div class="settings-description">A reply that takes longer is summarized. A typical reply is about 90 seconds read in full.</div>
+            <span class="settings-label">Longest spoken reply (seconds)</span>
+            <div class="settings-description">A reply that takes longer is read as a summary. Most take about 90 seconds in full.</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-speech-window" min="5" max="300" value="${speechWindowValue}">
@@ -452,8 +452,42 @@
         <div class="settings-section-title">Sessions</div>
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Max Visible Sessions</span>
-            <div class="settings-description">Under "Older", show up to this many sessions of a folder before "show all"</div>
+            <span class="settings-label">Reopen last sessions at startup</span>
+            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. Plain terminals do not.</div>
+          </div>
+          <div class="settings-field-control">
+            <select class="settings-select" id="sv-restore-startup">
+              ${[['ask', 'Ask'], ['auto', 'Automatically'], ['off', 'Off']]
+                .map(([v, l]) => `<option value="${v}"${restoreValue === v ? ' selected' : ''}>${l}</option>`)
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label" id="sv-ask-quit-label">Ask before quitting</span>
+            <div class="settings-description" id="sv-ask-quit-text">Ask once when quitting would stop something that runs or lose text that is not saved.</div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-ask-quit" aria-labelledby="sv-ask-quit-label" aria-describedby="sv-ask-quit-text"${askBeforeQuitValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label" id="sv-keep-awake-label">Keep the computer awake while a session works</span>
+            <div class="settings-description" id="sv-keep-awake-text">The computer does not go to sleep by itself while a session works. The screen still turns off, and a battery runs down sooner.</div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-keep-awake" aria-labelledby="sv-keep-awake-label" aria-describedby="sv-keep-awake-text"${keepAwakeValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Sessions shown for each folder</span>
+            <div class="settings-description">Under "Older", this many sessions of a folder are listed before "show all".</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-visible-count" min="1" max="100" value="${visCountValue}">
@@ -462,8 +496,8 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Session Max Age (days)</span>
-            <div class="settings-description">Under "Older", sessions older than this wait behind "show all" too, unless the folder has nothing newer</div>
+            <span class="settings-label">Days a session is shown</span>
+            <div class="settings-description">Under "Older", what was used last before that is behind "show all", unless the folder has nothing newer.</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-max-age" min="1" max="365" value="${maxAgeValue}">
@@ -482,41 +516,7 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Reopen last sessions at startup</span>
-            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. Plain terminals do not.</div>
-          </div>
-          <div class="settings-field-control">
-            <select class="settings-select" id="sv-restore-startup">
-              ${[['ask', 'Ask'], ['auto', 'Automatically'], ['off', 'Off']]
-                .map(([v, l]) => `<option value="${v}"${restoreValue === v ? ' selected' : ''}>${l}</option>`)
-                .join('')}
-            </select>
-          </div>
-        </div>
-
-        <div class="settings-field">
-          <div class="settings-field-info">
-            <span class="settings-label" id="sv-ask-quit-label">Ask before quitting</span>
-            <div class="settings-description" id="sv-ask-quit-text">Show one question when quitting would stop a session that works or waits for your answer, a terminal with a running program, a task, or would lose text that is not saved.</div>
-          </div>
-          <div class="settings-field-control">
-            <label class="settings-toggle"><input type="checkbox" id="sv-ask-quit" aria-labelledby="sv-ask-quit-label" aria-describedby="sv-ask-quit-text"${askBeforeQuitValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
-          </div>
-        </div>
-
-        <div class="settings-field">
-          <div class="settings-field-info">
-            <span class="settings-label" id="sv-keep-awake-label">Keep the computer awake while a session works</span>
-            <div class="settings-description" id="sv-keep-awake-text">The computer does not go to sleep by itself until a minute after the last session has stopped or waits for you. The screen still turns off. A laptop on battery runs down sooner, and closing its lid can still put it to sleep.</div>
-          </div>
-          <div class="settings-field-control">
-            <label class="settings-toggle"><input type="checkbox" id="sv-keep-awake" aria-labelledby="sv-keep-awake-label" aria-describedby="sv-keep-awake-text"${keepAwakeValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
-          </div>
-        </div>
-
-        <div class="settings-field">
-          <div class="settings-field-info">
-            <span class="settings-label">Space for Copies of Sessions (GB)</span>
+            <span class="settings-label">Space for copies of sessions (GB)</span>
             <div class="settings-description">Switchboard copies pinned sessions, and those with "Keep a copy" in their menu, before Claude Code deletes them. 0 makes no copies; the ones there are stay.</div>
             <div class="settings-description" id="sv-keep-text"></div>
           </div>
@@ -529,9 +529,8 @@
         <div class="settings-section-title">Folders and shell</div>
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">New project folder</span>
-            <div class="settings-description">Where "Add project folder" starts to look. Leave empty for the place
-              where you added the last one.</div>
+            <span class="settings-label">Where to look for new folders</span>
+            <div class="settings-description">The place where "Add folder…" opens. Leave it empty for the one you used last.</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-project-base"
@@ -542,8 +541,8 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Shell Profile</span>
-            <div class="settings-description">Shell for plain terminals, shell tasks and pre-launch commands. On Windows, Claude sessions start claude.exe directly, and PowerShell profiles are not loaded.</div>
+            <span class="settings-label">Shell</span>
+            <div class="settings-description">For terminals, tasks and pre-launch commands. On Windows, Claude itself starts without a shell, and PowerShell profiles are not loaded.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-shell-profile">
@@ -571,8 +570,8 @@
         <div class="settings-section-title">Help and updates</div>
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Keyboard Shortcuts</span>
-            <div class="settings-description">Every key of the app, by place, with a search</div>
+            <span class="settings-label">Keyboard shortcuts</span>
+            <div class="settings-description">Every key of the app, by place, with a search.</div>
           </div>
           <div class="settings-field-control">
             <button type="button" class="settings-check-updates-btn" id="sv-keys-btn">Show the list</button>
@@ -586,7 +585,7 @@
             <div class="settings-description" id="sv-program"></div>
           </div>
           <div class="settings-field-control">
-            <button class="settings-check-updates-btn" id="sv-check-updates-btn">Check for Updates</button>
+            <button class="settings-check-updates-btn" id="sv-check-updates-btn">Check for updates</button>
           </div>
         </div>
 
@@ -615,8 +614,8 @@
         <div class="session-config-error" id="sv-save-error" role="alert"></div>
         <div class="settings-btn-row">
           <button class="settings-cancel-btn" id="sv-cancel-btn">Cancel</button>
-          <button class="settings-save-btn" id="sv-save-btn">Save Settings</button>
-          ${isProject && !(typeof isScratchFolder === 'function' && isScratchFolder(projectPath)) ? '<button class="settings-remove-btn" id="sv-remove-btn">Hide Project</button>' : ''}
+          <button class="settings-save-btn" id="sv-save-btn">Save</button>
+          ${isProject && !(typeof isScratchFolder === 'function' && isScratchFolder(projectPath)) ? '<button class="settings-remove-btn" id="sv-remove-btn">Hide folder</button>' : ''}
         </div>
       </div>
     </div>
@@ -671,13 +670,13 @@
 
     // min and max on a number input are advisory only: [key, id, label, min, max, default, whole]
     const NUMBERS = isProject ? [] : [
-      ['visibleSessionCount', 'sv-visible-count', 'Max Visible Sessions', 1, 100, appDefaults.visibleSessionCount ?? 10, true],
-      ['sessionMaxAgeDays', 'sv-max-age', 'Session Max Age', 1, 365, 3, true],
-      ['terminalFontSize', 'sv-terminal-font-size', 'Terminal Font Size', 8, 32, 12, true],
-      ['readingSize', 'sv-reading-size', 'Text Size in Files and Messages', 60, 250, 100, true],
-      ['keepCopiesGb', 'sv-keep-copies', 'Space for Copies of Sessions', 0, 1000, 2, false],
-      ['speechRate', 'sv-speech-rate', 'Speech Rate', 0.5, 3, 1, false],
-      ['speechWindowSec', 'sv-speech-window', 'Spoken Window', 5, 300, 30, true],
+      ['visibleSessionCount', 'sv-visible-count', 'Sessions shown for each folder', 1, 100, appDefaults.visibleSessionCount ?? 10, true],
+      ['sessionMaxAgeDays', 'sv-max-age', 'Days a session is shown', 1, 365, 3, true],
+      ['terminalFontSize', 'sv-terminal-font-size', 'Terminal font size', 8, 32, 12, true],
+      ['readingSize', 'sv-reading-size', 'Text size in files and messages', 60, 250, 100, true],
+      ['keepCopiesGb', 'sv-keep-copies', 'Space for copies of sessions', 0, 1000, 2, false],
+      ['speechRate', 'sv-speech-rate', 'Speech speed', 0.5, 3, 1, false],
+      ['speechWindowSec', 'sv-speech-window', 'Longest spoken reply', 5, 300, 30, true],
     ];
 
     // The settings that were put back to the default: their keys are taken out, not written.
@@ -775,7 +774,7 @@
       const id = CONTROLS[key];
       if (isProject) {
         const box = settingsViewerBody.querySelector(`.use-global-cb[data-field="${key}"]`);
-        return { id, say: () => (box.checked ? '' : `Set for this project. Global: ${inWords(key, pick(fromGlobal, key))}`) };
+        return { id, say: () => (box.checked ? '' : `Set for this folder. Global: ${inWords(key, pick(fromGlobal, key))}`) };
       }
       const normal = pick(appDefaults, key);
       return {
@@ -853,12 +852,12 @@
         if (typeof refreshSidebar === 'function') refreshSidebar();
       }
 
-      // Notify if IDE Emulation changed
+      // Notify if IDE emulation changed
       if (!isProject && settings.mcpEmulation !== undefined
           && settings.mcpEmulation !== mcpEmulationValue) {
         const notice = document.createElement('div');
         notice.className = 'settings-notice';
-        notice.textContent = 'IDE Emulation was changed. Only new sessions follow it.';
+        notice.textContent = 'IDE emulation was changed. It counts for sessions started from now on.';
         const saveBtn = settingsViewerBody.querySelector('#sv-save-btn');
         saveBtn.parentElement.insertBefore(notice, saveBtn);
         setTimeout(() => notice.remove(), 8000);
@@ -907,7 +906,7 @@
         window.api.readCtxLimits(projectPath).then(show, () => show(null));
         const writeLimits = async () => {
           const limit = parseLimitK(limitIn, 'The handoff limit');
-          const rearm = parseLimitK(rearmIn, '“Ask Again After”');
+          const rearm = parseLimitK(rearmIn, '“Ask again after”');
           if (limit.error || rearm.error) { note.textContent = limit.error || rearm.error; return false; }
           let reply;
           try { reply = await window.api.writeCtxLimits(projectPath, limit.value, rearm.value); }
@@ -918,7 +917,7 @@
           return true;
         };
         saveCtx.addEventListener('click', writeLimits);
-        // Limits typed and not saved by their own button: Save Settings closes
+        // Limits typed and not saved by their own button: Save closes
         // the page, and they would be gone.
         ctxLimitsEdited = () => !!shown && (shown[0] !== typed(limitIn) || shown[1] !== typed(rearmIn));
         saveCtxLimits = async () => !ctxLimitsEdited() || writeLimits();

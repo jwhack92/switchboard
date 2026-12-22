@@ -465,7 +465,7 @@ const keepAwake = require('./keep-awake').createKeepAwake({
   signals: () => sessionSignals.snapshot(),
   settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
 });
-// "Waiting for you": the open questions, and an answer from any window.
+// "Needs you": the open questions, and an answer from any window.
 const sessionAnswer = require('./session-answer').createSessionAnswer({
   ipcMain, registry, log, findSession: resolveLiveSession, signals: sessionSignals, versionOf: cliStatus.versionOf,
   write(session, data) {
@@ -1331,7 +1331,7 @@ ipcMain.handle('create-track', thereFirst(cwdIn, (projectId, spec) => projects.c
 ipcMain.handle('update-track', thereFirst(cwdIn, (id, patch) => projects.updateTrack(id, patch || {})));
 ipcMain.handle('delete-track', guarded((id, options = {}) => {
   const track = dbModule.getTrack(id);
-  if (!track) return { error: 'Track not found' };
+  if (!track) return { error: 'This track is not there any more. It may have been deleted in another window.' };
   const archiveSessions = options.archiveSessions === true;
   // Raw terminals have no transcript row, but participate in track deletion.
   for (const [sid, session] of activeSessions) {
@@ -2470,7 +2470,7 @@ const SETTING_DEFAULTS = {
   // few parameters with a large, replicated effect — and the optimum is
   // per-person, so it belongs in the user's hands rather than in a stylesheet.
   uiScale: 1,
-  // Where the "Add project" folder picker opens. Empty means "remember the last
+  // Where the "Add folder" picker opens. Empty means "remember the last
   // place a project was added from".
   projectBaseDir: '',
   mcpEmulation: false,
@@ -3082,7 +3082,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // No terminal, so no exit that would end it: each try would leave a server
     // that listens, and its lock file.
     if (mcpServer) shutdownMcpServer(sessionId);
-    return { ok: false, error: folderAccess.whatIsWrong(projectPath, { failed: true }) || `Error spawning PTY: ${err.message}` };
+    return { ok: false, error: folderAccess.whatIsWrong(projectPath, { failed: true }) || `The terminal could not be started: ${err.message}` };
   }
 
   // The window can have closed while the MCP server started. The session then
@@ -3186,7 +3186,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     if (started || session.stopRequested) return;
     undoOpened();
     // This call has answered ok by then, so the exit report carries it (public/open-failure.js).
-    session.startError = (folderAccess.mayLook(projectPath) && folderAccess.whatIsWrong(projectPath, { failed: true })) || `Error spawning PTY: ${reason}`;
+    session.startError = (folderAccess.mayLook(projectPath) && folderAccess.whatIsWrong(projectPath, { failed: true })) || `The terminal could not be started: ${reason}`;
   });
   registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 

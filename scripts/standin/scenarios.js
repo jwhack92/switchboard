@@ -156,6 +156,7 @@
   ];
   /** Clicks an item of one of the two menus above the list. */
   const inMenu = (buttonId, label) => `document.getElementById('${buttonId}').click();
+    [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === 'More')?._openSub();
     [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === '${label}').click();`;
   const ASKS = `__standin.data.signals['${sid(31)}'] = { ...__standin.data.signals['${sid(1)}'], needsYou: true }; refreshSessionSignals();`;
   /** In closed-recent: a closed project gets a running session, and the only open one ends. */
@@ -245,7 +246,7 @@
         after(inMenu('view-menu-btn', 'Running') + inMenu('view-menu-btn', 'Today') + inMenu('view-menu-btn', 'Pinned') + say("document.getElementById('view-menu-btn').title"),
           text('#said', 'View: Pinned, Today')),
         after("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyG', key: 'G', ctrlKey: true, shiftKey: true }))", visible('#grid-viewer', { equals: 1 })),
-        after(inMenu('new-menu-btn', 'New session in a project…') + "document.querySelector('.ctx-menu .ctx-item').click();", visible('.new-session-popover .popover-option', { equals: 4 })),
+        after(inMenu('new-menu-btn', 'New session in a folder…') + "document.querySelector('.ctx-menu .ctx-item').click();", visible('.new-session-popover .popover-option', { equals: 4 })),
         text('#sidebar-countline', TWELVE_COUNTED),
         // No session is pinned, so every row goes; the count does not.
         after('showStarredOnly = true; refreshSidebar();', text('#sidebar-countline', TWELVE_COUNTED)),
@@ -308,7 +309,7 @@
         after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').click();" + say("document.querySelector('.older-folder .sessions-more-toggle').innerText.trim()"), text('#said', 'apps/storefront show fewer')),
         // The menu of a folder that has no group of its own.
         after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 300 }))",
-          text('.ctx-menu', 'Tasks…Create scheduled task…Project settings…Archive all sessions…')),
+          text('.ctx-menu', 'New sessionTasks…New scheduled task…Search in this folderStar: keep at the topFolder settings…Open folderCopy pathArchive all sessions…')),
         { ...text('.app-dialog-message', 'Archive all 15 older sessions?'), before: [{ action: 'inject', code: FOLD + "document.querySelector('.sessions-older-archive-btn').click()" }] },
         // With a search or a filter on, what matches is in its group.
         after(`searchLimit = 200; searchMatchIds = new Set(['${sid(30)}', '${sid(1)}']); refreshSidebar();`, count('#older-fold', 0)),
@@ -366,7 +367,7 @@
         ].map((check) => ({ ...check, before: [HOVER, CHANGES, { action: 'leave' }] })),
         // What was asked for from the sidebar itself does not wait.
         { ...count('#sidebar-content .project-group', 0), before: [HOVER, { action: 'inject', code: inMenu('view-menu-btn', 'Pinned') }] },
-        { ...count('#si-new1', 1), before: [HOVER, CHANGES, { action: 'inject', code: inMenu('view-menu-btn', 'Re-sort now') }] },
+        { ...count('#si-new1', 1), before: [HOVER, CHANGES, { action: 'inject', code: inMenu('view-menu-btn', 'Sort the list now') }] },
         // A counted alarm whose row still waits can be gone to.
         { ...count('#si-new1.jumped', 1), before: [HOVER, CHANGES,
           { action: 'inject', code: "__standin.data.signals.new1.needsYou = true; refreshSessionSignals();" }, { action: 'wait', ms: 200 },
@@ -757,7 +758,7 @@
         // By folder as ever, and no row names its folder.
         count('#sidebar-content .session-folder', 0),
         ...[
-          text('#said', 'Needs you 3, Works 4, Finished and not read 2, Open and quiet 10, Set aside 1, Not running 1'),
+          text('#said', 'Needs you 3, Working 4, Finished, not read yet 2, Idle 10, Set aside 1, Not running 1'),
           count('#sidebar-content .session-item:not(.rowless) .session-folder', 21),
           text(`#si-${sid(8)} .session-folder`, 'search'),
           text('.fold-label', 'Older · 29 sessions in 12 folders'),
@@ -771,8 +772,8 @@
         ...[['none', '#list-all .session-summary', 'Add dark mode to the settings screen'], ['folder', '.project-header .project-name', 'apps/kiosk']]
           .map(([group, selector, first]) => after(BY(group, 'name'), text(selector, first))),
         // A filter and a search leave out the same as by folder.
-        after(BY('state') + 'showRunningOnly = true; refreshSidebar();' + GROUPS_SAID, text('#said', 'Needs you 2, Works 4, Finished and not read 2, Open and quiet 10, Set aside 1')),
-        after(BY('state') + `searchLimit = 200; searchMatchIds = new Set(['${sid(100)}', '${sid(1)}']); refreshSidebar();` + GROUPS_SAID, text('#said', 'Works 1, Not running 1')),
+        after(BY('state') + 'showRunningOnly = true; refreshSidebar();' + GROUPS_SAID, text('#said', 'Needs you 2, Working 4, Finished, not read yet 2, Idle 10, Set aside 1')),
+        after(BY('state') + `searchLimit = 200; searchMatchIds = new Set(['${sid(100)}', '${sid(1)}']); refreshSidebar();` + GROUPS_SAID, text('#said', 'Working 1, Not running 1')),
         // Folded, it stays folded over a redraw, over another grouping, and says what it hides.
         ...[count('.project-header.collapsed', 1), visible('#list-calls .project-rollup', { equals: 1 })]
           .map((check) => after(BY('state') + "document.getElementById('ph-list-calls').click();" + BY('none') + BY('state'), check)),
@@ -828,7 +829,7 @@
         css('.project-schedule-btn', 'color', 'rgb(181, 204, 224)'),
         // Under the pointer a header has its badges, "+" and the menu.
         ...[[1, 2], [2, 3]].map(([n, buttons]) => ({ ...visible(`${header(n)} button`, { equals: buttons }), before: [{ action: 'hover', selector: header(n) }] })),
-        ...[...MENU_WAYS.map((how) => [...how, text('.ctx-menu', 'Tasks…Create scheduled task…Project settings…Archive all sessions…')]),
+        ...[...MENU_WAYS.map((how) => [...how, text('.ctx-menu', 'New sessionTasks…New scheduled task…Search in this folderStar: keep at the topFolder settings…Open folderCopy pathArchive all sessions…')]),
           // The button is off the page by the time the task list opens.
           [...MENU_WAYS[0], { action: 'inject', code: "document.querySelector('.ctx-menu .ctx-item').click()" }, { check: 'px', selector: '.task-popover', prop: 'top', min: 300 }],
         ].map((steps) => ({ ...steps.at(-1), before: steps.slice(0, -1) })),

@@ -10,7 +10,7 @@
 // a worker's to read and write (session-copies.js); one works at a time.
 //
 // The copy of a session that is no longer wanted goes, but never the last one of
-// it: only "Delete the copy…" does that.
+// it: only "Delete copy…" does that.
 
 const fsp = require('fs/promises');
 const path = require('path');

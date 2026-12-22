@@ -29,7 +29,7 @@
   }
 
   /** The row for a menu. */
-  const item = (folder) => ({ label: has(folder) ? 'Remove the star' : 'Star: keep at the top', icon: ICONS.star(14), onClick: () => toggle(folder) });
+  const item = (folder) => ({ label: has(folder) ? 'Remove star' : 'Star: keep at the top', icon: ICONS.star(14), onClick: () => toggle(folder) });
 
   /** The ones with a star first, each part in its order. */
   const first = (list, folderOf) => [...list.filter((one) => has(folderOf(one))), ...list.filter((one) => !has(folderOf(one)))];

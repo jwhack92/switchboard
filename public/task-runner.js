@@ -90,7 +90,7 @@ function createProjectTaskButton(project, worktree = false) {
   // A project's button spans several folders; remember them so a change in any
   // one of them refreshes the badge (updateProjectTaskButtons).
   if (Array.isArray(project.projectPaths)) button.dataset.projectPaths = project.projectPaths.join('\n');
-  button.title = project.taskError ? 'Task file has an error' : 'Run project task';
+  button.title = project.taskError ? 'Task file has an error' : 'Run a task';
   button.innerHTML = `
     <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.8a1 1 0 0 1 1.52-.85l8 5.2a1 1 0 0 1 0 1.7l-8 5.2A1 1 0 0 1 4 13.2V2.8Z"/></svg>
     <span class="project-task-count"></span>`;
@@ -113,7 +113,7 @@ function updateTaskButton(button, project) {
     : (count
       ? `${count} task${count === 1 ? '' : 's'} running`
       : failed ? `${failed} task${failed === 1 ? '' : 's'} failed`
-      : (project?.hasTaskFile ? 'Run project task' : 'Set up project tasks'));
+      : (project?.hasTaskFile ? 'Run a task' : 'Set up tasks'));
 }
 
 function updateProjectTaskButtons(projectPath) {
@@ -247,12 +247,12 @@ function confirmTaskRun(projectPath, confirmation) {
     overlay.appendChild(dialog);
 
     const heading = document.createElement('h3');
-    heading.textContent = 'Run this project task?';
+    heading.textContent = 'Run this task?';
     dialog.appendChild(heading);
 
     const hint = document.createElement('div');
     hint.className = 'task-confirm-hint';
-    hint.textContent = 'These commands come from this project’s .vscode/tasks.json, which is part of the repository. Review what will run before allowing it.';
+    hint.textContent = 'These commands come from .vscode/tasks.json in this folder, which others may have written. Read them before you run them.';
     dialog.appendChild(hint);
 
     const where = document.createElement('div');
@@ -302,7 +302,7 @@ function confirmTaskRun(projectPath, confirmation) {
 
     const remember = document.createElement('div');
     remember.className = 'task-confirm-remember';
-    remember.textContent = 'Allowing is remembered for this task until its command, working directory or environment changes.';
+    remember.textContent = 'This is asked again only when the command, its folder or its environment changes.';
     dialog.appendChild(remember);
 
     function close(result) {
@@ -341,7 +341,7 @@ function renderTaskPopover(project, popover) {
   const header = document.createElement('div');
   header.className = 'task-popover-header';
   const headerLabel = document.createElement('span');
-  headerLabel.textContent = project.taskError ? 'Task configuration error' : 'Project tasks';
+  headerLabel.textContent = project.taskError ? 'tasks.json has an error' : 'Tasks';
   header.appendChild(headerLabel);
   const runningCount = runningTaskCount(project);
   if (runningCount > 0) {
@@ -374,7 +374,7 @@ function renderTaskPopover(project, popover) {
     empty.className = 'task-popover-empty';
     empty.textContent = project.hasTaskFile
       ? 'No tasks are configured in .vscode/tasks.json.'
-      : 'Create a .vscode/tasks.json to get started.';
+      : 'There are no tasks in this folder. They come from a file .vscode/tasks.json.';
     popover.appendChild(empty);
     return;
   }
@@ -459,7 +459,7 @@ function renderTaskPopover(project, popover) {
     state.textContent = taskStateText(task.run);
     const action = document.createElement('button');
     action.className = `task-row-action${task.run?.running ? ' stop' : ''}`;
-    action.title = task.run?.running ? `Stop ${task.label}` : `${failed ? 'Retry' : 'Run'} ${task.label}`;
+    action.title = task.run?.running ? `Stop ${task.label}` : `${failed ? 'Run again' : 'Run'} ${task.label}`;
     action.innerHTML = task.run?.running
       ? '<svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>'
       : '<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.8a1 1 0 0 1 1.52-.85l8 5.2a1 1 0 0 1 0 1.7l-8 5.2A1 1 0 0 1 4 13.2V2.8Z"/></svg>';

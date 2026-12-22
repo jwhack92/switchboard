@@ -39,6 +39,7 @@ const { checkEase } = require('./ease');
 const smallGets = require('./small-gets');
 const { checkEditorChanges } = require('./editor-changes');
 const { checkWorktrees } = require('./worktrees');
+const { checkMenus } = require('./menus');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -146,7 +147,7 @@ async function runChecks(run, out, results) {
   await check('a schedule is made', async () => {
     const header = await headerOf(run.harbor);
     await page.click(`${header} .project-more-btn`, 'the menu of the folder');
-    await choose(page, 'Create scheduled task');
+    await choose(page, 'New scheduled task');
     await page.fill('#sd-name', 'Smoke round', 'the name');
     await page.eval(`document.querySelector('.sd-preset[data-every="30m"]').focus()`);
     await page.enter();
@@ -194,9 +195,9 @@ async function runChecks(run, out, results) {
       await page.waitFor('the mark in its row', `${mark} === 'elsewhere'`);
       await question('Open here anyway');
       await picture();
-      await page.enter(); // View messages
+      await page.enter(); // Message history
       await page.waitFor('its messages', shown('#jsonl-viewer'));
-      await question('View messages');
+      await question('Message history');
       await page.escape();
       await page.waitFor('the question to go', `!(${shown('.app-dialog')})`);
       if (await page.eval(`window._openSessions.has(${JSON.stringify(ends.id)})`)) throw new Error('a terminal was left behind');
@@ -779,6 +780,10 @@ async function runChecks(run, out, results) {
     page, run, out, session: SESSIONS.main, open: () => open(SESSIONS.main), openSecond, closeWindow: (one) => app.closeWindow(one), sleep, sameFolder, picture,
   }));
 
+  await check('the menus open what otherwise only a key opens, and a session has one menu on both tabs', () => checkMenus({
+    page, session: SESSIONS.main, open, picture,
+  }));
+
   await check('a session is named without opening it, Escape leaves the messages, and changes without a project lead to Git', () => checkEase({
     page, on: SESSIONS.main, other: SESSIONS.spaced, open, picture,
   }));
@@ -1059,7 +1064,7 @@ async function runChecks(run, out, results) {
     await page.eval(`document.querySelector(${JSON.stringify(row(SESSIONS.words))}).focus()`);
     await page.key('F10', { keyCode: 121, modifiers: 8 });
     await page.waitFor('the menu of the row to have the keyboard', '!!document.activeElement.closest(".ctx-menu")');
-    while (!await page.eval('document.activeElement.textContent.startsWith("View messages")')) await page.key('ArrowDown', { keyCode: 40 });
+    while (!await page.eval('document.activeElement.matches(".ctx-item") && document.activeElement.textContent.startsWith("Message history")')) await page.key('ArrowDown', { keyCode: 40 });
     await page.enter();
     await page.waitFor('the message history to open', shown('#jsonl-viewer'));
     await goTo(SESSIONS.special, 'weigh the parts');

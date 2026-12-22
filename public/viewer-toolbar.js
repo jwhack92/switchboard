@@ -181,7 +181,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
     previewEl.style.display = 'none';
     editorEl.style.display = '';
     toggleBtn.classList.remove('active');
-    toggleBtn.title = 'Toggle markdown preview';
+    toggleBtn.title = 'Preview';
     if (storageKey) localStorage.setItem(storageKey, 'false');
     return false;
   }
@@ -301,7 +301,7 @@ function createViewerToolbar(opts = {}) {
     previewBtn = document.createElement('button');
     previewBtn.className = 'fp-toolbar-btn fp-icon-btn';
     previewBtn.innerHTML = window.ICONS.preview(14);
-    previewBtn.title = 'Toggle markdown preview';
+    previewBtn.title = 'Preview';
     viewEl.appendChild(previewBtn);
   }
 
@@ -310,7 +310,7 @@ function createViewerToolbar(opts = {}) {
     copyContentBtn = document.createElement('button');
     copyContentBtn.className = 'fp-toolbar-btn fp-icon-btn';
     copyContentBtn.innerHTML = window.ICONS.copy(14);
-    copyContentBtn.title = 'Copy raw content';
+    copyContentBtn.title = 'Copy the text';
     viewEl.appendChild(copyContentBtn);
   }
 
@@ -429,7 +429,7 @@ function createViewerToolbar(opts = {}) {
     setPreviewMode(active) {
       if (!previewBtn) return;
       previewBtn.classList.toggle('active', active);
-      previewBtn.title = active ? 'Back to editor' : 'Toggle markdown preview';
+      previewBtn.title = active ? 'Back to editor' : 'Preview';
     },
 
     setWrapMode(active) {
@@ -439,7 +439,7 @@ function createViewerToolbar(opts = {}) {
 
     flashSave() {
       if (!saveBtn) return;
-      flashButtonText(saveBtn, 'Saved!');
+      flashButtonText(saveBtn, 'Saved');
     },
 
     flashCopyPath() {
@@ -449,7 +449,7 @@ function createViewerToolbar(opts = {}) {
 
     flashCopyContent() {
       if (!copyContentBtn) return;
-      flashButtonText(copyContentBtn, 'Copied!');
+      flashButtonText(copyContentBtn, 'Copied');
     },
   };
 

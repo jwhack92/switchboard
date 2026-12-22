@@ -55,7 +55,7 @@ async function openWindow({ settings = {}, store = sharedStore({ speechEnabled: 
   return { speech: window.speech, window, spoken, opts, settings, canceled: () => canceled };
 }
 
-test('with Speak Alerts off, no background session is announced', async () => {
+test('with Speak alerts off, no background session is announced', async () => {
   const off = await openWindow({ settings: { speakAlerts: false } });
   assert.equal(off.speech.announceFinished('a', 'Harbor'), false);
   assert.equal(off.speech.announceAttention('a', 'Harbor', 'Claude needs your permission'), false);

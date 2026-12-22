@@ -852,9 +852,9 @@ function dismissRow(session) {
   else if (didNotOpen(session.sessionId)) { dropUnopened(session.sessionId); refreshSidebar(); }
 }
 
-/** The one menu of a row. position: { x, y } or { anchor }, as showContextMenu takes it. */
-function openSessionMenu(session, position) {
-  if (session.onlyCopy) { showContextMenu(window.SessionKeep.items(session), position); return; }
+/** The entries of the one menu of a session. position: where it opens, for the list of the windows. fork: where a fork goes, if not beside it. */
+function sessionMenuEntries(session, position, { fork = () => forkRow(session) } = {}) {
+  if (session.onlyCopy) return window.SessionKeep.items(session);
   const id = session.sessionId;
   // Taken now: the button is off the page again once the pointer has left the row.
   const box = position.anchor?.getBoundingClientRect();
@@ -869,29 +869,36 @@ function openSessionMenu(session, position) {
     archived: !!session.archived,
     keepCopy: !!session.keepCopy,
   };
-  const items = SidebarMenu.sessionItems(session, facts, {
+  // Not for a terminal: filing one needs persistTerminalSession(), which
+  // terminal-manager.js does not have.
+  const moves = facts.isTerminal || typeof sessionMoveItems !== 'function' ? [] : sessionMoveItems(session);
+  return SidebarMenu.sessionItems(session, facts, {
     stop: () => confirmAndStopSession(session.sessionId),
     dismiss: () => dismissRow(session),
     rename: () => askSessionName(sessionMap.get(session.sessionId) || session),    // switcher-actions.js
-    fork: () => forkRow(session),
-    viewMessages: () => showJsonlViewer(session),
+    fork,
+    messageHistory: () => showJsonlViewer(session),
     agents: () => window.AgentsPage.open(session.sessionId),
     changedFiles: () => openSessionFiles(session.sessionId),
     toggleUnread: () => toggleUnread(session),
     ...window.SetAside.actionsOf(session),
     labels: () => window.SessionLabels.open(session),
     keepCopy: () => window.SessionKeep.toggle(session),
-    resumeWithConfig: () => showResumeSessionDialog(session),
+    resumeWithOptions: () => showResumeSessionDialog(session),
     togglePin: () => toggleSessionStar(session),
     toggleMute: () => toggleSessionMute(session),
     moveToWindow: () => openMoveMenu(session.sessionId, box ? box.left : position.x, box ? box.bottom : position.y),
     toggleArchive: () => toggleArchiveSession(session),
-  }, copyIdItems(session), SessionChains.menuItems(session));
-  // Not for a terminal: filing one needs persistTerminalSession(), which
-  // terminal-manager.js does not have.
-  const moves = facts.isTerminal || typeof sessionMoveItems !== 'function' ? [] : sessionMoveItems(session);
-  if (moves.length && !moves[0].sep) items.push({ sep: true });
-  showContextMenu([...items, ...moves], position);
+  }, {
+    copyItems: copyIdItems(session),
+    parts: SessionChains.menuItems(session),
+    moves: { label: projectForSession(session) ? 'Move to track or project' : 'Move to project', items: moves },
+  });
+}
+
+/** The menu of a row. position: { x, y } or { anchor }, as showContextMenu takes it. */
+function openSessionMenu(session, position) {
+  showContextMenu(sessionMenuEntries(session, position), position);
 }
 
 /** The menu of a header; position as for a row's. */
@@ -901,6 +908,12 @@ function openHeaderMenu(project, { anchor, x, y }) {
   // Whether the menu was opened with a key: the list of tasks then takes the keyboard.
   const byKey = !!document.activeElement?.matches?.('#sidebar-content :focus-visible');
   const items = SidebarMenu.headerItems(project, {
+    start: {
+      claude: async () => launchNewSession(project, await resolveDefaultSessionOptions(project)),
+      options: () => showNewSessionDialog(project),
+      prompt: () => window.SavedPrompts.startSession(project),
+      terminal: () => launchTerminalSession(project),
+    },
     tasks: () => showTaskPopover(project, { getBoundingClientRect: () => box, contains: () => false, matches: () => byKey }),
     schedule: () => (typeof showScheduleDialog === 'function' ? showScheduleDialog({ cwd: project.projectPath }) : launchScheduleCreator(project)),
     search: () => window.SearchIn.folder(project.projectPath),
@@ -954,7 +967,7 @@ function buildMark(className, title, html) {
 /** The buttons at the right end of the row. The stylesheet shows them under the pointer, in place of context and age. */
 function buildRowActions(shown, archived) {
   const looks = {
-    back: ['session-back-btn', 'Take it back', SidebarMenu.BACK_ICON],
+    back: ['session-back-btn', 'Bring back', SidebarMenu.BACK_ICON],
     stop: ['session-stop-btn', 'Stop session', SidebarMenu.STOP_ICON],
     dismiss: ['session-dismiss-btn', 'Dismiss', SidebarMenu.DISMISS_ICON],
     archive: ['session-archive-btn', archived ? 'Unarchive' : 'Archive', ICONS.archive(15)],
@@ -1005,7 +1018,7 @@ function buildRowShell(session, st) {
   // source makes ordinary clicking feel unreliable.
   const dragHandle = document.createElement('span');
   dragHandle.className = 'session-drag-handle';
-  dragHandle.title = 'Drag to another window, or out to tear off. In the order By hand: to another place in its group';
+  dragHandle.title = 'Drag to another window, or outside all of them for a new one. In the order By hand: to another place in its group. A right-click lists the windows';
   dragHandle.setAttribute('aria-hidden', 'true');    // for the pointer; the menu moves a session too
   // One path: a render copies and compares it for every row.
   stampHtml(dragHandle, '<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 2h0M6 2h0M2 7h0M6 7h0M2 12h0M6 12h0"/></svg>');

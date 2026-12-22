@@ -139,12 +139,12 @@ test('Save writes what was edited here, and nothing else', async () => {
 
 test('a number out of range is refused in words and nothing is saved; an empty one is the default', async () => {
   for (const [id, value, says] of [
-    ['sv-visible-count', '-5', 'Max Visible Sessions must be a whole number from 1 to 100.'],
-    ['sv-max-age', '1.5', 'Session Max Age must be a whole number from 1 to 365.'],
-    ['sv-terminal-font-size', '99', 'Terminal Font Size must be a whole number from 8 to 32.'],
-    ['sv-reading-size', '20', 'Text Size in Files and Messages must be a whole number from 60 to 250.'],
-    ['sv-speech-rate', '9', 'Speech Rate must be a number from 0.5 to 3.'],
-    ['sv-speech-window', '1', 'Spoken Window must be a whole number from 5 to 300.'],
+    ['sv-visible-count', '-5', 'Sessions shown for each folder must be a whole number from 1 to 100.'],
+    ['sv-max-age', '1.5', 'Days a session is shown must be a whole number from 1 to 365.'],
+    ['sv-terminal-font-size', '99', 'Terminal font size must be a whole number from 8 to 32.'],
+    ['sv-reading-size', '20', 'Text size in files and messages must be a whole number from 60 to 250.'],
+    ['sv-speech-rate', '9', 'Speech speed must be a number from 0.5 to 3.'],
+    ['sv-speech-window', '1', 'Longest spoken reply must be a whole number from 5 to 300.'],
   ]) {
     const store = { global: { visibleSessionCount: 7, sessionMaxAgeDays: 7, terminalFontSize: 14, speechRate: 2, speechWindowSec: 60 } };
     const p = await openPanel(store);
@@ -165,7 +165,7 @@ test('a number out of range is refused in words and nothing is saved; an empty o
   typo.set('sv-speech-rate', '');
   typo.el('sv-speech-rate').validity.badInput = true; // "1e": the browser gives no value for it
   await typo.save();
-  assert.match(typo.error(), /Speech Rate/);
+  assert.match(typo.error(), /Speech speed/);
 });
 
 test('a save that fails says so and leaves the page open', async () => {
@@ -178,7 +178,7 @@ test('a save that fails says so and leaves the page open', async () => {
   }
 });
 
-test('Save Settings takes the handoff limits along when they were edited, and stays open when they are refused', async () => {
+test('Save takes the handoff limits along when they were edited, and stays open when they are refused', async () => {
   const reply = (own) => ({ ok: true, own, effective: { limit: 400000, rearm: 150000 }, defaults: { limit: 400000, rearm: 150000 }, code: null });
   const written = [];
   const api = {
@@ -232,8 +232,8 @@ test('typed and put back before it was ever saved: nothing is written', async ()
 test('in a project it says what does not come from the global settings, and a ticked box shows their value', async () => {
   const store = { global: { preLaunchCmd: 'aws' }, 'project:/p': { preLaunchCmd: 'own', chrome: true } };
   const p = await openPanel(store, { project: '/p' });
-  assert.equal(p.mark('sv-pre-launch').say(), 'Set for this project. Global: aws');
-  assert.equal(p.mark('sv-chrome').say(), 'Set for this project. Global: Off');
+  assert.equal(p.mark('sv-pre-launch').say(), 'Set for this folder. Global: aws');
+  assert.equal(p.mark('sv-chrome').say(), 'Set for this folder. Global: Off');
   assert.equal(p.mark('sv-worktree').say(), '', 'the ticked box says it');
   const box = p.box('preLaunchCmd');
   box.checked = true;

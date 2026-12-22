@@ -36,7 +36,7 @@ function noteNoWorktree(projectPath) {
 function openFailureReason(error) {
   const text = String(error || '').replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
   if (/^session ended before it could be adopted$/.test(text)) return 'It ended while this window was loading.';
-  const spawn = /^Error spawning PTY: ([\s\S]*)$/.exec(text);
+  const spawn = /^The terminal could not be started: ([\s\S]*)$/.exec(text);
   if (spawn) return `The terminal could not be started: ${spawn[1]}`;
   return text || 'Switchboard gave no reason.';
 }
@@ -107,7 +107,7 @@ function focusSessionView(entry) {
 
 /**
  * A click on the row of a session that failed to open. It is a retry with
- * options (Resume with config), and when the session runs by now: opened in
+ * options (Resume with options), and when the session runs by now: opened in
  * another window, it is attached here. Resolves like retryOpen.
  */
 async function showOpenFailure(entry, options = null) {
@@ -187,14 +187,14 @@ function buildOpenFailurePanel(entry, reason) {
     btn.addEventListener('click', onClick);
     actions.appendChild(btn);
   };
-  button('open-failure-retry', 'Retry', () => retryOpen(entry));
+  button('open-failure-retry', 'Try again', () => retryOpen(entry));
   // Not for a session whose instructions came with the launch (hasTranscript:
   // "create scheduled task"): the settings form would put its own over them.
   if (isClaude && !pending?.launch?.options.hasTranscript) {
     button('', 'Change settings…', () => showResumeSessionDialog(session));
   }
   if (isClaude && !pending) {
-    button('', 'View messages', () => showJsonlViewer(session));
+    button('', 'Message history', () => showJsonlViewer(session));
   }
   window.FolderMoved?.offer(reason, button);
   return panel;

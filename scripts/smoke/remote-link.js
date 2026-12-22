@@ -14,6 +14,7 @@ async function checkRemoteLink({ page, run, session, waitFor, picture, opened, l
   const menu = async () => {
     await page.click(`${row(session)} .session-more-btn`, 'the menu of the row');
     await page.waitFor('the menu', '!!document.querySelector(".ctx-menu")');
+    await page.eval(`[...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.trim() === 'More')._openSub()`);
     return page.eval('[...document.querySelectorAll(".ctx-menu .ctx-label")].map((el) => el.textContent)');
   };
   const has = (labels, wanted, not) => {
@@ -24,7 +25,7 @@ async function checkRemoteLink({ page, run, session, waitFor, picture, opened, l
   const address = `https://claude.ai/code/session_smoke${pid}`;
 
   await hasKeyboard(page, id);
-  has(await menu(), ['Turn on Remote Control'], ['Open in the browser', 'Copy the link']);
+  has(await menu(), ['Turn on Remote Control'], ['Open in the browser', 'Copy link']);
   await choose(page, 'Turn on Remote Control');
   await onScreen('the command at the prompt', '\u276f /remote-control \u2500');
   await page.waitFor('the note', 'document.querySelector(".copy-note")?.textContent.includes("Press Enter")');
@@ -36,20 +37,20 @@ async function checkRemoteLink({ page, run, session, waitFor, picture, opened, l
   await page.waitFor('the mark in the header', shown('#remote-mark'));
   await picture();
 
-  has(await menu(), ['Open in the browser', 'Copy the link'], ['Turn on Remote Control']);
+  has(await menu(), ['Open in the browser', 'Copy link'], ['Turn on Remote Control']);
   await choose(page, 'Open in the browser');
   await waitFor('the browser to be asked for it', () => opened().at(-1) === address);
 
   // With the keyboard: the button in the header, and the quick switcher.
   await page.eval('document.getElementById("remote-mark").focus()');
   await page.enter();
-  await page.waitFor('its menu', '[...document.querySelectorAll(".ctx-menu .ctx-label")].map((el) => el.textContent).join() === "Open in the browser,Copy the link"');
+  await page.waitFor('its menu', '[...document.querySelectorAll(".ctx-menu .ctx-label")].map((el) => el.textContent).join() === "Open in the browser,Copy link"');
   await page.escape();
   await page.waitFor('the menu to close', '!document.querySelector(".ctx-menu")');
   await page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
   await page.waitFor('the quick switcher', shown('.quick-switch'));
-  await page.send('Input.insertText', { text: 'copy the link' });
-  await page.waitFor('the link in it', '/^Copy the link/.test(document.querySelector(".quick-switch-row.selected")?.textContent)');
+  await page.send('Input.insertText', { text: 'copy link' });
+  await page.waitFor('the link in it', '/^Copy link/.test(document.querySelector(".quick-switch-row.selected")?.textContent)');
   await page.enter();
   await page.waitFor('the note that it is copied', 'document.querySelector(".copy-note")?.textContent === "Link copied."');
   await hasKeyboard(page, id, 'after the quick switcher');

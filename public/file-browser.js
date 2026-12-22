@@ -309,8 +309,8 @@
       selected = -1;
       listEl.replaceChildren();
       footEl.replaceChildren();
-      note('file-browser-error', reason || 'Could not read this folder.');
-      const retry = make('button', 'fp-toolbar-btn file-browser-retry', 'Retry');
+      note('file-browser-error', reason || 'This folder could not be read.');
+      const retry = make('button', 'fp-toolbar-btn file-browser-retry', 'Try again');
       retry.type = 'button';
       retry.addEventListener('click', () => show(tab));
       footEl.appendChild(retry);

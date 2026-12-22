@@ -4,7 +4,7 @@
 // (public/sidebar-strip.js), with a real question, a reload and a second window.
 // Each rule alone is in test/list-views.test.js and the stand-in scenario `views`.
 
-const { row, choose, hasKeyboard, says, talk } = require('./checks');
+const { row, choose, closeMenu, hasKeyboard, says, talk } = require('./checks');
 
 const inGroup = (key, session) => `!!document.querySelector(${JSON.stringify(`#list-${key} ${row(session)}`)})`;
 const sign = (session) => `.strip-session[data-session-id="${session.id}"]`;
@@ -16,8 +16,7 @@ async function view(page, ...labels) {
     await choose(page, label);
     await page.waitFor(`"${label}" to be chosen`, `document.activeElement?.matches('.ctx-item[aria-checked="true"]') && document.activeElement.textContent === ${JSON.stringify(label)}`);
   }
-  await page.escape();
-  await page.waitFor('the menu to close', '!document.querySelector(".ctx-menu")');
+  await closeMenu(page);
 }
 
 /** asks, quiet: two open sessions of `page`. */

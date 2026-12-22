@@ -432,7 +432,7 @@ test('the row of a session that stopped says so while it rests, also under a men
   const shown = (signals) => { const st = sessionStateOf({ signals: { live: true, ...signals }, alive: true, responseReady: false, nowMs: T0 }); return [pillFor(st)?.text || '', stateText(st)]; };
   assert.match(shown({ limit: { untilMs: T0 + HOUR } })[0], /^limit until /);
   assert.match(shown({ limit: { untilMs: T0 + HOUR }, needsYou: true })[1], /^Needs you · stopped, limit until /);
-  assert.deepEqual(shown({ limit: { untilMs: T0 } }), ['limit over', 'Open · stopped, limit over']);
+  assert.deepEqual(shown({ limit: { untilMs: T0 } }), ['limit over', 'Idle · stopped, limit over']);
   assert.equal(shown({ limit: { untilMs: null } })[0], 'limit reached');
   assert.equal(shown({ limit: { untilMs: T0 + HOUR }, busy: true, busySinceMs: T0 })[0], '');
 });

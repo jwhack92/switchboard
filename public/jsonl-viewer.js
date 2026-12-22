@@ -1,4 +1,4 @@
-// --- JSONL Message History Viewer ---
+// --- JSONL Message history Viewer ---
 // Depends on globals: escapeHtml (utils.js), hideAllViewers, placeholder,
 // terminalArea, jsonlViewer, jsonlViewerTitle, jsonlViewerSessionId, jsonlViewerBody (app.js)
 // Depends on: renderMarkdownSafe, localImageUrl (markdown-sanitize.js),
@@ -648,7 +648,7 @@ function renderJsonlEntry(entry, results, agentsOf) {
     } else if (block.type === 'tool_result') {
       if (results.shownWithCall(block)) continue;
       const resultContent = block.content || block.output || '';
-      const resultEl = makeCollapsible('jsonl-tool-result', 'Tool Result', resultContent, false);
+      const resultEl = makeCollapsible('jsonl-tool-result', 'Tool result', resultContent, false);
       const [header, pre] = resultEl.children;
       header.textContent += ` (${historySize(pre.textContent).label})`;
       results.shownAlone(block, resultEl);

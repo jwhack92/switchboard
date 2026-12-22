@@ -110,10 +110,10 @@ test('another session on screen ends the reply, and not the alert of a third one
   page.speech.show('other');
   await settle();
   assert.deepEqual(pc.cut, ['The build passed.']);
-  assert.deepEqual(pc.said.at(-1), 'Pier needs your input.');
+  assert.deepEqual(pc.said.at(-1), 'Pier needs you.');
   page.speech.show('b');
   await settle();
-  assert.equal(pc.cut.at(-1), 'Pier needs your input.', 'its alert ends when you go there');
+  assert.equal(pc.cut.at(-1), 'Pier needs you.', 'its alert ends when you go there');
 });
 
 test('Escape silences every window and forgets what waits', async () => {
@@ -139,7 +139,7 @@ test('a voice that never says it is done holds up the others for a while only', 
   assert.equal(pc.said.at(-1), 'Pier finished.');
 });
 
-test('"Speak Alerts" off: background sessions say nothing, and a changed voice speed counts at once', async () => {
+test('"Speak alerts" off: background sessions say nothing, and a changed voice speed counts at once', async () => {
   const pc = computer();
   const page = await openWindow(pc, { settings: { speakAlerts: false } });
   page.speech.announceFinished('a', 'Harbor');
@@ -184,7 +184,7 @@ test('the first reply after the start is read, in an old session and in a new on
   }
 });
 
-test('"Speak Replies" switched off while a reply waits: it is not read', async () => {
+test('"Speak replies" switched off while a reply waits: it is not read', async () => {
   const pc = computer();
   const [a, b] = [await openWindow(pc), await openWindow(pc, { api: replies('The build passed.') })];
   a.speech.announceFinished('a', 'Harbor');

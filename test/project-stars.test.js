@@ -50,7 +50,7 @@ async function pageStars(folders) {
 
 test('the menu says what a click does, and both lists are drawn again', async () => {
   const { calls, stars } = await pageStars(['C:\\w\\a']);
-  assert.equal(stars.item('c:/w/a').label, 'Remove the star');
+  assert.equal(stars.item('c:/w/a').label, 'Remove star');
   const item = stars.item('C:\\w\\b');
   assert.equal(item.label, 'Star: keep at the top');
   calls.length = 0;

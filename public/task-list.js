@@ -4,7 +4,7 @@
 // transcript (session-tasks.js) and puts it on the signals of the session:
 // { done, total, doing, turnsSince, list: [{ text, state }], more }. Here are the
 // words for it, "4/9" in the terminal header with the panel behind it, and the line
-// on a card of the grid. The details card, "Waiting for you" and "Since you were
+// on a card of the grid. The details card, "Needs you" and "Since you were
 // away" ask for their line.
 //
 // A list is only what the session said last. "now" is claimed while it works, and a

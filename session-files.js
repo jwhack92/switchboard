@@ -99,7 +99,7 @@ function createSessionFiles({
       if (worker !== mine) return;
       failures++;
       log.error('[session-files] the reading thread ended', err);
-      stop('Reading the transcripts failed.');
+      stop('The files could not be read.');
     };
     mine.on('message', (msg) => { if (worker === mine) onMessage(msg); });
     mine.on('error', gone);
@@ -159,7 +159,7 @@ function createSessionFiles({
   function list(sessionId) {
     const folder = folderOf(sessionId) || runningSessions().find((session) => session.id === sessionId)?.folder;
     if (!folder) return Promise.resolve({ files: [] });
-    if (!start()) return Promise.resolve({ error: 'Reading the transcripts failed. Restart Switchboard to try again.' });
+    if (!start()) return Promise.resolve({ error: 'The files could not be read. Restart Switchboard to try again.' });
     update();
     // Its panel was closed in the meantime.
     if (!worker) return Promise.resolve({ files: [] });
@@ -171,7 +171,7 @@ function createSessionFiles({
 
   /** One question to the thread, which runs for it if nothing else needs it. */
   function ask(question) {
-    if (!start()) return Promise.resolve({ error: 'Reading the transcripts failed. Restart Switchboard to try again.' });
+    if (!start()) return Promise.resolve({ error: 'The files could not be read. Restart Switchboard to try again.' });
     return new Promise((resolve) => {
       asked.set(++asks, resolve);
       worker.postMessage({ ...question, ask: asks });

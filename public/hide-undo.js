@@ -8,8 +8,8 @@
 
 const HIDE_UNDO_MS = 8000;
 
-/** what: 'project' or 'worktree', for the messages. Answers whether it is hidden. */
-async function hideFolder(projectPath, name, what = 'project') {
+/** what: 'folder' or 'worktree', for the messages. Answers whether it is hidden. */
+async function hideFolder(projectPath, name, what = 'folder') {
   let result;
   try { result = await window.api.removeProject(projectPath); } catch (err) { result = { error: err.message }; }
   if (result?.error) {
@@ -18,7 +18,7 @@ async function hideFolder(projectPath, name, what = 'project') {
   }
   loadProjects();
   showStatusNote({
-    text: `Hid the ${what} “${name}”. “Add project” shows it again`,
+    text: `Hid the ${what} “${name}”. “Add folder…” shows it again`,
     ms: HIDE_UNDO_MS,
     action: { label: 'Undo', run: () => undoHide(projectPath, name, what) },
   });
@@ -29,7 +29,7 @@ async function undoHide(projectPath, name, what) {
   let result;
   try { result = await window.api.unhideProject(projectPath); } catch (err) { result = { error: err.message }; }
   if (result?.error) {
-    await alertDialog(`The ${what} “${name}” is still hidden. ${result.error}\n\nAdd its folder again with “Add project”: ${projectPath}`, { title: 'Not shown again' });
+    await alertDialog(`The ${what} “${name}” is still hidden. ${result.error}\n\nAdd it again with “Add folder…”: ${projectPath}`, { title: 'Not shown again' });
     return;
   }
   loadProjects();

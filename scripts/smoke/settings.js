@@ -29,12 +29,12 @@ async function checkSettings({ page, project, picture }) {
   await slash();
   await page.waitFor('the filter to have the keyboard', has('settings-filter'));
   await type('badge');
-  await page.waitFor('what is called a badge', `${found} === 'Count on the Taskbar Button'`);
+  await page.waitFor('what is called a badge', `${found} === 'Count on the taskbar button'`);
   await picture();
   await page.enter();
   await page.waitFor('the first one found to have the keyboard', has('sv-taskbarCount'));
   await page.escape();
-  await page.waitFor('the filter to be empty', `document.getElementById('settings-filter').value === '' && ${found}.includes('Permission Mode')`);
+  await page.waitFor('the filter to be empty', `document.getElementById('settings-filter').value === '' && ${found}.includes('Permission mode')`);
   if (!await page.eval(isOpen)) throw new Error('the first Escape closed the settings');
   await expect('the keyboard after it', has('sv-taskbarCount'), true);
   await page.key('f', { code: 'KeyF', keyCode: 70, modifiers: 2 });
@@ -76,16 +76,16 @@ async function checkSettings({ page, project, picture }) {
   await page.eval(`openSettingsViewer('project', ${JSON.stringify(project)})`);
   await expect('a value of the global settings', `${mark('sv-chrome')} + document.getElementById('sv-chrome').disabled`, 'true');
   await page.click('.use-global-cb[data-field="chrome"]', 'Use global default');
-  await expect('a value of its own', mark('sv-chrome'), 'Set for this project. Global: Off');
+  await expect('a value of its own', mark('sv-chrome'), 'Set for this folder. Global: Off');
   await slash();
   await type('theme');
-  await page.waitFor('where that is', `document.querySelector('.settings-nothing').textContent.match(/In Global Settings: .*Terminal Theme/) !== null`);
+  await page.waitFor('where that is', `document.querySelector('.settings-nothing').textContent.match(/In Global settings: .*Terminal theme/) !== null`);
 
   // The quick switcher, over all that.
   await page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
   await page.waitFor('the quick switcher', shown('.quick-switch'));
   await type('terminal theme');
-  await page.waitFor('the setting in it', `document.querySelector('.quick-switch-row.selected.is-setting')?.textContent.includes('Terminal Theme')`);
+  await page.waitFor('the setting in it', `document.querySelector('.quick-switch-row.selected.is-setting')?.textContent.includes('Terminal theme')`);
   await page.enter();
   await page.waitFor('the setting', has('sv-terminal-theme'));
   await page.escape();

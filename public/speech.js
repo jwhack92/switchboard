@@ -103,8 +103,8 @@
     await readSettings();
     if (!enabled) return;   // toggled off again while we were asking
     const text = repliesWanted() ? 'Voice on.'
-      : alertsWanted() ? 'Voice on. Replies are off, so only background sessions will speak. Turn on Speak Replies in settings to hear this one.'
-        : 'Voice on, but replies and alerts are both off in settings, so nothing will speak.';
+      : alertsWanted() ? 'Voice on. Replies are off, so only other sessions are heard. Turn on “Speak replies” in Global settings to hear this one.'
+        : 'Voice on, but replies and alerts are both off in Global settings, so nothing is read.';
     queue.add({ kind: 'notice', id: null, prepare: () => (enabled ? { text, opts: speakOpts() } : null) });
   }
 
@@ -144,9 +144,9 @@
     if (/^Claude Code needs your approval for the plan/i.test(m)) return 'needs plan approval';
     if (/^Claude Code wants to enter plan mode/i.test(m)) return 'wants to enter plan mode';
     if (/^Claude needs your permission/i.test(m)) return 'needs permission';
-    if (/^Claude is waiting for your input/i.test(m)) return 'is waiting for you';
-    if (/^Claude Code needs your attention/i.test(m)) return 'needs your attention';
-    return 'needs your input';
+    if (/^Claude needs your input/i.test(m)) return 'needs you';
+    if (/^Claude Code needs you/i.test(m)) return 'needs you';
+    return 'needs you';
   }
 
   /** An alert waits for its turn, and is said only if it is wanted then. */
@@ -168,7 +168,7 @@
     return shouldSpeakFor(sessionId) && !window.sessionAlerts?.staysQuiet(sessionId);
   }
 
-  /** Speak Alerts and Speak Replies, as far as they are known. */
+  /** Speak alerts and Speak replies, as far as they are known. */
   function alertsWanted() { return cachedSettings.speakAlerts !== false; }
   function repliesWanted() { return cachedSettings.speakReplies === 'focused'; }
 

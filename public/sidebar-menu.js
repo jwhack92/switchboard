@@ -1,5 +1,5 @@
 // The one menu of a session row in the Sessions list, the few buttons the row
-// shows under the pointer, and the menu of a project's header: which items there
+// shows under the pointer, and the menu of a folder's header: which items there
 // are and in what order. What they do is given by the caller (sidebar.js), so
 // node can test this.
 (function () {
@@ -32,60 +32,82 @@
       labels: LABEL_ICON,
       copy: ICONS.copy(14),
       settings: ICONS.gear(14),
+      folder: PICONS.folder(14),
+      more: PICONS.dots(14),
+      plus: PICONS.plus(14),
+      claude: ICONS.claude(14),
+      terminal: ICONS.terminal(14),
     };
   }
 
-  /** For both menus of a session. aside: 'until 3:00 PM' or 'set aside' for one that is set aside, else ''. */
+  /** The groups that have something in them, with a line between. */
+  function inGroups(groups) {
+    return groups.map((items) => items.filter(Boolean)).filter((items) => items.length)
+      .flatMap((items, i) => (i ? [{ sep: true }, ...items] : items));
+  }
+
+  /** For the menu of a session. aside: 'until 3:00 PM' or 'set aside' for one that is set aside, else ''. */
   function asideItems({ aside, canSetAside }, act) {
     const icon = glyphs({}).aside;
     return [
-      aside && { label: 'Take it back', icon, hint: aside, onClick: act.takeBack },
+      aside && { label: 'Bring back', icon, hint: aside, onClick: act.takeBack },
       (aside || canSetAside) && { label: aside ? 'Set aside until another time…' : 'Set aside…', icon, onClick: act.setAside },
     ].filter(Boolean);
   }
 
   /**
+   * The menu of a session, the same on the Sessions and the Projects tab. Every entry
+   * keeps its place: what one reads, what marks the row, where it is, and last what
+   * stops it or puts it away. What is rarely wanted is behind "More".
+   *
    * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside }: the last two for asideItems
    * act: one function per item. The items are for showContextMenu (projects-view.js).
+   * copyItems: what can be copied of it, and its Remote Control. moves: { label, items } for where it can be filed, or null.
    * parts: a menu of the parts of its work (session-chains.js), when there is more than one
-   * copyItems: what can be copied of it, the same as on the Projects tab.
    */
-  function sessionItems(session, facts, act, copyItems = [{ label: 'Copy session ID', onClick: act.copyId }], parts = []) {
+  function sessionItems(session, facts, act, { copyItems = [{ label: 'Copy session ID', onClick: act.copyId }], moves = null, parts = [] } = {}) {
     const { alive, dismissible, unread, starred, muted, isTerminal, archived, keepCopy } = facts;
     const icon = glyphs(facts);
     const claude = !isTerminal;
-    const sections = [
+    return inGroups([
       [
-        alive ? { label: 'Stop', icon: STOP_ICON, onClick: act.stop }
-          : dismissible && { label: 'Dismiss', icon: DISMISS_ICON, onClick: act.dismiss },
+        // One that runs is not to be started a second time.
+        claude && !alive && { label: 'Resume with options…', icon: icon.config, onClick: act.resumeWithOptions },
+        claude && { label: 'Message history', icon: icon.messages, onClick: act.messageHistory },
+        claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
+        claude && { label: 'Fork', icon: icon.fork, onClick: act.fork },
       ],
       [
         // Without opening it, as a double-click on the name does.
         { label: 'Rename…', icon: icon.rename, onClick: act.rename },
-        claude && { label: 'Fork', icon: icon.fork, onClick: act.fork },
-        claude && { label: 'View messages', icon: icon.messages, onClick: act.viewMessages },
-        claude && { label: 'Agents', icon: icon.agents, onClick: act.agents },
-        parts.length > 1 && { label: 'All parts', icon: icon.messages, submenu: parts },
-        claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
-        ...asideItems(facts, act),
-        claude && act.labels && { label: 'Labels…', icon: icon.labels, onClick: act.labels },
+        { label: starred ? 'Unpin' : 'Pin', icon: icon.pin, onClick: act.togglePin },
         { label: unread ? 'Mark as read' : 'Mark as unread', icon: icon.unread, onClick: act.toggleUnread },
-        // A session that runs is not to be started a second time.
-        claude && { label: 'Resume with config…', icon: icon.config, disabled: alive, onClick: act.resumeWithConfig },
+        ...asideItems(facts, act),
       ],
       [
-        { label: starred ? 'Unpin' : 'Pin', icon: icon.pin, onClick: act.togglePin },
-        // A pinned one has a copy anyway: this is for one that is not, or no longer.
-        claude && act.keepCopy && { label: keepCopy ? 'Stop keeping a copy' : 'Keep a copy', icon: icon.copy, hint: starred ? 'pinned: has one' : '', onClick: act.keepCopy },
-        { label: muted ? 'Unmute' : 'Mute', icon: icon.mute, onClick: act.toggleMute },
         // Only a running one has a terminal to hand over.
-        { label: 'Move to window…', icon: icon.window, disabled: !alive, onClick: act.moveToWindow },
-        ...copyItems,
+        alive && { label: 'Move to window…', icon: icon.window, onClick: act.moveToWindow },
+        moves && moves.items.length > 0 && { label: moves.label, icon: icon.folder, submenu: moves.items },
+        { label: 'More', icon: icon.more, submenu: inGroups([
+          [
+            claude && act.agents && { label: 'Agents', icon: icon.agents, onClick: act.agents },
+            parts.length > 1 && { label: 'All parts', icon: icon.messages, submenu: parts },
+          ],
+          [
+            claude && act.labels && { label: 'Labels…', icon: icon.labels, onClick: act.labels },
+            { label: muted ? 'Unmute' : 'Mute', icon: icon.mute, onClick: act.toggleMute },
+            // A pinned one has a copy anyway: this is for one that is not, or no longer.
+            claude && act.keepCopy && { label: keepCopy ? 'Stop keeping a copy' : 'Keep a copy', icon: icon.copy, hint: starred ? 'pinned: has one' : '', onClick: act.keepCopy },
+          ],
+          copyItems,
+        ]) },
       ],
-      [claude && { label: archived ? 'Unarchive' : 'Archive', icon: icon.archive, onClick: act.toggleArchive }],
-    ];
-    return sections.map((items) => items.filter(Boolean)).filter((items) => items.length)
-      .flatMap((items, i) => (i ? [{ sep: true }, ...items] : items));
+      [
+        alive ? { label: 'Stop', icon: STOP_ICON, onClick: act.stop }
+          : dismissible && { label: 'Dismiss', icon: DISMISS_ICON, onClick: act.dismiss },
+        claude && { label: archived ? 'Unarchive' : 'Archive', icon: icon.archive, onClick: act.toggleArchive },
+      ],
+    ]);
   }
 
   /** The buttons of a row under the pointer. The menu behind 'more' has the rest. */
@@ -98,21 +120,38 @@
     ].filter(Boolean);
   }
 
-  /** The menu of a project's or a worktree's header. */
-  function headerItems(project, act) {
+  /** What starts in a folder. The same four, in this order, wherever a session can be started. */
+  function newSessionItems(act) {
     const icon = glyphs({});
     return [
-      { label: 'Tasks…', icon: icon.tasks, onClick: act.tasks },
-      { label: 'Create scheduled task…', icon: icon.schedule, onClick: act.schedule },
-      { label: 'Search in this project', icon: icon.search, onClick: act.search },
-      { label: 'Project settings…', icon: icon.settings, onClick: act.settings },
-      act.star, // a row of project-stars.js
-      { sep: true },
-      { label: 'Archive all sessions…', icon: icon.archive, disabled: project.sessions.every((s) => s.archived), onClick: act.archiveAll },
-    ].filter(Boolean);
+      { label: 'Claude', icon: icon.claude, onClick: act.claude },
+      { label: 'Claude with options…', icon: icon.claude, onClick: act.options },
+      { label: 'Claude with a saved prompt…', icon: icon.claude, onClick: act.prompt },
+      { label: 'Terminal', icon: icon.terminal, onClick: act.terminal },
+    ];
   }
 
-  const api = { LABEL_ICON, BACK_ICON, STOP_ICON, DISMISS_ICON, asideItems, sessionItems, rowActions, headerItems };
+  /** The menu of a folder's or a worktree's header. Between the two parts repo-link.js puts what leads to the folder. */
+  function headerItems(project, act) {
+    const icon = glyphs({});
+    return {
+      first: [
+        { label: 'New session', icon: icon.plus, submenu: newSessionItems(act.start) },
+        { sep: true },
+        { label: 'Tasks…', icon: icon.tasks, onClick: act.tasks },
+        { label: 'New scheduled task…', icon: icon.schedule, onClick: act.schedule },
+        { sep: true },
+        { label: 'Search in this folder', icon: icon.search, onClick: act.search },
+        act.star, // a row of project-stars.js
+        { label: 'Folder settings…', icon: icon.settings, onClick: act.settings },
+      ].filter(Boolean),
+      last: [
+        { label: 'Archive all sessions…', icon: icon.archive, disabled: project.sessions.every((s) => s.archived), onClick: act.archiveAll },
+      ],
+    };
+  }
+
+  const api = { LABEL_ICON, BACK_ICON, STOP_ICON, DISMISS_ICON, asideItems, sessionItems, newSessionItems, rowActions, headerItems, inGroups };
 
   if (typeof window !== 'undefined') window.SidebarMenu = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

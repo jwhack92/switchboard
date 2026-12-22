@@ -61,7 +61,7 @@ const anywhereSettings = {
     return `
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label" id="sv-everywhereKey-label">Key That Works Everywhere</span>
+            <span class="settings-label" id="sv-everywhereKey-label">Key that works everywhere</span>
             <div class="settings-description" id="sv-everywhereKey-text">While you are in another program, it brings up the next session that needs you, or the quick switcher when none does. Pressed in Switchboard, it takes you back to that program.</div>
             <div class="settings-description anywhere-says" id="sv-everywhereKey-says" role="status">Click the field and press the key, for example ${example}. If nothing happens, another program has that one.</div>
           </div>
@@ -72,7 +72,7 @@ const anywhereSettings = {
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label" id="sv-trayIcon-label">Icon in the Notification Area</span>
+            <span class="settings-label" id="sv-trayIcon-label">Icon in the notification area</span>
             <div class="settings-description" id="sv-trayIcon-text">An icon ${isMac ? 'in the menu bar' : 'beside the clock'} that says how many sessions need you. A click does what the key does in another program, and its menu lists the sessions that need you or work.${window.api.platform === 'win32' ? ' Windows may put it behind the arrow there: drag it out to keep it in view.' : ''} Closing the last window still quits.</div>
           </div>
           <div class="settings-field-control">
