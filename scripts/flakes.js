@@ -6,19 +6,23 @@ const { spawn, spawnSync } = require('child_process');
 const os = require('os');
 
 const [rounds, ...files] = process.argv.slice(2);
-const busy = Array.from({ length: os.availableParallelism() }, () => spawn(process.execPath, ['-e', 'for(;;);'], { stdio: 'ignore' }));
+const busy = Array.from({ length: files.length ? os.availableParallelism() : 0 }, () => spawn(process.execPath, ['-e', 'for(;;);'], { stdio: 'ignore' }));
 const failed = new Map();
 const took = [];
+const slow = new Map();
 const until = Date.now() + 22 * 60_000;
 let done = 0;
 for (let i = 0; i < Number(rounds) && Date.now() < until; i++) {
   const from = Date.now();
-  const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${i % 2 ? 1 : 12}`, '--test-timeout=120000', '--test-reporter=tap', ...files], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${!files.length ? 6 : i % 2 ? 1 : 12}`, '--test-timeout=120000', '--test-reporter=tap', ...files], { encoding: 'utf8', maxBuffer: 1 << 28 });
   took.push(Math.round((Date.now() - from) / 1000));
   done++;
   console.log(r.stdout);
   const lines = r.stdout.split('\n');
   lines.forEach((line, at) => {
+    const ms = Number(/^\s*duration_ms: ([\d.]+)/.exec(lines[at + 2] || '')?.[1]);
+    const which = /^\s*(?:not )?ok \d+ - (.*)/.exec(line)?.[1];
+    if (which && ms > 1000) slow.set(which, [...(slow.get(which) || []), Math.round(ms)]);
     const name = /^\s*not ok \d+ - (.*)/.exec(line)?.[1];
     if (!name) return;
     const why = lines.slice(at + 1, at + 40).join('\n').replace(/\n\s*\.\.\.[^]*/, '');
@@ -29,5 +33,6 @@ for (let i = 0; i < Number(rounds) && Date.now() < until; i++) {
 busy.forEach((child) => child.kill());
 const say = (text) => console.log(`::notice title=Flakes::${text.slice(0, 3500).replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')}`);
 say(`${done} rounds, ${took.join(' ')} s, ${failed.size} tests failed: ${[...failed].map(([name, list]) => `${list.length}x ${name}`).join('; ')}`);
+say(`slowest: ${[...slow].sort((a, b) => Math.max(...b[1]) - Math.max(...a[1])).slice(0, 30).map(([name, list]) => `${list.join('/')} ${name.slice(0, 90)}`).join('\n')}`);
 for (const [name, list] of [...failed].slice(0, 8)) say(`${name}\n${list[0]}`);
 process.exitCode = failed.size ? 1 : 0;
