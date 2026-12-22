@@ -135,7 +135,8 @@ function createKeptReturn({
   }
 
   /** One terminal becomes a session of the app again. */
-  function bring(info, { terminal, screen, from }, knownJsonlFiles) {
+  function bring(info, { terminal, screen: stored, from, gap }, knownJsonlFiles) {
+    const screen = gap ? null : stored; // what came next would be drawn into one it does not belong to
     let note = info.note;
     let record = recordOf(note);
     if (!record) {
@@ -152,12 +153,12 @@ function createKeptReturn({
     if (note.run) runs.resume(session, note.run);
     signals.noteSpawn(id);
     onTaken(id, session, note);
-    read(id, session, terminal, { info, screen, from, readBefore: note.at });
+    read(id, session, terminal, { info, screen, from, gap, readBefore: note.at });
     return { id, session };
   }
 
   /** The output from the time without an app, and after it the live one. */
-  function read(id, session, terminal, { info, screen, from, readBefore }) {
+  function read(id, session, terminal, { info, screen, from, gap, readBefore }) {
     const older = [];
     let isLive = false;
     let done;
@@ -166,7 +167,7 @@ function createKeptReturn({
     function goLive() {
       isLive = true;
       // A window that did not wait any longer has been given all of it as it came.
-      if (!session.rendererAttached) handover.resume(session, { screen: screen?.data, older: older.join(''), isWhole: !!screen || from === 0 });
+      if (!session.rendererAttached) handover.resume(session, { screen: screen?.data, older: older.join(''), isWhole: !gap && (!!screen || from === 0) });
       if (!info.exit) ready(); // else its end is on the way
     }
 

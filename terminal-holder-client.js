@@ -464,7 +464,7 @@ function createHolderClient({
     noteStarted(term, { started: false, reason: LOST });
     const asked = attaching.get(term.key);
     attaching.delete(term.key);
-    if (asked) asked.resolve({ terminal: term, screen: asked.screen, from: 0, gap: true });
+    if (asked) asked.resolve({ terminal: term, screen: asked.screen, from: 0, gap: !asked.screen }); // nothing comes after the screen
     term._end({ exitCode: 1, lost: true });
   }
 

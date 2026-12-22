@@ -45,14 +45,14 @@ function parts({ left = true } = {}) {
     readFolder: async () => (at) => new Set(at > 100 ? ['old.jsonl', 'newer.jsonl'] : ['old.jsonl']),
   });
   /** A session whose terminal printed `before` with the app there and `after` without it. */
-  p.leave = (id, { before = '', after = '', session = {}, screen = null, note, exit = null, savedAt = 50 } = {}) => {
+  p.leave = (id, { before = '', after = '', session = {}, screen = null, gap = false, note, exit = null, savedAt = 50 } = {}) => {
     const at = Buffer.byteLength(before);
-    const from = screen ? screen.at : 0;
+    const from = screen && !gap ? screen.at : 0;
     const next = at + Buffer.byteLength(after);
     const terminal = new Held(from);
     const saved = note === undefined ? noteOf(id, { projectPath: '/harbor', projectFolder: '-harbor', ...session }, { at, now: savedAt }) : note;
     p.terminals.push({ key: `key-${id}`, pid: 1, cols: 100, rows: 30, note: saved, from: 0, next, startedAt: 7, exit });
-    p.held.set(`key-${id}`, { terminal, screen, from, gap: 0 });
+    p.held.set(`key-${id}`, { terminal, screen, from, gap });
     terminal.play = () => {
       if (!screen && before) terminal.say(before);
       if (after) terminal.say(after);
@@ -117,6 +117,14 @@ test('coming back: only the transcripts older than the note are known, so a /cle
   await come(p);
   assert.deepEqual([...p.sessions.get('early').knownJsonlFiles], ['old.jsonl']);
   assert.deepEqual([...p.sessions.get('late').knownJsonlFiles], ['old.jsonl', 'newer.jsonl']);
+});
+
+test('coming back: a screen with a hole after it is no beginning; what the program has switched on is said again', async () => {
+  const p = parts();
+  p.leave('s', { before: '', after: 'row 9', screen: { at: 5, data: 'hello' }, gap: true, session: { altScreen: true, inputModes: [null, '2004'] } });
+  await come(p);
+  assert.equal(p.handover.textOf(p.sessions.get('s')), '\x1b[?1049hrow 9\x1b[?2004h');
+  assert.deepEqual(p.sessions.get('s').outputBuffer, ['row 9']);
 });
 
 test('coming back: one that ended meanwhile takes the way of every end, and its window can show it, once', async () => {
