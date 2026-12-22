@@ -10,7 +10,7 @@
 // the same step as the typing.
 //
 // Reads when called: openSessions (app.js), showCopyNote (copy-text.js),
-// handoffScreenRead (ctx-handoff.js), PromptScreen, PromptTyping.
+// handoffScreenRead (ctx-handoff.js), PromptScreen, PromptTyping, TypingTurn.
 
 (function () {
   'use strict';
@@ -48,12 +48,18 @@
     return '';
   }
 
-  /** Types with type() once the screen is drawn and shows no question. */
+  /** Types with type() once no other part of the app does, and the screen is drawn and shows no question. */
   async function whenFree(entry, type) {
-    const still = await window.PromptTyping.settled({ id: entry.session.sessionId, entry });
-    const why = whyNot(entry) || (still ? '' : 'Not pasted: the session prints too much to see whether it asks something. Try again.');
-    if (why) throw new Refusal(why);
-    type();
+    const turn = await window.TypingTurn.take(entry.session.sessionId);
+    let isTyped = false;
+    try {
+      if (!turn.ok) throw new Refusal(whyNot(entry) || `Not pasted. ${turn.why}`);
+      const still = await window.PromptTyping.settled({ id: entry.session.sessionId, entry });
+      const why = whyNot(entry) || (still ? '' : 'Not pasted: the session prints too much to see whether it asks something. Try again.');
+      if (why) throw new Refusal(why);
+      isTyped = true;
+      type();
+    } finally { turn.give(isTyped); }
   }
 
   class Refusal extends Error {}

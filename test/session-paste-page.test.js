@@ -30,6 +30,7 @@ function page(t, { screen = BOX, settled = true, api = {} } = {}) {
     window: {
       PromptScreen,
       PromptTyping: { settled: async () => settled },
+      TypingTurn: require('../test-support/free-turn').TypingTurn,
       api: {
         getPathForFile: (f) => f.path,
         sessionPasteHow: call('how', () => ({ key: '\x1bv' })),
@@ -138,4 +139,31 @@ test('dropped files give all their paths, or a reason when one has none', async 
   await SessionPaste.dropFiles(entry, [file('/a'), file('')]);
   assert.deepEqual(seen.pasted, ['/a /b']);
   assert.match(seen.notes[0], /not a file on the disk/);
+});
+
+test('another part of the app types: a file waits for it, or a note says why it was not pasted; the turn is given back', async (t) => {
+  const { entry, seen, now } = page(t);
+  const given = [];
+  let free = null;
+  window.TypingTurn = { take: async () => { await new Promise((resolve) => { free = resolve; }); return { ok: true, why: '', give: (typed) => given.push(typed) }; } };
+  const later = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  let done = SessionPaste.pastePaths(entry, ['/x/a']);
+  await later();
+  assert.deepEqual(seen.pasted, []);
+  free();
+  await done;
+  assert.deepEqual([seen.pasted, given], [['/x/a'], [true]]);
+
+  done = SessionPaste.pastePaths(entry, ['/x/b']);
+  await later();
+  now.screen = QUESTION; // while it waited
+  free();
+  await done;
+  assert.deepEqual([seen.pasted.length, given], [1, [true, false]]);
+  assert.match(seen.notes.at(-1), /asking you something/);
+
+  now.screen = BOX;
+  window.TypingTurn = { take: async () => ({ ok: false, why: 'Switchboard is typing.', give() {} }) };
+  await SessionPaste.pastePaths(entry, ['/x/c']);
+  assert.deepEqual([seen.pasted.length, seen.notes.at(-1)], [1, 'Not pasted. Switchboard is typing.']);
 });
