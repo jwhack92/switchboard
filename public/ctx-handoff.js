@@ -2256,8 +2256,8 @@ function handoffUltracodeControl(id) {
 }
 
 // The rows of a session's terminal screen and the cursor's row on it,
-// { rows, cursorY }, or null when they cannot be read (no terminal in this
-// window). cursorY is null when the buffer gives no number for it. The LIVE
+// { rows, cursorY, cursorX }, or null when they cannot be read (no terminal in
+// this window). A cursor place is null when the buffer gives no number for it. The LIVE
 // screen, from the buffer's baseY, and not what is in view
 // (TermDiag.viewportRows starts at viewportY): the text goes straight to the
 // pty and scrolls nothing. With the view scrolled up the program's line is
@@ -2271,12 +2271,15 @@ function handoffScreenRead(id) {
     const terminal = open ? open.terminal : null;
     const buffer = terminal && terminal.buffer ? terminal.buffer.active : null;
     if (!buffer || typeof buffer.baseY !== 'number' || !(terminal.rows > 0)) return null;
-    const rows = [];
-    for (let y = 0; y < terminal.rows; y++) {
+    const read = (...columns) => Array.from({ length: terminal.rows }, (_, y) => {
       const line = buffer.getLine(buffer.baseY + y);
-      rows.push(line ? line.translateToString(true) : '');
-    }
-    return { rows, cursorY: typeof buffer.cursorY === 'number' ? buffer.cursorY : null };
+      return line ? line.translateToString(true, ...columns) : '';
+    });
+    const rows = read();
+    // What the program draws beside its input box is no text in the box.
+    const width = window.PromptScreen?.boxWidth?.(rows);
+    const number = (value) => (typeof value === 'number' ? value : null);
+    return { rows: width ? read(0, width) : rows, cursorY: number(buffer.cursorY), cursorX: number(buffer.cursorX) };
   } catch {
     return null;
   }

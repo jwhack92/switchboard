@@ -28,14 +28,16 @@ const messageOf = (error) => String(error && error.message !== undefined ? error
 const isSize = (n) => Number.isInteger(n) && n >= 1 && n <= 32767;
 
 /**
- * createPtyGuard({ log, setTimer, clearTimer, onStall, killPty })
+ * createPtyGuard({ log, setTimer, clearTimer, onStall, killPty, shape })
  *   log         { debug, info, warn, error }
  *   setTimer    (fn, ms) => handle; clearTimer(handle) calls it off
  *   onStall     (session) => void: a kill has not ended its terminal after 8 s
  *   killPty     (pty) => void: how a kill reaches the pty; a throw is a failed
  *               kill. Default pty.kill(); main.js hands in pty-close.js closePty.
+ *   shape       (data, session) => what is written for it. main.js hands in
+ *               paste-lines.js pasteLines.
  */
-function createPtyGuard({ log, setTimer, clearTimer, onStall, killPty = (pty) => pty.kill() }) {
+function createPtyGuard({ log, setTimer, clearTimer, onStall, killPty = (pty) => pty.kill(), shape = (data) => data }) {
   /**
    * The record's gate object, made the first time the guard keeps something
    * for it. A gate the record already carries is used as it is: a field it
@@ -71,7 +73,7 @@ function createPtyGuard({ log, setTimer, clearTimer, onStall, killPty = (pty) =>
     const gate = gateOf(session);
     if (shut(session, gate)) return false;
     try {
-      session.pty.write(data);
+      session.pty.write(shape(data, session));
       return true;
     } catch (error) {
       if (!gate.writeWarned) {
