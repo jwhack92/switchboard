@@ -136,7 +136,13 @@ function createWatch({ run, folders, sessions, isStopped, edited = [] }) {
         to.push(id);
         most.set(id, (most.get(id) || 0) + 1);
       },
-      next(text, id) { messages.set(text, { to: [id], got: new Map(), most: new Map() }); nexts.push({ text, id }); },
+      /** One text again: a step that did not work out is done a second time (hands.js). */
+      next(text, id) {
+        const { to, got, most } = messages.get(text) || { to: [], got: new Map(), most: new Map() };
+        if (to.includes(id)) most.set(id, (most.get(id) ?? 1) + 1);
+        messages.set(text, { to: [...to, id], got, most });
+        nexts.push({ text, id });
+      },
       added: (text) => { const one = nexts.find((next) => next.text === text); if (one) one.added = true; },
       deleted: (text) => { const one = nexts.find((next) => next.text === text); if (one) one.deleted = true; },
     },

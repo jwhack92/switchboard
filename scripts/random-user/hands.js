@@ -168,9 +168,12 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     if (answer === 'yes') await page.enter(); else await page.escape();
   }
 
+  /** It was told to end just now, and what comes after that can be lost. */
+  const ends = (id) => /(^|\r)fail\r$/.test(typing.expected[id] || '');
+
   /** The app takes this as typed into a session that is not on screen. */
   async function sayTo(id, text) {
-    if (!isStarted(id)) return false;
+    if (!isStarted(id) || ends(id)) return false;
     for (const page of windows()) {
       if (!await page.value(`(${RUNNING})(${JSON.stringify(id)})`).catch(() => false)) continue;
       typing.expected[id] = (typing.expected[id] || '') + text + '\r';
@@ -182,7 +185,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
 
   async function typeHere(page, text) {
     const { terminal, running, layer } = await keyboard(page);
-    if (!terminal || !running || layer || !isStarted(terminal)) return false;
+    if (!terminal || !running || layer || !isStarted(terminal) || ends(terminal)) return false;
     typing.expected[terminal] = (typing.expected[terminal] || '') + text + '\r';
     await letters(page, text.replace(/ /g, ''));
     await page.enter();
@@ -235,7 +238,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     async openThenType(page, { s, at }) {
       const id = await wanted(page, s);
       const wasRunning = await page.value(`(${RUNNING})(${JSON.stringify(id)})`) && isStarted(id);
-      if (!await click(page, `${rowOf(id)} .session-summary`)) return false;
+      if (ends(id) || !await click(page, `${rowOf(id)} .session-summary`)) return false;
       const { terminal, layer } = await keyboard(page);
       if (layer || !terminal) return true; // it is on its way: what has the keyboard now is a rule's business
       const text = `now${word(at)}`;
