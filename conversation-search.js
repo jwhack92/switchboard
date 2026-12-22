@@ -2,6 +2,7 @@
 const { fold, wordsOf, numberedAt } = require('./search-text');
 const { idQuery, isWholeId, pullRequestQuery } = require('./public/session-lookup');
 const { newestFirst } = require('./newest-first');
+const { labelQuery, sessionsWithLabels } = require('./public/session-labels');
 
 /**
  * The search over sessions, for the sidebar and for the page of a project.
@@ -17,8 +18,17 @@ const SHOWN = 200;
  * sessions()                         every session: [{ sessionId, folder, modified, listed }];
  *                                    listed: the sidebar can show it
  * searchStart(words, { titleOnly })  the session ids db.js finds: title and the start of the text
+ * labels()                           Map of session id -> its labels, of those that have some
  */
-function createConversationSearch({ index, sessions, titles, searchStart }) {
+function createConversationSearch({ index, sessions, titles, searchStart, labels = () => new Map() }) {
+  /** What "label:x" in a search leaves of a list, and the other words. */
+  function byLabel(query, list) {
+    const { labels: wanted, rest } = labelQuery(query);
+    if (!wanted.length) return { list: list(), rest, all: false };
+    const found = sessionsWithLabels(wanted, labels());
+    return { list: list().filter((s) => found.has(s.sessionId)), rest, all: !wordsOf(rest).length };
+  }
+
   /** Whole conversations. What the start of each one gives is added while something is not read yet. */
   async function find(list, words, passages = 0, numbered = false) {
     const has = (text, word) => (numbered ? numberedAt(text, word) !== -1 : text.includes(word));
@@ -78,10 +88,11 @@ function createConversationSearch({ index, sessions, titles, searchStart }) {
 
   return {
     /** The answer for the search box: { ids, shown, words, ... }, the newest session first. */
-    async search(query, titleOnly = false) {
+    async search(typed, titleOnly = false) {
+      if (!wordsOf(typed).length) return { ids: [], shown: SHOWN, words: [] };
+      const { list, rest: query, all } = byLabel(typed, () => newestFirst(sessions().filter((s) => s.listed)));
       const words = wordsOf(query);
-      if (!words.length) return { ids: [], shown: SHOWN, words };
-      const list = newestFirst(sessions().filter((s) => s.listed));
+      if (all) return { ids: list.map((s) => s.sessionId), shown: SHOWN, words, passages: {}, coverage: 'whole' };
       if (titleOnly) {
         const id = idQuery(query);
         const pr = pullRequestQuery(query);
@@ -92,10 +103,11 @@ function createConversationSearch({ index, sessions, titles, searchStart }) {
       return { ...(await findAny(list, query, SHOWN)), shown: SHOWN };
     },
     /** Which of these sessions match. */
-    async within(query, sessionIds) {
-      if (!wordsOf(query).length) return [];
+    async within(typed, sessionIds) {
+      if (!wordsOf(typed).length) return [];
       const wanted = new Set(sessionIds);
-      return (await findAny(sessions().filter((s) => wanted.has(s.sessionId)), query)).ids;
+      const { list, rest, all } = byLabel(typed, () => sessions().filter((s) => wanted.has(s.sessionId)));
+      return all ? list.map((s) => s.sessionId) : (await findAny(list, rest)).ids;
     },
   };
 }

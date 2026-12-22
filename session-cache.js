@@ -12,6 +12,7 @@ const { titleToStore } = require('./session-title');
 const { timeOf, newestFirst } = require('./newest-first');
 const { inSlices, atOnce } = require('./slices');
 const { hiddenTest } = require('./public/worktree-groups');
+const { readLabels } = require('./public/session-labels');
 
 /**
  * Session cache module.
@@ -440,6 +441,7 @@ function buildProjectLists() {
       name: meta?.name || null,
       starred: meta?.starred || 0,
       archived: meta?.archived || 0,
+      labels: readLabels(meta?.labels),
       scheduleId: meta?.scheduleId || null,
       scheduledAt: meta?.scheduledAt || null,
       // Where it was filed (projects.js fileSessions puts it there).

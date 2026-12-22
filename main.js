@@ -1011,6 +1011,9 @@ require('./session-branch').registerSessionBranch({
   cachedFolder: (id) => getCachedSession(id)?.projectPath, liveFolder: (id) => resolveLiveSession(id).session?.projectPath,
 });
 
+// --- The labels of a session ---
+require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModule, changed: () => notifyRendererProjectsChanged('sessions') });
+
 // --- Git history (read only) ---
 // A session's folder: where its transcript was written (its worktree, if it
 // has one), else where it was started.
@@ -2099,6 +2102,7 @@ ipcMain.handle('save-memory', (_event, filePath, content, base) => {
 // --- IPC: search ---
 const { wordsOf } = require('./search-text');
 const { hiddenTest } = require('./public/worktree-groups');
+const { readLabels } = require('./public/session-labels');
 // Whole conversations are read and searched in a worker (search-store.js), in a file beside the database.
 const searchStore = require('./search-store').createSearchStore({
   workerPath: path.join(__dirname, 'workers', 'search.js'),
@@ -2118,6 +2122,7 @@ const conversationSearch = require('./conversation-search').createConversationSe
   index: searchStore,
   titles: () => dbModule.getSearchTitles('session'),
   searchStart: (words, options) => searchByType('session', words, options),
+  labels: () => new Map([...getAllMeta()].filter(([, meta]) => meta.labels).map(([id, meta]) => [id, readLabels(meta.labels)])),
 });
 
 ipcMain.handle('search', (_event, type, query, titleOnly) => {
@@ -2631,6 +2636,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   if (!isPlainTerminal && sessionOptions?.forkFrom && !sessionOptions.projectId && !sessionOptions.filed) {
     const source = getMeta(sessionOptions.forkFrom);
     if (source?.projectId) sessionOptions = { ...sessionOptions, projectId: source.projectId, trackId: source.trackId || null };
+    if (source?.labels) dbModule.copyLabels(sessionOptions.forkFrom, sessionId);
   }
   if (!isPlainTerminal) {
     const launchProjectId = sessionOptions?.projectId || getMeta(sessionId)?.projectId || null;
@@ -3385,6 +3391,7 @@ sessionTransitions.init({
   //   broadcast,        after a re-key every window is told the new owner,
   //   ownerId           the one ownerId gives under the new id
   copyStar: dbModule.copyStar,
+  copyLabels: dbModule.copyLabels,
   rekeyAside: (oldId, newId) => sessionAside.rekey(oldId, newId),
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.

@@ -55,6 +55,7 @@
     return [
       ['Name', name],
       ['Project', session.projectPath],
+      ['Labels', (session.labels || []).join(', ')],
       ['Branch', branchText(place)],
       ['State', state.filter(Boolean).join(' · ')],
       ['Agents', workLines(st, 'agent', nowMs).join('\n')],

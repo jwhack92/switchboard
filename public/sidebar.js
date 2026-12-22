@@ -538,6 +538,7 @@ function renderProjects(projects, resort) {
   rebindSidebarEvents(projects);
   layoutSidebar({ hold, before });
   SidebarDetails.refresh();
+  if (typeof SessionLabels !== 'undefined') SessionLabels.refresh();
   SidebarKeys.sync();
 
   // The user walks through the list: a redraw is no reason to take the keyboard from there.
@@ -855,6 +856,7 @@ function openSessionMenu(session, position) {
     changedFiles: () => openSessionFiles(session.sessionId),
     toggleUnread: () => toggleUnread(session),
     ...window.SetAside.actionsOf(session),
+    labels: () => window.SessionLabels.open(session),
     resumeWithConfig: () => showResumeSessionDialog(session),
     togglePin: () => toggleSessionStar(session),
     toggleMute: () => toggleSessionMute(session),

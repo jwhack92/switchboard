@@ -12,7 +12,7 @@ const { headLines } = require('./session-head');
  * Call init(ctx) once with shared context.
  */
 let PROJECTS_DIR, activeSessions, sendToOwner, rekeyOwner, log, rekeyMcpServer;
-let copySessionAssignment, rekeyPlanLinks, rekeyScheduleSession, copyStar, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
+let copySessionAssignment, copyLabels, rekeyPlanLinks, rekeyScheduleSession, copyStar, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
 let copyHandoffOff, rekeyAside, waitingRekeyed;
 let clearFolders = new Map(); // by folderKey
 let platform = process.platform;
@@ -36,6 +36,7 @@ function init(ctx) {
   rekeyPlanLinks = ctx.rekeyPlanLinks || (() => {});
   rekeyScheduleSession = ctx.rekeyScheduleSession || (() => {});
   copyStar = ctx.copyStar || (() => {});
+  copyLabels = ctx.copyLabels || (() => {});
   copyHandoffOff = ctx.copyHandoffOff || (() => {});
   rekeyAside = ctx.rekeyAside || (() => {});
   waitingRekeyed = ctx.waitingRekeyed || (() => {});
@@ -198,7 +199,7 @@ function rekey(session, oldId, newId, kind, signals) {
     ['rekeyScheduleSession', rekeyScheduleSession],
   ];
   if (kind === 'clear') followUps.push(['copyStar', copyStar]);
-  followUps.push(['rekeyAside', rekeyAside], ['copyHandoffOff', copyHandoffOff]);
+  followUps.push(['copyLabels', copyLabels], ['rekeyAside', rekeyAside], ['copyHandoffOff', copyHandoffOff]);
   for (const [name, followUp] of followUps) {
     try {
       followUp(oldId, newId);

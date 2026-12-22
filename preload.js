@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-returned', (_event, id) => callback(id));
   },
   dismissSessionExit: (id) => ipcRenderer.invoke('dismiss-session-exit', id),
+  setSessionLabels: (id, labels) => ipcRenderer.invoke('set-session-labels', id, labels),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),

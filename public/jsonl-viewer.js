@@ -781,6 +781,7 @@ async function showJsonlViewer(session, at = null) {
   const displayName = session.name || session.aiTitle || session.summary || session.sessionId;
   jsonlViewerTitle.textContent = displayName;
   jsonlViewerSessionId.textContent = session.sessionId;
+  window.SessionLabels?.showInHistory(session);
   writeHistory(result, agents, read);
   // The search has all of the transcript loaded (historyFind.needs), so the page that holds the message too.
   if (at && historyPage) historyFind.openAt(at);

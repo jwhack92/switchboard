@@ -26,12 +26,14 @@
   /**
    * flags: { running, pinned, today, archived }. The items are for showContextMenu (projects-view.js).
    * scripted: { count, shown } of the runs of claude -p; a line only when there are any (scripted-runs.js).
+   * labels: { names, on } of the labels in use (session-labels.js), or null. They go into the search box.
    */
-  function items(flags, act, { mac = false, scripted = null } = {}) {
+  function items(flags, act, { mac = false, scripted = null, labels = null } = {}) {
     return [
       ...Object.entries(LABELS).map(([name, label]) => ({ label, icon: flags[name] ? TICKED : UNTICKED, onClick: () => act.toggle(name) })),
       ...(scripted && (scripted.count || scripted.shown)
         ? [{ label: SCRIPTED, icon: scripted.shown ? TICKED : UNTICKED, hint: String(scripted.count), title: 'Runs of claude -p or the Agent SDK', onClick: () => act.scripted() }] : []),
+      ...(labels ? [{ label: 'Labels', hint: labels.on.join(', '), submenu: labels.names.map((name) => ({ label: name, icon: labels.on.includes(name) ? TICKED : UNTICKED, onClick: () => act.label(name) })) }] : []),
       { sep: true },
       { label: 'Session overview', icon: GRID_ICON, hint: shortcut('G', mac), onClick: () => act.overview() },
       { label: 'New window', icon: WINDOW_ICON, hint: shortcut('N', mac), onClick: () => act.newWindow() },
@@ -118,13 +120,14 @@
       // Open again: more than one can be ticked.
       toggle: (name) => { setFlags(toggle(flagsNow(), name)); openViewMenu(LABELS[name]); },
       scripted: () => { scriptedRuns.toggle(); openViewMenu(SCRIPTED); },
+      label: (name) => window.SessionLabels.toggleFilter(name),
       overview: toggleGridView,
       newWindow: () => window.api.newWindow(),
       resort: () => {
         window.SidebarMotion?.letGo();    // the pointer is over the sidebar
         loadProjects({ resort: true });
       },
-    }, { mac: isMac, scripted: scriptedNow() }), { anchor: viewBtn });
+    }, { mac: isMac, scripted: scriptedNow(), labels: window.SessionLabels?.filter() }), { anchor: viewBtn });
     if (ticked) [...menu.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === ticked)?.focus({ preventScroll: true });
   }
 
