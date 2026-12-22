@@ -36,7 +36,14 @@ function fillSessionPill(pill, st) {
   pill.hidden = !shown;
   pill.title = !shown ? '' : shown.kind === 'error' ? 'Error: ' + shown.text : PILL_TITLES[shown.kind] || '';
   pill.querySelector('.pill-sym').innerHTML = shown ? SidebarModel.pillSymbol(shown.kind) : '';
-  pill.querySelector('.pill-text').textContent = shown ? shown.text : '';
+  const text = pill.querySelector('.pill-text');
+  text.textContent = shown ? shown.text : '';
+  if (shown?.kind === 'long') {
+    const word = document.createElement('span');
+    word.className = 'pill-word';    // dropped where the sidebar is narrow
+    word.textContent = 'long turn ';
+    text.replaceChildren(word, `${st.longMinutes}m`);
+  }
 }
 
 /** For the Projects tab's rows, which say in other ways what is no alarm. */
@@ -70,7 +77,7 @@ function buildCountLine() {
   if (!parts.length) line.append(document.createTextNode(text));
   parts.forEach((part, i) => {
     if (i > 0) line.append(document.createTextNode(' · '));
-    // An alarm is a button that goes to the next session in it (sidebar-alarms.js).
+    // An alarm is a button that goes to the next session in it (sidebar-layout.js).
     const alarm = SessionState.isAlarm(part.key);
     const el = document.createElement(alarm ? 'button' : 'span');
     el.dataset.part = part.key;

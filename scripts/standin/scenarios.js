@@ -97,10 +97,15 @@
 
   const count = (selector, equals) => ({ check: 'count', selector, equals });
   const text = (selector, equals) => ({ check: 'text', selector, equals });
+  const visible = (selector, bounds) => ({ check: 'visible', selector, ...bounds });
   const px = (selector, prop, equals) => ({ check: 'px', selector, prop, equals });
   const css = (selector, prop, equals) => ({ check: 'css', selector, prop, equals });
   const after = (code, check) => ({ ...check, before: [{ action: 'inject', code }] });
-  const MIDDLE = [{ action: 'scrollTo', selector: '#si-' + sid(9) }];
+  // In a lower window and scrolled a little: rows on both sides are out of view.
+  const MIDDLE = [
+    { action: 'inject', code: "document.getElementById('app-container').style.flex = '0 0 500px'; document.getElementById('sidebar-content').scrollTop = 80;" },
+    { action: 'wait', ms: 200 },
+  ];
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
 
@@ -128,8 +133,17 @@
       expect: [
         count(RUNNING_ROWS, 12), count(GROUPS, 7),
         count('#sidebar-content .project-sessions > .slug-group', 0),
-        px('#sidebar-content .session-item', 'height', 32),
         px('#sidebar-content .project-header', 'height', 25),
+        { check: 'noScroll' },
+        { check: 'metric', name: 'rowPx', min: 26, max: 32 },
+        text('.session-pill.long .pill-text', 'long turn 41m'),
+        { ...visible('.session-pill.long .pill-word', { equals: 0 }), at: [185] },
+        { ...visible('.session-pill.long .pill-word', { equals: 1 }), at: [340, 444] },
+        // The parent folder makes room for the project's own name.
+        { ...visible('.project-parent', { equals: 0 }), at: [185] },
+        { ...visible('.project-parent', { min: 1 }), at: [340, 444] },
+        { ...visible('.ctx-bar', { equals: 0 }), at: [185] },
+        { ...visible('.ctx-bar', { min: 1 }), at: [340, 444] },
         px('#sidebar-countline', 'height', 22),
         text('#sidebar-countline', TWELVE_COUNTED),
         // No session is pinned, so every row goes; the count does not.
@@ -180,7 +194,10 @@
         data.signals[dead.sessionId] = signals(nowMs, { live: false, exit: { code: 1, signal: 0, atMs: nowMs - 25 * MIN } });
         return data;
       },
-      expect: [count(RUNNING_ROWS, 12), count('#sidebar-content .session-pin.pinned', 2)],
+      expect: [
+        count(RUNNING_ROWS, 12), count('#sidebar-content .session-pin.pinned', 2),
+        { check: 'metric', name: 'rowPx', min: 26, max: 32 },
+      ],
     },
     'chips-18': {
       build(nowMs) {
@@ -193,13 +210,17 @@
       },
       expect: [
         count(RUNNING_ROWS, 18), count(GROUPS, 7),
+        { check: 'metric', name: 'rowPx', equals: 26 },
+        { ...visible('.session-pill.error .pill-text, .session-pill.attention .pill-text', { equals: 0 }), at: [185] },
+        { ...visible('.session-pill.error .pill-text, .session-pill.attention .pill-text', { equals: 2 }), at: [340, 444] },
+        visible('.session-pill.workflow .pill-text', { equals: 1 }),
         count('.edge-chips-top .edge-chip', 0),
         text('.edge-chips-bottom .edge-chip.attention', '1 needs you below'),
         ...[text('.edge-chips-top .edge-chip.error', '1 error above'), text('.edge-chips-bottom .edge-chip.attention', '1 needs you below'),
           px('.edge-chips-top', 'height', 0), px('.edge-chips-bottom', 'height', 0)]
           .map((check) => ({ ...check, at: [185], before: MIDDLE })),
         // A chip takes the list to its row.
-        { ...count('.edge-chip.error', 0), at: [185], before: [...MIDDLE, { action: 'wait', ms: 200 }, { action: 'inject', code: "document.querySelector('.edge-chip.error').click()" }] },
+        { ...count('.edge-chip.error', 0), at: [185], before: [...MIDDLE, { action: 'inject', code: "document.querySelector('.edge-chip.error').click()" }] },
         after("document.querySelector('.edge-chip.attention').click()", count('.edge-chip.attention', 0)),
       ],
     },
@@ -217,6 +238,7 @@
         count('#sidebar-content .project-header.collapsed', 1),
         count('#sidebar-content .session-item[data-state="attention"]', 1),
         text('.project-header.collapsed .project-rollup', '◆ 1'),
+        { check: 'metric', name: 'rowPx', equals: 32 },
         { check: 'visible', selector: '#sidebar-content .project-rollup', equals: 1 },
         count('#rowless-alarms .session-item.rowless', 1),
         // The jump opens the group that hides the row.
@@ -236,7 +258,10 @@
       expect: [
         count('#sidebar-content .session-item .handoff-chip:not(:empty)', 4),
         count('#sidebar-content .ctx-bar.over', 2),
-        css('#sidebar-content .session-item .handoff-chip', 'color', 'rgb(164, 164, 180)'),
+        { ...css('#sidebar-content .session-item .handoff-chip', 'color', 'rgb(164, 164, 180)'), at: [340, 444] },
+        // With no bar at this width the number itself says that it is over.
+        { ...css('.session-data:has(.ctx-bar.over) .handoff-chip', 'color', 'rgb(176, 122, 74)'), at: [185] },
+        { ...css('.session-data:not(:has(.ctx-bar.over)) .handoff-chip', 'color', 'rgb(164, 164, 180)'), at: [185] },
       ],
     },
     'two-windows': {

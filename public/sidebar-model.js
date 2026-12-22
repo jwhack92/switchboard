@@ -70,6 +70,13 @@
 
   const rowlessAlarms = (alarmIds, rowIds) => alarmIds.filter((id) => !rowIds.has(id));
 
+  /** The row height at which all rows fit, within what is still easy to read and hit. */
+  function fitRowHeight({ availablePx, rows, headers, countLinePx = 22, headerPx = 25, maxPx = 32, minPx = 26 }) {
+    if (!rows) return maxPx;
+    const fit = Math.floor((availablePx - countLinePx - headers * headerPx) / rows);
+    return Math.min(maxPx, Math.max(minPx, fit));
+  }
+
   // Each state has a shape of its own, so that color is never all that tells
   // them apart. currentColor: the stylesheet gives the color.
   const svg = (body) => `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">${body}</svg>`;
@@ -93,7 +100,7 @@
   };
 
   const api = {
-    ageText, groupBySlug, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms,
+    ageText, groupBySlug, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
     stateSymbol: (state) => STATE_SYMBOLS[state] || '',
     pillSymbol: (kind) => PILL_SYMBOLS[kind] || '',
   };

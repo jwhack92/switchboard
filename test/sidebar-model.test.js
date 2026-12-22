@@ -71,12 +71,29 @@ test('rowlessAlarms: only alarm ids with no row, in order', () => {
   assert.deepEqual(M.rowlessAlarms(['a', 'b', 'c'], new Set(['b'])), ['a', 'c']);
 });
 
+test('fitRowHeight: 12 rows in 7 groups fit at 32; 15 rows shrink to 30; 18 rows stop at the 26 floor; no rows is 32', () => {
+  const fit = (rows) => M.fitRowHeight({ availablePx: 658, rows, headers: 7 });   // 658 - 22 - 7 * 25 = 461
+  assert.deepEqual([12, 15, 18, 0].map(fit), [32, 30, 26, 32]);
+});
+
+test('the sidebar drag minimum is 185 app px', () => {
+  const app = read('public/app.js');
+  assert.ok(app.includes('const SIDEBAR_MIN_WIDTH = 185;'));
+  assert.ok(app.includes('Math.max(SIDEBAR_MIN_WIDTH, e.clientX)'));
+  const rule = read('public/style.css').match(/^#sidebar \{[^}]*\}/m)[0];
+  assert.match(rule, /min-width: 185px;/);
+});
+
 // --- the row ---
 
 function fakeElement(tag) {
+  let own = '';
   const el = {
-    tag, className: '', textContent: '', innerHTML: '', title: '', hidden: false, dataset: {}, children: [], attrs: {},
-    append(...kids) { el.children.push(...kids); },
+    tag, className: '', innerHTML: '', title: '', hidden: false, dataset: {}, children: [], attrs: {},
+    get textContent() { return own + el.children.map((kid) => kid.textContent).join(''); },
+    set textContent(value) { own = value; el.children = []; },
+    append(...kids) { el.children.push(...kids.map((kid) => (typeof kid === 'string' ? { className: '', textContent: kid } : kid))); },
+    replaceChildren(...kids) { el.textContent = ''; el.append(...kids); },
     setAttribute(name, value) { el.attrs[name] = value; },
     querySelector(selector) {
       for (const kid of el.children) {
@@ -183,14 +200,20 @@ test('an alarm pill says its word on hover, where a narrow row shows only its sy
   assert.equal(page.row('died').pill.title, 'Error: exited 1');
 });
 
-// --- alarms with no row in this window (public/sidebar-alarms.js) ---
+test('a long-turn pill has its word apart from its minutes, so that a narrow row can drop the word', () => {
+  const { pill } = bootRow({ long: st({ busy: true, busySinceMs: 59 * 60000 }) }).row('long');
+  const text = pill.children[1];
+  assert.deepEqual([text.textContent, text.querySelector('.pill-word').textContent], ['long turn 41m', 'long turn ']);
+});
+
+// --- alarms with no row in this window (public/sidebar-layout.js) ---
 
 function bootAlarms({ signals, sessions = [] }) {
   const calls = [];
   const states = Object.fromEntries(Object.entries(signals).map(([id, more]) => [id, st(more, { alive: more.live !== false })]));
   const { ctx: rowCtx } = bootRow(states);
-  const ctx = load(read('public/sidebar-alarms.js'), {
-    file: 'public/sidebar-alarms.js',
+  const ctx = load(read('public/sidebar-layout.js'), {
+    file: 'public/sidebar-layout.js',
     globals: {
       SidebarModel: M, SessionState: S,
       ...rowCtx,
@@ -255,7 +278,7 @@ test('nothing of a row is drawn from the classes that this window sets by itself
 
 test('index.html loads the model and the row code after the signals and before the lists that use them', () => {
   const html = read('public/index.html');
-  const at = ['session-state.js', 'signals-client.js', 'sidebar-model.js', 'sidebar-row.js', 'sidebar-alarms.js', 'sidebar.js', 'app.js']
+  const at = ['session-state.js', 'signals-client.js', 'sidebar-model.js', 'sidebar-row.js', 'sidebar-layout.js', 'sidebar.js', 'app.js']
     .map((name) => html.indexOf(`<script src="${name}">`));
   assert.ok(at.every((n) => n > 0));
   assert.deepEqual(at, [...at].sort((a, b) => a - b));

@@ -6,7 +6,7 @@
 // sessionBusyState, cachedProjects, cachedAllProjects, gridCards, gridViewActive (app.js)
 // Depends on: cleanDisplayName, formatDate, escapeHtml (utils.js), ICONS (icons.js),
 // SidebarModel (sidebar-model.js), the row's state and the count line (sidebar-row.js),
-// the roll-ups, the edge chips and the rows of unlisted alarms (sidebar-alarms.js),
+// roll-ups, edge chips, rows of unlisted alarms and the row height (sidebar-layout.js),
 // stateForSession (signals-client.js),
 // showSession (terminal-manager.js), confirmAndStopSession, pollActiveSessions,
 // showNewSessionPopover, openSettingsViewer, showResumeSessionDialog,

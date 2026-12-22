@@ -1,9 +1,11 @@
-// Keeps every alarm of the Sessions list in reach: how many a closed group
-// holds, chips for the ones out of view, the jumps to them, and a row for one
-// that this window lists nowhere.
+// What depends on where the rows of the Sessions list are: the row height that
+// shows them all, and the reach of every alarm - how many a closed group holds,
+// chips for the ones out of view, the jumps to them, and a row for one that this
+// window lists nowhere.
 //
 // What an alarm is, session-state.js says; the arithmetic is sidebar-model.js.
-// Loaded before app.js, so its globals are looked up only when something is asked.
+// The list can get its size before the next script tag has run, so the layout
+// functions use nothing from a later file.
 
 const sidebarList = document.getElementById('sidebar-content');
 const COUNT_LINE_PX = 22;
@@ -147,15 +149,34 @@ function jumpToAlarm(kind, edge) {
   const { row } = items[at];
   jumpedToId = row.id;
   for (const header of closedHeadersOver(row)) header.classList.remove('collapsed');
+  fitRows();    // the rows just shown may lower all of them, so before the scroll
   row.scrollIntoView({ block: 'center' });
+  updateEdgeChips();
   row.classList.add('jumped');
   setTimeout(() => row.classList.remove('jumped'), JUMPED_MS);
-  layoutSidebar();
+}
+
+/**
+ * Lowers the rows when that is what it takes to show all of them. Older rows are
+ * folded away and do not count, nor does a closed group below the last row.
+ */
+function fitRows() {
+  let rows = 0;
+  let headers = 0;
+  let headersSoFar = 0;
+  for (const el of sidebarList.querySelectorAll('.project-header, .worktree-header, .rowless-header, .session-item')) {
+    if (!el.getClientRects().length) continue;    // inside a closed group
+    if (!el.classList.contains('session-item')) headersSoFar++;
+    else if (!el.closest('.sessions-older, .slug-group')) { rows++; headers = headersSoFar; }
+  }
+  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight, rows, headers }) + 'px';
+  if (sidebarList.style.getPropertyValue('--row-h') !== px) sidebarList.style.setProperty('--row-h', px);
 }
 
 /** After every render, and whenever the list has another size or a group was opened or closed. */
 function layoutSidebar() {
   if (!sidebarList.clientHeight) return;    // another tab is shown
+  fitRows();
   updateEdgeChips();
 }
 

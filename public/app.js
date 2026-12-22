@@ -1929,6 +1929,8 @@ initGridObservers();
 {
   const sidebar = document.getElementById('sidebar');
   const handle = document.getElementById('sidebar-resize-handle');
+  // The same as #sidebar's min-width in style.css: 250 px on screen at a UI scale of 135%.
+  const SIDEBAR_MIN_WIDTH = 185;
   let dragging = false;
 
   handle.addEventListener('mousedown', (e) => {
@@ -1941,7 +1943,7 @@ initGridObservers();
 
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
-    const width = Math.min(600, Math.max(200, e.clientX));
+    const width = Math.min(600, Math.max(SIDEBAR_MIN_WIDTH, e.clientX));
     sidebar.style.width = width + 'px';
   });
 
