@@ -44,7 +44,7 @@ function hiddenTest(hiddenProjects) {
   const hidden = new Set(hiddenProjects || []);
   const keys = new Set([...hidden].map(samePathKey));
   return (projectPath) => {
-    if (hidden.has(projectPath)) return true;
+    if (hidden.has(projectPath) || keys.has(samePathKey(projectPath))) return true;
     // A worktree can have been made in another worktree.
     for (let at = WORKTREE_PATH.exec(projectPath); at; at = WORKTREE_PATH.exec(at[1])) {
       if (keys.has(samePathKey(at[1]))) return true;

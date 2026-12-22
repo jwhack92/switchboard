@@ -42,8 +42,9 @@ test('hiddenTest: a hidden project takes its worktrees with it', () => {
   const isHidden = hiddenTest(['C:\\w\\shop', '/w/a', '/w/b/.claude/worktrees/x']);
   for (const p of ['C:\\w\\shop', 'c:/w/Shop/.claude/worktrees/fix-1', '/w/a/.claude/worktrees/x',
     '/w/a/.claude/worktrees/x/.claude/worktrees/y', '/w/b/.claude/worktrees/x']) assert.equal(isHidden(p), true, p);
-  // A project is hidden by its exact path, as ever; a folder inside one is a project of its own.
-  for (const p of ['c:\\w\\shop', '/w/a/src', '/w/b', '/w/b/.claude/worktrees/z', '/w/A/.claude/worktrees/x']) assert.equal(isHidden(p), false, p);
+  // The same folder in another spelling is hidden too; a folder inside one is a project of its own.
+  for (const p of ['c:\\w\\Shop', 'C:/w/shop']) assert.equal(isHidden(p), true, p);
+  for (const p of ['/w/A', '/w/a/src', '/w/b', '/w/b/.claude/worktrees/z', '/w/A/.claude/worktrees/x']) assert.equal(isHidden(p), false, p);
   assert.equal(hiddenTest(undefined)('/w/a'), false);
 });
 
