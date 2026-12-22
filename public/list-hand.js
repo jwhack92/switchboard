@@ -6,30 +6,31 @@
 // One order for all windows, in localStorage: which windows use it is each
 // one's own choice.
 //
-// Looks up when it is called: sidebarContent, refreshSidebar, cachedAllProjects (app.js),
+// Looks up when it is called: sidebarContent, refreshSidebar, sessionMap, cachedAllProjects (app.js), isListedAbove (sidebar.js),
 // sessionSignals, projectOrder, takeProjectOrder, syncProjects (signals-client.js),
 // ListViews, SidebarMotion, SidebarModel, showStatusNote (status-note.js).
 (function () {
   'use strict';
 
   const KEY = 'sessionHandOrder';
-  const MOST = 3000;    // ids of sessions that are long gone fall off the end
+  const MOST = 3000;
 
   /**
    * The order with what is on screen in it. A session it does not hold yet stands on top of the
-   * list, so it comes first. priorIds(id): the ids it had before a /clear; it takes their place.
+   * list, so it comes first. priorIds(id): the ids it had before a /clear; it goes right before the
+   * last of them, which keeps its place too: that session can be opened again, or be on screen as well.
    */
   function withShown(order, shownIds, priorIds = () => []) {
     const held = new Set(order);
-    const renamed = new Map();
+    const now = new Map();    // an earlier id -> the one that goes on
     const fresh = [];
     for (const id of shownIds) {
       if (held.has(id)) continue;
-      const prior = priorIds(id).findLast((old) => held.has(old) && !renamed.has(old));
-      if (prior) renamed.set(prior, id);
+      const prior = priorIds(id).findLast((old) => held.has(old) && !now.has(old));
+      if (prior) now.set(prior, id);
       else fresh.push(id);
     }
-    return [...fresh, ...order.map((id) => renamed.get(id) || id)];
+    return [...fresh, ...order.flatMap((id) => (now.has(id) ? [now.get(id), id] : [id]))];
   }
 
   /** `id` right before or after `overId`. Both have to be in the order. */
@@ -40,7 +41,25 @@
     return rest;
   }
 
-  const api = { withShown, moved };
+  /**
+   * No more than `most` ids, taken off from the end: first of sessions that are gone, then of old
+   * ones. worth(id): 0 gone, 1 old, 2 in the list, which stays: its row would go to the top.
+   */
+  function trimmed(order, most, worth) {
+    let kept = order;
+    for (const least of [0, 1]) {
+      let over = kept.length - most;
+      if (over <= 0) break;
+      kept = kept.reduceRight((rest, id) => {
+        if (over > 0 && worth(id) === least) over--;
+        else rest.push(id);
+        return rest;
+      }, []).reverse();
+    }
+    return kept;
+  }
+
+  const api = { withShown, moved, trimmed };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -59,9 +78,15 @@
     } catch { return []; }
   }
 
-  function save(next) {
-    order = next.slice(0, MOST);
+  function take(next) {
+    order = next;
     at = null;
+    return order;
+  }
+
+  function save(next) {
+    const shown = new Set(next.length > MOST ? shownIds() : []);
+    take(trimmed(next, MOST, (id) => (shown.has(id) || (sessionMap.has(id) && isListedAbove(sessionMap.get(id))) ? 2 : sessionMap.has(id) ? 1 : 0)));
     localStorage.setItem(KEY, JSON.stringify(order));
   }
 
@@ -75,17 +100,12 @@
   const shownIds = () => [...list.querySelectorAll(ROW)].filter((row) => !row.closest('#older-fold')).map((row) => row.dataset.sessionId);
 
   /** The order is chosen: it begins with what is on screen. */
-  const begin = () => save(withShown(order, shownIds(), priorIds));
+  const begin = () => save(withShown(take(read()), shownIds(), priorIds));
 
   function put(id, overId, after) {
-    save(moved(withShown(order, shownIds(), priorIds), id, overId, after));
-    draw();
-  }
-
-  /** Asked for here, so it does not wait for the pointer to leave. */
-  function draw() {
-    SidebarMotion.letGo();
-    refreshSidebar({ reason: 'sessions' });
+    // Read again: what another window has just moved may not be told here yet, and would be undone.
+    save(moved(withShown(take(read()), shownIds(), priorIds), id, overId, after));
+    SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
   }
 
   // --- Dragging a row (session-drag.js has the gesture) ---
@@ -144,7 +164,7 @@
       window.ListViews.choose({ order: 'hand' });
       showStatusNote({ key: 'list-order', text: 'The list is now in the order made by hand. View has the other orders.', ms: 8000 });
     }
-    draw();
+    SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
   }
 
   list.addEventListener('keydown', (e) => {
@@ -164,11 +184,15 @@
     if (next) put(row.dataset.sessionId, next.dataset.sessionId, down);
   });
 
+  // After a /clear the terminal goes on under another id. Kept now: after a restart nobody knows the old one.
+  window.api?.onSessionForked?.((oldId, newId) => {
+    if (take(read()).includes(oldId)) save(withShown(order, [newId], () => [oldId]));
+  });
+
   // Another window has moved one.
   window.addEventListener('storage', ({ key }) => {
     if (key !== KEY) return;
-    order = read();
-    at = null;
+    take(read());
     if (isOn()) refreshSidebar({ reason: 'sessions' });
   });
 

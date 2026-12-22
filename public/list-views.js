@@ -61,14 +61,18 @@
    *   used  between two re-sorts the rows stay where they are, and a new one goes on top, but one that
    *         comes out of the Older fold at the end. prevIds: as last drawn, null: sort anew; wasOlder(id)
    *   hand  placeOf(id): where the user put it, undefined for one never moved, which goes on top
+   * Rows that this leaves in one place (the same name, never moved) stay as they were drawn, or each use would swap them.
    */
   function orderRows(rows, { order, prevIds = null, wasOlder = () => false, placeOf = () => undefined }) {
     const used = (a, b) => b.pri - a.pri || b.usedMs - a.usedMs;
-    if (order === 'name') return [...rows].sort((a, b) => byName.compare(a.name, b.name) || used(a, b));
-    if (order === 'used' && !prevIds) return [...rows].sort(used);
-    const at = order === 'used' ? new Map(prevIds.map((id, i) => [id, i])) : null;
-    const places = new Map(rows.map((row) => [row, (at ? at.get(row.id) : placeOf(row.id)) ?? (at && wasOlder(row.id) ? Infinity : -1)]));
-    return [...rows].sort((a, b) => (places.get(a) === places.get(b) ? used(a, b) : places.get(a) - places.get(b)));
+    const at = new Map((prevIds || []).map((id, i) => [id, i]));
+    const by = (placeIn) => {
+      const places = new Map(rows.map((row) => [row, placeIn(row.id)]));
+      return (a, b) => (places.get(a) === places.get(b) ? 0 : places.get(a) - places.get(b));
+    };
+    const asDrawn = by((id) => at.get(id) ?? (prevIds && wasOlder(id) ? Infinity : -1));
+    const first = order === 'name' ? (a, b) => byName.compare(a.name, b.name) : order === 'hand' ? by((id) => placeOf(id) ?? -1) : () => 0;
+    return [...rows].sort((a, b) => first(a, b) || asDrawn(a, b) || used(a, b));
   }
 
   /** What a row calls its folder: the last part, or all of it where two folders end in the same one. labels: Map path -> label. */
@@ -91,7 +95,9 @@
   // under its number: after a start the windows are made in the same order.
   const LAST = 'listView.last';
   const ofWindow = (n) => `listView.${n}`;
+  let windowId = null;
   let windowNumber = null;
+  const numberIn = (windows) => windows.filter((w) => w.id < windowId).length;
   let choice = choiceFrom(sessionStorage.getItem(KEY) || localStorage.getItem(LAST));
 
   let drawnIds = new Map();    // group -> the ids of its rows as last drawn, for the order "last used"
@@ -129,11 +135,26 @@
 
   /** app.js knows by now which window this is. windows: as get-window-info answers. */
   function knowWindow(id, windows) {
-    windowNumber = windows.filter((w) => w.id < id).length;
+    windowId = id;
+    windowNumber = numberIn(windows);
     if (sessionStorage.getItem(KEY)) return;
     const own = localStorage.getItem(ofWindow(windowNumber));
     if (own) choose(choiceFrom(own));
     sessionStorage.setItem(KEY, JSON.stringify(choice));
+  }
+
+  /**
+   * One was closed, and those after it have another number now, also after the next start.
+   * When all are closing this comes as well: then there is no window any more when it is due.
+   */
+  let renumber = null;
+  function windowsChanged(windows) {
+    clearTimeout(renumber);
+    if (windowId === null || numberIn(windows) === windowNumber) return;
+    renumber = setTimeout(() => {
+      windowNumber = numberIn(windows);
+      localStorage.setItem(ofWindow(windowNumber), JSON.stringify(choice));
+    }, 2000);
   }
 
   /** The visible sessions of a group in their order. group: any name that stays the same; older: those of a folder below the fold. */
@@ -181,9 +202,7 @@
     head.title = about;
     // Kept by the head on the page over every render: it needs nothing of this one.
     head.onclick = () => head.classList.toggle('collapsed');
-    const live = document.getElementById(head.id);
-    if (live) noteFolded(live);
-    else head.classList.toggle('collapsed', folded.has(head.id));
+    head.classList.toggle('collapsed', folded.has(head.id));
     stampHtml(head, '<span class="arrow">&#9660;</span> <span class="project-name"></span> <span class="state-count"></span>');
     head.querySelector('.project-name').textContent = title;
     head.querySelector('.state-count').textContent = rows.length;
@@ -198,9 +217,12 @@
 
   /**
    * The list when it is not grouped by folder. folders: [{ project, visible }], what the filters left of each.
-   * A session whose state changes while it is on screen stays in its group until another one is.
+   * A session whose state changes while it is on screen stays in its group until another one is,
+   * but not under "Not running": opened there, it runs.
    */
   function build(folders, { resort }) {
+    // All of them: one that goes now comes back as it was.
+    for (const head of heads(sidebarContent)) noteFolded(head);
     const labels = new Map(folders.filter(({ visible }) => visible.length).map(({ project }) => [project.projectPath, listedFolderName(project.projectPath)]));
     const short = shortLabels(labels);
     const pathOf = new Map();
@@ -222,7 +244,8 @@
     const next = new Map();
     for (const session of all) {
       const id = session.sessionId;
-      const key = (id === onScreen && groupOf.get(id)) || groupNow(session);
+      const was = id === onScreen ? groupOf.get(id) : null;
+      const key = was && was !== 'closed' ? was : groupNow(session);
       next.set(id, key);
       members.get(key).push(session);
     }
@@ -255,5 +278,5 @@
     setTimeout(() => { owed = false; if (projectsLoadedOnce) refreshSidebar({ reason: 'sessions' }); });
   }
 
-  Object.assign(api, { now, choose, forget, knowWindow, sorted, build, refold, foldersByName, screenChanged });
+  Object.assign(api, { now, choose, forget, knowWindow, windowsChanged, sorted, build, refold, foldersByName, screenChanged });
 })();

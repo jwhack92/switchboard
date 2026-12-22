@@ -777,6 +777,8 @@
         ...[count('.project-header.collapsed', 1), visible('#list-calls .project-rollup', { equals: 1 })]
           .map((check) => after(BY('state') + "document.getElementById('ph-list-calls').click();" + BY('none') + BY('state'), check)),
         after(BY('state') + "document.getElementById('ph-list-calls').click(); document.querySelector('#sidebar-countline [data-part=attention]').click();", count('.project-header.collapsed', 0)),
+        // Also when it goes right after the click, and comes back.
+        after(BY('state') + "document.getElementById('ph-list-aside').click(); { const s = sessionSignals.get('" + sid(5) + "'), { aside } = s; s.aside = null; refreshSidebar(); s.aside = aside; refreshSidebar(); }", count('#ph-list-aside.collapsed', 1)),
         // A question that comes: at once, but not while the pointer is on the list, and not for the one on screen.
         after(BY('state') + ASKS_NOW(4), count(`#list-calls #si-${sid(4)}`, 1)),
         ...[[[], 'quiet'], [[{ action: 'leave' }], 'calls']].map(([then, group]) => (
@@ -785,12 +787,30 @@
           { ...count(`#list-${group} #si-${sid(4)}[data-state="attention"]`, 1), before: [
             { action: 'inject', code: OPENS + BY('state') + `void openSession(sessionMap.get('${sid(4)}'));` }, { action: 'wait', ms: 200 },
             { action: 'inject', code: ASKS_NOW(4) }, { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
+        // A pinned one that is opened runs, and is not under "Not running" any more.
+        { ...count(`#list-closed .session-item`, 0), before: [{ action: 'inject', code: OPENS + BY('state') + `void openSession(sessionMap.get('${sid(107)}'));` }, { action: 'wait', ms: 200 },
+          { action: 'inject', code: `__standin.data.active.push('${sid(107)}'); __standin.data.signals['${sid(107)}'] = { ...__standin.data.signals['${sid(4)}'] }; ${REREAD}` }] },
+        // When a window before this one is closed, this one has its number, and its choice goes there.
+        { ...text('#said', 'state'), before: [{ action: 'inject', code: `localStorage.setItem('listView.0', '{"group":"none","order":"name"}'); ListViews.knowWindow(1, [{ id: 0 }, { id: 1 }]); ${BY('state')} __standin.listeners.onWindowsChanged.forEach((f) => f([{ id: 1 }]));` },
+          { action: 'wait', ms: 2200 }, { action: 'inject', code: say("JSON.parse(localStorage.getItem('listView.0')).group") }] },
         // By hand it begins with what is on screen; a row is dragged, or moved with the keys, inside its group.
         ...[[[], 'below'], [[{ action: 'inject', code: ALT('ArrowUp', 13) }, { action: 'wait', ms: 300 }], 'above']].map(([then, equals]) => (
           { ...text('#said', equals), before: [{ action: 'inject', code: BY('state') + BY('state', 'hand') }, { action: 'wait', ms: 200 }, ...then, { action: 'inject', code: IS_ABOVE(13, 6) }] })),
         ...[['state', 17, 1, 'above'], ['none', 17, 2, 'above'], ['state', 17, 2, 'below']].map(([group, from, to, equals]) => (
           { ...text('#said', equals), before: [{ action: 'inject', code: DRAGS + BY(group) + BY(group, 'hand') }, { action: 'hover', selector: `#si-${sid(from)}` },
             { action: 'drag', selector: `#si-${sid(from)} .session-drag-handle`, to: `#si-${sid(to)}`, y: 4 }, { action: 'wait', ms: 300 }, { action: 'inject', code: IS_ABOVE(from, to) }] })),
+        // After a drag the pointer is still on the list, and holds it as before.
+        { ...count(`#list-quiet #si-${sid(4)}[data-state="attention"]`, 1), before: [{ action: 'inject', code: DRAGS + BY('state') + BY('state', 'hand') }, { action: 'hover', selector: `#si-${sid(17)}` },
+          { action: 'drag', selector: `#si-${sid(17)} .session-drag-handle`, to: `#si-${sid(1)}`, y: 4 }, { action: 'wait', ms: 300 }, { action: 'inject', code: ASKS_NOW(4) }] },
+        // One that is cleared stays where it was, also after a restart, when no signal knows its old id.
+        after(BY('none') + BY('none', 'hand') + `const old = '${sid(9)}'; __standin.listeners.onSessionForked.forEach((f) => f(old, 'cleared', 'clear', {}));`
+          + say("(() => { const ids = JSON.parse(localStorage.getItem('sessionHandOrder')); return String(ids.indexOf('cleared') > 0 && ids.indexOf('cleared') + 1 === ids.indexOf(old)); })()"), text('#said', 'true')),
+        // With more ids than are kept, the last one in the list stays the last.
+        after(`localStorage.setItem('sessionHandOrder', JSON.stringify([...Array.from({ length: 2999 }, (_, i) => 'gone' + i), '${sid(6)}']));` + BY('none') + BY('none', 'hand') + 'refreshSidebar();'
+          + say("document.querySelector('#list-all .session-item:last-child').id + ' of ' + JSON.parse(localStorage.getItem('sessionHandOrder')).length"), text('#said', `si-${sid(6)} of 3000`)),
+        // What another window has moved and this one was not told yet stays.
+        after(BY('none') + BY('none', 'hand') + `const ids = JSON.parse(localStorage.getItem('sessionHandOrder')); const last = ids.pop(); localStorage.setItem('sessionHandOrder', JSON.stringify([last, ...ids]));`
+          + ALT('ArrowUp', 6) + say("String(document.querySelector('#list-all .session-item').dataset.sessionId === last && JSON.parse(localStorage.getItem('sessionHandOrder'))[0] === last)"), text('#said', 'true')),
         // The arrow keys go from the rows of one group to the head of the next.
         after(BY('state') + `document.getElementById('si-${sid(1)}').parentElement.lastElementChild.focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));` + say('document.activeElement.id'),
           text('#said', 'ph-list-unread')),
@@ -801,6 +821,15 @@
         ...[[BY('state'), say("[...document.querySelectorAll('.strip-session')].map((el) => el.dataset.state).slice(0, 7).join()"), text('#said', 'attention,attention,error,running,long,running,running')],
           [OPENS, `document.querySelector('.strip-session[data-session-id="${sid(8)}"]').click();`, count(`.strip-session.active[data-session-id="${sid(8)}"]`, 1)]]
           .map(([first, then, check]) => ({ ...check, before: [{ action: 'inject', code: first + CLOSE_SIDEBAR }, { action: 'wait', ms: 100 }, { action: 'inject', code: then }] })),
+        // In a low window an edge says that there are more behind it, and that one of them calls.
+        ...[[BY('state'), 'more', ''], [BY('none'), 'error', ''], [BY('none') + `delete __standin.data.signals['${sid(20)}'];` + ASKS_NOW(17), 'attention', ''],
+          [BY('state') + "document.querySelector('.strip-sessions').scrollTop = 1e4;", '', 'error']].map(([then, below, above]) => (
+          { ...count(`.strip-sessions[data-below="${below}"][data-above="${above}"]`, 1),
+            before: [{ action: 'inject', code: `document.getElementById('app-container').style.flex = '0 0 320px'; ${CLOSE_SIDEBAR}` }, { action: 'wait', ms: 200 }, { action: 'inject', code: then }] })),
+        // One that ends under the pointer goes when the pointer leaves.
+        ...[[[], 20], [[{ action: 'leave' }], 19]].map(([then, equals]) => (
+          { ...count('.strip-session', equals), before: [{ action: 'leave' }, { action: 'inject', code: CLOSE_SIDEBAR }, { action: 'hover', selector: `.strip-session[data-session-id="${sid(4)}"]` },
+            { action: 'inject', code: ENDS(7) }, { action: 'wait', ms: 200 }, ...then] })),
         ...[px('#sidebar', 'width', 42), visible('#sidebar-strip', { equals: 0 }), visible('#sidebar-expand-btn', { equals: 1 })]
           .map((check) => after(CLOSE_SIDEBAR + '__standin.listeners.onSettingsChanged[0]({ sidebarStrip: false });', check)),
       ],

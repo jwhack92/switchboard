@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const V = require('../public/list-views.js');
 const H = require('../public/list-hand.js');
-const { initials } = require('../public/sidebar-strip.js');
+const { initials, heldSigns } = require('../public/sidebar-strip.js');
 
 test('stateGroupOf: every state of a session has its group', () => {
   const group = (state, more) => V.stateGroupOf({ state, ...more });
@@ -48,15 +48,25 @@ test('by hand: where each was put; one never moved goes on top', () => {
   assert.equal(order([row('a', 9), row('b', 1), row('n', 5), row('m', 7)], { order: 'hand', prevIds: ['a'], placeOf: (id) => places[id] }), 'mnba');
 });
 
+test('rows with the same name, and those never moved by hand, stay as they were drawn when one of them is used', () => {
+  const prevIds = ['a', 'b', 'c'];
+  const rows = [row('a', 1, { name: 'same' }), row('b', 2, { name: 'Same' }), row('c', 9, { name: 'same', pri: 2 })];
+  assert.equal(order(rows, { order: 'name', prevIds }), 'abc');
+  assert.equal(order(rows, { order: 'hand', prevIds }), 'abc');
+  assert.equal(order([...rows, row('n', 0, { name: 'same' })], { order: 'hand', prevIds, placeOf: (id) => ({ a: 0 })[id] }), 'nbca', 'a new one goes on top');
+  assert.equal(order(rows, { order: 'name' }), 'cba', 'sorted anew');
+});
+
 test('shortLabels: the last part of a folder, and all of it where two end the same', () => {
   const labels = new Map([['/1', 'apps/shop'], ['/2', 'tools/site'], ['/3', 'work/site'], ['/4', 'Scratch']]);
   assert.deepEqual([...V.shortLabels(labels).values()], ['shop', 'tools/site', 'work/site', 'Scratch']);
 });
 
-test('withShown: a session the order does not hold comes first, one with a new id takes its old place', () => {
+test('withShown: a session the order does not hold comes first, one with a new id goes to its old place', () => {
   assert.deepEqual(H.withShown([], ['a', 'b']), ['a', 'b']);
   assert.deepEqual(H.withShown(['a', 'x', 'b'], ['n', 'b', 'a']), ['n', 'a', 'x', 'b'], 'x is not on screen, and keeps its place');
-  assert.deepEqual(H.withShown(['a', 'old', 'b'], ['a', 'new', 'b'], (id) => (id === 'new' ? ['older', 'old'] : [])), ['a', 'new', 'b']);
+  assert.deepEqual(H.withShown(['a', 'old', 'b'], ['a', 'new', 'b'], (id) => (id === 'new' ? ['older', 'old'] : [])), ['a', 'new', 'old', 'b']);
+  assert.deepEqual(H.withShown(['a', 'old', 'b'], ['a', 'new', 'old', 'b'], (id) => (id === 'new' ? ['old'] : [])), ['a', 'new', 'old', 'b'], 'both on screen, as in Today');
 });
 
 test('moved: before or after another one; nothing happens for one that is not there', () => {
@@ -65,6 +75,22 @@ test('moved: before or after another one; nothing happens for one that is not th
   assert.deepEqual(H.moved(abc, 'a', 'b', true), ['b', 'a', 'c']);
   assert.deepEqual(H.moved(abc, 'a', 'c', true), ['b', 'c', 'a']);
   for (const [id, over] of [['a', 'a'], ['x', 'a'], ['a', 'x']]) assert.equal(H.moved(abc, id, over, true), abc);
+});
+
+test('trimmed: what is in the list stays, the ones that are gone go first', () => {
+  const worth = (id) => ({ g: 0, o: 1, l: 2 })[id[0]];
+  const ids = ['l1', 'g1', 'o1', 'g2', 'o2', 'l2'];
+  assert.equal(H.trimmed(ids, 6, worth), ids);
+  assert.deepEqual(H.trimmed(ids, 5, worth), ['l1', 'g1', 'o1', 'o2', 'l2'], 'from the end');
+  assert.deepEqual(H.trimmed(ids, 3, worth), ['l1', 'o1', 'l2']);
+  assert.deepEqual(H.trimmed(ids, 1, worth), ['l1', 'l2']);
+});
+
+test('heldSigns: under the pointer the signs stay, and a new one goes to the end', () => {
+  const nowOf = (id) => ({ old: 'new' })[id];
+  assert.deepEqual(heldSigns(['a', 'b', 'c'], ['n', 'c', 'a'], nowOf), ['a', 'b', 'c', 'n']);
+  assert.deepEqual(heldSigns(['a', 'old', 'c'], ['a', 'new', 'c'], nowOf), ['a', 'new', 'c'], 'after a /clear');
+  assert.deepEqual(heldSigns(['new', 'old'], ['new'], nowOf), ['new', 'old']);
 });
 
 test('the letters of a sign in the strip', () => {
