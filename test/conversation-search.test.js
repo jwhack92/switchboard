@@ -233,6 +233,8 @@ test('nothing has the words: a typing error is put right, else what has most of 
   assert.deepEqual([put.ids, put.words, put.instead], [['b'], ['login', 'timeout'], ['timeout']]);
   const some = await over(({ some }) => some && { places: [0], passages: [null], points: [1] }).search('login 4711');
   assert.deepEqual([some.ids, some.some], [['a'], true]);
+  const reading = await searchOver([session('a', 1)], { answer: ({ near, some }) => { assert.ok(!near && !some); return { places: [], passages: [], points: [] }; }, state: { ready: false } }).search('login timeuot');
+  assert.deepEqual([reading.ids, reading.coverage], [[], 'reading'], 'one that is not read yet can have the words');
   requests.length = 0;
   assert.deepEqual(await over(() => null).within('login timeuot', ['a']), []);
   assert.equal(requests.length, 1);

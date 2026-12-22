@@ -180,7 +180,8 @@ function createConversationSearch({ index, sessions, titles, searchStart, labels
    */
   async function findBest(signal, list, words, options, isLoose) {
     const answer = await find(signal, list, words, options);
-    if (!answer || answer.ids.length || !isLoose) return answer && { ...answer, words };
+    // While conversations are still being read, one of those can have the words: it asks again when all are there.
+    if (!answer || answer.ids.length || !isLoose || answer.coverage === 'reading') return answer && { ...answer, words };
     const next = await corrected(signal, list, words);
     if (signal.aborted) return null;
     if (next) {
