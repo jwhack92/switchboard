@@ -403,6 +403,28 @@ test('commit: a merge of three is not taken for a stash', needsGit, async (t) =>
   assert.deepEqual((await setup().service.commit(repo, merge)).files, []);
 });
 
+test('log: more refs than the limit: the answer says so', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const { service } = setup();
+  const few = await service.log(repo);
+  assert.equal(few.refsTruncated, false);
+  const packed = (count) => fs.writeFileSync(path.join(repo, '.git', 'packed-refs'), '# pack-refs with: peeled fully-peeled sorted \n'
+    + Array.from({ length: count }, (_, i) => `${few.head} refs/tags/t${String(i).padStart(6, '0')}\n`).join(''));
+  packed(LIMITS.refs - 1); // and main
+  const full = await service.log(repo);
+  assert.deepEqual([full.refs.length, full.refsTruncated], [LIMITS.refs, false]);
+  packed(LIMITS.refs);
+  const over = await service.log(repo);
+  assert.deepEqual([over.refs.length, over.refsTruncated], [LIMITS.refs, true]);
+  assert.equal((await service.log(repo, { more: true })).refsTruncated, false, 'a further page brings no refs');
+
+  // Cut by its size: no ref with half a hash.
+  const small = setup({ runBounded: (args, cwd, options) => realGit.runBounded(args, cwd, args.includes('for-each-ref') ? { ...options, maxBytes: 1000 } : options) });
+  const cut = await small.service.log(repo);
+  assert.equal(cut.refsTruncated, true);
+  assert.ok(cut.refs.length > 1 && cut.refs.every(ref => ref.hash === few.head));
+});
+
 test('log: a very long subject is cut, and separators in it do no harm', needsGit, async (t) => {
   const repo = makeRepo(t);
   gitIn(repo, 'commit', '-q', '--allow-empty', '-m', 'S'.repeat(5000));

@@ -100,6 +100,13 @@ function parseLog(output) {
 
 const REF_TYPES = { heads: 'head', remotes: 'remote', tags: 'tag' };
 
+/** The refs of "for-each-ref", at most LIMITS.refs, and whether there are more. */
+function refList({ stdout, truncated }) {
+  const lines = stdout.split('\n');
+  lines.pop(); // what follows the last line break: nothing, or a line cut short
+  return { refs: parseRefs(lines.slice(0, LIMITS.refs).join('\n')), truncated: truncated || lines.length > LIMITS.refs };
+}
+
 function parseRefs(output) {
   const refs = [];
   for (const line of output.split('\n')) {
@@ -280,11 +287,11 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const [head, branch, refsOut, refFound] = await Promise.all([
       textOr(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], root, ''),
       textOr(['symbolic-ref', '--quiet', '--short', 'HEAD'], root, ''),
-      more ? null : read(['for-each-ref', `--count=${LIMITS.refs}`, '--format=%(HEAD)%00%(refname)%00%(objectname)%00%(*objectname)',
+      more ? null : read(['for-each-ref', `--count=${LIMITS.refs + 1}`, '--format=%(HEAD)%00%(refname)%00%(objectname)%00%(*objectname)',
         'refs/heads', 'refs/remotes', 'refs/tags'], root),
       ref == null ? '' : textOr(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], root, ''),
     ]);
-    const refs = refsOut && parseRefs(refsOut.stdout);
+    const { refs, truncated: refsTruncated } = refsOut ? refList(refsOut) : { refs: null, truncated: false };
     const refMissing = ref != null && !refFound;
     if (refMissing) wanted.ref = null;
     const revspec = revspecFor(wanted).filter(entry => entry !== 'HEAD' || head);
@@ -308,6 +315,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
       commits: page.commits,
       hasMore: page.hasMore,
       refs,
+      refsTruncated,
       stashes,
       uncommitted,
       statusUnknown,
