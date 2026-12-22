@@ -3798,6 +3798,7 @@ body { display: flex; flex-direction: column; }
   max-width: 90vw;
   max-height: 100%;
   overflow-y: auto;
+  color-scheme: dark; /* its scrollbar */
   overscroll-behavior: contain;
   /* The height of the action bar below, which stays at the bottom edge: a field that
      gets the keyboard is otherwise scrolled just into view, behind the bar. */
@@ -3910,7 +3911,7 @@ body { display: flex; flex-direction: column; }
    match whatever background the dialog carries, and a copy diverges in silence. */
 .new-session-dialog .new-session-actions {
   position: sticky;
-  bottom: 0;
+  bottom: -24px; /* over the padding too, or fields show below the buttons */
   margin: 20px -24px 0;
   padding: 14px 24px;
   background: inherit;
