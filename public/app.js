@@ -364,6 +364,13 @@ function clearNotifications(sessionId) {
   clearUnread(sessionId);
   clearAttention(sessionId);
 }
+
+/** Another window shows it now, and what happens to it is told only there. Not a finished turn. */
+function forgetActivity(sessionId) {
+  sessionBusyState.delete(sessionId);
+  clearNotifications(sessionId);
+  document.querySelector(`.session-item[data-session-id="${sessionId}"]`)?.classList.remove('cli-busy');
+}
 // Terminal themes, utils (cleanDisplayName, formatDate, escapeHtml, shellEscape)
 // are defined in terminal-themes.js and utils.js (loaded before app.js).
 
@@ -791,13 +798,13 @@ window.api.onAdoptSession(adoptSession);
 // the new owner is already attached, and detaching would pull it out from under
 // them.
 window.api.onReleaseSession((sessionId) => {
+  // Also for a session this window had not opened again after a reload.
+  forgetActivity(sessionId);
   if (!openSessions.has(sessionId)) return;
   try { window.TermDiag && window.TermDiag.focusMark('release'); } catch {}
   const wasActive = activeSessionId === sessionId;
   releaseSessionView(sessionId);
   sessionOwners.delete(sessionId);
-  // What happens to it from now on is told to the new owner only.
-  clearNotifications(sessionId);
   if (wasActive) {
     setActiveSession(null);
     if (!gridViewActive) {

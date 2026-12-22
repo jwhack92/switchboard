@@ -559,6 +559,18 @@ test('app activity: "needs you" on the session on screen, its end, and its place
       page.focus();
       assert.deepEqual(page.classes('front'), ['response-ready'], `away: ${away}`);
       assert.deepEqual(page.said, [['warmUp'], ['speakReply', 'front']]);
+  await t.test('another window takes a working session: the spinner goes with it, and no finish is announced here', () => {
+    // 'back' is open in this window; or this window reloaded and has not opened it again.
+    for (const opened of [true, false]) {
+      const page = bootPage();
+      if (opened) page.ctx.openSessions.set('back', {});
+      page.busy('back', true);
+      page.release('back');
+      page.passHold();
+      assert.deepEqual(page.classes('back'), [], `opened: ${opened}`);
+      assert.equal(page.working.get('back'), undefined);
+      assert.equal(page.ready.size, 0);
+      assert.deepEqual(page.said, []);
     }
   });
 

@@ -519,9 +519,9 @@ function chooseHeaderNote(notes, nowMs) {
  * ended it is no reason at all (a workflow keeps the spinner on).
  *
  * `busyKnown` says whether `busy` can be believed. Main sends cli-busy-state
- * only when a session CHANGES between busy and idle, and a window that has
- * just loaded (a reload, a session moved in from another window) starts with
- * an empty busy map: "not busy" there means "not told". It is true once this
+ * only when a session CHANGES between busy and idle, and once more, when it is
+ * busy, to a window that has just loaded or takes it over. Such a window starts
+ * with an empty busy map: "not busy" there means "not told". It is true once this
  * window has had a busy or idle event for the session since it loaded, or
  * main itself reported the flag (readCtxState with a boolean `busy`).
  * Anything but true turns a plain enabled control into an override.

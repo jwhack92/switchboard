@@ -2169,10 +2169,13 @@ ipcMain.handle('get-stop-states', () => {
 });
 
 // --- IPC: get-session-owners --- sessionId → windowId (null = displayed nowhere)
-ipcMain.handle('get-session-owners', () => {
+// A page asks this once, when it loads, and it has forgotten which of its sessions work.
+ipcMain.handle('get-session-owners', (event) => {
   const out = {};
   for (const [sessionId, session] of activeSessions) {
-    if (!session.exited) out[sessionId] = registry.ownerId(sessionId);
+    if (session.exited) continue;
+    out[sessionId] = registry.ownerId(sessionId);
+    if (session._cliBusy && registry.isOwner(sessionId, registry.windowIdOf(event))) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true);
   }
   return out;
 });
@@ -2381,6 +2384,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     }
 
     registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
+    // The busy state is sent only when it changes, so the new window is told of a turn that
+    // is under way. Never of an idle session: "not busy" is what a page announces as finished.
+    if (session._cliBusy) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true);
     return { ok: true, reattached: true, mcpActive: !!session.mcpServer, skippedReplay: skipReplay };
   }
 
