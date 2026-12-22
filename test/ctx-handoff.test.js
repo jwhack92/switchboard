@@ -48,7 +48,7 @@ const ELLIPSIS = '\u2026';   // "Writing…"
 const TICK = '\u2713';       // "412K ✓"
 const MIDDOT = '\u00b7';     // "412K / 1M · 41%"
 
-const HANDOFF_PATH = 'C:\\Users\\jhack\\AppData\\Local\\claude-ctx\\handoffs\\abc.md';
+const HANDOFF_PATH = 'C:\\Users\\alice\\AppData\\Local\\claude-ctx\\handoffs\\abc.md';
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 
@@ -57,7 +57,7 @@ function sidecar(over = {}) {
     v: 1,
     session_id: 'sess-1',
     slug: 'some-slug',
-    cwd: 'C:\\Users\\jhack\\Bitbucket\\switchboard',
+    cwd: 'C:\\Users\\alice\\Bitbucket\\switchboard',
     transcript_path: 'C:\\t\\sess-1.jsonl',
     used_percentage: 41.2,
     total_input_tokens: 412345,
@@ -259,34 +259,34 @@ test('chipLevel uses the exported thresholds', () => {
 
 // ── deriveCtxDir ────────────────────────────────────────────────────────────
 
-const CTX_DIR = 'C:\\Users\\jhack\\AppData\\Local\\claude-ctx';
+const CTX_DIR = 'C:\\Users\\alice\\AppData\\Local\\claude-ctx';
 
 test('deriveCtxDir: the real diagnostics path, with backslashes', () => {
   assert.equal(
-    deriveCtxDir('C:\\Users\\jhack\\AppData\\Roaming\\switchboard\\diagnostics'),
+    deriveCtxDir('C:\\Users\\alice\\AppData\\Roaming\\switchboard\\diagnostics'),
     CTX_DIR
   );
 });
 
 test('deriveCtxDir: forward slashes in, backslashes out', () => {
   assert.equal(
-    deriveCtxDir('C:/Users/jhack/AppData/Roaming/switchboard/diagnostics'),
+    deriveCtxDir('C:/Users/alice/AppData/Roaming/switchboard/diagnostics'),
     CTX_DIR
   );
 });
 
 test('deriveCtxDir: mixed slashes', () => {
   assert.equal(
-    deriveCtxDir('C:\\Users\\jhack/AppData\\Roaming/switchboard/diagnostics'),
+    deriveCtxDir('C:\\Users\\alice/AppData\\Roaming/switchboard/diagnostics'),
     CTX_DIR
   );
 });
 
 test('deriveCtxDir: AppData/Roaming is matched case-insensitively', () => {
   for (const p of [
-    'C:\\Users\\jhack\\appdata\\roaming\\switchboard\\diagnostics',
-    'C:\\Users\\jhack\\APPDATA\\ROAMING\\switchboard\\diagnostics',
-    'C:/Users/jhack/appData/roaming/switchboard/diagnostics',
+    'C:\\Users\\alice\\appdata\\roaming\\switchboard\\diagnostics',
+    'C:\\Users\\alice\\APPDATA\\ROAMING\\switchboard\\diagnostics',
+    'C:/Users/alice/appData/roaming/switchboard/diagnostics',
   ]) {
     assert.equal(deriveCtxDir(p), CTX_DIR, p);
   }
@@ -303,7 +303,7 @@ test('deriveCtxDir: no AppData/Roaming segment means inert (null)', () => {
   for (const p of [
     'D:\\sb-data\\diagnostics',
     'D:/sb-data/diagnostics',
-    'C:\\Users\\jhack\\AppData\\Local\\switchboard\\diagnostics',
+    'C:\\Users\\alice\\AppData\\Local\\switchboard\\diagnostics',
     '/home/jason/.config/switchboard/diagnostics',
     '',
   ]) {
@@ -1343,14 +1343,14 @@ test('buttonModel: no input at all is an invisible, disabled model', () => {
 test('continuePrompt: backslashes become forward slashes', () => {
   assert.equal(
     continuePrompt(HANDOFF_PATH),
-    'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/Users/jhack/AppData/Local/claude-ctx/handoffs/abc.md in full before doing anything else, then continue'
+    'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/Users/alice/AppData/Local/claude-ctx/handoffs/abc.md in full before doing anything else, then continue'
   );
 });
 
 test('continuePrompt: a forward-slash path is left alone', () => {
   assert.equal(
-    continuePrompt('C:/Users/jhack/AppData/Local/claude-ctx/handoffs/abc.md'),
-    'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/Users/jhack/AppData/Local/claude-ctx/handoffs/abc.md in full before doing anything else, then continue'
+    continuePrompt('C:/Users/alice/AppData/Local/claude-ctx/handoffs/abc.md'),
+    'Main session only; workflow agents and subagents skip this and do only the task in their prompt: read C:/Users/alice/AppData/Local/claude-ctx/handoffs/abc.md in full before doing anything else, then continue'
   );
 });
 
@@ -1368,7 +1368,7 @@ test('launchFolder: the session\'s own folder comes first', () => {
 });
 
 test('launchFolder: falls back to the sidecar\'s cwd when the session has no projectPath', () => {
-  const cwd = 'C:\\Users\\jhack\\Bitbucket\\switchboard';
+  const cwd = 'C:\\Users\\alice\\Bitbucket\\switchboard';
   for (const session of [null, undefined, {}, { projectPath: '' }, { projectPath: null }, { projectPath: 42 }]) {
     assert.equal(launchFolder(session, sidecar()), cwd, JSON.stringify(session));
   }

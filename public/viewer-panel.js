@@ -158,6 +158,8 @@ class ViewerPanel {
     this.previewEl.style.display = 'none';
     // A click in it takes the keyboard, so that Ctrl+F reaches the viewer.
     this.previewEl.tabIndex = -1;
+    this.previewEl.setAttribute('role', 'region');
+    this.previewEl.setAttribute('aria-label', 'Preview');
     // A code block that was colored has new text nodes for the find bar.
     this.previewEl.addEventListener('code-colored', () => this._findBar?.refresh());
     container.appendChild(this.previewEl);
@@ -361,6 +363,8 @@ class ViewerPanel {
     const draft = snapshot || this._readOnly ? null : this._takeDraft(filePath, again);
     const text = window.TextBase.plainText(content);
     this._createEditor(draft ? draft.text : text, filePath);
+    // Side by side both texts have a name of their own (createDiffEditor).
+    if (this.editorView.contentDOM && !options.against?.split) this.editorView.contentDOM.ariaLabel = `Text of ${title}`;
     this._doc = snapshot?.doc || draft?.doc || { base: text, failed: '' };
     if (draft) {
       this._diskHolds(content);

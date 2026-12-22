@@ -43,6 +43,12 @@ test('details: every line for a long turn with context, workflows and a schedule
   ]);
 });
 
+test('details: for a session that does not run, the context is that of its end', () => {
+  const context = (more) => new Map(D.detailsLines(session, { st: st({ state: '' }), name: 'x', ...more })).get('Context');
+  assert.equal(context({ tokensAtEnd: 152010 }), '152,010 tokens at the end');
+  assert.equal(context({ tokens: 5000, tokensAtEnd: 152010 }), '5,000 tokens', 'it runs again');
+});
+
 test('details: a line with nothing to say is left out', () => {
   const bare = { sessionId: 's1', projectPath: 'C:/work', messageCount: 0, modified: '2026-12-01T10:30:00.000Z' };
   assert.deepEqual(D.detailsLines(bare, { st: st({ state: '' }), name: 'Terminal' }).map(([label]) => label),
@@ -71,11 +77,12 @@ function bootCard(t) {
   };
   const cell = (tag) => ({ tag, children: [], append(...els) { this.children.push(...els); }, addEventListener(type, fn) { this[type] = fn; } });
   const described = new Set();
-  const answers = { place: [], turn: [], keep: [] };    // the questions to main, answered by hand
+  const answers = { place: [], turn: [], keep: [], contextEnd: [] };    // the questions to main, answered by hand
   const ask = (what) => (id) => new Promise((resolve, reject) => { answers[what].push({ id, resolve, reject }); });
   const rows = { 'si-a': 700, 'si-b': 40 };
+  const now = { running: true, tokens: 5000, elsewhere: '' };
   const states = { a: st({}) };
-  const window = { innerHeight: 720, SessionState, api: { sessionBranch: ask('place'), sessionTurnFiles: ask('turn'), sessionKeepInfo: ask('keep') } };
+  const window = { innerHeight: 720, SessionState, api: { sessionBranch: ask('place'), sessionTurnFiles: ask('turn'), sessionKeepInfo: ask('keep'), sessionContextEnd: ask('contextEnd') } };
   const page = { hidden: false };
   const ctx = load(fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8'), {
     file: FILE,
@@ -94,16 +101,16 @@ function bootCard(t) {
       },
       sessionMap: new Map([['a', { ...session, sessionId: 'a', name: 'Fix the total' }]]),
       stateForSession: ({ sessionId }) => states[sessionId],
-      handoffContextFill: () => ({ tokens: 5000 }),
+      handoffContextFill: () => (now.tokens ? { tokens: now.tokens } : null), isSessionRunning: () => now.running,
       handoffBoltState: () => null,
-      unreadByHand: new Set(), didNotOpen: () => false, elsewhereTitle: () => '',
+      unreadByHand: new Set(), didNotOpen: () => false, elsewhereTitle: () => now.elsewhere,
       scheduleById: () => null,
       cleanDisplayName: (name) => name,
     },
   });
   const row = (id) => ({ dataset: { sessionId: id } });
   return {
-    card, rows, states, page, answers, described, details: window.SidebarDetails, ctx, window,
+    card, rows, states, now, page, answers, described, details: window.SidebarDetails, ctx, window,
     onCard: (type, e = {}) => cardListeners[type](e),
     over: (id) => listeners.pointerover({ target: { closest: () => (id ? row(id) : null) } }),
     fire: (type) => listeners[type]({}),
@@ -121,6 +128,24 @@ test('details: the card comes after half a second on one row, beside it and insi
   assert.equal(page.card.hidden, false);
   assert.deepEqual(page.card.lines.slice(0, 2), ['Name', 'Fix the total']);
   assert.deepEqual([page.card.style.left, page.card.style.top], ['348px', '512px']);
+});
+
+test('details: how full it was is asked for one that does not run here or elsewhere, and is gone when it runs again', async (t) => {
+  const page = bootCard(t);
+  const rest = () => { page.over(null); page.over('a'); page.wait(500); };
+  const said = () => page.card.lines[page.card.lines.indexOf('Context') + 1];
+  rest();
+  Object.assign(page.now, { running: false, tokens: 0, elsewhere: 'Runs in another program' });
+  rest();
+  assert.equal(page.answers.contextEnd.length, 0);
+  page.now.elsewhere = '';
+  rest();
+  page.answers.contextEnd[0].resolve(152010);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(said(), '152,010 tokens at the end');
+  page.now.running = true;
+  page.details.refresh();
+  assert.ok(!page.card.lines.includes('Context'), 'the header says it when it is known');
 });
 
 test('details: another row, the gap between rows, a press, a scroll and leaving the list each take it away', (t) => {

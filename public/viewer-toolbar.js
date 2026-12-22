@@ -25,6 +25,14 @@
  * For icon buttons: flashes green. For text buttons: replaces text temporarily.
  */
 function flashButtonText(btn, text, duration = 1200) {
+  // A screen reader says the new name of the button that has the keyboard. "✓" and a color it does not.
+  const before = btn._flashedFrom ??= { name: btn.ariaLabel ?? null };
+  clearTimeout(before.timer);
+  btn.ariaLabel = text === '✓' ? 'Copied' : text;
+  before.timer = setTimeout(() => {
+    delete btn._flashedFrom;
+    btn.ariaLabel = before.name;
+  }, duration);
   if (btn.classList.contains('fp-icon-btn')) {
     // Icon button — flash color instead of replacing content
     btn.style.color = 'var(--c-running-75b)';
@@ -252,18 +260,19 @@ function createViewerToolbar(opts = {}) {
   };
   const historyEl = opts.back || opts.forward || opts.folder ? group(infoEl, 'viewer-toolbar-history') : null;
 
-  const navButton = (wanted, className, title, icon) => {
+  const navButton = (wanted, className, title, icon, key = null, n = 0) => {
     if (!wanted) return null;
     const button = document.createElement('button');
     button.className = `fp-toolbar-btn fp-icon-btn ${className}`;
-    button.title = title;
+    if (key) KeyTitles.put(button, title, key, n);
+    else button.title = title;
     button.innerHTML = icon(14);
     button.style.display = 'none';
     historyEl.appendChild(button);
     return button;
   };
-  const backBtn = navButton(opts.back, 'viewer-back-btn', 'Back', window.ICONS.back);
-  const forwardBtn = navButton(opts.forward, 'viewer-forward-btn', 'Forward', window.ICONS.forward);
+  const backBtn = navButton(opts.back, 'viewer-back-btn', 'Back', window.ICONS.back, 'back');
+  const forwardBtn = navButton(opts.forward, 'viewer-forward-btn', 'Forward', window.ICONS.forward, 'back', 1);
   const folderBtn = navButton(opts.folder, 'viewer-folder-btn', 'Open this folder', window.ICONS.folder);
 
   const titleEl = document.createElement('span');
@@ -316,20 +325,21 @@ function createViewerToolbar(opts = {}) {
     viewEl.appendChild(copyContentBtn);
   }
 
-  const iconButton = (wanted, className, title, icon) => {
+  const iconButton = (wanted, className, title, icon, key = null) => {
     if (!wanted) return null;
     const button = document.createElement('button');
     button.className = `fp-toolbar-btn fp-icon-btn ${className}`;
-    button.title = title;
+    if (key) KeyTitles.put(button, title, key);
+    else button.title = title;
     button.innerHTML = icon(14);
     viewEl.appendChild(button);
     return button;
   };
   const outlineBtn = iconButton(opts.outline, 'viewer-outline-btn', 'Headings', window.ICONS.outline);
   outlineBtn?.setAttribute('aria-haspopup', 'menu');
-  const findBtn = iconButton(opts.find, 'viewer-find-btn', 'Find (Ctrl+F)', window.ICONS.find);
-  const symbolBtn = iconButton(opts.symbols, 'viewer-symbol-btn', `Go to symbol (${/Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl'}+J)`, window.ICONS.symbol);
-  const refreshBtn = iconButton(opts.refresh, 'viewer-refresh-btn', 'Refresh (F5)', window.ICONS.refresh);
+  const findBtn = iconButton(opts.find, 'viewer-find-btn', 'Find', window.ICONS.find, 'find');
+  const symbolBtn = iconButton(opts.symbols, 'viewer-symbol-btn', 'Go to symbol', window.ICONS.symbol, 'go-to-symbol');
+  const refreshBtn = iconButton(opts.refresh, 'viewer-refresh-btn', 'Refresh', window.ICONS.refresh, 'file-refresh');
 
   let wrapBtn = null;
   if (opts.wrap) {
@@ -344,7 +354,7 @@ function createViewerToolbar(opts = {}) {
   if (opts.gotoLine) {
     gotoLineBtn = document.createElement('button');
     gotoLineBtn.className = 'fp-toolbar-btn fp-icon-btn viewer-goto-btn';
-    gotoLineBtn.title = `Go to line (${/Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl'}+G)`;
+    KeyTitles.put(gotoLineBtn, 'Go to line', 'go-to-line');
     gotoLineBtn.innerHTML = window.ICONS.gotoLine(14);
     viewEl.appendChild(gotoLineBtn);
   }
@@ -353,7 +363,7 @@ function createViewerToolbar(opts = {}) {
   if (opts.save) {
     saveBtn = document.createElement('button');
     saveBtn.className = 'fp-toolbar-btn fp-save-btn fp-icon-btn';
-    saveBtn.title = 'Save changes';
+    KeyTitles.put(saveBtn, 'Save changes', 'save');
     saveBtn.innerHTML = window.ICONS.save(14);
     endEl.appendChild(saveBtn);
   }
@@ -439,6 +449,7 @@ function createViewerToolbar(opts = {}) {
     setWrapMode(active) {
       if (!wrapBtn) return;
       wrapBtn.classList.toggle('active', active);
+      wrapBtn.ariaPressed = String(!!active);
     },
 
     flashSave() {

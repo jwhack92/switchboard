@@ -76,7 +76,7 @@ function createCMSearchBar(parent, view) {
     <span class="terminal-search-count" role="status"></span>
     <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
     <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>
-    <button class="terminal-search-close" aria-label="Close" title="Close (Escape)">&times;</button>
+    <button class="terminal-search-close" aria-label="Close" title="Close (Esc)">&times;</button>
   `;
   parent.style.position = 'relative';
   parent.appendChild(bar);
@@ -189,7 +189,7 @@ function createGotoLineBar(parent, view) {
   bar.innerHTML = `
     <input type="text" class="terminal-search-input" aria-label="Go to line" placeholder="Go to line..." style="width:120px" />
     <span class="terminal-search-count" role="status"></span>
-    <button class="terminal-search-close" aria-label="Close" title="Close (Escape)">&times;</button>
+    <button class="terminal-search-close" aria-label="Close" title="Close (Esc)">&times;</button>
   `;
   parent.style.position = 'relative';
   parent.appendChild(bar);
@@ -510,11 +510,12 @@ function createMergeViewer(parent, originalContent, modifiedContent, filename) {
         ...sharedExts,
         EditorView.editable.of(false),
         EditorState.readOnly.of(true),
+        EditorView.contentAttributes.of({ 'aria-label': 'Before the change' }),
       ],
     },
     b: {
       doc: modifiedContent,
-      extensions: [...sharedExts],
+      extensions: [...sharedExts, EditorView.contentAttributes.of({ 'aria-label': 'The file as Claude wants it' })],
     },
     gutter: true,
     highlightChanges: true,

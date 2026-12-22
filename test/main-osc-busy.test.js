@@ -292,7 +292,7 @@ test("main osc busy (pin): a spinner title gives one busy event and an idle titl
 
   await t.test('a title that says neither changes nothing, and what the last telling title said stays remembered', () => {
     // The mark has to be the very first character: a blank in front of it makes a plain title.
-    const plainTitles = ['my-project', 'MINGW64:/c/Users/jhack', '', ' ', `Fix ${SPIN} the build`, `x${IDLE}`,
+    const plainTitles = ['my-project', 'MINGW64:/c/Users/alice', '', ' ', `Fix ${SPIN} the build`, `x${IDLE}`,
       ` ${SPIN} Fix the build`, ` ${IDLE} Fix the build`, `\t${BRAILLE[2]} Fix the build`];
 
     const never = boot();
@@ -475,14 +475,14 @@ test("main osc busy (pin): a spinner title gives one busy event and an idle titl
     // and left alone by the relaunch work.) A plain terminal whose title DOES
     // carry Claude's marks is the next subtest.
     const h = boot({ startId: 'term-1', session: { isPlainTerminal: true } });
-    feed(h, 'PS C:\\Users\\jhack> ', title('MINGW64:/c/Users/jhack'), title('npm install', ST));
+    feed(h, 'PS C:\\Users\\alice> ', title('MINGW64:/c/Users/alice'), title('npm install', ST));
     assert.equal(h.events.length, 0);
 
     feed(h, progress(3, ';'));
     assert.deepEqual(h.events, [{ to: 'term-1', channel: 'cli-busy-state', id: 'term-1', value: true }]);
 
     feed(h, progress(1, ';10'), progress(1, ';55') + 'added 12 packages' + progress(1, ';100'), progress(0, ';'));
-    feed(h, BEL, 'PS C:\\Users\\jhack> ', title('MINGW64:/c/Users/jhack'));
+    feed(h, BEL, 'PS C:\\Users\\alice> ', title('MINGW64:/c/Users/alice'));
     // Download after download, an error state too, each ended by level 0.
     for (const level of [1, 2, 3, 1]) feed(h, progress(level, ';20'), 'output', progress(0, ';'), progress(0, ';', ST));
     feed(h, progress(2, ';') + progress(0, ';') + progress(1, ';1') + progress(0));

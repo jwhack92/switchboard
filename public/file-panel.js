@@ -89,11 +89,14 @@ function initFilePanel() {
   panelStripEl = document.createElement('div');
   panelStripEl.id = 'file-panel-tabs';
   panelStripEl.setAttribute('role', 'tablist');
+  panelStripEl.setAttribute('aria-label', 'Open files');
   panelStripEl.style.display = 'none';
   filePanelEl.appendChild(panelStripEl);
   setupStripScroll();
   // Alt+Left and Alt+Right are meant for the panel once it was clicked.
   filePanelEl.tabIndex = -1;
+  filePanelEl.setAttribute('role', 'region');
+  filePanelEl.setAttribute('aria-label', 'Files beside the session');
 
   // Content container — holds either ViewerPanel or diff UI
   filePanelContentEl = document.createElement('div');
@@ -218,7 +221,7 @@ function initFilePanel() {
 
   const diffSaveBtn = document.createElement('button');
   diffSaveBtn.className = 'fp-toolbar-btn fp-save-btn fp-icon-btn';
-  diffSaveBtn.title = 'Save changes';
+  KeyTitles.put(diffSaveBtn, 'Save changes', 'save');
   diffSaveBtn.innerHTML = window.ICONS.save(14);
   diffSaveBtn.addEventListener('click', handleDiffSave);
   diffControls.appendChild(diffSaveBtn);
@@ -1299,6 +1302,7 @@ function renderDiffContent(tab) {
     const content = tab.draft ?? tab.newContent;
     const create = diffMode === 'inline' ? window.createUnifiedMergeViewer : window.createMergeViewer;
     tab.editorView = create(diffBodyEl, tab.oldContent, content, tab.filePath);
+    if (diffMode === 'inline' && tab.editorView.contentDOM) tab.editorView.contentDOM.ariaLabel = `The file as Claude wants it, with the lines from before: ${tab.label}`;
     tab._diffMode = diffMode === 'inline' ? 'inline' : 'side-by-side';
     tab.editorView.dom.addEventListener('click', () => tab.editorView.dom.focus());
     tab.lookForDraft = DiffDraft.watchDiffDraft(tab, draft => sendDraft(tab, draft));

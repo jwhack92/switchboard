@@ -2,7 +2,8 @@
 //
 // Cmd/Ctrl+Shift+P opens a list of every session over the page: type to filter
 // by session name, folder, group of folders or project, arrows to choose, Enter to go there.
-// Cmd/Ctrl+Shift+J goes straight to the next session that needs you.
+// Cmd/Ctrl+Shift+J goes straight to the next session that needs you, and when
+// none is left to the next one that has finished and was not read.
 //
 // The beginning of a session's id finds it too, an archived one as well, and
 // #123 or the address of a pull request the sessions whose conversation names it.
@@ -22,7 +23,7 @@
 //   responseReadySessions, sessionEventTime, activeSessionId,
 //   activePtyIds, openSessions, sessionMap, openSession, clearNotifications,
 //   isOwnedElsewhere, runsElsewhere (session-elsewhere.js), myWindowId, activeTab, isTerminalShown, setActiveSession
-// signals-client.js (stateForId, sessionNeedsYou),
+// signals-client.js (stateForId, sessionNeedsYou, needsYouSince),
 // view-history.js (viewHistory), switcher-actions.js (switcherProjects,
 // switcherActions, findSwitcherExtras, readPicks, rememberPick)
 // session-chains.js (SessionChains) and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
@@ -89,7 +90,7 @@ function filterQuickSwitchItems(items, query, { id = null, also = new Set() } = 
   });
 }
 
-/** 'open' for the key of the switcher, 'next' for the one to the next session that needs you, else null. */
+/** 'open' for the key of the switcher, 'next' for the one to the next session that needs you or is unread, else null. */
 function quickSwitchKey(e) {
   return { switcher: 'open', 'next-waiting': 'next' }[AppKeys.actionOf(e)] || null;
 }
@@ -246,18 +247,29 @@ let quickSwitcher = null; // { close } while the list is on screen
 let quickSwitchNoteTimer = 0;
 
 // Looking at a session does not end its wait, so the shortcut remembers where it
-// has been. Without this it would go back and forth between the two newest.
+// has been. Without this it would go back and forth between two of them.
 const jumpedTo = new Set();
 
+/** The sessions with this status, the one that has waited longest first. */
+function longestWaitFirst(items, status) {
+  const since = (item) => (status === 'attention' ? needsYouSince(item.session.sessionId) : null) ?? item.time;
+  return items.filter((item) => item.status === status).sort((a, b) => since(a) - since(b));
+}
+
+/** Those that need you, each once; then those that finished and were not read, which ends with the look at them; then from the start. */
 function goToNextNeedingYou() {
-  const waiting = quickSwitchItems().filter(i => i.status === 'attention');
+  const items = quickSwitchItems();
+  const waiting = longestWaitFirst(items, 'attention');
   const ids = new Set(waiting.map(i => i.session.sessionId));
   for (const id of jumpedTo) if (!ids.has(id)) jumpedTo.delete(id);
   const here = sessionOnScreen();
-  const others = waiting.filter(i => i.session.sessionId !== here);
-  if (!others.length) { showQuickSwitchNote('No session needs you'); return; }
+  const elsewhere = (item) => item.session.sessionId !== here;
+  const others = waiting.filter(elsewhere);
+  const unread = longestWaitFirst(items, 'ready').filter(elsewhere);
+  if (!others.length && !unread.length) { showQuickSwitchNote('No session needs you, and none is unread'); return; }
   let next = others.find(i => attentionSessions.has(i.session.sessionId))   // not looked at yet
-    || others.find(i => !jumpedTo.has(i.session.sessionId));
+    || others.find(i => !jumpedTo.has(i.session.sessionId))
+    || unread[0];
   if (!next) { jumpedTo.clear(); next = others[0]; }
   if (here) jumpedTo.add(here);
   jumpedTo.add(next.session.sessionId);
@@ -331,6 +343,7 @@ function openQuickSwitcher() {
   const listEl = make('quick-switch-list', box);
   listEl.id = 'quick-switch-list';
   listEl.setAttribute('role', 'listbox');
+  listEl.setAttribute('aria-label', 'Found');
   const footer = make('quick-switch-footer', box);
 
   function select(index) {

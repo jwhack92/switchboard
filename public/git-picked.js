@@ -22,7 +22,7 @@ function createGitPicked({ list, listed, items, onDiscard }) {
   const count = gitEl('span', 'gd-picked-count');
   count.setAttribute('role', 'status');
   const discard = gitButton('gd-btn', 'Discard…', 'Take back what was changed in the selected files');
-  const clear = gitButton('gd-btn', 'Clear', 'Select no file (Escape)');
+  const clear = gitButton('gd-btn', 'Clear', 'Select no file (Esc)');
   discard.setAttribute('aria-label', 'Discard the changes of the selected files');
   clear.setAttribute('aria-label', 'Clear the selection');
   discard.onclick = () => onDiscard(changes());

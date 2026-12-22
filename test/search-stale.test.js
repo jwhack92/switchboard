@@ -42,7 +42,7 @@ function boot() {
     } },
     setTimeout: (fn, ms) => { if (ms !== 100) return 2; timer = fn; return 1; },
     clearTimeout: (id) => { if (id !== 2) timer = null; },
-    searchStatusText: () => '', setSearchPassages: nothing, searchLimit: null, searchShown: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
+    searchStatusText: () => '', setSearchPassages: nothing, searchLimit: null, searchShown: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false,
     searchInput: get('search-input'), searchBar: element(),
     searchMatchIds: null, searchMatchProjectPaths: null, activeTab: 'sessions',
     cachedAllProjects: [], cachedPlans: [{ filename: 'p1' }, { filename: 'p2' }],

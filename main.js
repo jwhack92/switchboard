@@ -691,6 +691,7 @@ function flushWindowLayout() {
 
 // The record of the open sessions, for the next start (session-restore.js).
 const { createRestoreController } = require('./session-restore');
+const { isKeptTerminal } = require('./session-restore-plan');
 
 // Claude Code moves the transcript along when a session enters a worktree or
 // changes its directory, so it can be under another project than the one the
@@ -717,6 +718,7 @@ const sessionRestore = createRestoreController({
       projectFolder: session.projectFolder,
       ownerWindowId: registry.ownerId(id),
       isPlainTerminal: session.isPlainTerminal,
+      keptTerminal: session.isPlainTerminal && isKeptTerminal(session, getMeta(id)),
       exited: session.exited,
       stopRequested: session.stopRequested,
     })),
@@ -1055,7 +1057,8 @@ function buildMenu() {
         { role: 'zoomIn' },
         { role: 'zoomOut' },
         { type: 'separator' },
-        { role: 'togglefullscreen' },
+        // Not the role: its key would act beside that of the page (public/full-screen-key.js).
+        { label: 'Toggle Full Screen', click: (_item, win) => toggleFullScreen(win) },
       ],
     },
   ];
@@ -2430,9 +2433,9 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
 
 /** now: the global settings that were just written; value: all of them. Also for those from a file (settings-carry.js). */
 function globalSettingsSaved(now, value) {
-  if ('terminalFontSize' in now || 'terminalFontFamily' in now) {
-    const { terminalFontSize, terminalFontFamily } = value;
-    registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
+  if ('terminalFontSize' in now || 'terminalFontFamily' in now || 'terminalLineHeight' in now) {
+    const { terminalFontSize, terminalFontFamily, terminalLineHeight } = value;
+    registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily, terminalLineHeight });
   }
   sessionOutside.settingsSaved(now);
   taskbar.update(sessionSignals.snapshot());
@@ -2458,7 +2461,8 @@ ipcMain.handle('get-project-stars', () => projectStars.get());
 ipcMain.handle('set-project-star', (_event, folder, on) => projectStars.set(folder, on));
 
 // --- The color of a pinned session and of a folder ---
-const folderColors = require('./pin-colors').registerPinColors({ ipcMain, log, db: dbModule, broadcast: registry.broadcast, changed: () => notifyRendererProjectsChanged('sessions') });
+const folderColors = require('./pin-colors').registerPinColors({ ipcMain, log, db: dbModule, broadcast: registry.broadcast,
+  changed: () => { notifyRendererProjectsChanged('sessions'); sessionRestore.schedule(); } });
 
 // --- IPC: Scratch folder ---
 ipcMain.handle('get-scratch-path', () => scratchPath());
@@ -2562,6 +2566,7 @@ const SETTING_DEFAULTS = {
   terminalTheme: 'switchboardNeutral',
   terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js
   terminalFontSize: 12,
+  terminalLineHeight: 1,    // of the height of the font
   readingSize: 100,         // percent, of files and messages: public/reading-size.js
   // Whole-renderer zoom. Reading research puts angular character size among the
   // few parameters with a large, replicated effect — and the optimum is
@@ -2807,6 +2812,7 @@ ipcMain.handle('toggle-star', (_event, sessionId) => {
     sessionKeep.choiceChanged(part);
   }
   notifyRendererProjectsChanged('sessions'); // the lists of the other windows
+  sessionRestore.schedule(); // a terminal with a pin or a name comes back
   return { starred };
 });
 
@@ -2818,6 +2824,7 @@ ipcMain.handle('rename-session', (_event, sessionId, name) => {
   const summary = cached?.summary || '';
   updateSearchTitle(sessionId, 'session', (name ? name + ' ' : '') + summary);
   notifyRendererProjectsChanged('sessions');
+  sessionRestore.schedule();
   return { name: name || null };
 });
 
@@ -3536,6 +3543,12 @@ ipcMain.handle('new-window', () => {
   const win = createWindow();
   return { ok: true, windowId: win.id };
 });
+
+ipcMain.handle('toggle-full-screen', (event) => toggleFullScreen(BrowserWindow.fromWebContents(event.sender)));
+
+function toggleFullScreen(win) {
+  win?.setFullScreen(!win.isFullScreen());
+}
 
 // ── The sessions of the last run (session-restore.js) ────────────────
 

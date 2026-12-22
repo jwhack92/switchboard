@@ -40,7 +40,7 @@ async function checkSetAside({ page, second, open, picture, asks, there }) {
 
   // Nothing leads to it, from the other window either.
   await second.key(...NEXT);
-  await second.waitFor('no session that needs you', `document.querySelector('.quick-switch-note')?.textContent === 'No session needs you'`);
+  await second.waitFor('no session that needs you', `document.querySelector('.quick-switch-note')?.textContent.startsWith('No session needs you')`);
   await hasKeyboard(second, there.id);
 
   // Another question brings it back.

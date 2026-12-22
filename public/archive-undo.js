@@ -1,8 +1,10 @@
 // archive-undo.js: the question before an archive stops one running session, and
 // the "Archived ..., Undo" line after any archive (sidebar.js, projects-view.js).
+// And the way back for a whole folder, "Unarchive all sessions" in its menu.
 //
-// Depends on globals: sessionBusyState, sessionMap, openSession, loadProjects
-// (app.js), cleanDisplayName (utils.js), showStatusNote (status-note.js)
+// Depends on globals: sessionBusyState, sessionMap, activePtyIds, openSession,
+// loadProjects (app.js), cleanDisplayName (utils.js), showStatusNote
+// (status-note.js), archiveSessionList (sidebar.js), sayFailure (failure-note.js)
 
 const ARCHIVE_UNDO_MS = 6000;
 
@@ -53,4 +55,36 @@ async function undoArchive(sessions, shown) {
   // Not one whose row is gone: a session with no transcript leaves the lists when it is stopped.
   const row = shown && sessionMap.get(shown.sessionId);
   if (row) await openSession(row);
+}
+
+/** Not asked before: nothing is stopped or lost by it, and it has Undo. */
+async function unarchiveAll(sessions) {
+  const done = [];
+  const left = [];
+  let why = null;
+  for (const session of sessions.filter((one) => one.archived)) {
+    const { sessionId } = session;
+    try {
+      await window.api.archiveSession(sessionId, 0, window.SessionChains?.ownRows(sessionId));
+      const row = sessionMap.get(sessionId);
+      if (row) row.archived = 0;
+      done.push({ ...session, archived: 0 });
+    } catch (err) {
+      left.push(session);
+      why = err;
+    }
+  }
+  loadProjects();
+  if (left.length) {
+    globalThis.sayFailure?.(left.length === 1 ? `“${archivedName(left[0])}” is still in the archive` : `${left.length} sessions are still in the archive`,
+      why, 'Choose “Unarchive all sessions” again.');
+  }
+  if (!done.length) return;
+  showStatusNote({
+    key: 'archived',
+    text: done.length === 1 ? `Unarchived “${archivedName(done[0])}”` : `Unarchived ${done.length} sessions`,
+    ms: ARCHIVE_UNDO_MS,
+    // One that was opened since then would be stopped for it.
+    action: { label: 'Undo', run: () => archiveSessionList(done.filter(({ sessionId }) => !activePtyIds.has(sessionId))) },
+  });
 }

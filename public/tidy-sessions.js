@@ -183,7 +183,7 @@
     const chosenText = el('span', 'ts-chosen');
     chosenText.setAttribute('role', 'status');
     const allBtn = button('Choose all', chooseAll);
-    allBtn.title = `Choose all that are shown, but none with a mark (${isMac ? 'Cmd' : 'Ctrl'}+A)`;
+    KeyTitles.put(allBtn, 'Choose all that are shown, but none with a mark', 'tidy-all');
     const noneBtn = button('Choose none', () => { model.chooseNone(); say(''); draw(); list.focus(); });
     const archiveBtn = button('Archive', () => runArchive(true));
     const unarchiveBtn = button('Take out of the archive', () => runArchive(false));

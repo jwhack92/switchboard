@@ -71,11 +71,12 @@ function buildPlanItem(plan) {
 async function openPlan(plan) {
   const stillWanted = takeViewTurn(); // the first one waits for the editor
   // Mark active in sidebar
-  plansContent.querySelectorAll('.plan-item.active').forEach(el => el.classList.remove('active'));
+  plansContent.querySelectorAll('.plan-item.active').forEach(el => { el.classList.remove('active'); el.ariaCurrent = null; });
   const items = plansContent.querySelectorAll('.plan-item');
   items.forEach(el => {
     if (el.querySelector('.session-id')?.textContent === plan.filename) {
       el.classList.add('active');
+      el.ariaCurrent = 'true';
     }
   });
 
@@ -275,9 +276,12 @@ function buildMemoryItem(file) {
 async function openMemory(file) {
   const stillWanted = takeViewTurn();
   // Mark active in sidebar
-  memoryContent.querySelectorAll('.memory-item.active').forEach(el => el.classList.remove('active'));
+  memoryContent.querySelectorAll('.memory-item.active').forEach(el => { el.classList.remove('active'); el.ariaCurrent = null; });
   const target = memoryContent.querySelector(`.memory-item[data-filepath="${CSS.escape(file.filePath)}"]`);
-  if (target) target.classList.add('active');
+  if (target) {
+    target.classList.add('active');
+    target.ariaCurrent = 'true';
+  }
 
   const [{ content, notUtf8, error }, noEditor] = await Promise.all([window.api.readMemory(file.filePath), needEditor()]);
   if (!stillWanted()) return;

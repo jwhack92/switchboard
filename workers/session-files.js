@@ -14,6 +14,7 @@
 //                   { type: 'attempt', ask, id, dir }   what it said last and how long it worked (session-attempt-read.js)
 //                   { type: 'last-done', ask, id, dir }   what it was at before that (session-limit.js)
 //                   { type: 'pushed', ask, id, dir, since }   whether it pushed since then (session-pushed-read.js)
+//                   { type: 'context-end', ask, id, dir }   how full its context was at the end (session-context-end.js)
 //                   { type: 'committed-by', ask, commits, roots, sessions }  see session-commits-read.js
 //                   { type: 'work', ask, id, dir, own }, { type: 'work-changes', ask, id, dir, root, files }  see work-page-facts.js
 //                   { type: 'keep', ids }           of the sessions read for 'changed-by', those still wanted
@@ -37,6 +38,7 @@ const { lastWords } = require('../session-away-read');
 const { readAttempt } = require('../session-attempt-read');
 const { limitAtEnd, lastDone } = require('../session-limit');
 const { pushedSince } = require('../session-pushed-read');
+const { contextAtEnd } = require('../session-context-end');
 const { committedBy } = require('../session-commits-read');
 const { createWorkFacts } = require('../work-page-facts');
 
@@ -311,6 +313,7 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     attempt: (msg) => (fs.existsSync(msg.dir + '.jsonl') ? readAttempt(msg.dir + '.jsonl') : null),
     'last-done': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? lastDone(msg.dir + '.jsonl') : null),
     pushed: (msg) => fs.existsSync(msg.dir + '.jsonl') && pushedSince(msg.dir + '.jsonl', msg.since),
+    'context-end': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? contextAtEnd(msg.dir + '.jsonl') : null),
     'committed-by': (msg) => committedBy(msg.commits, sessionsNear(msg.sessions, msg.roots, keyOf).used) };
 
   async function run(msg) {

@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), small things (small-gets-5.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
@@ -27,6 +27,10 @@
 //   npm run smoke -- --tour [--out <dir>]
 //
 // Every view, menu and dialog opened once, and what the app says to that (tour.js).
+//
+//   npm run smoke -- --only screen-reader [--out <dir>]
+//
+// The same walk: what a screen reader is told on it, and which text is pale (screen-reader.js).
 //
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
@@ -56,6 +60,7 @@ const firstStart = require('./first-start');
 const startSets = require('./start-sets');
 const seams = require('./seams');
 const twoWindows = require('./two-windows');
+const smallGets5 = require('./small-gets-5');
 const endurance = require('./endurance');
 const rounds = require('./rounds');
 const day = require('./day');
@@ -738,6 +743,7 @@ const SETS = {
   startSets,
   seams,
   twoWindows,
+  smallGets5,
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
   rounds: (count) => ({ ...rounds, totalMs: (count * 15 + 600) * 1000 }),
@@ -792,6 +798,9 @@ async function main() {
   fs.mkdirSync(out, { recursive: true });
   for (const file of fs.readdirSync(out)) if (/^(\d\d-.*\.png|app\.log)$/.test(file)) fs.unlinkSync(path.join(out, file));
 
+  const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+  if (only !== null && only !== 'screen-reader') throw new Error('--only can be: screen-reader');
+
   const from = Date.now();
   const results = [];
   const forHowLong = process.argv.indexOf('--endurance');
@@ -809,8 +818,9 @@ async function main() {
   else if (process.argv.includes('--seams')) await runSet(SETS.seams, out, results);
   else if (process.argv.includes('--start-sets')) await runSet(SETS.startSets, out, results);
   else if (process.argv.includes('--two-windows')) await runSet(SETS.twoWindows, out, results);
+  else if (process.argv.includes('--small-gets-5')) await runSet(SETS.smallGets5, out, results);
   else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
-  else if (process.argv.includes('--tour')) await runSet(tour, out, results);
+  else if (process.argv.includes('--tour') || only === 'screen-reader') await runSet(tour, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
@@ -820,6 +830,7 @@ async function main() {
     await runSet(SETS.startSets, out, results);
     await runSet(SETS.seams, out, results);
     await runSet(SETS.twoWindows, out, results);
+    await runSet(SETS.smallGets5, out, results);
     await runSet(tour, out, results);
     if (process.platform === 'linux' && !process.argv.includes('--program')) results.push(await randomUser(out));
   }

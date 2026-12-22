@@ -253,6 +253,7 @@ function worktreeWith(repo, place, branch, commits = []) {
   // The two know each other by their full paths, which git writes with "/".
   const slashed = (name) => name.split(path.sep).join('/');
   fs.writeFileSync(path.join(own, 'gitdir'), slashed(path.join(place, '.git')) + '\n');
+  fs.rmSync(path.join(place, '.git')); // git hides it on Windows, and a hidden file cannot be written over
   fs.writeFileSync(path.join(place, '.git'), `gitdir: ${slashed(own)}\n`);
   return place;
 }

@@ -53,8 +53,9 @@ function searchStatusText({ found, shown = null, newestOnly = true, noun, folder
 }
 
 /** The line above a list that the filter buttons have emptied. */
-function emptyFilterText({ pinned, running, today }) {
-  return `No ${pinned ? 'pinned ' : running ? 'running ' : ''}sessions${today ? ' today' : ''}.`;
+function emptyFilterText({ pinned, running, today, scheduled }) {
+  const not = [running === 'not' && 'running', pinned === 'not' && 'pinned', today === 'not' && 'from today', scheduled === 'not' && 'from a schedule'].filter(Boolean);
+  return `No ${pinned === true ? 'pinned ' : running === true ? 'running ' : ''}sessions${scheduled === true ? ' from a schedule' : ''}${today === true ? ' today' : ''}${not.length ? ` that are not ${not.join(' and not ')}` : ''}.`;
 }
 
 // --- Where a session matches ---
