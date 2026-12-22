@@ -48,6 +48,15 @@ test('by hand: where each was put; one never moved goes on top', () => {
   assert.equal(order([row('a', 9), row('b', 1), row('n', 5), row('m', 7)], { order: 'hand', prevIds: ['a'], placeOf: (id) => places[id] }), 'mnba');
 });
 
+test('rows with the same name, and those never moved by hand, stay as they were drawn when one of them is used', () => {
+  const prevIds = ['a', 'b', 'c'];
+  const rows = [row('a', 1, { name: 'same' }), row('b', 2, { name: 'Same' }), row('c', 9, { name: 'same', pri: 2 })];
+  assert.equal(order(rows, { order: 'name', prevIds }), 'abc');
+  assert.equal(order(rows, { order: 'hand', prevIds }), 'abc');
+  assert.equal(order([...rows, row('n', 0, { name: 'same' })], { order: 'hand', prevIds, placeOf: (id) => ({ a: 0 })[id] }), 'nbca', 'a new one goes on top');
+  assert.equal(order(rows, { order: 'name' }), 'cba', 'sorted anew');
+});
+
 test('shortLabels: the last part of a folder, and all of it where two end the same', () => {
   const labels = new Map([['/1', 'apps/shop'], ['/2', 'tools/site'], ['/3', 'work/site'], ['/4', 'Scratch']]);
   assert.deepEqual([...V.shortLabels(labels).values()], ['shop', 'tools/site', 'work/site', 'Scratch']);

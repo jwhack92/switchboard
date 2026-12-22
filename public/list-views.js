@@ -61,14 +61,18 @@
    *   used  between two re-sorts the rows stay where they are, and a new one goes on top, but one that
    *         comes out of the Older fold at the end. prevIds: as last drawn, null: sort anew; wasOlder(id)
    *   hand  placeOf(id): where the user put it, undefined for one never moved, which goes on top
+   * Rows that this leaves in one place (the same name, never moved) stay as they were drawn, or each use would swap them.
    */
   function orderRows(rows, { order, prevIds = null, wasOlder = () => false, placeOf = () => undefined }) {
     const used = (a, b) => b.pri - a.pri || b.usedMs - a.usedMs;
-    if (order === 'name') return [...rows].sort((a, b) => byName.compare(a.name, b.name) || used(a, b));
-    if (order === 'used' && !prevIds) return [...rows].sort(used);
-    const at = order === 'used' ? new Map(prevIds.map((id, i) => [id, i])) : null;
-    const places = new Map(rows.map((row) => [row, (at ? at.get(row.id) : placeOf(row.id)) ?? (at && wasOlder(row.id) ? Infinity : -1)]));
-    return [...rows].sort((a, b) => (places.get(a) === places.get(b) ? used(a, b) : places.get(a) - places.get(b)));
+    const at = new Map((prevIds || []).map((id, i) => [id, i]));
+    const by = (placeIn) => {
+      const places = new Map(rows.map((row) => [row, placeIn(row.id)]));
+      return (a, b) => (places.get(a) === places.get(b) ? 0 : places.get(a) - places.get(b));
+    };
+    const asDrawn = by((id) => at.get(id) ?? (prevIds && wasOlder(id) ? Infinity : -1));
+    const first = order === 'name' ? (a, b) => byName.compare(a.name, b.name) : order === 'hand' ? by((id) => placeOf(id) ?? -1) : () => 0;
+    return [...rows].sort((a, b) => first(a, b) || asDrawn(a, b) || used(a, b));
   }
 
   /** What a row calls its folder: the last part, or all of it where two folders end in the same one. labels: Map path -> label. */
