@@ -332,5 +332,30 @@
    " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel",
    "───────────────────────────────────────────────────────────────────── add-tide-txt-file ─"
   ]
+ },
+ "workflow": {
+  "cols": 160,
+  "cursorY": -15,
+  "cursorX": 58,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   " Run a dynamic workflow?",
+   "",
+   "  Two agents, each replies with exactly one word",
+   "",
+   "  Phases:",
+   "    1. Speak — two agents each return one word",
+   "       · \"Reply with exactly one word and nothing else.\"",
+   "",
+   "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your usage limit. Stop a running workflow at",
+   "  any time with /workflows, or disable dynamic workflows in /config.",
+   "",
+   "  ❯ 1. Yes, run it",
+   "    2. View raw script",
+   "    3. No",
+   "",
+   "  tab to amend · ctrl+x r to report unwanted prompt · esc to cancel",
+   "  ctrl+g to edit script in $EDITOR"
+  ]
  }
 }

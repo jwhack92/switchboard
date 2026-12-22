@@ -129,8 +129,8 @@
     try {
       const { rows, end, isEdge } = partsOf(read);
       const hint = hintAt(rows, end);
-      // With a longer hint than HINT takes it is a plan: that one has to be read first.
-      if (hint < 0) return WAY_OUT.test(rows[end - 1].trim()) ? null : 'hints';
+      // A plan has a longer hint than HINT takes, and a workflow a second row of them. Those have to be read first.
+      if (hint < 0) return rows.slice(rows.lastIndexOf('', end - 1) + 1, end).some((row) => WAY_OUT.test(row.trim())) ? null : 'hints';
       if (!rows.slice(0, hint).some(isEdge)) return 'top';
       const first = rows.findLastIndex((row, i) => i < hint && FIRST.test(row));
       if (first < 0) return rows.slice(0, hint).some((row) => CHOSEN.test(row)) ? null : 'choices';

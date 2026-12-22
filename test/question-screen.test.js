@@ -232,8 +232,9 @@ test('2.1.355: the line over the input box is left in the last row, under the qu
   unsure(read([...rows.slice(0, -1), '── short ─']));
 });
 
-test('2.1.355: a plan has to be read first: only Open, and nothing unknown about it', () => {
+test('2.1.355: a plan and a workflow have to be read first: only Open, and nothing unknown about them', () => {
   assert.match(unsure(real('plan')).text, /Would you like to proceed\?/);
+  assert.match(unsure(real('workflow')).text, /Run a dynamic workflow\?/);
 });
 
 test('2.1.355: boxes to tick, and whether a folder is trusted: only Open', () => {
