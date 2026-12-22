@@ -447,3 +447,20 @@ test('a turn the transcript knows nothing of is not taken for a good one', async
   await h.pass(1100);
   assert.deepEqual(h.texts(), ['one', 'two'], 'the user has looked');
 });
+
+test('the computer slept while it was typed: an answer that comes late still counts, and it is not sent again', async () => {
+  const h = rig();
+  await h.add('one', 'two');
+  await h.pass(1100);
+  await h.pass(91000);
+  assert.match(await h.why(), /did not answer/);
+  h.done('sent');
+  const { items, sent, paused, why } = await h.view();
+  assert.deepEqual([items.map((one) => one.text), sent.map((one) => one.text), paused], [['two'], ['one'], true]);
+  assert.match(why, /was sent, but late/);
+  h.done('sent');
+  assert.equal((await h.view()).sent.length, 1);
+  await h.call('goOn', 'a');
+  await h.pass(1100);
+  assert.deepEqual(h.texts(), ['one', 'two']);
+});

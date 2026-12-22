@@ -50,6 +50,7 @@ const WHY = {
   open: 'The last turn ended without an answer.',
   unknown: 'It is not known how the last turn ended. Look at the terminal.',
   noTurn: 'No turn began after the last message. Look at the terminal.',
+  late: 'The first message was sent, but late. Look at the terminal.',
   lost: 'Nobody knows whether the first message was sent: its window did not answer. Look at the terminal.',
 };
 
@@ -91,6 +92,7 @@ function createNextMessages({
     items: [], sent: [], paused: false, why: '', ...kept,
     fromMs: 0,        // when the user last let it run: how an older turn ended is no news
     job: null,        // { no, itemId, owner, resolve }: a window types it now
+    lost: null,       // a job whose window has not answered in time; it still may
     turn: null,       // { atMs, began, command }: the turn of the message sent last
     stop: null,       // { key, atMs }: Esc, pressed while a turn ran
     waits: '',        // why the window could not type
@@ -218,7 +220,7 @@ function createNextMessages({
   /** resolve: for Send now, which wants to know what came of it. */
   function hand(id, list, item, resolve = null) {
     rest(list);
-    const job = { no: ++jobs, itemId: item.id, owner: registry.ownerId(id), before: list.turn, resolve };
+    const job = { no: ++jobs, itemId: item.id, text: item.text, owner: registry.ownerId(id), before: list.turn, resolve };
     list.job = job;
     list.waits = '';
     list.turn = { atMs: now(), began: false, command: /^\s*\//.test(item.text) };
@@ -229,6 +231,7 @@ function createNextMessages({
     list.jobTimer = setTimer(() => {
       if (list.job !== job) return;
       list.job = null;
+      list.lost = job;
       pause(idOf(list), list, WHY.lost);
       resolve?.({ sent: false, why: WHY.lost });
     }, JOB_MS);
@@ -238,14 +241,13 @@ function createNextMessages({
   /** outcome: 'sent'; 'typed', it stands at the prompt; 'not', nothing was typed. */
   function done(no, windowId, { outcome, why = '' }) {
     const [id, list] = [...lists].find(([, one]) => one.job?.no === no) || [];
-    if (!list || list.job.owner !== windowId) return;
+    if (!list) { doneLate(no, windowId, outcome); return; }
+    if (list.job.owner !== windowId) return;
     const { job } = list;
     list.job = null;
     clearTimer(list.jobTimer);
     if (outcome === 'sent') {
-      const { text } = list.items.find((one) => one.id === job.itemId);
-      list.items = list.items.filter((one) => one.id !== job.itemId);
-      list.sent = [{ text, atMs: now() }, ...list.sent].slice(0, SENT_KEPT);
+      noteSent(list, job);
       list.retries = 0;
       list.stop = null;
       if (list.turn && !list.turn.began) watchTurn(list);
@@ -263,6 +265,24 @@ function createNextMessages({
       tell(id, list);
     }
     job.resolve?.({ sent: outcome === 'sent', why });
+  }
+
+  function noteSent(list, { itemId, text }) {
+    list.items = list.items.filter((one) => one.id !== itemId);
+    list.sent = [{ text, atMs: now() }, ...list.sent].slice(0, SENT_KEPT);
+  }
+
+  /** The computer slept, or the window stood still: it was given up, and is sent all the same. */
+  function doneLate(no, windowId, outcome) {
+    const [id, list] = [...lists].find(([, one]) => one.lost?.no === no) || [];
+    if (!list || list.lost.owner !== windowId) return;
+    const { lost } = list;
+    list.lost = null;
+    if (outcome !== 'sent') return;
+    noteSent(list, lost);
+    if (list.paused) { pause(id, list, list.why === WHY.lost ? WHY.late : list.why); return; }
+    keep(id, list);
+    tell(id, list);
   }
 
   /** A command like /model begins no turn. For anything else that is odd, unless the turn was too short to be seen. */
