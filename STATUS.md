@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 13:34
+Last round: 2026-12-22 13:45
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 13:45 keep-running is in the preview (ff1ebc69); one smoke run decides
 - 2026-12-22 13:34 preview 089487e0: what is pushed is what was seen; suite f16 running
 - 2026-12-22 13:18 Knowledge comes in, Electron 44 after the switch, 2 GB for kept copies
 - 2026-12-22 13:03 suite clean on c26bdcf4; preview 89276560; integ/features held at d502d45d
