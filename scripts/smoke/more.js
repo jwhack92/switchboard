@@ -482,12 +482,12 @@ async function runChecks(run, out, results) {
 
   await check('a session that cannot start says why', async () => {
     await page.click(`${row(SESSIONS.gone)} .session-time`, 'the row of the session');
-    await page.waitFor('the reason on screen', `document.body.innerText.includes('no longer exists') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('no longer exists'))`, 3000);
-  }, { known: 'the reason on screen' }); // openSession in public/app.js returns before it shows the terminal with the reason
+    await page.waitFor('the reason on screen', `document.body.innerText.includes('does not exist any more') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('does not exist any more'))`, 3000);
+  });
 
   await check('a session behind another one is read and shown with all it has printed', async () => {
-    const { id } = SESSIONS.words;
-    await open(SESSIONS.words);
+    const { id } = SESSIONS.read;
+    await open(SESSIONS.read);
     await page.typeLine('run');
     await says(page, id, 'line 20 of the run');
     await page.click(`${row(SESSIONS.special)} .session-time`, 'another session');
@@ -508,7 +508,7 @@ async function runChecks(run, out, results) {
     if (left) throw new Error(`${left} characters still waited after its screen was read`);
     await page.eval(`window.api.sendInput(${JSON.stringify(id)}, 'halt\\r')`);
     await says(page, id, 'the run ended after');
-    await page.click(`${row(SESSIONS.words)} .session-time`, 'the session that printed');
+    await page.click(`${row(SESSIONS.read)} .session-time`, 'the session that printed');
     await hasKeyboard(page, id);
     const text = await page.eval(screenOf(id));
     const count = Number(/the run ended after (\d+) lines/.exec(text)[1]);
