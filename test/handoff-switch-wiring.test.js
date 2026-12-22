@@ -61,7 +61,7 @@ function boot(opts = {}) {
   const text = cut('main.js', 'const CTX_ID_RE = ', '// → { value, code }: code')
     + cut('main.js', 'function resolveLiveSession(sessionId) {', 'registry.init({ log });')
     + cut('main.js', 'function claudeCtxDir() {', 'sessionTransitions.init({')
-    + cut('main.js', '// --- IPC: handoff switch', '// --- IPC: get-memories ---');
+    + cut('main.js', '// --- IPC: handoff switch', '// --- IPC: knowledge folders');
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'handoff-switch-'));
   assert.ok(root.startsWith(path.join(os.tmpdir(), 'handoff-switch-')), 'the temp folder is a fresh one under os.tmpdir(): ' + root);
