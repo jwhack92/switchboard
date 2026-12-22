@@ -9,6 +9,7 @@
 // It answers a typed line with "heard: <line>". Some words make it do more:
 //   stay    the end of its terminal no longer ends it
 //   ask, work, rest   its status file says that it waits, is busy, or is idle
+//   later   asks a second later, when another session can be on screen
 //   run, halt         prints numbered lines, and stops
 //   fail    prints a reason and ends by itself with code 3
 
@@ -64,6 +65,7 @@ if (isStats) {
       if (typed === 'ask') tellStatus('waiting', 'permission prompt');
       else if (asked) tellStatus('idle'); // whatever was typed is the answer
       asked = typed === 'ask';
+      if (typed === 'later') setTimeout(() => { asked = true; tellStatus('waiting', 'permission prompt'); }, 1000);
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
       if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
