@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { cut, load } = require('../test-support/source-cut');
+const { cut, load, peek } = require('../test-support/source-cut');
 const { El } = require('../test-support/viewer-page');
 
 const VIEW = 'public/projects-view.js';
@@ -46,4 +46,53 @@ test('a session that writes the todos leaves the Settings, Files and Git tab as 
   });
   for (tab of ['overview', 'plan', 'settings', 'files', 'git']) { changed('p1'); await settled(); }
   assert.deepEqual(drawn, ['overview: page', 'plan: plan', 'settings: count', 'files: count', 'git: count']);
+});
+
+// --- A new todo ---
+
+function todoPage(append) {
+  const project = { id: 'p1' };
+  const page = load(cut(VIEW, '// Text typed for a new todo, until', "/** Open one of the project's own files on the Files tab"), {
+    file: VIEW,
+    globals: { document: { createElement: (tag) => Object.assign(new El(tag), { value: '' }) }, appendTodo: append },
+  });
+  /** Draws the list, as the cards and the Plan tab do. */
+  page.draw = () => {
+    const list = new El();
+    list.prepend = (el) => list.insertBefore(el, list.firstChild);
+    if (peek(page, 'todoDrafts').get('p1')) page.openTodoField(project, list, () => { page.added = true; }, { focus: false });
+    return list;
+  };
+  page.open = (list) => page.openTodoField(project, list, () => { page.added = true; });
+  page.field = (list) => list.querySelector('.ws-todo-input');
+  page.write = (list, text) => { page.field(list).value = text; page.field(list).oninput(); };
+  return page;
+}
+
+test('a typed todo comes back when the list is drawn again; Escape gives it up', () => {
+  const page = todoPage();
+  const list = page.draw();
+  page.open(list);
+  page.write(list, 'buy rope');
+  const again = page.draw();
+  assert.equal(page.field(again).value, 'buy rope');
+  page.field(again).onkeydown({ key: 'Escape' });
+  assert.equal(page.field(page.draw()), null);
+});
+
+test('a todo that could not be written stays in the field, and can be sent again', async () => {
+  const sent = [];
+  const page = todoPage(async (_project, text) => { sent.push(text); return sent.length > 1; });
+  const list = page.draw();
+  page.open(list);
+  page.write(list, 'buy rope');
+  const first = page.field(list).onkeydown({ key: 'Enter' });
+  assert.equal(page.field(page.draw()), null, 'while it is written no second field offers it');
+  await first;
+  assert.equal(page.field(list).disabled, false);
+  assert.equal(page.field(page.draw()).value, 'buy rope');
+  await page.field(list).onkeydown({ key: 'Enter' });
+  assert.equal(page.added, true);
+  assert.equal(page.field(page.draw()), null);
+  assert.deepEqual(sent, ['buy rope', 'buy rope']);
 });

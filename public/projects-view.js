@@ -1644,6 +1644,36 @@ async function appendTodo(project, text) {
   return true;
 }
 
+// Text typed for a new todo, until it is added or given up with Escape. The
+// cards and the Plan tab are drawn again meanwhile (a tick on another todo, a
+// file a session wrote), and the field comes back with its text.
+const todoDrafts = new Map(); // projectId → text
+
+/** The field for a new todo on top of `list`. `onAdded` draws the list again. */
+function openTodoField(project, list, onAdded, { focus = true } = {}) {
+  if (list.querySelector('.ws-todo-input')) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'ws-input ws-todo-input';
+  input.placeholder = 'What needs doing?';
+  input.value = todoDrafts.get(project.id) || '';
+  input.oninput = () => todoDrafts.set(project.id, input.value);
+  input.onkeydown = async (e) => {
+    if (e.key === 'Escape') { todoDrafts.delete(project.id); input.remove(); return; }
+    if (e.key !== 'Enter') return;
+    const text = input.value.trim();
+    if (!text) return;
+    input.disabled = true;
+    // Gone while main writes it: a field drawn meanwhile would offer it a second time.
+    todoDrafts.delete(project.id);
+    if (await appendTodo(project, text)) { await onAdded(); return; }
+    todoDrafts.set(project.id, text);
+    input.disabled = false;
+  };
+  list.prepend(input);
+  if (focus) input.focus();
+}
+
 /** Open one of the project's own files on the Files tab, in the page's editor. */
 function openProjectFileInEditor(project, name) {
   const state = filesState(project);
@@ -1850,24 +1880,9 @@ function renderPlanBody(project, body, state) {
 
   const toggleDone = body.querySelector('#plan-todo-done');
   if (toggleDone) toggleDone.onclick = () => { state.showDone = !state.showDone; renderPlanBody(project, body, state); };
-  body.querySelector('#plan-todo-add').onclick = () => {
-    if (todosEl.querySelector('.ws-todo-input')) return;
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'ws-input ws-todo-input';
-    input.placeholder = 'What needs doing?';
-    input.onkeydown = async (e) => {
-      if (e.key === 'Escape') { input.remove(); return; }
-      if (e.key !== 'Enter') return;
-      const text = input.value.trim();
-      if (!text) return;
-      input.disabled = true;
-      if (await appendTodo(project, text)) { await loadProjectPlan(project); renderPlanBody(project, body, state); }
-      else input.disabled = false;
-    };
-    todosEl.prepend(input);
-    input.focus();
-  };
+  const added = async () => { await loadProjectPlan(project); renderPlanBody(project, body, state); };
+  body.querySelector('#plan-todo-add').onclick = () => openTodoField(project, todosEl, added);
+  if (todoDrafts.get(project.id)) openTodoField(project, todosEl, added, { focus: false });
 }
 
 function buildPhaseRow(project, state, phase, index) {
@@ -2474,24 +2489,10 @@ function renderSideCards(project, side) {
   });
   const more = side.querySelector('#ws-todo-more');
   if (more) more.onclick = () => openProjectFileInEditor(project, 'todos.md');
-  side.querySelector('#ws-todo-add').onclick = () => {
-    const list = side.querySelector('#ws-todos');
-    if (list.querySelector('.ws-todo-input')) return;
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'ws-input ws-todo-input';
-    input.placeholder = 'What needs doing?';
-    input.onkeydown = async (e) => {
-      if (e.key === 'Escape') { input.remove(); return; }
-      if (e.key !== 'Enter') return;
-      const text = input.value.trim();
-      if (!text) return;
-      input.disabled = true;
-      if (await appendTodo(project, text)) renderSideCards(project, side);
-    };
-    list.prepend(input);
-    input.focus();
-  };
+  const todoList = side.querySelector('#ws-todos');
+  const added = () => renderSideCards(project, side);
+  side.querySelector('#ws-todo-add').onclick = () => openTodoField(project, todoList, added);
+  if (todoDrafts.get(project.id)) openTodoField(project, todoList, added, { focus: false });
 }
 
 // --- Settings tab ---
