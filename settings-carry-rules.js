@@ -80,6 +80,7 @@ const SETTINGS = {
   questionSound: onOff('Sound when a session needs you'),
   taskbarCount: onOff('Count on the taskbar button'),
   planNotice: onOff('Note when a limit will be met early'),
+  pullChecks: { ...onOff('State of pull requests'), risk: (on) => (on ? 'GitHub is asked about the pull requests of your sessions, with your own sign-in.' : null) },
   everywhereKey: line('Key that works everywhere', 60, {
     ok: (value) => value === '' || /^(?:(?:Ctrl|Alt|Option|Shift|Cmd|Super)\+){2,4}[A-Za-z0-9]{1,12}$|^(?:(?:Ctrl|Alt|Option|Shift|Cmd|Super)\+)*F(?:1[3-9]|2[0-4])$/.test(value), say: (value) => value || 'Off',
   }),
@@ -91,6 +92,7 @@ const SETTINGS = {
   speechWindowSec: number('Longest spoken reply (seconds)', 5, 300),
   restoreOnStartup: oneOf('Reopen last sessions at startup', { ask: 'Ask', auto: 'Automatically', off: 'Off' }),
   askBeforeQuit: { ...onOff('Ask before quitting'), risk: (on) => (on ? null : 'Quitting stops running work without a question.') },
+  goOnAfterLimit: { ...onOff('Go on by itself after a usage limit'), risk: (on) => (on ? 'Sessions that a usage limit stopped go on without you.' : null) },
   keepAwake: onOff('Keep the computer awake while a session works'),
   visibleSessionCount: number('Sessions shown for each folder', 1, 100),
   sessionMaxAgeDays: number('Days a session is shown', 1, 365),
