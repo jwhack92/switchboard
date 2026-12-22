@@ -1,0 +1,130 @@
+'use strict';
+// session-restore-plan.js: what is saved about the open sessions, and what a
+// saved snapshot turns into at the next start.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { buildSnapshot, planRestore } = require('../session-restore-plan');
+
+const NOW = '2026-01-02T03:04:05.000Z';
+const BOUNDS = { x: 10, y: 20, width: 1000, height: 700 };
+const OTHER = { x: 1200, y: 40, width: 900, height: 600 };
+
+const win = (id, more = {}) => ({ id, bounds: BOUNDS, activeSessionId: null, ...more });
+const live = (id, ownerWindowId, more = {}) => ({
+  id, projectPath: '/work/' + id, projectFolder: '-work-' + id, ownerWindowId,
+  isPlainTerminal: false, exited: false, stopRequested: false, ...more,
+});
+const entry = (id) => ({ sessionId: id, projectPath: '/work/' + id, projectFolder: '-work-' + id });
+const waiting = (windowIndex, id) => ({ windowIndex, ...entry(id) });
+const ids = (list) => list.map((e) => e.sessionId);
+
+const build = (more) => buildSnapshot({ windows: [], sessions: [], pending: [], nowIso: NOW, ...more });
+const saved = (windows, unowned = []) => ({ version: 1, savedAt: NOW, windows, unowned });
+const ALL = { transcriptExists: () => true };
+
+test('buildSnapshot skips plain terminals, exited and user-stopped sessions', () => {
+  const snapshot = build({
+    windows: [win(1, { activeSessionId: 'a' })],
+    sessions: [
+      live('a', 1),
+      live('term', 1, { isPlainTerminal: true }),
+      live('ended', 1, { exited: true }),
+      live('stopped', 1, { stopRequested: true }),
+    ],
+  });
+  assert.deepEqual(snapshot, {
+    version: 1, savedAt: NOW,
+    windows: [{ bounds: BOUNDS, activeSessionId: 'a', sessions: [entry('a')] }],
+    unowned: [],
+  });
+});
+
+test('buildSnapshot groups sessions by owner window in window order and lists ownerless ones in unowned', () => {
+  const snapshot = build({
+    windows: [win(7), win(9, { bounds: OTHER })],
+    sessions: [live('a', 9), live('b', 7), live('c', null), live('d', 9), live('e', 4)],
+  });
+  assert.deepEqual(snapshot.windows.map((w) => ids(w.sessions)), [['b'], ['a', 'd']]);
+  assert.deepEqual(snapshot.windows.map((w) => w.bounds), [BOUNDS, OTHER]);
+  assert.deepEqual(ids(snapshot.unowned), ['c', 'e'], 'an owner that is no listed window counts as none');
+});
+
+test('buildSnapshot merges pending entries into their window index without duplicating a live id', () => {
+  const snapshot = build({
+    windows: [win(1), win(2)],
+    sessions: [live('b', 2), live('c', null)],
+    pending: [waiting(1, 'b'), waiting(0, 'c'), waiting(1, 'p'), waiting(0, 'p')],
+  });
+  assert.deepEqual(snapshot.windows.map((w) => ids(w.sessions)), [[], ['b', 'p']]);
+  assert.deepEqual(ids(snapshot.unowned), ['c']);
+  assert.deepEqual(snapshot.windows[1].sessions[1], entry('p'), 'no windowIndex in what is saved');
+});
+
+test('buildSnapshot keeps a pending entry whose window index has no live window yet', () => {
+  const snapshot = build({ windows: [win(1)], pending: [waiting(0, 'a'), waiting(1, 'b')] });
+  assert.equal(snapshot.windows.length, 2);
+  assert.deepEqual(snapshot.windows[1], { bounds: null, activeSessionId: null, sessions: [entry('b')] });
+});
+
+test('planRestore drops sessions whose transcript does not exist', () => {
+  const asked = [];
+  const plan = planRestore(
+    saved([{ bounds: BOUNDS, activeSessionId: 'a', sessions: [entry('a'), entry('gone')] }], [entry('u')]),
+    { transcriptExists: (folder, id) => { asked.push([folder, id]); return id !== 'gone'; } },
+  );
+  assert.deepEqual(plan, { windows: [{ bounds: BOUNDS, activeSessionId: 'a', sessions: [entry('a'), entry('u')] }], total: 2 });
+  assert.deepEqual(asked, [['-work-a', 'a'], ['-work-gone', 'gone'], ['-work-u', 'u']]);
+});
+
+test('planRestore puts unowned sessions into the first window and drops windows left empty', () => {
+  const plan = planRestore(saved([
+    { bounds: BOUNDS, activeSessionId: null, sessions: [] },
+    { bounds: OTHER, activeSessionId: null, sessions: [] },
+    { bounds: OTHER, activeSessionId: 'b', sessions: [entry('b')] },
+  ], [entry('u')]), ALL);
+  assert.deepEqual(plan.windows.map((w) => ids(w.sessions)), [['u'], ['b']]);
+  assert.deepEqual(plan.windows.map((w) => w.bounds), [BOUNDS, OTHER]);
+  assert.equal(plan.total, 2);
+  // Every window was closed first (possible on a Mac): the sessions still come back.
+  assert.deepEqual(planRestore(saved([], [entry('u')]), ALL),
+    { windows: [{ bounds: null, activeSessionId: null, sessions: [entry('u')] }], total: 1 });
+});
+
+test('planRestore keeps an id only once across windows', () => {
+  const plan = planRestore(saved([
+    { bounds: BOUNDS, activeSessionId: 'a', sessions: [entry('a'), entry('a')] },
+    { bounds: OTHER, activeSessionId: 'a', sessions: [entry('a'), entry('b')] },
+  ], [entry('b')]), ALL);
+  assert.deepEqual(plan.windows.map((w) => ids(w.sessions)), [['a'], ['b']]);
+  assert.deepEqual(plan.windows.map((w) => w.activeSessionId), ['a', null]);
+  assert.equal(plan.total, 2);
+});
+
+test('planRestore returns { windows: [], total: 0 } for null, a non-object, or version !== 1', () => {
+  const window = { bounds: BOUNDS, activeSessionId: null, sessions: [entry('a')] };
+  for (const bad of [null, undefined, 'text', 7, [], {}, { ...saved([window]), version: 2 }]) {
+    assert.deepEqual(planRestore(bad, ALL), { windows: [], total: 0 }, JSON.stringify(bad));
+  }
+});
+
+test('planRestore passes over damaged parts of a snapshot and keeps the rest', () => {
+  const plan = planRestore({
+    version: 1,
+    windows: [
+      null,
+      { bounds: { x: 1, y: 'two', width: 3, height: 4 }, sessions: [null, { sessionId: 5 }, { sessionId: 'x' }, entry('a')] },
+      { bounds: BOUNDS, sessions: 'none' },
+    ],
+  }, ALL);
+  assert.deepEqual(plan, { windows: [{ bounds: null, activeSessionId: null, sessions: [entry('a')] }], total: 1 });
+});
+
+test('planRestore clears activeSessionId when that session was dropped', () => {
+  const plan = planRestore(
+    saved([{ bounds: BOUNDS, activeSessionId: 'gone', sessions: [entry('a'), entry('gone')] }]),
+    { transcriptExists: (_folder, id) => id !== 'gone' },
+  );
+  assert.equal(plan.windows[0].activeSessionId, null);
+});
