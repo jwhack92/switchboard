@@ -48,6 +48,7 @@ const WHY = {
   handoff: 'The list came along from the session before.',
   stopped: 'The last turn was stopped.',
   open: 'The last turn ended without an answer.',
+  unknown: 'It is not known how the last turn ended. Look at the terminal.',
   noTurn: 'No turn began after the last message. Look at the terminal.',
   lost: 'Nobody knows whether the first message was sent: its window did not answer. Look at the terminal.',
 };
@@ -198,9 +199,12 @@ function createNextMessages({
     // Esc can also close a menu, and before the first word of an answer the transcript has no line of it.
     if (list.stop && !(turn?.end === 'done' && turn.atMs > list.stop.atMs)) { pause(id, list, `The last turn was stopped with ${list.stop.key}.`); return; }
     list.stop = null;
-    if (turn && turn.atMs > list.fromMs && turn.end !== 'done') {
+    // A turn ran, and the transcript has none since: after /resume the session writes another one.
+    const isUnknown = !!list.turn?.began && !list.turn.command && !(turn?.atMs >= list.turn.atMs);
+    if (isUnknown || (turn && turn.atMs > list.fromMs && turn.end !== 'done')) {
       // The program may be writing its answer still: one more look.
-      if (turn.end === 'open' && !list.openSeen) { list.openSeen = true; look(id, list, 2 * QUIET_MS); return; }
+      if ((isUnknown || turn.end === 'open') && !list.openSeen) { list.openSeen = true; look(id, list, 2 * QUIET_MS); return; }
+      if (isUnknown) { pause(id, list, WHY.unknown); return; }
       const said = turn.text ? `: “${hideSecrets(turn.text)}”` : '.';
       pause(id, list, { limit: `The last turn ended at a usage limit${said}`, error: `The last turn ended with an error${said}` }[turn.end] || WHY[turn.end]);
       return;
@@ -352,7 +356,7 @@ function createNextMessages({
     goOn(anyId) {
       const { id, session, list } = listFor(anyId);
       if (list.items.length && !isLive(session)) throw new Refusal('The session is not running. Open it first.');
-      Object.assign(list, { fromMs: now(), stop: null, waits: '', retries: 0, openSeen: false });
+      Object.assign(list, { fromMs: now(), stop: null, waits: '', retries: 0, openSeen: false, turn: list.turn?.began ? null : list.turn });
       commit(id, list, { paused: false, why: '' });
     },
     /** One message at once, also out of a list that is paused, which it stays. */

@@ -428,3 +428,22 @@ test('what cannot be saved is not shown as done', async () => {
   assert.equal((await h.call('add', 'a', 'one')).error, 'It could not be saved.');
   assert.deepEqual([(await h.view()).count, h.told], [0, []]);
 });
+
+test('a turn the transcript knows nothing of is not taken for a good one', async () => {
+  const h = rig();
+  h.end = { end: 'done', text: '', atMs: NOW - 1000 }; // of the conversation before a /resume
+  await h.add('one', 'two');
+  await h.pass(1100);
+  h.done('sent');
+  h.busy(true);
+  await h.pass(20000);
+  h.busy(false);
+  await h.pass(1100);
+  assert.equal(await h.why(), '', 'its last line may still be written: one more look');
+  await h.pass(3000);
+  assert.match(await h.why(), /not known how the last turn ended/);
+  assert.deepEqual(h.texts(), ['one']);
+  await h.call('goOn', 'a');
+  await h.pass(1100);
+  assert.deepEqual(h.texts(), ['one', 'two'], 'the user has looked');
+});
