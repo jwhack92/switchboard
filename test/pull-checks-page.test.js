@@ -22,6 +22,7 @@ test('the words say all of it, the sign what calls for the user most', () => {
     [pull({ checks: 'failed', failed: ['lint'], changes: true, comments: 3 }), 'open, 1 check failed, changes asked for, 3 new comments', 'failed'],
     [pull({ state: 'merged', checks: 'failed', failed: ['lint'], changes: true }), 'merged', 'merged'],
   ]) assert.deepEqual([C.wordsOf(one), C.kindOf(one)], [words, kind]);
+  assert.match(C.wordsOf(pull({ checks: 'passed', oldMs: new Date(2026, 11, 3, 10, 7).getTime() })), /^open, checks passed, as of .*3.*10.07/);
   const of = (...pulls) => C.foremost(pulls.map((one) => ({ pull: one }))).pull;
   assert.equal(of(pull({ state: 'merged' }), pull({ checks: 'passed' }), failing), failing);
   assert.equal(of(pull({ state: 'merged' }), pull({ state: 'closed' })).state, 'merged', 'the newest, when none is open');
@@ -103,6 +104,20 @@ test('mark, header, card and menu say it; the message goes to the prompt and is 
   h.take({ on: true, trouble: null, pulls: { [ONE]: pull({ checks: 'passed' }) } });
   await items[2].onClick();
   assert.deepEqual([h.typed.length, /no check/.test(h.notes.at(-1))], [1, true], 'the menu was open for a while');
+});
+
+test('a state from long ago is marked as one, in the row and in the header', async () => {
+  const h = await page({ pulls: { [ONE]: { ...failing, oldMs: Date.now() } } });
+  const mark = h.window.PullChecks.buildMark('a');
+  assert.equal(mark.dataset.old, 'true');
+  assert.match(mark.title, /as of/);
+  const [first, when] = h.window.PullRequests.menuItems('a');
+  assert.equal(first.hint, 'open, 2 checks failed', 'no room for more beside the name');
+  assert.deepEqual([/^As of .*\d/.test(when.label), when.disabled], [true, true]);
+  h.window.PullRequests.showInHeader('a');
+  assert.equal(h.header[0].children[0].dataset.old, 'true');
+  h.take({ on: true, trouble: null, pulls: { [ONE]: failing } });
+  assert.equal(h.window.PullChecks.buildMark('a').dataset.old, undefined);
 });
 
 test('a session that cannot take the message says why', async () => {

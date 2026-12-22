@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createStartSets, cleanSets, newestPart, SETS_KEY, MOST } = require('../start-sets');
+const { createStartSets, cleanSets, partsAfter, newestPart, SETS_KEY, MOST } = require('../start-sets');
 const { createStartSetsRun, placeWindows } = require('../start-sets-run');
 const { cut, load } = require('../test-support/source-cut');
 
@@ -18,7 +18,7 @@ function makeStore({ links = [], made = {} } = {}) {
   const told = [];
   const store = createStartSets({
     getSetting: (key) => structuredClone(settings.get(key)), setSetting: (key, value) => settings.set(key, structuredClone(value)),
-    links: () => links, madeAt: (id) => made[id] ?? null, changed: () => told.push(1), newId: () => 'n' + (++n),
+    links: typeof links === 'function' ? links : () => links, madeAt: (id) => made[id] ?? null, changed: () => told.push(1), newId: () => 'n' + (++n),
   });
   const ids = (id) => store.current().find((set) => set.id === id)?.entries.map((entry) => entry.sessionId || entry.projectPath);
   return { store, settings, told, ids };
@@ -95,15 +95,25 @@ test('moving goes by one place, and past the end of a window into the next', () 
 
 test('a session that went on under another id is followed, over parts that are gone, to the newest', () => {
   const links = [{ sessionId: 'b', continues: 'a', kind: 'clear' }, { sessionId: 'c', continues: 'b', kind: 'handoff' }, { sessionId: 'd', continues: 'b', kind: 'handoff' }, { sessionId: 'f', continues: null, kind: 'fork' }];
-  const newest = (id, made) => newestPart(id, links, (one) => made[one] ?? null);
+  const newest = (id, made) => newestPart(id, partsAfter(links), (one) => made[one] ?? null);
   assert.equal(newest('a', { a: 1 }), 'a', 'the later ones are deleted');
   assert.equal(newest('a', { a: 1, c: 3, d: 4 }), 'd');
   assert.equal(newest('a', { a: 1, b: 2 }), 'b');
-  assert.equal(newestPart('x', [{ sessionId: 'x', continues: 'y' }, { sessionId: 'y', continues: 'x' }], () => 1), 'y', 'a circle ends');
+  assert.equal(newestPart('x', partsAfter([{ sessionId: 'x', continues: 'y' }, { sessionId: 'y', continues: 'x' }]), () => 1), 'y', 'a circle ends');
   const { store, ids } = makeStore({ links, made: { a: 1, d: 4, c: 3 } });
   const { id } = store.save(two());
   assert.deepEqual(ids(id), ['d', 'd', 'c']);
   assert.throws(() => store.addSession(id, session('d'), null), /already/);
+});
+
+test('a session that got another id without a link, taken over from the cloud, stays in its set', () => {
+  const { store, ids, told } = makeStore();
+  const { id } = store.save(two());
+  const before = told.length;
+  store.rekey('nobody', 'x');
+  assert.equal(told.length, before, 'nothing is written for one that is in no set');
+  store.rekey('b', 'real');
+  assert.deepEqual(ids(id), ['a', 'real', 'c']);
 });
 
 test('one that is added goes to the window that stands nearest; a new one has a folder and can have a prompt', () => {
@@ -202,6 +212,27 @@ test('the sessions open one after the other with the pause of the restore, each 
   assert.deepEqual(log, ['open a in 1', 'wait 500', 'open b in 1', 'wait 500', 'make 2 at 1000', 'open c in 2', 'show b in 1', 'show c in 2']);
   assert.deepEqual(sent.filter((s) => !s.over).map((s) => s.at), [0, 1, 2, 3]);
   assert.deepEqual([last().over, last().open, last().total, last().problems], [true, 3, 3, []]);
+});
+
+test('a window whose shown session was moved to another one shows the first it still has', async (t) => {
+  const { main, log, save, store } = makeMain(t);
+  const id = save();
+  const b = store.list()[0].entries[1];
+  store.moveEntry(id, b.id, 1);
+  assert.equal(store.list()[0].entries.find((entry) => entry.id === b.id).window, 1);
+  main.start(1, id);
+  await main.done();
+  assert.deepEqual(log.filter((line) => line.startsWith('show')), ['show a in 1', 'show c in 2']);
+});
+
+test('the list of all sets reads the links once, however many sessions are in them', (t) => {
+  let reads = 0;
+  const { main, save } = makeMain(t, { links: () => { reads++; return [{ sessionId: 'b2', continues: 'b', kind: 'clear' }]; }, made: { b2: 5 }, live: { b2: 1 } });
+  save(two('One'));
+  save(two('Two'));
+  reads = 0;
+  assert.deepEqual(main.actions.list().map((set) => set.entries.map((entry) => [entry.sessionId, entry.running])), Array(2).fill([['a', false], ['b2', true], ['c', false]]));
+  assert.equal(reads, 1);
 });
 
 test('what runs is only shown: it is not opened again and not moved, and costs no pause', async (t) => {

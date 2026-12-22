@@ -1769,11 +1769,11 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
     session.projectId = project.projectId;
     session.trackId = project.trackId || null;
   }
-  // It goes on from another session, whose pin it takes over (main does the same).
+  // It goes on from another session, whose pin and labels it takes over (main does the same).
   if (options.goesOnFrom) {
     session.goesOn = { id: options.goesOnFrom, kind: 'handoff' };
-    const { starred = 0, color = null } = sessionMap.get(options.goesOnFrom) || {};
-    Object.assign(session, { starred, color });
+    const { starred = 0, color = null, labels = [] } = sessionMap.get(options.goesOnFrom) || {};
+    Object.assign(session, { starred, color, labels });
   }
   // Started by a scheduled task: the row carries a clock chip, and main
   // records the run against the schedule (recordScheduleRun) from scheduleId.

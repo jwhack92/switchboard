@@ -61,13 +61,19 @@ function nameOf(value) {
 const PASSED = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 const FAILED = new Set(['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE']);
 
+/** When a run began. One that has yet to begin is the newest: gh gives it the year 1. */
+const beganAt = ({ at, status }) => {
+  const ms = Date.parse(at);
+  return ms > 0 ? ms : status && status !== 'COMPLETED' ? Infinity : 0;
+};
+
 /** The newest run of each check: one that was started again is there twice. */
 function newestOf(checks) {
   const newest = new Map();
   for (const check of checks) {
     const key = JSON.stringify([check.flow, check.name]);
     const had = newest.get(key);
-    if (!had || (Date.parse(check.at) || 0) >= (Date.parse(had.at) || 0)) newest.set(key, check);
+    if (!had || beganAt(check) >= beganAt(had)) newest.set(key, check);
   }
   return [...newest.values()];
 }

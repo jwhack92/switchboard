@@ -62,6 +62,25 @@ test('a question that is set aside is in no count and no list; the session keeps
   assert.equal(isAboveFold({ alive: false, alarm: false, starred: false, aside: true }), true);
 });
 
+test('Undo of an archive sets it aside again, unless its time is over or it was set aside anew', () => {
+  const h = rig();
+  h.set({ untilMs: NOW + HOUR });
+  h.aside.archived('a');
+  assert.deepEqual([h.aside.of('a'), h.saved], [null, {}]);
+  h.aside.unarchived('a');
+  assert.deepEqual([h.state(), h.saved.a.untilMs], ['aside', NOW + HOUR]);
+  h.aside.archived('a');
+  h.T += HOUR;
+  h.aside.unarchived('a');
+  assert.equal(h.aside.of('a'), null);
+  h.aside.unarchived('a');
+  h.set({ untilMs: null });
+  h.aside.archived('a');
+  h.set({ untilMs: h.T + HOUR });
+  h.aside.unarchived('a');
+  assert.equal(h.aside.of('a').untilMs, h.T + HOUR);
+});
+
 test('its time: it counts again, and its question is told once more, in the window that shows it', () => {
   const h = rig();
   h.ask();

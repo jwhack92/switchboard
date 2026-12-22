@@ -34,6 +34,8 @@
 // Started with --cloud and a text it prints the address of a cloud session, as the
 // documentation has it, and ends. With the ID of one it stays attached to it, but to one
 // with "Refused" in it not. With --teleport it is a session under an id of its own.
+// While there is a file "hold" beside its run folder, one started with --teleport does not say its id
+// yet, and one with -p goes on.
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
@@ -107,6 +109,13 @@ setInterval(() => {
   try { fs.utimesSync(record, new Date(), new Date()); } catch { if (!fs.existsSync(record)) process.exit(0); }
 }, 500).unref();
 
+/** Calls go once the run has taken its file "hold" away: at once when there is none. */
+function whenLetGo(go) {
+  if (!fs.existsSync(path.join(runDir, '..', 'hold')) || !fs.existsSync(record)) { go(); return; }
+  setTimeout(whenLetGo, 200, go);
+}
+if (args.includes('-p')) whenLetGo(() => {});
+
 if (isStats) {
   // What the app waits for: the cache file, then the word "streak" on screen.
   const day = (back) => new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
@@ -120,7 +129,7 @@ if (isStats) {
   require('./claude-live').live({ word, sessionId, remember, tellStatus });
 } else {
   process.stdout.write(`\x1b]0;\u2733 Stand-in\x07stand-in ready ${word}\r\n> `);
-  if (args[0] === '--teleport') { remember('from the cloud'); fs.mkdirSync(path.join(os.homedir(), '.claude', 'sessions'), { recursive: true }); tellStatus('idle'); }
+  if (args[0] === '--teleport') whenLetGo(() => { remember('from the cloud'); fs.mkdirSync(path.join(os.homedir(), '.claude', 'sessions'), { recursive: true }); tellStatus('idle'); });
   // A prompt it was started with is a turn, and the transcript begins with it.
   const prompt = args.length > 1 && !args.at(-1).startsWith('-') && !args.at(-2).startsWith('--') ? args.at(-1) : null;
   if (prompt) { process.stdout.write(`${prompt}\r\nheard: ${prompt}\r\n> `); remember(prompt); }
@@ -129,9 +138,11 @@ if (isStats) {
   let running = null;
   let lines = 0;
   let box = null;
-  process.stdin.on('data', (chunk) => {
-    if (box) { box(String(chunk)); return; }
-    for (const ch of String(chunk)) {
+  const take = (text) => {
+    if (box) { box(text); return; }
+    let read = 0;
+    for (const ch of text) {
+      read += ch.length;
       // Escape sequences and Backspace are not echoed as they are: no program does, and the terminal would take them for its own.
       if (ch !== '\r') { typed += ch; if (ch >= ' ' && ch !== '\x7f') process.stdout.write(ch); continue; }
       typed = typed.replace(/[^ -~\u00a0-\uffff]/g, '');
@@ -147,13 +158,15 @@ if (isStats) {
       if (typed === 'later') setTimeout(() => { asked = true; tellStatus('waiting', 'permission prompt'); }, 1000);
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
-      if (typed === 'box') box = drawBox(() => { box = null; });
+      if (typed === 'box') box = drawBox((rest) => { box = null; take(rest); });
       if (typed.startsWith('permit')) box = askPermission(typed.slice(6).trim(), () => { box = null; });
       if (typed === 'full') process.stdout.write(`\x1b[?1049h\x1b[?1002;1006;2004h${`\x1b[H\x1b[2J${'the tide comes in '.repeat(100)}`.repeat(400)}\x1b[H\x1b[2Jfull screen\r\n`);
       if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
       typed = '';
+      if (box) { if (read < text.length) box(text.slice(read)); return; } // what came with the Enter is for the box
     }
-  });
+  };
+  process.stdin.on('data', (chunk) => take(String(chunk)));
 }
 
 /** On to another conversation. Without an id it is a new one. */
@@ -232,8 +245,8 @@ function tellRemote(sign) {
   tellStatus(sign ? 'idle' : null, undefined, sessionId, { bridgeSessionId: sign.includes('active') ? `session_smoke${process.pid}` : null });
 }
 
-/** The screen of the program with its input box. Returns what takes its input. done: the box has ended. */
-function drawBox(done) {
+/** The screen of the program with its input box. Returns what takes its input. ended: called when the box has. */
+function drawBox(ended) {
   const rule = '\u2500'.repeat(40);
   const heard = [];
   let draft = '';
@@ -256,6 +269,9 @@ function drawBox(done) {
     // The cursor stands behind the draft, however many rows the terminal makes of it.
     process.stdout.write(`\x1b[2J\x1b[H${[...head, '', rule, `${shell ? '!' : '\u276f'} ${rows.join('\r\n  ')}\x1b7`, rule, `  status${remote}`].join('\r\n')}\x1b8`);
   };
+  // Like the real one: the console of Windows 10 puts the cursor elsewhere when its size changes.
+  process.stdout.on('resize', draw);
+  const done = (rest) => { process.stdout.off('resize', draw); ended(rest); };
   process.stdout.write('\x1b[?2004h');
   draw();
   return (input) => {
@@ -268,12 +284,16 @@ function drawBox(done) {
       return;
     }
     // A paste goes into the box whole, its line ends too. Else Enter sends.
-    for (const part of input.split(/(\x1b\[200~[^]*?\x1b\[201~)/)) {
+    const parts = input.split(/(\x1b\[200~[^]*?\x1b\[201~)/);
+    for (const [at, part] of parts.entries()) {
       if (part.startsWith('\x1b[200~')) { draft += part.slice(6, -6); continue; }
+      let read = 0;
+      const rest = () => part.slice(read) + parts.slice(at + 1).join(''); // what came with the Enter is for the prompt
       for (const ch of part) {
+        read += ch.length;
         if (ch === '!' && !draft && !shell) { shell = true; continue; }
         if (ch !== '\r') { draft += ch; continue; }
-        if (draft === 'plain') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[Hstand-in ready\r\n> '); done(); return; }
+        if (draft === 'plain') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[Hstand-in ready\r\n> '); done(rest()); return; }
         if (draft === 'menu' || draft === 'permit') {
           menu = true;
           waits = draft === 'permit';
@@ -282,7 +302,7 @@ function drawBox(done) {
         else if (/^limit( \d+)?$/.test(draft)) { meetLimit(Number(draft.split(' ')[1] || -50)); stopped = true; }
         else if (/^\/(model|effort) /.test(draft)) answer = [`\u276f ${draft}`, `  \u23bf  ${changeModel(draft)}`];
         else if (draft === 'busy' || draft === 'idle') tellStatus(draft);
-        else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(); return; }
+        else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(rest()); return; }
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
         if (turns || (stopped && !/^(?:limit|busy$|idle$|\/)/.test(draft))) { takeTurn(draft); stopped = false; }

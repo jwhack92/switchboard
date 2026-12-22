@@ -489,6 +489,21 @@ function createPlanUse({
     return { ok: true, count: list.length };
   }
 
+  /** "Continue in new session": the work goes on there. Told to go on as well, two sessions would do the same. For this limit only. */
+  function handedOn(id) {
+    const { session } = findSession(id);
+    const limit = session?.sig?.limit;
+    if (!limit) return;
+    goOn.delete(session);
+    queue.remove(session);
+    handled.set(session, limit.atMs);
+    autoFor.set(session, limit.atMs);
+    tellRow(session);
+    keep();
+    arm();
+    changed();
+  }
+
   /** The setting was changed. */
   function settingsSaved(patch) {
     if (!('goOnAfterLimit' in patch)) return;
@@ -669,7 +684,7 @@ function createPlanUse({
 
   return {
     noteUsage: safely(noteUsage), signals: safely(signals), state, used, setGoOn, setWords, hideHint, registerIpc,
-    wake: safely(wake), settingsSaved: safely(settingsSaved),
+    wake: safely(wake), settingsSaved: safely(settingsSaved), handedOn: safely(handedOn),
     /** How many sessions wait to go on by themselves. */
     waiting: () => goOn.size,
     shutdown() { keep(); isClosed = true; clearTimer(timer); timer = null; goOn.clear(); queue.clear(); },

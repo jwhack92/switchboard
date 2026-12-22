@@ -15,7 +15,7 @@ const { headLines } = require('./session-head');
  */
 let PROJECTS_DIR, activeSessions, sendToOwner, rekeyOwner, log, rekeyMcpServer;
 let copySessionAssignment, copyLabels, rekeyPlanLinks, rekeyScheduleSession, copyStar, copyKeepCopy, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
-let copyHandoffOff, copyStartOptions, rekeyAside, rekeyNext, linkParts, waitingRekeyed, getMeta, resumed;
+let copyHandoffOff, copyStartOptions, rekeyAside, rekeyNext, linkParts, waitingRekeyed, getMeta, resumed, rekeySets;
 let clearFolders = new Map(); // by folderKey
 let platform = process.platform;
 
@@ -45,6 +45,7 @@ function init(ctx) {
   rekeyAside = ctx.rekeyAside || (() => {});
   rekeyNext = ctx.rekeyNext || (() => {});
   linkParts = ctx.linkParts || (() => {});
+  rekeySets = ctx.rekeySets || (() => {});
   waitingRekeyed = ctx.waitingRekeyed || (() => {});
   getMeta = ctx.getMeta || (() => null);
   resumed = ctx.resumed || (() => {});
@@ -225,14 +226,16 @@ function rekey(session, oldId, newId, kind, signals) {
     ['copySessionAssignment', copySessionAssignment],
     ['rekeyPlanLinks', rekeyPlanLinks],
     ['rekeyScheduleSession', rekeyScheduleSession],
-    ...(kind === 'clear' ? [['copyStar', copyStar], ['copyKeepCopy', copyKeepCopy]] : []),
+    // With an accepted plan linkParts takes the pin over. A fork leaves both with the session it was made from.
+    ...(['clear', 'teleport'].includes(kind) ? [['copyStar', copyStar]] : []),
+    ...(kind === 'fork' ? [] : [['copyKeepCopy', copyKeepCopy]]),
     ['copyLabels', copyLabels],
     ['rekeyAside', rekeyAside],
     ['rekeyNext', rekeyNext],
     ['copyStartOptions', copyStartOptions],
     ['copyHandoffOff', copyHandoffOff],
-    // One that was taken over from the cloud goes on from nothing that is here.
-    ...(kind === 'teleport' ? [] : [['linkParts', (from, to) => linkParts(from, to, kind)]]),
+    // One that was taken over from the cloud goes on from nothing that is here: no link leads a set of sessions to it.
+    kind === 'teleport' ? ['rekeySets', rekeySets] : ['linkParts', (from, to) => linkParts(from, to, kind)],
   ];
   for (const [name, followUp] of followUps) {
     try {

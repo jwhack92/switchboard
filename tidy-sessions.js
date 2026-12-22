@@ -83,7 +83,7 @@ function* listSteps(db, runs) {
  * db                   db.js
  * runsHere(id)         a terminal of this app runs it
  * elsewhere()          { id: ... } of those that run in another program, as far as it is known
- * archivedNow(id)      it went into the archive
+ * archivedNow(id, is)   it went into the archive, or came out of it
  * changed()            the lists of all windows are old
  */
 function createTidySessions({ db, claudeDir, projectsDir, runsHere, elsewhere, archivedNow, changed, log, createWorker }) {
@@ -183,7 +183,7 @@ function createTidySessions({ db, claudeDir, projectsDir, runsHere, elsewhere, a
         left.push({ id, why: err.message });
         continue;
       }
-      if (archived) archivedNow(id);
+      archivedNow(id, !!archived);
     }
     if (done.length) changed();
     return { done, left };

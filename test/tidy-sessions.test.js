@@ -19,12 +19,12 @@ const id = (n) => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
 // --- Main ---
 
 function main({ rows = [1, 2, 3], metas = {}, runs = [], elsewhere = {}, ...db } = {}) {
-  const seen = { archived: [], takenBack: [], changed: 0, workers: [] };
+  const seen = { archived: [], takenBack: [], cameOut: [], changed: 0, workers: [] };
   const meta = new Map(Object.entries(metas).map(([n, one]) => [id(n), one]));
   const tidy = createTidySessions({
     claudeDir: '/c', projectsDir: '/c/projects', log: { error() {} },
     runsHere: (one) => runs.map(id).includes(one), elsewhere: () => Object.fromEntries(Object.keys(elsewhere).map((n) => [id(n), {}])),
-    archivedNow: (one) => seen.takenBack.push(one), changed: () => { seen.changed++; },
+    archivedNow: (one, is) => { if (is) seen.takenBack.push(one); else seen.cameOut.push(one); }, changed: () => { seen.changed++; },
     createWorker(data) {
       const worker = new EventEmitter();
       Object.assign(worker, { data, asked: [], ended: false, postMessage: (msg) => worker.asked.push(msg), terminate() { worker.ended = true; } });
@@ -74,6 +74,7 @@ test('archive: those that can be, and why the others not; one that is so already
   assert.deepEqual([seen.archived, seen.takenBack, seen.changed], [[[id(1), 1]], [id(1)], 1]);
   assert.deepEqual(tidy.archive([id(1)], false).done, [id(1)]);
   assert.deepEqual([seen.archived.at(-1), seen.takenBack.length, seen.changed], [[id(1), 0], 1, 2]);
+  assert.deepEqual(seen.cameOut, [id(1)], 'one that was set aside is so again');
   assert.deepEqual(tidy.archive('all', true), { done: [], left: [] });
 });
 

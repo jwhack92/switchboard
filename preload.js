@@ -360,6 +360,9 @@ contextBridge.exposeInMainWorld('api', {
 
   // Send (fire-and-forget)
   sendInput: (id, data) => ipcRenderer.send('terminal-input', id, data),
+  // Before a window types by itself, and after it (typing-turns-page.js): one part of the app at a time.
+  takeTypingTurn: (id) => ipcRenderer.invoke('typing-turn-take', id),
+  giveTypingTurn: (token, typed) => ipcRenderer.send('typing-turn-give', token, typed),
   resizeTerminal: (id, cols, rows) => ipcRenderer.send('terminal-resize', id, cols, rows),
   closeTerminal: (id) => ipcRenderer.send('close-terminal', id),
 

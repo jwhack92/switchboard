@@ -81,14 +81,14 @@ function nearestParts(links, isThere) {
 }
 
 /**
- * db             { listSessionLinks, putSessionLink, copyStar, getAllMeta }
+ * db             { listSessionLinks, putSessionLink, copyStar, copyLabels, copyKeepCopy, getAllMeta }
  * sessions()     the indexed sessions (getAllCached of db.js)
  * notesDir()     the folder of the ctx-handoff hook
  * handoffsDir    where the hook lists the last handoffs of each project
  * readNote(id)   the note of a session /clear began, or null
  * isRunning(id)
  * found()        links were added: the lists look different now
- * pinned(id)     this part has a pin now that the user did not click
+ * pinned(id)     this part has a pin, or "Keep a copy", that the user did not click
  */
 function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, readNote, isRunning, log, found, pinned = () => {}, platform = process.platform, pause = () => new Promise(setImmediate) }) {
   const seen = new Set(); // sessions whose first message was looked at in this run
@@ -126,7 +126,11 @@ function createSessionLinks({ projectsDir, notesDir, handoffsDir, db, sessions, 
   /** A new session was started by the app, with these options. */
   function started(sessionId, options) {
     if (options?.forkFrom) db.putSessionLink(sessionId, null, 'fork');
-    else if (options?.goesOnFrom) record(sessionId, options.goesOnFrom, 'handoff');
+    else if (options?.goesOnFrom && record(sessionId, options.goesOnFrom, 'handoff')) {
+      // What the user gave the work besides its pin, as after a /clear (session-transitions.js).
+      db.copyLabels(options.goesOnFrom, sessionId);
+      if (db.copyKeepCopy(options.goesOnFrom, sessionId)) pinned(sessionId);
+    }
   }
 
   // --- The past ---

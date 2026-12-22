@@ -21,6 +21,9 @@ function gaps({ run, SESSIONS, tab, open, sleep, page: now }) {
   const stop = (page, id) => page.eval(`window.api.stopSession(${JSON.stringify(id)}, { wait: true }).then(() => window.api.archiveSession(${JSON.stringify(id)}, 1)).then(() => loadProjects())`);
   const menuOf = async (page, folder) => {
     const header = `#${await page.eval(`'ph-' + folderId(${JSON.stringify(folder)})`)}`;
+    // A folder that has just got another place slides there: a click on the way hits nothing.
+    const top = `Math.round(document.querySelector(${JSON.stringify(header)}).getBoundingClientRect().top)`;
+    for (let was = null, is; (is = await page.eval(top)) !== was; was = is) await sleep(150);
     await page.click(`${header} .project-more-btn`, 'the menu of the folder');
   };
   const groups = `[...document.querySelectorAll('#sidebar-content > .project-group')].map((el) => el.dataset.projectPath)`;
