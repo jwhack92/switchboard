@@ -47,10 +47,11 @@ class El {
 }
 
 const DAY = 86400000;
+const NOW = Date.now(); // one for all: sessions of the same age keep the order they are written in
 /** Sessions of one project: `ages` in days, by id. */
 const project = (projectPath, ages, more = {}) => ({
   projectPath, sessions: Object.entries(ages).map(([sessionId, days]) => ({
-    sessionId, modified: new Date(Date.now() - days * DAY).toISOString(), ...more[sessionId],
+    sessionId, modified: new Date(NOW - days * DAY).toISOString(), ...more[sessionId],
   })),
 });
 
