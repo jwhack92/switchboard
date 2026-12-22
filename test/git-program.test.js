@@ -91,6 +91,15 @@ test('behind the starter of Git for Windows the real program is started', () => 
   assert.equal(find({ ...env, HOMEPATH: '\\gone' }, 'C:\\Git\\cmd\\git.exe', 'C:\\Git\\mingw32\\bin\\git.exe').vars.HOME, 'D:\\local');
 });
 
+test('the options chosen in the installer reach a hook, and system32 is nobody\'s home', () => {
+  const fake = (text) => ({ ...disk('C:\\Git\\cmd\\git.exe', 'C:\\Git\\mingw64\\bin\\git.exe'), statSync: () => ({ isDirectory: () => true }), readFileSync: () => text });
+  const vars = (env, text = '') => findGit({ platform: 'win32', env: { PATH: 'C:\\Git\\cmd', ...env }, fs: fake(text) }).vars;
+  assert.equal(vars({}, 'MSYS=winsymlinks:nativestrict\r\n').MSYS, 'winsymlinks:nativestrict');
+  assert.equal(vars({ MSYS: 'a' }, 'other=1\nMSYS=b\nMSYS=c').MSYS, 'c b a');
+  assert.ok(!('MSYS' in vars({})));
+  assert.equal(vars({ HOMEDRIVE: 'C:', HOMEPATH: '\\WINDOWS\\system32', USERPROFILE: 'D:\\local' }).HOME, 'D:\\local');
+});
+
 test('any other layout: what PATH gives, with nothing changed', () => {
   for (const file of ['C:\\scoop\\shims\\git.exe', 'C:\\Git\\cmd\\git.exe', 'C:\\Git\\mingw64\\bin\\git.exe', 'C:\\Git\\cmd\\git.com']) {
     assert.deepEqual(find({ PATH: path.win32.dirname(file) }, file, 'C:\\scoop\\mingw64\\bin\\git.exe', ...(file.endsWith('.com') ? ['C:\\Git\\mingw64\\bin\\git.exe'] : [])), { file, vars: {} });

@@ -9,7 +9,8 @@
 // (cmd\git.exe or bin\git.exe). It starts the real git and waits, and a time
 // limit ends only the starter: the real one runs on. So the real one is
 // started directly, with the variables the starter would have given it.
-// Compared with Git for Windows 2.33 by what a hook or an alias then sees.
+// Taken from its source (git-wrapper.c), and compared with Git for Windows 2.33
+// by what a hook or an alias then sees.
 
 const path = require('path').win32;
 const { findExecutable } = require('./launch-plan');
@@ -30,16 +31,29 @@ function homeOf(env, fs) {
   const value = (name) => env[nameIn(env, name)];
   if (value('HOME') !== undefined) return value('HOME');
   const roaming = value('HOMEPATH') && (value('HOMEDRIVE') || '') + value('HOMEPATH');
-  return roaming && isFolder(roaming, fs) ? roaming : value('USERPROFILE');
+  // What a service has there. It is nobody's home.
+  const system = /^[a-z]:\\windows\\system32$/i.test(roaming || '');
+  return roaming && !system && isFolder(roaming, fs) ? roaming : value('USERPROFILE');
+}
+
+/** The MSYS options chosen in the installer (symbolic links is one), before those already set. */
+function msysOf(root, given, fs) {
+  let text;
+  try { text = fs.readFileSync(path.join(root, 'etc', 'git-bash.config'), 'utf8'); } catch { return given; }
+  return text.split(/\r?\n/).filter(line => line.startsWith('MSYS='))
+    .reduce((options, line) => (options ? `${line.slice(5)} ${options}` : line.slice(5)), given);
 }
 
 function starterVars(root, system, env, fs) {
   const home = homeOf(env, fs);
   const pathName = nameIn(env, 'PATH');
   const plink = nameIn(env, 'PLINK_PROTOCOL');
+  const msysName = nameIn(env, 'MSYS');
+  const msys = msysOf(root, env[msysName], fs);
   const folders = [path.join(root, system, 'bin'), path.join(root, 'usr', 'bin'), ...(home ? [path.join(home, 'bin')] : [])];
   return {
     ...(home === undefined ? {} : { [nameIn(env, 'HOME')]: home }),
+    ...(msys === undefined ? {} : { [msysName]: msys }),
     // Set even when it is there: from a Git Bash of another build it would
     // keep the real git from finding its own programs.
     [nameIn(env, 'MSYSTEM')]: system.toUpperCase(),
