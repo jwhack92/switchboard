@@ -83,3 +83,13 @@ test('isScratchKey: Ctrl+Shift+T yes; Ctrl+T no; Ctrl+Shift+Alt+T no; Cmd+Shift+
   assert.equal(V.isScratchKey(key({ ctrlKey: true, shiftKey: true }), true), false);
   assert.equal(V.isScratchKey(key({ code: 'KeyG', ctrlKey: true, shiftKey: true }), false), false);
 });
+
+test('a click on the menus while the page still loads does nothing: what they show comes with app.js', () => {
+  const { cut, load } = require('../test-support/source-cut');
+  const buttons = {}, listeners = {};
+  const document = { getElementById: (id) => (buttons[id] ||= { classList: { toggle() {} } }), addEventListener: (type, run) => { listeners[type] = run; } };
+  load(cut('public/view-menu.js', '(function () {'), { file: 'public/view-menu.js', globals: { window: {}, document, shortcut: () => '', isMac: false } });
+  for (const id of ['view-menu-btn', 'new-tmp-btn', 'new-menu-btn']) buttons[id].onclick?.({ detail: 1 });
+  listeners.DOMContentLoaded();
+  for (const id of ['view-menu-btn', 'new-tmp-btn', 'new-menu-btn']) assert.equal(typeof buttons[id].onclick, 'function', id);
+});
