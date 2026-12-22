@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createSessionLinks, nearestParts, requestedFile } = require('../session-links');
+const { createSessionLinks, nearestParts, requestedFile, tokensOfParts } = require('../session-links');
 
 const id = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const [A, B, C, D, E] = [1, 2, 3, 4, 5].map(id);
@@ -87,6 +87,37 @@ test('a handoff that no note names: the transcript with the call that wrote the 
   h.note(E + '.state.json', { handoff_path: '/h/never.md' });
   await h.links.look();
   assert.equal(h.known()[D], 'none null');
+});
+
+test('one handoff file that is written again and again: the session goes on from the one that wrote it last before', async (t) => {
+  const h = boot(t);
+  h.session(A, [1, 9], 'First', [writes('/h/HANDOFF.md', 2), says('user', 'more', 9)]); // used longest, and written first
+  h.session(B, [1, 5], 'Second', [writes('/h/HANDOFF.md', 4)]);
+  h.session(C, [6, 7], asks('/h/HANDOFF.md'));
+  h.session(D, [3, 4], asks('/h/HANDOFF.md'));
+  await h.links.look();
+  assert.deepEqual(h.known(), { [C]: `handoff ${B}`, [D]: `handoff ${A}` });
+});
+
+test('a note of a handoff that was written after the session began says nothing about it', async (t) => {
+  const h = boot(t);
+  const seconds = (hour) => Date.parse(at(hour)) / 1000;
+  h.session(A, [1, 3], 'First', [writes('/h/HANDOFF.md', 2)]);
+  h.session(B, [1, 8], 'Second', [writes('/h/HANDOFF.md', 7)]);
+  h.note(B + '.state.json', { handoff_path: '/h/HANDOFF.md', written_at: seconds(7) });
+  h.session(C, [4, 5], asks('/h/HANDOFF.md'));
+  h.session(D, [8, 9], asks('/h/HANDOFF.md'));
+  await h.links.look();
+  assert.deepEqual(h.known(), { [C]: `handoff ${A}`, [D]: `handoff ${B}` });
+});
+
+test('with more sessions than are read, one that may have written later leaves it open', async (t) => {
+  const h = boot(t);
+  h.session(A, [1, 20], 'First', [writes('/h/HANDOFF.md', 2)]);
+  for (let n = 10; n < 41; n++) h.session(id(n), [1, 19], 'Other');
+  h.session(C, [21, 22], asks('/h/HANDOFF.md'));
+  await h.links.look();
+  assert.deepEqual(h.known(), { [C]: 'none null' });
 });
 
 test('not sure is no link: two that wrote the file, a name alone, a fork, and a copy that does not say it is one', async (t) => {
@@ -198,6 +229,28 @@ test('archive and pin: of the newest part they are for all before it, and a part
   h.of(A).starred = 1;
   assert.deepEqual(h.links.pinnedBehind(C), [A]);
   assert.deepEqual(h.links.pinnedBehind(D), []);
+});
+
+test('archive leaves alone what has a row of its own in the list, and Undo brings back only what went', (t) => {
+  const h = boot(t);
+  for (const n of [1, 2, 3]) h.session(id(n), [n, n + 1], 'Words');
+  h.links.moved(A, B, 'clear');
+  h.links.moved(B, C, 'clear');
+  assert.deepEqual(h.links.archiveWith(C, true, [A, 'x']), [B]);
+  for (const one of [B, C]) h.of(one).archived = 1;
+  assert.deepEqual(h.links.archiveWith(C, false), [B]);
+  for (const one of [B, C]) h.of(one).archived = 0;
+  assert.deepEqual(h.links.archiveWith(C, true, 'no list'), [A, B]);
+});
+
+test('the tokens of 250 parts are asked for in pieces, and all of them counted; without one piece there is no sum', async () => {
+  const ids = Array.from({ length: 250 }, (_, n) => id(n));
+  const asked = [];
+  const ask = async ({ sessionIds }) => { const some = sessionIds.split(','); asked.push(some.length); return { weighted: Object.fromEntries(some.map((one) => [one, 2])) }; };
+  assert.equal(Object.keys(await tokensOfParts(ids, ask)).length, 250);
+  assert.deepEqual(asked, [100, 100, 50]);
+  assert.equal(await tokensOfParts(ids, async ({ sessionIds }) => (sessionIds.includes(id(249)) ? { error: 'busy' } : { weighted: {} })), null);
+  assert.equal(await tokensOfParts('x', ask), null);
 });
 
 test('after close() nothing is written any more', async (t) => {

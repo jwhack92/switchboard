@@ -44,11 +44,19 @@ test('the list has the newest part; a folder that nothing is taken from is the s
   const [a, b, c, x] = [part('a', 1), part('b', 2, 'a'), part('c', 3, 'b'), part('x', 1)];
   const projects = [folder('/p', c, a), folder('/wt', b), folder('/x', x)];
   const folded = foldParts(projects, chainsOf([a, b, c, x]), never);
-  assert.deepEqual(folded.projects.map((p) => ids(p.sessions)), [['c'], [], ['x']]);
+  assert.deepEqual(folded.projects.map((p) => ids(p.sessions)), [['c'], ['b'], ['x']]);
   assert.equal(folded.projects[2], projects[2]);
-  assert.deepEqual([...folded.rowOf], [['a', 'c'], ['b', 'c']]);
-  assert.deepEqual(ids(folded.behind.get('c')), ['a', 'b']);
+  assert.deepEqual([...folded.rowOf], [['a', 'c']]);
+  assert.deepEqual(ids(folded.behind.get('c')), ['a']);
   assert.deepEqual(ids(projects[0].sessions), ['c', 'a'], 'the list it was given stays as it is');
+});
+
+test('a folder whose sessions all went on in another folder keeps the row of the last one: it does not say "no sessions"', () => {
+  const [a, b, c, d] = [part('a', 1), part('b', 2, 'a'), part('c', 3, 'b'), part('d', 4, 'c')];
+  const folded = foldParts([folder('/wt', c, a), folder('/p', b, d)], chainsOf([a, b, c, d]), never);
+  assert.deepEqual(folded.projects.map((p) => ids(p.sessions)), [['c'], ['d']]);
+  assert.deepEqual(ids(folded.behind.get('d')), ['a', 'b']);
+  assert.equal(folded.rowOf.has('c'), false, 'what a search finds in it is found in its own row');
 });
 
 test('a part that has to stay keeps its row; with the newest archived and out of the list, the one before stands for the work', () => {
@@ -60,12 +68,24 @@ test('a part that has to stay keeps its row; with the newest archived and out of
   assert.deepEqual(ids(foldParts([folder('/p', a, b)], chains, never).projects[0].sessions), ['b']);
 });
 
+test('a part that is not archived is never behind a row that is: with the archived ones shown, the list has all it had without them', () => {
+  const [a, b, c] = [part('a', 1), part('b', 2, 'a'), part('c', 3, 'b', { archived: 1 })];
+  const folded = foldParts([folder('/p', a, b, c)], chainsOf([a, b, c]), never);
+  assert.deepEqual(ids(folded.projects[0].sessions), ['b', 'c']);
+  assert.deepEqual([...folded.rowOf], [['a', 'b']]);
+  // An archived one goes behind the newest, archived or not.
+  a.archived = 1;
+  assert.deepEqual([...foldParts([folder('/p', a, b, c)], chainsOf([a, b, c]), never).rowOf], [['a', 'c']]);
+});
+
 test('the name of the work is the newest one the user gave, not one the app counted up', () => {
   const named = (...names) => names.map((name, i) => part('s' + i, i + 1, null, { name, aiTitle: i === 1 ? 'Auto' : null }));
-  assert.equal(workName(named('Lamp', 'Lamp 2', 'Lamp 3')), 'Lamp');
-  assert.equal(workName(named('Lamp', 'Light', 'Light 2')), 'Light', 'renamed on the way');
+  const ours = (...counted) => (_id, name) => counted.includes(name);
+  assert.equal(workName(named('Lamp', 'Lamp 2', 'Lamp 3'), ours('Lamp 2', 'Lamp 3')), 'Lamp');
+  assert.equal(workName(named('Lamp', 'Light', 'Light 2'), ours('Light 2')), 'Light', 'renamed on the way');
+  assert.equal(workName(named('Step 1', 'Step 2')), 'Step 2', 'the user counts too, and what is typed is what shows');
   assert.equal(workName(named('Lamp', null, null)), 'Lamp', 'a new part without a name takes it over');
-  assert.equal(workName(named('Electron 41', 'Electron 42')), 'Electron 41', 'counted up from a name with a number');
+  assert.equal(workName(named('Electron 41', 'Electron 41 2'), ours('Electron 41 2')), 'Electron 41', 'counted up from a name with a number');
   assert.equal(workName(named('Lamp', 'Ship 7')), 'Ship 7', 'a number of the user');
   assert.equal(workName(named(null, 'Fix the lamp 2'), (id, name) => id === 's1' && name === 'Fix the lamp 2'), 'Fix the lamp', 'counted up from a title');
   assert.equal(workName(named(null, 'Fix the lamp 2')), 'Fix the lamp 2', 'nobody says that the app gave it');
@@ -120,10 +140,14 @@ const three = (more = {}) => [part('a', 1, null, { name: 'Lamp', ...more.a }), p
 
 test('page: one row, called after the work, with the number of its parts', () => {
   const sessions = three();
-  const { chains, rows, calls } = bootPage(sessions);
+  const { chains, rows, calls, names } = bootPage(sessions);
+  names.remember('b', 'Lamp 2');
+  names.remember('c', 'Lamp 3');
   assert.deepEqual(rows(), ['c']);
   assert.equal(chains.titleOf(sessions[2]), 'Lamp');
-  assert.equal(chains.buildMark(sessions[2]).textContent, '3');
+  const mark = chains.buildMark(sessions[2]);
+  assert.equal(mark.textContent, '3');
+  assert.deepEqual([mark.attributes.role, mark.attributes['aria-label']], ['img', '3 parts'], 'a number alone says nothing to a screen reader');
   sessions[2].name = 'Ship';
   assert.equal(chains.titleOf(sessions[2]), 'Ship', 'a new name shows at once');
   chains.openMenu(sessions[2], 'here');
@@ -139,10 +163,33 @@ test('page: an earlier part that runs, is open, on screen or was used later keep
     assert.deepEqual(page.rows(), ['a', 'c'], JSON.stringify(state));
     assert.equal(page.chains.titleOf(sessions[0]), 'Lamp');
     assert.equal(page.chains.buildMark(sessions[0]).textContent, '1 of 3');
+    assert.equal(page.chains.buildMark(sessions[0]).attributes['aria-label'], 'part 1 of 3');
     assert.equal(page.chains.buildMark(sessions[2]).textContent, '3');
   }
   assert.deepEqual(bootPage(three({ a: { modified: '2026-12-20T00:00:00.000Z' } })).rows(), ['a', 'c']);
-  assert.deepEqual(bootPage(three({ a: { starred: 1 } })).rows(), ['c']);
+  assert.deepEqual(bootPage(three({ a: { starred: 1 }, c: { starred: 1 } })).rows(), ['c'], 'the row has the pin');
+});
+
+test('page: an earlier part that is pinned while the newest is not keeps its row, or the filter Pinned would have neither', () => {
+  assert.deepEqual(bootPage(three({ a: { starred: 1 } })).rows(), ['a', 'c']);
+});
+
+test('page: what has a row of its own is told to main, which archives a row with only what is behind it', () => {
+  const sessions = three();
+  const page = bootPage(sessions, { above: ['a'] });
+  page.rows();
+  assert.deepEqual([...page.chains.ownRows('c')], ['a']);
+  assert.deepEqual([...page.chains.ownRows('elsewhere')], []);
+  const all = bootPage(three());
+  all.rows();
+  assert.deepEqual([...all.chains.ownRows('c')], []);
+});
+
+test('page: a part without a row of its own says which part it is, where sessions are listed one by one', () => {
+  const sessions = three();
+  const page = bootPage(sessions, { open: ['a'] });
+  page.rows();
+  assert.deepEqual(Array.from(sessions, page.chains.partText), ['', ' (part 2 of 3)', '']);
 });
 
 test('page: switched off, every session has its row and its own name, and the parts are still listed', () => {

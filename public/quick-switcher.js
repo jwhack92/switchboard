@@ -25,7 +25,7 @@
 // signals-client.js (stateForId, sessionNeedsYou),
 // view-history.js (viewHistory), switcher-actions.js (switcherProjects,
 // switcherActions, findSwitcherExtras, readPicks, rememberPick)
-// and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
+// session-chains.js (SessionChains) and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
 // (restoreFocusAfterAppDialog), plans-memory-view.js (hideAllViewers),
 // projects-view.js (hideProjectChrome, onSessionShown), git-graph-panel.js
 // (historyPanel), process-view.js (processView).
@@ -84,7 +84,7 @@ function filterQuickSwitchItems(items, query, { id = null, also = new Set() } = 
     const sessionId = item.session?.sessionId;
     if (also.has(sessionId) || (id && sessionId?.startsWith(id))) return true;
     if (item.archived) return false; // only what was asked for by its id or number
-    const text = `${item.name}\n${item.folder}\n${item.project}`.toLowerCase().replace(/\\/g, '/');
+    const text = `${item.name}\n${item.ownName || ''}\n${item.folder}\n${item.project}`.toLowerCase().replace(/\\/g, '/');
     return words.every(word => text.includes(word.replace(/\\/g, '/')));
   });
 }
@@ -112,7 +112,8 @@ function quickSwitchItems({ archived = false } = {}) {
   }
   return rankQuickSwitchItems([...sessions.values()].map(session => ({
     session,
-    name: cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session',
+    name: (cleanDisplayName(SessionChains.titleOf(session)) || 'New session') + SessionChains.partText(session),
+    ownName: cleanDisplayName(session.name || session.aiTitle || session.summary), // the row can be called after the whole work
     folder: session.projectPath ? shortProjectPath(session.projectPath) : '',
     project: projectNames.get(session.sessionId) || '',
     running: isQuickSwitchRunning(session.sessionId),

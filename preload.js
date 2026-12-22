@@ -80,7 +80,7 @@ contextBridge.exposeInMainWorld('api', {
   setSessionLabels: (id, labels) => ipcRenderer.invoke('set-session-labels', id, labels),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
-  archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),
+  archiveSession: (id, archived, ownRows) => ipcRenderer.invoke('archive-session', id, archived, ownRows),
   setOneRow: (on) => ipcRenderer.invoke('set-one-row', on),
   sessionTokens: (ids) => ipcRenderer.invoke('session-tokens', ids),
   // Never rejects: every caller shows a refusal, and none of them an error that was thrown.

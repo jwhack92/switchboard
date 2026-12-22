@@ -598,7 +598,7 @@ async function toggleArchiveSession(session) {
     }
     stopped = true;
   }
-  await window.api.archiveSession(id, newVal);
+  await window.api.archiveSession(id, newVal, window.SessionChains?.ownRows(id));
   // Else its error would come back at once under "Not listed here".
   if (newVal && typeof dismissAlarm === 'function') dismissAlarm(id);
   if (session.sessionId === id) session.archived = newVal;

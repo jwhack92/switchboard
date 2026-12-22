@@ -926,7 +926,7 @@ async function archiveSessionList(sessions) {
       if (onScreen) shown = session;
     }
     try {
-      await window.api.archiveSession(session.sessionId, 1);
+      await window.api.archiveSession(session.sessionId, 1, window.SessionChains?.ownRows(session.sessionId));
     } catch (err) {
       console.error('[archive] not archived:', session.sessionId, err);
       continue;

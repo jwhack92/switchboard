@@ -1860,11 +1860,7 @@ ipcMain.handle('set-one-row', (_event, on) => {
   setSetting(ONE_ROW, on !== false);
   notifyRendererProjectsChanged('sessions');
 });
-ipcMain.handle('session-tokens', async (_event, ids) => {
-  if (!Array.isArray(ids)) return null;
-  const answer = await tokenUsage.ofSessions({ sessionIds: ids.slice(-100).join() });
-  return answer?.error ? null : answer.weighted;
-});
+ipcMain.handle('session-tokens', (_event, ids) => require('./session-links').tokensOfParts(ids, tokenUsage.ofSessions));
 
 // --- IPC: get-plans ---
 ipcMain.handle('get-plans', () => {
@@ -2745,10 +2741,10 @@ ipcMain.handle('read-session-jsonl', (_event, sessionId, before) => (
   readTranscript(sessionId, (file) => readTranscriptPage(file, { before: pageEnd(before) }))));
 
 // --- IPC: archive-session ---
-ipcMain.handle('archive-session', (_event, sessionId, archived) => {
+ipcMain.handle('archive-session', (_event, sessionId, archived, ownRows) => {
   const val = archived ? 1 : 0;
-  // One row is put away with all it stands for.
-  for (const id of [sessionId, ...(isOneRow() ? sessionLinks.archiveWith(sessionId, !!val) : [])]) {
+  // One row is put away with all it stands for, and not with the parts the window shows in rows of their own.
+  for (const id of [sessionId, ...(isOneRow() ? sessionLinks.archiveWith(sessionId, !!val, ownRows) : [])]) {
     setArchived(id, val);
     if (val) sessionAside.takeBack(id); // it is put away for good, and would come back unread
   }

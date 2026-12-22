@@ -13,7 +13,7 @@ const WINDOW_NAME_MAX = 60;
 /** 'Mend the gate (work/harbor) – Switchboard', 'Harbor – Switchboard' for the page of a project, or 'Switchboard'. */
 function windowTitleOf(session, project = null) {
   if (!session && !project) return 'Switchboard';
-  const name = (session ? cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session' : project.name).replace(/\s+/g, ' ').trim();
+  const name = (session ? cleanDisplayName(typeof SessionChains === 'undefined' ? session.name || session.aiTitle || session.summary : SessionChains.titleOf(session)) || 'New session' : project.name).replace(/\s+/g, ' ').trim();
   const short = name.length > WINDOW_NAME_MAX ? `${name.slice(0, WINDOW_NAME_MAX).trim()}\u2026` : name;
   if (!session) return short + WINDOW_TITLE_END;
   const folder = session.projectPath ? ` (${shortProjectPath(session.projectPath)})` : '';

@@ -17,7 +17,7 @@ function boot(block, more = {}) {
     globals: {
       window: { api: {
         setSessionAssignment: async (...args) => note('assign', { ok: true })(...args),
-        archiveSession: async (...args) => note('archive')(...args),
+        archiveSession: async (id, value) => note('archive')(id, value),
       } },
       loadProjects: note('loadProjects'),
       ...more,

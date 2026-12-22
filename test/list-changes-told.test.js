@@ -11,19 +11,21 @@ test('a pin, a name and an archive are told to every window, after they are stor
   const handlers = {};
   const log = [];
   const back = [];
+  let asked = null;
   const globals = {
     ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } },
     toggleStar: () => { log.push('stored'); return 1; }, sessionKeep: { choiceChanged() {} }, setName: () => log.push('stored'), setArchived: () => log.push('stored'),
     getCachedSession: () => null, updateSearchTitle() {},
     sessionAside: { takeBack: (id) => back.push(id) },
-    isOneRow: () => true, sessionLinks: { pinnedBehind: () => assert.fail('it was pinned, not unpinned'), archiveWith: () => [] },
+    isOneRow: () => true, sessionLinks: { pinnedBehind: () => assert.fail('it was pinned, not unpinned'), archiveWith: (...args) => { asked = args; return []; } },
     notifyRendererProjectsChanged: (reason) => log.push('told ' + reason),
   };
   load(cut('main.js', '// --- IPC: toggle-star ---', '// --- IPC: transcripts, read from the end'), { file: 'main.js', globals });
   load(cut('main.js', '// --- IPC: archive-session ---', "// --- IPC: the conversations of a session's agents"), { file: 'main.js', globals });
   assert.equal(handlers['toggle-star'](null, 's').starred, 1);
   assert.equal(handlers['rename-session'](null, 's', 'Tide').name, 'Tide');
-  assert.equal(handlers['archive-session'](null, 's', 1).archived, 1);
+  assert.equal(handlers['archive-session'](null, 's', 1, ['own']).archived, 1);
+  assert.deepEqual(asked, ['s', true, ['own']]);
   assert.deepEqual(back, ['s'], 'one that is archived is not set aside any more');
   assert.deepEqual(log, Array(3).fill(['stored', 'told sessions']).flat());
 });

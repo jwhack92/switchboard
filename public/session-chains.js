@@ -7,8 +7,9 @@
 // session by its id stays with the part.
 //
 // An earlier part keeps a row of its own while something about it is not
-// settled: it runs, asks, failed, was not read, is set aside, is on screen, or
-// was used again after the newest part.
+// settled: it runs, asks, failed, was not read, is set aside, is on screen, was
+// used again after the newest part, has a pin that the newest has not, or is the
+// last one of a folder that would have no row.
 //
 // The plain functions are for main and for tests too. The page part is at the end.
 // Depends on: sessionMap, openSessions, activeSessionId, loadProjects (app.js),
@@ -60,10 +61,24 @@
     for (const project of projects) for (const { sessionId } of project.sessions) if (chains.has(sessionId)) listed.add(sessionId);
     for (const parts of new Set([...listed].map((id) => chains.get(id)))) {
       const here = parts.filter((part) => listed.has(part.sessionId));
-      const newest = here.pop();
-      const folded = here.filter((part) => !keepsRow(part, newest));
-      for (const part of folded) rowOf.set(part.sessionId, newest.sessionId);
-      if (folded.length) behind.set(newest.sessionId, folded);
+      const newest = here.at(-1);
+      const current = here.findLast((part) => !part.archived);
+      for (const part of here) {
+        const row = part.archived ? newest : current; // what is not archived is not looked for behind what is
+        if (part === row || keepsRow(part, row)) continue;
+        rowOf.set(part.sessionId, row.sessionId);
+        if (!behind.has(row.sessionId)) behind.set(row.sessionId, []);
+        behind.get(row.sessionId).push(part);
+      }
+    }
+    // A folder that all work went on from would say that it has no sessions.
+    for (const { sessions } of projects) {
+      if (!sessions.length || !sessions.every(({ sessionId }) => rowOf.has(sessionId))) continue;
+      const last = sessions.reduce((a, b) => (timeOf(b.modified) > timeOf(a.modified) ? b : a)).sessionId;
+      const row = rowOf.get(last);
+      const others = behind.get(row).filter((part) => part.sessionId !== last);
+      if (others.length) behind.set(row, others); else behind.delete(row);
+      rowOf.delete(last);
     }
     return {
       rowOf, behind,
@@ -87,8 +102,7 @@
       const { sessionId, name } = parts[i];
       if (!name) continue;
       const stem = i > 0 ? NUMBERED.exec(name)?.[1] : null;
-      const before = parts[i - 1]?.name || '';
-      if (!stem || !(isOurs(sessionId, name) || before === stem || NUMBERED.exec(before)?.[1] === stem)) return name;
+      if (!stem || !isOurs(sessionId, name)) return name;
       counted = stem;
     }
     if (counted) return counted;
@@ -139,6 +153,7 @@
   function keepsRow(part, newest) {
     const id = part.sessionId;
     return id === activeSessionId || openSessions.has(id) || timeOf(part.modified) > timeOf(newest.modified)
+      || (!!part.starred && !newest.starred)
       || isListedAbove({ ...part, starred: 0 });
   }
 
@@ -153,6 +168,13 @@
   /** All parts of the work a session belongs to, the first one first; only itself when there are no others. */
   api.partsOf = (session) => chains.get(session.sessionId) || [session];
 
+  /** The parts before a session that have a row of their own: archiving its row is not about them. */
+  api.ownRows = (id) => {
+    const parts = chains.get(id) || [];
+    return parts.slice(0, Math.max(0, parts.findIndex((part) => part.sessionId === id)))
+      .map((part) => part.sessionId).filter((part) => !shown.rowOf.has(part));
+  };
+
   const isOurs = (id, name) => { try { return !!handoffNameStore()?.isOurs(id, name); } catch { return false; } };
 
   /** What the row of a session is called: its own title, or for the newest part that of the work. */
@@ -166,6 +188,13 @@
     let held = names.get(session.sessionId);
     if (held?.key !== key) names.set(session.sessionId, held = { key, name: workName(parts, isOurs) });
     return held.name || own;
+  };
+
+  /** ' (part 1 of 3)' for one that another row stands for: its name can be that of the row. */
+  api.partText = (session) => {
+    if (!shown.rowOf.has(session.sessionId)) return '';
+    const parts = api.partsOf(session);
+    return ` (part ${parts.findIndex((part) => part.sessionId === session.sessionId) + 1} of ${parts.length})`;
   };
 
   const titleOfPart = (part) => cleanDisplayName(part.name || part.aiTitle || part.summary);
@@ -190,6 +219,8 @@
     mark.textContent = last ? String(parts.length) : `${at} of ${parts.length}`;
     mark.title = last ? `This work went on in ${parts.length} sessions. Click to see them`
       : 'An earlier part: the work went on in a new session. Click to see all parts';
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', last ? `${parts.length} parts` : `part ${at} of ${parts.length}`);
     return mark;
   };
 
