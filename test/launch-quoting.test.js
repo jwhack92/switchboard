@@ -96,7 +96,6 @@ test('launch-quoting: every argument arrives unchanged through the real shells',
     const plan = planLaunch({ platform: 'win32', fs, gitBash, binary: 'claude', args, texts, flags: ['--ide'], preLaunchCmd: pre, profile, env, cwd: fixture.root, target });
     assert.equal(plan.how, 'shell');
     const got = await inTurn(() => fixture.run({ ...plan, env: plan.env || env, target }));
-    assert.ok(got, `${plan.file} ran the program`);
     // Behind a pre-launch program the word claude is an argument, after those of its own.
     const own = ahead || (fixture.preLaunch === pre || pre.startsWith('& ') ? ['claude'] : []);
     assert.deepEqual(got.slice(0, own.length), own);

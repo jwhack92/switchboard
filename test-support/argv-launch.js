@@ -56,18 +56,25 @@ function argvFixture() {
     return { ...base, Path: [dir, SYSTEM32].join(';'), ...more };
   }
 
-  /** Starts file with args and answers the argv the program got, or null when it never ran. */
+  /**
+   * Starts file with args and answers the argv the program got. When it never
+   * ran, the error says how the shell ended and what it printed: the argv alone
+   * would only say that there is none.
+   */
   let runs = 0;
   async function run({ file, args, verbatim, env: planned, target = 'pty' }) {
     // A file of its own for each, so that several can run at the same time.
     const out = path.join(root, `argv-${runs += 1}.json`);
     const childEnv = { ...planned, ARGV_OUT: out };
     const child = target === 'child'
-      ? childProcess.spawn(file, args, { cwd: root, env: childEnv, stdio: 'ignore', windowsVerbatimArguments: !!verbatim })
-      : childProcess.spawn(process.execPath, [__filename], { stdio: ['pipe', 'ignore', 'inherit'] });
+      ? childProcess.spawn(file, args, { cwd: root, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'], windowsVerbatimArguments: !!verbatim })
+      : childProcess.spawn(process.execPath, [__filename], { stdio: 'pipe' });
+    let said = '';
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (text) => { said += text; });
     if (target !== 'child') child.stdin.end(JSON.stringify({ file, args, options: { name: 'xterm-256color', cols: 120, rows: 30, cwd: root, env: childEnv } }));
-    await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', resolve); });
-    try { return JSON.parse(fs.readFileSync(out, 'utf8')); } catch { return null; }
+    const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
+    if (!fs.existsSync(out)) throw new Error(`${file} did not run the program. It ended with ${code} and printed ${JSON.stringify(said.slice(-2000))}`);
+    return JSON.parse(fs.readFileSync(out, 'utf8'));
   }
 
   return {
@@ -81,13 +88,22 @@ function argvFixture() {
 /**
  * This file as a program: one node-pty terminal, then the end. Outside
  * Electron node-pty keeps the process that used it alive, so the test itself
- * never holds a terminal.
+ * never holds a terminal. It prints what the terminal printed.
  */
 function runTerminal() {
   const { file, args, options } = JSON.parse(fs.readFileSync(0, 'utf8'));
   const term = require('node-pty').spawn(file, args, options);
-  term.onData(() => {});
-  term.onExit(() => process.exit(0));
+  let said = '';
+  term.onData((text) => { said += text; });
+  term.onExit(({ exitCode }) => {
+    const ended = Date.now();
+    // The end of this process takes the terminal along, and what may still run in it.
+    const look = () => {
+      if (!fs.existsSync(options.env.ARGV_OUT) && Date.now() - ended < 10_000) { setTimeout(look, 50); return; }
+      process.stdout.write(`${said}\n[the shell ended with ${exitCode}, looked ${Date.now() - ended} ms more]`, () => process.exit(0));
+    };
+    look();
+  });
 }
 
 module.exports = { argvFixture, realShells };
