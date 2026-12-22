@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 00:21
+Last round: 2026-12-22 00:40
 integ/2026-12-21: df6b9da
-integ/next: 114c77e
+integ/next: 1c7a816
 
 ## Rounds, newest first
+- 2026-12-22 00:40 00:43 integ/next 1c7a816 (schedules, terminal, keyboard, faster tests in). integ/features 48f41ab. 13 cloud runs. Tested line df6b9da, CI of 1c7a816 is running.
 - 2026-12-22 00:21 00:31 integ/next 114c77e (window-close in), features get paste-picture and ask-before-quit. Tested line df6b9da.
 - 2026-12-22 00:11 00:13 integ/next df6b9da, integ/features 8211cf1 (7 features). 10 cloud runs working. Viewer and reliability merges in their last tests.
 - 2026-12-21 23:54 00:00 integ/next d959382, tested line ed9ddd7 green. Viewer and reliability merges running. Features collected on integ/features.
