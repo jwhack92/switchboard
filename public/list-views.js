@@ -71,6 +71,13 @@
     return [...rows].sort((a, b) => (places.get(a) === places.get(b) ? used(a, b) : places.get(a) - places.get(b)));
   }
 
+  /** Folders by name. groupName(path): of the group of folders it stands under, if any; the group stands at its own name. */
+  function orderFolders(paths, nameOf, groupName = () => '') {
+    const names = new Map(paths.map((path) => [path, nameOf(path)]));
+    const heads = new Map(paths.map((path) => [path, groupName(path) || names.get(path)]));
+    return [...paths].sort((a, b) => byName.compare(heads.get(a), heads.get(b)) || byName.compare(names.get(a), names.get(b)));
+  }
+
   /** What a row calls its folder: the last part, or all of it where two folders end in the same one. labels: Map path -> label. */
   function shortLabels(labels) {
     const count = new Map();
@@ -79,7 +86,7 @@
     return new Map([...labels].map(([path, label]) => [path, count.get(leaves.get(path)) > 1 ? label : leaves.get(path)]));
   }
 
-  const api = { GROUPINGS, ORDERS, STATE_GROUPS, stateGroupOf, choiceFrom, orderRows, shortLabels, byName };
+  const api = { GROUPINGS, ORDERS, STATE_GROUPS, stateGroupOf, choiceFrom, orderRows, orderFolders, shortLabels, byName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -241,10 +248,7 @@
   }
 
   /** The folders in the order of the names the list shows. */
-  const foldersByName = (paths) => {
-    const labels = new Map(paths.map((path) => [path, listedFolderName(path)]));
-    return [...paths].sort((a, b) => byName.compare(labels.get(a), labels.get(b)));
-  };
+  const foldersByName = (paths, groupName) => orderFolders(paths, listedFolderName, groupName);
 
   /** Another session came on screen: the one before may go to its group now. */
   let owed = false;

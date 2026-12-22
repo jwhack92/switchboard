@@ -1,14 +1,15 @@
 // The order "By hand" of the Sessions list (list-views.js): where a session goes
 // that is dragged by its handle to another place in its group, or moved with
-// Alt+Up and Alt+Down. Projects have an order of their own, which main keeps
-// (project-drag.js); the same keys move them.
+// Alt+Up and Alt+Down. Projects have an order of their own and groups of folders, which
+// main keeps; the same keys move them, and so does a drag (project-drag.js).
 //
 // One order for all windows, in localStorage: which windows use it is each
 // one's own choice.
 //
 // Looks up when it is called: sidebarContent, refreshSidebar, cachedAllProjects (app.js),
 // sessionSignals, projectOrder, takeProjectOrder, syncProjects (signals-client.js),
-// ListViews, SidebarMotion, SidebarModel, showStatusNote (status-note.js).
+// ListViews, SidebarMotion, SidebarModel, showStatusNote (status-note.js), ProjectStars,
+// FolderGroups, FolderGroupsView.
 (function () {
   'use strict';
 
@@ -127,18 +128,45 @@
     return next;
   }
 
-  async function moveFolder(group, down) {
-    const next = neighbour(group, down, '.project-group[data-project-path]');
-    if (!next || next.classList.contains('closed') !== group.classList.contains('closed')) return;
-    await dropFolder(group.dataset.projectPath, next.dataset.projectPath, down);
+  // --- Folders and groups of folders: el is their .project-group or .folder-group ---
+
+  const isGroup = (el) => el.matches('.folder-group');
+  const groupOf = (el) => el.dataset.groupId || FolderGroups.groupOf(el.dataset.projectPath)?.id || null;
+
+  /** Those with a star stand first, then the open ones, whatever the order, so each stays among its own. */
+  function partOf(el) {
+    const folders = isGroup(el) ? [...el.querySelectorAll('.project-group')] : [el];
+    if (folders.some((folder) => ProjectStars.has(folder.dataset.projectPath))) return 'starred';
+    return folders.every((folder) => folder.classList.contains('closed')) ? 'closed' : 'open';
   }
 
-  /** Moves a project next to another one; for a drop on it too (project-drag.js). */
-  async function dropFolder(from, overPath, after) {
+  // Not grouped by folder, the list shows no groups of folders: then no move may change one.
+  const showsGroups = () => window.ListViews.now().group === 'folder';
+  const canMeet = (a, b) => showsGroups() || groupOf(a) === groupOf(b);
+  /** Whether one dropped on the other can make nothing new of them. */
+  const isTogether = (a, b) => !showsGroups() || (!!groupOf(a) && groupOf(a) === groupOf(b));
+
+  /** Past its neighbor, a group being one of them. Out of its group or into another one it goes with "Group…" in its menu. */
+  async function moveFolder(el, down) {
+    const next = neighbour(el, down, '.project-group[data-project-path], .folder-group');
+    if (!next || partOf(next) !== partOf(el) || !canMeet(el, next)) return;
+    await dropFolder(el, { el: next, mark: down ? 'after' : 'before' });
+  }
+
+  /** Moves a folder or a group beside another one, or a folder into a group; for a drop too (project-drag.js). mark: 'before', 'after', 'into'. */
+  async function dropFolder(what, { el, mark }) {
+    // Looked up now: a draw on the way can change the elements.
+    const [path, over, own, id] = [what.dataset.projectPath, el.dataset.projectPath, groupOf(what), groupOf(el)];
+    const [movesGroup, overGroup] = [isGroup(what), isGroup(el)];
+    const next = { ...(overGroup ? { group: id } : { path: over }), after: mark === 'after' };
     // A folder whose first session was just started is not in main's order yet,
     // and main moves only what it knows.
     await syncProjects(cachedAllProjects);
-    takeProjectOrder(await window.api.moveProject(from, SidebarModel.dropBefore(projectOrder, from, overPath, after)));
+    if (mark === 'into') { await (id ? FolderGroups.put([path], { id }) : FolderGroupsView.pair(over, path)); return; }
+    if (movesGroup) await FolderGroups.move(own, next);
+    else if (overGroup) await FolderGroups.put([path], null, next);
+    else if (own !== id) await FolderGroups.put([path], id && { id }, next);
+    else takeProjectOrder(await window.api.moveProject(path, SidebarModel.dropBefore(projectOrder, path, over, next.after)));
     // By name it would go right back.
     if (window.ListViews.now().order === 'name') {
       window.ListViews.choose({ order: 'hand' });
@@ -151,11 +179,11 @@
     if (e.defaultPrevented || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
     const down = e.key === 'ArrowDown';
     const row = e.target.closest(ROW);
-    const head = e.target.closest('.project-header');
+    const head = e.target.closest('.project-header, .folder-group-header');
     if (!row && !head) return;
     e.preventDefault();
     e.stopPropagation();
-    if (head) { if (head.parentElement.dataset.projectPath) moveFolder(head.parentElement, down); return; }
+    if (head) { if (head.parentElement.matches('[data-project-path], .folder-group')) moveFolder(head.parentElement, down); return; }
     if (!isOn()) {
       showStatusNote({ key: 'list-order', text: 'To move a session, choose the order By hand in the View menu above the list.', ms: 8000 });
       return;
@@ -172,5 +200,5 @@
     if (isOn()) refreshSidebar({ reason: 'sessions' });
   });
 
-  Object.assign(api, { places, begin, canPlace, over, end, dropFolder });
+  Object.assign(api, { places, begin, canPlace, over, end, isGroup, partOf, canMeet, isTogether, dropFolder });
 })();

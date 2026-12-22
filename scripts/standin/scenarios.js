@@ -4,6 +4,7 @@
 // signals ({ id: Signals }, as get-session-signals will reply), and optionally
 // ready (finished, not read), collapsed (project paths), contexts
 // ({ id: tokens }), ultracode ([ids]), owners ({ id: windowId }), schedules, messageAll (main's list),
+// groups (of folders, as get-folder-groups replies), tree (of the Projects tab),
 // tasks ({ path: reply }) and inject() for anything else the page needs after boot.
 // Check kinds are listed in shoot.js. Every name and path here is invented.
 (function () {
@@ -177,6 +178,38 @@
   const taskRun = (state) => `__standin.listeners.onTaskStateChanged.forEach((f) => f({ projectPath: '${DIRS[5]}', label: 'watch', state: '${state}', running: ${state === 'running'}, exitCode: 0 }));`;
   /** Opens the Older fold, or closes it. */
   const FOLD = "document.querySelector('.older-fold-head').click();";
+  const LOGGING = 'C:/work/libs/logging';
+  const CLICK_SHOP = "document.getElementById('fgh-list-shop').click();";
+  const FIND_1 = `searchLimit = 200; searchMatchIds = new Set(['${sid(1)}']); refreshSidebar();`;
+  const PRESS = (id, key) => `{ const el = document.getElementById('${id}'); el.focus({ focusVisible: true });
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', altKey: true, bubbles: true, cancelable: true })); }`;
+  /** Whatever is done to the groups, with any filter: every session to be seen has one row, every folder one header, and no id is there twice. */
+  const ANYTHING = `(async () => {
+    let seed = 11;
+    const pick = (list) => { seed = (seed * 48271) % 2147483647; return list[seed % list.length]; };
+    const paths = __standin.data.projects.map((p) => p.projectPath);
+    const wrong = [];
+    for (let i = 0; i < 80; i++) {
+      const id = pick(FolderGroups.all())?.id;
+      await pick([() => FolderGroups.put([pick(paths)], pick([null, { name: 'A' }, { name: 'B' }, { id }])), () => FolderGroups.put([pick(paths)], { name: 'C' }), () => FolderGroups.dissolve(id),
+        () => FolderGroups.move(id, { path: pick(paths), after: pick([true, false]) }), () => document.querySelector('#sidebar-content .folder-group-header')?.click()])();
+      [showRunningOnly, showTodayOnly] = [pick([true, false, false]), pick([true, false, false])];
+      searchLimit = 200;
+      searchMatchIds = pick([null, null, new Set(['${sid(1)}', '${sid(8)}', '${sid(30)}', '${sid(31)}'])]);
+      refreshSidebar();
+      const all = (selector) => [...document.querySelectorAll('#sidebar-content ' + selector)];
+      const expect = (what, got, want) => { if (got !== want) wrong.push(i + ': ' + what + ' ' + got + ', not ' + want); };
+      const ids = all('[id]').map((el) => el.id);
+      expect('ids', new Set(ids).size, ids.length);
+      if (!showRunningOnly && !showTodayOnly) {
+        expect('rows', all('.session-item:not(.rowless)').length, searchMatchIds ? 4 : 13);
+        if (!searchMatchIds) expect('folders', all('.project-group').length, 9);
+      }
+      expect('empty groups', all('.folder-group-folders:empty').length, 0);
+      for (const group of all('.project-group')) expect('its group', group.closest('.folder-group')?.dataset.groupId, FolderGroups.groupOf(group.dataset.projectPath)?.id);
+    }
+    ${say("wrong.join('; ') || 'ok'")}
+  })()`;
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
   const CLOSED = GROUPS + '.closed';
@@ -308,7 +341,7 @@
         after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').click();" + say("document.querySelector('.older-folder .sessions-more-toggle').innerText.trim()"), text('#said', 'apps/storefront show fewer')),
         // The menu of a folder that has no group of its own.
         after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 300 }))",
-          text('.ctx-menu', 'Tasks…Create scheduled task…Project settings…Archive all sessions…')),
+          text('.ctx-menu', 'Tasks…Create scheduled task…Search in this projectProject settings…Star: keep at the topGroup…Archive all sessions…Open the folderCopy the path')),
         { ...text('.app-dialog-message', 'Archive all 15 older sessions?'), before: [{ action: 'inject', code: FOLD + "document.querySelector('.sessions-older-archive-btn').click()" }] },
         // With a search or a filter on, what matches is in its group.
         after(`searchLimit = 200; searchMatchIds = new Set(['${sid(30)}', '${sid(1)}']); refreshSidebar();`, count('#older-fold', 0)),
@@ -805,6 +838,116 @@
           .map((check) => after(CLOSE_SIDEBAR + '__standin.listeners.onSettingsChanged[0]({ sidebarStrip: false });', check)),
       ],
     },
+    // Two groups among other folders: one with a worktree, one whose second folder has nothing open.
+    groups: {
+      build(nowMs) {
+        const data = twelve(nowMs);
+        const tree = DIRS[0] + '/.claude/worktrees/fix-1';
+        project(data, tree).sessions.push(session(30, tree, nowMs - 5 * MIN));
+        data.active.push(sid(30));
+        data.signals[sid(30)] = signals(nowMs);
+        project(data, LOGGING).sessions.push(session(31, LOGGING, nowMs - 2 * DAY));
+        project(data, 'C:/work/docs').sessions.push(session(32, 'C:/work/docs', nowMs - 3 * DAY));
+        data.order = [DIRS[1], DIRS[0], DIRS[4], tree, DIRS[2], LOGGING, DIRS[3], DIRS[5], DIRS[6], 'C:/work/docs'];
+        data.groups = [{ id: 'shop', name: 'Shop', folders: [DIRS[0], DIRS[4]], folded: false }, { id: 'libs', name: 'Libraries', folders: [DIRS[2], LOGGING], folded: false }];
+        const inTree = (n, name, root, own) => ({ id: 'p' + n, name, root, status: 'active', folders: [], tracks: [], sessions: own, lastActivity: new Date(nowMs - n * DAY).toISOString() });
+        data.tree = { projects: [inTree(1, 'storefront', DIRS[0], data.projects[0].sessions), inTree(2, 'release-bot', DIRS[6], []), inTree(3, 'search', DIRS[4], [])] };
+        return data;
+      },
+      expect: [
+        // Each folder once, those of a group under its name, the closed one with the open one.
+        ...[count('#sidebar-content > .folder-group', 2), count('#sidebar-content .project-group', 9), text('#fgl-list-shop > .project-group .worktree-name', 'fix-1')],
+        after(ORDER, text('#said', 'mobile-client storefront search payments logging ui-kit sync-worker release-bot docs')),
+        text('#fgh-list-shop .folder-group-counts', '5 running'), text('#fgh-list-libs .folder-group-counts', '2 running'),
+        ...[NO_ROW_CUT, after(say("document.getElementById('fgh-list-shop').getAttribute('aria-label') + ' ' + document.querySelector('#fgl-list-shop .session-item').getAttribute('aria-level')"),
+          text('#said', 'Group Shop, 2 folders, 5 running 3'))],
+        ...[
+        // Folded, it says what waits in it, stays so over a redraw, and a jump opens it.
+        ...[[visible('#fgl-list-shop .session-item', { equals: 0 }), ''], [text('#fgh-list-shop .folder-group-counts', '◆ 14 running'), ''], [count('#fgh-list-shop.collapsed', 1), 'refreshSidebar();'],
+          [text('#said', 'true'), say('FolderGroups.byId("shop").folded')],
+          [count('.folder-group-header.collapsed', 0), "document.querySelector('#sidebar-countline [data-part=attention]').click();".repeat(2)],
+        ].map(([check, then]) => ({ ...check, before: [{ action: 'click', selector: '#fgh-list-shop .folder-group-name' },
+          { action: 'inject', code: `__standin.data.signals['${sid(2)}'].needsYou = true; void refreshSessionSignals();` }, { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
+        // What a search finds is seen in a folded group as well, and closed by hand it is so until the search is over.
+        ...[[FIND_1, 1], [FIND_1 + CLICK_SHOP, 0], [FIND_1 + CLICK_SHOP + CLICK_SHOP + 'searchMatchIds = null; refreshSidebar();', 0]]
+          .map(([then, equals]) => ({ ...visible(`#si-${sid(1)}`, { equals }), before: [{ action: 'inject', code: CLICK_SHOP + then }] })),
+        after('showRunningOnly = true; refreshSidebar();' + ORDER, text('#said', 'mobile-client storefront search payments ui-kit sync-worker release-bot')),
+        // On the middle of the header of a folder in a group: into it. On an edge: beside it, and in its group. Beside one of no group: out of it.
+        ...[
+          [1, header(4), 12, 'storefront search mobile-client payments logging ui-kit sync-worker release-bot docs', 'Shop'],
+          [1, header(4), 2, 'storefront mobile-client search payments logging ui-kit sync-worker release-bot docs', 'Shop'],
+          [0, header(6), 2, 'mobile-client search payments logging ui-kit sync-worker storefront release-bot docs', 'none'],
+          [6, '#fgh-list-libs', 12, 'mobile-client storefront search payments release-bot logging ui-kit sync-worker docs', 'Libraries'],
+          [6, '#fgh-list-libs', 2, 'mobile-client storefront search release-bot payments logging ui-kit sync-worker docs', 'none'],
+          [4, header(0), 2, 'mobile-client search storefront payments logging ui-kit sync-worker release-bot docs', 'Shop'],
+        ].map(([from, to, y, order, group]) => ({ ...text('#said', `${order} | ${group}`), before: [{ action: 'drag', selector: header(from), to, y }, { action: 'wait', ms: 300 },
+          { action: 'inject', code: ORDER + `document.getElementById('said').append(' | ' + (FolderGroups.nameOf('${DIRS[from]}') || 'none'));` }] })),
+        // A group moves with all that is in it, by dragging and with the keys, past a folder and past another group.
+        ...[
+          [{ action: 'drag', selector: '#fgh-list-libs', to: header(1), y: 2 }, 'payments logging mobile-client storefront search ui-kit sync-worker release-bot docs'],
+          ...[['fgh-list-shop', 'ArrowDown', 'mobile-client payments logging storefront search ui-kit sync-worker release-bot docs'],
+            ['fgh-list-shop', 'ArrowUp', 'storefront search mobile-client payments logging ui-kit sync-worker release-bot docs'],
+            ['ph-' + folderKey(3), 'ArrowUp', 'mobile-client storefront search ui-kit payments logging sync-worker release-bot docs'],
+            ['ph-' + folderKey(4), 'ArrowUp', 'mobile-client search storefront payments logging ui-kit sync-worker release-bot docs'],
+            // The last one of its group stays in it.
+            ['ph-' + folderKey(4), 'ArrowDown', 'mobile-client storefront search payments logging ui-kit sync-worker release-bot docs'],
+          ].map(([id, key, order]) => [{ action: 'inject', code: PRESS(id, key) }, order]),
+        ].map(([step, equals]) => ({ ...text('#said', equals), before: [step, { action: 'wait', ms: 300 }, { action: 'inject', code: ORDER }] })),
+        // The keyboard goes with it.
+        { ...text('#said', 'fgh-list-shop'), before: [{ action: 'inject', code: PRESS('fgh-list-shop', 'ArrowDown') }, { action: 'wait', ms: 300 }, { action: 'inject', code: say('document.activeElement.id') }] },
+        // One folder on another asks for the name of their group, and without one nothing happens.
+        ...[['', 'h3', 'Group apps/mobile-client and release-bot'],
+          ["document.querySelector('.ws-prompt input').value = 'Phones'; document.querySelector('.ws-prompt .add-project-add-btn').click();", '#sidebar-content .folder-group-name', 'Phones'],
+          ["document.querySelector('.ws-prompt .add-project-cancel-btn').click();", '#sidebar-content .folder-group-name', 'Shop'],
+        ].map(([then, selector, equals]) => ({ ...text(selector, equals), before: [{ action: 'drag', selector: header(6), to: header(1), y: 12 }, { action: 'wait', ms: 300 }, { action: 'inject', code: then || '0' }] })),
+        // The box of a folder, and of a worktree: it is about the repository.
+        ...[[1, 'Group of apps/mobile-clientLibraries2 foldersShop2 foldersNew groupMake itCancel'], [4, 'Group of searchLibraries2 foldersShopit is in hereNew groupMake itTake it out of ShopCancel']]
+          .map(([n, equals]) => after(`FolderGroupsView.choose('${DIRS[n]}');`, text('.folder-group-dialog', equals))),
+        ...[["document.querySelector('.folder-group-choice').click();", 'Libraries'], ["document.querySelector('.folder-group-out').click();", ''],
+          ["{ const input = document.getElementById('folder-group-new'); input.value = 'Site'; input.dispatchEvent(new Event('input')); document.querySelector('.folder-group-add').click(); }", 'Site'],
+        ].map(([then, equals]) => ({ ...text('#said', equals), before: [{ action: 'inject', code: `FolderGroupsView.choose('${DIRS[0]}/.claude/worktrees/fix-1'); ${then}` }, { action: 'wait', ms: 200 },
+          { action: 'inject', code: say(`FolderGroups.nameOf('${DIRS[0]}/.claude/worktrees/fix-1')`) }] })),
+        // Dissolved with nothing asked, the folders stay where they are, and Undo.
+        ...[['', 1], ["document.querySelector('#status-bar-note button').click();", 2]].map(([then, groups]) => (
+          { ...text('#said', `mobile-client storefront search payments logging ui-kit sync-worker release-bot docs | ${groups}`), before: [
+            { action: 'inject', code: "document.querySelector('#fgh-list-shop .project-more-btn').click(); [...document.querySelectorAll('.ctx-item')].at(-1).click();" }, { action: 'wait', ms: 200 },
+            { action: 'inject', code: then || '0' }, { action: 'wait', ms: 200 },
+            { action: 'inject', code: ORDER + "document.getElementById('said').append(' | ' + document.querySelectorAll('#sidebar-content .folder-group').length);" }] })),
+        // Another window changes them under the pointer: what is on screen waits until it leaves, and nothing is there twice.
+        ...[[[], '2 true'], [[{ action: 'leave' }], '1 true']].map(([then, equals]) => ({ ...text('#said', equals), before: [HOVER, { action: 'inject', code: "void window.api.changeFolderGroups({ type: 'dissolve', id: 'shop' });" }, { action: 'wait', ms: 200 }, ...then,
+          { action: 'wait', ms: 300 }, { action: 'inject', code: say("document.querySelectorAll('#sidebar-content .folder-group').length + ' ' + (new Set([...document.querySelectorAll('#sidebar-content [id]')].map((el) => el.id)).size === document.querySelectorAll('#sidebar-content [id]').length)") }] })),
+        { ...text('#said', 'ok'), before: [{ action: 'inject', code: ANYTHING }, { action: 'wait', ms: 200 }] },
+        // With the other views: by name a group stands at its own name, and one moved then makes the order by hand.
+        after(BY('folder', 'name') + ORDER, text('#said', 'mobile-client payments logging ui-kit release-bot sync-worker search storefront docs')),
+        ...['mobile-client payments logging ui-kit storefront search sync-worker release-bot docs', 'hand'].map((equals, i) => ({ ...text('#said', equals), before: [
+          { action: 'inject', code: BY('folder', 'name') + PRESS('fgh-list-shop', 'ArrowUp') }, { action: 'wait', ms: 300 }, { action: 'inject', code: i ? say('ListViews.now().order') : ORDER }] })),
+        // By state and by nothing there are none, and by folder they are there again, folded as they were.
+        ...['state', 'none'].map((group) => after(CLICK_SHOP + BY(group), count('#sidebar-content :is(.folder-group, .folder-group-folders)', 0))),
+        ...[count('#sidebar-content > .folder-group', 2), count('#fgh-list-shop.collapsed', 1), count('#sidebar-content .folder-group-header.collapsed', 1), count('#sidebar-content .project-group', 9)]
+          .map((check) => after(CLICK_SHOP + BY('state') + BY('none') + BY('folder'), check)),
+        // What another window does to a group is known here, though no group is shown.
+        after(BY('state') + "void window.api.changeFolderGroups({ type: 'dissolve', id: 'shop' }).then(() => " + 'ListViews.choose({ group: "folder" }));', count('#sidebar-content > .folder-group', 1)),
+        // Where no groups are shown, a folder is not dragged into one or out of it.
+        ...[['folder', 'true true true'], ['state', 'false false true']].map(([group, equals]) => after(BY(group)
+          + "{ const at = (path) => { const el = document.createElement('div'); el.className = 'project-group'; el.dataset.projectPath = path; return el; };"
+          + say(`[[0, 1], [1, 0], [0, 4]].map(([a, b]) => ListHand.canMeet(at(${JSON.stringify(DIRS)}[a]), at(${JSON.stringify(DIRS)}[b]))).join(' ')`) + ' }', text('#said', equals))),
+        // A star on one of its folders lifts the group, with that one first.
+        after(`__standin.listeners.onProjectStars[0](['${DIRS[4]}']);` + ORDER, text('#said', 'search storefront mobile-client payments logging ui-kit sync-worker release-bot docs')),
+        // Fold all, and all of it again; while a search is on only for as long as that lasts.
+        ...[[true, '2 true'], [false, '0 false']].map(([fold, equals]) => (
+          after(`FoldAll.setGroups(true); FoldAll.setGroups(${fold});` + say("document.querySelectorAll('#sidebar-content .folder-group-header.collapsed').length + ' ' + FolderGroups.all().every(({ folded }) => folded)"), text('#said', equals)))),
+        after(FIND_1 + 'FoldAll.setGroups(true);' + say("document.querySelectorAll('#sidebar-content .folder-group-header.collapsed').length + ' ' + FolderGroups.all().some(({ folded }) => folded)"), text('#said', '1 false')),
+        // The closed sidebar has the sessions in the order of the list, also those of a folded group.
+        { ...text('#said', 'true'), before: [{ action: 'inject', code: CLICK_SHOP + CLOSE_SIDEBAR }, { action: 'wait', ms: 200 }, { action: 'inject', code: say("[...document.querySelectorAll('.strip-session')].map((el) => el.dataset.sessionId).join() === [...document.querySelectorAll('#sidebar-content .session-item')].filter((el) => !el.closest('#older-fold')).map((el) => el.dataset.sessionId).join()") }] },
+        // The Projects tab.
+        ...[count('#projects-content .folder-group .proj-row', 2), count('#projects-content .proj-row', 3), text('#fgh-projects-shop .folder-group-counts', '3 running')],
+        // The quick switcher finds its folders and their sessions by its name.
+        ...[['.quick-switch-row.is-project', 3], ['.quick-switch-row:not(.is-project, .is-action, .is-setting)', 5]].map(([selector, equals]) => (
+          after("openQuickSwitcher(); { const input = document.querySelector('.quick-switch-input'); input.value = 'shop'; input.dispatchEvent(new Event('input')); }", count(selector, equals)))),
+        // What is done with them does not go by the width.
+        ].map((check) => ({ ...check, at: [340] })),
+      ],
+    },
     badges: {
       build(nowMs) {
         const data = emptyData();
@@ -828,7 +971,7 @@
         css('.project-schedule-btn', 'color', 'rgb(181, 204, 224)'),
         // Under the pointer a header has its badges, "+" and the menu.
         ...[[1, 2], [2, 3]].map(([n, buttons]) => ({ ...visible(`${header(n)} button`, { equals: buttons }), before: [{ action: 'hover', selector: header(n) }] })),
-        ...[...MENU_WAYS.map((how) => [...how, text('.ctx-menu', 'Tasks…Create scheduled task…Project settings…Archive all sessions…')]),
+        ...[...MENU_WAYS.map((how) => [...how, text('.ctx-menu', 'Tasks…Create scheduled task…Search in this projectProject settings…Star: keep at the topGroup…Archive all sessions…Open the folderCopy the path')]),
           // The button is off the page by the time the task list opens.
           [...MENU_WAYS[0], { action: 'inject', code: "document.querySelector('.ctx-menu .ctx-item').click()" }, { check: 'px', selector: '.task-popover', prop: 'top', min: 300 }],
         ].map((steps) => ({ ...steps.at(-1), before: steps.slice(0, -1) })),

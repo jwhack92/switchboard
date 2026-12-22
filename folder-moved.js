@@ -2,7 +2,7 @@
 // A folder that was moved or renamed: what Switchboard keeps for its old path goes to
 // the new one. All of it is in the database, so it is one transaction: all or nothing.
 //
-// Moves: the settings of the folder, its place in the list, whether it is hidden, the
+// Moves: the settings of the folder, its place in the list and in a group of folders, whether it is hidden, the
 // schedules that run in it, the saved prompts for it, and it as the folder of a project,
 // as one attached to a project and as where a track starts. The same for every folder
 // below it.
@@ -14,6 +14,9 @@
 
 const fs = require('fs');
 const path = require('path');
+
+const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
+const { samePathKey } = require('./public/worktree-groups');
 
 const ORDER_KEY = 'sidebarProjectOrder';
 // One folder each, in the global settings.
@@ -125,6 +128,15 @@ function folderMovedStore(db, { writing, platform = process.platform }) {
       const now = new Set(order.order.map(moved).filter((p) => p !== null));
       const next = order.order.filter((p) => !now.has(p)).flatMap((p) => { const to_ = moved(p); return to_ === null ? [p] : [to_, p]; });
       if (now.size) put.run(ORDER_KEY, JSON.stringify({ ...order, order: next }));
+    }
+    // Both in the group too: they stand side by side in the order. A group that had the new one gives it away.
+    const groups = cleanGroups(setting(GROUPS_KEY));
+    const joined = new Set(groups.flatMap((group) => group.folders.map(moved)).filter((p) => p !== null).map(samePathKey));
+    if (joined.size) {
+      for (const group of groups) {
+        group.folders = group.folders.filter((p) => !joined.has(samePathKey(p))).flatMap((p) => { const to_ = moved(p); return to_ === null ? [p] : [to_, p]; });
+      }
+      put.run(GROUPS_KEY, JSON.stringify({ v: 1, groups: groups.filter((group) => group.folders.length) }));
     }
     if (countOnly) throw Object.assign(new Error('only counted'), { [NOTHING_WRITTEN]: count });
     return count;

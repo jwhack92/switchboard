@@ -123,6 +123,10 @@ contextBridge.exposeInMainWorld('api', {
   onProjectStars: (callback) => {
     ipcRenderer.on('project-stars', (_event, folders) => callback(folders));
   },
+  // Groups of folders (folder-groups.js, which lists the actions). A change answers { groups, order }.
+  getFolderGroups: () => ipcRenderer.invoke('get-folder-groups'),
+  changeFolderGroups: (action) => ipcRenderer.invoke('change-folder-groups', action),
+  onFolderGroups: (callback) => { ipcRenderer.on('folder-groups', (_event, groups) => callback(groups)); },
   getScratchPath: () => ipcRenderer.invoke('get-scratch-path'),
   // { ok: true, path } or { ok: false, error }
   ensureScratchFolder: () => ipcRenderer.invoke('ensure-scratch-folder'),

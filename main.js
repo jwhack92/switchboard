@@ -2391,6 +2391,11 @@ ipcMain.handle('set-project-star', (_event, folder, on) => projectStars.set(fold
 ipcMain.handle('get-scratch-path', () => scratchPath());
 ipcMain.handle('ensure-scratch-folder', () => ensureScratchFolder());
 
+// --- IPC: groups of folders ---
+const folderGroups = require('./folder-groups').createFolderGroups({ getSetting, setSetting, broadcast: registry.broadcast, projectOrder });
+ipcMain.handle('get-folder-groups', () => folderGroups.get());
+ipcMain.handle('change-folder-groups', (_event, action) => folderGroups.change(action));
+
 // --- IPC: global stop -------------------------------------------------
 // A file-backed kill switch. Reachable when the UI is responsive (these
 // handlers), when it is not (write the HALT file by any means), and it survives
@@ -2519,6 +2524,7 @@ require('./folder-moved').registerFolderMoved({
     projects.refreshPlanWatchers();
     await projects.syncAllProjectBriefs(); // they name the folders
     registry.broadcast('project-order', projectOrder.get());
+    registry.broadcast('folder-groups', folderGroups.get());
     notifyRendererProjectsChanged();
   },
 });

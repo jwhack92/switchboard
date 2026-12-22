@@ -15,6 +15,7 @@
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // SidebarKeys: the keyboard in the list (sidebar-keys.js),
 // ListViews: other groupings and orders than by folder (list-views.js), SidebarStrip (sidebar-strip.js),
+// FolderGroups, FolderGroupsView: folders under the name of their group (folder-groups-view.js),
 // stateForSession, isSessionSetAside, projectOrder (signals-client.js), SetAside (set-aside.js), nestWorktrees, worktreeName, samePathKey,
 // WORKTREE_PATH (worktree-groups.js), runsElsewhere, buildElsewhereMark (session-elsewhere.js),
 // buildSearchPassage, bindSearchPassage (search-view.js), focusSessionView,
@@ -305,7 +306,7 @@ function renderProjects(projects, resort) {
   const paths = [...byPath.keys()];
   const { group: groupBy, order: orderBy } = ListViews.now();
   const byFolder = groupBy === 'folder';
-  const ordered = orderBy === 'name' ? ListViews.foldersByName(paths)
+  const ordered = orderBy === 'name' ? ListViews.foldersByName(paths, byFolder ? FolderGroups.nameOf : undefined)
     : SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) });
   projects = ProjectStars.first(ordered, (path) => path).map((path) => byPath.get(path));
 
@@ -468,7 +469,7 @@ function renderProjects(projects, resort) {
     group.hasTaskBadge ||= group.worktrees.some((wt) => wt.hasTaskBadge);
     groups.push(group);
   }
-  if (byFolder) newSidebar.append(...placeGroups(groups).map(buildProjectGroup));
+  if (byFolder) newSidebar.append(...FolderGroupsView.folderBlocks(placeGroups(groups), buildProjectGroup, { filtered: anyFilterActive }));
   else {
     newSidebar.append(...ListViews.build([...drawn.values()], { resort }));
     // No row speaks for these: a folder found by its name alone, and one whose task runs or failed.
@@ -505,12 +506,13 @@ function renderProjects(projects, resort) {
   const before = sameView && !SidebarMotion.sameBlocks(sidebarContent, newSidebar) ? SidebarMotion.places(sidebarContent) : new Map();
 
   const keepTransient = (fromEl, toEl) => {
-    for (const cls of ['dragging', 'drop-before', 'drop-after', 'jumped']) {
+    for (const cls of ['dragging', 'drop-before', 'drop-after', 'drop-into', 'jumped']) {
       if (fromEl.classList.contains(cls)) toEl.classList.add(cls);
     }
   };
   const keepKeyboard = SidebarKeys.remember();
   SidebarKeys.dress(newSidebar);
+  FolderGroupsView.seat('list', sidebarContent, newSidebar, '.project-group');
   morphdom(sidebarContent, newSidebar, {
     childrenOnly: true,
     onBeforeElUpdated(fromEl, toEl) {
@@ -543,7 +545,7 @@ function renderProjects(projects, resort) {
       // renderProjects, so morphdom would erase it. Renders are frequent (a
       // 300ms-debounced projects watcher, every poll, every filter toggle), so
       // without this a drag started in the sidebar loses its own highlight.
-      if (fromEl.matches('.sessions-more-toggle, .project-group')) keepTransient(fromEl, toEl);
+      if (fromEl.matches('.sessions-more-toggle, .project-group, .folder-group')) keepTransient(fromEl, toEl);
       return true;
     },
     getNodeKey(node) {
@@ -907,6 +909,7 @@ function openHeaderMenu(project, { anchor, x, y }) {
     schedule: () => (typeof showScheduleDialog === 'function' ? showScheduleDialog({ cwd: project.projectPath }) : launchScheduleCreator(project)),
     search: () => window.SearchIn.folder(project.projectPath),
     settings: () => openSettingsViewer('project', project.projectPath),
+    group: () => FolderGroupsView.choose(project.projectPath),
     archiveAll: () => archiveProjectSessions(project),
     star: ProjectStars.item(project.projectPath),
   });

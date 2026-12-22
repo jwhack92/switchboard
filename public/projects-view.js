@@ -907,7 +907,7 @@ function renderProjectList() {
     label.id = 'proj-sec-active';
     label.textContent = 'Active';
     list.appendChild(label);
-    for (const project of active) list.appendChild(buildProjectRow(project));
+    list.append(...FolderGroupsView.projectBlocks(active, buildProjectRow, { filtered: searchMatchIds !== null }));
   }
 
   if (snoozed.length) {
@@ -930,6 +930,7 @@ function renderProjectList() {
     if (projectsUi.doneOpen) for (const project of done) list.appendChild(buildProjectRow(project));
   }
 
+  FolderGroupsView.seat('projects', projectsContent, list, '.proj-row');
   morphdom(projectsContent, list, {
     childrenOnly: true,
     getNodeKey(node) { return node.id || undefined; },
@@ -3400,6 +3401,7 @@ function projectMenuItems(project, { fromPage = false, repo = [] } = {}) {
     { label: 'New track…', icon: PICONS.list(14), onClick: () => promptNewTrack(project) },
     { sep: true },
     { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameProjectFlow(project) },
+    { label: 'Group…', icon: SidebarMenu.GROUP_ICON, onClick: () => FolderGroupsView.choose(project.root) },
     { label: 'Attach folder…', icon: PICONS.folder(14), onClick: () => attachFolderAsk(project) },
     { label: 'New scheduled task…', icon: PICONS.clock(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) },
     { label: 'Search in this project', icon: PICONS.search(14), onClick: () => window.SearchIn.project(project) },

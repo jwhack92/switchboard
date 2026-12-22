@@ -8,6 +8,7 @@ How to work with 10 to 20 sessions in three windows. All keys are in Help (`Ctrl
 - Only running and pinned sessions, and those that need you, stand under their folder. All others are behind **Older** at the end of the list.
 - Drag the folders into the order you want. It stays.
 - If you think of your work by what waits rather than by folder, choose **State** under **Group by** in the **View** menu above the list. Each window has its own choice.
+- Drag a folder onto another one to put both under one name, for a product in several repositories. Folded, the group still says what runs and what needs you.
 - Open two more windows with `Ctrl+Shift+N` and give each a purpose, for example one project each. Each running session is in one window. Its handle, at the left of the row, moves it: drag it onto another window, or right-click it for a list of the windows.
 
 A window is named after the session it shows, so the taskbar and the window list tell them apart.

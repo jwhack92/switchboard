@@ -48,6 +48,13 @@ test('by hand: where each was put; one never moved goes on top', () => {
   assert.equal(order([row('a', 9), row('b', 1), row('n', 5), row('m', 7)], { order: 'hand', prevIds: ['a'], placeOf: (id) => places[id] }), 'mnba');
 });
 
+test('orderFolders: by name, and a group of folders at its own name with its folders in it', () => {
+  const names = { 1: 'web/shop', 2: 'apps/zoo', 3: 'libs/log 10', 4: 'libs/log 9' };
+  const by = (groups) => V.orderFolders([1, 2, 3, 4], (n) => names[n], groups && ((n) => groups[n])).join('');
+  assert.equal(by(), '2431');
+  assert.equal(by({ 1: 'Build', 3: 'Build' }), '2314');
+});
+
 test('shortLabels: the last part of a folder, and all of it where two end the same', () => {
   const labels = new Map([['/1', 'apps/shop'], ['/2', 'tools/site'], ['/3', 'work/site'], ['/4', 'Scratch']]);
   assert.deepEqual([...V.shortLabels(labels).values()], ['shop', 'tools/site', 'work/site', 'Scratch']);
