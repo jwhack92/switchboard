@@ -79,7 +79,7 @@ The grid stays on when a window reloads, but not after a restart of the app.
 
 ## File Side Panel & IDE Emulation
 
-**Files** in the terminal header browses the folder of a session in a panel next to the terminal. The field above the list finds files by a few letters of their name and words in the files of the whole folder; ignored files are left out in a Git repository. File links and full file paths in the terminal output open there too.
+**Files** in the terminal header browses the folder of a session in a panel next to the terminal. The field above the list finds files by a few letters of their name and words in the files of the whole folder; ignored files are left out in a Git repository. The arrows beside it (`Ctrl+H`) open a second field that replaces what was found: one match, all of a file, or all, each shown with the new text beside the old one. A file that changed since the search is left as it is and named, text that is not saved is changed in its editor, and **Undo** takes a replace back. In an open file, `Ctrl+J` lists its functions, classes and headings to go to. File links and full file paths in the terminal output open there too.
 
 The **Files** tab of a project shows the project folder with an editor beside it, and is the place to change files by hand:
 
@@ -181,6 +181,8 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Up`, `Down`, `PageUp`, `PageDown` | same | Choose a file or line that was found | Find field of a list of files |
 | `Enter` | same | Open it. The keyboard stays in the list | Find field of a list of files |
 | `F5` | same | Search again | Find field of a list of files |
+| `Ctrl+H` | `Option+Cmd+F` | Replace in the files of the folder | A list of files, and its find field |
+| `Enter` | same | Replace the chosen match and go to the next. `Shift+Enter`: all in this file. `Ctrl+Enter`: all | Replace field of a list of files |
 | `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
 | `F2` | same | Rename the file or folder | Files tab of a project |
 | `Delete` | `Delete`, `Cmd+Backspace` | Move it to the recycle bin, after a question | Files tab of a project |
@@ -193,6 +195,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Esc` | same | Back to the session on screen | Sessions list |
 | `Ctrl+S` | | Save | Editors, not diffs |
 | `Ctrl+G` | | Go to line | Editors, inline diff |
+| `Ctrl+J` | | Go to symbol: a function, class or heading of the file. `Esc` goes back | Editors, previews |
 | `Tab`, `Shift+Tab` | same | Indent more, less | Editors |
 | `Ctrl+Shift+[`, `Ctrl+Shift+]` | `Option+Cmd+[`, `Option+Cmd+]` | Fold, unfold | Editors, diffs |
 | `Ctrl+Alt+[`, `Ctrl+Alt+]` | `Ctrl+Option+[`, `Ctrl+Option+]` | Fold all, unfold all | Editors, diffs |
@@ -203,11 +206,11 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
 | `Up`, `Down` | same | Choose a commit | Git history |
 | `Home`, `End` | same | First, last loaded commit | Git history |
-| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Set aside |
+| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Set aside, Go to symbol |
 | `Home`, `End` | same | First, last row | Menus, My messages |
 | `Right`, `Left` | same | Open, close a submenu | Menus |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus |
-| `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; dialogs; name fields |
+| `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; Go to symbol; dialogs; name fields |
 | `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
 | `Enter` | same | Start the session and go there. In the folder field: take the folder | New session field |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Start the session and stay here | New session field |
@@ -220,7 +223,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `1` to `9` | same | Go to the choice with that number. `Enter` sends it | Waiting for you |
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field, Replace, Go to symbol |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 

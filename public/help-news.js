@@ -9,7 +9,7 @@
 //          'action:<id>' of the quick switcher (switcher-actions.js), or
 //          'setting:<element>' of the global settings
 //
-// 15 to 35 entries to a batch, the useful ones first, and nothing that was only
+// 15 entries or more to a batch, but not over 20 in a group, the useful ones first, and nothing that was only
 // repaired. test/help-news.test.js checks the form, and that every key and place
 // is there.
 
@@ -42,6 +42,8 @@ const HELP_NEWS = [
     { id: 'folder', group: 'files', text: 'Look through the folder of a session next to its terminal, and find files by name or words in all of them.', where: 'Files in the terminal header, and the Files tab of a project', show: 'folder' },
     { id: 'session-files', group: 'files', text: 'See which files a session and its agents changed or read, and what its last turn changed.', where: 'Changed files in the terminal header', show: 'action:files' },
     { id: 'files-by-hand', group: 'files', text: 'Make, rename and move files and folders, copy some in, put one in the recycle bin, and undo a move.', where: 'Files tab of a project: keys, menu, or drag', key: 'file-rename' },
+    { id: 'replace-files', group: 'files', text: 'Replace a word in all files of a folder, or in one, with the new text shown beside the old one, and undo it.', where: 'The arrows beside the find field over a list of files', key: 'replace-open', show: 'folder' },
+    { id: 'symbols', group: 'files', text: 'Go to a function, class or heading of an open file by typing a part of its name.', where: 'The button beside Find over a file', key: 'go-to-symbol' },
     { id: 'diagrams', group: 'files', text: 'See Mermaid diagrams as drawings.', where: 'Preview of a Markdown file, and the message history' },
 
     { id: 'changes', group: 'git', text: 'Read all changes of a repository below each other or side by side, with the changed words marked.', where: 'Git tab of a project, Changes', key: 'next-change', show: 'git-changes' },
