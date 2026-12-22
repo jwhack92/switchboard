@@ -2052,14 +2052,15 @@ function stopPlanWatchers() {
 const GIT_STATUS_TTL_MS = 30 * 1000;
 const gitStatusCache = new Map(); // folder path → { at, status }
 
-/** { git: false } | { git: true, branch, dirty, ahead, behind } for one folder, cached briefly. */
+/** { git: false, gone? } | { git: true, branch, dirty, ahead, behind } for one folder, cached briefly. */
 async function folderGitInfo(folderPath, { force = false } = {}) {
   const cached = gitStatusCache.get(folderPath);
   if (!force && cached && Date.now() - cached.at < GIT_STATUS_TTL_MS) return cached.status;
   let status = { git: false };
   try {
     await folderAccess.mustAnswer(folderPath);
-    if (!folderAccess.whatIsWrong(folderPath) && await git.isGitRepo(folderPath)) status = { git: true, ...(await git.status(folderPath)) };
+    if (!fs.existsSync(folderPath)) status = { git: false, gone: true };
+    else if (!folderAccess.whatIsWrong(folderPath) && await git.isGitRepo(folderPath)) status = { git: true, ...(await git.status(folderPath)) };
   } catch (err) {
     log.info?.('[projects] git status failed for', folderPath, err.message);
     // Not kept: the page asks again as soon as the share is back.
