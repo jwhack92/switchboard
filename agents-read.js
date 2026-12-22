@@ -128,8 +128,15 @@ function* entriesBack(piece, cut) {
   }
 }
 
+/** A link could lead anywhere on the computer, and reading a pipe never ends. Otherwise as if it were not there. */
+function mustBeFile(stat) {
+  if (!stat.isFile()) throw Object.assign(new Error('Not a file'), { code: 'ENOENT' });
+  return stat;
+}
+
 /** What use(file) answers; file is only open for that long. */
 function withFile(name, use) {
+  mustBeFile(fs.lstatSync(name));
   const file = fs.openSync(name, 'r');
   try { return use(file); } finally { fs.closeSync(file); }
 }
@@ -174,7 +181,7 @@ function readFirst(file, size) {
 
 function readMeta(name) {
   try {
-    if (fs.statSync(name).size > META_MOST) return null;
+    if (mustBeFile(fs.lstatSync(name)).size > META_MOST) return null;
     const meta = JSON.parse(fs.readFileSync(name, 'utf8'));
     return isRecord(meta) ? meta : null;
   } catch { return null; }
@@ -387,10 +394,11 @@ function createAgentsOf({ dir, send, now = Date.now }) {
     for (const run of runs) {
       const file = path.join(dir, 'subagents', 'workflows', run, 'journal.jsonl');
       try {
+        const { mtimeMs } = mustBeFile(await fsp.lstat(file));
         const states = readJournal(await fsp.readFile(file, 'utf8'));
         // Written when it completes, fails or is stopped. A resume writes to the journal again.
         const record = await fsp.stat(path.join(dir, 'workflows', `${run}.json`)).catch(() => null);
-        journals.set(run, { states, ended: !!record && record.mtimeMs >= (await fsp.stat(file)).mtimeMs });
+        journals.set(run, { states, ended: !!record && record.mtimeMs >= mtimeMs });
       } catch { journals.delete(run); }
     }
   }
