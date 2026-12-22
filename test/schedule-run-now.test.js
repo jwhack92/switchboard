@@ -14,7 +14,7 @@ const Module = require('node:module');
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-run-now-'));
 process.env.HOME = HOME;
 process.env.USERPROFILE = HOME;
-test.after(() => fs.rmSync(HOME, { recursive: true, force: true }));
+test.after(() => fs.rmSync(HOME, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const handlers = new Map();
 const realLoad = Module._load;

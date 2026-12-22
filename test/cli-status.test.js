@@ -28,7 +28,7 @@ function setup(t, { folder = true } = {}) {
     idOf: (record) => { for (const [id, r] of sessions) if (r === record) return id; return null; },
     onStatus: (id, _record, state, why) => said.push([id, state, why].filter(Boolean).join(' ')),
   });
-  t.after(() => { status.stop(); fs.rmSync(root, { recursive: true, force: true }); });
+  t.after(() => { status.stop(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   let at = 0;
   return {
     dir, sessions, said, status,
@@ -180,7 +180,7 @@ test('the folder may come later, and a title is a reason to look', async (t) => 
 
 test('a title that contradicts the file has it read again', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-status-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   let event = null, reads = 0;
   const deaf = { // a watcher that misses every change
     watch: (_dir, fn) => { event = fn; return { on() {}, close() {} }; },
@@ -259,7 +259,7 @@ test('main.js: what the file says reaches the signals every window draws from', 
     },
   });
   const status = peek(main, 'cliStatus');
-  t.after(() => { status.stop(); fs.rmSync(root, { recursive: true, force: true }); });
+  t.after(() => { status.stop(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   let at = 0;
   const put = (state, extra) => fs.writeFileSync(path.join(root, 'sessions', '700.json'), JSON.stringify({ sessionId: 'A', startedAt: Date.now(), status: state, statusUpdatedAt: ++at, ...extra }));
   const shows = (busy, needsYou) => until(() => { const e = signals.entry('A'); return e.busy === busy && e.needsYou === needsYou; }, `busy ${busy}, needs you ${needsYou}, had ${JSON.stringify(signals.entry('A'))}`);

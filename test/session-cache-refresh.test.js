@@ -17,7 +17,7 @@ const title = (customTitle) => line({ type: 'custom-title', customTitle });
 /** session-cache.js on a temporary projects folder and a small working copy of the tables it uses. */
 function boot(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-refresh-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const cache = new Map(), meta = new Map(), names = new Map(), search = new Map();
   const searchDeletes = [], nameWrites = [];
   let onBroadcast = () => {};

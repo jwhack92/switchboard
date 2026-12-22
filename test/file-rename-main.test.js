@@ -15,7 +15,7 @@ const { createFileWatchers } = require('../file-watch');
 const { createPanelPathGuard } = require('../save-containment');
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-file-rename-')));
-test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const HANDLER = cut('main.js', "ipcMain.handle('manage-project-entry'", "ipcMain.handle('add-project-files'");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

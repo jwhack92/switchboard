@@ -20,7 +20,7 @@ const record = (extra) => ({
 
 function rig(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-wf-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const h = { dir, changed: [], ticks: 0, ahead: 0, bytes: 0 };
   h.rec = record();
   h.map = new Map([['s1', h.rec]]);

@@ -350,7 +350,7 @@ test('main-faults: a fault raised while one is being handled is only counted, an
   assert.deepEqual(h.lines().filter((l) => l.ev === 'nested').map((l) => l.count), [1]);
   // (2) the folder goes away after the start line
   const g = make(); g.faults.installListeners(g.proc); g.loaded();
-  fs.rmSync(g.dir, { recursive: true, force: true });
+  fs.rmSync(g.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   assert.doesNotThrow(() => g.proc.emit('uncaughtException', new Error('no folder')));
   assert.equal(g.logged('error').length, 1);
   assert.equal(g.faults.list().length, 1);

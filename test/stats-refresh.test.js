@@ -112,7 +112,7 @@ test('reports a failed spawn', async () => {
 
 function cacheFixture(t, date = '2026-08-20') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-stats-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const file = path.join(dir, 'stats-cache.json');
   function write(lastComputedDate) {
     fs.writeFileSync(file, JSON.stringify({ lastComputedDate, totalSessions: 1 }));

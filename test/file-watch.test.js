@@ -12,7 +12,7 @@ const path = require('path');
 const { createFileWatchers } = require('../file-watch');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-file-watch-'));
-test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 let count = 0;
 const newFile = () => { const p = path.join(dir, `f${++count}.md`); fs.writeFileSync(p, 'one\n'); return p; };
