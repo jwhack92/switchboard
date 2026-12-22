@@ -62,6 +62,18 @@ test('the buttons under the pointer: a live row stops, a dead one dismisses, a t
   assert.deepEqual(M.rowActions({ ...row, alive: true, isTerminal: true }), ['stop', 'more']);
 });
 
+test('header menu: Tasks…, Create scheduled task…, Project settings…, Archive all sessions…, each calling its action', () => {
+  const project = { projectPath: 'C:/work/tools', sessions: [{ sessionId: 's1', archived: 0 }] };
+  const names = ['tasks', 'schedule', 'settings', 'archiveAll'];
+  const did = [];
+  const items = M.headerItems(project, Object.fromEntries(names.map((name) => [name, () => did.push(name)])));
+  assert.deepEqual(labels(items), ['Tasks…', 'Create scheduled task…', 'Project settings…', 'Archive all sessions…']);
+  for (const item of items) item.onClick?.();
+  assert.deepEqual(did, names);
+  // Nothing there to archive.
+  assert.deepEqual(disabled(M.headerItems({ ...project, sessions: [{ sessionId: 's1', archived: 1 }] }, {})), ['Archive all sessions…']);
+});
+
 test('the menu code is loaded before the list that opens it', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   const at = html.indexOf('<script src="sidebar-menu.js">');

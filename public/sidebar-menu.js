@@ -1,6 +1,7 @@
-// The one menu of a session row in the Sessions list and the few buttons the row
-// shows under the pointer: which ones a session gets and in what order. What they
-// do is given by the caller (sidebar.js), so node can test this.
+// The one menu of a session row in the Sessions list, the few buttons the row
+// shows under the pointer, and the menu of a project's header: which items there
+// are and in what order. What they do is given by the caller (sidebar.js), so
+// node can test this.
 (function () {
   'use strict';
 
@@ -19,6 +20,9 @@
       mute: muted ? ICONS.speakerOn(14) : ICONS.speakerMuted(14),
       window: PICONS.open(14),
       archive: ICONS.archive(14),
+      tasks: PICONS.play(12),
+      schedule: ICONS.schedule(14),
+      settings: ICONS.gear(14),
     };
   }
 
@@ -64,7 +68,19 @@
     ].filter(Boolean);
   }
 
-  const api = { STOP_ICON, DISMISS_ICON, sessionItems, rowActions };
+  /** The menu of a project's or a worktree's header. */
+  function headerItems(project, act) {
+    const icon = glyphs({});
+    return [
+      { label: 'Tasks…', icon: icon.tasks, onClick: act.tasks },
+      { label: 'Create scheduled task…', icon: icon.schedule, onClick: act.schedule },
+      { label: 'Project settings…', icon: icon.settings, onClick: act.settings },
+      { sep: true },
+      { label: 'Archive all sessions…', icon: icon.archive, disabled: project.sessions.every((s) => s.archived), onClick: act.archiveAll },
+    ];
+  }
+
+  const api = { STOP_ICON, DISMISS_ICON, sessionItems, rowActions, headerItems };
 
   if (typeof window !== 'undefined') window.SidebarMenu = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

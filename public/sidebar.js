@@ -7,7 +7,7 @@
 // Depends on: cleanDisplayName, formatDate, escapeHtml (utils.js), ICONS (icons.js),
 // SidebarModel (sidebar-model.js), the row's state and the count line (sidebar-row.js),
 // roll-ups, edge chips, rows of unlisted alarms and the row height (sidebar-layout.js),
-// SidebarMenu: a row's menu and buttons (sidebar-menu.js); showContextMenu,
+// SidebarMenu: the menus of rows and headers (sidebar-menu.js); showContextMenu,
 // sessionMoveItems and PICONS (projects-view.js), openMoveMenu (session-drag.js),
 // SidebarDetails: the card beside a row (sidebar-details.js),
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
@@ -126,6 +126,37 @@ function buildSlugGroup(fId, slug, sessions) {
   group.appendChild(header);
   group.appendChild(sessionsContainer);
   return group;
+}
+
+/**
+ * What a project's header and a worktree's have at the right: badges, there only
+ * while they say something, and "+" and the menu, there under the pointer.
+ */
+function addHeaderButtons(header, project, { worktree = false } = {}) {
+  // Built by task-runner.js, which also repaints it between renders: a task that
+  // starts or fails shows at once. So it is always in the header, and the
+  // stylesheet hides one with nothing to say.
+  if (typeof createProjectTaskButton === 'function') header.appendChild(createProjectTaskButton(project, worktree));
+
+  const schedules = typeof schedulesForFolder === 'function' ? schedulesForFolder(project.projectPath) : [];
+  if (schedules.length) {
+    const scheduleBtn = document.createElement('button');
+    scheduleBtn.className = 'project-schedule-btn';
+    scheduleBtn.innerHTML = ICONS.schedule(14);
+    decorateScheduleButton(scheduleBtn, schedules);
+    header.appendChild(scheduleBtn);
+  }
+
+  const button = (className, title, html) => {
+    const btn = document.createElement('button');
+    btn.className = className;
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+    btn.innerHTML = html;
+    header.appendChild(btn);
+  };
+  button('project-new-btn', worktree ? 'New session in worktree' : 'New session', PICONS.plus(13));
+  button('project-more-btn', 'More actions', PICONS.dots(14));
 }
 
 let shownView = null;    // the filters and the search the list on screen was drawn for
@@ -326,46 +357,7 @@ function renderProjects(projects, resort) {
     // is user-typed and reaches this line through projectRootLabel.
     header.innerHTML = `<span class="arrow">&#9660;</span> ${branchMark}<span class="project-name">${parent ? `<span class="project-parent">${escapeHtml(parent)}</span>` : ''}<span class="project-leaf">${escapeHtml(leaf)}</span></span>`;
 
-    // The .vscode/tasks.json menu. The button itself is built by task-runner.js
-    // so the running badge, the error state and this row stay with the code that
-    // repaints them between renders (updateProjectTaskButtons queries these very
-    // nodes). It needs project.tasks, which loadProjects() hydrates before it
-    // calls refreshSidebar; unhydrated it degrades to "Set up project tasks"
-    // rather than throwing. The click is bound in rebindSidebarEvents, like
-    // every other header button — morphdom reuses these nodes, so a listener
-    // attached here would be attached to whichever render happened to build it.
-    if (typeof createProjectTaskButton === 'function') header.appendChild(createProjectTaskButton(project));
-
-    // The folder's scheduled tasks: a plain clock opens the dialog for a new
-    // one; with schedules it is tinted, counts them, and lists them. The title
-    // is set by decorateScheduleButton, so it is only spelled out here for the
-    // case where schedules.js is not loaded.
-    const scheduleBtn = document.createElement('button');
-    scheduleBtn.className = 'project-schedule-btn';
-    scheduleBtn.title = 'Create scheduled task';
-    scheduleBtn.innerHTML = ICONS.schedule(16);
-    if (typeof decorateScheduleButton === 'function' && typeof schedulesForFolder === 'function') {
-      decorateScheduleButton(scheduleBtn, schedulesForFolder(project.projectPath));
-    }
-    header.appendChild(scheduleBtn);
-
-    const settingsBtn = document.createElement('button');
-    settingsBtn.className = 'project-settings-btn';
-    settingsBtn.title = 'Project settings';
-    settingsBtn.innerHTML = ICONS.gear(16);
-    header.appendChild(settingsBtn);
-
-    const archiveGroupBtn = document.createElement('button');
-    archiveGroupBtn.className = 'project-archive-btn';
-    archiveGroupBtn.title = 'Archive all sessions';
-    archiveGroupBtn.innerHTML = ICONS.archive(18);
-    header.appendChild(archiveGroupBtn);
-
-    const newBtn = document.createElement('button');
-    newBtn.className = 'project-new-btn';
-    newBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="6" y1="2" x2="6" y2="10"/><line x1="2" y1="6" x2="10" y2="6"/></svg>';
-    newBtn.title = 'New session';
-    header.appendChild(newBtn);
+    addHeaderButtons(header, project);
 
     const sessionsList = buildSessionsList(fId, visible, older);
 
@@ -403,22 +395,14 @@ function renderProjects(projects, resort) {
       wtHeader.id = 'ph-' + wtFId;
       wtHeader.innerHTML = `<span class="worktree-branch-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8c0-2.76-2.46-5-5.5-5S2 5.24 2 8h2l1-1 1 1h4"/><path d="M13 7.14A5.82 5.82 0 0 1 16.5 6c3.04 0 5.5 2.24 5.5 5h-3l-1-1-1 1h-3"/><path d="M5.89 9.71c-2.15 2.15-2.3 5.47-.35 7.43l4.24-4.25.7-.7.71-.71 2.12-2.12c-1.95-1.96-5.27-1.8-7.42.35"/><path d="M11 15.5c.5 2.5-.17 4.5-1 6.5h4c2-5.5-.5-12-1-14"/></svg></span> <span class="worktree-name">${escapeHtml(wtName)}</span>`;
 
-      // A worktree is its own folder with its own .vscode/tasks.json, so it gets
-      // its own menu. The `true` gives it .worktree-task-btn, which the stylesheet
-      // hides until the row is hovered unless a task is actually running there.
-      if (typeof createProjectTaskButton === 'function') wtHeader.appendChild(createProjectTaskButton(wt, true));
+      // A worktree is a folder of its own, with its own tasks and schedules.
+      addHeaderButtons(wtHeader, wt, { worktree: true });
 
       const wtHideBtn = document.createElement('button');
       wtHideBtn.className = 'worktree-hide-btn';
       wtHideBtn.title = 'Hide worktree';
       wtHideBtn.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
-      wtHeader.appendChild(wtHideBtn);
-
-      const wtNewBtn = document.createElement('button');
-      wtNewBtn.className = 'project-new-btn worktree-new-btn';
-      wtNewBtn.innerHTML = '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="6" y1="2" x2="6" y2="10"/><line x1="2" y1="6" x2="10" y2="6"/></svg>';
-      wtNewBtn.title = 'New session in worktree';
-      wtHeader.appendChild(wtNewBtn);
+      wtHeader.querySelector('.project-new-btn').before(wtHideBtn);
 
       const wtStates = wtResult.filtered.map((s) => stateForSession(s).state);
       groupStates.push(...wtStates);
@@ -548,52 +532,39 @@ function archiveQuestion(sessions, lead) {
   return { message: lead + stops, danger: running > 0 };
 }
 
+async function archiveProjectSessions(project) {
+  const sessions = project.sessions.filter(s => !s.archived);
+  if (sessions.length === 0) return;
+  const shortName = shortProjectPath(project.projectPath);
+  const question = archiveQuestion(sessions, `Archive all ${sessions.length} session${sessions.length > 1 ? 's' : ''} in ${shortName}?`);
+  if (!await confirmDialog(question.message, { confirm: 'Archive', danger: question.danger })) return;
+  await archiveSessionList(sessions);
+}
+
+/** The header of a project or of a worktree. Every button is bound at each render: one is reused where another stood. */
+function bindHeader(header, project) {
+  const bind = (selector, run) => {
+    const btn = header.querySelector(selector);
+    if (btn) btn.onclick = (e) => { e.stopPropagation(); run(btn); };
+  };
+  bind('.project-new-btn', (btn) => showNewSessionPopover(project, btn));
+  bind('.project-more-btn', (btn) => openHeaderMenu(project, { anchor: btn }));
+  bind('.project-task-btn', (btn) => showTaskPopover(project, btn));
+  bind('.project-schedule-btn', (btn) => showFolderScheduleMenu(project.projectPath, btn));
+  header.oncontextmenu = (e) => {
+    e.preventDefault();
+    openHeaderMenu(project, { x: e.clientX, y: e.clientY });
+  };
+  header.onclick = (e) => {
+    if (!e.target.closest('button')) header.classList.toggle('collapsed');
+  };
+}
+
 function rebindSidebarEvents(projects) {
   for (const project of projects) {
     const fId = folderId(project.projectPath);
     const header = document.getElementById('ph-' + fId);
-    if (!header) continue;
-    const newBtn = header.querySelector('.project-new-btn');
-    if (newBtn) {
-      newBtn.onclick = (e) => { e.stopPropagation(); showNewSessionPopover(project, newBtn); };
-    }
-    const taskBtn = header.querySelector('.project-task-btn');
-    if (taskBtn && typeof showTaskPopover === 'function') {
-      taskBtn.onclick = (e) => { e.stopPropagation(); showTaskPopover(project, taskBtn); };
-    }
-    const scheduleBtn = header.querySelector('.project-schedule-btn');
-    if (scheduleBtn) {
-      // The clock now opens the folder's schedule list (schedules.js), which
-      // is the DB-backed replacement for the old schedule-*.md creator. Main
-      // imports the legacy files into the same store at startup, so nothing is
-      // lost. The fallback keeps the old creator reachable if schedules.js
-      // failed to load rather than leaving the button dead.
-      scheduleBtn.onclick = (e) => {
-        e.stopPropagation();
-        if (typeof showFolderScheduleMenu === 'function') showFolderScheduleMenu(project.projectPath, scheduleBtn);
-        else if (typeof launchScheduleCreator === 'function') launchScheduleCreator(project);
-      };
-    }
-    const settingsBtn = header.querySelector('.project-settings-btn');
-    if (settingsBtn) {
-      settingsBtn.onclick = (e) => { e.stopPropagation(); openSettingsViewer('project', project.projectPath); };
-    }
-    const archiveGroupBtn = header.querySelector('.project-archive-btn');
-    if (archiveGroupBtn) {
-      archiveGroupBtn.onclick = async (e) => {
-        e.stopPropagation();
-        const sessions = project.sessions.filter(s => !s.archived);
-        if (sessions.length === 0) return;
-        const shortName = shortProjectPath(project.projectPath);
-        const question = archiveQuestion(sessions, `Archive all ${sessions.length} session${sessions.length > 1 ? 's' : ''} in ${shortName}?`);
-        if (!await confirmDialog(question.message, { confirm: 'Archive', danger: question.danger })) return;
-        await archiveSessionList(sessions);
-      };
-    }
-    header.onclick = (e) => {
-      if (e.target.closest('.project-new-btn') || e.target.closest('.project-archive-btn') || e.target.closest('.project-settings-btn') || e.target.closest('.project-schedule-btn') || e.target.closest('.project-task-btn')) return;
-      header.classList.toggle('collapsed');
-    };
+    if (header) bindHeader(header, project);
   }
 
   // Bind worktree header events
@@ -602,14 +573,7 @@ function rebindSidebarEvents(projects) {
     const wtProject = projects.find(p => folderId(p.projectPath) === wtFId);
     if (!wtProject) return;
 
-    const wtTaskBtn = wtHeader.querySelector('.project-task-btn');
-    if (wtTaskBtn && typeof showTaskPopover === 'function') {
-      wtTaskBtn.onclick = (e) => { e.stopPropagation(); showTaskPopover(wtProject, wtTaskBtn); };
-    }
-    const wtNewBtn = wtHeader.querySelector('.worktree-new-btn');
-    if (wtNewBtn) {
-      wtNewBtn.onclick = (e) => { e.stopPropagation(); showNewSessionPopover(wtProject, wtNewBtn); };
-    }
+    bindHeader(wtHeader, wtProject);
     const wtHideBtn = wtHeader.querySelector('.worktree-hide-btn');
     if (wtHideBtn) {
       wtHideBtn.onclick = async (e) => {
@@ -620,10 +584,6 @@ function rebindSidebarEvents(projects) {
         loadProjects();
       };
     }
-    wtHeader.onclick = (e) => {
-      if (e.target.closest('.worktree-new-btn') || e.target.closest('.worktree-hide-btn') || e.target.closest('.project-task-btn')) return;
-      wtHeader.classList.toggle('collapsed');
-    };
   });
 
   sidebarContent.querySelectorAll('.slug-group-header').forEach(header => {
@@ -826,6 +786,19 @@ function openSessionMenu(session, position) {
   const moves = facts.isTerminal || typeof sessionMoveItems !== 'function' ? [] : sessionMoveItems(session);
   if (moves.length && !moves[0].sep) items.push({ sep: true });
   showContextMenu([...items, ...moves], position);
+}
+
+/** The menu of a header; position as for a row's. */
+function openHeaderMenu(project, { anchor, x, y }) {
+  // Taken now, as for a row: by the time an item is picked the button is off the page.
+  const box = anchor ? anchor.getBoundingClientRect() : new DOMRect(x, y, 0, 0);
+  const items = SidebarMenu.headerItems(project, {
+    tasks: () => showTaskPopover(project, { getBoundingClientRect: () => box, contains: () => false }),
+    schedule: () => (typeof showScheduleDialog === 'function' ? showScheduleDialog({ cwd: project.projectPath }) : launchScheduleCreator(project)),
+    settings: () => openSettingsViewer('project', project.projectPath),
+    archiveAll: () => archiveProjectSessions(project),
+  });
+  showContextMenu(items, anchor ? { anchor } : { x, y });
 }
 
 async function archiveSessionList(sessions) {

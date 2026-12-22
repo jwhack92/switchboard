@@ -565,55 +565,30 @@ body { display: flex; flex-direction: column; }
   white-space: nowrap;
 }
 
-.project-archive-btn,
-.project-new-btn {
-  background: transparent;
-  color: #bfbfcb;
-  font-size: 16px;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  cursor: pointer;
-  display: flex;
+/* ---- The right end of a project's and a worktree's header ---- */
+.project-new-btn,
+.project-more-btn,
+.worktree-hide-btn {
+  display: none;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
   padding: 0;
-  line-height: 0;
-  transition: all 0.15s;
-  opacity: 0.7;
-}
-
-.project-archive-btn {
   border: none;
-  margin-left: -2px;
+  border-radius: 5px;
+  background: none;
+  color: #c6c6d3;
+  cursor: pointer;
 }
+:is(.project-header, .worktree-header):hover :is(.project-new-btn, .project-more-btn, .worktree-hide-btn) { display: flex; }
+.project-new-btn:hover { background: rgba(100,220,120,0.1); color: #9fdca6; }
+.project-more-btn:hover { background: rgba(255,255,255,0.1); color: #ffffff; }
+.worktree-hide-btn:hover { background: rgba(255,100,100,0.1); color: #f0b3b3; }
 
-.project-new-btn {
-  border: 1px solid #555570;
-  width: 18px;
-  height: 18px;
-}
-
-.project-archive-btn svg,
-.project-new-btn svg {
-  display: block;
-}
-
-.project-header:hover .project-archive-btn,
-.project-header:hover .project-new-btn,
-.project-header:hover .project-settings-btn {
-  opacity: 1;
-}
-
-.project-new-btn:hover {
-  background: rgba(100,220,120,0.1);
-  color: #9fdca6;
-}
-
-.project-archive-btn:hover {
-  background: rgba(120,130,255,0.1);
-  color: #8ccbff;
-}
+/* The task badge: only while a task runs or has failed. */
+:is(.project-header, .worktree-header) .project-task-btn:not(.running, .error) { display: none; }
 
 .project-header .arrow {
   font-size: 9px;
@@ -672,44 +647,6 @@ body { display: flex; flex-direction: column; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.worktree-new-btn,
-.worktree-hide-btn {
-  width: 16px;
-  height: 16px;
-  opacity: 0;
-  transition: opacity 0.15s;
-  background: transparent;
-  border: none;
-  color: #bfbfcb;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border-radius: 4px;
-}
-
-.worktree-new-btn {
-  border: 1px solid #555570;
-}
-
-.worktree-header:hover .worktree-new-btn,
-.worktree-header:hover .worktree-hide-btn {
-  opacity: 0.7;
-}
-
-.worktree-new-btn:hover {
-  opacity: 1 !important;
-  background: rgba(100,220,120,0.1);
-  color: #9fdca6;
-}
-
-.worktree-hide-btn:hover {
-  opacity: 1 !important;
-  background: rgba(255,100,100,0.1);
-  color: #f0b3b3;
 }
 
 .worktree-sessions {
@@ -3261,70 +3198,24 @@ body { display: flex; flex-direction: column; }
   color: #8ccbff;
 }
 
-/* Project header schedule button */
+/* The clock in a folder's header, there only when it has schedules */
 .project-schedule-btn {
-  background: transparent;
-  border: none;
-  color: #bdbdc8;
-  font-size: 16px;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  line-height: 0;
-  transition: all 0.15s;
-  opacity: 0.7;
-}
-
-.project-schedule-btn svg {
-  display: block;
-}
-
-.project-header:hover .project-schedule-btn {
-  opacity: 1;
-}
-
-.project-schedule-btn:hover {
+  flex-shrink: 0;
+  gap: 3px;
+  height: 20px;
+  padding: 0 4px 0 3px;
+  border: none;
+  border-radius: 5px;
   background: rgba(255,180,50,0.1);
-  color: #edc786;
-}
-
-/* Project header gear button */
-.project-settings-btn {
-  background: transparent;
-  border: none;
-  color: #bdbdc8;
-  font-size: 16px;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
+  color: #e0a030;
   line-height: 0;
-  transition: all 0.15s;
-  opacity: 0.7;
+  cursor: pointer;
 }
-
-.project-settings-btn svg {
-  display: block;
-}
-
-.project-header:hover .project-settings-btn {
-  opacity: 1;
-}
-
-.project-settings-btn:hover {
-  background: rgba(255,255,255,0.04);
-  border-color: rgba(255,255,255,0.12);
-  color: #c2c2c2;
-}
+.project-schedule-btn.all-off { background: rgba(255,255,255,0.05); color: #8a8a9a; }
+.project-schedule-btn:hover { color: #edc786; }
 
 /* ========== SETTINGS VIEWER ========== */
 #settings-viewer {
@@ -4434,12 +4325,10 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   justify-content: center;
   gap: 3px;
   cursor: pointer;
-  opacity: 0.7;
   transition: all 0.15s;
 }
 
 .project-task-btn:hover {
-  opacity: 1;
   color: #8ccbff;
   border-color: rgba(120,130,255,0.5);
   background: rgba(120,130,255,0.13);
@@ -4464,21 +4353,11 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   line-height: 1;
 }
 
-/* A worktree row is denser and its button only appears on hover -- unless a
-   task is running there, which must be visible without hunting for it. */
+/* A worktree row is denser. */
 .worktree-task-btn {
   height: 18px;
   min-width: 20px;
   padding: 0 4px;
-  opacity: 0;
-}
-
-.worktree-header:hover .worktree-task-btn {
-  opacity: 0.7;
-}
-
-.worktree-header .worktree-task-btn.running {
-  opacity: 1;
 }
 
 /* ---- Task menu (popover) ---- */
@@ -5041,11 +4920,9 @@ body.session-drop-target #session-drop-overlay { display: flex; }
    PROJECT VIEW, SCHEDULING AND SNOOZE
    Ported from upstream d4a51aa's public/style.css, lines 4437-6995, in source
    order, appended in one contiguous block so it stays re-diffable against
-   upstream. Of the 601 selectors below, exactly one also appears earlier in
-   this file -- `.project-schedule-btn` -- and upstream's repeat of it adds
-   only `position: relative`, no colour, so it cannot undo the readability
-   pass on the base rule at style.css:3088. Cascade position therefore carries
-   no meaning here.
+   upstream. No selector below appears earlier in this file (upstream's repeat
+   of `.project-schedule-btn` is folded into the first one), so cascade position
+   carries no meaning here.
 
    That is a measurement, not a hope: all 636 unique selectors in upstream
    4437-7015 were compared against ours. 28 matched -- the 22 .json-reader
@@ -5553,7 +5430,7 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .ws-btn--sm.ws-btn--icon { width: 26px; }
 .ws-btn--danger { color: #e05070; border-color: rgba(224,80,112,0.3); }
 .ws-btn--danger:hover { background: rgba(224,80,112,0.1); color: #f07090; }
-.ws-btn.project-task-btn { opacity: 1; min-width: 0; }
+.ws-btn.project-task-btn { min-width: 0; }
 .ws-btn.project-task-btn.running { color: #59d46d; border-color: rgba(62,207,90,0.34); background: rgba(62,207,90,0.09); }
 .ws-btn.project-task-btn.error { color: #e36a78; border-color: rgba(227,106,120,0.35); }
 
@@ -7525,18 +7402,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .proj-dot--done { background: #3ecf5a; box-shadow: 0 0 6px rgba(62,207,90,0.5); }
 
 /* --- Scheduled tasks --- */
-/* The Sessions-tab clock: plain until the folder has schedules, then tinted
-   with a count. All-off keeps the count but drops the tint. */
-.project-schedule-btn { position: relative; }
-.project-schedule-btn.has-schedules {
-  opacity: 1;
-  color: #e0a030;
-  width: auto;
-  padding: 0 4px 0 3px;
-  gap: 3px;
-  background: rgba(255,180,50,0.1);
-}
-.project-schedule-btn.has-schedules.all-off { color: #8a8a9a; background: rgba(255,255,255,0.05); }
 .project-schedule-btn .schedule-count {
   font-size: 9px;
   font-weight: 700;

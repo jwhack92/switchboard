@@ -132,6 +132,13 @@
     .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))`;
   const hoverRow = (n) => [{ action: 'hover', selector: `#si-${sid(n)} .session-summary` }];
   const actionsOf = (n) => `#si-${sid(n)} .session-actions button`;
+  const header = (n) => '#ph-project-' + DIRS[n].replace(/[^a-zA-Z0-9_-]/g, '_');
+  // The two ways to the menu of the third project's header.
+  const MENU_WAYS = [
+    [{ action: 'hover', selector: header(2) }, { action: 'inject', code: `document.querySelector('${header(2)} .project-more-btn').click()` }],
+    [{ action: 'inject', code: `document.querySelector('${header(2)} .project-name')
+      .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))` }],
+  ];
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
 
@@ -434,16 +441,31 @@
     badges: {
       build(nowMs) {
         const data = emptyData();
-        running(data, nowMs, [2, 2, 1]);
+        running(data, nowMs, [2, 2, 1, 1]);
+        const task = (run) => ({ tasks: [{ label: 'watch', run }], error: null, hasTaskFile: true });
         data.tasks = {
-          [DIRS[0]]: { tasks: [{ label: 'watch', run: { running: true, state: 'running' } }], error: null, hasTaskFile: true },
+          [DIRS[0]]: task({ running: true, state: 'running' }),
+          [DIRS[1]]: task({ running: false, state: 'exited', exitCode: 0 }),
+          [DIRS[3]]: task({ running: false, state: 'failed', exitCode: 1 }),
         };
         data.schedules = ['Nightly audit', 'Morning summary'].map((name, i) => (
           { id: i + 1, name, cwd: DIRS[2], projectId: null, trackId: null, enabled: true, prompt: name }));
         return data;
       },
-      expect: [count('#sidebar-content .project-task-btn.running', 1),
-        count('#sidebar-content .project-schedule-btn.has-schedules', 1)],
+      expect: [
+        visible('.project-header button', { equals: 3 }),
+        visible(`${header(0)} .project-task-btn.running`, { equals: 1 }),
+        visible(`${header(3)} .project-task-btn.error`, { equals: 1 }),
+        text(`${header(2)} .project-schedule-btn`, '2'),
+        // Under the pointer a header has its badges, "+" and the menu.
+        ...[[1, 2], [2, 3]].map(([n, buttons]) => ({ ...visible(`${header(n)} button`, { equals: buttons }), before: [{ action: 'hover', selector: header(n) }] })),
+        ...[...MENU_WAYS.map((how) => [...how, text('.ctx-menu', 'Tasks…Create scheduled task…Project settings…Archive all sessions…')]),
+          // The button is off the page by the time the task list opens.
+          [...MENU_WAYS[0], { action: 'inject', code: "document.querySelector('.ctx-menu .ctx-item').click()" }, { check: 'px', selector: '.task-popover', prop: 'top', min: 300 }],
+        ].map((steps) => ({ ...steps.at(-1), before: steps.slice(0, -1) })),
+        // Neither the menu nor its button closes the group.
+        { ...count('.project-header.collapsed', 0), before: MENU_WAYS[0] },
+      ],
     },
   };
 
