@@ -14,18 +14,19 @@
 // All of them are asked for at a click or a key, so only the order after
 // dialogs.js matters.
 
-let historyPanel = null; // the one panel over the window, whatever is in it: { sessionId, close }
+let historyPanel = null; // the one panel over the window, whatever is in it: { sessionId, close, rekey }
 
 /**
  * A panel over the window that is about one session. view() makes what is in it:
- * { mount(body), focus(), destroy() }. There is only ever one.
+ * { mount(body), focus(), destroy() }, and rekey(oldId, newId) when it asks main by the id again.
+ * There is only ever one.
  */
 function openPanelOver({ sessionId, title, view: makeView }) {
   if (historyPanel) historyPanel.close();
   const session = sessionMap.get(sessionId) || openSessions.get(sessionId)?.session;
   const name = session ? cleanDisplayName(session.name || session.aiTitle || session.summary) : '';
   const previous = document.activeElement;
-  const behind = activeSessionId; // the panel can be about another session than the one on screen
+  let behind = activeSessionId; // the panel can be about another session than the one on screen
 
   const overlay = gitGraphEl('div', 'gg-overlay');
   const panel = gitGraphEl('div', 'gg-panel');
@@ -89,7 +90,16 @@ function openPanelOver({ sessionId, title, view: makeView }) {
   document.body.appendChild(overlay);
   view.mount(body);
   view.focus();
-  historyPanel = { sessionId, close };
+  historyPanel = {
+    sessionId, close,
+    /** The session goes on under another id: it is still the one the user looks at. */
+    rekey(oldId, newId) {
+      if (behind === oldId) behind = newId;
+      if (this.sessionId !== oldId) return;
+      this.sessionId = newId;
+      view.rekey?.(oldId, newId);
+    },
+  };
 }
 
 function openSessionHistory(sessionId) {

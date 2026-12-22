@@ -953,6 +953,19 @@ test('keys pressed in the panel do not reach the page, but Escape and the switch
   assert.equal(page.byClass('gg-overlay').length, 0);
 });
 
+test('the panel stays, and goes on with the session, when that one gets a new id', () => {
+  const page = harness();
+  const heard = [];
+  page.ctx.testView = () => ({ mount() {}, focus() {}, destroy() {}, rekey: (...ids) => heard.push(ids) });
+  vm.runInContext("openPanelOver({ sessionId: 'sess', title: 'Files', view: testView })", page.ctx);
+  page.ctx.activeSessionId = 'sess-2';
+  vm.runInContext("historyPanel.rekey('other', 'other-2'); historyPanel.rekey('sess', 'sess-2')", page.ctx);
+  assert.deepEqual(heard, [['sess', 'sess-2']]);
+  page.terminal.focus();
+  page.terminal.fire('focusin');
+  assert.equal(page.byClass('gg-overlay').length, 1, 'the terminal behind is still the one it was opened over');
+});
+
 test('the key that closes the panel is held back from the session, which counts as seen again once the panel is gone', () => {
   const page = harness();
   page.ctx.openSessionHistory('sess');

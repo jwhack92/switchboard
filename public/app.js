@@ -479,6 +479,7 @@ function rekeySessionMaps(oldId, newId) {
   // same session objects, whose .sessionId the caller has already rewritten.
   if (typeof rekeyProjectSessionState === 'function') rekeyProjectSessionState(oldId, newId);
   if (typeof viewHistory !== 'undefined') viewHistory.rekey(oldId, newId);
+  if (typeof historyPanel !== 'undefined' && historyPanel) historyPanel.rekey(oldId, newId);
 }
 
 window.api.onSessionDetected((tempId, realId) => {
