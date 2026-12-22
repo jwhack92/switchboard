@@ -798,8 +798,7 @@ window.api.onAdoptSession(adoptSession);
 // the new owner is already attached, and detaching would pull it out from under
 // them.
 window.api.onReleaseSession((sessionId) => {
-  // Also for a session this window had not opened again after a reload.
-  forgetActivity(sessionId);
+  forgetActivity(sessionId); // also one this window has not opened again after a reload
   if (!openSessions.has(sessionId)) return;
   try { window.TermDiag && window.TermDiag.focusMark('release'); } catch {}
   const wasActive = activeSessionId === sessionId;
