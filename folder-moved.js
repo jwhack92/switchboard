@@ -172,7 +172,8 @@ function registerFolderMoved({ ipcMain, moveFolderData, listProjects, done, log 
       const count = moveFolderData(from, to, { countOnly });
       if (!countOnly) {
         log.info(`[folder-moved] ${JSON.stringify(count)}`);
-        await done(from, to);
+        // It is written: what fails from here on is no "Nothing was changed".
+        try { await done(from, to); } catch (err) { log.error('[folder-moved] the windows were not told', err); }
       }
       return { ok: true, to, count };
     } catch (err) {

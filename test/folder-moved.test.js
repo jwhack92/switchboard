@@ -145,3 +145,15 @@ test('the button: for a folder that is gone, not for a worktree that was removed
     'This goes along: its place in the list, its settings, 2 scheduled tasks and the folder of 1 project. The tasks that are on run in the new folder from now on. 1 session of the project stays in it.');
   delete global.window;
 });
+
+test('what is told after the move can fail: the folder was changed all the same', async (t) => {
+  const here = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-moved-')));
+  t.after(() => fs.rmSync(here, { recursive: true, force: true }));
+  const handlers = {}, errors = [];
+  registerFolderMoved({
+    ipcMain: { handle: (name, run) => { handlers[name] = run; } }, log: { info() {}, error: (...args) => errors.push(args) }, listProjects: () => [],
+    moveFolderData: () => ({ settings: 1 }), done: async () => { throw new Error('a window is gone'); },
+  });
+  assert.deepEqual(await handlers['folder-moved'](null, path.join(here, 'gone'), here), { ok: true, to: here, count: { settings: 1 } });
+  assert.equal(errors.length, 1);
+});
