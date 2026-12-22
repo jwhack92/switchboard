@@ -32,13 +32,14 @@ async function runChecks(run, out, results) {
   let terminal = null; // the id of the plain terminal
   const { check, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
 
+  /** The window that shows this session. */
+  const having = async (id) => { for (const one of app.pages) if (await one.eval(has(id))) return one; return null; };
   const start = async (windows) => {
     if (run.over) throw new Error('the run is over');
     app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'keep.log'), inspect: true });
     await app.windows(windows);
     for (const one of app.pages) await openOlder(one);
     // By what they show: the debugging port lists them in any order.
-    const having = async (id) => { for (const one of app.pages) if (await one.eval(has(id))) return one; return null; };
     if (windows === 1) { [page] = app.pages; return; }
     page = await waitFor('the first window', () => having(asks.id), 15000);
     second = await waitFor('the second window', () => having(calm.id), 15000);
@@ -207,13 +208,15 @@ async function runChecks(run, out, results) {
     app.pages = [];
     await start(1);
     await forgetTheKill();
-    await page.waitFor('the question', `document.querySelector('.restore-bar-text')?.textContent === 'Reopen 3 sessions in 2 windows from last time?'`);
+    await page.waitFor('the question', `document.querySelector('.restore-bar-text')?.textContent === 'Reopen 4 sessions in 3 windows from last time?'`);
     await picture(page);
     await page.click('.restore-bar-btn--primary', 'Reopen');
-    second = (await app.windows(2)).find((p) => p !== page);
+    await app.windows(3);
+    second = await waitFor('the second window', () => having(calm.id), 15000);
+    third = await waitFor('the third window', () => having(dusk.id), 15000);
+    if (new Set([page, second, third]).size !== 3) throw new Error('sessions of two windows are in one');
     await page.waitFor('both in the first window', `${has(asks.id)} && ${has(works.id)}`, 15000);
-    await second.waitFor('the other one in the second', has(calm.id), 15000);
-    await waitFor('their programs', () => [asks.id, works.id, calm.id].every((id) => pidsOf()[id]), 15000);
+    await waitFor('their programs', () => [asks.id, works.id, calm.id, dusk.id].every((id) => pidsOf()[id]), 15000);
     await openOlder(page);
     await open(page, works);
     await page.typeLine('work');
