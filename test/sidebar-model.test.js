@@ -307,6 +307,7 @@ function bootAlarms({ signals, sessions = [] }) {
       sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),
       countedStates: () => Object.entries(states).map(([id, state]) => ({ id, st: state })),
       cleanDisplayName: (name) => name,
+      shortProjectPath: (folder) => folder.split('/').slice(-2).join('/'),
       window: { api: { dismissSessionExit: (id) => calls.push(['exit', id]), dismissMainFault: (id) => calls.push(['fault', id]) } },
       document: { createElement: fakeElement, getElementById: () => ({ addEventListener() {} }) },
       ResizeObserver: class { observe() {} },
@@ -339,6 +340,19 @@ test('an alarm with no row gets one under "Not listed here", with its name when 
 
   ctx.dismissAlarm('0a1b2c3d-dead');
   assert.deepEqual(calls, [['exit', '0a1b2c3d-dead'], ['fault', 'f1']]);
+});
+
+test('one without a conversation is called what main says: its name, or its folder', () => {
+  const signals = {
+    named: { needsYou: true, title: { name: 'Mend the pier', projectPath: '/work/harbor' } },
+    unnamed: { live: false, exit: { code: 1, signal: 0 }, title: { name: '', projectPath: '/work/harbor' } },
+    listed: { needsYou: true, title: { name: 'The old name', projectPath: '/work/harbor' } },
+  };
+  const { ctx } = bootAlarms({ signals, sessions: [{ sessionId: 'listed', name: 'The new name', projectPath: '/work/harbor' }] });
+  const names = ctx.buildRowlessGroup(new Set()).children.slice(1).map((item) => item.children[0].children[1]);
+  assert.deepEqual(names.map(({ textContent, title }) => [textContent, title]), [
+    ['Mend the pier', '/work/harbor'], ['New session in work/harbor', '/work/harbor'], ['The new name', '/work/harbor'],
+  ]);
 });
 
 test('app.js repaints the row wherever it changes whether a turn was read', () => {

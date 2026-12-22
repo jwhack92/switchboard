@@ -53,11 +53,15 @@ function buildRowlessItem(sessionId, st) {
   row.className = 'session-row';
   const name = document.createElement('div');
   name.className = 'session-summary';
-  name.textContent = session ? cleanDisplayName(session.name || session.aiTitle || session.summary) : sessionId.slice(0, 8);
-  name.title = session?.projectPath || sessionId;
+  // Without a conversation it is in no list, and only main knows what it is called.
+  const signals = sessionSignals.get(sessionId);
+  const { name: given, projectPath } = signals?.title || {};
+  const folder = projectPath && shortProjectPath(projectPath);
+  name.textContent = session ? cleanDisplayName(session.name || session.aiTitle || session.summary)
+    : given ? cleanDisplayName(given) : folder ? `New session in ${folder}` : sessionId.slice(0, 8);
+  name.title = session?.projectPath || projectPath || sessionId;
   row.append(buildStateSymbol(), name, buildSessionPill());
 
-  const signals = sessionSignals.get(sessionId);
   if (signals?.exit || signals?.faultId) {
     const dismiss = document.createElement('button');
     dismiss.className = 'rowless-dismiss';

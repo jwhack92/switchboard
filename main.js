@@ -397,6 +397,7 @@ const sessionSignals = createSessionSignals({
   readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
   workOf: (key, session) => (sessionWork ? sessionWork.workOf(key, session) : null),
+  nameOf: (id) => getMeta(id)?.name || '',
   statusFile: cliStatus,
   aside: { // made below
     of: (id) => sessionAside?.of(id) ?? null,
