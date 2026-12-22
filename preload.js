@@ -274,6 +274,9 @@ contextBridge.exposeInMainWorld('api', {
   // One task for several sessions (session-attempts.js has the actions): { ok, … } or { ok: false, error }.
   sessionAttempts: (action, ...args) => ipcRenderer.invoke('session-attempts', action, ...args),
   onSessionAttempts: (callback) => { ipcRenderer.on('session-attempts', (_event, tasks) => callback(tasks)); },
+  // "Make a pull request…" and the log of a failed check: pull-make-ipc.js has the actions, and says what a place is.
+  pullMake: (action, place, request) => ipcRenderer.invoke('pull-make', action, place, request),
+  pullLog: (url) => ipcRenderer.invoke('pull-log', url),
   // "Merge into…": git-land-ipc.js has the actions, and says what a place is.
   gitLand: (action, place, ...args) => ipcRenderer.invoke('git-land', action, place, ...args),
   // The worktrees of an attached folder's repository: git-worktrees-ipc.js has the actions.
