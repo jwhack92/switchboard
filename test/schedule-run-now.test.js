@@ -23,8 +23,9 @@ Module._load = function (name, ...rest) {
   return realLoad.call(this, name, ...rest);
 };
 const runs = [];
+const ended = []; // ends the runs that were started
 let refusal = null; // what runScheduleCommand of main.js answers when nothing was started
-require('../schedule-ipc').init({ info() {}, warn() {}, error() {} }, (args) => { runs.push(args); return refusal; });
+require('../schedule-ipc').init({ info() {}, warn() {}, error() {} }, (args, cwd, name, onDone) => { runs.push(args); if (refusal) onDone(); else ended.push(onDone); return refusal; });
 Module._load = realLoad;
 const { parseFrontmatter } = require('../schedule-runner');
 
@@ -129,4 +130,25 @@ test('a run that was not started is not reported as launched, and leaves no sess
   refusal = null;
   assert.deepEqual([result.ok, result.error], [false, 'claude was not found on PATH']);
   assert.equal(transcripts(), before);
+});
+
+test('Run now while the same file still runs starts no second run', () => {
+  const file = path.join(HOME, 'project', '.claude', 'commands', 'schedule-twice.md');
+  const other = path.join(path.dirname(file), 'schedule-other.md');
+  for (const f of [file, other]) fs.writeFileSync(f, LF);
+  const press = (f) => handlers.get('run-schedule-now')(null, f);
+  runs.length = ended.length = 0;
+  assert.equal(press(file).ok, true);
+  const again = press(file);
+  assert.equal(again.ok, false);
+  assert.match(again.error, /Report.*still running/);
+  assert.equal(press(other).ok, true, 'another file is another task');
+  assert.equal(runs.length, 2);
+  ended[0]();
+  assert.equal(press(file).ok, true, 'once it has ended it can run again');
+  refusal = 'claude was not found on PATH';
+  ended.at(-1)();
+  press(file);
+  refusal = null;
+  assert.equal(press(file).ok, true, 'one that never started does not count');
 });
