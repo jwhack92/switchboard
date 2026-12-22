@@ -100,7 +100,8 @@ function createSessionDelete({ claudeDir, projectsDir, trash, isArchived, runsHe
     const left = [];
     const gone = [];
     for (const file of [...transcripts, ...rest]) {
-      if (runsHere(id)) { left.push(file); continue; }
+      // While a transcript stays, so does what belongs to it.
+      if (runsHere(id) || (!transcripts.includes(file) && transcripts.includes(left[0]))) { left.push(file); continue; }
       try {
         await trash(file);
         if (transcripts.includes(file)) gone.push(...foldersOf(file));

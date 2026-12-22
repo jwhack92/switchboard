@@ -98,6 +98,16 @@ test('a project folder reached under two names, a link and its target: nothing i
   assert.ok(fs.existsSync(path.join(s.claudeDir, 'projects', 'one', `${OTHER}.jsonl`)));
 });
 
+test('a second transcript that the bin does not take keeps what belongs to it', async (t) => {
+  const s = setUp(t);
+  s.write('projects', 'two', `${ID}.jsonl`);
+  s.state.full = (file) => file.includes(`${path.sep}two${path.sep}`);
+  const { left } = await s.remove(ID, (await s.look(ID)).usedMs);
+  assert.deepEqual(s.binned, [`projects/one/${ID}.jsonl`]);
+  assert.equal(left[0], path.join(s.claudeDir, 'projects', 'two', `${ID}.jsonl`));
+  assert.ok(left.every((file) => fs.existsSync(file)) && left.length === 6);
+});
+
 test('an id that is none reaches no file', async (t) => {
   const s = setUp(t);
   for (const id of ['', '..', '../projects', `${ID}/..`, null, { toString: () => ID }]) {
