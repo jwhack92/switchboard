@@ -5,7 +5,7 @@
 // It is drawn with the list and only while it can be seen. The list goes on
 // behind it, so a sign waits under the pointer as a row does (sidebar-motion.js).
 //
-// initials() needs no page, so node can test it. The rest looks up when it is called:
+// initials() and heldSigns() need no page, so node can test them. The rest looks up when it is called:
 // sidebarContent, sessionMap, activeSessionId, openSessions (app.js), stateForId, countedStates
 // (signals-client.js), isSessionRunning, openSessionMenu, listedFolderName (sidebar.js), goToSession
 // (quick-switcher.js), focusSessionView (open-failure.js), cleanDisplayName (utils.js).
@@ -19,7 +19,14 @@
     return letters.toLocaleUpperCase();
   }
 
-  const api = { initials };
+  /** What the pointer is over stays in its place, also one that ended; new ones go to the end. nowOf(id): its id after a /clear. */
+  function heldSigns(shown, next, nowOf) {
+    const [there, open] = [new Set(shown), new Set(next)];
+    const kept = new Set(shown.map((id) => (open.has(nowOf(id)) && !there.has(nowOf(id)) ? nowOf(id) : id)));
+    return [...kept, ...next.filter((id) => !kept.has(id))];
+  }
+
+  const api = { initials, heldSigns };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -92,14 +99,27 @@
     return sign;
   }
 
+  let wasSeen = false;    // what is left from before it was closed last is no reason to hold
+
+  function idsToDraw() {
+    const next = openIds();
+    if (!wasSeen || !SidebarMotion.isHeld()) return next;
+    const renamed = SidebarMotion.renamedRows(sessionSignals);
+    const ids = heldSigns([...signs.children].map((sign) => sign.dataset.sessionId), next, (id) => renamed.get('si-' + id)?.slice('si-'.length));
+    if (ids.join() !== next.join()) SidebarMotion.owe();
+    return ids;
+  }
+
   function draw() {
-    if (!isSeen()) return;
+    if (!isSeen()) { wasSeen = false; return; }
+    const ids = idsToDraw();
+    wasSeen = true;
     plus.title = listPlus.title;
     plus.setAttribute('aria-label', listPlus.title);
     const had = document.activeElement?.closest?.('.strip-session');
     const place = [...signs.children].indexOf(had);
     const live = new Map([...signs.children].map((sign) => [sign.dataset.sessionId, sign]));
-    openIds().forEach((id, i) => {
+    ids.forEach((id, i) => {
       const sign = live.get(id) || newSign(id);
       live.delete(id);
       fill(sign, id);

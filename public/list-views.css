@@ -100,6 +100,8 @@
 .strip-session { gap: 3px; }
 .strip-new:hover,
 .strip-session:hover { background: rgb(var(--c-veil) / 0.08); }
+/* It ended under the pointer, and goes when that leaves. */
+.strip-session[data-state=""] { opacity: 0.55; }
 .strip-session.active { background: rgb(var(--c-accent-tint2) / 0.2); }
 :is(.strip-new, .strip-session):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 .strip-state { flex-shrink: 0; color: var(--c-quiet-53b); }

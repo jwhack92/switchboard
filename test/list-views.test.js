@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const V = require('../public/list-views.js');
 const H = require('../public/list-hand.js');
-const { initials } = require('../public/sidebar-strip.js');
+const { initials, heldSigns } = require('../public/sidebar-strip.js');
 
 test('stateGroupOf: every state of a session has its group', () => {
   const group = (state, more) => V.stateGroupOf({ state, ...more });
@@ -84,6 +84,13 @@ test('trimmed: what is in the list stays, the ones that are gone go first', () =
   assert.deepEqual(H.trimmed(ids, 5, worth), ['l1', 'g1', 'o1', 'o2', 'l2'], 'from the end');
   assert.deepEqual(H.trimmed(ids, 3, worth), ['l1', 'o1', 'l2']);
   assert.deepEqual(H.trimmed(ids, 1, worth), ['l1', 'l2']);
+});
+
+test('heldSigns: under the pointer the signs stay, and a new one goes to the end', () => {
+  const nowOf = (id) => ({ old: 'new' })[id];
+  assert.deepEqual(heldSigns(['a', 'b', 'c'], ['n', 'c', 'a'], nowOf), ['a', 'b', 'c', 'n']);
+  assert.deepEqual(heldSigns(['a', 'old', 'c'], ['a', 'new', 'c'], nowOf), ['a', 'new', 'c'], 'after a /clear');
+  assert.deepEqual(heldSigns(['new', 'old'], ['new'], nowOf), ['new', 'old']);
 });
 
 test('the letters of a sign in the strip', () => {

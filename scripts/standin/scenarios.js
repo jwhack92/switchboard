@@ -798,6 +798,10 @@
         ...[[BY('state'), say("[...document.querySelectorAll('.strip-session')].map((el) => el.dataset.state).slice(0, 7).join()"), text('#said', 'attention,attention,error,running,long,running,running')],
           [OPENS, `document.querySelector('.strip-session[data-session-id="${sid(8)}"]').click();`, count(`.strip-session.active[data-session-id="${sid(8)}"]`, 1)]]
           .map(([first, then, check]) => ({ ...check, before: [{ action: 'inject', code: first + CLOSE_SIDEBAR }, { action: 'wait', ms: 100 }, { action: 'inject', code: then }] })),
+        // One that ends under the pointer goes when the pointer leaves.
+        ...[[[], 20], [[{ action: 'leave' }], 19]].map(([then, equals]) => (
+          { ...count('.strip-session', equals), before: [{ action: 'leave' }, { action: 'inject', code: CLOSE_SIDEBAR }, { action: 'hover', selector: `.strip-session[data-session-id="${sid(4)}"]` },
+            { action: 'inject', code: ENDS(7) }, { action: 'wait', ms: 200 }, ...then] })),
         ...[px('#sidebar', 'width', 42), visible('#sidebar-strip', { equals: 0 }), visible('#sidebar-expand-btn', { equals: 1 })]
           .map((check) => after(CLOSE_SIDEBAR + '__standin.listeners.onSettingsChanged[0]({ sidebarStrip: false });', check)),
       ],
