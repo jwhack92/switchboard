@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { useOwnDataDir } = require('../worktree-data-dir');
+const { useOwnDataDir, isOwnDataDir } = require('../worktree-data-dir');
 const { buildPtyEnv } = require('../pty-env');
 const { cut } = require('../test-support/source-cut');
 
@@ -26,6 +26,21 @@ test('worktree data folder: a start from a git worktree gets a folder of its own
   const dir = path.join(root, 'switchboard-worktrees', 'app-branch');
   assert.equal(useOwnDataDir({ appDir, env, tmpdir: root }), dir);
   assert.deepEqual(env, { SWITCHBOARD_DATA_DIR: dir });
+});
+
+test('worktree data folder: two worktrees of the same name in different places do not share one, and each finds its own again', (t) => {
+  const { root, appDir } = appFolder(t, 'file');
+  const other = path.join(root, 'elsewhere', 'app-branch');
+  fs.mkdirSync(other, { recursive: true });
+  fs.writeFileSync(path.join(other, '.git'), 'gitdir: elsewhere\n');
+  // One from before there was a note: it goes on with its data.
+  fs.mkdirSync(path.join(root, 'switchboard-worktrees', 'app-branch'), { recursive: true });
+  const ask = (dir) => useOwnDataDir({ appDir: dir, env: {}, tmpdir: root });
+  const [first, second] = [ask(appDir), ask(other)];
+  assert.equal(first, path.join(root, 'switchboard-worktrees', 'app-branch'));
+  assert.notEqual(second, first);
+  assert.ok(isOwnDataDir(second, { tmpdir: root }));
+  assert.deepEqual([ask(appDir), ask(other)], [first, second]);
 });
 
 test('worktree data folder: the main checkout and a packaged app keep the real folder', (t) => {
@@ -56,7 +71,9 @@ test('worktree data folder: main.js decides it before anything reads the variabl
 test('worktree data folder: what runs in a terminal does not get it, or a copy started there would share it; a named one is passed on', (t) => {
   const { appDir } = appFolder(t, 'file');
   const env = { HOME: '/home/u' };
-  assert.ok(useOwnDataDir({ appDir, env }));
+  const dir = useOwnDataDir({ appDir, env });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  assert.ok(dir);
   assert.equal('SWITCHBOARD_DATA_DIR' in buildPtyEnv(env, 'linux'), false);
   assert.equal(buildPtyEnv({ ...env, SWITCHBOARD_DATA_DIR: '/mine' }, 'linux').SWITCHBOARD_DATA_DIR, '/mine');
 });

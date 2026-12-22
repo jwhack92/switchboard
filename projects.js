@@ -1520,6 +1520,9 @@ function dueSchedules(now, isBusy = () => false, options = {}) {
       ? scheduleTime.dueSince(row, explicit, nowMs)
       : fireGate.due(row, nowMs);
     if (dueAt === null) continue;
+    // Turned on or given its time after that minute: the last tick can be a while
+    // ago, since none is made while no schedule is on.
+    if (!ownWindow && dueAt + 60 * 1000 <= scheduleTime.recordedTime(row.armedAt, nowMs)) continue;
     if (ownWindow && fireGate.hasFired(row, dueAt)) continue;
 
     // The durable half of the guard, and why the in-memory memo is not all of
