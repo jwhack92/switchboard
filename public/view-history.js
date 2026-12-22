@@ -91,6 +91,25 @@ function createViewHistory({ current, exists, show, nothing, setTimer = setTimeo
   return { changed, during, go, rekey };
 }
 
+/** One press of a side button can come both ways within this time. */
+const SAME_PRESS_MS = 300;
+
+/**
+ * The side buttons of the mouse. The page gets them as buttons 3 and 4, on
+ * Windows with Electron 41 and 44 it alone. The window can get them too, or
+ * instead, as a command: from the system, a mouse driver or a keyboard. Main
+ * passes that on. One press counts once.
+ */
+function createSideButtons(go, now = Date.now) {
+  let last = null;
+  return (from, step) => {
+    const at = now();
+    const same = last && last.from !== from && last.step === step && at - last.at < SAME_PRESS_MS;
+    last = same ? null : { from, step, at };
+    if (!same) go(step);
+  };
+}
+
 /** -1 for Alt+Left, 1 for Alt+Right, else 0. */
 function viewHistoryStep(e) {
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return 0;
@@ -227,16 +246,13 @@ function startViewHistory() {
   const observer = new MutationObserver(viewHistory.changed);
   for (const el of document.querySelectorAll('#main > *')) observer.observe(el, { attributes: true, attributeFilter: ['style'] });
   observer.observe(terminalsEl, { attributes: true, attributeFilter: ['class'] });
-  // Windows and Linux: the window gets them and main passes them on. The page
-  // sees the buttons there too, and must not act a second time.
-  window.api.onViewHistory(goInViewHistory);
-  if (isMac) {
-    window.addEventListener('mouseup', (e) => {
-      if (e.button !== 3 && e.button !== 4) return;
-      e.preventDefault();
-      goInViewHistory(e.button === 3 ? -1 : 1);
-    }, true);
-  }
+  const pressed = createSideButtons(goInViewHistory);
+  window.api.onViewHistory((step) => pressed('window', step));
+  window.addEventListener('mouseup', (e) => {
+    if (e.button !== 3 && e.button !== 4) return;
+    e.preventDefault();
+    pressed('page', e.button === 3 ? -1 : 1);
+  }, true);
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { createViewHistory, viewHistoryStep, VIEW_HISTORY_MAX, VIEW_SETTLE_MS };
+if (typeof module !== 'undefined' && module.exports) module.exports = { createViewHistory, createSideButtons, viewHistoryStep, VIEW_HISTORY_MAX, VIEW_SETTLE_MS };
