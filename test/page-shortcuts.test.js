@@ -33,6 +33,7 @@ function boot({ mac = false, dialog = false } = {}) {
     document: { addEventListener: (_type, fn) => { listener = fn; } },
     activeSessionId: 'a', openSessions: new Map([['a', {}]]), serializeSession: () => '',
     isDialogOpen: () => dialog,
+    moveSessionTo: (id) => calls.push('tear off ' + id), // what fix/tear-off calls in place of the two above
     handleSessionNavKey: () => calls.push('session keys'),
   } });
   const ctx = load(TERMINAL_KEYS + '\n  return handleKey;\n}', { file: 'public/terminal-manager.js', globals: { ...shared,
