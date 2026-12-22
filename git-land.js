@@ -26,6 +26,7 @@ const path = require('path');
 const { inTurn: afterStaging, committing, notWhileCommitting, indexFree, lockFile, lockedError } = require('./git-stage');
 const { NO_TERMINAL, asText } = require('./git-commit');
 const { count, named, OPERATIONS } = require('./git-worktrees');
+const { withoutFolders } = require('./log-detail');
 
 const MERGE_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
 const MAX_BRANCHES = 20;
@@ -495,7 +496,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       // Somebody has written there since the look: git says so before it does anything, and the text stays where it is.
       if (/would be overwritten by merge/.test(ran.error.stderr)) return { done, is: at, isOurs, failed: { branch, why: reason, output } };
       try { kept = await takeBack(dir, { tree, changes, off }); } catch (err) {
-        log.warn(`[merge] not taken back: ${err.message}`);
+        log.warn(`[merge] not taken back: ${withoutFolders(err.message)}`);
         kept = `But not all of it could be taken back: ${err.message}\n“git merge --abort” in a terminal in ${dir} does it.`;
       }
       return { done, is: at, isOurs, failed: { branch, why: (reason.endsWith(':') ? [kept, reason] : [reason, kept]).filter(Boolean).join('\n'), output } }; // the output comes under it
@@ -599,7 +600,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       if (made.size > MERGES_KEPT) made.delete(made.keys().next().value);
       return await whyNotUndo(cwd, made.get(id)) ? null : id;
     } catch (err) {
-      log.warn(`[merge] no undo: ${err.message}`);
+      log.warn(`[merge] no undo: ${withoutFolders(err.message)}`);
       return null;
     }
   }
