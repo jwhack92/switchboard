@@ -29,8 +29,9 @@ if (process.env.SWITCHBOARD_DATA_DIR) {
 
 log.transports.file.level = app.isPackaged ? 'info' : 'debug';
 log.transports.console.level = app.isPackaged ? 'info' : 'debug';
-// One older file is kept. At electron-log's 1 MiB the two held about 9 days of a busy week.
-log.transports.file.maxSize = 4 * 1024 * 1024;
+// Its size, what is kept out of it, and more detail when the user wants it. One older file
+// is kept: at electron-log's 1 MiB the two held about 9 days of a busy week.
+const logDetail = require('./log-detail').createLogDetail({ log });
 if (worktreeData) log.warn(`[startup] started from a git worktree without SWITCHBOARD_DATA_DIR: using ${worktreeData}, not the real data folder`);
 
 // Windows taskbar identity. Without this an unpackaged Electron app is grouped
@@ -197,6 +198,9 @@ const { registerOpenOutside, openFolder } = require('./open-outside');
 const mainStall = require('./main-stall').createMainStall({ log });
 mainStall.watchQuit(app, process);
 mainStall.wrapIpc(ipcMain);
+logDetail.wrapIpc(ipcMain);
+logDetail.watch({ app, proc: process });
+logDetail.register({ ipcMain, shell, broadcast: registry.broadcast });
 mainStall.nameMethods(pty, { spawn: 'pty.spawn' });
 mainStall.nameMethods(custody, { reap: 'custody.reap' });
 
@@ -794,26 +798,26 @@ function createWindow(opts = {}) {
     for (const adopt of sessionHandover.pageLoaded(win.id)) win.webContents.send('adopt-session', adopt);
   });
 
-  // Surface renderer errors in the main log. Renderer console output otherwise
+  // Surface renderer errors in the main log. In an installed app only with more detail (log-detail.js). Renderer console output otherwise
   // goes nowhere you can see without DevTools, which makes a multi-window bug
   // (where the interesting window is not the focused one) very hard to chase.
-  if (!app.isPackaged) {
-    win.webContents.on('console-message', (...args) => {
-      // Electron changed this signature: older builds pass
-      // (event, level, message, line, sourceId); newer ones pass one event
-      // object with string levels. Handle both.
-      const first = args[0];
-      let level, message, line, sourceId;
-      if (first && typeof first === 'object' && 'message' in first) {
-        level = first.level; message = first.message;
-        line = first.lineNumber; sourceId = first.sourceId;
-      } else {
-        [, level, message, line, sourceId] = args;
-      }
-      const logLevel = rendererLogLevel(level, message, sourceId);
-      if (logLevel) log[logLevel](`[renderer:${win.id}] ${message} (${sourceId}:${line})`);
-    });
-  }
+  win.webContents.on('console-message', (...args) => {
+    if (app.isPackaged && !logDetail.isOn()) return;
+    // Electron changed this signature: older builds pass
+    // (event, level, message, line, sourceId); newer ones pass one event
+    // object with string levels. Handle both.
+    const first = args[0];
+    let level, message, line, sourceId;
+    if (first && typeof first === 'object' && 'message' in first) {
+      level = first.level; message = first.message;
+      line = first.lineNumber; sourceId = first.sourceId;
+    } else {
+      [, level, message, line, sourceId] = args;
+    }
+    const logLevel = rendererLogLevel(level, message, sourceId);
+    if (logLevel) log[logLevel](`[renderer:${win.id}] ${message} (${sourceId}:${line})`);
+    else logDetail.trace(`[renderer:${win.id}] ${message} (${sourceId}:${line})`);
+  });
 
   // Prevent Cmd+R / Ctrl+Shift+R from reloading the page (Chromium built-in).
   // Ctrl+R alone on macOS is NOT a reload shortcut and must pass through to xterm
@@ -1026,6 +1030,12 @@ projects.initPlanWatch({
 require('./saved-prompts').registerSavedPromptsIpc({
   ipcMain, dialog, registry, log, db: dbModule, readClipboard: () => electronClipboard.readText(),
 });
+
+// --- What can be typed into a session: commands, skills, agents ---
+require('./session-commands').registerSessionCommands({ ipcMain, log, folderOf: (id) => resolveLiveSession(id).session?.projectPath });
+
+// --- The keys of the app ---
+require('./app-keys-ipc').registerAppKeys({ ipcMain, getSetting, setSetting, broadcast: registry.broadcast, log });
 
 // --- Pictures and files pasted into a session ---
 const sessionPaste = require('./session-paste');
@@ -3086,7 +3096,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
         // OSC 9;4 progress: 4;0; = clear/done, 4;1;N = running at N%, 4;2;N = error, 4;3; = indeterminate
         if (payload.startsWith('4;')) {
           const level = payload.split(';')[1];
-          log.debug(`[OSC 9;4] session=${currentId} level=${level} payload="${payload}" wasBusy=${!!session._cliBusy} titleNow=${session._titleNow || 'none'}`);
+          log.debug(`[OSC 9;4] session=${currentId} level=${level} wasBusy=${!!session._cliBusy} titleNow=${session._titleNow || 'none'}`);
           // A report of level 1 to 3 raises busy only while the latest title
           // does not say idle (harnesses' progressBusyState): the title is the
           // program's own word. A session whose latest title is a spinner is
@@ -3121,7 +3131,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
           const notice = cliStatus.weigh(session, claudeHarness.classifyNotification(payload, {
             title: session._titleText, titleBusy: session._titleBusy, idleMs: Date.now() - session._idleSince, asked: session._asked,
           }));
-          log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
+          log.info(`[OSC 9] session=${currentId} message of ${payload.length} characters kind=${notice.kind || 'none'}`);
           // Its signals first, as in cli-status.js.
           if (notice.kind === 'attention') sessionSignals.noteNeedsYou(session, currentId, notice.text);
           registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
@@ -3900,7 +3910,7 @@ if (!gotSingleInstanceLock) {
         return plan.error;
       }
 
-      log.info(`[schedule] Running: ${plan.file} ${plan.args.join(' ')}`);
+      log.info(`[schedule] Running: ${plan.file} with ${plan.args.length} arguments`); // one of them is the prompt
       log.info(launchLogLine({ kind: 'schedule', name, plan }, LAUNCH_HOST.fs));
       const startedAtMs = Date.now();
       const child = cpSpawn(plan.file, plan.args, {

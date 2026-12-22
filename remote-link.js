@@ -27,9 +27,9 @@ function registerRemoteLink({ ipcMain, shell, registry, findSession, signals }) 
   });
 }
 
-/** An address as the log may have it: who has one of a claude.ai session can find that session. */
+/** An address as the log may have it: only where it leads. A session printed it, and who has one of claude.ai can find that session. */
 function forLog(url) {
-  return /^https?:\/\/(?:[^/?#]*[.@])?claude\.ai(?=[:/?#]|$)/i.test(url) ? 'an address at claude.ai' : url;
+  return /^https?:\/\/(?:[^/?#]*[.@])?claude\.ai(?=[:/?#]|$)/i.test(url) ? 'an address at claude.ai' : /^https?:\/\//i.test(url) && URL.canParse(url) ? `an address at ${new URL(url).host}` : 'no web address';
 }
 
 module.exports = { registerRemoteLink, forLog };

@@ -8,7 +8,7 @@ const path = require('path');
 
 const { HELP_NEWS, HELP_NEWS_GROUPS } = require('../public/help-news');
 const { KEY_GROUPS } = require('../public/keyboard-keys');
-const { helpHasNews, helpMatches, helpKey, helpNewsIds } = require('../public/help-view');
+const { helpHasNews, helpMatches, helpKey: keyOfHelp, helpNewsIds } = require('../public/help-view');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
 const entries = HELP_NEWS.flatMap((batch) => batch.entries);
@@ -68,7 +68,9 @@ test('the search wants every word, in any order', () => {
   assert.equal(helpMatches('anything', '  '), true);
 });
 
-test('F1 opens Help, but in a terminal it goes to the program; Ctrl+Shift+H opens the keys there too', () => {
+test('F1 opens Help, but in a terminal it goes to the program; Ctrl+Shift+H opens the keys there too', (t) => {
+  t.after(() => { delete global.AppKeys; });
+  const helpKey = (e, mac) => { global.AppKeys = require('../public/app-keys').createAppKeys({ mac }); return keyOfHelp(e); };
   const at = (...classes) => ({ classList: { contains: (name) => classes.includes(name) } });
   const terminal = at('xterm-helper-textarea');
   assert.equal(helpKey({ key: 'F1', target: at() }, false), 'news');

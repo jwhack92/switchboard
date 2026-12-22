@@ -4,7 +4,7 @@
 // Depends on: showContextMenu, PICONS (projects-view.js), ICONS (icons.js),
 // startScratchSession, startScratchTerminal (scratch-session.js), openMessageAll (message-all-view.js),
 // showNewSessionPopover, showAddProjectDialog (dialogs.js), toggleGridView
-// (grid-view.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), isMac (terminal-manager.js),
+// (grid-view.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), AppKeys (app-keys.js),
 // isListedAbove, listedFolderName (sidebar.js),
 // and app.js: the show* flags, sortedOrder, cachedAllProjects, refreshSidebar, loadProjects, scriptedRuns
 (function () {
@@ -24,23 +24,21 @@
   const FOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 4 5 5 5-5M7 20l5-5 5 5"/></svg>';
   const UNFOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg>';
 
-  const shortcut = (letter, mac) => `${mac ? 'Cmd' : 'Ctrl'}+Shift+${letter}`;
-
   /**
    * flags: { running, pinned, today, archived }. The items are for showContextMenu (projects-view.js).
-   * groups: { open, folded }, whether there is one to fold and one to unfold (fold-all.js).
+   * keys: { grid, window } as text. groups: { open, folded }, whether there is one to fold and one to unfold (fold-all.js).
    * scripted: { count, shown } of the runs of claude -p; a line only when there are any (scripted-runs.js).
    * labels: { names, on } of the labels in use (session-labels.js), or null. They go into the search box.
    */
-  function items(flags, act, { mac = false, scripted = null, labels = null, groups = {} } = {}) {
+  function items(flags, act, { keys = {}, scripted = null, labels = null, groups = {} } = {}) {
     return [
       ...Object.entries(LABELS).map(([name, label]) => ({ label, icon: flags[name] ? TICKED : UNTICKED, onClick: () => act.toggle(name) })),
       ...(scripted && (scripted.count || scripted.shown)
         ? [{ label: SCRIPTED, icon: scripted.shown ? TICKED : UNTICKED, hint: String(scripted.count), title: 'Runs of claude -p or the Agent SDK', onClick: () => act.scripted() }] : []),
       ...(labels ? [{ label: 'Labels', hint: labels.on.join(', '), submenu: labels.names.map((name) => ({ label: name, icon: labels.on.includes(name) ? TICKED : UNTICKED, onClick: () => act.label(name) })) }] : []),
       { sep: true },
-      { label: 'Session grid', icon: GRID_ICON, hint: shortcut('G', mac), onClick: () => act.overview() },
-      { label: 'New window', icon: WINDOW_ICON, hint: shortcut('N', mac), onClick: () => act.newWindow() },
+      { label: 'Session grid', icon: GRID_ICON, hint: keys.grid, onClick: () => act.overview() },
+      { label: 'New window', icon: WINDOW_ICON, hint: keys.window, onClick: () => act.newWindow() },
       { label: 'Re-sort now', icon: RESORT_ICON, onClick: () => act.resort() },
       { label: 'Fold all groups', icon: FOLD_ICON, disabled: !groups.open, onClick: () => act.fold(true) },
       { label: 'Unfold all groups', icon: UNFOLD_ICON, disabled: !groups.folded, onClick: () => act.fold(false) },
@@ -55,13 +53,13 @@
     return next;
   }
 
-  function plusItems(act, { mac = false } = {}) {
+  function plusItems(act, { keys = {} } = {}) {
     return [
       { label: 'New session in a project…', onClick: () => act.pickFolder() },
       { label: 'New terminal', onClick: () => act.terminal() },
       { label: 'Add project…', onClick: () => act.addProject() },
       { sep: true },
-      { label: 'Message all sessions…', hint: shortcut('Y', mac), onClick: () => act.messageAll() },
+      { label: 'Message all sessions…', hint: keys.messageAll, onClick: () => act.messageAll() },
     ];
   }
 
@@ -83,12 +81,7 @@
     return parts.flatMap((part, i) => (i ? [{ sep: true }, ...part] : part));
   }
 
-  /** By code: the letter in e.key follows the keyboard layout and Caps Lock. */
-  function isScratchKey(e, mac) {
-    return e.code === 'KeyT' && !!(mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey;
-  }
-
-  const api = { items, toggle, plusItems, folderItems, isScratchKey };
+  const api = { items, toggle, plusItems, folderItems };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -136,7 +129,7 @@
         loadProjects({ resort: true });
       },
       fold: (fold) => window.FoldAll.setGroups(fold),
-    }, { mac: isMac, scripted: scriptedNow(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups() }), { anchor: viewBtn });
+    }, { keys: { grid: AppKeys.label('grid'), window: AppKeys.label('new-window') }, scripted: scriptedNow(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups() }), { anchor: viewBtn });
     if (ticked) [...menu.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === ticked)?.focus({ preventScroll: true });
   }
 
@@ -152,7 +145,9 @@
   }
 
   viewBtn.onclick = () => openViewMenu();
-  plusBtn.title = `New Scratch session (${shortcut('T', isMac)})`;
+  const namePlus = () => { plusBtn.title = `New Scratch session${AppKeys.inBrackets('scratch')}`; };
+  AppKeys.onChange(namePlus);
+  namePlus();
   // Not for the second click of a double click: that would start two.
   plusBtn.onclick = (e) => { if (e.detail < 2) startScratchSession(); };
   newBtn.onclick = () => showContextMenu(plusItems({
@@ -160,11 +155,11 @@
     terminal: startScratchTerminal,
     addProject: showAddProjectDialog,
     messageAll: openMessageAll,
-  }, { mac: isMac }), { anchor: newBtn });
+  }, { keys: { messageAll: AppKeys.label('message-all') } }), { anchor: newBtn });
 
   /** Answers whether the key was this one. From the page and from every terminal. */
   api.handleScratchKey = (e) => {
-    if (!isScratchKey(e, isMac)) return false;
+    if (AppKeys.actionOf(e) !== 'scratch') return false;
     if (e.type === 'keydown') {
       e._handled = true;
       e.preventDefault();

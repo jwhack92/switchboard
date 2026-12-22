@@ -45,8 +45,11 @@
     { id: 'sv-keep-copies', group: 'Sessions', label: 'Space for Copies of Sessions (GB)', words: 'backup keep delete old cleanup cleanupPeriodDays transcripts retention pinned disk', only: 'global' },
     { id: 'sv-project-base', group: 'Folders and shell', label: 'New project folder', words: 'directory path default location browse', only: 'global' },
     { id: 'sv-shell-profile', group: 'Folders and shell', label: 'Shell Profile', words: 'bash zsh powershell pwsh cmd wsl', only: 'global' },
+    { id: 'sv-keys', group: 'Keys', label: 'Keys of the app', words: 'keyboard shortcuts hotkeys bindings change remap', only: 'global' },
     { id: 'sv-keys-btn', group: 'Help and updates', label: 'Keyboard Shortcuts', words: 'keys hotkeys bindings', only: 'global' },
     { id: 'sv-check-updates-btn', group: 'Help and updates', label: 'Version', words: 'upgrade update release about', only: 'global' },
+    { id: 'sv-log-show', group: 'Help and updates', label: 'Log', words: 'logs file folder size debug error report', only: 'global' },
+    { id: 'sv-log-detail', group: 'Help and updates', label: 'Write more detail until the app closes', words: 'log verbose debug trace diagnose', only: 'global' },
   ];
 
   const wordsOf = (text) => String(text || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);

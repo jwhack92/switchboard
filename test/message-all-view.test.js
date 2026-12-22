@@ -13,7 +13,8 @@ const vm = require('vm');
 
 const { cut, load } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
-const { messageCopyText, isMessageAllKey, MESSAGE_PRESETS } = require('../public/message-all-view');
+const { createAppKeys } = require('../public/app-keys');
+const { messageCopyText, MESSAGE_PRESETS } = require('../public/message-all-view');
 
 const FILE = path.join(__dirname, '..', 'public', 'message-all-view.js');
 const chord = (more = {}) => ({ type: 'keydown', code: 'KeyY', key: 'Y', ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, repeat: false, ...more });
@@ -35,6 +36,7 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
       console,
       sessionStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); }, removeItem: (key) => { stored.delete(key); } },
       isMac: mac,
+      AppKeys: createAppKeys({ mac }),
       messageAllList: [],
       sessionSignals: new Map(Object.keys(sessions).map((id) => [id, signals()])),
       sessionMap: new Map(Object.entries(sessions).map(([id, name]) => [id, { sessionId: id, name, projectPath: 'C:\\work\\' + id }])),
@@ -391,11 +393,16 @@ test('the shortcut opens the box from the page and from a terminal, and closes i
 });
 
 test('the shortcut has exactly the key of the platform and Shift', () => {
-  assert.equal(isMessageAllKey(chord(), false), true);
-  assert.equal(isMessageAllKey(chord({ ctrlKey: false, metaKey: true }), true), true);
-  assert.equal(isMessageAllKey(chord(), true), false, 'Ctrl on a Mac');
-  assert.equal(isMessageAllKey(chord({ shiftKey: false }), false), false, 'Ctrl+Y belongs to the shell');
-  assert.equal(isMessageAllKey(chord({ altKey: true }), false), false, 'AltGr');
+  const opens = (mac, more) => {
+    const h = boot({ mac });
+    h.ctx.handleWindowShortcut({ ...chord(more), target: h.terminal, preventDefault() {} });
+    return h.isOpen();
+  };
+  assert.equal(opens(false), true);
+  assert.equal(opens(true, { ctrlKey: false, metaKey: true }), true);
+  assert.equal(opens(true), false, 'Ctrl on a Mac');
+  assert.equal(opens(false, { shiftKey: false }), false, 'Ctrl+Y belongs to the shell');
+  assert.equal(opens(false, { altKey: true }), false, 'AltGr');
 });
 
 test('not over a dialog', () => {

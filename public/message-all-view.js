@@ -1,6 +1,6 @@
 // "Message all sessions": the box where a message is written and its recipients
 // ticked, the list of what became of each message, and the words of the
-// "waiting" chip. Cmd/Ctrl+Shift+Y (grid-view.js WINDOW_SHORTCUTS), the menu
+// "waiting" chip. Its key (grid-view.js WINDOW_SHORTCUTS), the menu
 // beside "+" (view-menu.js), the quick switcher and the chip open it.
 //
 // The list is main's (message-all.js); message-all-delivery.js keeps this
@@ -42,11 +42,6 @@ function messageCopyText({ state, reason }) {
   if (state === 'sent') return 'Sent';
   if (state === 'canceled') return 'Canceled';
   return MESSAGE_DROP_TEXT[reason] || 'Not sent';
-}
-
-/** Cmd/Ctrl+Shift+Y, by the key's position as the quick switcher does. */
-function isMessageAllKey(e, mac) {
-  return (mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.code === 'KeyY';
 }
 
 let messageAllBox = null;      // { close, paint, settle } while the box is on screen
@@ -245,7 +240,7 @@ function openMessageAll() {
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) { e.preventDefault(); close(); } });
   overlay.addEventListener('keydown', (e) => {
     e.stopPropagation(); // nothing pressed here is a shortcut of the page
-    if (isMessageAllKey(e, isMac)) { e.preventDefault(); if (!e.repeat) close(); return; }
+    if (AppKeys.actionOf(e) === 'message-all') { e.preventDefault(); if (!e.repeat) close(); return; }
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); }
     else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!e.repeat) submit(); }
@@ -281,5 +276,5 @@ function paintMessageAll() {
 if (typeof document !== 'undefined') document.getElementById('message-all-chip')?.addEventListener('click', () => openMessageAll());
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { messageCopyText, isMessageAllKey, MESSAGE_PRESETS };
+  module.exports = { messageCopyText, MESSAGE_PRESETS };
 }

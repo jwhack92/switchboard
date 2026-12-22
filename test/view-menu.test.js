@@ -15,7 +15,7 @@ const act = (calls) => new Proxy({}, { get: (_, name) => (...args) => { calls.pu
 
 test('View menu: four checkboxes, then Session grid Ctrl+Shift+G, New window Ctrl+Shift+N, Re-sort now', () => {
   const calls = [];
-  const items = V.items(OFF, act(calls));
+  const items = V.items(OFF, act(calls), { keys: { grid: 'Ctrl+Shift+G', window: 'Ctrl+Shift+N' } });
   assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', '-', 'Session grid', 'New window', 'Re-sort now', 'Fold all groups', 'Unfold all groups']);
   assert.deepEqual(items.filter((item) => item.hint).map((item) => item.hint), ['Ctrl+Shift+G', 'Ctrl+Shift+N']);
   for (const item of items) item.onClick?.();
@@ -64,10 +64,9 @@ test('toggle combines as today', () => {
 
 test('plus menu: New session in a project…, New terminal, Add project…, and Message all sessions… with its key', () => {
   const calls = [];
-  const items = V.plusItems(act(calls));
+  const items = V.plusItems(act(calls), { keys: { messageAll: 'Ctrl+Shift+Y' } });
   assert.deepEqual(labels(items), ['New session in a project…', 'New terminal', 'Add project…', '-', 'Message all sessions…']);
   assert.equal(items.at(-1).hint, 'Ctrl+Shift+Y');
-  assert.equal(V.plusItems(act(calls), { mac: true }).at(-1).hint, 'Cmd+Shift+Y');
   for (const item of items) item.onClick?.();
   assert.deepEqual(calls, ['pickFolder', 'terminal', 'addProject', 'messageAll']);
 });
@@ -88,14 +87,4 @@ test('the folder list with one kind of folder has no line around it, and an empt
   assert.deepEqual(labels(V.folderItems([{ name: 'a', open: true, lastUsedMs: NOW }], NOW, () => {})), ['a']);
   const [none] = V.folderItems([], NOW, () => {});
   assert.equal(none.disabled, true);
-});
-
-test('isScratchKey: Ctrl+Shift+T yes; Ctrl+T no; Ctrl+Shift+Alt+T no; Cmd+Shift+T on mac', () => {
-  const key = (more) => ({ code: 'KeyT', key: 'T', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...more });
-  assert.equal(V.isScratchKey(key({ ctrlKey: true, shiftKey: true }), false), true);
-  assert.equal(V.isScratchKey(key({ ctrlKey: true }), false), false);
-  assert.equal(V.isScratchKey(key({ ctrlKey: true, shiftKey: true, altKey: true }), false), false);
-  assert.equal(V.isScratchKey(key({ metaKey: true, shiftKey: true }), true), true);
-  assert.equal(V.isScratchKey(key({ ctrlKey: true, shiftKey: true }), true), false);
-  assert.equal(V.isScratchKey(key({ code: 'KeyG', ctrlKey: true, shiftKey: true }), false), false);
 });

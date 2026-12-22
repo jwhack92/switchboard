@@ -255,7 +255,7 @@ function createPanelToolbar(extra) {
 /** The menu of the "..." button, for the file or the folder on screen. */
 function showPanelMenu(anchor, before = []) {
   const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
-  const recent = { label: 'Recent files...', hint: `${window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+Shift+L`,
+  const recent = { label: 'Recent files...', hint: AppKeys.label('recent-files'),
     onClick: () => window.RecentFiles.toggle() };
   if (tab) return showTabMenu(tab, { anchor }, before, [recent]);
 }
@@ -361,13 +361,14 @@ function navigate(direction) {
 function setupHistoryInput() {
   // Capture: the editor binds Alt+Left, and the terminal would send it on.
   document.addEventListener('keydown', (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    // anywhere: with the pointer over the panel also what a terminal or an editor would take.
+    const direction = { back: 'back', forward: 'forward' }[AppKeys.actionOf(e, { anywhere: true })];
+    if (!direction) return;
     if (!filePanelState.get(currentPanelSessionId)?.tabs.visible) return;
     if (!filePanelEl.contains(document.activeElement) && !filePanelEl.matches(':hover')) return;
     e.preventDefault();
     e.stopPropagation();
-    navigate(e.key === 'ArrowLeft' ? 'back' : 'forward');
+    navigate(direction);
   }, true);
 
   // The mouse's back and forward buttons.

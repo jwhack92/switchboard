@@ -39,7 +39,7 @@ test('a tab, a page over the terminal and another card of the grid count, any ot
 });
 
 test('a key that goes to another session counts, one with nowhere to go does not', () => {
-  const keys = cut('public/grid-view.js', 'function navigateSession(', '// Ctrl+Left/Right moves the cursor by word');
+  const keys = cut('public/grid-view.js', 'function navigateSession(', 'function isTextEditingTarget(');
   for (const grid of [false, true]) {
     for (const others of [false, true]) {
       const card = (left) => ({ getBoundingClientRect: () => ({ left, top: 0, width: 10, height: 10 }) });

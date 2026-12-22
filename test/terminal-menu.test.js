@@ -193,7 +193,7 @@ test('the Menu key and Shift+F10 open it once, and the program gets neither', ()
   let onKey;
   const ctx = load(cut('public/terminal-manager.js', 'function setupTerminalKeyBindings(', '// Check whether a terminal is scrolled'), {
     file: 'public/terminal-manager.js',
-    globals: { isMac: false, window: {}, handleQuickSwitchKey: () => false, handleWindowShortcut: () => false, isWordJumpKey: () => false, isSessionNavKey: () => false, modifiedEnterSequence: () => null, shouldSendSpaceDirectly: () => false, gridViewActive: false },
+    globals: { isMac: false, window: {}, handleQuickSwitchKey: () => false, handleWindowShortcut: () => false, isSessionNavKey: () => false, modifiedEnterSequence: () => null, shouldSendSpaceDirectly: () => false, gridViewActive: false },
   });
   ctx.setupTerminalKeyBindings({ attachCustomKeyEventHandler: (fn) => { onKey = fn; } }, { querySelector: () => null }, { onMenu: () => opened.push(1) });
   const press = (key, more) => onKey({ type: 'keydown', key, code: key, preventDefault() {}, ...more });

@@ -261,5 +261,5 @@ test('main takes no other address, and holds none for a session that has ended o
 
 test('the log has no address of a session', () => {
   for (const url of [ADDRESS, 'HTTPS://CLAUDE.AI/code/session_1', 'http://claude.ai:80/code/x', 'https://claude.ai?x=session_1']) assert.equal(forLog(url), 'an address at claude.ai', url);
-  for (const url of ['https://example.com/claude.ai/x', 'https://claude.ai.example/x', undefined]) assert.equal(forLog(url), url);
+  for (const [url, said] of [['https://example.com/claude.ai/x?token=1', 'an address at example.com'], ['https://me:word@claude.ai.example/x', 'an address at claude.ai.example'], [undefined, 'no web address'], ['file:///x', 'no web address']]) assert.equal(forLog(url), said);
 });

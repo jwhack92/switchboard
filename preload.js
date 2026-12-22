@@ -124,6 +124,10 @@ contextBridge.exposeInMainWorld('api', {
   // That key or the icon in the notification area brought this window to the front: what to do now.
   onFromAnywhere: (cb) => ipcRenderer.on('from-anywhere', (_e, what) => cb(what)),
   onKeepAwake: (cb) => ipcRenderer.on('keep-awake', (_e, on) => cb(on)),
+  // The keys the user changed (app-keys.js). key: '' for none, null for the default
+  getAppKeys: () => ipcRenderer.invoke('app-keys-get'),
+  setAppKey: (id, key) => ipcRenderer.invoke('app-keys-set', id, key),
+  onAppKeysChanged: (cb) => ipcRenderer.on('app-keys-changed', (_e, changes) => cb(changes)),
   onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop
@@ -208,6 +212,8 @@ contextBridge.exposeInMainWorld('api', {
 
   // Saved prompts (saved-prompts.js). Each resolves to its result or to { error }.
   savedPrompts: (action, ...args) => ipcRenderer.invoke('saved-prompts', action, ...args),
+  // The commands, skills and agents of a session: { commands } or { error } (session-commands.js)
+  getSessionCommands: (sessionId) => ipcRenderer.invoke('session-commands', sessionId),
   onSavedPromptsChanged: (cb) => ipcRenderer.on('saved-prompts-changed', () => cb()),
 
   // ── Scheduled tasks (DB-backed; see projects.js) ─────────────────────
@@ -241,6 +247,11 @@ contextBridge.exposeInMainWorld('api', {
   reportScheduleNotStarted: (name, error, runId, isTold) => ipcRenderer.send('schedule-not-started', name, error, runId, isTold),
   // https address of the folder's repository on GitHub, GitLab or Bitbucket, or null.
   getRepoWebUrl: (folder) => ipcRenderer.invoke('get-repo-web-url', folder),
+  // The log: { on, file, bytes, most }; more detail until the app closes (log-detail.js)
+  getLogState: () => ipcRenderer.invoke('log-state'),
+  setLogDetail: (on) => ipcRenderer.invoke('log-detail-set', on),
+  showLog: () => ipcRenderer.invoke('log-show'),
+  onLogDetail: (cb) => ipcRenderer.on('log-detail', (_e, on) => cb(on)),
   logShown: (kind, place) => ipcRenderer.send('shown', kind, place),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   findClaude: () => ipcRenderer.invoke('find-claude'),

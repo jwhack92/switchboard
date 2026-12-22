@@ -270,6 +270,7 @@ const QUESTIONS = {
     "if (!await confirmDialog(…, { confirm: 'Stop', danger: true })) return;",                 // stop a session
     "if (!await confirmDialog(…, { confirm: 'Resume' })) return;",                             // let scheduled tasks run again
   ],
+  'keys-settings.js': ["if (!await confirmDialog(…, { confirm: 'Set all' })) return;"], // every key of the app gets its default
   // An explicit true, or it is a no (the line before it checks the dialog is there).
   'ctx-handoff.js': [
     "&& (await confirmDialog(…, { confirm: 'Type it anyway' })) === true;",      // Hand off, Update and Ultracode: the one box

@@ -78,7 +78,7 @@
   }
 
   const folders = () => foldersByLastStart(switcherProjects(), readPicks(localStorage));
-  const isStartKey = (e) => e.code === 'KeyB' && e.shiftKey && !e.altKey && (isMac ? e.metaKey : e.ctrlKey);
+  const isStartKey = (e) => AppKeys.actionOf(e) === 'start';
 
   /** onStart(background): the text was taken, and the session is about to start. */
   function build({ onStart }) {

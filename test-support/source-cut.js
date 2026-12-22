@@ -139,6 +139,13 @@ function load(block, { file, globals = {}, modules = {} } = {}) {
     return realOrStandIn(name, modules[name]);
   };
   const context = vm.createContext({ require: blockRequire, ...globals });
+  // The handlers of the page ask app-keys.js which action a key is: the real one, as the page has it.
+  if (!('AppKeys' in context) && /\bAppKeys\b/.test(block)) {
+    context.AppKeys = require('../public/app-keys').createAppKeys({
+      mac: globals.isMac ?? globals.window?.api?.platform === 'darwin',
+      inGrid: () => vm.runInContext('typeof gridViewActive !== "undefined" && gridViewActive', context),
+    });
+  }
   script.runInContext(context);
   return context;
 }

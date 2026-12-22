@@ -926,7 +926,7 @@ test('main-osc-busy: a numbered OSC 9 command, such as the folder report of a Wi
 
 test('main-osc-busy (main.js source cut, run in a vm)', async (t) => {
   const line94 = (level, payload, wasBusy, titleNow) =>
-    `[OSC 9;4] session=${FULL_ID} level=${level} payload="${payload}" wasBusy=${wasBusy} titleNow=${titleNow}`;
+    `[OSC 9;4] session=${FULL_ID} level=${level} wasBusy=${wasBusy} titleNow=${titleNow}`;
   const line0 = (cp, state, wasBusy) => `[OSC 0] session=${FULL_ID} char=${cp} state=${state} wasBusy=${wasBusy}`;
 
   await t.test('(a) idle title, then level 3: the session is not marked busy and no event is sent', () => {

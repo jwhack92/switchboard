@@ -113,7 +113,6 @@ async function askSessionName(session) {
 
 /** here: the session on screen, or null. Then only what needs none is offered. */
 function switcherActions(here) {
-  const shortcut = (letter) => `${isMac ? 'Cmd' : 'Ctrl'}+Shift+${letter}`;
   const list = [];
   const add = (when, id, name, run, more) => {
     if (when) list.push({ type: 'action', key: 'action:' + id, name, run, ...more });
@@ -148,29 +147,29 @@ function switcherActions(here) {
     add(isClaude && /^[\w-]+$/.test(here), 'copy-resume', 'Copy the resume command of this session', () => copyText(resumeCommand(sessionNow())), { also: 'clipboard claude --resume' });
     add(!!session.projectPath, 'git', 'Git history of this session', () => openSessionHistory(idNow()), { also: 'commits log project' });
     for (const { id, name, also, run, blocked } of window.RemoteLink?.actionsFor(idNow()) || []) add(!blocked, id, name, run, { also, where: 'Remote Control' });
-    add(live, 'move', 'Move this session to a new window', WINDOW_SHORTCUTS.KeyO, { also: 'tear off', shortcut: shortcut('O') });
+    add(live, 'move', 'Move this session to a new window', WINDOW_SHORTCUTS['tear-off'], { also: 'tear off', shortcut: AppKeys.label('tear-off') });
   }
   const typesInto = session && session.type !== 'terminal' && !!entry && !entry.closed;
-  if (typesInto) add(true, 'prompts', 'Put a saved prompt into this session', WINDOW_SHORTCUTS.KeyE, { also: 'text snippet template', shortcut: shortcut('E') });
+  if (typesInto) add(true, 'prompts', 'Put a saved prompt, a command or an agent into this session', WINDOW_SHORTCUTS.prompts, { also: 'text snippet template slash skills', shortcut: AppKeys.label('prompts') });
   const suggested = typesInto && window.RunCommand?.lastOf(entry);
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
-  add(true, 'waiting', 'Waiting for you: answer the open questions', WINDOW_SHORTCUTS.KeyA, { also: 'attention permission', shortcut: shortcut('A') });
-  add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: shortcut('S') });
-  add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS.KeyY, { also: 'broadcast send every', shortcut: shortcut('Y') });
-  add(true, 'start', 'Start Claude with a first message', WINDOW_SHORTCUTS.KeyB, { also: 'new field', shortcut: shortcut('B') });
+  add(true, 'waiting', 'Waiting for you: answer the open questions', WINDOW_SHORTCUTS.answers, { also: 'attention permission', shortcut: AppKeys.label('answers') });
+  add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: AppKeys.label('away') });
+  add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS['message-all'], { also: 'broadcast send every', shortcut: AppKeys.label('message-all') });
+  add(true, 'start', 'Start Claude with a first message', WINDOW_SHORTCUTS.start, { also: 'new field', shortcut: AppKeys.label('start') });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
-  if (view === 'grid' && !covered) add(true, 'grid', 'Leave the grid', toggleGridView, { also: 'overview hide', shortcut: shortcut('G') });
+  if (view === 'grid' && !covered) add(true, 'grid', 'Leave the grid', toggleGridView, { also: 'overview hide', shortcut: AppKeys.label('grid') });
   // The key only switches the grid itself: behind a page it would not be seen.
   else add([...openSessions.values()].some((e) => !e.closed), 'grid', 'Show the grid', onPage(() => showGrid(openSessions.has(activeSessionId) ? activeSessionId : null)),
-    { also: 'overview', shortcut: view === 'session' && !covered ? shortcut('G') : '' });
+    { also: 'overview', shortcut: view === 'session' && !covered ? AppKeys.label('grid') : '' });
   add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global Settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
   add(!processView, 'processes', 'Show processes', onPage(openProcessView), { also: 'memory cpu' });
   add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedule cron missed results' });
-  add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: 'F1' });
-  add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: shortcut('H') });
+  add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: AppKeys.label('help') });
+  add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: AppKeys.label('help-keys') });
   add(ClosedWindow.canReopen(), 'reopen-window', 'Open the closed window again', ClosedWindow.reopen, { also: 'restore sessions last' });
-  add(true, 'window', 'New window', WINDOW_SHORTCUTS.KeyN, { also: 'open', shortcut: shortcut('N') });
+  add(true, 'window', 'New window', WINDOW_SHORTCUTS['new-window'], { also: 'open', shortcut: AppKeys.label('new-window') });
   return list;
 }
 

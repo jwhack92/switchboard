@@ -105,6 +105,7 @@
   <link rel="stylesheet" href="history-marks.css">
   <link rel="stylesheet" href="looks.css">
   <link rel="stylesheet" href="settings-pages.css">
+  <link rel="stylesheet" href="keys-settings.css">
   <link rel="stylesheet" href="forced-colors.css">
 </head>
 <body>
@@ -256,6 +257,7 @@
        file or diff is opened, and the one of the diagrams (markdown-diagrams.js). -->
   <script defer src="editor-load.js"></script>
   <!-- Early: its key listener has to come before every other one on the window. -->
+  <script defer src="app-keys.js"></script>
   <script defer src="quit-question.js"></script>
   <script defer src="icons.js"></script>
   <script defer src="shown-log.js"></script>
@@ -325,6 +327,7 @@
   <script defer src="settings-list.js"></script>
   <script defer src="settings-marks.js"></script>
   <script defer src="settings-find.js"></script>
+  <script defer src="log-settings.js"></script>
   <script defer src="settings-panel.js"></script>
   <script defer src="session-config.js"></script>
   <script defer src="session-config-form.js"></script>
@@ -487,6 +490,8 @@
   <!-- After git-graph-panel.js, whose panel it opens in. -->
   <script defer src="help-news.js"></script>
   <script defer src="keyboard-keys.js"></script>
+  <script defer src="taken-keys.js"></script>
+  <script defer src="keys-settings.js"></script>
   <script defer src="help-view.js"></script>
   <script defer src="schedules-page.js"></script>
   <script defer src="turn-files.js"></script>
@@ -518,6 +523,7 @@
   <script defer src="run-command.js"></script>
   <script defer src="session-paste.js"></script>
   <script defer src="terminal-menu.js"></script>
+  <script defer src="command-list.js"></script>
   <script defer src="saved-prompts.js"></script>
   <script defer src="project-reload.js"></script>
   <script defer src="session-restore-runner.js"></script>

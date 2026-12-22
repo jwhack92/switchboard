@@ -444,96 +444,63 @@ function navigateGrid(direction) {
   }
 }
 
-// Ctrl+Left/Right moves the cursor by word in a terminal. (On the Mac the
-// session keys are Cmd+Arrow, and xterm has no use for those.)
-function isWordJumpKey(e) {
-  return !isMac && e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
-}
-
 function isTextEditingTarget(el) {
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable === true);
 }
 
-// Whether what has the focus uses this arrow key itself, so that session
-// navigation leaves it alone. A terminal gives up the up and down arrows, and in
-// the grid the sideways ones too. (Session terminals decide this in their own
-// key handler; a task log gets here.)
-function arrowBelongsToTarget(e) {
-  if (e.shiftKey || !isSessionNavKey(e)) return false;
-  if (e.target?.classList?.contains('xterm-helper-textarea')) return isWordJumpKey(e) && !gridViewActive;
-  return isTextEditingTarget(e.target);
-}
-
-// --- Window shortcuts: Ctrl+Shift+A, B, E, G, L, M, N, O, S and Y (Cmd on the Mac) ---
-// A new one belongs into keyboard-keys.js too.
-// By `code`, because with Shift held `key` is 'G' and not 'g'.
+// --- Window shortcuts ---
+// By the names of their actions (app-keys.js, where the keys are).
 const WINDOW_SHORTCUTS = {
-  KeyA: () => { ignoreHeldKey(); window.AnswerOutside.open(); },
-  KeyE: () => { ignoreHeldKey(); window.SavedPrompts.openForSession(); },
-  KeyG: () => toggleGridView(),
-  KeyL: () => window.RecentFiles.toggle(),
-  KeyN: () => window.api.newWindow(),
+  answers: () => { ignoreHeldKey(); window.AnswerOutside.open(); },
+  prompts: () => { ignoreHeldKey(); window.SavedPrompts.openForSession(); },
+  grid: () => toggleGridView(),
+  'recent-files': () => window.RecentFiles.toggle(),
+  'new-window': () => window.api.newWindow(),
   // Tear the active session off into its own window.
-  KeyO: () => {
+  'tear-off': () => {
     if (!activeSessionId || !openSessions.has(activeSessionId)) return;
     moveSessionTo(activeSessionId, null);
   },
-  KeyS: () => { ignoreHeldKey(); window.WhileAway.open(); },
-  KeyB: () => window.StartBox.open(),
-  KeyM: () => { ignoreHeldKey(); startSessionHere(); },
-  KeyY: () => { ignoreHeldKey(); openMessageAll(); },
+  away: () => { ignoreHeldKey(); window.WhileAway.open(); },
+  start: () => window.StartBox.open(),
+  'new-session': () => { ignoreHeldKey(); startSessionHere(); },
+  'message-all': () => { ignoreHeldKey(); openMessageAll(); },
 };
 
 /** Runs the shortcut on its first keydown. True for every event of the chord, so that nothing else acts on it. */
 function handleWindowShortcut(e) {
-  const mod = isMac ? e.metaKey : e.ctrlKey;
-  if (!mod || !e.shiftKey || e.altKey || !Object.hasOwn(WINDOW_SHORTCUTS, e.code)) return false;
+  const action = AppKeys.actionOf(e);
+  if (!action || !Object.hasOwn(WINDOW_SHORTCUTS, action)) return false;
   // An open dialog keeps the keyboard: grid view would hand it to a terminal.
   if (isDialogOpen()) return false;
   if (e.type === 'keydown') {
     e.preventDefault();
-    if (!e.repeat) { closeOpenMenus(); WINDOW_SHORTCUTS[e.code](); }
+    if (!e.repeat) { closeOpenMenus(); WINDOW_SHORTCUTS[action](); }
   }
   return true;
 }
 
 // Returns true if the key combo is a session nav shortcut (used by xterm to block without acting)
 function isSessionNavKey(e) {
-  const mod = isMac ? e.metaKey : e.ctrlKey;
-  if (!mod || e.altKey) return false;
-  if (e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) return true;
-  if (!e.shiftKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return true;
-  return false;
+  return AppKeys.isNav(AppKeys.actionOf(e));
 }
 
+// The last four: from card to card in the grid, outside of it through the open sessions.
+const SESSION_NAV = {
+  'session-prev': () => navigateSession(-1),
+  'session-next': () => navigateSession(1),
+  'nav-up': () => (gridViewActive ? navigateGrid('up') : navigateSession(-1)),
+  'nav-down': () => (gridViewActive ? navigateGrid('down') : navigateSession(1)),
+  'nav-left': () => (gridViewActive ? navigateGrid('left') : navigateSession(-1)),
+  'nav-right': () => (gridViewActive ? navigateGrid('right') : navigateSession(1)),
+};
+
 function handleSessionNavKey(e) {
-  const mod = isMac ? e.metaKey : e.ctrlKey;
-  if (!mod || e.altKey) return false;
+  const action = AppKeys.actionOf(e);
+  if (!AppKeys.isNav(action)) return false;
   // An open dialog keeps the keyboard, as above.
   if (isDialogOpen()) return false;
-
-  // Cmd+Shift+[ or Cmd+Shift+] — prev/next session
-  // On macOS, Shift changes e.key to { / }, so check code for reliable matching
-  if (e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
-    e.preventDefault();
-    if (e.type === 'keydown') navigateSession(e.code === 'BracketLeft' ? -1 : 1);
-    return true;
-  }
-
-  // Cmd+Arrow — in grid view: 2D grid navigation; in single view: left/right cycle sessions
-  if (!e.shiftKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-    e.preventDefault();
-    if (e.type === 'keydown') {
-      if (gridViewActive) {
-        const dirMap = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
-        navigateGrid(dirMap[e.key]);
-      } else {
-        const dir = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
-        navigateSession(dir);
-      }
-    }
-    return true;
-  }
-
-  return false;
+  e.preventDefault();
+  if (e.type === 'keydown') SESSION_NAV[action]();
+  return true;
 }

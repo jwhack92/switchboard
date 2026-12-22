@@ -15,8 +15,8 @@ const SOURCE = [
   cut('public/quick-switcher.js', 'function handleQuickSwitchKey(', 'function openQuickSwitcher('),
   cut('public/quick-switcher.js', 'function showFocusedSession(', 'let ignoringHeldKey ='),
   cut('public/dialogs.js', 'function isDialogOpen(', '/** launch(project, options)'),
-  cut('public/view-history.js', 'const SAME_PRESS_MS =', '/** -1 for Alt+Left'),
-  cut('public/view-history.js', 'function goInViewHistory(', '/** A checkbox is an INPUT too'),
+  cut('public/view-history.js', 'const SAME_PRESS_MS =', '/** -1 for the key of Back'),
+  cut('public/view-history.js', 'function goInViewHistory(', '/** True when the key is that of Back'),
   cut('public/view-history.js', 'function startViewHistory(', 'if (typeof module'),
   cut('public/recent-files.js', '(function (root) {', "})(typeof window !== 'undefined' ? window : globalThis);", { includeEnd: true }),
 ].join('\n');

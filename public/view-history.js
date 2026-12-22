@@ -111,11 +111,8 @@ function createSideButtons(go, now = Date.now) {
   };
 }
 
-/** -1 for Alt+Left, 1 for Alt+Right, else 0. */
-function viewHistoryStep(e) {
-  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return 0;
-  return e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
-}
+/** -1 for the key of Back, 1 for Forward, else 0. */
+const viewHistoryStep = (e) => ({ back: -1, forward: 1 }[AppKeys.actionOf(e)] || 0);
 
 // --- This window ---
 
@@ -231,13 +228,10 @@ function goInViewHistory(step) {
   viewHistory.go(step).catch((err) => console.error('[views] the view could not be shown', err));
 }
 
-/** A checkbox is an INPUT too, and has no use for these keys. */
-const hasNoText = (el) => el?.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio');
-
-/** True when the key is Alt+Left or Alt+Right and not the terminal's or a text field's. */
+/** True when the key is that of Back or Forward and not the terminal's or a text field's. */
 function handleViewHistoryKey(e) {
   const step = viewHistoryStep(e);
-  if (!step || (isTextEditingTarget(e.target) && !hasNoText(e.target))) return false;
+  if (!step) return false;
   e.preventDefault();
   if (!e.repeat) goInViewHistory(step);
   return true;
