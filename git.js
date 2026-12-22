@@ -478,6 +478,8 @@ async function submodulesOf(root) {
   if (truncated) throw new Error('Too many files to look for submodules');
   const links = stdout.split('\0').filter(entry => entry.startsWith('160000 '))
     .map(entry => path.join(root, entry.slice(entry.indexOf('\t') + 1)));
+  // Bytes that are not UTF-8 have become U+FFFD: the folder is there under another name.
+  if (links.some(folder => path.relative(root, folder).includes('\ufffd'))) throw new Error('The name of a submodule cannot be read');
   const there = await Promise.all(links.map(folder => fsp.lstat(path.join(folder, '.git')).then(() => true, () => false)));
   return links.filter((_, i) => there[i]);
 }
