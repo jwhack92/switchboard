@@ -275,10 +275,17 @@ function setSessionMcpActive(sessionId, active) {
 
 function rekeyFilePanelState(oldId, newId) {
   const state = filePanelState.get(oldId);
-  if (state) {
-    filePanelState.delete(oldId);
-    filePanelState.set(newId, state);
-  }
+  if (!state) return;
+  filePanelState.delete(oldId);
+  filePanelState.set(newId, state);
+  // The session on screen got its id a moment before this, and the panel was
+  // closed, because nothing was known under the new one.
+  if (currentPanelSessionId === newId) switchPanel(newId);
+}
+
+/** The id the session with this state has now. */
+function panelSessionId(state) {
+  return [...filePanelState].find(([, held]) => held === state)?.[0];
 }
 
 // ── Tab Operations ──────────────────────────────────────────────────
@@ -769,7 +776,9 @@ function renderDiffContent(sessionId, tab) {
       tab._diffMode = 'side-by-side';
     }
     tab.editorView.dom.addEventListener('click', () => tab.editorView.dom.focus());
-    tab.lookForDraft = DiffDraft.watchDiffDraft(tab, (draft) => window.api.mcpDiffDraft(sessionId, tab.diffId, draft));
+    // The editor stays when the session gets a new id, and main takes the old one for a few seconds only.
+    const state = getSessionState(sessionId);
+    tab.lookForDraft = DiffDraft.watchDiffDraft(tab, (draft) => window.api.mcpDiffDraft(panelSessionId(state), tab.diffId, draft));
   } else {
     diffBodyEl.appendChild(tab.editorView.dom);
   }

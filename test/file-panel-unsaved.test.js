@@ -382,3 +382,18 @@ test('a renamed file has its new name in the panel, a diff of it is saved there'
   await page.renamed({ action: 'rename', projectPath: 'C:\\w', relativePath: 'c.txt', filePath: 'C:\\w\\c.txt', newRelativePath: 'd.txt', newFilePath: 'C:\\w\\d.txt' });
   assert.equal(page.viewer.toolbar.titleEl.textContent, 'd.txt');
 });
+
+test('a session that gets a new id while it is on screen keeps its panel open, with the text typed in it', async () => {
+  const page = await panelPage();
+  type(page.viewer, 'typed');
+  await page.go('s1-new');   // onSessionForked in app.js: the active session first, then the panel's state
+  page.eval('rekeyFilePanelState("s1", "s1-new")');
+  await page.settle();
+  assert.equal(page.isOpen(), true);
+  assert.equal(page.shown(), true);
+  assert.equal(page.viewer.getContent(), 'v1\ntyped');
+  await page.go('s2');
+  page.eval('rekeyFilePanelState("s1-new", "s1-newer")');
+  await page.settle();
+  assert.equal(page.isOpen(), false, 'one in the background does not open it');
+});

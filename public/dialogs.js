@@ -601,7 +601,9 @@ function showNextAppDialog() {
  */
 function restoreFocusAfterAppDialog(previous) {
   const there = !!previous && previous !== document.body && previous.isConnected && typeof previous.focus === 'function';
-  const typing = there && (previous.tagName === 'INPUT' || previous.tagName === 'TEXTAREA' || previous.isContentEditable === true);
+  // A terminal that has left the screen meanwhile, for a session moved here, takes no keys.
+  const seen = there && previous.getClientRects?.().length !== 0;
+  const typing = seen && (previous.tagName === 'INPUT' || previous.tagName === 'TEXTAREA' || previous.isContentEditable === true);
   if (!typing) {
     try {
       // app.js globals; absent or not yet set up, this falls through.
