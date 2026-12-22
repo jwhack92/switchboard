@@ -20,9 +20,27 @@ const LONGEST_DETAIL = 1000;
 /** A line without what it could have of a text: V8 quotes what it could not parse, and a terminal its escape sequences. */
 function withoutContent(text) {
   return text
-    .replace(/(?:\.\.\.)?"[^\n]*"(?:\.\.\.)?(?= is not valid JSON)/g, '[text]')
-    .replace(/(Unexpected token )(?:'[^\n]{1,8}?'|[^\s'])(?=,| in JSON)/gu, '$1[character]')
+    // It quotes some 40 characters, line breaks and all.
+    .replace(/(?:\.\.\.)?"[^]{0,200}?"(?:\.\.\.)?(?= is not valid JSON)/g, '[text]')
+    .replace(/(Unexpected token )(?:'[^]{1,8}?'|[^\s'])(?=,| in JSON)/gu, '$1[character]')
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
+}
+
+/** A line of the console of a page. The browser names every address it did not load, and those stand in files and answers: only where one leads is kept. */
+function fromPage(text) {
+  return String(text).replace(/\bdata:[^\s'"]+/gi, 'data:[text]')
+    .replace(/\b(https?:\/\/)(?:[^\s'"/?#@]*@)?([^\s'"/?#]+)[^\s'"]*/gi, '$1$2/[address]');
+}
+
+// What an error may say beside its message. Others hold what a program was started with
+// (spawnargs, cmd: a prompt), what it printed (stdout, stderr) or was given (input).
+const ERROR_FIELDS = ['code', 'errno', 'syscall', 'signal', 'killed'];
+
+/** An error as one text, with those it came from. */
+function errorText(err, depth = 0) {
+  const fields = ERROR_FIELDS.filter((name) => ['string', 'number', 'boolean'].includes(typeof err[name])).map((name) => `${name}: ${err[name]}`);
+  const text = String(err.stack || err) + (fields.length ? ` { ${fields.join(', ')} }` : '');
+  return depth < 3 && err.cause instanceof Error ? `${text}\n[cause]: ${errorText(err.cause, depth + 1)}` : text;
 }
 
 /** For electron-log: every message before it is written. */
@@ -33,9 +51,11 @@ function cleanMessage(message) {
       return message.level === 'debug' && text.length > LONGEST_DETAIL ? `${text.slice(0, LONGEST_DETAIL)}…` : text;
     }
     if (!(one instanceof Error)) return one;
-    const whole = String(one.stack || one);
+    // One that is only its message and stack stays what it is.
+    const more = Object.keys(one).length > 0 || 'cause' in one || 'errors' in one;
+    const whole = more ? errorText(one) : String(one.stack || one);
     const text = withoutContent(whole);
-    return text === whole ? one : text;
+    return !more && text === whole ? one : text;
   });
   return { ...message, data };
 }
@@ -125,4 +145,4 @@ function createLogDetail({ log, now = () => performance.now() }) {
   return { isOn: () => on, set, trace, wrapIpc, watch, state, register };
 }
 
-module.exports = { createLogDetail, withoutContent, cleanMessage, LINES_IN_A_SECOND };
+module.exports = { createLogDetail, withoutContent, fromPage, cleanMessage, LINES_IN_A_SECOND };

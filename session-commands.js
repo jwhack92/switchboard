@@ -12,7 +12,12 @@
 //
 // These files are read when the list is asked for, and only their beginning. They come from
 // repositories and strangers: a name that is not plain letters is left out, for it is typed
-// into a terminal, and a description is one line of text.
+// into a terminal, and a description is one line of text. A link of theirs that leads to
+// another computer is not followed.
+//
+// A drive that does not answer holds the thread of each call, of four that all of main
+// shares: so only AT_ONCE calls are under way, whatever is asked, and nobody waits longer
+// than LONGEST_MS.
 
 const nodeFs = require('fs');
 const os = require('os');
@@ -22,10 +27,16 @@ const { COMMANDS, AGENTS } = require('./claude-commands');
 const HEAD_BYTES = 16 * 1024;     // the block at the top of a file
 const JSON_BYTES = 4 * 1024 * 1024;
 const MOST_FILES = 1000;          // of one folder with everything in it
+const MOST_ENTRIES = 5000;        // looked at for them
+const LINKS = 20;                 // one after the other
 const DEEPEST = 5;
-const AT_ONCE = 16;
+const AT_ONCE = 2;
+const LONGEST_MS = 5000;
 const DESCRIPTION = 400;
 const NAME = /^[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,99}(?::[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,99}){0,5}$/u;
+
+/** Letters that show nothing: with one a name looks like another one. */
+const UNSEEN = /\p{Default_Ignorable_Code_Point}/u;
 
 /** One line without anything that is not to be seen. */
 const oneLine = (text) => String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, DESCRIPTION);
@@ -33,7 +44,7 @@ const oneLine = (text) => String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ')
 function unquoted(value) {
   const text = value.trim();
   if (/^"(?:[^"\\]|\\.)*"$/.test(text)) { try { return JSON.parse(text); } catch { return text.slice(1, -1); } }
-  return /^'.*'$/.test(text) ? text.slice(1, -1).replace(/''/g, "'") : text.replace(/\s+#.*$/, '');
+  return /^'.*'$/.test(text) ? text.slice(1, -1).replace(/''/g, "'") : text.replace(/\s#.*$/, '').trimEnd();
 }
 
 /** The fields at the top of a file as text, and the first line under them. Only what these files have: no lists, nothing nested. */
@@ -61,8 +72,13 @@ function readHead(text) {
 const isOff = (value) => /^(?:false|no|off)$/i.test(value || '');
 const list = (value) => (typeof value === 'string' ? [value] : Array.isArray(value) ? value.filter((one) => typeof one === 'string') : null);
 
+const BUILT_IN = [
+  ...COMMANDS.map(([name, takes, what]) => ({ kind: 'command', text: '/' + name, takes, what, from: 'Claude Code' })),
+  ...AGENTS.map(([name, what]) => ({ kind: 'agent', text: '@agent-' + name, takes: '', what, from: 'Claude Code' })),
+];
+
 /** configDir: ~/.claude. */
-function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), fs = nodeFs.promises } = {}) {
+function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), fs = nodeFs.promises, platform = process.platform } = {}) {
   let running = 0;
   const waiting = [];
   /** At most AT_ONCE files are open together. */
@@ -71,10 +87,28 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
     try { return await work(); } finally { if (waiting.length) waiting.shift()(); else running--; }
   }
 
+  const links = new Map(); // path → whether it leads to another computer, while read() runs
+  /** Does a link on the way to this path lead to another computer? To ask Windows about such a path is to sign in there. */
+  async function leadsAway(at, followed = 0) {
+    if (platform !== 'win32') return false;
+    if (links.has(at)) return links.get(at);
+    const parent = path.dirname(at);
+    let away = parent !== at && await leadsAway(parent, followed);
+    if (!away) {
+      const to = await fs.readlink(at).catch(() => null);
+      if (to !== null) away = followed >= LINKS || /^[\\/]{2}(?![?.][\\/][a-z]:)/i.test(to) || await leadsAway(path.resolve(parent, to), followed + 1);
+    }
+    links.set(at, away);
+    return away;
+  }
+  /** The user's own folder may have such links. */
+  const isMine = (at) => at.startsWith(configDir + path.sep);
+
   /** The beginning of a file, or null: none, no plain file (a pipe would never end), not readable. */
   const beginning = (file, most) => inTurn(async () => {
     let handle;
     try {
+      if (!isMine(file) && await leadsAway(file)) return null;
       if (!(await fs.stat(file)).isFile()) return null;
       handle = await fs.open(file, 'r');
       const buffer = Buffer.alloc(most);
@@ -86,14 +120,15 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
   async function json(file) {
     try { const value = JSON.parse(await beginning(file, JSON_BYTES)); return value && typeof value === 'object' ? value : {}; } catch { return {}; }
   }
-  const entries = (dir) => inTurn(() => fs.readdir(dir, { withFileTypes: true }).catch(() => []));
+  const entries = (dir) => inTurn(async () => (!isMine(dir) && await leadsAway(dir) ? [] : fs.readdir(dir, { withFileTypes: true }).catch(() => [])));
 
   /** Every .md under a folder: [{ file, parts: ['frontend', 'component'] }]. Links to folders are not followed: they can go round. */
   async function markdownIn(dir) {
     const found = [];
+    let seen = 0;
     async function walk(at, parts) {
       for (const entry of await entries(at)) {
-        if (found.length >= MOST_FILES) return;
+        if (found.length >= MOST_FILES || ++seen > MOST_ENTRIES) return;
         const file = path.join(at, entry.name);
         if (entry.isDirectory()) { if (parts.length < DEEPEST) await walk(file, [...parts, entry.name]); }
         else if (/\.md$/i.test(entry.name)) found.push({ file, parts: [...parts, entry.name.slice(0, -3)] });
@@ -105,7 +140,7 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
 
   const made = (kind, name, { fields, first }, from, prefix = '') => {
     const whole = prefix + name;
-    if (!NAME.test(whole)) return null;
+    if (!NAME.test(whole) || UNSEEN.test(whole)) return null;
     return {
       kind, text: (kind === 'agent' ? '@agent-' : '/') + whole,
       takes: kind === 'agent' ? '' : oneLine(fields['argument-hint']), what: oneLine(fields.description || (kind === 'agent' ? '' : first)), from,
@@ -202,7 +237,7 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
     const up = [];
     for (let at = path.resolve(folder); ; at = path.dirname(at)) {
       up.push(at);
-      if (await fs.stat(path.join(at, '.git')).then(() => true, () => false)) return up;
+      if (await inTurn(() => fs.lstat(path.join(at, '.git'))).then(() => true, () => false)) return up;
       if (path.dirname(at) === at) return up.slice(0, 1);
     }
   }
@@ -212,6 +247,7 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
    * → [{ kind: 'command' | 'skill' | 'agent', text: what is typed, takes, what, from }], each text once.
    */
   async function read(folder) {
+    links.clear();
     const folders = folder && path.isAbsolute(folder) ? await foldersUp(folder) : [];
     const own = folders.map((one) => path.join(one, '.claude')).filter((one) => path.resolve(one) !== path.resolve(configDir));
     const settings = await Promise.all([path.join(configDir, 'settings.json'),
@@ -227,15 +263,11 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
     const asPlugins = await Promise.all([...mine[0].plugins, ...(theirs[0]?.[0].plugins || [])]
       .map((root) => plugin(root, path.basename(root), (manifest, name) => on[`${name}@skills-dir`] ?? manifest.defaultEnabled !== false)));
 
-    const builtIn = [
-      ...COMMANDS.map(([name, takes, what]) => ({ kind: 'command', text: '/' + name, takes, what, from: 'Claude Code' })),
-      ...AGENTS.map(([name, what]) => ({ kind: 'agent', text: '@agent-' + name, takes: '', what, from: 'Claude Code' })),
-    ];
     const skills = [...mine[0].skills, ...theirs.flatMap((one) => one[0].skills)].filter((one) => one && hidden[one.text.slice(1)] !== 'off');
     // Of one name the first: a skill of the user before that of the project, an agent the other way round.
     const all = [
       ...skills, ...mine[1], ...theirs.flatMap((one) => one[1]), ...theirs.flatMap((one) => one[2]), ...mine[2],
-      ...installed, ...asPlugins.flat(), ...builtIn,
+      ...installed, ...asPlugins.flat(), ...BUILT_IN,
     ].filter(Boolean);
     const seen = new Set();
     const once = all.filter(({ text }) => !seen.has(text) && seen.add(text));
@@ -247,11 +279,22 @@ function createSessionCommands({ configDir = process.env.CLAUDE_CONFIG_DIR || pa
 }
 
 /** folderOf(sessionId): where the session works. The page says which session, never which folder. */
-function registerSessionCommands({ ipcMain, folderOf, log, commands = createSessionCommands() }) {
+function registerSessionCommands({ ipcMain, folderOf, log, commands = createSessionCommands(), longestMs = LONGEST_MS }) {
+  const reading = new Map(); // folder → the look that is under way: a second one would wait for the same drive
+  function look(folder) {
+    if (!reading.has(folder)) {
+      const work = commands.read(folder).finally(() => reading.delete(folder));
+      work.catch(() => {}); // it may fail once nobody waits any more
+      reading.set(folder, work);
+    }
+    let timer;
+    const late = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('the folder does not answer')), longestMs); });
+    return Promise.race([reading.get(folder), late]).finally(() => clearTimeout(timer));
+  }
   ipcMain.handle('session-commands', async (_event, sessionId) => {
-    try { return { commands: await commands.read(folderOf(String(sessionId)) || null) }; } catch (err) {
+    try { return { commands: await look(folderOf(String(sessionId)) || null) }; } catch (err) {
       log.error('[session-commands] not read:', err);
-      return { error: err.message };
+      return { commands: BUILT_IN, error: err.message };
     }
   });
 }

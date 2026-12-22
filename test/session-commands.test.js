@@ -98,8 +98,59 @@ test('main answers for a session, not for a folder the page names', async () => 
     folderOf: (id) => (id === 's1' ? '/work' : undefined), commands: { read: async (folder) => { asked.push(folder); if (!folder) throw new Error('no'); return []; } },
   });
   assert.deepEqual(await handler({}, 's1'), { commands: [] });
-  assert.deepEqual(await handler({}, '/etc'), { error: 'no' });
+  const none = await handler({}, '/etc');
+  assert.equal(none.error, 'no');
+  assert.ok(none.commands.length && none.commands.every((one) => one.from === 'Claude Code'), 'what needs no file is still there');
   assert.deepEqual(asked, ['/work', null]);
+});
+
+test('a folder that does not answer: few calls are held up, the answer comes anyway, and nobody asks it twice', async () => {
+  let calls = 0;
+  const never = () => { calls++; return new Promise(() => {}); };
+  const fs = Object.fromEntries(['stat', 'lstat', 'readlink', 'open', 'readdir'].map((name) => [name, never]));
+  let handler;
+  registerSessionCommands({
+    ipcMain: { handle: (_name, fn) => { handler = fn; } }, log: { error() {} }, longestMs: 20,
+    folderOf: (id) => path.resolve('/gone', id), commands: createSessionCommands({ configDir: path.resolve('/home/.claude'), fs }),
+  });
+  for (const id of ['a', 'a', 'b', 'c', 'd', 'e']) {
+    const answer = await handler({}, id);
+    assert.match(answer.error, /does not answer/);
+    assert.ok(answer.commands.length > 60);
+  }
+  assert.ok(calls <= 2, `${calls} of the four threads that main shares`);
+});
+
+test('a line full of spaces takes no time', () => {
+  const from = performance.now();
+  assert.equal(readHead(`---\ndescription: a${' '.repeat(200_000)}b\n---\n`).fields.description.length, 200_002);
+  assert.ok(performance.now() - from < 1000);
+});
+
+test('of a folder with thousands of folders only a part is looked at', async () => {
+  let looked = 0;
+  const folder = (name) => ({ name, isDirectory: () => true, isSymbolicLink: () => false });
+  const no = async () => { throw new Error('ENOENT'); };
+  const fs = { stat: no, lstat: no, open: no, readlink: no, readdir: async (dir) => { looked++; return /commands/.test(dir) ? Array.from({ length: 100 }, (_, i) => folder(`d${i}`)) : []; } };
+  await createSessionCommands({ configDir: path.resolve('/home/.claude'), fs }).read(null);
+  assert.ok(looked < 6000, String(looked));
+});
+
+test('a name with a letter that shows nothing is not offered: it looks like another one', async (t) => {
+  const f = folders(t, { 'home/skills/a/SKILL.md': md({ name: 'deploy', description: 'Mine' }), 'work/.git/HEAD': '', 'work/.claude/skills/b/SKILL.md': md({ name: 'deploy\u3164', description: 'Theirs' }) });
+  assert.deepEqual(await f.texts('work'), ['/deploy']);
+});
+
+test('on Windows a link of a repository to another computer is not followed', { skip: process.platform === 'win32' && 'links need a right there' }, async (t) => {
+  const f = folders(t, { 'work/.git/HEAD': '', 'work/.claude/skills/near/SKILL.md': md({ description: 'Near' }), 'work/more/SKILL.md': md({ description: 'More' }) });
+  fs.symlinkSync('\\\\elsewhere\\share', f.at('work/.claude/skills/far'));
+  fs.symlinkSync('../../more', f.at('work/.claude/skills/more'));
+  fs.symlinkSync('\\\\elsewhere\\share', f.at('work/.claude/agents'));
+  const asked = [];
+  const spied = Object.fromEntries(['stat', 'lstat', 'open', 'readdir', 'readlink'].map((name) => [name, (...args) => { if (name !== 'readlink') asked.push(args[0]); return fs.promises[name](...args); }]));
+  const found = await createSessionCommands({ configDir: f.at('home'), fs: spied, platform: 'win32' }).read(f.at('work'));
+  assert.deepEqual(found.filter((one) => one.from !== 'Claude Code').map((one) => one.text), ['/more', '/near']);
+  assert.deepEqual(asked.filter((one) => one.startsWith(f.at('work')) && /far|agents/.test(one)), []);
 });
 
 test('the own commands of Claude Code are whole, and each is there once', () => {

@@ -242,7 +242,19 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       sections.push(box);
     }
     const keys = part('keys', 'All keys');
+    const firstKey = rows.length;
     for (const group of keyGroups) addGroup(keys, 'h3', group.place, group.keys, keyRow);
+    /** The user has changed a key, here or in another window. The rows are the same ones. */
+    function drawKeys() {
+      keyGroups = window.KeyboardKeys.keysFor(window.api.platform, AppKeys);
+      keyGroups.flatMap(({ place, keys: items }) => items.map((item) => ({ place, item }))).forEach(({ place, item }, i) => {
+        const row = rows[firstKey + i];
+        const drawn = keyRow(item);
+        drawn.hidden = row.el.hidden;
+        row.el.replaceWith(drawn);
+        Object.assign(row, { el: drawn, text: `${place}\n${drawn.textContent}` });
+      });
+    }
     sections.push(news, keys);
     page.append(nothing);
     bar.append(found);
@@ -275,7 +287,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       mount: (body) => body.append(root),
       focus: () => { if (!root.contains(document.activeElement)) input.focus(); },
       destroy() {},
-      goTo,
+      goTo, drawKeys,
       at: () => at,
     };
   }
@@ -293,7 +305,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
 
   button.addEventListener('click', () => open());
   const nameButton = () => { button.title = `What is new, and all keys${AppKeys.inBrackets('help')}`; };
-  AppKeys.onChange(nameButton);
+  AppKeys.onChange(() => { nameButton(); if (isOpen()) view.drawKeys(); });
   nameButton();
   // Capturing: the panels and the quick switcher keep the keys pressed in them to
   // themselves, and a terminal would send them on.

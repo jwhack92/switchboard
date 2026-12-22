@@ -31,7 +31,8 @@ log.transports.file.level = app.isPackaged ? 'info' : 'debug';
 log.transports.console.level = app.isPackaged ? 'info' : 'debug';
 // Its size, what is kept out of it, and more detail when the user wants it. One older file
 // is kept: at electron-log's 1 MiB the two held about 9 days of a busy week.
-const logDetail = require('./log-detail').createLogDetail({ log });
+const { createLogDetail, fromPage } = require('./log-detail');
+const logDetail = createLogDetail({ log });
 if (worktreeData) log.warn(`[startup] started from a git worktree without SWITCHBOARD_DATA_DIR: using ${worktreeData}, not the real data folder`);
 
 // Windows taskbar identity. Without this an unpackaged Electron app is grouped
@@ -838,8 +839,9 @@ function createWindow(opts = {}) {
       [, level, message, line, sourceId] = args;
     }
     const logLevel = rendererLogLevel(level, message, sourceId);
-    if (logLevel) log[logLevel](`[renderer:${win.id}] ${message} (${sourceId}:${line})`);
-    else logDetail.trace(`[renderer:${win.id}] ${message} (${sourceId}:${line})`);
+    const said = `[renderer:${win.id}] ${fromPage(message)} (${sourceId}:${line})`;
+    if (logLevel) log[logLevel](said);
+    else logDetail.trace(said);
   });
 
   // Prevent Cmd+R / Ctrl+Shift+R from reloading the page (Chromium built-in).

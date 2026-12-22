@@ -8,9 +8,10 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const util = require('util');
 const acorn = require('acorn');
 const EventEmitter = require('events');
-const { createLogDetail, withoutContent, cleanMessage, LINES_IN_A_SECOND } = require('../log-detail');
+const { createLogDetail, withoutContent, fromPage, cleanMessage, LINES_IN_A_SECOND } = require('../log-detail');
 const { sizeText } = require('../public/log-settings');
 const { ROOT } = require('../test-support/source-cut');
 
@@ -93,6 +94,35 @@ test('what an error quotes of a text is taken out, and the rest of the line stay
   assert.equal(cleanMessage({ level: 'error', data: [plain] }).data[0], plain);
   assert.equal(cleanMessage({ level: 'debug', data: ['x'.repeat(5000)] }).data[0].length, 1001);
   assert.equal(withoutContent('a\x1b[31mb'), 'a[31mb');
+});
+
+test('a quoted text with line breaks is taken out too', () => {
+  for (const text of ['my secret\nwords', '{"a":\n secret}', '{"key":"value", "x":\n\n secret and much more text behind it', '[1,2,secret]\n\n']) {
+    let err;
+    try { JSON.parse(text); } catch (one) { err = one; }
+    assert.doesNotMatch(withoutContent(err.message), /secret|words|value/, err.message);
+    assert.doesNotMatch(util.inspect(cleanMessage({ level: 'error', data: [err] }).data[0]), /secret|words|value/);
+  }
+});
+
+test('an error is logged without what a program was started with, printed or was given', () => {
+  const started = Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT', syscall: 'spawn claude', spawnargs: ['--', 'my secret'], cmd: 'claude "my secret"', stdout: 'a secret answer' });
+  const [text] = cleanMessage({ level: 'error', data: [started] }).data;
+  assert.doesNotMatch(util.inspect(text), /secret/);
+  assert.match(text, /spawn claude ENOENT[^]*code: ENOENT, syscall: spawn claude/);
+  let address;
+  try { new URL('my secret'); } catch (err) { address = err; }
+  assert.doesNotMatch(util.inspect(cleanMessage({ level: 'error', data: [address] }).data[0]), /secret/);
+  const outer = new Error('not started', { cause: started });
+  const [both] = cleanMessage({ level: 'error', data: [outer] }).data;
+  assert.doesNotMatch(util.inspect(both), /secret/);
+  assert.match(both, /not started[^]*\[cause\]: Error: spawn claude ENOENT/);
+});
+
+test('of an address the browser names only where it leads is kept', () => {
+  assert.equal(fromPage("Loading the image 'https://me:pw@pictures.example/secret.png?x=secret' violates the following directive: \"img-src 'self' data:\"."),
+    "Loading the image 'https://pictures.example/[address]' violates the following directive: \"img-src 'self' data:\".");
+  assert.equal(fromPage("Failed to load 'data:text/html,secret'"), "Failed to load 'data:[text]'");
 });
 
 test('the size is that of both files, and is said with its limit', async (t) => {

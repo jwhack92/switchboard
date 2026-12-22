@@ -65,8 +65,23 @@
     return [...MODIFIERS.filter((one) => held[one]), name].join('+');
   }
 
+  /**
+   * The same key for whoever goes by what it types: programs in a terminal, the menu of the app,
+   * the browser. On a French keyboard Ctrl with the key at the place of W is Ctrl+Z to them.
+   */
+  function typedChord(e) {
+    const chord = chordOf(e);
+    const { key = '' } = e;
+    if (!chord || e.altKey || key.length !== 1) return chord;
+    if (/[a-z]/i.test(key)) return chord.replace(/[^+]+$/, `Key${key.toUpperCase()}`);
+    // A letter that is not Latin: they go by the place too.
+    if (key > '\x7f' || !/(?:^|\+)Key[A-Z]$/.test(chord)) return chord;
+    return chord.replace(/[^+]+$/, Object.keys(SIGNS).find((name) => SIGNS[name] === key) || 'Sign');
+  }
+
   const defaultKey = (action, mac) => action.key.replace(MOD, mac ? 'Meta' : 'Ctrl');
-  const isKey = (text) => typeof text === 'string' && FORM.test(text);
+  /** Can it be the key of an action? Not one that types, nor Enter and Esc: a damaged row of the settings would take them from every field. */
+  const isKey = (text) => typeof text === 'string' && FORM.test(text) && /^(?:Ctrl|Alt|Meta)\+|^(?:Shift\+)?F\d+$/.test(text) && !/\+(?:Enter|Escape)$/.test(text);
 
   /**
    * action -> key ('': none) for what the user changed. A key is at one action only: what the
@@ -119,6 +134,7 @@
     let keys = resolveKeys(changed, mac);
     let byKey = new Map();
     let held = false;
+    let heard = true; // what the user changed is known
     const listeners = new Set();
     const index = () => { byKey = new Map([...keys].filter(([, key]) => key).map(([id, key]) => [key, id])); };
     index();
@@ -144,7 +160,7 @@
      * anywhere: for who has looked at the target itself.
      */
     function actionOf(e, { anywhere = false } = {}) {
-      if (held) return null;
+      if (held || !heard) return null;
       const key = chordOf(e);
       const id = key && byKey.get(key);
       return id && (anywhere || !belongsToTarget(key, id, e.target)) ? id : null;
@@ -162,12 +178,15 @@
       inBrackets: (id) => (keys.get(id) ? ` (${keyLabel(keys.get(id), mac)})` : ''),
       /** What main has: the changes of the user. */
       use(changes) {
+        heard = true;
         changed = { ...changes };
         keys = resolveKeys(changed, mac);
         index();
         for (const listener of listeners) listener();
       },
       onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+      /** Until use() is called no key is one of an action: the old key of one may be that of another by now. */
+      wait() { heard = false; },
       /** While a new key is asked for, every key is only that. */
       hold(on) { held = on; },
       actions: ACTIONS,
@@ -175,7 +194,7 @@
     };
   }
 
-  const api = { ACTIONS, TEXT_KEY, createAppKeys, chordOf, resolveKeys, defaultKey, isKey, keyLabel, keyFromLabel };
+  const api = { ACTIONS, TEXT_KEY, createAppKeys, chordOf, typedChord, resolveKeys, defaultKey, isKey, keyLabel, keyFromLabel };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined' || !window.api) return;
   window.AppKeyRules = api;
@@ -183,8 +202,11 @@
   window.AppKeys = Object.assign(createAppKeys({
     mac: window.api.platform === 'darwin',
     inGrid: () => typeof gridViewActive !== 'undefined' && gridViewActive,
-  }), { chordOf, keyLabel });
+  }), { chordOf, typedChord, keyLabel });
   let told = false; // a change on the way is newer than the answer
   window.api.onAppKeysChanged?.((changes) => { told = true; window.AppKeys.use(changes); });
-  window.api.getAppKeys?.().then((changes) => { if (!told) window.AppKeys.use(changes); }).catch(() => {});
+  if (window.api.getAppKeys) {
+    window.AppKeys.wait();
+    window.api.getAppKeys().catch(() => ({})).then((changes) => { if (!told) window.AppKeys.use(changes); });
+  }
 })();

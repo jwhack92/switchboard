@@ -131,8 +131,12 @@ test('the real process list knows this process, and not a file from before it', 
   const child = spawn(process.execPath, ['-e', 'process.stdout.write(String(Date.now())); setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'ignore'] });
   t.after(() => { child.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
   const startedAt = Number(await new Promise((done) => child.stdout.once('data', done)));
-  const elsewhere = createSessionElsewhere({ dir, outsiders: () => [], runsHere: () => false, log: { info() {}, warn(text) { throw new Error(text); } },
-    setTimeout: (fn, ms) => setTimeout(fn, ms * 5) }); // a computer busy with other tests takes longer than the app waits
+  const elsewhere = createSessionElsewhere({
+    dir, outsiders: () => [], runsHere: () => false, log: { info() {}, warn(text) { throw new Error(text); } },
+    // A click waits 6 s for the list. On Windows it takes 1.7 to 5.4 s while five other test files run, most
+    // of it for PowerShell to start, and once took longer. Here only the answer counts; the sampler gives up after 20 s.
+    setTimeout: (run, ms) => setTimeout(run, ms * 10),
+  });
   const put = (at) => fs.writeFileSync(path.join(dir, `${child.pid}.json`), JSON.stringify({ sessionId: 'S', startedAt: at }));
   put(startedAt);
   assert.deepEqual(await elsewhere.check('S'), { background: false, canAttach: false });

@@ -7,11 +7,12 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { ACTIONS, createAppKeys, chordOf, resolveKeys, keyLabel, keyFromLabel, isKey } = require('../public/app-keys');
+const { ACTIONS, createAppKeys, chordOf, typedChord, resolveKeys, keyLabel, keyFromLabel, isKey } = require('../public/app-keys');
 const { takenKey, fixedKeys } = require('../public/taken-keys');
 const { registerAppKeys } = require('../app-keys-ipc');
 const { keyRowMatches } = require('../public/keys-settings');
 const { keyPage } = require('../test-support/key-page');
+const { cut } = require('../test-support/source-cut');
 
 const press = (key, code, held = '', target) => ({
   type: 'keydown', key, code, ctrlKey: held.includes('C'), altKey: held.includes('A'), metaKey: held.includes('M'), shiftKey: held.includes('S'), target,
@@ -43,6 +44,28 @@ test('one answer for a key: what the user set, the default for the rest, and no 
   assert.equal(resolveKeys({ grid: 'Ctrl+Shift+KeyP' }, false).get('switcher'), '');
   for (const damaged of [null, 'x', { grid: 5 }, { grid: '<b>' }, { nobody: 'Ctrl+KeyA' }]) assert.equal(resolveKeys(damaged, false).get('grid'), 'Ctrl+Shift+KeyG');
   assert.equal(resolveKeys({}, true).get('grid'), 'Meta+Shift+KeyG');
+});
+
+test('a page that has not heard the changes yet takes no key for an action', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/app-keys.js'), 'utf8');
+  const G = press('G', 'KeyG', 'CS');
+  for (const [answer, now] of [[{ grid: 'Ctrl+Shift+KeyX', scratch: 'Ctrl+Shift+KeyG' }, 'scratch'], [null, 'grid']]) {
+    let reply;
+    const window = { api: { platform: 'win32', onAppKeysChanged() {}, getAppKeys: () => new Promise((yes, no) => { reply = () => (answer ? yes(answer) : no(new Error('x'))); }) } };
+    vm.runInNewContext(source, { window });
+    assert.equal(window.AppKeys.actionOf(G), null);
+    reply();
+    await new Promise((done) => setImmediate(done));
+    assert.equal(window.AppKeys.actionOf(G), now);
+  }
+});
+
+test('a damaged row takes no key that types, nor Enter and Esc', () => {
+  for (const key of ['KeyA', 'Shift+KeyA', 'Enter', 'Escape', 'Space', 'Ctrl+Enter', 'ArrowUp']) {
+    assert.equal(isKey(key), false, key);
+    assert.equal(resolveKeys({ grid: key }, false).get('grid'), 'Ctrl+Shift+KeyG', key);
+  }
+  for (const key of ['F2', 'Shift+F3', 'Ctrl+Tab', 'Alt+ArrowLeft', 'Meta+Shift+KeyG']) assert.equal(isKey(key), true, key);
 });
 
 test('what has the keyboard keeps the keys it needs, and only as long as they are these', () => {
@@ -91,6 +114,28 @@ test('a key somebody else needs is refused, with who has it', () => {
     assert.equal(answer?.refuse, true, key);
     assert.match(answer.text, who, key);
   }
+});
+
+test('others go by what a key types: on another layout it is looked up by that', () => {
+  const typed = (e, how = {}) => {
+    const keys = createAppKeys();
+    return takenKey(chordOf(e), { id: 'grid', keyOf: keys.keyOf, platform: 'win32', typed: typedChord(e), ...how });
+  };
+  for (const [e, who] of [
+    [press('z', 'KeyW', 'C'), /terminal has it: it suspends/],    // French
+    [press('m', 'Semicolon', 'C'), /same as Enter/],
+    [press('z', 'KeyY', 'C'), /terminal has it: it suspends/],    // German
+    [press('a', 'KeyQ', 'C'), /“Select all/],
+    [press('c', 'KeyI', 'C'), /interrupts/],                      // Dvorak
+    [press('с', 'KeyC', 'C'), /interrupts/],                      // Russian: by the place
+  ]) {
+    assert.equal(typed(e)?.refuse, true, e.key);
+    assert.match(typed(e).text, who);
+  }
+  assert.equal(typed(press(',', 'KeyM', 'C')).refuse, false, 'no Enter there');
+  assert.match(typed(press('P', 'KeyP', 'CS')).text, /Quick switcher/, 'an action goes by the place');
+  assert.equal(typedChord(press('Dead', 'BracketLeft', 'CS')), 'Ctrl+Shift+BracketLeft');
+  assert.equal(typedChord(press('F2', 'F2')), 'F2');
 });
 
 test('a key others can do without is only warned about, and a free one is not', () => {
@@ -147,16 +192,32 @@ test('main keeps only what was changed, refuses a key twice, and tells every win
   assert.equal(isKey('Ctrl+Shift+KeyP'), true);
 });
 
+test('what a newer version wrote stays, until every key is set to its default', () => {
+  const m = main({ grid: 'F2', later: 'F3', scratch: { keys: ['F4'] } });
+  m.set('switcher', 'F5');
+  assert.deepEqual(m.stored(), { grid: 'F2', later: 'F3', scratch: { keys: ['F4'] }, switcher: 'F5' });
+  assert.deepEqual(m.told.at(-1), ['app-keys-changed', { grid: 'F2', switcher: 'F5' }]);
+  m.set('scratch', null);
+  assert.deepEqual(m.stored(), { grid: 'F2', later: 'F3', switcher: 'F5' });
+  m.set(null, null);
+  assert.deepEqual(m.stored(), {});
+  const list = main(['x']);
+  list.set('grid', 'F2');
+  assert.deepEqual(list.stored(), { grid: 'F2' });
+});
+
 /** The table in a small page, with main behind it. */
-function table(platform = 'win32') {
+function table(platform = 'win32', layout = null) {
   const page = keyPage();
   const m = main();
-  const AppKeys = Object.assign(createAppKeys({ mac: platform === 'darwin' }), { chordOf, keyLabel });
+  const AppKeys = Object.assign(createAppKeys({ mac: platform === 'darwin' }), { chordOf, typedChord, keyLabel });
   const input = page.make('input');
   const window = Object.assign(page.window, {
     TakenKeys: { takenKey }, api: { platform, setAppKey: async (...args) => { const reply = m.set(...args); if (reply.ok) AppKeys.use(m.stored()); return reply; } },
   });
-  const ctx = vm.createContext({ ...page.globals, window, AppKeys, navigator: {}, confirmDialog: async () => true, console });
+  const navigator = layout ? { keyboard: { getLayoutMap: async () => new Map(layout) } } : {};
+  const ctx = vm.createContext({ ...page.globals, window, AppKeys, navigator, confirmDialog: async () => true, console });
+  vm.runInContext(cut('public/quick-switcher.js', 'let ignoringHeldKey = false;', 'let quickSwitcher = null;'), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/keys-settings.js'), 'utf8'), ctx);
   window.KeysSettings.attach(input);
   const row = (name) => [...page.document.querySelectorAll('.ks-row')].find((one) => one.querySelector('.ks-name').textContent === name);
@@ -195,6 +256,37 @@ test('a row takes the next key; one that is taken is refused by name, and one wi
   usual.click();
   await settle();
   assert.deepEqual(m.stored(), {});
+});
+
+test('a new key that is still held does not act, and a held Esc goes no further', async () => {
+  const { page, AppKeys, row, settle } = table();
+  const acted = [];
+  page.document.addEventListener('keydown', (e) => { acted.push(AppKeys.actionOf(e) || e.key); });
+  const X = { code: 'KeyX', ctrlKey: true, shiftKey: true };
+  row('Next open session').querySelector('.ks-main').click();
+  page.press('X', X);
+  await settle();
+  assert.equal(AppKeys.keyOf('session-next'), 'Ctrl+Shift+KeyX');
+  page.press('X', { ...X, repeat: true });
+  assert.deepEqual(acted, []);
+  page.press('X', X);
+  assert.deepEqual(acted, ['session-next'], 'the next press does');
+  row('Help').querySelector('.ks-main').click();
+  page.press('Escape', { code: 'Escape' });
+  page.press('Escape', { code: 'Escape', repeat: true });
+  assert.deepEqual(acted, ['session-next']);
+});
+
+test('the words for another layout say what is on the key', async () => {
+  const { page, AppKeys, row, settle } = table('win32', [['KeyI', 'ı'], ['Minus', 'ß'], ['KeyP', 'з'], ['KeyG', 'g']]);
+  AppKeys.use({ help: 'Ctrl+Shift+Minus', scratch: 'Ctrl+Shift+KeyI' });
+  await settle();
+  const place = (name) => row(name).querySelector('.ks-place').textContent;
+  assert.equal(place('Help'), 'on your keyboard: ß');
+  assert.equal(place('New Scratch session'), 'on your keyboard: ı');
+  assert.equal(place('Quick switcher'), 'on your keyboard: З');
+  assert.equal(place('Show or leave the grid'), '');
+  assert.ok(page);
 });
 
 test('a row that lost the keyboard without a blur lets every key go again', () => {

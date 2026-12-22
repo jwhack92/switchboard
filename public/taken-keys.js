@@ -1,6 +1,7 @@
 // taken-keys.js: who else has a key that the user wants for an action (keys-settings.js).
 //
-//   takenKey(key, { id, keyOf, platform }) → null, or { refuse, text }
+//   takenKey(key, { id, keyOf, platform, typed }) → null, or { refuse, text }
+//     typed: the same key by what it types (typedChord in app-keys.js), for others go by that
 //     refuse: it cannot be set. Otherwise it is a warning, and the user may take it anyway.
 //
 // The actions are in app-keys.js, and the other keys of the app in keyboard-keys.js: those
@@ -84,12 +85,12 @@
   }
 
   /** id: the action it is for. keyOf: what an action has now, AppKeys.keyOf. */
-  function takenKey(key, { id, keyOf, platform = 'win32' }) {
+  function takenKey(key, { id, keyOf, platform = 'win32', typed = key }) {
     const mac = platform === 'darwin';
     const no = (text) => ({ refuse: true, text });
     const warn = (text) => ({ refuse: false, text });
     const last = key.split('+').at(-1);
-    const of = (table) => table.get(key) || table.get(key.replace(mac ? 'Meta' : 'Ctrl', 'Mod'));
+    const of = (table) => table.get(typed) || table.get(typed.replace(mac ? 'Meta' : 'Ctrl', 'Mod'));
 
     const other = ACTIONS.find((one) => one.id !== id && keyOf(one.id) === key);
     if (other) return no(`“${other.name}” has it. Give that one another key or none first.`);
@@ -99,14 +100,14 @@
     if (last === 'Tab' && !/Ctrl/.test(key)) return no(SYSTEM[platform]?.has(key) ? `${SYSTEM_NAME[platform]} has it: it ${SYSTEM[platform].get(key)}.` : 'Tab goes from field to field. In Claude Code, Shift+Tab changes the permission mode.');
     if (!/Ctrl|Alt|Meta/.test(key) && !F_KEY.test(key)) return no('It would type, or move in a text. Hold Ctrl or Alt with it, or take an F key.');
     if (/Meta/.test(key) && !mac) return no(`${SYSTEM_NAME[platform] || 'The system'} has the keys with ${platform === 'win32' ? 'Win' : 'Super'}.`);
-    const system = SYSTEM[platform]?.get(key);
+    const system = SYSTEM[platform]?.get(typed);
     if (system) return no(`${SYSTEM_NAME[platform]} has it: it ${system}.`);
-    if (ENDS_A_PROGRAM.has(key)) return no(ENDS_A_PROGRAM.get(key));
+    if (ENDS_A_PROGRAM.has(typed)) return no(ENDS_A_PROGRAM.get(typed));
     if (of(MENU)) return no(of(MENU));
-    const fixed = fixedKeys(mac, platform).get(key);
+    const fixed = fixedKeys(mac, platform).get(typed);
     if (fixed) return no(`“${fixed.what}” has it (${fixed.where}).`);
 
-    if (CLAUDE_CODE.has(key)) return warn(`Claude Code has it: it ${CLAUDE_CODE.get(key)}. That would no longer work.`);
+    if (CLAUDE_CODE.has(typed)) return warn(`Claude Code has it: it ${CLAUDE_CODE.get(typed)}. That would no longer work.`);
     if (of(EDITORS)) return warn(`Editors and text fields have it: it ${of(EDITORS)}. Both would happen there.`);
     if (TEXT_KEY.test(key)) return warn('Text fields and terminals use it to move. In a text field it would not work.');
     if (F_KEY.test(key)) return warn('Programs in a terminal, such as mc or htop, use F keys. They would no longer get it.');
