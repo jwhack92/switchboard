@@ -254,9 +254,10 @@ async function doByHand(projectPath, relativePath, action, value, deps = {}) {
  * follow; the other windows are told, and unsaved text goes with the file in
  * every window (public/file-renames.js).
  */
-function registerFilesByHand({ ipcMain, shell, log, registry, withoutWatches, moved }) {
+function registerFilesByHand({ ipcMain, shell, log, registry, withoutWatches, moved, mustAnswer = async () => {} }) {
   ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, action, value) => {
     try {
+      await mustAnswer(projectPath); // on a share that is silent the first look would stop the app
       const result = await doByHand(projectPath, relativePath, action, value, { shell, withoutWatches });
       if (result.newFilePath) {
         moved(result.filePath, result.newFilePath);
