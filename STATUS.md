@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 12:41
+Last round: 2026-12-22 12:55
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 12:55 terminal fault A is old; the go for the switch stands
 - 2026-12-22 12:41 preview c26bdcf4; 4 cloud runs; switch released, not done yet
 - 2026-12-22 12:28 switch released: rehearsal there and back good on Windows
 - 2026-12-22 12:22 12:23 real Claude Code trial good; preview 3f9cfc96
