@@ -3,6 +3,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { createPreviewAssetUrl } = require('./preview-assets');
 const { readTextFile } = require('./text-file');
+const { isOnlineOnly } = require('./cloud-file');
 
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
 const MAX_MEDIA_PREVIEW_BYTES = 32 * 1024 * 1024;
@@ -79,11 +80,12 @@ function resolveProjectEntry(projectPath, relativePath = '') {
   return { root, resolved };
 }
 
-function isViewableFile(filePath, stat) {
+/** forList: a file that is only online is not fetched to see what is in it. */
+function isViewableFile(filePath, stat, { forList = false } = {}) {
   if (!stat.isFile() || stat.size > previewLimit(filePath)) return false;
   if (['image', 'pdf', 'pptx'].includes(previewType(filePath))) return true;
   if (BINARY_EXTENSIONS.has(path.extname(filePath).toLowerCase())) return false;
-  if (!stat.size) return true;
+  if (!stat.size || (forList && isOnlineOnly(stat))) return true;
 
   const sampleSize = Math.min(stat.size, 8192);
   const sample = Buffer.allocUnsafe(sampleSize);
@@ -108,7 +110,7 @@ function listProjectDirectory(projectPath, relativePath = '') {
     const type = stat.isDirectory() ? 'directory' : stat.isFile() ? 'file' : 'other';
     let viewable = false;
     if (type === 'file') {
-      try { viewable = isViewableFile(absolutePath, stat); } catch {}
+      try { viewable = isViewableFile(absolutePath, stat, { forList: true }); } catch {}
     }
     return {
       name: dirent.name,

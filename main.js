@@ -1308,7 +1308,7 @@ async function listProjectDirectoryAsync(projectPath, relativePath) {
     // synchronously; that is one small read between two awaits, not a whole
     // folder's worth of them back to back.
     if (type === 'file') {
-      try { viewable = isViewableFile(absolutePath, stat); } catch {}
+      try { viewable = isViewableFile(absolutePath, stat, { forList: true }); } catch {}
     }
     entries.push({
       name: dirent.name,

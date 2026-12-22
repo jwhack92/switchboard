@@ -79,6 +79,7 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
+const { isOnlineOnly } = require('./cloud-file');
 
 const MAX_BUFFER = 4 * 1024 * 1024;
 const MAX_DIFF_LENGTH = 256 * 1024;
@@ -327,7 +328,7 @@ async function countUntrackedInsertions(dir, changes) {
     if (relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) continue;
     try {
       const stat = await fsp.stat(absolute);
-      if (!stat.isFile() || stat.size > MAX_UNTRACKED_STAT_BYTES) continue;
+      if (!stat.isFile() || stat.size > MAX_UNTRACKED_STAT_BYTES || isOnlineOnly(stat)) continue;
       const content = await fsp.readFile(absolute);
       if (content.includes(0)) continue;
       if (content.length) insertions += content.toString('utf8').split('\n').length - (content.at(-1) === 10 ? 1 : 0);
