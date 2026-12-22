@@ -594,6 +594,15 @@ function decorateResult(name, result, lookups) {
         }
         r.isRunning = running;
       }
+      if (name === 'recent' && Array.isArray(result.projects)) {
+        // One folder can have two names in the transcripts.
+        const byPath = new Map();
+        for (const { slug, share } of result.projects) {
+          const projectPath = pathOf(slug);
+          byPath.set(projectPath, (byPath.get(projectPath) || 0) + share);
+        }
+        result.projects = [...byPath].map(([projectPath, share]) => ({ projectPath, share })).sort((a, b) => b.share - a.share);
+      }
     } else if (name === 'context' && typeof result.sessionId === 'string') {
       result.title = titleOf(result.sessionId);
     }

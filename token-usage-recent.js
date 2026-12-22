@@ -121,6 +121,7 @@ function recentUse(rows, prices, labelOf, { fromMs, toMs }) {
   const priced = createPrices(prices);
   const sessions = new Map();
   const agents = new Map();
+  const models = new Map(); // id -> cost
   let total = 0;
   for (const row of rows) {
     const price = priced.of(row.model);
@@ -128,12 +129,14 @@ function recentUse(rows, prices, labelOf, { fromMs, toMs }) {
     let session = sessions.get(row.session_id);
     if (!session) {
       sessions.set(row.session_id, session = {
-        id: row.session_id, slug: row.slug, cost: 0, main: 0, usd: 0, agents: new Set(), last: null,
+        id: row.session_id, slug: row.slug, cost: 0, main: 0, usd: 0, models: new Map(), agents: new Set(), last: null,
         largeAnswers: 0, largeReading: 0, rewrites: [], rewriteCost: 0,
       });
     }
     session.cost += cost;
     total += cost;
+    models.set(price.id, (models.get(price.id) || 0) + cost);
+    session.models.set(price.id, (session.models.get(price.id) || 0) + cost);
     if (row.kind === 'main') {
       session.slug = row.slug;
       if (!price.like) session.usd = Math.max(session.usd, price.usd);
@@ -153,10 +156,18 @@ function recentUse(rows, prices, labelOf, { fromMs, toMs }) {
     if (row.ts_ms < fromMs + EDGE_MS || row.ts_ms > toMs - EDGE_MS) agent.sure = false;
   }
   const list = [...sessions.values()].sort((a, b) => b.cost - a.cost || (a.id < b.id ? -1 : 1));
+  const byCost = (costs) => [...costs].filter(([, cost]) => cost > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  const shares = (costs) => byCost(costs).slice(0, MAX_SESSIONS).map(([id, cost]) => ({ id, share: cost / total }));
+  // A session counts to one project, as in the list of sessions.
+  const projects = new Map();
+  for (const { slug, cost } of list) projects.set(slug, (projects.get(slug) || 0) + cost);
   return {
+    projects: shares(projects).map(({ id, share }) => ({ slug: id, share })),
+    models: shares(models).map(({ id, share }) => ({ model: id, name: labelOf(id), share })),
     sessions: list.slice(0, MAX_SESSIONS).map((session) => ({
       sessionId: session.id, slug: session.slug, share: total ? session.cost / total : 0,
       agents: session.agents.size, agentShare: session.cost ? 1 - session.main / session.cost : 0,
+      models: byCost(session.models).map(([id]) => id),
     })),
     more: Math.max(0, list.length - MAX_SESSIONS),
     guessed: priced.guessed(),
