@@ -54,6 +54,23 @@ test('on Windows a folder whose name changed only in case is the same folder', {
   assert.ok(p.db.search.has('s1'));
 });
 
+test('a folder that is a link stays in the list while the link is there', (t) => {
+  const p = twoProjects(t);
+  const [link, target] = [path.join(p.root, 'w-gone'), p.root + '-elsewhere'];
+  t.after(() => { for (const dir of [target, target + '-out']) fs.rmSync(dir, { recursive: true, force: true }); });
+  fs.renameSync(link, target);
+  fs.symlinkSync(target, link, 'junction');
+  p.cache.refreshFolder('w-gone');
+  p.list();
+  assert.ok(p.db.rows.has('s1'));
+  fs.renameSync(target, target + '-out');   // the drive it points to is not there now
+  p.list();
+  assert.ok(p.db.rows.has('s1'));
+  fs.unlinkSync(link);
+  p.list();
+  assert.ok(!p.db.folders.has('w-gone'));
+});
+
 test('db.js: forgetting a folder takes its search entries with it, as the projects watcher needs', (t) => {
   // main.js calls this one function when a folder is deleted while the app runs.
   const { spawnSync } = require('child_process');

@@ -208,7 +208,8 @@ function reconcileCacheFromFilesystem() {
   if (populatingCache) return; // see refreshFolder
   try {
     const metaMap = getAllFolderMeta();
-    const folders = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true })
+    const entries = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true });
+    const folders = entries
       .filter(d => d.isDirectory() && d.name !== '.git')
       .map(d => d.name);
 
@@ -220,12 +221,12 @@ function reconcileCacheFromFilesystem() {
       }
     }
 
-    // Case is not looked at on Windows, where a folder can be cached under
-    // another spelling than the one on disk.
-    const key = (name) => (process.platform === 'win32' ? name.toLowerCase() : name);
-    const onDisk = new Set(folders.map(key));
+    // A link counts as there, also while the drive it points to is not. And the
+    // disk is asked by name before anything is forgotten: where it ignores case,
+    // a folder can be cached under another spelling than its own.
+    const onDisk = new Set(entries.map(d => d.name));
     for (const folder of metaMap.keys()) {
-      if (!onDisk.has(key(folder))) forgetFolder(folder);
+      if (!onDisk.has(folder) && !fs.existsSync(path.join(PROJECTS_DIR, folder))) forgetFolder(folder);
     }
   } catch (err) {
     console.error('Error reconciling cache:', err);
