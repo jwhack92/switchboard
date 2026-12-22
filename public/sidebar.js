@@ -7,6 +7,7 @@
 // Depends on: cleanDisplayName, formatDate, escapeHtml (utils.js), ICONS (icons.js),
 // SidebarModel (sidebar-model.js), the row's state and the count line (sidebar-row.js),
 // roll-ups, edge chips, rows of unlisted alarms and the row height (sidebar-layout.js),
+// SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // stateForSession (signals-client.js),
 // showSession (terminal-manager.js), confirmAndStopSession, pollActiveSessions,
 // showNewSessionPopover, openSettingsViewer, showResumeSessionDialog,
@@ -122,6 +123,8 @@ function buildSlugGroup(slug, sessions) {
   group.appendChild(sessionsContainer);
   return group;
 }
+
+let shownView = null;    // the filters and the search the list on screen was drawn for
 
 function renderProjects(projects, resort) {
   const newSidebar = document.createElement('div');
@@ -448,6 +451,15 @@ function renderProjects(projects, resort) {
     if (activeItem) activeItem.classList.add('active');
   }
 
+  // Another filter or search is another list, asked for just now: it is there at
+  // once, and nothing slides. So is the first one.
+  const view = [showArchived, showStarredOnly, showRunningOnly, showTodayOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
+  const sameView = view === shownView && !!sidebarContent.firstElementChild;
+  shownView = view;
+  const hold = sameView && SidebarMotion.isHeld();
+  const before = sameView ? SidebarMotion.places(sidebarContent) : new Map();
+  if (hold) SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals));
+
   morphdom(sidebarContent, newSidebar, {
     childrenOnly: true,
     onBeforeElUpdated(fromEl, toEl) {
@@ -505,7 +517,7 @@ function renderProjects(projects, resort) {
   sortedOrder = newSortedOrder;
 
   rebindSidebarEvents(projects);
-  layoutSidebar();
+  layoutSidebar({ hold, before });
 
   // Restore terminal focus after morphdom DOM updates, but not if the user is
   // interacting with an input/textarea (search box, rename input, dialogs, etc.)

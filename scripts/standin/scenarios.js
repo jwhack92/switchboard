@@ -106,6 +106,25 @@
     { action: 'inject', code: "document.getElementById('app-container').style.flex = '0 0 500px'; document.getElementById('sidebar-content').scrollTop = 80;" },
     { action: 'wait', ms: 200 },
   ];
+  const HOVER = { action: 'hover', selector: '#sidebar' };
+  const REREAD = 'refreshSessionSignals(); pollActiveSessions(); loadProjects();';
+  const CHANGES = { action: 'inject', code: `
+    const d = __standin.data, [first, second] = d.projects[0].sessions;
+    for (let i = 1; i <= 20; i++) {
+      d.projects[0].sessions.push({ ...first, sessionId: 'new' + i });
+      d.signals['new' + i] = { ...d.signals[first.sessionId] };
+      d.active.push('new' + i);
+    }
+    second.archived = 1;
+    d.signals['${sid(3)}'].needsYou = true;
+    ${REREAD}` };
+  const CLEARED = `
+    const d = __standin.data, [first] = d.projects[0].sessions;
+    d.projects[0].sessions.push({ ...first, sessionId: 'cleared' });
+    d.signals.cleared = { ...d.signals[first.sessionId], priorIds: [first.sessionId] };
+    delete d.signals[first.sessionId];
+    d.active[0] = 'cleared';
+    ${REREAD}`;
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
 
@@ -153,6 +172,40 @@
         after('showStarredOnly = true; refreshSidebar();', count('#rowless-alarms .session-item.rowless[data-state="attention"]', 1)),
         // Read by hand: the row follows without a render of the list.
         after("clearUnread('" + sid(2) + "');", count('#si-' + sid(2) + '[data-state="idle"]', 1)),
+      ],
+    },
+    // What comes while the pointer is over the sidebar: the second session was
+    // archived, the third asks something, and the first project has twenty new ones.
+    held: {
+      build(nowMs) {
+        const data = emptyData();
+        running(data, nowMs, [2, 2]);
+        return data;
+      },
+      expect: [
+        ...[
+          count('#si-new1', 0),
+          count(`#si-${sid(2)}.held-gone`, 1),
+          count(`#si-${sid(3)}[data-state="attention"]`, 1),
+          text('#sidebar-countline', '1 needs you · 23 idle'),
+          { check: 'metric', name: 'rowPx', equals: 32 },
+        ].map((check) => ({ ...check, before: [HOVER, CHANGES] })),
+        ...[
+          count('#si-new1', 1),
+          count(`#si-${sid(2)}`, 0),
+          count('.held-gone', 0),
+          { check: 'metric', name: 'rowPx', max: 30 },
+        ].map((check) => ({ ...check, before: [HOVER, CHANGES, { action: 'leave' }] })),
+        // What was asked for from the sidebar itself does not wait.
+        { ...count('#sidebar-content .project-group', 0), before: [HOVER, { action: 'inject', code: "document.getElementById('star-toggle').click()" }] },
+        { ...count('#si-new1', 1), before: [HOVER, CHANGES, { action: 'inject', code: "document.getElementById('resort-btn').click()" }] },
+        // A counted alarm whose row still waits can be gone to.
+        { ...count('#si-new1.jumped', 1), before: [HOVER, CHANGES,
+          { action: 'inject', code: "__standin.data.signals.new1.needsYou = true; refreshSessionSignals();" }, { action: 'wait', ms: 200 },
+          { action: 'inject', code: "document.querySelector('#sidebar-countline [data-part=attention]').click()" }] },
+        // A /clear gives the session another id: its row stays where it is.
+        ...[count('.session-item.has-running-pty:first-child[id="si-cleared"]', 1), count(`#si-${sid(1)}`, 0)]
+          .map((check) => ({ ...check, before: [HOVER, { action: 'inject', code: CLEARED }] })),
       ],
     },
     // A turn that has ended while its workflow goes on, though the title still spins.

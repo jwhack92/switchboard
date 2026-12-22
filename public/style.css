@@ -826,7 +826,6 @@ body { display: flex; flex-direction: column; }
   display: inline-block;
   background: #3ecf5a;
   box-shadow: 0 0 6px rgba(62,207,90,0.5);
-  animation: pulse-dot 2s ease-in-out infinite;
 }
 .slug-group-count {
   font-size: 11px;
@@ -1029,7 +1028,12 @@ body { display: flex; flex-direction: column; }
 #sidebar-content .session-item {
   height: var(--row-h, 32px);    /* fitRows() in sidebar-layout.js */
   padding: 0 4px;
+  /* Not the height: the new places are measured at once, and sidebar-motion.js
+     slides the rows to them. */
+  transition: opacity 0.12s;
 }
+/* No longer in the list, but still there while the pointer is over the sidebar. */
+#sidebar-content .session-item.held-gone { opacity: 0.4; pointer-events: none; }
 #sidebar-content .session-row {
   height: 100%;
   align-items: center;

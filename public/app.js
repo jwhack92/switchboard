@@ -1004,6 +1004,7 @@ todayToggle.addEventListener('click', () => {
 
 // --- Re-sort button ---
 resortBtn.addEventListener('click', () => {
+  if (window.SidebarMotion) window.SidebarMotion.letGo();    // the pointer is on the button
   loadProjects({ resort: true });
 });
 

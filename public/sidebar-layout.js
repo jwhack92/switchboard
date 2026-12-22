@@ -133,6 +133,7 @@ function updateEdgeChips() {
 
 /** A chip goes to the nearest alarm past its edge; the count line to the next one after the last jump. */
 function jumpToAlarm(kind, edge) {
+  SidebarMotion.flush();    // the count line counts a session whose row still waits
   const items = alarmItems();
   const view = listView();
   let at;
@@ -159,8 +160,9 @@ function jumpToAlarm(kind, edge) {
 /**
  * Lowers the rows when that is what it takes to show all of them. Older rows are
  * folded away and do not count, nor does a closed group below the last row.
+ * With `hold` a change waits until the pointer has left the sidebar.
  */
-function fitRows() {
+function fitRows({ hold = false } = {}) {
   let rows = 0;
   let headers = 0;
   let headersSoFar = 0;
@@ -170,14 +172,20 @@ function fitRows() {
     else if (!el.closest('.sessions-older, .slug-group')) { rows++; headers = headersSoFar; }
   }
   const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight, rows, headers }) + 'px';
-  if (sidebarList.style.getPropertyValue('--row-h') !== px) sidebarList.style.setProperty('--row-h', px);
+  if (sidebarList.style.getPropertyValue('--row-h') === px) return;
+  if (hold) SidebarMotion.owe();
+  else sidebarList.style.setProperty('--row-h', px);
 }
 
-/** After every render, and whenever the list has another size or a group was opened or closed. */
-function layoutSidebar() {
+/**
+ * After every render, and whenever the list has another size or a group was
+ * opened or closed. A render gives the places its rows had before it.
+ */
+function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.places(sidebarList) } = {}) {
   if (!sidebarList.clientHeight) return;    // another tab is shown
-  fitRows();
+  fitRows({ hold });
   updateEdgeChips();
+  SidebarMotion.slide(sidebarList, before, updateEdgeChips);
 }
 
 // Bound once on the list: its content is patched on every render.
@@ -190,4 +198,4 @@ sidebarList.addEventListener('click', (e) => {
   else layoutSidebar();    // a header may just have opened or closed its group
 });
 sidebarList.addEventListener('scroll', updateEdgeChips, { passive: true });
-new ResizeObserver(layoutSidebar).observe(sidebarList);
+new ResizeObserver(() => layoutSidebar()).observe(sidebarList);
