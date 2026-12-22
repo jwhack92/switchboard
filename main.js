@@ -2850,6 +2850,7 @@ ipcMain.handle('archive-session', (_event, sessionId, archived, ownRows) => {
   for (const id of [sessionId, ...(isOneRow() ? sessionLinks.archiveWith(sessionId, !!val, ownRows) : [])]) {
     setArchived(id, val);
     if (val) sessionAside.archived(id); // it is put away for good, and would come back unread
+    else sessionAside.unarchived(id);
   }
   notifyRendererProjectsChanged('sessions');
   return { archived: val };
@@ -3880,7 +3881,7 @@ registerCloudSessions({ ipcMain, cloudSessions });
 // --- The page "Tidy up sessions" ---
 require('./tidy-sessions').registerTidySessions({
   ipcMain, app, log, db: dbModule, claudeDir: CLAUDE_DIR, projectsDir: PROJECTS_DIR, runsHere: runsInTerminal,
-  elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id) => sessionAside.archived(id), changed: () => notifyRendererProjectsChanged('sessions'),
+  elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id, is) => (is ? sessionAside.archived(id) : sessionAside.unarchived(id)), changed: () => notifyRendererProjectsChanged('sessions'),
 });
 
 // --- Sets of sessions that start together (start-sets.js, start-sets-run.js) ---
