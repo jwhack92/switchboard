@@ -11,9 +11,12 @@
 //   --only sessions   one start, then only what the sessions do: about a minute
 //   --only grid       one start, then only typing beside busy sessions: with one on screen, and with all of them
 //                     in the grid. Ten of them: --sessions 11 --printing 10
+//   --only window     one start, then the grid opened and left, the window made narrower and wider, and hidden
 //   --only main       two starts, then what holds the main process up, part by part (main-thread.js): some minutes.
 //                     The measurement of the heaviest use: --transcripts 2000 --projects 60 --big-mb 100
 //                     --subagents 3000 --sessions 20 --printing 3 --writing 20 --idle-seconds 120
+//   --switches "<a> <b>"   for Electron. Without a graphics card a page draws without WebGL, which few users do. With it:
+//                     "--ignore-gpu-blocklist --use-angle=swiftshader --enable-unsafe-swiftshader"
 //   --runs 3  --projects 25  --transcripts 1200  --big 3  --big-mb 60  --subagents 300  --memories 300
 //   --sessions 8  --printing 4  --writing 4  --work-seconds 30  --idle-seconds 20
 //   --print-every 16  milliseconds between two prints of 12 lines: 16 is a flood, 200 a session that writes an answer
@@ -47,6 +50,7 @@ const { writeData, moreLines, RARE_WORD } = require('./data');
 const { summarize, longestPerWindow, quietAt, formatTable } = require('./numbers');
 const { parseOptions, RARE } = require('./options');
 const { createProfiler } = require('./profiler');
+const { measureWindow } = require('./grid-more');
 const { prepareMain, measureMain, formatParts } = require('./main-thread');
 
 const TOTAL_MS = 600000;
@@ -95,6 +99,7 @@ async function runAll(run, options, data, numbers) {
     if (run.over) throw new Error('the run is over'); // it was cut off, and is being cleaned up
     return BenchApp.start({
       env: run.env, userData: run.userData, logFile: path.join(run.root, 'app.log'), appDir: run.appDir,
+      switches: options.switches ? options.switches.split(' ') : undefined,
       onStart: (app) => { run.app = app; },
     }, profiler);
   };
@@ -339,7 +344,7 @@ async function runAll(run, options, data, numbers) {
     await measureMain({ run, options, data, start, phase });
     return;
   }
-  const onlySessions = options.only === 'sessions' || options.only === 'grid';
+  const onlySessions = ['sessions', 'grid', 'window'].includes(options.only);
   if (onlySessions) await startAndSettle('empty database');
   for (let i = 0; i < runs && !onlySessions; i++) {
     for (const dir of [run.data, run.userData]) fs.rmSync(dir, { recursive: true, force: true });
@@ -357,8 +362,12 @@ async function runAll(run, options, data, numbers) {
     await app.stopSampling();
     await idle();
   } else await app.stopSampling();
-  const parts = [['changes', changes], ['sessions', openSessions], ['watch', watch], ['work', work], ['grid', grid], ['histories', histories], ['searches', searches]]
-    .filter(([name]) => (options.only === 'grid' ? ['sessions', 'grid'] : onlySessions ? ['sessions', 'watch', 'work'] : ORDER).includes(name));
+  const window = async () => {
+    await show(sessions[options.printing]);
+    await measureWindow({ app, page, numbers, sessions, options, phase: (name) => phase(run, name) });
+  };
+  const parts = [['changes', changes], ['sessions', openSessions], ['window', window], ['watch', watch], ['work', work], ['grid', grid], ['histories', histories], ['searches', searches]]
+    .filter(([name]) => (options.only === 'grid' ? ['sessions', 'grid'] : options.only === 'window' ? ['sessions', 'window'] : onlySessions ? ['sessions', 'watch', 'work'] : ORDER).includes(name));
   for (const [name, part] of parts) {
     await profiler.begin('main', app.main);
     await profiler.begin('page', page);
