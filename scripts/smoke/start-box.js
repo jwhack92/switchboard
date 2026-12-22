@@ -107,6 +107,16 @@ async function checkStartBox({ page: first, run, out, session, open, openSecond,
   if (await page.eval(shown('#placeholder .start-box'))) throw new Error('the empty page is still there');
   await page.eval(`window.api.stopSession(${JSON.stringify(last.sessionId)}, { wait: true })`);
   await closeWindow(page);
+
+  // Out of the list again: the checks after this one click in a list that does not scroll.
+  page = first;
+  await open();
+  for (const { sessionId } of [behind, there, last]) {
+    await page.eval(`window.api.stopSession(${JSON.stringify(sessionId)}, { wait: true }).then(() => window.api.archiveSession(${JSON.stringify(sessionId)}, 1))`);
+  }
+  await page.eval('loadProjects()');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 400 }); // under the pointer the list holds its rows
+  await page.waitFor('them to leave the list', `!document.querySelector(${JSON.stringify([behind, there, last].map((p) => `.session-item[data-session-id="${p.sessionId}"]`).join())})`);
 }
 
 module.exports = { checkStartBox };
