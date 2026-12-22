@@ -323,12 +323,13 @@ test('no password of an address is shown or logged, also one with a quotation ma
   const { base, repo, pulls, commit, lines } = setUp(t);
   commit('b.txt', 'Add b');
   const script = path.join(base, 'ssh-says.sh');
-  fs.writeFileSync(script, `echo "fatal: could not read Password for 'https://ghp_SECRET@github.com'" >&2; echo "fatal: unable to access 'https://me:it'sSECRET@github.com/acme/harbor.git/'" >&2; exit 128`);
+  fs.writeFileSync(script, `echo "fatal: could not read Password for 'https://ghp_SECRET@github.com'" >&2; echo "fatal: unable to access 'https://me:it'sSECRET@github.com/acme/harbor.git/'" >&2; echo "fatal: unable to access 'https://me:a/b@SECRET@github.com/acme/quay.git/'" >&2; exit 128`);
   const was = process.env.GIT_SSH_COMMAND;
   t.after(() => { process.env.GIT_SSH_COMMAND = was; });
   process.env.GIT_SSH_COMMAND = `sh '${script.split(path.sep).join('/')}'`;
   const err = await pulls.look(repo).then(() => null, (one) => one);
   assert.match(err.output, /https:\/\/github\.com\/acme/);
+  assert.match(err.output, /https:\/\/github\.com\/acme\/quay/);
   assert.doesNotMatch(err.output + lines.join('\n') + withoutContent("at 'https://me:it'sSECRET@github.com/'"), /SECRET/);
 });
 
