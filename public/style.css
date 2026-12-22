@@ -1191,6 +1191,8 @@ body { display: flex; flex-direction: column; }
     overflow: hidden;
   }
   #sidebar-content .session-marks > * { height: 14px; }
+  /* The first item of a line never wraps, so it must not be a mark. */
+  #sidebar-content .session-marks::before { content: ''; height: 14px; margin-right: -2px; }
 }
 
 /* ---- Speech toggle (status bar) ---- */
@@ -3217,13 +3219,13 @@ body { display: flex; flex-direction: column; }
   padding: 0 4px 0 3px;
   border: none;
   border-radius: 5px;
-  background: rgba(255,180,50,0.1);
-  color: #e0a030;
+  background: rgba(181,204,224,0.12);    /* not amber: in the sidebar that is an alarm */
+  color: #b5cce0;
   line-height: 0;
   cursor: pointer;
 }
 .project-schedule-btn.all-off { background: rgba(255,255,255,0.05); color: #8a8a9a; }
-.project-schedule-btn:hover { color: #edc786; }
+.project-schedule-btn:hover { color: #dcebf7; }
 
 /* ========== SETTINGS VIEWER ========== */
 #settings-viewer {
@@ -7432,7 +7434,7 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 .pane-tag--schedule svg { flex-shrink: 0; }
 /* Among the marks of a row in the session list. */
-.pane-tag--compact { padding: 1px 3px; font-size: 10.5px; }
+.pane-tag--compact { padding: 1px 3px; font-size: 10.5px; background: rgba(181,204,224,0.12); color: #b5cce0; }
 .pane-tag--compact .mark-label { max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The dialog. */

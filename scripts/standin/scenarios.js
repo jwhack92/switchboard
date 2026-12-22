@@ -130,6 +130,10 @@
   /** The projects from top to bottom, by the last part of their folder. */
   const ORDER = say("[...document.querySelectorAll('#sidebar-content .project-leaf')].map((el) => el.textContent).join(' ')");
   const NO_ROW_CUT = after(say("[...document.querySelectorAll('#sidebar-content .session-row')].every((row) => row.scrollWidth <= row.clientWidth)"), text('#said', 'true'));
+  // A mark in front of a name is there whole, or wrapped out of sight.
+  const NO_MARK_CUT = after(say(`[...document.querySelectorAll('#sidebar-content .session-marks > *')].every((mark) => {
+    const [a, b] = [mark, mark.parentElement].map((el) => el.getBoundingClientRect());
+    return a.right <= b.right + 0.5 || a.top >= b.bottom - 0.5; })`), text('#said', 'true'));
   const rightClick = (n) => `document.querySelector('#si-${sid(n)} .session-summary')
     .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))`;
   const hoverRow = (n) => [{ action: 'hover', selector: `#si-${sid(n)} .session-summary` }];
@@ -385,6 +389,7 @@
       expect: [
         count(RUNNING_ROWS, 12), count('#sidebar-content .session-pin', 2),
         { check: 'metric', name: 'rowPx', min: 26, max: 32 },
+        { check: 'noScroll' },
         after(rightClick(1), text('.ctx-menu .ctx-item', 'Stop')),
         after(rightClick(15), text('.ctx-menu .ctx-item', 'Dismiss')),
         { ...visible(`#si-${sid(15)} .session-dismiss-btn`, { equals: 1 }), before: hoverRow(15) },
@@ -409,6 +414,7 @@
       },
       expect: [
         visible('.session-pin, .session-mute, .handoff-bolt, .session-schedule-chip, .session-elsewhere', { equals: 5 }),
+        NO_MARK_CUT, css('.session-schedule-chip .pane-tag', 'color', 'rgb(181, 204, 224)'),
         { check: 'px', selector: `#si-${sid(2)} .session-summary`, prop: 'width', min: 32 },
         // What the narrow row leaves out, the card has.
         { ...text('#said', 'Pinned, Muted, Ultracode, Open in another window'),
@@ -498,6 +504,7 @@
       },
       expect: [
         count(RUNNING_ROWS, 12), count('#sidebar-content .session-item.owned-elsewhere', 6),
+        NO_MARK_CUT, visible(`#si-${sid(8)} .session-elsewhere`, { equals: 1 }),
         ...['a', 'b'].flatMap((owner) => [
           { ...text('#sidebar-countline', TWELVE_COUNTED), owner },
           { ...after(ORDER, text('#said', 'release-bot sync-worker search ui-kit payments mobile-client storefront')), owner },
@@ -604,6 +611,8 @@
         visible(`${header(0)} .project-task-btn.running`, { equals: 1 }),
         visible(`${header(3)} .project-task-btn.error`, { equals: 1 }),
         text(`${header(2)} .project-schedule-btn`, '2'),
+        // Amber is for "needs you" and a long turn only.
+        css('.project-schedule-btn', 'color', 'rgb(181, 204, 224)'),
         // Under the pointer a header has its badges, "+" and the menu.
         ...[[1, 2], [2, 3]].map(([n, buttons]) => ({ ...visible(`${header(n)} button`, { equals: buttons }), before: [{ action: 'hover', selector: header(n) }] })),
         ...[...MENU_WAYS.map((how) => [...how, text('.ctx-menu', 'Tasks…Create scheduled task…Project settings…Archive all sessions…')]),
