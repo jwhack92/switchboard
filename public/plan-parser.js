@@ -19,6 +19,14 @@
     return String(text || '').split(/\r?\n/);
   }
 
+  /** The content with line `lineNo` replaced. Every other line keeps its text and its own line end. */
+  function withLine(content, lineNo, line) {
+    // The brackets keep the line ends in the array: line n is at 2 * n.
+    const parts = String(content).split(/(\r?\n)/);
+    parts[2 * lineNo] = line;
+    return parts.join('');
+  }
+
   function itemAt(lines, i) {
     const m = lines[i].match(CHECKBOX_RE);
     return m ? { line: i, text: m[4].trim(), done: m[2] !== ' ' } : null;
@@ -79,13 +87,13 @@
     if (line === undefined) return { ok: false, content, text: null };
     const item = line.match(CHECKBOX_RE);
     if (item) {
-      lines[lineNo] = `${item[1]}${done ? 'x' : ' '}${item[3]}${item[4]}`;
-      return { ok: true, content: lines.join('\n'), text: item[4].trim() };
+      const next = `${item[1]}${done ? 'x' : ' '}${item[3]}${item[4]}`;
+      return { ok: true, content: withLine(content, lineNo, next), text: item[4].trim() };
     }
     const h = line.match(HEADING_RE);
     if (h) {
-      lines[lineNo] = `${h[1]}${h[2]}[${done ? 'x' : ' '}] ${h[4]}`;
-      return { ok: true, content: lines.join('\n'), text: h[4].trim() };
+      const next = `${h[1]}${h[2]}[${done ? 'x' : ' '}] ${h[4]}`;
+      return { ok: true, content: withLine(content, lineNo, next), text: h[4].trim() };
     }
     return { ok: false, content, text: null };
   }
@@ -97,16 +105,18 @@
     const item = line === undefined ? null : line.match(CHECKBOX_RE);
     const clean = String(text || '').trim();
     if (!item || !clean) return { ok: false, content, text: null };
-    lines[lineNo] = `${item[1]}${item[2]}${item[3]}${clean}`;
-    return { ok: true, content: lines.join('\n'), text: clean, previous: item[4].trim() };
+    const next = `${item[1]}${item[2]}${item[3]}${clean}`;
+    return { ok: true, content: withLine(content, lineNo, next), text: clean, previous: item[4].trim() };
   }
 
   /** Append "- [ ] text" at the end, starting the file with a heading when it is empty. */
   function appendItem(content, text, heading) {
     let out = String(content || '');
-    if (!out.trim()) out = heading ? `# ${heading}\n\n` : '';
-    if (out && !out.endsWith('\n')) out += '\n';
-    return out + `- [ ] ${String(text).trim()}\n`;
+    // The line end the file already uses: a "\n" added to a CRLF file mixes them.
+    const eol = (/\r?\n/.exec(out) || ['\n'])[0];
+    if (!out.trim()) out = heading ? `# ${heading}${eol}${eol}` : '';
+    if (out && !out.endsWith('\n')) out += eol;
+    return out + `- [ ] ${String(text).trim()}${eol}`;
   }
 
   /** Item texts that are ticked, for diffing two versions of a file. */

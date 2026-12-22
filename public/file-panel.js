@@ -739,6 +739,9 @@ function handleDiffAction(sessionId, tab, action) {
       }
     }
 
+    // The editor gives "\n" line ends only. Without this an accepted CRLF file
+    // always counted as edited, and went back to the CLI with "\n".
+    if (editedContent) editedContent = window.TextBase.keepFileFormat(editedContent, tab.newContent);
     if (editedContent && editedContent !== tab.newContent) {
       window.api.mcpDiffResponse(sessionId, tab.diffId, 'accept-edited', editedContent);
     } else {

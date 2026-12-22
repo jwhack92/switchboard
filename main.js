@@ -169,6 +169,7 @@ const { PREVIEW_SCHEME, PREVIEW_SCHEMES, handlePreviewAssetRequest } = require('
 const { createTaskManager } = require('./task-manager');
 const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
+const { readTextFile, saveTextFile } = require('./text-file');
 
 // Token analytics (the Stats > Tokens tab). The store is derived data and must
 // never be able to stop the app: a syntax error, a missing file or a missing
@@ -1299,8 +1300,7 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content) => {
       return { ok: false, error: 'Switchboard did not open this file, so it will not save it.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'File does not exist' };
-    fs.writeFileSync(resolved, content, 'utf8');
-    return { ok: true };
+    return saveTextFile(resolved, content);
   } catch (err) {
     return { ok: false, error: err.message };
   }
@@ -1428,8 +1428,7 @@ ipcMain.handle('get-plans', () => {
 ipcMain.handle('read-plan', (_event, filename) => {
   try {
     const filePath = path.join(PLANS_DIR, path.basename(filename));
-    const content = fs.readFileSync(filePath, 'utf8');
-    return { content, filePath };
+    return { ...readTextFile(filePath), filePath };
   } catch (err) {
     console.error('Error reading plan:', err);
     return { content: '', filePath: '' };
@@ -1443,8 +1442,7 @@ ipcMain.handle('save-plan', (_event, filePath, content) => {
     if (!resolved.startsWith(PLANS_DIR)) {
       return { ok: false, error: 'path outside plans directory' };
     }
-    fs.writeFileSync(resolved, content, 'utf8');
-    return { ok: true };
+    return saveTextFile(resolved, content);
   } catch (err) {
     console.error('Error saving plan:', err);
     return { ok: false, error: err.message };
@@ -1924,8 +1922,7 @@ ipcMain.handle('save-memory', (_event, filePath, content) => {
       return { ok: false, error: 'Switchboard did not list this as a memory file, so it will not save it.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'file does not exist' };
-    fs.writeFileSync(resolved, content, 'utf8');
-    return { ok: true };
+    return saveTextFile(resolved, content);
   } catch (err) {
     console.error('Error saving memory file:', err);
     return { ok: false, error: err.message };

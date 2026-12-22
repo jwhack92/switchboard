@@ -50,6 +50,8 @@ const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
 const planParser = require('./public/plan-parser');
+const { plainText, keepFileFormat } = require('./public/text-base');
+const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile } = require('./text-file');
 const sessionConfig = require('./public/session-config');
 
 const DEFAULT_ROOT_NAME = 'Switchboard';
@@ -466,13 +468,17 @@ async function addProjectFiles(projectId, sourcePaths) {
  */
 function syncBriefFile(filePath, block) {
   if (!fs.existsSync(filePath)) return false;
-  const text = fs.readFileSync(filePath, 'utf8');
+  const disk = readTextFile(filePath);
+  if (disk.notUtf8) throw new Error(NOT_UTF8);
+  // Compared and cut with "\n" line ends, like the block itself; written back
+  // with the file's own.
+  const text = plainText(disk.content);
   const start = text.indexOf(MANAGED_START);
   const end = text.indexOf(MANAGED_END);
   const next = start !== -1 && end !== -1 && end > start
     ? text.slice(0, start) + block.trimEnd() + '\n' + text.slice(end + MANAGED_END.length).replace(/^\n+/, '')
     : block.trimEnd() + '\n\n' + text.trimStart();
-  if (next !== text) fs.writeFileSync(filePath, next, 'utf8');
+  if (next !== text) fs.writeFileSync(filePath, keepFileFormat(next, disk.content), 'utf8');
   return true;
 }
 
@@ -523,7 +529,13 @@ async function saveBrief(projectId, content) {
   if (typeof content !== 'string') return { error: 'Brief must be text' };
   const text = content.endsWith('\n') || content === '' ? content : content + '\n';
   try {
-    for (const file of BRIEF_FILES) fs.writeFileSync(path.join(project.root, file), text, 'utf8');
+    const paths = BRIEF_FILES.map(file => path.join(project.root, file));
+    // Asked for both files first, so that a refusal leaves both as they were.
+    for (const filePath of paths) {
+      const refused = refuseTextSave(filePath);
+      if (refused) return { ...refused, error: `${path.basename(filePath)}: ${refused.error}` };
+    }
+    for (const filePath of paths) saveTextFile(filePath, text);
   } catch (err) {
     return { error: `Could not write the brief: ${err.message}` };
   }
@@ -1783,7 +1795,9 @@ function setPlanItem(projectId, kind, lineNo, done) {
   if (!name) return { error: `Unknown file: ${kind}` };
   const filePath = path.join(project.root, name);
   if (!fs.existsSync(filePath)) return { error: `${name} does not exist yet` };
-  const result = planParser.toggleLine(fs.readFileSync(filePath, 'utf8'), Number(lineNo), !!done);
+  const disk = readTextFile(filePath);
+  if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
+  const result = planParser.toggleLine(disk.content, Number(lineNo), !!done);
   if (!result.ok) return { error: 'That line is not a checkbox' };
   fs.writeFileSync(filePath, result.content, 'utf8');
   // The page did this, not a session: the watcher must not link it.
@@ -1800,7 +1814,9 @@ function editPlanItem(projectId, kind, lineNo, text) {
   const filePath = path.join(project.root, name);
   if (!fs.existsSync(filePath)) return { error: `${name} does not exist yet` };
   if (!String(text || '').trim()) return { error: 'Nothing to save' };
-  const result = planParser.setLineText(fs.readFileSync(filePath, 'utf8'), Number(lineNo), text);
+  const disk = readTextFile(filePath);
+  if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
+  const result = planParser.setLineText(disk.content, Number(lineNo), text);
   if (!result.ok) return { error: 'That line is not a checkbox' };
   fs.writeFileSync(filePath, result.content, 'utf8');
   planWatchers.get(projectId)?.snapshots.set(name, result.content);
@@ -1817,6 +1833,8 @@ function appendPlanItem(projectId, kind, text) {
   if (!clean) return { error: 'Nothing to add' };
   const filePath = path.join(project.root, name);
   const heading = `${project.name} ${kind === 'plan' ? 'plan tracker' : 'todos'}`;
+  const refused = refuseTextSave(filePath);
+  if (refused) return { error: `${name}: ${refused.error}` };
   const content = planParser.appendItem(readTextOrEmpty(filePath), clean, heading);
   fs.writeFileSync(filePath, content, 'utf8');
   planWatchers.get(projectId)?.snapshots.set(name, content);
