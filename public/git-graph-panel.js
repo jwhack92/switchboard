@@ -10,7 +10,7 @@
 // Depends on globals: createGitGraphView (git-graph-view.js), activeSessionId,
 // sessionMap, openSessions (app.js), cleanDisplayName (utils.js),
 // sessionOnScreenSeen (app.js), handleQuickSwitchKey, ignoreHeldKey
-// (quick-switcher.js), restoreFocusAfterAppDialog, alertDialog (dialogs.js).
+// (quick-switcher.js), handleViewHistoryKey (view-history.js), restoreFocusAfterAppDialog, alertDialog (dialogs.js).
 // All of them are asked for at a click or a key, so only the order after
 // dialogs.js matters.
 
@@ -78,9 +78,11 @@ function openPanelOver({ sessionId, title, view: makeView }) {
   }
   closeBtn.addEventListener('click', () => close());
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
-  // Nothing else pressed here is a shortcut of the page underneath.
+  // Nothing else pressed here is a shortcut of the page underneath, but Alt+Left goes back from the panel.
   overlay.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' && !handleQuickSwitchKey(e)) e.stopPropagation();
+    if (e.key === 'Escape' || handleQuickSwitchKey(e)) return;
+    handleViewHistoryKey(e);
+    e.stopPropagation();
   });
   document.addEventListener('keydown', onKey);
   document.addEventListener('focusin', onFocusIn);

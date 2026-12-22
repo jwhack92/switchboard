@@ -179,7 +179,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); if (el) el.focus(); },
     alertDialog: async (text) => { calls.push(['alert', text]); },
     ignoreHeldKey: () => { calls.push(['ignore held key', !!ctx.document.body.all().find(el => el.classList.contains('gg-overlay'))]); },
-    handleQuickSwitchKey: (e) => e.code === 'KeyP',
+    handleQuickSwitchKey: (e) => e.code === 'KeyP', handleViewHistoryKey: (e) => { if (e.altKey) calls.push(['back', e.key]); },
     sessionOnScreenSeen: () => { calls.push(['seen', vm.runInContext('historyPanel', ctx)]); },
     api: {
       gitGraphLog: answer('log', log),
@@ -943,6 +943,8 @@ test('keys pressed in the panel do not reach the page, but Escape and the switch
   page.byClass('gg-list')[0].fire('keydown', { key: 'ArrowDown', ...nav });
   page.byClass('gg-list')[0].fire('keydown', { key: 'g', shiftKey: true, ...nav });
   page.byClass('gg-list')[0].fire('keydown', { key: 'o', shiftKey: true, ...nav });
+  page.byClass('gg-list')[0].fire('keydown', { key: 'ArrowLeft', altKey: true });
+  assert.deepEqual(page.named('back'), [['ArrowLeft']], 'Alt+Left goes back from the panel, and only once');
   assert.deepEqual(reached, []);
   assert.equal(page.byClass('gg-list')[0].fire('keydown', { key: 'P', code: 'KeyP', shiftKey: true, ...nav }).stopped, false);
   page.byClass('gg-panel')[0].focus();
