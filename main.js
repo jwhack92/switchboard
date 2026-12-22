@@ -2866,6 +2866,12 @@ ipcMain.handle('get-session-meta', (_event, sessionId) => {
   };
 });
 
+// A page is about to take the snapshot for a move (public/session-snapshot.js).
+ipcMain.handle('hold-output', (_event, sessionId) => {
+  const { session } = resolveLiveSession(sessionId);
+  if (session) sessionHandover.hold(session);
+});
+
 // Move without dragging: the context-menu / keyboard path. targetWindowId null
 // means "tear off into a new window".
 // `snapshot` is the page's text of the terminal (public/session-snapshot.js), or

@@ -138,11 +138,11 @@ function page({ cols = 150, rows = 30 } = {}) {
       openSessions: sessions, activeSessionId: null,
       isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {},
       requestAnimationFrame: (fn) => setTimeout(fn, 1), cancelAnimationFrame: clearTimeout,
-      window: { api: { onTerminalData: (fn) => { onData = fn; }, moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
+      window: { api: { onTerminalData: (fn) => { onData = fn; }, holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
     } },
   );
   const p = {
-    context, sessions, asked: [], answer: async () => ({ ok: true }),
+    context, sessions, asked: [], answer: async () => ({ ok: true }), hold() {},
     open(id) {
       const terminal = new Terminal({ cols, rows, scrollback: 10000, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
       const serializeAddon = new SerializeAddon();
@@ -218,6 +218,60 @@ test('a move is asked for once at a time, and one that fails leaves the session 
   p.answer = async () => ({ ok: true });
   await p.context.moveSessionTo('s', 2);
   assert.equal(p.asked.length, 3, 'and can be asked for again');
+});
+
+test('more than is usually kept is printed while the text of the terminal is made: no line is missing', async () => {
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  const from = page();
+  const entry = from.open('s');
+  let printed = 0;
+  const output = () => { const data = `${++printed} `.padEnd(148, '.') + '\r\n'; return [data, h.note(s, data)]; };
+  for (let i = 0; i < 100; i++) from.receive('s', ...output());
+
+  const serialize = entry.serializeAddon.serialize.bind(entry.serializeAddon);
+  entry.serializeAddon.serialize = () => {
+    const text = serialize();
+    for (let size = 0; size < 1.3 * RECENT_MAX; size += 150) output();
+    return text;
+  };
+  from.hold = () => h.hold(s);
+  from.answer = async () => { h.begin(s, { sessionId: 's', windowId: 2, snapshot: from.asked[0][2] }); };
+  await from.context.moveSessionTo('s', null);
+
+  const to = page();
+  to.open('s');
+  for (const [data, mark] of h.attach(s)) to.receive('s', data, mark);
+  const numbers = (await to.lines('s')).map((line) => parseInt(line, 10));
+  assert.deepEqual(numbers, Array.from({ length: printed }, (_, i) => i + 1));
+});
+
+test('a move that is never asked for: the session goes back to keeping little', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  const piece = 'x'.repeat(64 * 1024);
+  h.hold(s);
+  for (let i = 0; i < 40; i++) h.note(s, piece);
+  assert.equal(s.recentSize, 40 * piece.length);
+  t.mock.timers.tick(60000);
+  h.note(s, piece);
+  assert.ok(s.recentSize <= RECENT_MAX);
+});
+
+test('main.js keeps more output from the moment a page says it will take a snapshot', () => {
+  const s = plainTerminal();
+  const held = [];
+  let ask = null;
+  load(cut('main.js', "ipcMain.handle('hold-output'", '// Move without dragging:'), { file: 'main.js', globals: {
+    ipcMain: { handle: (_channel, fn) => { ask = fn; } },
+    resolveLiveSession: (id) => ({ id, session: id === 's' ? s : null }),
+    sessionHandover: { hold: (session) => held.push(session) },
+  } });
+  ask({}, 's');
+  ask({}, 'gone');
+  assert.deepEqual(held, [s]);
+  assert.match(read('preload.js'), /holdOutput: \(sessionId\) => ipcRenderer\.invoke\('hold-output', sessionId\)/);
 });
 
 // --- Both halves: a terminal that prints without a pause while it is moved about ---

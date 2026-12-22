@@ -43,6 +43,8 @@ async function moveSessionTo(sessionId, targetWindowId, point) {
   if (movingSessions.has(sessionId)) return;
   movingSessions.add(sessionId);
   try {
+    // Waited for: from the last piece in the snapshot on, main must keep it all.
+    await window.api.holdOutput(sessionId);
     const snapshot = await snapshotSession(sessionId);
     await window.api.moveSession(sessionId, targetWindowId, snapshot, point);
   } catch (err) {

@@ -7,6 +7,7 @@
 //
 //   note()   every piece of output gets a number and is kept for a while. The
 //            page that shows the session remembers the last number it was sent.
+//   hold()   a page is about to take a snapshot for a move: more is kept.
 //   begin()  a move starts. The page that showed the session hands over a
 //            snapshot, the text of its terminal, and the number of the last
 //            piece in it. From here on no window is sent any output.
@@ -16,12 +17,17 @@
 // Whoever opens the session gets that, so nothing is lost or doubled when the
 // new window loads slowly, reloads, or is closed before it was ready.
 
-// Output kept while a session is shown: it has to reach back to the snapshot,
-// which takes a moment to make and to send.
+// Output kept while a session is shown: it has to reach back to the last piece
+// the page has got, which is a moment behind.
 const RECENT_MAX = 1024 * 1024;
-// While a move is under way. A terminal keeps 10,000 lines; what is dropped
-// here would have scrolled out of it.
+// From hold() until a window opened the session. The text of a full terminal
+// takes a good part of a second to make and send, and a program can print more
+// than RECENT_MAX in that time. A terminal keeps 10,000 lines: up to some 400
+// characters a line, what is dropped here would have scrolled out of it.
 const MOVING_MAX = 4 * 1024 * 1024;
+// A page that crashed, or a move that was refused, never gets to begin().
+// Longer than a page waits for its terminal (SNAPSHOT_WAIT_MS).
+const HOLD_MS = 30 * 1000;
 
 const ALT_SCREEN = '\x1b[?1049h';
 const HIDE_CURSOR = '\x1b[?25l';
@@ -32,9 +38,14 @@ function note(session, data) {
   const recent = session.recentOutput || (session.recentOutput = []);
   recent.push(data);
   session.recentSize = (session.recentSize || 0) + data.length;
-  const max = session.move ? MOVING_MAX : RECENT_MAX;
+  const max = session.move || Date.now() < (session.heldUntil || 0) ? MOVING_MAX : RECENT_MAX;
   while (session.recentSize > max && recent.length > 1) session.recentSize -= recent.shift().length;
   return session.outputMark;
+}
+
+/** A page takes a snapshot next. What is printed until the move begins has to be there still. */
+function hold(session) {
+  session.heldUntil = Date.now() + HOLD_MS;
 }
 
 /** The output after piece number `mark`, as one text. */
@@ -138,7 +149,7 @@ function createSessionHandover() {
     for (const move of moves) if (move.windowId === windowId) moves.delete(move);
   }
 
-  return { note, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+  return { note, hold, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
 }
 
 module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };

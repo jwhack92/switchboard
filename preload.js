@@ -227,6 +227,8 @@ contextBridge.exposeInMainWorld('api', {
   onShowSession: (callback) => {
     ipcRenderer.on('show-session', (_event, sessionId) => callback(sessionId));
   },
+  // Asked before the snapshot for a move is taken: main keeps more output from then on.
+  holdOutput: (sessionId) => ipcRenderer.invoke('hold-output', sessionId),
   // targetWindowId null → tear off into a new window. Pages use moveSessionTo (session-snapshot.js).
   moveSession: (sessionId, targetWindowId, snapshot, point) =>
     ipcRenderer.invoke('move-session', { sessionId, targetWindowId, snapshot, point }),
