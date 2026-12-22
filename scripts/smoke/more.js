@@ -414,6 +414,7 @@ async function runChecks(run, out, results) {
 
   await check('files are renamed, made, moved, copied in and binned by hand, and a move is taken back', () => checkByHand({
     page, outsideFolder: run.home, tab, picture,
+    hold: (on) => { const file = path.join(outsideDir, 'hold'); if (on) fs.writeFileSync(file, ''); else fs.rmSync(file, { force: true }); },
     binned: () => { try { return fs.readdirSync(path.join(outsideDir, 'bin')); } catch { return []; } },
   }));
 

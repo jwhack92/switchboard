@@ -73,6 +73,8 @@
     if (shown?.project.id !== project.id || !shown.list.isConnected) return;
     const at = document.activeElement;
     if (at && at !== document.body && !shown.list.parentElement.contains(at)) return;
+    // A copy ends when it ends: a name may be half typed by then, or something in the find field.
+    if (at?.matches('input, textarea')) return;
     let row = rowOf(rel);
     for (let up = rel; !row && up;) { up = folderOf(up); row = rowOf(up); }
     row ||= shown.list.querySelector('.ws-file-row');

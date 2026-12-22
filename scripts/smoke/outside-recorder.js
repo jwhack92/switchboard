@@ -40,6 +40,13 @@ electron.shell.trashItem = async (file) => {
   fs.renameSync(file, path.join(bin, path.basename(file)));
 };
 
+// A copy that takes long: while there is a file `hold`, none ends.
+const { copyFile } = fs.promises;
+fs.promises.copyFile = async (...args) => {
+  while (fs.existsSync(path.join(dir, 'hold'))) await new Promise((resolve) => setTimeout(resolve, 50));
+  return copyFile(...args);
+};
+
 // The browser: a run opens none.
 electron.shell.openExternal = async (url) => { note('opened', { url }); };
 

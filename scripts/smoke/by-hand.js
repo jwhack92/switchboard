@@ -179,6 +179,22 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   await focused('calm', ' first.md');
   if (!is('calm', ' first.md')) throw new Error('F2 and Enter renamed a file');
 
+  // A copy that ends while a name is typed.
+  fs.writeFileSync(path.join(outsideFolder, 'late.txt'), '');
+  hold(true);
+  try {
+    await dropOn(rowOf('calm', 'to'), { items: [], files: [path.join(outsideFolder, 'late.txt')], dragOperationsMask: 1 });
+    await said('Copying 1 item');
+    await focus('calm', 'one.md');
+    await f2();
+    await name('hal');
+  } finally { hold(false); }
+  await said('Copied “late.txt”');
+  await field();
+  if (!is('calm', 'one.md')) throw new Error('half a name was taken');
+  await page.escape();
+  await focused('calm', 'one.md');
+
   await page.click('.ws-tab[data-tab="git"]', 'the tab Git, where the next checks begin');
   await tab('sessions');
 }
