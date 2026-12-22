@@ -45,7 +45,7 @@
       { id: 'help-keys', key: '`Ctrl+Shift+H`', mac: '', what: 'Open Help at the keys; close it again', where: NOT_OVER_A_DIALOG, acts: ['help-keys'], from: ['help-view: help-keys'] },
       { id: 'zoom', key: '`Ctrl++`, `Ctrl+-`, `Ctrl+0`', mac: '', what: 'Zoom in, zoom out, normal size', where: 'Everywhere else', from: ['main: zoomIn zoomOut resetZoom'] },
       { id: 'reading-size', key: '`Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+mouse wheel`', mac: '`Cmd++`, `Cmd+-`, `Cmd+0`, `Ctrl+mouse wheel`', what: 'Text size of files, previews and the message history', where: 'While the keyboard or the pointer is there', from: ['reading-size: + = - 0'] },
-      { id: 'full-screen', key: '`F11`', mac: '`Ctrl+Cmd+F`', what: 'Full screen', where: 'Outside a terminal; Mac: everywhere', from: ['main: togglefullscreen'] },
+      { id: 'full-screen', key: '`F11`', mac: '`Ctrl+Cmd+F`', what: 'Full screen', where: 'Everywhere', acts: ['full-screen'], from: ['full-screen-key: full-screen'] },
       { id: 'reload', key: '`Ctrl+R`', mac: '–', what: 'Reload the window. Sessions keep running', where: 'Outside a terminal', from: ['main: reload'] },
       { id: 'quit', key: '`Ctrl+Q` (Linux only)', mac: '`Cmd+Q`', what: 'Quit', where: 'Outside a terminal; Mac: everywhere', from: ['main: quit'] },
       { id: 'hide', key: '–', mac: '`Cmd+H`, `Option+Cmd+H`', what: 'Hide the app, hide the others', where: 'Everywhere', from: ['main: hide hideOthers'] },

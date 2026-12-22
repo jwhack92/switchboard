@@ -1049,7 +1049,8 @@ function buildMenu() {
         { role: 'zoomIn' },
         { role: 'zoomOut' },
         { type: 'separator' },
-        { role: 'togglefullscreen' },
+        // Not the role: its key would act beside that of the page (public/full-screen-key.js).
+        { label: 'Toggle Full Screen', click: (_item, win) => toggleFullScreen(win) },
       ],
     },
   ];
@@ -3528,6 +3529,12 @@ ipcMain.handle('new-window', () => {
   const win = createWindow();
   return { ok: true, windowId: win.id };
 });
+
+ipcMain.handle('toggle-full-screen', (event) => toggleFullScreen(BrowserWindow.fromWebContents(event.sender)));
+
+function toggleFullScreen(win) {
+  win?.setFullScreen(!win.isFullScreen());
+}
 
 // ── The sessions of the last run (session-restore.js) ────────────────
 

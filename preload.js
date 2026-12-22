@@ -183,6 +183,7 @@ contextBridge.exposeInMainWorld('api', {
   onFromAnywhere: (cb) => ipcRenderer.on('from-anywhere', (_e, what) => cb(what)),
   onKeepAwake: (cb) => ipcRenderer.on('keep-awake', (_e, on) => cb(on)),
   // The keys the user changed (app-keys.js). key: '' for none, null for the default
+  toggleFullScreen: () => ipcRenderer.invoke('toggle-full-screen'),
   getAppKeys: () => ipcRenderer.invoke('app-keys-get'),
   setAppKey: (id, key) => ipcRenderer.invoke('app-keys-set', id, key),
   onAppKeysChanged: (cb) => ipcRenderer.on('app-keys-changed', (_e, changes) => cb(changes)),
