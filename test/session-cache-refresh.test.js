@@ -15,15 +15,16 @@ const user = (cwd, extra = {}) => line({ type: 'user', cwd, message: { role: 'us
 const title = (customTitle) => line({ type: 'custom-title', customTitle });
 
 /** session-cache.js on a temporary projects folder and a small working copy of the tables it uses. */
-function boot(t) {
+function boot(t, more = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-refresh-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const cache = new Map(), meta = new Map(), names = new Map(), search = new Map();
-  const searchDeletes = [], nameWrites = [];
+  const searchDeletes = [], nameWrites = [], statuses = [];
   let onBroadcast = () => {};
   sessionCache.init({
-    PROJECTS_DIR: root, activeSessions: new Map(), log: { info() {} },
-    broadcast: (channel) => onBroadcast(channel),
+    PROJECTS_DIR: root, activeSessions: new Map(), log: { info() {}, warn() {} },
+    broadcast: (channel, text) => { if (channel === 'status-update') statuses.push(text); onBroadcast(channel); },
+    ...more,
     db: {
       deleteCachedFolder(folder) { for (const [id, s] of cache) if (s.folder === folder) cache.delete(id); meta.delete(folder); },
       getCachedByFolder: (folder) => [...cache.values()].filter((s) => s.folder === folder),
@@ -42,7 +43,7 @@ function boot(t) {
   });
   let tick = 0;
   return {
-    root, cache, meta, names, search, searchDeletes, nameWrites,
+    root, cache, meta, names, search, searchDeletes, nameWrites, statuses,
     /** Adds text to a transcript and gives it a modification time no earlier write had. */
     append(folder, id, text) {
       const file = path.join(root, folder, id + '.jsonl');
@@ -404,4 +405,29 @@ test('a projects folder that does not exist yet is an empty one, not a failed sc
   h.append('-w-app', 's1', user('/w/app'));
   assert.equal(sessionCache.reconcileCacheFromFilesystem({ recheck: true }), true);
   assert.deepEqual(lists.read(), ['/w/app']);
+});
+
+test('a scan that hangs, dies or throws is said and made again, and the list is filled then', async (t) => {
+  const broken = {
+    hangs: 'setInterval(() => {}, 1000)',
+    dies: 'process.exit(3)',
+    throws: "throw new Error('broken')",
+    'says it failed': "require('worker_threads').parentPort.postMessage({ ok: false, error: 'broken' })",
+  };
+  const { error } = console;
+  console.error = () => {};
+  const awake = setInterval(() => {}, 1000); // the module's own timers do not keep the test alive
+  t.after(() => { console.error = error; clearInterval(awake); });
+  for (const [what, code] of Object.entries(broken)) {
+    const worker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-scan-')), 'scan.js');
+    t.after(() => fs.rmSync(path.dirname(worker), { recursive: true, force: true }));
+    fs.writeFileSync(worker, code);
+    const h = boot(t, { scanWorker: worker, scanSilentMs: 300, scanAgainMs: 400 });
+    h.append('F', 's1', user('/p'));
+    const listed = h.fullScan();
+    setTimeout(() => fs.writeFileSync(worker, `require(${JSON.stringify(path.join(__dirname, '..', 'workers', 'scan-projects.js'))})`), 350);
+    await listed;
+    assert.deepEqual(h.listed(), ['/p'], what);
+    assert.equal(h.statuses.filter((s) => /could not be read .* Trying again in a minute/.test(s)).length, 1, what);
+  }
 });

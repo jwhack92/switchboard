@@ -63,6 +63,7 @@ function init(ctx) {
   getMeta = ctx.db.getMeta;
   setName = ctx.db.setName;
   getWriteCount = ctx.db.getWriteCount;
+  ({ scanWorker = path.join(__dirname, 'workers', 'scan-projects.js'), scanSilentMs = SCAN_SILENT_MS, scanAgainMs = SCAN_AGAIN_MS } = ctx);
 }
 
 // readSessionFile comes from the Claude harness, which owns the transcript
@@ -469,12 +470,18 @@ function notifyRendererProjectsChanged(reason = 'project') {
 }
 
 function sendStatus(text, type) {
-  if (text) log.info(`[status] (${type || 'info'}) ${text}`);
+  if (text) log[type === 'error' ? 'warn' : 'info'](`[status] (${type || 'info'}) ${text}`);
   broadcast('status-update', text, type || 'info');
 }
 
 // --- Worker-based cache population (non-blocking) ---
 let populatingCache = false;
+// The scan says something for every folder. A minute would be enough for a slow
+// disk; five are for a folder with gigabytes on one.
+const SCAN_SILENT_MS = 5 * 60 * 1000;
+const SCAN_AGAIN_MS = 60 * 1000;
+let scanWorker, scanSilentMs, scanAgainMs;
+let scanAgain = null;
 /** Whether a full scan came to its end in this run: an index without sessions is then an answer, not a gap. */
 let scanned = false;
 
@@ -483,11 +490,42 @@ function populateCacheViaWorker() {
   populatingCache = true;
   sendStatus('Scanning projects\u2026', 'active');
 
-  const worker = new Worker(path.join(__dirname, 'workers', 'scan-projects.js'), {
+  const worker = new Worker(scanWorker, {
     workerData: { projectsDir: PROJECTS_DIR },
   });
 
+  // Once for each worker: the end of one that failed must not open the way while the next one scans.
+  let running = true;
+  const release = () => {
+    if (running) populatingCache = false;
+    running = false;
+  };
+  let failed = false;
+  /** Says it, and scans again later: nothing else fills the list of a first start. */
+  const fail = (why) => {
+    if (failed) return;
+    failed = true;
+    sendStatus(`The projects could not be read (${why}). Trying again in a minute.`, 'error');
+    // One timer for all: a window that asks for the list scans too, and may fail as well.
+    clearTimeout(scanAgain);
+    scanAgain = setTimeout(() => { if (!scanned) populateCacheViaWorker(); }, scanAgainMs);
+    scanAgain.unref();
+  };
+  let silent = null;
+  const heard = () => {
+    clearTimeout(silent);
+    silent = setTimeout(() => {
+      fail('no answer from the disk');
+      worker.terminate();
+    }, scanSilentMs);
+    silent.unref();
+  };
+  heard();
+
   worker.on('message', (msg) => {
+    if (failed) return;
+    heard();
+    if (msg.type === 'alive') return;
     // Progress updates from worker
     if (msg.type === 'progress') {
       sendStatus(msg.text, 'active');
@@ -496,8 +534,8 @@ function populateCacheViaWorker() {
 
     if (!msg.ok) {
       console.error('Worker scan error:', msg.error);
-      sendStatus('Scan failed: ' + msg.error, 'error');
-      populatingCache = false;
+      fail(msg.error);
+      release();
       return;
     }
 
@@ -535,7 +573,7 @@ function populateCacheViaWorker() {
       checkedTimes.delete(folder);
     }
 
-    populatingCache = false;
+    release();
     scanned = true;
     reconcileCacheFromFilesystem(); // what changed during the scan
     sendStatus(`Indexed ${sessionCount} sessions across ${msg.results.length} projects`, 'done');
@@ -546,21 +584,18 @@ function populateCacheViaWorker() {
 
   worker.on('error', (err) => {
     console.error('Worker error:', err);
-    sendStatus('Worker error: ' + err.message, 'error');
-    populatingCache = false;
+    fail(err.message);
+    release();
   });
 
   // If the worker exits abnormally (SIGSEGV, OOM, uncaught exception) without
   // sending a message, neither the 'message' nor 'error' handler will fire.
   // Reset the flag here to prevent a permanent lockout where the session list
   // stays empty because populateCacheViaWorker() returns immediately.
-  worker.on('exit', (code) => {
-    if (populatingCache) {
-      populatingCache = false;
-      if (code !== 0) {
-        sendStatus('Scan worker exited unexpectedly', 'error');
-      }
-    }
+  worker.on('exit', () => {
+    clearTimeout(silent);
+    if (running) fail('the scan ended early');
+    release();
   });
 }
 
