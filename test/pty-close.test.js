@@ -71,6 +71,15 @@ test('a shell that ended in the meantime, or has no pid: nothing is ended', asyn
   }
 });
 
+test('nobody is ended while Windows still closes the console: the shell may have its notice only now', async () => {
+  const t = timers();
+  const { term } = conptyTerminal();
+  closePty(term, { setTimer: t.setTimer, platform: 'win32' });
+  term._agent._closing = true;
+  t.made[0].fn();
+  assert.deepEqual(await term.list, []);
+});
+
 test('no program yet (pid 0) at the 5 s mark: nobody is ended; a pid that came after the kill is the one used', async () => {
   for (const [later, expected] of [[0, []], [43, [43]]]) {
     const t = timers();

@@ -103,6 +103,28 @@ test('pty-spawn: the answers set the pid and report the end once', () => {
   assert.equal(term._pid, 4321);
 });
 
+test('pty-spawn: a console that is gone before the exit code is known: the end is told once, with the code', () => {
+  for (const [last, code] of [[{ type: 'exit', exitCode: 5 }, 5], [{ type: 'failed', message: 'x, error code: 267' }, 267]]) {
+    const s = setUp();
+    const term = s.spawner.spawn('a', '');
+    const told = [];
+    term.on('exit', (exitCode) => told.push(exitCode));
+    // What node-pty does when its output closes.
+    term.emit('exit', term._agent._exitCode);
+    assert.deepEqual(told, []);
+    s.workers[0].answer({ id: 1, ...last });
+    assert.deepEqual(told, [code]);
+  }
+  const s = setUp();
+  const term = s.spawner.spawn('a', '');
+  const told = [];
+  term.on('exit', (exitCode) => told.push(exitCode));
+  s.workers[0].answer({ id: 1, type: 'exit', exitCode: 3 });
+  assert.deepEqual(told, [], 'node-pty tells it, after the last output');
+  term.emit('exit', 3);
+  assert.deepEqual(told, [3]);
+});
+
 test('pty-spawn: no more than max workers, one start each, in order', () => {
   const s = setUp({ max: 2 });
   for (let i = 0; i < 5; i++) s.spawner.spawn('a', '');
@@ -150,6 +172,91 @@ test('pty-spawn: a start that fails after a Stop does not close the console a se
   s.workers[0].answer({ id: 1, type: 'failed', message: 'x' });
   assert.deepEqual(s.calls.kill, []);
   assert.equal(term._agent._outSocket.destroyed, true);
+});
+
+/** A pool as pty-natives.js makes it, with copies that only take notes. */
+function copies() {
+  const p = { given: [], did: [], made: 0 };
+  p.take = () => {
+    const name = 'copy' + (++p.made);
+    const note = (what) => (...args) => { p.did.push([name, what, ...args]); return { pid: 700 }; };
+    return { file: name, native: { startProcess: note('startProcess'), connect: note('connect'), kill: note('kill'), resize: note('resize'), clear: note('clear') } };
+  };
+  p.give = (copy) => p.given.push(copy.file);
+  return p;
+}
+
+test('pty-spawn: a terminal with its own copy of the native part is started with it, closed once on a thread, and gives it back when all is over', () => {
+  const pool = copies();
+  const s = setUp({ pool });
+  const { startProcess } = s.native;
+  const term = s.spawner.spawn('a', '');
+  assert.equal(s.native.startProcess, startProcess);
+  const [connecting] = s.workers;
+  assert.equal(connecting.posted[0].file, 'copy1');
+  connecting.answer({ id: 1, type: 'connected', pid: 8 });
+  const agent = term._agent;
+  const reader = agent._conoutSocketWorker;
+  agent._ptyNative.resize(1, 80, 25, false);
+  // As node-pty's agent does it.
+  const kill = () => { agent._ptyNative.kill(1, false); reader.dispose(); };
+  kill();
+  kill();
+  agent._ptyNative.resize(1, 90, 25, false);
+  assert.deepEqual(pool.did, [['copy1', 'resize', 1, 80, 25, false]], 'nothing touches a console that is being closed');
+  assert.equal(s.workers.length, 2);
+  const closing = s.workers[1];
+  assert.equal(path.basename(closing.file), 'pty-close.js');
+  assert.equal(reader._isDisposed, false, 'the output is read until the close is over');
+  connecting.answer({ id: 1, type: 'exit', exitCode: 3 });
+  assert.deepEqual([s.calls.exits, s.spawner.liveCount(), pool.given], [[[1, 3]], 1, []]);
+  closing.given.workerData.claim[0] = 1; // the thread has made the call
+  closing.emit('exit', 0);
+  assert.deepEqual([reader._isDisposed, s.spawner.liveCount(), pool.given], [true, 0, ['copy1']]);
+  assert.equal(pool.did.length, 1);
+  assert.deepEqual(s.calls.kill, []);
+});
+
+test('pty-spawn: a terminal whose program ended by itself is not closed any more: its copy may belong to another one', () => {
+  const pool = copies();
+  const s = setUp({ pool });
+  const term = s.spawner.spawn('a', '');
+  s.workers[0].answer({ id: 1, type: 'connected', pid: 8 });
+  s.workers[0].answer({ id: 1, type: 'exit', exitCode: 0 });
+  assert.deepEqual(pool.given, ['copy1']);
+  term._agent._ptyNative.kill(1, false);
+  assert.equal(s.workers.length, 1);
+});
+
+test('pty-spawn: prepare writes the copies ahead, and does nothing where every close is made on the main thread', () => {
+  const pool = { ...copies(), writeAhead() { this.written = (this.written || 0) + 1; } };
+  setUp({ pool }).spawner.prepare();
+  assert.equal(pool.written, 1);
+  setUp({ pool, mode: 'main' }).spawner.prepare();
+  assert.equal(pool.written, 1);
+  setUp().spawner.prepare();
+});
+
+test('main.js has the copies written ahead once it has a window, and only in the instance that holds the lock', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const at = src.indexOf('    ptyLaunches.prepare();\n');
+  assert.ok(at > src.indexOf('const firstWindow = createWindow(') && at < src.indexOf('// end app.whenReady'));
+});
+
+test('pty-spawn: endLeft ends by pid what still runs, not one that has ended and is being closed', () => {
+  const killed = [];
+  const s = setUp({ pool: copies(), processKill: (pid) => killed.push(pid) });
+  const terms = [s.spawner.spawn('a', ''), s.spawner.spawn('b', ''), s.spawner.spawn('c', '')];
+  s.workers[0].answer({ id: 1, type: 'connected', pid: 11 });
+  s.workers[1].answer({ id: 2, type: 'connected', pid: 12 });
+  terms[0]._agent._ptyNative.kill(1, false);
+  s.workers[0].answer({ id: 1, type: 'exit', exitCode: 0 });
+  s.spawner.endLeft();
+  assert.deepEqual(killed, [12]);
+  assert.match(s.log.at(-1), /^warn \[quit\] pid 12 /);
+  assert.equal(s.spawner.closingCount(), 1);
+  s.workers.at(-1).emit('exit', 0);
+  assert.equal(s.spawner.closingCount(), 0);
 });
 
 for (const [name, breakIt] of [
@@ -330,7 +437,9 @@ test('node-pty shape (installed): the private names pty-spawn.js rests on are th
   const read = connect.indexOf('envValues.Get(i)');
   assert.ok(lookup > 0 && read > lookup && connect.indexOf('CreateProcessW(') > read);
   assert.ok(fs.readFileSync(path.join(lib, 'windowsConoutConnection.js'), 'utf8').includes('this._isDisposed = true'));
-  assert.ok(fs.readFileSync(path.join(lib, 'windowsTerminal.js'), 'utf8').includes('_this._pid = _this._agent.innerPid;'));
+  const terminal = fs.readFileSync(path.join(lib, 'windowsTerminal.js'), 'utf8');
+  assert.ok(terminal.includes('_this._pid = _this._agent.innerPid;'));
+  assert.ok(terminal.includes("_this.emit('exit', _this._agent.exitCode);"));
 });
 
 // A start that node-pty itself breaks off leaves a thread nobody can reach, and

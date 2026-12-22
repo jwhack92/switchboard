@@ -1310,7 +1310,11 @@ async function confirmAndStopSession(sessionId) {
   // Named, for the row under the pointer may have moved just before the click.
   const name = stopQuestionName(sessionMap.get(sessionId) || held?.session, sessionId);
   if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
-  if (!await stopSessionPlain(currentId())) {
+  const stopping = currentId();
+  noteStopping(stopping, true);
+  const stopped = await stopSessionPlain(stopping);
+  noteStopping(stopping, false);
+  if (!stopped) {
     // Not stopped: the terminal stays on screen and in the running set.
     if (typeof SessionRecent !== 'undefined') SessionRecent.wasLeft(currentId());
     refreshSidebar();
@@ -1329,6 +1333,14 @@ async function confirmAndStopSession(sessionId) {
   refreshSidebar();
 }
 
+/** Sessions whose Stop has not been answered yet: 0.4 s for claude, up to 8 s for one that does not react. */
+const stoppingIds = new Set();
+function isStopping(id) { return stoppingIds.has(id); }
+function noteStopping(id, on) {
+  if (on) stoppingIds.add(id); else stoppingIds.delete(id);
+  if (typeof updateTerminalHeader === 'function') updateTerminalHeader();
+}
+
 /** What the question before a stop calls a session. Without a name it is titled with its whole first prompt. */
 function stopQuestionName(session, sessionId) {
   const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
@@ -1339,10 +1351,10 @@ function stopQuestionName(session, sessionId) {
 // The two functions below are the only code under public/ that makes the stop
 // call. Every other place asks one of them and gets a boolean; neither rejects.
 // What main can answer, and what each makes of it:
-//   { ok: true }                          the kill was sent: stopped. With
-//                                         { wait: true } main adds ended, true
-//                                         once the session has ended and false
-//                                         when it has not after its wait; a main
+//   { ok: true, ended }                   the kill was sent. Both ask main to
+//                                         wait: ended is true once the session
+//                                         has ended, and false, not stopped,
+//                                         when it has not after 8 s; a main
 //                                         that does not wait sends no ended,
 //                                         which counts as ended.
 //   { ok: false, error: 'not running' }   no terminal under that id: stopped,
@@ -1358,17 +1370,19 @@ function stopQuestionName(session, sessionId) {
 // The waiting one never tries again: it is for Archive, and an Archive of a
 // conversation that moved on must not kill the live terminal; the conversation
 // under the old id has none, so it may be archived.
+// Called stopped before its end, a session could be resumed in that time, and
+// the resume would only show the terminal that is about to close.
 async function stopSessionPlain(sessionId) {
   const ask = async (id) => {
     if (typeof SessionRecent !== 'undefined') SessionRecent.leave(id);
     // What main could not end it tells itself (main-fault-notice.js).
-    try { return await window.api.stopSession(id); } catch (err) {
+    try { return await window.api.stopSession(id, { wait: true }); } catch (err) {
       globalThis.sayFailure?.('The session was not stopped', err, 'Press Stop again. If that does not help, stop its program under Processes in the status bar.');
       return null;
     }
   };
   const movedTo = (answer) => (answer && answer.error === 'not running' && typeof answer.rekeyedTo === 'string' && answer.rekeyedTo) || null;
-  const stopped = (answer) => !!answer && (answer.ok === true || (answer.error === 'not running' && !movedTo(answer)));
+  const stopped = (answer) => !!answer && ((answer.ok === true && answer.ended !== false) || (answer.error === 'not running' && !movedTo(answer)));
   const first = await ask(sessionId);
   const newId = movedTo(first);
   if (!newId) return stopped(first);
@@ -1485,10 +1499,11 @@ function updateTerminalHeader() {
   if (!activeSessionId) return;
   const running = activePtyIds.has(activeSessionId);
   const didNotStop = running && typeof didNotStopIds !== 'undefined' && didNotStopIds.has(activeSessionId);
-  terminalHeaderStatus.className = didNotStop ? 'did-not-stop' : (running ? 'running' : 'stopped');
+  const stopping = running && typeof isStopping === 'function' && isStopping(activeSessionId);
   const opening = !running && openSessions.get(activeSessionId)?.opening;
-  terminalHeaderStatus.textContent = didNotStop ? 'Did not stop' : running ? 'Running' : opening ? 'Starting\u2026' : 'Stopped';
-  terminalStopBtn.style.display = running ? '' : 'none';
+  terminalHeaderStatus.className = didNotStop && !stopping ? 'did-not-stop' : (running ? 'running' : 'stopped');
+  terminalHeaderStatus.textContent = stopping ? 'Stopping\u2026' : didNotStop ? 'Did not stop' : running ? 'Running' : opening ? 'Starting\u2026' : 'Stopped';
+  terminalStopBtn.style.display = running && !stopping ? '' : 'none';
   updatePtyTitle();
   if (typeof showElsewhereNote === 'function') showElsewhereNote(activeSessionId);
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(activeSessionId);

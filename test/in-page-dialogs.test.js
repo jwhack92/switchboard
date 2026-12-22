@@ -1397,7 +1397,7 @@ test('deleting a scheduled task, removing a project and stopping a session each 
         refreshSidebar: () => { calls.reloads++; },
       }),
       run: (ctx) => ctx.confirmAndStopSession('sess1'),
-      asks: /^Stop "Fix login"\?$/, options: { confirm: 'Stop', danger: true }, call: ['stopSession', 'sess1'],
+      asks: /^Stop "Fix login"\?$/, options: { confirm: 'Stop', danger: true }, call: ['stopSession', 'sess1', { wait: true }],
     },
   };
   for (const [name, flow] of Object.entries(flows)) {
