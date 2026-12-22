@@ -48,11 +48,17 @@ async function checkAnswers({ page, second, open, picture, mine, theirs }) {
   if (!now[0].focused) throw new Error('the first question has not got the keyboard');
   await picture();
 
-  // Enter, digits and Space on a question answer nothing.
+  // Enter and Space on a question answer nothing, and a digit only goes to its choice.
   await sleep(SETTLE_MS);
   await page.enter();
-  await page.key('1', { code: 'Digit1', keyCode: 49 });
   await page.key(' ', { code: 'Space', keyCode: 32 });
+  const choiceIs = (label) => page.waitFor(`the keyboard at "${label}"`, `document.activeElement.matches('.ao-choice') && document.activeElement.textContent.startsWith(${JSON.stringify(label)})`);
+  await page.key('9', { code: 'Digit9', keyCode: 57 }); // there is none
+  if (!(await cards())[0].focused) throw new Error('a number without a choice moved the keyboard');
+  await page.key('3', { code: 'Digit3', keyCode: 51 });
+  await choiceIs('3.No');
+  await page.key('2', { code: 'Digit2', keyCode: 50 });
+  await choiceIs('2.Yes, and');
   await sleep(300);
   await never(second, theirs.id, 'Which color');
 
@@ -61,7 +67,8 @@ async function checkAnswers({ page, second, open, picture, mine, theirs }) {
   if (stale.ok || stale.why !== 'The question has changed.') throw new Error(`answered ${JSON.stringify(stale)}`);
   await never(second, theirs.id, 'Which color');
 
-  // With the keyboard: Tab to Open, then to the first choice.
+  // With the keyboard: back to the question, Tab to Open, then to the first choice.
+  await page.key('ArrowUp', { keyCode: 38 });
   await page.key('Tab', { keyCode: 9 });
   await page.key('Tab', { keyCode: 9 });
   await page.waitFor('the first choice to have the keyboard', `document.activeElement.textContent === '1.Yes'`);

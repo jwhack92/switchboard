@@ -19,7 +19,7 @@ More to read:
 ## Sessions
 
 - **The list** — Running and pinned sessions, and those that need you, stand under their folder. All others are behind **Older** at the end of the list, by folder. **View** above the list filters it, **+** starts a session in the Scratch folder, which belongs to no project. A right-click on a session or a folder, or **⋯**, has everything else. With the keyboard: `Tab` into the list, then `Up` and `Down`.
-- **Names** — Names given in Claude Code are picked up. Double-click a name in the list to change it.
+- **Names** — Names given in Claude Code are picked up. **Rename…** in the menu of a session changes its name, and so does a double-click on it, which also opens the session.
 - **Search** — The box above the list finds words anywhere in your conversations, in any order, and shows the lines. **Tt** searches titles only. The start of a session ID, or a pull request such as `#123`, finds a session too.
 - **Launch options** — **+** on a folder starts Claude, Claude with options, or a plain terminal. **Claude with options…** sets the permission mode, worktree, Chrome, model, effort, allowed tools, extra system prompt, extra directories and a pre-launch command. In a folder that is not in a git repository a session starts without the worktree, and the status bar says so. **Resume with config** on an old session offers the same, without the worktree. Defaults for some of these are in **Global Settings**, and for one folder in its **Project Settings**, behind the gear on the folder.
 - **Fork** — **Fork** in the menu of a session starts a new session that continues from the old one. The old one stays as it is.
@@ -68,7 +68,7 @@ The grid stays on when a window reloads, but not after a restart of the app.
 
 ![Status Notifications](build/screenshot-notifications.png)
 
-- **Needs you** — A session that asks a question or wants a permission says **needs you** in every window until you answer, and the taskbar button of its window flashes for a few seconds if you are not in that window. The line above the list counts these sessions; click it to go to the next one.
+- **Needs you** — A session that asks a question or wants a permission says **needs you** in every window until you answer, and the taskbar button of its window flashes for a few seconds if you are not in that window. The line above the list counts these sessions; click it to see the next one in the list.
 - **Working, finished and broken** — The sign in front of a session shows whether it works, has finished and was not looked at yet, or ended with an error. Rest the pointer on a session for its details.
 - **Outside this window** — A mark says that another window shows the session, that it runs in another program, or that it works or asks in the background.
 - **Outside the app** — **Notify When a Session Needs You** and **Notify When a Session Finishes** in **Global Settings** turn on system notifications; both are off at first. Click one to go to the session. There is none for a session you are looking at, for a muted or archived one, or for one in a snoozed project. The app's taskbar icon counts the sessions that need you, unless **Count on the Taskbar Button** is off.
@@ -201,6 +201,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit |
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
 | `Up`, `Down` | same | Previous, next session. `Tab` goes to its buttons | Waiting for you, Since you were away |
+| `1` to `9` | same | Go to the choice with that number. `Enter` sends it | Waiting for you |
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field |
