@@ -15,7 +15,7 @@ const { headLines } = require('./session-head');
  */
 let PROJECTS_DIR, activeSessions, sendToOwner, rekeyOwner, log, rekeyMcpServer;
 let copySessionAssignment, copyLabels, rekeyPlanLinks, rekeyScheduleSession, copyStar, copyKeepCopy, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
-let copyHandoffOff, copyStartOptions, rekeyAside, linkParts, waitingRekeyed, getMeta;
+let copyHandoffOff, copyStartOptions, rekeyAside, linkParts, waitingRekeyed, getMeta, resumed;
 let clearFolders = new Map(); // by folderKey
 let platform = process.platform;
 
@@ -46,6 +46,7 @@ function init(ctx) {
   linkParts = ctx.linkParts || (() => {});
   waitingRekeyed = ctx.waitingRekeyed || (() => {});
   getMeta = ctx.getMeta || (() => null);
+  resumed = ctx.resumed || (() => {});
   readClearOrigin = ctx.readClearOrigin || (() => null);
   broadcast = ctx.broadcast || (() => {});
   ownerId = ctx.ownerId || (() => null);
@@ -217,7 +218,7 @@ function rekey(session, oldId, newId, kind, signals) {
   rekeyOwner(oldId, newId);
   if (kind === 'resume') takeAssignment(session, newId);
   // A conversation that was there already has all of these of its own, and the one that was left keeps them.
-  const followUps = kind === 'resume' ? [] : [
+  const followUps = kind === 'resume' ? [['resumed', resumed]] : [
     ['copySessionAssignment', copySessionAssignment],
     ['rekeyPlanLinks', rekeyPlanLinks],
     ['rekeyScheduleSession', rekeyScheduleSession],

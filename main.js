@@ -2726,7 +2726,7 @@ ipcMain.handle('archive-session', (_event, sessionId, archived, ownRows) => {
   // One row is put away with all it stands for, and not with the parts the window shows in rows of their own.
   for (const id of [sessionId, ...(isOneRow() ? sessionLinks.archiveWith(sessionId, !!val, ownRows) : [])]) {
     setArchived(id, val);
-    if (val) sessionAside.takeBack(id); // it is put away for good, and would come back unread
+    if (val) sessionAside.archived(id); // it is put away for good, and would come back unread
   }
   notifyRendererProjectsChanged('sessions');
   return { archived: val };
@@ -3629,8 +3629,14 @@ sessionTransitions.init({
   copyKeepCopy: (oldId, newId) => { dbModule.copyKeepCopy(oldId, newId); sessionKeep.choiceChanged(newId); }, // after the pin
   copyLabels: dbModule.copyLabels,
   copyStartOptions: dbModule.copyStartOptions,
-  // For a followed /resume: the project and track the other conversation is filed under.
+  // For a followed /resume: the project and track the other conversation is filed under, and
+  // like one that is opened by a click it is taken out of the archive, or it would run without a row.
   getMeta: dbModule.getMeta,
+  resumed: (_oldId, newId) => {
+    if (!getMeta(newId)?.archived) return;
+    setArchived(newId, 0);
+    notifyRendererProjectsChanged('sessions');
+  },
   rekeyAside: (oldId, newId) => sessionAside.rekey(oldId, newId),
   linkParts: (oldId, newId, kind) => sessionLinks.moved(oldId, newId, kind),
   // A question that is open while the id changes stays marked, under the new id.
@@ -3725,7 +3731,7 @@ require('./session-delete').registerSessionDelete({
 // --- The page "Tidy up sessions" ---
 require('./tidy-sessions').registerTidySessions({
   ipcMain, app, log, db: dbModule, claudeDir: CLAUDE_DIR, projectsDir: PROJECTS_DIR, runsHere: runsInTerminal,
-  elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id) => sessionAside.takeBack(id), changed: () => notifyRendererProjectsChanged('sessions'),
+  elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id) => sessionAside.archived(id), changed: () => notifyRendererProjectsChanged('sessions'),
 });
 
 // Which Switchboard this is, and whether the one on disk is another by now.

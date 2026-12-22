@@ -3407,7 +3407,11 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
     const lines = [];
     const registry = { sendToOwner() {}, rekeyOwner() {}, broadcast() {}, ownerId() {} };
     const dbModule = { rekeyScheduleSession() {}, copyStar() {}, getMeta() {} };
-    const fakes = { copySessionAssignment() {}, rekeyPlanLinks() {}, rekeyMcpServer() {} };
+    const archive = [];
+    const fakes = {
+      copySessionAssignment() {}, rekeyPlanLinks() {}, rekeyMcpServer() {},
+      getMeta: (id) => (id === 'put-away' ? { archived: 1 } : null), setArchived: (...args) => archive.push(args), notifyRendererProjectsChanged: (reason) => archive.push(reason),
+    };
     const logAt = (level) => (...args) => { lines.push(level + ' ' + args.join(' ')); };
     load(text, { file: 'main.js', globals: {
       // This one load is the test's own, not a boot of the harness: no other block shares these globals.
@@ -3425,7 +3429,7 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
         return p.endsWith(ID + '.origin.json') ? { value: NOTE, code: null } : { value: null, code: 'ENOENT' };
       },
     } });
-    return { given, reads, lines, registry, dbModule, fakes };
+    return { given, reads, lines, registry, dbModule, fakes, archive };
   };
 
   const first = run({ LOCALAPPDATA: 'C:\\la' });
@@ -3442,6 +3446,11 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
   assert.equal(first.given.rekeyPlanLinks, first.fakes.rekeyPlanLinks);
   assert.equal(first.given.rekeyScheduleSession, first.dbModule.rekeyScheduleSession);
   for (const name of ['now', 'setTimer', 'clearTimer']) assert.equal(name in first.given, false, name + " is left to the module's default");
+
+  // A /resume of an archived one takes it out of the archive, as a click does.
+  first.given.resumed('old', 'listed');
+  first.given.resumed('old', 'put-away');
+  assert.deepEqual(first.archive, [['put-away', 0], 'sessions']);
 
   assert.equal(first.given.readClearOrigin(ID), NOTE);
   assert.equal(first.given.readClearOrigin(ABSENT), null, 'a note that is not there');

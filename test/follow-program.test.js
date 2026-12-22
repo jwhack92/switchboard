@@ -44,7 +44,7 @@ function setup(t, { notes = new Map(), meta = {}, linkParts } = {}) {
     sendToOwner: (id, channel, oldId, newId, kind, info) => { told.push([oldId[0] + '>' + newId[0], kind || 'same', info, owners.get(id)]); },
     copySessionAssignment: call('project'), rekeyPlanLinks: call('plan'), rekeyScheduleSession: call('schedule'),
     copyStar: call('star'), copyKeepCopy: call('keep'), copyLabels: call('labels'), rekeyAside: call('aside'), copyStartOptions: call('start'),
-    copyHandoffOff: call('off'), linkParts: linkParts || ((oldId, newId, kind) => call('link ' + kind)(oldId, newId)),
+    copyHandoffOff: call('off'), resumed: call('resumed'), linkParts: linkParts || ((oldId, newId, kind) => call('link ' + kind)(oldId, newId)),
     getMeta: (id) => meta[id],
     readClearOrigin: (id) => notes.get(id) || null, setTimer: () => ({}), clearTimer: () => {},
   });
@@ -168,7 +168,7 @@ test('/resume of an old conversation: followed at once, and nothing of the one t
   s.moved(700, X, { sessionSince: Date.now() + 5000 }); // the test has written "long ago" only now
   await s.on(a, X);
   assert.deepEqual(s.told, [['1>e', 'resume', undefined, undefined]]);
-  assert.deepEqual(s.calls, ['mcp 1>e']);
+  assert.deepEqual(s.calls, ['mcp 1>e', 'resumed 1>e']);
 });
 
 test('a piece of work stays one: each /clear is one more part of it, and /resume between its parts is none', async (t) => {
@@ -298,7 +298,7 @@ test('/clear out of a conversation the terminal was not followed to takes nothin
         s.write(D, head); s.detect();
         assert.equal(s.sessions.get(D), a);
         assert.deepEqual(s.kinds(), ['1>4 resume']);
-        assert.deepEqual(s.calls, ['mcp 1>4']);
+        assert.deepEqual(s.calls, ['mcp 1>4', 'resumed 1>4']);
       });
     }
   }

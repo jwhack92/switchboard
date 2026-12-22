@@ -16,7 +16,7 @@ test('a pin, a name and an archive are told to every window, after they are stor
     ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } },
     toggleStar: () => { log.push('stored'); return 1; }, sessionKeep: { choiceChanged() {} }, setName: () => log.push('stored'), setArchived: () => log.push('stored'),
     getCachedSession: () => null, updateSearchTitle() {},
-    sessionAside: { takeBack: (id) => back.push(id) },
+    sessionAside: { archived: (id) => back.push(id) },
     isOneRow: () => true, sessionLinks: { pinnedBehind: () => assert.fail('it was pinned, not unpinned'), archiveWith: (...args) => { asked = args; return []; } },
     notifyRendererProjectsChanged: (reason) => log.push('told ' + reason),
   };
