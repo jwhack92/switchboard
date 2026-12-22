@@ -20,7 +20,7 @@ class Element {
   get textContent() { return this._text + this.children.map(child => child.textContent).join(''); }
   set textContent(value) { this._text = String(value); this.children = []; }
   get innerHTML() { return this._html; }
-  set innerHTML(value) { this._html = String(value); this.children = []; }
+  set innerHTML(value) { this._html = String(value); for (const child of [...this.children]) this.removeChild(child); }
   get classList() {
     const names = () => this.className.split(' ').filter(Boolean);
     const set = (name, on) => { this.className = [...names().filter(n => n !== name), ...(on ? [name] : [])].join(' '); };

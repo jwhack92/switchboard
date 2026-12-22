@@ -1413,7 +1413,7 @@ ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) =>
 // `content` for text, which is all the existing callers read.
 ipcMain.handle('read-file-for-panel', async (_event, filePath, options) => {
   try {
-    const result = readPreviewFile(filePath);
+    const result = readPreviewFile(filePath, undefined, { asText: options?.asText === true });
     // A view is read-only in the window, so it does not make the path savable.
     if (options?.view !== true) panelPaths.surface(result.filePath);
     return { ok: true, ...result };

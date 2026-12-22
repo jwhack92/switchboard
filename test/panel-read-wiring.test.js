@@ -39,6 +39,15 @@ test('anything else surfaces as before', async () => {
   }
 });
 
+test('only asText: true asks for the source, and the path can be saved', async () => {
+  for (const [options, wanted] of [[undefined, false], [{ asText: 'yes' }, false], [{ asText: true }, true]]) {
+    let asked;
+    const { surfaced } = await read(options, { readPreviewFile: (filePath, _root, how) => { asked = how.asText; return { filePath }; } });
+    assert.equal(asked, wanted);
+    assert.deepEqual(surfaced, ['/work/a.md']);
+  }
+});
+
 test('the preload passes the options on', () => {
   assert.match(cut('preload.js', 'readFileForPanel:', 'saveFileForPanel:'),
     /readFileForPanel: \(filePath, options\) => ipcRenderer\.invoke\('read-file-for-panel', filePath, options\)/);

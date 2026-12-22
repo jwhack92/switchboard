@@ -82,6 +82,10 @@ function resolveProjectEntry(projectPath, relativePath = '') {
 function isViewableFile(filePath, stat) {
   if (!stat.isFile() || stat.size > previewLimit(filePath)) return false;
   if (['image', 'pdf', 'pptx'].includes(previewType(filePath))) return true;
+  return holdsText(filePath, stat);
+}
+
+function holdsText(filePath, stat) {
   if (BINARY_EXTENSIONS.has(path.extname(filePath).toLowerCase())) return false;
   if (!stat.size) return true;
 
@@ -130,8 +134,15 @@ function readProjectFile(projectPath, relativePath) {
   return readPreviewFile(resolved, root);
 }
 
-function readPreviewFile(filePath, projectRoot) {
+/**
+ * `asText`: whatever is text comes as its source, of any size. An HTML page or
+ * an SVG is then not a page or a picture. The rest is read as without it.
+ */
+function readPreviewFile(filePath, projectRoot, { asText = false } = {}) {
   const stat = fs.statSync(filePath);
+  if (asText && stat.isFile() && holdsText(filePath, stat)) {
+    return { filePath, previewType: 'text', fileUrl: pathToFileURL(filePath).href, ...readTextFile(filePath) };
+  }
   if (!isViewableFile(filePath, stat)) {
     const error = new Error(stat.size > previewLimit(filePath)
       ? 'File is too large to preview'
