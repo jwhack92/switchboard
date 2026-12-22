@@ -1,7 +1,7 @@
 // text-base.js: an editor's text and the text of the file behind it.
 //
 // One file for both sides, like plan-parser.js: the page loads it as a classic
-// script (window.TextBase), main requires it.
+// script (window.TextBase), main requires it. Needs text-changes.js beside it.
 //
 // The editor (CodeMirror) splits on every kind of line end and gives its text
 // back with "\n" only. So the two sides never compare or write that text as it
@@ -35,18 +35,19 @@
     const usual = [...kinds].sort((a, b) => b[1] - a[1])[0][0];
     const was = plainText(before).split('\n');
     const last = now.length - 1;
-    const wasLast = was.length - 1;
-    let head = 0;
-    while (head < last && head < wasLast && now[head] === was[head]) head++;
-    let tail = 0;
-    while (tail < last - head && tail < wasLast - head && now[last - tail] === was[wasLast - tail]) tail++;
+    const { differingParts } = typeof require === 'function' ? require('./text-changes') : root.TextChanges;
+    // The line end after each line: that of the same line before, or of the one
+    // it replaced when as many came as went.
+    const kept = [];
+    let from = 0;
+    for (const [wasFrom, wasTo, nowFrom, nowTo] of [...differingParts(was, now), [was.length, was.length, now.length, now.length]]) {
+      while (from < wasFrom) kept.push(ends[from++]);
+      for (let i = nowFrom; i < nowTo; i++) kept.push(wasTo - wasFrom === nowTo - nowFrom ? ends[wasFrom + i - nowFrom] : undefined);
+      from = wasTo;
+    }
     let out = bom;
     for (let i = 0; i < last; i++) {
-      // The line end after line i. Counted from the top in the part above the
-      // change, from the bottom in the part below it.
-      let end = usual;
-      if (i < head || last === wasLast) end = ends[i];
-      else if (last - 1 - i < tail) end = ends[wasLast - last + i];
+      const end = kept[i] || usual;
       // A lone "\r" and then an empty line's "\n" would be read as one line end.
       if (end === '\n' && !now[i] && out.endsWith('\r')) out += '\n';
       out += now[i] + end;
