@@ -4,13 +4,11 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
 const { createSessionOutside } = require('../session-outside');
 const { plainLine } = require('../session-notify');
 
 function boot({ settings = {}, platform = 'win32', supported = true, windows = 2 } = {}) {
-  const h = { notes: [], sent: [], badge: [], timers: new Map(), listeners: {}, handlers: {}, appEvents: {}, sessions: new Map(), owners: new Map(), signals: {}, reads: 0, focused: [] };
+  const h = { notes: [], sent: [], timers: new Map(), listeners: {}, handlers: {}, appEvents: {}, sessions: new Map(), owners: new Map(), reads: 0, focused: [] };
   h.settings = { notifyNeedsYou: true, notifyFinished: true, taskbarCount: true, ...settings };
   class Notification {
     static isSupported() { return supported; }
@@ -21,9 +19,8 @@ function boot({ settings = {}, platform = 'win32', supported = true, windows = 2
     emit(name, ...args) { this.on_[name]?.(...args); }
   }
   h.windows = Array.from({ length: windows }, (_, i) => ({
-    id: i + 1, overlay: [], calls: [], isDestroyed: () => false, isFocused: () => false, isMinimized: () => true,
+    id: i + 1, calls: [], isDestroyed: () => false, isFocused: () => false, isMinimized: () => true,
     restore() { this.calls.push('restore'); }, show() { this.calls.push('show'); }, focus() { this.calls.push('focus'); },
-    setOverlayIcon(image, words) { this.overlay.push([image && path.basename(image), words]); },
   }));
   const byId = (id) => h.windows.find((w) => w.id === id) || null;
   const ownerId = (id) => h.owners.get(id) ?? null;
@@ -38,9 +35,8 @@ function boot({ settings = {}, platform = 'win32', supported = true, windows = 2
   let timers = 0;
   const outside = createSessionOutside({
     electron: {
-      app: { on: (name, run) => { h.appEvents[name] = run; }, setBadgeCount: (n) => h.badge.push(n) },
+      app: { on: (name, run) => { h.appEvents[name] = run; } },
       ipcMain: { on: (name, run) => { h.listeners[name] = run; }, handle: (name, run) => { h.handlers[name] = run; } },
-      nativeImage: { createFromPath: (file) => { assert.ok(fs.existsSync(file), file); return file; } },
       Notification,
     },
     registry, platform,
@@ -50,7 +46,6 @@ function boot({ settings = {}, platform = 'win32', supported = true, windows = 2
       return { id, session: null };
     },
     waitingIds: () => [...h.sessions].filter(([, s]) => s.sig?.needsYou).map(([id]) => id),
-    signals: () => h.signals,
     settings: () => { h.reads++; return { ...h.settings }; },
     log: { info() {}, warn() {} },
     setTimer: (run) => { h.timers.set(++timers, run); return timers; },
@@ -252,43 +247,12 @@ test('the example shows with every setting off and says what the system made of 
   assert.equal(none.notes.length, 0);
 });
 
-const asks = { live: true, needsYou: true };
-test('Windows: every button has the count, a new window too, and none at zero or with the setting off', () => {
+test('the settings are read again only when one of these was saved', () => {
   const h = boot();
-  h.signals = { a: asks, b: asks, c: { live: true, needsYou: false } };
-  h.outside.changed();
-  h.outside.changed();
-  for (const win of h.windows) assert.deepEqual(win.overlay, [['2.png', '2 sessions need you']], 'once for one change');
-  const fresh = { ...h.windows[0], overlay: [] };
-  h.outside.windowLoaded(fresh);
-  assert.equal(fresh.overlay.length, 1);
+  assert.equal(h.outside.isOn('taskbarCount'), true);
   h.settings.taskbarCount = false;
   h.outside.settingsSaved({ uiScale: 1 });
-  h.outside.changed();
-  assert.equal(h.windows[0].overlay.length, 1, 'the settings are read again only when one of these was saved');
+  assert.deepEqual([h.outside.isOn('taskbarCount'), h.reads], [true, 1]);
   h.outside.settingsSaved({ taskbarCount: false });
-  assert.deepEqual(h.windows[0].overlay.at(-1), [null, '']);
-  h.settings.taskbarCount = true;
-  h.outside.settingsSaved({ taskbarCount: true });
-  h.signals = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`s${i}`, asks]));
-  h.outside.changed();
-  assert.deepEqual(h.windows[0].overlay.at(-1), ['9plus.png', '12 sessions need you']);
-  h.signals = { a: asks };
-  h.outside.changed();
-  assert.deepEqual(h.windows[0].overlay.at(-1), ['1.png', '1 session needs you']);
-  h.signals = {};
-  h.outside.changed();
-  assert.deepEqual(h.windows[0].overlay.at(-1), [null, '']);
-  assert.deepEqual(h.badge, []);
-  assert.ok(h.reads <= 4);
-});
-
-test('elsewhere the number goes on the dock or launcher', () => {
-  const h = boot({ platform: 'darwin' });
-  h.signals = { a: asks };
-  h.outside.changed();
-  h.signals = {};
-  h.outside.changed();
-  assert.deepEqual(h.badge, [1, 0]);
-  assert.deepEqual(h.windows[0].overlay, []);
+  assert.deepEqual([h.outside.isOn('taskbarCount'), h.reads], [false, 2]);
 });

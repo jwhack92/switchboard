@@ -59,7 +59,7 @@ The grid stays on when a window reloads, but not after a restart of the app.
 
 ![Status Notifications](build/screenshot-notifications.png)
 
-- **Needs you** — A session that asks a question or wants a permission says **needs you** in every window until you answer, and the taskbar button of its window flashes if you are not in that window. The line above the list counts these sessions; click it to go to the next one.
+- **Needs you** — A session that asks a question or wants a permission says **needs you** in every window until you answer, and the taskbar button of its window flashes for a few seconds if you are not in that window. The line above the list counts these sessions; click it to go to the next one.
 - **Working, finished and broken** — The sign in front of a session shows whether it works, has finished and was not looked at yet, or ended with an error. Rest the pointer on a session for its details.
 - **Outside this window** — A mark says that another window shows the session, that it runs in another program, or that it works or asks in the background.
 - **Outside the app** — **Global Settings** can turn on a system notification when a session needs you, and another when one has finished. Click it to go to the session. There is none for a session you are looking at, for a muted or archived one, or for one in a snoozed project. The app's taskbar icon counts the sessions that need you; that can be turned off there too.

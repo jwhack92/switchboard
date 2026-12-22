@@ -127,7 +127,13 @@
     ${REREAD}`;
   /** Puts what an expression says into the page, for a check no other kind can make. */
   const say = (code) => `document.body.insertAdjacentHTML('beforeend', '<i id="said"></i>'); document.getElementById('said').textContent = ${code};`;
+  /** The projects from top to bottom, by the last part of their folder. */
+  const ORDER = say("[...document.querySelectorAll('#sidebar-content .project-leaf')].map((el) => el.textContent).join(' ')");
   const NO_ROW_CUT = after(say("[...document.querySelectorAll('#sidebar-content .session-row')].every((row) => row.scrollWidth <= row.clientWidth)"), text('#said', 'true'));
+  // A mark in front of a name is there whole, or wrapped out of sight.
+  const NO_MARK_CUT = after(say(`[...document.querySelectorAll('#sidebar-content .session-marks > *')].every((mark) => {
+    const [a, b] = [mark, mark.parentElement].map((el) => el.getBoundingClientRect());
+    return a.right <= b.right + 0.5 || a.top >= b.bottom - 0.5; })`), text('#said', 'true'));
   const rightClick = (n) => `document.querySelector('#si-${sid(n)} .session-summary')
     .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))`;
   const hoverRow = (n) => [{ action: 'hover', selector: `#si-${sid(n)} .session-summary` }];
@@ -150,6 +156,12 @@
   const runs = (n) => `{ const d = __standin.data; d.active.push('${sid(n)}'); d.signals['${sid(n)}'] = { live: true }; } ${REREAD}`;
   const START = runs(22);
   const STOP = `__standin.data.active.length = 0; __standin.data.signals = {}; ${REREAD}`;
+  // A drag of the last closed project, held over the first one, and its end somewhere else.
+  const DRAGGING = `for (const [type, el] of [['dragstart', '${header(3)}'], ['dragover', '${header(1)}']]) {
+    const target = document.querySelector(el);
+    target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, clientY: target.getBoundingClientRect().top + 3, dataTransfer: new DataTransfer() }));
+  }`;
+  const DROPPED = `document.querySelector('${header(3)}').dispatchEvent(new DragEvent('dragend', { bubbles: true }));`;
   /** Opens the Older fold, or closes it. */
   const FOLD = "document.querySelector('.older-fold-head').click();";
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
@@ -378,6 +390,7 @@
       expect: [
         count(RUNNING_ROWS, 12), count('#sidebar-content .session-pin', 2),
         { check: 'metric', name: 'rowPx', min: 26, max: 32 },
+        { check: 'noScroll' },
         after(rightClick(1), text('.ctx-menu .ctx-item', 'Stop')),
         after(rightClick(15), text('.ctx-menu .ctx-item', 'Dismiss')),
         { ...visible(`#si-${sid(15)} .session-dismiss-btn`, { equals: 1 }), before: hoverRow(15) },
@@ -402,6 +415,7 @@
       },
       expect: [
         visible('.session-pin, .session-mute, .handoff-bolt, .session-schedule-chip, .session-elsewhere', { equals: 5 }),
+        NO_MARK_CUT, css('.session-schedule-chip .pane-tag', 'color', 'rgb(181, 204, 224)'),
         { check: 'px', selector: `#si-${sid(2)} .session-summary`, prop: 'width', min: 32 },
         // What the narrow row leaves out, the card has.
         { ...text('#said', 'Pinned, Muted, Ultracode, Open in another window'),
@@ -518,9 +532,28 @@
         const data = twelve(nowMs);
         data.owners = {};
         data.active.forEach((id, i) => { data.owners[id] = i % 2 === 0 ? 1 : 2; });
+        // Main's order is not the one get-projects answers in.
+        data.order.reverse();
         return data;
       },
-      expect: [count(RUNNING_ROWS, 12), count('#sidebar-content .session-item.owned-elsewhere', 6)],
+      expect: [
+        count(RUNNING_ROWS, 12), count('#sidebar-content .session-item.owned-elsewhere', 6),
+        NO_MARK_CUT, visible(`#si-${sid(8)} .session-elsewhere`, { equals: 1 }),
+        ...['a', 'b'].flatMap((owner) => [
+          { ...text('#sidebar-countline', TWELVE_COUNTED), owner },
+          { ...after(ORDER, text('#said', 'release-bot sync-worker search ui-kit payments mobile-client storefront')), owner },
+        ]),
+        // Moved in the other window.
+        after('__standin.listeners.onProjectOrder.forEach((f) => f([...__standin.data.order].reverse()));' + ORDER,
+          text('#said', 'storefront mobile-client payments ui-kit search sync-worker release-bot')),
+        // Dropped on the lower half of a project, above another one, and on itself; the pointer stays over the list.
+        ...[[6, 4, 50, 'sync-worker search release-bot ui-kit payments mobile-client storefront'],
+          [0, 5, 5, 'release-bot storefront sync-worker search ui-kit payments mobile-client'],
+          [6, 0, 110, 'sync-worker search ui-kit payments mobile-client storefront release-bot'],
+          [3, 3, 50, 'release-bot sync-worker search ui-kit payments mobile-client storefront'],
+        ].map(([from, to, y, equals]) => ({ ...text('#said', equals),
+          before: [{ action: 'drag', selector: header(from), to: '#' + folderKey(to), y }, { action: 'wait', ms: 400 }, { action: 'inject', code: ORDER }] })),
+      ],
     },
     'closed-recent': {
       build(nowMs) {
@@ -556,6 +589,12 @@
           return [[count(CLOSED, 3), steps], [visible(ROWS, { equals: 2 }), steps],
             [count(CLOSED, closed), [...steps, { action: 'leave' }]], [visible(ROWS, { equals: rows }), [...steps, { action: 'leave' }]]];
         }).map(([check, before]) => ({ ...check, before })),
+        // A closed project is moved among the closed ones only.
+        ...[[3, 1, 5, 'storefront ui-kit mobile-client payments'], [3, 0, 5, 'storefront mobile-client payments ui-kit']].map(([from, to, y, equals]) => (
+          { ...text('#said', equals), before: [{ action: 'drag', selector: header(from), to: '#' + folderKey(to), y }, { action: 'wait', ms: 400 }, { action: 'inject', code: ORDER }] })),
+        // The list waits for the end of a drag, wherever the pointer is, and shows where the project would go.
+        ...[[count(CLOSED, 3), ''], [count(`#${folderKey(1)}.drop-before`, 1), ''], [count(CLOSED, 2), DROPPED], [count('.drop-before, .project-group.dragging', 0), DROPPED]]
+          .map(([check, then]) => ({ ...check, before: [{ action: 'inject', code: DRAGGING + START }, { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
         // With a filter on, a group with a hit is open however old it is.
         after(`searchLimit = 200; searchMatchIds = new Set(['${sid(24)}']); refreshSidebar();`, count(GROUPS + ':not(.closed)', 1)),
       ],
@@ -573,6 +612,8 @@
           text(`${SCRATCH_HEADER} .project-name`, 'Scratch'),
           visible(`${SCRATCH_HEADER} + .project-sessions .session-item.active`, { equals: 1 }),
           visible('.terminal-container', { equals: 1 }),
+          count(`#sidebar-content > .project-group ~ .project-group > ${SCRATCH_HEADER}`, 1),
+          count(`.project-group:has(> ${SCRATCH_HEADER}) ~ .project-group`, 0),
           count('.sidebar-tab.active[data-tab="sessions"]', 1),
           count(`${header(1)}.collapsed`, 1),
         ].map((check) => after('window.api.openTerminal = async () => ({ ok: true }); void startScratchSession();', check)),
@@ -604,6 +645,8 @@
         visible(`${header(0)} .project-task-btn.running`, { equals: 1 }),
         visible(`${header(3)} .project-task-btn.error`, { equals: 1 }),
         text(`${header(2)} .project-schedule-btn`, '2'),
+        // Amber is for "needs you" and a long turn only.
+        css('.project-schedule-btn', 'color', 'rgb(181, 204, 224)'),
         // Under the pointer a header has its badges, "+" and the menu.
         ...[[1, 2], [2, 3]].map(([n, buttons]) => ({ ...visible(`${header(n)} button`, { equals: buttons }), before: [{ action: 'hover', selector: header(n) }] })),
         ...[...MENU_WAYS.map((how) => [...how, text('.ctx-menu', 'Tasks…Create scheduled task…Project settings…Archive all sessions…')]),

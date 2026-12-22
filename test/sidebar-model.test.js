@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const M = require('../public/sidebar-model.js');
 const S = require('../public/session-state.js');
+const { moveFolder } = require('../project-order.js');
 const { cut, load } = require('../test-support/source-cut');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
@@ -104,6 +105,27 @@ test('olderFold: most recent folder first; preview is the newest within the age 
     ['/none', 'none', 0, 0]]);
   assert.deepEqual(folders.map((f) => ids(f.preview)), [['o0'], ['b0', 'b1'], ['s8', 's9'], []]);
   assert.deepEqual(folders.map((f) => ids(f.sessions)), [['o0', 'o7'], ['b0', 'b1', 'b2', 'b5'], ['s8', 's9', 's20'], []]);
+});
+
+test('arrangeGroups: groups follow the stored order; one missing from it goes first', () => {
+  assert.deepEqual(M.arrangeGroups(['a', 'b', 'gone', 'c'], ['c', 'new', 'a', 'newer', 'b']), ['new', 'newer', 'a', 'b', 'c']);
+  assert.deepEqual(M.arrangeGroups([], ['b', 'a']), ['b', 'a']);
+});
+
+test('arrangeGroups: a missing Scratch path goes last', () => {
+  assert.deepEqual(M.arrangeGroups(['a', 'b'], ['b', 'S', 'n', 'a'], { lastPaths: ['S'] }), ['n', 'a', 'b', 'S']);
+  assert.deepEqual(M.arrangeGroups(['S', 'a'], ['a', 'S'], { lastPaths: ['S'] }), ['S', 'a']);
+});
+
+test('dropBefore: dropping on the upper half of B gives B, on the lower half gives the one after B, after the last gives null', () => {
+  const order = ['a', 'b', 'c'];
+  assert.equal(M.dropBefore(order, 'a', 'b', false), 'b');
+  assert.equal(M.dropBefore(order, 'a', 'b', true), 'c');
+  assert.equal(M.dropBefore(order, 'a', 'c', true), null);
+  const dropped = (dragged, over, after) => moveFolder(order, dragged, M.dropBefore(order, dragged, over, after)).join('');
+  assert.equal(dropped('c', 'a', true), 'acb');
+  assert.equal(dropped('b', 'a', true), 'abc', 'right after the one it stands after already');
+  assert.equal(dropped('a', 'unknown', true), 'abc', 'a target that main does not know moves nothing');
 });
 
 test('foldLabel: "Older · 311 sessions in 40 folders" and "Older · 1 session in 1 folder"', () => {

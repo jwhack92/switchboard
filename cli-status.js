@@ -198,9 +198,8 @@ const ANY_QUESTION = 'Claude Code needs your attention';
  * What a status does to the app: the onStatus of createCliStatus.
  *   signals   session-signals.js: who waits for an answer, and everything a window draws
  *   send(id, channel, ...args)   to the window that shows the session
- *   flash(id)                    that window's taskbar button
  */
-function createStatusEffects({ signals, send, flash }) {
+function createStatusEffects({ signals, send }) {
   function setBusy(id, record, busy) {
     if (!!record._cliBusy === busy) return;
     record._cliBusy = busy;
@@ -221,7 +220,6 @@ function createStatusEffects({ signals, send, flash }) {
     send(id, 'terminal-notification', id, notice.text, notice);
     signals.noteNeedsYou(record, id, notice.text);
     setBusy(id, record, false);
-    flash(id);
   };
 }
 

@@ -5,7 +5,7 @@
 // visibleSessionCount, sessionMaxAgeDays, attentionSessions, responseReadySessions,
 // sessionBusyState, cachedProjects, cachedAllProjects, gridCards, gridViewActive (app.js)
 // Depends on: cleanDisplayName, escapeHtml (utils.js), ICONS (icons.js),
-// folderDisplayName (scratch-session.js),
+// folderDisplayName, isScratchFolder (scratch-session.js),
 // SidebarModel (sidebar-model.js), the row's state and the count line (sidebar-row.js),
 // roll-ups, edge chips, rows of unlisted alarms and the row height (sidebar-layout.js),
 // SidebarMenu: the menus of rows and headers (sidebar-menu.js); showContextMenu,
@@ -13,7 +13,7 @@
 // SidebarDetails: the card beside a row (sidebar-details.js),
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // SidebarKeys: the keyboard in the list (sidebar-keys.js),
-// stateForSession (signals-client.js), nestWorktrees, worktreeName, samePathKey,
+// stateForSession, projectOrder (signals-client.js), nestWorktrees, worktreeName, samePathKey,
 // WORKTREE_PATH (worktree-groups.js), runsElsewhere, buildElsewhereMark (session-elsewhere.js),
 // buildSearchPassage, bindSearchPassage (search-view.js), focusSessionView,
 // dropUnopened (open-failure.js, app.js), noteArchived (archive-undo.js),
@@ -277,19 +277,9 @@ function renderProjects(projects, resort) {
   const topChips = edgeChipsAt('top');
   newSidebar.append(buildCountLine(), topChips);
 
-  // Sort project groups using sortedOrder as source of truth
-  if (!resort && sortedOrder.length > 0) {
-    const orderIndex = new Map(sortedOrder.map((e, i) => [e.projectPath, i]));
-    projects = [...projects].sort((a, b) => {
-      const aPos = orderIndex.get(a.projectPath);
-      const bPos = orderIndex.get(b.projectPath);
-      if (aPos !== undefined && bPos !== undefined) return aPos - bPos;
-      if (aPos === undefined && bPos !== undefined) return -1;
-      if (aPos !== undefined && bPos === undefined) return 1;
-      return 0;
-    });
-  }
-  // projects are now in the correct order (data order for resort, preserved order otherwise)
+  const byPath = new Map(projects.map((project) => [project.projectPath, project]));
+  const paths = [...byPath.keys()];
+  projects = SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) }).map((path) => byPath.get(path));
 
   const anyFilterActive = showStarredOnly || showRunningOnly || showTodayOnly || searchMatchIds !== null;
   const newSortedOrder = [];
@@ -379,10 +369,12 @@ function renderProjects(projects, resort) {
     const group = document.createElement('div');
     group.className = closed ? 'project-group closed' : 'project-group';
     group.id = fId;
+    group.dataset.projectPath = project.projectPath;
 
     const header = document.createElement('div');
     header.className = 'project-header';
     header.id = 'ph-' + fId;
+    header.draggable = true;    // project-drag.js
     // A folder that belongs to a project (its root, or one attached to it) is
     // labelled by the project — "<project> · repos/website" — instead of by its
     // last two path segments, so the Sessions tab and the Projects tab agree on
@@ -520,7 +512,7 @@ function renderProjects(projects, resort) {
       // renderProjects, so morphdom would erase it. Renders are frequent (a
       // 300ms-debounced projects watcher, every poll, every filter toggle), so
       // without this a drag started in the sidebar loses its own highlight.
-      if (fromEl.matches('.session-item, .sessions-more-toggle')) {
+      if (fromEl.matches('.session-item, .sessions-more-toggle, .project-group')) {
         for (const cls of ['dragging', 'drop-before', 'drop-after', 'jumped']) {
           if (fromEl.classList.contains(cls)) toEl.classList.add(cls);
         }
@@ -532,7 +524,6 @@ function renderProjects(projects, resort) {
     }
   });
 
-  // Save the full sorted order (project order + item order) as source of truth
   sortedOrder = newSortedOrder;
 
   rebindSidebarEvents(projects);

@@ -46,6 +46,22 @@
   const isAboveFold = ({ alive, alarm, starred, unread = false }) => alive || alarm || starred || unread;
 
   /**
+   * The paths in the stored order. One that it does not hold yet comes first, or
+   * last if it is one of lastPaths (Scratch): where project-order.js will put it.
+   */
+  function arrangeGroups(order, paths, { lastPaths = [] } = {}) {
+    const at = new Map(order.map((path, i) => [path, i]));
+    const place = (path) => at.get(path) ?? (lastPaths.includes(path) ? order.length : -1);
+    return [...paths].sort((a, b) => place(a) - place(b));
+  }
+
+  /** The project that one dropped on another is to stand before, for moveFolder() in project-order.js; null: at the end. */
+  function dropBefore(order, dragged, overPath, after) {
+    if (!after || !order.includes(overPath)) return overPath;
+    return order.slice(order.indexOf(overPath) + 1).find((path) => path !== dragged) ?? null;
+  }
+
+  /**
    * Where each project or worktree goes, the order kept: open ones first, below
    * them a header for each closed one still near at hand. The rest are only in
    * the Older fold. lastUsedMs: of its newest session, 0 for none.
@@ -146,7 +162,7 @@
   };
 
   const api = {
-    RECENT_CLOSED_MS, ageText, groupBySlug, isAboveFold, classifyGroups, olderFold, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
+    RECENT_CLOSED_MS, ageText, groupBySlug, isAboveFold, arrangeGroups, dropBefore, classifyGroups, olderFold, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
     stateSymbol: (state) => STATE_SYMBOLS[state] || '',
     pillSymbol: (kind) => PILL_SYMBOLS[kind] || '',
   };

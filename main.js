@@ -167,7 +167,6 @@ const { encodeProjectPath } = require('./encode-project-path');
 // makes for every other module of its kind.
 const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDue } = require('./harnesses');
 const claudeHarness = getHarness(DEFAULT_HARNESS);
-const { flashUntilFocused } = require('./window-flash');
 const { isOsc9Command, takeOscText } = require('./osc-text');
 const { noteScreen } = require('./screen-switch');
 const { keepOutput } = require('./output-tail');
@@ -342,7 +341,6 @@ const cliStatus = createCliStatus({
       noteAnswered: (...args) => sessionSignals.noteAnswered(...args),
     },
     send: (id, ...args) => registry.sendToOwner(id, ...args),
-    flash: (id) => flashUntilFocused(registry.ownerWindow(id)),
   }),
 });
 
@@ -400,6 +398,7 @@ const sessionSignals = createSessionSignals({
   statusFile: cliStatus,
   onChange: (id, entry) => {
     registry.broadcast('session-signals', id, entry);
+    taskbar.update(sessionSignals.snapshot());
     sessionOutside.changed();
     keepAwake.changed();
     if (sessionFiles) sessionFiles.runningChanged();
@@ -422,12 +421,11 @@ const quitQuestion = require('./quit-wiring').askBeforeQuit({
   ending: () => sessionRestore.isFrozen(),
   openSession: (id) => sessionOutside.open(id),
 });
-// Notifications of the system, and the count on the taskbar button.
+// Notifications of the system.
 const sessionOutside = require('./session-outside').createSessionOutside({
-  electron: { app, ipcMain, nativeImage, Notification }, registry, log,
+  electron: { app, ipcMain, Notification }, registry, log,
   findSession: resolveLiveSession,
   waitingIds: () => sessionSignals.waitingIds(),
-  signals: () => sessionSignals.snapshot(),
   settings: () => resolveEffectiveSettings(SETTING_DEFAULTS, getSetting('global') || {}),
 });
 // The computer stays awake while a session works, if the user wants that.
@@ -460,12 +458,21 @@ ipcMain.handle('get-sessions-elsewhere', () => {
   cliStatus.watch(); // the files are read once then, and after that when one changes
   return sessionElsewhere.snapshot();
 });
-// Its tick is also where main reads the hook's turn markers.
+const { createTaskbar, overlayBitmap, pictureOf } = require('./taskbar');
+const taskbar = createTaskbar({
+  allWindows: () => registry.allWindows(),
+  ownerWindow: (id) => registry.ownerWindow(id),
+  counts: () => sessionOutside.isOn('taskbarCount'),
+  setBadge: (count) => app.setBadgeCount(count),
+  makeImage: (mark) => (mark === 'error' ? nativeImage.createFromBitmap(overlayBitmap(), { width: 16, height: 16 }) : nativeImage.createFromPath(pictureOf(mark))),
+});
+// Its tick is also where main reads the hook's turn markers, and where a fault
+// or a stop that hangs reaches the taskbar: neither is a change of the signals.
 workflowScanner = createWorkflowScanner({
   projectsDir: PROJECTS_DIR,
   activeSessions,
   onChange: (key) => sessionSignals.changed(key),
-  onTick: () => sessionSignals.refreshTurns(),
+  onTick: () => { sessionSignals.refreshTurns(); taskbar.update(sessionSignals.snapshot()); },
 });
 workflowScanner.start();
 
@@ -732,7 +739,6 @@ function createWindow(opts = {}) {
     // been re-keyed since. The page takes it over with `adopt`, and
     // open-terminal answers that, so it never becomes a new process.
     for (const adopt of sessionHandover.pageLoaded(win.id)) win.webContents.send('adopt-session', adopt);
-    sessionOutside.windowLoaded(win);
   });
 
   // Surface renderer errors in the main log. Renderer console output otherwise
@@ -776,6 +782,7 @@ function createWindow(opts = {}) {
   win.on('move', saveWindowLayout);
   win.on('resize', sessionRestore.schedule);
   win.on('move', sessionRestore.schedule);
+  taskbar.noteWindow(win);
   let lastPlace = null; // can't be asked any more once it is closed
   win.on('close', (event) => {
     if (event?.defaultPrevented) return; // the question before a quit (quit-question.js)
@@ -2127,7 +2134,10 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
     const { terminalFontSize, terminalFontFamily } = value;
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
-  if (key === 'global') sessionOutside.settingsSaved(now);
+  if (key === 'global') {
+    sessionOutside.settingsSaved(now);
+    taskbar.update(sessionSignals.snapshot());
+  }
   if (key === 'global') keepAwake.settingsSaved(now);
   if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
   return { ok: true, value };
@@ -2992,10 +3002,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
           }));
           log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
           registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
-          if (notice.kind === 'attention') {
-            sessionSignals.noteNeedsYou(session, currentId, notice.text);
-            flashUntilFocused(registry.ownerWindow(currentId));
-          }
+          if (notice.kind === 'attention') sessionSignals.noteNeedsYou(session, currentId, notice.text);
         }
       }
     }

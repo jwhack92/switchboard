@@ -21,7 +21,7 @@ function asking({ file }) {
     onChange: (id, entry) => h.told.push([id, !!entry?.needsYou]),
     statusFile: { knows: () => file, look: () => { h.looks += 1; } },
   });
-  h.status = createStatusEffects({ signals: h.signals, send() {}, flash() {} });
+  h.status = createStatusEffects({ signals: h.signals, send() {} });
   if (file) h.status('a', h.a, 'waiting', 'permission prompt');
   else h.signals.noteNeedsYou(h.a, 'a', 'Claude needs your permission');
   assert.deepEqual([h.signals.waitingIds(), h.a.sig.needsYouSinceMs, h.told.at(-1)], [['a'], 1000, ['a', true]]);

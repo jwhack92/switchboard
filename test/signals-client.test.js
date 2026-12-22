@@ -26,6 +26,7 @@ function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
     onSessionSignals: (cb) => { api.listeners.signals = cb; },
     onSessionForked: (cb) => { api.listeners.forked = cb; },
     onMainFault: (cb) => { api.listeners.fault = cb; },
+    onProjectOrder: (cb) => { api.listeners.order = cb; },
   };
   class FakeDate extends Date {
     static now() { return NOW; }
@@ -229,6 +230,23 @@ test('signalsStateKey changes when a session stops waiting while its state word 
 // --- wiring in the page ---
 
 const read = (...parts) => fs.readFileSync(path.join(__dirname, '..', ...parts), 'utf8');
+
+test('the project order of main redraws the list when it changed, and an answer that is none leaves it as it is', async () => {
+  const { ctx, api, page } = boot();
+  api.listeners.order(['a', 'b']);
+  api.listeners.order(['a', 'b']);
+  assert.equal(page.redraws.length, 1);
+  assert.deepEqual(peek(ctx, 'projectOrder'), ['a', 'b']);
+  const asked = [];
+  api.syncProjectOrder = async (paths) => { asked.push([...paths]); return ['c', 'a', 'b']; };
+  await ctx.syncProjects([{ projectPath: 'a' }, { projectPath: 'c' }]);
+  assert.deepEqual(asked, [['a', 'c']]);
+  assert.deepEqual(peek(ctx, 'projectOrder'), ['c', 'a', 'b']);
+  api.syncProjectOrder = async () => { throw new Error('no such handler'); };
+  await ctx.syncProjects([]);
+  assert.deepEqual(peek(ctx, 'projectOrder'), ['c', 'a', 'b']);
+  assert.equal(page.redraws.length, 1, 'the caller of syncProjects draws the list itself');
+});
 
 test('index.html loads session-state.js and then signals-client.js, directly after utils.js', () => {
   assert.match(read('public', 'index.html'),

@@ -68,7 +68,14 @@
     getSessionSignals: () => data.signals,
     getProjectOrder: () => data.order,
     syncProjectOrder: () => data.order,
-    moveProject: () => data.order,
+    // As main does it, for this window alone.
+    moveProject: (path, before) => {
+      const rest = data.order.filter((p) => p !== path);
+      rest.splice(before === null ? rest.length : rest.indexOf(before), 0, path);
+      data.order = rest;
+      (listeners.onProjectOrder || []).forEach((callback) => callback([...rest]));
+      return rest;
+    },
     getScratchPath: () => 'C:/work/claude-tmp',
     ensureScratchFolder: () => ({ ok: true, path: 'C:/work/claude-tmp' }),
     getWindowInfo: () => ({

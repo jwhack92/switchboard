@@ -110,7 +110,7 @@ let cachedProjectTreeAll = { projects: [] }; // everything
 let activePtyIds = new Set();
 // Live sessions whose Stop stalled or failed, replaced by the running check; another file reads it behind typeof.
 let didNotStopIds = new Set();
-let sortedOrder = []; // [{ projectPath, itemIds: [itemId, ...] }, ...] — single source of truth for sidebar order
+let sortedOrder = []; // [{ projectPath, itemIds: [itemId, ...] }, ...] as last drawn: keeps the rows of a project in place (the projects' own order is main's)
 let activeTab = 'sessions';
 let cachedPlans = [];
 let visibleSessionCount = 10;
@@ -1031,7 +1031,7 @@ window.api.onCliBusyState((sessionId, busy) => {
 });
 
 // --- Single entry point for all sidebar renders ---
-// resort=true: re-sort items by priority+time (use for user-initiated actions)
+// resort=true: re-sort the rows of each project by priority+time (use for user-initiated actions)
 // resort=false (default): preserve existing DOM order, new items go to top
 //
 // `reason` is passed straight through to the Projects tab. 'sessions' means
@@ -1654,6 +1654,7 @@ async function loadProjectsNow({ resort, reason }) {
     const extraPaths = typeof treeTaskPaths === 'function' ? treeTaskPaths(cachedProjectTreeAll) : [];
     await hydrateProjectTasks([cachedProjects, cachedAllProjects], extraPaths);
   }
+  if (typeof syncProjects === 'function') await syncProjects(cachedAllProjects);
   refreshSidebar({ resort, reason });
   if (!projectsLoadedOnce && typeof ListPlace !== 'undefined') ListPlace.restore();
   projectsLoadedOnce = true;
