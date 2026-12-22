@@ -73,6 +73,7 @@ const BLOCKS = {
 // handler the 3 s running check asks.
 BLOCKS.guard = { file: 'main.js', start: '// The pty guard: the one gate for every terminal write, resize and kill', end: '// Shell profiles \u2192 shell-profiles.js' };
 BLOCKS.stopStates = { file: 'main.js', start: '// --- IPC: get-stop-states ---', end: '// --- IPC: get-session-owners ---' };
+BLOCKS.owners = { file: 'main.js', start: '// --- IPC: get-session-owners ---', end: '// --- IPC: get-active-terminals ---' };
 
 // A block is cut when a test first asks for it, so a marker that no longer
 // fits fails the tests of that block and not the whole file.
@@ -2229,6 +2230,33 @@ test('main-pty-wiring: a title split over two chunks is read whole, and the wind
   assert.deepEqual([...session.outputBuffer], chunks);
 });
 
+test('main-pty-wiring: a window that takes over a working session, or has just loaded, is told that it works and since when; nothing is said about one that does not', async () => {
+  const env = spawnFakes();
+  const h = boot({ blocks: ['resolve', 'open', 'owners'], globals: env.globals });
+  const a = h.window();
+  const b = h.window();
+  h.session('working', { owner: a, _cliBusy: true, _busySince: 1234 });
+  h.session('finished', { owner: a, _cliBusy: false });
+  h.session('new', { owner: a });
+  h.session('unshown', { _cliBusy: true });
+  h.session('ended', { owner: a, _cliBusy: true, exited: true });
+  const busyNews = (win) => got(win, 'cli-busy-state');
+
+  // The page asks once, when it loads. Only its own sessions are named.
+  const owners = await h.invoke('get-session-owners', a);
+  assert.deepEqual({ ...owners }, { working: a.id, finished: a.id, new: a.id, unshown: null });
+  assert.deepEqual(busyNews(a), [['cli-busy-state', 'working', true, 1234]]);
+  await h.invoke('get-session-owners', b);
+  await h.invoke('get-session-owners', NO_WINDOW);
+  assert.deepEqual(busyNews(b), []);
+
+  for (const [id, options] of [['working', { adopt: true, skipReplay: true }], ['finished'], ['new']]) {
+    assert.equal((await h.invoke('open-terminal', b, id, PROJECT, false, options)).reattached, true);
+  }
+  assert.deepEqual(busyNews(b), [['cli-busy-state', 'working', true, 1234]]);
+  assert.equal(busyNews(a).length, 1, 'the window it left hears no more of it');
+});
+
 // --- Pin 10: open-terminal with adopt (a session moved to this window) ---
 
 test('main pty wiring (pin): an adopt of a session that is gone answers exited, of a re-keyed one answers rekeyedTo, and never starts a process', async (t) => {
@@ -3262,6 +3290,22 @@ test('main-pty-wiring: on Windows a session starts claude.exe directly, a missin
     assert.deepEqual([...proc.args], ['-l', '-i', '-c', "aws-vault exec p -- claude '--session-id' 's1' --ide"]);
   });
 
+  await t.test('a pre-launch .cmd in the project folder, on cmd: it is found there, and a quote is escaped for its second reading', async () => {
+    const { env, h, a } = onWindows({ files: [CLAUDE_EXE, PROJECT + '\\wrap.cmd'], profile: { id: 'cmd', path: 'C:\\Windows\\System32\\cmd.exe', args: [] } });
+    env.globals.claudeHarness.buildLaunchArgs = require('../harnesses/claude').buildLaunchArgs;
+    const { proc } = await start(h, env, a, 's1', { options: { preLaunchCmd: 'wrap --', initialPrompt: 'a"b' } });
+    assert.ok(proc.args.includes('wrap -- claude '), proc.args);
+    assert.ok(proc.args.includes('^^^"a\\^^^"b^^^"'), proc.args);
+  });
+
+  await t.test('a first prompt that starts with a slash, through Git Bash: the terminal\'s environment keeps MSYS from making a path of it', async () => {
+    const { env, h, a } = onWindows({ gitBash: GIT_BASH });
+    env.globals.claudeHarness.buildLaunchArgs = require('../harnesses/claude').buildLaunchArgs;
+    const { session, proc } = await start(h, env, a, 's1', { options: { preLaunchCmd: 'aws-vault exec p --', initialPrompt: '/daily now', appendSystemPrompt: '/brief' } });
+    assert.equal(proc.options.env.MSYS2_ARG_CONV_EXCL, '/daily now;/brief');
+    assert.equal(proc.options.env.SWITCHBOARD_TERMINAL_ID, session.hostToken, 'the rest of the environment is there');
+  });
+
   await t.test('a plain terminal whose profile is pwsh: -NoProfile -NoExit, and nothing typed at 300 ms', async () => {
     const { env, h, a } = onWindows({ profile: { id: 'pwsh', path: 'C:\\pwsh\\pwsh.exe', args: [] } });
     const { proc } = await start(h, env, a, 't1', { options: { type: 'terminal' } });
@@ -3314,6 +3358,26 @@ test('main-pty-wiring: open-terminal tells the saved record which session runs a
   assert.deepEqual(opened, ['s1', 's1']);
   assert.equal((await h.invoke('open-terminal', a, 's2', 'C:\\no-such-folder', false)).ok, false);
   assert.deepEqual(opened, ['s1', 's1']);
+});
+
+test('main-pty-wiring: open-terminal notes a launch with --worktree on the record, and the transcripts its worktrees hold already', async () => {
+  const env = spawnFakes();
+  const asked = [];
+  const worktreeTranscripts = (...args) => { asked.push(args); return ['old.jsonl']; };
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, worktreeTranscripts } });
+  const a = h.window();
+  const tree = await start(h, env, a, 's1', { options: { worktree: true } });
+  assert.equal(tree.session.worktreeLaunch, true);
+  assert.deepEqual([...tree.session.knownJsonlFiles], ['old.jsonl']);
+  assert.deepEqual(asked, [['C:\\nowhere\\projects', tree.session.projectFolder]]);
+  // A resume passes no --worktree (harnesses/claude.js), so it has no other folder.
+  const resumed = await start(h, env, a, 's2', { isNew: false, options: { worktree: true } });
+  assert.equal(resumed.session.worktreeLaunch, false);
+  assert.equal((await start(h, env, a, 's3')).session.worktreeLaunch, false);
+  assert.equal(asked.length, 1);
+  // A fork in a worktree has its own id from the start and does not wait for another.
+  assert.equal((await start(h, env, a, 's4', { options: { worktree: true, forkFrom: 's0' } })).session.forkFrom, null);
+  assert.equal((await start(h, env, a, 's5', { options: { forkFrom: 's0' } })).session.forkFrom, 's0');
 });
 
 // --- The session signals ---

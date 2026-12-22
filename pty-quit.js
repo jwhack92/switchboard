@@ -26,7 +26,7 @@ const STEP_MS = 25;
 const pauseThread = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
 function createPtyKeeper({
-  pty, closePty, log,
+  pty, closePty, releasePty = () => {}, log,
   processKill = (pid, signal) => process.kill(pid, signal),
   now = Date.now, pause = pauseThread,
 }) {
@@ -37,7 +37,10 @@ function createPtyKeeper({
     if (quitting) throw new Error('Switchboard is quitting.');
     const terminal = pty.spawn(file, args, options);
     live.set(terminal, null);
-    terminal.onExit(() => live.delete(terminal));
+    terminal.onExit(() => {
+      live.delete(terminal);
+      releasePty(terminal);
+    });
     // Closed twice, node-pty closes the same console handle twice for as long as
     // the program lives, and that ends the whole app (heap corruption, measured).
     // A Stop followed by a quit did it, and a second Stop. So a second close never

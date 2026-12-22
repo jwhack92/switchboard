@@ -233,6 +233,22 @@ test("main osc busy (pin): a spinner title gives one busy event and an idle titl
     }
   });
 
+  await t.test('the record keeps when the work started, by title or by progress, and further spinner titles do not move it', () => {
+    for (const start of [working(), progress('3')]) {
+      const h = boot();
+      const startedAt = clock.now;
+      feed(h, start);
+      assert.equal(h.session._busySince, startedAt);
+      clock.now += 5000;
+      feed(h, title(`${FRAMES[0]} Fix the build`));
+      assert.equal(h.session._busySince, startedAt);
+      feed(h, finished());
+      clock.now += 5000;
+      feed(h, start, working());
+      assert.equal(h.session._busySince, clock.now, 'the next turn has its own start');
+    }
+  });
+
   await t.test('an idle title gives one idle event, and only when the session was working', () => {
     const h = boot();
     feed(h, working(), finished());

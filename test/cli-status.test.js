@@ -220,6 +220,7 @@ function effects() {
 test('a question goes out ahead of the end of work, so it is not taken for a finished turn', () => {
   const s = effects();
   assert.deepEqual(s.to('busy'), ['busy:true']);
+  assert.ok(Math.abs(Date.now() - s.record._busySince) < 5000, 'when the work began, for a window that gets the session later');
   assert.deepEqual(s.to('waiting', 'permission prompt'), ['attention:Claude needs your permission', 'waiting:A', 'busy:false', 'flash']);
   assert.deepEqual(s.to('busy'), ['waiting:', 'busy:true']);
   assert.deepEqual(s.to('waiting', 'input needed'), ['attention:Claude has a question for you', 'waiting:A', 'busy:false', 'flash']);

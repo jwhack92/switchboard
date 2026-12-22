@@ -39,4 +39,16 @@ function closePty(ptyProcess, { setTimer = setTimeout, platform = process.platfo
   ptyProcess.kill();
 }
 
-module.exports = { closePty, FORCE_END_MS };
+/**
+ * Lets go of a terminal whose program has ended. On Windows node-pty reads each
+ * terminal in a worker thread and stops it only in kill(), so one that ended by
+ * itself (/exit, a task that is done) kept its thread and about 17 MB until the
+ * app quit. This stops the thread and does not touch the console: a close now
+ * would be a second one. Its last output has been read when onExit is called.
+ */
+function releasePty(ptyProcess) {
+  const reader = ptyProcess && ptyProcess._agent && ptyProcess._agent._conoutSocketWorker;
+  if (reader && typeof reader.dispose === 'function') reader.dispose();
+}
+
+module.exports = { closePty, releasePty, FORCE_END_MS };

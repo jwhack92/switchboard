@@ -106,7 +106,7 @@ if (launchFacts) {
 // (pty-guard.js). Nothing else in this file calls a session's pty. Required
 // after the electron-reloader line: a change in pty-guard.js needs an app restart.
 const { createPtyGuard } = require('./pty-guard');
-const { closePty } = require('./pty-close');
+const { closePty, releasePty } = require('./pty-close');
 const ptyGuard = createPtyGuard({
   log,
   setTimer: setTimeout,
@@ -125,7 +125,7 @@ const { discoverShellProfiles, getShellProfiles, resolveShell, isWindows, isWslS
 const { planLaunch, planTerminal, markAutoPick, launchLogLine } = require('./launch-plan');
 const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && launchFacts.git };
 // Every terminal of the app is started through this, so that a quit reaches all of them.
-const pty = require('./pty-quit').createPtyKeeper({ pty: require('node-pty'), closePty, log });
+const pty = require('./pty-quit').createPtyKeeper({ pty: require('node-pty'), closePty, releasePty, log });
 // The old file-based cron loop (`startScheduler`) is GONE — projects.js owns
 // scheduling now, and two tickers would each fire every schedule-*.md task.
 // What survives is `scanSchedules`, the reader for those files: it feeds
@@ -700,6 +700,8 @@ function buildMenu() {
 // --- Session cache helpers ---
 
 const { deriveProjectPath } = require('./derive-project-path');
+const { folderHasProject } = require('./folder-projects');
+const { worktreeTranscripts } = require('./worktree-folder');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
@@ -850,7 +852,7 @@ ipcMain.handle('add-project', (_event, typedPath) => {
     // fabricated title for good. Carrying only `cwd` keeps deriveProjectPath
     // working while readSessionFile correctly yields no session.
     let seeded = false;
-    if (!fs.readdirSync(folderPath).some(f => f.endsWith('.jsonl'))) {
+    if (!folderHasProject(folderPath, isThisProject)) {
       seeded = true;
       const seedFile = path.join(folderPath, require('crypto').randomUUID() + '.jsonl');
       const line = JSON.stringify({
@@ -887,10 +889,8 @@ ipcMain.handle('remove-project', (_event, projectPath) => {
     global.hiddenProjects = hidden;
     setSetting('global', global);
 
-    // Clean up DB cache and search index for this folder
-    const folder = encodeProjectPath(projectPath);
-    deleteCachedFolder(folder);
-    deleteSearchFolder(folder);
+    // The cached rows stay. The list leaves hidden projects out, and the folder
+    // can hold another project whose name encodes the same.
     deleteSetting('project:' + projectPath);
 
     notifyRendererProjectsChanged();
@@ -2141,6 +2141,7 @@ function effectiveShellProfileId(projectPath) {
 // mainWindow, this fork cannot.
 const taskManager = createTaskManager({
   pty,
+  endQuiet: process.platform === 'win32' ? require('./end-tree').endTree : null,
   // NOT process.env: pty-env.js strips the inherited CLAUDE_CODE_* session
   // markers, and a task that runs `claude` with them set writes its transcript
   // into the parent session's channel instead of its own.
@@ -2209,10 +2210,13 @@ ipcMain.handle('get-stop-states', () => {
 });
 
 // --- IPC: get-session-owners --- sessionId → windowId (null = displayed nowhere)
-ipcMain.handle('get-session-owners', () => {
+// A page asks this once, when it loads, and it has forgotten which of its sessions work.
+ipcMain.handle('get-session-owners', (event) => {
   const out = {};
   for (const [sessionId, session] of activeSessions) {
-    if (!session.exited) out[sessionId] = registry.ownerId(sessionId);
+    if (session.exited) continue;
+    out[sessionId] = registry.ownerId(sessionId);
+    if (session._cliBusy && registry.isOwner(sessionId, registry.windowIdOf(event))) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true, session._busySince);
   }
   return out;
 });
@@ -2436,6 +2440,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     }
 
     registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
+    // The busy state is sent only when it changes, so the new window is told of a turn that
+    // is under way, and since when. Never of an idle session: "not busy" is what a page announces as finished.
+    if (session._cliBusy) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true, session._busySince);
     return { ok: true, reattached: true, mcpActive: !!session.mcpServer, skippedReplay: skipReplay };
   }
 
@@ -2536,6 +2543,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         );
       } catch {}
     }
+    if (isNew && sessionOptions?.worktree) for (const f of worktreeTranscripts(PROJECTS_DIR, projectFolder)) knownJsonlFiles.add(f);
 
     // Read slug from the session's jsonl file (for plan-accept detection)
     if (!startFresh) {
@@ -2634,7 +2642,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       hostToken = require('crypto').randomUUID();
       ptyEnv.SWITCHBOARD_TERMINAL_ID = hostToken;
 
-      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty' });
+      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty', texts: [sessionOptions?.initialPrompt, sessionOptions?.appendSystemPrompt], cwd: projectPath });
       if (plan.how === 'none') {
         if (mcpServer) shutdownMcpServer(sessionId);
         return { ok: false, error: plan.error };
@@ -2645,7 +2653,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         cols: 120,
         rows: 30,
         cwd: isWsl ? os.homedir() : projectPath,
-        env: ptyEnv,
+        env: plan.env || ptyEnv,
       });
       log.info(`[terminal-tag] session=${sessionId} tag=${hostToken.slice(0, 8)}`);
       log.info(launchLogLine({ kind: 'session', id: sessionId, plan }, LAUNCH_HOST.fs));
@@ -2660,7 +2668,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
-    isPlainTerminal, forkFrom: sessionOptions?.forkFrom || null,
+    // A fork in a worktree is told its id at launch (buildLaunchArgs): it waits for no other.
+    isPlainTerminal, forkFrom: (!(isNew && sessionOptions?.worktree) && sessionOptions?.forkFrom) || null,
+    worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
   };
@@ -2776,6 +2786,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           if (cliStatus.knows(session)) continue;
           if (isBusy && !session._cliBusy) {
             session._cliBusy = true;
+            session._busySince = Date.now();
             session._oscIdle = false;
             log.debug(`[OSC 0] session=${currentId} → BUSY`);
             sessionWaiting.working(session);
@@ -2816,6 +2827,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           if (progressBusyState({ level, titleIdle }) === 'busy') {
             if (!session._cliBusy) {
               session._cliBusy = true;
+              session._busySince = Date.now();
               session._oscIdle = false;
               log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
               sessionWaiting.working(session);
@@ -3142,6 +3154,8 @@ sessionTransitions.init({
   //   broadcast,        after a re-key every window is told the new owner,
   //   ownerId           the one ownerId gives under the new id
   copyStar: dbModule.copyStar,
+  // A question that is open while the id changes stays marked, under the new id.
+  waitingRekeyed: (session) => sessionWaiting.rekeyed(session),
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value
     : null),
@@ -3561,6 +3575,7 @@ if (!gotSingleInstanceLock) {
         cwd,
         stdio: ['ignore', 'ignore', 'pipe'],
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
+        windowsVerbatimArguments: !!plan.verbatim,
       });
 
       // Take custody BEFORE anything else. Until this write lands there is no
@@ -3654,8 +3669,10 @@ if (!gotSingleInstanceLock) {
     if (lock.ok) startScheduleTicker();
     else log.warn('[schedule] ticker not started - another instance holds the driver lock');
 
-    // Re-index search if FTS table was recreated (e.g. tokenizer config change)
-    if (searchFtsRecreated) populateCacheViaWorker();
+    // Re-index search if FTS table was recreated (e.g. tokenizer config change).
+    // The same for a cache that an update emptied, before the watcher has filled
+    // in one folder: from then on every transcript is read on the main thread.
+    if (searchFtsRecreated || !isCachePopulated()) populateCacheViaWorker();
 
     // Check for updates after launch
     if (autoUpdater) {
