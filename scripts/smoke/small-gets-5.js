@@ -219,8 +219,8 @@ async function runChecks(run, out, results) {
     // The app types a line of its own into a new shell.
     let before = '';
     await waitFor('the shell to be quiet', async () => { await sleep(1000); const now = await page.eval(screenOf(named)); const same = !!now.trim() && now === before; before = now; return same; }, 30000);
-    await page.typeLine('echo high tide');
-    await waitFor('its answer', async () => (await page.eval(screenOf(named))).split('high tide').length > 2);
+    await page.typeLine('echo hightide'); // one word: PowerShell prints each on a line of its own
+    await waitFor('its answer', async () => (await page.eval(screenOf(named))).split('hightide').length > 2);
     await picture();
   });
 }

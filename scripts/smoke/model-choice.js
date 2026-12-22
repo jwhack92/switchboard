@@ -8,7 +8,18 @@ const { row, shown, screenOf, hasKeyboard, choose } = require('./checks');
 
 const WAIT_MS = 30000; // 8 s after the last key, and main looks every 3 s
 
-async function checkModelChoice({ page, session, sleep, picture }) {
+/** A session left at work with a change that waits would fail most of the checks after this one. */
+async function checkModelChoice(options) {
+  try { await choices(options); } catch (err) {
+    const id = JSON.stringify(options.session.id);
+    await options.page.escape().catch(() => {});
+    await options.page.eval(`window.api.messageAllList().then((list) => Promise.all(list.flatMap((one) => one.copies.filter((copy) => copy.state === 'waiting').map((copy) => window.api.messageAllCancel(one.id, copy.copyId)))))
+      .then(() => { window.api.sendInput(${id}, 'idle\\r'); })`).catch(() => {});
+    throw err;
+  }
+}
+
+async function choices({ page, session, sleep, picture }) {
   const { id } = session;
   const has = (text) => `${screenOf(id)}.includes(${JSON.stringify(text)})`;
   const onScreen = (what, text, ms = WAIT_MS) => page.waitFor(what, has(text), ms);
@@ -57,7 +68,8 @@ async function checkModelChoice({ page, session, sleep, picture }) {
   await menu();
   await choose(page, 'Haiku');
   await button('the choice that waits', "text.endsWith('\\u2192 Haiku')");
-  await sleep(9000); // later than any other reason to wait
+  // The keys just typed hold it for 8 s, and the app looks every 3 s (message-all.js).
+  await page.waitFor('it to wait for the turn alone', `window.api.messageAllList().then((list) => list.some((one) => one.copies.some((copy) => copy.state === 'waiting' && copy.reason === 'turn')))`, 20000);
   if (await page.eval(has('/model haiku'))) throw new Error('it was typed into a session at work');
   await menu();
   await page.waitFor('why it waits', `[...document.querySelectorAll('.ctx-item')].some((el) => el.textContent.includes('Take back: Haiku') && el.textContent.includes('until its turn has ended'))`);

@@ -343,6 +343,7 @@ const MAX_BUFFER_SIZE = 256 * 1024;
 const activeSessions = new Map();
 // Busy, waiting and idle from Claude Code's own files; the terminal's output is the second source.
 const { createCliStatus, createStatusEffects } = require('./cli-status');
+const { pidsInTerminal } = require('./terminal-pids');
 const cliStatus = createCliStatus({
   dir: path.join(CLAUDE_DIR, 'sessions'), sessions: activeSessions, log,
   idOf: (session) => sessionTransitions.keyOf(session),
@@ -350,6 +351,7 @@ const cliStatus = createCliStatus({
   onOutsiders: () => sessionElsewhere.changed(), // made further down
   onMoved: (session, id, sinceMs) => sessionTransitions.followProgram(session, id, sinceMs),
   onId: (id, session, said) => cloudSessions.idSaid(id, session, said), // too
+  pidsInTerminal,
   onStatus: createStatusEffects({
     signals: { // made further down
       noteBusy: (...args) => sessionSignals.noteBusy(...args),

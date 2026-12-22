@@ -586,9 +586,7 @@ async function runChecks(run, out, results) {
   for (const [name, body] of smallGets4({ run, SESSIONS, headerOf, tab, open, page: () => page })) await check(name, () => body(picture));
 
   await check('cloud sessions are started, attached to, opened, taken over and removed', () => checkCloudSessions({
-    page, run, out, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }),
-  // claude.cmd is started by Git Bash, and only by the process number is the terminal found for an id nobody knows (cli-status.js).
-  { known: process.platform === 'win32' ? 'its terminal under its own id' : undefined });
+    page, run, out, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }));
 
   await check('many old sessions are archived, taken back and deleted at a time', () => checkTidySessions({ run, out, outside, outsideDir, page, picture }));
   await check('what is staged is committed with the hooks, and changes are taken back into the recycle bin', () => checkGitCommit({ page, run, out, tab, picture }));
