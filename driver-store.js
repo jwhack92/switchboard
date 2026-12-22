@@ -25,6 +25,7 @@ const fsDefault = require('fs');
 const path = require('path');
 const os = require('os');
 
+const UNREADABLE_LOCK_MS = 60 * 1000;
 const RENAME_RETRIES = 5;
 const RENAME_BACKOFF_MS = [10, 25, 60, 150, 350];
 
@@ -217,18 +218,32 @@ function acquireLock(isPidAlive) {
   const payload = JSON.stringify({ pid: process.pid, startedAtMs: _now() });
   try {
     const fd = _fs.openSync(p, 'wx');
-    _fs.writeFileSync(fd, payload, 'utf8');
-    _fs.closeSync(fd);
+    try {
+      _fs.writeFileSync(fd, payload, 'utf8');
+    } catch (err) {
+      // The disk is full: a lock without a holder must not stay behind.
+      try { _fs.unlinkSync(p); } catch {}
+      throw err;
+    } finally { _fs.closeSync(fd); }
     return { ok: true, held: true };
   } catch (err) {
     if (!err || err.code !== 'EEXIST') return { ok: false, reason: err && err.message };
   }
   const existing = readJson(p, null);
   if (!existing || typeof existing.pid !== 'number') {
-    return { ok: false, reason: 'lock held by an unreadable record' };
+    // Its holder writes the record right after it made the file. One that is
+    // still empty a minute later was cut off, by a power cut for one.
+    let age = 0;
+    try { age = Math.abs(_now() - _fs.statSync(p).mtimeMs); } catch {}
+    if (age < UNREADABLE_LOCK_MS) return { ok: false, reason: 'lock held by an unreadable record' };
+    try { _fs.unlinkSync(p); } catch (err) { return { ok: false, reason: err.message }; }
+    appendEvent('LOCK_BROKEN', { deadPid: null });
+    return acquireLock(isPidAlive);
   }
   if (existing.pid === process.pid) return { ok: true, held: true, reentrant: true };
-  if (isPidAlive && isPidAlive(existing.pid)) {
+  // Taken before the computer started: its number belongs to another program by now.
+  const beforeStart = existing.startedAtMs < _now() - os.uptime() * 1000;
+  if (!beforeStart && isPidAlive && isPidAlive(existing.pid)) {
     return { ok: false, reason: `lock held by live pid ${existing.pid}`, pid: existing.pid };
   }
   // Recorded holder is gone: break and retake.

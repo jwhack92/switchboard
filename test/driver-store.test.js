@@ -210,7 +210,7 @@ test('the lock is exclusive and re-entrant for its own holder', () => {
 test('a lock held by a LIVE foreign pid is not stealable', () => {
   const d = tmpdir();
   try {
-    fs.writeFileSync(path.join(d, 'LOCK'), JSON.stringify({ pid: 999999, startedAtMs: 1 }));
+    fs.writeFileSync(path.join(d, 'LOCK'), JSON.stringify({ pid: 999999, startedAtMs: Date.now() }));
     const r = store.acquireLock(() => true); // pretend that pid is alive
     assert.equal(r.ok, false);
     assert.match(r.reason, /live pid/);
@@ -224,6 +224,22 @@ test('a lock held by a DEAD pid is broken and retaken', () => {
     const r = store.acquireLock(() => false); // that pid is gone
     assert.equal(r.ok, true);
     assert.equal(store.readJson(path.join(d, 'LOCK')).pid, process.pid);
+  } finally { cleanup(d); }
+});
+
+test('a lock from before the computer started, or one that was cut off, is not held by anybody', () => {
+  const d = tmpdir();
+  const lock = path.join(d, 'LOCK');
+  try {
+    // The number is in use again, by another program.
+    fs.writeFileSync(lock, JSON.stringify({ pid: 999999, startedAtMs: Date.now() - os.uptime() * 1000 - 3600000 }));
+    assert.equal(store.acquireLock(() => true).ok, true);
+    fs.writeFileSync(lock, '');
+    assert.equal(store.acquireLock(() => true).ok, false, 'its holder may be writing it right now');
+    const before = Date.now() / 1000 - 120;
+    fs.utimesSync(lock, before, before);
+    assert.equal(store.acquireLock(() => true).ok, true);
+    assert.equal(store.readJson(lock).pid, process.pid);
   } finally { cleanup(d); }
 });
 
