@@ -2027,7 +2027,8 @@ initGridObservers();
     // Cmd/Ctrl+Shift+O → tear the active session off into its own window
     if (letter === 'o') {
       e.preventDefault();
-      if (!e.repeat && activeSessionId && openSessions.has(activeSessionId)) {
+      if (e.repeat) return;
+      if (activeSessionId && openSessions.has(activeSessionId)) {
         const serialized = serializeSession(activeSessionId);
         window.api.moveSession(activeSessionId, null, serialized);
       }

@@ -13,7 +13,7 @@ const { ROOT, cut } = require('../test-support/source-cut');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
-const DIALOG_CLASSES = cut('public/quick-switcher.js', 'const QUICK_SWITCH_DIALOGS =', 'function isSessionRunning(');
+const DIALOG_CLASSES = cut('public/quick-switcher.js', 'const QUICK_SWITCH_DIALOGS =', ".task-confirm-overlay';", { includeEnd: true });
 const REPAINT_END = cut('public/sidebar.js', '  rebindSidebarEvents(projects);\n\n', '/**\n * What the two "archive all" buttons ask.');
 
 /** One element. A selector list is met by the tag or one of the classes. */
