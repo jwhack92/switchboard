@@ -119,6 +119,13 @@ function createSessionSignals({
     return [...exits.values()].some((kept) => kept.priorIds.includes(id));
   }
 
+  /** At a quit the last sessions end after the database was closed: then without a name. */
+  function titleOf(id, projectPath) {
+    let name = '';
+    try { name = nameOf(id); } catch {}
+    return { name, projectPath: projectPath ?? null };
+  }
+
   function entryFrom(key, list) {
     if (typeof key !== 'string' || !key) return null;
     const session = activeSessions.get(key);
@@ -131,7 +138,7 @@ function createSessionSignals({
       if (kept) {
         return {
           ...resting, exit: { ...kept.exit }, spawnedAtMs: kept.spawnedAtMs, priorIds: [...kept.priorIds],
-          faultId: faultIdFor([key, ...kept.priorIds], list), title: { name: nameOf(key), projectPath: kept.projectPath },
+          faultId: faultIdFor([key, ...kept.priorIds], list), title: titleOf(key, kept.projectPath),
         };
       }
       // The fault of an earlier id shows on the session's own entry, not a second time here.
@@ -156,7 +163,7 @@ function createSessionSignals({
       work: !session.isPlainTerminal && !session.exited ? workOf(key, session) : null,
       turn: turn ? { promptAtMs: turn.promptAtMs, stopAtMs: turn.stopAtMs, readAtMs: turn.readAtMs } : null,
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
-      ...(sig.needsYou && !session.exited && { title: { name: nameOf(key), projectPath: session.projectPath ?? null } }),
+      ...(sig.needsYou && !session.exited && { title: titleOf(key, session.projectPath) }),
     };
   }
 
