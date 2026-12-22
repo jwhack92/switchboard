@@ -21,7 +21,7 @@ async function checkOwnKeys({ pages, session, picture }) {
   await page.waitFor('the table', `!!document.querySelector(${JSON.stringify(ROW('switcher'))})`);
   await page.click(`${ROW('switcher')} .ks-main`, 'the row of the quick switcher');
   await letter(page, 'G');
-  await says('who has the key', 'switcher', '“Show or leave the grid” has it');
+  await says('who has the key', 'switcher', '“Show or leave the session grid” has it');
   await letter(page, 'C', 2);
   await says('that the terminal has the key', 'switcher', 'The terminal has it');
   // Main holds this one back: only its release comes.
