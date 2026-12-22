@@ -1,0 +1,81 @@
+'use strict';
+// Where the view stands while output comes in and when the size changes. On the
+// real xterm: what it does on its own, and what terminal-manager.js adds.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Terminal } = require('@xterm/xterm');
+const { cut, load } = require('../test-support/source-cut');
+
+const MANAGER = 'public/terminal-manager.js';
+const page = () => load(
+  cut(MANAGER, 'function isAtBottom(terminal) {', '// Fit terminal to container')
+    + cut(MANAGER, 'function resizeInPlace(', 'function scheduleFitRetry(')
+    + cut(MANAGER, 'function keepView(', '// --- Raw output recorder'),
+  { file: MANAGER },
+);
+
+const SCROLLBACK = 200;
+const open = () => new Terminal({ cols: 40, rows: 10, scrollback: SCROLLBACK, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
+const write = (terminal, text) => new Promise((done) => terminal.write(text, done));
+const lines = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `line ${from + i}\r\n`).join('');
+const topLine = ({ buffer: { active } }) => active.getLine(active.viewportY).translateToString(true);
+
+/** One flush as flushTerminalBuffer does it. meanwhile: what the user does before xterm has parsed it. */
+async function flush(terminal, text, meanwhile = () => {}) {
+  const settle = page().keepView(terminal);
+  const parsed = write(terminal, text);
+  meanwhile();
+  await parsed;
+  settle(true);
+}
+
+test('text the user has scrolled up to stays while a full terminal prints on', async () => {
+  const terminal = open();
+  await write(terminal, lines(1, 500));
+  terminal.scrollLines(-100);
+  const before = topLine(terminal);
+  for (let i = 0; i < 5; i++) await flush(terminal, lines(501 + i * 10, 510 + i * 10));
+  assert.equal(topLine(terminal), before);
+});
+
+test('scrolling up while output is being parsed is not undone', async () => {
+  const terminal = open();
+  await write(terminal, lines(1, 100));
+  await flush(terminal, lines(101, 110), () => terminal.scrollLines(-20));
+  assert.equal(topLine(terminal), 'line 72');
+  // And once more from there.
+  await flush(terminal, lines(111, 120), () => terminal.scrollLines(-5));
+  assert.equal(topLine(terminal), 'line 67');
+});
+
+test('at the bottom the view follows, also after the scrollback was cleared under a user who had scrolled up', async () => {
+  const terminal = open();
+  await write(terminal, lines(1, 100));
+  terminal.scrollLines(-50);
+  await flush(terminal, '\x1b[2J\x1b[3J\x1b[H');
+  await flush(terminal, lines(1, 60));
+  assert.equal(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
+});
+
+test('a program that clears everything and draws it again leaves the user at the same height', async () => {
+  const terminal = open();
+  await write(terminal, lines(1, 100));
+  terminal.scrollLines(-50);
+  const { viewportY } = terminal.buffer.active;
+  await flush(terminal, '\x1b[2J\x1b[3J\x1b[H' + lines(1, 100));
+  assert.equal(terminal.buffer.active.viewportY, viewportY);
+});
+
+test('fewer rows and more again leave the text the user has scrolled up to where it is', async () => {
+  const terminal = open();
+  await write(terminal, lines(1, 150));
+  terminal.scrollLines(-60);
+  const before = topLine(terminal);
+  const { resizeInPlace } = page();
+  for (const [cols, rows] of [[30, 4], [40, 10], [30, 4], [40, 10]]) {
+    resizeInPlace(terminal, cols, rows);
+    assert.equal(topLine(terminal), before, `${cols} x ${rows}`);
+  }
+  assert.equal(terminal.markers.length, 0, 'no marker is left behind');
+});

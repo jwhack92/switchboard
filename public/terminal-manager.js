@@ -589,18 +589,40 @@ function flushTerminalBuffer(sessionId) {
   if (!entry) return;
 
   const data = buf.chunks.join('');
-  const wasAtBottom = isAtBottom(entry.terminal);
-  const savedViewportY = entry.terminal.buffer.active.viewportY;
+  const settleView = keepView(entry.terminal);
   writeInPieces(entry.terminal, data, () => {
-    if (!isPaneShown(sessionId)) return;
-    scheduleSettledRepaint(entry);
-    if (wasAtBottom) {
-      entry.terminal.scrollToBottom();
-    } else {
-      // Restore scroll position so redraws don't yank the user away
-      entry.terminal.scrollLines(savedViewportY - entry.terminal.buffer.active.viewportY);
-    }
+    if (isPaneShown(sessionId)) scheduleSettledRepaint(entry);
+    settleView(isPaneShown(sessionId));
   });
+}
+
+/**
+ * Call it before a write, and what it returns once the write is parsed. xterm
+ * follows the output, or holds the text the user has scrolled up to, on its
+ * own. Two things are left to do, and neither may undo a turn of the wheel that
+ * came while xterm was parsing:
+ *   - at the bottom, go there also when xterm still takes the user for scrolled
+ *     up (a program cleared the scrollback under him);
+ *   - scrolled up, go back to the same height after a program has cleared the
+ *     text there and drawn it again.
+ */
+function keepView(terminal) {
+  if (isAtBottom(terminal)) {
+    terminal.scrollToBottom(); // takes xterm's mark "scrolled up by the user" away
+    return (shown) => {
+      if (shown && !terminal._core?._bufferService?.isUserScrolling) terminal.scrollToBottom();
+    };
+  }
+  const top = terminal.buffer.active.viewportY;
+  const marker = markTopLine(terminal);
+  return (shown) => {
+    const cleared = !marker || marker.isDisposed;
+    marker?.dispose();
+    const { active } = terminal.buffer;
+    // In a full terminal the text has gone out at the top: there is nothing to go back to.
+    const isFull = active.length >= terminal.options.scrollback + terminal.rows;
+    if (shown && cleared && !isFull) moveView(terminal, top - active.viewportY);
+  };
 }
 
 // --- Raw output recorder (diagnostic; off unless switched on) --------------
