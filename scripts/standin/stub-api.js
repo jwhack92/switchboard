@@ -99,14 +99,9 @@
     },
   });
 
-  // States the sidebar does not read from signals yet are put where the app
-  // keeps them (app.js's sets), once the first render is there.
+  // What no signal says is put where the app keeps it, once the first render is
+  // there: which finished turns were not read, and which groups are closed.
   function applyStates() {
-    for (const [id, sig] of Object.entries(data.signals)) {
-      if (!sig.live) continue;
-      if (sig.needsYou) attentionSessions.add(id);
-      if (sig.busy) sessionBusyState.set(id, true);
-    }
     for (const id of data.ready || []) responseReadySessions.add(id);
     refreshSidebar();
     for (const projectPath of data.collapsed || []) {

@@ -5,6 +5,8 @@
 // visibleSessionCount, sessionMaxAgeDays, attentionSessions, responseReadySessions,
 // sessionBusyState, cachedProjects, cachedAllProjects, gridCards, gridViewActive (app.js)
 // Depends on: cleanDisplayName, formatDate, escapeHtml (utils.js), ICONS (icons.js),
+// SidebarModel (sidebar-model.js), the row's state and the count line (sidebar-row.js),
+// stateForSession (signals-client.js),
 // showSession (terminal-manager.js), confirmAndStopSession, pollActiveSessions,
 // showNewSessionPopover, openSettingsViewer, showResumeSessionDialog,
 // showJsonlViewer, forkSession, openSession, loadProjects, markUnread,
@@ -122,6 +124,7 @@ function buildSlugGroup(slug, sessions) {
 
 function renderProjects(projects, resort) {
   const newSidebar = document.createElement('div');
+  newSidebar.appendChild(buildCountLine());
 
   // Sort project groups using sortedOrder as source of truth
   if (!resort && sortedOrder.length > 0) {
@@ -153,7 +156,8 @@ function renderProjects(projects, resort) {
 
   const newSortedOrder = [];
 
-  // Process a project's sessions: filter, sort, slug-group, order, and truncate.
+  // Process a project's sessions: filter, sort, order, truncate, and fold the
+  // older ones by plan slug. A recent session is always a row of its own.
   // Returns { filtered, visible, older, sortOrderEntry } or null if project should be skipped.
   function processProjectSessions(project, resort) {
     let filtered = project.sessions;
@@ -181,44 +185,19 @@ function renderProjects(projects, resort) {
       return new Date(b.modified) - new Date(a.modified);
     });
 
-    // Slug grouping
-    const slugMap = new Map();
-    const ungrouped = [];
-    for (const session of filtered) {
-      if (session.slug) {
-        if (!slugMap.has(session.slug)) slugMap.set(session.slug, []);
-        slugMap.get(session.slug).push(session);
-      } else {
-        ungrouped.push(session);
-      }
-    }
-    const allItems = [];
-    for (const session of ungrouped) {
-      const isRunning = isSessionRunning(session.sessionId);
-      allItems.push({ sortTime: new Date(session.modified).getTime(), pinned: !!session.starred, running: isRunning, element: buildSessionItem(session) });
-    }
-    for (const [slug, sessions] of slugMap) {
-      const mostRecentTime = Math.max(...sessions.map(s => new Date(s.modified).getTime()));
-      const hasRunning = sessions.some(s => isSessionRunning(s.sessionId));
-      const hasPinned = sessions.some(s => s.starred);
-      const element = sessions.length === 1 ? buildSessionItem(sessions[0]) : buildSlugGroup(slug, sessions);
-      allItems.push({ sortTime: mostRecentTime, pinned: hasPinned, running: hasRunning, element });
-    }
+    // One item per session, in the order just made.
+    const allItems = filtered.map((session) => ({
+      session, id: 'si-' + session.sessionId, sortTime: new Date(session.modified).getTime(),
+      pinned: !!session.starred, running: isSessionRunning(session.sessionId),
+    }));
 
-    // Sort render items
+    // Between two re-sorts the rows stay where they are; a new one goes on top.
     const prevEntry = sortedOrder.find(e => e.projectPath === project.projectPath);
-    if (resort || !prevEntry) {
-      allItems.sort((a, b) => {
-        const aPri = (a.pinned && a.running ? 3 : a.running ? 2 : a.pinned ? 1 : 0);
-        const bPri = (b.pinned && b.running ? 3 : b.running ? 2 : b.pinned ? 1 : 0);
-        if (aPri !== bPri) return bPri - aPri;
-        return b.sortTime - a.sortTime;
-      });
-    } else {
+    if (!resort && prevEntry) {
       const orderIndex = new Map(prevEntry.itemIds.map((id, i) => [id, i]));
       allItems.sort((a, b) => {
-        const aPos = orderIndex.get(a.element.id);
-        const bPos = orderIndex.get(b.element.id);
+        const aPos = orderIndex.get(a.id);
+        const bPos = orderIndex.get(b.id);
         if (aPos !== undefined && bPos !== undefined) return aPos - bPos;
         if (aPos === undefined && bPos !== undefined) return -1;
         if (aPos !== undefined && bPos === undefined) return 1;
@@ -232,31 +211,36 @@ function renderProjects(projects, resort) {
     if (searchMatchIds !== null || showStarredOnly || showRunningOnly || showTodayOnly) {
       visible = allItems;
     } else {
-      let count = 0;
       const ageCutoff = Date.now() - sessionMaxAgeDays * 86400000;
       for (const item of allItems) {
-        if (item.running || item.pinned || (count < visibleSessionCount && item.sortTime >= ageCutoff)) {
+        const alarm = () => stateForSession(item.session).alarm;
+        if (item.running || item.pinned || (visible.length < visibleSessionCount && item.sortTime >= ageCutoff) || alarm()) {
           visible.push(item);
-          count++;
         } else {
           older.push(item);
         }
       }
-      if (visible.length === 0 && older.length > 0) { visible = older; older = []; }
     }
+    const asItems = (items, fold) => SidebarModel.groupBySlug(items.map((item) => item.session), { fold });
+    visible = asItems(visible, false);
+    older = asItems(older, true);
+    // Nothing recent: the old ones are the list.
+    if (visible.length === 0) { visible = older; older = []; }
 
     return {
       filtered, visible, older,
-      sortOrderEntry: { projectPath: project.projectPath, itemIds: allItems.map(item => item.element.id) },
+      sortOrderEntry: { projectPath: project.projectPath, itemIds: allItems.map(item => item.id) },
     };
   }
+
+  const buildListItem = (item) => (item.kind === 'slug' ? buildSlugGroup(item.slug, item.sessions) : buildSessionItem(item.session));
 
   // Build the sessions list DOM (shared between projects and worktrees)
   function buildSessionsList(fId, visible, older) {
     const sessionsList = document.createElement('div');
     sessionsList.className = 'project-sessions';
     sessionsList.id = 'sessions-' + fId;
-    for (const item of visible) sessionsList.appendChild(item.element);
+    for (const item of visible) sessionsList.appendChild(buildListItem(item));
     if (older.length > 0) {
       const moreBtn = document.createElement('div');
       moreBtn.className = 'sessions-more-toggle';
@@ -277,7 +261,7 @@ function renderProjects(projects, resort) {
       olderList.className = 'sessions-older';
       olderList.id = 'older-list-' + fId;
       olderList.style.display = 'none';
-      for (const item of older) olderList.appendChild(item.element);
+      for (const item of older) olderList.appendChild(buildListItem(item));
       // An older render item can be a slug group containing several sessions.
       // Count the actual unarchived session rows so this label matches the
       // archive confirmation and the work the archive button will perform.
@@ -314,6 +298,7 @@ function renderProjects(projects, resort) {
     // null for a folder no project owns, which is the unchanged case.
     const rootLabel = typeof projectRootLabel === 'function' ? projectRootLabel(project.projectPath) : null;
     const shortName = rootLabel || shortProjectPath(project.projectPath);
+    const { parent, leaf } = SidebarModel.splitFolderLabel(shortName);
     header.title = project.projectPath;
     if (rootLabel) header.classList.add('project-header--in-project');
     // A project worktree (checked out under <project>/repos/) gets the same
@@ -324,7 +309,7 @@ function renderProjects(projects, resort) {
       : '';
     // escapeHtml: shortProjectPath was already trusted here, but a project NAME
     // is user-typed and reaches this line through projectRootLabel.
-    header.innerHTML = `<span class="arrow">&#9660;</span> ${branchMark}<span class="project-name">${escapeHtml(shortName)}</span>`;
+    header.innerHTML = `<span class="arrow">&#9660;</span> ${branchMark}<span class="project-name">${parent ? `<span class="project-parent">${escapeHtml(parent)}</span>` : ''}<span class="project-leaf">${escapeHtml(leaf)}</span></span>`;
 
     // The .vscode/tasks.json menu. The button itself is built by task-runner.js
     // so the running badge, the error state and this row stay with the code that
@@ -827,8 +812,6 @@ function buildSessionItem(session) {
   if (sessionBusyState.get(session.sessionId)) item.classList.add('cli-busy');
   item.dataset.sessionId = session.sessionId;
 
-  const modified = new Date(session.modified);
-  const timeStr = formatDate(modified);
   const displayName = cleanDisplayName(session.name || session.aiTitle || session.summary);
 
   const row = document.createElement('div');
@@ -850,31 +833,23 @@ function buildSessionItem(session) {
   mute.title = speechMuted ? 'Muted — click to let this session speak' : 'Mute this session';
   mute.innerHTML = speechMuted ? ICONS.speakerMuted(12) : ICONS.speakerOn(12);
 
-  // Running status dot
-  const dot = document.createElement('span');
-  dot.className = 'session-status-dot' + (activePtyIds.has(session.sessionId) ? ' running' : '');
-
-  // Info block
-  const info = document.createElement('div');
-  info.className = 'session-info';
+  // What applies to the session, as small marks in front of its name.
+  const marksEl = document.createElement('span');
+  marksEl.className = 'session-marks';
+  marksEl.append(pin, mute);
 
   const summaryEl = document.createElement('div');
   summaryEl.className = 'session-summary';
   summaryEl.textContent = displayName;
 
-  // Compact meta line: time + msgs on the left, first UUID segment on the right
-  // (replaces the full-width session-id line). The 30s label ticker in app.js
+  // Context and last activity, at the right end. The 30s label ticker in app.js
   // updates .session-time only, so it must stay its own span.
-  const metaEl = document.createElement('div');
-  metaEl.className = 'session-meta';
+  const dataEl = document.createElement('span');
+  dataEl.className = 'session-data';
   const timeEl = document.createElement('span');
   timeEl.className = 'session-time';
-  timeEl.textContent = timeStr + (session.messageCount ? ' \u00b7 ' + session.messageCount + ' msgs' : '');
-  const shortIdEl = document.createElement('span');
-  shortIdEl.className = 'session-short-id';
-  shortIdEl.title = session.sessionId;
-  shortIdEl.textContent = session.sessionId.split('-')[0];
-  metaEl.append(timeEl, buildWaitingChip(session.sessionId), shortIdEl);
+  timeEl.textContent = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
+  dataEl.append(timeEl);
 
   // Context tokens of a running session, e.g. "412K" (ctx-handoff.js). The
   // span is always created and left empty when there is nothing to show (CSS
@@ -891,10 +866,10 @@ function buildSessionItem(session) {
       if (chip.stale) handoffChip.className += ' handoff-stale';
       handoffChip.title = chip.title;
     }
-    metaEl.insertBefore(handoffChip, shortIdEl);
+    dataEl.insertBefore(handoffChip, timeEl);
   } catch {}
 
-  // Ultracode on: a bolt beside the chip (ctx-handoff.js). Built, left empty
+  // Ultracode on: a bolt among the marks (ctx-handoff.js). Built, left empty
   // and filled in place the same way, and guarded for the same reason.
   try {
     const boltEl = document.createElement('span');
@@ -904,7 +879,7 @@ function buildSessionItem(session) {
       boltEl.innerHTML = bolt.html;
       boltEl.title = bolt.title;
     }
-    metaEl.insertBefore(boltEl, shortIdEl);
+    marksEl.append(boltEl);
   } catch {}
 
   // Started by a scheduled task: a clock, with which one and when in its
@@ -913,7 +888,7 @@ function buildSessionItem(session) {
     const chip = document.createElement('span');
     chip.className = 'session-schedule-chip';
     chip.innerHTML = scheduleChipHtml(session, { compact: true });
-    metaEl.appendChild(chip);
+    marksEl.appendChild(chip);
   }
 
   if (session.type === 'terminal') {
@@ -922,8 +897,6 @@ function buildSessionItem(session) {
     badge.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>';
     summaryEl.prepend(badge);
   }
-  info.appendChild(summaryEl);
-  info.appendChild(metaEl);
 
   // Action buttons container
   const actions = document.createElement('div');
@@ -995,16 +968,12 @@ function buildSessionItem(session) {
     elsewhere.className = 'session-elsewhere';
     elsewhere.title = 'Open in another window — click to bring it here';
     elsewhere.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2V9"></path></svg>';
-    metaEl.appendChild(elsewhere);
+    marksEl.appendChild(elsewhere);
   }
 
-  row.appendChild(dragHandle);
-  row.appendChild(pin);
-  row.appendChild(mute);
-  row.appendChild(dot);
-  row.appendChild(info);
-  row.appendChild(actions);
+  row.append(dragHandle, buildStateSymbol(), marksEl, summaryEl, buildSessionPill(), dataEl, actions);
   item.appendChild(row);
+  showSessionState(item, stateForSession(session));
 
   return item;
 }

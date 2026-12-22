@@ -317,6 +317,7 @@ function setActivity(sessionId, active) {
   }
   // The Projects tab rolls working / finished / needs-you up onto its rows.
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+  if (typeof paintSessionRow === 'function') paintSessionRow(sessionId);
 }
 
 // The session is blocked on the user. The idle title that goes with a question has
@@ -332,6 +333,7 @@ function markAttention(sessionId) {
     item.classList.add('needs-attention');
   }
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+  if (typeof paintSessionRow === 'function') paintSessionRow(sessionId);
 }
 
 function clearAttention(sessionId) {
@@ -350,6 +352,7 @@ function clearUnread(sessionId) {
     item.classList.remove('response-ready');
   }
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+  if (typeof paintSessionRow === 'function') paintSessionRow(sessionId);
 }
 
 // User-initiated: put a session back into the response-ready state, as if
@@ -365,6 +368,7 @@ function markUnread(sessionId) {
     item.classList.add('response-ready');
   }
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+  if (typeof paintSessionRow === 'function') paintSessionRow(sessionId);
 }
 
 function clearNotifications(sessionId) {
@@ -1283,11 +1287,9 @@ function updateRunningIndicators() {
     if (!running) {
       item.classList.remove('needs-attention', 'response-ready', 'cli-busy');
       attentionSessions.delete(id);
-      responseReadySessions.delete(id);
+      if (responseReadySessions.delete(id) && typeof paintSessionRow === 'function') paintSessionRow(id);
       sessionBusyState.delete(id);
     }
-    const dot = item.querySelector('.session-status-dot');
-    if (dot) dot.classList.toggle('running', running);
   });
   // Update slug group running dots
   document.querySelectorAll('.slug-group').forEach(group => {
@@ -1330,7 +1332,7 @@ function updatePtyTitle() {
 
 scheduleActiveSessionsPoll();
 
-// Refresh sidebar timeago labels every 30s so "just now" ticks forward
+// Refresh sidebar timeago labels every 30s so "now" ticks forward
 setInterval(() => {
   for (const [sessionId, session] of sessionMap) {
     if (!session.modified) continue;
@@ -1338,8 +1340,7 @@ setInterval(() => {
     if (!item) continue;
     const timeEl = item.querySelector('.session-time');
     if (!timeEl) continue;
-    const msgSuffix = session.messageCount ? ' \u00b7 ' + session.messageCount + ' msgs' : '';
-    timeEl.textContent = formatDate(new Date(session.modified)) + msgSuffix;
+    timeEl.textContent = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
   }
 }, 30000);
 

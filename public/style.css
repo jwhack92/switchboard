@@ -971,7 +971,127 @@ body { display: flex; flex-direction: column; }
 .session-mute.muted:hover { color: #a9b0bd; }
 
 /* A muted session's title reads as switched-off, matching the icon. */
-.session-item .session-mute.muted ~ .session-info .session-summary { opacity: 0.72; }
+.session-item:has(.session-mute.muted) .session-summary { opacity: 0.72; }
+
+/* ========== SESSIONS TAB: ONE-LINE ROWS IN THIN GROUPS ==========
+   Left to right: state symbol, marks, name, pill, context and age. The Plans and
+   Memory lists use .session-item and .session-row too, so everything here is
+   under #sidebar-content. A group adds no height but its header's: 12 sessions
+   in 7 groups have to fit. */
+#sidebar-countline {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 22px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  line-height: 22px;
+  color: #b6b6c4;
+  background: #18181f;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#sidebar-countline [data-part="attention"] { color: #f0a050; font-weight: 600; }
+#sidebar-countline [data-part="error"] { color: #f08098; font-weight: 600; }
+
+#sidebar-content .project-group {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+#sidebar-content .project-header {
+  height: 25px;
+  padding: 0 8px;
+  gap: 4px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+  background: rgba(255,255,255,0.03);
+}
+#sidebar-content .project-header:hover { background: rgba(255,255,255,0.06); }
+#sidebar-content .project-parent { font-weight: 450; color: #9a9aab; }
+#sidebar-content .project-sessions { padding: 0; }
+#sidebar-content .worktree-header { height: 25px; padding: 0 8px; }
+
+#sidebar-content .session-item {
+  height: 32px;
+  padding: 0 4px;
+}
+#sidebar-content .session-row {
+  height: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 12px;
+  border-radius: 6px;
+}
+#sidebar-content .session-drag-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  margin: 0;
+}
+#sidebar-content .session-marks,
+#sidebar-content .session-data {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+#sidebar-content .session-marks > * { margin: 0; }
+#sidebar-content .session-summary,
+#sidebar-content .session-rename-input {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 14px;
+}
+#sidebar-content .session-rename-input { margin: 0; }
+#sidebar-content .session-data {
+  font-size: 12.5px;
+  color: #a4a4b4;
+  font-variant-numeric: tabular-nums;
+}
+#sidebar-content .session-time { min-width: 24px; text-align: right; }
+#sidebar-content .session-actions { top: 0; bottom: 0; right: 4px; align-items: center; }
+
+/* The state: a shape, a color, and a word in its tooltip. */
+#sidebar-content .session-state {
+  flex: 0 0 12px;
+  height: 12px;
+  color: #6a6a7a;
+}
+.session-state svg,
+.pill-sym svg { display: block; }
+#sidebar-content [data-state="error"] .session-state { color: #e05070; }
+#sidebar-content [data-state="attention"] .session-state { color: #f0a050; animation: pulse-dot 1.8s ease-in-out infinite; }
+#sidebar-content [data-state="long"] .session-state { color: #f0a050; }
+#sidebar-content [data-state="running"] .session-state { color: #4fc3f7; }
+#sidebar-content [data-state="ready"] .session-state { color: #ffffff; }
+#sidebar-content [data-state="ready"] .session-summary { color: #ffffff; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+  #sidebar-content [data-state="attention"] .session-state { animation: none; }
+}
+
+.session-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.session-pill[hidden] { display: none; }
+.session-pill .pill-sym svg { width: 9px; height: 9px; }
+.session-pill.error { background: #c23a58; color: #ffffff; }
+.session-pill.attention { background: #f0a050; color: #1d1206; }
+.session-pill.long { border-color: #f0a050; color: #f0a050; }
+.session-pill.workflow { background: rgba(140,150,255,0.16); color: #bcc2ff; }
 
 /* ---- Speech toggle (status bar) ---- */
 .stop-btn.speech-on {
@@ -1002,28 +1122,9 @@ body { display: flex; flex-direction: column; }
   50% { opacity: 0.5; }
 }
 
-/* ---- CLI busy spinner (braille spinner detected) ---- */
-/* needs-attention takes precedence — when both are set, attention ripple shows */
-.session-item.cli-busy:not(.needs-attention) .session-status-dot,
-.session-item.cli-busy:not(.needs-attention) .session-status-dot.running {
-  background: transparent !important;
-  border: 1.5px solid #4fc3f7;
-  border-top-color: transparent;
-  animation: spin-dot 0.8s linear infinite !important;
-  box-shadow: none !important;
-}
-
+/* ---- A CLI at work: the ring and the shimmer of the Projects tab ---- */
 @keyframes spin-dot {
   to { transform: rotate(360deg); }
-}
-
-.session-item.cli-busy:not(.needs-attention) .session-summary {
-  background: linear-gradient(110deg, #f0f0ff 44%, #4fc3f7 48%, #ffffff 50%, #4fc3f7 52%, #f0f0ff 56%);
-  background-size: 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: shimmer-text 3s linear infinite;
 }
 
 @keyframes shimmer-text {
@@ -1093,20 +1194,6 @@ body { display: flex; flex-direction: column; }
   margin-top: 3px;
 }
 
-/* Sidebar session items: time on the left, short session id on the right */
-.session-item .session-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.session-short-id {
-  font-family: 'SF Mono', 'Fira Code', Menlo, monospace;
-  color: #b4b4c4;
-  flex-shrink: 0;
-}
-
 /* ---- Session action buttons ---- */
 .session-actions {
   flex-shrink: 0;
@@ -1162,7 +1249,7 @@ body { display: flex; flex-direction: column; }
   color: #a1c2d0;
 }
 
-.session-item.response-ready .session-unread-btn {
+.session-item[data-state="ready"] .session-unread-btn {
   color: #91dafa;
 }
 
@@ -1215,62 +1302,11 @@ body { display: flex; flex-direction: column; }
   opacity: 0.55;
 }
 
-/* ---- Response ready indicator (Claude finished, unread output) ---- */
-.session-item.response-ready .session-status-dot {
-  background: #4fc3f7;
-  box-shadow: 0 0 8px rgba(79,195,247,0.7);
-  animation: none;
-}
-
-.session-item.response-ready .session-name {
-  color: #91dafa;
-  font-weight: 600;
-}
-
-.session-item.response-ready .session-summary {
-  color: #91dafa;
-}
-
-.session-item.response-ready .session-time {
-  color: rgba(79,195,247,0.6);
-}
-
-/* ---- Needs attention indicator (ripple) ---- */
-.session-item.needs-attention .session-status-dot,
-.session-item.needs-attention .session-status-dot.running {
-  background: #f0a050;
-  box-shadow: none;
-  animation: none;
-  position: relative;
-}
-
-.session-item.needs-attention .session-status-dot::before,
-.session-item.needs-attention .session-status-dot::after {
-  content: '';
-  position: absolute;
-  inset: -2px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(240,160,80,0.7);
-  animation: ripple-out 2s ease-out infinite;
-}
-
-.session-item.needs-attention .session-status-dot::after {
-  animation-delay: 1s;
-}
-
+/* The ripple of the Projects tab's needs-you dot. */
 @keyframes ripple-out {
   0%   { transform: scale(1); opacity: 0.7; }
   100% { transform: scale(3.5); opacity: 0; }
 }
-
-.session-item.needs-attention .session-summary {
-  color: #f6c695;
-}
-
-.session-item.needs-attention .session-summary::before {
-  display: none;
-}
-
 
 /* ========== MAIN AREA ========== */
 #main {
@@ -3884,12 +3920,6 @@ body { display: flex; flex-direction: column; }
   vertical-align: middle;
   position: relative;
   top: -1px;
-}
-
-/* Terminal sessions: green status dot */
-.session-item.is-terminal .session-status-dot.running {
-  background: #3ecf5a;
-  box-shadow: 0 0 6px rgba(62,207,90,0.5);
 }
 
 /* ========== FILE PANEL (MCP Bridge) ========== */
@@ -7573,12 +7603,8 @@ body.session-drop-target #session-drop-overlay { display: flex; }
    handoff that is due, green for one that is written. */
 
 /* ---- Token chip on a Sessions-sidebar row ----
-   Always in the row, empty unless the session is running and has a reading.
-   margin-left:auto takes the free space .session-meta's space-between would
-   otherwise put between the time and the short id, so the chip sits beside the
-   id on the right. */
+   Always in the row, empty unless the session is running and has a reading. */
 .handoff-chip {
-  margin-left: auto;
   flex-shrink: 0;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -7588,15 +7614,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .handoff-chip.handoff-danger,
 .handoff-chip.handoff-due { color: #e05070; }
 .handoff-chip.handoff-written { color: #3ecf5a; }
-
-/* A narrow sidebar: the time label gives way, not the chip or the id. */
-.session-item .session-meta:has(.handoff-chip:not(:empty)) .session-time,
-.session-item .session-meta:has(.handoff-bolt:not(:empty)) .session-time {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* A reading that is no longer being updated (ctx-handoff.js staleReading; the
    visible case is a session after /clear). The number stays, dimmed, and the
@@ -7614,12 +7631,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   background: rgba(240,160,80,0.14);
 }
 .waiting-chip:empty { display: none; }
-.session-item .session-meta:has(.waiting-chip:not(:empty)) .session-time {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* ---- Ultracode bolt on a session row, Sessions tab and Projects tab ----
    Always in the row like the chip, and empty unless the session is running
@@ -7632,8 +7643,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   color: #b9a2ff;
 }
 .handoff-bolt:empty { display: none; }
-/* With no chip in front of it, the bolt is what takes the free space. */
-.session-item .session-meta .handoff-chip:empty + .handoff-bolt { margin-left: auto; }
 
 /* ---- Meter in the terminal header ----
    Built like the status bar's quota meter (.quota-track / .quota-fill). */

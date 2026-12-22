@@ -4432,17 +4432,21 @@ function shippedBlock(source, pattern, what) {
   return found[0];
 }
 
-// buildSessionItem's two guarded blocks, run against a meta line of our own.
+// buildSessionItem's two guarded blocks, run against a row of our own: the chip
+// goes in front of the age, the bolt with the marks beside the name.
 function builtSidebarRow(h) {
   const code = shippedBlock(SIDEBAR_SOURCE, /\n  try \{\n    const handoffChip = [\s\S]*?\n  \} catch \{\}\n/, 'the chip block of buildSessionItem')
     + shippedBlock(SIDEBAR_SOURCE, /\n  try \{\n    const boltEl = [\s\S]*?\n  \} catch \{\}\n/, 'the bolt block of buildSessionItem');
-  const metaEl = fakeElement('div', {});
-  const shortIdEl = fakeElement('span', {});
-  metaEl.append(shortIdEl);
-  h.knobs.row = { metaEl, shortIdEl, session: { sessionId: SID } };
-  h.run(`(function ({ metaEl, shortIdEl, session }) {${code}})(__knobs.row)`);
-  assert.equal(metaEl.children.length, 3, 'the chip, the bolt, the short id');
-  const [chipEl, boltEl] = metaEl.children;
+  const dataEl = fakeElement('span', {});
+  const timeEl = fakeElement('span', {});
+  dataEl.append(timeEl);
+  const marksEl = fakeElement('span', {});
+  h.knobs.row = { dataEl, timeEl, marksEl, session: { sessionId: SID } };
+  h.run(`(function ({ dataEl, timeEl, marksEl, session }) {${code}})(__knobs.row)`);
+  assert.deepEqual([dataEl.children.length, dataEl.children[1] === timeEl], [2, true], 'the chip, the age');
+  assert.equal(marksEl.children.length, 1, 'the bolt');
+  const [chipEl] = dataEl.children;
+  const [boltEl] = marksEl.children;
   return {
     chip: { className: chipEl.className, text: chipEl.textContent, title: chipEl.title || null },
     bolt: { className: boltEl.className, html: boltEl.innerHTML || '', title: boltEl.title || null },

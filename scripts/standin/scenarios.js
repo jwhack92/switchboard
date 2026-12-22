@@ -80,9 +80,13 @@
     Object.assign(data.signals[id], { busy: true, busySinceMs: nowMs - minutes * MIN }, extra);
   }
 
+  const TWELVE_COUNTED = '1 needs you · 1 workflow · 1 long · 2 working · 8 idle';
+
   function twelve(nowMs) {
     const data = emptyData();
     const ids = running(data, nowMs, [3, 2, 2, 2, 1, 1, 1]);
+    // Two of one plan: they stay rows of their own.
+    for (const s of data.projects[0].sessions.slice(0, 2)) s.slug = 'same-plan';
     busy(data, nowMs, ids[0], 4);
     busy(data, nowMs, ids[3], 41);
     busy(data, nowMs, ids[5], 12, { workflows: workflow(8, 3) });
@@ -92,6 +96,10 @@
   }
 
   const count = (selector, equals) => ({ check: 'count', selector, equals });
+  const text = (selector, equals) => ({ check: 'text', selector, equals });
+  const px = (selector, prop, equals) => ({ check: 'px', selector, prop, equals });
+  const css = (selector, prop, equals) => ({ check: 'css', selector, prop, equals });
+  const after = (code, check) => ({ ...check, before: [{ action: 'inject', code }] });
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
 
@@ -116,7 +124,47 @@
     },
     'fit-12': {
       build: twelve,
-      expect: [count(RUNNING_ROWS, 12), count(GROUPS, 7)],
+      expect: [
+        count(RUNNING_ROWS, 12), count(GROUPS, 7),
+        count('#sidebar-content .project-sessions > .slug-group', 0),
+        px('#sidebar-content .session-item', 'height', 32),
+        px('#sidebar-content .project-header', 'height', 25),
+        px('#sidebar-countline', 'height', 22),
+        text('#sidebar-countline', TWELVE_COUNTED),
+        // No session is pinned, so every row goes; the count does not.
+        after('showStarredOnly = true; refreshSidebar();', text('#sidebar-countline', TWELVE_COUNTED)),
+        after('showStarredOnly = true; refreshSidebar();', count(RUNNING_ROWS, 0)),
+        // Read by hand: the row follows without a render of the list.
+        after("clearUnread('" + sid(2) + "');", count('#si-' + sid(2) + '[data-state="idle"]', 1)),
+      ],
+    },
+    // A turn that has ended while its workflow goes on, though the title still spins.
+    'waiting-wf': {
+      build(nowMs) {
+        const data = emptyData();
+        const turn = (prompt, stop) => ({ promptAtMs: prompt && nowMs - prompt * MIN, stopAtMs: nowMs - stop * MIN, readAtMs: nowMs });
+        const add = (id, extra) => {
+          project(data, DIRS[0]).sessions.push(session(data.active.length + 1, DIRS[0], nowMs - 3 * MIN, { sessionId: id }));
+          data.active.push(id);
+          data.signals[id] = signals(nowMs, extra);
+        };
+        add('w', { busy: true, busySinceMs: nowMs - 50 * MIN, turn: turn(50, 45), workflows: workflow(12, 11) });
+        add('r', { busy: true, busySinceMs: nowMs - MIN, turn: turn(1, 5), workflows: workflow(8, 3) });
+        add('i', { turn: turn(null, 10) });
+        return data;
+      },
+      expect: [
+        text('#sidebar-countline', '2 workflows · 1 working · 1 idle'),
+        count('#si-w[data-state="idle"] .session-pill.workflow', 1),
+        text('#si-w .session-pill.workflow .pill-text', 'wf 11/12'),
+        count('#si-r[data-state="running"]', 1),
+        count('.session-pill.long', 0),
+        // The title event main sends the owner window: the row may take a class
+        // from it, and nothing is drawn from that.
+        ...[css('#si-w .session-summary', 'animation-name', 'none'), css('#si-w .session-state', 'animation-name', 'none'),
+          count('#si-w[data-state="idle"]', 1)]
+          .map((check) => after("window.__standin.listeners.onCliBusyState.forEach((f) => f('w', true))", check)),
+      ],
     },
     'fit-15': {
       build(nowMs) {
@@ -153,7 +201,7 @@
         return data;
       },
       expect: [count('#sidebar-content .project-header.collapsed', 1),
-        count('#sidebar-content .session-item.needs-attention', 1)],
+        count('#sidebar-content .session-item[data-state="attention"]', 1)],
     },
     contexts: {
       build(nowMs) {

@@ -315,13 +315,7 @@ function bootRunningCheck({ running = [], active = 'row-a', api = true } = {}) {
   const seen = { asks: 0, projectDots: 0, ptyTitles: 0 };
 
   const rows = ['row-a', 'row-b', 'row-c'].map((id) => {
-    const dot = { classList: classes() };
-    return {
-      id, dot,
-      dataset: { sessionId: id },
-      classList: classes(),
-      querySelector: (selector) => (selector === '.session-status-dot' ? dot : null),
-    };
+    return { id, dataset: { sessionId: id }, classList: classes(), querySelector: () => null };
   });
   const groupDot = { classList: classes() };
   const group = {
@@ -372,14 +366,12 @@ function bootRunningCheck({ running = [], active = 'row-a', api = true } = {}) {
 function dots(page) {
   return {
     rows: Object.fromEntries(page.rows.map((r) => [r.id, r.classList.contains('has-running-pty')])),
-    rowDots: Object.fromEntries(page.rows.map((r) => [r.id, r.dot.classList.contains('running')])),
     group: page.groupDot.classList.contains('running'),
     card: { dot: page.card.dot.className, text: page.card.footer.children[0].textContent, stop: page.card.stop.style.display },
   };
 }
 const NOTHING_DRAWN = {
   rows: { 'row-a': false, 'row-b': false, 'row-c': false },
-  rowDots: { 'row-a': false, 'row-b': false, 'row-c': false },
   group: false,
   card: { dot: 'grid-card-dot', text: '', stop: '' },
 };
@@ -424,7 +416,6 @@ test('header-and-status (pin): the running check replaces the set with a new Set
     await page.ctx.pollActiveSessions();
     assert.deepEqual(dots(page), {
       rows: { 'row-a': true, 'row-b': false, 'row-c': true },
-      rowDots: { 'row-a': true, 'row-b': false, 'row-c': true },
       group: true,
       card: { dot: 'grid-card-dot running', text: 'Running', stop: '' },
     });
@@ -435,7 +426,6 @@ test('header-and-status (pin): the running check replaces the set with a new Set
     await page.ctx.pollActiveSessions();
     assert.deepEqual(dots(page), {
       rows: { 'row-a': false, 'row-b': false, 'row-c': false },
-      rowDots: { 'row-a': false, 'row-b': false, 'row-c': false },
       group: false,
       card: { dot: 'grid-card-dot stopped', text: 'Stopped', stop: 'none' },
     });

@@ -1,0 +1,73 @@
+// What a session row shows of its state (symbol and pill), and the count line
+// above the list. The state itself is session-state.js's answer, asked through
+// signals-client.js, so no row decides anything here.
+//
+// The elements are always in the row and empty or hidden when they do not
+// apply, so a row can be repainted in place between two renders of the list.
+
+const PILL_TITLES = {
+  attention: 'Asked you something and has no answer yet',
+  workflow: 'Agents finished / started in its running workflows',
+};
+
+function buildStateSymbol() {
+  const symbol = document.createElement('span');
+  symbol.className = 'session-state';
+  symbol.setAttribute('role', 'img');
+  return symbol;
+}
+
+function buildSessionPill() {
+  const pill = document.createElement('span');
+  const sym = document.createElement('span');
+  const text = document.createElement('span');
+  pill.className = 'session-pill';
+  sym.className = 'pill-sym';
+  text.className = 'pill-text';
+  pill.hidden = true;
+  pill.append(sym, text);
+  return pill;
+}
+
+function fillSessionPill(pill, st) {
+  const shown = SessionState.pillFor(st);
+  pill.className = 'session-pill' + (shown ? ' ' + shown.kind : '');
+  pill.hidden = !shown;
+  pill.title = (shown && PILL_TITLES[shown.kind]) || '';
+  pill.querySelector('.pill-sym').innerHTML = shown ? SidebarModel.pillSymbol(shown.kind) : '';
+  pill.querySelector('.pill-text').textContent = shown ? shown.text : '';
+}
+
+/** Writes a state into a row of the sidebar. */
+function showSessionState(item, st) {
+  item.dataset.state = st.state;
+  const symbol = item.querySelector('.session-state');
+  const word = (SessionState.STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '');
+  symbol.innerHTML = SidebarModel.stateSymbol(st.state);
+  symbol.title = word;
+  symbol.setAttribute('aria-label', word);
+  fillSessionPill(item.querySelector('.session-pill'), st);
+}
+
+/** For a change that is this window's own (read, unread), which no signal from main reports. */
+function paintSessionRow(sessionId) {
+  const item = document.getElementById('si-' + sessionId);
+  if (item) showSessionState(item, stateForId(sessionId));
+}
+
+/** Counts every session main knows of, not the rows: filters and folds hide rows. */
+function buildCountLine() {
+  const { parts, text } = SessionState.countLine(countedStates().map(({ st }) => st));
+  const line = document.createElement('div');
+  line.id = 'sidebar-countline';
+  line.title = text;
+  if (!parts.length) line.append(document.createTextNode(text));
+  parts.forEach((part, i) => {
+    if (i > 0) line.append(document.createTextNode(' · '));
+    const el = document.createElement('span');
+    el.dataset.part = part.key;
+    el.textContent = part.text;
+    line.append(el);
+  });
+  return line;
+}
