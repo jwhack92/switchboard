@@ -453,7 +453,7 @@ function createNextMessages({
       return { error: err.message };
     }
   });
-  ipcMain.on('next-message-done', (event, no, result) => done(no, registry.windowIdOf(event), result || {}));
+  ipcMain.on('next-message-done', (event, no, result) => { if (Number.isInteger(no)) done(no, registry.windowIdOf(event), result || {}); });
   // The window that could not type saw its terminal change.
   ipcMain.on('next-message-look', (event, id) => {
     if (registry.isOwner(id, registry.windowIdOf(event))) look(id);

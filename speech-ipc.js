@@ -244,8 +244,7 @@ class WarmSummarizer {
     if (p) { clearTimeout(p.timer); p.resolve({ error: 'stopped', detail: reason }); }
     if (!child) return;
     log.info(`[speech] warm summarizer stopping (${reason}), pid ${child.pid}`);
-    try { custody.unregister(child.pid); } catch {}
-    try { custody.killTree(child.pid); } catch {}
+    try { custody.endChild(child); } catch (err) { log.warn(`[speech] pid ${child.pid} could not be ended:`, err.message); }
   }
 
   /** The child went away on its own: fail the turn in flight. The next request

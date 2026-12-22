@@ -206,6 +206,7 @@ const { registerOpenOutside, openFolder } = require('./open-outside');
 const mainStall = require('./main-stall').createMainStall({ log });
 mainStall.watchQuit(app, process);
 mainStall.wrapIpc(ipcMain);
+require('./ipc-named').wrapIpc(ipcMain);
 logDetail.wrapIpc(ipcMain);
 logDetail.watch({ app, proc: process });
 logDetail.register({ ipcMain, shell, broadcast: registry.broadcast });
@@ -1973,7 +1974,7 @@ ipcMain.handle('read-plan', (_event, filename) => {
     return { ...readTextFile(filePath), filePath };
   } catch (err) {
     console.error('Error reading plan:', err);
-    return { content: '', filePath: '' };
+    return { content: '', filePath: '', error: err.code === 'ENOENT' ? 'This plan is not there any more.' : err.message };
   }
 });
 
@@ -2382,8 +2383,10 @@ const conversationSearch = require('./conversation-search').createConversationSe
   labels: () => new Map([...getAllMeta()].filter(([, meta]) => meta.labels).map(([id, meta]) => [id, readLabels(meta.labels)])),
 });
 
-ipcMain.handle('search', (event, type, query, titleOnly, only, page = '') => {
-  if (typeof query !== 'string') return { ids: [], shown: 0, words: [] };
+const MOST_TYPED = 10000; // a log pasted by mistake would hold up every window
+ipcMain.handle('search', (event, type, typed, titleOnly, only, page = '') => {
+  if (typeof typed !== 'string') return { ids: [], shown: 0, words: [] };
+  const query = typed.slice(0, MOST_TYPED);
   if (type === 'session') return conversationSearch.search(query, !!titleOnly, { only: Array.isArray(only) ? only : null, window: event.sender.id, page: String(page) });
   const words = wordsOf(query);
   const ids = searchByType(type, words, { titleOnly: !!titleOnly });
@@ -2393,7 +2396,7 @@ ipcMain.handle('search', (event, type, query, titleOnly, only, page = '') => {
 // Which of these sessions match, for the page of a project.
 ipcMain.handle('search-session-ids', (event, query, sessionIds, projectId) => {
   if (typeof query !== 'string' || !Array.isArray(sessionIds) || sessionIds.some(id => typeof id !== 'string')) return [];
-  return conversationSearch.within(query, sessionIds, { window: event.sender.id, page: String(projectId) });
+  return conversationSearch.within(query.slice(0, MOST_TYPED), sessionIds, { window: event.sender.id, page: String(projectId) });
 });
 
 // The search box, the quick switcher or the page of a project waits for no answer any more.
@@ -2671,7 +2674,7 @@ const taskManager = createTaskManager({
 // A share that does not answer is left out. When it does, the lists are read again (folderAccess.onAnswer).
 // A worktree has the tasks of its repository, which can be on another drive.
 const listTasksThere = async (projectPaths) => {
-  const folders = projectPaths.map((p) => [p, projects.worktreeParentFor(p) || p]);
+  const folders = (Array.isArray(projectPaths) ? projectPaths : []).filter((p) => p && typeof p === 'string').map((p) => [p, projects.worktreeParentFor(p) || p]);
   const there = new Set(await folderAccess.reachable(folders.flat(), 500));
   return taskManager.listTasksForProjects(folders.filter((f) => f.every((p) => there.has(p))).map(([p]) => p));
 };
@@ -2813,7 +2816,8 @@ ipcMain.handle('toggle-star', (_event, sessionId) => {
 });
 
 // --- IPC: rename-session ---
-ipcMain.handle('rename-session', (_event, sessionId, name) => {
+ipcMain.handle('rename-session', (_event, sessionId, typed) => {
+  const name = typeof typed === 'string' ? typed : null;
   setName(sessionId, name || null);
   // Update search index title to include the new name
   const cached = getCachedSession(sessionId);

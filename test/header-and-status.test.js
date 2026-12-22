@@ -1733,3 +1733,15 @@ test('header-and-status: a reload lets go of the sessions that are in no list an
   await page.reload();
   assert.ok(page.session('listed'), 'an empty answer says nothing about any session');
 });
+
+test('header-and-status: a name that could not be saved gives the row its title back, and the failure is passed on', async () => {
+  const session = { sessionId: 's1', name: 'Before', aiTitle: null, summary: 'first words' };
+  let row = null;
+  const { input } = bootRenameBox(session, null, (shows) => { row = shows; });
+  Object.defineProperty(session, 'sessionId', { get() { throw new Error('disk full'); } }); // what is asked first for the save
+  input.value = 'After';
+  await assert.rejects(input.leave(), /disk full/);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  assert.ok(row && row !== input, 'the box is gone: the list waits as long as it is there');
+  assert.equal(session.name, 'Before');
+});

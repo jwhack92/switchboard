@@ -354,9 +354,10 @@ function renderTaskPopover(project, popover) {
     stopAllButton.addEventListener('click', async event => {
       event.stopPropagation();
       stopAllButton.disabled = true;
-      for (const p of project.projectPaths || [project.projectPath]) {
-        await window.api.stopAllTasks(p);
-      }
+      // When they stop the menu is drawn anew. One that goes on can be stopped again.
+      try {
+        for (const p of project.projectPaths || [project.projectPath]) await window.api.stopAllTasks(p);
+      } finally { stopAllButton.disabled = false; }
     });
     header.appendChild(stopAllButton);
   }
@@ -488,7 +489,8 @@ function renderTaskPopover(project, popover) {
       restart.addEventListener('click', async event => {
         event.stopPropagation();
         restart.disabled = true;
-        await restartProjectTask(taskPath, task.label, { showLog: false });
+        // Not confirmed, or refused: the row stays as it is, with this button.
+        try { await restartProjectTask(taskPath, task.label, { showLog: false }); } finally { restart.disabled = false; }
       });
       row.appendChild(restart);
     }

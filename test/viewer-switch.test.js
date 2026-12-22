@@ -117,3 +117,11 @@ test('back on the Sessions tab without an active session: the last one comes bac
     assert.equal(page.ctx.placeholder.style.display, words);
   }
 });
+
+test('a plan that was deleted meanwhile is not opened as an empty one', async () => {
+  const { ctx, calls, shown } = boot({ tab: 'plans' });
+  ctx.window.api.readPlan = async () => ({ content: '', filePath: '', error: 'This plan is not there any more.' });
+  await ctx.openPlan({ filename: 'p.md', title: 'P' });
+  assert.deepEqual(calls, [['said', 'This plan is not there any more.']]);
+  assert.deepEqual(shown(), ['jsonlViewer'], 'what was on screen stays');
+});
