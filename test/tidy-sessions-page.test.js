@@ -1,0 +1,76 @@
+'use strict';
+// The page "Tidy up sessions" (public/tidy-sessions.js) between its buttons and main: what is
+// asked for, and what goes, when the sessions change behind it.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { Element } = require('../test-support/fake-page');
+
+class Node extends Element {
+  append(...nodes) { for (const node of nodes) this.appendChild(typeof node === 'string' ? Object.assign(new Node('text'), { textContent: node }) : node); }
+  get lastChild() { return this.children.at(-1); }
+  removeAttribute(name) { delete this.attributes[name]; }
+  getBoundingClientRect() { return { top: 0 }; }
+  get clientHeight() { return 320; }
+}
+const source = (name) => fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8');
+const settled = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+const USED = 1000;
+
+/** sessions: main's, by their name; a test changes them while the page is open. */
+async function openPage(names, { archived = true, ...more } = {}) {
+  const sessions = new Map(names.map((name, i) => [name, { id: name, name, folder: '/w', used: i + 1, messages: 1, archived, byProgram: false, marks: [], fileMs: USED }]));
+  const seen = { asked: [], deleted: [], archives: [], notes: [], confirm: async () => true };
+  const api = {
+    openTidySessions: async () => ({ sessions: [...sessions.values()].map((one) => ({ ...one })), running: [] }),
+    measureSessions: async (ids) => ({ sizes: ids.map((id) => ({ id, bytes: 1, usedMs: USED, points: [] })) }),
+    goneFolders: async () => ({ gone: [] }),
+    sessionsNow: async (ids) => ({ sessions: ids.filter((id) => sessions.has(id)).map((id) => ({ id, archived: sessions.get(id).archived, marks: sessions.get(id).marks })) }),
+    archiveSessions: async (ids, to) => { seen.archives.push([ids.length, to]); for (const id of ids) sessions.get(id).archived = to; return { done: ids, left: [] }; },
+    deleteSession: async (id) => { seen.deleted.push(id); sessions.delete(id); return { ok: true, left: [] }; },
+    closeTidySessions: async () => {},
+    ...more,
+  };
+  const doc = Object.assign(new Node('document'), { hidden: false, activeElement: null, createElement: (tag) => new Node(tag) });
+  const context = vm.createContext({
+    window: { api }, document: doc, console, Intl, historyPanel: null, isMac: false, openSessions: new Map(),
+    makeEl(tag, className, text) { const el = new Node(tag); el.className = className || ''; if (text || text === 0) el.textContent = text; return el; },
+    ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: (run) => setTimeout(run, 0),
+    FileBrowser: { formatBytes: (n) => `${n} B` }, formatDate: String, shortProjectPath: (folder) => folder, cleanDisplayName: (name) => name,
+    recycleBin: () => 'Trash', dismissAlarm() {}, dropUnopened() {}, closeOpenMenus() {}, closeCoveringViews() {},
+    showStatusNote: (note) => seen.notes.push(note),
+    confirmDialog: async (question) => { seen.asked.push(question.split('\n')[0]); return seen.confirm(); },
+  });
+  context.openPanelOver = ({ view }) => { context.view = view(); context.historyPanel = {}; context.view.mount(doc); };
+  vm.runInContext(source('tidy-sessions-model.js'), context);
+  vm.runInContext(source('tidy-sessions.js'), context);
+  context.window.TidySessions.open();
+  await settled();
+  const [root] = doc.children;
+  const button = (label) => root.all('.gg-btn').find((el) => el.textContent.startsWith(label));
+  const press = async (label) => { button(label).click(); await settled(); };
+  return { sessions, seen, api, root, button, press, close: () => context.view.destroy(), list: root.all('.ts-list')[0],
+    result: () => root.all('.ts-result-text')[0].textContent, chosen: () => root.all('.ts-chosen')[0].textContent, why: () => root.all('.ts-left')[0].textContent };
+}
+
+test('an Undo that is stopped, or closed over, can be gone on with', async () => {
+  const page = await openPage(Array.from({ length: 120 }, (_, n) => `s${n}`), { archived: false });
+  await page.press('Choose all');
+  await page.press('Archive');
+  assert.equal(page.result(), 'Archived 120 sessions.');
+  const inTheArchive = () => [...page.sessions.values()].filter((one) => one.archived).length;
+  const { archiveSessions } = page.api;
+  page.api.archiveSessions = async (...args) => { page.button('Stop').click(); return archiveSessions(...args); };
+  await page.press('Undo');
+  assert.equal(page.result(), 'Took out of the archive: 50 sessions. Stopped: 70 not tried.');
+  page.api.archiveSessions = async (...args) => { page.close(); return archiveSessions(...args); };
+  await page.press('Undo');
+  assert.equal(inTheArchive(), 20);
+  page.api.archiveSessions = archiveSessions;
+  await page.seen.notes.at(-1).action.run();
+  assert.equal(inTheArchive(), 0);
+});
+

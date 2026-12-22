@@ -484,6 +484,7 @@
         // Those in neither list were so already.
         model.setArchived(ids.slice(0, ids.length - stopped).filter((id) => !missed.has(id)), archived);
         if (done.length && !undoing) undo = { ids: done, archived: !archived };
+        if (undoing && stopped) undo = { ids: ids.slice(ids.length - stopped), archived }; // the rest of it
         if (!undoing) model.chooseNone();
         return { text: resultText(kind, { done: done.length, left: left.length, stopped }), left: named(left) };
       });
