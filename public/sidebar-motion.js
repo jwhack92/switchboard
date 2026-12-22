@@ -104,9 +104,12 @@
     owed = stale = false;
   }
 
-  /** Shows what was not drawn yet, seen or not: the order of the rows is about to be asked. Places stay held. */
+  /**
+   * Shows what was not drawn yet, seen or not: the order of the rows is about to be asked. Places stay held.
+   * Main can tell of a change before app.js has run. The first list shows it.
+   */
   function catchUp() {
-    if (stale) refreshSidebar({ reason: 'sessions' });
+    if (stale && typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' });
   }
 
   /** The list may be on screen again. */

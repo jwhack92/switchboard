@@ -13,7 +13,7 @@ const FILE = 'public/sidebar-motion.js';
 const SOURCE = fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8');
 
 /** The file on a page of fakes. draws: when the list was drawn. at(ms) lets the time pass until then. */
-function boot({ onScreen = true } = {}) {
+function boot({ onScreen = true, loaded = true } = {}) {
   let nowMs = 0;
   let timers = [];
   const listeners = {};
@@ -27,7 +27,7 @@ function boot({ onScreen = true } = {}) {
     setTimeout: (run, ms) => { const timer = { run, at: nowMs + ms }; timers.push(timer); return timer; },
     clearTimeout: (timer) => { timers = timers.filter((t) => t !== timer); },
     projectReload: { isOnScreen: () => page.onScreen },
-    refreshSidebar: () => { motion.drawn(); page.draws.push(nowMs); page.whileDrawn(); },
+    ...(loaded && { refreshSidebar: () => { motion.drawn(); page.draws.push(nowMs); page.whileDrawn(); } }),
   } });
   const motion = window.SidebarMotion;
   const at = (ms) => {
@@ -139,4 +139,14 @@ test('under the pointer the list is drawn, and once more when it leaves if a pla
   tell('sidebar pointerenter');
   tell('sidebar pointerleave');
   assert.deepEqual(page.draws, [0, 200]);
+});
+
+test('a change that main tells of before app.js has run waits for the first list', () => {
+  const { motion, at, timers } = boot({ loaded: false });
+  motion.drawSoon({ atOnce: true });
+  motion.drawSoon();
+  at(100);
+  motion.drawn(); // the first list
+  at(5000);
+  assert.equal(timers(), 0);
 });
