@@ -110,6 +110,8 @@ test('a file that is broken, newer, something else or made to do harm is refused
     [{ ...head, platform: 'plan9', keys: {} }, /which system/], [{ ...head, settings: [] }, /“Settings” in it/], [{ ...head, prompts: {} }, /“Saved prompts”/], [{ ...head, prompts: [null] }, /“Saved prompts”/],
     [{ ...head, stars: { starred: 1 } }, /“Stars/], [{ ...head, groups: [{ name: 'x', folders: 'y' }] }, /“Groups/], [{ ...head, folders: [{ folder: '/w/a', settings: 3 }] }, /“Folder settings”/],
     [{ ...head, stars: { starred: Array(5001).fill('/w/a'), order: [] } }, /5000 is the most/],
+    [{ ...head, groups: Array.from({ length: 5 }, (_, i) => ({ name: `g${i}`, folders: Array.from({ length: 4000 }, (__, n) => `/w/${i}/${n}`) })) }, /more than 10000 folders/],
+    [{ ...head, settings: Object.fromEntries(Array.from({ length: 5001 }, (_, i) => [`x${i}`, 1])) }, /more than 5000 names in “Settings”/],
     [`{"app":"Switchboard","kind":"settings","version":1,"platform":"linux","settings":{"__proto__":{"chrome":true}}}`, /"__proto__"/],
     [{ ...head, folders: [{ folder: '/w/a', settings: { constructor: { prototype: 1 } } }] }, /"constructor"/],
     [`{"app":"Switchboard","kind":"settings","version":1,"platform":"linux","keys":{},"x":${'['.repeat(50000)}${']'.repeat(50000)}}`, /too deep/],
