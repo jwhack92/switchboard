@@ -39,21 +39,21 @@ test('Save pressed again while the first one is under way creates one schedule',
 
 /** The launch half of the file. `launched` is what launchNewSession does. */
 function page(launched) {
-  const h = { said: [], reported: [], due: null, entry: {} };
+  const h = { asked: [], said: [], reported: [], due: null, entry: {} };
   const context = load(cut(FILE, '// --- Launching ---', 'async function toggleScheduleEnabled(schedule) {') + cut(FILE, '// --- Wiring ---'), {
     file: FILE,
     globals: {
       SessionConfig: { resolveOptions: () => ({}) }, launchNewSession: async () => launched(), openSessions: new Map([['session-id', h.entry]]), alert: (text) => h.said.push(text), console: { error() {} },
       window: { api: {
-        getEffectiveSettings: async () => ({}), resolveScheduleLaunch: async () => LAUNCH,
+        getEffectiveSettings: async () => ({}), startScheduleRun: async (...args) => { h.asked.push(args); return LAUNCH; },
         onScheduleDue: (fn) => { h.due = fn; }, reportScheduleNotStarted: (...args) => h.reported.push(args),
       } },
     },
   });
-  h.runNow = () => context.runScheduleNow(LAUNCH.schedule);
+  h.runNow = (makesUp) => context.runScheduleNow(LAUNCH.schedule, makesUp);
   return h;
 }
-const LAUNCH = { schedule: { id: 's', name: 'Digest', prompt: 'p' }, target: { projectPath: '/p' }, runtime: 'claude' };
+const LAUNCH = { schedule: { id: 's', name: 'Digest', prompt: 'p' }, target: { projectPath: '/p' }, runtime: 'claude', runId: 'r' };
 
 test('a due run whose terminal did not open is reported, without a box over the page', async () => {
   for (const [launched, why] of [[() => null, /terminal could not be opened/], [() => { throw new Error('no reply'); }, /no reply/]]) {
@@ -63,6 +63,7 @@ test('a due run whose terminal did not open is reported, without a box over the 
     assert.equal(h.reported.length, 1);
     assert.equal(h.reported[0][0], 'Digest');
     assert.match(h.reported[0][1], why);
+    assert.equal(h.reported[0][2], 'r');
     assert.deepEqual(h.said, []);
   }
   const fine = page(() => 'session-id');
@@ -76,7 +77,25 @@ test('a due run whose terminal did not open is reported, without a box over the 
 
 test('Run now says so when the terminal did not open', async () => {
   const h = page(() => null);
-  await h.runNow();
+  await h.runNow('missed');
+  assert.deepEqual(h.asked, [['s', 'missed']]);
+  assert.deepEqual(h.reported.map(([, , run, isTold]) => [run, isTold]), [['r', true]], 'the run has its reason, without a second notice');
   assert.equal(h.said.length, 1);
   assert.match(h.said[0], /Digest.*terminal could not be opened/);
+});
+
+test('the menu of a project lists every task under its track, whatever it is called, and ends with the page of all', () => {
+  let shown;
+  const context = load(cut(FILE, 'const allSchedulesItem = ', '/** Tint and badge for a clock button'), {
+    file: FILE,
+    globals: {
+      PICONS: { clock() {}, pencil() {}, play() {}, check() {}, trash() {}, plus() {} }, window: {},
+      schedulePauseLabel: () => '', scheduleNextRunLabel: () => '', describeTiming: () => '',
+      schedulesForProject: (project) => project.schedules, schedulesForFolder: () => [], showContextMenu: (items) => { shown = items; },
+    },
+  });
+  const task = (name, trackId = null) => ({ id: name, name, trackId, enabled: true });
+  context.showProjectScheduleMenu({ id: 'p', tracks: [{ id: 't', name: 'Lamps' }], schedules: [task('All scheduled backups'), task('New scheduled thing', 't')] });
+  assert.deepEqual(Array.from(shown, (item) => item.head || item.label || '-'),
+    ['General', 'All scheduled backups', 'Lamps', 'New scheduled thing', '-', 'New scheduled task…', 'All scheduled tasks']);
 });

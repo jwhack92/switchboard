@@ -24,6 +24,7 @@ async function loadSchedules() {
     const list = await window.api.listSchedules();
     cachedSchedules = Array.isArray(list) ? list : [];
   } catch { cachedSchedules = []; }
+  window.SchedulesPage?.schedulesChanged();
   return cachedSchedules;
 }
 
@@ -82,17 +83,22 @@ async function launchScheduledSession(launch) {
   options.runtime = runtimeId;
   options.initialPrompt = schedule.prompt;
   options.scheduleId = schedule.id;
+  if (launch.runId) options.scheduleRunId = launch.runId;
   const sessionId = await launchNewSession(target, options, { focus: false });
   const notOpened = 'Its terminal could not be opened. The new row in the session list shows why.';
   if (!sessionId) throw new Error(notOpened);
   const entry = openSessions.get(sessionId);
-  if (entry) entry.onNotStarted = () => window.api.reportScheduleNotStarted(schedule.name, notOpened);
+  if (entry) entry.onNotStarted = () => window.api.reportScheduleNotStarted(schedule.name, notOpened, launch.runId);
 }
 
-async function runScheduleNow(schedule) {
-  const launch = await window.api.resolveScheduleLaunch(schedule.id);
+/** makesUp: the missed run this one makes up for, if it does. */
+async function runScheduleNow(schedule, makesUp) {
+  const launch = await window.api.startScheduleRun(schedule.id, makesUp);
   if (launch?.error) { alert(launch.error); return; }
-  try { await launchScheduledSession(launch); } catch (err) { alert(`“${schedule.name}” was not started. ${err.message}`); }
+  try { await launchScheduledSession(launch); } catch (err) {
+    window.api.reportScheduleNotStarted(schedule.name, err.message, launch.runId, true);
+    alert(`“${schedule.name}” was not started. ${err.message}`);
+  }
 }
 
 async function toggleScheduleEnabled(schedule) {
@@ -116,6 +122,8 @@ async function refreshSchedules() {
 
 // --- The dropdown ---
 
+const allSchedulesItem = () => ({ label: 'All scheduled tasks', icon: PICONS.clock(13), onClick: () => window.SchedulesPage.open() });
+
 /**
  * Menu rows for a list of schedules, each with its own submenu, then a row to
  * add one. `place` says where a new one goes: { projectId, trackId } or { cwd }.
@@ -135,6 +143,7 @@ function scheduleMenuItems(schedules, place, project = null) {
           { head: describeTiming(s) },
           { label: 'Edit…', icon: PICONS.pencil(13), onClick: () => showScheduleDialog({ schedule: s, project }) },
           { label: 'Run now', icon: PICONS.play(13), onClick: () => runScheduleNow(s) },
+          { label: 'Last runs', icon: PICONS.clock(13), onClick: () => window.SchedulesPage.open(s.id) },
           { label: s.enabled ? 'Turn off' : 'Turn on', icon: PICONS.check(13), onClick: () => toggleScheduleEnabled(s) },
           { sep: true },
           { label: 'Delete…', icon: PICONS.trash(13), danger: true, onClick: () => deleteScheduleFlow(s) },
@@ -144,6 +153,7 @@ function scheduleMenuItems(schedules, place, project = null) {
     items.push({ sep: true });
   }
   items.push({ label: 'New scheduled task…', icon: PICONS.plus(13), onClick: () => showScheduleDialog({ ...place, project }) });
+  if (schedules.length) items.push(allSchedulesItem());
   return items;
 }
 
@@ -164,12 +174,13 @@ function showProjectScheduleMenu(project, anchor) {
   for (const g of groups) {
     if (!g.list.length) continue;
     const rows = scheduleMenuItems(g.list, { projectId: project.id, trackId: g.track?.id || null }, project);
-    // One heading per track, then its rows without the generic one.
+    // One heading per track, then only the tasks: they are what has a submenu.
     items.push({ head: g.track ? g.track.name : 'General' });
-    items.push(...rows.filter(r => !r.head && !(r.label && r.label.startsWith('New scheduled'))).filter(r => !r.sep));
+    items.push(...rows.filter(r => r.submenu));
   }
   items.push({ sep: true });
   items.push({ label: 'New scheduled task…', icon: PICONS.plus(13), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) });
+  items.push(allSchedulesItem());
   showContextMenu(items, { anchor });
 }
 
@@ -522,7 +533,7 @@ if (typeof window !== 'undefined' && window.api?.onScheduleDue) {
   window.api.onScheduleDue((launch) => {
     launchScheduledSession(launch).catch(err => {
       console.error('[schedule] launch failed', err);
-      window.api.reportScheduleNotStarted?.(launch.schedule.name, err.message);
+      window.api.reportScheduleNotStarted?.(launch.schedule.name, err.message, launch.runId);
     });
   });
 }

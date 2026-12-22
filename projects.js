@@ -70,6 +70,7 @@ const ENV_SKIP_DIRS = new Set(['.git', 'node_modules', 'vendor', '.venv', 'venv'
 const scheduleTime = require('./public/schedule-time');
 
 let db, log, notifyRendererProjectsChanged, isHarnessId, plansDir;
+let onScheduleSkipped = () => {};
 
 function init(ctx) {
   db = ctx.db;
@@ -78,6 +79,8 @@ function init(ctx) {
   // Which CLI ids a track may name. Main passes the harness registry; tests
   // and callers that do not care accept anything.
   isHarnessId = ctx.isHarnessId || (() => true);
+  // A schedule was due while its last run still worked, so this start is left out.
+  onScheduleSkipped = ctx.onScheduleSkipped || (() => {});
   // Where Claude Code keeps plan-mode plans (~/.claude/plans), for adopting one.
   plansDir = ctx.plansDir || path.join(os.homedir(), '.claude', 'plans');
   // Project templates; tests point this at a temp folder or the bundled one.
@@ -1538,6 +1541,7 @@ function dueSchedules(now, isBusy = () => false, options = {}) {
       // too, and unburned it would fire a minute late instead of not at all.
       fireGate.markFired(row, dueAt);
       log.info?.(`[schedule] Skipping ${row.name} — previous run still working`);
+      onScheduleSkipped(row.id);
       continue;
     }
     fireGate.markFired(row, dueAt);
