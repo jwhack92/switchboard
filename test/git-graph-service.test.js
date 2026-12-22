@@ -7,6 +7,7 @@ const { spawnSync } = require('child_process');
 
 const realGit = require('../git');
 const { createGitGraphService, assertHash, revspecFor, safeRelative, clipDiff, parseChanges, LIMITS } = require('../git-graph-service');
+const { gitIn, gitWith, initRepo, configure } = require('../test-support/git-repo');
 
 // The history service (git-graph-service.js), against throwaway repositories.
 // First ported from doctly/switchboard fedffd5 test/git-graph-service.test.js
@@ -15,39 +16,11 @@ const { createGitGraphService, assertHash, revspecFor, safeRelative, clipDiff, p
 const haveGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
 const needsGit = { skip: !haveGit && 'git not installed' };
 
-// For the commands that build a repository, not for those of the service.
-// After a commit git starts two more programs to see whether the repository
-// needs tidying up, and it never does here. Whoever signs their own commits
-// would have a signing program started for each of these as well.
-const BUILD_CONFIG = { 'maintenance.auto': 'false', 'commit.gpgSign': 'false', 'tag.gpgSign': 'false' };
-const BUILD_ENV = { ...process.env, GIT_CONFIG_COUNT: String(Object.keys(BUILD_CONFIG).length) };
-Object.entries(BUILD_CONFIG).forEach(([key, value], i) => {
-  BUILD_ENV[`GIT_CONFIG_KEY_${i}`] = key;
-  BUILD_ENV[`GIT_CONFIG_VALUE_${i}`] = value;
-});
-
-/** Runs git on a repository of the test. `input` goes to its standard input. */
-function gitWith(input, repo, ...args) {
-  const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8', env: BUILD_ENV, input });
-  if (r.status !== 0) throw new Error(r.stderr || `git ${args[0]} failed`);
-  return r.stdout.trim();
-}
-
-const gitIn = (repo, ...args) => gitWith(undefined, repo, ...args);
-
 function tmp(prefix = 'switchboard-gg-') {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
 function rm(dir) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
-
-function initRepo(repo) {
-  // No template: git would copy a dozen sample hooks into every repository.
-  gitIn(repo, 'init', '-q', '-b', 'main', '--template=');
-  fs.appendFileSync(path.join(repo, '.git', 'config'),
-    '[user]\n\temail = test@example.com\n\tname = Test\n[core]\n\tautocrlf = false\n');
-  return repo;
-}
 
 let shared = null;
 test.after(() => { if (shared) rm(shared); });
@@ -205,8 +178,7 @@ test('the repository is not written to', needsGit, async (t) => {
 
 test('a partial clone: nothing is fetched, and a commit shows its files without their text', needsGit, async (t) => {
   const source = makeRepo(t);
-  gitIn(source, 'config', 'uploadpack.allowFilter', 'true');
-  gitIn(source, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+  configure(source, { 'uploadpack.allowFilter': 'true', 'uploadpack.allowAnySHA1InWant': 'true' });
   const text = Array.from({ length: 50 }, (_, i) => `line ${i}\n`).join('');
   write(source, 'old.txt', text);
   const first = commit(source, 'first');
@@ -690,7 +662,7 @@ test('the open changes of a repository without a commit, also where hashes are S
   for (const format of ['sha1', 'sha256']) {
     const repo = tmp();
     t.after(() => rm(repo));
-    const made = spawnSync('git', ['init', '-q', '-b', 'main', `--object-format=${format}`], { cwd: repo, encoding: 'utf8', env: BUILD_ENV });
+    const made = spawnSync('git', ['init', '-q', '-b', 'main', `--object-format=${format}`], { cwd: repo, encoding: 'utf8' });
     if (made.status !== 0) { t.diagnostic(`this git has no ${format}`); continue; }
     write(repo, 'staged.txt', 'one\n');
     gitIn(repo, 'add', 'staged.txt');
@@ -720,10 +692,7 @@ test('fileDiff: a repository\'s own diff program and color setting are not used'
   write(repo, '.gitattributes', '*.md diff=evil\n');
   write(repo, 'README.md', '# two\n');
   const second = commit(repo, 'second');
-  gitIn(repo, 'config', 'diff.external', 'false');
-  gitIn(repo, 'config', 'diff.evil.textconv', 'false');
-  gitIn(repo, 'config', 'core.fsmonitor', 'false');
-  gitIn(repo, 'config', 'color.ui', 'always');
+  configure(repo, { 'diff.external': 'false', 'diff.evil.textconv': 'false', 'core.fsmonitor': 'false', 'color.ui': 'always' });
   const { service } = setup();
   assert.match((await service.fileDiff(repo, { from: first, to: second, path: 'README.md' })).diff, /\n-# hello\n\+# two\n/);
   assert.equal((await service.log(repo)).commits[0].subject, 'second');
@@ -735,11 +704,7 @@ test('a repository\'s filters (Git LFS is one) do not run: not for the count, th
   const head = commit(repo, 'attributes');
   const marker = path.join(repo, '.git', 'ran').replace(/\\/g, '/');
   const program = `echo ran >> '${marker}'; cat`;
-  gitIn(repo, 'config', 'filter.Evil.One.clean', program);
-  gitIn(repo, 'config', 'filter.Evil.One.required', 'true');
-  gitIn(repo, 'config', 'filter.two.process', program);
-  gitIn(repo, 'config', 'filter.two.required', 'true');
-  gitIn(repo, 'config', 'filter.evil.clean', program);
+  configure(repo, { 'filter.Evil.One.clean': program, 'filter.Evil.One.required': 'true', 'filter.two.process': program, 'filter.two.required': 'true', 'filter.evil.clean': program });
   write(repo, 'README.md', '# hallo\n'); // as long as before: git has to look inside
   write(repo, 'new.txt', 'new\n');
   const { service } = setup();

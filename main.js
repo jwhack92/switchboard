@@ -160,6 +160,8 @@ const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { flashUntilFocused } = require('./window-flash');
 const { createSessionWaiting } = require('./session-waiting');
 const { isOsc9Command, takeOscText } = require('./osc-text');
+const { noteScreen } = require('./screen-switch');
+const { keepOutput } = require('./output-tail');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -1954,6 +1956,7 @@ ipcMain.handle('merge-setting', (_event, key, patch) => {
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
   if (key === 'global') sessionOutside.settingsSaved(patch);
+  if (key === 'global' && 'terminalTheme' in patch) registry.broadcast('terminal-theme-changed', value.terminalTheme);
   return { ok: true, value };
 });
 
@@ -2790,26 +2793,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       log.info(`[BEL] session=${currentId}`);
     }
 
-    // Track alternate screen mode (only if data contains the marker)
-    if (data.includes('\x1b[?')) {
-      if (data.includes('\x1b[?1049h') || data.includes('\x1b[?47h')) {
-        session.altScreen = true;
-        log.info(`[altscreen] session=${currentId} ON`);
-      }
-      if (data.includes('\x1b[?1049l') || data.includes('\x1b[?47l')) {
-        session.altScreen = false;
-        log.info(`[altscreen] session=${currentId} OFF`);
-      }
-    }
+    if (noteScreen(session, data)) log.info(`[altscreen] session=${currentId} ${session.altScreen ? 'ON' : 'OFF'}`);
 
     // Buffer output (skip resize-triggered redraws for plain terminals)
-    if (!session._suppressBuffer) {
-      session.outputBuffer.push(data);
-      session.outputBufferSize += data.length;
-      while (session.outputBufferSize > MAX_BUFFER_SIZE && session.outputBuffer.length > 1) {
-        session.outputBufferSize -= session.outputBuffer.shift().length;
-      }
-    }
+    if (!session._suppressBuffer) keepOutput(session, data, MAX_BUFFER_SIZE);
 
     // Only the window displaying this session receives its output, and only once
     // it has opened it: until then the output is held for it (session-handover.js).

@@ -5917,8 +5917,10 @@ test('ctx-handoff: the hand-typed record is gone from the window code', () => {
 
 test('terminal-manager: what is typed by hand is still sent, from the same three places; dropped files go through session-paste.js', () => {
   const lines = fs.readFileSync(TERMINAL_MANAGER, 'utf8').split(/\r?\n/);
-  assert.equal(lines.filter(line => /^\s*window\.api\.sendInput\((.*)\);\s*$/.test(line)).length, 3);
-  assert.equal(lines.filter(line => line.includes('sendInput(')).length, 3, 'a send in a spelling this scan does not read');
+  // One sends it itself; two give it to the terminal, whose onData is that one.
+  assert.equal(lines.filter(line => /^\s*window\.api\.sendInput\((.*)\);\s*$/.test(line)).length, 1);
+  assert.equal(lines.filter(line => /^\s*terminal\.input\((.*)\);/.test(line)).length, 2);
+  assert.equal(lines.filter(line => line.includes('sendInput(')).length, 1, 'a send in a spelling this scan does not read');
 });
 
 test('ultracodeModel: a key typed by hand without Enter does not make it ask first (the screen decides)', () => {

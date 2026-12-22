@@ -1333,7 +1333,7 @@ function spawnFakes() {
     cleanPtyEnv: {},
     TERMINAL_IDENTITY_ENV: require('../pty-env').TERMINAL_IDENTITY_ENV,
     ...require('../launch-plan'),
-    ...require('../osc-text'),
+    ...require('../osc-text'), ...require('../screen-switch'), ...require('../output-tail'),
     LAUNCH_HOST: { platform: 'linux', fs: null, gitBash: null },
     getMeta: () => null,
     getCachedSession: () => ({}),

@@ -45,7 +45,7 @@ function boot({ grid = false, mac = false, dialog = false } = {}) {
   let onTerminalKey = null;
   context.setupTerminalKeyBindings(
     { attachCustomKeyEventHandler: cb => { onTerminalKey = cb; }, hasSelection: () => false },
-    { querySelector: () => null }, () => 's1');
+    { querySelector: () => null });
 
   /** Press in a session's terminal: its handler first, then the document's. Returns whether xterm keeps the key. */
   const inTerminal = (e) => {

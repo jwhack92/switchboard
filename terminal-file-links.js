@@ -37,7 +37,7 @@ function splitFileLocation(value) {
 /** Parse only local files and known editor URIs; never send a URI to a shell.
  *  Returns the candidate targets to try, most literal first, or [] for
  *  anything that is not a local file reference. */
-function parseTerminalFileReference(reference, { platform = process.platform, home = os.homedir() } = {}) {
+function parseTerminalFileReference(reference, { platform = process.platform, home = os.homedir(), hostname = os.hostname() } = {}) {
   if (typeof reference !== 'string' || !reference || reference.length > 4096 || /[\x00-\x1f\x7f]/.test(reference)) return [];
   const paths = platform === 'win32' ? path.win32 : path.posix;
   let value = reference;
@@ -54,8 +54,10 @@ function parseTerminalFileReference(reference, { platform = process.platform, ho
     url.hash = '';
     try {
       if (scheme === 'file:') {
-        if (!/^file:\/\/(?:localhost)?\//i.test(reference)) return [];
-        if (url.hostname && url.hostname !== 'localhost') return [];
+        if (!/^file:\/\/[^/\\]*\//i.test(reference)) return [];
+        // `ls --hyperlink` and gcc write the name of the computer. Another one's file is not here.
+        if (url.hostname && url.hostname !== 'localhost' && url.hostname !== hostname.toLowerCase()) return [];
+        url.hostname = '';
         // The `windows` option only matters when a caller overrides `platform`
         // (the cross-platform tests); in the app it equals the default.
         value = fileURLToPath(url, { windows: platform === 'win32' });

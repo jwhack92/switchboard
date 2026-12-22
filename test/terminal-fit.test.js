@@ -49,6 +49,7 @@ function makeEntry({ parentTop = 100, parentHeight = 850, rows = 40, cols = 200 
     closed: false,
     terminal: {
       rows, cols, element,
+      buffer: { active: { viewportY: 0, baseY: 0 } },
       resize(c, r) {
         // Mirror xterm's own guard: an identical resize is a no-op and fires
         // nothing. (@xterm/xterm: `e!==this.cols||t!==this.rows ? ... : ...`)

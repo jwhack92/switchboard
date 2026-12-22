@@ -111,7 +111,7 @@ test('main tells every window when the font was saved, and only then', async () 
     globals: {
       ipcMain: { handle: (name, cb) => handlers.set(name, cb) },
       mergeSetting: (key, patch) => ({ terminalFontFamily: 'Consolas', other: 1, ...patch }),
-      registry: { broadcast: (...args) => sent.push(args) },
+      registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} },
       sessionOutside: { settingsSaved() {} },
     },
   });
@@ -131,7 +131,7 @@ test('showing a terminal brings its font up to date before it is fitted', () => 
     file: 'public/terminal-manager.js',
     globals: {
       terminalFont: { sync: () => order.push('font') }, webglPool: { reveal: () => order.push('renderer') },
-      measurePaneRows: () => ({ rows: 40, measured: true }),
+      measurePaneRows: () => ({ rows: 40, measured: true }), isAtBottom: () => true,
     },
   });
   app.safeFit({
@@ -199,4 +199,46 @@ test('the settings panel saves an edited font and leaves an unedited one out', a
   const edited = await saveSettings(stored, { 'sv-terminal-font-size': '99', 'sv-terminal-font': '' });
   assert.equal(edited.merged.terminalFontSize, 32);
   assert.equal(edited.merged.terminalFontFamily, '', 'emptied means back to the built-in list');
+});
+
+test('a change of the terminal theme reaches every window, and the task logs too', () => {
+  const sent = [];
+  let merge = null;
+  load(cut('main.js', "ipcMain.handle('merge-setting'", '// --- IPC: project order ---'), { file: 'main.js', globals: {
+    ipcMain: { handle: (_name, cb) => { merge = cb; } },
+    mergeSetting: (_key, patch) => patch, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} },
+  } });
+  merge(null, 'global', { terminalTheme: 'nord' });
+  assert.deepEqual(sent, [['terminal-theme-changed', 'nord']]);
+
+  const entry = () => ({ terminal: { options: {} }, element: { style: {} } });
+  const session = entry(), log = entry();
+  const window = {};
+  load(cut('public/app.js', 'window._applyTerminalTheme = ', '// Terminal themes, utils'), { file: 'public/app.js', globals: {
+    window, currentThemeName: '', TERMINAL_THEME: null, getTerminalTheme: () => ({ background: '#123456' }),
+    openSessions: new Map([['s', session]]), taskLogViews: new Map([['t', log]]),
+  } });
+  window._applyTerminalTheme('nord');
+  for (const { terminal, element } of [session, log]) {
+    assert.equal(terminal.options.theme.background, '#123456');
+    assert.equal(element.style.backgroundColor, '#123456');
+  }
+});
+
+test('a screen with another scaling: every terminal on screen is fitted anew, each time', () => {
+  const asked = [];
+  const listeners = [];
+  const window = { devicePixelRatio: 1.25 };
+  const entry = (name, rects) => ({ name, element: { getClientRects: () => ({ length: rects }) } });
+  const fitted = [];
+  load(cut('public/terminal-manager.js', 'function onScalingChange(refit) {', '// Keep the scroll position right for the first frames'), { file: 'public/terminal-manager.js', globals: {
+    window, matchMedia: (query) => { asked.push(query); return { addEventListener: (_type, cb) => listeners.push(cb) }; },
+    openSessions: new Map([['a', entry('a', 1)], ['b', entry('b', 0)]]), taskLogViews: new Map([['t', entry('t', 1)]]),
+    fitWhenSettled: ({ name }) => fitted.push(name),
+  } });
+  window.devicePixelRatio = 2;
+  listeners.pop()();
+  assert.deepEqual(asked, ['(resolution: 1.25dppx)', '(resolution: 2dppx)']);
+  listeners.pop()();
+  assert.deepEqual(fitted, ['a', 't', 'a', 't']);
 });

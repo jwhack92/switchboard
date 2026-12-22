@@ -8,6 +8,7 @@ const { spawnSync } = require('child_process');
 
 const git = require('../git');
 const projects = require('../projects');
+const { gitRaw: gitIn, configure, repoWith } = require('../test-support/git-repo');
 
 // The Changes view of a project's Git tab: the diff of a renamed file, and "Add
 // to .gitignore", against throwaway repositories. The page's part runs
@@ -19,12 +20,6 @@ const needsGit = { skip: !haveGit && 'git not installed' };
 // Windows has no file names with these in them.
 const needsAnyName = { skip: needsGit.skip || (process.platform === 'win32' && 'not a file name on Windows') };
 
-function gitIn(repo, ...args) {
-  const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(r.stderr || `git ${args[0]} failed`);
-  return r.stdout;
-}
-
 function write(repo, name, text) {
   fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true });
   fs.writeFileSync(path.join(repo, name), text);
@@ -35,15 +30,8 @@ const TEXT = Array.from({ length: 20 }, (_, i) => `line ${i + 1}\n`).join('');
 /** A throwaway repository with the given files in one commit, removed when the test ends. */
 function makeRepo(t, files = { 'old.txt': TEXT }) {
   const repo = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-gc-')));
-  t.after(() => fs.rmSync(repo, { recursive: true, force: true, maxRetries: 5 }));
-  gitIn(repo, 'init', '-q', '-b', 'main');
-  gitIn(repo, 'config', 'user.email', 'test@example.com');
-  gitIn(repo, 'config', 'user.name', 'Test');
-  gitIn(repo, 'config', 'core.autocrlf', 'false');
-  for (const [name, text] of Object.entries(files)) write(repo, name, text);
-  gitIn(repo, 'add', '-A');
-  gitIn(repo, 'commit', '-q', '-m', 'init');
-  return repo;
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  return repoWith(files, repo);
 }
 
 /** The lines a diff adds and removes, without its headers. */
@@ -156,8 +144,7 @@ test('fileDiff runs no program the repository\'s config names', needsGit, async 
   const program = `touch '${ran.replace(/\\/g, '/')}'; cat`;
   gitIn(repo, 'mv', 'old.txt', 'new.txt');
   write(repo, 'new.txt', TEXT.replace('line 3\n', 'edited\n'));
-  for (const key of ['core.fsmonitor', 'diff.external', 'diff.own.textconv', 'diff.own.command', 'filter.own.clean']) gitIn(repo, 'config', key, program);
-  gitIn(repo, 'config', 'color.ui', 'always');
+  configure(repo, { 'core.fsmonitor': program, 'diff.external': program, 'diff.own.textconv': program, 'diff.own.command': program, 'filter.own.clean': program, 'color.ui': 'always' });
   assert.deepEqual(changed((await git.fileDiff(repo, 'new.txt')).diff), ['-line 3', '+edited']);
   assert.equal(fs.existsSync(ran), false);
 });
@@ -169,18 +156,23 @@ test('a file added to .gitignore leaves the list, and nothing else does', needsG
   if (process.platform !== 'win32') names.push('star*.txt', 'what?.txt', 'back\\slash', 'end\\', 'space ', 'two  ', 'tab\t', 'in\tside', '\\ ', ' ');
   // Each is what one of the names above would match as a pattern, or without its folder.
   const others = ['a.txt', 'sub/plain.log', 'starry.txt', 'whats.txt', 'hash', 'bang', 'space', 'two', 'tab', 'backslash', 'end', 'x/a b/deep file.txt'];
+  const repo = makeRepo(t);
+  for (const each of others) write(repo, each, 'x\n');
   for (const name of names) {
-    const repo = makeRepo(t);
-    for (const each of [name, ...others]) write(repo, each, 'x\n');
+    fs.rmSync(path.join(repo, '.gitignore'), { force: true });
+    write(repo, name, 'x\n');
     const before = untracked(repo);
     assert.ok(before.includes(name), name);
     assert.deepEqual(await git.addToGitignore(repo, name), { added: true });
     assert.deepEqual(untracked(repo).sort(), [...before.filter(each => each !== name), '.gitignore'].sort(), JSON.stringify(name));
     assert.equal(ignoreFile(repo).split('\n').length, 2, 'one line');
+    if (!others.includes(name)) fs.rmSync(path.join(repo, name));
   }
 });
 
 test('the line endings and the end of .gitignore stay as they are', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'x.log', 'x\n');
   for (const [before, after] of [
     [null, '/x.log\n'],
     ['', '/x.log\n'],
@@ -190,9 +182,8 @@ test('the line endings and the end of .gitignore stay as they are', needsGit, as
     ['a\r\nb', 'a\r\nb\r\n/x.log'],
     ['b', 'b\n/x.log'],
   ]) {
-    const repo = makeRepo(t);
-    if (before !== null) write(repo, '.gitignore', before);
-    write(repo, 'x.log', 'x\n');
+    if (before === null) fs.rmSync(path.join(repo, '.gitignore'), { force: true });
+    else write(repo, '.gitignore', before);
     await git.addToGitignore(repo, 'x.log');
     assert.equal(ignoreFile(repo), after, JSON.stringify(before));
     assert.ok(!untracked(repo).includes('x.log'), JSON.stringify(before));

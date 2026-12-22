@@ -79,6 +79,7 @@ contextBridge.exposeInMainWorld('api', {
   // Atomic merge — use this, not setSetting, for any partial update, or a
   // concurrent save from another window silently reverts your keys.
   mergeSetting: (key, patch) => ipcRenderer.invoke('merge-setting', key, patch),
+  onTerminalThemeChanged: (cb) => ipcRenderer.on('terminal-theme-changed', (_e, name) => cb(name)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop
   getDriverStatus: () => ipcRenderer.invoke('driver-status'),
