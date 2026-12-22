@@ -113,9 +113,14 @@ function createPictureFolder({ dir, now = () => new Date() }) {
   return { save, clean };
 }
 
-function registerSessionPasteIpc({ ipcMain, log, dir, findSession, platform = process.platform }) {
+function registerSessionPasteIpc({ ipcMain, log, dir, findSession, settingsOf = () => ({}), platform = process.platform }) {
   const folder = createPictureFolder({ dir });
+  // { projectPath }: a session that is about to start there (public/start-box.js).
   const terminalOf = (sessionId) => {
+    if (sessionId && typeof sessionId === 'object') {
+      const { preLaunchCmd } = settingsOf(String(sessionId.projectPath || ''));
+      return describeTerminal({ isPlainTerminal: false, preLaunchCmd });
+    }
     const session = findSession(sessionId);
     return session && !session.exited ? session.terminalKind : null;
   };

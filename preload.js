@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld('api', {
   notifyAllowed: () => ipcRenderer.invoke('notify-allowed'),
   notifyExample: () => ipcRenderer.invoke('notify-example'),
   getSettingDefaults: () => ipcRenderer.invoke('get-setting-defaults'),
+  folderExists: (folder) => ipcRenderer.invoke('folder-exists', folder),
   getEffectiveSettings: (projectPath) => ipcRenderer.invoke('get-effective-settings', projectPath),
   getScheduleCreatorCommand: () => ipcRenderer.invoke('get-schedule-creator-command'),
   createScheduleSession: (projectPath) => ipcRenderer.invoke('create-schedule-session', projectPath),

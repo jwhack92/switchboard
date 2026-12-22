@@ -25,7 +25,7 @@ const ENV_END = '// The pty guard: the one gate for every terminal write, resize
 const PROFILES_START = "ipcMain.handle('get-shell-profiles', async () =>";
 const LOCALE_START = "    // Git's name for the locale, for later launches.";
 const LOCALE_END = '    // Token store: opened 3 s later';
-const PROFILES_END = "ipcMain.handle('get-effective-settings', (_event, projectPath) => {";
+const PROFILES_END = "function effectiveSettings(projectPath) {";
 
 const CLAUDE_EXE = 'C:\\bin\\claude.exe';
 const CLAUDE_CMD = 'C:\\bin\\claude.cmd';

@@ -948,7 +948,7 @@ require('./saved-prompts').registerSavedPromptsIpc({
 // --- Pictures and files pasted into a session ---
 const sessionPaste = require('./session-paste');
 const pastedPictures = sessionPaste.registerSessionPasteIpc({
-  ipcMain, log, dir: path.join(app.getPath('userData'), 'pasted-pictures'), findSession: (id) => resolveLiveSession(id).session,
+  ipcMain, log, dir: path.join(app.getPath('userData'), 'pasted-pictures'), findSession: (id) => resolveLiveSession(id).session, settingsOf: (folder) => effectiveSettings(folder),
 });
 app.whenReady().then(pastedPictures.clean).then((n) => { if (n) log.info(`[paste] removed ${n} old pictures`); });
 
@@ -2224,11 +2224,15 @@ ipcMain.handle('get-setting-defaults', () => ({ ...SETTING_DEFAULTS }));
 
 ipcMain.handle('get-shell-profiles', async () => markAutoPick(await refreshShellProfiles(), process.platform, process.env));
 
-ipcMain.handle('get-effective-settings', (_event, projectPath) => {
+function effectiveSettings(projectPath) {
   const global = getSetting('global') || {};
   const project = projectPath ? (getSetting('project:' + projectPath) || {}) : {};
   return resolveEffectiveSettings(SETTING_DEFAULTS, global, project);
-});
+}
+ipcMain.handle('get-effective-settings', (_event, projectPath) => effectiveSettings(projectPath));
+
+// Asked before a session is started there (public/start-box.js). Not existsSync: a drive that does not answer would hold up every window.
+ipcMain.handle('folder-exists', (_event, folder) => fs.promises.stat(String(folder || '')).then((stat) => stat.isDirectory(), () => false));
 
 /**
  * Which shell profile a process launched for `projectPath` should use.
