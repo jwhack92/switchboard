@@ -160,6 +160,9 @@
   /** The list of messages is another one now. */
   function listChanged() {
     let again = false;
+    // The list keeps the last messages only, and so does this.
+    const listed = new Set(messageAllList.flatMap(({ copies }) => copies.map((copy) => copy.copyId)));
+    for (const copyId of finished) if (!listed.has(copyId)) finished.delete(copyId);
     for (const { id, choice, copies } of messageAllList) {
       if (!choice) continue;
       for (const copy of copies) {

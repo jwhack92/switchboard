@@ -176,3 +176,19 @@ test('the choice for several sessions needs a session and a choice', () => {
   update(0);
   assert.equal(go.disabled, true);
 });
+
+test('a copy whose end was seen is forgotten when the list has let go of it: the window stays open for days', async () => {
+  const h = boot();
+  await h.show('a');
+  h.list({ state: 'sent', took: true, said: 'x' });
+  await settle();
+  const { length } = h.reads;
+  h.list({ state: 'sent', took: true, said: 'x' });
+  await settle();
+  assert.equal(h.reads.length, length, 'its end is seen once');
+  h.ctx.messageAllList = [];
+  h.choice.listChanged();
+  h.list({ state: 'sent', took: true, said: 'x' });
+  await settle();
+  assert.equal(h.reads.length, length + 1, 'nothing was kept of it');
+});
