@@ -1,0 +1,191 @@
+'use strict';
+// Projects on disk when something goes wrong or is done outside the app
+// (projects.js). Real folders and repositories, a fake db.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const projects = require('../projects');
+
+const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git not installed' };
+
+/** The functions projects.js wants of db.js, on arrays. */
+function setUp(t) {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-projects-disk-')));
+  t.after(() => { projects.stopPlanWatchers(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
+  const rows = new Map();
+  let folders = [];
+  const links = [];
+  const db = {
+    links,
+    getSetting: () => ({ projectsRoot: path.join(dir, 'sw') }),
+    getProject: (id) => rows.get(id) || null,
+    getProjectBySlug: (slug) => [...rows.values()].find((r) => r.slug === slug) || null,
+    listProjects: () => [...rows.values()],
+    insertProject: (row) => rows.set(row.id, { ...row }),
+    updateProject: (id, patch) => Object.assign(rows.get(id), patch),
+    deleteProject: (id) => { rows.delete(id); folders = folders.filter((f) => f.projectId !== id); },
+    listProjectFolders: (id) => folders.filter((f) => f.projectId === id),
+    listAllProjectFolders: () => folders,
+    upsertProjectFolder: (row) => folders.push(row),
+    deleteProjectFolder: (id, p) => { folders = folders.filter((f) => f.projectId !== id || f.path !== p); },
+    listTracks: () => [], listAllTracks: () => [], listSchedules: () => [], listSchedulesByProject: () => [],
+    insertPlanLink: (link) => links.push(link), listPlanLinks: (id) => links.filter((l) => l.projectId === id),
+  };
+  projects.init({ db, log: {} });
+  return { dir, db, make: async (spec) => { const r = await projects.createProject(spec); assert.equal(r.error, undefined); return r.project; } };
+}
+
+test('a project that could not be made leaves no folder in the way of the next try', async (t) => {
+  const { dir, db } = setUp(t);
+  const root = path.join(dir, 'sw', 'harbor');
+  const { insertProject } = db;
+  db.insertProject = () => { throw new Error('disk full'); };
+  assert.match((await projects.createProject({ name: 'Harbor' })).error, /disk full/);
+  assert.equal(fs.existsSync(root), false);
+  db.insertProject = insertProject;
+  assert.equal((await projects.createProject({ name: 'Harbor' })).project.root, root);
+});
+
+test('a folder that was there before is never taken away', async (t) => {
+  const { dir } = setUp(t);
+  const file = path.join(dir, 'sw', 'harbor', 'mine.txt');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'mine');
+  assert.match((await projects.createProject({ name: 'Harbor' })).error, /already exists/);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'mine');
+});
+
+test('a worktree deleted outside the app can be attached again, by its project and by a new one of that name', needsGit, async (t) => {
+  const { dir, make } = setUp(t);
+  const repo = path.join(dir, 'app');
+  fs.mkdirSync(repo);
+  for (const args of [['init', '-q'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'init']]) {
+    assert.equal(spawnSync('git', args, { cwd: repo }).status, 0);
+  }
+  const spec = { name: 'Harbor', folders: [{ path: repo, mode: 'worktree' }] };
+  const first = await make(spec);
+  const checkout = first.folders[0].path;
+  fs.rmSync(checkout, { recursive: true });
+  assert.equal((await projects.detachFolder(first.id, checkout, { removeWorktree: true })).error, undefined);
+  assert.equal((await projects.attachFolder(first.id, { path: repo, mode: 'worktree' })).error, undefined);
+
+  projects.deleteProject(first.id);
+  fs.rmSync(first.root, { recursive: true });
+  const { errors, project } = await projects.createProject(spec);
+  assert.deepEqual(errors, []);
+  assert.equal(fs.existsSync(path.join(project.folders[0].path, '.git')), true);
+});
+
+test('a branch name git would refuse is not saved', async (t) => {
+  const { db, make } = setUp(t);
+  const { id } = await make({ name: 'Harbor' });
+  assert.match(projects.updateProject(id, { branchName: 'new pier' }).error, /Invalid branch name/);
+  assert.equal(db.getProject(id).branchName, null);
+  assert.equal(projects.updateProject(id, { branchName: 'feat/pier' }).ok, true);
+  assert.equal(projects.updateProject(id, { branchName: '' }).ok, true);
+});
+
+test('an item whose text is corrected keeps the sessions that worked on it', async (t) => {
+  const { db, make } = setUp(t);
+  const { id, root } = await make({ name: 'Harbor' });
+  fs.writeFileSync(path.join(root, 'todos.md'), '- [x] buy roep\n- [ ] sail\n');
+  projects.recordPlanLink(id, 'todos', 'buy roep', 's1', 'ticked');
+  projects.recordPlanLink(id, 'todos', 'sail', 's2', 'started');
+  projects.recordPlanLink(id, 'plan', 'buy roep', 's3', 'started');
+  projects.editPlanItem(id, 'todos', 0, 'buy rope', '- buy roep');
+  assert.deepEqual(db.links.filter((l) => l.itemText === 'buy rope').map((l) => [l.file, l.sessionId, l.kind]), [['todos', 's1', 'ticked']]);
+});
+
+test('a folder full of data does not keep a new file beside it out of Recent Files', async (t) => {
+  const { make } = setUp(t);
+  const { id, root } = await make({ name: 'Harbor' });
+  fs.mkdirSync(path.join(root, 'data'));
+  for (let i = 0; i < 5200; i++) fs.writeFileSync(path.join(root, 'data', `${i}.txt`), '');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  fs.writeFileSync(path.join(root, 'notes.md'), 'new');
+  // The order a folder is listed in is the disk's: named so that it is after on most.
+  assert.equal(projects.listRecentProjectFiles(id).files[0].relativePath, 'notes.md');
+});
+
+// --- The watch on plan-tracker.md and todos.md ---
+
+const heard = () => new Promise((resolve) => setTimeout(resolve, 700)); // the watch waits 300 ms
+
+/** A project with todos, its watch, and one running session. */
+async function watched(t, todos) {
+  const { db, make } = setUp(t);
+  const project = await make({ name: 'Harbor' });
+  const file = path.join(project.root, 'todos.md');
+  fs.writeFileSync(file, todos);
+  const sent = [];
+  projects.initPlanWatch({ activeSessions: new Map([['s1', { projectId: project.id, _openedAt: 1 }]]), send: (...args) => sent.push(args) });
+  return { project, file, sent, links: () => db.links.map((l) => [l.itemText, l.sessionId]) };
+}
+
+test('a tick, an edit and a new todo of one window are told to the others, and are no session\'s work', async (t) => {
+  const { project, sent, links } = await watched(t, '- [ ] a\n');
+  projects.setPlanItem(project.id, 'todos', 0, true, '- a');
+  projects.editPlanItem(project.id, 'todos', 0, 'b', '- a');
+  projects.appendPlanItem(project.id, 'todos', 'c');
+  assert.deepEqual(sent, Array(3).fill(['project-plan-changed', project.id]));
+  await heard();
+  assert.equal(sent.length, 3, 'once each');
+  assert.deepEqual(links(), []);
+});
+
+test('a session\'s tick is credited to it, also when the page writes right after it', async (t) => {
+  const { project, file, links } = await watched(t, '- [ ] a\n- [ ] b\n');
+  fs.writeFileSync(file, '- [x] a\n- [ ] b\n');
+  projects.setPlanItem(project.id, 'todos', 1, true, '- b');
+  await heard();
+  assert.deepEqual(links(), [['a', 's1']]);
+  assert.equal(fs.readFileSync(file, 'utf8'), '- [x] a\n- [x] b\n');
+});
+
+test('a project folder deleted and made again outside the app is watched again once a page reads it', async (t) => {
+  const { project, file, sent, links } = await watched(t, '- [ ] a\n');
+  fs.rmSync(project.root, { recursive: true });
+  await heard();
+  assert.equal(projects.readProjectPlan(project.id).hasTodos, false);
+  fs.mkdirSync(project.root);
+  fs.writeFileSync(file, '- [ ] a\n');
+  projects.readProjectSideFile(project.id, 'todos.md');
+  await heard();
+  sent.length = 0;
+  fs.writeFileSync(file, '- [x] a\n');
+  await heard();
+  assert.equal(sent.length, 1);
+  assert.deepEqual(links(), [['a', 's1']]);
+});
+
+test('the lists of all projects read each folder of added files once, and no file in it', async (t) => {
+  const { make } = setUp(t);
+  const { root } = await make({ name: 'Harbor' });
+  const added = path.join(root, 'added-files');
+  fs.mkdirSync(added);
+  for (const name of ['b10.txt', 'b9.txt', 'A.txt']) fs.writeFileSync(path.join(added, name), 'x');
+  const seen = [];
+  for (const name of ['readdirSync', 'lstatSync', 'statSync']) {
+    const real = fs[name];
+    t.mock.method(fs, name, (p, ...rest) => { if (String(p).startsWith(added)) seen.push(`${name} ${path.relative(added, p)}`); return real(p, ...rest); });
+  }
+  const trees = projects.buildProjectTrees([[], []]);
+  t.mock.restoreAll();
+  assert.deepEqual(trees.map((tree) => tree.projects[0].addedFiles.map((f) => f.name)), Array(2).fill(['A.txt', 'b9.txt', 'b10.txt']));
+  assert.deepEqual(seen, ['lstatSync ', 'readdirSync ']);
+});
+
+test('a project whose folder was moved away says so, and is not given an empty one', async (t) => {
+  const { dir, make } = setUp(t);
+  const { id, root } = await make({ name: 'Harbor' });
+  const file = path.join(dir, 'map.png');
+  fs.writeFileSync(file, 'x');
+  fs.renameSync(root, `${root}-moved`);
+  assert.match(projects.listRecentProjectFiles(id).error, /project folder is not there/);
+  assert.match((await projects.addProjectFiles(id, [file])).error, /project folder is not there/);
+  assert.equal(fs.existsSync(root), false);
+});

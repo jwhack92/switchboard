@@ -789,14 +789,16 @@ function projectSortTime(project) {
 
 function projectSubline(project) {
   const sessions = projectSessionsAll(project);
-  const state = groupState(sessions);
   const trackCount = (project.tracks || []).length;
   const parts = [trackCount ? `${trackCount} track${trackCount === 1 ? '' : 's'}` : 'no tracks'];
   parts.push(`${sessions.length} session${sessions.length === 1 ? '' : 's'}`);
   if (groupHas(sessions, 'attention')) parts.push('needs input');
   else if (projectSnoozed(project, Date.now())) parts.push(`wakes ${snoozeWakeDescription(project.snoozedUntil)}`);
   else if (projectWokeAt(project, Date.now())) parts.push(`woke ${formatDate(new Date(project.snoozedUntil))}`);
-  else if (projectSortTime(project)) parts.push(formatDate(new Date(projectSortTime(project))));
+  else {
+    const time = projectSortTime(project);
+    if (time) parts.push(formatDate(new Date(time)));
+  }
   return parts.join(' · ');
 }
 
@@ -856,7 +858,9 @@ function renderProjectList() {
   toolbar.innerHTML = `<button type="button" class="proj-new-btn" id="proj-new-btn">${PICONS.plus(12)}<span>New project</span></button>`;
   list.appendChild(toolbar);
 
-  const byEvent = (a, b) => projectSortTime(b) - projectSortTime(a);
+  // Once for each project: the time is made from all of its sessions.
+  const times = new Map(projects.map(p => [p, projectSortTime(p)]));
+  const byEvent = (a, b) => times.get(b) - times.get(a);
   const active = [], snoozed = [], done = [];
   for (const p of projects) (p.status === 'done' ? done : isProjectSnoozed(p) ? snoozed : active).push(p);
   active.sort(byEvent);
@@ -1090,14 +1094,17 @@ function ensureWorkingTerminalVisible(project, { refit = false } = {}) {
 }
 
 /**
- * True while the user is typing a todo on the page, or in the Files tab's
- * editor. None of them carries an id, so the focus restore above cannot bring
- * them back; nothing may rebuild the page under them.
+ * True while the user is typing a todo on the page, a name on the Settings tab,
+ * or in the Files tab's editor. Nothing may rebuild the page under them: the
+ * focus restore above brings back a field, not what was typed in it. And a
+ * settings field saves when it loses the focus, which it does when it is taken
+ * off the page: half a name would be stored as the name.
  */
 function editingInPage() {
   const active = document.activeElement;
   if (!active || !projectViewer?.contains(active)) return false;
   return active.classList.contains('ws-todo-input') || active.classList.contains('ws-todo-edit')
+    || (!!active.closest('.ws-settings') && active.type === 'text' && active.value !== active.defaultValue)
     || !!active.closest('.viewer-panel-editor');
 }
 
@@ -1621,7 +1628,9 @@ function editItemInline(project, kind, item, textEl, afterSave) {
     input.replaceWith(textEl);
     afterSave?.();
   };
-  input.onblur = () => { if (!input.disabled) restore(); };
+  // Another program in front takes the focus off the field too, but the field
+  // stays the active element: that is not leaving it.
+  input.onblur = () => { if (!input.disabled && document.activeElement !== input) restore(); };
   textEl.replaceWith(input);
   input.focus();
   input.select();
@@ -1639,6 +1648,36 @@ async function appendTodo(project, text) {
   if (result?.error) { alert(result.error); return false; }
   await loadProjectFiles(project, { force: true });
   return true;
+}
+
+// Text typed for a new todo, until it is added or given up with Escape. The
+// cards and the Plan tab are drawn again meanwhile (a tick on another todo, a
+// file a session wrote), and the field comes back with its text.
+const todoDrafts = new Map(); // projectId → text
+
+/** The field for a new todo on top of `list`. `onAdded` draws the list again. */
+function openTodoField(project, list, onAdded, { focus = true } = {}) {
+  if (list.querySelector('.ws-todo-input')) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'ws-input ws-todo-input';
+  input.placeholder = 'What needs doing?';
+  input.value = todoDrafts.get(project.id) || '';
+  input.oninput = () => todoDrafts.set(project.id, input.value);
+  input.onkeydown = async (e) => {
+    if (e.key === 'Escape') { todoDrafts.delete(project.id); input.remove(); return; }
+    if (e.key !== 'Enter') return;
+    const text = input.value.trim();
+    if (!text) return;
+    input.disabled = true;
+    // Gone while main writes it: a field drawn meanwhile would offer it a second time.
+    todoDrafts.delete(project.id);
+    if (await appendTodo(project, text)) { await onAdded(); return; }
+    todoDrafts.set(project.id, text);
+    input.disabled = false;
+  };
+  list.prepend(input);
+  if (focus) input.focus();
 }
 
 /** Open one of the project's own files on the Files tab, in the page's editor. */
@@ -1847,24 +1886,9 @@ function renderPlanBody(project, body, state) {
 
   const toggleDone = body.querySelector('#plan-todo-done');
   if (toggleDone) toggleDone.onclick = () => { state.showDone = !state.showDone; renderPlanBody(project, body, state); };
-  body.querySelector('#plan-todo-add').onclick = () => {
-    if (todosEl.querySelector('.ws-todo-input')) return;
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'ws-input ws-todo-input';
-    input.placeholder = 'What needs doing?';
-    input.onkeydown = async (e) => {
-      if (e.key === 'Escape') { input.remove(); return; }
-      if (e.key !== 'Enter') return;
-      const text = input.value.trim();
-      if (!text) return;
-      input.disabled = true;
-      if (await appendTodo(project, text)) { await loadProjectPlan(project); renderPlanBody(project, body, state); }
-      else input.disabled = false;
-    };
-    todosEl.prepend(input);
-    input.focus();
-  };
+  const added = async () => { await loadProjectPlan(project); renderPlanBody(project, body, state); };
+  body.querySelector('#plan-todo-add').onclick = () => openTodoField(project, todosEl, added);
+  if (todoDrafts.get(project.id)) openTodoField(project, todosEl, added, { focus: false });
 }
 
 function buildPhaseRow(project, state, phase, index) {
@@ -2030,8 +2054,12 @@ window.api.onProjectPlanChanged?.((projectId) => {
     if (projectsUi.working) { renderPanes(project); return; }
     if (projectViewer && projectViewer.style.display !== 'none') {
       if (editingInPage()) return;
-      if (projectTab(project) === 'plan') renderPlanTab(project, projectViewer.querySelector('#ws-body'));
-      else renderOverview();
+      const tab = projectTab(project);
+      if (tab === 'plan') renderPlanTab(project, projectViewer.querySelector('#ws-body'));
+      else renderPlanMeta(project); // all that the other tabs show of the plan
+      // The cards alone: a tick must not take the page back to its top.
+      const side = tab === 'overview' && projectViewer.querySelector('#ws-side');
+      if (side && side._shown !== sideCardsKey(project)) renderSideCards(project, side);
     }
   });
 });
@@ -2155,7 +2183,9 @@ async function listProjectDir(project, state, rel) {
   try { result = await window.api.listProjectDirectory(project.root, rel); } catch (err) { result = { ok: false, error: err.message }; }
   if (generation !== (state.cacheGeneration || 0)) return [];
   const entries = result?.ok ? result.entries : [];
-  state.cache.set(rel, { at: Date.now(), entries, error: result?.ok ? null : (result?.error || 'Could not read the folder') });
+  // Main lists only the first entries of a very full folder.
+  const more = result?.ok && result.truncated ? result.total - entries.length : 0;
+  state.cache.set(rel, { at: Date.now(), entries, more, error: result?.ok ? null : (result?.error || 'Could not read the folder') });
   return entries;
 }
 
@@ -2210,14 +2240,32 @@ async function renderFileTree(project, list, state) {
       rows.push({ entry, depth });
       if (entry.type === 'directory' && state.expanded.has(entry.relativePath)) await walk(entry.relativePath, depth + 1);
     }
+    // A list that is not the whole folder, or not read at all, must not look like one.
+    const { more, error } = state.cache.get(rel) || {};
+    if (more) rows.push({ note: `${more.toLocaleString()} more are not shown`, depth });
+    if (error && rel) rows.push({ note: error, depth });
   }
   await walk('', 0);
   if (!list.isConnected || state.renderRequest !== request) return;
+  // Asked at every change of a session: rows that are the same stay, with the
+  // focus and the scroll place in them.
+  const shown = JSON.stringify([state.selected, state.cache.get('')?.error, rows.map(({ entry, depth, note }) => (entry
+    ? [entry.relativePath, entry.type, entry.viewable, depth, entry.type === 'directory' && state.expanded.has(entry.relativePath)] : [note, depth]))]);
+  if (list._shown === shown) return;
+  list._shown = shown;
   list.replaceChildren();
   const rootError = state.cache.get('')?.error;
   if (rootError) { list.innerHTML = `<div class="ws-card-text muted">${escapeHtml(rootError)}</div>`; return; }
   if (!rows.length) { list.innerHTML = '<div class="ws-card-text muted">The project folder is empty.</div>'; return; }
-  for (const { entry, depth } of rows) {
+  for (const { entry, depth, note } of rows) {
+    if (note) {
+      const line = document.createElement('div');
+      line.className = 'ws-card-text muted';
+      line.style.paddingLeft = `${10 + depth * 14}px`;
+      line.textContent = note;
+      list.appendChild(line);
+      continue;
+    }
     const isDir = entry.type === 'directory';
     const open = isDir && state.expanded.has(entry.relativePath);
     const row = document.createElement('div');
@@ -2235,7 +2283,7 @@ async function renderFileTree(project, list, state) {
         await renderFileTree(project, list, state);
         return;
       }
-      if (entry.type !== 'file') return;
+      // A link too: main opens the file it leads to, or says why not.
       openFileInProjectEditor(project, entry.relativePath, { allowExternal: true });
     };
     list.appendChild(row);
@@ -2469,24 +2517,10 @@ function renderSideCards(project, side) {
   });
   const more = side.querySelector('#ws-todo-more');
   if (more) more.onclick = () => openProjectFileInEditor(project, 'todos.md');
-  side.querySelector('#ws-todo-add').onclick = () => {
-    const list = side.querySelector('#ws-todos');
-    if (list.querySelector('.ws-todo-input')) return;
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'ws-input ws-todo-input';
-    input.placeholder = 'What needs doing?';
-    input.onkeydown = async (e) => {
-      if (e.key === 'Escape') { input.remove(); return; }
-      if (e.key !== 'Enter') return;
-      const text = input.value.trim();
-      if (!text) return;
-      input.disabled = true;
-      if (await appendTodo(project, text)) renderSideCards(project, side);
-    };
-    list.prepend(input);
-    input.focus();
-  };
+  const todoList = side.querySelector('#ws-todos');
+  const added = () => renderSideCards(project, side);
+  side.querySelector('#ws-todo-add').onclick = () => openTodoField(project, todoList, added);
+  if (todoDrafts.get(project.id)) openTodoField(project, todoList, added, { focus: false });
 }
 
 // --- Settings tab ---
@@ -3640,7 +3674,8 @@ let projectWakeTimer = null;
 
 /** Snoozed as the list sees it: the wake time is ahead and no session needs input. */
 function isProjectSnoozed(project) {
-  return projectSnoozed(project, Date.now(), groupHas(projectSessionsAll(project), 'attention'));
+  // The clock first: asking every session is only for the few that it hides.
+  return projectSnoozed(project, Date.now()) && !groupHas(projectSessionsAll(project), 'attention');
 }
 
 function projectSnoozedKey(projects) {
@@ -3726,8 +3761,22 @@ window.addEventListener('focus', () => {
   if ((currentProjectTree()?.projects || []).some(p => p.snoozedUntil)) renderProjectList();
 });
 
+/** Files of this project with text typed on the Files tab that is not saved: nothing shows it once the project is gone. */
+function unsavedProjectFiles(project) {
+  const panel = projectEditor?.panel;
+  if (!panel) return [];
+  const paths = [...panel._drafts.keys()].filter(filePath => isPathInside(filePath, project.root));
+  if (projectEditor.projectId === project.id && panel.isDirty()) paths.push(panel.filePath);
+  return [...new Set(paths)].map(pathBasename);
+}
+
 async function removeProjectFlow(project) {
-  if (!await confirmDialog(`Remove ${project.name} from Switchboard?\n\nThe folder ${project.root} and all sessions stay on disk.`, { confirm: 'Remove', danger: true })) return;
+  const goes = [];
+  const unsaved = unsavedProjectFiles(project);
+  if (unsaved.length) goes.push(`Unsaved text in ${unsaved.join(', ')} is lost.`);
+  const schedules = schedulesForProject(project).length;
+  if (schedules) goes.push(`Its ${schedules === 1 ? 'scheduled task is' : `${schedules} scheduled tasks are`} deleted.`);
+  if (!await confirmDialog([`Remove ${project.name} from Switchboard?`, ...goes, `The folder ${project.root} and all sessions stay on disk.`].join('\n\n'), { confirm: 'Remove', danger: true })) return;
   const result = await window.api.deleteProject(project.id);
   if (result?.error) { alert(result.error); return; }
   projectsUi.navigationByProject.delete(project.id);
@@ -4069,11 +4118,25 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
   // Enter while the first request was out made a second project, and now a
   // second session with it. Given back only when the dialog stays open.
   let creating = false;
+  // Cancel and Escape while main is at it: the project is still made, but the
+  // user is not taken to it, and no session opens (as in dialogs.js).
+  let dismissed = false;
+  function dismiss() {
+    dismissed = true;
+    close();
+  }
 
   async function create() {
     if (creating) return;
     const name = nameInput.value.trim();
     if (!name) { showError('Give the project a name.'); nameInput.focus(); return; }
+    // Enter does not ask the button. A repository without an answer would be
+    // worked in as it is, and until it is looked at nobody knows it is one.
+    const open = folders.find(f => f.mode === null);
+    if (open) {
+      showError(open.git === null ? `Still looking at ${pathBasename(open.path)}. Try again in a moment.` : `Choose how to work in ${pathBasename(open.path)} first.`);
+      return;
+    }
     showError('');
     creating = true;
     createBtn.disabled = true;
@@ -4096,6 +4159,12 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     }
     createBtn.disabled = false;
     createBtn.textContent = 'Create project';
+    if (dismissed) {
+      await loadProjects();
+      const why = result?.error ? [result.error] : result?.errors || [];
+      if (why.length) await alertDialog(`${name}: ${result.error ? 'the project was not made' : 'the project was made, but some worktrees were not'}.\n\n${why.join('\n')}`);
+      return;
+    }
     if (!result || result.error) { creating = false; showError(result?.error || 'Could not create the project.'); return; }
     close();
     projectsUi.selectedProjectId = result.project?.id || null;
@@ -4125,14 +4194,14 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     try { window.TermDiag && window.TermDiag.focusMark('browse-folder'); } catch {}
     return addFolder(await window.api.browseFolder());
   };
-  q('.add-project-cancel-btn').onclick = close;
+  q('.add-project-cancel-btn').onclick = dismiss;
   createBtn.onclick = create;
   nameInput.addEventListener('input', () => { renderBranchLine(); renderPreview(); });
   branchInput.addEventListener('input', () => { renderBranchLine(); renderPreview(); });
   sharedBox.addEventListener('change', () => { renderFolders(); renderPreview(); });
 
   function onKey(e) {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') dismiss();
     if (e.key === 'Enter' && (document.activeElement === nameInput || document.activeElement === branchInput)) create();
   }
   document.addEventListener('keydown', onKey);

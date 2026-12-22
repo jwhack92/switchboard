@@ -453,3 +453,32 @@ test('the page may be built again, or gone, before main answers', async () => {
   await left.buttons[0].onclick();
   assert.equal(left.calls.at(-1)[0], 'ignore', 'another project\'s page is left alone');
 });
+
+test('what is on screen stays while a refresh finds the same, and a changed file shows its new text', async () => {
+  const files = [change('m.txt', 'modified')];
+  const { ctx, body, El } = page(files, () => ({}));
+  let diff = '+one';
+  let painted = 0;
+  ctx.api.getProjectGitDiff = async () => ({ ok: true, diff });
+  ctx.api.getProjectGitInfo = async () => ({ ok: true, repositories: [{ path: '/work/repo', git: true, changes: files.map((f) => ({ ...f })) }] });
+  // The parts of the page around the list are for the app to show.
+  ctx.paintGitRepository = (project, state, el) => { painted++; el.found = { '.git-tab-shell': new El('div') }; ctx.paintGitChanges(project, state, state.repositories[0], el); };
+  body.querySelector = (selector) => (selector === '.git-tab-shell' ? body.found?.[selector] || null : (body.found ||= {})[selector] ||= new El('div'));
+  const refresh = async () => { ctx.renderProjectGitTab({ id: 'p1' }, body); for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  const text = () => body.querySelector('#git-diff-pane').innerHTML;
+  body.found = null;
+  await refresh();
+  assert.match(text(), /\+one/);
+  painted = 0;
+  await refresh();
+  assert.equal(painted, 0);
+  diff = '+two';
+  await refresh();
+  assert.equal(painted, 0);
+  assert.match(text(), /\+two/);
+  files.push(change('n.txt', 'modified'));
+  body.scrollTop = 700;
+  await refresh();
+  assert.equal(painted, 1);
+  assert.equal(body.scrollTop, 700);
+});
