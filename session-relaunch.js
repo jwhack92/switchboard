@@ -10,6 +10,12 @@ const { encodeProjectPath } = require('./encode-project-path');
 const before = new Map(); // session id -> the worktrees that were there before its first start
 const given = new Map();  // path of a worktree -> the id of the session that was sent back into it
 
+// What Claude Code calls the worktrees it makes for its own work: subagents,
+// workflows, remote control, jobs. Such a one is never what --worktree has left,
+// and the transcript of a subagent, in the folder of its session, does not show
+// that somebody works there.
+const NOT_A_SESSION = /^(agent|wf|bridge|job)[-_]/;
+
 /** The root of the repository, where Claude Code makes its worktrees, also for a folder in it or a worktree of it. */
 function repositoryRoot(projectPath) {
   for (let dir = projectPath; ; dir = path.dirname(dir)) {
@@ -26,7 +32,7 @@ function repositoryRoot(projectPath) {
 function worktreesOf(projectPath) {
   const dir = path.join(repositoryRoot(projectPath), '.claude', 'worktrees');
   try {
-    return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name));
+    return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !NOT_A_SESSION.test(e.name)).map((e) => path.join(dir, e.name));
   } catch { return []; }
 }
 

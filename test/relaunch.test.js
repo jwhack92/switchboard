@@ -162,6 +162,21 @@ test('a worktree the failed start has left is used again, one that may be anothe
   assert.equal(d.args('a', { ...options, worktreeName: 'mine' })[1], 'mine');
 });
 
+test('a worktree of another session\'s subagent is not taken for the one the failed start has left', (t) => {
+  const d = disk(t);
+  const options = { worktree: true, relaunch: true };
+  noteWorktrees('beside-agents', d.project);
+  // What Claude Code calls the ones it makes for its own work.
+  for (const name of ['agent-a1b2c3d4', 'agent-a1b2c3d4e5f607182', 'wf_0a1b2c3d-4e5-1', 'wf-12', 'bridge-cse_01Ab', 'job-tidy-0a1b2c3d']) {
+    const dir = d.tree(name);
+    assert.deepEqual(d.args('beside-agents', options), ['--worktree', '--session-id', 'beside-agents'], name);
+    fs.rmdirSync(dir);
+  }
+  d.tree('agent-a1b2c3d4');
+  d.tree('calm-fox');
+  assert.equal(d.args('beside-agents', options)[1], 'calm-fox', 'its own is still found');
+});
+
 test('the worktrees are found from a folder in the repository and from another worktree', (t) => {
   const d = disk(t);
   const inside = path.join(d.project, 'packages', 'ui');
