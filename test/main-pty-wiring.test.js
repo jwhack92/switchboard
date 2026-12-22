@@ -225,6 +225,12 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
     sessionRestore: { schedule() {}, flush() {}, freeze() {}, isFrozen: () => false, noteOpened: () => () => {} },
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },
+    // The real one with the setting off, as it is for everybody who has not turned it on:
+    // every test in this file fails when it so much as asks for the other process.
+    keptSessions: require('../kept-sessions').createKeptSessions({
+      isOn: () => false, makeClient() { throw new Error('nothing is started or looked for with the setting off'); },
+      onStarted: (...args) => shared.ptyLaunches.onStarted(...args), sessions: () => activeSessions, idOf: () => null, log,
+    }),
     sessionPaste: require('../session-paste'),
     consoleLimitReason: require('../console-limit').consoleLimitReason,
     ...globals,
@@ -1388,6 +1394,33 @@ test('main pty wiring: a terminal that cannot be started leaves no MCP server be
   assert.equal(answer.error, 'Error spawning PTY: no such program');
   assert.deepEqual(env.mcpStarted, ['s1']);
   assert.deepEqual(env.mcpShutdowns, ['s1']);
+});
+
+test('main pty wiring: with "Keep sessions running" off a session and a plain terminal are started by node-pty itself, in the same turn of the loop as ever; with it on, by the one kept-sessions.js names', async () => {
+  const off = spawnFakes();
+  const h = boot({ blocks: ['resolve', 'open'], globals: off.globals });
+  assert.equal(h.globals.keptSessions.isOn(), false);
+  const answer = h.invoke('open-terminal', h.window(), 't1', PROJECT, true, { type: 'terminal' });
+  await Promise.resolve();
+  assert.equal(off.spawned.length, 1, 'a plain terminal waits for nothing');
+  await answer;
+  await start(h, off, h.window(), 's1');
+  assert.equal(off.spawned.length, 2);
+
+  const on = spawnFakes();
+  const kept = spawnFakes();
+  const told = [];
+  const keptSessions = {
+    isOn: () => true, starter: async () => kept.globals.pty, onStarted: (term, tell) => tell(true),
+    touch(session) { told.push(['touch', session.projectPath]); }, saveNote(session) { told.push(['save', session.projectPath]); },
+  };
+  const k = boot({ blocks: ['resolve', 'open'], globals: { ...on.globals, keptSessions } });
+  assert.equal((await k.invoke('open-terminal', k.window(), 't1', PROJECT, true, { type: 'terminal' })).ok, true);
+  assert.equal((await k.invoke('open-terminal', k.window(), 's1', PROJECT, true, undefined)).ok, true);
+  assert.deepEqual([on.spawned.length, kept.spawned.length], [0, 2]);
+  assert.deepEqual(told, [['save', PROJECT], ['save', PROJECT]]);
+  kept.spawned[1].emitData('hello');
+  assert.deepEqual(told.at(-1), ['touch', PROJECT]);
 });
 
 /** open-terminal with the real wait of session-restore.js, and an MCP server that starts when the test says so. */

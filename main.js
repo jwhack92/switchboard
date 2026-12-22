@@ -144,6 +144,14 @@ const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node
 const lateStart = require('./late-start').createLateStart({ pty: ptyLaunches, closePty, dir: path.join(app.getPath('userData'), 'stopped-starts'), log });
 const pty = require('./pty-quit').createPtyKeeper({ pty: lateStart, closePty: lateStart.closePty, releasePty, log });
 const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log });
+// With "Keep sessions running when Switchboard closes" the terminals of sessions are started by another process.
+const keptSessions = require('./kept-sessions').createKeptSessions({
+  dir: path.join(app.getPath('userData'), 'terminals'), stopsDir: path.join(app.getPath('userData'), 'stopped-starts'), log,
+  pty, onStarted: ptyLaunches.onStarted,
+  isOn: () => (getSetting('global')?.keepSessionsRunning ?? SETTING_DEFAULTS.keepSessionsRunning) === true,
+  isEnding: () => sessionRestore.isFrozen(),
+  sessions: () => activeSessions, idOf: (session) => sessionTransitions.keyOf(session), // made further down
+});
 // projects.js owns scheduling. `scanSchedules` reads the older schedule-*.md files: it feeds
 // projects.importLegacySchedules once per launch, which turns each file into
 // a folder schedule in the DB. schedule-ipc.js reads them too (see its init
@@ -412,6 +420,7 @@ const sessionSignals = createSessionSignals({
     if (sessionFiles) sessionFiles.runningChanged();
     if (scheduleRuns) scheduleRuns.changed(id, entry);
     if (whileAway) whileAway.changed(id, entry);
+    keptSessions.touch(activeSessions.get(id));
   },
 });
 // Sessions set aside until later.
@@ -491,7 +500,7 @@ workflowScanner = createWorkflowScanner({
   projectsDir: PROJECTS_DIR,
   activeSessions,
   onChange: (key) => sessionSignals.changed(key),
-  onTick: () => { sessionSignals.refreshTurns(); sessionAside.look(); taskbar.update(sessionSignals.snapshot()); },
+  onTick: () => { sessionSignals.refreshTurns(); sessionAside.look(); keptSessions.touchAll(); taskbar.update(sessionSignals.snapshot()); },
 });
 workflowScanner.start();
 // The agents and background shells of the running sessions, told of a transcript by the watch further down.
@@ -2271,6 +2280,8 @@ const SETTING_DEFAULTS = {
   restoreOnStartup: 'ask',
   // One question before a quit that would stop work (quit-question.js).
   askBeforeQuit: true,
+  // Sessions and terminals go on when the app ends (kept-sessions.js).
+  keepSessionsRunning: false,
   // The computer does not go to sleep while a session works (keep-awake.js).
   keepAwake: false,
 };
@@ -2429,6 +2440,7 @@ ipcMain.handle('stop-session', async (_event, sessionId, options) => {
     return { ok: false, error: 'not running' };
   }
   session.stopRequested = true;
+  keptSessions.saveNote(session); // the end may only be seen by the next start of the app
   const sent = ptyGuard.kill(session, '[stop]', { sessionId });
   if (!sent.ok) {
     mainFaults.report('stop-failed', sent.cause, { sessionId });
@@ -2670,6 +2682,7 @@ function listenTo(sessionId, session, ptyProcess) {
     const mark = sessionHandover.note(session, data);
     if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
     sessionAnswer.output(session);
+    keptSessions.touch(session);
   });
 
   // A terminal's own connection can report an error. After a Stop or an exit
@@ -2917,13 +2930,15 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   let startupLine = null;
   let mcpServer = null;
   let hostToken = null;
+  // With the setting off this waits for nothing and names nothing new.
+  const terminals = keptSessions.isOn() ? await keptSessions.starter() : pty;
   try {
     if (isPlainTerminal) {
       // Plain terminal: interactive login shell, no claude command
       // Inject a shell function to override `claude` with a helpful message
       const claudeShim = 'claude() { printf "\\033[33mTo start a Claude session, use the + button in the sidebar.\\033[0m\\n"; return 1; }; export -f claude 2>/dev/null;';
       const tplan = planTerminal({ platform: LAUNCH_HOST.platform, profile: { path: shell, args: shellExtraArgs } });
-      ptyProcess = pty.spawn(tplan.file, tplan.args, {
+      ptyProcess = terminals.spawn(tplan.file, tplan.args, {
         name: 'xterm-256color',
         cols: 120,
         rows: 30,
@@ -2999,7 +3014,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
         return { ok: false, error: plan.error };
       }
 
-      ptyProcess = pty.spawn(plan.file, plan.args, {
+      ptyProcess = terminals.spawn(plan.file, plan.args, {
         name: 'xterm-256color',
         cols: 120,
         rows: 30,
@@ -3072,7 +3087,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // It waits for the program (pty-spawn.js): a run that never started is not one,
   // and the next start of the app catches it up.
   if (startFresh && !isPlainTerminal && sessionOptions?.scheduleId) {
-    ptyLaunches.onStarted(ptyProcess, (started, reason) => {
+    keptSessions.onStarted(ptyProcess, (started, reason) => {
       if (!started) {
         scheduleRuns.notStarted(sessionOptions.scheduleRunId, reason);
         // The window that shows it says so (schedules.js launchScheduledSession). This is for when there is none.
@@ -3092,7 +3107,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   }
   // Opening an archived session takes it out of the archive, once its program is there.
   if (!isPlainTerminal && getMeta(sessionId)?.archived) {
-    ptyLaunches.onStarted(ptyProcess, (started) => {
+    keptSessions.onStarted(ptyProcess, (started) => {
       if (!started || session.stopRequested) return;
       try {
         setArchived(sessionId, 0);
@@ -3108,7 +3123,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // output is delivered nowhere — the terminal opens and stays blank.
   if (isShown) registry.setOwner(sessionId, windowId);
   const undoOpened = sessionRestore.noteOpened(sessionId);
-  ptyLaunches.onStarted(ptyProcess, (started, reason) => {
+  keptSessions.onStarted(ptyProcess, (started, reason) => {
     if (started || session.stopRequested) return;
     undoOpened();
     // This call has answered ok by then, so the exit report carries it (public/open-failure.js).
@@ -3117,6 +3132,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 
   listenTo(sessionId, session, ptyProcess);
+  keptSessions.saveNote(session);
 
   // Windows can take seconds to create the program; until then the pid is 0
   // (pty-spawn.js). The terminal's first drawing clears the word, so it does not
@@ -3394,6 +3410,7 @@ sessionTransitions.init({
     // Every window has the signals by id, and only the one that shows the session hears of the new one otherwise.
     sessionSignals.changed(session.priorIds.at(-1));
     sessionSignals.changed(session.realSessionId);
+    keptSessions.saveNote(session);
   },
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value

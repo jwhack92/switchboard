@@ -1,0 +1,112 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createKeptSessions, NOTE_MS, READY_MS } = require('../kept-sessions');
+const { handTimers } = require('../test-support/holder-parts');
+
+/** A terminal as terminal-holder-client.js gives it. */
+function heldTerminal() {
+  const calls = [];
+  return { calls, position: 0, note: null, kill() { calls.push('kill'); }, setNote(note) { this.note = note; calls.push(note); return true; } };
+}
+
+function parts({ on = true, ending = false, state = { state: 'ready' } } = {}) {
+  const p = { asked: [], sessions: new Map(), timers: handTimers(), lines: [], on, ending, state };
+  p.pty = { spawn: () => { throw new Error('this one ends with the app'); } };
+  p.client = {
+    ready: () => { p.asked.push('ready'); return Promise.resolve(p.state); },
+    spawn: (...args) => { p.asked.push(['spawn', ...args]); return heldTerminal(); },
+    onStarted: (terminal, tell) => p.asked.push(['started', terminal, tell]),
+  };
+  p.kept = createKeptSessions({
+    dir: 'terminals', stopsDir: 'stops', log: { info: (l) => p.lines.push(l), warn: (l) => p.lines.push(l) }, pty: p.pty,
+    onStarted: (terminal, tell) => p.asked.push(['started here', terminal, tell]),
+    isOn: () => p.on, isEnding: () => p.ending, sessions: () => p.sessions,
+    idOf: (session) => [...p.sessions].find(([, one]) => one === session)?.[0] ?? null,
+    makeClient: () => { p.asked.push('made'); return p.client; },
+    setTimer: p.timers.setTimer, clearTimer: p.timers.clearTimer,
+  });
+  return p;
+}
+
+const open = async (p, id) => {
+  const terminal = (await p.kept.starter()).spawn('claude', ['--resume', id], {});
+  const session = { pty: terminal, projectPath: '/harbor', outputBuffer: [] };
+  p.sessions.set(id, session);
+  return session;
+};
+
+test('kept sessions: with the setting off nothing is made, started or looked for', async () => {
+  const p = parts({ on: false });
+  assert.equal(await p.kept.starter(), p.pty);
+  const terminal = {};
+  p.kept.onStarted(terminal, null);
+  const session = { pty: terminal };
+  p.sessions.set('s', session);
+  p.kept.touch(session);
+  p.kept.touchAll();
+  p.kept.saveNote(session);
+  assert.equal(p.kept.isKept(session), false);
+  assert.deepEqual(p.asked, [['started here', terminal, null]]);
+  assert.deepEqual(p.timers.made, []);
+});
+
+test('kept sessions: with it on a terminal is started by the process that stays, and its start is asked there', async () => {
+  const p = parts();
+  const session = await open(p, 's');
+  assert.deepEqual(p.asked, ['made', 'ready', ['spawn', 'claude', ['--resume', 's'], {}]]);
+  assert.equal(p.kept.isKept(session), true);
+  p.kept.onStarted(session.pty, 'tell');
+  assert.deepEqual(p.asked.at(-1), ['started', session.pty, 'tell']);
+});
+
+test('kept sessions: when it is not to be had, or the app ends, the terminal is one of the app', async () => {
+  for (const state of ['in-use', 'other-version', 'failed']) {
+    const p = parts({ state: { state } });
+    assert.equal(await p.kept.starter(), p.pty, state);
+  }
+  const ending = parts({ ending: true });
+  assert.equal(await ending.kept.starter(), ending.pty);
+  assert.deepEqual(ending.asked, []);
+});
+
+test('kept sessions: a start that takes too long is not waited for', async () => {
+  const p = parts();
+  p.client.ready = () => new Promise(() => {});
+  const starter = p.kept.starter();
+  await new Promise((resolve) => setImmediate(resolve));
+  p.timers.run(READY_MS);
+  assert.equal(await starter, p.pty);
+});
+
+test('kept sessions: the note is written when it says something new, a moment later and once for many pieces of output', async () => {
+  const p = parts();
+  const session = await open(p, 's');
+  p.kept.saveNote(session);
+  assert.equal(session.pty.note.id, 's');
+  session.pty.position = 100;
+  p.kept.touch(session);
+  p.timers.run(NOTE_MS);
+  assert.equal(session.pty.calls.length, 1, 'nothing new but the place');
+  session._titleBusy = true;
+  p.kept.touch(session);
+  p.kept.touch(session);
+  assert.equal(p.timers.waiting(NOTE_MS).length, 1);
+  p.timers.run(NOTE_MS);
+  assert.deepEqual([session.pty.calls.length, session.pty.note._titleBusy, session.pty.note.at], [2, true, 100]);
+  p.sessions.delete('s');
+  p.sessions.set('s2', session);
+  p.kept.touchAll();
+  p.timers.run(NOTE_MS);
+  assert.equal(session.pty.note.id, 's2', 'under the id it has now');
+  session.exited = true;
+  session._titleBusy = false;
+  p.kept.saveNote(session);
+  assert.equal(session.pty.calls.length, 3);
+});
+
+test('kept sessions: a kill reaches the terminal once for each time it is asked for', async () => {
+  const session = await open(parts(), 's');
+  session.pty.kill();
+  assert.deepEqual(session.pty.calls, ['kill']);
+});

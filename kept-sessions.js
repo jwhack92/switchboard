@@ -1,0 +1,125 @@
+'use strict';
+// kept-sessions.js: the app's side of "Keep sessions running when Switchboard
+// closes". With the setting on, the terminals of sessions and plain terminals are
+// started by a process that outlives the app (terminal-holder.js); this file
+// decides which way a terminal starts, and keeps a note of its session with it.
+//
+// With the setting off nothing here is made, started or looked for: main.js then
+// starts its terminals as it always did.
+//
+// Not kept: tasks and the hidden Stats run. They are started elsewhere.
+
+const path = require('path');
+const { noteOf, isSame } = require('./kept-note');
+
+/** A first start copies some 230 MB. A session that waits longer than this starts as one that ends with the app. */
+const READY_MS = 20 * 1000;
+/** The note of a session that prints all the time is not written for every piece. */
+const NOTE_MS = 250;
+
+/**
+ * createKeptSessions({ ... })
+ *   dir          <userData>/terminals
+ *   stopsDir     where late-start.js leaves its notes
+ *   pty          starts a terminal that ends with the app
+ *   onStarted    pty-spawn.js: how the start of one of those went
+ *   isOn()       the setting
+ *   isEnding()   the app is about to end
+ *   sessions()   activeSessions
+ *   idOf(session)
+ *   makeClient   for the tests
+ */
+function createKeptSessions({
+  dir, stopsDir, log, pty, onStarted: onStartedHere, isOn, isEnding, sessions, idOf,
+  makeClient = defaultClient, readyMs = READY_MS, setTimer = setTimeout, clearTimer = clearTimeout,
+}) {
+  const kept = new WeakSet(); // the terminals that outlive the app
+  const changed = new Set();  // sessions whose note may say something old
+  let client = null;
+  let late = null;
+  let timer = null;
+  let lastState = null;
+
+  function theClient() {
+    if (client) return client;
+    client = makeClient({ dir, log });
+    late = require('./late-start').createLateStart({ pty: client, closePty: (_terminal, close) => close(), dir: stopsDir, log });
+    return client;
+  }
+
+  const isKept = (session) => !!session && kept.has(session.pty);
+
+  // --- Starting ---
+
+  /** What starts the next terminal: { spawn }, as node-pty's. */
+  async function starter() {
+    if (!isOn() || isEnding()) return pty;
+    const { state, reason } = await within(theClient().ready());
+    if (state !== lastState) log.info(`[terminals] ${state}${reason ? `: ${reason}` : ''}`);
+    lastState = state;
+    return state === 'ready' && !isEnding() ? { spawn } : pty;
+  }
+
+  function within(promise) {
+    let limit;
+    const over = new Promise((resolve) => { limit = setTimer(() => resolve({ state: 'late' }), readyMs); });
+    return Promise.race([promise, over]).finally(() => clearTimer(limit));
+  }
+
+  function spawn(file, args, options) {
+    return take(late.spawn(file, args, options));
+  }
+
+  /** From here on this terminal is one that outlives the app. */
+  function take(terminal) {
+    const close = terminal.kill;
+    // Every caller's kill: a login shell that is stopped early must not start its program after all.
+    terminal.kill = () => late.closePty(terminal, () => close.call(terminal));
+    kept.add(terminal);
+    return terminal;
+  }
+
+  /** As pty-spawn.js: tell(true), or tell(false, reason). */
+  function onStarted(terminal, tell) {
+    if (kept.has(terminal)) client.onStarted(terminal, tell); else onStartedHere(terminal, tell);
+  }
+
+  // --- The notes ---
+
+  function saveNote(session) {
+    changed.delete(session);
+    if (!isKept(session) || session.exited) return;
+    const id = idOf(session);
+    if (!id) return;
+    const note = noteOf(id, session, { at: session.pty.position });
+    if (isSame(note, session.pty.note)) return;
+    if (!session.pty.setNote(note)) log.warn(`[terminals] the note of session=${id} is too long`);
+  }
+
+  function saveNotes() {
+    clearTimer(timer);
+    timer = null;
+    for (const session of [...changed]) saveNote(session);
+  }
+
+  /** Something of this session may have changed. Cheap: it is called for every piece of output. */
+  function touch(session) {
+    if (!isKept(session)) return;
+    changed.add(session);
+    timer ??= setTimer(saveNotes, NOTE_MS);
+  }
+
+  /** For what changes without a word to anybody. */
+  function touchAll() {
+    for (const session of sessions().values()) touch(session);
+  }
+
+  return { isOn, isKept, starter, onStarted, saveNote, touch, touchAll };
+}
+
+function defaultClient({ dir, log }) {
+  const place = require('./terminal-holder-place').createHolderPlace({ dir, log });
+  return Object.assign(require('./terminal-holder-client').createHolderClient({ dir, place, log }), { place });
+}
+
+module.exports = { createKeptSessions, READY_MS, NOTE_MS };
