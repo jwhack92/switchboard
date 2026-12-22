@@ -253,6 +253,11 @@ if (migrations.length > currentDbVersion) {
       db.prepare(wantScan).run();
     })();
   }
+  // Only search entries were missing, and they are written from the rows. A version from before
+  // textContent that ran since has made or changed rows without it, and session-cache.js would put
+  // no text or an old one over the search entry. In a row of ours modified follows from the others.
+  if (scanWanted === '"search"' && db.prepare(`SELECT 1 FROM session_cache
+    WHERE headHash IS NULL OR modified IS NOT COALESCE(lastTimestamp, fileMtime) LIMIT 1`).get()) db.prepare(wantScan).run();
 }
 
 // --- Project View schema ---
