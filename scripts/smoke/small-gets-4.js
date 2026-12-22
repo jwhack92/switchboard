@@ -10,6 +10,7 @@ const { waitFor, sleep } = require('./app');
 const fs = require('fs');
 const path = require('path');
 const { encodeProjectPath } = require('../../encode-project-path');
+const { makeTranscript } = require('./transcripts');
 
 function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
   const key = (name, modifiers = 0) => now().key(name, { keyCode: 111 + Number(name.slice(1)), modifiers });
@@ -111,20 +112,27 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
 
     ['all sessions of a folder are stopped after one question, and come back out of the archive together', async (picture) => {
       const page = now();
-      const { main, ends, dashed } = SESSIONS;
+      const { dashed } = SESSIONS;
+      // In a folder of its own: in the others run sessions that later checks go on with, and one of a schedule.
+      const quay = path.join(path.dirname(run.harbor), 'quay');
+      const both = [{ id: '4a111111-1111-4111-8111-111111111111', title: 'Paint the bollards' }, { id: '4a222222-2222-4222-8222-222222222222', title: 'Sweep the quay' }];
+      const kept = path.join(run.home, '.claude', 'projects', encodeProjectPath(quay));
+      for (const dir of [quay, kept]) fs.mkdirSync(dir, { recursive: true });
+      for (const { id, title } of both) fs.writeFileSync(path.join(kept, `${id}.jsonl`), makeTranscript({ sessionId: id, cwd: quay, title, startMs: Date.now() - 3600000 }));
       const away = () => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1000, y: 650 }); // the list waits while the pointer is on it
-      const both = [main, ends];
       const menu = async (label) => {
-        await page.click(`${await headerOf(run.harbor)} .project-more-btn`, 'the menu of the folder');
+        await page.click(`${await headerOf(quay)} .project-more-btn`, 'the menu of the folder');
         await choose(page, label);
       };
       await tab('sessions');
-      for (const session of [dashed, ends, main]) await open(session);
+      await away();
+      await page.waitFor('the new rows', both.map((one) => `!!document.querySelector(${JSON.stringify(row(one))})`).join(' && '), 20000);
+      await openOlder(page);
+      for (const session of [dashed, ...both]) await open(session);
       await away();
       await menu('Stop all sessions…');
-      // A session that a schedule started may run there as well.
-      const named = `[...document.querySelectorAll('.done-running-list .np-tree-item')].map((el) => el.textContent.split('  ')[0])`;
-      await page.waitFor('the question with both names', `${JSON.stringify(both.map((one) => one.title))}.every((title) => ${named}.includes(title)) && !${named}.includes(${JSON.stringify(dashed.title)})`);
+      const named = `[...document.querySelectorAll('.done-running-list .np-tree-item')].map((el) => el.textContent.split('  ')[0]).sort().join()`;
+      await page.waitFor('the question with both names', `${named} === ${JSON.stringify(both.map((one) => one.title).sort().join())}`);
       await picture();
       await page.escape();
       await sleep(300);
