@@ -723,6 +723,24 @@ test('an action runs the function of its button, for the session on screen', asy
   assert.deepEqual(await pick(here({ typedName: id }), 'rename'), [['ask name', id]], 'an unchanged name is not saved');
 });
 
+test('an action chosen after the session got a new id is done to the session as it is now', async () => {
+  for (const [text, what] of [['stop', 'ask to stop'], ['changed files', 'files'], ['git', 'git'], ['message', 'messages'], ['star', 'star']]) {
+    const h = here();
+    h.press('KeyP');
+    h.typeText(text);
+    const entry = h.openSessions.get('fix the tools');
+    entry.session = { ...entry.session, sessionId: 'new id' };
+    h.openSessions.delete('fix the tools');
+    h.openSessions.set('new id', entry);
+    h.sessionMap.delete('fix the tools');
+    h.sessionMap.set('new id', entry.session);
+    h.calls.length = 0;
+    h.typeKey('Enter');
+    await h.settle();
+    assert.deepEqual(h.calls.find(([name]) => name === what), [what, 'new id']);
+  }
+});
+
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
   assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'messages', 'files', 'git', 'move', 'prompts', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'window']);

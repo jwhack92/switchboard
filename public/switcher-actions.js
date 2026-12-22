@@ -124,19 +124,22 @@ function switcherActions(here) {
   const session = here && (sessionMap.get(here) || entry?.session);
   if (session) {
     const live = !!entry && !entry.closed;
+    // Asked when it runs: the id can change while the list is open (/clear, a plan accepted).
+    const idNow = () => entry?.session?.sessionId || here;
+    const sessionNow = () => sessionMap.get(idNow()) || session;
     const isClaude = session.type !== 'terminal';
     const handoff = document.getElementById('handoff-primary-btn');
     const canSpeak = !!(window.speech && window.speech.isEnabled() && window.tts && window.tts.isAvailable());
     const muted = canSpeak && window.speech.isMuted(here);
-    add(live, 'stop', 'Stop this session', () => confirmAndStopSession(here), { also: 'end kill' });
+    add(live, 'stop', 'Stop this session', () => confirmAndStopSession(idNow()), { also: 'end kill' });
     add(handoff && handoff.style.display !== 'none' && handoff.getAttribute('aria-disabled') !== 'true',
       'handoff', handoff?.textContent, () => handoff.click(), { also: 'handoff' });
-    add(true, 'rename', 'Rename this session', () => askSessionName(session), { also: 'name title' });
-    add(true, 'star', session.starred ? 'Remove the star of this session' : 'Star this session', () => toggleSessionStar(session), { also: 'pin unpin unstar' });
-    add(canSpeak, 'mute', muted ? 'Let this session speak' : 'Mute this session', () => toggleSessionMute(session), { also: 'voice unmute' });
-    add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(session), { also: 'view transcript conversation' });
-    add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(here), { also: 'edited read touched' });
-    add(!!session.projectPath, 'git', 'Git history of this session', () => openSessionHistory(here), { also: 'commits log project' });
+    add(true, 'rename', 'Rename this session', () => askSessionName(sessionNow()), { also: 'name title' });
+    add(true, 'star', session.starred ? 'Remove the star of this session' : 'Star this session', () => toggleSessionStar(sessionNow()), { also: 'pin unpin unstar' });
+    add(canSpeak, 'mute', muted ? 'Let this session speak' : 'Mute this session', () => toggleSessionMute(sessionNow()), { also: 'voice unmute' });
+    add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
+    add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
+    add(!!session.projectPath, 'git', 'Git history of this session', () => openSessionHistory(idNow()), { also: 'commits log project' });
     add(live, 'move', 'Move this session to a new window', WINDOW_SHORTCUTS.KeyO, { also: 'tear off', shortcut: shortcut('O') });
   }
   const typesInto = session && session.type !== 'terminal' && !!entry && !entry.closed;
