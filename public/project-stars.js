@@ -17,7 +17,8 @@
     const next = new Set(folders.map(samePathKey));
     if (next.size === starred.size && [...next].every((key) => starred.has(key))) return;
     starred = next;
-    if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;
+    // The answer can come before app.js has run; the first list is drawn with the stars anyway.
+    if (typeof projectsLoadedOnce === 'undefined' || !projectsLoadedOnce) return;
     if (typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' });
     if (typeof renderProjectList === 'function') renderProjectList();
   }
