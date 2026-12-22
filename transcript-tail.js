@@ -50,6 +50,17 @@ async function* linesFromEnd(filePath, before) {
   }
 }
 
+const isRecord = (value) => !!value && typeof value === 'object';
+
+/** A line as the viewer can take it, or null: "null", a number, and such a block in a message are nothing to show. */
+function readEntry(line) {
+  const entry = JSON.parse(line);
+  if (!isRecord(entry)) return null;
+  const blocks = entry.message?.content;
+  if (Array.isArray(blocks)) entry.message.content = blocks.filter(isRecord);
+  return entry;
+}
+
 /**
  * One page of a transcript for the message viewer: { entries, start }, the entries in file order.
  * The last page without `before`; the page in front of it with before = its start. start 0: the
@@ -60,7 +71,10 @@ async function readTranscriptPage(filePath, { before, maxBytes = PAGE_BYTES } = 
   let start = 0;
   let bytes = 0;
   for await (const { line, start: lineStart } of linesFromEnd(filePath, before)) {
-    try { entries.push(JSON.parse(line)); } catch {}
+    try {
+      const entry = readEntry(line);
+      if (entry) entries.push(entry);
+    } catch {}
     bytes += Buffer.byteLength(line);
     if (bytes >= maxBytes) { start = lineStart; break; }
   }

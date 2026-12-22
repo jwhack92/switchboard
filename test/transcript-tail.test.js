@@ -67,7 +67,7 @@ test('pages put together are the whole transcript, and the last one is at the st
 });
 
 test('the size of a page counts bytes, not characters', async () => {
-  const line = JSON.stringify('é'.repeat(100));   // 102 characters, 202 bytes
+  const line = JSON.stringify({ a: 'é'.repeat(100) });   // 108 characters, 208 bytes
   const { entries } = await readTranscriptPage(fileOf((line + '\n').repeat(10)), { maxBytes: 400 });
   assert.equal(entries.length, 2);
 });
@@ -121,4 +121,11 @@ test('main.js: both channels answer from the end of the transcript, and an unkno
     assert.deepEqual({ ...await fn({}, 'unknown') }, { error: 'Session not found in cache' });
     assert.match((await fn({}, 'no-file')).error, /ENOENT/);
   }
+});
+
+test('what is no record is left out of a page, in the file and in a message', async () => {
+  const odd = { type: 'user', message: { content: [null, 5, say('kept')] } };
+  const file = fileOf('null\n42\n"text"\n' + jsonl([odd, { type: 'user', message: null }]) + '{"half');
+  const { entries } = await readTranscriptPage(file);
+  assert.deepEqual(entries, [{ type: 'user', message: { content: [say('kept')] } }, { type: 'user', message: null }]);
 });
