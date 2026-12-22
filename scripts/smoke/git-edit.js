@@ -73,7 +73,7 @@ async function checkGitEdit({ page, run, out, tab, picture }) {
     await page.eval('loadProjects()');
     await tab('projects');
     await page.eval(`selectProject(${id}, { tab: 'git' }); 1`);
-    await page.waitFor('the sessions of the files', `!!document.querySelector('.git-file-line .gd-by')`);
+    await page.waitFor('the sessions of the files', `document.querySelector('.gd-by-hint')?.textContent.startsWith('Known from')`);
 
     // The second change, from the keyboard: written, saved, and back at the same place.
     await pick('src/boats.js', '"eighty"');
