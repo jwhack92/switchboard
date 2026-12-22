@@ -1,0 +1,6 @@
+# claude/row-details: what a row of the sessions list can say about the work
+Start from origin/integ/features (newest). Read sidebar.js, sidebar-details.js (the card beside a row), sidebar-model.js, session-files.js, workflow-scanner.js and session-signals.js first.
+Two things a user with 15 sessions looks up again and again: where a session works, and what is still running in it.
+1. The card beside a row shows the branch of the session's folder, whether that folder is a worktree, how many files the session has changed since its last commit or in its last turn (use what session-files.js and the Changes view already know; start no git process for a row nobody rests on, one per card at most, with the limits the other places use, never while the window is hidden), and its context use when known.
+2. Agents and background shells: a session whose own turn has ended while its subagents or background agents go on counts as working, in the row, in the counts and for the question before a quit. Look at how workflows are counted today (workflowsOf) and treat agents by the same rule. The card lists them: name, how long, still running or done. Test with transcripts of all shapes that the code knows, also cut off and very large ones.
+The row itself gets at most one short sign. Measure that a repaint of the list with 300 sessions does not get slower.
