@@ -60,6 +60,9 @@ contextBridge.exposeInMainWorld('api', {
   getProjectOrder: () => ipcRenderer.invoke('get-project-order'),
   syncProjectOrder: (folders) => ipcRenderer.invoke('sync-project-order', folders),
   moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
+  getScratchPath: () => ipcRenderer.invoke('get-scratch-path'),
+  // { ok: true, path } or { ok: false, error }
+  ensureScratchFolder: () => ipcRenderer.invoke('ensure-scratch-folder'),
   onProjectOrder: (callback) => {
     ipcRenderer.on('project-order', (_event, order) => callback(order));
   },

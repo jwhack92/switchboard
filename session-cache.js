@@ -3,6 +3,7 @@ const fs = require('fs');
 const { Worker } = require('worker_threads');
 const { getFolderIndexMtimeMs } = require('./folder-index-state');
 const { deriveProjectPath } = require('./derive-project-path');
+const { visibleHiddenSet } = require('./scratch-folder');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
 const { readSessionFile } = getHarness(DEFAULT_HARNESS);
 const { encodeProjectPath } = require('./encode-project-path');
@@ -204,7 +205,7 @@ function buildProjectsFromCache(showArchived) {
   const metaMap = getAllMeta();
   const cachedRows = getAllCached();
   const global = getSetting('global') || {};
-  const hiddenProjects = new Set(global.hiddenProjects || []);
+  const hiddenProjects = visibleHiddenSet(global.hiddenProjects);
 
   // Group by projectPath, not on-disk folder name. Multiple ~/.claude/projects/<folder>/
   // directories can resolve to the same projectPath (Claude Code's folder-name encoding

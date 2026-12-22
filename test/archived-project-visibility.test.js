@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 
 const sessionCache = require('../session-cache');
+const { scratchPath } = require('../scratch-folder');
 
 // buildProjectsFromCache walks PROJECTS_DIR to pick up project directories that
 // have no sessions yet. That walk used to re-add projects the archive filter had
@@ -12,7 +13,7 @@ const sessionCache = require('../session-cache');
 // entry in the sidebar, because the session's .jsonl (and so its directory)
 // outlives the archive flag.
 
-function setup({ sessions, dirs }) {
+function setup({ sessions, dirs, hidden = [] }) {
   const projectsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-archive-'));
   for (const d of dirs) fs.mkdirSync(path.join(projectsDir, d.folder), { recursive: true });
 
@@ -36,7 +37,7 @@ function setup({ sessions, dirs }) {
       deleteSearchFolder() {}, deleteSearchSession() {}, upsertSearchEntries() {},
       setFolderMeta() {}, getAllFolderMeta() { return folderMeta; },
       getAllMeta() { return meta; }, getAllCached() { return cached; },
-      getSetting() { return {}; }, getMeta() { return null; }, setName() {},
+      getSetting() { return { hiddenProjects: hidden }; }, getMeta() { return null; }, setName() {},
     },
   });
   return projectsDir;
@@ -98,5 +99,19 @@ test('archiving one of several sessions leaves the project visible', () => {
     const p = projects.find(x => x.projectPath === P_LIVE);
     assert.ok(p, 'project with a surviving session must remain');
     assert.deepEqual(p.sessions.map(s => s.sessionId), ['s2']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the Scratch folder shows even when hiddenProjects lists it', () => {
+  const dir = setup({
+    sessions: [
+      { sessionId: 's1', folder: 'f-scratch', projectPath: scratchPath(), archived: false },
+      { sessionId: 's2', folder: 'f-live', projectPath: P_LIVE, archived: false },
+    ],
+    dirs: [{ folder: 'f-scratch', projectPath: scratchPath() }, { folder: 'f-live', projectPath: P_LIVE }],
+    hidden: [scratchPath(), P_LIVE],
+  });
+  try {
+    assert.deepEqual(sessionCache.buildProjectsFromCache(false).map(p => p.projectPath), [scratchPath()]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

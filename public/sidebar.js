@@ -5,6 +5,7 @@
 // visibleSessionCount, sessionMaxAgeDays, attentionSessions, responseReadySessions,
 // sessionBusyState, cachedProjects, cachedAllProjects, gridCards, gridViewActive (app.js)
 // Depends on: cleanDisplayName, formatDate, escapeHtml (utils.js), ICONS (icons.js),
+// folderDisplayName (scratch-session.js),
 // SidebarModel (sidebar-model.js), the row's state and the count line (sidebar-row.js),
 // roll-ups, edge chips, rows of unlisted alarms and the row height (sidebar-layout.js),
 // SidebarMenu: the menus of rows and headers (sidebar-menu.js); showContextMenu,
@@ -340,13 +341,11 @@ function renderProjects(projects, resort) {
     // A folder that belongs to a project (its root, or one attached to it) is
     // labelled by the project — "<project> · repos/website" — instead of by its
     // last two path segments, so the Sessions tab and the Projects tab agree on
-    // what a folder is called. Both helpers live in projects-view.js and return
-    // null for a folder no project owns, which is the unchanged case.
-    const rootLabel = typeof projectRootLabel === 'function' ? projectRootLabel(project.projectPath) : null;
-    const shortName = rootLabel || shortProjectPath(project.projectPath);
-    const { parent, leaf } = SidebarModel.splitFolderLabel(shortName);
+    // what a folder is called.
+    const label = folderDisplayName(project.projectPath);
+    const { parent, leaf } = SidebarModel.splitFolderLabel(label);
     header.title = project.projectPath;
-    if (rootLabel) header.classList.add('project-header--in-project');
+    if (label !== shortProjectPath(project.projectPath)) header.classList.add('project-header--in-project');
     // A project worktree (checked out under <project>/repos/) gets the same
     // branch mark a Claude worktree has.
     const folderMode = typeof projectFolderMode === 'function' ? projectFolderMode(project.projectPath) : null;
@@ -354,7 +353,7 @@ function renderProjects(projects, resort) {
       ? '<span class="worktree-branch-icon project-worktree-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8c0-2.76-2.46-5-5.5-5S2 5.24 2 8h2l1-1 1 1h4"/><path d="M13 7.14A5.82 5.82 0 0 1 16.5 6c3.04 0 5.5 2.24 5.5 5h-3l-1-1-1 1h-3"/><path d="M5.89 9.71c-2.15 2.15-2.3 5.47-.35 7.43l4.24-4.25.7-.7.71-.71 2.12-2.12c-1.95-1.96-5.27-1.8-7.42.35"/><path d="M11 15.5c.5 2.5-.17 4.5-1 6.5h4c2-5.5-.5-12-1-14"/></svg></span> '
       : '';
     // escapeHtml: shortProjectPath was already trusted here, but a project NAME
-    // is user-typed and reaches this line through projectRootLabel.
+    // is user-typed and reaches this line through folderDisplayName.
     header.innerHTML = `<span class="arrow">&#9660;</span> ${branchMark}<span class="project-name">${parent ? `<span class="project-parent">${escapeHtml(parent)}</span>` : ''}<span class="project-leaf">${escapeHtml(leaf)}</span></span>`;
 
     addHeaderButtons(header, project);

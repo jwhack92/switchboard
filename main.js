@@ -684,6 +684,7 @@ function buildMenu() {
 // --- Session cache helpers ---
 
 const { deriveProjectPath } = require('./derive-project-path');
+const { SCRATCH_LABEL, scratchPath, isScratchPath, ensureScratchFolder, visibleHiddenSet } = require('./scratch-folder');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
@@ -1794,7 +1795,7 @@ function scanMdFiles(dir) {
  */
 function collectAndIndexMemories() {
   const global = getSetting('global') || {};
-  const hiddenProjects = new Set(global.hiddenProjects || []);
+  const hiddenProjects = visibleHiddenSet(global.hiddenProjects);
 
   // --- Global files ---
   const globalFiles = scanMdFiles(CLAUDE_DIR).map(f => ({ ...f, displayPath: '~/.claude' }));
@@ -1815,7 +1816,7 @@ function collectAndIndexMemories() {
         // Use same 2-deep short path as Sessions tab (e.g. "dev/MyClaude")
         // Splits on both separators — `cwd` is backslash-separated on Windows,
         // where splitting on '/' alone left the whole path as one segment.
-        const shortName = projectPath
+        const shortName = isScratchPath(projectPath) ? SCRATCH_LABEL : projectPath
           ? projectPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/')
           : folderToShortPath(folder);
         const files = [];
@@ -1997,10 +1998,14 @@ ipcMain.handle('merge-setting', (_event, key, patch) => {
 // --- IPC: project order ---
 const projectOrder = require('./project-order').createProjectOrder({ getSetting, setSetting, broadcast: registry.broadcast });
 // The Scratch folder joins the order at the end, not at the top like other new folders.
-const orderLastPaths = [path.join(os.homedir(), 'claude-tmp')];
+const orderLastPaths = [scratchPath()];
 ipcMain.handle('get-project-order', () => projectOrder.get());
 ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
 ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
+
+// --- IPC: Scratch folder ---
+ipcMain.handle('get-scratch-path', () => scratchPath());
+ipcMain.handle('ensure-scratch-folder', () => ensureScratchFolder());
 
 // --- IPC: global stop -------------------------------------------------
 // A file-backed kill switch. Reachable when the UI is responsive (these

@@ -1,0 +1,41 @@
+// The Scratch session: a session for something that belongs to no project, in
+// one folder of its own that main makes when it is first needed
+// (scratch-folder.js). In the lists it is a folder like any other, called
+// "Scratch".
+// Depends on: projectRootLabel (projects-view.js), shortProjectPath (utils.js),
+// resolveDefaultSessionOptions, alertDialog (dialogs.js), launchNewSession (app.js)
+
+const SCRATCH_LABEL = 'Scratch';
+let scratchFolderKey = null;
+
+function scratchKey(projectPath) {
+  const key = projectPath.replace(/[\\/]+$/, '');
+  return window.api.platform === 'win32' ? key.replace(/\//g, '\\').toLowerCase() : key;
+}
+
+// Asked while the page loads, so it is answered before the project list is.
+window.api.getScratchPath().then((folder) => { if (folder) scratchFolderKey = scratchKey(folder); });
+
+function isScratchFolder(projectPath) {
+  return !!projectPath && scratchFolderKey !== null && scratchKey(projectPath) === scratchFolderKey;
+}
+
+/** What a folder is called in the Sessions list: a folder of a project by that project, any other by its last two parts. */
+function folderDisplayName(projectPath) {
+  return (!isScratchFolder(projectPath) && projectRootLabel(projectPath)) || shortProjectPath(projectPath);
+}
+
+/** Starts a session there and shows it. Answers its id, or null when nothing was started. */
+async function startScratchSession() {
+  const made = await window.api.ensureScratchFolder();
+  if (!made || !made.ok) {
+    await alertDialog('The Scratch folder could not be created.\n\n' + ((made && made.error) || ''), { title: SCRATCH_LABEL });
+    return null;
+  }
+  const project = { projectPath: made.path };
+  const options = await resolveDefaultSessionOptions(project);
+  // A default meant for repositories; this folder is none, and git would refuse.
+  delete options.worktree;
+  delete options.worktreeName;
+  return launchNewSession(project, options, { focus: true });
+}

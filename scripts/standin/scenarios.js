@@ -133,6 +133,7 @@
   const hoverRow = (n) => [{ action: 'hover', selector: `#si-${sid(n)} .session-summary` }];
   const actionsOf = (n) => `#si-${sid(n)} .session-actions button`;
   const header = (n) => '#ph-project-' + DIRS[n].replace(/[^a-zA-Z0-9_-]/g, '_');
+  const SCRATCH_HEADER = '#ph-project-C__work_claude-tmp';
   // The two ways to the menu of the third project's header.
   const MENU_WAYS = [
     [{ action: 'hover', selector: header(2) }, { action: 'inject', code: `document.querySelector('${header(2)} .project-more-btn').click()` }],
@@ -437,6 +438,26 @@
         return data;
       },
       expect: [count(GROUPS, 6)],
+    },
+    // A Scratch session is started while one project is closed.
+    scratch: {
+      build(nowMs) {
+        const data = emptyData();
+        running(data, nowMs, [2, 1]);
+        data.collapsed = [DIRS[1]];
+        return data;
+      },
+      expect: [
+        ...[
+          text(`${SCRATCH_HEADER} .project-name`, 'Scratch'),
+          visible(`${SCRATCH_HEADER} + .project-sessions .session-item.active`, { equals: 1 }),
+          visible('.terminal-container', { equals: 1 }),
+          count('.sidebar-tab.active[data-tab="sessions"]', 1),
+          count(`${header(1)}.collapsed`, 1),
+        ].map((check) => after('window.api.openTerminal = async () => ({ ok: true }); void startScratchSession();', check)),
+        ...[count(SCRATCH_HEADER, 0), visible('.app-dialog', { equals: 1 })]
+          .map((check) => after("window.api.ensureScratchFolder = async () => ({ ok: false, error: 'EEXIST: file already exists' }); void startScratchSession();", check)),
+      ],
     },
     badges: {
       build(nowMs) {

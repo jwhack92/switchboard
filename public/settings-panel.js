@@ -455,7 +455,7 @@
       <div class="settings-btn-row">
         <button class="settings-cancel-btn" id="sv-cancel-btn">Cancel</button>
         <button class="settings-save-btn" id="sv-save-btn">Save Settings</button>
-        ${isProject ? '<button class="settings-remove-btn" id="sv-remove-btn">Hide Project</button>' : ''}
+        ${isProject && !(typeof isScratchFolder === 'function' && isScratchFolder(projectPath)) ? '<button class="settings-remove-btn" id="sv-remove-btn">Hide Project</button>' : ''}
       </div>
     </div>
   `;

@@ -54,6 +54,7 @@
 
   const answers = {
     getSetting: (key) => (key === 'global' ? {} : null),
+    getEffectiveSettings: () => ({}),
     getProjects: (showArchived) => data.projects.map(p => ({
       ...p, sessions: p.sessions.filter(s => showArchived || !s.archived),
     })),
@@ -64,6 +65,8 @@
     getProjectOrder: () => data.order,
     syncProjectOrder: () => data.order,
     moveProject: () => data.order,
+    getScratchPath: () => 'C:/work/claude-tmp',
+    ensureScratchFolder: () => ({ ok: true, path: 'C:/work/claude-tmp' }),
     getProjectTree: () => ({ projects: [] }),
     getWindowInfo: () => ({
       windowId, windowCount: data.owners ? 2 : 1,
