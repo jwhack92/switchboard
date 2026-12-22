@@ -2412,6 +2412,8 @@ body { display: flex; flex-direction: column; }
 ::highlight(history-find) { background-color: #515c6a; color: #fff; }
 ::highlight(history-find-now) { background-color: #eaa549; color: #111118; }
 #jsonl-viewer-body:focus { outline: none; }
+/* Not laid out until it comes near the view (history-page.js). */
+.jsonl-slice { content-visibility: auto; }
 
 #jsonl-viewer-body {
   flex: 1;

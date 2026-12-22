@@ -7,8 +7,9 @@
 // same list, and Back goes one step at a time.
 //
 // Depends on globals: jsonlViewer, jsonlViewerBody, jsonlViewerTitle,
-// jsonlViewerSessionId (app.js), historyFind (history-find.js), writeHistory
-// (jsonl-viewer.js).
+// jsonlViewerSessionId (app.js), historyFind (history-find.js), writeHistory,
+// historyPage (jsonl-viewer.js), historyPlace, historyGoTo, historyLayOut
+// (history-page.js).
 
 /** (tool_use block) -> the agents it started, out of `list`. */
 function historyAgentLookup(list, entries) {
@@ -22,9 +23,10 @@ function historyAgentLookup(list, entries) {
       if (block && block.type === 'tool_result' && block.tool_use_id) facts.set(block.tool_use_id, said);
     }
   }
+  const byCall = Map.groupBy(list, (agent) => agent.toolUseId);
   return (block) => {
     if (!block.id) return [];
-    const started = list.filter((agent) => agent.toolUseId === block.id);
+    const started = byCall.get(block.id) || [];
     const said = facts.get(block.id);
     if (started.length || !said) return started;
     return list.filter((agent) => (agent.run ? agent.run === said.runId : agent.agentId === said.agentId));
@@ -47,14 +49,20 @@ const historyAgents = (() => {
   document.getElementById('jsonl-viewer-title').before(back); // app.js, which names it, loads later
 
   let sessionId = null, list = [];
-  let left = [];   // the pages above this one: { page, boxes, top, title, id }
+  let left = [];   // the pages above this one: { page, boxes, place, title, id }
   let opening = 0; // a conversation that arrives after the reader went elsewhere is dropped
 
   /** A session's own history is about to be written. */
   function start(id, agents) {
-    opening++;
+    giveUp();
     sessionId = id;
     list = Array.isArray(agents) ? agents : [];
+  }
+
+  /** No page is written on, and none is kept for Back. */
+  function giveUp() {
+    opening++;
+    for (const page of [historyPage, ...left.map((to) => to.page)]) if (page) page.stop();
     left = [];
     showBack();
   }
@@ -62,9 +70,7 @@ const historyAgents = (() => {
   // Nothing leads back to a history once it is hidden, by whichever view.
   new MutationObserver(() => {
     if (jsonlViewer.style.display !== 'none') return;
-    opening++;
-    left = [];
-    showBack();
+    giveUp();
     historyFind.reset();
   }).observe(document.getElementById('jsonl-viewer'), { attributes: true, attributeFilter: ['style'] });
 
@@ -100,11 +106,10 @@ const historyAgents = (() => {
     if (mine !== opening || !jsonlViewer.getClientRects().length) return;
     historyFind.reset();
     // The page is kept as it is, for Back: writing a long one again takes seconds.
-    const top = jsonlViewerBody.scrollTop, page = document.createDocumentFragment();
+    const page = historyPage, place = historyPlace();
     // Boxes with a scrollbar of their own lose their place when they are taken out.
     const boxes = [...jsonlViewerBody.querySelectorAll('pre')].filter((el) => el.scrollTop || el.scrollLeft).map((el) => [el, el.scrollTop, el.scrollLeft]);
-    while (jsonlViewerBody.firstChild) page.appendChild(jsonlViewerBody.firstChild);
-    left.push({ page, boxes, top, title: jsonlViewerTitle.textContent, id: jsonlViewerSessionId.textContent });
+    left.push({ page, boxes, place, title: jsonlViewerTitle.textContent, id: jsonlViewerSessionId.textContent });
     jsonlViewerTitle.textContent = historyAgentName(agent);
     jsonlViewerSessionId.textContent = `agent ${agent.agentId}`;
     showBack();
@@ -116,11 +121,13 @@ const historyAgents = (() => {
     if (!to) return;
     opening++;
     historyFind.reset();
-    jsonlViewerBody.replaceChildren(to.page);
+    if (historyPage) historyPage.stop();
+    historyPage = to.page;
+    jsonlViewerBody.replaceChildren(to.page.el);
     jsonlViewerTitle.textContent = to.title;
     jsonlViewerSessionId.textContent = to.id;
-    for (const [el, y, x] of to.boxes) { el.scrollTop = y; el.scrollLeft = x; }
-    jsonlViewerBody.scrollTop = to.top;
+    for (const [el, y, x] of to.boxes) { historyLayOut(el); el.scrollTop = y; el.scrollLeft = x; }
+    historyGoTo(to.place);
     showBack();
   }
 

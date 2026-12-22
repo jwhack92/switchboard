@@ -6,7 +6,9 @@
 // Custom Highlight API, which leaves the page as it is, and only the ones near
 // what can be seen: a short word can have a hundred thousand of them.
 //
-// Depends on globals: jsonlViewer, jsonlViewerBody, isMac (app.js).
+// Depends on globals: jsonlViewer, jsonlViewerBody (app.js), isMac
+// (terminal-manager.js), historyPage (jsonl-viewer.js), historyLayOut,
+// historyFirstInView (history-page.js).
 
 const HISTORY_BLOCK_GAP = '\u0000'; // between two blocks; nothing that can be typed matches it
 const HISTORY_MARKED = 1000;        // how many matches are marked on each side of the reader
@@ -106,6 +108,7 @@ const historyFind = (() => {
   let bar = null, input, count;
   let index = null, matches = { starts: [], ends: [] }, now = -1;
   let typing = null, scrolling = null;
+  let waitsFor = null; // the page a search waits for
   let picked = null; // { node, offset }: what was selected, and in view, when the bar opened
 
   const isOpen = () => !!bar && !bar.hidden;
@@ -193,6 +196,14 @@ const historyFind = (() => {
   function search() {
     clearTimeout(typing);
     typing = null;
+    if (historyPage && historyPage.loading) {
+      // A number that is not the whole number would mislead. It takes a second or so.
+      const page = historyPage;
+      count.textContent = 'Loading\u2026';
+      if (waitsFor !== page) page.whenDone(() => { waitsFor = null; if (isOpen() && historyPage === page) search(); });
+      waitsFor = page;
+      return;
+    }
     if (!index) index = historyIndexOf(jsonlViewerBody);
     // While the word grows, stay at the match it was found at.
     const from = now >= 0 ? matches.starts[now] : offsetPicked() ?? offsetInView();
@@ -237,6 +248,7 @@ const historyFind = (() => {
   /** Opens what the match is folded away in, and scrolls every box around it. */
   function show(range) {
     const inside = range.startContainer.parentElement;
+    historyLayOut(inside);
     const folded = inside.closest('.jsonl-tool-body');
     if (folded && folded.style.display === 'none') folded.previousElementSibling.click();
     for (let box = inside; box && box !== jsonlViewer; box = box.parentElement) {
@@ -257,16 +269,9 @@ const historyFind = (() => {
 
   /** The offset of the first message that reaches into the view. */
   function offsetInView() {
-    const top = jsonlViewerBody.getBoundingClientRect().top;
-    const entries = jsonlViewerBody.children;
-    let low = 0, high = entries.length;
-    while (low < high) {
-      const mid = (low + high) >> 1;
-      if (entries[mid].getBoundingClientRect().bottom <= top) low = mid + 1; else high = mid;
-    }
-    if (low >= entries.length) return 0;
+    const entry = historyFirstInView();
+    if (!entry) return 0;
     // The first of its texts: the nodes are in page order.
-    const entry = entries[low];
     let a = 0, b = index.nodes.length;
     while (a < b) {
       const mid = (a + b) >> 1;

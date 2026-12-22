@@ -361,15 +361,7 @@ function renderToolResult(resultData, container) {
     imgEl.className = 'jsonl-tool-screenshot';
     imgEl.src = img.src;
     if (img.alt) imgEl.alt = img.alt;
-    imgEl.onclick = () => {
-      const overlay = document.createElement('div');
-      overlay.className = 'jsonl-screenshot-fullscreen';
-      const fullImg = document.createElement('img');
-      fullImg.src = img.src;
-      overlay.appendChild(fullImg);
-      overlay.onclick = () => overlay.remove();
-      document.body.appendChild(overlay);
-    };
+    imgEl.onclick = () => showFullscreenImage(img.src);
     container.appendChild(imgEl);
   }
 }
@@ -438,13 +430,21 @@ function formatEntryTime(ts) {
   const sameDay = d.getDate() === now.getDate()
     && d.getMonth() === now.getMonth()
     && d.getFullYear() === now.getFullYear();
-  if (sameDay) return d.toLocaleTimeString();
+  if (sameDay) return entryTimeFormat('today', { hour: 'numeric', minute: 'numeric', second: 'numeric' }).format(d);
 
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const date = d.toLocaleDateString([], d.getFullYear() === now.getFullYear()
-    ? { day: 'numeric', month: 'short' }
-    : { day: 'numeric', month: 'short', year: 'numeric' });
+  const time = entryTimeFormat('time', { hour: '2-digit', minute: '2-digit' }).format(d);
+  const date = d.getFullYear() === now.getFullYear()
+    ? entryTimeFormat('day', { day: 'numeric', month: 'short' }).format(d)
+    : entryTimeFormat('year', { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
   return `${date} ${time}`;
+}
+
+// Made once: toLocaleString() and its kind make a formatter at every call, and
+// a long history asks for tens of thousands of times. Dropped when a history
+// opens, for a computer that has changed its time zone.
+let entryTimeFormats = {};
+function entryTimeFormat(name, options) {
+  return entryTimeFormats[name] || (entryTimeFormats[name] = new Intl.DateTimeFormat([], options));
 }
 
 /** Full instant plus how long ago, for the hover title. */
@@ -460,7 +460,8 @@ function formatEntryTimeTitle(ts) {
   else if (mins < 60) ago = plural(mins, 'min');
   else if (mins < 60 * 24) ago = plural(Math.round(mins / 60), 'hour');
   else ago = plural(Math.round(mins / (60 * 24)), 'day');
-  return `${d.toLocaleString()} — ${ago}`;
+  const full = entryTimeFormat('full', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  return `${full.format(d)} — ${ago}`;
 }
 
 /** The timestamp chip shown on a message. */
@@ -474,8 +475,8 @@ function buildTimeChip(ts) {
   return el;
 }
 
-/** agentsOf: which agents a tool_use block started (history-agents.js). */
-function renderJsonlEntry(entry, toolResultMap, agentsOf) {
+/** results: historyResults (history-page.js). agentsOf: which agents a tool_use block started (history-agents.js). */
+function renderJsonlEntry(entry, results, agentsOf) {
   // Synthetic local command entry from mergeLocalCommandEntries
   if (entry._localCmd) {
     return renderLocalCommand(entry._localCmd);
@@ -583,6 +584,7 @@ function renderJsonlEntry(entry, toolResultMap, agentsOf) {
         const imgEl = document.createElement('img');
         imgEl.className = 'jsonl-tool-screenshot jsonl-clickable-img';
         imgEl.src = 'file://' + imgMatch[1].trim();
+        imgEl.onclick = () => showFullscreenImage(imgEl.src);
         div.appendChild(imgEl);
         continue;
       }
@@ -595,9 +597,8 @@ function renderJsonlEntry(entry, toolResultMap, agentsOf) {
       const agentLinks = agentsOf && historyAgents.links(agentsOf(block));
       if (agentLinks) toolEl.querySelector('.jsonl-tool-header').after(agentLinks);
       // Attach matched tool result into the tool block's content area
-      if (block.id && toolResultMap && toolResultMap.has(block.id)) {
-        const resultData = toolResultMap.get(block.id);
-        toolResultMap.delete(block.id); // mark as claimed
+      if (results.has(block)) {
+        const resultData = results.of(block);
         let contentEl = toolEl.querySelector('.jsonl-tool-content');
         if (!contentEl) {
           contentEl = document.createElement('div');
@@ -608,8 +609,7 @@ function renderJsonlEntry(entry, toolResultMap, agentsOf) {
       }
       div.appendChild(toolEl);
     } else if (block.type === 'tool_result') {
-      // Skip if already claimed by a tool_use above
-      if (block.tool_use_id && toolResultMap && !toolResultMap.has(block.tool_use_id)) continue;
+      if (results.shownWithCall(block)) continue;
       const resultContent = block.content || block.output || '';
       div.appendChild(makeCollapsible('jsonl-tool-result',
         'Tool Result',
@@ -652,61 +652,46 @@ async function showJsonlViewer(session) {
   writeHistory(result, agents);
 }
 
+let historyPage = null; // the page that is shown (history-page.js), or null
+
 /** result: { entries } or { error }, of a session or of one of its agents. */
 function writeHistory(result, agents) {
-  jsonlViewerBody.innerHTML = '';
-
+  historyPage = null;
   if (result.error) {
     jsonlViewerBody.innerHTML = '<div class="plans-empty">Error loading messages: ' + escapeHtml(result.error) + '</div>';
     return;
   }
-
-  const rawEntries = result.entries || [];
+  entryTimeFormats = {};
 
   // Merge consecutive local command entries (caveat + bash-input + stdout/stderr)
-  const entries = mergeLocalCommandEntries(rawEntries);
-
-  // Build tool_use_id → result content map so results render under their tool call
-  const toolResultMap = new Map();
-  for (const entry of entries) {
-    const blocks = entry.message?.content || entry.content;
-    if (!Array.isArray(blocks)) continue;
-    for (const block of blocks) {
-      if (block.type === 'tool_result' && block.tool_use_id) {
-        toolResultMap.set(block.tool_use_id, block.content || block.output || '');
-      }
-    }
-  }
-
+  const entries = mergeLocalCommandEntries(result.entries || []);
+  const results = historyResults(entries);
   const agentsOf = agents && agents.length ? historyAgentLookup(agents, entries) : null;
-  let rendered = 0;
-  for (const entry of entries) {
-    const el = renderJsonlEntry(entry, toolResultMap, agentsOf);
-    if (el) {
-      jsonlViewerBody.appendChild(el);
-      rendered++;
-    }
-  }
 
-  if (rendered === 0) {
-    jsonlViewerBody.innerHTML = '<div class="plans-empty">No messages found in this session.</div>';
-  }
-
-  // Click-to-fullscreen for inline images
-  jsonlViewerBody.querySelectorAll('.jsonl-clickable-img').forEach(img => {
-    img.onclick = () => {
-      const overlay = document.createElement('div');
-      overlay.className = 'jsonl-screenshot-fullscreen';
-      const fullImg = document.createElement('img');
-      fullImg.src = img.src;
-      overlay.appendChild(fullImg);
-      overlay.onclick = () => overlay.remove();
-      document.body.appendChild(overlay);
-    };
+  const page = historyPage = createHistoryPage({
+    total: entries.length,
+    render: (i) => renderJsonlEntry(entries[i], results, agentsOf),
+    isTall: () => page.el.offsetHeight > 2 * jsonlViewerBody.clientHeight,
+    // The browser keeps the view still when something is added above it, but not at the very top.
+    beforeAdd: () => { if (page.el.isConnected && page.count && jsonlViewerBody.scrollTop < 1) jsonlViewerBody.scrollTop = 1; },
   });
-
+  jsonlViewerBody.replaceChildren(page.el);
+  page.start();
   // Scroll to the bottom so the most recent messages are visible
   jsonlViewerBody.scrollTop = jsonlViewerBody.scrollHeight;
+  page.whenDone(() => {
+    if (!page.count) page.el.innerHTML = '<div class="plans-empty">No messages found in this session.</div>';
+  });
+}
+
+function showFullscreenImage(src) {
+  const overlay = document.createElement('div');
+  overlay.className = 'jsonl-screenshot-fullscreen';
+  const fullImg = document.createElement('img');
+  fullImg.src = src;
+  overlay.appendChild(fullImg);
+  overlay.onclick = () => overlay.remove();
+  document.body.appendChild(overlay);
 }
 
 // Pure date helpers, exported for tests. The file touches no DOM at load time,
