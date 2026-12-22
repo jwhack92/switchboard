@@ -179,7 +179,7 @@ async function saveSettings(stored, edits) {
   } };
   vm.runInNewContext(read('public/settings-panel.js'), {
     window, document: { getElementById: id => (elements[id] ||= element(id)) },
-    escapeHtml: String, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [],
+    escapeHtml: String, nameFields() {}, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [],
     sessionStorage: { getItem: () => null }, setTimeout() {},
   });
   await window.openSettingsViewer('global');

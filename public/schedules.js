@@ -303,6 +303,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   overlay.appendChild(dialog);
   document.body.appendChild(overlay);
   const keys = holdDialogKeys(overlay);
+  nameFields(dialog);
 
   const presetsEl = dialog.querySelector('#sd-presets');
   const whenDesc = dialog.querySelector('#sd-when-desc');

@@ -40,7 +40,7 @@ function boot(shown, { active = null, open = active ? [active] : [], grid = fals
     window, activeTaskView: task, document: page,
     restoreFocusAfterAppDialog: (previous) => focus.push(previous),
     sessionStorage: { getItem: (key) => storage[key] ?? null },
-    escapeHtml: String, shortProjectPath: String, clampNum: (n) => n, TERMINAL_THEMES: {}, PERMISSION_MODES: [], DANGEROUS_SKIP: 'skip',
+    escapeHtml: String, nameFields() {}, shortProjectPath: String, clampNum: (n) => n, TERMINAL_THEMES: {}, PERMISSION_MODES: [], DANGEROUS_SKIP: 'skip',
   });
   for (const file of ['public/view-return.js', 'public/settings-panel.js']) vm.runInContext(read(file), ctx, { filename: file });
   return {

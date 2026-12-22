@@ -24,12 +24,12 @@
     const listId = field => `session-config-${uid}-${field.key}`;
     const keys = field => field.type === 'permission' ? [field.key, 'dangerouslySkipPermissions'] : [field.key];
     function permissionButtons(field) {
-      return field.choices.map(c => `<button type="button" class="permission-option${!values.dangerouslySkipPermissions && values[field.key] === c.value ? ' selected' : ''}" data-permission="${esc(c.value ?? '')}"><span class="perm-name">${esc(c.label)}</span><span class="perm-desc">${esc(c.desc)}</span></button>`).join('') +
-        `<button type="button" class="permission-option dangerous${values.dangerouslySkipPermissions ? ' selected' : ''}" data-permission="dangerous-skip"><span class="perm-name">Dangerous Skip</span><span class="perm-desc">Skip all permission prompts</span></button>`;
+      return field.choices.map(c => `<button type="button" class="permission-option${!values.dangerouslySkipPermissions && values[field.key] === c.value ? ' selected' : ''}" aria-pressed="${!values.dangerouslySkipPermissions && values[field.key] === c.value}" data-permission="${esc(c.value ?? '')}"><span class="perm-name">${esc(c.label)}</span><span class="perm-desc">${esc(c.desc)}</span></button>`).join('') +
+        `<button type="button" class="permission-option dangerous${values.dangerouslySkipPermissions ? ' selected' : ''}" aria-pressed="${!!values.dangerouslySkipPermissions}" data-permission="dangerous-skip"><span class="perm-name">Dangerous Skip</span><span class="perm-desc">Skip all permission prompts</span></button>`;
     }
     function control(field) {
       const value = values[field.key];
-      if (field.type === 'permission') return `<div class="permission-grid">${permissionButtons(field)}</div>`;
+      if (field.type === 'permission') return `<div class="permission-grid" role="group" aria-label="${esc(field.label)}">${permissionButtons(field)}</div>`;
       if (field.type === 'boolean') return `<label class="settings-toggle"><input type="checkbox" data-config-input ${value ? 'checked' : ''} aria-label="${esc(field.label)}"><span class="settings-toggle-slider"></span></label>`;
       if (field.type === 'select') return `<select class="settings-select" data-config-input aria-label="${esc(field.label)}">${field.choices.map(c => `<option value="${esc(c.value)}" ${c.value === value ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select>`;
       if (field.type === 'textarea') return `<textarea class="settings-input" rows="3" data-config-input aria-label="${esc(field.label)}">${esc(value)}</textarea>`;

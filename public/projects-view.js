@@ -2670,6 +2670,8 @@ function renderSettings(project, body) {
   for (const track of project.tracks || []) tracksEl.appendChild(buildTrackSettingsRow(project, track));
   q('#ws-set-new-track').onclick = () => promptNewTrack(project);
 
+  nameFields(body);
+
   q('#ws-set-status').onclick = () => toggleProjectDone(project);
   const wakeBtn = q('#ws-set-wake');
   if (wakeBtn) wakeBtn.onclick = () => wakeProject(project);
@@ -2706,7 +2708,7 @@ function buildTrackSettingsRow(project, track) {
   const colors = trackColors(project, track);
   row.innerHTML = `
     <span class="ws-trow-dot" style="background:${colors.fg}"></span>
-    <input type="text" class="ws-input ws-trow-name" value="${escapeHtml(track.name)}" spellcheck="false" title="Rename (Enter or click away to save)">
+    <input type="text" class="ws-input ws-trow-name" aria-label="Name of the track" value="${escapeHtml(track.name)}" spellcheck="false" title="Rename (Enter or click away to save)">
     <span class="ws-trow-cwd"></span>
     <select class="ws-select ws-trow-cli" title="CLI for new sessions"></select>
     <button type="button" class="ws-ghost ws-ghost--sm ws-trow-status">${track.status === 'done' ? 'Reopen' : 'Done'}</button>
@@ -3436,7 +3438,7 @@ function showPromptDialog({ title, label, value = '', placeholder = '', confirm 
     dialog.className = 'add-project-dialog ws-prompt';
     dialog.innerHTML = `
       <h3>${escapeHtml(title)}</h3>
-      ${label ? `<label class="new-project-label">${escapeHtml(label)}</label>` : ''}
+      ${label ? `<label class="new-project-label" for="ws-prompt-input">${escapeHtml(label)}</label>` : ''}
       <div class="folder-input-row"><input type="${escapeHtml(type)}" id="ws-prompt-input" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(value)}"${min ? ` min="${escapeHtml(min)}"` : ''}></div>
       ${help ? `<div class="add-project-hint" style="margin-top:8px;">${escapeHtml(help)}</div>` : ''}
       <div class="add-project-actions">
@@ -3849,6 +3851,7 @@ function buildCwdField(project, current, firstOptionLabel, extraOptions, onChang
     select.appendChild(o);
   }
   select.onchange = () => onChange(select.value || null);
+  select.setAttribute('aria-label', label.textContent);
   field.append(label, select);
   return field;
 }

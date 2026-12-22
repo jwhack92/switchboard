@@ -28,7 +28,7 @@ test('Settings opened many times listen for updates once, and the form on the pa
   };
   vm.runInContext(SOURCE, vm.createContext({
     window, document: { getElementById: (id) => (elements[id] ||= fakeEl()) },
-    escapeHtml: String, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [], sessionStorage: { getItem: () => null },
+    escapeHtml: String, nameFields() {}, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [], sessionStorage: { getItem: () => null },
   }), { filename: 'public/settings-panel.js' });
 
   await window.openSettingsViewer('global');

@@ -512,6 +512,8 @@
     </div>
   `;
 
+    nameFields(settingsViewerBody);
+
     // Use-global checkboxes toggle field disabled state
     settingsViewerBody.querySelectorAll('.use-global-cb').forEach(cb => {
       cb.addEventListener('change', () => {
