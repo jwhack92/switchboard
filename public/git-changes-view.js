@@ -20,10 +20,12 @@
 // Texts and names come from the repository: they only go into textContent and
 // attributes. git-diff-model.js reads the diffs, DiffColors (in the bundle,
 // diff-colors-setup.js) knows the languages, git-file-viewer.js opens a file,
-// and the list on the left is project-git-view.js's.
+// and the list on the left is project-git-view.js's. Which session changed what
+// is changed-by.js's: `files` are all changes, `listed` those that are shown.
 
 const GIT_LAYOUT_KEY = 'gitDiffLayout'; // 'unified' | 'split'
 const GIT_SCOPE_KEY = 'gitDiffScope';   // 'one' | 'all'
+const GIT_GROUP_KEY = 'gitDiffGroups';  // 'kind' | 'session'
 
 const GIT_BLOCK = 50;             // rows
 const GIT_ROW_PX = 18;            // as in git-changes.css
@@ -84,11 +86,14 @@ function gitPieces(text, colors, marks) {
 function createGitChangesView(firstProject, firstRepo) {
   let project = firstProject;
   let repo = firstRepo;
-  let files = [];             // in the order of the list
+  let files = [];             // in the order git gives them
+  let listed = [];            // those of them that are shown, in the order of the list
   const byPath = new Map();
   let selected = null;        // the file of the scope "one", and the marked row of the list
   let scope = localStorage.getItem(GIT_SCOPE_KEY) === 'all' ? 'all' : 'one';
   let layout = localStorage.getItem(GIT_LAYOUT_KEY) === 'split' ? 'split' : 'unified';
+  let groups = localStorage.getItem(GIT_GROUP_KEY) === 'session' ? 'session' : 'kind';
+  let review = null;          // { sessionId, paths, show }: opened from a session (reviewChanges in changed-by.js)
   let split = false;          // the layout in use: 'split' needs the room
   let current = null;         // { file, index }: the change gone to last, -1 for the file itself
   let step = 0;               // counts the ways to a change, so that a newer one ends the older
@@ -109,6 +114,9 @@ function createGitChangesView(firstProject, firstRepo) {
   const count = gitEl('span', 'gd-count');
   const scopeSwitch = switchOf('Files shown', [['one', 'One file'], ['all', 'All files']], () => scope, setScope);
   const layoutSwitch = switchOf('Layout of the diff', [['unified', 'Unified'], ['split', 'Side by side']], () => layout, setLayout);
+  const groupSwitch = switchOf('Groups of the list', [['kind', 'By kind'], ['session', 'By session']], () => groups, setGroups);
+  const whose = gitEl('span', 'gd-whose');
+  let whoseSwitch = null;
   const narrow = gitEl('span', 'gd-narrow', 'Too narrow for side by side');
   const previous = gitButton('gd-btn', 'Previous ', 'Previous change (P)');
   const next = gitButton('gd-btn', 'Next ', 'Next change (N)');
@@ -125,12 +133,17 @@ function createGitChangesView(firstProject, firstRepo) {
   spoken.setAttribute('role', 'status');
   const steps = gitEl('span', 'gd-steps');
   steps.append(place, previous, next);
-  bar.append(gitEl('span', 'gd-title', 'Changes'), count, scopeSwitch.el, layoutSwitch.el, narrow, steps, spoken);
+  bar.append(gitEl('span', 'gd-title', 'Changes'), count, scopeSwitch.el, groupSwitch.el, layoutSwitch.el, whose, narrow, steps, spoken);
   const main = gitEl('div', 'gd-main');
   const list = gitEl('div', 'git-file-list');
   list.id = 'git-file-list';
   const pane = gitEl('div', 'gd-files');
-  main.append(list, pane);
+  const side = gitEl('div', 'gd-side');
+  const hint = gitEl('div', 'gd-by-hint');
+  side.append(hint, list);
+  main.append(side, pane);
+  const who = createChangedBy({ projectId: project.id, folderPath: repo.path, onChange: whoChanged });
+  const unfolded = new Set(); // paths whose other sessions are shown
   el.append(bar, main);
 
   function switchOf(label, choices, chosen, choose) {
@@ -157,6 +170,7 @@ function createGitChangesView(firstProject, firstRepo) {
   const sizes = new ResizeObserver(() => {
     if (!scroller) return;
     hasRoom = scroller.clientHeight > 0; // none while another view is in its place
+    who.setShown(isShown());
     if (!isShown()) return;
     el.style.setProperty('--gd-bar-px', `${bar.offsetHeight}px`);
     // Chromium holds what is below this in its place when something above grows.
@@ -187,6 +201,7 @@ function createGitChangesView(firstProject, firstRepo) {
     sizes.observe(pane);
     hasRoom = scroller.clientHeight > 0;
     scroller.scrollTop = lastTop;
+    who.setShown(isShown());
   }
 
   function unmount() {
@@ -222,8 +237,7 @@ function createGitChangesView(firstProject, firstRepo) {
       newRepo.reviewed = [...marks];
     }
     repo = newRepo;
-    const order = gitChangeGroups(repo.changes).flatMap(([, changes]) => changes);
-    const there = new Set(order.map(change => change.path));
+    const there = new Set(repo.changes.map(change => change.path));
     for (const file of files) {
       if (there.has(file.path)) continue;
       file.el?.remove();
@@ -231,7 +245,7 @@ function createGitChangesView(firstProject, firstRepo) {
       byPath.delete(file.path);
       if (current?.file === file) current = null;
     }
-    files = order.map((change) => {
+    files = repo.changes.map((change) => {
       const key = change.stamp && repo.head ? [repo.head, change.code, change.oldPath, change.stamp].join('\n') : null;
       let file = byPath.get(change.path);
       if (!file) byPath.set(change.path, file = { path: change.path, diff: null, error: '', hash: '', model: null, stale: true, folded: false, changedSince: false, near: false, mark: null, el: null });
@@ -247,16 +261,73 @@ function createGitChangesView(firstProject, firstRepo) {
       file.mark = mark;
       return file;
     });
-    if (!files.includes(selected)) selected = files.find(file => file.path === selected?.path) || files[0] || null;
+    const asked = gitTabState(project.id).review;
+    if (asked && asked !== review && asked.folderPath === repo.path) startReview(asked);
+    who.update(repo, review?.paths || []);
+    arrange();
     showFiles();
     for (const file of files) settleMark(file);
     paintList();
     pump();
   }
 
+  /** Which files are shown, and in which order. */
+  function arrange() {
+    const shown = review ? changedByShown(repo.changes, review, who.known, who.listed) : repo.changes;
+    const inOrder = gitChangeGroups(shown).flatMap(([, changes]) => changes);
+    parts = groups === 'session' && who.known ? changedByGroups(inOrder, who.known, sessionFilesName) : null;
+    listed = (parts ? parts.flatMap(([, changes]) => changes) : inOrder).map(change => byPath.get(change.path));
+    if (!listed.includes(selected)) {
+      selected = listed.find(file => file.path === selected?.path) || listed[0] || null;
+      current = null;
+    }
+  }
+  let parts = null; // the groups by session, or null for those by kind
+
+  /** Other files, another order, or other sessions at them: what is read stays where it is on the screen. */
+  function whoChanged() {
+    const keep = holdPlace();
+    arrange();
+    showFiles();
+    for (const file of files) paintBy(file);
+    paintList();
+    pump();
+    keep();
+  }
+
+  function setGroups(value) {
+    groups = value;
+    localStorage.setItem(GIT_GROUP_KEY, value);
+    groupSwitch.paint();
+    whoChanged();
+  }
+
+  function startReview(asked) {
+    review = asked;
+    selected = current = null;
+    step += 1;
+    lastTop = 0;
+    if (scroller) scroller.scrollTop = 0;
+    const name = sessionFilesName(review.sessionId);
+    whoseSwitch = switchOf('Whose changes', [['all', 'All changes'], ['session', `Of \u201c${name}\u201d`], ...(review.paths ? [['turn', 'Of its last turn']] : [])], () => review.show, (value) => {
+      review.show = value;
+      whoseSwitch.paint();
+      whoChanged();
+    });
+    whoseSwitch.el.children[1].title = `The files \u201c${name}\u201d changed. ${CHANGED_BY_HINT}`;
+    whose.replaceChildren(whoseSwitch.el);
+  }
+
+  /** Said in place of the files when none is left to show. */
+  function nothingText() {
+    if (!who.known) return 'Reading which session changed what…';
+    if (who.error) return who.hint;
+    return `No change in this list is known to be ${review.show === 'turn' ? 'from the last turn of' : 'from'} \u201c${sessionFilesName(review.sessionId)}\u201d. What it changed may be committed or undone already.`;
+  }
+
   /** The sections the scope asks for, in order, with as few moves as it takes. */
   function showFiles() {
-    const wanted = (scope === 'all' ? files.slice(0, GIT_FILES_AT_MOST) : selected ? [selected] : []);
+    const wanted = (scope === 'all' ? listed.slice(0, GIT_FILES_AT_MOST) : selected ? [selected] : []);
     const keep = new Set(wanted.map(file => file.el));
     for (const child of [...pane.children]) {
       if (keep.has(child)) continue;
@@ -273,7 +344,8 @@ function createGitChangesView(firstProject, firstRepo) {
       pane.insertBefore(file.el, at);
       if (near) near.observe(file.el);
     }
-    if (wanted.length < files.length && scope === 'all') pane.append(gitEl('div', 'gd-note', `The first ${GIT_FILES_AT_MOST} of ${files.length} files. Pick any other one in the list with "One file".`));
+    if (!listed.length && files.length) pane.append(gitEl('div', 'gd-note', nothingText()));
+    if (wanted.length < listed.length && scope === 'all') pane.append(gitEl('div', 'gd-note', `The first ${GIT_FILES_AT_MOST} of ${listed.length} files. Pick any other one in the list with "One file".`));
   }
 
   function makeSection(file) {
@@ -312,8 +384,10 @@ function createGitChangesView(firstProject, firstRepo) {
       reviewed.title = 'Folds the file until it changes again (R)';
       const open = gitButton('gd-btn', 'Open file', 'Open it here in the app, at this change (O)');
       open.onclick = () => openFile(file);
-      file.parts = { fold, code, path, since, lines, box, open };
-      file.head.append(fold, since, lines, reviewed, open);
+      const by = gitEl('span', 'gd-head-by');
+      file.parts = { fold, code, path, since, lines, box, open, by };
+      file.head.append(fold, by, since, lines, reviewed, open);
+      paintBy(file);
     }
     const { fold, code, path, since, lines, box, open } = file.parts;
     fold.title = name;
@@ -340,6 +414,18 @@ function createGitChangesView(firstProject, firstRepo) {
     open.hidden = !canOpen(file);
     open.setAttribute('aria-label', `Open ${file.path}`);
     file.el.classList.toggle('folded', file.folded);
+  }
+
+  /** Who changed it, in its header. Written anew only when it is another answer: the keyboard may be in it. */
+  function paintBy(file) {
+    if (!file.parts || !who.known) return;
+    const [last, ...others] = who.known.get(file.path) || [];
+    const key = last ? `${last.sessionId} ${sessionFilesName(last.sessionId)} ${others.length} ${sessionMap.has(last.sessionId)} ${file.change.status}` : '';
+    if (file.byKey === key) return;
+    file.byKey = key;
+    file.parts.by.replaceChildren(...(last ? [changedByName(last.sessionId, 'gd-by-name', file.change.status === 'deleted' ? 'Before that, changed by' : 'Changed by',
+      others.length ? `, and before that by ${others.length} more` : '')] : []));
+    if (others.length) file.parts.by.append(` +${others.length}`);
   }
 
   const rowsOf = (file) => {
@@ -541,7 +627,7 @@ function createGitChangesView(firstProject, firstRepo) {
   function nextToRead() {
     const isDue = (file) => file.stale && !file.reading;
     if (scope === 'one' && selected && isDue(selected)) return selected;
-    return files.find(file => file.near && isDue(file)) || files.find(file => file.mark && isDue(file) && (!file.key || file.key !== file.mark.key));
+    return listed.find(file => file.near && isDue(file)) || files.find(file => file.mark && isDue(file) && (!file.key || file.key !== file.mark.key));
   }
 
   function pump() {
@@ -640,8 +726,8 @@ function createGitChangesView(firstProject, firstRepo) {
   }
 
   function paintCounts() {
-    const reviewed = files.filter(file => file.mark).length;
-    count.textContent = `${reviewed} of ${files.length} reviewed`;
+    const reviewed = listed.filter(file => file.mark).length;
+    count.textContent = `${reviewed} of ${listed.length} reviewed`;
     for (const [path, row] of rows) row.classList.toggle('reviewed', !!byPath.get(path)?.mark);
     markRow();
   }
@@ -660,18 +746,27 @@ function createGitChangesView(firstProject, firstRepo) {
   // --- The list ---
 
   function paintList() {
-    const key = JSON.stringify(repo.changes.map(change => [change.path, change.oldPath, change.code]));
+    const { known } = who;
+    hint.textContent = known ? who.hint : 'Reading which session changed what…';
+    const names = new Map(); // a renamed session, or one that can be opened now, is written anew
+    const nameOf = (id) => { if (!names.has(id)) names.set(id, [sessionFilesName(id), sessionMap.has(id)]); return names.get(id); };
+    const key = JSON.stringify([!!known, !!parts, listed.map(({ change }) => [change.path, change.oldPath, change.code, (known?.get(change.path) || []).map(one => [one.sessionId, nameOf(one.sessionId)])])]);
     if (key !== listKey) {
       listKey = key;
       const top = list.scrollTop;
-      const focused = list.contains(document.activeElement) ? document.activeElement._path : null;
-      paintGitFileList(list, repo.changes, {
+      const at = list.contains(document.activeElement) ? document.activeElement : null;
+      const focused = at && (at._path || at.closest('.git-file-line')?.firstChild._path);
+      const kind = at?.classList[0];
+      paintGitFileList(list, listed.map(file => file.change), {
+        groups: parts?.map(([id, changes]) => [changedByHeading(id), changes]),
+        by: (change) => known && changedByLine(change, known.get(change.path), { grouped: !!parts, unfolded }),
         onPick: (change) => pick(byPath.get(change.path)),
         onIgnore: (change, button) => addGitIgnore(project, repo, change, button),
       });
       rows = new Map([...list.querySelectorAll('.git-file-row')].map(row => [row._path, row]));
       list.scrollTop = top;
-      if (focused) rows.get(focused)?.focus();
+      const line = focused && rows.get(focused);
+      if (line) (line.parentElement.className === 'git-file-line' && line.parentElement.querySelector(`.${kind}`) || line).focus();
     }
     paintCounts();
   }
@@ -715,7 +810,7 @@ function createGitChangesView(firstProject, firstRepo) {
 
   /** The file at the top of the screen. */
   function topFile() {
-    const shownFiles = scope === 'all' ? files.slice(0, GIT_FILES_AT_MOST) : [selected];
+    const shownFiles = scope === 'all' ? listed.slice(0, GIT_FILES_AT_MOST) : [selected];
     let low = 0;
     let high = shownFiles.length - 1;
     while (low < high) {
@@ -859,7 +954,7 @@ function createGitChangesView(firstProject, firstRepo) {
   }
 
   async function goChange(way) {
-    if (!isShown() || !files.length) return;
+    if (!isShown() || !listed.length) return;
     const mine = step += 1;
     const start = startOfStep();
     if (!start) return;
@@ -882,8 +977,8 @@ function createGitChangesView(firstProject, firstRepo) {
         // Nothing to step through in it (a picture, a new name): it is a stop of its own.
         if (!changes.length && !(start.on && file === start.file)) { await arrive(file, -1, mine); return; }
       }
-      const other = files[files.indexOf(file) + way];
-      if (!other || (scope === 'all' && files.indexOf(other) >= GIT_FILES_AT_MOST)) {
+      const other = listed[listed.indexOf(file) + way];
+      if (!other || (scope === 'all' && listed.indexOf(other) >= GIT_FILES_AT_MOST)) {
         spoken.textContent = '';
         paintPlace(way > 0 ? 'No change after this one' : 'No change before this one');
         place.textContent = way > 0 ? 'Last change' : 'First change';
@@ -955,12 +1050,13 @@ function createGitChangesView(firstProject, firstRepo) {
     el.classList.toggle('from-old', !!half?.classList.contains('old'));
     el.classList.toggle('from-new', !!half?.classList.contains('new'));
   });
-  const onVisible = () => { if (isShown()) { pump(); colorSoon(); } };
+  const onVisible = () => { who.setShown(isShown()); if (isShown()) { pump(); colorSoon(); } };
   document.addEventListener('keydown', onKey);
   document.addEventListener('visibilitychange', onVisible);
 
   function destroy() {
     destroyed = true;
+    who.destroy();
     unmount();
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('visibilitychange', onVisible);
@@ -968,7 +1064,7 @@ function createGitChangesView(firstProject, firstRepo) {
     el.remove();
   }
 
-  return { mount, update, destroy };
+  return { mount, update, destroy, touched: who.touched };
 }
 
 // Counts the marks set in this window. An answer that was asked for before the

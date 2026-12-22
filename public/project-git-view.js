@@ -199,17 +199,22 @@ function gitChangeGroups(changes) {
     .filter(([, group]) => group.length);
 }
 
-/** The list of changed files. onPick(change), onIgnore(change, button). */
-function paintGitFileList(list, changes, { onPick, onIgnore }) {
+/**
+ * The list of changed files. onPick(change), onIgnore(change, button).
+ * groups: [[heading, changes]] in place of those by kind; a heading is a text or an element.
+ * by(change): what stands below a row (changed-by.js), or null.
+ */
+function paintGitFileList(list, changes, { onPick, onIgnore, groups, by = () => null }) {
   const groupLabels = {
     conflicted: 'Conflicted', modified: 'Modified', added: 'Added',
     deleted: 'Deleted', renamed: 'Renamed', untracked: 'Untracked',
   };
   list.replaceChildren();
-  for (const [kind, group] of gitChangeGroups(changes)) {
+  for (const [heading, group] of groups || gitChangeGroups(changes).map(([kind, of]) => [groupLabels[kind], of])) {
     const label = document.createElement('div');
     label.className = 'git-file-group';
-    label.textContent = groupLabels[kind];
+    if (typeof heading === 'string') label.textContent = heading;
+    else label.append(heading);
     list.appendChild(label);
     for (const change of group) {
       const row = document.createElement('button');
@@ -221,19 +226,24 @@ function paintGitFileList(list, changes, { onPick, onIgnore }) {
         <span class="git-file-code ${escapeHtml(change.status)}">${gitChangeCode(change)}</span>
         <span class="git-file-text"><span class="git-file-path mono">${escapeHtml(change.path)}</span><span class="git-file-meta">${escapeHtml(gitChangeMeta(change))}<span class="git-file-reviewed"> · Reviewed</span></span></span>`;
       row.onclick = () => onPick(change);
-      if (change.status !== 'untracked') {
+      const below = by(change);
+      if (change.status !== 'untracked' && !below) {
         list.appendChild(row);
         continue;
       }
       // Beside the row, not in it: a button cannot hold another one.
       const line = document.createElement('div');
       line.className = 'git-file-line';
-      const ignore = document.createElement('button');
-      ignore.type = 'button';
-      ignore.className = 'git-file-ignore';
-      ignore.textContent = 'Add to .gitignore';
-      ignore.onclick = () => onIgnore(change, ignore);
-      line.append(row, ignore);
+      line.append(row);
+      if (change.status === 'untracked') {
+        const ignore = document.createElement('button');
+        ignore.type = 'button';
+        ignore.className = 'git-file-ignore';
+        ignore.textContent = 'Add to .gitignore';
+        ignore.onclick = () => onIgnore(change, ignore);
+        line.append(ignore);
+      }
+      if (below) line.append(below);
       list.appendChild(line);
     }
   }
