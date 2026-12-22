@@ -55,7 +55,7 @@ const {
   shellArgs,
   windowsToWslPath,
 } = require('./shell-profiles');
-const { commandForShell, findExecutable, windowsCommandLine, withExitSuffix } = require('./launch-plan');
+const { cmdStartsBatch, commandForShell, findExecutable, windowsCommandLine, withExitSuffix } = require('./launch-plan');
 const { cmdCommandLine } = require('./windows-quote');
 
 const MAX_BUFFER_SIZE = 256 * 1024;
@@ -239,12 +239,10 @@ function createTaskManager(options = {}) {
       return { executable: shell, args: windowsCommandLine(shellArgs(shell, text, extraArgs, platform)), cwd };
     }
     const cmdShell = platform === 'win32' && isCmdShell(shell);
-    // cmd reads the arguments of a .cmd or .bat a second time (see quoteCmdArg).
-    const found = cmdShell ? findExecutable(task.executable, effectiveEnv(task), fsLike, { cwd: task.cwd }) : null;
-    const batch = !!found && !found.direct;
-    const command = task.type === 'shell'
-      ? `${task.executable}${task.args.length ? ` ${quoteArgvForShell(shell, task.args, { batch })}` : ''}`
-      : `${quoteProgramForShell(shell, task.executable)}${task.args.length ? ` ${quoteArgvForShell(shell, task.args, { batch })}` : ''}`;
+    // A shell task's text is a command already, maybe with arguments of its own.
+    const start = task.type === 'shell' ? task.executable : quoteProgramForShell(shell, task.executable);
+    const batch = cmdShell && cmdStartsBatch(start, effectiveEnv(task), fsLike, { cwd: task.cwd });
+    const command = `${start}${task.args.length ? ` ${quoteArgvForShell(shell, task.args, { batch })}` : ''}`;
     if (cmdShell) return { executable: shell, args: cmdCommandLine(command), cwd };
     return { executable: shell, args: shellArgs(shell, command, extraArgs, platform), cwd };
   }

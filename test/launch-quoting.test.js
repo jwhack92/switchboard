@@ -146,8 +146,11 @@ test('launch-quoting: a task in a cmd profile gets its arguments too, from a pro
     { ...base, label: 'path', executable: fixture.shimDir + '\\claude.cmd' },
     { ...base, label: 'exe', executable: process.execPath, args: [fixture.printer, ...HARD] },
     { ...base, label: 'text', type: 'shell', executable: 'claude' },
+    { ...base, label: 'text with words', type: 'shell', executable: 'wrap run --', ahead: ['run', '--'] },
+    { ...base, label: 'text with a quoted path', type: 'shell', executable: `"${fixture.shimDir}\\claude.cmd"` },
+    { ...base, label: 'text in the task folder', type: 'shell', executable: 'shim\\claude' },
   ];
-  for (const { label } of tasks) {
+  for (const { label, ahead = [] } of tasks) {
     let spawned = null;
     const manager = createTaskManager({
       platform: 'win32', fs, baseEnv: fixture.env(fixture.shimDir), send() {},
@@ -157,6 +160,6 @@ test('launch-quoting: a task in a cmd profile gets its arguments too, from a pro
     });
     manager.startTask(fixture.root, label, { confirmed: true });
     for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(await fixture.run(spawned), HARD, label);
+    assert.deepEqual(await fixture.run(spawned), [...ahead, ...HARD], label);
   }
 });
