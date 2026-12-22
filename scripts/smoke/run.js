@@ -424,6 +424,7 @@ async function runChecks(run, out, results) {
         app.assertRunning();
         return fs.readFileSync(path.join(out, 'app.log')).subarray(from).includes('waiting for the database: busy');
       }, 20000);
+      await waitFor('the debugging port of the app', () => app.port); // can come after the line in the log
       if ((await app.targets()).length) throw new Error('it opened a window without its database');
     } catch (err) {
       await app.kill(); // before the database is free: it would start anew by itself
