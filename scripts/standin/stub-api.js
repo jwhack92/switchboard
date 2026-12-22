@@ -103,11 +103,11 @@
   // there: which finished turns were not read, and which groups are closed.
   function applyStates() {
     for (const id of data.ready || []) responseReadySessions.add(id);
-    refreshSidebar();
     for (const projectPath of data.collapsed || []) {
       const header = document.getElementById('ph-' + folderId(projectPath));
       if (header) header.classList.add('collapsed');
     }
+    refreshSidebar();
     if (data.inject) data.inject();
   }
 

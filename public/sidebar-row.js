@@ -1,6 +1,7 @@
 // What a session row shows of its state (symbol and pill), and the count line
-// above the list. The Projects tab's rows take the pill from here too. The state itself is session-state.js's answer, asked through
-// signals-client.js, so no row decides anything here.
+// above the list. The Projects tab's rows take the pill from here too. The state
+// itself is session-state.js's answer, asked through signals-client.js, so no
+// row decides anything here.
 //
 // The elements are always in the row and empty or hidden when they do not
 // apply, so a row can be repainted in place between two renders of the list.
@@ -33,7 +34,7 @@ function fillSessionPill(pill, st) {
   const shown = SessionState.pillFor(st);
   pill.className = 'session-pill' + (shown ? ' ' + shown.kind : '');
   pill.hidden = !shown;
-  pill.title = (shown && PILL_TITLES[shown.kind]) || '';
+  pill.title = !shown ? '' : shown.kind === 'error' ? 'Error: ' + shown.text : PILL_TITLES[shown.kind] || '';
   pill.querySelector('.pill-sym').innerHTML = shown ? SidebarModel.pillSymbol(shown.kind) : '';
   pill.querySelector('.pill-text').textContent = shown ? shown.text : '';
 }
@@ -69,9 +70,12 @@ function buildCountLine() {
   if (!parts.length) line.append(document.createTextNode(text));
   parts.forEach((part, i) => {
     if (i > 0) line.append(document.createTextNode(' · '));
-    const el = document.createElement('span');
+    // An alarm is a button that goes to the next session in it (sidebar-alarms.js).
+    const alarm = SessionState.isAlarm(part.key);
+    const el = document.createElement(alarm ? 'button' : 'span');
     el.dataset.part = part.key;
     el.textContent = part.text;
+    if (alarm) el.title = 'Go to the next one';
     line.append(el);
   });
   return line;

@@ -6,6 +6,7 @@
 // sessionBusyState, cachedProjects, cachedAllProjects, gridCards, gridViewActive (app.js)
 // Depends on: cleanDisplayName, formatDate, escapeHtml (utils.js), ICONS (icons.js),
 // SidebarModel (sidebar-model.js), the row's state and the count line (sidebar-row.js),
+// the roll-ups, the edge chips and the rows of unlisted alarms (sidebar-alarms.js),
 // stateForSession (signals-client.js),
 // showSession (terminal-manager.js), confirmAndStopSession, pollActiveSessions,
 // showNewSessionPopover, openSettingsViewer, showResumeSessionDialog,
@@ -124,7 +125,14 @@ function buildSlugGroup(slug, sessions) {
 
 function renderProjects(projects, resort) {
   const newSidebar = document.createElement('div');
-  newSidebar.appendChild(buildCountLine());
+  const edgeChipsAt = (edge) => {
+    const el = document.createElement('div');
+    el.className = 'edge-chips edge-chips-' + edge;
+    el.id = 'edge-chips-' + edge;
+    return el;
+  };
+  const topChips = edgeChipsAt('top');
+  newSidebar.append(buildCountLine(), topChips);
 
   // Sort project groups using sortedOrder as source of truth
   if (!resort && sortedOrder.length > 0) {
@@ -367,6 +375,8 @@ function renderProjects(projects, resort) {
     group.appendChild(header);
     group.appendChild(sessionsList);
 
+    const groupStates = filtered.map((s) => stateForSession(s).state);
+
     // Render nested worktree sub-groups
     const childWorktrees = worktreeMap.get(project.projectPath) || [];
     for (const wt of childWorktrees) {
@@ -403,6 +413,10 @@ function renderProjects(projects, resort) {
       wtNewBtn.title = 'New session in worktree';
       wtHeader.appendChild(wtNewBtn);
 
+      const wtStates = wtResult.filtered.map((s) => stateForSession(s).state);
+      groupStates.push(...wtStates);
+      wtHeader.querySelector('.worktree-name').after(buildRollup(wtStates));
+
       const wtSessionsList = buildSessionsList(wtFId, wtResult.visible, wtResult.older);
       wtSessionsList.className = 'worktree-sessions';
 
@@ -419,8 +433,14 @@ function renderProjects(projects, resort) {
       sessionsList.appendChild(wtGroup);
     }
 
+    header.querySelector('.project-name').after(buildRollup(groupStates));
     newSidebar.appendChild(group);
   }
+
+  const listedIds = [...newSidebar.querySelectorAll('.session-item')].map((item) => item.dataset.sessionId);
+  const rowless = buildRowlessGroup(new Set(listedIds));
+  if (rowless) topChips.after(rowless);
+  newSidebar.append(edgeChipsAt('bottom'));
 
   // Re-apply active state
   if (activeSessionId) {
@@ -435,6 +455,8 @@ function renderProjects(projects, resort) {
       if (fromEl.classList.contains('session-item') && fromEl.querySelector('.session-rename-input')) {
         return false;
       }
+      // Filled from where the rows are on the page, once they are there.
+      if (fromEl.classList.contains('edge-chips')) return false;
       if (fromEl.classList.contains('project-header')) {
         if (fromEl.classList.contains('collapsed')) {
           toEl.classList.add('collapsed');
@@ -463,12 +485,12 @@ function renderProjects(projects, resort) {
       if (fromEl.classList.contains('slug-group-more') && fromEl.classList.contains('expanded')) {
         toEl.classList.add('expanded');
       }
-      // Transient drag state lives on live rows and is not rebuilt by
+      // Transient state (a drag, a jump) lives on live rows and is not rebuilt by
       // renderProjects, so morphdom would erase it. Renders are frequent (a
       // 300ms-debounced projects watcher, every poll, every filter toggle), so
       // without this a drag started in the sidebar loses its own highlight.
       if (fromEl.classList.contains('session-item')) {
-        for (const cls of ['dragging', 'drop-before', 'drop-after']) {
+        for (const cls of ['dragging', 'drop-before', 'drop-after', 'jumped']) {
           if (fromEl.classList.contains(cls)) toEl.classList.add(cls);
         }
       }
@@ -483,6 +505,7 @@ function renderProjects(projects, resort) {
   sortedOrder = newSortedOrder;
 
   rebindSidebarEvents(projects);
+  layoutSidebar();
 
   // Restore terminal focus after morphdom DOM updates, but not if the user is
   // interacting with an input/textarea (search box, rename input, dialogs, etc.)
@@ -643,6 +666,9 @@ function rebindSidebarEvents(projects) {
 
   sidebarContent.querySelectorAll('.session-item').forEach(item => {
     const sessionId = item.dataset.sessionId;
+    // Before the check: the session of an unlisted alarm may be unknown here.
+    const dismissBtn = item.querySelector('.rowless-dismiss');
+    if (dismissBtn) dismissBtn.onclick = (e) => { e.stopPropagation(); dismissAlarm(sessionId); };
     const session = sessionMap.get(sessionId);
     if (!session) return;
 

@@ -11,7 +11,7 @@
 // Prints PASS|FAIL <scenario>@<width> <check>, writes report.json and one PNG
 // per scenario and width; exits 1 on any FAIL or page error.
 //
-// Checks: noScroll (the list fits the part of it that is on screen); count and
+// Checks: noScroll (the list fits); count and
 // visible (selector); text (selector, first match); px (selector, prop, first
 // match); css (selector, prop, every match, and at least one); metric (name:
 // topBlockPx | rowPx). The number ones take equals, min, max.
@@ -53,12 +53,8 @@ function measure(check) {
   };
   switch (check.check) {
     case 'noScroll': {
-      const list = document.getElementById('sidebar-content');
-      // #sidebar is 100vh, so the list runs on under the status bar: what
-      // #app-container cuts off is not room.
-      const clip = document.getElementById('app-container').getBoundingClientRect().bottom;
-      const hidden = Math.max(0, Math.round(list.getBoundingClientRect().bottom - clip));
-      return { scrollHeight: list.scrollHeight, clientHeight: list.clientHeight - hidden };
+      const { scrollHeight, clientHeight } = document.getElementById('sidebar-content');
+      return { scrollHeight, clientHeight };
     }
     case 'count': return all().length;
     case 'visible': return all().filter(shown).length;

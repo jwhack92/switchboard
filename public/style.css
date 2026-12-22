@@ -274,13 +274,14 @@ body { display: flex; flex-direction: column; }
 
 /* ========== SIDEBAR ========== */
 #sidebar {
+  /* As high as #app-container, not as the window: the status bar and the
+     restore bar take their share, and the list must not run on under them. */
   width: 340px;
   min-width: 200px;
   max-width: 600px;
   background: #18181f;
   display: flex;
   flex-direction: column;
-  height: 100vh;
   border-right: none;
   flex-shrink: 0;
 }
@@ -289,7 +290,6 @@ body { display: flex; flex-direction: column; }
   width: 4px;
   cursor: col-resize;
   background: transparent;
-  height: 100vh;
   flex-shrink: 0;
   position: relative;
   z-index: 10;
@@ -988,10 +988,21 @@ body { display: flex; flex-direction: column; }
   line-height: 22px;
   color: #b6b6c4;
   background: #18181f;
+  /* At a UI scale of 135% its top falls between two pixels, and a line of the
+     row passing under it showed above it. */
+  box-shadow: 0 -1px 0 #18181f;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+#sidebar-countline button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+#sidebar-countline button:hover { text-decoration: underline; }
 #sidebar-countline [data-part="attention"] { color: #f0a050; font-weight: 600; }
 #sidebar-countline [data-part="error"] { color: #f08098; font-weight: 600; }
 
@@ -1054,6 +1065,74 @@ body { display: flex; flex-direction: column; }
 }
 #sidebar-content .session-time { min-width: 24px; text-align: right; }
 #sidebar-content .session-actions { top: 0; bottom: 0; right: 4px; align-items: center; }
+
+/* Alarms that have no row in this window (sidebar-alarms.js). */
+#rowless-alarms .rowless-header {
+  height: 25px;
+  padding: 0 10px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+  background: rgba(255,255,255,0.03);
+  color: #d3d3e4;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 24px;
+}
+.rowless-dismiss {
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid rgba(255,255,255,0.16);
+  border-radius: 5px;
+  background: none;
+  color: #c6c6d3;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.rowless-dismiss:hover { background: rgba(255,255,255,0.08); }
+
+/* The alarms inside a group, on its header while it is closed. */
+.project-rollup { display: none; flex-shrink: 0; font-size: 11.5px; font-weight: 700; }
+.collapsed > .project-rollup:not([hidden]) { display: inline; }
+.project-rollup.error { color: #f08098; }
+.project-rollup.attention { color: #f0a050; }
+
+/* Chips for the alarms out of view: over the rows, with no height of their own. */
+.edge-chips {
+  position: sticky;
+  z-index: 3;
+  height: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+.edge-chips-top { top: 22px; align-content: flex-start; }
+.edge-chips-bottom { bottom: 0; align-content: flex-end; }
+.edge-chips-top .edge-chip { margin-top: 4px; }
+.edge-chips-bottom .edge-chip { margin-bottom: 4px; }
+.edge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.6);
+}
+.edge-chip svg { width: 9px; height: 9px; }
+.edge-chip.error { background: #c23a58; color: #ffffff; }
+.edge-chip.attention { background: #f0a050; color: #1d1206; }
+.edge-chip:hover { filter: brightness(1.12); }
+
+/* The row a jump went to, for a moment. */
+#sidebar-content .session-item.jumped .session-row { box-shadow: inset 0 0 0 1px #8ccbff; }
 
 /* The state: a shape, a color, and a word in its tooltip. */
 #sidebar-content .session-state {

@@ -2,6 +2,7 @@
 // sessions share a folded group, how a folder is named, and the symbol of each
 // state. Plain functions, so node can test them.
 (function () {
+  const SessionState = typeof window !== 'undefined' ? window.SessionState : require('./session-state.js');
   const MIN = 60000;
   const HOUR = 60 * MIN;
   const DAY = 24 * HOUR;
@@ -46,6 +47,29 @@
     return { parent: label.slice(0, cut), leaf: label.slice(cut) };
   }
 
+  /**
+   * What lies wholly outside the visible part of the list, one chip per kind of
+   * alarm and edge. Errors come first.
+   */
+  function edgeChips(items, viewTop, viewBottom) {
+    const chips = (where, isOut) => ['error', 'attention'].flatMap((kind) => {
+      const n = items.reduce((sum, item) => (item.kind === kind && isOut(item) ? sum + item.count : sum), 0);
+      return n ? [{ kind, n, text: `${SessionState.alarmText(kind, n)} ${where}` }] : [];
+    });
+    return {
+      above: chips('above', (item) => item.bottom <= viewTop),
+      below: chips('below', (item) => item.top >= viewBottom),
+    };
+  }
+
+  /** The index of the first item of a kind below fromTop, from the top again after the last; -1 for none. */
+  function nextAlarm(items, kind, fromTop) {
+    const below = items.findIndex((item) => item.kind === kind && item.top > fromTop);
+    return below >= 0 ? below : items.findIndex((item) => item.kind === kind);
+  }
+
+  const rowlessAlarms = (alarmIds, rowIds) => alarmIds.filter((id) => !rowIds.has(id));
+
   // Each state has a shape of its own, so that color is never all that tells
   // them apart. currentColor: the stylesheet gives the color.
   const svg = (body) => `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">${body}</svg>`;
@@ -69,7 +93,7 @@
   };
 
   const api = {
-    ageText, groupBySlug, splitFolderLabel,
+    ageText, groupBySlug, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms,
     stateSymbol: (state) => STATE_SYMBOLS[state] || '',
     pillSymbol: (kind) => PILL_SYMBOLS[kind] || '',
   };

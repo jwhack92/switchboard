@@ -48,6 +48,29 @@ test('every state and every pill has a symbol of its own', () => {
   for (const kind of ['error', 'attention', 'long', 'workflow']) assert.ok(M.pillSymbol(kind), kind);
 });
 
+test('edgeChips: an alarm row above the view and one below; a collapsed header counts its alarms; a row partly in view counts as in view; nothing out of view gives no chips', () => {
+  const items = [{ top: -40, bottom: -8, kind: 'error', count: 1 }, { top: 900, bottom: 932, kind: 'attention', count: 1 },
+    { top: 950, bottom: 975, kind: 'error', count: 2 }];
+  assert.deepEqual(M.edgeChips(items, 0, 636), {
+    above: [{ kind: 'error', n: 1, text: '1 error above' }],
+    below: [{ kind: 'error', n: 2, text: '2 errors below' }, { kind: 'attention', n: 1, text: '1 needs you below' }],
+  });
+  assert.deepEqual(M.edgeChips([{ top: -40, bottom: 1, kind: 'error', count: 1 }, { top: 635, bottom: 667, kind: 'attention', count: 1 }], 0, 636),
+    { above: [], below: [] });
+  assert.equal(M.edgeChips([{ top: 700, bottom: 732, kind: 'attention', count: 2 }], 0, 636).below[0].text, '2 need you below');
+});
+
+test('nextAlarm wraps to the first one', () => {
+  const items = [{ top: 0, kind: 'error' }, { top: 100, kind: 'attention' }, { top: 200, kind: 'error' }];
+  assert.equal(M.nextAlarm(items, 'error', 150), 2);
+  assert.equal(M.nextAlarm(items, 'error', 250), 0);
+  assert.equal(M.nextAlarm(items.slice(0, 1), 'attention', 0), -1);
+});
+
+test('rowlessAlarms: only alarm ids with no row, in order', () => {
+  assert.deepEqual(M.rowlessAlarms(['a', 'b', 'c'], new Set(['b'])), ['a', 'c']);
+});
+
 // --- the row ---
 
 function fakeElement(tag) {
@@ -55,7 +78,13 @@ function fakeElement(tag) {
     tag, className: '', textContent: '', innerHTML: '', title: '', hidden: false, dataset: {}, children: [], attrs: {},
     append(...kids) { el.children.push(...kids); },
     setAttribute(name, value) { el.attrs[name] = value; },
-    querySelector: (selector) => el.children.find((kid) => kid.className.split(' ').includes(selector.slice(1))) || null,
+    querySelector(selector) {
+      for (const kid of el.children) {
+        const found = kid.className.split(' ').includes(selector.slice(1)) ? kid : kid.querySelector?.(selector);
+        if (found) return found;
+      }
+      return null;
+    },
   };
   return el;
 }
@@ -145,7 +174,62 @@ test('the count line counts what main knows, one part per state, and says so whe
   assert.deepEqual(line.children.map((kid) => [kid.dataset?.part ?? null, kid.textContent]),
     [['attention', '2 need you'], [null, ' · '], ['running', '1 working']]);
   assert.equal(line.title, '2 need you · 1 working');
+  assert.deepEqual(line.children.map((kid) => kid.tag), ['button', undefined, 'span'], 'an alarm can be clicked');
   assert.equal(bootRow({}).ctx.buildCountLine().children[0].textContent, 'Nothing running');
+});
+
+test('an alarm pill says its word on hover, where a narrow row shows only its symbol', () => {
+  const page = bootRow({ died: st({ exit: { code: 1, signal: 0 } }, { alive: false }) });
+  assert.equal(page.row('died').pill.title, 'Error: exited 1');
+});
+
+// --- alarms with no row in this window (public/sidebar-alarms.js) ---
+
+function bootAlarms({ signals, sessions = [] }) {
+  const calls = [];
+  const states = Object.fromEntries(Object.entries(signals).map(([id, more]) => [id, st(more, { alive: more.live !== false })]));
+  const { ctx: rowCtx } = bootRow(states);
+  const ctx = load(read('public/sidebar-alarms.js'), {
+    file: 'public/sidebar-alarms.js',
+    globals: {
+      SidebarModel: M, SessionState: S,
+      ...rowCtx,
+      sessionSignals: new Map(Object.entries(signals)),
+      sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),
+      countedStates: () => Object.entries(states).map(([id, state]) => ({ id, st: state })),
+      cleanDisplayName: (name) => name,
+      window: { api: { dismissSessionExit: (id) => calls.push(['exit', id]), dismissMainFault: (id) => calls.push(['fault', id]) } },
+      document: { createElement: fakeElement, getElementById: () => ({ addEventListener() {} }) },
+      ResizeObserver: class { observe() {} },
+    },
+  });
+  return { ctx, calls };
+}
+
+test('an alarm with no row gets one under "Not listed here", with its name when known, and Dismiss only for what can be dismissed', () => {
+  const signals = {
+    listed: { needsYou: true },
+    '0a1b2c3d-dead': { live: false, exit: { code: 1, signal: 0 }, faultId: 'f1' },
+    asks: { needsYou: true },
+    calm: {},
+  };
+  const { ctx, calls } = bootAlarms({ signals, sessions: [{ sessionId: 'asks', name: 'Fix the total', projectPath: 'C:/w' }] });
+  const group = ctx.buildRowlessGroup(new Set(['listed']));
+  assert.equal(group.id, 'rowless-alarms');
+  const [header, ...rows] = group.children;
+  assert.equal(header.textContent, 'Not listed here');
+  const parts = rows.map((item) => {
+    const [symbol, name, pill, dismiss] = item.children[0].children;
+    return [item.id, item.className, item.dataset.state, !!symbol.innerHTML, name.textContent, pill.children[1].textContent, !!dismiss];
+  });
+  assert.deepEqual(parts, [
+    ['si-0a1b2c3d-dead', 'session-item rowless', 'error', true, '0a1b2c3d', 'exited 1', true],
+    ['si-asks', 'session-item rowless', 'attention', true, 'Fix the total', 'needs you', false],
+  ]);
+  assert.equal(ctx.buildRowlessGroup(new Set(['listed', '0a1b2c3d-dead', 'asks'])), null);
+
+  ctx.dismissAlarm('0a1b2c3d-dead');
+  assert.deepEqual(calls, [['exit', '0a1b2c3d-dead'], ['fault', 'f1']]);
 });
 
 test('app.js repaints the row wherever it changes whether a turn was read', () => {
@@ -171,7 +255,7 @@ test('nothing of a row is drawn from the classes that this window sets by itself
 
 test('index.html loads the model and the row code after the signals and before the lists that use them', () => {
   const html = read('public/index.html');
-  const at = ['session-state.js', 'signals-client.js', 'sidebar-model.js', 'sidebar-row.js', 'sidebar.js', 'app.js']
+  const at = ['session-state.js', 'signals-client.js', 'sidebar-model.js', 'sidebar-row.js', 'sidebar-alarms.js', 'sidebar.js', 'app.js']
     .map((name) => html.indexOf(`<script src="${name}">`));
   assert.ok(at.every((n) => n > 0));
   assert.deepEqual(at, [...at].sort((a, b) => a - b));

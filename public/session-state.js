@@ -96,6 +96,12 @@
     return { state: worst, count: states.filter((s) => s === worst).length };
   }
 
+  /** "2 errors", "1 needs you". */
+  function alarmText(state, n) {
+    if (state === 'attention') return n === 1 ? '1 needs you' : `${n} need you`;
+    return n === 1 ? '1 error' : `${n} errors`;
+  }
+
   /** The count line: one part per state that has any, plus the live workflows. */
   function countLine(sts) {
     let workflows = 0;
@@ -107,14 +113,14 @@
       if (Object.hasOwn(n, key)) n[key] += 1;
     }
     const parts = [
-      ['attention', n.attention, n.attention === 1 ? 'needs you' : 'need you'],
-      ['error', n.error, n.error === 1 ? 'error' : 'errors'],
-      ['workflows', workflows, workflows === 1 ? 'workflow' : 'workflows'],
-      ['long', n.long, 'long'],
-      ['running', n.running, 'working'],
-      ['idle', n.idle, 'idle'],
+      ['attention', n.attention, alarmText('attention', n.attention)],
+      ['error', n.error, alarmText('error', n.error)],
+      ['workflows', workflows, `${workflows} ${workflows === 1 ? 'workflow' : 'workflows'}`],
+      ['long', n.long, `${n.long} long`],
+      ['running', n.running, `${n.running} working`],
+      ['idle', n.idle, `${n.idle} idle`],
     ].filter(([, count]) => count > 0)
-      .map(([key, count, words]) => ({ key, n: count, text: `${count} ${words}` }));
+      .map(([key, count, text]) => ({ key, n: count, text }));
     return { parts, text: parts.map((p) => p.text).join(' · ') || 'Nothing running' };
   }
 
@@ -130,7 +136,7 @@
 
   const api = {
     LONG_TURN_MS, TURN_LAG_MS, STATE_ORDER, STATE_LABEL,
-    turnOf, sessionStateOf, errorWord, isAlarm, pillFor, groupStateOf, rollupOf, countLine, snapshotAlarms,
+    turnOf, sessionStateOf, errorWord, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
   };
 
   if (typeof window !== 'undefined') window.SessionState = api;

@@ -100,6 +100,7 @@
   const px = (selector, prop, equals) => ({ check: 'px', selector, prop, equals });
   const css = (selector, prop, equals) => ({ check: 'css', selector, prop, equals });
   const after = (code, check) => ({ ...check, before: [{ action: 'inject', code }] });
+  const MIDDLE = [{ action: 'scrollTo', selector: '#si-' + sid(9) }];
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
 
@@ -133,7 +134,9 @@
         text('#sidebar-countline', TWELVE_COUNTED),
         // No session is pinned, so every row goes; the count does not.
         after('showStarredOnly = true; refreshSidebar();', text('#sidebar-countline', TWELVE_COUNTED)),
-        after('showStarredOnly = true; refreshSidebar();', count(RUNNING_ROWS, 0)),
+        after('showStarredOnly = true; refreshSidebar();', count('#sidebar-content .session-item:not(.rowless)', 0)),
+        // The one that asks is still there to be seen and clicked.
+        after('showStarredOnly = true; refreshSidebar();', count('#rowless-alarms .session-item.rowless[data-state="attention"]', 1)),
         // Read by hand: the row follows without a render of the list.
         after("clearUnread('" + sid(2) + "');", count('#si-' + sid(2) + '[data-state="idle"]', 1)),
       ],
@@ -188,7 +191,17 @@
         busy(data, nowMs, ids[8], 6, { workflows: workflow(8, 3) });
         return data;
       },
-      expect: [count(RUNNING_ROWS, 18), count(GROUPS, 7)],
+      expect: [
+        count(RUNNING_ROWS, 18), count(GROUPS, 7),
+        count('.edge-chips-top .edge-chip', 0),
+        text('.edge-chips-bottom .edge-chip.attention', '1 needs you below'),
+        ...[text('.edge-chips-top .edge-chip.error', '1 error above'), text('.edge-chips-bottom .edge-chip.attention', '1 needs you below'),
+          px('.edge-chips-top', 'height', 0), px('.edge-chips-bottom', 'height', 0)]
+          .map((check) => ({ ...check, at: [185], before: MIDDLE })),
+        // A chip takes the list to its row.
+        { ...count('.edge-chip.error', 0), at: [185], before: [...MIDDLE, { action: 'wait', ms: 200 }, { action: 'inject', code: "document.querySelector('.edge-chip.error').click()" }] },
+        after("document.querySelector('.edge-chip.attention').click()", count('.edge-chip.attention', 0)),
+      ],
     },
     'collapsed-alarm': {
       build(nowMs) {
@@ -200,8 +213,17 @@
         data.collapsed = [DIRS[1]];
         return data;
       },
-      expect: [count('#sidebar-content .project-header.collapsed', 1),
-        count('#sidebar-content .session-item[data-state="attention"]', 1)],
+      expect: [
+        count('#sidebar-content .project-header.collapsed', 1),
+        count('#sidebar-content .session-item[data-state="attention"]', 1),
+        text('.project-header.collapsed .project-rollup', '◆ 1'),
+        { check: 'visible', selector: '#sidebar-content .project-rollup', equals: 1 },
+        count('#rowless-alarms .session-item.rowless', 1),
+        // The jump opens the group that hides the row.
+        after("document.querySelector('#sidebar-countline [data-part=attention]').click()", count('#sidebar-content .project-header.collapsed', 0)),
+        after("document.querySelector('#sidebar-countline [data-part=attention]').click()",
+          { check: 'visible', selector: '#sidebar-content .session-item[data-state="attention"].jumped', equals: 1 }),
+      ],
     },
     contexts: {
       build(nowMs) {
