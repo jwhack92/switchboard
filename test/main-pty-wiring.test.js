@@ -231,6 +231,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
       isOn: () => false, makeClient() { throw new Error('nothing is started or looked for with the setting off'); },
       onStarted: (...args) => shared.ptyLaunches.onStarted(...args), sessions: () => activeSessions, idOf: () => null, log,
     }),
+    quitQuestion: { endsAll: () => false },
     sessionPaste: require('../session-paste'),
     consoleLimitReason: require('../console-limit').consoleLimitReason,
     ...globals,

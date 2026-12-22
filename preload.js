@@ -308,6 +308,10 @@ contextBridge.exposeInMainWorld('api', {
 
   // The question before a quit (quit-question.js). step 'look': which files have text that is not
   // saved; 'ask': show the question in data. The reply names the same step, or 'answer'.
+  // Before a quit that leaves sessions running: main asks for the text of their terminals.
+  onKeepScreens: (callback) => ipcRenderer.on('keep-screens', (_event, token, ids) => callback(token, ids)),
+  keepScreen: (token, sessionId, snapshot) => ipcRenderer.send('keep-screen', token, sessionId, snapshot),
+  screensKept: (token) => ipcRenderer.send('screens-kept', token),
   onQuitQuestion: (callback) => ipcRenderer.on('quit-question', (_event, step, token, data) => callback(step, token, data)),
   replyQuitQuestion: (step, token, value) => ipcRenderer.send('quit-question', step, token, value),
 

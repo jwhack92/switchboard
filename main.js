@@ -143,7 +143,7 @@ const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node
 // A login shell that is stopped before it is ready starts nothing any more (late-start.js).
 const lateStart = require('./late-start').createLateStart({ pty: ptyLaunches, closePty, dir: path.join(app.getPath('userData'), 'stopped-starts'), log });
 const pty = require('./pty-quit').createPtyKeeper({ pty: lateStart, closePty: lateStart.closePty, releasePty, log });
-const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log });
+const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => keptSessions.leaving() });
 // With "Keep sessions running when Switchboard closes" the terminals of sessions are started by another process.
 const keptSessions = require('./kept-sessions').createKeptSessions({
   dir: path.join(app.getPath('userData'), 'terminals'), stopsDir: path.join(app.getPath('userData'), 'stopped-starts'), log,
@@ -445,6 +445,12 @@ const quitQuestion = require('./quit-wiring').askBeforeQuit({
   settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
   ending: () => sessionRestore.isFrozen(),
   openSession: (id) => sessionOutside.open(id),
+  goesOn: keptSessions.goesOn,
+  prepare: () => keptScreens.take(),
+});
+const keptScreens = require('./kept-screens').createKeptScreens({
+  ipcMain, registry, log, sessions: activeSessions, goesOn: keptSessions.goesOn, handover: sessionHandover,
+  activeIn: (windowId) => sessionRestore.activeIn(windowId),
 });
 // Dark, light, or as the system is.
 const appLook = require('./app-look').createAppLook({ nativeTheme, settings: () => getSetting('global'), windows: registry.allWindows });
@@ -3471,7 +3477,7 @@ ipcMain.handle('get-app-version', () => app.getVersion());
 const appBuild = require('./app-build').createAppBuild({
   app, log, root: __dirname, getSetting, setSetting, updater: autoUpdater, windowOf: registry.windowById,
   loaded: () => Object.keys(require.cache),
-  running: () => [...activeSessions.values()].filter((session) => !session.exited).length,
+  running: () => [...activeSessions.values()].filter((session) => !session.exited && !keptSessions.goesOn(session)).length,
 });
 ipcMain.handle('get-program-state', (event) => appBuild.state(registry.windowIdOf(event)));
 ipcMain.handle('dismiss-program-notice', () => appBuild.later());
@@ -3986,9 +3992,10 @@ app.on('before-quit', (event) => {
   // Before anything ends: the sessions open now are what the next start offers.
   sessionRestore.flush();
   sessionRestore.freeze();
-  scheduleRuns.quitting();
+  const goesOn = keptSessions.quit({ ends: quitQuestion.endsAll() });
+  scheduleRuns.quitting(goesOn);
   // Shut down all MCP servers
-  shutdownAllMcp();
+  shutdownAllMcp((id) => goesOn(activeSessions.get(id)));
 
   // Task PTYs are not in activeSessions, so the loop below never reaches them.
   // This also closes the tasks.json watchers.
@@ -4021,9 +4028,9 @@ app.on('before-quit', (event) => {
     try { log.error('[token-usage] shutdown failed', err); } catch {}
   }
 
-  // Kill all PTY processes on quit
+  // Kill all PTY processes on quit. Those of the other process have been seen to above.
   for (const [sessionId, session] of activeSessions) {
-    if (!session.exited) ptyGuard.kill(session, '[quit]', { force: true, sessionId });
+    if (!session.exited && !keptSessions.isKept(session)) ptyGuard.kill(session, '[quit]', { force: true, sessionId });
   }
   // The rest: the hidden Stats run. From here on no terminal can be started.
   try { pty.closeAll(); } catch (err) {

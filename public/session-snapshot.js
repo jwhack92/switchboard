@@ -70,6 +70,15 @@ function snapshotSession(sessionId) {
   });
 }
 
+// The app ends and its sessions go on: main keeps their screens for the next start (kept-screens.js).
+window.api.onKeepScreens?.(async (token, ids) => {
+  for (const id of ids) {
+    const snapshot = await snapshotSession(id);
+    if (snapshot) window.api.keepScreen(token, id, snapshot);
+  }
+  window.api.screensKept(token);
+});
+
 const movingSessions = new Set();
 
 /** Moves a session to a window; targetWindowId null: to a new one, at `point` when there is one. */

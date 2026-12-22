@@ -51,9 +51,15 @@ function note(session, data) {
   session.outputMark = (session.outputMark || 0) + 1;
   const recent = session.recentOutput || (session.recentOutput = []);
   recent.push(data);
+  // Where the piece ends in all that a terminal of the other process printed (terminal-holder-client.js).
+  const ends = session.pty?.position === undefined ? null : (session.recentEnds ||= []);
+  ends?.push(session.pty.position);
   session.recentSize = (session.recentSize || 0) + data.length;
   const max = session.move || Date.now() < (session.heldUntil || 0) ? MOVING_MAX : RECENT_MAX;
-  while (session.recentSize > max && recent.length > 1) session.recentSize -= recent.shift().length;
+  while (session.recentSize > max && recent.length > 1) {
+    session.recentSize -= recent.shift().length;
+    ends?.shift();
+  }
   return session.outputMark;
 }
 
@@ -74,6 +80,16 @@ function begunSequence(session, mark) {
 function isUsable(session, snapshot) {
   return !!snapshot && typeof snapshot.text === 'string'
     && Number.isInteger(snapshot.mark) && snapshot.mark > 0 && snapshot.mark <= (session.outputMark || 0);
+}
+
+/**
+ * A page's snapshot as text for a terminal that begins anew, and how far in the
+ * output of the program it reaches: { text, at }. Null when nobody can say that.
+ */
+function screenOf(session, snapshot) {
+  if (!isUsable(session, snapshot)) return null;
+  const at = session.recentEnds?.[indexAfter(session, snapshot.mark) - 1];
+  return at === undefined ? null : { text: snapshot.text + begunSequence(session, snapshot.mark), at };
 }
 
 /** The snapshot and all that came after it. Null when no page had one to give. */
@@ -196,7 +212,7 @@ function createSessionHandover() {
     for (const move of moves) if (move.windowId === windowId) moves.delete(move);
   }
 
-  return { note, hold, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+  return { note, hold, screenOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
 }
 
 module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };

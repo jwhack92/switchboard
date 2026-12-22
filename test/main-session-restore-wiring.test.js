@@ -296,7 +296,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
   run('beforeQuit', {
     ...h.shared,
     app: { on: (name, fn) => { if (name === 'before-quit') quit = fn; } },
-    mainFaults: { flush: noop },
+    mainFaults: { flush: noop }, quitQuestion: { endsAll: () => false }, keptSessions: { quit: () => () => false, isKept: () => false },
     shutdownAllMcp: () => h.steps.push('mcp'),
     taskManager: { shutdown: noop },
     sessionMove: { dragCancel: noop },

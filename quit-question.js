@@ -11,6 +11,10 @@
 // page that does not answer within ANSWER_MS, any error in here. It is never
 // held while the computer shuts down, and never twice.
 //
+// Sessions that can go on without the app (kept-sessions.js) go on in every quit
+// that nobody has answered, and also when the question fails: only the click on
+// "end them" ends them. Before such a quit the pages hand over their screens.
+//
 // The other handlers of 'before-quit' and 'close' run also when this one holds
 // the quit: each looks at event.defaultPrevented first.
 
@@ -26,13 +30,16 @@ const MOST_FILES = 200;
  * enabled()          the setting
  * ending()           a quit is under way already, or the computer shuts down
  * openSession(id)    shows a session in its window
+ * keeps()            sessions run that can go on without the app
+ * prepare()          what has to be done for them first: a promise, a short one
  */
 function createQuitQuestion({
-  app, ipcMain, registry, log, look, describe, enabled, ending, openSession,
+  app, ipcMain, registry, log, look, describe, enabled, ending, openSession, keeps = () => false, prepare = async () => {},
   platform = process.platform, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let round = null;  // the question that is being prepared or is open
   let agreed = false;
+  let endsAll = false; // agreed to with "end them"
   let forget = null; // timer of AGREED_MS
   let count = 0;
 
@@ -106,7 +113,7 @@ function createQuitQuestion({
       const ends = ['destroyed', 'render-process-gone', 'did-navigate'];
       now.again = () => {
         comeToFront(win);
-        ask(now, win, 'ask', question).then((shown) => { if (shown === null) settle('stop'); });
+        ask(now, win, 'ask', question).then((shown) => { if (shown === null) settle('keep'); });
       };
       comeToFront(win);
       const shown = await ask(now, win, 'ask', question);
@@ -116,30 +123,35 @@ function createQuitQuestion({
       try { return await answer; } finally { for (const event of ends) page.off(event, lost); }
     }
     log.warn('[quit] no page showed the question, so the quit goes on');
-    return 'stop';
+    return 'keep';
   }
 
+  /** 'keep': the quit goes on, and with it what can go on without the app. 'stop': that ends too. Anything else: the app stays. */
   async function answerOf(now, windows) {
+    if (!windows.length) return 'keep';
     const replies = await Promise.all(windows.map(async (win) => ({ win, unsaved: await ask(now, win, 'look') })));
     const awake = replies.filter(({ unsaved }) => unsaved !== null);
     if (!awake.length) {
       log.warn('[quit] no page answered, so the quit goes on without the question');
-      return 'stop';
+      return 'keep';
     }
     const unsaved = awake.flatMap((reply) => (Array.isArray(reply.unsaved) ? reply.unsaved : []))
       .filter((name) => typeof name === 'string').slice(0, MOST_FILES);
     const question = describe(await look(unsaved), now.what);
-    if (!question) return 'stop';
-    now.ids = question.sessions.map((session) => session.id);
-    log.info(`[quit] asking first: ${question.sessions.length + question.more} sessions, ${question.lines.length} other lines`);
+    if (!question) return 'keep';
+    const parts = [question.goesOn, question].filter(Boolean);
+    now.ids = parts.flatMap((part) => part.sessions.map((session) => session.id));
+    const count = parts.reduce((sum, part) => sum + part.sessions.length + part.more, 0);
+    log.info(`[quit] asking first: ${count} sessions, ${question.lines.length} other lines`);
     return show(now, awake.map(({ win }) => win), question);
   }
 
   /** From here on no quit is held. */
-  function agree(go) {
+  function agree(go, { ends = false } = {}) {
     agreed = true;
+    endsAll = ends;
     clearTimer(forget);
-    forget = setTimer(() => { agreed = false; }, AGREED_MS);
+    forget = setTimer(() => { agreed = endsAll = false; }, AGREED_MS);
     forget?.unref?.();
     go();
   }
@@ -152,14 +164,15 @@ function createQuitQuestion({
     if (agreed || ending()) return false;
     if (round) { round.again?.(); return true; }
     const windows = enabled() ? registry.allWindows().filter(canAnswer) : [];
-    if (!windows.length) return false;
+    if (!windows.length && !keeps()) return false;
     const now = round = { token: ++count, what, first, waiting: new Set(), ids: [], shownIn: null, settle: () => {}, again: null };
     answerOf(now, windows).catch((err) => {
       log.error('[quit] the question failed, so the quit goes on:', err);
-      return 'stop';
-    }).then((answer) => {
+      return 'keep';
+    }).then(async (answer) => {
+      if (answer === 'keep' && keeps()) await prepare().catch((err) => log.error('[quit] before the sessions go on:', err));
       round = null;
-      if (answer === 'stop') { agree(go); return; }
+      if (answer === 'keep' || answer === 'stop') { agree(go, { ends: answer === 'stop' }); return; }
       log.info('[quit] the user stays');
       if (answer && now.ids.includes(answer.open)) openSession(answer.open);
     }).catch((err) => log.error('[quit] after the question:', err));
@@ -194,7 +207,9 @@ function createQuitQuestion({
       if (!held) agree(go);
     },
     /** The system ends the app: nothing is asked any more. */
-    letGo() { agreed = true; },
+    letGo() { agreed = true; endsAll = true; },
+    /** The quit that is under way ends the sessions that could go on. */
+    endsAll: () => endsAll,
   };
 }
 

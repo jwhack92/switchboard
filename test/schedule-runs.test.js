@@ -209,6 +209,17 @@ test('a start left out because the last run works is counted there', () => {
   assert.equal(h.last().skipped, 2);
 });
 
+test('the app ends: a run whose session goes on without the app is not over', () => {
+  const h = boot({ schedules: [DAILY, { ...DAILY, id: 'other' }] });
+  const stays = h.start('daily', 's1');
+  h.start('other', 's2');
+  h.runs.changed('s1', { busy: true });
+  h.runs.changed('s2', { busy: true });
+  h.runs.quitting((session) => session === stays);
+  assert.deepEqual([h.last('daily').state, h.last('other').state], ['working', 'stopped']);
+  assert.deepEqual(h.timers, []);
+});
+
 // --- Missed ---
 
 const HOUR = 60 * MIN;

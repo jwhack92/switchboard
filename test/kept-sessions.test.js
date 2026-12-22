@@ -17,6 +17,7 @@ function parts({ on = true, ending = false, state = { state: 'ready' } } = {}) {
     ready: () => { p.asked.push('ready'); return Promise.resolve(p.state); },
     spawn: (...args) => { p.asked.push(['spawn', ...args]); return heldTerminal(); },
     onStarted: (terminal, tell) => p.asked.push(['started', terminal, tell]),
+    endAll: async () => { p.asked.push('end all'); }, leave: async () => { p.asked.push('leave'); },
   };
   p.kept = createKeptSessions({
     dir: 'terminals', stopsDir: 'stops', log: { info: (l) => p.lines.push(l), warn: (l) => p.lines.push(l) }, pty: p.pty,
@@ -109,4 +110,28 @@ test('kept sessions: a kill reaches the terminal once for each time it is asked 
   const session = await open(parts(), 's');
   session.pty.kill();
   assert.deepEqual(session.pty.calls, ['kill']);
+});
+
+test('kept sessions: at a quit they go on with a note that is up to date, or end when the user says so or has turned it off', async () => {
+  const p = parts();
+  const session = await open(p, 's');
+  const own = { pty: {} };
+  assert.deepEqual([p.kept.goesOn(session), p.kept.goesOn(own), p.kept.leaving()], [true, false, null]);
+  p.asked = [];
+  const goesOn = p.kept.quit();
+  assert.deepEqual([goesOn(session), goesOn(own), session.pty.note.id, p.asked], [true, false, 's', ['leave']]);
+  await p.kept.leaving();
+
+  for (const [on, ends] of [[true, true], [false, false]]) {
+    const q = parts();
+    const one = await open(q, 's');
+    q.on = on;
+    assert.equal(q.kept.goesOn(one), on);
+    q.asked = [];
+    assert.equal(q.kept.quit({ ends })(one), false);
+    assert.deepEqual(q.asked, ['end all', 'leave']);
+  }
+  const off = parts({ on: false });
+  off.kept.quit();
+  assert.deepEqual([off.asked, off.kept.leaving()], [[], null]);
 });

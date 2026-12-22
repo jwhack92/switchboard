@@ -39,6 +39,7 @@ function createKeptSessions({
   let late = null;
   let timer = null;
   let lastState = null;
+  let gone = null; // a promise from quit() on: everything has been handed over
 
   function theClient() {
     if (client) return client;
@@ -48,6 +49,8 @@ function createKeptSessions({
   }
 
   const isKept = (session) => !!session && kept.has(session.pty);
+  /** Whether it outlives a quit now. With the setting off again those from before end with the app. */
+  const goesOn = (session) => isKept(session) && isOn();
 
   // --- Starting ---
 
@@ -114,7 +117,27 @@ function createKeptSessions({
     for (const session of sessions().values()) touch(session);
   }
 
-  return { isOn, isKept, starter, onStarted, saveNote, touch, touchAll };
+  // --- The end of the app ---
+
+  /**
+   * For before-quit. ends: the user wants them ended. Returns whether a session
+   * goes on: those that do not are the caller's to close.
+   */
+  function quit({ ends = false } = {}) {
+    const held = [...sessions().values()].filter((session) => isKept(session) && !session.exited);
+    const goOn = !ends && isOn();
+    if (goOn) for (const session of held) saveNote(session);
+    if (timer) clearTimer(timer);
+    timer = null;
+    if (client) {
+      const all = !goOn && held.length ? client.endAll() : null;
+      gone = Promise.all([all, client.leave()]).catch((err) => log.warn(`[terminals] at the quit: ${err.message}`));
+      log.info(`[terminals] ${held.length} ${goOn ? 'go on' : 'are ended'}`);
+    }
+    return (session) => goOn && isKept(session);
+  }
+
+  return { isOn, isKept, goesOn, starter, onStarted, saveNote, touch, touchAll, quit, leaving: () => gone };
 }
 
 function defaultClient({ dir, log }) {

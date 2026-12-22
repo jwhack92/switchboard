@@ -103,6 +103,15 @@ test('a diff that was answered or closed does not come back, nor stay in a page 
   assert.deepEqual(b.diffs(), []);
 });
 
+test('the app ends: a diff of a session that goes on gets no answer that nobody gave', async () => {
+  const s = await cli(fakeWindow());
+  const open = await s.openDiff('open');
+  const closed = new Promise((resolve) => { s.ws.on('close', resolve); });
+  bridge.shutdownAll((id) => id === s.id);
+  await closed;
+  assert.equal(open.answered(), false);
+});
+
 test('a diff that comes while no window shows the session waits for the one that opens it', async () => {
   const [a, b] = [fakeWindow(), fakeWindow()];
   const s = await cli(a);

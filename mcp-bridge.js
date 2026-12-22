@@ -441,10 +441,12 @@ function shutdownMcpServer(sessionId) {
 }
 
 /**
- * Shut down all MCP servers (app quit).
+ * Shut down all MCP servers (app quit). goesOn(sessionId): its program outlives
+ * the app. A diff that waits there gets no answer from here, for nobody has given one.
  */
-function shutdownAll() {
-  for (const sessionId of servers.keys()) {
+function shutdownAll(goesOn = () => false) {
+  for (const [sessionId, entry] of servers) {
+    if (goesOn(sessionId)) entry.pendingDiffs.clear();
     shutdownMcpServer(sessionId);
   }
 }

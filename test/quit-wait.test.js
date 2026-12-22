@@ -12,13 +12,13 @@ const { holdQuitForTerminals, QUIT_WAIT_MS, END_LEFT_MS, BUSY_WAIT_MS } = requir
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /** An app whose will-quit handlers run in order, as Electron's do. */
-function setUp({ live = 0 } = {}) {
+function setUp({ live = 0, leaving } = {}) {
   const s = { live, creating: 0, closing: 0, time: 0, steps: [], log: [], quits: 0, relaunches: 0, answer: null, fail: null };
   const handlers = [];
   const app = { on: (name, fn) => { assert.equal(name, 'will-quit'); handlers.push(fn); }, quit: () => { s.quits++; }, relaunch: () => { s.relaunches++; } };
   const at = (level) => (...text) => s.log.push(level + ' ' + text.join(' '));
   s.hold = holdQuitForTerminals({
-    app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time,
+    app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time, leaving,
     launches: {
       liveCount: () => s.live,
       creatingCount: () => s.creating,
@@ -44,6 +44,19 @@ test('no terminal: the quit is not held', () => {
   assert.equal(s.willQuit(), false);
   assert.deepEqual(s.steps, ['close databases']);
   assert.equal(s.quits, 0);
+});
+
+test('sessions that go on: the quit waits until they are handed over, also with no terminal of its own', async () => {
+  let over;
+  const s = setUp({ leaving: () => new Promise((resolve) => { over = resolve; }) });
+  assert.equal(s.willQuit(), true);
+  s.answer(true);
+  await settle();
+  assert.equal(s.quits, 0);
+  over();
+  await settle();
+  assert.equal(s.quits, 1);
+  assert.equal(setUp({ leaving: () => null }).willQuit(), false);
 });
 
 test('live terminals: held once, the databases stay open, and the quit goes on after the last end', async () => {
@@ -170,7 +183,7 @@ test('main.js: a second launch asks the wait first, before it makes a window', (
 
 test('main.js: the wait listens before the handler that closes the databases, and both know of it', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log });");
+  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => keptSessions.leaving() });");
   const willQuit = src.indexOf("app.on('will-quit', () => {\n  if (quitWait.holding()) return;\n  closeDb();");
   assert.ok(made > 0 && willQuit > made);
   assert.ok(src.includes("app.on('before-quit', (event) => {\n  if (event?.defaultPrevented || quitWait.begun()) return;\n"));

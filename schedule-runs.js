@@ -350,9 +350,10 @@ function createScheduleRuns({
     }
   }
 
-  /** The app ends, and its sessions with it. */
-  function quitting() {
+  /** The app ends, and its sessions with it, but for those that go on. */
+  function quitting(goesOn = () => false) {
     for (const session of sessions.values()) {
+      if (goesOn(session)) { if (session._scheduleRun) hush(session._scheduleRun); continue; }
       const track = leave(session);
       // One at rest may have finished just now: the next start reads its transcript.
       if (track && !isOver(track.state) && track.seen !== 'resting') setState(track, 'stopped', { reason: REASONS.closed });
