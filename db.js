@@ -1,6 +1,7 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 const os = require('os');
+const { tooShortForIndex, matchText, likePattern } = require('./search-query');
 
 // SWITCHBOARD_DATA_DIR overrides the data dir so a dev/test instance can run
 // alongside the installed app without sharing its DB (main.js also isolates
@@ -622,6 +623,24 @@ const stmts = {
       AND search_map.id IN (SELECT value FROM json_each(?))
       AND search_fts MATCH ?
   `),
+  // The same two questions for a text the index cannot answer (search-query.js).
+  // A null @body leaves the body out. search_map comes first, so only rows of
+  // the wanted type are read.
+  searchShort: db.prepare(`
+    SELECT search_map.id
+    FROM search_map
+    CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid
+    WHERE search_map.type = @type
+      AND (search_fts.title LIKE @title ESCAPE '\\' OR search_fts.body LIKE @body ESCAPE '\\')
+  `),
+  searchShortSessionIds: db.prepare(`
+    SELECT search_map.id
+    FROM search_map
+    CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid
+    WHERE search_map.type = 'session'
+      AND search_map.id IN (SELECT value FROM json_each(@ids))
+      AND (search_fts.title LIKE @text ESCAPE '\\' OR search_fts.body LIKE @text ESCAPE '\\')
+  `),
   // Project statements
   projectList: db.prepare('SELECT * FROM projects ORDER BY created'),
   projectGet: db.prepare('SELECT * FROM projects WHERE id = ?'),
@@ -827,13 +846,13 @@ function updateSearchTitle(id, type, title) {
 }
 
 function searchByType(type, query, limit = 50, titleOnly = false) {
+  if (!query) return [];
   try {
-    // Wrap in double quotes for exact substring matching with trigram tokenizer.
-    // This prevents FTS5 from splitting on punctuation (e.g. "spec.md" → "spec" + "md")
-    const escaped = '"' + query.replace(/"/g, '""') + '"';
-    // FTS5 column filter: prefix with "title:" to restrict match to title column
-    const match = titleOnly ? 'title:' + escaped : escaped;
-    return stmts.searchQuery.all(type, match, limit);
+    if (tooShortForIndex(query)) {
+      const text = likePattern(query);
+      return stmts.searchShort.all({ type, title: text, body: titleOnly ? null : text });
+    }
+    return stmts.searchQuery.all(type, matchText(query, titleOnly), limit);
   } catch {
     return [];
   }
@@ -896,9 +915,12 @@ function deleteSetting(key) {
  */
 function searchSessionIds(query, sessionIds) {
   if (!query || !query.trim() || !sessionIds || !sessionIds.length) return [];
-  const match = '"' + query.replace(/"/g, '""') + '"';
   try {
-    return stmts.searchSessionIds.all(JSON.stringify(sessionIds), match).map(row => row.id);
+    const ids = JSON.stringify(sessionIds);
+    const rows = tooShortForIndex(query)
+      ? stmts.searchShortSessionIds.all({ ids, text: likePattern(query) })
+      : stmts.searchSessionIds.all(ids, matchText(query, false));
+    return rows.map(row => row.id);
   } catch {
     return [];
   }
