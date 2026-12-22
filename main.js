@@ -3070,6 +3070,8 @@ ipcMain.handle('updater-install', () => {
 // Each fire is one 'schedule-due' event and the RENDERER starts the session,
 // because the terminal lives there.
 const { MAX_TICK_CATCHUP_MINUTES } = require('./public/schedule-time');
+const { waitForDriverLock } = require('./driver-lock');
+const { createProcessSampler } = require('./process-sampler');
 let scheduleTickerStop = null;
 
 // "Still working" is the CLI being busy, not the PTY being open: an
@@ -3459,11 +3461,6 @@ if (!gotSingleInstanceLock) {
       driverStore.halt('orphan survived reap — investigate before scheduling again');
     }
 
-    const lock = driverStore.acquireLock(custody.isPidAlive);
-    if (!lock.ok) {
-      log.warn(`[custody] another instance holds the driver lock (${lock.reason}); this one will not schedule`);
-    }
-
     const startupHalt = driverStore.isHalted();
     if (startupHalt.halted) {
       log.warn(`[schedule] global stop is in force: ${startupHalt.reason} — scheduled tasks will be vetoed`);
@@ -3491,8 +3488,16 @@ if (!gotSingleInstanceLock) {
     // startScheduler ran whatever `lock.ok` said, which made the warning
     // above untrue: a second instance did schedule. A scheduled run is a
     // Claude session, so two instances ticking is two of every run.
-    if (lock.ok) startScheduleTicker();
-    else log.warn('[schedule] ticker not started - another instance holds the driver lock');
+    const waiting = waitForDriverLock({
+      store: driverStore, isPidAlive: custody.isPidAlive, createSampler: createProcessSampler, log,
+      onLocked: () => { scheduleTickerStop = null; startScheduleTicker(); },
+      onRefused: (lock) => {
+        log.warn(`[schedule] ticker not started - another instance holds the driver lock (${lock.reason})`);
+        if (!projects.listSchedules().some(s => s.enabled)) return;
+        mainFaults.report('schedule', `Scheduled tasks do not start here, because another Switchboard is running${lock.pid ? ` (process ${lock.pid})` : ''}. Close that one, and they start here within a minute.`);
+      },
+    });
+    scheduleTickerStop ||= waiting.stop; // until the ticker has its own
 
     // Re-index search if FTS table was recreated (e.g. tokenizer config change).
     // The same for a cache that an update emptied, before the watcher has filled

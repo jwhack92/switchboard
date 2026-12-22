@@ -42,6 +42,10 @@ function fill(run) {
   fs.mkdirSync(path.dirname(run.plan), { recursive: true });
   fs.writeFileSync(run.plan, PLAN);
   fs.mkdirSync(path.join(run.home, '.claude', 'sessions')); // the stand-in keeps its status there
+  // The lock a Switchboard left that Windows ended, with a pid that is another program's now: this one's.
+  const locks = process.platform === 'win32' ? path.join(run.env.LOCALAPPDATA, 'switchboard-driver') : path.join(run.home, '.switchboard-driver');
+  fs.mkdirSync(locks, { recursive: true });
+  fs.writeFileSync(path.join(locks, 'LOCK'), JSON.stringify({ pid: process.pid, startedAtMs: Date.now() - 86400000 }));
   writeMoreTranscripts(run.home, run, Date.now());
   fs.rmdirSync(run.gone); // its session cannot start
 }
