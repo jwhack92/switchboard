@@ -153,7 +153,7 @@ async function main() {
     const view = (name) => page.click(`#git-workspace-${name}-tab`, name);
     // What the buttons do, without the way to them.
     const stage = (on) => page.eval(`(() => { const project = selectedProject(); const files = gitTabState(${id}).repositories[0].changes.filter((change) => change.path === 'hull.js');
-      return window.api.projectGitStage(${id}, ${path1}, files, ${on}).then((answer) => { if (answer.error || answer.left.length) throw new Error(JSON.stringify(answer)); showGitChanges(project, ${path1}, answer.changes); }); })()`);
+      return window.api.projectGitStage(${id}, ${path1}, files, ${on}).then((answer) => { if (answer.error || answer.left.length) throw new Error(JSON.stringify(answer)); showGitChanges(project, ${path1}, answer.changes, answer.state); }); })()`);
 
     await step('open the project page', async () => {
       await page.eval(`selectProject(${id}, { tab: 'overview' }); 1`);
@@ -177,7 +177,7 @@ async function main() {
     });
     await step('discard one file', async () => {
       await page.eval(`(() => { const project = selectedProject(); const files = gitTabState(${id}).repositories[0].changes.filter((change) => change.path === 'mast.js');
-        return window.api.projectGitDiscard(${id}, ${path1}, files).then((answer) => { if (answer.error || answer.left.length) throw new Error(JSON.stringify(answer)); showGitChanges(project, ${path1}, answer.changes); }); })()`, 30000);
+        return window.api.projectGitDiscard(${id}, ${path1}, files).then((answer) => { if (answer.error || answer.left.length) throw new Error(JSON.stringify(answer)); showGitChanges(project, ${path1}, answer.changes, answer.state); }); })()`, 30000);
       await changed(1);
     });
     await step('Changes to History, the first time', async () => { await view('history'); await page.waitFor('the commits', `document.querySelectorAll('.gg-subject').length > 2`, 15000); });

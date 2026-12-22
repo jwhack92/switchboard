@@ -2156,15 +2156,23 @@ async function projectGitIgnore(projectId, folderPath, filePath) {
   return { ok: true, ...(await git.addToGitignore(folder.path, filePath)) };
 }
 
+/** An answer of git-stage.js, git-commit.js or git-discard.js for the page: `state` with the marks, and without the list, which is there already. */
+function withState(folderPath, { state, ...answer }) {
+  if (!state) return { ok: true, ...answer };
+  const { changes, ...rest } = withReviewed(folderPath)(state);
+  return { ok: true, ...answer, state: rest };
+}
+
 /** Stage changed files, or take them out of the index again (git-stage.js). Same restriction. */
 async function projectGitStage(projectId, folderPath, files, on) {
   const folder = attachedFolder(projectId, folderPath);
-  return { ok: true, ...(await gitStage.setStaged(folder.path, files, !!on)) };
+  return withState(folder.path, await gitStage.setStaged(folder.path, files, !!on));
 }
 
 /** Commit what is staged (git-commit.js), end that, and the commit that could be amended. Same restriction. */
 async function projectGitCommit(projectId, folderPath, request) {
-  return { ok: true, ...(await gitCommit.commit(attachedFolder(projectId, folderPath).path, request || {})) };
+  const folder = attachedFolder(projectId, folderPath);
+  return withState(folder.path, await gitCommit.commit(folder.path, request || {}));
 }
 async function projectGitCommitStop(projectId, folderPath) {
   return { ok: true, ...(await gitCommit.stop(attachedFolder(projectId, folderPath).path)) };
@@ -2175,7 +2183,8 @@ async function projectGitLastCommit(projectId, folderPath) {
 
 /** Take changes back (git-discard.js). trash(path): into the recycle bin. Same restriction. */
 async function projectGitDiscard(projectId, folderPath, files, trash) {
-  return { ok: true, ...(await gitDiscard.discard(attachedFolder(projectId, folderPath).path, files, { trash })) };
+  const folder = attachedFolder(projectId, folderPath);
+  return withState(folder.path, await gitDiscard.discard(folder.path, files, { trash }));
 }
 
 module.exports = {
