@@ -117,6 +117,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       // page.replies = false: the setting that has replies read aloud is off
       speakReply: (id, whenOff) => { if (page.replies === false && whenOff) whenOff(); else said.push(['speakReply', id]); },
       warmUp: record('warmUp'),
+      rekey() {},
       isReadingReply: (id) => id === page.reading,
     };
   }
@@ -450,6 +451,21 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     assert.deepEqual(page.classes('front'), []);
   });
 
+  await t.test('on screen but behind the History panel or the process view: marked and spoken for until the view closes', () => {
+    for (const view of ['historyPanel', 'processView']) {
+      const page = bootPage();
+      page.ctx[view] = {};
+      page.notify('front', ASKS, JUST_IDLE);
+      assert.deepEqual(page.classes('front'), ['needs-attention'], view);
+      assert.deepEqual(page.said.map(([what]) => what), ['announceAttention']);
+      page.focus();
+      assert.deepEqual(page.classes('front'), ['needs-attention']);
+      page.ctx[view] = null;
+      page.ctx.sessionOnScreenSeen();   // what closing the view runs
+      assert.deepEqual(page.classes('front'), []);
+    }
+  });
+
   await t.test('on screen and finished while the user is away: marked until he comes back, and the reply is still read', () => {
     const page = bootPage({ focused: false });
     page.busy('front', true);
@@ -510,6 +526,52 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     renamed.ctx.rekeySessionMaps('back', 'back-2');
     renamed.passHold();
     assert.deepEqual(renamed.said, [['announceFinished', 'back-2', 'Review Pass']], 'follows a new id');
+  });
+
+  await t.test('the real speech module: a muted session stays muted under its new id, its reply stays its own, and the new transcript is read from its own start', async () => {
+    const page = bootPage({ speech: 'real' });
+    await settle();
+    const stored = [];
+    page.window.localStorage.setItem = (key, value) => { stored.push([key, value]); };
+    page.window.speech.toggleMuted('back');
+    page.ctx.rekeySessionMaps('back', 'back-2');
+    assert.equal(page.window.speech.isMuted('back-2'), true);
+    assert.equal(page.window.speech.isMuted('back'), false);
+    assert.deepEqual(stored.at(-1), ['speechMutedSessions', '["back-2"]'], 'also after a restart');
+    page.notify('back-2', ASKS, JUST_IDLE);
+    assert.deepEqual(page.spoken, []);
+
+    const count = stored.length;
+    await page.window.speech.speakReply('front');
+    page.window.tts.isSpeaking = () => true;
+    page.ctx.rekeySessionMaps('front', 'front-2');
+    assert.equal(page.window.speech.isReadingReply('front-2'), true);
+    await page.window.speech.speakReply('front-2');
+    assert.deepEqual(page.asked, [['front', undefined], ['front-2', undefined]], 'the offset was a place in the old transcript');
+    assert.equal(stored.length, count, 'one that is not muted writes nothing');
+  });
+
+  await t.test('the real speech module: a mute set in another window stays, whatever this window changes', async () => {
+    const page = bootPage({ speech: 'real' });
+    await settle();
+    let stored = '[]';
+    page.window.localStorage.getItem = () => stored;
+    page.window.localStorage.setItem = (_key, value) => { stored = value; };
+    const { speech } = page.window;
+    speech.toggleMuted('back');
+    stored = '["back","theirs"]';
+    speech.toggleMuted('front');
+    assert.deepEqual(JSON.parse(stored), ['back', 'theirs', 'front']);
+    stored = '["back","theirs","front","later"]';
+    speech.toggleMuted('back');
+    assert.deepEqual(JSON.parse(stored), ['theirs', 'front', 'later']);
+    stored = '["front","moved"]';
+    page.ctx.rekeySessionMaps('moved', 'moved-2');
+    assert.deepEqual(JSON.parse(stored), ['front', 'moved-2'], 'one that was muted in the window it came from');
+    assert.equal(speech.isMuted('moved-2'), true);
+    stored = '["front","moved-2","back"]';
+    assert.equal(speech.toggleMuted('back'), true, 'the button showed it unmuted here, so the click mutes it');
+    assert.deepEqual(JSON.parse(stored), ['front', 'moved-2', 'back']);
   });
 
   await t.test('another window takes the session: its marks go, for the answer is given there', () => {

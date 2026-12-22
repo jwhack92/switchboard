@@ -501,8 +501,11 @@ function renderProjects(projects, resort, searchNote = '') {
   // .add-project-overlay is every dialog dialogs.js builds, the in-page
   // confirm included: its focus sits on a button, not a field, and a repaint
   // that took it away left "click Stop, press Enter" typing into the terminal.
+  // Nor while any dialog is open: right after it opens, or after a click on its
+  // text, the focus is on the page, and Escape would stop the turn behind it.
+  if (typeof isDialogOpen === 'function' && isDialogOpen()) return;
   const ae = document.activeElement;
-  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay'));
+  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay'));
   if (activeSessionId && openSessions.has(activeSessionId) && !isUserTyping) {
     openSessions.get(activeSessionId).terminal.focus();
   }

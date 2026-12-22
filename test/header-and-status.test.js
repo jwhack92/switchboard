@@ -1297,7 +1297,7 @@ test('header-and-status: the session-forked listener writes no header title itse
       pendingSessions: new Map(),
       sessionMap: new Map([['old-id', record]]),
       activeSessionId: 'old-id',
-      setActiveSession: (id) => { order.push('active ' + id); },
+      setActiveSession: (id) => { order.push('active ' + id); ctx.activeSessionId = id; },
       rekeySessionMaps: () => {},
       terminalHeaderId: { textContent: '' },
       terminalHeaderName: { get textContent() { return ''; }, set textContent(value) { titles.push(value); } },
@@ -1377,7 +1377,7 @@ function bootForkOn(page, rowEl) {
       pendingSessions: page.app.pendingSessions,
       sessionMap: peek(page.app, 'sessionMap'),
       activeSessionId: null, // set from the page at the moment of the event, below
-      setActiveSession: (id) => { page.app.activeSessionId = id; },
+      setActiveSession: (id) => { page.app.activeSessionId = id; ctx.activeSessionId = id; },
       rekeySessionMaps: () => {},
       terminalHeaderId: page.headerId,
       terminalHeaderName: page.headerName,
@@ -1391,6 +1391,42 @@ function bootForkOn(page, rowEl) {
     forked(oldId, newId);
   };
 }
+
+test('header-and-status: a session that gets a new id in the background leaves the header and the highlighted row alone', async () => {
+  const DETECTED = cut(APP, 'window.api.onSessionDetected((tempId, realId) => {', 'window.api.onSessionForked(');
+  for (const [block, active] of [[FORK_LISTENER, 'other'], [DETECTED, 'other'], [FORK_LISTENER, 'old-id'], [DETECTED, 'old-id']]) {
+    let listener = null;
+    const rowEl = { classList: classes() };
+    const otherRow = { classList: classes(['active']) };
+    const record = { sessionId: 'old-id', name: 'Phase 7' };
+    const ctx = load(block, {
+      file: APP,
+      globals: {
+        console,
+        window: { api: { onSessionForked: (cb) => { listener = cb; }, onSessionDetected: (cb) => { listener = cb; }, renameSession: async () => ({}) } },
+        openSessions: new Map([['old-id', { session: record }]]),
+        pendingSessions: new Map(),
+        sessionMap: new Map([['old-id', record]]),
+        activeSessionId: active,
+        setActiveSession: (id) => { ctx.activeSessionId = id; },
+        rekeySessionMaps: () => {},
+        terminalHeaderId: { textContent: 'as it was' },
+        terminalHeaderName: { textContent: 'as it was' },
+        document: { querySelector: () => rowEl, querySelectorAll: () => [otherRow] },
+        loadProjects: async () => {},
+        pollActiveSessions: () => {},
+      },
+    });
+    listener('old-id', 'new-id');
+    await settled();
+    const mine = active === 'old-id';
+    assert.equal(ctx.openSessions.has('new-id'), true);
+    assert.equal(ctx.terminalHeaderId.textContent, mine ? 'new-id' : 'as it was');
+    if (!mine) assert.equal(ctx.terminalHeaderName.textContent, 'as it was');
+    assert.equal(rowEl.classList.contains('active'), mine);
+    assert.equal(otherRow.classList.contains('active'), !mine);
+  }
+});
 
 test('header-and-status: a fork or a plan-accept of the session on screen, through the real listener and the real reload: the title is the record\'s own under the new id, never the text of the sidebar row', async () => {
   const rowEl = {
@@ -1515,4 +1551,19 @@ test('header-and-status: a rename saved while a reload is on its way: header and
   await page.reload();
   assert.equal(page.session(id).name, 'New name');
   assert.equal(page.headerName.textContent, 'New name');
+});
+
+test('header-and-status: in a narrow header History and Files are icons with a name, and what does not fit wraps', () => {
+  const css = cut('public/style.css', '#terminal-header {', '#terminal-header-status {');
+  assert.match(css, /container: terminal-header \/ inline-size;/);
+  assert.match(css, /#terminal-header-controls \{[^}]*flex-wrap: wrap;/);
+  assert.doesNotMatch(css, /#terminal-header-controls \{[^}]*flex-shrink: 0/);
+  assert.match(css, /@container terminal-header \(max-width: \d+px\) \{\s*\.header-btn-label \{ display: none; \}/);
+  const history = cut('public/git-graph-panel.js', 'function addHistoryButton() {', 'addHistoryButton();\n\n');
+  const files = cut('public/file-panel.js', '  filesToggleEl = document.createElement(', '  controls.appendChild(filesToggleEl);');
+  for (const [name, code] of [['History', history], ['Files', files]]) {
+    assert.match(code, /header-btn-label/, name);
+    assert.match(code, new RegExp(`setAttribute\\('aria-label', '${name}'\\)`));
+    assert.match(code, /\.title = /);
+  }
 });

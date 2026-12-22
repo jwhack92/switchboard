@@ -837,9 +837,13 @@ function addMcpToggle() {
   // Entry point for the project file browser. Nothing else opens it — the
   // panel is otherwise only ever pushed open by the MCP bridge.
   filesToggleEl = document.createElement('button');
-  filesToggleEl.className = 'fp-toolbar-btn fp-files-btn';
+  filesToggleEl.className = 'fp-toolbar-btn header-icon-btn fp-files-btn';
   filesToggleEl.title = 'Browse project files';
-  filesToggleEl.textContent = 'Files';
+  filesToggleEl.setAttribute('aria-label', 'Files');
+  const label = document.createElement('span');
+  label.className = 'header-btn-label'; // hidden in a narrow header
+  label.textContent = 'Files';
+  filesToggleEl.appendChild(label);
   filesToggleEl.addEventListener('click', () => {
     if (!currentPanelSessionId) return;
     const tab = getSessionState(currentPanelSessionId).currentTab;

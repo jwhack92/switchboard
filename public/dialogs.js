@@ -217,6 +217,11 @@ function readSessionConfig(form, dialog) {
   }
 }
 
+/** Is a dialog up? Then the keyboard is its own, wherever the focus is. */
+function isDialogOpen() {
+  return document.querySelector(QUICK_SWITCH_DIALOGS) !== null; // quick-switcher.js
+}
+
 async function showNewSessionDialog(project) {
   const effective = await window.api.getEffectiveSettings(project.projectPath);
 

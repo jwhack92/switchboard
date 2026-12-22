@@ -428,7 +428,7 @@ const WINDOW_SHORTCUTS = {
   // Tear the active session off into its own window.
   KeyO: () => {
     if (!activeSessionId || !openSessions.has(activeSessionId)) return;
-    window.api.moveSession(activeSessionId, null, serializeSession(activeSessionId));
+    moveSessionTo(activeSessionId, null);
   },
 };
 

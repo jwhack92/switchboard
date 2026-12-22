@@ -170,6 +170,9 @@ const finishedAway = new Set(); // on screen when it finished, but nobody was lo
 /** Is this session's terminal to be seen in this window? activeSessionId stays
  *  set while Stats, a project page or another viewer covers it. */
 function isTerminalShown(sessionId) {
+  // The History panel and the process view lie over the whole window.
+  if (typeof historyPanel !== 'undefined' && historyPanel) return false;
+  if (typeof processView !== 'undefined' && processView) return false;
   const element = sessionId === activeSessionId && openSessions.get(sessionId)?.element;
   return !!element && element.getClientRects().length > 0;
 }
@@ -433,6 +436,7 @@ function rekeySessionMaps(oldId, newId) {
     flushTerminalBuffer(newId);
   }
   try { window.TermDiag && window.TermDiag.rekeySession(oldId, newId); } catch {}
+  if (window.speech) window.speech.rekey(oldId, newId);
   if (sessionOwners.has(oldId)) {
     sessionOwners.set(newId, sessionOwners.get(oldId));
     sessionOwners.delete(oldId);
@@ -465,11 +469,16 @@ window.api.onSessionDetected((tempId, realId) => {
   openSessions.set(realId, entry);
   rekeySessionMaps(tempId, realId);
 
-  terminalHeaderId.textContent = realId;
-  terminalHeaderName.textContent = 'New session';
+  // The header and the highlight belong to the session on screen, not to one
+  // that got its id in the background.
+  if (activeSessionId === realId) {
+    terminalHeaderId.textContent = realId;
+    terminalHeaderName.textContent = 'New session';
+  }
 
   // Refresh sidebar to show the new session, then select it
   loadProjects().then(() => {
+    if (activeSessionId !== realId) return;
     const item = document.querySelector(`[data-session-id="${realId}"]`);
     if (item) {
       document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
@@ -510,7 +519,8 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   sessionMap.delete(oldId);
   sessionMap.set(newId, entry.session);
 
-  terminalHeaderId.textContent = newId;
+  // As in onSessionDetected: the header shows the active session's id.
+  if (activeSessionId === newId) terminalHeaderId.textContent = newId;
 
   // What follows a re-key lives in three places, on purpose.
   //   main (session-transitions.js rekey): everything that is a database row or
@@ -545,6 +555,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   }
 
   loadProjects().then(() => {
+    if (activeSessionId !== newId) return;
     const item = document.querySelector(`[data-session-id="${newId}"]`);
     if (item) {
       document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
@@ -1011,6 +1022,7 @@ addProjectBtn.addEventListener('click', () => {
 
 // --- Search (debounced, per-tab FTS) ---
 let searchDebounceTimer = null;
+let searchRun = 0; // goes up when the box changes or is emptied: an answer to an earlier run is not applied
 const searchClear = document.getElementById('search-clear');
 const searchTitlesToggle = document.getElementById('search-titles-toggle');
 let searchTitlesOnly = false;
@@ -1036,6 +1048,7 @@ searchTitlesToggle.addEventListener('click', async () => {
 });
 
 function clearSearch() {
+  searchRun++;
   searchInput.value = '';
   searchBar.classList.remove('has-query');
   if (searchDebounceTimer) { clearTimeout(searchDebounceTimer); searchDebounceTimer = null; }
@@ -1061,6 +1074,7 @@ searchInput.addEventListener('input', () => {
   // Toggle clear button visibility
   searchBar.classList.toggle('has-query', searchInput.value.length > 0);
 
+  const run = ++searchRun;
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(async () => {
     searchDebounceTimer = null;
@@ -1074,6 +1088,7 @@ searchInput.addEventListener('input', () => {
     try {
       if (activeTab === 'sessions' || activeTab === 'projects') {
         const results = await window.api.search('session', query, searchTitlesOnly);
+        if (run !== searchRun) return;
         searchMatchIds = new Set(results.map(r => r.id));
         // When title-only, also match project names
         searchMatchProjectPaths = null;
@@ -1090,14 +1105,17 @@ searchInput.addEventListener('input', () => {
         refreshSidebar({ resort: true });
       } else if (activeTab === 'plans') {
         const results = await window.api.search('plan', query, searchTitlesOnly);
+        if (run !== searchRun) return;
         const matchIds = new Set(results.map(r => r.id));
         renderPlans(cachedPlans.filter(p => matchIds.has(p.filename)));
       } else if (activeTab === 'memory') {
         const results = await window.api.search('memory', query, searchTitlesOnly);
+        if (run !== searchRun) return;
         const matchIds = new Set(results.map(r => r.id));
         renderMemories(matchIds);
       }
     } catch {
+      if (run !== searchRun) return;
       if (activeTab === 'sessions' || activeTab === 'projects') {
         searchMatchIds = null;
         searchMatchProjectPaths = null;
@@ -1153,7 +1171,9 @@ async function confirmAndStopSession(sessionId) {
   // (the session-forked listener), so the stop goes to the id it has then.
   const held = typeof openSessions !== 'undefined' ? openSessions.get(sessionId) : undefined;
   const currentId = () => (held && held.session && held.session.sessionId) || sessionId;
-  if (!await confirmDialog('Stop this session?', { confirm: 'Stop', danger: true })) return;
+  // Named, for the row under the pointer may have moved just before the click.
+  const name = stopQuestionName(sessionMap.get(sessionId) || held?.session, sessionId);
+  if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
   if (!await stopSessionPlain(currentId())) {
     // Not stopped: the terminal stays on screen and in the running set.
     refreshSidebar();
@@ -1167,6 +1187,13 @@ async function confirmAndStopSession(sessionId) {
     placeholder.style.display = '';
   }
   refreshSidebar();
+}
+
+/** What the question before a stop calls a session. Without a name it is titled with its whole first prompt. */
+function stopQuestionName(session, sessionId) {
+  const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
+  if (!name) return 'session ' + sessionId.slice(0, 8);
+  return name.length > 80 ? `"${name.slice(0, 80).trim()}\u2026"` : `"${name}"`;
 }
 
 // The two functions below are the only code under public/ that makes the stop
@@ -1562,6 +1589,9 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
     entry.closed = true;
+    const pending = pendingSessions.get(sessionId);
+    if (pending) pending.exited = true;
+    refreshSidebar(); // the row was drawn as a running one
     return null;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
@@ -1828,8 +1858,12 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     // Clear search on tab switch
     searchInput.value = '';
     searchBar.classList.remove('has-query');
+    searchRun++;
+    const wasFiltered = searchMatchIds !== null;
     searchMatchIds = null;
     searchMatchProjectPaths = null;
+    // The Sessions tab is not drawn again when it is shown.
+    if (wasFiltered) refreshSidebar({ resort: true });
 
     // Hide all sidebar content areas
     sidebarContent.style.display = 'none';
@@ -1993,9 +2027,12 @@ initGridObservers();
     if (e._handled) return;
     // Cmd/Ctrl+Shift+P and +J (quick-switcher.js)
     if (handleQuickSwitchKey(e)) return;
+    // History lies over the page, also while the focus is on neither. Its Escape has a listener of its own.
+    if (typeof historyPanel !== 'undefined' && historyPanel) return;
     // Cmd/Ctrl+Shift+G, N, O (grid-view.js)
     if (handleWindowShortcut(e)) return;
-    if (arrowBelongsToTarget(e)) return;
+    // In a field the arrows move the text cursor, and in the editor the brackets fold code.
+    if (arrowBelongsToTarget(e) || e.target.isContentEditable) return;
     // Session navigation: Cmd+Shift+[/], Cmd+Arrow
     handleSessionNavKey(e);
   });

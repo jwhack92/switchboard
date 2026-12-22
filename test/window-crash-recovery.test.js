@@ -75,7 +75,7 @@ function boot() {
       win.loaded = [];
       win.isDestroyed = () => destroyed;
       win.loadFile = async (file) => { win.loaded.push(path.basename(file)); };
-      win.webContents = Object.assign(new EventEmitter(), { ipc: new EventEmitter(), send() {}, isDestroyed: () => destroyed, isLoading: () => false });
+      win.webContents = Object.assign(new EventEmitter(), { ipc: new EventEmitter(), send() {}, isDestroyed: () => destroyed, isCrashed: () => false, isLoading: () => false });
       win.crash = async (details = CRASH) => { win.webContents.emit('render-process-gone', {}, details); await settle(); };
       win.destroy = () => { destroyed = true; };
       windows.push(win);

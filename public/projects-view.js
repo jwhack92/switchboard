@@ -3787,6 +3787,7 @@ function showMovePopover(session, anchor) {
 function slugifyClient(name) {
   let slug = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   if (slug.length > 60) slug = slug.slice(0, 60).replace(/-+$/g, '');
+  if (/^(con|aux|nul|prn|com[1-9]|lpt[1-9])$/.test(slug)) slug += '-project'; // as slugify in projects.js
   return slug || 'project';
 }
 

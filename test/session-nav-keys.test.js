@@ -31,11 +31,10 @@ function boot({ grid = false, mac = false } = {}) {
       toggleGridView: () => log.push('grid'),
       handleQuickSwitchKey: () => false,
       modifiedEnterSequence: () => null,
-      serializeSession: id => `text of ${id}`,
+      moveSessionTo: (...args) => log.push(['move', ...args]),
       shouldSendSpaceDirectly: () => false,
       window: { api: {
         newWindow: () => log.push('new window'),
-        moveSession: (...args) => log.push(['move', ...args]),
       } },
       document: { addEventListener: (type, cb) => { onKeydown = cb; } },
     },
@@ -95,7 +94,7 @@ test('text fields and editors keep their arrows', () => {
     }
     assert.deepEqual(log, []);
     elsewhere(key('[', { code: 'BracketLeft', shiftKey: true, target }));
-    assert.deepEqual(log, ['show s9'], 'the bracket chord is not text editing');
+    assert.deepEqual(log, target.isContentEditable ? [] : ['show s9'], 'the bracket chord folds code in the editor, and is not text editing elsewhere');
   }
 });
 
@@ -119,7 +118,7 @@ test('on the Mac, Cmd+Arrow in a terminal switches sessions as before', () => {
   assert.deepEqual(log, ['show s2']);
 });
 
-const DONE = { G: 'grid', N: 'new window', O: ['move', 's1', null, 'text of s1'] };
+const DONE = { G: 'grid', N: 'new window', O: ['move', 's1', null] };
 
 test('Ctrl+Shift+G, N and O act once, in a terminal and elsewhere, with the capital Windows sends', () => {
   for (const letter of ['G', 'N', 'O']) {
