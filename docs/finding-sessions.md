@@ -90,7 +90,7 @@ The field above finds them by words of their name. The filters show only archive
 
 **Choose** rows with a click, `Shift` and a click, or `Space` and the arrow keys. `Ctrl+A` chooses all that are shown. A session has a mark when it is pinned, has a label, or when a project, a scheduled task or the history of another session points to it. `Ctrl+A` and `Shift` leave it out: choose it by its own row. For links, only the beginning of each history is read.
 
-**Archive** and **Take out of the archive** can be undone with one click.
+**Archive** and **Take out of the archive** can be undone with one click. A session that rests at an empty prompt is stopped and archived at once; one that works, asks, or has text at its prompt is asked about first.
 
 **Delete for good…** takes only archived sessions, asks once for all of them, and moves them to the recycle bin. A session that was used, pinned or labeled in the meantime, or runs again, stays.
 
