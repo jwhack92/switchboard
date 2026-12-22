@@ -498,7 +498,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
         log.warn(`[merge] not taken back: ${err.message}`);
         kept = `But not all of it could be taken back: ${err.message}\n“git merge --abort” in a terminal in ${dir} does it.`;
       }
-      return { done, is: at, isOurs, failed: { branch, why: [reason, kept].filter(Boolean).join('\n'), output } };
+      return { done, is: at, isOurs, failed: { branch, why: (reason.endsWith(':') ? [kept, reason] : [reason, kept]).filter(Boolean).join('\n'), output } }; // the output comes under it
     }
     return { done, is: at, isOurs };
   }

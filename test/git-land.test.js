@@ -299,7 +299,7 @@ test('what a hook or a session has staged is in the stash when the merge fails',
   branch('fix', { 'new.txt': 'new\n' });
   hook('pre-merge-commit', 'echo staged >> a.txt; echo formatted >> new.txt; git add a.txt new.txt; exit 1');
   const { failed } = await landAll('main', ['fix']);
-  assert.match(failed.why, /is in the stash \([0-9a-f]{10}\)/);
+  assert.match(failed.why, /is in the stash \([0-9a-f]{10}\)\.\nNothing was merged\. This is what Git and the hooks said:$/);
   assert.match(gitIn(repo, 'show', 'stash@{0}:a.txt'), /8\nstaged$/);
   assert.equal(gitIn(repo, 'show', 'stash@{0}:new.txt'), 'new\nformatted');
   assert.equal(gitIn(repo, 'status', '--porcelain'), '');

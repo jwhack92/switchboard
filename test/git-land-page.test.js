@@ -119,3 +119,9 @@ test('the keyboard stays in the dialog after Stop and after an Undo that is refu
   await settle();
   assert.equal(document.activeElement, button('Undo'));
 });
+
+test('what gets the keyboard scrolls clear of the buttons that stay at the bottom', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'git-land.css'), 'utf8');
+  assert.match(css, /\.gl-dialog \.add-project-actions \{ position: sticky/);
+  assert.match(css, /\.gl-dialog \{[^}]*scroll-padding-block: 24px 72px/);
+});
