@@ -450,6 +450,21 @@ test('app activity: "needs you" on the session on screen, its end, and its place
     assert.deepEqual(page.classes('front'), []);
   });
 
+  await t.test('on screen but behind the History panel or the process view: marked and spoken for until the view closes', () => {
+    for (const view of ['historyPanel', 'processView']) {
+      const page = bootPage();
+      page.ctx[view] = {};
+      page.notify('front', ASKS, JUST_IDLE);
+      assert.deepEqual(page.classes('front'), ['needs-attention'], view);
+      assert.deepEqual(page.said.map(([what]) => what), ['announceAttention']);
+      page.focus();
+      assert.deepEqual(page.classes('front'), ['needs-attention']);
+      page.ctx[view] = null;
+      page.ctx.sessionOnScreenSeen();   // what closing the view runs
+      assert.deepEqual(page.classes('front'), []);
+    }
+  });
+
   await t.test('on screen and finished while the user is away: marked until he comes back, and the reply is still read', () => {
     const page = bootPage({ focused: false });
     page.busy('front', true);

@@ -169,6 +169,9 @@ const finishedAway = new Set(); // on screen when it finished, but nobody was lo
 /** Is this session's terminal to be seen in this window? activeSessionId stays
  *  set while Stats, a project page or another viewer covers it. */
 function isTerminalShown(sessionId) {
+  // The History panel and the process view lie over the whole window.
+  if (typeof historyPanel !== 'undefined' && historyPanel) return false;
+  if (typeof processView !== 'undefined' && processView) return false;
   const element = sessionId === activeSessionId && openSessions.get(sessionId)?.element;
   return !!element && element.getClientRects().length > 0;
 }
@@ -2013,6 +2016,10 @@ initGridObservers();
       }
       return;
     }
+    // In a field these keys move the text cursor. A terminal's own hidden
+    // textarea is not a field to anybody.
+    const field = e.target.closest?.('input, textarea, select') || e.target.isContentEditable;
+    if (field && !e.target.classList.contains('xterm-helper-textarea')) return;
     // Session navigation: Cmd+Shift+[/], Cmd+Arrow
     handleSessionNavKey(e);
   });

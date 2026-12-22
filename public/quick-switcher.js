@@ -15,10 +15,11 @@
 //   cachedAllProjects, cachedProjectTreeAll, attentionSessions,
 //   responseReadySessions, sessionBusyState, sessionEventTime, activeSessionId,
 //   activePtyIds, openSessions, sessionMap, openSession, clearNotifications,
-//   isOwnedElsewhere, myWindowId, activeTab
+//   isOwnedElsewhere, myWindowId, activeTab, isTerminalShown, setActiveSession
 // and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
 // (restoreFocusAfterAppDialog), plans-memory-view.js (hideAllViewers),
-// projects-view.js (hideProjectChrome, onSessionShown).
+// projects-view.js (hideProjectChrome, onSessionShown), git-graph-panel.js
+// (historyPanel), process-view.js (processView).
 //
 // Names come from transcripts, folders and projects, so every text goes in
 // through textContent.
@@ -139,16 +140,33 @@ async function goToSession({ session, running }) {
   await openSessionHere(session);
 }
 
+/** The session the user sees. activeSessionId alone stays set behind Stats and the other views. */
+function sessionOnScreen() {
+  return activeSessionId && isTerminalShown(activeSessionId) ? activeSessionId : null;
+}
+
+/** Put away the two views that lie over the whole window. */
+function closeCoveringViews(how) {
+  if (typeof historyPanel !== 'undefined' && historyPanel) historyPanel.close(how);
+  if (typeof processView !== 'undefined' && processView) processView.close(how);
+}
+
 /** Open a session in this window and make sure it can be seen. */
 async function openSessionHere(session) {
+  closeCoveringViews({ focus: false });
+  const before = activeSessionId;
   // In grid view a session opens under whatever view is on top of the grid.
   if (activeTab !== 'sessions' && activeTab !== 'projects') {
+    // The tab shows the active session and clears its marks: that has to be this one.
+    setActiveSession(session.sessionId);
     document.querySelector('.sidebar-tab[data-tab="sessions"]').click();
   } else {
     hideAllViewers();
     if (activeTab === 'projects') hideProjectChrome();
   }
-  await openSession(session);
+  const reply = await openSession(session);
+  // Not opened: the terminal on screen is still the one from before.
+  if (reply && !reply.ok && activeSessionId === session.sessionId && before !== activeSessionId) setActiveSession(before);
   if (activeTab === 'projects') onSessionShown(session.sessionId);
 }
 
@@ -159,8 +177,8 @@ function showFocusedSession(sessionId) {
   ignoreHeldKey();
   const entry = openSessions.get(sessionId);
   // An ended one stays as it is: openSession would start it again.
-  if (entry && entry.closed) return;
-  const session = sessionMap.get(sessionId) || (entry && entry.session);
+  const session = entry && entry.closed ? null : sessionMap.get(sessionId) || (entry && entry.session);
+  closeCoveringViews({ focus: !session });
   if (session) openSessionHere(session);
 }
 
@@ -197,12 +215,13 @@ function goToNextNeedingYou() {
   const waiting = quickSwitchItems().filter(i => i.status === 'attention');
   const ids = new Set(waiting.map(i => i.session.sessionId));
   for (const id of jumpedTo) if (!ids.has(id)) jumpedTo.delete(id);
-  const others = waiting.filter(i => i.session.sessionId !== activeSessionId);
+  const here = sessionOnScreen();
+  const others = waiting.filter(i => i.session.sessionId !== here);
   if (!others.length) { showQuickSwitchNote('No session needs you'); return; }
   let next = others.find(i => attentionSessions.has(i.session.sessionId))   // not looked at yet
     || others.find(i => !jumpedTo.has(i.session.sessionId));
   if (!next) { jumpedTo.clear(); next = others[0]; }
-  if (activeSessionId) jumpedTo.add(activeSessionId);
+  if (here) jumpedTo.add(here);
   jumpedTo.add(next.session.sessionId);
   if (quickSwitcher) quickSwitcher.close();
   goToSession(next);
@@ -244,6 +263,7 @@ function openQuickSwitcher() {
   if (quickSwitcher) return;
   const previous = document.activeElement;
   const items = quickSwitchItems();
+  const here = sessionOnScreen();
   let shown = [];
   let selected = 0;
 
@@ -294,7 +314,7 @@ function openQuickSwitcher() {
       const text = make('quick-switch-text', row);
       make('quick-switch-name', text).textContent = item.name;
       make('quick-switch-where', text).textContent = [item.project, item.folder].filter(Boolean).join(' · ');
-      const state = id === activeSessionId ? 'Current' : QUICK_SWITCH_LABELS[item.status] || (item.time ? formatDate(new Date(item.time)) : '');
+      const state = id === here ? 'Current' : QUICK_SWITCH_LABELS[item.status] || (item.time ? formatDate(new Date(item.time)) : '');
       make('quick-switch-state', row, 'span').textContent = item.running && isOwnedElsewhere(id) ? `${state} · other window` : state;
       row.addEventListener('click', () => go(i));
       return row;
@@ -303,7 +323,7 @@ function openQuickSwitcher() {
       : found.length > shown.length ? `${found.length - shown.length} more: type to narrow the list`
       : 'Enter opens · Esc closes';
     // With nothing typed the session you are in is not where you want to go.
-    const skip = !input.value.trim() && shown.length > 1 && shown[0].session.sessionId === activeSessionId;
+    const skip = !input.value.trim() && shown.length > 1 && shown[0].session.sessionId === here;
     select(skip ? 1 : 0);
   }
 

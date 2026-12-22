@@ -7,8 +7,9 @@
 // A session can be ended from here, through the same question and the same
 // stop as everywhere else. Single processes are only shown.
 //
-// Depends on globals: sessionMap, confirmAndStopSession (app.js), cleanDisplayName,
-// shortProjectPath (utils.js), restoreFocusAfterAppDialog (dialogs.js)
+// Depends on globals: sessionMap, confirmAndStopSession, sessionOnScreenSeen
+// (app.js), cleanDisplayName, shortProjectPath (utils.js), ignoreHeldKey
+// (quick-switcher.js), restoreFocusAfterAppDialog (dialogs.js)
 
 const NOT_KNOWN = '\u2013';
 
@@ -35,7 +36,7 @@ function processViewNote(list) {
   return list.sessions.length ? '' : 'No session is running.';
 }
 
-let processView = null; // { render } while it is on screen
+let processView = null; // { render, close } while it is on screen
 
 function openProcessView() {
   if (processView) return;
@@ -165,26 +166,30 @@ function openProcessView() {
     });
   }
 
-  function close() {
+  /** focus: false when the user goes on to a session, not back to where they were. */
+  function close({ focus = true } = {}) {
     processView = null;
     document.removeEventListener('focusin', onFocusIn, true);
     document.removeEventListener('visibilitychange', tell);
     overlay.remove();
     window.api.watchProcessView('closed').catch(() => {});
+    if (!focus) return;
     restoreFocusAfterAppDialog(previous);
+    if (document.hasFocus()) sessionOnScreenSeen();
   }
 
   listEl.addEventListener('mouseenter', () => { pointerInList = true; });
   listEl.addEventListener('mouseleave', () => { pointerInList = false; if (shown) render(shown); });
-  closeBtn.addEventListener('click', close);
+  closeBtn.addEventListener('click', () => close());
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) { e.preventDefault(); close(); } });
   overlay.addEventListener('keydown', (e) => {
     // Nothing pressed here is a shortcut of the page underneath.
     e.stopPropagation();
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    // Held, it would go on into the session and interrupt it.
+    if (e.key === 'Escape') { e.preventDefault(); ignoreHeldKey(); close(); }
   });
 
-  processView = { render };
+  processView = { render, close };
   document.body.appendChild(overlay);
   document.addEventListener('focusin', onFocusIn, true);
   document.addEventListener('visibilitychange', tell);

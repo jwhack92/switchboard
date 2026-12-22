@@ -14,7 +14,7 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 function fakePage() {
-  const doc = { activeElement: null, hidden: false, heard: {} };
+  const doc = { activeElement: null, hidden: false, heard: {}, hasFocus: () => true };
   const hear = (heard) => ({
     addEventListener(type, fn) { (heard[type] ||= []).push(fn); },
     removeEventListener(type, fn) { heard[type] = (heard[type] || []).filter((f) => f !== fn); },
@@ -94,6 +94,8 @@ function setup({ answer = null, names = {} } = {}) {
     cleanDisplayName: (n) => n, shortProjectPath: (p) => p.split('\\').slice(-2).join('/'),
     confirmAndStopSession: async (id) => { calls.push(['stop', id]); },
     restoreFocusAfterAppDialog: () => { calls.push(['focus back']); terminal.focus(); },
+    ignoreHeldKey: () => { calls.push(['ignore held key']); },
+    sessionOnScreenSeen: () => { calls.push(['seen', vm.runInContext('processView', ctx)]); },
     window: { api: {
       watchProcessView: async (mode) => { calls.push(['watch', mode]); if (answer instanceof Error) throw answer; return mode === 'closed' ? null : answer; },
       onProcessView: (fn) => { push = fn; },
@@ -251,7 +253,9 @@ for (const [how, act] of [
     t.open();
     act(t);
     assert.equal(t.overlay(), null);
-    assert.deepEqual(t.calls, [['watch', 'visible'], ['watch', 'closed'], ['focus back']]);
+    // A held Escape would go on into the terminal and interrupt the session.
+    const held = how === 'Escape' ? [['ignore held key']] : [];
+    assert.deepEqual(t.calls, [['watch', 'visible'], ...held, ['watch', 'closed'], ['focus back'], ['seen', null]]);
     assert.equal(t.document.activeElement, t.terminal);
     assert.deepEqual([t.document.heard.focusin, t.document.heard.visibilitychange], [[], []]);
     t.push(list([item('a', 30)]));
@@ -261,6 +265,14 @@ for (const [how, act] of [
     assert.ok(t.overlay());
   });
 }
+
+test('closed for a jump to a session it leaves the focus and the marks alone', () => {
+  const t = setup();
+  t.open();
+  vm.runInContext('processView.close({ focus: false })', t.ctx);
+  assert.equal(t.overlay(), null);
+  assert.deepEqual(t.calls, [['watch', 'visible'], ['watch', 'closed']]);
+});
 
 test('keys pressed in it do not reach the shortcuts of the page', () => {
   const t = setup();
