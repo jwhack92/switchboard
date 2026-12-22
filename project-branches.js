@@ -44,10 +44,13 @@ async function unmergedBranches(dir) {
 
   // A name and a subject hold no NUL and no line break.
   // Asked for each of the two: older versions of git take --no-merged once.
-  const open = merged.length > 1 && merged[1] !== merged[0]
-    ? new Set(linesOf(await read(['for-each-ref', `--no-merged=${merged[1]}`, '--format=%(refname:lstrip=2)', 'refs/heads'], dir))) : null;
-  const found = linesOf(await read(['for-each-ref', `--no-merged=${merged[0]}`, '--sort=-committerdate',
-    '--format=%(refname:lstrip=2)%00%(objectname)%00%(committerdate:unix)%00%(contents:subject)', 'refs/heads'], dir))
+  const [others, all] = await Promise.all([
+    merged.length > 1 && merged[1] !== merged[0] ? read(['for-each-ref', `--no-merged=${merged[1]}`, '--format=%(refname:lstrip=2)', 'refs/heads'], dir) : null,
+    read(['for-each-ref', `--no-merged=${merged[0]}`, '--sort=-committerdate',
+      '--format=%(refname:lstrip=2)%00%(objectname)%00%(committerdate:unix)%00%(contents:subject)', 'refs/heads'], dir),
+  ]);
+  const open = others === null ? null : new Set(linesOf(others));
+  const found = linesOf(all)
     .map((line) => line.split('\0')).map(([name, hash, at, subject]) => ({ name, hash, ms: Number(at) * 1000, subject }))
     .filter(({ name }) => name !== base && (!open || open.has(name)));
   const branches = found.slice(0, BRANCHES_MAX);
