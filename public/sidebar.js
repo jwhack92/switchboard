@@ -5,6 +5,7 @@
 // visibleSessionCount, sessionMaxAgeDays, attentionSessions, responseReadySessions,
 // sessionBusyState, cachedProjects, cachedAllProjects, gridCards, gridViewActive (app.js)
 // Depends on: cleanDisplayName, formatDate, escapeHtml (utils.js), ICONS (icons.js),
+// nestWorktrees, worktreeName (worktree-groups.js),
 // showSession (terminal-manager.js), confirmAndStopSession, pollActiveSessions,
 // showNewSessionPopover, openSettingsViewer, showResumeSessionDialog,
 // showJsonlViewer, forkSession, openSession, loadProjects, markUnread,
@@ -24,7 +25,9 @@ function slugId(slug) {
 }
 
 function folderId(projectPath) {
-  return 'project-' + projectPath.replace(/[^a-zA-Z0-9_-]/g, '_');
+  // Every other character by its number, not as one and the same "_": two
+  // projects with one id would share their rows and buttons.
+  return 'project-' + projectPath.replace(/[^a-zA-Z0-9-]/g, (c) => '_' + c.charCodeAt(0).toString(16) + '_');
 }
 
 function buildSlugGroup(slug, sessions) {
@@ -136,20 +139,6 @@ function renderProjects(projects, resort) {
     });
   }
   // projects are now in the correct order (data order for resort, preserved order otherwise)
-
-  // Detect worktree projects and group them under their parent
-  const worktreePattern = /^(.+?)\/\.claude\/worktrees\/([^/]+)\/?$/;
-  const worktreeMap = new Map(); // parentPath → [worktreeProject, ...]
-  const worktreeSet = new Set();
-  for (const project of projects) {
-    const match = project.projectPath.match(worktreePattern);
-    if (match) {
-      const parentPath = match[1];
-      if (!worktreeMap.has(parentPath)) worktreeMap.set(parentPath, []);
-      worktreeMap.get(parentPath).push(project);
-      worktreeSet.add(project.projectPath);
-    }
-  }
 
   const newSortedOrder = [];
 
@@ -289,15 +278,22 @@ function renderProjects(projects, resort) {
     return sessionsList;
   }
 
+  // Projects the filters leave something of. Only under one of these can a
+  // worktree be nested; any other is drawn by itself (worktree-groups.js).
+  const drawn = new Map();
   for (const project of projects) {
-    // Skip worktree projects — they'll be rendered nested under their parent
-    if (worktreeSet.has(project.projectPath)) continue;
-
     const result = processProjectSessions(project, resort);
-    if (!result) continue;
+    if (result) drawn.set(project, result);
+  }
+  const worktreesOf = nestWorktrees([...drawn.keys()]);
+  const nested = new Set([...worktreesOf.values()].flat());
+
+  for (const [project, result] of drawn) {
+    if (nested.has(project)) continue; // drawn with its parent
     const { filtered, visible, older, sortOrderEntry } = result;
     newSortedOrder.push(sortOrderEntry);
     const fId = folderId(project.projectPath);
+    const worktrees = worktreesOf.get(project) || [];
 
     // Build DOM
     const group = document.createElement('div');
@@ -373,7 +369,9 @@ function renderProjects(projects, resort) {
     if (project._projectMatchedOnly) {
       header.classList.add('collapsed');
     } else if (searchMatchIds === null && !showStarredOnly && !showRunningOnly) {
-      const mostRecent = filtered[0]?.modified;
+      // Its worktrees count: they are inside, and a closed header hides them.
+      const mostRecent = [filtered, ...worktrees.map(wt => drawn.get(wt).filtered)]
+        .map(sessions => sessions[0]?.modified || '').sort().pop();
       if (mostRecent && (Date.now() - new Date(mostRecent)) > sessionMaxAgeDays * 86400000) {
         header.classList.add('collapsed');
       }
@@ -383,13 +381,11 @@ function renderProjects(projects, resort) {
     group.appendChild(sessionsList);
 
     // Render nested worktree sub-groups
-    const childWorktrees = worktreeMap.get(project.projectPath) || [];
-    for (const wt of childWorktrees) {
-      const wtResult = processProjectSessions(wt, resort);
-      if (!wtResult) continue;
+    for (const wt of worktrees) {
+      const wtResult = drawn.get(wt);
       newSortedOrder.push(wtResult.sortOrderEntry);
 
-      const wtName = wt.projectPath.match(worktreePattern)?.[2] || wt.projectPath.split('/').pop();
+      const wtName = worktreeName(wt.projectPath);
       const wtFId = folderId(wt.projectPath);
 
       const wtGroup = document.createElement('div');
@@ -592,7 +588,7 @@ function rebindSidebarEvents(projects) {
     if (wtHideBtn) {
       wtHideBtn.onclick = async (e) => {
         e.stopPropagation();
-        const name = wtProject.projectPath.split('/').pop();
+        const name = worktreeName(wtProject.projectPath);
         if (!await confirmDialog(`Hide worktree "${name}"?\n\nSession files are not deleted.`, { confirm: 'Hide' })) return;
         await window.api.removeProject(wtProject.projectPath);
         loadProjects();

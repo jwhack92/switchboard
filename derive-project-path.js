@@ -1,18 +1,31 @@
 const fs = require('fs');
 const path = require('path');
+const { scanLines } = require('./jsonl-scan');
 
-function extractCwdFromJsonl(filePath) {
+// Only so that a transcript that names no directory is not read to its end each
+// time: the first record that names one follows a few snapshots at most.
+const SEARCH_BYTES = 32 * 1024 * 1024;
+
+/**
+ * The directory a transcript starts in, or null. Reads in chunks and stops at
+ * the first record that has one: this runs on the main thread, and a
+ * transcript can be hundreds of megabytes.
+ */
+function firstCwd(filePath) {
+  let cwd = null;
+  const look = (line) => {
+    if (!line.includes('"cwd"')) return true;
+    try {
+      const value = JSON.parse(line).cwd;
+      if (typeof value === 'string' && value) cwd = value;
+    } catch {}
+    return cwd === null;
+  };
   try {
-    const lines = fs.readFileSync(filePath, 'utf8').split('\n');
-    for (const line of lines) {
-      if (!line) continue;
-      try {
-        const parsed = JSON.parse(line);
-        if (parsed.cwd) return parsed.cwd;
-      } catch {}
-    }
+    const { tail } = scanLines(filePath, 0, look, Math.min(fs.statSync(filePath).size, SEARCH_BYTES));
+    if (tail) look(tail);
   } catch {}
-  return null;
+  return cwd;
 }
 
 function resolveWorktreePath(cwd) {
@@ -26,13 +39,14 @@ function resolveWorktreePath(cwd) {
   return cwd;
 }
 
+/** The project a folder belongs to, read out of any transcript it contains. */
 function deriveProjectPath(folderPath) {
   try {
     const entries = fs.readdirSync(folderPath, { withFileTypes: true });
     // Check direct .jsonl files first
     for (const e of entries) {
       if (e.isFile() && e.name.endsWith('.jsonl')) {
-        const cwd = extractCwdFromJsonl(path.join(folderPath, e.name));
+        const cwd = firstCwd(path.join(folderPath, e.name));
         if (cwd) return cwd;
       }
     }
@@ -51,7 +65,7 @@ function deriveProjectPath(folderPath) {
             if (agentFiles.length > 0) jsonlPath = path.join(subDir, 'subagents', agentFiles[0]);
           }
           if (jsonlPath) {
-            const cwd = extractCwdFromJsonl(jsonlPath);
+            const cwd = firstCwd(jsonlPath);
             if (cwd) return cwd;
           }
         }
@@ -61,4 +75,4 @@ function deriveProjectPath(folderPath) {
   return null;
 }
 
-module.exports = { deriveProjectPath };
+module.exports = { deriveProjectPath, firstCwd, resolveWorktreePath };

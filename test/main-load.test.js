@@ -11,7 +11,8 @@
 //   2. the eight token-stats IPC handlers
 //   3. the read-ctx-state handler
 //   4. the watcher line (tokenUsage.noteChanged)
-//   5. the deferred init, 3 s after the app is ready
+//   5. the deferred init, 3 s after the app is ready (setTimeout and Date are
+//      node's mock timers in the child: the seconds are passed, not waited for)
 //   6. before-quit (shutdown) and will-quit (close)
 //
 // What it is NOT: Electron. No window, no IPC round trip, no preload, no PTY.
@@ -175,16 +176,22 @@ function childMain() {
     return stub;
   };
 
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // main.js and the store get the mock timers. This file's own waits are for
+  // real threads and so in real time: they keep the real functions.
+  const realSetTimeout = setTimeout;
+  const realNow = Date.now;
+  const sleep = (ms) => new Promise((resolve) => realSetTimeout(resolve, ms));
   const until = async (cond, ms) => {
-    const end = Date.now() + ms;
+    const end = realNow() + ms;
     for (;;) {
       const v = await cond();
       if (v) return v;
-      if (Date.now() > end) return null;
-      await sleep(100);
+      if (realNow() > end) return null;
+      await sleep(10);
     }
   };
+  const { timers } = require('node:test').mock;
+  timers.enable({ apis: ['setTimeout', 'Date'], now: realNow() });
   const call = async (name, ...args) => {
     const fn = handlers.get(name);
     if (typeof fn !== 'function') return { NO_HANDLER: name };
@@ -217,12 +224,14 @@ function childMain() {
       ctxNone: await call('read-ctx-state', SID),
     };
 
-    // 5. The app becomes ready; main.js opens the store 3 s later.
+    // 5. The app becomes ready; main.js opens the store 3 s later. The clock
+    // moves in small steps until then: main.js sets that timer a few turns
+    // after it is ready. initMs is what the clock says, not what it took.
     const tu = require(path.join(APP_DIR, 'token-usage.js'));
     out.sameModule = Object.keys(require.cache).filter((k) => /[\\/]token-usage\.js$/.test(k)).length === 1;
     readyResolve();
     const readyAt = Date.now();
-    out.opened = !!(await until(() => tu.status().state === 'ok', 20000));
+    out.opened = !!(await until(() => { timers.tick(100); return tu.status().state === 'ok'; }, 20000));
     out.initMs = Date.now() - readyAt;
     out.afterInit = brief(tu.status());
     const handle = tu._handle();
@@ -244,7 +253,12 @@ function childMain() {
     }
     // The file reaches the store through that callback: noteChanged, the 3 s
     // flush, the scan worker. No walk has run yet (the startup walk is 10 s
-    // after init), which `backfillDone` still being null shows.
+    // after init, and the clock stops here at 3 s), which `backfillDone` still
+    // being null shows. A scan is only sent to a scan worker that has said
+    // hello, which is when the store knows the parser's version, and what was
+    // noted before the hello starts its 3 s again there.
+    await until(() => tu.status().parseVersion !== null, 20000);
+    timers.tick(3000);
     const counted = await until(async () => {
       const s = await call('token-stats-summary', {});
       return s && s.totals && s.totals.responses === 2 ? s : null;
@@ -346,7 +360,7 @@ function parentMain() {
   test('the deferred init opens the store in SWITCHBOARD_DATA_DIR, and the watcher line feeds it: a query through the registered handler counts the file', () => {
     const r = result();
     assert.equal(r.opened, true, 'the store did not open within 20 s of ready: ' + JSON.stringify(r.afterInit));
-    assert.ok(r.initMs >= 2500, 'not before the 3 s the init is deferred by (' + r.initMs + ' ms)');
+    assert.ok(r.initMs >= 2500 && r.initMs <= 4000, 'about the 3 s the init is deferred by (' + r.initMs + ' ms)');
     assert.equal(r.handleInData, true, 'the database is the one in the temp data dir');
     assert.deepEqual([r.afterInit.state, r.afterInit.reason, r.afterInit.reasonCode], ['ok', null, null]);
     assert.ok(r.dataFiles.includes('token-usage.db'), r.dataFiles.join(','));

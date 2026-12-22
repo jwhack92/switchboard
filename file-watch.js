@@ -1,0 +1,96 @@
+'use strict';
+// file-watch.js: tells the windows when a file they show has changed.
+//
+// One fs.watch per file, shared by the windows that show it: viewer panels are
+// per window, so two windows can show the same file, and one of them closing it
+// must not end the other's. One window can show it twice too, on the Files tab
+// and beside a terminal, so its viewers are counted.
+//
+// Many programs save by writing a new file and renaming it over the old one.
+// fs.watch reports that as 'rename', which used to be ignored, so the viewer
+// went on showing the old text. On Linux and macOS the watch also stays with the
+// old file, which nobody writes to any more. So after such a change the file is
+// watched anew, and the windows are told either way.
+//
+// fs.watch and the timers' lengths can be given, for the tests. No Electron.
+
+const fs = require('fs');
+
+/**
+ * send(windowId, filePath) is called once after a burst of changes, when the
+ * file is there. Paths are taken as they are: the caller resolves them.
+ */
+function createFileWatchers({ send, watch = fs.watch, settleMs = 300, retryMs = 200, retries = 10 }) {
+  const entries = new Map(); // filePath -> { watcher, inode, timer, windows: Map<windowId, viewers> }
+
+  const inodeOf = (filePath) => { try { return fs.statSync(filePath, { bigint: true }).ino; } catch { return null; } };
+
+  function start(filePath, entry) {
+    const inode = inodeOf(filePath);
+    const watcher = watch(filePath, (eventType) => {
+      if (eventType === 'rename') entry.inode = null;
+      later(filePath, entry, settleMs, retries);
+    });
+    // Windows reports a deleted folder this way. Unheard, it is an uncaught error.
+    watcher.on('error', () => {
+      entry.inode = null;
+      later(filePath, entry, settleMs, retries);
+    });
+    try { entry.watcher?.close(); } catch { /* it had ended by itself */ }
+    entry.watcher = watcher;
+    entry.inode = inode;
+  }
+
+  function later(filePath, entry, ms, left) {
+    if (entries.get(filePath) !== entry) return;
+    clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => settled(filePath, entry, left), ms);
+  }
+
+  function settled(filePath, entry, left) {
+    const inode = inodeOf(filePath);
+    try {
+      // Null: between the two steps of a replace, or deleted for good.
+      if (inode === null) throw new Error('not there');
+      if (inode !== entry.inode) start(filePath, entry);
+    } catch {
+      if (left > 0) later(filePath, entry, retryMs, left - 1);
+      return;
+    }
+    for (const windowId of entry.windows.keys()) send(windowId, filePath);
+  }
+
+  function drop(filePath, entry, windowId) {
+    entry.windows.delete(windowId);
+    // Only the last interested window tears the watcher down.
+    if (entry.windows.size) return;
+    entries.delete(filePath);
+    clearTimeout(entry.timer);
+    try { entry.watcher.close(); } catch { /* it had ended by itself */ }
+  }
+
+  return {
+    watch(filePath, windowId) {
+      if (windowId == null) return { ok: false, error: 'no window' };
+      const known = entries.get(filePath);
+      if (known) { known.windows.set(windowId, (known.windows.get(windowId) || 0) + 1); return { ok: true }; }
+      const entry = { watcher: null, inode: null, timer: null, windows: new Map([[windowId, 1]]) };
+      try { start(filePath, entry); } catch (err) { return { ok: false, error: err.message }; }
+      entries.set(filePath, entry);
+      return { ok: true };
+    },
+    unwatch(filePath, windowId) {
+      const entry = entries.get(filePath);
+      const viewers = entry?.windows.get(windowId);
+      if (viewers > 1) entry.windows.set(windowId, viewers - 1);
+      else if (entry) drop(filePath, entry, windowId);
+      return { ok: true };
+    },
+    /** A window closed: drop everything it watched. */
+    release(windowId) {
+      for (const [filePath, entry] of [...entries]) drop(filePath, entry, windowId);
+    },
+  };
+}
+
+module.exports = { createFileWatchers };

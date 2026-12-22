@@ -5,9 +5,10 @@
 // closed first.
 //
 // better-sqlite3 is built for Electron's ABI, so every scenario runs in a
-// child: this same file under the Electron binary as Node, with
-// TOKEN_USAGE_SCENARIO naming the scenario. The parent half (plain `node
-// --test`) only spawns children and reads their result.
+// child: this same file, in a thread of its own inside one Electron process
+// started as Node (test-support/thread-host.js), with TOKEN_USAGE_SCENARIO
+// naming the scenario. The parent half (plain `node --test`) only asks for
+// scenarios and reads their result.
 //
 // Contract rule 5: the real ~/.switchboard is never opened. Each child gets an
 // explicit temp dataDir AND SWITCHBOARD_DATA_DIR pointing at the same folder,
@@ -652,7 +653,10 @@ const SCENARIOS = {
   async realKilled(H) {
     const { t } = H;
     const workers = realQueryWorkers();
-    const ctx = H.ctx({ createQueryWorker: workers.create, clock: { now: () => NOW } });
+    // The worker is real, its backoff is not waited for: the store's timers run
+    // on this clock, so nothing here depends on how fast a second passes.
+    const clock = fakeClock();
+    const ctx = H.ctx({ createQueryWorker: workers.create, clock });
     assert.deepEqual(t.init(ctx), { ok: true, state: 'ok' });
     const seeded = H.seed();
     assert.equal((await t.summary(ALL)).totals.responses, seeded.rows.length);
@@ -670,9 +674,12 @@ const SCENARIOS = {
 
     // Asked during the backoff: it waits for the replacement.
     const waited = t.summary(ALL);
-    assert.equal(await settled(waited, 100), false);
-    const again = await waited;
+    clock.advance(999);
+    assert.equal(await settled(waited), false);
+    assert.equal(workers.made.length, 1, 'not before the backoff of 1 s is over');
+    clock.advance(1);
     assert.equal(workers.made.length, 2, 'the worker was replaced');
+    const again = await waited;
     assert.deepEqual([again.error, again.totals.responses, again.scan.queryMode], [undefined, seeded.rows.length, 'worker']);
     assert.equal(ctx.logs.filter((l) => l.includes('query worker stopped')).length, 1);
     assert.equal(t.status().queryMode, 'worker');
@@ -1097,10 +1104,25 @@ const SCENARIOS = {
 
     // A worker that never confirms its close: the store waits a bounded time
     // (5 s), goes on, says so once, and still does not throw.
+    // The wait blocks the thread (Atomics.wait), so no fake clock reaches it:
+    // it is answered here at once with what it answers after its time is up,
+    // and the time it asked for is counted as waited.
     const started = Date.now();
+    const realWait = Atomics.wait;
+    let askedMs = 0;
+    Atomics.wait = (cells, index, value, ms) => {
+      assert.deepEqual([cells.buffer === deaf.signal.buffer, index, Atomics.load(cells, index)], [true, 1, value],
+        'it waits for the closed flag of this worker');
+      askedMs += ms;      // no limit given: NaN, which fails the check below
+      return 'timed-out';
+    };
     let closed;
-    assert.doesNotThrow(() => { closed = t.close(); });
-    const waitedMs = Date.now() - started;
+    try {
+      assert.doesNotThrow(() => { closed = t.close(); });
+    } finally {
+      Atomics.wait = realWait;
+    }
+    const waitedMs = askedMs + Date.now() - started;
     assert.deepEqual(closed, { ok: true });
     assert.ok(waitedMs >= 4500 && waitedMs < 9000, 'close() waited ' + waitedMs + ' ms for the confirmation');
     assert.equal(deaf.terminated, true);
@@ -1157,7 +1179,7 @@ function childMain() {
       return fn(makeHarness());
     })
     .then((out) => {
-      fs.writeSync(1, '\nRESULT ' + JSON.stringify({ out: out === undefined ? null : out }) + '\n');
+      process.stdout.write('\nRESULT ' + JSON.stringify({ out: out === undefined ? null : out }) + '\n');
       process.exit(0);
     })
     .catch((err) => {
@@ -1170,18 +1192,18 @@ function childMain() {
 
 function parentMain() {
   const test = require('node:test');
-  const { spawnSync } = require('child_process');
+  const { createThreadHost } = require('../test-support/thread-host');
   const electronBin = require('electron');     // under plain node: the path to the binary
+  const host = createThreadHost({ execPath: electronBin, cwd: APP_DIR, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
 
-  function run(name) {
+  async function run(name) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'token-usage-qw-'));
     const dataDir = path.join(root, 'data');
     assert.ok(path.resolve(dataDir).toLowerCase().startsWith(path.resolve(os.tmpdir()).toLowerCase() + path.sep));
     try {
-      const r = spawnSync(electronBin, [__filename], {
-        cwd: APP_DIR,
+      const r = await host.run({
+        file: __filename,
         env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dataDir, TOKEN_USAGE_SCENARIO: name },
-        encoding: 'utf8',
         timeout: 120000,
       });
       assert.equal(r.status, 0, 'scenario ' + name + ' failed\n' + r.stderr + '\n' + r.stdout);
@@ -1207,11 +1229,11 @@ function parentMain() {
     stubCannotStart: 'a query worker that cannot start (throws, hello with an error, no hello in 10 s, exit) gives queryMode inline and correct results',
   };
   for (const name of Object.keys(titles)) {
-    test(titles[name], () => { run(name); });
+    test(titles[name], async () => { await run(name); });
   }
 
-  test('decorateResult fills 200 session rows with one folder lookup per project', () => {
-    const out = run('decorate');
+  test('decorateResult fills 200 session rows with one folder lookup per project', async () => {
+    const out = await run('decorate');
     assert.ok(out.ms >= 0 && out.ms < 5, 'decorating 200 rows took ' + out.ms + ' ms (median of 51)');
   });
 }

@@ -209,6 +209,7 @@ function safeFit(entry, _isRetry) {
   }
 
   entry._fitRetries = 0;
+  entry.fitted = true;
   // xterm no-ops a resize to identical dimensions, so a fit that changes nothing
   // costs nothing — no PTY resize, no SIGWINCH, no repaint.
   entry.terminal.resize(dims.cols, rows);
@@ -303,6 +304,19 @@ const UNSEEN_FIT_MS = 1000;
 function fitUnseen(entry) {
   entry.element.classList.add('laid-out');
   setTimeout(() => entry.element.classList.remove('laid-out'), UNSEEN_FIT_MS);
+}
+
+/**
+ * Gives a terminal that has just been shown its size, before the text of a
+ * moved session is written into it. A new one has 80 columns, and a line that
+ * was broken there stays broken: re-wrapping is off (windowsPty below).
+ */
+function fitForHistory(entry) {
+  safeFit(entry);
+  if (entry.fitted) return;
+  // Behind another view it can't be measured. The others here have the size it will get.
+  const other = [...openSessions.values()].find((e) => e.fitted);
+  if (other) entry.terminal.resize(other.terminal.cols, other.terminal.rows);
 }
 
 // --- Stale-row repaint -----------------------------------------------------
@@ -881,25 +895,6 @@ function destroySession(sessionId) {
 // (to whichever window is taking it).
 function releaseSessionView(sessionId) {
   return teardownSessionView(sessionId, { notifyMain: false });
-}
-
-/**
- * The session's full xterm buffer as escape sequences, for replay in another
- * window. Returns '' when there is nothing to hand over, which the destination
- * treats as "fall back to main's replay buffer".
- */
-function serializeSession(sessionId) {
-  const entry = openSessions.get(sessionId);
-  if (!entry || !entry.serializeAddon) return '';
-  try {
-    // Flush anything buffered first, or the last chunk of output is missing
-    // from the snapshot.
-    flushTerminalBuffer(sessionId);
-    return entry.serializeAddon.serialize();
-  } catch (e) {
-    console.warn('[tearoff] serialize failed, falling back to main replay', e);
-    return '';
-  }
 }
 
 // Make a session visible in the current view mode (grid or single).

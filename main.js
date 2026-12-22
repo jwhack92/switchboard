@@ -15,6 +15,8 @@ const registry = require('./window-registry');
 const clipboard = require('./clipboard-write').checkedClipboard(electronClipboard);
 const dragProxy = require('./drag-proxy');
 const sessionMove = require('./session-move');
+const windowPlace = require('./window-place');
+const sessionHandover = require('./session-handover').createSessionHandover();
 
 // SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
 // db.js puts switchboard.db under it, and pointing userData there gives the
@@ -170,6 +172,8 @@ const { PREVIEW_SCHEME, PREVIEW_SCHEMES, handlePreviewAssetRequest } = require('
 const { createTaskManager } = require('./task-manager');
 const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
+const { readTextFile, saveTextFile } = require('./text-file');
+const { createFileWatchers } = require('./file-watch');
 
 // Token analytics (the Stats > Tokens tab). The store is derived data and must
 // never be able to stop the app: a syntax error, a missing file or a missing
@@ -435,8 +439,11 @@ function nextWindowBounds() {
   // Legacy single-slot key from before multi-window.
   const legacy = global.windowBounds ? [global.windowBounds] : [];
   const saved = (layout.length ? layout : legacy)[registry.windowCount()];
+  const open = registry.allWindows().map(w => w.isMinimized() ? w.getNormalBounds() : w.getBounds());
 
-  if (saved && saved.width && saved.height) {
+  // The layout is saved while a closing window is still there, so after a close
+  // this slot can be where the window that stayed is.
+  if (saved && saved.width && saved.height && !windowPlace.isTaken(saved, open)) {
     const bounds = { width: saved.width, height: saved.height };
     if (saved.x != null && saved.y != null && isOnSomeDisplay(saved.x, saved.y)) {
       bounds.x = saved.x;
@@ -447,18 +454,53 @@ function nextWindowBounds() {
 
   // No saved slot for this index: cascade off the focused window so a new
   // window never lands exactly on top of an existing one.
-  const anchor = registry.allWindows().find(w => w.isFocused()) || registry.allWindows()[0];
-  if (anchor) {
-    const b = anchor.getBounds();
-    const wa = screen.getDisplayNearestPoint({ x: b.x, y: b.y }).workArea;
-    return {
-      x: Math.min(b.x + 40, wa.x + wa.width - 900),
-      y: Math.min(b.y + 40, wa.y + wa.height - 600),
-      width: b.width,
-      height: b.height,
-    };
-  }
+  const anchor = open[Math.max(0, registry.allWindows().findIndex(w => w.isFocused()))];
+  if (anchor) return windowPlace.cascade(anchor, screen.getDisplayNearestPoint({ x: anchor.x, y: anchor.y }).workArea, open);
   return { width: 1400, height: 900 };
+}
+
+// A window whose page crashed loads it again by itself. The sessions live in
+// this process and the window stays their owner, so the new page only has to
+// attach to them (restore-after-crash).
+const CRASH_LIMIT = 3;
+const CRASH_SPAN_MS = 2 * 60 * 1000;
+const crashedWindows = new Set(); // ids of windows whose new page has not asked for its sessions yet
+
+function recoverFromCrashes(win) {
+  const id = win.id; // cannot be read any more once the window is destroyed
+  let crashes = [];  // when, within the last CRASH_SPAN_MS
+  let gaveUp = false;
+  let closing = false;
+  // Frozen: the app is quitting, or the computer is shutting down.
+  const isEnding = () => closing || win.isDestroyed() || sessionRestore.isFrozen();
+  const show = (page) => win.loadFile(path.join(__dirname, 'public', page))
+    .catch((err) => log.error(`[window] window ${id} could not load ${page}:`, err));
+
+  win.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
+    if (reason === 'clean-exit') return;
+    const now = Date.now();
+    crashes = [...crashes.filter((at) => now - at < CRASH_SPAN_MS), now];
+    // The message itself crashed: loading it again could go on for ever.
+    const leave = isEnding() || gaveUp;
+    gaveUp = gaveUp || crashes.length >= CRASH_LIMIT;
+    const next = leave ? 'left as it is' : gaveUp ? 'not reloaded, it crashes too often' : 'reloading';
+    log.error(`[window] the page of window ${id} crashed: reason=${reason} exitCode=${exitCode}, ${next}`);
+    if (leave) return;
+    crashedWindows.add(id);
+    // Not from inside the event: Electron is still clearing the old page away.
+    setImmediate(() => { if (!isEnding()) show(gaveUp ? 'window-down.html' : 'index.html'); });
+  });
+  // The Reload button of window-down.html.
+  win.webContents.ipc.on('reload-after-crash', () => {
+    if (!gaveUp) return;
+    gaveUp = false;
+    crashes = [];
+    show('index.html');
+  });
+  // It may only be busy, and a reload would lose what is typed in it.
+  win.on('unresponsive', () => log.warn(`[window] window ${id} does not respond`));
+  win.on('close', () => { closing = true; });
+  win.on('closed', () => crashedWindows.delete(id));
 }
 
 /**
@@ -471,8 +513,6 @@ function nextWindowBounds() {
  *
  * @param {object} [opts]
  * @param {object} [opts.bounds] explicit geometry (a tear-off drop point)
- * @param {object} [opts.adopt]  { sessionId, serialized, projectPath } to take
- *                               over as soon as the renderer is ready
  */
 function createWindow(opts = {}) {
   const bounds = opts.bounds || nextWindowBounds();
@@ -513,6 +553,16 @@ function createWindow(opts = {}) {
   });
   // The crash guard needs to know when a window has finished loading, and when Windows ends the session.
   mainFaults.noteWindow(win);
+  recoverFromCrashes(win);
+  // The page this window had is gone: it crashed, or another one took its place
+  // (a reload). did-navigate and not did-start-navigation, which also comes for
+  // a link click that will-navigate above refuses.
+  const pageGone = () => {
+    sessionMove.cancelFrom(win.id);
+    sessionHandover.pageGone(win.id, registry.sessionsOwnedBy(win.id).map(id => activeSessions.get(id)));
+  };
+  win.webContents.on('render-process-gone', pageGone);
+  win.webContents.on('did-navigate', pageGone);
   // Override window.open so xterm WebLinksAddon's default handler (which does
   // window.open() then sets location.href) routes through our IPC instead of
   // creating a child BrowserWindow.
@@ -533,43 +583,11 @@ function createWindow(opts = {}) {
       void 0;
     `).catch(() => {});
 
-    // A torn-off window is told what to adopt only once its renderer exists.
-    // Ownership was already flipped to this window by session-move, so the
-    // source window's release cannot detach it from under us.
-    //
-    // Liveness is re-checked HERE, not at tear-off time, because this send is
-    // the far side of a real gap: session-move flips ownership synchronously,
-    // but did-finish-load lands whole window-creation later. A session that
-    // exits inside that gap broadcasts 'process-exited' to every registered
-    // window, and this window IS already registered (registry.register at
-    // main.js:303 runs before loadFile at :310) — but its renderer has not
-    // loaded, so no listener is attached and the message is simply dropped.
-    // The adopting renderer is therefore the one participant that never
-    // hears it. (Registering later would not help: then it would miss the
-    // broadcast for the other reason.) Without this check it then adopts a
-    // session main has already forgotten (activeSessions.delete in onExit),
-    // which no longer takes the reattach branch in 'open-terminal' and so
-    // falls through to the spawn path: a brand-new billed process the user
-    // never asked for, in a window they believe is just showing a moved
-    // session. Sending exited:true keeps the torn-off scrollback visible
-    // behind the normal exit banner instead.
-    if (opts.adopt && opts.adopt.sessionId) {
-      // A missing key does NOT prove the session died. A fork or a plan-accept
-      // re-keys a LIVE session and deletes the old key
-      // (session-transitions.js), so follow the re-key before concluding
-      // anything — otherwise the window is told "session exited during move"
-      // about a session that is alive and still billing, and clicking that
-      // corpse would resume the old id alongside the process still running.
-      const { id: adoptId, session: adopted } = resolveLiveSession(opts.adopt.sessionId);
-      win.webContents.send('adopt-session', {
-        sessionId: adoptId,
-        serialized: opts.adopt.serialized || '',
-        projectPath: opts.adopt.projectPath,
-        isPlainTerminal: !!opts.adopt.isPlainTerminal,
-        exited: !adopted || !!adopted.exited,
-      });
-      opts.adopt = null;
-    }
+    // A session that was moved to this window is told to its page only now: a
+    // page that is still loading has no listener. The session can have ended or
+    // been re-keyed since. The page takes it over with `adopt`, and
+    // open-terminal answers that, so it never becomes a new process.
+    for (const adopt of sessionHandover.pageLoaded(win.id)) win.webContents.send('adopt-session', adopt);
   });
 
   // Surface renderer errors in the main log. Renderer console output otherwise
@@ -633,6 +651,7 @@ function createWindow(opts = {}) {
     // old code killed every session in the app here, which with more than one
     // window would destroy the other windows' work.
     const released = registry.releaseWindow(win.id);
+    sessionHandover.windowGone(win.id);
     releaseFileWatchers(win.id);
     // Tell the survivors, so their sidebars stop showing this window as a
     // "move to" target and re-render the released sessions as unowned.
@@ -700,6 +719,8 @@ function buildMenu() {
 // --- Session cache helpers ---
 
 const { deriveProjectPath } = require('./derive-project-path');
+const { folderHasProject } = require('./folder-projects');
+const { worktreeTranscripts } = require('./worktree-folder');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
@@ -850,7 +871,7 @@ ipcMain.handle('add-project', (_event, typedPath) => {
     // fabricated title for good. Carrying only `cwd` keeps deriveProjectPath
     // working while readSessionFile correctly yields no session.
     let seeded = false;
-    if (!fs.readdirSync(folderPath).some(f => f.endsWith('.jsonl'))) {
+    if (!folderHasProject(folderPath, isThisProject)) {
       seeded = true;
       const seedFile = path.join(folderPath, require('crypto').randomUUID() + '.jsonl');
       const line = JSON.stringify({
@@ -887,10 +908,8 @@ ipcMain.handle('remove-project', (_event, projectPath) => {
     global.hiddenProjects = hidden;
     setSetting('global', global);
 
-    // Clean up DB cache and search index for this folder
-    const folder = encodeProjectPath(projectPath);
-    deleteCachedFolder(folder);
-    deleteSearchFolder(folder);
+    // The cached rows stay. The list leaves hidden projects out, and the folder
+    // can hold another project whose name encodes the same.
     deleteSetting('project:' + projectPath);
 
     notifyRendererProjectsChanged();
@@ -975,6 +994,7 @@ ipcMain.handle('get-projects-root', guarded(() => projects.projectsRoot()));
 ipcMain.handle('get-project-git-status', guarded((id, opts) => projects.folderGitStatus(id, opts || {})));
 ipcMain.handle('get-project-git-info', guarded((id) => projects.projectGitInfo(id)));
 ipcMain.handle('get-project-git-diff', guarded((id, folderPath, filePath) => projects.projectGitDiff(id, folderPath, filePath)));
+ipcMain.handle('project-git-ignore', guarded((id, folderPath, filePath) => projects.projectGitIgnore(id, folderPath, filePath)));
 ipcMain.handle('get-folder-git-status', guarded((folderPath) => projects.folderGitInfo(String(folderPath || ''))));
 // The .env files a folder has, and the ones the dialog ticks by default,
 // so a new worktree can be offered its repository's local environment.
@@ -983,7 +1003,7 @@ ipcMain.handle('list-env-files', guarded((folderPath) => ({
   files: projects.listEnvFiles(String(folderPath || '')),
   defaults: projects.defaultEnvSelection(String(folderPath || '')),
 })));
-ipcMain.handle('save-project-brief', guarded((id, content) => projects.saveBrief(id, content)));
+ipcMain.handle('save-project-brief', guarded((id, content, from) => projects.saveBrief(id, content, from)));
 ipcMain.handle('create-project-file', guarded((id, name, content) => projects.createProjectFile(id, name, content)));
 // Open folder / reveal / rename / move-to-trash for an entry in the file
 // browser. NOT wrapped in guarded(): that helper drops the event, and both the
@@ -1029,9 +1049,9 @@ ipcMain.handle('add-project-files', guarded((id, sourcePaths) => projects.addPro
 ipcMain.handle('list-recent-project-files', guarded((id) => projects.listRecentProjectFiles(id)));
 ipcMain.handle('get-project-plan', guarded((id) => projects.readProjectPlan(id)));
 ipcMain.handle('read-project-side-file', guarded((id, name) => projects.readProjectSideFile(id, name)));
-ipcMain.handle('set-plan-item', guarded((id, kind, line, done) => projects.setPlanItem(id, kind, line, done)));
+ipcMain.handle('set-plan-item', guarded((id, kind, line, done, key) => projects.setPlanItem(id, kind, line, done, key)));
 ipcMain.handle('append-plan-item', guarded((id, kind, text) => projects.appendPlanItem(id, kind, text)));
-ipcMain.handle('edit-plan-item', guarded((id, kind, line, text) => projects.editPlanItem(id, kind, line, text)));
+ipcMain.handle('edit-plan-item', guarded((id, kind, line, text, key) => projects.editPlanItem(id, kind, line, text, key)));
 ipcMain.handle('adopt-plan', guarded((id, filename, opts) => projects.adoptPlan(id, filename, opts || {})));
 ipcMain.handle('list-templates', guarded(() => projects.listTemplates()));
 
@@ -1325,7 +1345,7 @@ ipcMain.handle('read-file-for-panel', async (_event, filePath) => {
 // the main process itself put in the panel: an MCP diff/file push, a preview
 // read, or a browser read. Everything else — any path a renderer bug or a
 // rendered preview could name — is refused here rather than written.
-ipcMain.handle('save-file-for-panel', async (_event, filePath, content) => {
+ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) => {
   try {
     if (typeof content !== 'string') return { ok: false, error: 'Nothing to save' };
     const resolved = path.resolve(filePath);
@@ -1334,72 +1354,20 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content) => {
       return { ok: false, error: 'Switchboard did not open this file, so it will not save it.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'File does not exist' };
-    fs.writeFileSync(resolved, content, 'utf8');
-    return { ok: true };
+    return saveTextFile(resolved, content, base);
   } catch (err) {
     return { ok: false, error: err.message };
   }
 });
 
 // ── File Watching (for viewer panels) ────────────────────────────────
-// Refcounted per window. Viewer panels are per-window UI, so two windows can
-// watch the same file: the watcher is shared, the subscriber set is not. Without
-// this, the second window's watch-file was a silent no-op and either window's
-// unwatch-file killed the other's notifications.
-const fileWatchers = new Map(); // filePath → { watcher, windows:Set<number> }
-
-ipcMain.handle('watch-file', (event, filePath) => {
-  const resolved = path.resolve(filePath);
-  const windowId = registry.windowIdOf(event);
-  if (windowId == null) return { ok: false, error: 'no window' };
-
-  const existing = fileWatchers.get(resolved);
-  if (existing) {
-    existing.windows.add(windowId);
-    return { ok: true };
-  }
-  try {
-    let debounce = null;
-    const watcher = fs.watch(resolved, (eventType) => {
-      if (eventType !== 'change') return;
-      if (debounce) clearTimeout(debounce);
-      debounce = setTimeout(() => {
-        const entry = fileWatchers.get(resolved);
-        if (!entry) return;
-        for (const id of entry.windows) registry.sendTo(id, 'file-changed', resolved);
-      }, 300);
-    });
-    fileWatchers.set(resolved, { watcher, windows: new Set([windowId]) });
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-});
-
-ipcMain.handle('unwatch-file', (event, filePath) => {
-  const resolved = path.resolve(filePath);
-  const windowId = registry.windowIdOf(event);
-  const entry = fileWatchers.get(resolved);
-  if (entry) {
-    if (windowId != null) entry.windows.delete(windowId);
-    // Only the last interested window tears the watcher down.
-    if (entry.windows.size === 0) {
-      entry.watcher.close();
-      fileWatchers.delete(resolved);
-    }
-  }
-  return { ok: true };
-});
+const fileWatchers = createFileWatchers({ send: (windowId, filePath) => registry.sendTo(windowId, 'file-changed', filePath) });
+ipcMain.handle('watch-file', (event, filePath) => fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event)));
+ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.resolve(filePath), registry.windowIdOf(event)));
 
 /** Drop a closed window's file subscriptions. */
 function releaseFileWatchers(windowId) {
-  for (const [resolved, entry] of [...fileWatchers]) {
-    entry.windows.delete(windowId);
-    if (entry.windows.size === 0) {
-      try { entry.watcher.close(); } catch {}
-      fileWatchers.delete(resolved);
-    }
-  }
+  fileWatchers.release(windowId);
 }
 
 ipcMain.handle('get-projects', (_event, showArchived) => {
@@ -1463,8 +1431,7 @@ ipcMain.handle('get-plans', () => {
 ipcMain.handle('read-plan', (_event, filename) => {
   try {
     const filePath = path.join(PLANS_DIR, path.basename(filename));
-    const content = fs.readFileSync(filePath, 'utf8');
-    return { content, filePath };
+    return { ...readTextFile(filePath), filePath };
   } catch (err) {
     console.error('Error reading plan:', err);
     return { content: '', filePath: '' };
@@ -1472,14 +1439,13 @@ ipcMain.handle('read-plan', (_event, filename) => {
 });
 
 // --- IPC: save-plan ---
-ipcMain.handle('save-plan', (_event, filePath, content) => {
+ipcMain.handle('save-plan', (_event, filePath, content, base) => {
   try {
     const resolved = path.resolve(filePath);
     if (!resolved.startsWith(PLANS_DIR)) {
       return { ok: false, error: 'path outside plans directory' };
     }
-    fs.writeFileSync(resolved, content, 'utf8');
-    return { ok: true };
+    return saveTextFile(resolved, content, base);
   } catch (err) {
     console.error('Error saving plan:', err);
     return { ok: false, error: err.message };
@@ -1940,7 +1906,7 @@ ipcMain.handle('get-memories', () => collectAndIndexMemories());
 
 // --- IPC: read-memory ---
 // Contained like `save-memory` below: only a file the Memory tab listed
-// (memoryPaths) is read; anything else is '' and a warn. See memory-read.js.
+// (memoryPaths) is read; anything else is empty and a warn. See memory-read.js.
 ipcMain.handle('read-memory', (_event, filePath) => readMemoryFile(filePath, { allows: (p) => memoryPaths.allows(p), log }));
 
 // --- IPC: save-memory ---
@@ -1949,7 +1915,7 @@ ipcMain.handle('read-memory', (_event, filePath) => readMemoryFile(filePath, { a
 // protection it looked like: "ends in .md and exists" is true of every CLAUDE.md
 // on the machine, which is the one kind of file worth overwriting if you can get
 // script into the renderer.
-ipcMain.handle('save-memory', (_event, filePath, content) => {
+ipcMain.handle('save-memory', (_event, filePath, content, base) => {
   try {
     if (typeof content !== 'string') return { ok: false, error: 'nothing to save' };
     const resolved = path.resolve(filePath);
@@ -1959,8 +1925,7 @@ ipcMain.handle('save-memory', (_event, filePath, content) => {
       return { ok: false, error: 'Switchboard did not list this as a memory file, so it will not save it.' };
     }
     if (!fs.existsSync(resolved)) return { ok: false, error: 'file does not exist' };
-    fs.writeFileSync(resolved, content, 'utf8');
-    return { ok: true };
+    return saveTextFile(resolved, content, base);
   } catch (err) {
     console.error('Error saving memory file:', err);
     return { ok: false, error: err.message };
@@ -2365,23 +2330,15 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // An adopt that lost its session must never become a spawn. `adopt` means
   // "attach to something that already exists" — if it no longer exists,
   // launching a replacement is never the right answer, and silently starting
-  // a billed process is the worst of the wrong answers. This is the
-  // authoritative guard: the delivery-time check in createWindow closes the
-  // common case, but it cannot close the gap between that check and this
-  // call, and only main knows the truth here.
-  //
-  // Keyed on `adopt`, NOT on skipReplay. skipReplay only means "I brought my
-  // own scrollback", and an adopt brings none whenever the moving window was
-  // not displaying the session — serializeSession returns '' with no local
-  // entry (public/terminal-manager.js:774), and dragging a session that
-  // another window owns is an ordinary supported gesture (the handle is on
-  // every row, public/sidebar.js:941; canDrag needs only a live pty,
-  // public/session-drag.js:55). An earlier version of this guard keyed on
-  // skipReplay and left exactly that path still falling through to pty.spawn.
+  // a billed process is the worst of the wrong answers. Only main knows the
+  // truth here, so this is the one place that decides it.
   if (sessionOptions && sessionOptions.adopt) {
     const { id: liveId, session: adoptTarget } = resolveLiveSession(sessionId);
     if (!adoptTarget || adoptTarget.exited) {
-      return { ok: false, error: 'session ended before it could be adopted', exited: true };
+      return {
+        ok: false, error: 'session ended before it could be adopted', exited: true,
+        history: sessionHandover.lastOutput(sessionId, win.id),
+      };
     }
     // Alive, but re-keyed since the adopt payload was built. Attaching under
     // the id the caller asked for would bind buffers and ownership to a key
@@ -2395,7 +2352,6 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // Reattach to existing session
   if (activeSessions.has(sessionId)) {
     const session = activeSessions.get(sessionId);
-    session.rendererAttached = true;
     session.firstResize = !session.isPlainTerminal;
 
     // Claim it for the asking window. If another window was showing it, that
@@ -2413,37 +2369,15 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     // else about the window is forwarded untouched (save-containment.js).
     setMcpWindow(session.realSessionId || sessionId, panelPaths.watchWindow(win));
 
-    // A window that brought its own serialized scrollback (a tear-off) does not
-    // want main's 256KB tail replayed on top of it — that would duplicate the
-    // most recent output. It still needs the alt-screen re-entry below.
-    const skipReplay = !!(sessionOptions && sessionOptions.skipReplay);
-
-    // If TUI is in alternate screen mode, send escape to switch into it.
-    // Skipped when the caller brought its own serialized buffer: that buffer
-    // already contains the mode switch, and doing it twice can leave the TUI
-    // painting over a saved screen.
-    if (session.altScreen && !session.isPlainTerminal && !skipReplay) {
-      win.webContents.send('terminal-data', sessionId, '\x1b[?1049h');
-    }
-
-    if (!skipReplay) {
-      // Send buffered output for reattach
-      for (const chunk of session.outputBuffer) {
-        win.webContents.send('terminal-data', sessionId, chunk);
-      }
-    }
-
-    if (!session.isPlainTerminal) {
-      // Hide cursor after buffer replay — the live PTY stream or resize nudge
-      // will re-show it at the correct position, avoiding a stale cursor artifact
-      win.webContents.send('terminal-data', sessionId, '\x1b[?25l');
-    }
+    // What it printed so far, and for a session that was moved the text of the
+    // terminal it was moved from.
+    for (const message of sessionHandover.attach(session)) win.webContents.send('terminal-data', sessionId, ...message);
 
     registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
     // The busy state is sent only when it changes, so the new window is told of a turn that
     // is under way, and since when. Never of an idle session: "not busy" is what a page announces as finished.
     if (session._cliBusy) registry.sendToOwner(sessionId, 'cli-busy-state', sessionId, true, session._busySince);
-    return { ok: true, reattached: true, mcpActive: !!session.mcpServer, skippedReplay: skipReplay };
+    return { ok: true, reattached: true, mcpActive: !!session.mcpServer };
   }
 
   // Spawn new PTY
@@ -2543,6 +2477,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         );
       } catch {}
     }
+    if (isNew && sessionOptions?.worktree) for (const f of worktreeTranscripts(PROJECTS_DIR, projectFolder)) knownJsonlFiles.add(f);
 
     // Read slug from the session's jsonl file (for plan-accept detection)
     if (!startFresh) {
@@ -2641,7 +2576,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       hostToken = require('crypto').randomUUID();
       ptyEnv.SWITCHBOARD_TERMINAL_ID = hostToken;
 
-      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty' });
+      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty', texts: [sessionOptions?.initialPrompt, sessionOptions?.appendSystemPrompt], cwd: projectPath });
       if (plan.how === 'none') {
         if (mcpServer) shutdownMcpServer(sessionId);
         return { ok: false, error: plan.error };
@@ -2652,7 +2587,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         cols: 120,
         rows: 30,
         cwd: isWsl ? os.homedir() : projectPath,
-        env: ptyEnv,
+        env: plan.env || ptyEnv,
       });
       log.info(`[terminal-tag] session=${sessionId} tag=${hostToken.slice(0, 8)}`);
       log.info(launchLogLine({ kind: 'session', id: sessionId, plan }, LAUNCH_HOST.fs));
@@ -2667,7 +2602,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
-    isPlainTerminal, forkFrom: sessionOptions?.forkFrom || null,
+    // A fork in a worktree is told its id at launch (buildLaunchArgs): it waits for no other.
+    isPlainTerminal, forkFrom: (!(isNew && sessionOptions?.worktree) && sessionOptions?.forkFrom) || null,
+    worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
   };
@@ -2878,8 +2815,10 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       }
     }
 
-    // Only the window displaying this session receives its output.
-    registry.sendToOwner(currentId, 'terminal-data', currentId, data);
+    // Only the window displaying this session receives its output, and only once
+    // it has opened it: until then the output is held for it (session-handover.js).
+    const mark = sessionHandover.note(session, data);
+    if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
   });
 
   // A terminal's own connection can report an error. After a Stop or an exit
@@ -2988,6 +2927,19 @@ ipcMain.handle('restore-forget', (event) => {
 
 ipcMain.handle('restore-take', (event) => sessionRestore.take(registry.windowIdOf(event)));
 
+// What a page that replaces a crashed one attaches to: the sessions this window
+// still shows. Null for every other page.
+ipcMain.handle('restore-after-crash', (event) => {
+  const windowId = registry.windowIdOf(event);
+  if (!crashedWindows.delete(windowId)) return null;
+  const sessions = registry.sessionsOwnedBy(windowId).flatMap((sessionId) => {
+    const session = activeSessions.get(sessionId);
+    if (!session || session.exited) return [];
+    return [{ sessionId, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined, running: true }];
+  });
+  return { sessions, activeSessionId: sessionRestore.activeIn(windowId) };
+});
+
 ipcMain.on('restore-note-active', (event, sessionId) => {
   const windowId = registry.windowIdOf(event);
   if (windowId != null) sessionRestore.noteActive(windowId, sessionId || null);
@@ -3018,16 +2970,25 @@ ipcMain.handle('get-session-meta', (_event, sessionId) => {
   };
 });
 
+// A page is about to take the snapshot for a move (public/session-snapshot.js).
+ipcMain.handle('hold-output', (_event, sessionId) => {
+  const { session } = resolveLiveSession(sessionId);
+  if (session) sessionHandover.hold(session);
+});
+
 // Move without dragging: the context-menu / keyboard path. targetWindowId null
 // means "tear off into a new window".
-ipcMain.handle('move-session', (event, { sessionId, targetWindowId, serialized }) => {
+// `snapshot` is the page's text of the terminal (public/session-snapshot.js), or
+// null when it does not show the session; `point` is where a drag was dropped.
+ipcMain.handle('move-session', (event, { sessionId, targetWindowId, snapshot, point }) => {
   const sourceWindowId = registry.windowIdOf(event);
   if (sourceWindowId == null) return { ok: false, error: 'no window' };
   return sessionMove.moveSession({
     sessionId,
     targetWindowId: targetWindowId == null ? null : targetWindowId,
-    serialized: serialized || '',
+    snapshot,
     sourceWindowId,
+    point,
   });
 });
 
@@ -3041,8 +3002,7 @@ ipcMain.handle('session-drag-start', (event, { sessionId, label, subtitle }) => 
   return sessionMove.dragStart({ sessionId, sourceWindowId, label, subtitle });
 });
 
-ipcMain.handle('session-drag-end', (_event, { serialized } = {}) =>
-  sessionMove.dragEnd({ serialized: serialized || '' }));
+ipcMain.handle('session-drag-end', () => sessionMove.dragEnd());
 
 ipcMain.handle('session-drag-cancel', () => sessionMove.dragCancel());
 
@@ -3312,8 +3272,9 @@ function isSessionBusy(sessionId) {
 function scheduleHostWindow() {
   const windows = registry.allWindows().filter(w => {
     // A crashed renderer leaves the BrowserWindow alive with a dead
-    // webContents; anything sent at it is dropped in silence.
-    try { return !w.webContents.isDestroyed() && !w.webContents.isLoading(); } catch { return false; }
+    // webContents; anything sent at it is dropped in silence. A window that
+    // shows the crash message, or whose page is not back yet, starts nothing.
+    try { return !crashedWindows.has(w.id) && !w.webContents.isDestroyed() && !w.webContents.isLoading(); } catch { return false; }
   });
   if (!windows.length) return null;
   return windows.reduce((lowest, w) => (w.id < lowest.id ? w : lowest));
@@ -3473,10 +3434,10 @@ if (!gotSingleInstanceLock) {
       dragProxy,
       log,
       createWindow,
-      getSessionMeta: (sessionId) => {
+      handover: sessionHandover,
+      getLiveSession: (sessionId) => {
         const session = activeSessions.get(sessionId);
-        if (!session || session.exited) return null;
-        return { projectPath: session.projectPath, isPlainTerminal: !!session.isPlainTerminal };
+        return session && !session.exited ? session : null;
       },
     });
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
@@ -3572,6 +3533,7 @@ if (!gotSingleInstanceLock) {
         cwd,
         stdio: ['ignore', 'ignore', 'pipe'],
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
+        windowsVerbatimArguments: !!plan.verbatim,
       });
 
       // Take custody BEFORE anything else. Until this write lands there is no
@@ -3665,8 +3627,10 @@ if (!gotSingleInstanceLock) {
     if (lock.ok) startScheduleTicker();
     else log.warn('[schedule] ticker not started - another instance holds the driver lock');
 
-    // Re-index search if FTS table was recreated (e.g. tokenizer config change)
-    if (searchFtsRecreated) populateCacheViaWorker();
+    // Re-index search if FTS table was recreated (e.g. tokenizer config change).
+    // The same for a cache that an update emptied, before the watcher has filled
+    // in one folder: from then on every transcript is read on the main thread.
+    if (searchFtsRecreated || !isCachePopulated()) populateCacheViaWorker();
 
     // Check for updates after launch
     if (autoUpdater) {

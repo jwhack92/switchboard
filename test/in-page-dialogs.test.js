@@ -274,6 +274,10 @@ const QUESTIONS = {
   'ctx-handoff.js': [
     "&& (await confirmDialog(…, { confirm: 'Type it anyway' })) === true;",      // Hand off, Update and Ultracode: the one box
   ],
+  'file-panel.js': [
+    "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // the panel's close button
+    "if (!await confirmDialog(…, { title: 'File changed', confirm: 'Replace the file', danger: true })) return;",   // a diff saved over a newer file
+  ],
   'projects-view.js': [
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
     "if (!await confirmDialog(…, { confirm: 'Detach' })) return;",                             // a folder out of its project
@@ -339,8 +343,8 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // on to the next checkout, the new project opens its session. Each of the
   // three only after the message was dismissed; a fourth belongs here.
   // The History button and a schedule file's Run now have nothing after their
-  // message.
-  assert.deepEqual(files(uses.awaited), ['git-graph-panel.js', 'plans-memory-view.js', 'projects-view.js', 'projects-view.js', 'projects-view.js']);
+  // message. "Add to .gitignore" reads the list again after it.
+  assert.deepEqual(files(uses.awaited), ['git-graph-panel.js', 'plans-memory-view.js', 'project-git-view.js', 'projects-view.js', 'projects-view.js', 'projects-view.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {
@@ -1451,11 +1455,11 @@ test('a plan-item edit that fails: the field is given back, with the focus, only
   const alertGate = deferred();
   const flow = bootFlow(EDIT_ITEM_FLOW, 'projects-view.js', {
     alertGate,
-    api: { editPlanItem: (id, kind, line, text) => (text === 'taken' ? { error: 'todos.md changed on disk.' } : { ok: true }) },
+    api: { editPlanItem: (id, kind, line, text) => (text === 'taken' ? { error: 'todos.md changed on disk.' } : { ok: true, line, key: `- ${text}` }) },
     globals: { document: { createElement: () => { made.push(el()); return made[made.length - 1]; } } },
   });
   const textEl = el();
-  const item = { text: 'old', line: 3 };
+  const item = { text: 'old', line: 3, key: '- old' };
   let saved = 0;
   flow.ctx.editItemInline(BUILD, 'todos', item, textEl, () => { saved++; });
   const input = made[0];
@@ -1479,7 +1483,7 @@ test('a plan-item edit that fails: the field is given back, with the focus, only
   // And the edit that goes through.
   input.value = 'new';
   await input.onkeydown({ key: 'Enter', preventDefault() {} });
-  assert.deepEqual(flow.calls.api.map((call) => call.slice(1)), [['p1', 'todos', 3, 'taken'], ['p1', 'todos', 3, 'new']]);
+  assert.deepEqual(flow.calls.api.map((call) => call.slice(1)), [['p1', 'todos', 3, 'taken', '- old'], ['p1', 'todos', 3, 'new', '- old']]);
   assert.equal(item.text, 'new');
   assert.equal(textEl.textContent, 'new');
   assert.deepEqual(input.replacedWith, [textEl]);

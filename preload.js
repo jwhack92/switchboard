@@ -4,7 +4,9 @@ contextBridge.exposeInMainWorld('api', {
   // Invoke (request-response)
   getPlans: () => ipcRenderer.invoke('get-plans'),
   readPlan: (filename) => ipcRenderer.invoke('read-plan', filename),
-  savePlan: (filePath, content) => ipcRenderer.invoke('save-plan', filePath, content),
+  // `base` in the saves is the text the edit started from; main refuses when the
+  // file holds something else by now (text-file.js).
+  savePlan: (filePath, content, base) => ipcRenderer.invoke('save-plan', filePath, content, base),
   getStats: () => ipcRenderer.invoke('get-stats'),
   refreshStats: () => ipcRenderer.invoke('refresh-stats'),
   getUsage: () => ipcRenderer.invoke('get-usage'),
@@ -28,7 +30,7 @@ contextBridge.exposeInMainWorld('api', {
   setHandoffOff: (sessionId, off) => ipcRenderer.invoke('set-handoff-off', sessionId, off),
   getMemories: () => ipcRenderer.invoke('get-memories'),
   readMemory: (filePath) => ipcRenderer.invoke('read-memory', filePath),
-  saveMemory: (filePath, content) => ipcRenderer.invoke('save-memory', filePath, content),
+  saveMemory: (filePath, content, base) => ipcRenderer.invoke('save-memory', filePath, content, base),
   getProjects: (showArchived) => ipcRenderer.invoke('get-projects', showArchived),
   // Which CLIs this build can drive, as [{ id, label, enabled }]. One row
   // (Claude) in this fork; the schedule dialog still asks, so that a build
@@ -107,6 +109,7 @@ contextBridge.exposeInMainWorld('api', {
   getProjectGitStatus: (id, opts) => ipcRenderer.invoke('get-project-git-status', id, opts),
   getProjectGitInfo: (id) => ipcRenderer.invoke('get-project-git-info', id),
   getProjectGitDiff: (id, folderPath, filePath) => ipcRenderer.invoke('get-project-git-diff', id, folderPath, filePath),
+  projectGitIgnore: (id, folderPath, filePath) => ipcRenderer.invoke('project-git-ignore', id, folderPath, filePath),
   getFolderGitStatus: (folderPath) => ipcRenderer.invoke('get-folder-git-status', folderPath),
   // Git history (read only; see git-graph-ipc.js). `source` is { sessionId } or { projectId, folderPath }.
   gitGraphLog: (source, opts) => ipcRenderer.invoke('git-graph-log', source, opts),
@@ -119,15 +122,15 @@ contextBridge.exposeInMainWorld('api', {
   // { ok, files, defaults } — the .env files a folder has, and the ones the
   // new-worktree dialog should tick by default.
   listEnvFiles: (folderPath) => ipcRenderer.invoke('list-env-files', folderPath),
-  saveProjectBrief: (id, content) => ipcRenderer.invoke('save-project-brief', id, content),
+  saveProjectBrief: (id, content, from) => ipcRenderer.invoke('save-project-brief', id, content, from),
   createProjectFile: (id, name, content) => ipcRenderer.invoke('create-project-file', id, name, content),
   addProjectFiles: (id, sourcePaths) => ipcRenderer.invoke('add-project-files', id, sourcePaths),
   listRecentProjectFiles: (id) => ipcRenderer.invoke('list-recent-project-files', id),
   getProjectPlan: (id) => ipcRenderer.invoke('get-project-plan', id),
   readProjectSideFile: (id, name) => ipcRenderer.invoke('read-project-side-file', id, name),
-  setPlanItem: (id, kind, line, done) => ipcRenderer.invoke('set-plan-item', id, kind, line, done),
+  setPlanItem: (id, kind, line, done, key) => ipcRenderer.invoke('set-plan-item', id, kind, line, done, key),
   appendPlanItem: (id, kind, text) => ipcRenderer.invoke('append-plan-item', id, kind, text),
-  editPlanItem: (id, kind, line, text) => ipcRenderer.invoke('edit-plan-item', id, kind, line, text),
+  editPlanItem: (id, kind, line, text, key) => ipcRenderer.invoke('edit-plan-item', id, kind, line, text, key),
   adoptPlan: (id, filename, opts) => ipcRenderer.invoke('adopt-plan', id, filename, opts),
   listTemplates: () => ipcRenderer.invoke('list-templates'),
   // A plan tracker or todos file changed on disk (main watches every project
@@ -179,7 +182,8 @@ contextBridge.exposeInMainWorld('api', {
 
   // Listeners (main → renderer)
   onTerminalData: (callback) => {
-    ipcRenderer.on('terminal-data', (_event, sessionId, data) => callback(sessionId, data));
+    // `mark`: the number of the last piece of output in it (session-handover.js).
+    ipcRenderer.on('terminal-data', (_event, sessionId, data, mark) => callback(sessionId, data, mark));
   },
   onSessionDetected: (callback) => {
     ipcRenderer.on('session-detected', (_event, tempId, realId) => callback(tempId, realId));
@@ -232,6 +236,10 @@ contextBridge.exposeInMainWorld('api', {
   restoreTake: () => ipcRenderer.invoke('restore-take'),
   // Drops what did not reopen in this window.
   restoreForget: () => ipcRenderer.invoke('restore-forget'),
+  // After a crash of this window's page: { sessions, activeSessionId }, the running sessions it showed. Else null.
+  restoreAfterCrash: () => ipcRenderer.invoke('restore-after-crash'),
+  // The button of window-down.html.
+  reloadAfterCrash: () => ipcRenderer.send('reload-after-crash'),
   noteActiveSession: (sessionId) => ipcRenderer.send('restore-note-active', sessionId),
 
   getSessionOwners: () => ipcRenderer.invoke('get-session-owners'),
@@ -241,14 +249,17 @@ contextBridge.exposeInMainWorld('api', {
   onShowSession: (callback) => {
     ipcRenderer.on('show-session', (_event, sessionId) => callback(sessionId));
   },
-  // targetWindowId null → tear off into a new window.
-  moveSession: (sessionId, targetWindowId, serialized) =>
-    ipcRenderer.invoke('move-session', { sessionId, targetWindowId, serialized }),
+  // Asked before the snapshot for a move is taken: main keeps more output from then on.
+  holdOutput: (sessionId) => ipcRenderer.invoke('hold-output', sessionId),
+  // targetWindowId null → tear off into a new window. Pages use moveSessionTo (session-snapshot.js).
+  moveSession: (sessionId, targetWindowId, snapshot, point) =>
+    ipcRenderer.invoke('move-session', { sessionId, targetWindowId, snapshot, point }),
   // The drag is driven from main (cursor tracking + a floating ghost window),
   // because HTML5 drag-and-drop cannot cross BrowserWindows.
   sessionDragStart: (sessionId, label, subtitle) =>
     ipcRenderer.invoke('session-drag-start', { sessionId, label, subtitle }),
-  sessionDragEnd: (serialized) => ipcRenderer.invoke('session-drag-end', { serialized }),
+  // Answers where it was dropped: { ok, targetWindowId, point }, or noop.
+  sessionDragEnd: () => ipcRenderer.invoke('session-drag-end'),
   sessionDragCancel: () => ipcRenderer.invoke('session-drag-cancel'),
 
   // Take over a session another window (or no window) is holding.
@@ -321,7 +332,7 @@ contextBridge.exposeInMainWorld('api', {
   readFileForPanel: (filePath) => ipcRenderer.invoke('read-file-for-panel', filePath),
   // Main refuses a save to a file it never surfaced (save-containment.js), so
   // this fails with an explanatory error rather than writing an arbitrary path.
-  saveFileForPanel: (filePath, content) => ipcRenderer.invoke('save-file-for-panel', filePath, content),
+  saveFileForPanel: (filePath, content, base) => ipcRenderer.invoke('save-file-for-panel', filePath, content, base),
   watchFile: (filePath) => ipcRenderer.invoke('watch-file', filePath),
   unwatchFile: (filePath) => ipcRenderer.invoke('unwatch-file', filePath),
   onFileChanged: (callback) => {
