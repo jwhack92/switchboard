@@ -595,18 +595,20 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   const row = document.createElement('div');
   const id = session.sessionId;
   // The same state classes the Sessions tab uses, so the two rows read alike.
+  const needsYou = typeof stateForSession === 'function' ? stateForSession(session).state === 'attention' : (typeof attentionSessions !== 'undefined' && attentionSessions.has(id));
+  const working = typeof stateForSession === 'function' ? ['running', 'long'].includes(stateForSession(session).state) : (typeof sessionBusyState !== 'undefined' && sessionBusyState.get(id) === true);
   const stateClasses = [
     isSessionRunning(id) ? 'running' : '',
-    typeof attentionSessions !== 'undefined' && attentionSessions.has(id) ? 'needs-attention' : '',
+    needsYou ? 'needs-attention' : '',
     typeof responseReadySessions !== 'undefined' && responseReadySessions.has(id) ? 'response-ready' : '',
-    typeof sessionBusyState !== 'undefined' && sessionBusyState.get(id) === true ? 'cli-busy' : '',
+    working ? 'cli-busy' : '',
   ].filter(Boolean).join(' ');
   row.className = className + (id === activeSessionId ? ' here' : '') + (stateClasses ? ' ' + stateClasses : '');
   row.dataset.sessionId = id;
   const state = sessionState(session);
   const track = session.trackId ? (project.tracks || []).find(t => t.id === session.trackId) : null;
   const parts = [];
-  parts.push(`<span class="session-status-dot pane-dot${state === 'running' ? ' running' : ''}${state === 'attention' ? ' needs-attention' : ''}"></span>`);
+  parts.push(`<span class="session-status-dot pane-dot${state === 'running' ? ' running' : ''}${state === 'attention' ? ' needs-attention' : ''}${state === 'error' ? ' error' : ''}"></span>`);
   if (!track && session.formerTrackName) {
     parts.push(`<span class="pane-tag" title="Previously in a deleted track">Formerly: ${escapeHtml(session.formerTrackName)}</span>`);
   } else if (showTrack) parts.push(trackTagHtml(project, track));
@@ -649,31 +651,20 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
 
 // --- Status ---
 
+/** A session row's state: an alarm, else 'running' while its terminal is alive. */
 function sessionState(session) {
-  const id = session.sessionId;
-  if (attentionSessions.has(id)) return 'attention';
-  if (isSessionRunning(id)) return 'running';
-  return '';
+  const { state, alarm } = stateForSession(session);
+  if (alarm) return state;
+  return isSessionRunning(session.sessionId) ? 'running' : '';
 }
 
-/**
- * What a session is doing, for the roll-up dot: 'running' while the CLI is
- * working, 'ready' when it has finished and nobody has looked, 'attention'
- * when it wants an answer (until it has one, seen or not), 'idle' for a live
- * session doing none of those.
- */
+/** What a session is doing, for the roll-up dot: one of SessionState.STATE_ORDER, or ''. */
 function sessionActivity(session) {
-  const id = session.sessionId;
-  const alive = isSessionRunning(id);
-  // Unread is a reminder, so it must not hide live work or a request for input.
-  if (attentionSessions.has(id) || waitingSessions.has(id)) return 'attention';
-  if (alive && sessionBusyState.get(id) === true) return 'running';
-  if (responseReadySessions.has(id)) return 'ready';
-  return alive ? 'idle' : '';
+  return stateForSession(session).state;
 }
 
-const GROUP_STATE_ORDER = ['attention', 'running', 'ready', 'idle'];
-const GROUP_STATE_LABEL = { running: 'Working', ready: 'Finished, not read yet', attention: 'Needs you', idle: 'Open', woke: 'Back from snooze' };
+const GROUP_STATE_ORDER = SessionState.STATE_ORDER;
+const GROUP_STATE_LABEL = { error: 'Error', long: 'Long turn', running: 'Working', ready: 'Finished, not read yet', attention: 'Needs you', idle: 'Open', woke: 'Back from snooze' };
 // Every class a project dot can carry: the session states plus the woke marker.
 const PROJECT_DOT_STATES = [...GROUP_STATE_ORDER, 'woke'];
 
@@ -688,15 +679,20 @@ function projectDotState(project) {
   return groupState(projectSessionsAll(project));
 }
 
-/** The strongest state among these sessions: needs-you beats working beats unread. */
+/** The strongest state among these sessions: error, then needs-you, then long turn, working, unread. */
 function groupState(sessions) {
   let best = '';
   for (const s of sessions) {
     const st = sessionActivity(s);
-    if (st === 'attention') return 'attention';
+    if (st === 'error') return 'error';
     if (st && (!best || GROUP_STATE_ORDER.indexOf(st) < GROUP_STATE_ORDER.indexOf(best))) best = st;
   }
   return best;
+}
+
+/** Whether any of them is in this state, though a stronger one may head the group. */
+function groupHas(sessions, state) {
+  return sessions.some((s) => sessionActivity(s) === state);
 }
 
 function stateDot(state, extraClass = '') {
@@ -751,6 +747,7 @@ function updateProjectStatusDots() {
     const state = sessionState(session);
     dot.classList.toggle('running', state === 'running');
     dot.classList.toggle('needs-attention', state === 'attention');
+    dot.classList.toggle('error', state === 'error');
   });
   // The Time and State groupings move a session between sections when it
   // starts or stops, so a change in the set re-renders the pane.
@@ -794,7 +791,7 @@ function projectSubline(project) {
   const trackCount = (project.tracks || []).length;
   const parts = [trackCount ? `${trackCount} track${trackCount === 1 ? '' : 's'}` : 'no tracks'];
   parts.push(`${sessions.length} session${sessions.length === 1 ? '' : 's'}`);
-  if (state === 'attention') parts.push('needs input');
+  if (groupHas(sessions, 'attention')) parts.push('needs input');
   else if (projectSnoozed(project, Date.now())) parts.push(`wakes ${snoozeWakeDescription(project.snoozedUntil)}`);
   else if (projectWokeAt(project, Date.now())) parts.push(`woke ${formatDate(new Date(project.snoozedUntil))}`);
   else if (projectSortTime(project)) parts.push(formatDate(new Date(projectSortTime(project))));
@@ -2719,10 +2716,12 @@ function groupSessions(project, mode) {
   }
 
   if (mode === 'state') {
+    const errored = all.filter(s => sessionState(s) === 'error');
     const attention = all.filter(s => sessionState(s) === 'attention');
     const running = all.filter(s => sessionState(s) === 'running');
     const idle = all.filter(s => !sessionState(s));
     return [
+      { key: 'error', title: 'Error', color: '#f06a6a', sessions: errored },
       { key: 'attention', title: 'Needs input', color: '#f0b060', sessions: attention },
       { key: 'running', title: 'Running', color: '#59d46d', sessions: running },
       { key: 'idle', title: 'Idle', sessions: idle },
@@ -3591,7 +3590,7 @@ let projectWakeTimer = null;
 
 /** Snoozed as the list sees it: the wake time is ahead and no session needs input. */
 function isProjectSnoozed(project) {
-  return projectSnoozed(project, Date.now(), groupState(projectSessionsAll(project)) === 'attention');
+  return projectSnoozed(project, Date.now(), groupHas(projectSessionsAll(project), 'attention'));
 }
 
 function projectSnoozedKey(projects) {
@@ -3653,7 +3652,7 @@ function snoozeSubmenu(project) {
 /** The snooze rows of a project menu. A finished project has none; one that needs input cannot hide. */
 function snoozeMenuItems(project) {
   if (project.status === 'done') return [];
-  if (groupState(projectSessionsAll(project)) === 'attention') {
+  if (groupHas(projectSessionsAll(project), 'attention')) {
     return [{ label: 'Snooze', icon: PICONS.clock(14), disabled: true, hint: 'needs input' }];
   }
   if (isProjectSnoozed(project)) {

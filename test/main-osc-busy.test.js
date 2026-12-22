@@ -19,6 +19,8 @@ const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
 const harnesses = require('../harnesses');
 const { createSessionWaiting } = require('../session-waiting');
+const { createCliStatus } = require('../cli-status');
+const oscText = require('../osc-text');
 
 // The markers are the first words of the comment that opens the block and of
 // the comment after it, the two the design names. The rest of either line may
@@ -60,6 +62,8 @@ const finished = (end) => title(`${IDLE} Fix the build`, end);
 // --- The fakes ---
 
 const SILENT_LOG = { debug() {}, info() {}, warn() {}, error() {} };
+// The real one, without a folder: a record has a status only where a test gives it one.
+const NO_FILES = createCliStatus({ dir: '', sessions: new Map(), log: SILENT_LOG, fs: { watch() { throw new Error('no folder'); } } });
 
 /** A session record with the fields main.js gives a new one. `ptyGate` is the crash guard's; nothing here reads it. */
 function sessionRecord(extra = {}) {
@@ -76,7 +80,7 @@ function sessionRecord(extra = {}) {
  * events the block sent for it.
  */
 function boot({ startId = 'sess-1', session = {} } = {}) {
-  return { startId, session: sessionRecord(session), events: [], kinds: [], flashed: [] };
+  return { startId, session: sessionRecord(session), events: [], signals: [], kinds: [], flashed: [] };
 }
 
 /**
@@ -91,6 +95,11 @@ const liveId = (h) => h.session.realSessionId || h.startId;
 // it. `currentId` is set by the callback's own statement, taken from main.js
 // as it ships. The names the block takes from the top of main.js are globals.
 let reading = null; // the terminal whose chunk is being read
+// The signals module, as a recorder into the terminal being read.
+const sessionSignals = {
+  noteBusy(session, id, busy) { assert.equal(session, reading.session); reading.signals.push(['busy', id, busy]); },
+  noteNeedsYou(session, id) { assert.equal(session, reading.session); reading.signals.push(['needsYou', id]); },
+};
 const clock = { now: 1800000000000 };   // the fake clock of the block
 class FakeDate extends Date { static now() { return clock.now; } }
 const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_STATEMENT}\n${OSC_BLOCK}\n}`, {
@@ -99,11 +108,14 @@ const OSC = load(`function readChunk(data, session, sessionId) {\n${CURRENT_ID_S
     // Every name main.js can take off require('./harnesses'), and the harness
     // object it keeps.
     ...harnesses,
+    ...oscText,
     claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
     log: SILENT_LOG,
+    sessionSignals,
     Date: FakeDate,
     flashUntilFocused: (win) => { reading.flashed.push(win); },
     sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
+    cliStatus: NO_FILES,
     registry: {
       // (ownerKey, channel, ...args): only the fields the page reads are kept.
       sendToOwner(ownerKey, channel, id, value, notice) {
@@ -174,11 +186,14 @@ function bootWithRules(rules) {
     file: 'main.js',
     globals: {
       ...harnesses,
+      ...oscText,
       ...rules,
       claudeHarness: harnesses.getHarness(harnesses.DEFAULT_HARNESS),
       log: { debug: record, info: record, warn() {}, error() {} },
+      sessionSignals: { noteBusy() {}, noteNeedsYou() {} },
       flashUntilFocused() {},
       sessionWaiting: createSessionWaiting({ activeSessions: new Map(), broadcast() {} }),
+    cliStatus: NO_FILES,
       registry: { sendToOwner(ownerKey, channel, id, value) { sink.events.push({ to: ownerKey, channel, id, value }); return true; }, ownerWindow: () => null },
     },
   });
@@ -215,6 +230,22 @@ test("main osc busy (pin): a spinner title gives one busy event and an idle titl
           `U+${frame.codePointAt(0).toString(16)} ended by ${end === BEL ? 'BEL' : 'ST'}`);
         assert.equal(one.session._cliBusy, true);
       }
+    }
+  });
+
+  await t.test('the record keeps when the work started, by title or by progress, and further spinner titles do not move it', () => {
+    for (const start of [working(), progress('3')]) {
+      const h = boot();
+      const startedAt = clock.now;
+      feed(h, start);
+      assert.equal(h.session._busySince, startedAt);
+      clock.now += 5000;
+      feed(h, title(`${FRAMES[0]} Fix the build`));
+      assert.equal(h.session._busySince, startedAt);
+      feed(h, finished());
+      clock.now += 5000;
+      feed(h, start, working());
+      assert.equal(h.session._busySince, clock.now, 'the next turn has its own start');
     }
   });
 
@@ -547,6 +578,58 @@ test("main osc busy (pin): a spinner title gives one busy event and an idle titl
   });
 });
 
+// --- The session signals ---
+
+test("main osc busy: every busy edge and every attention notice of a Claude session is told to the session signals under the id the session has now; a plain terminal's notice is not", () => {
+  const h = boot();
+  feed(h, working());
+  assert.deepEqual(h.signals, [['busy', 'sess-1', true]]);
+  feed(h, working(), osc9('Claude needs your permission to use Bash'));
+  assert.deepEqual(h.signals.slice(1), [['needsYou', 'sess-1']]);
+  feed(h, finished(), finished());
+  assert.deepEqual(h.signals.slice(2), [['busy', 'sess-1', false]]);
+
+  // Both edges of the progress report count too, here before any title.
+  const byProgress = boot();
+  feed(byProgress, progress(1, ';40'), progress(1, ';50'));
+  assert.deepEqual(byProgress.signals, [['busy', 'sess-1', true]]);
+
+  const moved = boot({ session: { realSessionId: 'sess-2' } });
+  feed(moved, working(), osc9('Claude Code needs your attention'));
+  assert.deepEqual(moved.signals, [['busy', 'sess-2', true], ['needsYou', 'sess-2']]);
+
+  const plain = boot({ session: { isPlainTerminal: true } });
+  feed(plain, osc9('Claude Code needs your attention'));
+  assert.deepEqual(plain.signals, []);
+
+  const waiting = boot();
+  feed(waiting, osc9('Claude is waiting for your input'), osc9('Build finished'));
+  assert.deepEqual(waiting.signals, []);
+});
+
+test('main osc busy: a question in the "Claude Code · <title>: <text>" form tells the session signals needs-you; the reminder of a finished reply does not, whatever words it holds', () => {
+  const note = (text) => osc9(`Claude Code \u00B7 Fix the build: ${text}`);
+  const needs = (h) => h.signals.filter(([what]) => what === 'needsYou');
+  const h = boot();
+  feed(h, working(), finished());
+  clock.now += 60000;
+  feed(h, note('The permission check needs your attention only if it fails.'));
+  assert.deepEqual(needs(h), []);
+  feed(h, working(), finished());
+  clock.now += 6000;
+  feed(h, note('Which color should the button be'));
+  assert.deepEqual(needs(h), [['needsYou', 'sess-1']]);
+});
+
+// Only a busy edge answers needs-you, so what makes one is pinned here.
+test('main osc busy: a notice while the title spins, then more spinner titles, makes no busy edge; an idle title then a spinner title makes one', () => {
+  const h = boot();
+  feed(h, working(), osc9('Claude needs your permission to use Bash'), working(), working());
+  assert.deepEqual(h.signals, [['busy', 'sess-1', true], ['needsYou', 'sess-1']]);
+  feed(h, finished(), working());
+  assert.deepEqual(h.signals.slice(2), [['busy', 'sess-1', false], ['busy', 'sess-1', true]]);
+});
+
 // --- Pin 12 ---
 
 // PIN 12, changed on purpose by ready state. Formerly: "main osc busy (pin, changed on purpose by ready state): progress 1 to 3 marks a session busy whatever the title says". A progress report of level 1 to 3 is now ignored while the latest title says idle; before this commit it marked the session busy whatever the title said, and that was the stuck 'working'.
@@ -793,6 +876,52 @@ test('main osc notifications: what a message means is worked out from the title 
   assert.deepEqual([old.kinds, old.flashed], [['attention', 'idle', null], ['window of sess-1']]);
 });
 
+test('main-osc-busy: a sequence that is split over two chunks counts as if it had come whole, and once', async (t) => {
+  const permission = 'Claude Code \u00b7 Fix the build: Claude needs your permission';
+  const signals = [];
+  for (const end of [BEL, ST]) {
+    signals.push(['a busy title', [], working(end)], ['an idle title', [working()], finished(end)],
+      ['a notification', [working()], osc9(permission, end)], ['a progress report', [], progress(3, ';', end)]);
+  }
+
+  await t.test('split at every character, between other output', () => {
+    for (const [what, before, signal] of signals) {
+      const whole = feed(boot(), ...before, `text${signal}more`);
+      assert.ok(whole.events.length > before.length, `${what} sends something`);
+      const text = `text${signal}more`;
+      for (let i = 1; i < text.length; i++) {
+        const split = feed(boot(), ...before, text.slice(0, i), text.slice(i), 'and more');
+        assert.deepEqual([split.events, split.kinds, split.flashed, split.session._cliBusy],
+          [whole.events, whole.kinds, whole.flashed, whole.session._cliBusy], `${what}, split at ${i}`);
+      }
+      const single = feed(boot(), ...before, ...text);
+      assert.deepEqual(single.events, whole.events, `${what}, one character at a time`);
+    }
+  });
+
+  await t.test('an unfinished sequence that goes on for too long is let go, and the next title is read', () => {
+    const h = boot();
+    feed(h, working(), osc(52, `c;${'A'.repeat(70000)}`, ''), 'A'.repeat(70000), 'AAAA' + BEL, finished());
+    assert.deepEqual(busyEvents(h), [true, false]);
+  });
+});
+
+test('main-osc-busy: a numbered OSC 9 command, such as the folder report of a Windows prompt, is no notification', () => {
+  for (const payload of ['9;C:\\work\\permission-service', '9;"C:\\needs your attention"', '9;C:\\work\\app', '1;500', '3;tab title', '12', '5']) {
+    for (const end of [BEL, ST]) {
+      const h = boot({ session: { isPlainTerminal: true } });
+      feed(h, osc9(payload, end));
+      assert.deepEqual([h.events, h.flashed], [[], []], payload);
+      assert.ok(!h.session._waiting, payload);
+    }
+  }
+  // A text that only holds or starts with a number is still one.
+  for (const payload of ['Claude needs your permission', 'Claude Code \u00b7 9;9 fix: Go on?', '12 tests failed', '13;x', '9 to go; wait']) {
+    assert.deepEqual(notices(feed(boot(), osc9(payload))), [payload]);
+  }
+  assert.deepEqual(busyEvents(feed(boot(), progress(1, ';40'))), [true]);
+});
+
 test('main-osc-busy (main.js source cut, run in a vm)', async (t) => {
   const line94 = (level, payload, wasBusy, titleNow) =>
     `[OSC 9;4] session=${FULL_ID} level=${level} payload="${payload}" wasBusy=${wasBusy} titleNow=${titleNow}`;
@@ -999,4 +1128,19 @@ test('main-osc-busy: main.js asks progressBusyState and titleLogDue and keeps no
     for (let i = 0; i < 20; i++) quiet.feed(title(`${String.fromCodePoint(0x100 + i)} job`));
     assert.equal(quiet.session._titleSeen.size, 22, 'main.js has no cap of its own');
   });
+});
+
+// --- With a status file (cli-status.js) ---
+
+test('while the status file decides, titles, progress and questions of the terminal change nothing', () => {
+  const h = boot({ session: { _cliBusy: true, _cli: { pid: 7, status: 'waiting' } } });
+  feed(h, working(), finished(), progress(3, ';'), osc9('Claude needs your permission to use Bash'));
+  assert.deepEqual(busyEvents(h), []);
+  assert.equal(h.session._cliBusy, true);
+  assert.deepEqual(h.kinds, [null], 'the text still reaches the header, not the alert');
+  assert.deepEqual(h.flashed, []);
+  assert.equal(h.session._titleBusy, false, 'the title is remembered');
+  h.session._cli = null;
+  feed(h, finished());
+  assert.deepEqual(busyEvents(h), [false], 'without a file the title decides again');
 });

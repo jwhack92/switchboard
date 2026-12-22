@@ -23,6 +23,7 @@ const os = require('os');
 const path = require('path');
 
 const transitions = require('../session-transitions');
+const { createSessionSignals } = require('../session-signals');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-session-transitions-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -977,7 +978,7 @@ const note = (id, tag, clearedFrom = null, extra = {}) => ({
  * move makes, in the order made. init() is called once, here. A pass does not call it again, because
  * init() forgets the files that wait for their note. So: one clearBoot at a time.
  */
-function clearBoot({ platform } = {}) {
+function clearBoot(more = {}) {
   const h = boot();
   const notes = new Map();     // transcript id -> what readClearOrigin answers for it
   const noteReads = [];        // the ids it was asked for, in order
@@ -991,7 +992,7 @@ function clearBoot({ platform } = {}) {
   const record = (name) => (...args) => { calls.push([name, ...args]); };
   const followUp = (name) => (...args) => { calls.push([name, ...args]); if (throwing.has(name)) throw new Error(name + ' failed'); };
   transitions.init({
-    PROJECTS_DIR: path.dirname(h.dir), activeSessions: h.sessions, log, platform,
+    PROJECTS_DIR: path.dirname(h.dir), activeSessions: h.sessions, log,
     rekeyMcpServer: record('rekeyMcpServer'),
     rekeyOwner: (oldId, newId) => {
       calls.push(['rekeyOwner', oldId, newId]);
@@ -1006,6 +1007,7 @@ function clearBoot({ platform } = {}) {
     now: () => clock.now,
     setTimer: (fn, ms) => { const timer = { id: ++seq, fn, at: clock.now + ms }; timers.push(timer); return timer; },
     clearTimer: (timer) => { timers = timers.filter((t) => t !== timer); },
+    ...more,
   });
   return {
     ...h, notes, noteReads, calls, throwing, clock,
@@ -1060,6 +1062,16 @@ test('detector: after any re-key the owner broadcast, the three database follow-
     assert.equal(h.sessions.get(NEW), a);
     assert.deepEqual(h.calls, moveCalls(LIVE, NEW, { windowId: 7 }));
     assert.equal(a.rekeyedAtMs, NOW, 'the move is stamped with the injected clock');
+  });
+
+  await t.test('the waiting list is asked for again once the record has its new id', () => {
+    const asked = [];
+    const h = clearBoot({ waitingRekeyed: (record) => asked.push([record, h.sessions.get(NEW) === record]) });
+    h.write(LIVE, [userLine(LIVE)]);
+    const a = h.session(LIVE);
+    h.write(NEW, forkOf(LIVE, NEW));
+    h.pass();
+    assert.deepEqual(asked, [[a, true]]);
   });
 
   await t.test('a plan-accept: the same calls in the same order', () => {
@@ -1959,4 +1971,18 @@ test('detector: on Windows a fork and a /clear are followed when the folder on d
     assert.doesNotThrow(() => h.pass());
     assert.equal(h.sessions.get(LIVE), plain);
   });
+});
+
+test('a fork move keeps the signals the record carried', () => {
+  const h = boot();
+  h.write(LIVE, [userLine(LIVE)]);
+  const record = h.session(LIVE);
+  const signals = createSessionSignals({ activeSessions: h.sessions, stopStateOf: () => 'none', faults: () => [] });
+  signals.noteNeedsYou(record, LIVE);
+  h.write(NEW, forkOf(LIVE, NEW));
+  h.pass();
+
+  assertMoved(h, record, LIVE, NEW);
+  assert.equal(signals.snapshot()[NEW].needsYou, true);
+  assert.equal(LIVE in signals.snapshot(), false);
 });

@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const { closePty, FORCE_END_MS } = require('../pty-close');
+const { closePty, releasePty, FORCE_END_MS } = require('../pty-close');
 
 /** A timer that only runs when the test calls fn(). */
 function timers() {
@@ -72,6 +72,21 @@ test('a kill queued before the terminal is ready still skips the fork', async ()
   assert.ok(term.list instanceof Promise);
   t.made[0].fn();
   assert.deepEqual(await term.list, [42]);
+});
+
+test('an ended terminal is let go: its reader stops, the console is not closed', () => {
+  let stopped = 0;
+  const { term } = conptyTerminal({ _conoutSocketWorker: { dispose() { stopped++; } } });
+  releasePty(term);
+  assert.deepEqual([stopped, term.kills], [1, 0]);
+  releasePty({ pid: 5 }); // macOS and Linux have no such thread
+  releasePty(null);
+});
+
+test('the installed node-pty has the reader under that name', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+  const agent = fs.readFileSync(path.join(path.dirname(require.resolve('node-pty')), 'windowsPtyAgent.js'), 'utf8');
+  assert.match(agent, /this\._conoutSocketWorker = new /);
+  assert.match(agent, /_conoutSocketWorker\.dispose\(\)/);
 });
 
 test('not win32: a plain kill, the agent untouched', () => {

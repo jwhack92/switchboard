@@ -12,7 +12,7 @@ const { headLines } = require('./session-head');
  */
 let PROJECTS_DIR, activeSessions, sendToOwner, rekeyOwner, log, rekeyMcpServer;
 let copySessionAssignment, rekeyPlanLinks, rekeyScheduleSession, copyStar, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
-let copyHandoffOff;
+let copyHandoffOff, waitingRekeyed;
 let clearFolders = new Map(); // by folderKey
 let platform = process.platform;
 
@@ -36,6 +36,7 @@ function init(ctx) {
   rekeyScheduleSession = ctx.rekeyScheduleSession || (() => {});
   copyStar = ctx.copyStar || (() => {});
   copyHandoffOff = ctx.copyHandoffOff || (() => {});
+  waitingRekeyed = ctx.waitingRekeyed || (() => {});
   readClearOrigin = ctx.readClearOrigin || (() => null);
   broadcast = ctx.broadcast || (() => {});
   ownerId = ctx.ownerId || (() => null);
@@ -231,6 +232,7 @@ function rekey(session, oldId, newId, kind, signals) {
   }
   broadcast('session-owner-changed', { sessionId: newId, windowId: ownerId(newId) });
   broadcast('session-owner-changed', { sessionId: oldId, windowId: null });
+  waitingRekeyed(session);
   return true;
 }
 
