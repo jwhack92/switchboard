@@ -376,22 +376,22 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
 
   const made = new Map(); // number → { common, into, was, is, branches, at }: what undo() may take back
   let lastMade = 0;
-  let current = null; // the merge that runs: { by, stop }
+  const runs = new Set(); // the merges that were asked for: { by, stopped, end }
 
   const headAt = async (cwd, ref) => line((await read(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd, { allowExitCodes: [1] })).stdout);
   /** Whether a remote branch has it, as of the last fetch or push. */
   const isShared = async (cwd, id) => (await text(['rev-list', '--max-count=1', id, '--not', '--remotes', '--'], cwd)) === '';
 
   /** Runs one git of the user's own order, with hooks and signing: { error, stopped }. */
-  async function runOwn(args, cwd, { env, input, timeoutMs }, by) {
+  async function runOwn(args, cwd, { env, input, timeoutMs }, run) {
+    if (run.stopped) return { error: Object.assign(new Error('stopped'), { timedOut: true, stdout: '', stderr: '' }), stopped: true };
     let error = null;
-    let stopped = false;
     await own(args, cwd, {
       env: { ...NO_TERMINAL, SSH_ASKPASS: process.env.SSH_ASKPASS || 'false', GIT_NO_LAZY_FETCH: '1', GIT_MERGE_AUTOEDIT: 'no', ...env }, input, timeout: timeoutMs || MERGE_TIMEOUT_MS, hooks: true,
-      onStart: (stop) => { current = { by, stop: () => { stopped = true; stop(); } }; },
+      onStart: (stop) => { run.end = stop; },
     }).then(({ stdout }) => { input = stdout; }, (err) => { error = err; });
-    current = null;
-    return { error, stopped, stdout: input };
+    run.end = () => {};
+    return { error, stopped: run.stopped, stdout: input };
   }
 
   async function refused(dir, { error, stopped }) {
@@ -412,7 +412,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
    * into the stash first, so nothing is lost.
    * Answers a sentence when it did that, or ''.
    */
-  async function takeBack(dir, { before, tree, changes, off }) {
+  async function takeBack(dir, { tree, changes, off }) {
     const lock = await lockFile(dir);
     await indexFree(lock);
     const isMerging = () => headAt(dir, 'MERGE_HEAD');
@@ -424,19 +424,20 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const isOnlyOurs = line((await own(['write-tree'], dir).catch(() => ({ stdout: '' }))).stdout) === tree;
     const kept = isOnlyOurs ? '' : line((await own([...off, 'stash', 'create', 'A merge that was taken back'], dir)).stdout);
     if (kept) await own(['stash', 'store', '-m', 'Switchboard: from a merge that was taken back', kept], dir);
-    await own([...off, 'reset', '--hard', '--quiet', before], dir, { timeout: MERGE_TIMEOUT_MS });
+    // To where the branch is now: a commit that somebody has made meanwhile stays.
+    await own([...off, 'reset', '--hard', '--quiet', 'HEAD'], dir, { timeout: MERGE_TIMEOUT_MS });
     return kept ? `What a hook or another program had written into the files of the merge is in the stash (${kept.slice(0, 10)}).` : '';
   }
 
   /** In the folder where the target is checked out, one after the other: { done, failed, hookFailed }. */
-  async function mergeInFolder({ target, found, settings }, { off, changes }, options, by) {
+  async function mergeInFolder({ target, found, settings }, { off, changes }, options, run) {
     const dir = target.entry.path;
     const done = [];
     const env = configEnv(settings.entries);
     for (const { branch, head, tree, message, forward } of found) {
       const before = await headAt(dir, 'HEAD');
       const how = forward ? ['--ff-only'] : ['--no-ff', '--cleanup=whitespace', '-m', message];
-      const ran = await runOwn([...off, 'merge', '--commit', '--no-squash', '--no-autostash', '--no-edit', '--no-log', '--no-stat', ...how, head], dir, { env, ...options }, by);
+      const ran = await runOwn([...off, 'merge', '--commit', '--no-squash', '--no-autostash', '--no-edit', '--no-log', '--no-stat', ...how, head], dir, { env, ...options }, run);
       // Not what git said counts, but what is there: a hook that runs after the merge can fail too.
       const now = await headAt(dir, 'HEAD');
       const isMerged = now !== before && !await headAt(dir, 'MERGE_HEAD') && await isIn(dir, git.GIT_ENV, head, now);
@@ -449,7 +450,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const why = await refused(dir, ran);
       const output = asText(`${ran.error.stdout}\n${ran.error.stderr}`);
       let kept;
-      try { kept = await takeBack(dir, { before, tree, changes, off }); } catch (err) {
+      try { kept = await takeBack(dir, { tree, changes, off }); } catch (err) {
         log.warn(`[merge] not taken back: ${err.message}`);
         kept = `But not all of it could be taken back: ${err.message}\n“git merge --abort” in a terminal in ${dir} does it.`;
       }
@@ -459,17 +460,18 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   }
 
   /** Where it is checked out nowhere: all of them, or none. */
-  async function mergeWithoutFolder(folder, { target, found, settings, cwd }, options, by) {
+  async function mergeWithoutFolder(folder, { target, found, settings, cwd }, options, run) {
     const env = { ...git.GIT_ENV, ...configEnv(settings.entries), GIT_ATTR_SOURCE: target.head };
     const sign = line((await read(['config', '--type=bool', '--get', 'commit.gpgSign'], cwd, { allowExitCodes: [1] })).stdout) === 'true';
     let at = target.head;
     for (const { branch, head, message, forward } of found) {
       if (forward) { at = head; continue; }
       const { tree } = await mergeTrees(cwd, env, at, head);
-      const ran = await runOwn(['commit-tree', ...(sign ? ['-S'] : []), '-p', at, '-p', head, '-F', '-', tree], cwd, { input: message, ...options }, by);
+      const ran = await runOwn(['commit-tree', ...(sign ? ['-S'] : []), '-p', at, '-p', head, '-F', '-', tree], cwd, { input: message, ...options }, run);
       if (ran.error) return { done: [], failed: { branch, why: await refused('', ran), output: asText(ran.error.stderr) } };
       at = line(ran.stdout);
     }
+    if (run.stopped) return { done: [], failed: { branch: found[0].branch, why: 'It was stopped, and nothing was merged.', output: '' } };
     // Somebody can have checked it out meanwhile, and that folder would not know of it.
     if ((await entriesOf(folder)).some((entry) => entry.branch === target.branch)) throw stale(`“${target.branch}” was checked out in a folder meanwhile. Look at it again.`);
     await own(['update-ref', '--no-deref', '-m', `merge ${found.map(({ branch }) => branch).join(', ')}: made by Switchboard`, refOf(target.branch), at, target.head], cwd)
@@ -496,7 +498,13 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
    * as look() told them. An error with `stale` says that something has moved since.
    * Answers { done, was, is, undo, failed, hookFailed }. undo: a number for undo(), or null.
    */
-  const merge = (folder, request, { by = null, timeoutMs, waitMs } = {}) => inTurn(async () => {
+  function merge(folder, request, { by = null, ...options } = {}) {
+    const run = { by, stopped: false, end: () => {} };
+    runs.add(run);
+    return inTurn(() => mergeNow(folder, request, options, run)).finally(() => runs.delete(run));
+  }
+
+  async function mergeNow(folder, request, { timeoutMs, waitMs }, run) {
     const all = await gather(folder, checkRequest(request));
     const { target, held, sources } = all;
     if (target.head !== request.head) throw stale(`“${target.branch}” has another commit now than a moment ago. Look at it again.`);
@@ -528,21 +536,27 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       if (now?.branch !== target.branch || now.head !== target.head) throw stale(`“${target.branch}” has moved during the look. Look at it again.`);
       if (now.sessions?.working || now.sessions?.tasks.length) throw new Error('A session or a task has begun to work in its folder. Nothing was merged.');
       committing.add(root);
-      try { result = await mergeInFolder(ready, ready.folderReady, { timeoutMs }, by); } finally { committing.delete(root); }
-    } else result = await mergeWithoutFolder(folder, ready, { timeoutMs }, by);
+      try { result = await mergeInFolder(ready, ready.folderReady, { timeoutMs }, run); } finally { committing.delete(root); }
+    } else result = await mergeWithoutFolder(folder, ready, { timeoutMs }, run);
     const is = await headAt(ready.cwd, refOf(target.branch));
     log.info(`[merge] ${result.done.length} of ${sources.length} merged`);
     return { ...result, was: target.head, is, undo: result.done.length ? await keep(ready.cwd, { into: target.branch, was: target.head, is, branches: result.done }) : null };
-  });
+  }
 
   // --- Undo ---
 
+  /** Answers its number, or null when it cannot be undone. The merge is done whatever happens here. */
   async function keep(cwd, one) {
-    const common = await commonOf(cwd);
-    const id = ++lastMade;
-    made.set(id, { ...one, common, at: Date.now() });
-    if (made.size > MERGES_KEPT) made.delete(made.keys().next().value);
-    return await whyNotUndo(cwd, made.get(id)) ? null : id;
+    try {
+      const common = await commonOf(cwd);
+      const id = ++lastMade;
+      made.set(id, { ...one, common, at: Date.now() });
+      if (made.size > MERGES_KEPT) made.delete(made.keys().next().value);
+      return await whyNotUndo(cwd, made.get(id)) ? null : id;
+    } catch (err) {
+      log.warn(`[merge] no undo: ${err.message}`);
+      return null;
+    }
   }
 
   async function whyNotUndo(cwd, { into, is }) {
@@ -590,8 +604,8 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     return { into, branches: one.branches };
   });
 
-  /** Ends the merge that this window has asked for, if its hooks still run. */
-  const stop = (by) => { if (current?.by === by) current.stop(); };
+  /** Ends the merges that this window has asked for, also one that has not begun yet. */
+  const stop = (by) => { for (const run of runs) if (run.by === by) { run.stopped = true; run.end(); } };
 
   return { look, merge, merges, undo, stop };
 }

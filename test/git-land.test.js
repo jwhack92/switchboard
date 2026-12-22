@@ -204,6 +204,29 @@ test('hooks that run on are stopped, and nothing is left', needsGit, async (t) =
   assert.ok(!fs.existsSync(path.join(repo, '.git/MERGE_HEAD')));
 });
 
+test('a stop before the merge has begun counts too', needsGit, async (t) => {
+  const { repo, land, branch, head } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  gitIn(repo, 'branch', 'other');
+  for (const into of ['main', 'other']) {
+    const seen = await land.look(repo, { into, branches: ['fix'] });
+    const running = land.merge(repo, requestOf(seen), { by: 7 });
+    land.stop(7);
+    assert.equal((await running).failed.why, 'It was stopped, and nothing was merged.');
+    assert.equal(head(into), seen.target.head);
+  }
+  assert.equal(gitIn(repo, 'status', '--porcelain'), '');
+});
+
+test('a commit that somebody makes while the hooks run stays, also when the merge fails', needsGit, async (t) => {
+  const { repo, branch, hook, head, landAll } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  const theirs = gitIn(repo, 'commit-tree', '-p', 'main', '-m', 'theirs', 'main^{tree}');
+  hook('pre-merge-commit', `git update-ref refs/heads/main ${theirs}; exit 1`);
+  const { done } = await landAll('main', ['fix']);
+  assert.deepEqual([done, head('main'), gitIn(repo, 'status', '--porcelain')], [[], theirs, '']);
+});
+
 test('not into a folder with something uncommitted, or where a session or a task works', needsGit, async (t) => {
   const state = { uses: [], tasks: [] };
   const { repo, land, branch, write, head } = setUp(t, { uses: () => state.uses, tasks: () => state.tasks });
