@@ -10,10 +10,19 @@ const { waitFor, sleep } = require('./app');
 const fs = require('fs');
 const path = require('path');
 const { encodeProjectPath } = require('../../encode-project-path');
+const { makeTranscript } = require('./transcripts');
+
+// In a folder of their own: in the others something else may run by now. Gone at the end.
+const YARD = [
+  { id: 'e0e0e0e0-0001-4000-8000-000000000001', title: 'Sweep the yard' },
+  { id: 'e0e0e0e0-0002-4000-8000-000000000002', title: 'Lock the yard' },
+];
 
 function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
   const key = (name, modifiers = 0) => now().key(name, { keyCode: 111 + Number(name.slice(1)), modifiers });
   const SHIFT = 8;
+  const yard = path.join(path.dirname(run.harbor), 'yard');
+  const transcriptOf = ({ id }) => path.join(run.home, '.claude', 'projects', encodeProjectPath(yard), `${id}.jsonl`);
 
   return [
     ['F6 goes from the terminal to the list and back, and through the file panel when it is open', async (picture) => {
@@ -111,15 +120,21 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
 
     ['all sessions of a folder are stopped after one question, and come back out of the archive together', async (picture) => {
       const page = now();
-      const { main, ends, dashed } = SESSIONS;
+      const { dashed } = SESSIONS;
       const away = () => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1000, y: 650 }); // the list waits while the pointer is on it
-      const both = [main, ends];
+      const both = YARD;
       const menu = async (label) => {
-        await page.click(`${await headerOf(run.harbor)} .project-more-btn`, 'the menu of the folder');
+        await page.click(`${await headerOf(yard)} .project-more-btn`, 'the menu of the folder');
         await choose(page, label);
       };
       await tab('sessions');
-      for (const session of [dashed, ends, main]) await open(session);
+      fs.mkdirSync(yard);
+      fs.mkdirSync(path.dirname(transcriptOf(both[0])), { recursive: true });
+      for (const one of both) fs.writeFileSync(transcriptOf(one), makeTranscript({ sessionId: one.id, cwd: yard, title: one.title, startMs: Date.now() - 3600000 }));
+      await away();
+      await page.waitFor('both to be known', both.map(({ id }) => `sessionMap.has(${JSON.stringify(id)})`).join(' && '), 15000);
+      await openOlder(page);
+      for (const session of [dashed, ...both]) await open(session);
       await away();
       await menu('Stop all sessions…');
       const named = `[...document.querySelectorAll('.done-running-list .np-tree-item')].map((el) => el.textContent.split('  ')[0]).sort().join()`;
@@ -150,10 +165,10 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
 
     ['the card of a session that does not run says how full its context was at the end', async (picture) => {
       const page = now();
-      const { ends } = SESSIONS;
+      const [ends] = YARD;
       if (running(run).some((one) => one.sessionId === ends.id)) throw new Error('it runs');
-      fs.appendFileSync(path.join(run.home, '.claude', 'projects', encodeProjectPath(run.harbor), `${ends.id}.jsonl`), JSON.stringify({
-        type: 'assistant', isSidechain: false, sessionId: ends.id, cwd: run.harbor, uuid: 'smoke-context-end', timestamp: new Date().toISOString(),
+      fs.appendFileSync(transcriptOf(ends), JSON.stringify({
+        type: 'assistant', isSidechain: false, sessionId: ends.id, cwd: yard, uuid: 'smoke-context-end', timestamp: new Date().toISOString(),
         message: { id: 'msg_smoke_context', role: 'assistant', model: 'claude-smoke', content: [{ type: 'text', text: 'Closed.' }], usage: { input_tokens: 10, cache_creation_input_tokens: 2000, cache_read_input_tokens: 150000, output_tokens: 5 } },
       }) + '\n');
       await tab('sessions');
@@ -164,6 +179,8 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
       await page.waitFor('the line in the card', `[...document.querySelectorAll('#sidebar-details-card:not([hidden]) > span')].find((el) => el.textContent === 'Context')?.nextSibling.textContent === '152,010 tokens at the end'`);
       await picture();
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1000, y: 650 });
+      for (const one of YARD) fs.rmSync(transcriptOf(one), { force: true, maxRetries: 10, retryDelay: 100 });
+      await page.waitFor('them to be gone', YARD.map(({ id }) => `!sessionMap.has(${JSON.stringify(id)})`).join(' && '), 15000);
     }],
 
     ['a session is renamed and forked from its menu on the Projects tab', async (picture) => {
