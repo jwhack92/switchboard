@@ -66,6 +66,7 @@
     getActiveTerminals: () => [],
     getStopStates: () => Object.keys(data.signals).filter(id => data.signals[id].stop),
     getSessionSignals: () => data.signals,
+    getProjectOrder: () => data.order,
     syncProjectOrder: () => data.order,
     // As main does it, for this window alone.
     moveProject: (path, before) => {
