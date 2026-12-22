@@ -147,3 +147,17 @@ test('a line for what went wrong is read out when it is filled', () => {
   app.holdDialogKeys(overlay);
   assert.equal(line.getAttribute('role'), 'alert');
 });
+
+test('the quick switcher opened over the history has the keyboard, and neither fights for it', () => {
+  const { app, dialog, make, press, document } = boot();
+  const { overlay } = dialog('gg-overlay');
+  app.holdDialogKeys(overlay);
+  overlay.querySelector('button').focus();
+  const list = make('div', { className: 'quick-switch-overlay' });
+  const input = make('input', { parent: list });
+  // As in quick-switcher.js: it takes the focus back too, so with both at it the page ran out of stack.
+  document.addEventListener('focusin', (e) => { if (!list.contains(e.target)) input.focus(); }, true);
+  input.focus();
+  assert.equal(document.activeElement, input);
+  assert.equal(press('Tab').defaultPrevented, false, 'Tab is the switcher\'s');
+});
