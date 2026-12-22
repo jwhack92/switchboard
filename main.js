@@ -763,7 +763,9 @@ function createWindow(opts = {}) {
   // The page this window had is gone: it crashed, or another one took its place
   // (a reload). did-navigate and not did-start-navigation, which also comes for
   // a link click that will-navigate above refuses.
+  const pageId = win.webContents.id;   // 'closed' cannot ask for it any more
   const pageGone = () => {
+    conversationSearch.leave(pageId);
     sessionMove.cancelFrom(win.id);
     // The next page counts its viewers from the start, and would never end these watches.
     releaseFileWatchers(win.id);
@@ -771,6 +773,7 @@ function createWindow(opts = {}) {
   };
   win.webContents.on('render-process-gone', pageGone);
   win.webContents.on('did-navigate', pageGone);
+  win.on('closed', () => conversationSearch.leave(pageId));
   // Override window.open so xterm WebLinksAddon's default handler (which does
   // window.open() then sets location.href) routes through our IPC instead of
   // creating a child BrowserWindow.
@@ -2180,19 +2183,22 @@ const conversationSearch = require('./conversation-search').createConversationSe
   labels: () => new Map([...getAllMeta()].filter(([, meta]) => meta.labels).map(([id, meta]) => [id, readLabels(meta.labels)])),
 });
 
-ipcMain.handle('search', (_event, type, query, titleOnly, only) => {
+ipcMain.handle('search', (event, type, query, titleOnly, only, page = '') => {
   if (typeof query !== 'string') return { ids: [], shown: 0, words: [] };
-  if (type === 'session') return conversationSearch.search(query, !!titleOnly, Array.isArray(only) ? only : null);
+  if (type === 'session') return conversationSearch.search(query, !!titleOnly, { only: Array.isArray(only) ? only : null, window: event.sender.id, page: String(page) });
   const words = wordsOf(query);
   const ids = searchByType(type, words, { titleOnly: !!titleOnly });
   return { ids, shown: ids.length, words };
 });
 
 // Which of these sessions match, for the page of a project.
-ipcMain.handle('search-session-ids', (_event, query, sessionIds) => {
+ipcMain.handle('search-session-ids', (event, query, sessionIds, projectId) => {
   if (typeof query !== 'string' || !Array.isArray(sessionIds) || sessionIds.some(id => typeof id !== 'string')) return [];
-  return conversationSearch.within(query, sessionIds);
+  return conversationSearch.within(query, sessionIds, { window: event.sender.id, page: String(projectId) });
 });
+
+// The search box, the quick switcher or the page of a project waits for no answer any more.
+ipcMain.on('search-leave', (event, page = '') => conversationSearch.leave(event.sender.id, String(page)));
 
 // --- IPC: settings ---
 ipcMain.handle('get-setting', (_event, key) => {

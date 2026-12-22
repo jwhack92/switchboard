@@ -82,11 +82,14 @@ contextBridge.exposeInMainWorld('api', {
   openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions)
     .catch((err) => ({ ok: false, error: err.message })),
   // { ids, shown, words, ... }: every match, and how many of them to show (conversation-search.js).
-  // only: the ids of the sessions that may be found, or null for all.
-  search: (type, query, titleOnly, only) => ipcRenderer.invoke('search', type, query, titleOnly, only),
+  // only: the ids of the sessions that may be found, or null for all. page: 'switcher', or nothing for the search box.
+  // A newer search of the same box, or of the same project, ends the older one: its answer is empty.
+  search: (type, query, titleOnly, only, page) => ipcRenderer.invoke('search', type, query, titleOnly, only, page),
   // Project-scoped search: which of THESE session ids match. Returns an
   // array of ids (empty on a malformed request), never an { error } object.
-  searchSessionIds: (query, sessionIds) => ipcRenderer.invoke('search-session-ids', query, sessionIds),
+  searchSessionIds: (query, sessionIds, projectId) => ipcRenderer.invoke('search-session-ids', query, sessionIds, projectId),
+  // Nobody waits any more for the search of the box, of the switcher ('switcher') or of that project's page.
+  leaveSearch: (page) => ipcRenderer.send('search-leave', page),
   // { ready, behind, failed, done, files }: how far the conversations are read for the search.
   onSearchState: (cb) => ipcRenderer.on('search-state', (_e, state) => cb(state)),
   // One page, { entries, start }: the last one, or the one in front of it with `before` = its start.

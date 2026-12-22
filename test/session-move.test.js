@@ -347,15 +347,17 @@ test('the page of the source window is gone: the drag ends; the page of another 
 });
 
 test('main.js acts when the page of a window crashes or is replaced, not when a link click is refused', () => {
-  const heard = {};
+  const heard = {}, windowHeard = {};
   const from = [];
+  const left = [];
   const shown = { rendererAttached: true };
   const closed = [];
   const watchers = createFileWatchers({ send() {}, watch: (file) => ({ on() {}, close: () => closed.push(file) }) });
   watchers.watch(__filename, 7); // a file the page shows
   load(cut('main.js', '// The page this window had is gone', "// Override window.open so xterm"), { file: 'main.js', globals: {
-    win: { id: 7, webContents: { on: (name, fn) => { heard[name] = fn; } } },
+    win: { id: 7, webContents: { id: 70, on: (name, fn) => { heard[name] = fn; } }, on: (name, fn) => { windowHeard[name] = fn; } },
     sessionMove: { cancelFrom: (id) => from.push(id) },
+    conversationSearch: { leave: (id) => left.push(id) },
     sessionHandover: createSessionHandover(),
     registry: { sessionsOwnedBy: (id) => (id === 7 ? ['s1'] : []) },
     activeSessions: new Map([['s1', shown]]),
@@ -365,6 +367,8 @@ test('main.js acts when the page of a window crashes or is replaced, not when a 
   assert.deepStrictEqual(Object.keys(heard).sort(), ['did-navigate', 'render-process-gone']);
   for (const fn of Object.values(heard)) fn({});
   assert.deepStrictEqual(from, [7, 7]);
+  windowHeard.closed();
+  assert.deepStrictEqual(left, [70, 70, 70], 'its searches end, also when the window is closed');
   assert.strictEqual(shown.rendererAttached, false, 'and holds the output of the sessions it showed');
   // The new page counts its own: the old count would keep the watch until the window closes.
   assert.deepStrictEqual(closed, [__filename], 'its files are watched no longer');

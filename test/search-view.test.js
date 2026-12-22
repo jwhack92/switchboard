@@ -100,7 +100,7 @@ function searchPage(globals = {}) {
       setTimeout: (fn, ms) => { timers.set(nextTimer, { fn, ms }); return nextTimer++; },
       clearTimeout: (id) => timers.delete(id),
       window: { api: {
-        onSearchState: (fn) => { onState.fn = fn; },
+        onSearchState: (fn) => { onState.fn = fn; }, leaveSearch() {},
         getSetting: async () => false, setSetting: async () => {},
         search: (...args) => new Promise((resolve, reject) => asked.push({ args, resolve: (ids, more) => resolve({ ids, shown: 200, words: [], ...more }), reject })),
       } },
@@ -261,6 +261,20 @@ test('when all is read the search runs again', async () => {
   state({ ready: false, failed: false, done: 5, files: 10 });
   state({ ready: true, failed: false, done: 10, files: 10 });
   assert.deepEqual([asked.length, line()], [3, null]);
+});
+
+test('sessions that are written while it runs again do not begin it anew', async () => {
+  const { asked, search, state, line } = searchPage();
+  search('a').resolve(['1'], { coverage: 'reading', done: 9, files: 10 });
+  await nextTurn();
+  state({ ready: true, failed: false, done: 10, files: 10 });
+  for (const done of [9, 8, 10]) state({ ready: true, failed: false, done, files: 10 });
+  assert.equal(asked.length, 2);
+  asked[1].resolve(['1'], { coverage: 'reading', done: 1, files: 10 });   // the index was damaged and is made anew
+  await nextTurn();
+  assert.equal(line(), '1 session found. Still reading: 1 of 10 conversations, more may be found.');
+  state({ ready: true, failed: false, done: 10, files: 10 });
+  assert.equal(asked.length, 3);
 });
 
 test('the Projects tab has no line, and is searched again too', async () => {

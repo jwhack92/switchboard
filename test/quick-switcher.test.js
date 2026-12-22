@@ -161,7 +161,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
       return { sessionId: id, projectPath: 'C:\\work\\' + id, exited: false, ownerWindowId: owned[id] ? 2 : null };
     },
     onShowSession: (fn) => { onShow = fn; },
-    search: async (type, query, titleOnly) => { calls.push(['search', type, query, titleOnly]); return search(query); },
+    search: async (type, query, titleOnly, only, page) => { calls.push(['search', type, query, titleOnly, page]); return search(query); },
     focusSession: async (id) => { calls.push(['focus window of', id]); if (focusReply instanceof Error) throw focusReply; return focusReply; },
   } };
   vm.createContext(ctx);
@@ -826,7 +826,7 @@ test('a pull request finds the sessions main names, and a late answer counts for
   h.typeText('#123');
   await settled();
   assert.deepEqual(h.names(), ['Old pier']);
-  assert.deepEqual(h.calls, [['search', 'session', '#12', false], ['search', 'session', '#123', false]]);
+  assert.deepEqual(h.calls, [['search', 'session', '#12', false, 'switcher'], ['search', 'session', '#123', false, 'switcher']]);
   h.typeText('lamp');
   assert.deepEqual(h.names(), ['Lamp']);
   h.typeText('https://github.com/o/r/pull/7');

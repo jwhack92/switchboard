@@ -360,7 +360,7 @@ function openQuickSwitcher() {
   async function askForNumber() {
     const query = input.value.trim();
     if (named.query === query || !SessionLookup.pullRequestQuery(query)) return;
-    const answer = await window.api.search('session', query, false).catch(() => null);
+    const answer = await window.api.search('session', query, false, null, 'switcher').catch(() => null); // named, or it would end the search of the sidebar
     if (!answer || closed || input.value.trim() !== query) return;
     named = { query, ids: new Set(answer.ids) };
     render();

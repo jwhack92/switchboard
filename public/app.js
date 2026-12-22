@@ -1111,12 +1111,18 @@ function showSessionsFound() {
   showSearchStatus(filterLine);
 }
 
-/** Empties the box. Nothing is filtered then, and an answer on its way filters nothing either. */
-function forgetSearch() {
-  filterLine = '';
+/** The answer of a search that is on its way is not wanted any more. */
+function leaveSearch() {
   searchVersion++;
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = null;
+  window.api.leaveSearch();
+}
+
+/** Empties the box. Nothing is filtered then, and an answer on its way filters nothing either. */
+function forgetSearch() {
+  leaveSearch();
+  filterLine = '';
   searchInput.value = '';
   searchBar.classList.remove('has-query');
   searchMatchIds = searchMatchProjectPaths = searchLimit = searchShown = null;
@@ -1156,8 +1162,7 @@ searchInput.addEventListener('keydown', (e) => {
 searchInput.addEventListener('input', () => {
   // Toggle clear button visibility
   searchBar.classList.toggle('has-query', searchInput.value.length > 0);
-  searchVersion++;
-  clearTimeout(searchDebounceTimer);
+  leaveSearch();
   searchDebounceTimer = setTimeout(runSearch, 200);
 });
 
@@ -1227,8 +1232,10 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
 // While the conversations are read for the first time: count on, and search again when all are there.
 window.api.onSearchState(({ ready, failed, done, files }) => {
   if (!searchReading) return;
-  if (ready || failed) runSearch();
-  else if (searchShown) {
+  if (ready || failed) {
+    searchReading = false;   // once: more states come while that search runs
+    runSearch();
+  } else if (searchShown) {
     Object.assign(searchShown, { done, files });
     showSessionsFound();
   }
