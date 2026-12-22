@@ -223,7 +223,9 @@ function isDialogOpen() {
   return document.querySelector(QUICK_SWITCH_DIALOGS) !== null; // quick-switcher.js
 }
 
-async function showNewSessionDialog(project) {
+/** launch(project, options): what Start does with the chosen options. */
+async function showNewSessionDialog(project, { launch = launchNewSession } = {}) {
+  const previous = document.activeElement;
   const effective = await window.api.getEffectiveSettings(project.projectPath);
 
   const overlay = document.createElement('div');
@@ -250,6 +252,9 @@ async function showNewSessionDialog(project) {
   function close() {
     overlay.remove();
     document.removeEventListener('keydown', onKey);
+    // Held, the key would go on into the session that gets the keyboard back.
+    ignoreHeldKey();
+    restoreFocusAfterAppDialog(previous);
   }
 
   function start() {
@@ -261,7 +266,7 @@ async function showNewSessionDialog(project) {
     // truthiness, so the falsy ones emit no flag. Filtering here would only
     // put back the "missing or merely falsy?" ambiguity the registry removed.
     close();
-    launchNewSession(project, options);
+    launch(project, options);
   }
 
   dialog.querySelector('.new-session-cancel-btn').onclick = close;

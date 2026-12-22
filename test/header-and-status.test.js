@@ -1257,7 +1257,7 @@ test('header-and-status: the header sync reads the session on screen: its name f
 });
 
 // The rename box (public/sidebar.js startRename, to the end of the file).
-const RENAME_BOX = cut('public/sidebar.js', 'function startRename(summaryEl, session) {');
+const RENAME_BOX = cut('public/sidebar.js', 'async function saveSessionName(session, typed) {');
 
 /**
  * startRename on a row, with a text box that can be typed into and left.

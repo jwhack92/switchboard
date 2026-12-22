@@ -4,6 +4,9 @@
 // by session name, folder or project, arrows to choose, Enter to go there.
 // Cmd/Ctrl+Shift+J goes straight to the next session that needs you.
 //
+// Typed text also finds projects and folders to start a session in, and what the
+// app can do now (switcher-actions.js). They come after the sessions.
+//
 // A session another window is showing stays there: that window is brought to
 // the front (window-registry.js focusSession). A click in the sidebar pulls
 // such a session over instead; a switcher is for going to a session, not for
@@ -16,6 +19,8 @@
 //   responseReadySessions, sessionBusyState, sessionEventTime, activeSessionId,
 //   activePtyIds, openSessions, sessionMap, openSession, clearNotifications,
 //   isOwnedElsewhere, myWindowId, activeTab, isTerminalShown, setActiveSession
+// view-history.js (viewHistory), switcher-actions.js (switcherProjects,
+// switcherActions, findSwitcherExtras, readPicks, rememberPick)
 // and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
 // (restoreFocusAfterAppDialog), plans-memory-view.js (hideAllViewers),
 // projects-view.js (hideProjectChrome, onSessionShown), git-graph-panel.js
@@ -60,9 +65,9 @@ function quickSwitchStatus(sessionId) {
 }
 
 /** Needs you, finished and unread, working, then the rest; newest first in each. */
-function rankQuickSwitchItems(items) {
+function rankQuickSwitchItems(items, timeOf = (item) => item.time) {
   const rank = (item) => QUICK_SWITCH_ORDER[item.status] ?? 3;
-  return [...items].sort((a, b) => rank(a) - rank(b) || b.time - a.time);
+  return [...items].sort((a, b) => rank(a) - rank(b) || timeOf(b) - timeOf(a));
 }
 
 /** Every word of the query has to be in the name, the folder or the project. */
@@ -119,7 +124,11 @@ function quickSwitchItems() {
  * opening it under what the list knew would start a second Claude. So main is
  * asked first, and one that was running is never started again from here.
  */
-async function goToSession({ session, running }) {
+function goToSession(item) {
+  return viewHistory.during(() => goToListedSession(item));
+}
+
+async function goToListedSession({ session, running }) {
   const id = session.sessionId;
   const entry = openSessions.get(id);
   if (entry && !entry.closed) { await openSessionHere(session); return; }
@@ -152,21 +161,26 @@ function closeCoveringViews(how) {
   if (typeof processView !== 'undefined' && processView) processView.close(how);
 }
 
-/** Open a session in this window and make sure it can be seen. */
-async function openSessionHere(session) {
+/** Put away what covers the terminals, for this session or, with null, one that is about to start. */
+function showTerminalArea(sessionId) {
   closeCoveringViews({ focus: false });
   // In grid view a session opens under whatever view is on top of the grid.
   if (activeTab !== 'sessions' && activeTab !== 'projects') {
     // The tab shows the active session and clears its marks: that has to be
     // this one. Until its terminal is open here the old one stays on screen,
     // and the header with it.
-    const entry = openSessions.get(session.sessionId);
-    if (entry && !entry.closed) setActiveSession(session.sessionId);
+    const entry = openSessions.get(sessionId);
+    if (entry && !entry.closed) setActiveSession(sessionId);
     document.querySelector('.sidebar-tab[data-tab="sessions"]').click();
   } else {
     hideAllViewers();
     if (activeTab === 'projects') hideProjectChrome();
   }
+}
+
+/** Open a session in this window and make sure it can be seen. */
+async function openSessionHere(session) {
+  showTerminalArea(session.sessionId);
   await openSession(session);
   if (activeTab === 'projects') onSessionShown(session.sessionId);
 }
@@ -265,8 +279,10 @@ function openQuickSwitcher() {
   const previous = document.activeElement;
   const items = quickSwitchItems();
   const here = sessionOnScreen();
+  let extras = null; // asked for with the first letter: the list opens without them
   let shown = [];
   let selected = 0;
+  let left = 0; // found, but not listed
 
   const make = (className, parent, tag = 'div') => {
     const el = document.createElement(tag);
@@ -277,11 +293,11 @@ function openQuickSwitcher() {
   const overlay = make('quick-switch-overlay');
   const box = make('quick-switch', overlay);
   box.setAttribute('role', 'dialog');
-  box.setAttribute('aria-label', 'Go to session');
+  box.setAttribute('aria-label', 'Quick switcher');
   const input = make('quick-switch-input', box, 'input');
   input.type = 'text';
   input.spellcheck = false;
-  input.placeholder = 'Go to session: name, folder or project';
+  input.placeholder = 'Go to a session, start one in a project, or find an action';
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-expanded', 'true');
   input.setAttribute('aria-controls', 'quick-switch-list');
@@ -301,28 +317,63 @@ function openQuickSwitcher() {
       input.setAttribute('aria-activedescendant', row.id);
       row.scrollIntoView({ block: 'nearest' });
     } else input.removeAttribute('aria-activedescendant');
+    const type = shown[index]?.type;
+    footer.textContent = !shown.length ? 'Nothing matches'
+      : type === 'project' ? `Enter starts it · ${isMac ? 'Cmd' : 'Ctrl'}+Enter sets the options first · Esc closes`
+      : left ? `${left} more: type to narrow the list`
+      : type === 'action' ? 'Enter runs it · Esc closes'
+      : 'Enter opens · Esc closes';
+  }
+
+  /** The sessions first, as many as leave room for the rest. */
+  function find() {
+    if (!input.value.trim()) return { found: items, others: [], left: 0 };
+    extras ||= { projects: switcherProjects(), actions: switcherActions(here), picks: readPicks(localStorage) };
+    const picked = (item) => Math.max(item.time, extras.picks.get('session:' + item.session.sessionId) || 0);
+    const more = findSwitcherExtras(input.value, extras, extras.picks);
+    return {
+      found: rankQuickSwitchItems(filterQuickSwitchItems(items, input.value), picked),
+      others: [...more.projects, ...more.actions],
+      left: more.left,
+    };
+  }
+
+  function fillRow(row, { name, where, state }) {
+    make('quick-switch-dot', row, 'span').setAttribute('aria-hidden', 'true');
+    const text = make('quick-switch-text', row);
+    make('quick-switch-name', text).textContent = name;
+    if (where) make('quick-switch-where', text).textContent = where;
+    make('quick-switch-state', row, 'span').textContent = state;
   }
 
   function render() {
-    const found = filterQuickSwitchItems(items, input.value);
-    shown = found.slice(0, QUICK_SWITCH_MAX_ROWS);
+    const result = find();
+    const sessions = result.found.slice(0, QUICK_SWITCH_MAX_ROWS - result.others.length);
+    left = result.left + result.found.length - sessions.length;
+    shown = [...sessions, ...result.others];
     listEl.replaceChildren(...shown.map((item, i) => {
-      const id = item.session.sessionId;
-      const row = make('quick-switch-row' + (item.status ? ' is-' + item.status : ''));
+      const starts = i > 0 && item.type !== shown[i - 1].type ? ' starts-group' : '';
+      const row = make(`quick-switch-row${item.type ? ' is-' + item.type : item.status ? ' is-' + item.status : ''}${starts}`);
       row.id = 'quick-switch-row-' + i;
       row.setAttribute('role', 'option');
-      make('quick-switch-dot', row, 'span');
-      const text = make('quick-switch-text', row);
-      make('quick-switch-name', text).textContent = item.name;
-      make('quick-switch-where', text).textContent = [item.project, item.folder].filter(Boolean).join(' · ');
-      const state = id === here ? 'Current' : QUICK_SWITCH_LABELS[item.status] || (item.time ? formatDate(new Date(item.time)) : '');
-      make('quick-switch-state', row, 'span').textContent = item.running && isOwnedElsewhere(id) ? `${state} · other window` : state;
-      row.addEventListener('click', () => go(i));
+      if (item.type) {
+        fillRow(row, {
+          name: item.type === 'project' ? `New session in ${item.name}` : item.name,
+          where: item.where === item.name ? '' : item.where,
+          state: item.shortcut || '',
+        });
+      } else {
+        const id = item.session.sessionId;
+        const state = id === here ? 'Current' : QUICK_SWITCH_LABELS[item.status] || (item.time ? formatDate(new Date(item.time)) : '');
+        fillRow(row, {
+          name: item.name,
+          where: [item.project, item.folder].filter(Boolean).join(' · '),
+          state: item.running && isOwnedElsewhere(id) ? `${state} · other window` : state,
+        });
+      }
+      row.addEventListener('click', (e) => go(i, e));
       return row;
     }));
-    footer.textContent = !found.length ? 'No session matches'
-      : found.length > shown.length ? `${found.length - shown.length} more: type to narrow the list`
-      : 'Enter opens · Esc closes';
     // With nothing typed the session you are in is not where you want to go.
     const skip = !input.value.trim() && shown.length > 1 && shown[0].session.sessionId === here;
     select(skip ? 1 : 0);
@@ -341,12 +392,16 @@ function openQuickSwitcher() {
     restoreFocusAfterAppDialog(previous);
   }
 
-  function go(index) {
+  /** e: the key or click. With Ctrl (Cmd on a Mac) a new session asks for its options first. */
+  function go(index, e) {
     const item = shown[index];
     if (!item) return;
     // The terminal gets the keyboard first; a session opened here then takes it.
     close();
-    goToSession(item);
+    rememberPick(localStorage, item.key || 'session:' + item.session.sessionId, Date.now());
+    if (!item.type) { goToSession(item); return; }
+    const run = item.type === 'project' && (isMac ? e.metaKey : e.ctrlKey) ? item.configure : item.run;
+    Promise.resolve(run()).catch((err) => console.error('[switcher] it did not run:', item.key, err));
   }
 
   input.addEventListener('input', render);
@@ -357,7 +412,7 @@ function openQuickSwitcher() {
     // Enter and the arrows belong to an input method while it composes.
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { e.preventDefault(); ignoreHeldKey(); close(); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) { ignoreHeldKey(); go(selected); } }
+    else if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) { ignoreHeldKey(); go(selected, e); } }
     else if (e.key === 'Tab') e.preventDefault();
     else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && shown.length) {
       e.preventDefault();

@@ -254,6 +254,10 @@ contextBridge.exposeInMainWorld('api', {
   onShowSession: (callback) => {
     ipcRenderer.on('show-session', (_event, sessionId) => callback(sessionId));
   },
+  // The side buttons of the mouse: -1 back, 1 forward (view-history.js).
+  onViewHistory: (callback) => {
+    ipcRenderer.on('view-history', (_event, step) => callback(step));
+  },
   // Asked before the snapshot for a move is taken: main keeps more output from then on.
   holdOutput: (sessionId) => ipcRenderer.invoke('hold-output', sessionId),
   // targetWindowId null → tear off into a new window. Pages use moveSessionTo (session-snapshot.js).

@@ -20,7 +20,8 @@ Switchboard lists the Claude Code sessions of every project on your computer. Yo
 - **Launch options** — **+** on a project header starts Claude, Claude with options, or a plain terminal. **Claude (Configure...)** sets the permission mode, worktree, Chrome, model, effort, allowed tools, extra system prompt, extra directories and a pre-launch command. **Resume with config** on an old session offers the same, without the worktree. Defaults for some of these are in **Global Settings** and in the settings of each project.
 - **Shells** — **Shell Profile** in **Global Settings** sets the shell for plain terminals, shell tasks and pre-launch commands. On macOS and Linux, Claude starts in it too. On Windows, `claude.exe` starts without a shell unless there is a pre-launch command.
 - **After a restart** — A bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global Settings** makes this automatic or turns it off. Plain terminals do not come back.
-- **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front.
+- **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front. Typed text also finds projects and folders (**New session in …**) and what the app can do now, such as **Rename this session** or **Open Stats**. What you picked before comes first in its group.
+- **Back and forward** — The side buttons of the mouse go back to the session or page you looked at before in this window, and forward again. A session that has ended or moved to another window is skipped.
 - **Message history** — **View messages** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns.
 
 ## Several Windows
@@ -93,6 +94,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 |-----|-----|--------------|-------|
 | `Ctrl+Shift+P` | | Open or close the quick switcher | Everywhere, but not over a dialog |
 | `Ctrl+Shift+J` | | Go to the next session that needs you | Everywhere, but not over a dialog |
+| `Alt+Left`, `Alt+Right`, side buttons of the mouse | `Option+Left`, `Option+Right` | Back, forward through the sessions and pages of this window | Keys: outside terminals and text fields. Mouse: everywhere, but not over a dialog |
 | `Ctrl+Shift+G` | | Show or leave the grid | Everywhere, but not over a dialog |
 | `Ctrl+Shift+N` | | New window | Everywhere, but not over a dialog |
 | `Ctrl+Shift+O` | | Move the current session to a new window | Everywhere, but not over a dialog |
@@ -123,7 +125,8 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
 | `Up`, `Down` | same | Choose a row | Quick switcher, Git history |
 | `Home`, `End` | same | First, last loaded commit | Git history |
-| `Enter` | same | Open the chosen session; confirm; save a name | Quick switcher; dialogs; name fields |
+| `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; dialogs; name fields |
+| `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog |
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
 | `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |

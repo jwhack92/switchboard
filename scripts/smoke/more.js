@@ -349,6 +349,52 @@ async function runChecks(run, out, results) {
     if (page.clicks !== clicks) throw new Error('the mouse was used');
   });
 
+  const inSwitcher = async (words) => {
+    await page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
+    await page.waitFor('the quick switcher', shown('.quick-switch'));
+    await page.typeLine(words);
+  };
+  const settled = () => sleep(600); // a view on screen for less was only passed through (view-history.js)
+
+  await check('the quick switcher starts a session in a folder, and stops it', async () => {
+    const before = await page.eval('activeSessionId');
+    await inSwitcher('new session lighthouse');
+    const id = await page.waitFor('the new session', `activeSessionId !== ${JSON.stringify(before)} && activeSessionId`);
+    const program = await programOf(run, id);
+    if (!program.args.includes('--session-id')) throw new Error(`not a new one: ${program.args.join(' ')}`);
+    await hasKeyboard(page, id);
+    await inSwitcher('stop this session');
+    await page.waitFor('the question before a stop', shown('.app-dialog'));
+    await picture();
+    await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
+    await page.enter();
+    await waitFor('the program to end', () => !isAlive(program.pid));
+  });
+
+  await check('back and forward go through sessions and pages', async () => {
+    const { id } = SESSIONS.special;
+    const alt = (key, keyCode) => page.key(key, { keyCode, modifiers: 1 });
+    await page.click(`${row(SESSIONS.special)} .session-time`, 'an open session');
+    await hasKeyboard(page, id);
+    await settled();
+    await inSwitcher('open stats');
+    await page.waitFor('Stats', shown('#stats-viewer'));
+    await settled();
+    await inSwitcher('open settings');
+    await page.waitFor('Settings', shown('#settings-viewer #sv-save-btn'));
+    await settled();
+    await page.eval('document.activeElement.blur()');
+    await alt('ArrowLeft', 37);
+    await page.waitFor('Stats again', `(${shown('#stats-viewer')}) && !(${shown('#settings-viewer')})`);
+    await alt('ArrowLeft', 37);
+    await hasKeyboard(page, id, 'after going back');
+    // What the side button of the mouse does once main has passed it on.
+    await page.eval('goInViewHistory(1)');
+    await page.waitFor('Stats after going forward', shown('#stats-viewer'));
+    await page.eval('goInViewHistory(-1)');
+    await hasKeyboard(page, id, 'after the side button');
+  });
+
   /** Closes every window, the last one ends the app. The sessions that came through the crash have to end too. */
   const quit = async () => {
     await sleep(700); // the record of the open sessions is written 0.5 s after a change
@@ -412,4 +458,4 @@ async function runChecks(run, out, results) {
 }
 
 // Its time allows for the minute a late schedule takes more.
-module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 170000 };
+module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 180000 };

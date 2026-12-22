@@ -690,11 +690,9 @@ function rebindSidebarEvents(projects) {
 
     const pin = item.querySelector('.session-pin');
     if (pin) {
-      pin.onclick = async (e) => {
+      pin.onclick = (e) => {
         e.stopPropagation();
-        const { starred } = await window.api.toggleStar(session.sessionId);
-        session.starred = starred;
-        refreshSidebar({ resort: true });
+        return toggleSessionStar(session);
       };
     }
 
@@ -702,9 +700,7 @@ function rebindSidebarEvents(projects) {
     if (mute) {
       mute.onclick = (e) => {
         e.stopPropagation();
-        if (!window.speech) return;
-        window.speech.toggleMuted(session.sessionId);
-        refreshSidebar();
+        toggleSessionMute(session);
       };
     }
 
@@ -794,6 +790,18 @@ function rebindSidebarEvents(projects) {
       saveExpandedSlugs();
     }
   }
+}
+
+async function toggleSessionStar(session) {
+  const { starred } = await window.api.toggleStar(session.sessionId);
+  session.starred = starred;
+  refreshSidebar({ resort: true });
+}
+
+function toggleSessionMute(session) {
+  if (!window.speech) return;
+  window.speech.toggleMuted(session.sessionId);
+  refreshSidebar();
 }
 
 async function archiveSessionList(sessions) {
@@ -1011,6 +1019,17 @@ function buildSessionItem(session) {
   return item;
 }
 
+/** The automatic title typed as a name is no name. Resolves to the title that shows now. */
+async function saveSessionName(session, typed) {
+  const newName = typed.trim();
+  const fallback = session.aiTitle || session.summary;
+  const nameToSave = (newName && newName !== fallback) ? newName : null;
+  await window.api.renameSession(session.sessionId, nameToSave);
+  session.name = nameToSave;
+  if (typeof syncTerminalHeaderName === 'function') syncTerminalHeaderName();
+  return nameToSave || fallback;
+}
+
 function startRename(summaryEl, session) {
   const input = document.createElement('input');
   input.type = 'text';
@@ -1039,16 +1058,11 @@ function startRename(summaryEl, session) {
       input.replaceWith(summaryEl);
       return;
     }
-    const newName = input.value.trim();
-    const fallback = session.aiTitle || session.summary;
-    const nameToSave = (newName && newName !== fallback) ? newName : null;
-    await window.api.renameSession(session.sessionId, nameToSave);
-    session.name = nameToSave;
-    if (typeof syncTerminalHeaderName === 'function') syncTerminalHeaderName();
+    const title = await saveSessionName(session, input.value);
 
     const newSummary = document.createElement('div');
     newSummary.className = 'session-summary';
-    newSummary.textContent = nameToSave || fallback;
+    newSummary.textContent = title;
     newSummary.addEventListener('dblclick', (e) => {
       e.stopPropagation();
       startRename(newSummary, session);

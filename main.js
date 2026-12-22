@@ -632,6 +632,12 @@ function createWindow(opts = {}) {
     if (key === 'r' && input.control && input.shift) event.preventDefault();
   });
 
+  // The side buttons of the mouse, and the Back and Forward keys of some keyboards.
+  win.on('app-command', (_event, command) => {
+    const step = { 'browser-backward': -1, 'browser-forward': 1 }[command];
+    if (step) win.webContents.send('view-history', step);
+  });
+
   win.on('resize', saveWindowLayout);
   win.on('move', saveWindowLayout);
   win.on('resize', sessionRestore.schedule);

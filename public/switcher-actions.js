@@ -1,0 +1,165 @@
+// What the quick switcher (quick-switcher.js) offers besides sessions, once
+// something is typed: a new session in a project or folder, and what the app can
+// do now. Everything runs the function that its button or key runs.
+//
+// The functions down to rememberPick are pure or take what they need. The rest
+// reads the page's globals when it is called:
+//   app.js: cachedProjects, cachedProjectTree, sessionMap, openSessions,
+//     sessionEventTime, confirmAndStopSession, refreshSidebar, gridViewActive
+//   view-history.js: viewOnScreen, showStats, showGrid
+//   dialogs.js: openFirstSession, showNewSessionDialog, launchNewSession (app.js)
+//   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
+//   projects-view.js: launchTargetFor, showPromptDialog
+//   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
+//   process-view.js, git-graph-panel.js, jsonl-viewer.js
+
+/** More than this many projects for one word is a list nobody reads. */
+const SWITCHER_MAX_PROJECTS = 8;
+const PICKS_KEY = 'quickSwitchPicks';
+const PICKS_MAX = 200;
+
+const switcherWords = (query) => String(query || '').toLowerCase().replace(/\\/g, '/').split(/\s+/).filter(Boolean);
+const startsAWord = (text, word) => text.split(/[^\p{L}\p{N}]+/u).some((part) => part.startsWith(word));
+
+/** One word has to be of the project itself, or "new" would list them all. */
+function matchesProject(project, words) {
+  const text = `${project.name}\n${project.where}`.toLowerCase().replace(/\\/g, '/');
+  return words.some((word) => text.includes(word))
+    && words.every((word) => text.includes(word) || startsAWord('new session in', word));
+}
+
+/**
+ * From the start of a word only: a letter in the middle of one says nothing about
+ * an action. One has to be of its own, for "session" is in nearly all of them.
+ */
+function matchesAction(action, words) {
+  const text = `${action.name} ${action.also || ''}`.toLowerCase();
+  const own = text.replace(/\b(this session|the|of|to|a)\b/g, '');
+  return words.every((word) => startsAWord(text, word)) && words.some((word) => startsAWord(own, word));
+}
+
+/** The one picked last comes first, then the newest. The rest keep their order. */
+function rankPicked(entries, picks) {
+  const picked = (entry) => picks.get(entry.key) || 0;
+  return [...entries].sort((a, b) => picked(b) - picked(a) || (b.time || 0) - (a.time || 0));
+}
+
+/** key → when it was picked last, in any window. */
+function readPicks(storage) {
+  try {
+    const list = JSON.parse(storage.getItem(PICKS_KEY));
+    return new Map(list.filter((pick) => Array.isArray(pick) && typeof pick[1] === 'number'));
+  } catch { return new Map(); }
+}
+
+function rememberPick(storage, key, now) {
+  const picks = readPicks(storage).set(key, now);
+  const newest = [...picks].sort((a, b) => b[1] - a[1]).slice(0, PICKS_MAX);
+  try { storage.setItem(PICKS_KEY, JSON.stringify(newest)); } catch { /* full: the order is all that is lost */ }
+}
+
+// --- New session in a project or folder ---
+
+/** Opens in this window what `launch` starts, and brings the terminals to the front for it. */
+function launchInView(launch) {
+  return viewHistory.during(async () => {
+    showTerminalArea(null);
+    await launch();
+    if (activeTab === 'projects' && sessionOnScreen()) onSessionShown(activeSessionId);
+  });
+}
+
+/** The open projects and the folders of the sidebar. A folder that a project starts in is that project. */
+function switcherProjects() {
+  const newest = (sessions) => (sessions || []).reduce((time, s) => Math.max(time, sessionEventTime(s) || 0), 0);
+  const entry = (key, name, target, time, runtime) => ({
+    type: 'project', key, name, time,
+    where: shortProjectPath(target.projectPath),
+    run: () => launchInView(() => openFirstSession(target, { runtime })),
+    configure: () => showNewSessionDialog(target, { launch: (at, options) => launchInView(() => launchNewSession(at, options)) }),
+  });
+  const list = [];
+  const taken = new Set();
+  for (const project of cachedProjectTree?.projects || []) {
+    if (project.status === 'done') continue;
+    const target = launchTargetFor(project);
+    taken.add(target.projectPath);
+    const sessions = [...(project.sessions || []), ...(project.tracks || []).flatMap((t) => t.sessions || [])];
+    list.push(entry('project:' + project.id, project.name, target, newest(sessions), 'claude'));
+  }
+  for (const folder of cachedProjects || []) {
+    if (!folder.projectPath || taken.has(folder.projectPath)) continue;
+    list.push(entry('folder:' + folder.projectPath, shortProjectPath(folder.projectPath), folder, newest(folder.sessions), null));
+  }
+  return list;
+}
+
+// --- What the app can do now ---
+
+async function askSessionName(session) {
+  // As the text field shows it: without line breaks.
+  const now = String(session.name || session.aiTitle || session.summary || '').replace(/[\r\n]/g, '').trim();
+  const previous = document.activeElement;
+  const typed = await showPromptDialog({ title: 'Rename session', label: 'Name', value: now, confirm: 'Rename' });
+  ignoreHeldKey(); // it would go on into the session that gets the keyboard back
+  restoreFocusAfterAppDialog(previous);
+  if (!typed || typed === now) return;
+  await saveSessionName(session, typed);
+  refreshSidebar();
+}
+
+/** here: the session on screen, or null. Then only what needs none is offered. */
+function switcherActions(here) {
+  const shortcut = (letter) => `${isMac ? 'Cmd' : 'Ctrl'}+Shift+${letter}`;
+  const list = [];
+  const add = (when, id, name, run, more) => {
+    if (when) list.push({ type: 'action', key: 'action:' + id, name, run, ...more });
+  };
+  const view = viewOnScreen()?.kind;
+  const covered = !!(historyPanel || processView);
+  const onPage = (open) => () => { closeCoveringViews({ focus: false }); return open(); };
+
+  const entry = here && openSessions.get(here);
+  const session = here && (sessionMap.get(here) || entry?.session);
+  if (session) {
+    const live = !!entry && !entry.closed;
+    const isClaude = session.type !== 'terminal';
+    const handoff = document.getElementById('handoff-primary-btn');
+    const canSpeak = !!(window.speech && window.speech.isEnabled() && window.tts && window.tts.isAvailable());
+    const muted = canSpeak && window.speech.isMuted(here);
+    add(live, 'stop', 'Stop this session', () => confirmAndStopSession(here), { also: 'end kill' });
+    add(handoff && handoff.style.display !== 'none' && handoff.getAttribute('aria-disabled') !== 'true',
+      'handoff', handoff?.textContent, () => handoff.click(), { also: 'handoff' });
+    add(true, 'rename', 'Rename this session', () => askSessionName(session), { also: 'name title' });
+    add(true, 'star', session.starred ? 'Remove the star of this session' : 'Star this session', () => toggleSessionStar(session), { also: 'pin unpin unstar' });
+    add(canSpeak, 'mute', muted ? 'Let this session speak' : 'Mute this session', () => toggleSessionMute(session), { also: 'voice unmute' });
+    add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(session), { also: 'view transcript conversation' });
+    add(!!session.projectPath, 'git', 'Git history of this session', () => openSessionHistory(here), { also: 'commits log project' });
+    add(live, 'move', 'Move this session to a new window', WINDOW_SHORTCUTS.KeyO, { also: 'tear off', shortcut: shortcut('O') });
+  }
+  if (view === 'grid' && !covered) add(true, 'grid', 'Leave the grid', toggleGridView, { also: 'overview hide', shortcut: shortcut('G') });
+  // The key only switches the grid itself: behind a page it would not be seen.
+  else add([...openSessions.values()].some((e) => !e.closed), 'grid', 'Show the grid', onPage(() => showGrid(openSessions.has(activeSessionId) ? activeSessionId : null)),
+    { also: 'overview', shortcut: view === 'session' && !covered ? shortcut('G') : '' });
+  add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
+  add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
+  add(!processView, 'processes', 'Show processes', onPage(openProcessView), { also: 'memory cpu' });
+  add(true, 'window', 'New window', WINDOW_SHORTCUTS.KeyN, { also: 'open', shortcut: shortcut('N') });
+  return list;
+}
+
+/** Projects, then actions, for the typed text. sources: what switcherProjects and switcherActions gave. */
+function findSwitcherExtras(query, { projects, actions }, picks) {
+  const words = switcherWords(query);
+  if (!words.length) return { projects: [], actions: [], left: 0 };
+  const found = rankPicked(projects.filter((p) => matchesProject(p, words)), picks);
+  return {
+    projects: found.slice(0, SWITCHER_MAX_PROJECTS),
+    actions: rankPicked(actions.filter((a) => matchesAction(a, words)), picks),
+    left: Math.max(0, found.length - SWITCHER_MAX_PROJECTS),
+  };
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { findSwitcherExtras, rankPicked, readPicks, rememberPick, SWITCHER_MAX_PROJECTS };
+}

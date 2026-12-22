@@ -642,6 +642,8 @@ function historyScreen() {
   return [activeSessionId, document.getElementById('terminals').className, ...views].join();
 }
 
+let historySessionId = null; // the session whose messages the view holds
+
 /** at: { uuid, find } of a search result, to open the history there. */
 async function showJsonlViewer(session, at = null) {
   const mine = ++historyRequest, before = historyScreen();
@@ -658,6 +660,7 @@ async function showJsonlViewer(session, at = null) {
 
   historyFind.reset();
   historyAgents.start(session.sessionId, agents);
+  historySessionId = session.sessionId;
   const displayName = session.name || session.aiTitle || session.summary || session.sessionId;
   jsonlViewerTitle.textContent = displayName;
   jsonlViewerSessionId.textContent = session.sessionId;
