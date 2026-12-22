@@ -347,6 +347,31 @@ function createGitGraphService({ git = require('./git') } = {}) {
     return { files: files.slice(0, LIMITS.files), fileCount: files.length, filesCut: names.truncated };
   }
 
+  /**
+   * The commit that holds a stash's new files, or null. "git stash -u" makes
+   * it the third parent of the stash, a commit without a parent of its own.
+   */
+  async function newFilesOf(root, parents) {
+    if (parents.length !== 3) return null;
+    const out = await read(['log', '--max-count=1', '--no-color', '--no-show-signature', '--no-notes', '--pretty=tformat:%P%x00%<(100,trunc)%s', parents[2], '--'], root);
+    const [above, subject = ''] = out.stdout.split('\0');
+    return !above && subject.startsWith('untracked files on ') ? parents[2] : null;
+  }
+
+  /** The files of a commit against its first parent, and a stash's new files. */
+  async function filesOf(root, hash, parents) {
+    const [own, held] = await Promise.all([
+      changes(root, parents[0] || null, hash),
+      newFilesOf(root, parents).then(commit => commit && changes(root, null, commit)),
+    ]);
+    if (!held) return own;
+    return {
+      files: [...own.files, ...held.files.map(file => ({ ...file, status: 'untracked' }))].slice(0, LIMITS.files),
+      fileCount: own.fileCount + held.fileCount,
+      filesCut: own.filesCut || held.filesCut,
+    };
+  }
+
   /** One commit: its message and its files against its first parent. */
   async function commit(folder, hash) {
     assertHash(hash);
@@ -365,7 +390,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
         body: message.slice(0, LIMITS.bodyChars),
         bodyCut: message.length > LIMITS.bodyChars,
       },
-      ...(await changes(root, parents[0] || null, full)),
+      ...(await filesOf(root, full, parents)),
     };
   }
 
@@ -383,9 +408,16 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const { root } = await repository(folder);
     const names = [...(oldPath ? [safeRelative(root, oldPath)] : []), safeRelative(root, filePath)];
     const off = to == null ? await noFilters(read, root) : [];
-    let out = await read([...off, ...DIFF_ARGS, '--unified=3', ...revs, '--', ...names], root, { maxBytes: MB }).catch((err) => {
+    const diffOf = (between) => read([...off, ...DIFF_ARGS, '--unified=3', ...between, '--', ...names], root, { maxBytes: MB }).catch((err) => {
       throw MISSING.test(err.message) ? new Error('the text of this file is not on this computer (a partial clone), and History does not fetch it') : err;
     });
+    let out = await diffOf(revs);
+    if (to != null && !out.stdout) {
+      // One of the new files of a stash is not in the stash's own commit.
+      const parents = await text(['log', '--max-count=1', '--no-show-signature', '--no-notes', '--pretty=tformat:%P', to, '--'], root);
+      const held = await newFilesOf(root, parents.split(' '));
+      if (held) out = await diffOf(sides(null, held));
+    }
     if (to == null && !out.stdout) {
       // A file git does not know has no diff. It is read from disk only when
       // git itself lists it, so this cannot be used to read an ignored file.

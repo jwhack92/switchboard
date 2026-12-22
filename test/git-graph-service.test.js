@@ -364,6 +364,45 @@ test('log: stashes come with the commit they were taken from, whatever log.date 
   assert.equal(result.commits.length, 1, 'they are not commits of the list');
 });
 
+test('commit: a stash lists the new files it holds, each with its diff', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'README.md', '# hallo\n');
+  write(repo, 'new dir/new.txt', 'one\ntwo\n');
+  gitIn(repo, 'stash', 'push', '-q', '-u');
+  const { service } = setup();
+  const [stash] = (await service.log(repo)).stashes;
+  const detail = await service.commit(repo, stash.hash);
+  assert.deepEqual(detail.files, [
+    { path: 'README.md', oldPath: null, status: 'modified', insertions: 1, deletions: 1 },
+    { path: 'new dir/new.txt', oldPath: null, status: 'untracked', insertions: 2, deletions: 0 },
+  ]);
+  assert.equal(detail.fileCount, 2);
+  const ask = (name) => service.fileDiff(repo, { from: detail.commit.parents[0], to: stash.hash, path: name });
+  assert.match((await ask('new dir/new.txt')).diff, /new file mode 100644[^]*\n\+one\n\+two\n/);
+  assert.match((await ask('README.md')).diff, /\n-# hello\n\+# hallo\n/);
+  assert.equal((await ask('nope.txt')).diff, '');
+
+  // Only new files, and one without.
+  write(repo, 'alone.txt', 'x\n');
+  gitIn(repo, 'stash', 'push', '-q', '-u');
+  write(repo, 'README.md', '# hullo\n');
+  gitIn(repo, 'stash', 'push', '-q');
+  const [without, alone] = (await service.log(repo)).stashes;
+  assert.deepEqual((await service.commit(repo, alone.hash)).files.map(f => [f.path, f.status]), [['alone.txt', 'untracked']]);
+  assert.deepEqual((await service.commit(repo, without.hash)).files.map(f => [f.path, f.status]), [['README.md', 'modified']]);
+});
+
+test('commit: a merge of three is not taken for a stash', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const [, second, third] = ['main', 'b', 'c'].map((name) => {
+    if (name !== 'main') { gitIn(repo, 'checkout', '-q', '--orphan', name); gitIn(repo, 'rm', '-q', '-rf', '.'); write(repo, name + '.txt', name + '\n'); commit(repo, name); }
+    return gitIn(repo, 'rev-parse', 'HEAD');
+  });
+  const tree = gitIn(repo, 'rev-parse', 'main^{tree}');
+  const merge = gitIn(repo, 'commit-tree', tree, '-p', 'main', '-p', second, '-p', third, '-m', 'merge');
+  assert.deepEqual((await setup().service.commit(repo, merge)).files, []);
+});
+
 test('log: a very long subject is cut, and separators in it do no harm', needsGit, async (t) => {
   const repo = makeRepo(t);
   gitIn(repo, 'commit', '-q', '--allow-empty', '-m', 'S'.repeat(5000));
