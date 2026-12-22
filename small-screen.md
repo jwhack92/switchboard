@@ -1,0 +1,9 @@
+# small-screen: the app on a screen of 1024 by 768
+
+Start from `origin/integ/features-next`. GitHub's Windows runner has a small screen, and there about 25 checks of the second smoke set fail that pass elsewhere. The first of each run: "a schedule is made: waited 8 s for the menu of the folder to be there and not covered: over it at 314, 81: `<div id="sidebar-countline">Nothing running</div>`". So a row of the list lies under the line that says how many run, where neither the mouse nor the eye reaches it. Others: "waited 8 s for the list of files to have the keyboard", "the editor at its line", "Cancel … not covered: over it at 744, 549: <span>…", "the page of schedules: Edit … is not in the page", "a session behind another one is read …: Cannot read properties of null (reading '1')".
+
+1. Reproduce: `xvfb-run -a -s "-screen 0 1024x768x24 -noreset" node scripts/smoke/run.js --out <dir>` and the same with `--second`. If the windows do not get smaller, find out what size they get on such a screen and force that size. Compare with 1920x1200.
+2. For each failure decide: the app or the check. Of the app is everything a person with a small window meets: a row, menu, button or dialog that is covered, cut off or cannot be reached; a keyboard focus that scrolls its row below something that stays in place (`scroll-padding`, `scroll-margin`); a dialog whose buttons lie outside. Repair those in the app, with a check at that size. A failure that only follows from an earlier one, or from a check that counts on much room, is repaired in the check.
+3. Then look with your own eyes at 1024x768 and at 800x600: the list, a session, the file panel, the grid, settings, schedules, the Git tab, Help, each with its longest dialog. Repair what is cut off or covered.
+
+Say in the report how many checks passed at 1024x768 before and after.
