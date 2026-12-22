@@ -73,7 +73,7 @@ function createNewest({ run, inMain, promised, tools }) {
       const id = await page.value('window.randomUserNext');
       if (!['add', 'pause', 'undo'].includes(act) && !await isThere(page, '.nm-item')) act = 'add';
       if (act === 'pause') return button(page, '.nm-bar', '');
-      if (act === 'undo') return await button(page, '.nm-notice', 'Undo') || (await steps.nextMessages(page, { act: 'delete', s, n, end, at }) && comes(page, '.nm-notice button') && button(page, '.nm-notice', 'Undo'));
+      if (act === 'undo') return await button(page, '.nm-notice', 'Undo') || (await steps.nextMessages(page, { act: 'delete', s, n, end, at }) && await comes(page, '.nm-notice button') && button(page, '.nm-notice', 'Undo'));
       if (act === 'add') {
         const text = `next ${word(at)}`;
         await put(page, '.nm-form textarea', text);
