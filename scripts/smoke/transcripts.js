@@ -119,4 +119,17 @@ function appendEdit(home, projects, session, file, id) {
     + line('user', { type: 'tool_result', tool_use_id: id, content: 'The file has been updated.' }));
 }
 
-module.exports = { appendEdit, MORE_SESSIONS, RARE_WORD, writeMoreTranscripts, SESSIONS, AGENT, DEEP, LONG_BYTES, makeTranscript, writeTranscripts };
+/** Appends a whole turn in which a session has edited these files. how: 'done' or 'interrupted'. */
+function appendTurn(home, projects, session, files, id, how = 'done') {
+  const cwd = projects[session.project];
+  const file = path.join(home, '.claude', 'projects', encodeProjectPath(cwd), session.id + '.jsonl');
+  const say = (type, content) => fs.appendFileSync(file, JSON.stringify({
+    type, isSidechain: false, sessionId: session.id, cwd, timestamp: new Date().toISOString(), message: { role: type, content },
+  }) + '\n');
+  say('user', 'Paint the gate');
+  files.forEach((name, i) => appendEdit(home, projects, session, name, `${id}_${i}`));
+  if (how === 'interrupted') say('user', [{ type: 'text', text: '[Request interrupted by user]' }]);
+  else say('assistant', [{ type: 'text', text: 'It is painted.' }]);
+}
+
+module.exports = { appendTurn, appendEdit, MORE_SESSIONS, RARE_WORD, writeMoreTranscripts, SESSIONS, AGENT, DEEP, LONG_BYTES, makeTranscript, writeTranscripts };
