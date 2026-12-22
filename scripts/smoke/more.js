@@ -148,7 +148,7 @@ async function runChecks(run, out, results) {
     const mark = `document.querySelector(${JSON.stringify(row(ends) + ' .elsewhere-chip')})?.textContent`;
     const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
     const file = path.join(run.home, '.claude', 'sessions', `${other.pid}.json`);
-    const put = (kind, startedAt = Date.now()) => fs.writeFileSync(file, JSON.stringify({ pid: other.pid, sessionId: ends.id, startedAt, kind, status: 'idle', statusUpdatedAt: Date.now() }));
+    const put = (kind, startedAt = Date.now(), status = 'idle') => fs.writeFileSync(file, JSON.stringify({ pid: other.pid, sessionId: ends.id, startedAt, kind, status, statusUpdatedAt: Date.now() }));
     const question = async (button) => {
       await page.click(`${row(ends)} .session-time`, 'its row');
       await page.waitFor('the question', shown('.app-dialog'));
@@ -179,8 +179,16 @@ async function runChecks(run, out, results) {
       if (args.join(' ') !== 'attach 7c5dcf5d') throw new Error(`started with ${args.join(' ')}`);
       await hasKeyboard(page, ends.id);
       await page.waitFor('the note in the header', 'document.getElementById("elsewhere-note")?.textContent === "In the background"');
+      put('bg', Date.now(), 'waiting');
+      await page.waitFor('its row to say that it asks', `document.querySelector(${JSON.stringify(row(ends) + ' .waiting-chip')})?.textContent`);
+      if (await page.eval(mark) !== 'background') throw new Error('the row says it twice');
       await page.eval(`window.api.stopSession(${JSON.stringify(ends.id)})`);
       await page.waitFor('it to have ended here', `!document.querySelector(${JSON.stringify(row(ends))}).classList.contains('has-running-pty')`);
+      // Nobody has it in view now, and it goes on.
+      await page.waitFor('the row to say that it still asks', `${mark} === 'background: asks'`);
+      await picture();
+      put('bg', Date.now(), 'busy');
+      await page.waitFor('the row to say that it works', `${mark} === 'background: works'`);
 
       put('interactive', Date.now() - 3600000); // a file from before this process: its number was given out again
       await page.waitFor('the mark to go', `${mark} === ''`);
