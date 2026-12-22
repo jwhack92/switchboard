@@ -73,7 +73,7 @@ class El {
 /** What the sidebar shows: [{ path, worktrees: [name], rows: [session ids] }]. */
 function render(projects, globals = {}) {
   let page;
-  const context = load(cut('public/sidebar.js', "function renderProjects(projects, resort, searchNote = '') {", '/**\n * What the two "archive all" buttons ask.'), {
+  const context = load(cut('public/sidebar.js', 'function renderProjects(projects, resort) {', '/**\n * What the two "archive all" buttons ask.'), {
     file: 'public/sidebar.js',
     globals: {
       document: { createElement: () => new El(), activeElement: null },

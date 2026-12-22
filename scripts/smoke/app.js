@@ -59,9 +59,9 @@ class Page {
     });
   }
 
-  async open() {
+  async open(ms) {
     await waitFor('the connection to a window', () => this.ws.readyState === WebSocket.OPEN);
-    for (const domain of ['Runtime', 'Log', 'Page']) await this.send(`${domain}.enable`);
+    for (const domain of ['Runtime', 'Log', 'Page']) await this.send(`${domain}.enable`, {}, ms);
     // Without a window manager no window has the focus, and the page would not take keys.
     await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     return this;
@@ -230,9 +230,17 @@ class App {
   /** Ends the page of a window as a crash does, and connects to the one the app puts in its place. */
   async crash(page) {
     const target = (await this.targets()).find((t) => t.id === page.targetId);
+    let gone = false;
+    page.ws.on('message', (raw) => { gone = gone || JSON.parse(raw).method === 'Inspector.targetCrashed'; });
+    await page.send('Inspector.enable');
     page.send('Page.crash').catch(() => {}); // a page that is gone does not answer
+    await waitFor('the page to crash', () => gone || page.closed);
     page.ws.terminate();
-    const next = await new Page(target, (text) => this.errors.push(text)).open();
+    // Between the two pages a connection can be made that never gets an answer.
+    const next = await waitFor('the new page to answer', async () => {
+      const attempt = new Page(target, (text) => this.errors.push(text));
+      try { return await attempt.open(2000); } catch { attempt.ws.terminate(); return null; }
+    }, 20000);
     this.pages[this.pages.indexOf(page)] = next;
     return next;
   }

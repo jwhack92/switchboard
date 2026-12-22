@@ -123,11 +123,15 @@ const ptyGuard = createPtyGuard({
 
 // Shell profiles → shell-profiles.js
 const { resolveEffectiveSettings } = require('./resolve-effective-settings');
-const { discoverShellProfiles, getShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgvForShell } = require('./shell-profiles');
+const { refreshShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgvForShell } = require('./shell-profiles');
 const { planLaunch, planTerminal, markAutoPick, launchLogLine } = require('./launch-plan');
+const { renewLocaleAfterStart } = require('./launch-locale');
 const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && launchFacts.git };
 // Every terminal of the app is started through this, so that a quit reaches all of them.
-const pty = require('./pty-quit').createPtyKeeper({ pty: require('node-pty'), closePty, releasePty, log });
+// Under it, pty-spawn.js creates the programs off this thread.
+const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node-pty'), log, mode: process.env.SWITCHBOARD_PTY_CONNECT });
+const pty = require('./pty-quit').createPtyKeeper({ pty: ptyLaunches, closePty, releasePty, log });
+const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log });
 // The old file-based cron loop (`startScheduler`) is GONE — projects.js owns
 // scheduling now, and two tickers would each fire every schedule-*.md task.
 // What survives is `scanSchedules`, the reader for those files: it feeds
@@ -267,7 +271,7 @@ const {
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType,
-  searchByType, searchSessionIds, isSearchIndexPopulated, searchFtsRecreated,
+  searchByType, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   // A session whose id changes (fork, plan-accept, /clear) has to take its filing
   // with it. Upstream also destructures `moveSessionAssignment`, for the
@@ -1612,6 +1616,8 @@ ipcMain.handle('refresh-stats', async () => {
       if (plan.how === 'none') return { error: plan.error };
       return runStatsCommand({
         spawn: (...args) => pty.spawn(...args),
+        // 10 s for the page, 10 s for Windows to create the program, which spawn no longer waits for.
+        timeoutMs: 20000,
         shell: plan.file,
         args: plan.args,
         options: {
@@ -1796,18 +1802,41 @@ ipcMain.handle('save-memory', (_event, filePath, content, base) => {
 });
 
 // --- IPC: search ---
-// Project-scoped search: which of THESE session ids match. A separate
-// channel rather than a 5th parameter on `search`, deliberately -- upstream
-// grew `searchByType(type, query, limit, titleOnly, sessionIds)` but no
-// caller on either side passes the 5th argument, so the unscoped path below
-// stays byte-for-byte what it was.
-ipcMain.handle('search-session-ids', (_event, query, sessionIds) => {
-  if (typeof query !== 'string' || !Array.isArray(sessionIds) || sessionIds.some(id => typeof id !== 'string')) return [];
-  return searchSessionIds(query, sessionIds);
+const { wordsOf } = require('./search-text');
+const { hiddenTest } = require('./public/worktree-groups');
+// Whole conversations are read and searched in a worker (search-store.js), in a file beside the database.
+const searchStore = require('./search-store').createSearchStore({
+  workerPath: path.join(__dirname, 'workers', 'search.js'),
+  workerData: {
+    dbPath: path.join(process.env.SWITCHBOARD_DATA_DIR ? path.resolve(process.env.SWITCHBOARD_DATA_DIR) : path.join(os.homedir(), '.switchboard'), 'search.db'),
+    projectsDir: PROJECTS_DIR,
+  },
+  log,
+  onState: (state) => registry.broadcast('search-state', state),
+});
+const conversationSearch = require('./conversation-search').createConversationSearch({
+  sessions: () => {
+    const isHidden = hiddenTest((getSetting('global') || {}).hiddenProjects);
+    return getAllCached().map(({ sessionId, folder, modified, projectPath }) => (
+      { sessionId, folder, modified, listed: !!projectPath && !isHidden(projectPath) }));
+  },
+  index: searchStore,
+  titles: () => dbModule.getSearchTitles('session'),
+  searchStart: (words, options) => searchByType('session', words, options),
 });
 
 ipcMain.handle('search', (_event, type, query, titleOnly) => {
-  return searchByType(type, query, !!titleOnly);
+  if (typeof query !== 'string') return { ids: [], shown: 0, words: [] };
+  if (type === 'session') return conversationSearch.search(query, !!titleOnly);
+  const words = wordsOf(query);
+  const ids = searchByType(type, words, { titleOnly: !!titleOnly });
+  return { ids, shown: ids.length, words };
+});
+
+// Which of these sessions match, for the page of a project.
+ipcMain.handle('search-session-ids', (_event, query, sessionIds) => {
+  if (typeof query !== 'string' || !Array.isArray(sessionIds) || sessionIds.some(id => typeof id !== 'string')) return [];
+  return conversationSearch.within(query, sessionIds);
 });
 
 // --- IPC: settings ---
@@ -1938,10 +1967,7 @@ const SETTING_DEFAULTS = {
 // then stores — a value the app itself would not have used.
 ipcMain.handle('get-setting-defaults', () => ({ ...SETTING_DEFAULTS }));
 
-ipcMain.handle('get-shell-profiles', () => {
-  _shellProfiles = null; // refresh on each request
-  return markAutoPick(getShellProfiles(), process.platform, process.env);
-});
+ipcMain.handle('get-shell-profiles', async () => markAutoPick(await refreshShellProfiles(), process.platform, process.env));
 
 ipcMain.handle('get-effective-settings', (_event, projectPath) => {
   const global = getSetting('global') || {};
@@ -2412,7 +2438,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       hostToken = require('crypto').randomUUID();
       ptyEnv.SWITCHBOARD_TERMINAL_ID = hostToken;
 
+      const planning = Date.now();
       const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty', texts: [sessionOptions?.initialPrompt, sessionOptions?.appendSystemPrompt], cwd: projectPath });
+      const planMs = Date.now() - planning;
       if (plan.how === 'none') {
         if (mcpServer) shutdownMcpServer(sessionId);
         return { ok: false, error: plan.error };
@@ -2427,6 +2455,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       });
       log.info(`[terminal-tag] session=${sessionId} tag=${hostToken.slice(0, 8)}`);
       log.info(launchLogLine({ kind: 'session', id: sessionId, plan }, LAUNCH_HOST.fs));
+      if (planMs >= 100) log.info(`[launch] id=${sessionId} planned in ${planMs} ms`);
 
     }
   } catch (err) {
@@ -2482,10 +2511,15 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // guard (projects.js dueSchedules), and the in-memory half does not
   // survive a restart. Without this write, a restart inside the catch-up
   // window replays a run that already happened.
+  // It waits for the program (pty-spawn.js): a run that never started is not one,
+  // and the next start of the app catches it up.
   if (startFresh && !isPlainTerminal && sessionOptions?.scheduleId) {
-    try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {
-      log.error('[schedule] could not record the run', err);
-    }
+    ptyLaunches.onStarted(ptyProcess, (started) => {
+      if (!started) return;
+      try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {
+        log.error('[schedule] could not record the run', err);
+      }
+    });
   }
   // A resumed project session is a project session too, for the plan watcher.
   if (!isPlainTerminal && !session.projectId) {
@@ -2497,7 +2531,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // owner, and since every push goes through sendToOwner that means its PTY
   // output is delivered nowhere — the terminal opens and stays blank.
   registry.setOwner(sessionId, win.id);
-  sessionRestore.noteOpened(sessionId);
+  const undoOpened = sessionRestore.noteOpened(sessionId);
+  ptyLaunches.onStarted(ptyProcess, (started) => { if (!started && !session.stopRequested) undoOpened(); });
   registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
 
   ptyProcess.onData(data => {
@@ -2659,6 +2694,15 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // A terminal's own connection can report an error. After a Stop or an exit
   // that is teardown noise; on a live terminal it goes on the fault list.
   ptyGuard.watchPtyErrors(session, ptyProcess, (err) => mainFaults.report('pty', err, { sessionId: session.realSessionId || sessionId }));
+
+  // Windows can take seconds to create the program; until then the pid is 0
+  // (pty-spawn.js). The terminal's first drawing clears the word, so it does not
+  // go into the buffer a reattach replays.
+  setTimeout(() => {
+    if (session.exited || ptyProcess.pid !== 0) return;
+    const id = session.realSessionId || sessionId;
+    registry.sendToOwner(id, 'terminal-data', id, '\x1b[2mStarting...\x1b[0m');
+  }, 400);
 
   ptyProcess.onExit(({ exitCode, signal }) => {
     ptyGuard.noteExit(session);
@@ -2982,12 +3026,14 @@ function startProjectsWatcher() {
     hasProjectPath: (folder) => !!getFolderMeta(folder)?.projectPath,
     noteTranscript: (filename) => tokenUsage.noteChanged(filename),
     refresh: (folder, sessionIds) => {
+      searchStore.changed(folder, sessionIds);
       detectSessionTransitions(folder);
       return refreshFolder(folder, sessionIds);
     },
     notify: notifyRendererProjectsChanged,
     reindexMemory: memoryIndex.refresh,
     recover: () => {
+      searchStore.check();
       tokenUsage.catchUp();
       for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
         if (folder) detectSessionTransitions(folder);
@@ -3215,6 +3261,7 @@ if (!gotSingleInstanceLock) {
 } else {
   // Focus the existing window when a second launch is attempted.
   app.on('second-instance', () => {
+    if (quitWait.startAgain()) return;
     const win = registry.allWindows().find(w => w.isFocused()) || registry.allWindows()[0];
     if (win) {
       if (win.isMinimized()) win.restore();
@@ -3249,6 +3296,13 @@ if (!gotSingleInstanceLock) {
     const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     startProjectsWatcher();
+
+    // Git's name for the locale, for later launches. cleanPtyEnv is filled in
+    // place: the task manager holds the same object.
+    renewLocaleAfterStart(launchFacts, {
+      log,
+      apply: (facts) => Object.assign(cleanPtyEnv, buildPtyEnv(process.env, process.platform, facts)),
+    });
 
     // Token store: opened 3 s later so it does not compete with the first
     // window's project lists and with every session resuming after a relaunch.
@@ -3296,6 +3350,9 @@ if (!gotSingleInstanceLock) {
     // search until someone opened the Memory tab. This pass reads every file, so
     // it waits until the first window is there.
     firstWindow.webContents.once('did-finish-load', memoryIndex.refresh);
+    // The first time it reads every conversation, some gigabytes: after the windows, the resumed
+    // sessions and the token store have started.
+    setTimeout(searchStore.start, 15000);
     scheduleIpc.ensureScheduleCreatorCommand();
 
     // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string.
@@ -3459,6 +3516,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  if (quitWait.begun()) return;
   // The pending fault counts are written first. No try: no entry point of main-faults throws.
   mainFaults.flush();
   // Before anything ends: the sessions open now are what the next start offers.
@@ -3484,6 +3542,7 @@ app.on('before-quit', () => {
     projectsWatcher = null;
   }
   memoryIndex.close();
+  searchStore.close();
 
   // Token store: stop the scanner and its timers (and an init that has not run
   // yet). Not relied on for correctness -- a reloader relaunch (only when hot
@@ -3531,6 +3590,7 @@ app.on('quit', () => pty.endLeft());
 
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {
+  if (quitWait.holding()) return;
   closeDb();
   try { tokenUsage.close(); } catch {}
 });

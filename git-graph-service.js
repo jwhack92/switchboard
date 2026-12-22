@@ -230,7 +230,9 @@ function createGitGraphService({ git = require('./git') } = {}) {
   const plainOrder = new Set();
 
   async function commitsOf(root, revspec, skip, limit) {
-    const run = (order, timeout) => read(['log', ...order, '-z', '--no-color', '--no-show-signature', '--no-notes',
+    // --ignore-missing: newer versions of git show nothing at all when one branch points
+    // to a commit that is not there.
+    const run = (order, timeout) => read(['log', '--ignore-missing', ...order, '-z', '--no-color', '--no-show-signature', '--no-notes',
       ...(skip ? [`--skip=${skip}`] : []), `--max-count=${limit + 1}`,
       `--pretty=tformat:${LOG_FIELDS.join('%x00')}`, ...revspec, '--'], root, { timeout, maxBytes: 8 * MB });
     let out;

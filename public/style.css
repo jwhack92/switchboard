@@ -503,7 +503,32 @@ body { display: flex; flex-direction: column; }
   color: #ffffff;
 }
 
-#search-hits-note { padding: 0 16px 10px; font-size: 12px; line-height: 1.4; color: #b9b9c5; }
+#search-status {
+  margin-top: -6px;
+  padding: 0 16px 10px;
+  font-size: 11px;
+  color: #babac6;
+}
+
+/* Where a session matches, under its row. */
+.session-passage {
+  display: block;
+  width: 100%;
+  overflow-wrap: anywhere;
+  margin-top: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: left;
+  color: #a9a9b8;
+  cursor: pointer;
+}
+.session-passage:hover { color: #d0d0e8; }
+.session-passage:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; border-radius: 2px; }
+.session-passage mark { background: rgba(234,165,73,0.3); color: inherit; border-radius: 2px; }
 
 
 /* ---- Scrollable content ---- */

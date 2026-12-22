@@ -561,6 +561,7 @@ function renderJsonlEntry(entry, results, agentsOf) {
 
   const div = document.createElement('div');
   div.className = 'jsonl-entry ' + (visualRole === 'user' ? 'jsonl-user' : 'jsonl-assistant');
+  if (entry.uuid) div.dataset.uuid = entry.uuid; // a search result names its message by it
 
   // Messages carried no timestamp at all before this — only turn-duration and
   // local-command rows did. "When did this reply come in" was the one question
@@ -643,7 +644,8 @@ function historyScreen() {
 
 let historySessionId = null; // the session whose messages the view holds
 
-async function showJsonlViewer(session) {
+/** at: { uuid, find } of a search result, to open the history there. */
+async function showJsonlViewer(session, at = null) {
   const mine = ++historyRequest, before = historyScreen();
   const read = (end) => window.api.readSessionJsonl(session.sessionId, end);
   const [result, agents] = await Promise.all([
@@ -663,6 +665,8 @@ async function showJsonlViewer(session) {
   jsonlViewerTitle.textContent = displayName;
   jsonlViewerSessionId.textContent = session.sessionId;
   writeHistory(result, agents, read);
+  // The search has all of the transcript loaded (historyFind.needs), so the page that holds the message too.
+  if (at && historyPage) historyFind.openAt(at);
 }
 
 let historyPage = null; // the page that is shown (history-page.js), or null
