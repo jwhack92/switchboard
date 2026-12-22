@@ -768,6 +768,10 @@ async function runChecks(run, out, results) {
     page, session: SESSIONS.read, file: path.join(run.lighthouse, 'lamp.js'), open, openSecond, closeWindow: (one) => app.closeWindow(one), picture,
   }));
 
+  await check('skills are on the page of agent files, by their names', () => smallGets.checkSkills({ page, run, picture }));
+
+  await check('a fork says what it was forked from, and leads there', () => smallGets.checkOrigin({ page, run, source: SESSIONS.main, picture }));
+
   await check('the voice reads the first reply, and its button keeps the keyboard', async () => {
     const { id } = SESSIONS.main;
     const button = '#status-bar-speech button';

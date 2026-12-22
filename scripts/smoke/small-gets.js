@@ -1,6 +1,7 @@
 'use strict';
 
-// Small things: the pull requests of a session.
+// Small things: the pull requests of a session and what it was forked from, a search in one project,
+// everything folded at once, the text size, a folder that was moved, skills.
 // Called by more.js, in its app.
 
 const fs = require('fs');
@@ -15,10 +16,14 @@ const pointAt = (page, place) => page.send('Input.dispatchMouseEvent', { type: '
 async function cardOf(page, session) {
   await pointAt(page, { x: 700, y: 400 });
   await page.eval(`document.querySelector(${JSON.stringify(row(session))}).scrollIntoView({ block: 'nearest' })`);
-  await pointAt(page, await page.eval(`(() => {
+  // Rows slide to a new place.
+  const place = await page.waitFor('the row to stand still', `(() => {
     const box = document.querySelector(${JSON.stringify(row(session))}).getBoundingClientRect();
-    return { x: box.left + 60, y: box.top + box.height / 2 };
-  })()`));
+    const still = window.smokeRowTop === box.top;
+    window.smokeRowTop = box.top;
+    return still && { x: box.left + 60, y: box.top + box.height / 2 };
+  })()`);
+  await pointAt(page, place);
   await page.waitFor('the card beside the row', '!document.getElementById("sidebar-details-card").hidden');
 }
 
@@ -142,4 +147,38 @@ async function checkFolderMoved({ page, run, session, outsideDir, sleep, picture
   fs.unlinkSync(path.join(outsideDir, 'folder'));
 }
 
-module.exports = { checkFolderMoved, checkPulls, checkSearchIn, checkFoldAll, checkReadingSize };
+/** Skills on the page of agent files: one of the user and one of a project, opened from the list. */
+async function checkSkills({ page, run, picture }) {
+  const write = (dir, name) => {
+    fs.mkdirSync(path.join(dir, '.claude', 'skills', name), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude', 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: Invented\n---\n\nText of ${name}.\n`);
+  };
+  write(run.home, 'tide-table');
+  write(run.harbor, 'paint-boats');
+  await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Agent Files');
+  for (const name of ['tide-table', 'paint-boats']) {
+    const item = `.memory-item[data-filepath*="${name}"]`;
+    await page.waitFor(`the skill ${name}`, `document.querySelector(${JSON.stringify(item + ' .session-summary')})?.textContent === '${name}'`);
+    await page.click(`${item} .session-summary`, `the skill ${name}`);
+    await page.waitFor('its text', `(${shown('#memory-viewer')}) && document.getElementById('memory-viewer').innerText.includes('Text of ${name}.')`);
+  }
+  await picture();
+  await page.click('.sidebar-tab[data-tab="sessions"]', 'the tab Sessions');
+}
+
+/** A fork that says so in its transcript: the card names the source, and a click goes there. */
+async function checkOrigin({ page, run, source, picture }) {
+  const fork = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', project: source.project, title: 'Another way to the harbor' };
+  const line = (more) => JSON.stringify({ sessionId: fork.id, cwd: run[fork.project], timestamp: new Date().toISOString(), ...more }) + '\n';
+  fs.writeFileSync(transcriptOf(run, fork), line({ type: 'derived-from', v: 1, sessions: [{ type: 'claude_code_session', id: source.id }] })
+    + line({ type: 'user', message: { role: 'user', content: fork.title } }));
+  await page.waitFor('the fork in the list', `sessionMap.get('${fork.id}')?.forkedFrom === '${source.id}'`);
+  await openOlder(page);
+  await cardOf(page, fork);
+  await page.waitFor('the name of its source', `document.querySelector('.details-link')?.textContent === ${JSON.stringify(source.title)}`);
+  await picture();
+  await page.click('.details-link', 'the name in the card');
+  await page.waitFor('the source on screen', `activeSessionId === '${source.id}'`);
+}
+
+module.exports = { checkSkills, checkOrigin, checkFolderMoved, checkPulls, checkSearchIn, checkFoldAll, checkReadingSize };
