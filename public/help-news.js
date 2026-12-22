@@ -47,6 +47,7 @@ const HELP_NEWS = [
     { id: 'processes', group: 'sessions', text: 'See how much memory and CPU each running session uses, and stop one there.', where: 'Processes in the status bar', show: 'action:processes' },
 
     { id: 'file-links', group: 'files', text: 'Open a file named in a terminal, a message or a note with a click, next to the terminal and in tabs.', where: 'File names in a terminal, a message, a plan or a preview' },
+    { id: 'complete-paths', group: 'files', text: 'Type @ to pick a file or folder by a few letters, and / at the start to pick a command or skill.', where: 'New session field, first message, saved prompts; @ also in Message all sessions' },
     { id: 'folder', group: 'files', text: 'Look through the folder of a session next to its terminal, and find files by name or words in all of them.', where: 'Files in the terminal header, and the Files tab of a project', show: 'folder' },
     { id: 'session-files', group: 'files', text: 'See which files a session and its agents changed or read, and what its last turn changed.', where: 'Changed files in the terminal header', show: 'action:files' },
     { id: 'reading-size', group: 'files', text: 'Make the text of files, previews and messages larger or smaller, on its own.', where: 'With the pointer over it, or in Settings: Text size in files and messages', key: 'reading-size', show: 'setting:sv-reading-size' },
