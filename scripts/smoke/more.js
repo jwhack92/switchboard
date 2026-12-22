@@ -41,6 +41,7 @@ const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
 const { checkByHand } = require('./by-hand');
 const { checkStartBox } = require('./start-box');
+const { checkCompletePaths } = require('./complete-paths');
 const { checkEase } = require('./ease');
 const smallGets = require('./small-gets');
 const { checkEditorChanges } = require('./editor-changes');
@@ -796,6 +797,10 @@ async function runChecks(run, out, results) {
 
   await check('a session starts from one field, behind the one on screen and on the empty page', () => checkStartBox({
     page, run, out, session: SESSIONS.main, open: () => open(SESSIONS.main), openSecond, closeWindow: (one) => app.closeWindow(one), sleep, sameFolder, picture,
+  }));
+
+  await check('files and commands are completed in the texts that go to Claude, and Enter on a list sends nothing', () => checkCompletePaths({
+    page, run, out, sleep, picture, open: () => open(SESSIONS.main),
   }));
 
   await check('the menus open what otherwise only a key opens, and a session has one menu on both tabs', () => checkMenus({

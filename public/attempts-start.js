@@ -11,6 +11,7 @@
 //
 // Depends on globals: makeEl (utils.js), holdDialogKeys, isTopLayer (dialog-keys.js),
 // Attempts (attempts.js), SessionConfig (session-config.js), SavedPrompts (saved-prompts.js),
+// CompletePaths (complete-paths.js), FieldFiles (field-files.js),
 // switcherProjects, launchInView (switcher-actions.js), resolveDefaultSessionOptions,
 // alertDialog (dialogs.js), launchNewSession (app.js), showStatusNote (status-note.js),
 // samePathKey (worktree-groups.js), isMac (terminal-manager.js).
@@ -107,6 +108,9 @@
     overlay.append(dialog);
     document.body.append(overlay);
     window.SavedPrompts.addButton(text, { place: () => ({ folder: chosen()?.projectPath || '', name: chosen()?.projectName || '' }) });
+    const itsFolder = () => chosen()?.projectPath || '';
+    window.CompletePaths.attach(text, { folder: itsFolder });
+    const files = window.FieldFiles.attach(text, { folder: itsFolder, problem: (words) => { problem.textContent = words; } });
     const keys = holdDialogKeys(overlay);
 
     let closed = false;
@@ -182,6 +186,7 @@
       if (busy || !ready) return;
       problem.textContent = '';
       const place = chosen();
+      if (files.isBusy()) { problem.textContent = 'A file is still being put into the text. Try again.'; return; }
       const words = text.value;
       if (!words.trim()) { problem.textContent = 'Type what they are to do.'; text.focus(); return; }
       const wrong = window.SavedPrompts.putFirstMessage({}, words);

@@ -47,6 +47,8 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
       restoreFocusAfterAppDialog: (previous) => { if (previous.isConnected) previous.focus(); },
     },
   });
+  page.window.CompletePaths = { attach: (_field, options) => { page.completes = options; } };
+  page.window.FieldFiles = { attach: (_field, options) => { page.files = options; return { isBusy: () => !!page.pasting, done: () => page.pasting }; } };
   page.window.api = {
     messageAllCreate: async (text, ids) => { calls.push(['create', text, [...ids]]); return reply(text, ids); },
     messageAllCancel: async (messageId, copyId) => { calls.push(['cancel', messageId, copyId]); return { ok: true }; },
@@ -62,7 +64,7 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
   const one = (name) => all(name)[0];
   const field = () => one('message-all-text');
   return {
-    ...page, ctx, calls, terminal, chip, all, one, field,
+    ...page, page, ctx, calls, terminal, chip, get completes() { return page.completes; }, all, one, field,
     texts: (name) => all(name).map((el) => el.textContent),
     open: () => ctx.openMessageAll(),
     isOpen: () => !!one('message-all'),
@@ -176,6 +178,41 @@ test('a refusal keeps the text, and a call that fails does not claim that nothin
   await failed.settle();
   assert.match(failed.one('message-all-error').textContent, /is not known/);
   assert.equal(failed.field().value, 'carry on');
+});
+
+test('files are offered when all ticked sessions work in one folder, and commands never', () => {
+  const h = boot();
+  h.ctx.sessionMap.get('b').projectPath = 'C:\\work\\a';
+  h.open();
+  assert.equal(h.completes.commands, false, 'main refuses them');
+  assert.equal(h.completes.folder(), 'C:\\work\\a');
+  h.ctx.sessionMap.get('b').projectPath = 'C:\\work\\b';
+  assert.equal(h.completes.folder(), '');
+  assert.match(h.completes.why(), /different folders/);
+  h.tick(1, false);
+  assert.equal(h.completes.folder(), 'C:\\work\\a');
+  h.tick(0, false);
+  assert.match(h.completes.why(), /Tick a session/);
+});
+
+test('a message waits for a file that is on its way into it', async () => {
+  const h = boot();
+  h.open();
+  h.type('look at');
+  let put;
+  h.page.pasting = new Promise((resolve) => { put = resolve; });
+  h.press('Enter', { ctrlKey: true });
+  await h.settle();
+  assert.deepEqual(h.sent(), []);
+  h.type('look at @a.png ');
+  h.page.pasting = put(true);
+  await h.settle();
+  assert.equal(h.sent()[0][1], 'look at @a.png ');
+  h.type('and this');
+  h.page.pasting = Promise.resolve(false);
+  h.press('Enter', { ctrlKey: true });
+  await h.settle();
+  assert.equal(h.sent().length, 1, 'not without the file');
 });
 
 test('nothing written, nothing sent', () => {

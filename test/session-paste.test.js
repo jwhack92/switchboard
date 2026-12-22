@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { describeTerminal, pathInWsl, textForPaths, createPictureFolder, registerSessionPasteIpc, MAX_PICTURE_BYTES } = require('../session-paste');
+const { describeTerminal, pathInWsl, textForPaths, textForField, createPictureFolder, registerSessionPasteIpc, MAX_PICTURE_BYTES } = require('../session-paste');
 
 const plain = (shell, args) => describeTerminal({ isPlainTerminal: true, shell, args });
 const claude = (preLaunchCmd) => describeTerminal({ isPlainTerminal: false, shell: 'pwsh.exe', preLaunchCmd });
@@ -172,5 +172,16 @@ test('for a session that is about to start, the settings of its folder say where
   const paths = (projectPath) => map['session-paste-paths']({ projectPath }, ['C:\\a b\\c.txt']).text;
   assert.equal(paths('C:\\plain'), '"C:\\a b\\c.txt" ');
   assert.match(paths('C:\\wsl'), /\/mnt\/c\/a b\/c\.txt/);
+  const inText = (projectPath, ...files) => map['session-paste-paths']({ projectPath, inText: true }, files).text;
+  assert.equal(inText('C:\\plain', 'C:\\Plain\\src\\a.js', 'C:\\plain\\a b\\c.txt', 'C:\\plain2\\x.js'), '@src/a.js @"a b/c.txt" @C:\\plain2\\x.js ');
+  assert.equal(inText('C:\\wsl', 'C:\\wsl\\x.js', 'C:\\other\\x.js'), '@x.js @/mnt/c/other/x.js ');
+  assert.equal(inText('', 'C:\\a\\b.txt'), '@C:\\a\\b.txt ');
   assert.match((await map['session-paste-picture']({ projectPath: 'C:\\plain' }, toArrayBuffer(PNG))).text, /picture-.*\.png" $/);
+});
+
+test('in a text for Claude a file is @path, below the folder of the text where it is in it', () => {
+  const at = (folder, ...files) => textForField(files, folder, { claude: true, shell: '', wsl: false, ssh: false }, 'linux');
+  assert.equal(at('/w', '/w/src/a.js', '/w/größe', '/w/a (1).js', '/w', '/w/..x/y', '/v/z.js').text, '@src/a.js @"größe" @"a (1).js" @/w @..x/y @/v/z.js ');
+  assert.equal(at('/w', '/w/say "hi".txt').text, `'/w/say "hi".txt' `, 'no @ can name it');
+  assert.match(at('/w', '/w/a\nb').error, /line break/);
 });

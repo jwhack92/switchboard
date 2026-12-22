@@ -191,9 +191,10 @@ function marksOf(places) {
 /**
  * The paths that have the typed letters, the best first: [{ path, marks }].
  * Words may come in any order. Only when no path has them so, the two halves of
- * a word may change places.
+ * a word may change places. bonus(path): points on top; limit: no more than these;
+ * turned: false leaves out that second look, the slowest one.
  */
-function rankNames(paths, typed) {
+function rankNames(paths, typed, { bonus = () => 0, limit = Infinity, turned = true } = {}) {
   const words = typed.toLowerCase().replace(/\\/g, '/').split(/\s+/).filter(Boolean).map((word) => word.slice(0, 100));
   if (!words.length) return [];
   const pass = (find) => {
@@ -210,16 +211,16 @@ function rankNames(paths, typed) {
         places.push(...at.places);
       }
       // A lower case of another length has its letters elsewhere.
-      if (points !== null) found.push({ path, points: points - path.length / 20, places: small.length === path.length ? places : [] });
+      if (points !== null) found.push({ path, points: points - path.length / 20 + bonus(path), places: small.length === path.length ? places : [] });
     }
     return found;
   };
   let found = pass(wordIn);
-  if (!found.length && words.some((word) => word.length > 2 && word.length <= 40)) {
+  if (turned && !found.length && words.some((word) => word.length > 2 && word.length <= 40)) {
     found = pass((path, name, word) => wordIn(path, name, word) || (word.length > 2 && word.length <= 40 ? turnedIn(path, name, word) : null));
   }
   return found.sort((a, b) => b.points - a.points || a.path.length - b.path.length || (a.path < b.path ? -1 : 1))
-    .map(({ path, places }) => ({ path, marks: marksOf(places) }));
+    .slice(0, limit).map(({ path, places }) => ({ path, marks: marksOf(places) }));
 }
 
 /** The paths an expression matches; those where it is in the file's name first. */

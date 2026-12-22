@@ -1,0 +1,40 @@
+/* @files and /commands at a text field (complete-paths.js). */
+.cp[popover] {
+  position: fixed;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--c-raised-28);
+  border: 1px solid rgb(var(--c-veil) / 0.16);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(var(--c-shadow) / 0.5);
+  color: var(--c-text-89);
+  color-scheme: var(--scheme);
+  font-size: 13px;
+  text-align: left;
+}
+.cp-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 6px; scrollbar-width: thin; }
+.cp-list[hidden] { display: none; }
+.cp-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; line-height: 1.35; white-space: nowrap; cursor: pointer; }
+.cp-row:hover { background: rgb(var(--c-veil) / 0.05); }
+.cp-row.selected { background: rgb(var(--c-busy-tint) / 0.18); }
+.cp-icon { display: inline-flex; flex: none; color: var(--c-quiet-79); }
+.cp-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cp-takes, .cp-more { color: var(--c-quiet-78e); font-size: 11.5px; }
+.cp-takes { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.cp-takes:empty { display: none; }
+/* The name is what one looks for: the rest gives way first. */
+.cp-more { flex: 1 1000 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cp mark { background: rgb(var(--c-waiting-tint3) / 0.28); border-radius: 2px; color: var(--c-waiting-92); }
+.cp-note { flex: none; padding: 6px 14px; color: var(--c-quiet-78e); font-size: 11.5px; }
+.cp-list:not([hidden]) + .cp-note { border-top: 1px solid rgb(var(--c-veil) / 0.08); }
+.cp-spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (forced-colors: active) {
+  .cp-row.selected { outline: 2px solid Highlight; outline-offset: -2px; }
+  .cp mark { text-decoration: underline; }
+}

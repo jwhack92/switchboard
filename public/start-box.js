@@ -17,7 +17,7 @@
 // filterQuickSwitchItems, ignoreHeldKey (quick-switcher.js), openSessions,
 // launchNewSession (app.js), resolveDefaultSessionOptions (dialogs.js),
 // takeViewTurn (view-turn.js), holdDialogKeys, KEY_LAYERS (dialog-keys.js),
-// SavedPrompts, SessionPaste, isMac (terminal-manager.js).
+// SavedPrompts, CompletePaths, FieldFiles, isMac (terminal-manager.js).
 //
 // Names and paths come from folders and projects: all text goes in through textContent.
 
@@ -94,7 +94,6 @@
     let filtered = false; // letters were typed: until then the field shows the name of the chosen one
     let busy = false;
     let left = false;     // the user has closed it
-    let pasted = Promise.resolve();
 
     const field = el('textarea', 'start-box-text', {
       rows: 2, placeholder: 'New session: what is it to do?', 'aria-label': 'New session: what is it to do?', 'aria-describedby': `${id}-hint`,
@@ -220,25 +219,9 @@
       problem.textContent = '';
     });
 
-    // A picture becomes a file and files their paths, as in a session that cannot take a picture itself.
-    field.addEventListener('paste', (e) => {
-      const found = window.SessionPaste.readClipboard(e.clipboardData);
-      if (found.kind === 'text') return;
-      e.preventDefault();
-      if (found.kind === 'none') { problem.textContent = found.why; return; }
-      pasted = pasted.then(() => paste(found)).catch((err) => { problem.textContent = `Not pasted: ${err.message}`; });
-    });
-
-    async function paste({ kind, paths, picture }) {
-      const at = { projectPath: chosen?.target.projectPath };
-      const made = kind === 'files' ? await window.api.sessionPastePaths(at, paths)
-        : await window.api.sessionPastePicture(at, await picture.arrayBuffer());
-      if (made.error) { problem.textContent = made.error; return; }
-      if (left) return;
-      const before = field.value.slice(0, field.selectionStart);
-      window.SavedPrompts.insertIntoField(field, (/\S$/.test(before) ? ' ' : '') + made.text);
-      if (made.note) note(made.note);
-    }
+    const itsFolder = () => chosen?.target.projectPath || '';
+    window.CompletePaths.attach(field, { folder: itsFolder });
+    const files = window.FieldFiles.attach(field, { folder: itsFolder, problem: (text) => { problem.textContent = text; }, note, isGone: () => left });
 
     // --- The start ---
 
@@ -258,7 +241,7 @@
       problem.textContent = '';
       busy = true;
       try {
-        await pasted;
+        if (!await files.done()) return;
         const text = field.value;
         const item = chosen;
         if (!text.trim()) { problem.textContent = 'Type what the session is to do.'; field.focus(); return; }

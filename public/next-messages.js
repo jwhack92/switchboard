@@ -11,7 +11,8 @@
 // Reads when called: sessionMap, openSessions, activeSessionId (app.js),
 // projectForSession, PICONS (projects-view.js), cleanDisplayName (utils.js),
 // ignoreHeldKey (quick-switcher.js), holdDialogKeys (dialog-keys.js),
-// confirmDialog (dialogs.js), SavedPrompts (saved-prompts.js).
+// confirmDialog (dialogs.js), SavedPrompts (saved-prompts.js),
+// CompletePaths (complete-paths.js), FieldFiles (field-files.js).
 
 (function () {
   'use strict';
@@ -154,10 +155,18 @@
       }
     }
 
+    /** @files, /commands, and files that are dropped or pasted. */
+    function takesPaths(input) {
+      const folder = () => session?.projectPath || '';
+      window.CompletePaths.attach(input, { folder });
+      return window.FieldFiles.attach(input, { folder, problem: (text) => { problem.textContent = text; } });
+    }
+
     let adding = false;
     async function add() {
       if (adding) return;
       adding = true;
+      if (files.isBusy() && !await files.done()) { adding = false; return; }
       const text = field.value;
       await act(() => call('add', shown.id, text), () => {
         if (field.value === text) field.value = '';
@@ -211,7 +220,11 @@
       const input = el('textarea', 'settings-input nm-field', { rows: 5, value: item.text, 'aria-label': 'Message' });
       const start = input.value;
       const back = () => { editing = null; draw(); focusOn(itemId, 'edit'); };
-      const save = () => act(() => call('edit', shown.id, itemId, input.value).then(() => { editing = null; }), () => focusOn(itemId, 'edit'));
+      const files = takesPaths(input);
+      const save = async () => {
+        if (files.isBusy() && (!await files.done() || editing?.itemId !== itemId)) return;
+        act(() => call('edit', shown.id, itemId, input.value).then(() => { editing = null; }), () => focusOn(itemId, 'edit'));
+      };
       const row = el('li', 'nm-item nm-editing', { 'data-id': itemId }, input,
         el('div', 'nm-tools', {}, button('nm-btn', 'Cancel', () => editing.cancel()), button('nm-btn', 'Save', save, { title: 'Ctrl/Cmd+Enter' })));
       editing = {
@@ -288,6 +301,7 @@
     overlay.addEventListener('mousedown', (e) => { pressed = e.target === overlay; if (pressed) e.preventDefault(); });
     overlay.addEventListener('click', (e) => { if (pressed && e.target === overlay) leave(); });
 
+    const files = takesPaths(field);
     const safeRefresh = () => refresh().catch((err) => { if (isOpen) problem.textContent = err.message; });
     shown = { id: sessionId, refresh: safeRefresh };
     window.SavedPrompts?.addButton(field, {
