@@ -1211,7 +1211,7 @@ function parentMain() {
       assert.ok(line, 'scenario ' + name + ' printed no result\n' + r.stdout + r.stderr);
       return JSON.parse(line.slice(7)).out;
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   }
 

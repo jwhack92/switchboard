@@ -28,6 +28,6 @@ test('folder index timestamp advances when an existing session file is appended'
 
     assert.ok(after > before, `expected index mtime to increase (${before} -> ${after})`);
   } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

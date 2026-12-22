@@ -11,7 +11,7 @@ const { localeFile, readLocale, refreshLocale, renewLocaleAfterStart } = require
 
 function setUp(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'launch-locale-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const exe = path.join(dir, 'locale.exe');
   fs.writeFileSync(exe, 'v1');
   return { dir, exe, file: path.join(dir, 'launch-locale.json') };

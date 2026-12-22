@@ -1,43 +1,39 @@
 'use strict';
 // A context menu closed before its listeners were added must not leave them
-// behind: the key one stops every Escape in the window, and nothing would take
-// it off. The block of public/projects-view.js runs against a fake document.
+// behind: the key one would take every Escape in the window, and nothing would
+// take it off. The blocks of public/projects-view.js and public/menu-keys.js
+// run in a small page.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
+const { keyPage } = require('../test-support/key-page');
 
-const MENUS = cut('public/projects-view.js', 'function closeContextMenu()', ' * Every folder a terminal can open in');
+const KEYS = cut('public/menu-keys.js', 'function holdMenuKeys(');
+const MENUS = cut('public/projects-view.js', 'function closeContextMenu()', '/**\n * Every folder a terminal can open in');
 
 function boot() {
-  const listeners = [];
+  const page = keyPage();
   const timers = [];
-  const element = () => ({
-    style: {}, children: [], appendChild(child) { this.children.push(child); }, remove() {},
-    contains: () => false, offsetWidth: 10, offsetHeight: 10,
-  });
-  const app = load('let openCtxMenu = null;\n' + MENUS + '*/', {
+  const listeners = [];
+  const { addEventListener, removeEventListener } = page.document;
+  page.document.addEventListener = (type, cb, ...rest) => {
+    if (!listeners.some(l => l.type === type && l.cb === cb)) listeners.push({ type, cb });
+    addEventListener(type, cb, ...rest);
+  };
+  page.document.removeEventListener = (type, cb, ...rest) => {
+    const i = listeners.findIndex(l => l.type === type && l.cb === cb);
+    if (i !== -1) listeners.splice(i, 1);
+    removeEventListener(type, cb, ...rest);
+  };
+  const app = load('let openCtxMenu = null;\n' + KEYS + MENUS, {
     file: 'public/projects-view.js',
-    globals: {
-      document: {
-        createElement: element, body: element(),
-        addEventListener: (type, cb) => { if (!listeners.some(l => l.type === type && l.cb === cb)) listeners.push({ type, cb }); },
-        removeEventListener: (type, cb) => {
-          const i = listeners.findIndex(l => l.type === type && l.cb === cb);
-          if (i !== -1) listeners.splice(i, 1);
-        },
-      },
-      window: { innerWidth: 800, innerHeight: 600 },
-      setTimeout: cb => timers.push(cb),
-    },
+    globals: { ...page.globals, setTimeout: cb => timers.push(cb), ignoreHeldKey() {}, restoreFocusAfterAppDialog() {} },
   });
   const runTimers = () => { for (const cb of timers.splice(0)) cb(); };
-  const escape = () => {
-    let stopped = false;
-    for (const l of [...listeners]) if (l.type === 'keydown') l.cb({ key: 'Escape', stopPropagation() { stopped = true; } });
-    return stopped;
-  };
+  /** Whether the menu took the key. */
+  const escape = () => page.press('Escape').defaultPrevented;
   return { app, listeners, runTimers, escape };
 }
 
@@ -63,7 +59,7 @@ test('a menu that replaces another before the listeners were added still closes 
   app.showContextMenu([]);
   app.showContextMenu([]);
   runTimers();
-  assert.equal(listeners.length, 2);
+  assert.deepEqual(listeners.map(l => l.type).sort(), ['focusin', 'keydown', 'pointerdown'], 'those of one menu');
   assert.equal(escape(), true);
   assert.deepEqual(listeners, []);
 });

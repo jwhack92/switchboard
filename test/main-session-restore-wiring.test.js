@@ -412,7 +412,7 @@ test('a session gets a new id while the page of its window is down: it is still 
   const h = boot();
   const win = h.window();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'restore-rekey-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const real = require('../session-transitions');
   run('transitions', {
     ...h.shared, PROJECTS_DIR: root,

@@ -469,6 +469,8 @@ function isSessionNavKey(e) {
 function handleSessionNavKey(e) {
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (!mod || e.altKey) return false;
+  // An open dialog keeps the keyboard, as above.
+  if (isDialogOpen()) return false;
 
   // Cmd+Shift+[ or Cmd+Shift+] — prev/next session
   // On macOS, Shift changes e.key to { / }, so check code for reliable matching

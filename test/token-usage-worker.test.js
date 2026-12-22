@@ -46,7 +46,7 @@ function projectsDir() {
 }
 test.after(async () => {
   for (const w of workers) { try { await w.terminate(); } catch {} }
-  for (const r of roots) { try { fs.rmSync(r, { recursive: true, force: true }); } catch {} }
+  for (const r of roots) { try { fs.rmSync(r, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {} }
 });
 
 function place(dir, rel, body) {

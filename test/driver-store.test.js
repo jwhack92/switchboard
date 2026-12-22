@@ -11,7 +11,7 @@ function tmpdir() {
   store.init({ dir: d, log: { error() {} } });
   return d;
 }
-const cleanup = d => fs.rmSync(d, { recursive: true, force: true });
+const cleanup = d => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 
 // ------------------------------------------------------------------ HALT
 

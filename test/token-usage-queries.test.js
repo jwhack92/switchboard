@@ -368,7 +368,7 @@ function runParent() {
       assert.equal(r.status, 0, 'child (' + mode + ', ' + tz + ') failed:\n' + r.stderr + '\n' + r.stdout);
       return JSON.parse(fs.readFileSync(path.join(dir, 'result.json'), 'utf8'));
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   }
 

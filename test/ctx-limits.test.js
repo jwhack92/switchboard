@@ -22,7 +22,7 @@ const OTHER = 'C--Users-jhack-Bitbucket-other';
 
 function tempDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-limits-'));
-  return { dir, file: path.join(dir, 'limits.json'), cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { dir, file: path.join(dir, 'limits.json'), cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) };
 }
 
 // ── validation ──────────────────────────────────────────────────────────────

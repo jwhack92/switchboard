@@ -20,7 +20,7 @@ const user = (sessionId, extra = {}) => ({ type: 'user', sessionId, message: { r
 
 function boot(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-worktree-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const sessions = new Map();
   const notes = new Map();
   transitions.init({

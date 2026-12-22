@@ -103,7 +103,7 @@ test('a relative path is resolved before it is compared', () => {
 
 test('a file surfaced by its link is savable by its real path, and back', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-contain-'));
-  t.after(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} });
+  t.after(() => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {} });
 
   const real = path.join(dir, 'real.txt');
   fs.writeFileSync(real, 'hello');

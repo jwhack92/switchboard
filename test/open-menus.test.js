@@ -1,75 +1,70 @@
 'use strict';
-// The keys of the menu of the + buttons, and closing the small menus when
-// something opens over the page (public/open-menus.js).
+// The menu of the + buttons (public/dialogs.js) with its keys, and closing the
+// small menus when something opens over the page (public/open-menus.js).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
 
-const ROOT = path.join(__dirname, '..');
-const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+const { cut, load } = require('../test-support/source-cut');
+const { keyPage } = require('../test-support/key-page');
+
+const SOURCE = [
+  cut('public/menu-keys.js', 'function holdMenuKeys('),
+  cut('public/dialogs.js', 'function showNewSessionPopover(', 'async function launchTerminalSession('),
+  cut('public/open-menus.js', 'function closeOpenMenus('),
+].join('\n');
 
 function boot() {
-  const page = { at: 'terminal', heard: new Set(), closed: [] };
-  const element = (name) => ({ name, focus() { page.at = this; } });
-  const entries = ['Claude', 'Configure', 'Saved prompt', 'Terminal'].map(element);
-  page.button = element('+');
-  page.menu = {
-    isConnected: true, remove() { this.isConnected = false; },
-    querySelectorAll: () => entries, querySelector: () => entries[0],
-  };
-  const ctx = vm.createContext({
-    document: { get activeElement() { return page.at; }, querySelectorAll: () => (page.menu.isConnected ? [page.menu] : []) },
-    window: { addEventListener: (_type, fn) => page.heard.add(fn), removeEventListener: (_type, fn) => page.heard.delete(fn) },
-    closeContextMenu: () => page.closed.push('context'), closeTaskPopover: () => page.closed.push('tasks'), closeMoveMenu: () => page.closed.push('move'),
+  const page = keyPage();
+  const calls = [];
+  const app = load(SOURCE, {
+    file: 'public/dialogs.js',
+    globals: {
+      ...page.globals, setTimeout: (cb) => cb(), ICONS: { claude: () => '' },
+      ignoreHeldKey() {}, restoreFocusAfterAppDialog: (previous) => previous.focus(),
+      closeContextMenu: () => calls.push('context'), closeTaskPopover: () => calls.push('tasks'), closeMoveMenu: () => calls.push('move'),
+      launchTerminalSession: () => calls.push('terminal'),
+    },
   });
-  vm.runInContext(read('public/open-menus.js'), ctx);
-  ctx.newSessionMenuKeys(page.menu, page.button);
-  page.ctx = ctx;
-  page.press = (key) => {
-    const e = { key, preventDefault() { this.kept = true; }, stopPropagation() {} };
-    for (const fn of [...page.heard]) fn(e);
-    return !!e.kept;
-  };
-  return page;
+  const button = page.make('button', { text: '+' });
+  button.matches = (list) => list.includes('button:focus-visible'); // the page knows no pseudo-classes
+  button.focus();
+  app.showNewSessionPopover({ projectPath: '/work/p' }, button);
+  const at = () => page.document.querySelectorAll('.popover-option').indexOf(page.document.activeElement);
+  return { ...page, app, calls, button, at, menu: () => page.document.querySelector('.new-session-popover') };
 }
 
-test('the menu of a + button is gone through with the arrows, and Escape goes back to the button', () => {
-  const page = boot();
-  assert.equal(page.at.name, 'Claude');
-  page.press('ArrowDown'); page.press('ArrowDown');
-  assert.equal(page.at.name, 'Saved prompt');
-  page.press('ArrowUp'); page.press('ArrowUp'); page.press('ArrowUp');
-  assert.equal(page.at.name, 'Terminal');
-  assert.equal(page.press('Enter'), false, 'the browser presses the entry');
-  assert.equal(page.press('Escape'), true);
-  assert.equal(page.menu.isConnected, false);
-  assert.equal(page.at, page.button);
-  assert.equal(page.heard.size, 0);
+test('the menu of a + button is gone through with the arrows, and one key moves one step', () => {
+  const { press, at, calls, menu } = boot();
+  assert.equal(at(), 0);
+  press('ArrowDown');
+  assert.equal(at(), 1);
+  press('ArrowUp');
+  press('ArrowUp');
+  assert.equal(at(), 3);
+  press('Enter');
+  assert.deepEqual(calls, ['terminal']);
+  assert.equal(menu(), null);
 });
 
-test('when the terminal has taken the focus back, its arrows are its own, and Escape still closes the menu', () => {
-  const page = boot();
-  page.at = { name: 'terminal' };
-  assert.equal(page.press('ArrowDown'), false);
-  assert.equal(page.press('Escape'), true, 'it does not interrupt the session');
-  assert.equal(page.menu.isConnected, false);
+test('Escape closes it and goes back to the button, and nothing behind hears that key', () => {
+  const { press, menu, button, document } = boot();
+  const heard = [];
+  document.addEventListener('keydown', (e) => heard.push(e.key));
+  press('Escape');
+  assert.equal(menu(), null);
+  assert.equal(document.activeElement, button);
+  press('Escape');
+  assert.deepEqual(heard, ['Escape'], 'only the second one: a menu that is gone keeps no key');
 });
 
-test('Tab leaves the menu from its button on, and a menu that is gone keeps no key', () => {
-  const page = boot();
-  assert.equal(page.press('Tab'), false);
-  assert.equal(page.at, page.button);
-  assert.equal(page.menu.isConnected, false);
-  assert.equal(page.press('Escape'), false);
-  assert.equal(page.heard.size, 0);
-});
-
-test('all small menus close together', () => {
-  const page = boot();
-  page.ctx.closeOpenMenus();
-  assert.equal(page.menu.isConnected, false);
-  assert.deepEqual(page.closed, ['context', 'tasks', 'move']);
+test('all small menus close together, and leave the page its keys', () => {
+  const { app, press, menu, calls, document } = boot();
+  app.closeOpenMenus();
+  assert.equal(menu(), null);
+  assert.deepEqual(calls, ['context', 'tasks', 'move']);
+  let heard = 0;
+  document.addEventListener('keydown', () => { heard += 1; });
+  press('ArrowDown');
+  assert.equal(heard, 1);
 });

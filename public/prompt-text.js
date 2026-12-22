@@ -7,8 +7,7 @@
 (function () {
   'use strict';
 
-  const inNode = typeof module !== 'undefined' && !!module.exports;
-  const paths = inNode ? require('./worktree-groups') : { samePathKey, WORKTREE_PATH };
+  const paths = typeof require === 'function' ? require('./worktree-groups') : { samePathKey, WORKTREE_PATH };
 
   const LIMITS = Object.freeze({
     name: 200,
@@ -104,5 +103,5 @@
     promptProjectOf, promptProjectKey, promptsFor, filterPrompts,
   };
   if (typeof window !== 'undefined') window.PromptText = api;
-  if (inNode) module.exports = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

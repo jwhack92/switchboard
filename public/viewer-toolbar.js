@@ -251,7 +251,7 @@ function createViewerToolbar(opts = {}) {
 if (typeof document !== 'undefined') {
   document.addEventListener('keydown', (e) => {
     const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
-    if (e.key === 's' && mod && !e.shiftKey && !e.altKey) {
+    if (e.key?.toLowerCase() === 's' && mod && !e.shiftKey && !e.altKey) {
       e.preventDefault();
     }
   });

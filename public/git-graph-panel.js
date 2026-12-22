@@ -10,7 +10,8 @@
 // Depends on globals: createGitGraphView (git-graph-view.js), activeSessionId,
 // sessionMap, openSessions (app.js), cleanDisplayName (utils.js),
 // sessionOnScreenSeen (app.js), handleQuickSwitchKey, ignoreHeldKey
-// (quick-switcher.js), handleViewHistoryKey (view-history.js), restoreFocusAfterAppDialog, alertDialog (dialogs.js).
+// (quick-switcher.js), handleViewHistoryKey (view-history.js), alertDialog
+// (dialogs.js), holdDialogKeys (dialog-keys.js).
 // All of them are asked for at a click or a key, so only the order after
 // dialogs.js matters.
 
@@ -25,7 +26,6 @@ function openPanelOver({ sessionId, title, view: makeView }) {
   if (historyPanel) historyPanel.close();
   const session = sessionMap.get(sessionId) || openSessions.get(sessionId)?.session;
   const name = session ? cleanDisplayName(session.name || session.aiTitle || session.summary) : '';
-  const previous = document.activeElement;
   let behind = activeSessionId; // the panel can be about another session than the one on screen
 
   const overlay = gitGraphEl('div', 'gg-overlay');
@@ -48,17 +48,12 @@ function openPanelOver({ sessionId, title, view: makeView }) {
   function close({ focus = true } = {}) {
     if (closed) return;
     closed = true;
-    // Held, the key that closes it would go on into the session: Escape
-    // interrupts it, and Enter on the Close button answers its question.
-    if (focus) ignoreHeldKey();
     historyPanel = null;
     document.removeEventListener('keydown', onKey);
-    document.removeEventListener('focusin', onFocusIn);
     view.destroy();
     overlay.remove();
-    if (!focus) return;
-    restoreFocusAfterAppDialog(previous);
-    if (document.hasFocus()) sessionOnScreenSeen();
+    keys.release({ focus });
+    if (focus && document.hasFocus()) sessionOnScreenSeen();
   }
   function onKey(e) {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -68,14 +63,13 @@ function openPanelOver({ sessionId, title, view: makeView }) {
     close();
   }
   // The terminal behind takes the focus on its own, after a repaint of the
-  // sidebar for one. Take it back, or the next key goes to the session. When
-  // it is another session's terminal, the user has moved on: close.
-  function onFocusIn(e) {
-    if (!e.target.closest || !e.target.closest('#terminals')) return;
-    if (activeSessionId !== behind) {
-      close({ focus: false });
-      if (document.hasFocus()) sessionOnScreenSeen();
-    } else view.focus();
+  // sidebar for one, and the panel takes it back. When it is another session's
+  // terminal, the user has moved on: close.
+  function leave(target) {
+    if (activeSessionId === behind || !target.closest?.('#terminals')) return false;
+    close({ focus: false });
+    if (document.hasFocus()) sessionOnScreenSeen();
+    return true;
   }
   closeBtn.addEventListener('click', () => close());
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
@@ -86,8 +80,8 @@ function openPanelOver({ sessionId, title, view: makeView }) {
     e.stopPropagation();
   });
   document.addEventListener('keydown', onKey);
-  document.addEventListener('focusin', onFocusIn);
   document.body.appendChild(overlay);
+  const keys = holdDialogKeys(overlay, { leave, start: () => view.focus() });
   view.mount(body);
   view.focus();
   historyPanel = {

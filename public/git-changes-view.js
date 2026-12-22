@@ -651,9 +651,9 @@ function createGitChangesView(firstProject, firstRepo) {
     const row = rows.get(selected?.path) || null;
     if (row === marked) return;
     marked?.classList.remove('selected');
-    marked?.removeAttribute('aria-current');
+    marked?.setAttribute('aria-pressed', 'false');
     row?.classList.add('selected');
-    row?.setAttribute('aria-current', 'true');
+    row?.setAttribute('aria-pressed', 'true');
     marked = row;
   }
 
@@ -664,6 +664,7 @@ function createGitChangesView(firstProject, firstRepo) {
     if (key !== listKey) {
       listKey = key;
       const top = list.scrollTop;
+      const back = rememberFocus(list); // press-keys.js
       const focused = list.contains(document.activeElement) ? document.activeElement._path : null;
       paintGitFileList(list, repo.changes, {
         onPick: (change) => pick(byPath.get(change.path)),
@@ -671,7 +672,8 @@ function createGitChangesView(firstProject, firstRepo) {
       });
       rows = new Map([...list.querySelectorAll('.git-file-row')].map(row => [row._path, row]));
       list.scrollTop = top;
-      if (focused) rows.get(focused)?.focus();
+      if (focused) rows.get(focused)?.focus({ preventScroll: true });
+      back(); // the file is not in the list any more
     }
     paintCounts();
   }

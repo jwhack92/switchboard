@@ -77,6 +77,10 @@
   <link rel="stylesheet" href="session-elsewhere.css">
   <link rel="stylesheet" href="keyboard-help.css">
   <link rel="stylesheet" href="first-start.css">
+  <link rel="stylesheet" href="keyboard-focus.css">
+  <link rel="stylesheet" href="readable.css">
+  <link rel="stylesheet" href="narrow.css">
+  <link rel="stylesheet" href="forced-colors.css">
 </head>
 <body>
   <div id="app-container">
@@ -195,7 +199,7 @@
   <div id="session-drop-overlay" aria-hidden="true">
     <div id="session-drop-overlay-inner">Drop to move the session here</div>
   </div>
-  <div id="update-toast" class="hidden">
+  <div id="update-toast" class="hidden" role="status">
     <span id="update-toast-msg">Update ready — restart to apply</span>
     <button id="update-restart-btn">Restart</button>
     <button id="update-dismiss-btn">Later</button>
@@ -302,6 +306,10 @@
   <script src="history-agents.js"></script>
   <script src="history-seek.js"></script>
   <script src="jsonl-viewer.js"></script>
+  <script src="dialog-keys.js"></script>
+  <script src="menu-keys.js"></script>
+  <script src="press-keys.js"></script>
+  <script src="field-names.js"></script>
   <script src="dialogs.js"></script>
   <script src="waiting-mark.js"></script>
   <script src="session-elsewhere.js"></script>
@@ -309,7 +317,6 @@
   <script src="view-history.js"></script>
   <script src="switcher-actions.js"></script>
   <script src="quick-switcher.js"></script>
-  <script src="dialog-keyboard.js"></script>
   <script src="open-menus.js"></script>
   <script src="process-view.js"></script>
   <script src="keyboard-keys.js"></script>

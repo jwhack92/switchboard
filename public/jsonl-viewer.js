@@ -688,6 +688,7 @@ async function showJsonlViewer(session, at = null) {
   writeHistory(result, agents, read);
   // The search has all of the transcript loaded (historyFind.needs), so the page that holds the message too.
   if (at && historyPage) historyFind.openAt(at);
+  else jsonlViewerBody.focus({ preventScroll: true }); // the arrows scroll it, and its links are next
 }
 
 let historyPage = null; // the page that is shown (history-page.js), or null

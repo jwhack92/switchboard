@@ -10,6 +10,11 @@ const path = require('path');
 
 const sessionCache = require('../session-cache');
 
+// The line that says "done" is taken away after five seconds. No test is about that, and
+// the file's process would stay for it.
+const { setTimeout: realTimeout } = globalThis;
+globalThis.setTimeout = (fn, ms, ...args) => { const timer = realTimeout(fn, ms, ...args); return ms === 5000 ? timer.unref() : timer; };
+
 const line = (o) => JSON.stringify(o) + '\n';
 const user = (cwd, extra = {}) => line({ type: 'user', cwd, message: { role: 'user', content: 'hello' }, ...extra });
 const title = (customTitle) => line({ type: 'custom-title', customTitle });
@@ -17,7 +22,7 @@ const title = (customTitle) => line({ type: 'custom-title', customTitle });
 /** session-cache.js on a temporary projects folder and a small working copy of the tables it uses. */
 function boot(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-refresh-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const cache = new Map(), meta = new Map(), names = new Map(), search = new Map();
   const searchDeletes = [], nameWrites = [];
   let onBroadcast = () => {};

@@ -17,7 +17,7 @@ const LINE = '{"type":"user","message":{"content":"first prompt"}}\n';
 
 function setup(t, body) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'token-usage-moved-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   fs.mkdirSync(path.join(root, 'old'));
   fs.mkdirSync(path.join(root, 'new'));
   const from = path.join(root, 'old', NAME);

@@ -47,7 +47,7 @@ test('fresh database gets fileMtime column', async () => {
     assert.equal(r.status, 0, r.stderr);
     assert.ok((await inspectDb(dir)).cols.includes('fileMtime'));
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -88,7 +88,7 @@ test('foreign higher-version database is reconciled, not crashed', async () => {
       assert.ok(state.cols.includes(col), `foreign column ${col} preserved`);
     }
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -137,6 +137,6 @@ test('a cache without cwd is emptied once, and names, folders and settings stay'
     assert.equal(again.row.cwd, '/w/x-y');
     assert.deepEqual(again.meta, [{ folder: '-w-x-y', projectPath: '/w/x y', indexMtimeMs: 456, emptyPaths: ['/w/x.y'] }]);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

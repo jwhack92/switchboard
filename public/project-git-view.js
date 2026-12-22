@@ -39,6 +39,7 @@ function gitWorkspaceNavHtml(view) {
 
 function renderProjectGitWorkspace(project, body) {
   const view = projectGitView(project);
+  const back = rememberFocus(body);
   body.className = 'ws-body git-workspace-body';
   body.innerHTML = `${gitWorkspaceNavHtml(view)}<div class="git-workspace-view" id="git-workspace-view" role="tabpanel" aria-labelledby="git-workspace-${view}-tab"></div>`;
   body.querySelectorAll('.git-workspace-nav-btn').forEach((button) => {
@@ -51,6 +52,7 @@ function renderProjectGitWorkspace(project, body) {
   const viewBody = body.querySelector('#git-workspace-view');
   if (view === 'history') renderProjectHistoryTab(project, viewBody);
   else renderProjectGitTab(project, viewBody);
+  back();
 }
 
 /** The history of one attached folder. Which one is shared with Changes. */
@@ -173,6 +175,7 @@ function gitOverviewHtml(repo) {
 
 /** Add an untracked file to .gitignore, then read the list again. */
 async function addGitIgnore(project, repo, change, button) {
+  const back = rememberFocus(document.getElementById('git-workspace-view'));
   button.disabled = true;
   let error;
   try {
@@ -185,7 +188,7 @@ async function addGitIgnore(project, repo, change, button) {
   // The page may have been built again meanwhile: refresh the one on screen.
   const body = document.getElementById('git-workspace-view');
   if (body && selectedProject()?.id === project.id && projectTab(project) === 'git' && projectGitView(project) === 'changes') {
-    renderProjectGitTab(project, body);
+    renderProjectGitTab(project, body, back);
   }
 }
 
@@ -212,6 +215,7 @@ function paintGitFileList(list, changes, { onPick, onIgnore }) {
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'git-file-row';
+      row.setAttribute('aria-pressed', 'false');
       row.title = change.oldPath ? `${change.oldPath} → ${change.path}` : change.path;
       row._path = change.path;
       row.innerHTML = `
@@ -337,12 +341,15 @@ function paintGitRepository(project, state, body) {
     button.title = item.path;
     button.onclick = () => {
       state.selectedRepo = item.path;
+      const place = rememberFocus(body);
       paintGitRepository(project, state, body);
+      place();
     };
   });
 }
 
-function renderProjectGitTab(project, body) {
+/** back: gives the keyboard back once the list is drawn (press-keys.js). */
+function renderProjectGitTab(project, body, back = () => {}) {
   const state = gitTabState(project.id);
   body.className = 'git-workspace-view git-tab-body';
   attachGitFile(project, body); // a file opened from a diff lies over the page
@@ -362,8 +369,11 @@ function renderProjectGitTab(project, body) {
       // their own place (git-changes-view.js).
       const top = body.scrollTop;
       const same = !!body.querySelector('.git-tab-shell');
+      const place = rememberFocus(body);
       paintGitRepository(project, state, body);
       if (same) body.scrollTop = top;
+      place();
+      back();
     }
   }).catch((err) => {
     if (request !== state.request) return;

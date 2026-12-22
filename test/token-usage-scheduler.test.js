@@ -858,7 +858,7 @@ function parentMain() {
       assert.equal(r.status, 0, 'scenario ' + name + ' failed\n' + r.stderr + '\n' + r.stdout);
       assert.ok(r.stdout.includes('RESULT ok'), 'scenario ' + name + ' did not finish\n' + r.stdout + r.stderr);
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   }
 
