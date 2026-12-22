@@ -231,13 +231,19 @@ function isWindowsShell(base) {
 function quoteArgForShell(shellPath, value, { batch = false } = {}) {
   const s = value == null ? '' : String(value);
   const base = path.basename(shellPath).toLowerCase();
-  const isBashLike = base.includes('bash') || base.includes('zsh') || base === 'sh' || base === 'dash' || base === 'ksh' || base === 'fish' || base === 'nu' || isWslShell(shellPath);
+  const isBashLike = base.includes('bash') || base.includes('zsh') || base === 'sh' || base === 'dash' || base === 'ksh' || isWslShell(shellPath);
   const isPowerShell = base.includes('powershell') || base.includes('pwsh');
 
   if (isBashLike) {
     // POSIX: wrap in single quotes, escape embedded single quotes as '\''
     return "'" + s.replace(/'/g, "'\\''") + "'";
   }
+  if (base === 'fish') {
+    // fish reads \\ and \' inside single quotes, and nothing else.
+    return "'" + s.replace(/[\\']/g, '\\$&') + "'";
+  }
+  // Nushell has no way to write a ' inside single quotes; without one the last line does.
+  if (base === 'nu' && s.includes("'")) return '"' + s.replace(/[\\"]/g, '\\$&') + '"';
   if (isPowerShell) {
     // PowerShell: single-quoted string, each apostrophe doubled. A typographic
     // one ends the string as well.
