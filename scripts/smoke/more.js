@@ -578,6 +578,53 @@ async function runChecks(run, out, results) {
   });
 
   if (!early) { await scheduleRuns(); await scheduleClock(); }
+
+  // Last: it ends the app.
+  await check('a quit that would stop work asks first, and only once', async () => {
+    const question = 'dialog.quit-question';
+    const gone = `!document.querySelector(${JSON.stringify(question)})`;
+    const { id } = SESSIONS.dashed;
+    const closeLast = async () => {
+      fs.writeFileSync(path.join(outsideDir, 'close'), '');
+      await page.waitFor('the question', `!!document.querySelector(${JSON.stringify(question)})?.open`);
+      await page.waitFor('Cancel to have the keyboard', 'document.activeElement.textContent === "Cancel"');
+      await sleep(450); // a key or click sooner than this is taken for a slip (public/quit-question.js)
+    };
+    const { pid } = await open(SESSIONS.dashed);
+    await talk(page, id, 'work');
+    await page.waitFor('it to be shown as working', `sessionBusyState.get(${JSON.stringify(id)}) === true`);
+    // A plain terminal in the same folder, with a program in it.
+    await page.eval(`launchTerminalSession({ projectPath: ${JSON.stringify(run.dashed)} })`);
+    const terminal = await page.waitFor('the terminal', `activeSessionId !== ${JSON.stringify(id)} && activeSessionId`);
+    await hasKeyboard(page, terminal);
+    await page.send('Input.insertText', { text: `"${process.execPath}" -e "console.log(6*7);setInterval(()=>{},999)"` });
+    await page.enter();
+    await says(page, terminal, '\n42');
+
+    await closeLast();
+    const rows = await page.eval(`[...document.querySelectorAll('.quit-question-session')].map((el) => el.textContent)`);
+    if (!rows.includes(`${SESSIONS.dashed.title} works`)) throw new Error(`named: ${rows.join() || 'nothing'}`);
+    // On Windows the list of processes may take too long: then the terminal has a line of its own.
+    const said = await page.eval(`document.querySelector('.quit-question-list').textContent`);
+    if (!/Terminal in my-app runs node|plain terminal/.test(said)) throw new Error(`the terminal is not named: ${said}`);
+    await picture();
+    await page.escape();
+    await page.waitFor('it to close', gone);
+    await hasKeyboard(page, terminal, 'after Cancel');
+
+    await closeLast();
+    await page.click('.quit-question-session', 'the name of the session');
+    await page.waitFor('it to close', gone);
+    await hasKeyboard(page, id, 'after its name was clicked');
+    if (!isAlive(pid)) throw new Error('the session was stopped');
+
+    await closeLast();
+    await page.click(`${question} .app-dialog-danger`, 'Stop them and quit');
+    app.pages = [];
+    await waitFor('the process of the app to end', () => app.exit, 15000);
+    if (app.exit.code !== 0) throw new Error(`the app ended with code ${app.exit.code}, signal ${app.exit.signal}`);
+    await waitFor('the session to end', () => !isAlive(pid), 3000);
+  });
 }
 
 // Its time allows for the minute a late schedule takes more.

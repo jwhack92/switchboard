@@ -4,7 +4,9 @@
 // Takes the place of the system's notifications and of the count on the
 // taskbar: a run has nobody to read them, and most Linux runners cannot show
 // any. The folder in SMOKE_OUTSIDE gets one line in `log` for each, and a file
-// `click` there is a click on the newest notification.
+// `click` there is a click on the newest notification, a file `close` one on the
+// close button of the window: the debugging port can only close a page, and the
+// app is never asked then.
 
 const fs = require('fs');
 const path = require('path');
@@ -27,9 +29,15 @@ Notification.prototype.close = function close() { note('closed', { title: this.t
 electron.app.setBadgeCount = (n) => { note('count', { n }); return true; };
 electron.BrowserWindow.prototype.setOverlayIcon = (_image, words) => note('count', { n: parseInt(words, 10) || 0 });
 
+const requests = {
+  click: () => newest?.emit('click', {}),
+  close: () => electron.BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().endsWith('/index.html'))?.close(),
+};
 setInterval(() => {
-  const click = path.join(dir, 'click');
-  if (!fs.existsSync(click)) return;
-  fs.unlinkSync(click);
-  newest?.emit('click', {});
+  for (const [name, act] of Object.entries(requests)) {
+    const file = path.join(dir, name);
+    if (!fs.existsSync(file)) continue;
+    fs.unlinkSync(file);
+    act();
+  }
 }, 100).unref();
