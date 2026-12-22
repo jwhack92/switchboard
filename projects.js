@@ -354,6 +354,14 @@ function addedFilesAtRoot(root) {
   return { dirPath, files };
 }
 
+const lastAdded = new Map();   // root -> the answer of the last look
+
+/** addedFilesAtRoot, and while the share of the project may not be looked at, what was there last. */
+function knownAddedFiles(root) {
+  if (folderAccess.mayLook(root)) lastAdded.set(root, addedFilesAtRoot(root));
+  return lastAdded.get(root) || { dirPath: path.join(root, ADDED_FILES_DIR), files: [] };
+}
+
 // Bounds for the Overview's Recent Files walk, so a project folder that
 // collects something huge cannot stall the page.
 const RECENT_FILES_MAX_DEPTH = 6;
@@ -643,7 +651,7 @@ function scheduleNode(row) {
 }
 
 function projectNode(row, folderRows = [], trackRows = [], scheduleRows = []) {
-  const added = folderAccess.mayLook(row.root) ? addedFilesAtRoot(row.root) : { dirPath: path.join(row.root, ADDED_FILES_DIR), files: [] };
+  const added = knownAddedFiles(row.root);
   return {
     id: row.id, name: row.name, slug: row.slug, root: row.root,
     status: row.status || 'active',
