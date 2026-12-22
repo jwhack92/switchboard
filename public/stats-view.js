@@ -581,6 +581,7 @@ function buildHeatmap(counts, counted) {
   container.appendChild(legend);
 
   statsViewerBody.appendChild(container);
+  container.scrollLeft = container.scrollWidth; // where it is too wide: the last weeks, not the first
 }
 
 /**

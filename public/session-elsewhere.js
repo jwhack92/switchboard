@@ -6,20 +6,30 @@
 // Loaded before sidebar.js and projects-view.js, which put the mark on their
 // rows. Reads app.js's globals when it is called: activeSessionId, activePtyIds.
 
-let sessionsElsewhere = {}; // session id → { background }
+let sessionsElsewhere = {}; // session id → { background, state }
+
+const ELSEWHERE_STATE = {
+  busy: { chip: 'background: works', title: '. It works now' },
+  waiting: { chip: 'background: asks', title: '. It waits for your answer' },
+};
 
 const runsElsewhere = (sessionId) => Object.hasOwn(sessionsElsewhere, sessionId);
+
+/** What a session in the background does. Not for one that is open here: its row says it already. */
+const elsewhereState = (sessionId) => (activePtyIds.has(sessionId) ? '' : sessionsElsewhere[sessionId]?.state || '');
 
 function elsewhereTitle(sessionId) {
   if (!runsElsewhere(sessionId)) return '';
   return sessionsElsewhere[sessionId].background
-    ? 'Runs in the background service of Claude Code'
+    ? `Runs in the background service of Claude Code${ELSEWHERE_STATE[elsewhereState(sessionId)]?.title || ''}`
     : 'Runs in another program, not in Switchboard';
 }
 
 /** Always in the row and empty when nothing is to say (CSS hides it), so it can be filled in place. */
 function fillElsewhereChip(chip, sessionId) {
-  chip.textContent = !runsElsewhere(sessionId) ? '' : sessionsElsewhere[sessionId].background ? 'background' : 'elsewhere';
+  const state = runsElsewhere(sessionId) ? elsewhereState(sessionId) : '';
+  chip.textContent = !runsElsewhere(sessionId) ? '' : state ? ELSEWHERE_STATE[state].chip : sessionsElsewhere[sessionId].background ? 'background' : 'elsewhere';
+  chip.dataset.state = state;
   chip.title = elsewhereTitle(sessionId);
   return chip;
 }

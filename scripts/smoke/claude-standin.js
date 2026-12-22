@@ -9,6 +9,9 @@
 // It answers a typed line with "heard: <line>". Some words make it do more:
 //   stay    the end of its terminal no longer ends it
 //   ask, work, rest   its status file says that it waits, is busy, or is idle
+//   permit  asks for a permission in a box as Claude Code draws it; "permit twice" asks
+//           a second thing after it, "permit long" shows more than a list has room for.
+//           Says "answered: <keys>" at the end
 //   later   asks a second later, when another session can be on screen
 //   run, halt         prints numbered lines, and stops
 //   full    goes full screen with the mouse and the paste marks on, and prints more than the app keeps
@@ -100,11 +103,50 @@ if (isStats) {
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
       if (typed === 'box') box = drawBox();
+      if (typed.startsWith('permit')) box = askPermission(typed.slice(7), () => { box = null; });
       if (typed === 'full') process.stdout.write(`\x1b[?1049h\x1b[?1002;1006;2004h${`\x1b[H\x1b[2J${'the tide comes in '.repeat(100)}`.repeat(400)}\x1b[H\x1b[2Jfull screen\r\n`);
       if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
       typed = '';
     }
   });
+}
+
+/** The questions for a permission, one after the other. Returns what takes the keys. */
+function askPermission(kind, done) {
+  const command = kind === 'long' ? Array.from({ length: 20 }, (_, i) => `echo "lamp ${i + 1}"`) : ['curl --silent https://harbor.example/tide > tide.txt'];
+  const questions = [
+    [' Bash command', '', ...command.map((row) => `   ${row}`), '   Get the tide table', '', ' Do you want to proceed?',
+      ' \u276f 1. Yes', "   2. Yes, and don't ask again for curl commands in", `      ${process.cwd().slice(0, 60)}`, '   3. No', '', ' Esc to cancel \u00b7 Tab to amend'],
+    [' \u2610 Color', '', 'Which color does the gate get?', '', '\u276f 1. Red', '     Like the old one', '  2. Blue', '     Like the sea',
+      '  3. Type something.', null, '  4. Chat about this', '', 'Enter to select \u00b7 \u2191/\u2193 to navigate \u00b7 Esc to cancel'],
+  ].slice(0, kind === 'twice' ? 2 : 1);
+  const keys = [];
+  // The program breaks its lines itself, and keeps the indent (for a choice: that of its text).
+  const wrapped = (row) => {
+    const indent = ' '.repeat(/^\s*(?:\u276f )?(?:\d\. )?/.exec(row)[0].length);
+    const rows = [row];
+    while (rows.at(-1).length > process.stdout.columns - 1) {
+      const last = rows.pop();
+      rows.push(last.slice(0, process.stdout.columns - 1), indent + last.slice(process.stdout.columns - 1));
+    }
+    return rows;
+  };
+  const draw = () => {
+    const edge = '\u2500'.repeat(process.stdout.columns);
+    process.stdout.write(`\r\n\u25cf I need the tide table.\r\n\r\n${[null, ...questions[keys.length]].flatMap((row) => (row === null ? edge : wrapped(row))).join('\r\n')}`);
+    tellStatus('waiting', keys.length ? 'input needed' : 'permission prompt');
+  };
+  process.stdout.on('resize', () => { if (keys.length < questions.length) draw(); });
+  draw();
+  return (key) => {
+    if (!/^\d$/.test(key)) return; // also what the terminal says by itself
+    keys.push(key);
+    if (keys.length < questions.length) { draw(); return; }
+    process.stdout.write(`\r\nanswered: ${keys.join(' ')}\r\n> `);
+    tellStatus('busy');
+    setTimeout(() => tellStatus('idle'), 300);
+    done();
+  };
 }
 
 /** The screen of the program with its input box. Returns what takes its input. */

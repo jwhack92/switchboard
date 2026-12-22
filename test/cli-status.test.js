@@ -22,16 +22,16 @@ function setup(t, { folder = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-status-'));
   const dir = path.join(root, 'sessions');
   if (folder) fs.mkdirSync(dir);
-  const sessions = new Map(), said = [];
+  const sessions = new Map(), said = [], outsiders = [];
   const status = createCliStatus({
-    dir, sessions, log: LOG,
+    dir, sessions, log: LOG, onOutsiders: () => outsiders.push(1),
     idOf: (record) => { for (const [id, r] of sessions) if (r === record) return id; return null; },
     onStatus: (id, _record, state, why) => said.push([id, state, why].filter(Boolean).join(' ')),
   });
   t.after(() => { status.stop(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   let at = 0;
   return {
-    dir, sessions, said, status,
+    dir, sessions, said, status, outsiders,
     open: (id, extra) => { const r = { pty: { pid: 1 }, exited: false, isPlainTerminal: false, _openedAt: Date.now(), ...extra }; sessions.set(id, r); return r; },
     put: (pid, sessionId, state, extra) => fs.writeFileSync(path.join(dir, pid + '.json'), JSON.stringify({ pid, sessionId, startedAt: Date.now(), status: state, statusUpdatedAt: ++at, ...extra })),
     says: (what) => until(() => said.at(-1) === what, `${what}, had ${said}`),
@@ -254,6 +254,38 @@ test('the files of other programs are told apart, by the process and not by the 
   await are('600 A');
   s.put(700, 'Z', 'idle', { startedAt: Date.now() + 5000 }); // the number again, another process
   await are('600 A', '700 Z');
+});
+
+test('a session that went to the background from a terminal here is still told of when that terminal has ended', async (t) => {
+  const s = setup(t);
+  const out = () => s.status.outsiders().map(([pid, data]) => `${pid} ${data.status}`).sort();
+  const are = (...list) => until(() => String(out()) === String(list), `${list}, had ${out()}`);
+  const a = s.open('A');
+  s.status.watch();
+  const startedAt = Date.now();
+  s.put(700, 'A', 'busy', { startedAt, kind: 'interactive' }); await s.says('A busy');
+  fs.rmSync(path.join(s.dir, '700.json')); await s.says('A idle');
+  s.put(701, 'A', 'busy', { startedAt, kind: 'bg' }); await s.says('A busy'); // the terminal shows it, so its row says what it does
+  await are('701 busy');
+  a.exited = true;
+  s.status.ended(a);
+  await are('701 busy');
+});
+
+test('the status of an outsider is told only for one in the background', async (t) => {
+  const s = setup(t);
+  s.status.watch();
+  const startedAt = Date.now();
+  s.put(600, 'X', 'busy', { startedAt, kind: 'interactive' });
+  s.put(601, 'Y', 'busy', { startedAt, kind: 'bg' });
+  await until(() => s.status.outsiders().length === 2, 'both files');
+  await quiet();
+  const before = s.outsiders.length;
+  s.put(600, 'X', 'idle', { startedAt, kind: 'interactive' });
+  await quiet();
+  assert.equal(s.outsiders.length, before);
+  s.put(601, 'Y', 'waiting', { startedAt, kind: 'bg', waitingFor: 'permission prompt' });
+  await until(() => s.outsiders.length > before, 'the new status');
 });
 
 test('a text of the terminal is no second question while the file decides', () => {

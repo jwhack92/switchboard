@@ -209,7 +209,7 @@ test('a file that cannot be read gets an error tab, and Retry reads it again', a
   await page.open('A', A);
   assert.equal(page.visible(), true);
   assert.equal(page.shown('file-panel-viewer'), false);
-  assert.equal(page.messageText()[0], 'There is no file here (any more).');
+  assert.equal(page.messageText()[0], 'This file does not exist any more.');
   const retry = page.message().querySelector('.fp-message-retry');
   assert.equal(retry.textContent, 'Retry');
 

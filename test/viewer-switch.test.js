@@ -35,6 +35,7 @@ function boot({ tab = 'sessions', search = null } = {}) {
     planPanel: { open: () => calls.push('plan opened') }, memoryPanel: { open: () => calls.push('file opened') },
     loadPlans: () => calls.push('load plans'), loadMemories: () => calls.push('load files'), loadStats: () => calls.push('load stats'),
     loadProjects: async ({ resort = false } = {}) => { calls.push(['load projects', { resort }]); },
+    showSessionsFound: () => {},
     refreshSidebar: ({ resort = false } = {}) => calls.push(['repaint', { resort, matches: ctx.searchMatchIds }]),
   };
   const ctx = load([VIEWERS, MEMORY, TABS].join('\n'), { file: 'public/app.js', globals });

@@ -366,7 +366,7 @@
       const box = putInBox(code.parentElement);
       if (fixedHeight && checked.ok) {
         // About the height of the drawing. It is a guess that stays.
-        box.style.height = `${Math.min(440, Math.max(180, 100 + 30 * source.split('\n').length))}px`;
+        box.style.height = `${Math.min(440, Math.max(180, 130 + 30 * source.split('\n').length))}px`;
         box.classList.add('md-diagram-fixed');
       }
       if (result) show(box, result); else waiting.push({ box, source });

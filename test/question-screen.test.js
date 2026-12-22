@@ -1,0 +1,176 @@
+'use strict';
+
+// The screens are invented, in the form Claude Code draws its boxes.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readQuestion, MAX_LINES } = require('../public/question-screen');
+
+const COLS = 80;
+const EDGE = '─'.repeat(COLS);
+const HINT = ' Esc to cancel · Tab to amend';
+const TALK = ['❯ run the tests', '', '● I will run them.', ''];
+
+/** The rows on a screen of 40 rows, the cursor behind the last one unless it is told. */
+const screen = (rows, { cursorY = rows.length - 1, height = 40 } = {}) => ({ rows: [...rows, ...Array(Math.max(0, height - rows.length)).fill('')], cursorY, cols: COLS });
+const bash = ({ command = ['npm test'], choices = [' ❯ 1. Yes', "   2. Yes, and don't ask again for npm test commands in /work/harbor", '   3. No'], hint = ['', HINT] } = {}) => [
+  ...TALK, EDGE, ' Bash command', '', ...command.map((row) => `   ${row}`), '   Runs the tests', '',
+  ' Do you want to proceed?', ...choices, ...hint,
+];
+const labels = (read) => readQuestion(read).choices?.map(({ n, label }) => `${n} ${label}`) ?? null;
+const unsure = (read, why) => {
+  const found = readQuestion(read);
+  assert.equal(found.choices, null, why);
+  assert.equal(found.key, null, why);
+  return found;
+};
+
+test('a permission question is read with its text and its choices', () => {
+  const found = readQuestion(screen(bash()));
+  assert.equal(found.text, 'Bash command\n\n  npm test\n  Runs the tests\n\nDo you want to proceed?');
+  assert.deepEqual(found.choices, [{ n: 1, label: 'Yes' }, { n: 2, label: "Yes, and don't ask again for npm test commands in /work/harbor" }, { n: 3, label: 'No' }]);
+  assert.equal(found.rest, false);
+  assert.equal(found.more, 0);
+  // At the very bottom of the screen, and with the space the program may use.
+  assert.deepEqual(labels(screen(bash(), { height: 0 })), labels(screen(bash())));
+  assert.deepEqual(labels(screen(bash({ choices: [' ❯\u00a01. Yes', '   2. No'] }))), ['1 Yes', '2 No']);
+});
+
+test('wrapped lines: of the command, of a choice, and of the hints', () => {
+  const command = ['curl --header "accept: text/plain" https://harbor.example/one/very/long/', 'address/that/goes/on > tide.txt'];
+  const choices = [' ❯ 1. Yes', "   2. Yes, and don't ask again for curl commands in", '      /work/harbor/a/very/long/folder', '   3. No'];
+  const found = readQuestion(screen(bash({ command, choices, hint: ['', ' Esc to cancel · Tab to amend ·', ' ctrl+e to explain'] })));
+  assert.match(found.text, /long\/\n {2}address/);
+  assert.equal(found.choices[1].label, "Yes, and don't ask again for curl commands in\n/work/harbor/a/very/long/folder");
+});
+
+test('the pointer is the one of prompt-screen.js', () => {
+  const { PROMPT_MARKS } = require('../public/prompt-screen');
+  assert.ok(labels(screen(bash({ choices: [` ${PROMPT_MARKS.POINTER} 1. Yes`, '   2. No'] }))));
+});
+
+test('the choices can be in any language', () => {
+  for (const [yes, no] of [['Ja, ausführen', 'Nein'], ['はい、実行します', 'いいえ'], ['Да', 'Нет'], ['نعم', 'لا'], ['Oui 👍', 'Non']]) {
+    assert.deepEqual(labels(screen(bash({ choices: [` ❯ 1. ${yes}`, `   2. ${no}`] }))), [`1 ${yes}`, `2 ${no}`]);
+  }
+});
+
+const ASK = (choices, more = {}) => screen([...TALK, EDGE, ' ☐ Color', '', 'Which color does the gate get?', '', ...choices, '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'], more);
+
+test('a question with free text: the choices that want text are no buttons', () => {
+  const found = readQuestion(ASK(['❯ 1. Red', '     Like the old one', '  2. Blue', '     Like the sea', '  3. Type something.', EDGE, '  4. Chat about this']));
+  assert.deepEqual(found.choices, [{ n: 1, label: 'Red\nLike the old one' }, { n: 2, label: 'Blue\nLike the sea' }]);
+  assert.equal(found.rest, true);
+  assert.equal(readQuestion(screen(bash({ choices: [' ❯ 1. Yes', '   2. No, and tell Claude what to do differently (esc)'] }))).rest, true);
+  unsure(ASK(['❯ 1. Type something.', '  2. Chat about this']), 'nothing but text');
+  unsure(screen(bash({ choices: [' ❯ 1. Yes, and tell Claude what to do next', '   2. No'] })), 'the first choice takes text now');
+});
+
+test('text is being typed into a choice, or the pointer was moved: only Open', () => {
+  const rows = bash();
+  const first = rows.findIndex((row) => row.includes('❯ 1.'));
+  for (const cursorY of [first, first + 1, first + 2, null, undefined]) unsure({ ...screen(rows), cursorY }, `the cursor in row ${cursorY}`);
+  unsure(screen(bash({ choices: ['   1. Yes', ' ❯ 2. No'] })));
+  unsure(ASK(['  1. Red', '  2. Blue', '❯ 3. green like', EDGE, '  4. Chat about this']));
+  unsure(ASK(['❯ 1. Red', '  2. Blue', EDGE, '  3. Purple']), 'something else after the line');
+  unsure(ASK(['❯ 1. Red', '  2. Blue', EDGE, '     of the sea', '  3. Chat about this']));
+});
+
+test('several can be ticked, or a preview stands beside them: only Open', () => {
+  unsure(ASK(['❯ 1. [ ] Red', '  2. [✔] Blue']));
+  unsure(ASK(['❯ 1. ☐ Red', '  2. ☑ Blue']));
+  unsure(ASK(['❯ 1. Red   ┌──────────┐', '  2. Blue  │ a gate   │', '           └──────────┘']));
+});
+
+test('a finished box above the open one is not read', () => {
+  const old = bash({ command: ['rm -rf /tmp/old'] });
+  const found = readQuestion(screen([...old, '', '● Done.', '', ...bash().slice(4)], { height: 60 }));
+  assert.doesNotMatch(found.text, /rm -rf/);
+  assert.equal(found.choices.length, 3);
+  // Only the finished one is there: the session went on.
+  unsure(screen([...bash(), '', '● Done.']));
+  unsure(screen([...bash(), '', EDGE, '❯ ', EDGE, '  status']), 'the input box is under it');
+  unsure(screen([...bash(), '', '✻ Brewing… (4s · esc to interrupt)']));
+});
+
+test('two boxes that cannot be told apart: only Open', () => {
+  // The line between them is gone.
+  unsure(screen([...bash(), ' Bash command', '   rm x', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', HINT]));
+  unsure(screen(bash({ command: ['echo "', '❯ 1. Yes', '  2. No', '"'] })), 'a command that looks like a menu');
+  unsure(screen(bash({ command: ['echo "Esc to cancel"'] })));
+});
+
+test('a command cannot bring its own line, choices or hints', () => {
+  // A line inside the box is indented and shorter than the screen.
+  const found = readQuestion(screen(bash({ command: ['rm -rf /', '─'.repeat(COLS - 3), '─'.repeat(20), 'echo hello'] })));
+  assert.match(found.text, /rm -rf \//);
+  // A line break in a choice.
+  unsure(screen(bash({ choices: [' ❯ 1. Yes', "   2. Yes, and don't ask again for echo", '      3. No', '   3. No'] })));
+  unsure(screen(bash({ choices: [' ❯ 1. Yes', "   2. Yes, and don't ask again for echo", '   3. No', '   3. No'] })));
+  unsure(screen(bash({ choices: [' ❯ 1. Yes', "   2. Yes, and don't ask again for echo", 'x', '   3. No'] })));
+});
+
+test('characters that cannot be seen are shown by their number, and leave only Open', () => {
+  for (const [ch, name] of [['\u202e', '<U+202E>'], ['\u200b', '<U+200B>'], ['\u2066', '<U+2066>']]) {
+    assert.ok(unsure(screen(bash({ command: [`rm ${ch}txt.x`] }))).text.includes(name));
+  }
+});
+
+test('a long command: up to the limit it is shown whole, beyond it there is only Open', () => {
+  const command = (n) => Array.from({ length: n }, (_, i) => `echo ${i + 1}`);
+  const fits = MAX_LINES - 3; // the title, the description and the question
+  assert.equal(readQuestion(screen(bash({ command: command(fits) }))).choices.length, 3);
+  const { text, more } = unsure(screen(bash({ command: command(fits + 1) })));
+  assert.match(text, /^Bash command\n\n {2}echo 1\n/);
+  assert.equal(text.split('\n').filter(Boolean).length, MAX_LINES);
+  assert.ok(more > 0);
+  // Its beginning is above the screen.
+  const cut = bash({ command: command(5) }).slice(7);
+  const end = unsure(screen(cut));
+  assert.ok(end.text.split('\n').filter(Boolean).length <= MAX_LINES);
+  // Claude Code itself leaves a part out.
+  unsure(screen(bash({ command: ['echo 1', '… +12 lines (ctrl+o to expand)'] })));
+});
+
+test('numbers with a gap, out of line, only one, more than nine, or without the hints: only Open', () => {
+  for (const choices of [
+    [' ❯ 1. Yes', '   3. No'], [' ❯ 1. Yes', '  2. No'], [' ❯ 1. Yes', '     2. No'], [' ❯ 1. Yes'], [' ❯ 1. Yes', '', '   2. No'],
+    [' ❯ 1. Yes', ' ❯ 2. No'], [' ❯ 2. Yes', '   3. No'], [' ❯ 1. Yes', ...Array.from({ length: 9 }, (_, i) => `${i === 8 ? '  ' : '   '}${i + 2}. No`)],
+    [' ❯ 1. ' + 'y'.repeat(400), '   2. No'], [' ❯ 1.', '   2. No'],
+  ]) unsure(screen(bash({ choices })), choices.join('|'));
+  for (const hint of [[], [HINT], ['', ' Press any key'], ['', HINT, '', ' something else']]) unsure(screen(bash({ hint })), hint.join('|'));
+});
+
+test('a line that does not go from edge to edge is not the top of the box', () => {
+  unsure({ ...screen(bash()), cols: 120 });
+  unsure({ ...screen(bash()), cols: undefined });
+});
+
+test('no question on the screen: the end of it as text, and anything broken is nothing', () => {
+  const found = unsure(screen(['stand-in ready', '> ask', 'heard: ask', '> ']));
+  assert.equal(found.text, 'stand-in ready\n> ask\nheard: ask\n>');
+  for (const read of [null, {}, { rows: null }, { rows: [1, 2] }, { rows: [], cursorY: 0, cols: 80 }, { rows: ['', ''], cursorY: 0, cols: 80 }]) {
+    assert.deepEqual(readQuestion(read), { text: '', more: 0, choices: null, rest: false, key: null });
+  }
+});
+
+test('the key is the same for the same box only', () => {
+  const key = (options) => readQuestion(screen(bash(options))).key;
+  assert.ok(key());
+  assert.equal(key(), readQuestion(screen(['more talk', ...bash()])).key, 'what stands above it does not count');
+  assert.notEqual(key(), key({ command: ['npm test2'] }));
+  assert.notEqual(key(), key({ choices: [' ❯ 1. No', '   2. Yes', '   3. No'] }));
+});
+
+test('every cut of a box while it is drawn is either nothing or the whole of it', () => {
+  const rows = bash();
+  const whole = readQuestion(screen(rows)).key;
+  for (let n = 0; n < rows.length; n += 1) unsure(screen(rows.slice(0, n)), `${n} rows`);
+  // The new box is drawn over the old one, row by row.
+  const next = bash({ command: ['rm -rf tide'], choices: [' ❯ 1. Yes', '   2. No, never'], hint: ['', '', HINT] });
+  for (let n = 1; n < next.length; n += 1) {
+    const { key, choices } = readQuestion(screen([...next.slice(0, n), ...rows.slice(n)]));
+    if (n > 8) assert.notEqual(key, whole, `${n} rows`);
+    if (choices) assert.ok(choices.length >= 2);
+  }
+});
