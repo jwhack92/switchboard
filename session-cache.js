@@ -524,8 +524,9 @@ const ROWS_AT_ONCE = 5; // a search row takes half a millisecond to write, a lon
 
 /**
  * Writes the result of a full scan. The search rows take nearly all of the time and are written
- * bit by bit. The rows of the list come last and in one step: what is on screen from before stays
- * until then, and a quit on the way leads to a new scan and not to a list with holes.
+ * bit by bit. The rows of the list come last. A first list comes in one step: a quit on the way
+ * leads to a new scan and not to a list with holes. Rows from before are on screen meanwhile and are
+ * replaced a few at a time, for the database takes seconds to give their space back.
  * Answers how many sessions there are.
  */
 function* writeScan(results) {
@@ -553,17 +554,27 @@ function* writeScan(results) {
     }
   }
 
+  const hasRows = getAllCached().length > 0;
   let sessionCount = 0;
   for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths } of results) {
     sessionCount += sessions.length;
-    deleteCachedFolder(folder);
-    if (sessions.length > 0) upsertCachedSessions(sessions);
+    const gone = new Set(getCachedByFolder(folder).map((row) => row.sessionId));
+    for (let i = 0; i < sessions.length; i += ROWS_AT_ONCE) {
+      const some = sessions.slice(i, i + ROWS_AT_ONCE);
+      for (const { sessionId } of some) {
+        gone.delete(sessionId);
+        // Only JSONL custom-title (genuine user title) promotes to the DB name column.
+        // AI titles must not — see refreshFolder for the rationale. Before its row, which
+        // says from then on that the title is known.
+        if (typedTitles.get(sessionId)) setName(sessionId, typedTitles.get(sessionId));
+      }
+      upsertCachedSessions(some);
+      if (hasRows) yield;
+    }
+    for (const sessionId of gone) deleteCachedSession(sessionId);
     setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths);
     checkedTimes.delete(folder);
   }
-  // Only JSONL custom-title (genuine user title) promotes to the DB name column.
-  // AI titles must not — see refreshFolder for the rationale.
-  for (const [id, typedTitle] of typedTitles) if (typedTitle) setName(id, typedTitle);
   return sessionCount;
 }
 

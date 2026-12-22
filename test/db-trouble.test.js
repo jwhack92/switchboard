@@ -24,13 +24,14 @@ const HELPERS = `
   const out = {};
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const attempt = (fn) => { const from = Date.now(); try { fn(); return ['ok', Date.now() - from]; } catch (err) { return [err.code, Date.now() - from]; } };
-  /** Another program has the right to write for that long. Answers once it has it: { free }, a promise. */
+  /** Another program has the right to write for that long, or until release(). Answers once it has it: { free }, a promise, and release. */
   async function hold(ms) {
+    const until = new Int32Array(new SharedArrayBuffer(4));
     const other = new Worker(\`const D = require(\${JSON.stringify(require.resolve('better-sqlite3'))}); const { workerData: w, parentPort } = require('worker_threads');
       const d = new D(w.file); d.exec('BEGIN IMMEDIATE'); parentPort.postMessage(1);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, w.ms); d.exec('COMMIT'); d.close();\`, { eval: true, workerData: { file: FILE, ms } });
+      Atomics.wait(w.until, 0, 0, w.ms); d.exec('COMMIT'); d.close();\`, { eval: true, workerData: { file: FILE, ms, until } });
     await once(other, 'message');
-    return { free: once(other, 'exit') };
+    return { free: once(other, 'exit'), release() { Atomics.store(until, 0, 1); Atomics.notify(until, 0); } };
   }
   /** A start whose db.js failed with this code. Ends when the app would. during(n) runs while box n is open; quit: the user presses Quit. */
   function start(code, { lock = true, quit = false, during = () => {}, load = () => require('./db') } = {}) {
@@ -137,11 +138,11 @@ test('a setting waits for a database that is in use for a moment', async () => {
 
 test('a database that stays in use is said, and only the first write waits long for it', async () => {
   const out = await run(`const db = require('./db'); const told = []; db.onFault((meaning, err) => told.push(meaning + ' ' + err.code));
-    db.setSetting('a', 1); const { free } = await hold(6500);
+    db.setSetting('a', 1); const { free, release } = await hold(60000);
     const first = attempt(() => db.setName('s', 'x')); const second = attempt(() => db.setName('s', 'y')); const read = attempt(() => db.getSetting('a'));
     out.index = attempt(() => db.deleteCachedFolder('f'))[0];
     out.codes = [first[0], second[0], read[0]]; out.waits = [first[1] > 3000, second[1] < 1000]; out.told = told;
-    await free; out.after = attempt(() => db.setName('s', 'z'))[0];
+    release(); await free; out.after = attempt(() => db.setName('s', 'z'))[0];
     const again = await hold(700); out.waitsAgain = attempt(() => db.setName('s', 'w'))[0]; await again.free; db.closeDb()`);
   assert.deepEqual(out, { index: 'SQLITE_BUSY', codes: ['SQLITE_BUSY', 'SQLITE_BUSY', 'ok'], waits: [true, true],
     told: ['busy SQLITE_BUSY', 'busy SQLITE_BUSY'], after: 'ok', waitsAgain: 'ok' }, 'the index fills up again by itself: nobody is told');

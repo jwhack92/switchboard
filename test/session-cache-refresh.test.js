@@ -31,7 +31,7 @@ function boot(t, more = {}) {
     broadcast: (channel, text) => { if (channel === 'status-update') statuses.push(text); onBroadcast(channel); },
     ...more,
     db: {
-      deleteCachedFolder(folder) { for (const [id, s] of cache) if (s.folder === folder) cache.delete(id); meta.delete(folder); },
+      deleteCachedFolder(folder) { for (const [id, s] of cache) if (s.folder === folder) cache.delete(id); meta.delete(folder); for (const [id, e] of search) if (e.folder === folder) search.delete(id); },
       getCachedByFolder: (folder) => [...cache.values()].filter((s) => s.folder === folder),
       getCachedSession: (id) => cache.get(id) || null,
       upsertCachedSessions(list) { for (const s of list) cache.set(s.sessionId, s); },
@@ -478,7 +478,7 @@ test('rows that are on screen stay as they are until a full scan is written, and
   await h.fullScan();
   assert.equal(h.cache.size, before.length + 32);
   assert.ok(turns > 3, `other work came ${turns} times`);
-  assert.equal(h.search.has('gone'), false, 'and the search forgets a session that is not there');
+  assert.deepEqual([...h.search.keys()].sort(), [...h.cache.keys()].sort(), 'the search has them all, and forgets a session that is not there');
 });
 
 test('a full scan that is cut off is wanted again at the next start', async (t) => {
