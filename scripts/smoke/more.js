@@ -260,6 +260,27 @@ async function runChecks(run, out, results) {
     await page.waitFor('the mark to go', `${chip(SESSIONS.main)} === ''`);
   });
 
+  await check('the voice reads the first reply, and its button keeps the keyboard', async () => {
+    const { id } = SESSIONS.main;
+    const button = '#status-bar-speech button';
+    await open(SESSIONS.main);
+    // This computer may have no voice: what the engine would get is written down.
+    await page.eval(`window.said = []; speechSynthesis.speak = (u) => { said.push(u.text); setTimeout(() => u.onend(), 20); }; 0`);
+    await page.click(button, 'the voice button');
+    await page.waitFor('the voice to say that it is on', `said.join() === 'Voice on.'`);
+    await hasKeyboard(page, id).catch(() => page.click(`#terminals .terminal-container.visible`, 'the terminal'));
+    await talk(page, id, 'work');
+    await page.waitFor('the session to be busy', `sessionBusyState.get(${JSON.stringify(id)}) === true`);
+    await talk(page, id, 'rest');
+    await page.waitFor('the reply to be read', `said.at(-1) === 'heard: rest'`);
+    await page.eval(`document.querySelector(${JSON.stringify(button)}).focus()`);
+    await picture();
+    await page.enter();
+    await page.waitFor('the voice to be off, and the button to have the keyboard',
+      `document.activeElement.matches(${JSON.stringify(button)}) && document.activeElement.getAttribute('aria-pressed') === 'false'`);
+    await page.eval('delete speechSynthesis.speak');
+  });
+
   await check('a session that ends by itself says so', async () => {
     const { pid } = await open(SESSIONS.ends);
     await page.typeLine('fail');
