@@ -77,7 +77,7 @@ test('the key handler sends it once, on keydown, by what the session is at that 
   const sent = [];
   const saved = { window: global.window, isSessionNavKey: global.isSessionNavKey, handleQuickSwitchKey: global.handleQuickSwitchKey,
     handleWindowShortcut: global.handleWindowShortcut, isWordJumpKey: global.isWordJumpKey };
-  global.window = { api: { sendInput: (id, data) => sent.push([id, data]) } };
+  global.window = {};
   global.isSessionNavKey = () => false;
   global.handleQuickSwitchKey = () => false;
   global.handleWindowShortcut = () => false;
@@ -85,13 +85,16 @@ test('the key handler sends it once, on keydown, by what the session is at that 
   try {
     let handler;
     let plain = false;
-    setupTerminalKeyBindings({ attachCustomKeyEventHandler: (fn) => { handler = fn; } },
-      { querySelector: () => null }, () => 's1', { isPlainTerminal: () => plain });
+    setupTerminalKeyBindings({ attachCustomKeyEventHandler: (fn) => { handler = fn; }, input: (data) => sent.push(data) },
+      { querySelector: () => null }, { isPlainTerminal: () => plain });
     assert.equal(handler(enter({ ctrlKey: true })), false);
     assert.equal(handler(enter({ ctrlKey: true, type: 'keyup' })), false);
     plain = true;
     handler(enter({ ctrlKey: true }));
-    assert.deepEqual(sent, [['s1', '\x1b[13;5u'], ['s1', '\x1b[13;2u']]);
+    // Through the terminal, as any key: it goes down to the line that is typed in.
+    assert.deepEqual(sent, ['\x1b[13;5u', '\x1b[13;2u']);
+    handler({ ...kd(), preventDefault() {} });
+    assert.equal(sent.at(-1), ' ', 'the Space of push-to-talk too');
   } finally {
     global.window = saved.window;
     global.isSessionNavKey = saved.isSessionNavKey;
@@ -115,7 +118,7 @@ function keyboard(selection = '') {
     gridViewActive: false, copyText: (text) => done.push(`copy ${text}`), window: { api: {} } };
   const before = Object.fromEntries(Object.keys(names).map((name) => [name, globalThis[name]]));
   Object.assign(globalThis, names);
-  setupTerminalKeyBindings(terminal, { querySelector: () => null }, () => 's', { onFind: () => done.push('find') });
+  setupTerminalKeyBindings(terminal, { querySelector: () => null }, { onFind: () => done.push('find') });
   return {
     done,
     press: (key, code) => handler(kd({ key, code, keyCode: 0, ctrlKey: true })) ? 'to the program' : 'ours',

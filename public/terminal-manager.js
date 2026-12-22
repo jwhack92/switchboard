@@ -65,7 +65,7 @@ function modifiedEnterSequence(e, { mac, plainTerminal }) {
   return plainTerminal ? '\x1b[13;2u' : '\x1b[13;5u';
 }
 
-function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, isPlainTerminal = () => false } = {}) {
+function setupTerminalKeyBindings(terminal, container, { onFind, isPlainTerminal = () => false } = {}) {
   /**
    * Is this the key of the letter? e.key alone is "C" with Caps Lock on and "\u0441"
    * on a Russian keyboard; xterm goes by the key and would send Ctrl+C for both.
@@ -108,7 +108,7 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, i
     const enterSequence = modifiedEnterSequence(e, { mac: isMac, plainTerminal: isPlainTerminal() });
     if (enterSequence) {
       if (e.type === 'keydown') {
-        window.api.sendInput(getSessionId(), enterSequence);
+        terminal.input(enterSequence); // like any key: also down to the last line, and the selection goes
       }
       return false;
     }
@@ -149,7 +149,7 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, i
         // Hold-Space is the CLI's push-to-talk. You are about to talk, so stop
         // talking at you — otherwise the mic hears the synthesised voice.
         if (window.speech) window.speech.cancel();
-        window.api.sendInput(getSessionId(), ' ');
+        terminal.input(' ');
       }
       return false;
     }
@@ -1076,7 +1076,7 @@ function createTerminalEntry(session) {
     try { window.TermDiag && window.TermDiag.recordInput(entry.session.sessionId, data); } catch {}
     window.api.sendInput(entry.session.sessionId, data);
   });
-  setupTerminalKeyBindings(terminal, container, () => entry.session.sessionId, {
+  setupTerminalKeyBindings(terminal, container, {
     onFind: openSearchBar, isPlainTerminal: () => entry.session.type === 'terminal',
   });
   setupDragAndDrop(container, () => entry.session.sessionId);
