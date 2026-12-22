@@ -982,6 +982,9 @@ function createWindow(opts = {}) {
   win.on('session-end', () => {
     sessionRestore.flush();
     sessionRestore.freeze();
+    // The programs may end before the app does, and that is no news about them.
+    scheduleRuns.quitting();
+    planUse.shutdown();
   });
 
   win.on('closed', () => {
