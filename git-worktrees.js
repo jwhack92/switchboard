@@ -500,14 +500,15 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   // --- Clean up ---
 
-  /** Every branch, the one used last first, and which is the main one: origin's first choice, or main, or master. */
+  /** Every branch, the one used last first, and which is the main one: origin's first choice, or main, or master. ids: ref → its commit. */
   async function refsOf(cwd) {
-    const lines = (await text(['for-each-ref', '--sort=-committerdate', '--format=%(refname)%00%(symref)', 'refs/heads', 'refs/remotes'], cwd)).split(/\r?\n/).filter(Boolean).map((line) => line.split('\0'));
-    const refs = lines.filter(([, symref]) => !symref).map(([ref]) => ref);
+    const lines = (await text(['for-each-ref', '--sort=-committerdate', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/heads', 'refs/remotes'], cwd)).split(/\r?\n/).filter(Boolean).map((line) => line.split('\0'));
+    const own = lines.filter(([, symref]) => !symref);
+    const refs = own.map(([ref]) => ref);
     const first = lines.find(([ref]) => ref === 'refs/remotes/origin/HEAD')?.[1].replace('refs/remotes/origin/', '');
     const placesOf = (name) => [`refs/heads/${name}`, `refs/remotes/origin/${name}`].filter((ref) => refs.includes(ref));
     const main = [first, 'main', 'master'].find((name) => name && placesOf(name).length) || '';
-    return { refs, main, mainRefs: main ? placesOf(main) : [] };
+    return { refs, ids: new Map(own.map(([ref, , id]) => [ref, id])), main, mainRefs: main ? placesOf(main) : [] };
   }
 
   /** Those that can go and whose branch is merged into the main one, and those that are merged but stay. */

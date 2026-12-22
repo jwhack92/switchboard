@@ -123,6 +123,7 @@ async function runChecks(run, out, results) {
     await saysIn('the commits', '.gl-fold', '2 commits go along');
     const words = await page.eval(`[document.querySelector('.pm-title').value, document.querySelector('.pm-text').value, document.activeElement.className].join('|')`);
     if (words !== 'Build the pier|- Drive the posts in\n- Put up a rail\n\n## How was it tried|gl-text pm-title') throw new Error(`the dialog has: ${words}`);
+    await saysIn('that it is not behind', '.gl-dialog .bb-text', 'Has all of origin/main'); // branch-behind.js
     await pictures('dialog');
     await picture();
     if (there('claude/build-the-pier') || fs.existsSync(gh('posted'))) throw new Error('something was published before the button');
