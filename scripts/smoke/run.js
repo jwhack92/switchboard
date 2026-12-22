@@ -6,6 +6,7 @@
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
 // --all: afterwards the second set (more.js) and a first start (first-start.js), each in folders and an app of its own.
+// --second: only those two, to run both at the same time (each with an --out of its own).
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
 //
@@ -13,6 +14,8 @@
 //
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
+// A built app instead of this folder, in a copy without resources/app-update.yml:
+//   npm run smoke -- --all --program dist/linux-unpacked/switchboard
 // The folders are made in the system's temporary one: with TEMP (TMPDIR on Linux)
 // set to a folder with a long name or accents, everything runs in there.
 //
@@ -155,29 +158,37 @@ async function runChecks(run, out, results) {
     await programOf(run, short.id);
   });
 
-  await check('the list of keys opens from a terminal and from the switcher, finds a key and gives the keyboard back', async () => {
+  await check('Help opens at the keys from a terminal and from the switcher, finds a key and gives the keyboard back', async () => {
     const open = () => page.key('H', { code: 'KeyH', keyCode: 72, modifiers: 10 });
     const heard = () => page.eval(`(() => { const got = window.smokeTyped || []; if (!window.smokeTyped) { window.smokeTyped = got; window._openSessions.get(${JSON.stringify(short.id)}).terminal.onData((data) => got.push(data)); } return got.join(''); })()`);
+    const atTheKeys = `document.activeElement?.matches('.help-search') && (() => {
+      const page = document.querySelector('.help-page').getBoundingClientRect();
+      const title = [...document.querySelectorAll('.help-title')].find((el) => el.textContent === 'All keys').getBoundingClientRect();
+      return title.top >= page.top && title.top < page.top + 60;
+    })()`;
+    const closed = '!document.querySelector(".help")';
     await hasKeyboard(page, short.id);
     await heard();
     await open();
-    await page.waitFor('the list', shown('.keys-box'));
+    await page.waitFor('Help at the keys', atTheKeys);
     await picture();
-    await page.send('Input.insertText', { text: 'new window' });
-    await page.waitFor('the key', 'document.querySelectorAll(".keys-group tr").length === 2 && document.querySelector(".keys-list").textContent.includes("Ctrl+Shift+N")');
+    await page.send('Input.insertText', { text: 'move the current session' });
+    await page.waitFor('the one key', `(() => { const rows = [...document.querySelectorAll('.help-row')].filter((el) => el.offsetParent); return rows.length === 1 && rows[0].textContent.includes('Ctrl+Shift+O'); })()`);
     await page.escape();
-    await page.waitFor('it to close', '!document.querySelector(".keys-box")');
+    await page.waitFor('the search to be empty', `document.querySelector('.help-search')?.value === ''`);
+    await page.escape();
+    await page.waitFor('it to close', closed);
     await hasKeyboard(page, short.id, 'after Escape');
     await open();
-    await page.waitFor('the list again', shown('.keys-box'));
+    await page.waitFor('Help again', atTheKeys);
     await open();
-    await page.waitFor('the same key to close it', '!document.querySelector(".keys-box")');
+    await page.waitFor('the same key to close it', closed);
     await page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
     await page.waitFor('the quick switcher', shown('.quick-switch'));
     await page.typeLine('keyboard');
-    await page.waitFor('the list from the switcher', shown('.keys-box'));
+    await page.waitFor('Help from the switcher', atTheKeys);
     await page.escape();
-    await hasKeyboard(page, short.id, 'after the list from the switcher');
+    await hasKeyboard(page, short.id, 'after Help from the switcher');
     if (await heard()) throw new Error(`the program got ${JSON.stringify(await heard())}`);
   });
 
@@ -424,14 +435,46 @@ async function runChecks(run, out, results) {
     await backToSession();
   });
 
+  await check('an open file follows what is written, and only a harmless one is opened outside', async () => {
+    const file = path.join(run.harbor, 'crew.txt');
+    const lines = Array.from({ length: 300 }, (_, i) => `sailor ${i + 1}\n`);
+    fs.writeFileSync(file, lines.join(''));
+    fs.writeFileSync(path.join(run.harbor, 'tide.sh'), 'exit 0\n');
+    await page.eval(`openFileInPanel(activeSessionId, ${JSON.stringify(file)}, { line: 150 })`);
+    const firstLine = `(() => {
+      const view = fpViewerPanel.editorView;
+      return view.state.doc.lineAt(view.lineBlockAtHeight(view.scrollDOM.scrollTop).from).text;
+    })()`;
+    await page.waitFor('line 150 in view', `fpViewerPanel.editorView?.scrollDOM.scrollTop > 0`);
+    await sleep(300);
+    const before = await page.eval(firstLine);
+    fs.writeFileSync(file, 'the captain\n' + lines.join('').replace('sailor 151\n', 'the cook\n'));
+    await page.waitFor('the new line, marked', `[...document.querySelectorAll('.cm-from-disk')].some((el) => el.textContent === 'the cook')`);
+    await sleep(100);
+    if (await page.eval(firstLine) !== before) throw new Error('the reading place moved');
+    await picture();
+    const can = (name) => page.eval(`window.api.canOpenInDefaultProgram(${JSON.stringify(path.join(run.harbor, name))})`);
+    if (!await can('crew.txt') || await can('tide.sh')) throw new Error('main allows the wrong files');
+    if ((await page.eval(`window.api.openInDefaultProgram(${JSON.stringify(path.join(run.harbor, 'tide.sh'))})`)).ok) throw new Error('a script was opened');
+    await page.click('#file-panel-viewer .viewer-more-btn', 'More actions');
+    await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Open in the default program')`);
+    await page.escape();
+    await page.key('L', { code: 'KeyL', keyCode: 76, modifiers: 10 });
+    await page.waitFor('the file in the recent files', `document.querySelector('.recent-file')?.textContent.includes('crew.txt')`);
+    await page.escape();
+    await page.waitFor('the list to close', `!document.querySelector('.recent-file')`);
+    await page.click('.fp-files-btn', 'Files, to close');
+  });
+
   await check('Settings open and close', async () => {
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));
+    await page.waitFor('which copy of Switchboard this is', `/^(Runs from source|Installed) in ./.test(document.getElementById('sv-program').textContent)`);
     await picture();
     await page.click('#sv-keys-btn', 'Keyboard shortcuts');
-    await page.waitFor('the list of keys', shown('.keys-box'));
+    await page.waitFor('Help at the keys', `document.querySelector('.help-page')?.scrollTop > 0`);
     await page.escape();
-    await page.waitFor('the button to have the keyboard again', '!document.querySelector(".keys-box") && document.activeElement.id === "sv-keys-btn"');
+    await page.waitFor('the button to have the keyboard again', '!document.querySelector(".help") && document.activeElement.id === "sv-keys-btn"');
     await page.click('#sv-cancel-btn', 'Cancel');
     await page.waitFor('them to close', `!(${shown('#settings-viewer')})`);
   });
@@ -446,6 +489,8 @@ async function runChecks(run, out, results) {
     await picture();
     await page.click('.stats-subtab[data-subtab="tokens"]', 'Tokens');
     await page.waitFor('the token view', `(${shown('#stats-tokens-body')}) && document.getElementById('stats-tokens-body').textContent.trim() !== ''`);
+    // The price table is a file beside the program: an installed app was without it.
+    await page.waitFor('the price table', `window.api.getTokenStatsSummary({}).then((s) => /^\\d{4}-/.test(s.weighted?.pricesVersion))`, 15000);
     await tab('sessions');
     await page.waitFor('them to close', `!(${shown('#stats-viewer')})`);
   });
@@ -543,8 +588,8 @@ async function main() {
     const minutes = Number(process.argv[forHowLong + 1]);
     if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
     await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
-  } else await runSet(SETS.first, out, results);
-  if (process.argv.includes('--all')) {
+  } else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
+  if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
     await runSet(SETS.firstStart, out, results);
   }

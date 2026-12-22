@@ -10,7 +10,7 @@ function panelElement() {
   const element = {
     kids: [], textContent: '',
     setAttribute() {}, addEventListener() {}, focus() {}, remove() {},
-    appendChild(kid) { this.kids.push(kid); return kid; },
+    appendChild(kid) { this.kids.push(kid); return kid; }, contains: () => false,
     querySelectorAll: () => [], querySelector: () => element,
   };
   return element;

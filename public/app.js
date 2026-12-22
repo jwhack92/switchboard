@@ -222,6 +222,7 @@ function announceFinishedSoon(sessionId, aloud = true) {
 
 /** Returns what was held back, if anything. */
 function dropFinishedAlert(sessionId) {
+  window.speech?.dropAlert?.(sessionId);
   const held = finishedAlerts.get(sessionId);
   clearTimeout(held?.timer);
   finishedAlerts.delete(sessionId);
@@ -310,10 +311,12 @@ function setActivity(sessionId, active) {
     if (pinned) sessionEventTimes.set(sessionId, sessionEventTime(pinned));
   }
 
+  if (!wasActive && active) window.speech?.turnStarts?.(sessionId);
+
   // Idle → busy on the focused session: start the summarizer now so its ~4s
   // startup overlaps the work rather than delaying the spoken reply.
   if (!wasActive && active && sessionId === activeSessionId && window.speech) {
-    window.speech.warmUp();
+    window.speech.warmUp(sessionId);
   }
 
   if (wasActive && !active) {
@@ -365,6 +368,7 @@ function markAttention(sessionId) {
 
 function clearAttention(sessionId) {
   if (!attentionSessions.delete(sessionId)) return;
+  window.speech?.dropAlert?.(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
   if (item) item.classList.remove('needs-attention');
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
@@ -604,10 +608,18 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   pollActiveSessions();
 });
 
-window.api.onProcessExited((sessionId, exitCode, signal, userStopped) => {
+window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError) => {
   const entry = openSessions.get(sessionId);
   const session = sessionMap.get(sessionId);
   if (entry) entry.closed = true;
+
+  if (entry && startError) {
+    sessionNotStarted(entry, startError);
+    if (gridViewActive) updateGridCount();
+    if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+    pollActiveSessions();
+    return;
+  }
 
   const intentional = wasIntentionalExit({ exitCode, signal, userStopped });
 
@@ -919,33 +931,48 @@ function speechNameFor(sessionId) {
 
 const speechEl = document.getElementById('status-bar-speech');
 
+let speechBtn = null; // one for good: a new one at every click would not have the keyboard
+
 function renderSpeechControl() {
   if (!speechEl) return;
   const available = !!(window.tts && window.tts.isAvailable());
   const on = available && window.speech && window.speech.isEnabled();
 
-  const btn = document.createElement('button');
-  btn.className = 'stop-btn' + (on ? ' speech-on' : '');
-  btn.textContent = on ? 'Voice on' : 'Voice off';
+  const trouble = on && window.speech.trouble?.();
+
+  const btn = speechBtn || document.createElement('button');
+  btn.className = 'stop-btn' + (trouble ? ' speech-fails' : on ? ' speech-on' : '');
+  btn.setAttribute('aria-pressed', String(!!on));
+  btn.textContent = trouble ? 'Voice fails' : on ? 'Voice on' : 'Voice off';
   btn.title = available
-    ? (on ? 'Speaking alerts for background sessions. Click to silence.'
-          : 'Click to speak alerts for background sessions.')
+    ? (on ? 'Replies and alerts are read aloud, as chosen in Settings. Click to silence.'
+          : 'Click to have replies and alerts read aloud, as chosen in Settings.')
     : 'No voice was found on this computer';
+  if (trouble) btn.title = `The last text could not be spoken (${trouble}). Check the sound output and the voices of the system. Click to silence.`;
   btn.disabled = !available;
+  if (speechBtn) return;
+  speechBtn = btn;
   btn.addEventListener('click', () => {
     if (!window.speech) return;
     window.speech.setEnabled(!window.speech.isEnabled());
-    renderSpeechControl();
-    if (typeof refreshSidebar === 'function') refreshSidebar();
+    speechChanged('voice');
   });
   speechEl.replaceChildren(btn);
+}
+
+/** The voice was switched here or in another window, or fails; or another window muted a session. */
+function speechChanged(what) {
+  if (what === 'mutes') { refreshSidebar({ reason: 'sessions' }); return; } // the button in its row
+  // Switched on in the middle of a turn: its reply is read as well.
+  for (const [id, busy] of sessionBusyState) if (busy) window.speech.noteTurn(id);
+  renderSpeechControl();
 }
 
 // Voices arrive about a second after load and the button's enabled state depends
 // on them, so render once now and again once the list settles.
 if (window.tts) {
   renderSpeechControl();
-  if (window.speech) window.speech.onChanged(() => { renderSpeechControl(); refreshSidebar(); });
+  if (window.speech) window.speech.onChanged(speechChanged);
   window.tts.loadVoices().then(renderSpeechControl).catch(() => {});
 }
 
@@ -961,8 +988,7 @@ window.api.onTerminalNotification((sessionId, message, notice) => {
       // the Projects tab even mid-turn, which is the one case sessionEventTime's
       // busy pin must not suppress.
       bumpSessionEvent(sessionId);
-      // An alert cuts off whatever is being said, so it does not interrupt the
-      // session's own reply.
+      // Its own reply says it better than an alert.
       if (window.speech && !window.speech.isReadingReply(sessionId)) {
         window.speech.announceAttention(sessionId, speechNameFor(sessionId), notice.text);
       }
@@ -1498,7 +1524,8 @@ function forgetGoneSessions() {
   if (!cachedAllProjects.length) return;
   const inProjects = (cachedProjectTreeAll?.projects || []).flatMap((p) => [p.sessions, ...(p.tracks || []).map((t) => t.sessions)]);
   const kept = [sessionMap, sessionEventTimes];
-  if (typeof filePanelState !== 'undefined') kept.push(filePanelState);
+  // Not dropped as they are: a file beside the session can have unsaved text.
+  if (typeof filePanelState !== 'undefined') kept.push({ keys: () => filePanelState.keys(), delete: forgetFilePanel });
   if (typeof sessionHoverPreviewCache !== 'undefined') kept.push(sessionHoverPreviewCache);
   const gone = dropGoneSessions(kept, {
     lists: [...cachedAllProjects.map((p) => p.sessions), ...inProjects],
@@ -1858,13 +1885,6 @@ function onTaskLogShown() {
 
 // Terminal lifecycle (createTerminalEntry, destroySession, showSession, setupDragAndDrop) → terminal-manager.js
 
-/**
- * focus: false opens it behind whatever is on screen. projectPath: start it
- * there and not in the session's own directory.
- * restored: only for a session of the last run, what Retry tells main on top of
- * the settings of that moment (open-failure.js).
- * Resolves to main's refusal when the terminal could not be opened.
- */
 /** Takes away the terminal of a session main did not open. A second click may have shown it by now. */
 function dropUnopened(sessionId) {
   destroySession(sessionId);
@@ -1875,6 +1895,13 @@ function dropUnopened(sessionId) {
   placeholder.style.display = '';
 }
 
+/**
+ * focus: false opens it behind whatever is on screen. projectPath: start it
+ * there and not in the session's own directory.
+ * restored: only for a session of the last run, what Retry tells main on top of
+ * the settings of that moment (open-failure.js).
+ * Resolves to main's refusal when the terminal could not be opened.
+ */
 async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath, restored = null } = {}) {
   const { sessionId } = session;
 
@@ -1898,8 +1925,14 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   const entry = createTerminalEntry(session);
 
   // Open terminal in main process
+  entry.startedWith = { projectPath, ...(restored ? { known: restored } : { options: customOptions }) };
   const options = await sessionStartOptions(sessionId, projectPath, customOptions);
-  const result = await askForTerminal(sessionId, projectPath, false, options);
+  let result = await askForTerminal(sessionId, projectPath, false, restored?.hasTranscript ? { ...options, unlessOpenElsewhere: true } : options);
+  if (result.openElsewhere) {
+    if (activeSessionId !== sessionId) { releaseSessionView(sessionId); return; }
+    // Clicked here as well while it was opening: that moves it here.
+    result = await askForTerminal(sessionId, projectPath, false, options);
+  }
   if (result.elsewhere) {
     dropUnopened(sessionId);
     // Opened by the app and not by a click: nobody is asked, it just stays closed.
@@ -1907,7 +1940,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
     return settleElsewhere(session, result.elsewhere, (elsewhere) => openSession(session, { ...options, elsewhere }, { focus, projectPath }));
   }
   if (!result.ok) {
-    sessionOpenFailed(entry, result.error, { projectPath, focus, ...(restored ? { known: restored } : { options: customOptions }) });
+    sessionOpenFailed(entry, result.error, { ...entry.startedWith, focus });
     return result;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
@@ -1938,8 +1971,9 @@ async function openSession(session, customOptions, { focus = true, projectPath =
 /**
  * Opens one of them behind whatever is on screen. Throws when it does not open.
  * running: it never stopped, only this window's page did (after a crash).
+ * notStarted(error): called when it opened and its program then did not start.
  */
-async function openRestoredSession({ sessionId, projectPath, type, running }) {
+async function openRestoredSession({ sessionId, projectPath, type, running }, notStarted = null) {
   // hasTranscript: main has seen the file. Without it a session that is not in
   // the cache yet would be started new under an id that is taken.
   // adopt: main attaches to a running session, and starts nothing if it has just ended.
@@ -1960,6 +1994,8 @@ async function openRestoredSession({ sessionId, projectPath, type, running }) {
   // worktree, which may be gone by now.
   const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : { hasTranscript: true } });
   if (refused) throw new Error(refused.error);
+  const opened = openSessions.get(sessionId);
+  if (opened) opened.onNotStarted = notStarted;
 }
 
 /** After a crash of this window's page: attaches to the sessions it showed, which kept running. */

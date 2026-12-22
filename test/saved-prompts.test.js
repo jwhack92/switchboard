@@ -152,9 +152,9 @@ test('the channel: an answer or { error }, a change told to all windows, values 
 });
 
 test('a first message that begins with a dash is no option of the program', () => {
-  const last = (initialPrompt) => buildLaunchArgs({ sessionId: 's', isNew: true, startFresh: true, options: { initialPrompt } }).at(-1);
-  assert.equal(last('--dangerously-skip-permissions'), ' --dangerously-skip-permissions');
-  assert.equal(last('fix - this'), 'fix - this');
+  const last = (initialPrompt) => buildLaunchArgs({ sessionId: 's', isNew: true, startFresh: true, options: { initialPrompt } }).slice(-2);
+  assert.deepEqual(last('--dangerously-skip-permissions'), ['--', '--dangerously-skip-permissions']);
+  assert.equal(last('fix - this')[1], 'fix - this');
 });
 
 test('the real database keeps them over a restart, also one an older app made', async () => {

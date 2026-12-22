@@ -20,9 +20,12 @@
 const { unfinishedEscape } = require('./escape-tail');
 const { beginsOnAlternate, inputModes } = require('./screen-switch');
 
-// Output kept while a session is shown: it has to reach back to the last piece
-// the page has got, which is a moment behind.
-const RECENT_MAX = 1024 * 1024;
+// Output kept while a session is shown. Before a page takes a snapshot it waits
+// for hold(), and by the answer it has got all that was printed until then: this
+// only has to cover what crosses with that answer. As much as main keeps for a
+// reattach (MAX_BUFFER_SIZE in main.js), so both lists hold the same strings and
+// this one costs next to nothing.
+const RECENT_MAX = 256 * 1024;
 // From hold() until a window opened the session. The text of a full terminal
 // takes a good part of a second to make and send, and a program can print more
 // than RECENT_MAX in that time. A terminal keeps 10,000 lines: up to some 400

@@ -55,6 +55,7 @@ function viewerPage({ files = {}, fileRefs = true } = {}) {
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) },
     renderMarkdownDocument: text => `<p>${text}</p>`,
     setTimeout: fn => fn(),
+    clearTimeout() {},
     URL, Blob, atob,
     CustomEvent: class {},
   });
@@ -62,7 +63,7 @@ function viewerPage({ files = {}, fileRefs = true } = {}) {
   context.ICONS = window.ICONS;
   vm.runInContext(source('viewer-toolbar.js'), context);
   context.toggleMarkdownPreview = window.toggleMarkdownPreview;
-  for (const name of ['text-base.js', 'viewer-notice.js', 'viewer-panel.js']) vm.runInContext(source(name), context);
+  for (const name of ['text-base.js', 'text-changes.js', 'viewer-follow.js', 'viewer-notice.js', 'viewer-panel.js']) vm.runInContext(source(name), context);
   page.storage = storage;
   page.window = window;
   page.panel = (opts = {}) => {

@@ -20,7 +20,7 @@ class Element {
   get textContent() { return this._text + this.children.map(child => child.textContent).join(''); }
   set textContent(value) { this._text = String(value); this.children = []; }
   get innerHTML() { return this._html; }
-  set innerHTML(value) { this._html = String(value); this.children = []; }
+  set innerHTML(value) { this._html = String(value); for (const child of [...this.children]) this.removeChild(child); }
   get classList() {
     const names = () => this.className.split(' ').filter(Boolean);
     const set = (name, on) => { this.className = [...names().filter(n => n !== name), ...(on ? [name] : [])].join(' '); };
@@ -82,6 +82,7 @@ function editorState(text, history = [], selection = { anchor: 0, head: 0 }) {
   const lines = text.split('\n');
   return {
     text, history, selection,
+    changes: spec => spec,
     doc: {
       toString: () => text, length: text.length, lines: lines.length,
       line: n => {
@@ -101,8 +102,11 @@ function fakeEditor(parent, content, options) {
     dispatch(spec) {
       made.dispatched.push(spec);
       if (spec.changes) {
-        const { from, to = from, insert } = spec.changes;
-        const text = made.state.text.slice(0, from) + insert.replace(/\r\n?/g, '\n') + made.state.text.slice(to);
+        let { text } = made.state;
+        // From the last to the first: their places are those of the text before.
+        for (const { from, to = from, insert } of [spec.changes].flat().reverse()) {
+          text = text.slice(0, from) + insert.replace(/\r\n?/g, '\n') + text.slice(to);
+        }
         made.state = editorState(text, [...made.state.history, made.state.text]);
       }
       if (spec.selection) made.state = { ...made.state, selection: { head: spec.selection.anchor, ...spec.selection } };

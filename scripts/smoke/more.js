@@ -699,6 +699,34 @@ async function runChecks(run, out, results) {
     await says(page, started.sessionId, 'heard: low tide');
   });
 
+  await check('the voice reads the first reply, and its button keeps the keyboard', async () => {
+    const { id } = SESSIONS.main;
+    const button = '#status-bar-speech button';
+    await open(SESSIONS.main);
+    // This computer may have no voice: what the engine would get is written down.
+    await page.eval(`window.said = []; speechSynthesis.speak = (u) => { said.push(u.text); setTimeout(() => u.onend(), 20); }; 0`);
+    await page.click(button, 'the voice button');
+    await page.waitFor('the voice to say that it is on', `said.join() === 'Voice on.'`);
+    await hasKeyboard(page, id).catch(() => page.click(`#terminals .terminal-container.visible`, 'the terminal'));
+    await talk(page, id, 'work');
+    await page.waitFor('the session to be busy', `sessionBusyState.get(${JSON.stringify(id)}) === true`);
+    await talk(page, id, 'rest');
+    await page.waitFor('the reply to be read', `said.at(-1) === 'heard: rest'`);
+    await page.eval(`document.querySelector(${JSON.stringify(button)}).focus()`);
+    await picture();
+    // What the browser tells this window when another one has switched the voice.
+    const elsewhere = (on) => page.eval(`localStorage.setItem('speechEnabled', '${on}'); dispatchEvent(new StorageEvent('storage', { key: 'speechEnabled' })); 0`);
+    const text = `document.querySelector(${JSON.stringify(button)}).textContent`;
+    await elsewhere(false);
+    await page.waitFor('the button to show that the voice is off', `${text} === 'Voice off'`);
+    await elsewhere(true);
+    await page.waitFor('the button to show that the voice is on', `${text} === 'Voice on'`);
+    await page.enter();
+    await page.waitFor('the voice to be off, and the button to have the keyboard',
+      `document.activeElement.matches(${JSON.stringify(button)}) && document.activeElement.getAttribute('aria-pressed') === 'false'`);
+    await page.eval('delete speechSynthesis.speak');
+  });
+
   await check('a session that ends by itself says so', async () => {
     const { pid } = await open(SESSIONS.ends);
     await page.typeLine('fail');
@@ -763,6 +791,29 @@ async function runChecks(run, out, results) {
     for (const id of ids) await page.waitFor(`the end of the run in ${id.slice(0, 4)}`, `${screenOf(id)}.trimEnd().endsWith(' lines')`);
     const left = await page.eval(`${JSON.stringify(ids)}.map((id) => window._openSessions.get(id).terminal.buffer.active).filter((b) => b.viewportY < b.baseY).length`);
     if (left) throw new Error(`${left} of ${ids.length} stand somewhere above their last line`);
+  });
+
+  await check('what has scrolled out of view is kept packed, and reads as before', async () => {
+    const { id } = SESSIONS.words;
+    await page.eval(`showSession(${JSON.stringify(id)})`);
+    const terminal = `window._openSessions.get(${JSON.stringify(id)}).terminal`;
+    await page.waitFor('its lines to be packed', `(({ lines, packed }) => lines > 100 && packed === lines)(ScrollbackPack.count(${terminal}))`);
+    const before = await page.eval(screenOf(id));
+    await sleep(500); // for a few frames a session that is shown is held at its last line
+    await page.eval(`${terminal}.scrollToTop()`);
+    await sleep(300); // drawn
+    if (await page.eval(`${terminal}.buffer.active.viewportY`) !== 0) throw new Error('it does not stay at its first line');
+    await picture();
+    await page.eval(`${terminal}.scrollToBottom()`);
+    if (await page.eval(screenOf(id)) !== before) throw new Error('another text than before it was scrolled');
+    // Rows that are the same are not looked into when the list is drawn anew (morph-same.js).
+    const asked = await page.eval(`(() => {
+      const list = () => Object.assign(document.createElement('div'), { innerHTML: '<div class="session-item"><b title="x">same</b></div>' });
+      const seen = [];
+      morphdom(list(), list(), { childrenOnly: true, onBeforeElUpdated: (el) => { seen.push(el.localName); return true; } });
+      return seen.join();
+    })()`);
+    if (asked !== 'div') throw new Error(`the list looks into rows that are the same: ${asked}`);
   });
 
   await check('output that runs while a session moves arrives once and in order', async () => {
@@ -885,6 +936,58 @@ async function runChecks(run, out, results) {
     await waitFor('the program to end', () => !isAlive(program.pid));
   });
 
+  await check('Help opens with F1 but not in a terminal, finds a key, and shows a place', async () => {
+    const f1 = () => page.key('F1', { keyCode: 112 });
+    const isOpen = '!!document.querySelector(".gg-panel .help")';
+    const { dashed } = SESSIONS;
+    await open(dashed);
+    await page.waitFor('the dot at the button', 'document.querySelector("#help-btn").matches(".has-news")');
+    await f1();
+    if (await page.eval(isOpen)) throw new Error('F1 in a terminal opened Help');
+    await page.enter(); // the program got the key as text: a later check types into this line
+    await page.click('#help-btn', 'the Help button');
+    await page.waitFor('the search box to have the keyboard', 'document.activeElement.matches(".help-search")');
+    if (await page.eval('document.querySelector("#help-btn").matches(".has-news")')) throw new Error('the dot stayed');
+    const needs = await page.eval('[...document.querySelectorAll(".help-needs")].map((el) => el.textContent).filter((text) => /session/.test(text)).length');
+    if (needs) throw new Error('a session is open, and Help asks for one');
+    await picture();
+    await page.send('Input.insertText', { text: 'quick switcher' });
+    await page.waitFor('the key', `[...document.querySelectorAll('.help-key-row')].some((el) => el.offsetParent && el.textContent.includes('Ctrl+Shift+P'))`);
+    if (await page.eval(`[...document.querySelectorAll('.help-row')].some((el) => el.offsetParent && el.textContent.includes('Reload the window'))`)) throw new Error('the search left out nothing');
+    await page.escape();
+    await page.waitFor('the search to be empty', `document.querySelector('.help-search')?.value === ''`);
+    await page.escape();
+    await hasKeyboard(page, dashed.id, 'after Help');
+
+    /** "Show me" of the entry with this text. */
+    const showMe = async (text) => {
+      if (!await page.eval(isOpen)) await page.click('#help-btn', 'the Help button');
+      await page.waitFor('Help', isOpen);
+      await page.eval(`[...document.querySelectorAll('.help-show')].find((el) => el.getAttribute('aria-label').includes(${JSON.stringify(text)})).focus()`);
+      await page.enter();
+    };
+    await showMe('changed or read');
+    await page.waitFor('the changed files', `!!document.querySelector('.sf-view') && !(${isOpen})`);
+    await page.escape();
+    await hasKeyboard(page, dashed.id, 'after the changed files');
+    await showMe('Look through the folder');
+    await page.waitFor('the folder with the keyboard', `!(${isOpen}) && !!document.activeElement.closest('#file-panel')`);
+    await page.escape();
+    await hasKeyboard(page, dashed.id, 'after the folder');
+    await page.click('.fp-files-btn', 'Files, to close the panel');
+    await showMe('Quit without losing work');
+    await page.waitFor('the setting', 'document.activeElement.id === "sv-ask-quit"');
+    await f1();
+    await page.waitFor('Help over the settings', isOpen);
+    await f1();
+    await page.waitFor('it to close', `!(${isOpen})`);
+    await page.click('#sv-cancel-btn', 'Cancel');
+    await hasKeyboard(page, dashed.id, 'after the settings');
+    await showMe('Read a conversation');
+    await page.waitFor('the message history', shown('#jsonl-viewer'));
+    await tab('sessions');
+  });
+
   await check('back and forward go through sessions and pages', async () => {
     const { id } = SESSIONS.special;
     const alt = (key, keyCode) => page.key(key, { keyCode, modifiers: 1 });
@@ -971,19 +1074,24 @@ async function runChecks(run, out, results) {
 
   await check('a full-screen program that has printed a lot keeps the mouse and the paste marks over a reload', async () => {
     const { id } = SESSIONS.dashed;
+    const modesNow = () => page.eval(`(() => {
+      const { modes, buffer, _core } = window._openSessions.get(${JSON.stringify(id)}).terminal;
+      return [buffer.active.type, modes.mouseTrackingMode, _core.coreMouseService.activeEncoding, modes.bracketedPasteMode].join();
+    })()`);
     await page.click(`${row(SESSIONS.dashed)} .session-time`, 'an open session');
     await hasKeyboard(page, id);
     await page.typeLine('full');
     await says(page, id, 'full screen');
+    // The console of an older Windows keeps the switch to the other screen to itself: then it is the normal one, before and after.
+    const before = await modesNow();
+    if (!before.endsWith(',drag,SGR,true')) throw new Error(`the terminal was ${before} before the reload`);
     await page.eval('window.smokeOldPage = true');
     await page.send('Page.reload');
     await page.waitFor('the new page', `!window.smokeOldPage && (${shown(row(SESSIONS.dashed))})`, 15000);
     await says(page, id, 'full screen', 15000);
-    const modes = await page.eval(`(() => {
-      const { modes, buffer, _core } = window._openSessions.get(${JSON.stringify(id)}).terminal;
-      return [buffer.active.type, modes.mouseTrackingMode, _core.coreMouseService.activeEncoding, modes.bracketedPasteMode].join();
-    })()`);
-    if (modes !== 'alternate,drag,SGR,true') throw new Error(`the terminal is now ${modes}`);
+    const after = await modesNow();
+    if (after !== before) throw new Error(`the terminal was ${before} and is now ${after}`);
+    if (process.platform !== 'win32' && !after.startsWith('alternate')) throw new Error(`the terminal is now ${after}`);
   });
 
   await check('Tab stays in whatever lies over a session, and a held Escape ends there', () => checkLayers({
@@ -1123,6 +1231,8 @@ async function runChecks(run, out, results) {
     const said = await page.eval(`document.querySelector('.quit-question-list').textContent`);
     if (!/Terminal in my-app runs (node|MainThread)|plain terminal/.test(said)) throw new Error(`the terminal is not named: ${said}`);
     await picture();
+    await page.key('H', { code: 'KeyH', keyCode: 72, modifiers: 10 });
+    if (await page.eval('!!document.querySelector(".help")')) throw new Error('Help opened under the question');
     await page.escape();
     await page.waitFor('it to close', gone);
     await hasKeyboard(page, terminal, 'after Cancel');

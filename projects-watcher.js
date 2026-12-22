@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { SLICE_MS } = require('./slices');
 
 /**
  * The watch on the projects folder: decides which change matters to what, collects bursts, and
@@ -54,11 +55,22 @@ function watchProjects({
     };
   }
 
+  // One folder after another, with a break for everything else in between: twenty sessions at work
+  // are a good part of a tenth of a second. What changes meanwhile waits for the next burst.
+  let batch = [];
+  let batchTimer = null;
+  let changed = false;
   const transcripts = burst(TRANSCRIPTS_MS, () => {
-    const batch = [...pending];
+    batch.push(...pending);
     pending.clear();
-    let changed = false;
-    for (const [folder, ids] of batch) {
+    if (batchTimer === null) work();
+  });
+
+  function work() {
+    batchTimer = null;
+    const until = now() + SLICE_MS;
+    while (batch.length) {
+      const [folder, ids] = batch.shift();
       try {
         if (refresh(folder, ids)) changed = true;
       } catch (err) {
@@ -67,9 +79,14 @@ function watchProjects({
         changed = true;
         log.error(`[projects-watcher] refresh failed folder=${folder}`, err);
       }
+      if (batch.length && now() >= until) {
+        batchTimer = setTimer(work, 0);
+        return;
+      }
     }
     if (changed) notify('sessions');
-  });
+    changed = false;
+  }
 
   const memory = burst(MEMORY_MS, () => {
     try { reindexMemory(); } catch (err) { log.error('[memory] reindex failed:', err.message); }
@@ -182,6 +199,8 @@ function watchProjects({
     close() {
       closed = true;
       clearTimer(retryTimer);
+      clearTimer(batchTimer);
+      batch = [];
       for (const work of [transcripts, memory, missed]) work.cancel();
       pending.clear();
       closeWatcher();

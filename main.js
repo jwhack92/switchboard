@@ -193,6 +193,7 @@ const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
 const { readTextFile, saveTextFile } = require('./text-file');
 const { createFileWatchers } = require('./file-watch');
+const { registerOpenOutside } = require('./open-outside');
 
 // The stall log (main-stall.js): what held this thread when it stood still.
 // Every IPC handler registered below is timed under its channel; other calls
@@ -1491,7 +1492,7 @@ ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) =>
   try {
     const result = readProjectFile(projectPath, relativePath);
     // Main read it and is about to show it, so the panel may write it back.
-    panelPaths.surface(result.filePath);
+    if (!result.tail) panelPaths.surface(result.filePath);
     return { ok: true, ...result };
   } catch (err) {
     // err.code carries PREVIEW_UNAVAILABLE, which means "a real file, just not
@@ -1505,9 +1506,10 @@ ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) =>
 // `content` for text, which is all the existing callers read.
 ipcMain.handle('read-file-for-panel', async (_event, filePath, options) => {
   try {
-    const result = readPreviewFile(filePath);
+    const result = readPreviewFile(filePath, undefined, { asText: options?.asText === true });
     // A view is read-only in the window, so it does not make the path savable.
-    if (options?.view !== true) panelPaths.surface(result.filePath);
+    // The end of a long text must not either: it would replace the whole.
+    if (options?.view !== true && !result.tail) panelPaths.surface(result.filePath);
     return { ok: true, ...result };
   } catch (err) {
     return { ok: false, error: err.message, code: err.code };
@@ -1534,7 +1536,7 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) =>
 });
 
 // ── File Watching (for viewer panels) ────────────────────────────────
-const fileWatchers = createFileWatchers({ send: (windowId, filePath) => registry.sendTo(windowId, 'file-changed', filePath) });
+const fileWatchers = createFileWatchers({ send: (windowId, ...change) => registry.sendTo(windowId, 'file-changed', ...change) });
 ipcMain.handle('watch-file', (event, filePath) => fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event)));
 ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.resolve(filePath), registry.windowIdOf(event)));
 
@@ -1542,6 +1544,9 @@ ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.re
 function releaseFileWatchers(windowId) {
   fileWatchers.release(windowId);
 }
+
+// A file of the viewer in its default program or the file manager.
+registerOpenOutside(ipcMain, { shell });
 
 // The first read also picks up folders changed while the app was closed, or never
 // indexed by an older build, so sessions and worktrees don't silently go missing.
@@ -1551,6 +1556,7 @@ const projectLists = require('./project-lists').createProjectLists({
   indexed: () => sessionCache.hasScanned() || (isCachePopulated() && isSearchIndexPopulated()),
   populate: populateCacheViaWorker,
   reconcile: reconcileCacheFromFilesystem,
+  recheck: sessionCache.reconcileInBackground,
   watching: () => !!projectsWatcher?.running(),
   stamp: sessionCache.listStamp,
   buildLists: sessionCache.buildProjectLists,
@@ -1927,13 +1933,15 @@ try {
 // --- IPC: get-memories ---
 // The scan and its search rows → memory-index.js. Read by the Memory tab, once at the start (files
 // written while the app was closed) and by the projects watcher (files written while it is open).
+// A pass is asynchronous: what of it holds this thread is named for the stall log here.
+const inMemoryIndex = (fn) => mainStall.named('memory index', fn);
 const memoryIndex = require('./memory-index').createMemoryIndex({
   claudeDir: CLAUDE_DIR,
   projectsDir: PROJECTS_DIR,
   hiddenProjects: () => new Set((getSetting('global') || {}).hiddenProjects || []),
-  folderMeta: getAllFolderMeta,
-  deriveProjectPath,
-  surface: (filePath) => memoryPaths.surface(filePath),
+  folderMeta: inMemoryIndex(getAllFolderMeta),
+  deriveProjectPath: inMemoryIndex(deriveProjectPath),
+  surface: inMemoryIndex((filePath) => memoryPaths.surface(filePath)),
   keepRows: (ids) => dbModule.keepSearchEntries('memory', ids),
   writeRows: upsertSearchEntries,
   log,
@@ -2411,6 +2419,11 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
 
   // Reattach to existing session
   if (activeSessions.has(sessionId)) {
+    // The restore of the last run may have waited here (launch-gate.js) while the
+    // user opened this one in another window. It stays there.
+    if (sessionOptions?.unlessOpenElsewhere && ![null, win.id].includes(registry.ownerId(sessionId))) {
+      return { ok: false, openElsewhere: true, error: 'session is open in another window' };
+    }
     const session = activeSessions.get(sessionId);
     session.firstResize = !session.isPlainTerminal;
 
@@ -2717,8 +2730,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   if (startFresh && !isPlainTerminal && sessionOptions?.scheduleId) {
     ptyLaunches.onStarted(ptyProcess, (started) => {
       if (!started) {
-        // Too late for the answer below, and nobody looks at a terminal that opened unseen.
-        if (!session.stopRequested && !sessionRestore.isFrozen()) mainFaults.report('schedule', 'A scheduled task was not started. Its terminal shows why.', { sessionId });
+        // The window that shows it says so (schedules.js launchScheduledSession). This is for when there is none.
+        if (!session.rendererAttached && !session.stopRequested && !sessionRestore.isFrozen()) mainFaults.report('schedule', 'A scheduled task was not started. Its terminal shows why.', { sessionId });
         return;
       }
       try { projects.recordScheduleRun(sessionOptions.scheduleId, sessionId); } catch (err) {
@@ -2749,7 +2762,12 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // output is delivered nowhere — the terminal opens and stays blank.
   if (isShown) registry.setOwner(sessionId, windowId);
   const undoOpened = sessionRestore.noteOpened(sessionId);
-  ptyLaunches.onStarted(ptyProcess, (started) => { if (!started && !session.stopRequested) undoOpened(); });
+  ptyLaunches.onStarted(ptyProcess, (started, reason) => {
+    if (started || session.stopRequested) return;
+    undoOpened();
+    // This call has answered ok by then, so the exit report carries it (public/open-failure.js).
+    session.startError = `Error spawning PTY: ${reason}`;
+  });
   registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 
   ptyProcess.onData(data => {
@@ -2928,7 +2946,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // The owning window needs to render the exit banner. Every OTHER window
     // needs it too, because they all show this session as "running" in their
     // sidebar (activePtyIds is app-wide by design), so they must stop.
-    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested);
+    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : []));
     // If a fork/plan-accept transition re-keyed this session under realId
     // but the PTY exited before transition detection ran, also notify the
     // renderer for the original sessionId so it doesn't stay stuck as "Running".
@@ -3254,6 +3272,21 @@ function startProjectsWatcher() {
 // --- IPC: app version ---
 ipcMain.handle('get-app-version', () => app.getVersion());
 
+// Which Switchboard this is, and whether the one on disk is another by now.
+const appBuild = require('./app-build').createAppBuild({
+  app, log, root: __dirname, getSetting, setSetting, updater: autoUpdater, windowOf: registry.windowById,
+  loaded: () => Object.keys(require.cache),
+  running: () => [...activeSessions.values()].filter((session) => !session.exited).length,
+});
+ipcMain.handle('get-program-state', (event) => appBuild.state(registry.windowIdOf(event)));
+ipcMain.handle('dismiss-program-notice', () => appBuild.later());
+ipcMain.handle('restart-program', () => {
+  quitQuestion.run('restart', () => {
+    mainFaults.noteExitPath('restart-program');
+    appBuild.restart();
+  });
+});
+
 // --- IPC: auto-updater ---
 ipcMain.handle('updater-check', () => {
   if (!autoUpdater) return { available: false, dev: true };
@@ -3509,6 +3542,7 @@ if (!gotSingleInstanceLock) {
     });
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
     buildMenu();
+    appBuild.start({ watch: process.env.SWITCHBOARD_HOT_RELOAD !== '1' });
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
     const { plan: lastRun } = sessionRestore.startup(restoreMode);
@@ -3773,6 +3807,7 @@ app.on('before-quit', (event) => {
     projectsWatcher = null;
   }
   memoryIndex.close();
+  sessionCache.close();
   searchStore.close();
 
   // Token store: stop the scanner and its timers (and an init that has not run

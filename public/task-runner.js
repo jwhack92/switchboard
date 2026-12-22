@@ -595,6 +595,7 @@ function createTaskLogView(projectPath, label) {
   terminal.loadAddon(new WebLinksAddon.WebLinksAddon((_event, url) => { if (!terminal.hasSelection()) window.api.openExternal(url); }));
   terminal.loadAddon(new UnicodeGraphemesAddon.UnicodeGraphemesAddon());
   terminal.unicode.activeVersion = '15';
+  if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);
   terminal.open(container);
   container.style.backgroundColor = TERMINAL_THEME.background;
   // Same GPU renderer the session terminals use -- and therefore the same

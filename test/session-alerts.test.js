@@ -8,6 +8,7 @@ const { cut, load } = require('../test-support/source-cut');
 const { projectSnoozed } = require('../public/snooze');
 
 const ALERTS = cut('public/session-alerts.js', '// Tells the user outside the app');
+const QUEUE = cut('public/voice-queue.js', '// One voice for all windows');
 const SPEECH = cut('public/speech.js', '// Decides what gets said, and for which session.');
 
 const later = new Date(Date.now() + 3600000).toISOString();
@@ -25,12 +26,13 @@ function boot({ focused = false, box = { top: 0, left: 0, bottom: 10, right: 10 
   const window = {
     innerHeight: 100, innerWidth: 100,
     localStorage: { getItem: (key) => store[key] ?? null, setItem() {} },
-    tts: { isAvailable: () => true, speak: (text) => { spoken.push(text); return true; }, cancel() {} },
+    tts: { isAvailable: () => true, speak: (text, { onend }) => { spoken.push(text); setImmediate(onend); return true; }, cancel() {} },
     api: {
       sessionAlert: (alert) => sent.push({ ...alert }), sessionAlertSeen: (id) => sent.push(id),
       onUnshownSessionAsks: (run) => { unshown = run; },
     },
   };
+  load(QUEUE, { file: 'public/voice-queue.js', globals: { window, setTimeout, clearTimeout } });
   load(SPEECH, { file: 'public/speech.js', globals: { window } });
   load(ALERTS, {
     file: 'public/session-alerts.js',
@@ -48,7 +50,7 @@ function boot({ focused = false, box = { top: 0, left: 0, bottom: 10, right: 10 
   return { sent, spoken, window, alerts: window.sessionAlerts, unshown: (...args) => unshown(...args) };
 }
 
-test('muted, archived and snoozed sessions are told of neither outside nor aloud; the others are both', () => {
+test('muted, archived and snoozed sessions are told of neither outside nor aloud; the others are both', async () => {
   const page = boot();
   for (const id of ['plain', 'muted', 'old', 'calm', 'woke']) {
     page.alerts.question(id, 'Which port?');
@@ -58,7 +60,8 @@ test('muted, archived and snoozed sessions are told of neither outside nor aloud
   }
   assert.deepEqual(page.sent.map((a) => [a.sessionId, a.kind, a.project]),
     [['plain', 'question', 'harbor'], ['plain', 'finished', 'harbor'], ['woke', 'question', 'Woke'], ['woke', 'finished', 'Woke']]);
-  assert.deepEqual(page.spoken, ['plain needs permission.', 'plain finished.', 'woke needs permission.', 'woke finished.']);
+  while (page.spoken.length < 4) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(page.spoken, ['plain needs permission.', 'woke needs permission.', 'plain finished.', 'woke finished.']);
 });
 
 test('nothing for a session that is visible in the focused window, also as a card of the grid', () => {

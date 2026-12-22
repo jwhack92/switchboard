@@ -144,7 +144,7 @@
     [at('assets/chart.png')]: () => ({ previewType: 'image', mimeType: 'image/png', base64: chart() }),
     [at('docs/manual.pdf')]: { previewType: 'pdf', mimeType: 'application/pdf', base64: btoa(PDF) },
     [at('site/report.html')]: () => ({ previewType: 'html', previewUrl: URL.createObjectURL(new Blob([HTML], { type: 'text/html' })) }),
-    [at('build/data.bin')]: { ok: false, code: 'PREVIEW_UNAVAILABLE', error: 'File type cannot be previewed' },
+    [at('build/data.bin')]: { ok: false, code: 'PREVIEW_UNAVAILABLE', error: 'This kind of file has no preview here.' },
     [at(DEEP)]: CODE,
     [at('plans/plan.md')]: '# Plan\n\n1. Read [the guide](../docs/guide.md).\n2. Change `src/app.js`.\n',
     ...Object.fromEntries(['config', 'money', 'printer', 'ledger', 'regions'].map(name => [at(`src/${name}.js`), `// ${name}\n`])),

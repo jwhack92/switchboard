@@ -8,7 +8,7 @@
 //
 // Depends on globals, read when it is called: cachedProjects, cachedAllProjects,
 // cachedProjectTree, cachedPlans, activeTab, showAddProjectDialog,
-// openFirstSession, resolveDefaultSessionOptions, launchNewSession, openQuickSwitcher, KeyboardHelp, placeholder (app.js,
+// openFirstSession, resolveDefaultSessionOptions, launchNewSession, openQuickSwitcher, Help (help-view.js), placeholder (app.js,
 // dialogs.js, quick-switcher.js), launchInView (switcher-actions.js),
 // showNewProjectDialog (projects-view.js), shortProjectPath (utils.js),
 // cachedMemoryData (plans-memory-view.js)
@@ -97,7 +97,7 @@ function firstStartWords(place, now) {
       await launchNewSession(firstFolder(), { ...options, permissionMode: 'plan' });
     }),
     find: () => openQuickSwitcher(),
-    keys: () => window.KeyboardHelp.open(),
+    keys: () => window.Help.open('keys'),
     install: () => window.api.openExternal(INSTALL_CLAUDE_URL),
     git: () => window.api.openExternal(INSTALL_GIT_URL),
     look: () => askForClaude(),

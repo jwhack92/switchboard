@@ -65,6 +65,8 @@
   <link rel="stylesheet" href="quick-switcher.css">
   <link rel="stylesheet" href="process-view.css">
   <link rel="stylesheet" href="viewer-notice.css">
+  <link rel="stylesheet" href="program-notice.css">
+  <link rel="stylesheet" href="viewer-more.css">
   <link rel="stylesheet" href="git-graph.css">
   <link rel="stylesheet" href="notify-settings.css">
   <link rel="stylesheet" href="session-files.css">
@@ -76,12 +78,12 @@
   <link rel="stylesheet" href="markdown-diagrams.css">
   <link rel="stylesheet" href="quit-question.css">
   <link rel="stylesheet" href="session-elsewhere.css">
-  <link rel="stylesheet" href="keyboard-help.css">
   <link rel="stylesheet" href="first-start.css">
   <link rel="stylesheet" href="keyboard-focus.css">
   <link rel="stylesheet" href="readable.css">
   <link rel="stylesheet" href="narrow.css">
   <link rel="stylesheet" href="forced-colors.css">
+  <link rel="stylesheet" href="help-view.css">
   <link rel="stylesheet" href="run-command.css">
 </head>
 <body>
@@ -206,7 +208,7 @@
     <button id="update-restart-btn">Restart</button>
     <button id="update-dismiss-btn">Later</button>
   </div>
-  <div id="status-bar"><span id="status-bar-info"></span><span id="status-bar-speech"></span><button id="saved-prompts-btn" class="stop-btn" type="button" title="Put a saved prompt into the session on screen, or edit the list (Ctrl/Cmd+Shift+E)">Prompts</button><button id="process-view-btn" class="stop-btn" type="button" title="Show how much memory and CPU each running session uses">Processes</button><span id="status-bar-quota" style="display:none;"><span class="quota-track"><span class="quota-fill"></span></span><span class="quota-pct"></span></span><span id="status-bar-stop"></span><span id="status-bar-activity"></span><span id="status-bar-updater"></span></div>
+  <div id="status-bar"><span id="status-bar-info"></span><span id="status-bar-speech"></span><button id="saved-prompts-btn" class="stop-btn" type="button" title="Put a saved prompt into the session on screen, or edit the list (Ctrl/Cmd+Shift+E)">Prompts</button><button id="process-view-btn" class="stop-btn" type="button" title="Show how much memory and CPU each running session uses">Processes</button><button id="help-btn" class="stop-btn" type="button" title="What is new, and all keys (F1)">Help</button><span id="status-bar-quota" style="display:none;"><span class="quota-track"><span class="quota-fill"></span></span><span class="quota-pct"></span></span><span id="status-bar-stop"></span><span id="status-bar-activity"></span><span id="status-bar-updater"></span></div>
   <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
   <script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
   <script src="../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
@@ -217,6 +219,7 @@
        window keeps its scrollback; main's replay buffer is only a 256KB tail. -->
   <script src="../node_modules/@xterm/addon-serialize/lib/addon-serialize.js"></script>
   <script src="../node_modules/morphdom/dist/morphdom-umd.js"></script>
+  <script src="morph-same.js"></script>
   <script src="codemirror-bundle.js"></script>
   <!-- Early: its key listener has to come before every other one on the window. -->
   <script src="quit-question.js"></script>
@@ -257,6 +260,8 @@
   <script src="json-reader.js"></script>
   <script src="text-base.js"></script>
   <script src="viewer-notice.js"></script>
+  <script src="text-changes.js"></script>
+  <script src="viewer-follow.js"></script>
   <script src="find-matches.js"></script>
   <script src="find-in-view.js"></script>
   <script src="viewer-panel.js"></script>
@@ -274,6 +279,8 @@
   <script src="file-renames.js"></script>
   <script src="panel-tabs.js"></script>
   <script src="file-browser.js"></script>
+  <script src="file-menu.js"></script>
+  <script src="recent-files.js"></script>
   <script src="file-panel.js"></script>
   <script src="view-return.js"></script>
   <script src="notify-settings.js"></script>
@@ -294,6 +301,7 @@
        own data and key paths, so window.TermDiag must already exist. The same
        goes for webgl-pool.js and terminal-font.js: terminal-manager.js creates
        its pool and its font at load. -->
+  <script src="scrollback-pack.js"></script>
   <script src="webgl-pool.js"></script>
   <script src="terminal-font.js"></script>
   <script src="terminal-diagnostics.js"></script>
@@ -321,6 +329,7 @@
   <script src="open-failure.js"></script>
   <script src="archive-undo.js"></script>
   <script src="dialogs.js"></script>
+  <script src="program-notice.js"></script>
   <script src="waiting-mark.js"></script>
   <script src="session-elsewhere.js"></script>
   <script src="session-lookup.js"></script>
@@ -329,8 +338,6 @@
   <script src="quick-switcher.js"></script>
   <script src="open-menus.js"></script>
   <script src="process-view.js"></script>
-  <script src="keyboard-keys.js"></script>
-  <script src="keyboard-help.js"></script>
   <script src="search-view.js"></script>
   <script src="worktree-groups.js"></script>
   <script src="sidebar.js"></script>
@@ -401,10 +408,15 @@
   <script src="git-graph-view.js"></script>
   <script src="git-graph-panel.js"></script>
   <script src="session-files.js"></script>
+  <!-- After git-graph-panel.js, whose panel it opens in. -->
+  <script src="help-news.js"></script>
+  <script src="keyboard-keys.js"></script>
+  <script src="help-view.js"></script>
   <script src="turn-files.js"></script>
   <script src="plans-memory-view.js"></script>
   <script src="speech-text.js"></script>
   <script src="tts.js"></script>
+  <script src="voice-queue.js"></script>
   <script src="speech.js"></script>
   <script src="session-alerts.js"></script>
   <!-- Before ctx-handoff.js, whose Continue asks window.ContinueName what to

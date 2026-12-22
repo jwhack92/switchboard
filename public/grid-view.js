@@ -9,7 +9,8 @@
 // sortedOrder, sidebarContent, terminalsEl, gridViewActive, gridViewer, gridViewerCount,
 // placeholder, terminalHeader, planViewer, statsViewer, memoryViewer, settingsViewer,
 // jsonlViewer, terminalArea, cachedProjects, isMac
-// Depends on: cleanDisplayName, formatDate (utils.js), fitAndScroll, showSession (terminal-manager.js)
+// Depends on: cleanDisplayName, formatDate (utils.js), fitAndScroll, showSession (terminal-manager.js),
+// focusSessionView (open-failure.js)
 
 let gridCards = new Map(); // sessionId → card wrapper element
 let gridFocusedSessionId = null;
@@ -195,7 +196,7 @@ function focusGridCard(sessionId) {
     card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
   const entry = openSessions.get(sessionId);
-  if (entry) entry.terminal.focus();
+  if (entry) focusSessionView(entry);
 }
 
 function showGridView() {
@@ -429,13 +430,13 @@ function arrowBelongsToTarget(e) {
   return isTextEditingTarget(e.target);
 }
 
-// --- Window shortcuts: Ctrl+Shift+E, G, H, N and O (Cmd on the Mac) ---
+// --- Window shortcuts: Ctrl+Shift+E, G, L, N and O (Cmd on the Mac) ---
 // A new one belongs into keyboard-keys.js too.
 // By `code`, because with Shift held `key` is 'G' and not 'g'.
 const WINDOW_SHORTCUTS = {
   KeyE: () => { ignoreHeldKey(); window.SavedPrompts.openForSession(); },
   KeyG: () => toggleGridView(),
-  KeyH: () => { ignoreHeldKey(); window.KeyboardHelp.open(); },
+  KeyL: () => window.RecentFiles.toggle(),
   KeyN: () => window.api.newWindow(),
   // Tear the active session off into its own window.
   KeyO: () => {

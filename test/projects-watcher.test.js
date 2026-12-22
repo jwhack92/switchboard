@@ -77,6 +77,30 @@ test('a changed transcript is refreshed by its id, once per burst', () => {
   assert.equal(h.of('refresh').length, 2, 'the longest-wait timer went with the burst');
 });
 
+test('many folders at once: a break after each slice, and the windows are told once at the end', () => {
+  const folders = ['A', 'B', 'C', 'D', 'E'];
+  let h;
+  const order = [];
+  h = boot({ known: folders, refresh: (folder) => { h.ms += 5; order.push(folder); return folder === 'A'; } });
+  for (const folder of folders) h.send(at(folder, 's.jsonl'));
+  h.timers.set('typing', { fn: () => order.push('typing'), at: 501 });
+  h.advance(600);
+  assert.deepEqual(order, ['A', 'B', 'typing', 'C', 'D', 'E']);
+  assert.equal(h.of('notify').length, 1);
+  h.send(at('B', 's.jsonl'));
+  h.advance(600);
+  assert.equal(h.of('notify').length, 1, 'only for a batch with a change');
+});
+
+test('a quit between two slices ends the work', () => {
+  let h;
+  h = boot({ refresh: () => { h.ms += 20; h.watcher.close(); return true; } });
+  h.send(at('F', 's1.jsonl'));
+  h.send(at('G', 's2.jsonl'));
+  h.advance(5000);
+  assert.equal(h.of('refresh').length, 1);
+});
+
 test('nothing is broadcast when no refresh changed the list', () => {
   const h = boot({ refresh: () => false });
   h.send(at('F', 's1.jsonl'));

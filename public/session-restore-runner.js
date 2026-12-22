@@ -12,18 +12,20 @@
   /**
    * Opens the sessions in order, gapMs apart, then shows the one that was on
    * screen last time. One that fails does not stop the rest.
-   *   openOne(entry)   opens it, or throws
+   *   openOne(entry, notStarted)   opens it, or throws. notStarted(error) is for
+   *                    one that opened and whose program then did not start;
+   *                    it goes on to onNotStarted
    *   showActive(id)
    *   wait(ms)
    * error: the first failure's message, or null.
    */
-  async function runRestore({ sessions, activeSessionId }, { openOne, showActive, wait, gapMs = RESTORE_GAP_MS }) {
+  async function runRestore({ sessions, activeSessionId }, { openOne, showActive, wait, gapMs = RESTORE_GAP_MS, onNotStarted = () => {} }) {
     const opened = new Set();
     let error = null;
     for (const [i, entry] of sessions.entries()) {
       if (i) await wait(gapMs);
       try {
-        await openOne(entry);
+        await openOne(entry, onNotStarted);
         opened.add(entry.sessionId);
       } catch (err) {
         console.warn('[restore] a session did not reopen', entry.sessionId, err);
@@ -95,13 +97,30 @@
       // Reopen pressed before the window was ready: both calls get the list.
       if (!list || began) return;
       began = true;
-      const { failed, error } = await runRestore(list, run);
-      if (!failed) return;
-      renderBar(container, `${failed} of ${sessionCount(list.sessions.length)} did not reopen (${error}). `
-        + `${failed === 1 ? 'It stays' : 'They stay'} on the list for the next start.`, [
-        ['Close', () => {}],
-        [failed === 1 ? 'Forget it' : 'Forget them', () => orWarn(api.restoreForget())],
-      ]);
+      let failed = 0;
+      let reason = null;
+      let running = true;
+      let told = null;
+      const tell = () => {
+        if (told) told.remove();
+        told = renderBar(container, `${failed} of ${sessionCount(list.sessions.length)} did not reopen (${reason}). `
+          + `${failed === 1 ? 'It stays' : 'They stay'} on the list for the next start.`, [
+          ['Close', () => {}],
+          [failed === 1 ? 'Forget it' : 'Forget them', () => orWarn(api.restoreForget())],
+        ]);
+      };
+      const result = await runRestore(list, {
+        ...run,
+        onNotStarted: (error) => {
+          failed += 1;
+          reason ??= error;
+          if (!running) tell();
+        },
+      });
+      running = false;
+      failed += result.failed;
+      reason ??= result.error;
+      if (failed) tell();
     }
 
     async function check() {

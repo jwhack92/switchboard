@@ -42,7 +42,7 @@ function boot({ tab = 'sessions' } = {}) {
       hideAllViewers: () => log.push('viewers away'), hideProjectChrome: () => log.push('project page away'),
       setActiveSession: (id) => log.push('active ' + id), clearNotifications: (id) => log.push('marks away ' + id),
       confirmAndStopSession: (id) => log.push('stop ' + id),
-      updateRunningIndicators() {}, updateGridCount() {}, fitAndScroll() {},
+      updateRunningIndicators() {}, updateGridCount() {}, fitAndScroll() {}, focusSessionView() {},
     },
   });
   return { page, log, openSessions };

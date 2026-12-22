@@ -1929,7 +1929,7 @@ test('main pty wiring (pin): delete-track with archive marks and kills each live
 // --- Pin 8: before-quit ---
 
 /** The steps of before-quit that the fakes below note, in today's order, on each side of the terminal kills. */
-const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'memoryIndex.close', 'searchStore.close', 'tokenUsage.shutdown'];
+const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'memoryIndex.close', 'sessionCache.close', 'searchStore.close', 'tokenUsage.shutdown'];
 const AFTER_THE_KILLS = ['pty.closeAll', 'projects.stopPlanWatchers', 'fileNames.stop', 'scheduleTickerStop', 'custody.reap', 'driverStore.releaseLock'];
 
 /**
@@ -1954,6 +1954,7 @@ function quitFakes({ failing = [] } = {}) {
     dragProxy: { destroy: step('dragProxy.destroy') },
     projectsWatcher: { close: step('projectsWatcher.close') },
     memoryIndex: { close: step('memoryIndex.close') },
+    sessionCache: { close: step('sessionCache.close') },
     searchStore: { close: step('searchStore.close') },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: step('tokenUsage.shutdown') },
@@ -3586,18 +3587,28 @@ test('main-pty-wiring: a program that did not start is no reopened session and n
     },
   });
   const a = h.window();
-  const answer = ({ proc }, started) => { for (const fn of tell.get(proc)) fn(started); };
+  const answer = ({ proc }, started) => { for (const fn of tell.get(proc)) fn(started, started ? undefined : 'error code: 193'); };
   const good = await start(h, env, a, 's1', { options: { scheduleId: 'n1' } });
   const bad = await start(h, env, a, 's2', { options: { scheduleId: 'n2' } });
   const stopped = await start(h, env, a, 's3');
+  const unseen = await start(h, env, a, 's4', { options: { scheduleId: 'n4' } });
   assert.deepEqual(said, []);
   answer(good, true);
   answer(bad, false);
   stopped.session.stopRequested = true;
   answer(stopped, false);
   assert.deepEqual(said, ['run n1 s1', 'undo s2']);
+  assert.deepEqual(h.globals.mainFaults.calls, [], 'the window that shows it says so, with the name of the task (schedules.js)');
+  unseen.session.rendererAttached = false; // its window closed, or loads its page again
+  answer(unseen, false);
   assert.deepEqual(h.globals.mainFaults.calls.map(([, kind, text, info]) => [kind, text, info.sessionId]),
-    [['schedule', 'A scheduled task was not started. Its terminal shows why.', 's2']]);
+    [['schedule', 'A scheduled task was not started. Its terminal shows why.', 's4']]);
+  for (const { proc } of [good, bad, stopped]) proc.emitExit({ exitCode: 193 });
+  assert.deepEqual(got(a, 'process-exited'), [
+    ['process-exited', 's1', 193, undefined, false],
+    ['process-exited', 's2', 193, undefined, false, 'Error spawning PTY: error code: 193'],
+    ['process-exited', 's3', 193, undefined, true],
+  ], 'open-terminal has answered ok by then, so the exit report says why');
 });
 
 test('main pty wiring: "Starting..." is shown once a program has taken 400 ms to create, to the window that shows it, and is not kept for a replay', async () => {

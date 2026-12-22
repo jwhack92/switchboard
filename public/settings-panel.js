@@ -495,7 +495,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Keyboard Shortcuts</span>
-            <div class="settings-description">Every key of the app, by place, with a filter</div>
+            <div class="settings-description">Every key of the app, by place, with a search</div>
           </div>
           <div class="settings-field-control">
             <button type="button" class="settings-check-updates-btn" id="sv-keys-btn">Keyboard shortcuts</button>
@@ -508,6 +508,7 @@
           <div class="settings-field-info">
             <span class="settings-label">Version</span>
             <div class="settings-description"><span id="sv-current-version"></span> <span id="sv-update-status"></span></div>
+            <div class="settings-description" id="sv-program"></div>
           </div>
           <div class="settings-field-control">
             <button class="settings-check-updates-btn" id="sv-check-updates-btn">Check for Updates</button>
@@ -746,7 +747,7 @@
       closeSettingsViewer();
     });
 
-    settingsViewerBody.querySelector('#sv-keys-btn')?.addEventListener('click', () => window.KeyboardHelp.open());
+    settingsViewerBody.querySelector('#sv-keys-btn')?.addEventListener('click', () => window.Help.open('keys'));
 
     // Check for updates button + current version + inline status
     const checkUpdatesBtn = settingsViewerBody.querySelector('#sv-check-updates-btn');
@@ -755,6 +756,7 @@
         const el = settingsViewerBody.querySelector('#sv-current-version');
         if (el) el.textContent = `v${v}`;
       });
+      window.showProgramPlace?.(settingsViewerBody.querySelector('#sv-program')); // program-notice.js
       listenForUpdates();
       checkUpdatesBtn.addEventListener('click', () => {
         window.api.updaterCheck();

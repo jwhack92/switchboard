@@ -214,8 +214,9 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-detected', (_event, tempId, realId) => callback(tempId, realId));
   },
   onProcessExited: (callback) => {
-    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped) =>
-      callback(sessionId, exitCode, signal, userStopped));
+    // `startError`: only when Windows refused to start the program.
+    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped, startError) =>
+      callback(sessionId, exitCode, signal, userStopped, startError));
   },
   onTerminalNotification: (callback) => {
     ipcRenderer.on('terminal-notification', (_event, sessionId, message, notice) => callback(sessionId, message, notice));
@@ -350,6 +351,11 @@ contextBridge.exposeInMainWorld('api', {
 
   // App version
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  // Which copy this is, and the notice that the one on disk is another (public/program-notice.js)
+  getProgramState: () => ipcRenderer.invoke('get-program-state'),
+  onProgramChanged: (callback) => { ipcRenderer.on('program-changed', () => callback()); },
+  dismissProgramNotice: () => ipcRenderer.invoke('dismiss-program-notice'),
+  restartProgram: () => ipcRenderer.invoke('restart-program'),
 
   // Auto-updater
   updaterCheck: () => ipcRenderer.invoke('updater-check'),
@@ -393,8 +399,14 @@ contextBridge.exposeInMainWorld('api', {
   saveFileForPanel: (filePath, content, base) => ipcRenderer.invoke('save-file-for-panel', filePath, content, base),
   watchFile: (filePath) => ipcRenderer.invoke('watch-file', filePath),
   unwatchFile: (filePath) => ipcRenderer.invoke('unwatch-file', filePath),
+  // Main opens types that only show something, by the real file behind a link
+  // (open-outside.js). Anything else can be shown in its folder.
+  canOpenInDefaultProgram: (filePath) => ipcRenderer.invoke('can-open-in-default-program', filePath),
+  openInDefaultProgram: (filePath) => ipcRenderer.invoke('open-in-default-program', filePath),
+  showFileInFolder: (filePath) => ipcRenderer.invoke('show-file-in-folder', filePath),
   onFileChanged: (callback) => {
-    ipcRenderer.on('file-changed', (_event, filePath) => callback(filePath));
+    // change: { gone: true } when the file was deleted.
+    ipcRenderer.on('file-changed', (_event, filePath, change) => callback(filePath, change));
   },
 
   // ── Project file browser + previews ──────────────────────────────────
