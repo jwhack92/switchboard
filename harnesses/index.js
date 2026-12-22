@@ -22,7 +22,8 @@
 //   folderPath(f)   folder key → absolute directory
 //   listTranscripts(f)         absolute transcript paths in a folder
 //   transcriptPath(row)        cached row → absolute transcript path
-//   readSessionFile(file, folder, projectPath) → session row, or null
+//   readSessionFile(file, folder, projectPath) → session row, or null; its cwd
+//                   is the directory the session runs in, or null
 //   buildLaunchArgs({ sessionId, isNew, options }) → argv after the binary
 
 const claude = require('./claude');

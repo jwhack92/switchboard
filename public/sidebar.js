@@ -24,7 +24,9 @@ function slugId(slug) {
 }
 
 function folderId(projectPath) {
-  return 'project-' + projectPath.replace(/[^a-zA-Z0-9_-]/g, '_');
+  // Every other character by its number, not as one and the same "_": two
+  // projects with one id would share their rows and buttons.
+  return 'project-' + projectPath.replace(/[^a-zA-Z0-9-]/g, (c) => '_' + c.charCodeAt(0).toString(16) + '_');
 }
 
 function buildSlugGroup(slug, sessions) {

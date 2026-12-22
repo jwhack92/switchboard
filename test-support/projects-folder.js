@@ -44,7 +44,8 @@ function projectsFolder(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const db = memoryDb();
   const onChanged = [];
-  let clock = Date.now() - 3600000;
+  // Ahead of the real clock, so that every write is also later than the folder itself.
+  let clock = Date.now() + 60000;
   const boot = () => sessionCache.init({
     PROJECTS_DIR: root, activeSessions: new Map(), db,
     log: { info() {}, debug() {}, warn() {}, error() {} },

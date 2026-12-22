@@ -15,7 +15,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { scanLines } = require('../jsonl-scan');
-const { encodeProjectPath } = require('../encode-project-path');
+const { encodeProjectPath, belongsToFolder } = require('../encode-project-path');
 const { deriveProjectPath, resolveWorktreePath } = require('../derive-project-path');
 
 const id = 'claude';
@@ -97,20 +97,20 @@ function hashHead(fd, stat) {
   const buf = Buffer.allocUnsafe(n);
   if (fs.readSync(fd, buf, 0, n, 0) !== n) throw new Error('JSONL head changed during read');
   // Tag the state so a change to WHAT is accumulated invalidates saved offsets.
-  // This fork stays on v1: it keeps the capped textContent that v1 rows hold,
-  // so every cached row's offset stays valid and no re-index is forced.
+  // v2: rows carry the directory the session ran in (cwd), which a row resumed
+  // from a v1 offset would never see.
   // Include file identity so an atomic replacement with the same prefix resets.
-  return 'v1:' + crypto.createHash('sha1')
+  return 'v2:' + crypto.createHash('sha1')
     .update(`${stat.dev}:${stat.ino}:`).update(buf).digest('hex');
 }
 
 /** Accumulator. Every field is either a first-occurrence or a running total,
  *  which is what makes resuming mid-file valid. */
 function emptyState() {
-  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null };
+  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null };
 }
 
-function stateFrom(prev) {
+function stateFrom(prev, folder) {
   return {
     summary: prev.summary || '',
     messageCount: prev.messageCount || 0,
@@ -120,10 +120,12 @@ function stateFrom(prev) {
     aiTitle: prev.aiTitle || null,
     firstTimestamp: prev.firstTimestamp || null,
     lastTimestamp: prev.lastTimestamp || null,
+    // A transcript that was moved here is looked at afresh: see applyLine.
+    cwd: (prev.folder === folder && prev.cwd) || null,
   };
 }
 
-function applyLine(line, st) {
+function applyLine(line, st, folder) {
   let entry;
   try { entry = JSON.parse(line); } catch { return; }
 
@@ -132,6 +134,10 @@ function applyLine(line, st) {
     if (!st.lastTimestamp || entry.timestamp > st.lastTimestamp) st.lastTimestamp = entry.timestamp;
   }
 
+  // The first directory that fits the folder is the one the session runs in. A
+  // later one is only a cd. An earlier one that does not fit is where it was
+  // before a fork or a move into a worktree.
+  if (!st.cwd && typeof entry.cwd === 'string' && belongsToFolder(entry.cwd, folder)) st.cwd = entry.cwd;
   if (entry.slug && !st.slug) st.slug = entry.slug;
   if (entry.type === 'custom-title' && entry.customTitle) st.customTitle = entry.customTitle;
   if (entry.type === 'ai-title' && entry.aiTitle) st.aiTitle = entry.aiTitle;
@@ -143,9 +149,8 @@ function applyLine(line, st) {
 
   // First text block only, and for any record that carries one. Upstream joins
   // every text block and pushes only for conversation records — a different
-  // corpus, which would need a new head-hash tag to force the re-index that
-  // makes old and new rows consistent. This fork stays on v1 (see hashHead),
-  // so what is indexed must stay exactly what v1 rows already hold.
+  // corpus, which would need a new head-hash tag (see hashHead) and another
+  // re-index to make old and new rows consistent.
   const msg = entry.message;
   const text = typeof msg === 'string' ? msg :
     (typeof msg?.content === 'string' ? msg.content :
@@ -185,18 +190,18 @@ function readSessionFile(filePath, folder, projectPath, prev = null) {
       && Number.isSafeInteger(prev.indexedBytes) && prev.indexedBytes > 0
       && prev.indexedBytes <= stat.size
       && (prev.indexedBytes < stat.size || prev.fileMtime === fileMtime);
-    const st = canResume ? stateFrom(prev) : emptyState();
+    const st = canResume ? stateFrom(prev, folder) : emptyState();
     const start = canResume ? prev.indexedBytes : 0;
     // Hash and scan the same descriptor and only the size captured above.
     // Concurrent appends are left for the next pass; read errors return null
     // rather than saving partial metadata under a supposedly up-to-date mtime.
-    const { consumed, read, tail } = scanLines(fd, start, line => applyLine(line, st), stat.size);
-    if (tail) applyLine(tail, st);
+    const { consumed, read, tail } = scanLines(fd, start, line => applyLine(line, st, folder), stat.size);
+    if (tail) applyLine(tail, st, folder);
     const after = fs.fstatSync(fd);
     if (after.size < stat.size || (after.size === stat.size && after.mtimeMs !== stat.mtimeMs)) return null;
     if (!st.summary || st.messageCount < 1) return null;
     return {
-      sessionId, folder, projectPath,
+      sessionId, folder, projectPath, cwd: st.cwd,
       summary: st.summary, firstPrompt: st.summary,
       created: st.firstTimestamp || stat.birthtime.toISOString(),
       modified: st.lastTimestamp || fileMtime,

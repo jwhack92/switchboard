@@ -613,7 +613,7 @@ test('a stale head hash still forces a full re-read', () => {
     const first = claude.readSessionFile(p, 'f', '/proj');
     fs.appendFileSync(p, userMsg('second question', '2026-01-01T11:00:00.000Z'));
 
-    const lied = { ...first, headHash: 'v1:' + '0'.repeat(40) };
+    const lied = { ...first, headHash: 'v2:' + '0'.repeat(40) };
     const resumed = claude.readSessionFile(p, 'f', '/proj', lied);
     const full = claude.readSessionFile(p, 'f', '/proj', null);
     assert.deepEqual(meaningful(resumed), meaningful(full));
@@ -623,18 +623,18 @@ test('a stale head hash still forces a full re-read', () => {
   }
 });
 
-test('the head hash keeps this fork\'s v1 tag', () => {
-  // Upstream moved the tag to 'v3:' when it changed what the cached text holds.
-  // Taking that tag here would invalidate every cached row on first launch and
-  // re-index every transcript on this machine into FTS5 for no gain, because
-  // this fork never adopted the change the tag was announcing.
+test('the head hash carries this fork\'s v2 tag', () => {
+  // The tag says what a cached row accumulates: v2 rows know the directory the
+  // session ran in. Changing it makes every transcript be read again, so it
+  // moves only with the row. Upstream's 'v3:' announces a change of the cached
+  // text that this fork never adopted.
   const dir = tmpdir();
   try {
     const p = path.join(dir, 'sess.jsonl');
     fs.writeFileSync(p, userMsg('hello', '2026-01-01T10:00:00.000Z'));
     const s = claude.readSessionFile(p, 'f', '/proj');
     assert.ok(s, 'a one-message transcript still indexes');
-    assert.match(s.headHash, /^v1:[0-9a-f]{40}$/);
+    assert.match(s.headHash, /^v2:[0-9a-f]{40}$/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
