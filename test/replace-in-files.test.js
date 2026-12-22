@@ -360,3 +360,15 @@ test('an Undo that could not begin can be tried again', async () => {
   win.webContents.deaf = false;
   assert.deepEqual([states(await app.undo(undo)), read(root, 'a.txt')], [{ 'a.txt': 'done' }, 'old']);
 });
+
+test('typed text counts too when the file is reached through a folder that became a link', posix, async () => {
+  const root = repo('linked', { 'a/x.txt': 'old\n', 'b/x.txt': 'old\n' });
+  fs.rmSync(path.join(root, 'a'), { recursive: true });
+  fs.symlinkSync('b', path.join(root, 'a'));
+  const file = path.join(root, 'b', 'x.txt');
+  const win = createWindow({ [file]: 'typed old\n' });
+  const found = await list(root, 'old', { unsaved: [{ filePath: file, text: 'typed old\n' }] });
+  assert.ok(found.files.length && found.files.every(({ editor }) => editor));
+  await main([win]).replace(root, 'old', 'new', found.files);
+  assert.deepEqual([win.webContents.texts[file], read(root, 'b/x.txt')], ['typed new\n', 'old\n']);
+});
