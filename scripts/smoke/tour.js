@@ -47,6 +47,7 @@ function fill(run) {
 function createWalk({ page, home }) {
   const clicked = [];
   const wrong = [];
+  const told = new Set();
 
   /** Closes what the last click opened, as a user does. */
   async function back() {
@@ -61,6 +62,8 @@ function createWalk({ page, home }) {
     clicked.push(name);
     try { await act(); } catch (err) { wrong.push(`${name}: ${err.message.split('\n')[0]}`); }
     await sleep(WAIT_MS);
+    const twice = await page.eval(`(() => { const ids = [...document.querySelectorAll('body [id]')].filter((el) => !el.closest('svg')).map((el) => el.id); return ids.filter((id, i) => ids.indexOf(id) !== i); })()`);
+    for (const id of twice) if (!told.has(id)) { told.add(id); wrong.push(`${name}: two elements have the id ${id}`); }
     await back();
   }
 
@@ -83,6 +86,9 @@ function createWalk({ page, home }) {
       return read(document.querySelector('.ctx-menu'), []);
     })()`);
     await back();
+    // Two branches that both bring an entry.
+    const names = entries.map((entry) => entry.join(' > '));
+    for (const name of new Set(names.filter((one, i) => names.indexOf(one) !== i))) wrong.push(`${what} > ${name}: it is there twice`);
     for (const entry of entries) {
       if (LEAVES.test(entry.at(-1)) || skip.test(entry.at(-1))) continue;
       await step(`${what} > ${entry.join(' > ')}`, async () => {
