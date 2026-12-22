@@ -282,7 +282,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const skip = whole(opts && opts.skip, 0, 0, 10_000_000);
 
     const repo = await locate(folder);
-    if (repo.state !== 'ok') return { ok: true, state: repo.state };
+    if (repo.state !== 'ok') return { ok: true, state: repo.state, folder };
     const { root } = repo;
 
     const [head, branch, refsOut, refFound] = await Promise.all([
@@ -310,6 +310,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     return {
       ok: true,
       state: 'ok',
+      folder,
       repo: { root, bare: repo.bare, branch, detached: !branch },
       head: head || null,
       commits: page.commits,

@@ -259,7 +259,7 @@ test('log: an empty repository, a plain folder, a missing folder and a bare repo
 
   const plain = tmp();
   t.after(() => rm(plain));
-  assert.equal((await service.log(plain)).state, 'not-a-repo');
+  assert.deepEqual(await service.log(plain), { ok: true, state: 'not-a-repo', folder: plain }, 'the page names the folder');
   assert.equal((await service.log(path.join(plain, 'gone'))).state, 'no-folder');
 
   const repo = makeRepo(t);
