@@ -17,6 +17,8 @@ A window is named after the session it shows, so the taskbar and the window list
 
 A bar offers to reopen the sessions of the last run, in the windows they were in. Press **Reopen**. To skip the question, set **Reopen last sessions at startup** to **Automatically**.
 
+Do you open the same sessions every morning? Open them once, choose **Start sets**, **Save as a set…** beside the **+**, and start them from there with one click.
+
 Pin the sessions you come back to all day with **Pin** in the menu of their row. They stay in the list when they do not run, and **View** above the list can show only them.
 
 ## Go to a session
