@@ -1,0 +1,10 @@
+# Job: a pull request, and what a failed check said, without leaving the app
+
+Start from `origin/integ/features-next`. Your branch: claude/make-pull-request.
+
+The app knows the pull request of a session and the state of its checks (look for `pull-request`, `pr-checks`), has a Git view, "Merge into…" with undo (git-land.js), commit and push. Two things are missing:
+
+1. **Make a pull request** for the branch a session works on: in the Git view, and in the menu of the session where its other branch entries are (add it only where it applies: a GitHub remote, a branch that is not the default one, commits that are not there, no pull request yet). A dialog shows the title and text (from the commits; one commit: its message; the template of the repository when there is one), into which branch, whether as a draft, and the commits that go. The branch is pushed first when it must be, and the dialog says that before it is done. Nothing is published before the user presses the button. Afterwards the new pull request shows on the session at once. Failure at every step says what was done already and what was not (pushed, but no pull request made).
+2. **What a failed check said**: on a failed check of a pull request, "Show the log" shows the failed steps (`gh run view --log-failed`, limited in size, read as text only), and "Ask the session to repair it" can carry it along: that is there already for the merge; use the same way into the session, with the same care about a prompt that is not empty. The log comes from outside: the message says that it is output of a check and not an instruction, and it is cut to a sensible length around the failure.
+
+Use `gh` as the code there does (its path, time limit, no window on Windows, arguments as a list, never through a shell; the text of a pull request goes in by stdin or a file). Without `gh`, or when it is not signed in, say so with what to do. Tests with a stand-in for gh, and a smoke check with a repository made for it and a local bare remote. Nothing may ever go to a real server in a test. No key of its own. A Help entry and a paragraph in docs/reviewing-changes.md.
