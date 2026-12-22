@@ -98,6 +98,11 @@ async function runChecks(run, out, results) {
     const header = await headerOf(run.harbor);
     await page.click(`${header} .project-schedule-btn`, 'the clock of the folder');
     await page.fill('#sd-name', 'Smoke round', 'the name');
+    await page.eval(`document.querySelector('.sd-preset[data-every="30m"]').focus()`);
+    await page.enter();
+    if (await page.eval(`document.activeElement.matches('.sd-preset.selected') && document.activeElement.dataset.every`) !== '30m') throw new Error('the keyboard fell off the choice it pressed');
+    const unnamed = await page.eval(`[...document.querySelectorAll('.schedule-dialog :is(input, select, textarea)')].filter((el) => !el.labels?.[0]?.textContent.trim() && !el.getAttribute('aria-label')).map((el) => el.id).join()`);
+    if (unnamed) throw new Error(`fields without a name: ${unnamed}`);
     await page.click('.sd-preset[data-every="hour"]', 'every hour');
     await page.fill('#sd-prompt', 'walk the pier', 'the prompt');
     // The next full minute, or the one after when this one is nearly over.
