@@ -22,10 +22,11 @@
 // diff-colors-setup.js) knows the languages, git-file-viewer.js opens a file,
 // and the list on the left is project-git-view.js's. Which session changed what
 // is changed-by.js's: `files` are all changes, `listed` those that are shown.
+// The tree of folders is git-file-tree.js's.
 
 const GIT_LAYOUT_KEY = 'gitDiffLayout'; // 'unified' | 'split'
 const GIT_SCOPE_KEY = 'gitDiffScope';   // 'one' | 'all'
-const GIT_GROUP_KEY = 'gitDiffGroups';  // 'kind' | 'session'
+const GIT_GROUP_KEY = 'gitDiffGroups';  // 'kind' | 'session' | 'folder'
 
 const GIT_BLOCK = 50;             // rows
 const GIT_ROW_PX = 18;            // as in git-changes.css
@@ -92,7 +93,7 @@ function createGitChangesView(firstProject, firstRepo) {
   let selected = null;        // the file of the scope "one", and the marked row of the list
   let scope = localStorage.getItem(GIT_SCOPE_KEY) === 'all' ? 'all' : 'one';
   let layout = localStorage.getItem(GIT_LAYOUT_KEY) === 'split' ? 'split' : 'unified';
-  let groups = localStorage.getItem(GIT_GROUP_KEY) === 'session' ? 'session' : 'kind';
+  let groups = ['session', 'folder'].find(name => name === localStorage.getItem(GIT_GROUP_KEY)) || 'kind';
   let review = null;          // { sessionId, paths, show }: opened from a session (reviewChanges in changed-by.js)
   let split = false;          // the layout in use: 'split' needs the room
   let current = null;         // { file, index }: the change gone to last, -1 for the file itself
@@ -103,6 +104,7 @@ function createGitChangesView(firstProject, firstRepo) {
   let loading = 0;
   let destroyed = false;
   let listKey = '';
+  const closed = gitClosedIn(repo.path); // folders of the tree
   let rows = new Map();       // path → its row in the list
   const toColor = new Set();  // blocks
   let coloring = 0;
@@ -114,7 +116,7 @@ function createGitChangesView(firstProject, firstRepo) {
   const count = gitEl('span', 'gd-count');
   const scopeSwitch = switchOf('Files shown', [['one', 'One file'], ['all', 'All files']], () => scope, setScope);
   const layoutSwitch = switchOf('Layout of the diff', [['unified', 'Unified'], ['split', 'Side by side']], () => layout, setLayout);
-  const groupSwitch = switchOf('Groups of the list', [['kind', 'By kind'], ['session', 'By session']], () => groups, setGroups);
+  const groupSwitch = switchOf('Groups of the list', [['kind', 'By kind'], ['session', 'By session'], ['folder', 'By folder']], () => groups, setGroups);
   const whose = gitEl('span', 'gd-whose');
   let whoseSwitch = null;
   const narrow = gitEl('span', 'gd-narrow', 'Too narrow for side by side');
@@ -137,6 +139,7 @@ function createGitChangesView(firstProject, firstRepo) {
   const main = gitEl('div', 'gd-main');
   const list = gitEl('div', 'git-file-list');
   list.id = 'git-file-list';
+  list.addEventListener('keydown', (e) => { if (!e.defaultPrevented && gitListKey(e, list)) e.preventDefault(); });
   const pane = gitEl('div', 'gd-files');
   const side = gitEl('div', 'gd-side');
   const hint = gitEl('div', 'gd-by-hint');
@@ -276,7 +279,8 @@ function createGitChangesView(firstProject, firstRepo) {
     const shown = review ? changedByShown(repo.changes, review, who.known, who.listed) : repo.changes;
     const inOrder = gitChangeGroups(shown).flatMap(([, changes]) => changes);
     parts = groups === 'session' && who.known ? changedByGroups(inOrder, who.known, sessionFilesName) : null;
-    listed = (parts ? parts.flatMap(([, changes]) => changes) : inOrder).map(change => byPath.get(change.path));
+    const order = groups === 'folder' ? gitTreeOrder(gitFileTree(shown)) : parts ? parts.flatMap(([, changes]) => changes) : inOrder;
+    listed = order.map(change => byPath.get(change.path));
     if (!listed.includes(selected)) {
       selected = listed.find(file => file.path === selected?.path) || listed[0] || null;
       current = null;
@@ -741,7 +745,10 @@ function createGitChangesView(firstProject, firstRepo) {
 
   let marked = null; // the row of the selected file
   function markRow() {
+    const folder = selected && groups === 'folder' ? gitFolderHiding(selected.path, closed) : null;
     const row = rows.get(selected?.path) || null;
+    for (const each of list.querySelectorAll('.git-folder-row.holds-selected')) if (each._folder !== folder) each.classList.remove('holds-selected');
+    if (folder) folderRow(folder)?.classList.add('holds-selected');
     if (row === marked) return;
     marked?.classList.remove('selected');
     marked?.setAttribute('aria-pressed', 'false');
@@ -752,20 +759,30 @@ function createGitChangesView(firstProject, firstRepo) {
 
   // --- The list ---
 
+  /** The line of a closed folder. It can stand in one line with those below it. */
+  const folderRow = (folder) => [...list.querySelectorAll('.git-folder-row')].find(row => row._folder === folder);
+
+  function foldFolder(folder, close) {
+    if (close) closed.add(folder); else closed.delete(folder);
+    paintList();
+  }
+
   function paintList() {
     const { known } = who;
     hint.textContent = known ? who.hint : 'Reading which session changed what…';
     const names = new Map(); // a renamed session, or one that can be opened now, is written anew
     const nameOf = (id) => { if (!names.has(id)) names.set(id, [sessionFilesName(id), sessionMap.has(id)]); return names.get(id); };
-    const key = JSON.stringify([!!known, !!parts, listed.map(({ change }) => [change.path, change.oldPath, change.code, (known?.get(change.path) || []).map(one => [one.sessionId, nameOf(one.sessionId)])])]);
+    const key = JSON.stringify([!!known, groups, !!parts, groups === 'folder' && [...closed], listed.map(({ change }) => [change.path, change.oldPath, change.code, (known?.get(change.path) || []).map(one => [one.sessionId, nameOf(one.sessionId)])])]);
     if (key !== listKey) {
       listKey = key;
       const top = list.scrollTop;
       const back = rememberFocus(list); // press-keys.js
       const at = list.contains(document.activeElement) ? document.activeElement : null;
       const focused = at && (at._path || at.closest('.git-file-line')?.firstChild._path);
+      const folder = at?._folder;
       const kind = at?.classList[0];
       paintGitFileList(list, listed.map(file => file.change), {
+        tree: groups === 'folder' ? { closed, onFold: foldFolder } : null,
         groups: parts?.map(([id, changes]) => [changedByHeading(id), changes]),
         by: (change) => known && changedByLine(change, known.get(change.path), { grouped: !!parts, unfolded }),
         onPick: (change) => pick(byPath.get(change.path)),
@@ -773,6 +790,7 @@ function createGitChangesView(firstProject, firstRepo) {
       });
       rows = new Map([...list.querySelectorAll('.git-file-row')].map(row => [row._path, row]));
       list.scrollTop = top;
+      if (folder) folderRow(folder)?.focus({ preventScroll: true });
       const line = focused && rows.get(focused);
       if (line) (line.parentElement.className === 'git-file-line' && line.parentElement.querySelector(`.${kind}`) || line).focus({ preventScroll: true });
       back(); // the file is not in the list any more
@@ -793,12 +811,7 @@ function createGitChangesView(firstProject, firstRepo) {
     selected = file;
     if (scope === 'one') { current = null; showFiles(); paintPlace(); }
     markRow();
-    const row = marked;
-    if (!row) return;
-    // Not scrollIntoView: that would move the page too.
-    const [box, frame] = [row.getBoundingClientRect(), list.getBoundingClientRect()];
-    if (box.top < frame.top) list.scrollTop += box.top - frame.top;
-    else if (box.bottom > frame.bottom) list.scrollTop += box.bottom - frame.bottom;
+    if (marked) gitShowInList(list, marked);
   }
 
   let following = 0;

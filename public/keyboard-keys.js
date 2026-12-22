@@ -104,6 +104,8 @@
       { id: 'next-change', key: '`N`, `P`', mac: 'same', what: 'Next, previous change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: n p'] },
       { id: 'open-change', key: '`O`', mac: 'same', what: 'Open the file at this change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: o'] },
       { id: 'reviewed', key: '`R`', mac: 'same', what: 'Mark the file as reviewed, or take the mark off', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: r'] },
+      { id: 'change-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through the files and folders. `Enter` shows a file', where: 'List of files in Changes', from: ['git-file-tree: ArrowUp ArrowDown Home End'] },
+      { id: 'change-folder', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a folder; `Left` on a file goes to its folder', where: 'List of files in Changes, by folder', from: ['git-file-tree: ArrowRight ArrowLeft'] },
       { id: 'commit', key: '`Up`, `Down`', mac: 'same', what: 'Choose a commit', where: 'Git history', from: ['git-graph-view: ArrowUp ArrowDown'] },
       { id: 'commit-ends', key: '`Home`, `End`', mac: 'same', what: 'First, last loaded commit', where: 'Git history', from: ['git-graph-view: Home End'] },
     ] },
