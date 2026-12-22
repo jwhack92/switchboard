@@ -1186,8 +1186,8 @@ function releaseSessionView(sessionId) {
 // Make a session visible in the current view mode (grid or single).
 // Handles sidebar highlight, notifications, header, fit, and focus.
 function showSession(sessionId) {
-  // Whatever is being said belongs to the session you are leaving.
-  if (window.speech) window.speech.cancel();
+  // A reply that is being read belongs to the session you are leaving.
+  if (window.speech) window.speech.show(sessionId);
   // And a task log, if one is open, is a view you are leaving too.
   // showTaskLog() is the inverse of this function -- it calls
   // setActiveSession(null) and drops the sidebar highlight -- but nothing

@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const SPEECH = fs.readFileSync(path.join(__dirname, '..', 'public', 'speech.js'), 'utf8');
+const [QUEUE, SPEECH] = ['voice-queue.js', 'speech.js'].map((name) => fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8'));
 
 /** Windows of one app. As in the browser, a write is reported to all of them but the one that wrote. */
 function windows(count) {
@@ -24,7 +24,7 @@ function windows(count) {
       },
     };
     page.stored = (key) => listeners.forEach((fn) => fn({ key }));
-    vm.runInNewContext(SPEECH, { window, refreshSidebar: () => { page.drawn++; } }, { filename: 'public/speech.js' });
+    vm.runInNewContext(`${QUEUE}\n${SPEECH}`, { window, refreshSidebar: () => { page.drawn++; } }, { filename: 'public/speech.js' });
     page.speech = window.speech;
     return page;
   });

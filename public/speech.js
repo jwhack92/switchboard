@@ -47,16 +47,16 @@
   window.addEventListener?.('storage', (e) => {
     if (e.key !== STORE_MUTED) return;
     readMuted();
+    queue.stop((item) => muted.has(item.id));
     if (typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' }); // the button in its row
   });
 
   const spokenBytes = new Map();   // sessionId -> byte offset already spoken
   const turnToken = new Map();     // sessionId -> generation, to drop stale summaries
-  let replyOf = null;              // the session whose reply was handed to the voice last
+  // Everything that is said goes through here, one after the other (voice-queue.js).
+  const queue = window.VoiceQueue.create({ tts: window.tts, locks: typeof navigator === 'undefined' ? null : navigator.locks });
 
-  // Voice and rate are needed on the synchronous alert path, which cannot await
-  // an IPC, so the last known settings are kept here and refreshed on the async
-  // reply path and at load.
+  // The last known settings, for when they cannot be read.
   let cachedSettings = {};
 
   function isEnabled() { return enabled; }
@@ -64,7 +64,7 @@
   function setEnabled(value) {
     enabled = !!value;
     writeStore(STORE_ENABLED, enabled);
-    if (!enabled) { cancel(); return enabled; }
+    if (!enabled) { hush(() => true); return enabled; }
 
     // Say something immediately on enable. Without this the toggle is silent in
     // every case that matters: replies default to off, and alerts only fire for
@@ -82,9 +82,10 @@
     if (!window.tts || !window.tts.isAvailable()) return;
     const settings = await currentSettings();
     if (!enabled) return;   // toggled off again while we were asking
-    say(settings.speakReplies === 'focused'
+    const text = settings.speakReplies === 'focused'
       ? 'Voice on.'
-      : 'Voice on. Replies are off, so only background sessions will speak. Turn on Speak Replies in settings to hear this one.');
+      : 'Voice on. Replies are off, so only background sessions will speak. Turn on Speak Replies in settings to hear this one.';
+    queue.add({ kind: 'notice', id: null, prepare: () => (enabled ? { text, opts: speakOpts(settings) } : null) });
   }
 
   function isMuted(sessionId) { return muted.has(sessionId); }
@@ -94,7 +95,7 @@
     const mute = !muted.has(sessionId);
     // Every window writes the whole list: without this, ours erases a mute set in another.
     readMuted();
-    if (mute) { muted.add(sessionId); cancel(); }
+    if (mute) { muted.add(sessionId); hush((id) => id === sessionId); }
     else muted.delete(sessionId);
     writeStore(STORE_MUTED, [...muted]);
     return muted.has(sessionId);
@@ -127,33 +128,53 @@
     return 'needs your input';
   }
 
-  function say(text) {
-    if (!window.tts) return false;
-    replyOf = null;
-    return window.tts.speak(text, speakOpts(cachedSettings));
+  /** An alert waits for its turn, and is said only if it is wanted then. */
+  function announce(kind, sessionId, text) {
+    if (!shouldSpeakFor(sessionId)) return false;
+    queue.add({
+      kind,
+      id: sessionId,
+      prepare: async (item) => {
+        const settings = await currentSettings();
+        return shouldSpeakFor(item.id) ? { text, opts: speakOpts(settings) } : null;
+      },
+    });
+    return true;
   }
 
   /** A background session wants something. */
   function announceAttention(sessionId, name, message) {
-    if (!shouldSpeakFor(sessionId)) return false;
-    const who = (name || 'a session').trim();
-    return say(who + ' ' + stateFromMessage(message) + '.');
+    return announce('attention', sessionId, (name || 'a session').trim() + ' ' + stateFromMessage(message) + '.');
   }
 
   /** A background session finished its turn. */
   function announceFinished(sessionId, name) {
-    if (!shouldSpeakFor(sessionId)) return false;
-    const who = (name || 'a session').trim();
-    return say(who + ' finished.');
+    return announce('finished', sessionId, (name || 'a session').trim() + ' finished.');
   }
 
-  /** Barge-in. Called when you start talking, press Escape, or switch sessions. */
+  /** An alert that still waits is no longer true: the session was looked at, or works again. */
+  function dropAlert(sessionId) {
+    queue.drop((item) => item.id === sessionId && item.kind !== 'reply');
+  }
+
+  /** Nothing more from the sessions `which` names, a summary in flight included. */
+  function hush(which) {
+    queue.stop((item) => which(item.id));
+    // Bumping the token makes its result arrive stale and be dropped.
+    for (const id of turnToken.keys()) if (which(id)) turnToken.set(id, turnToken.get(id) + 1);
+  }
+
+  /** Barge-in. Called when you start talking or press Escape: silence, in every window. */
   function cancel() {
+    hush(() => true);
     if (window.tts) window.tts.cancel();
-    replyOf = null;
-    // Any summary still in flight belongs to a turn you are no longer listening
-    // to. Bumping the token makes its result arrive stale and be dropped.
-    for (const id of turnToken.keys()) turnToken.set(id, (turnToken.get(id) || 0) + 1);
+  }
+
+  /** Another session comes on screen: the reply of the one you leave ends, and
+   *  nobody has to tell you about this one. Alerts of the others stay. */
+  function show(sessionId) {
+    queue.stop((item) => item.kind === 'reply' || item.id === sessionId);
+    for (const id of turnToken.keys()) turnToken.set(id, turnToken.get(id) + 1);
   }
 
   // --- Speaking the focused session's actual reply -------------------------
@@ -176,12 +197,17 @@
   }
 
   function sayReply(sessionId, text, settings) {
-    if (window.tts.speak(text, speakOpts(settings))) replyOf = sessionId;
+    queue.add({
+      kind: 'reply',
+      id: sessionId,
+      prepare: (item) => (shouldSpeakFor(item.id) ? { text, opts: speakOpts(settings) } : null),
+    });
   }
 
   /** True while the reply of this very session is being read aloud. */
   function isReadingReply(sessionId) {
-    return replyOf === sessionId && window.tts.isSpeaking();
+    const item = queue.current();
+    return !!item && item.kind === 'reply' && item.id === sessionId;
   }
 
   /**
@@ -257,7 +283,7 @@
     if (oldId === newId) return;
     readMuted(); // as in toggleMuted
     if (muted.delete(oldId)) { muted.add(newId); writeStore(STORE_MUTED, [...muted]); }
-    if (replyOf === oldId) replyOf = newId;
+    queue.rename(oldId, newId);
   }
 
   /** Forget a session's offset, so a re-opened session re-baselines. */
@@ -285,6 +311,9 @@
     stateFromMessage,
     announceAttention,
     announceFinished,
+    dropAlert,
+    show,
+    hush: (sessionId) => hush((id) => id === sessionId),
     cancel,
   };
 })();

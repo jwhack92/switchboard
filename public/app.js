@@ -202,6 +202,7 @@ function announceFinishedSoon(sessionId) {
 }
 
 function dropFinishedAlert(sessionId) {
+  window.speech?.dropAlert?.(sessionId);
   clearTimeout(finishedAlerts.get(sessionId));
   return finishedAlerts.delete(sessionId);
 }
@@ -342,6 +343,7 @@ function markAttention(sessionId) {
 
 function clearAttention(sessionId) {
   if (!attentionSessions.delete(sessionId)) return;
+  window.speech?.dropAlert?.(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
   if (item) item.classList.remove('needs-attention');
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
@@ -928,8 +930,7 @@ window.api.onTerminalNotification((sessionId, message, notice) => {
       // the Projects tab even mid-turn, which is the one case sessionEventTime's
       // busy pin must not suppress.
       bumpSessionEvent(sessionId);
-      // An alert cuts off whatever is being said, so it does not interrupt the
-      // session's own reply.
+      // Its own reply says it better than an alert.
       if (window.speech && !window.speech.isReadingReply(sessionId)) {
         window.speech.announceAttention(sessionId, speechNameFor(sessionId), notice.text);
       }
