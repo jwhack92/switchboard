@@ -1237,6 +1237,10 @@ async function runChecks(run, out, results) {
     await page.send('Input.insertText', { text: 'quick switcher' });
     await page.waitFor('the key', `[...document.querySelectorAll('.help-key-row')].some((el) => el.offsetParent && el.textContent.includes('Ctrl+Shift+P'))`);
     if (await page.eval(`[...document.querySelectorAll('.help-row')].some((el) => el.offsetParent && el.textContent.includes('Reload the window'))`)) throw new Error('the search left out nothing');
+    // A word that stands in none of the texts, for something that is not new.
+    await page.eval(`document.querySelector('.help-search').select(); 1`);
+    await page.send('Input.insertText', { text: 'cron' });
+    await page.waitFor('the scheduled tasks for "cron"', `(() => { const rows = [...document.querySelectorAll('.help-row')].filter((el) => el.offsetParent); return rows.length === 1 && rows[0].textContent.includes('at set times'); })()`);
     await page.escape();
     await page.waitFor('the search to be empty', `document.querySelector('.help-search')?.value === ''`);
     await page.escape();

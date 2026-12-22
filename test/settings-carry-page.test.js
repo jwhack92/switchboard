@@ -27,6 +27,7 @@ async function open(items) {
     file: 'public/dialog-keys.js',
     globals: { ...page.globals, console, ignoreHeldKey() {}, restoreFocusAfterAppDialog() {} },
   });
+  vm.runInContext(cut('public/utils.js', 'function makeEl(', '/** The row at `index` is the chosen one of a list, for the eye and for a screen reader, and in view. */'), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/settings-carry.js'), 'utf8'), ctx);
   ctx.window.SettingsCarry.attach(form, { reload() {} });
   const button = form.querySelector('#sv-carry-import');
