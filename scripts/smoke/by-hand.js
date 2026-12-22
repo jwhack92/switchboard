@@ -227,6 +227,14 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   await said('Moved “mine.md” to “to”');
   if (!is('calm', 'cut.md') || is('calm', 'to', 'cut.md')) throw new Error('the file of the session was moved');
 
+  // A picture out of a browser has no file.
+  await page.eval(`(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['x'], 'p.png', { type: 'image/png' }));
+    document.querySelector(${JSON.stringify(rowOf('calm', 'to'))}).dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+  })()`);
+  await said('Nothing was copied: this is no file');
+
   await page.click('.ws-tab[data-tab="git"]', 'the tab Git, where the next checks begin');
   await tab('sessions');
 }

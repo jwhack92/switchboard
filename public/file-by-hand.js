@@ -497,9 +497,11 @@
       const rel = dragged;
       const sources = rel === null ? pathsIn(e.dataTransfer) : [];
       markDrop(null);
-      if (rel === null && !sources.length) return;
+      if (rel === null && !e.dataTransfer.types.includes('Files')) return;
       e.preventDefault();
       e.stopPropagation();
+      // A picture out of a browser or a mail: the pointer said that it can go here.
+      if (rel === null && !sources.length) { say('Nothing was copied: this is no file on this computer. Save it first.'); return; }
       stopDrag();
       if (rel === null) copyIn(project, folder, sources);
       else if (canMove(rel, folder)) move(project, rel, folder);
