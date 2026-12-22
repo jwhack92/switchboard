@@ -185,7 +185,7 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
     },
     async settle() { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); },
   };
-  page.run('icons.js', 'text-base.js', 'viewer-notice.js', 'viewer-toolbar.js', 'viewer-panel.js');
+  page.run('icons.js', 'text-base.js', 'text-changes.js', 'viewer-follow.js', 'viewer-notice.js', 'viewer-toolbar.js', 'viewer-panel.js');
   return page;
 }
 

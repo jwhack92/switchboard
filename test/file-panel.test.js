@@ -93,6 +93,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
       },
       getElementById: id => byId.get(id) || root.querySelector('#' + id),
       addEventListener: (type, fn) => { if (type === 'keydown') page.keys.push(fn); },
+      hidden: false,
       removeEventListener() {},
     },
     navigator: { platform: 'Win32', clipboard: { writeText() {} } },
@@ -100,6 +101,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
     renderMarkdownSafe: text => `<p>${text}</p>`,
     requestAnimationFrame: fn => fn(),
     setTimeout: fn => fn(),
+    clearTimeout() {},
     sessionMap: new Map([['A', { projectPath: 'C:\\work\\app' }], ['B', { projectPath: 'C:\\work\\other' }]]),
     confirmDialog: async (message, options) => { page.questions.push({ message, ...options }); return page.answer; },
     URL, Blob, atob,
@@ -124,6 +126,8 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('viewer-toolbar.js');
   context.toggleMarkdownPreview = window.toggleMarkdownPreview;
   run('text-base.js');
+  run('text-changes.js');
+  run('viewer-follow.js');
   run('viewer-notice.js');
   context.TextBase = window.TextBase;
   run('viewer-panel.js');

@@ -22,6 +22,7 @@ import { yaml } from '@codemirror/lang-yaml';
 import { sql } from '@codemirror/lang-sql';
 import { cpp } from '@codemirror/lang-cpp';
 import { searchField, setActiveMatch, setSearchQuery } from './find-marks.js';
+import { diskMarksField, setDiskMarks } from './disk-marks.js';
 import { highlightCode } from './code-highlight.js';
 
 const markdownExtras = HighlightStyle.define([
@@ -330,6 +331,7 @@ function createPlanEditor(parent, content = '', { readOnly = false } = {}) {
       cmGotoLineKeymap,
       cmSaveKeymap,
       cmChangeListener,
+      diskMarksField,
       cmFloatingSearch(),
       markdown({ base: markdownLanguage, codeLanguages: languages }),
       dracula,
@@ -443,6 +445,7 @@ function createEditableViewer(parent, content, filename, { wrap = false, readOnl
       cmGotoLineKeymap,
       cmSaveKeymap,
       cmChangeListener,
+      diskMarksField,
       cmFloatingSearch(),
       langExt,
       dracula,
@@ -558,6 +561,7 @@ window.CMEditorState = EditorState;
 window.CMMergeView = MergeView;
 window.cmOpenGotoLine = openGotoLine;
 window.cmOpenSearch = openCMSearch;
+window.cmSetDiskMarks = (view, places) => view.dispatch({ effects: setDiskMarks.of(places) });
 window.highlightCodeBlock = highlightCode;
 
 marked.setOptions({ breaks: true, gfm: true });

@@ -25,7 +25,7 @@
  * takes all of it along (relocate). If a deleted file had its new name, that one's
  * unsaved text waits in `_aside`.
  *
- * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js,
+ * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js, viewer-follow.js,
  * codemirror-bundle.js, markdown-sanitize.js, file-refs.js for the links of a
  * preview (looked up when a panel is made) and find-in-view.js for finding in a
  * preview.
@@ -1138,24 +1138,26 @@ class ViewerPanel {
     this._doc.base = window.TextBase.plainText(text);
     if (!this._options.notUtf8) this.notice.hide();
     if (this.editorView) {
-      this.editorView.dispatch({
-        changes: { from: 0, to: this.editorView.state.doc.length, insert: this._doc.base },
-      });
+      window.ViewerFollow.followInEditor(this.editorView, this._doc.base);
     }
     this._dirtyChanged();
 
     if (this.previewMode) {
       if (this._isJson(this.filePath)) {
         // Rebuild the tree from the new text, keeping which nodes were open.
+        const { scrollTop } = this.previewEl;
         this.previewMode = false;
         this._toggleJsonReader();
         this.previewMode = true;
+        this.previewEl.scrollTop = scrollTop;
       } else {
         // Sanitised, not window.marked.parse(). This runs on a file-watcher
         // event, so it re-renders whatever was just written to disk without
         // anyone clicking anything. renderFilePreview: viewer-toolbar.js.
-        this.previewEl.innerHTML = window.renderFilePreview(this._doc.base);
-        this._afterMarkdown();
+        window.ViewerFollow.followInPreview(this.previewEl, () => {
+          this.previewEl.innerHTML = window.renderFilePreview(this._doc.base);
+          this._afterMarkdown();
+        });
       }
     }
   }
