@@ -108,6 +108,12 @@ test('a second transcript that the bin does not take keeps what belongs to it', 
   assert.ok(left.every((file) => fs.existsSync(file)) && left.length === 6);
 });
 
+test('it is in the bin, and the lists cannot be brought up to date: that is no "not deleted"', async (t) => {
+  const s = setUp(t, { deleted: () => { throw new Error('database is locked'); }, log: { info() {}, warn() {}, error() {} } });
+  assert.deepEqual(await s.remove(ID, (await s.look(ID)).usedMs), { ok: true, left: [] });
+  assert.equal(s.binned.length, 6);
+});
+
 test('an id that is none reaches no file', async (t) => {
   const s = setUp(t);
   for (const id of ['', '..', '../projects', `${ID}/..`, null, { toString: () => ID }]) {

@@ -112,7 +112,8 @@ function createSessionDelete({ claudeDir, projectsDir, trash, isArchived, runsHe
       }
     }
     log.info(`[session-delete] ${id}: in the recycle bin${left.length ? `, but for ${left.length}` : ''}`);
-    deleted(id, gone);
+    // It is in the bin. The lists find that out at their next look, if not now.
+    try { deleted(id, gone); } catch (err) { log.error(`[session-delete] ${id}: the lists still have it`, err); }
     return { ok: true, left };
   });
 
