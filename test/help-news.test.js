@@ -97,6 +97,7 @@ test('every feature is found by a word the user would type', () => {
     permission: 'answers', approve: 'answers', 'plan mode': 'options', dangerously: 'options', chrome: 'options', 'claude.md': 'plans', memory: 'plans', plans: 'plans', phone: 'remote', remote: 'remote', cloud: 'cloud',
     fullscreen: 'full-screen', 'full screen': 'full-screen', handoff: 'handoff', context: 'handoff', compact: 'handoff', sleep: 'awake', exit: 'quit', 'session id': 'search-id', mermaid: 'diagrams', outline: 'symbols',
     group: 'folder-groups', color: 'pin-colors', project: 'projects', track: 'projects', scratch: 'plain-terminal', explorer: 'folder', 'recent files': 'recent', 'start set': 'restore', attempts: 'attempts',
+    unread: 'unread', stop: 'stop', terminate: 'stop', 'resume command': 'copy-id', 'hide folder': 'hide-folder', 'folder moved': 'folder-moved', renamed: 'folder-moved', 'closed window': 'closed-window', notes: 'plans', phases: 'projects',
   };
   const text = (entry) => helpEntryText(entry, HELP_NEWS_GROUPS.find((group) => group.id === entry.group).title);
   const missed = Object.entries(words).filter(([word, id]) => !helpMatches(text(entries.find((entry) => entry.id === id)), word));
