@@ -119,6 +119,29 @@ test('Undo after the place was written: the lines can be copied', async (t) => {
   assert.deepEqual(p.said.copied, ['why\nmore\n']);
 });
 
+test('Undo that could not read or write the file can be pressed again', async (t) => {
+  const p = page(t);
+  await p.take(1);
+  const taken = p.disk();
+  p.said.read = { ok: false, code: 'EBUSY', error: 'Another program has it open.' };
+  await p.undo();
+  assert.match(p.said.questions[0], /Another program has it open/);
+  p.said.read = null;
+  p.said.beforeSave = () => { throw new Error('EPERM'); };
+  await p.undo();
+  assert.match(p.said.questions[1], /EPERM/);
+  assert.equal(p.disk(), taken);
+  p.said.beforeSave = null;
+  await p.undo();
+  assert.equal(p.disk(), NOW);
+  // A file that is gone does not stand in the way of the ones before it.
+  await p.take(1);
+  const notes = p.said.notes.length;
+  p.said.read = { ok: false, code: 'ENOENT', error: 'It is gone.' };
+  await p.undo();
+  assert.equal(p.said.notes.length, notes);
+});
+
 test('CRLF is not lost with the last line end of the file', async (t) => {
   const diff = `${HEAD}@@ -1 +1,2 @@\n-one\n\\ No newline at end of file\n+zwei\r\n+three\r\n`;
   const p = page(t, 'zwei\r\nthree\r\n', diff);
