@@ -36,12 +36,22 @@ const KEY_STOPS = 'a[href], button, input, select, textarea, summary, [tabindex]
 
 let dialogNameId = 0;
 
+/** Whether nothing lies over this layer. Of two that hear one Escape, only the one on top is meant. */
+function isTopLayer(overlay) {
+  const layers = document.querySelectorAll(KEY_LAYERS);
+  return layers[layers.length - 1] === overlay;
+}
+
 function holdDialogKeys(overlay, { box = overlay.firstElementChild, modal = true, leave, start } = {}) {
   const previous = document.activeElement;
   let last = null; // where the keyboard was in the dialog
 
   if (!box.getAttribute('role')) box.setAttribute('role', 'dialog');
-  if (modal) box.setAttribute('aria-modal', 'true');
+  if (modal) {
+    box.setAttribute('aria-modal', 'true');
+    // A click on its text leaves the keyboard in the box: on the page nothing would hear its Escape.
+    if (box.getAttribute('tabindex') === null) box.tabIndex = -1;
+  }
   const title = box.querySelector('h3');
   if (title && !box.getAttribute('aria-label') && !box.getAttribute('aria-labelledby')) {
     if (!title.id) title.id = 'dialog-name-' + ++dialogNameId;
@@ -51,10 +61,7 @@ function holdDialogKeys(overlay, { box = overlay.firstElementChild, modal = true
   // What was wrong is written into a line that is empty until then.
   for (const line of box.querySelectorAll('.add-project-error, .session-config-error, .sd-error, .sp-error')) line.setAttribute('role', 'alert');
 
-  function isOnTop() {
-    const layers = document.querySelectorAll(KEY_LAYERS);
-    return layers[layers.length - 1] === overlay;
-  }
+  const isOnTop = () => isTopLayer(overlay);
 
   /** What Tab stops at, in order. A radio group is one stop, which the browser finds: it is left as it is. */
   function stops() {

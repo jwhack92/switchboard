@@ -11,7 +11,7 @@
 // sessionMap, openSessions (app.js), cleanDisplayName (utils.js),
 // sessionOnScreenSeen (app.js), handleQuickSwitchKey, ignoreHeldKey
 // (quick-switcher.js), handleViewHistoryKey (view-history.js), alertDialog
-// (dialogs.js), holdDialogKeys (dialog-keys.js).
+// (dialogs.js), holdDialogKeys, isTopLayer (dialog-keys.js).
 // All of them are asked for at a click or a key, so only the order after
 // dialogs.js matters.
 
@@ -56,7 +56,7 @@ function openPanelOver({ sessionId, title, view: makeView }) {
     if (focus && document.hasFocus()) sessionOnScreenSeen();
   }
   function onKey(e) {
-    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (e.key !== 'Escape' || e.defaultPrevented || !isTopLayer(overlay)) return;
     // A dialog opened over the panel has the focus, and this key is its own.
     if (document.activeElement !== document.body && !overlay.contains(document.activeElement)) return;
     e.preventDefault();

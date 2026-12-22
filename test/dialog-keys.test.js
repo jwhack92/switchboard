@@ -210,3 +210,24 @@ test('the quick switcher opened over the history has the keyboard, and neither f
   assert.equal(document.activeElement, input);
   assert.equal(press('Tab').defaultPrevented, false, 'Tab is the switcher\'s');
 });
+
+test('a click on the text of a dialog leaves the keyboard in it, and a box that closes by itself stays as it is', () => {
+  const { app, dialog } = boot();
+  const modal = dialog();
+  app.holdDialogKeys(modal.overlay);
+  assert.equal(modal.box.getAttribute('tabindex'), '-1');
+  const small = dialog('history-panel');
+  app.holdDialogKeys(small.overlay, { modal: false });
+  assert.equal(small.box.getAttribute('tabindex') ?? null, null);
+});
+
+test('of two layers only the one on top is on top', () => {
+  const { app, dialog } = boot();
+  const under = dialog('gg-overlay').overlay;
+  assert.equal(app.isTopLayer(under), true);
+  const over = dialog('new-session-overlay').overlay;
+  assert.equal(app.isTopLayer(under), false);
+  assert.equal(app.isTopLayer(over), true);
+  over.remove();
+  assert.equal(app.isTopLayer(under), true);
+});
