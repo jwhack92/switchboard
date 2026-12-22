@@ -119,7 +119,7 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
         value = dirs;
       }
       if (name === 'shellProfile' && value !== 'auto' && shells && !shells.includes(value)) { aside.push({ part, name: label, why: `the shell ${value} is not on this computer` }); continue; }
-      const noKey = name === 'everywhereKey' && value && whyNoKey(value);
+      const noKey = (name === 'everywhereKey' || name === 'answerKey') && value && whyNoKey(value);
       if (noKey) { aside.push({ part, name: label, why: noKey }); continue; }
       const own = valueIn(rules, name, row);
       const usable = own !== undefined && rule.ok(own);

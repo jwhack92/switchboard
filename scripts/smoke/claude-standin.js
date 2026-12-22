@@ -15,6 +15,9 @@
 //           Says "answered: <keys>" at the end
 //   later   asks a second later, when another session can be on screen
 //   run, halt         prints numbered lines, and stops
+//   lines <count> <ms>   prints so many lines that are known again (numbered.js), a piece every so many ms
+//   aside, back       goes to the alternate screen and prints there, and comes back
+//   wipe              clears the screen and all above it, as /clear does
 //   full    goes full screen with the mouse and the paste marks on, and prints more than the app keeps
 //   /clear, /resume   goes on under a new id, or under the one it was started with, and says so in its
 //           status file. The new conversation begins with the command itself, as by Claude Code 2.1.355
@@ -137,6 +140,7 @@ if (isStats) {
   let asked = false;
   let running = null;
   let lines = 0;
+  let numbered = 0;
   let box = null;
   const take = (text) => {
     if (box) { box(text); return; }
@@ -158,6 +162,11 @@ if (isStats) {
       if (typed === 'later') setTimeout(() => { asked = true; tellStatus('waiting', 'permission prompt'); }, 1000);
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
+      const counted = /^lines (\d+) (\d+)$/.exec(typed);
+      if (counted) { require('./numbered').print(numbered + 1, Number(counted[1]), Number(counted[2])); numbered += Number(counted[1]); }
+      if (typed === 'aside') process.stdout.write(`\x1b[?1049h\x1b[2J\x1b[H${'the tide comes in\r\n'.repeat(80)}on the other screen`);
+      if (typed === 'back') process.stdout.write('\x1b[?1049lback again\r\n');
+      if (typed === 'wipe') process.stdout.write('\x1b[2J\x1b[3J\x1b[Hwiped\r\n');
       if (typed === 'box') box = drawBox((rest) => { box = null; take(rest); });
       if (typed.startsWith('permit')) box = askPermission(typed.slice(6).trim(), () => { box = null; });
       if (typed === 'full') process.stdout.write(`\x1b[?1049h\x1b[?1002;1006;2004h${`\x1b[H\x1b[2J${'the tide comes in '.repeat(100)}`.repeat(400)}\x1b[H\x1b[2Jfull screen\r\n`);

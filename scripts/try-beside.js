@@ -24,7 +24,7 @@ function quieten(db) {
   const settings = row ? JSON.parse(row.value) : {};
   delete settings.windowLayout;
   // The key and GitHub's answers belong to the app in use; a second icon beside the clock looks the same.
-  Object.assign(settings, { restoreOnStartup: 'off', keepCopiesGb: 0, everywhereKey: '', trayIcon: false, pullChecks: false });
+  Object.assign(settings, { restoreOnStartup: 'off', keepCopiesGb: 0, everywhereKey: '', answerKey: '', trayIcon: false, pullChecks: false });
   db.prepare("INSERT INTO settings (key, value) VALUES ('global', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(settings));
 }
 

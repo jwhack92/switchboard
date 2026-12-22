@@ -66,7 +66,7 @@ async function checkPullChecks({ page, run, out, session, waitFor, picture }) {
       await page.click(mark, 'the mark');
       await page.waitFor('its menu', '!!document.querySelector(".ctx-menu")');
       const labels = await page.eval('[...document.querySelectorAll(".ctx-menu .ctx-label")].map((el) => el.textContent).join("|")');
-      if (labels !== 'Open pull request #41|Failed: test ( b 22 /b , x )|Ask the session to repair it') throw new Error(`the menu has: ${labels}`);
+      if (labels !== 'Open pull request #41|Failed: test ( b 22 /b , x )|Ask the session to repair it|Show the log') throw new Error(`the menu has: ${labels}`);
       await at('menu', width, scale);
       await page.escape();
       await page.waitFor('it to close', '!document.querySelector(".ctx-menu")');

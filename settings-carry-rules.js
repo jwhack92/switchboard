@@ -73,6 +73,10 @@ const FOLDER = {
     risk: (command) => (command ? 'This command runs before every new session.' : 'The command that stands before claude here goes away.'),
   }),
 };
+/** One that Electron takes from the system (public/from-anywhere.js). */
+const KEY = {
+  ok: (value) => value === '' || /^(?:(?:Ctrl|Alt|Option|Shift|Cmd|Super)\+){2,4}[A-Za-z0-9]{1,12}$|^(?:(?:Ctrl|Alt|Option|Shift|Cmd|Super)\+)*F(?:1[3-9]|2[0-4])$/.test(value), say: (value) => value || 'Off',
+};
 const SETTINGS = {
   ...FOLDER,
   mcpEmulation: onOff('IDE emulation'),
@@ -82,9 +86,8 @@ const SETTINGS = {
   taskbarCount: onOff('Count on the taskbar button'),
   planNotice: onOff('Note when a limit will be met early'),
   pullChecks: { ...onOff('State of pull requests'), risk: (on) => (on ? 'GitHub is asked about the pull requests of your sessions, with your own sign-in.' : null) },
-  everywhereKey: line('Key that works everywhere', 60, {
-    ok: (value) => value === '' || /^(?:(?:Ctrl|Alt|Option|Shift|Cmd|Super)\+){2,4}[A-Za-z0-9]{1,12}$|^(?:(?:Ctrl|Alt|Option|Shift|Cmd|Super)\+)*F(?:1[3-9]|2[0-4])$/.test(value), say: (value) => value || 'Off',
-  }),
+  everywhereKey: line('Key that works everywhere', 60, KEY),
+  answerKey: line('Key for a small answer window', 60, KEY),
   trayIcon: onOff('Icon in the notification area'),
   speakReplies: oneOf('Speak replies', { off: 'Off', focused: 'Session on screen' }),
   speakAlerts: onOff('Speak alerts'),

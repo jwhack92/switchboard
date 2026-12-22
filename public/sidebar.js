@@ -894,7 +894,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
   // terminal-manager.js does not have.
   const moves = facts.isTerminal || typeof sessionMoveItems !== 'function' ? [] : sessionMoveItems(session);
   // As it is now: a row waits with its new content while the pointer is on the list.
-  return SidebarMenu.sessionItems(sessionMap.get(id) || session, facts, {
+  const items = SidebarMenu.sessionItems(sessionMap.get(id) || session, facts, {
     stop: () => confirmAndStopSession(session.sessionId),
     dismiss: () => dismissRow(session),
     rename: () => askSessionName(sessionMap.get(session.sessionId) || session),    // switcher-actions.js
@@ -919,6 +919,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     parts: SessionChains.menuItems(session),
     moves: { label: projectForSession(session) ? 'Move to track or project' : 'Move to project', items: moves },
   });
+  return window.PullMake?.addTo(items, session) || items;    // "Make a pull request…"
 }
 
 /** The menu of a row. position: { x, y } or { anchor }, as showContextMenu takes it. */

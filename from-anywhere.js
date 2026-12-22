@@ -1,7 +1,8 @@
 'use strict';
 // The way to the sessions while another program is in front: a key that works
-// everywhere, and an icon in the notification area. Both are off until the user
-// wants them (everywhereKey, trayIcon in the global settings).
+// everywhere, and an icon in the notification area; and a second key, which opens
+// the small window for answers (answer-box.js). All are off until the user wants
+// them (everywhereKey, trayIcon, answerKey in the global settings).
 //
 // Nothing polls. changed() comes from taskbar.js, which alone decides what is
 // counted; the settings are applied when they are saved. The functions down to
@@ -52,7 +53,7 @@ function trayList(snapshot, nowMs, sinceOf, max = MENU_MAX) {
 /** A name comes from a transcript: one plain line, in which "&" underlines nothing. */
 const menuLabel = (name, folder) => [plainLine(name, 60), plainLine(folder, 30)].filter(Boolean).join(' · ').replace(/&/g, '&&');
 
-/** act: { show(id), start(), quit() } */
+/** act: { show(id), answer(), start(), quit() } */
 function trayTemplate({ asking, working, listed, more }, labelOf, act) {
   const row = (id) => ({ id, label: labelOf(id), click: () => act.show(id) });
   const title = (label) => ({ label, enabled: false });
@@ -62,6 +63,7 @@ function trayTemplate({ asking, working, listed, more }, labelOf, act) {
     ...(more ? [title(`${more} more in the window`)] : []),
     ...(asking.length + working.length ? [] : [title('No session needs you or works')]),
     { type: 'separator' },
+    { label: 'Answer in a small window', click: act.answer },
     { label: 'New session…', click: act.start },
     { type: 'separator' },
     { label: 'Quit', click: act.quit },
@@ -74,16 +76,19 @@ function trayTemplate({ asking, working, listed, more }, labelOf, act) {
  * findSession(id)  { id, session } under the id it has now; session is null when it has ended
  * makeImage(mark)  the picture of a count or of 'error', as on the taskbar button
  * ending()         a quit is under way, or the computer shuts down
+ * answerBox        { toggle(), open() }: the small window for answers
  * name             what the icon calls the app: two copies have two icons that look the same
  */
 function createFromAnywhere({
-  electron: { app, ipcMain, globalShortcut, Menu, nativeImage, Tray }, registry, log, settings, snapshot, findSession, titleOf, makeImage, ending, newWindow,
+  electron: { app, ipcMain, globalShortcut, Menu, nativeImage, Tray }, registry, log, settings, snapshot, findSession, titleOf, makeImage, ending, newWindow, answerBox,
   platform = process.platform, now = Date.now, name = 'Switchboard',
 }) {
   let order = [];            // ids of the windows, the one used last at the end
-  let key = '';              // the one the user chose
-  let held = false;          // and whether the system gave it to us
-  let calledAt = -Infinity;
+  // Each by the name of its setting. key: the one the user chose; held: whether the system gave it to us.
+  const keys = {
+    everywhereKey: { key: '', held: false, run: once(pressed) },
+    answerKey: { key: '', held: false, run: once(() => answerBox.toggle()) },
+  };
   let tray = null;
   let mark = null;
   let menuKey = '';          // what the menu of Linux says now
@@ -142,16 +147,23 @@ function createFromAnywhere({
     if (platform === 'darwin') app.hide(); else win.blur();
   }
 
+  /** What a key does, once for each press. */
+  function once(run) {
+    let calledAt = -Infinity;
+    return () => {
+      const at = now();
+      const repeats = at - calledAt < HELD_MS;
+      calledAt = at;
+      if (!repeats && !over && !ending()) run();
+    };
+  }
+
   function pressed() {
-    const at = now();
-    const repeats = at - calledAt < HELD_MS;
-    calledAt = at;
-    if (repeats || over || ending()) return;
     const front = registry.allWindows().find((win) => win.isFocused() && !win.isMinimized());
     if (front) goBack(front); else come();
   }
 
-  // --- The key ---
+  // --- The keys ---
 
   function take(accelerator, run) {
     try { return globalShortcut.register(accelerator, run) === true; } catch (err) {
@@ -160,33 +172,48 @@ function createFromAnywhere({
     }
   }
 
-  function letGo() {
-    if (held) globalShortcut.unregister(key);
-    held = false;
+  function letGo(one) {
+    if (one.held) globalShortcut.unregister(one.key);
+    one.held = false;
   }
 
-  function setKey(wanted) {
-    if (wanted === key && (held || !key)) return;
-    letGo();
-    key = wanted;
-    if (!key) return;
-    held = take(key, pressed);
-    log[held ? 'info' : 'warn'](held ? `[everywhere] the key is ${key}` : `[everywhere] another program has the key ${key}`);
+  function takeFor(one) {
+    one.held = take(one.key, one.run);
+    log[one.held ? 'info' : 'warn'](one.held ? `[everywhere] the key is ${one.key}` : `[everywhere] another program has the key ${one.key}`);
   }
 
-  /** The program that had the key may have ended since. Tried when a window comes to the front and when the settings ask. */
+  /** Those that go are let go first: the two can have changed places. */
+  function setKeys(wanted) {
+    const changed = Object.entries(keys).filter(([name, one]) => !(wanted[name] === one.key && (one.held || !one.key)));
+    for (const [, one] of changed) letGo(one);
+    for (const [name, one] of changed) {
+      one.key = wanted[name];
+      if (one.key && !isOfOther(one, one.key)) attempt('the key', () => takeFor(one));
+    }
+  }
+
+  /** The program that had a key may have ended since. Tried when a window comes to the front and when the settings ask. */
   function keyAgain() {
-    if (over || held || !key || !take(key, pressed)) return;
-    held = true;
-    log.info(`[everywhere] the key ${key} was free again`);
+    for (const one of Object.values(keys)) {
+      if (over || one.held || !one.key || isOfOther(one, one.key) || !take(one.key, one.run)) continue;
+      one.held = true;
+      log.info(`[everywhere] the key ${one.key} was free again`);
+    }
   }
 
-  ipcMain.handle('everywhere-key', () => { keyAgain(); return { key, held }; });
+  /** The other key of ours has it: the system would not say so on every platform. */
+  const isOfOther = (one, key) => Object.values(keys).some((other) => other !== one && other.held && other.key === key);
+  const named = (name) => (Object.hasOwn(keys, name) ? keys[name] : keys.everywhereKey);
+
+  ipcMain.handle('everywhere-key', (_event, name) => { keyAgain(); const { key, held } = named(name); return { key, held }; });
   // Taken for a moment: there is no other way to ask.
-  ipcMain.handle('everywhere-key-free', (_event, wanted) => {
+  ipcMain.handle('everywhere-key-free', (_event, wanted, name) => {
     if (typeof wanted !== 'string' || !wanted || over) return false;
+    const one = named(name);
     // The one that is stored: the form has nothing to save then, so it is taken for good.
-    if (wanted === key) { keyAgain(); return held; }
+    if (wanted === one.key) { keyAgain(); return one.held; }
+    // It is ours, and goes to this one when both are saved: the form has looked at the other field.
+    if (isOfOther(one, wanted)) return true;
     if (!take(wanted, () => {})) return false;
     globalShortcut.unregister(wanted);
     return true;
@@ -211,7 +238,7 @@ function createFromAnywhere({
     if (!over && !ending()) comeAnd('from-anywhere', 'new-session');
   }
 
-  const template = () => trayTemplate(trayList(snapshot(), now(), sinceOf), labelOf, { show, start, quit: () => app.quit() });
+  const template = () => trayTemplate(trayList(snapshot(), now(), sinceOf), labelOf, { show, answer: () => answerBox.open(), start, quit: () => app.quit() });
 
   /** Linux shows a menu that was given to it before; elsewhere it is made at the click. */
   function giveMenu() {
@@ -238,8 +265,9 @@ function createFromAnywhere({
   }
 
   function apply() {
-    const { everywhereKey, trayIcon } = settings();
-    attempt('the key', () => setKey(typeof everywhereKey === 'string' ? everywhereKey : ''));
+    const { everywhereKey, answerKey, trayIcon } = settings();
+    const text = (key) => (typeof key === 'string' ? key : '');
+    setKeys({ everywhereKey: text(everywhereKey), answerKey: text(answerKey) });
     attempt('the icon', () => setTray(trayIcon === true));
   }
 
@@ -247,22 +275,22 @@ function createFromAnywhere({
   app.on('will-quit', () => {
     if (over) return;
     over = true;
-    attempt('the key', letGo);
+    for (const one of Object.values(keys)) attempt('the key', () => letGo(one));
     attempt('the icon', () => setTray(false));
   });
 
   return {
+    show,
     /** Once the app is ready, and only in the instance that stays. */
     start: apply,
     /** Some global settings were saved; patch has the ones that were. */
     settingsSaved(patch) {
-      if (over || !('everywhereKey' in patch || 'trayIcon' in patch)) return;
+      if (over || !['everywhereKey', 'answerKey', 'trayIcon'].some((name) => name in patch)) return;
       apply();
       // It was free when it was chosen. The form is closed by now, so the page says it in a note.
-      if (key && !held && 'everywhereKey' in patch) {
-        const win = lastUsed();
-        if (win) registry.sendTo(win.id, 'from-anywhere', 'key-taken');
-      }
+      const refused = Object.keys(keys).find((name) => name in patch && keys[name].key && !keys[name].held);
+      const win = refused && lastUsed();
+      if (win) registry.sendTo(win.id, 'from-anywhere', refused === 'answerKey' ? 'answer-key-taken' : 'key-taken');
     },
     /** taskbar.js counted: next is a number, 'error' or null. */
     changed(next) {

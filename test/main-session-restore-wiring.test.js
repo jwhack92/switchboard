@@ -85,7 +85,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     saveWindowLayout() {},
     flushWindowLayout() { steps.push('layout'); },
     releaseFileWatchers() {},
-    dragProxy: { destroy() { steps.push('ghost'); } },
+    dragProxy: { destroy() { steps.push('ghost'); } }, answerBox: { destroy() { steps.push('small window'); } },
     sessionHandover: createSessionHandover(),
     messageAll: { pageGone() {} }, pageTurns: { pageGone() {} },
     scheduleRuns: { quitting() { steps.push('runs'); } }, planUse: { shutdown() { steps.push('limits'); } },
@@ -189,7 +189,7 @@ test('closing the last window flushes the snapshot before ownership is released'
   h.session('b', win);
   h.session('term', win, { isPlainTerminal: true });
   win.shut();
-  assert.deepEqual(h.steps, ['write', 'ghost', 'layout'], 'the drag ghost goes too: with it the app would not quit');
+  assert.deepEqual(h.steps, ['write', 'ghost', 'layout', 'small window'], 'the drag ghost and the small window for answers go too: with them the app would not quit');
   assert.equal(h.writes[0][0], 'sessionRestore');
   assert.deepEqual(h.savedIds(), [['a', 'b']]);
   assert.deepEqual(h.saved().windows[0].bounds, BOUNDS);
@@ -303,7 +303,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     shutdownAllMcp: () => h.steps.push('mcp'),
     taskManager: { shutdown: noop },
     sessionMove: { dragCancel: noop },
-    dragProxy: { destroy: noop },
+    dragProxy: { destroy: noop }, answerBox: { destroy: noop },
     projectsWatcher: null,
     ctxWatch: { close: noop },
     memoryIndex: { close: noop },

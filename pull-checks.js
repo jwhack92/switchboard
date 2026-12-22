@@ -31,7 +31,7 @@ const OLD_MS = 15 * 60 * 1000;
 /** A computer that wakes up has no network at first. */
 const WAKE_MS = 20000;
 const KEPT = 300;
-const VARS = { GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_NO_EXTENSION_UPDATE_NOTIFIER: '1', GH_DEBUG: '', GH_FORCE_TTY: '', NO_COLOR: '1', CLICOLOR_FORCE: '0' };
+const { VARS } = require('./gh-run');
 
 /**
  * isOn()                    the setting

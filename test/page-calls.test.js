@@ -20,7 +20,7 @@ const scriptNames = [...read('public/index.html').replace(/<!--[^]*?-->/g, '').m
 const page = pageScripts(scriptNames.map((name) => [name, read(`public/${name}`)]));
 
 const mainFiles = ['.', 'workers', 'harnesses'].flatMap((folder) => fs.readdirSync(path.join(ROOT, folder))
-  .filter((name) => name.endsWith('.js') && name !== 'preload.js').map((name) => path.join(folder, name)));
+  .filter((name) => name.endsWith('.js') && !/preload\.js$/.test(name)).map((name) => path.join(folder, name)));
 
 /** { name of window.api: { params, rest, channel, kind } } */
 function apiOf(preload) {
@@ -71,7 +71,8 @@ test('nothing in the page gives window.api more than preload.js passes on', () =
 test('every channel of preload.js has somebody in main, and main speaks on no other', () => {
   const main = mainFiles.map((file) => [file, read(file)]);
   const all = main.map(([, text]) => text).join('\n');
-  const named = new Set([...read('preload.js').matchAll(/'([\w:-]+)'/g)].map((m) => m[1]));
+  // The small window for answers has a preload of its own.
+  const named = new Set([...(read('preload.js') + read('answer-box-preload.js')).matchAll(/'([\w:-]+)'/g)].map((m) => m[1]));
   const wrong = [];
   for (const [name, { channel }] of api) if (channel && !all.includes(`'${channel}'`)) wrong.push(`window.api.${name}: main has no '${channel}'`);
   for (const [file, text] of main) {
@@ -79,6 +80,18 @@ test('every channel of preload.js has somebody in main, and main speaks on no ot
     for (const [, channel] of text.matchAll(/(?:webContents\.send|\.broadcast|\.sendTo)\(\s*(?:[^,'()]+,\s*)?'([\w:-]+)'/g)) if (!named.has(channel)) wrong.push(`${file} sends '${channel}', and nobody hears it`);
   }
   assert.deepEqual(wrong, []);
+});
+
+test('the small window for answers: each of its calls is used by its page, and answered by its part of main', () => {
+  const main = read('answer-box.js');
+  const own = read('public/answer-box.js') + read('public/question-card.js');
+  const calls = apiOf(read('answer-box-preload.js'));
+  assert.ok(calls.size >= 10);
+  for (const [name, { channel }] of calls) {
+    assert.ok(main.includes(`'${channel}'`), `${name}: main has no '${channel}'`);
+    assert.ok(own.includes(`window.api.${name}(`), `${name} is used by nobody`);
+  }
+  for (const [, name] of own.matchAll(/window\.api\.(\w+)\(/g)) assert.ok(calls.has(name), `the page asks for ${name}`);
 });
 
 test('nothing in preload.js is there for nobody', () => {
