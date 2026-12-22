@@ -210,6 +210,11 @@ test('a file is somewhere in the projects or in the bin, also under another name
   fs.renameSync(path.join(run.project, 'empty.md'), path.join(run.trash, '0-empty.md'));
   fs.renameSync(path.join(transcripts, 's1.jsonl'), path.join(run.trash, '1-s1.jsonl'));
   assert.deepEqual(found(), []);
+  const paste = '\x1b[200~again\x1b[201~\r';
+  watch.promised.next('again', 's1');
+  watch.promised.next('again', 's1');
+  watch.take('s1', paste + paste);
+  assert.deepEqual(found(), [], 'put on the list twice');
   fs.unlinkSync(path.join(run.harbor, 'b.md'));
   fs.unlinkSync(path.join(run.trash, '0-empty.md'));
   fs.unlinkSync(path.join(run.trash, '1-s1.jsonl'));
