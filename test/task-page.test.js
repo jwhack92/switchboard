@@ -48,3 +48,42 @@ test('Restart that is not confirmed brings the log on screen back', async () => 
   await page.restartProjectTask('p', 'b', { showLog: false });
   assert.equal(shown.length, 1, 'a log that is not on screen is not opened');
 });
+
+test('the task menu answers the keyboard: Enter on a row, Escape to close', () => {
+  const pressed = [];
+  const page = load(cut(FILE, 'function pressTaskRow(event) {', 'function renderTaskPopover('), { file: FILE });
+  const row = { click: () => pressed.push('click') };
+  const key = (name, target = row) => ({ key: name, target, currentTarget: row, prevented: false, preventDefault() { this.prevented = true; } });
+  const enter = key('Enter');
+  page.pressTaskRow(enter);
+  page.pressTaskRow(key(' '));
+  page.pressTaskRow(key('Enter', { button: true })); // a button in the row does its own work
+  page.pressTaskRow(key('a'));
+  assert.deepEqual(pressed, ['click', 'click']);
+  assert.equal(enter.prevented, true);
+
+  const listeners = {};
+  let focused = 0;
+  const body = { appendChild() {} };
+  const menu = load('let openTaskPopover = null;\n' + cut(FILE, 'function closeTaskPopover() {', 'function taskStateText(run) {')
+    + cut(FILE, 'function showTaskPopover(project, anchor) {', 'function dismissTaskPopover(event) {'), {
+    file: FILE,
+    globals: {
+      document: {
+        createElement: () => ({ style: {}, offsetHeight: 10, contains: () => false, remove() { this.gone = true; } }), body,
+        addEventListener: (type, fn) => { listeners[type] = fn; }, removeEventListener: (type) => { delete listeners[type]; },
+      },
+      window: { innerWidth: 800, innerHeight: 600 }, setTimeout() {}, renderTaskPopover() {}, dismissTaskPopover() {},
+    },
+  });
+  menu.showTaskPopover({ projectPath: 'p' }, { getBoundingClientRect: () => ({ right: 400, bottom: 40, top: 20 }), contains: () => false, focus: () => { focused++; } });
+  const { element } = peek(menu, 'openTaskPopover');
+  const escape = (target) => listeners.keydown({ key: 'Escape', target, preventDefault() {}, stopPropagation() {} });
+  escape({ terminal: true });
+  assert.ok(!element.gone, 'an Escape for a terminal or a dialog is not for the menu');
+  escape(body);
+  assert.equal(element.gone, true);
+  assert.equal(peek(menu, 'openTaskPopover'), null);
+  assert.equal(focused, 1, 'the keyboard goes back to the button of the menu');
+  assert.equal(listeners.keydown, undefined);
+});

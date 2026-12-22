@@ -142,6 +142,18 @@ function updateProjectTaskButtons(projectPath) {
 function closeTaskPopover() {
   openTaskPopover?.element.remove();
   openTaskPopover = null;
+  document.removeEventListener('keydown', onTaskPopoverKey, true);
+}
+
+/** Escape closes the menu, unless it was pressed in a terminal or a dialog. */
+function onTaskPopoverKey(event) {
+  if (event.key !== 'Escape' || !openTaskPopover) return;
+  const { element, anchor } = openTaskPopover;
+  if (event.target !== document.body && !element.contains(event.target) && !anchor.contains(event.target)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeTaskPopover();
+  anchor.focus();
 }
 
 function taskStateText(run) {
@@ -317,6 +329,13 @@ function confirmTaskRun(projectPath, confirmation) {
   });
 }
 
+/** A row is a button to the keyboard too. The real buttons in it answer for themselves. */
+function pressTaskRow(event) {
+  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  event.currentTarget.click();
+}
+
 function renderTaskPopover(project, popover) {
   // The popover scrolls, and every task state change rebuilds it. Keep the
   // offset so starting a task near the bottom does not jump to the top.
@@ -473,6 +492,7 @@ function renderTaskPopover(project, popover) {
     }
     row.appendChild(action);
 
+    row.addEventListener('keydown', pressTaskRow);
     row.addEventListener('click', async () => {
       if (task.supported === false) return;
       if (task.run) {
@@ -508,6 +528,7 @@ function showTaskPopover(project, anchor) {
     projectPath: project.projectPath, element: popover, anchor,
     projectPaths: project.projectPaths || null, projectId: project.id || null,
   };
+  document.addEventListener('keydown', onTaskPopoverKey, true);
   setTimeout(() => document.addEventListener('pointerdown', dismissTaskPopover, { once: true }), 0);
 }
 
