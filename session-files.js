@@ -189,6 +189,12 @@ function createSessionFiles({
     return dir ? ask({ type: 'turn', id: sessionId, dir }) : Promise.resolve(null);
   }
 
+  /** What a session said last and the files it changed since then: { text, files }, or null. */
+  function away(sessionId, since) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'away', id: sessionId, dir, since }) : Promise.resolve(null);
+  }
+
   /**
    * The Changes view of a window, or null when it is closed.
    *   ids, outside  the sessions its answer came from, and those known to belong elsewhere
@@ -225,7 +231,7 @@ function createSessionFiles({
   }
 
   return {
-    noteTranscript, recheck, list, watch, registerIpc, ask, turn, setRepoView,
+    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, setRepoView,
     runningChanged: update,
     shutdown() { closed = true; stop(); },
   };

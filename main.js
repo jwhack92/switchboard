@@ -390,6 +390,7 @@ const { createWorkflowScanner } = require('./workflow-scanner');
 let workflowScanner = null;
 let sessionFiles = null;
 let scheduleRuns = null; // made further down
+let whileAway = null;    // too
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
@@ -402,6 +403,7 @@ const sessionSignals = createSessionSignals({
     sessionOutside.changed();
     if (sessionFiles) sessionFiles.runningChanged();
     if (scheduleRuns) scheduleRuns.changed(id, entry);
+    if (whileAway) whileAway.changed(id, entry);
   },
 });
 // --- The question before a quit that would stop work (quit-question.js) ---
@@ -468,6 +470,13 @@ sessionFiles = require('./session-files').createSessionFiles({
 });
 sessionFiles.registerIpc(ipcMain);
 app.on('before-quit', (e) => { if (!e.defaultPrevented) sessionFiles.shutdown(); });
+
+// --- "Since you were away": what each session did since the user last looked at it ---
+whileAway = require('./while-away').createWhileAway({
+  activeSessions, registry, findSession: resolveLiveSession, waitingIds: () => sessionSignals.waitingIds(),
+  readAway: (id, since) => sessionFiles.away(id, since),
+});
+whileAway.registerIpc(ipcMain);
 
 // Window geometry is persisted as a LIST, written by one debounced snapshotter
 // for all windows at once. Per-window writes to the shared `global` settings row

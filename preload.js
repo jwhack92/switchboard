@@ -243,6 +243,16 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.send('question-read', request, await Promise.resolve(read(sessionId)).catch(() => null));
     });
   },
+  // "Since you were away" (while-away.js). seen: these were on screen at that time, with the user there; mark: all
+  // of these are seen, in every window; back: the user is in this window again, and gets what no window has told of
+  // yet; read: { text, files } of one session.
+  awaySeen: (ids, at) => ipcRenderer.send('away-seen', ids, at),
+  awayMark: (ids, at) => ipcRenderer.send('away-mark', ids, at),
+  awayBack: () => ipcRenderer.invoke('away-back'),
+  awayList: () => ipcRenderer.invoke('away-list'),
+  awayRead: (sessionId, since) => ipcRenderer.invoke('away-read', sessionId, since),
+  onAwayMarked: (callback) => ipcRenderer.on('away-marked', (_event, ids) => callback(ids)),
+  onAwayNoteOver: (callback) => ipcRenderer.on('away-note-over', () => callback()),
   onCliBusyState: (callback) => {
     ipcRenderer.on('cli-busy-state', (_event, sessionId, busy, sinceMs) => callback(sessionId, busy, sinceMs));
   },

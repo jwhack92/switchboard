@@ -464,6 +464,7 @@ const WINDOW_SHORTCUTS = {
     if (!activeSessionId || !openSessions.has(activeSessionId)) return;
     moveSessionTo(activeSessionId, null);
   },
+  KeyS: () => { ignoreHeldKey(); window.WhileAway.open(); },
 };
 
 /** Runs the shortcut on its first keydown. True for every event of the chord, so that nothing else acts on it. */
