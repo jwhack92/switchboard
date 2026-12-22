@@ -26,8 +26,14 @@ const HELP_NEWS_GROUPS = [
 
 const HELP_NEWS = [
   { title: '22 December 2026, 20:00', entries: [
+    { id: 'folder-stop', group: 'sessions', text: 'Stop all sessions of a folder at once, after one question that names them.', where: 'Stop all sessions, in the menu of a folder' },
+    { id: 'context-end', group: 'sessions', text: 'See how full the context of a stopped session was, before you go on with it.', where: 'The details, when the pointer rests on a session that does not run' },
+    { id: 'folder-unarchive', group: 'sessions', text: 'Bring all archived sessions of a folder back into the list.', where: 'Unarchive all sessions, in the menu of a folder, with the filter Archived in the View menu' },
     { id: 'model', group: 'sessions', text: 'See the model and the effort of a session, and change them with a click, also while it works.', where: 'The button in the terminal header, and More in the menu of a session' },
     { id: 'pin-colors', group: 'sessions', text: 'Give a pinned session or a folder a color, to find it again in the list, the grid and the quick switcher.', where: 'Color, under More in the menu of a pinned session, and in the menu of a folder' },
+    { id: 'line-height', group: 'terminal', text: 'Put more space between the lines of the terminals.', where: 'Terminal line height, in Global settings', show: 'setting:sv-terminal-line-height' },
+    { id: 'parts', group: 'keyboard', text: 'Go from the terminal to the list of sessions and back with one key.', where: 'It goes through the file panel too, when that is open', key: 'parts' },
+    { id: 'full-screen', group: 'keyboard', text: 'Switch to full screen while the keyboard is in a terminal too.', where: 'Under Keys in Global settings, None leaves F11 to the program', key: 'full-screen' },
   ] },
   { title: '22 December 2026', entries: [
     { id: 'switcher', group: 'sessions', text: 'Go to any session, start one in any folder, or run an action such as Rename, by typing a part of its name.', where: 'Quick switcher, in the View menu', key: 'switcher', show: 'switcher' },

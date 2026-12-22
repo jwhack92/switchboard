@@ -15,6 +15,7 @@ const { cut, load } = require('../test-support/source-cut');
 const { quickSwitchKey } = require('../public/quick-switcher');
 const { ACTIONS, createAppKeys } = require('../public/app-keys');
 const { viewHistoryStep } = require('../public/view-history');
+const { isFullScreenKey } = require('../public/full-screen-key');
 
 const rows = KEY_GROUPS.flatMap((group) => group.keys);
 const keysOfRow = (key) => (key.match(/`[^`]+`/g) || []).map((one) => one.slice(1, -1));
@@ -133,7 +134,7 @@ function pressAll(isMac, changes = {}) {
   for (const { code, key, name } of EVERY_KEY) {
     for (let bits = 0; bits < 16; bits++) {
       const e = { type: 'keyup', key, code, ctrlKey: !!(bits & 1), shiftKey: !!(bits & 2), altKey: !!(bits & 4), metaKey: !!(bits & 8), preventDefault() {} };
-      const acts = helpKey(e) || quickSwitchKey(e) || viewHistoryStep(e) || page.api.handleScratchKey(e) || page.handleWindowShortcut(e) || page.isSessionNavKey(e) || page.isReportHotkey(e);
+      const acts = helpKey(e) || quickSwitchKey(e) || viewHistoryStep(e) || page.api.handleScratchKey(e) || page.handleWindowShortcut(e) || page.isSessionNavKey(e) || page.isReportHotkey(e) || isFullScreenKey(e);
       const names = [e.ctrlKey && 'Ctrl', e.altKey && (isMac ? 'Option' : 'Alt'), e.metaKey && (isMac ? 'Cmd' : 'Win'), e.shiftKey && 'Shift', name];
       if (acts) pressed.add(names.filter(Boolean).join('+'));
     }
@@ -223,7 +224,7 @@ test('each computer sees its own keys', () => {
   assert.equal(keyOf('linux', 'Quit'), '`Ctrl+Q`');
   assert.equal(keyOf('win32', 'Hide the app'), undefined);
   const whereOf = (platform) => all(platform).find((row) => row.what === 'Full screen').where;
-  assert.deepEqual([whereOf('win32'), whereOf('darwin')], ['Outside a terminal', 'Everywhere']);
+  assert.deepEqual([whereOf('win32'), whereOf('darwin')], ['Everywhere', 'Everywhere']);
   assert.equal(keyOf('darwin', 'Reload'), undefined);
   for (const platform of ['win32', 'linux']) for (const { key } of all(platform)) assert.doesNotMatch(key, /Cmd|Option|–/);
 });

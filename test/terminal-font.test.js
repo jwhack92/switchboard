@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const { createTerminalFont, cleanSize, cleanFamily, DEFAULT_SIZE, DEFAULT_FAMILY } = require('../public/terminal-font');
+const { createTerminalFont, cleanSize, cleanFamily, cleanLineHeight, DEFAULT_SIZE, DEFAULT_FAMILY } = require('../public/terminal-font');
 const { cut, load } = require('../test-support/source-cut');
 
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
@@ -20,7 +20,7 @@ function boot() {
   const timers = [];
   const terminal = (name, onScreen) => ({
     name, onScreen, sets: 0,
-    terminal: { options: { fontSize: DEFAULT_SIZE, fontFamily: DEFAULT_FAMILY } },
+    terminal: { options: { fontSize: DEFAULT_SIZE, fontFamily: DEFAULT_FAMILY, lineHeight: 1 } },
   });
   const entries = [terminal('shown', true), terminal('hidden', false)];
   const font = createTerminalFont({
@@ -49,6 +49,24 @@ test('a family is quoted and followed by the built-in list', () => {
     'xterm puts it in a style sheet: nothing may end the declaration');
 });
 
+test('a line height is from 1 to 1.6, and 1 when it is none', () => {
+  assert.deepEqual([1.2, '1.35', 0.5, 9, 1.123].map(cleanLineHeight), [1.2, 1.35, 1, 1.6, 1.12], 'xterm throws for one below 1');
+  assert.deepEqual(['', null, undefined, 'wide', NaN].map(cleanLineHeight), [1, 1, 1, 1, 1]);
+});
+
+test('a line height alone reaches the terminals on screen, which are fitted again, and stays with Ctrl+wheel', () => {
+  const { font, entries, refitted } = boot();
+  const heights = () => entries.map((e) => e.terminal.options.lineHeight);
+  font.apply({ terminalLineHeight: 1.4 });
+  assert.deepEqual([heights(), refitted], [[1.4, 1], ['shown']]);
+  font.sync(entries[1]);
+  assert.deepEqual(heights(), [1.4, 1.4]);
+  font.onWheel(notch(-100));
+  assert.equal(font.options().lineHeight, 1.4);
+  font.apply({ terminalFontSize: 14 });
+  assert.equal(heights()[0], 1);
+});
+
 test('a saved change reaches the terminals on screen at once and a hidden one when it is shown', () => {
   const { font, entries, refitted, sizes } = boot();
   font.apply({ terminalFontSize: 16, terminalFontFamily: 'Consolas' });
@@ -57,7 +75,7 @@ test('a saved change reaches the terminals on screen at once and a hidden one wh
   font.sync(entries[1]);
   assert.deepEqual(sizes(), [16, 16]);
   assert.equal(entries[1].terminal.options.fontFamily, `'Consolas', ${DEFAULT_FAMILY}`);
-  assert.deepEqual(font.options(), { fontSize: 16, fontFamily: `'Consolas', ${DEFAULT_FAMILY}` }, 'new terminals start with it');
+  assert.deepEqual(font.options(), { fontSize: 16, fontFamily: `'Consolas', ${DEFAULT_FAMILY}`, lineHeight: 1 }, 'new terminals start with it');
   font.apply({ terminalFontSize: 16, terminalFontFamily: 'Consolas' });
   assert.equal(refitted.length, 1, 'the same font again touches nothing');
   font.apply(null);
@@ -122,6 +140,8 @@ test('main tells every window when the font was saved, and only then', async () 
   assert.equal(reply.value.terminalFontSize, 14);
   assert.deepEqual(JSON.parse(JSON.stringify(sent)),
     [['terminal-font-changed', { terminalFontSize: 14, terminalFontFamily: 'Consolas' }]]);
+  merge(null, 'global', { terminalLineHeight: 1.3 });
+  assert.equal(sent.at(-1)[1].terminalLineHeight, 1.3);
 });
 
 test('showing a terminal brings its font up to date before it is fitted', () => {

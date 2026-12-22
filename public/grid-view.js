@@ -499,6 +499,8 @@ const WINDOW_SHORTCUTS = {
   grid: () => toggleGridView(),
   'recent-files': () => window.RecentFiles.toggle(),
   'new-window': () => window.api.newWindow(),
+  'next-part': () => window.WindowParts.go(1),
+  'part-before': () => window.WindowParts.go(-1),
   // Tear the active session off into its own window.
   'tear-off': () => {
     if (!activeSessionId || !openSessions.has(activeSessionId)) return;

@@ -1053,7 +1053,8 @@ function buildMenu() {
         { role: 'zoomIn' },
         { role: 'zoomOut' },
         { type: 'separator' },
-        { role: 'togglefullscreen' },
+        // Not the role: its key would act beside that of the page (public/full-screen-key.js).
+        { label: 'Toggle Full Screen', click: (_item, win) => toggleFullScreen(win) },
       ],
     },
   ];
@@ -2428,9 +2429,9 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
 
 /** now: the global settings that were just written; value: all of them. Also for those from a file (settings-carry.js). */
 function globalSettingsSaved(now, value) {
-  if ('terminalFontSize' in now || 'terminalFontFamily' in now) {
-    const { terminalFontSize, terminalFontFamily } = value;
-    registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
+  if ('terminalFontSize' in now || 'terminalFontFamily' in now || 'terminalLineHeight' in now) {
+    const { terminalFontSize, terminalFontFamily, terminalLineHeight } = value;
+    registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily, terminalLineHeight });
   }
   sessionOutside.settingsSaved(now);
   taskbar.update(sessionSignals.snapshot());
@@ -2560,6 +2561,7 @@ const SETTING_DEFAULTS = {
   terminalTheme: 'switchboardNeutral',
   terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js
   terminalFontSize: 12,
+  terminalLineHeight: 1,    // of the height of the font
   readingSize: 100,         // percent, of files and messages: public/reading-size.js
   // Whole-renderer zoom. Reading research puts angular character size among the
   // few parameters with a large, replicated effect — and the optimum is
@@ -3534,6 +3536,12 @@ ipcMain.handle('new-window', () => {
   const win = createWindow();
   return { ok: true, windowId: win.id };
 });
+
+ipcMain.handle('toggle-full-screen', (event) => toggleFullScreen(BrowserWindow.fromWebContents(event.sender)));
+
+function toggleFullScreen(win) {
+  win?.setFullScreen(!win.isFullScreen());
+}
 
 // ── The sessions of the last run (session-restore.js) ────────────────
 

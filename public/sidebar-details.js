@@ -56,7 +56,7 @@
    * or for links a list of { text, title, run, row }; with row each has a line of its own.
    * agents: [{ id, line }], their names as such links (runAgent).
    */
-  function detailsLines(session, { st, name, tokens, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, worksIn = '', memoryUsed = '', turn = null, keepLines = [], nowMs = Date.now() }) {
+  function detailsLines(session, { st, name, tokens, tokensAtEnd, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, worksIn = '', memoryUsed = '', turn = null, keepLines = [], nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
       st.longMinutes === null ? '' : `${st.longMinutes}m`,
@@ -77,7 +77,7 @@
       ['Shells', workLines(st, 'shell', nowMs).join('\n')],
       ['Not listed', st.work?.more ? `${st.work.more} more running` : ''],
       ['Changed', changedText(turn)],
-      ['Context', tokens ? `${tokens.toLocaleString('en-US')} tokens` : ''],
+      ['Context', tokens ? `${tokens.toLocaleString('en-US')} tokens` : tokensAtEnd ? `${tokensAtEnd.toLocaleString('en-US')} tokens at the end` : ''],
       ['Tokens', tokensUsed],
       ['Memory', memoryUsed],
       ['Last activity', timeText(session.modified)],
@@ -108,7 +108,8 @@
   let reached = false;     // the pointer has left the row for the card
   let shown = '';          // what the card says, so that a link is not replaced under a click
 
-  let asked = {};          // what main answered for this card: { place, folderNow, memory, turn, keep, used }
+  let asked = {};          // what main answered for this card: { place, folderNow, memory, turn, keep, used, contextEnd }
+  const hasEnded = (id) => !isSessionRunning(id) && !elsewhereTitle(id);
 
   function hide() {
     clearTimeout(timer);
@@ -118,7 +119,7 @@
     document.getElementById('si-' + restingOn)?.removeAttribute('aria-describedby');
   }
 
-  /** Once for a card: a git for the branch, the end of the transcript for the files and the folder, and the list of processes. */
+  /** Once for a card: a git for the branch, the end of the transcript for the files, the folder and the context, and the list of processes. */
   function open() {
     if (document.hidden) return;
     show();
@@ -137,6 +138,7 @@
     ask('folderNow', window.api?.sessionFolderNow?.(session.sessionId));
     ask('place', window.api?.sessionBranch(session.sessionId));
     ask('turn', window.api?.sessionTurnFiles(session.sessionId));
+    if (hasEnded(session.sessionId)) ask('contextEnd', window.api?.sessionContextEnd?.(session.sessionId));
     ask('keep', window.api?.sessionKeepInfo(session.sessionId));
     ask('used', window.SessionChains?.askTokens(session));
   }
@@ -173,6 +175,7 @@
       st, nowMs, agents,
       name: cleanDisplayName(window.SessionChains ? window.SessionChains.titleOf(session) : session.name || session.aiTitle || session.summary),
       tokens: handoffContextFill(session.sessionId)?.tokens,
+      tokensAtEnd: hasEnded(session.sessionId) ? asked.contextEnd : 0,
       scheduleName: scheduleById(session.scheduleId)?.name,
       tasks: window.TaskList?.cardText(session.sessionId),
       ...asked,

@@ -111,6 +111,7 @@ const LOOKS = {
     catppuccinMocha: 'Catppuccin Mocha', dracula: 'Dracula', nord: 'Nord', solarizedDark: 'Solarized Dark',
   }),
   terminalFontSize: number('Terminal font size', 8, 32),
+  terminalLineHeight: number('Terminal line height', 1, 1.6, false),
   terminalFontFamily: line('Terminal font', 500, { say: (value) => value || 'the built-in list' }),
 };
 // Of this computer. dangerouslySkipPermissions goes with permissionMode.

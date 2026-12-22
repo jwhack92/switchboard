@@ -26,6 +26,7 @@
     { id: 'sv-terminal-theme', group: 'Appearance', label: 'Terminal theme', words: 'colours dark light scheme background', only: 'global' },
     { id: 'sv-terminal-font-size', group: 'Appearance', label: 'Terminal font size', words: 'text zoom bigger smaller larger', only: 'global' },
     { id: 'sv-terminal-font', group: 'Appearance', label: 'Terminal font', words: 'typeface family ligatures letters', only: 'global' },
+    { id: 'sv-terminal-line-height', group: 'Appearance', label: 'Terminal line height', words: 'spacing space between rows lines dense tight loose', only: 'global' },
     { id: 'sv-notifyNeedsYou', group: 'Notifications', label: 'Notify when a session needs you', words: 'notifications desktop alerts popup toast waiting question permission', only: 'global' },
     { id: 'sv-notifyFinished', group: 'Notifications', label: 'Notify when a session finishes', words: 'notifications desktop alerts popup toast done ready complete', only: 'global' },
     { id: 'sv-notify-example', group: 'Notifications', label: 'Try a notification', words: 'test example alerts popup toast', only: 'global' },
