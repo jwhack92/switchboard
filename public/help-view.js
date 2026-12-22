@@ -1,0 +1,330 @@
+// Help: what is new (help-news.js), all keys (keyboard-keys.js), and one search over both.
+//
+// Opened with the Help button in the status bar, from the quick switcher and with F1.
+// In a terminal F1 goes to the program: mc, htop, vim and others have their help on it.
+// Ctrl+Shift+H (Cmd on a Mac) opens it at the keys, from a terminal too: xterm.js sends
+// nothing for Ctrl+Shift and a letter, so no program can want it. So do Global Settings,
+// the quick switcher and the page before the first session.
+// It is one more view of the panel that lies over the window (git-graph-panel.js),
+// which brings Close, Escape, Alt+Left and the way back of the keyboard.
+//
+// The button has a dot while there is an entry that no window has shown yet. The
+// ids of those that were are in localStorage, which all windows share.
+//
+// The first functions are pure. The rest reads these when it is called:
+//   git-graph-panel.js: openPanelOver, historyPanel
+//   quick-switcher.js: closeCoveringViews, ignoreHeldKey, openQuickSwitcher, sessionOnScreen, showQuickSwitchNote
+//   switcher-actions.js: switcherActions; view-history.js: viewHistory, clickTab
+//   projects-view.js: selectProject, projectsUi; project-git-view.js: setProjectGitView
+//   settings-panel.js: returnToSettings, openSettingsViewer
+//   app.js: cachedProjectTree, isMac, sessionMap; file-panel.js: openFileBrowser; dialogs.js: isDialogOpen; open-menus.js: closeOpenMenus
+
+const HELP_SEEN_KEY = 'helpSeen';
+
+const helpNewsIds = (news) => news.flatMap((batch) => batch.entries.map((entry) => entry.id));
+
+/** Is there an entry nobody has seen? stored: what was kept, or null. */
+function helpHasNews(news, stored) {
+  let seen = [];
+  try { seen = JSON.parse(stored) || []; } catch { /* as if nothing had been seen */ }
+  return !Array.isArray(seen) || helpNewsIds(news).some((id) => !seen.includes(id));
+}
+
+/** Every typed word has to be somewhere in the text. */
+function helpMatches(text, query) {
+  const lower = text.toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => lower.includes(word));
+}
+
+/** 'news' for F1 outside a terminal, 'keys' for Ctrl+Shift+H, else null: where Help opens. */
+function helpKey(e, mac) {
+  if (e.code === 'KeyH' && e.shiftKey && !e.altKey && (mac ? e.metaKey : e.ctrlKey)) return 'keys';
+  const alone = !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
+  return e.key === 'F1' && alone && !e.target?.classList?.contains('xterm-helper-textarea') ? 'news' : null;
+}
+
+(function () {
+  if (typeof document === 'undefined') return;
+
+  const button = document.getElementById('help-btn');
+  const keyGroups = window.KeyboardKeys.keysFor(window.api.platform);
+  let panel = null; // the one of git-graph-panel.js while Help is in it
+  let view = null;  // what is in it
+  const isOpen = () => !!panel && historyPanel === panel;
+
+  const el = (tag, className, text = '') => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  };
+
+  // --- The dot ---
+
+  function showDot() {
+    let news = false; // without a storage it would never go
+    try { news = helpHasNews(HELP_NEWS, localStorage.getItem(HELP_SEEN_KEY)); } catch {}
+    button.classList.toggle('has-news', news);
+    button.setAttribute('aria-label', news ? 'Help, there is something new' : 'Help');
+  }
+
+  function noteSeen() {
+    try { localStorage.setItem(HELP_SEEN_KEY, JSON.stringify(helpNewsIds(HELP_NEWS))); } catch {}
+    showDot();
+  }
+
+  // --- Show me ---
+
+  function gitProject() {
+    const projects = (cachedProjectTree?.projects || []).filter((project) => project.folders?.length);
+    return projects.find((project) => project.id === projectsUi.selectedProjectId) || projects[0];
+  }
+
+  /** needs: what has to be there first, or ''. run: opens the place, once Help is closed. inside: it is in Help. */
+  const SHOW = {
+    switcher: { needs: () => '', run: openQuickSwitcher },
+    search: {
+      needs: () => '',
+      run() {
+        clickTab('sessions');
+        document.getElementById('sidebar').classList.remove('collapsed');
+        document.getElementById('search-input').focus();
+      },
+    },
+    keys: { needs: () => '', inside: true, run: () => view.goTo('keys', { focus: true }) },
+    folder: {
+      needs: (sessionId) => (sessionMap.get(sessionId)?.projectPath ? '' : 'Open a session first'),
+      run: () => openFileBrowser(sessionOnScreen(), '', { focus: true }),
+    },
+    'git-changes': {
+      needs: () => (gitProject() ? '' : 'Needs a project with a folder'),
+      run() {
+        const project = gitProject();
+        clickTab('projects');
+        setProjectGitView(project, 'changes');
+        selectProject(project.id, { tab: 'git' });
+      },
+    },
+  };
+
+  async function showSetting(id) {
+    // What was typed into the form and not saved stays.
+    if (!returnToSettings('global')) await openSettingsViewer('global');
+    const field = document.getElementById(id);
+    if (!field) return;
+    const row = field.closest('.settings-field');
+    row.scrollIntoView({ block: 'center' });
+    row.classList.add('help-shown');
+    row.addEventListener('animationend', () => row.classList.remove('help-shown'), { once: true });
+    field.focus({ preventScroll: true });
+  }
+
+  const findAction = (id, sessionId) => switcherActions(sessionId).find((action) => action.key === 'action:' + id);
+
+  /** What a "Show me" does: { needs, run }. sessionId: the session behind Help, or null. */
+  function placeOf(show, sessionId) {
+    const [kind, id] = show.split(':');
+    if (kind === 'setting') return { needs: '', run: () => showSetting(id) };
+    if (kind !== 'action') return { ...SHOW[show], needs: SHOW[show].needs(sessionId) };
+    return {
+      needs: findAction(id, sessionId) ? '' : 'Open a session first',
+      run() {
+        // Asked for again: the session can have ended, or have another id now.
+        const action = findAction(id, sessionOnScreen());
+        if (!action) { showQuickSwitchNote('That is not possible right now'); return undefined; }
+        return action.run();
+      },
+    };
+  }
+
+  function goToPlace(place) {
+    if (place.inside) { place.run(); return; }
+    ignoreHeldKey(); // the Enter that pressed the button must not go on into a session
+    closeCoveringViews({ focus: false });
+    viewHistory.during(async () => place.run()).catch((err) => console.error('[help] it could not be shown', err));
+  }
+
+  // --- The page ---
+
+  /** Text of keyboard-keys.js: what stands in `backticks` is a key, and the ** are the README's. */
+  function rich(parent, text) {
+    for (const [i, piece] of text.split('`').entries()) {
+      if (i % 2) parent.append(el('kbd', '', piece));
+      else if (piece) parent.append(piece.replace(/\*\*/g, ''));
+    }
+    return parent;
+  }
+
+  /** The commas between keys go: each has a frame of its own. */
+  const keyChips = (key) => rich(el('span', 'help-keys'), key.replace(/`, (?=`)/g, '` ').replace(/`, /g, '` '));
+
+  function newsRow(entry, sessionId) {
+    const row = el('li', 'help-row');
+    const text = el('div', 'help-text');
+    text.append(el('div', 'help-what', entry.text), el('div', 'help-where', entry.where));
+    const side = el('div', 'help-side');
+    const key = entry.key && keyGroups.flatMap((group) => group.keys).find((one) => one.id === entry.key);
+    if (key) side.append(keyChips(key.key));
+    if (entry.show) {
+      const place = placeOf(entry.show, sessionId);
+      if (place.needs) side.append(el('span', 'help-needs', place.needs));
+      else {
+        const go = el('button', 'help-show', 'Show me');
+        go.type = 'button';
+        go.setAttribute('aria-label', `Show me: ${entry.text}`);
+        go.addEventListener('click', () => goToPlace(place));
+        side.append(go);
+      }
+    }
+    row.append(text, side);
+    return row;
+  }
+
+  function keyRow({ key, what, where }) {
+    const row = el('li', 'help-row help-key-row');
+    const text = el('div', 'help-text');
+    text.append(rich(el('div', 'help-what'), what), el('div', 'help-where', where));
+    row.append(keyChips(key), text);
+    return row;
+  }
+
+  function createHelpView(sessionId) {
+    const root = el('div', 'help');
+    const bar = el('div', 'help-bar');
+    const input = el('input', 'help-search');
+    input.type = 'text';
+    input.spellcheck = false;
+    input.placeholder = 'Search what is new and all keys';
+    input.setAttribute('aria-label', input.placeholder);
+    const found = el('span', 'help-found');
+    found.setAttribute('role', 'status');
+    const page = el('div', 'help-page');
+    page.tabIndex = 0; // the arrows and Page Down scroll it
+    page.setAttribute('role', 'region');
+    page.setAttribute('aria-label', 'Help');
+    const nothing = el('p', 'help-nothing', 'Nothing matches.');
+    nothing.hidden = true;
+
+    // Each heading with what is under it: what the search leaves nothing of is hidden with it.
+    const rows = [];     // { el, text }
+    const sections = []; // from the inside to the outside
+
+    function addGroup(parent, level, title, items, makeRow) {
+      const box = el('section', 'help-group');
+      const list = el('ul', 'help-list');
+      for (const item of items) {
+        const row = makeRow(item);
+        rows.push({ el: row, text: `${title}\n${row.textContent}` });
+        list.append(row);
+      }
+      box.append(el(level, 'help-group-title', title), list);
+      parent.append(box);
+      sections.push(box);
+    }
+    const parts = {};
+    let at = 'news'; // the part gone to last: a search shows what it found there first
+    /** focus: the heading gets the keyboard, not the search box. */
+    function goTo(id, { focus = false } = {}) {
+      at = id;
+      if (id === 'news') noteSeen();
+      page.scrollTop = parts[id].hidden || id === 'news' ? 0
+        : page.scrollTop + parts[id].getBoundingClientRect().top - page.getBoundingClientRect().top;
+      if (focus && !parts[id].hidden) parts[id].querySelector('.help-title').focus({ preventScroll: true });
+    }
+    function part(id, title) {
+      const box = parts[id] = el('section', 'help-part');
+      const heading = el('h2', 'help-title', title);
+      heading.tabIndex = -1;
+      box.append(heading);
+      page.append(box);
+      const jump = el('button', 'help-jump', title);
+      jump.type = 'button';
+      jump.addEventListener('click', () => goTo(id, { focus: true }));
+      bar.append(jump);
+      return box;
+    }
+
+    bar.append(input);
+    const news = part('news', 'What is new');
+    for (const batch of HELP_NEWS) {
+      const box = el('section', 'help-batch');
+      box.append(el('h3', 'help-date', batch.title));
+      for (const { id, title } of HELP_NEWS_GROUPS) {
+        const entries = batch.entries.filter((entry) => entry.group === id);
+        if (entries.length) addGroup(box, 'h4', title, entries, (entry) => newsRow(entry, sessionId));
+      }
+      news.append(box);
+      sections.push(box);
+    }
+    const keys = part('keys', 'All keys');
+    for (const group of keyGroups) addGroup(keys, 'h3', group.place, group.keys, keyRow);
+    sections.push(news, keys);
+    page.append(nothing);
+    bar.append(found);
+    root.append(bar, page);
+
+    function search() {
+      const query = input.value.trim();
+      let count = 0;
+      for (const row of rows) {
+        row.el.hidden = !helpMatches(row.text, query);
+        if (!row.el.hidden) count++;
+      }
+      for (const box of sections) box.hidden = !box.querySelector('.help-row:not([hidden])');
+      nothing.hidden = count > 0;
+      found.textContent = query ? `${count} found` : '';
+      goTo(at);
+    }
+    input.addEventListener('input', search);
+    // The first Escape clears the search, the next one closes Help.
+    root.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !input.value) return;
+      e.preventDefault();
+      e.stopPropagation();
+      input.value = '';
+      search();
+      input.focus();
+    });
+
+    return {
+      mount: (body) => body.append(root),
+      focus: () => { if (!root.contains(document.activeElement)) input.focus(); },
+      destroy() {},
+      goTo,
+      at: () => at,
+    };
+  }
+
+  /** at: the part it opens at, 'news' or 'keys'. */
+  function open(at = 'news') {
+    if (isOpen()) { view.goTo(at); return; }
+    closeOpenMenus();
+    closeCoveringViews({ focus: false });
+    const sessionId = sessionOnScreen(); // before Help covers it
+    openPanelOver({ sessionId: null, title: 'Help', view: () => (view = createHelpView(sessionId)) });
+    panel = historyPanel;
+    view.goTo(at);
+  }
+
+  button.addEventListener('click', () => open());
+  // Capturing: the panels and the quick switcher keep the keys pressed in them to
+  // themselves, and a terminal would send them on.
+  window.addEventListener('keydown', (e) => {
+    const at = helpKey(e, isMac);
+    if (!at) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat || isDialogOpen()) return;
+    // F1 closes it wherever it is, Ctrl+Shift+H when it is at the keys.
+    if (isOpen() && (at === 'news' || view.at() === 'keys')) { panel.close(); return; }
+    if (quickSwitcher) quickSwitcher.close();
+    open(at);
+  }, true);
+  // Another window has shown it.
+  window.addEventListener('storage', (event) => { if (event.key === HELP_SEEN_KEY) showDot(); });
+  showDot();
+
+  window.Help = { open, isOpen };
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { helpHasNews, helpMatches, helpKey, helpNewsIds };

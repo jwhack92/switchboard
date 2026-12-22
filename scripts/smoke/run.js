@@ -155,29 +155,37 @@ async function runChecks(run, out, results) {
     await programOf(run, short.id);
   });
 
-  await check('the list of keys opens from a terminal and from the switcher, finds a key and gives the keyboard back', async () => {
+  await check('Help opens at the keys from a terminal and from the switcher, finds a key and gives the keyboard back', async () => {
     const open = () => page.key('H', { code: 'KeyH', keyCode: 72, modifiers: 10 });
     const heard = () => page.eval(`(() => { const got = window.smokeTyped || []; if (!window.smokeTyped) { window.smokeTyped = got; window._openSessions.get(${JSON.stringify(short.id)}).terminal.onData((data) => got.push(data)); } return got.join(''); })()`);
+    const atTheKeys = `document.activeElement?.matches('.help-search') && (() => {
+      const page = document.querySelector('.help-page').getBoundingClientRect();
+      const title = [...document.querySelectorAll('.help-title')].find((el) => el.textContent === 'All keys').getBoundingClientRect();
+      return title.top >= page.top && title.top < page.top + 60;
+    })()`;
+    const closed = '!document.querySelector(".help")';
     await hasKeyboard(page, short.id);
     await heard();
     await open();
-    await page.waitFor('the list', shown('.keys-box'));
+    await page.waitFor('Help at the keys', atTheKeys);
     await picture();
-    await page.send('Input.insertText', { text: 'new window' });
-    await page.waitFor('the key', 'document.querySelectorAll(".keys-group tr").length === 2 && document.querySelector(".keys-list").textContent.includes("Ctrl+Shift+N")');
+    await page.send('Input.insertText', { text: 'move the current session' });
+    await page.waitFor('the one key', `(() => { const rows = [...document.querySelectorAll('.help-row')].filter((el) => el.offsetParent); return rows.length === 1 && rows[0].textContent.includes('Ctrl+Shift+O'); })()`);
     await page.escape();
-    await page.waitFor('it to close', '!document.querySelector(".keys-box")');
+    await page.waitFor('the search to be empty', `document.querySelector('.help-search')?.value === ''`);
+    await page.escape();
+    await page.waitFor('it to close', closed);
     await hasKeyboard(page, short.id, 'after Escape');
     await open();
-    await page.waitFor('the list again', shown('.keys-box'));
+    await page.waitFor('Help again', atTheKeys);
     await open();
-    await page.waitFor('the same key to close it', '!document.querySelector(".keys-box")');
+    await page.waitFor('the same key to close it', closed);
     await page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
     await page.waitFor('the quick switcher', shown('.quick-switch'));
     await page.typeLine('keyboard');
-    await page.waitFor('the list from the switcher', shown('.keys-box'));
+    await page.waitFor('Help from the switcher', atTheKeys);
     await page.escape();
-    await hasKeyboard(page, short.id, 'after the list from the switcher');
+    await hasKeyboard(page, short.id, 'after Help from the switcher');
     if (await heard()) throw new Error(`the program got ${JSON.stringify(await heard())}`);
   });
 
@@ -428,9 +436,9 @@ async function runChecks(run, out, results) {
     await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));
     await picture();
     await page.click('#sv-keys-btn', 'Keyboard shortcuts');
-    await page.waitFor('the list of keys', shown('.keys-box'));
+    await page.waitFor('Help at the keys', `document.querySelector('.help-page')?.scrollTop > 0`);
     await page.escape();
-    await page.waitFor('the button to have the keyboard again', '!document.querySelector(".keys-box") && document.activeElement.id === "sv-keys-btn"');
+    await page.waitFor('the button to have the keyboard again', '!document.querySelector(".help") && document.activeElement.id === "sv-keys-btn"');
     await page.click('#sv-cancel-btn', 'Cancel');
     await page.waitFor('them to close', `!(${shown('#settings-viewer')})`);
   });

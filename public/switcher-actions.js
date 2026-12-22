@@ -11,7 +11,7 @@
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
 //   saved-prompts.js: SavedPrompts
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
-//   copy-text.js: copyText
+//   copy-text.js: copyText; help-view.js: Help
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
 //   process-view.js, git-graph-panel.js, session-files.js, jsonl-viewer.js
 
@@ -152,7 +152,8 @@ function switcherActions(here) {
   add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global Settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
   add(!processView, 'processes', 'Show processes', onPage(openProcessView), { also: 'memory cpu' });
-  add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.KeyboardHelp.open()), { also: 'keys help hotkeys', shortcut: shortcut('H') });
+  add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: 'F1' });
+  add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: shortcut('H') });
   add(true, 'window', 'New window', WINDOW_SHORTCUTS.KeyN, { also: 'open', shortcut: shortcut('N') });
   return list;
 }
