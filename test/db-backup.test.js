@@ -87,6 +87,34 @@ test('db-backup: one backup a day with the eight tables only, old ones pruned, o
   assert.equal(data.tables.session_meta.find((r) => r.sessionId === 's1').name, 'Fix the login');
 }));
 
+test('db-backup: one made while the clock was a year ahead does not pass for the newest', () => withDir((dir) => {
+  const at = new Date(2026, 5, 15, 12);
+  const save = (day, value) => fs.writeFileSync(path.join(dir, `switchboard-${day}-120000-daily.json`), JSON.stringify({ format: 1, createdAt: day, tables: { settings: value } }));
+  save('2027-06-15', 'from the wrong clock');
+  assert.equal(B.newestBackup(dir, at).tables.settings, 'from the wrong clock', 'better than none');
+  for (const day of ['2026-06-13', '2026-06-14']) save(day, day);
+  assert.equal(B.newestBackup(dir, at).tables.settings, '2026-06-14');
+  assert.equal(B.newestBackup(dir, new Date(2027, 5, 15, 13)).tables.settings, 'from the wrong clock', 'the clock is right by then');
+}));
+
+test('db-backup: a recovery that finds the disk full puts the damaged file back, and the next start makes it', () => withDir((dir) => {
+  withDb(dir, `${FILL} db.backupIfDue(); db.closeDb();`);
+  const junk = crypto.randomBytes(20000);
+  fs.writeFileSync(dbFile(dir), junk);
+  const code = withDb(dir, `
+    const { prepare } = Database.prototype;
+    Database.prototype.prepare = function (sql) {
+      if (/^INSERT OR REPLACE INTO projects /.test(sql)) throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
+      return prepare.call(this, sql);
+    };
+    try { require(${JSON.stringify(path.join(APP_DIR, 'db.js'))}); out('opened'); } catch (err) { out(err.code); }`, { load: false });
+  assert.equal(code, 'SQLITE_FULL');
+  assert.ok(fs.readFileSync(dbFile(dir)).equals(junk), 'as it was');
+  assert.deepEqual(asideFiles(dir), []);
+  const got = withDb(dir, READ);
+  assert.deepEqual([got.name, got.projects, got.recovery.lost], ['Fix the login', ['app'], []]);
+}));
+
 test('db-backup: an empty database is not backed up, a normal start recovers nothing, and a migration backs up first', () => withDir((dir) => {
   assert.equal(withDb(dir, `db.setSetting('x', 1); db.deleteSetting('x'); db.deleteSetting('db_version'); out(db.backupIfDue()); db.closeDb();`), null);
   assert.deepEqual(withDb(dir, `out([db.recovery]); ${FILL} db.setSetting('db_version', 1); db.closeDb();`), [null]);

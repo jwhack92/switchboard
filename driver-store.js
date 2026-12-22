@@ -218,8 +218,13 @@ function acquireLock(isPidAlive) {
   const payload = JSON.stringify({ pid: process.pid, startedAtMs: _now() });
   try {
     const fd = _fs.openSync(p, 'wx');
-    _fs.writeFileSync(fd, payload, 'utf8');
-    _fs.closeSync(fd);
+    try {
+      _fs.writeFileSync(fd, payload, 'utf8');
+    } catch (err) {
+      // The disk is full: a lock without a holder must not stay behind.
+      try { _fs.unlinkSync(p); } catch {}
+      throw err;
+    } finally { _fs.closeSync(fd); }
     return { ok: true, held: true };
   } catch (err) {
     if (!err || err.code !== 'EEXIST') return { ok: false, reason: err && err.message };
@@ -229,7 +234,8 @@ function acquireLock(isPidAlive) {
     // Written in one go right after it is made, so one that is still without a
     // pid later was cut short (a power cut) and nobody will ever release it.
     let age = 0;
-    try { age = _now() - _fs.statSync(p).mtimeMs; } catch {}
+    // Without a sign: the clock may have been ahead when it was made.
+    try { age = Math.abs(_now() - _fs.statSync(p).mtimeMs); } catch {}
     if (age < UNREADABLE_LOCK_MS) return { ok: false, reason: 'lock held by an unreadable record' };
     try { _fs.unlinkSync(p); } catch (err) { return { ok: false, reason: err.message }; }
     appendEvent('LOCK_BROKEN', { unreadable: true });

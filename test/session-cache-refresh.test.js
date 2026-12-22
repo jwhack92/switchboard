@@ -20,15 +20,16 @@ const user = (cwd, extra = {}) => line({ type: 'user', cwd, message: { role: 'us
 const title = (customTitle) => line({ type: 'custom-title', customTitle });
 
 /** session-cache.js on a temporary projects folder and a small working copy of the tables it uses. */
-function boot(t) {
+function boot(t, more = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-refresh-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const cache = new Map(), meta = new Map(), names = new Map(), search = new Map(), settings = new Map([['global', {}]]);
-  const searchDeletes = [], nameWrites = [];
+  const searchDeletes = [], nameWrites = [], statuses = [];
   let onBroadcast = () => {}, onSearchRows = () => {};
   sessionCache.init({
-    PROJECTS_DIR: root, activeSessions: new Map(), log: { info() {} },
-    broadcast: (channel) => onBroadcast(channel),
+    PROJECTS_DIR: root, activeSessions: new Map(), log: { info() {}, warn() {} },
+    broadcast: (channel, text) => { if (channel === 'status-update') statuses.push(text); onBroadcast(channel); },
+    ...more,
     db: {
       deleteCachedFolder(folder) { for (const [id, s] of cache) if (s.folder === folder) cache.delete(id); meta.delete(folder); },
       getCachedByFolder: (folder) => [...cache.values()].filter((s) => s.folder === folder),
@@ -48,7 +49,7 @@ function boot(t) {
   });
   let tick = 0;
   return {
-    root, cache, meta, names, search, searchDeletes, nameWrites, settings,
+    root, cache, meta, names, search, searchDeletes, nameWrites, settings, statuses,
     /** Adds text to a transcript and gives it a modification time no earlier write had. */
     append(folder, id, text) {
       const file = path.join(root, folder, id + '.jsonl');
@@ -64,6 +65,11 @@ function boot(t) {
     /** The next time the windows are told of a change. */
     announced: () => new Promise((resolve) => {
       onBroadcast = (channel) => { if (channel === 'projects-changed') resolve(); };
+    }),
+    /** The next time the status line says this. */
+    onStatus: (what) => new Promise((resolve) => {
+      const { push } = statuses;
+      statuses.push = (text) => { if (what.test(text)) resolve(); return push.call(statuses, text); };
     }),
     fullScan() {
       const done = this.announced();
@@ -487,6 +493,51 @@ test('a full scan that is cut off is wanted again at the next start', async (t) 
   again.append('F', 's', user('/p'));
   await again.fullScan();
   assert.equal(again.settings.get('sessionScanWanted'), false);
+});
+
+test('a scan that hangs, dies or throws is said and made again, and the list is filled then', async (t) => {
+  const broken = {
+    hangs: 'setInterval(() => {}, 1000)',
+    dies: 'process.exit(3)',
+    'ends without a word': '',
+    throws: "throw new Error('broken')",
+    'says it failed': "require('worker_threads').parentPort.postMessage({ ok: false, error: 'broken' })",
+  };
+  t.mock.method(console, 'error', () => {});
+  const awake = setInterval(() => {}, 1000); // the module's own timers do not keep the test alive
+  t.after(() => clearInterval(awake));
+  for (const [what, code] of Object.entries(broken)) {
+    const worker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-scan-')), 'scan.js');
+    t.after(() => fs.rmSync(path.dirname(worker), { recursive: true, force: true }));
+    fs.writeFileSync(worker, code);
+    const h = boot(t, { scanWorker: worker, scanSilentMs: 500, scanAgainMs: 200 });
+    h.append('F', 's1', user('/p'));
+    const listed = h.announced();
+    const said = h.onStatus(/could not be read .* Trying again in a minute/);
+    sessionCache.populateCacheViaWorker();
+    await said;
+    fs.writeFileSync(worker, `require(${JSON.stringify(path.join(__dirname, '..', 'workers', 'scan-projects.js'))})`);
+    await listed;
+    assert.deepEqual(h.listed(), ['/p'], what);
+    assert.equal(h.statuses.filter((s) => /could not be read/.test(s)).length, 1, what);
+  }
+});
+
+test('a scan whose result cannot be stored is made again, each time later, and never after the close', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const awake = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(awake));
+  const h = boot(t, { scanAgainMs: 20 });
+  h.append('F', 's1', user('/p'));
+  h.slowSearch(() => { throw new Error('database or disk is full'); });
+  const twice = h.onStatus(/disk is full\)\. Trying again in 2 minutes\./);
+  sessionCache.populateCacheViaWorker();
+  await twice;
+  assert.equal(sessionCache.hasScanned(), false);
+  sessionCache.close();
+  const { length } = h.statuses;
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(h.statuses.length, length);
 });
 
 test('a full scan that ends during the quit writes nothing, also over rows that are on screen', async (t) => {
