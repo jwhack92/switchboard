@@ -61,7 +61,7 @@ function loadScenarios() {
 test('standin: each scenario builds sessions with unique ids, and every running id has a row', () => {
   const scenarios = loadScenarios();
   assert.deepEqual(Object.keys(scenarios).sort(), ['badges', 'chips-18', 'closed-recent', 'collapsed-alarm',
-    'contexts', 'fit-12', 'fit-15', 'held', 'today', 'two-windows', 'waiting-wf']);
+    'contexts', 'fit-12', 'fit-15', 'held', 'marks', 'today', 'two-windows', 'waiting-wf']);
   for (const [name, scenario] of Object.entries(scenarios)) {
     const data = scenario.build(1800000000000);
     const ids = data.projects.flatMap(p => p.sessions.map(s => s.sessionId));

@@ -1,6 +1,6 @@
-// The one menu of a session row in the Sessions list: which items a session gets
-// and in what order. What an item does is given by the caller (sidebar.js), so
-// node can test this.
+// The one menu of a session row in the Sessions list and the few buttons the row
+// shows under the pointer: which ones a session gets and in what order. What they
+// do is given by the caller (sidebar.js), so node can test this.
 (function () {
   'use strict';
 
@@ -15,6 +15,7 @@
       messages: PICONS.messages(14),
       unread: unread ? ICONS.markRead(14) : ICONS.markUnread(14),
       config: ICONS.launchConfig(14),
+      pin: ICONS.pin(14),
       mute: muted ? ICONS.speakerOn(14) : ICONS.speakerMuted(14),
       window: PICONS.open(14),
       archive: ICONS.archive(14),
@@ -42,7 +43,7 @@
         claude && { label: 'Resume with config…', icon: icon.config, disabled: alive, onClick: act.resumeWithConfig },
       ],
       [
-        { label: starred ? 'Unpin' : 'Pin', onClick: act.togglePin },
+        { label: starred ? 'Unpin' : 'Pin', icon: icon.pin, onClick: act.togglePin },
         { label: muted ? 'Unmute speech' : 'Mute speech', icon: icon.mute, onClick: act.toggleMute },
         // Only a running one has a terminal to hand over.
         { label: 'Move to window…', icon: icon.window, disabled: !alive, onClick: act.moveToWindow },
@@ -54,7 +55,16 @@
       .flatMap((items, i) => (i ? [{ sep: true }, ...items] : items));
   }
 
-  const api = { STOP_ICON, DISMISS_ICON, sessionItems };
+  /** The buttons of a row under the pointer. The menu behind 'more' has the rest. */
+  function rowActions({ alive, dismissible, isTerminal }) {
+    return [
+      alive ? 'stop' : dismissible && 'dismiss',
+      !isTerminal && 'archive',
+      'more',
+    ].filter(Boolean);
+  }
+
+  const api = { STOP_ICON, DISMISS_ICON, sessionItems, rowActions };
 
   if (typeof window !== 'undefined') window.SidebarMenu = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

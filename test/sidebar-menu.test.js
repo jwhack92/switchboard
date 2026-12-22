@@ -54,6 +54,14 @@ test('each item calls its own action once and nothing else', () => {
   assert.deepEqual(calls, ['dismiss']);
 });
 
+test('the buttons under the pointer: a live row stops, a dead one dismisses, a terminal has no archive, every row has the menu', () => {
+  const row = { alive: false, dismissible: false, isTerminal: false };
+  assert.deepEqual(M.rowActions({ ...row, alive: true }), ['stop', 'archive', 'more']);
+  assert.deepEqual(M.rowActions({ ...row, dismissible: true }), ['dismiss', 'archive', 'more']);
+  assert.deepEqual(M.rowActions(row), ['archive', 'more']);
+  assert.deepEqual(M.rowActions({ ...row, alive: true, isTerminal: true }), ['stop', 'more']);
+});
+
 test('the menu code is loaded before the list that opens it', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   const at = html.indexOf('<script src="sidebar-menu.js">');

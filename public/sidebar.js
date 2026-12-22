@@ -7,8 +7,8 @@
 // Depends on: cleanDisplayName, formatDate, escapeHtml (utils.js), ICONS (icons.js),
 // SidebarModel (sidebar-model.js), the row's state and the count line (sidebar-row.js),
 // roll-ups, edge chips, rows of unlisted alarms and the row height (sidebar-layout.js),
-// SidebarMenu: the items of a row's menu (sidebar-menu.js); showContextMenu and
-// sessionMoveItems (projects-view.js), openMoveMenu (session-drag.js),
+// SidebarMenu: a row's menu and buttons (sidebar-menu.js); showContextMenu,
+// sessionMoveItems and PICONS (projects-view.js), openMoveMenu (session-drag.js),
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // stateForSession (signals-client.js),
 // showSession (terminal-manager.js), confirmAndStopSession, pollActiveSessions,
@@ -710,38 +710,18 @@ function rebindSidebarEvents(projects) {
       summaryEl.ondblclick = (e) => { e.stopPropagation(); startRename(summaryEl, session); };
     }
 
-    const stopBtn = item.querySelector('.session-stop-btn');
+    const stopBtn = item.querySelector('.session-stop-btn, .session-dismiss-btn');
     if (stopBtn) {
       stopBtn.onclick = (e) => {
         e.stopPropagation();
-        // Nothing to stop on a session that never started: the same control
-        // clears the row instead, which is otherwise unremovable.
-        if (isDismissibleSession(session.sessionId)) dismissSession(session.sessionId);
-        else confirmAndStopSession(session.sessionId);
+        // Asked at the click: it may have ended since the row was drawn.
+        if (isRowDismissible(sessionId)) dismissRow(session);
+        else confirmAndStopSession(sessionId);
       };
     }
 
-    const unreadBtn = item.querySelector('.session-unread-btn');
-    if (unreadBtn) unreadBtn.onclick = (e) => { e.stopPropagation(); toggleUnread(session); };
-
-    const launchConfigBtn = item.querySelector('.session-launch-config-btn');
-    if (launchConfigBtn) {
-      launchConfigBtn.onclick = (e) => {
-        e.stopPropagation();
-        showResumeSessionDialog(session);
-      };
-    }
-
-    const forkBtn = item.querySelector('.session-fork-btn');
-    if (forkBtn) forkBtn.onclick = (e) => { e.stopPropagation(); forkRow(session); };
-
-    const jsonlBtn = item.querySelector('.session-jsonl-btn');
-    if (jsonlBtn) {
-      jsonlBtn.onclick = (e) => {
-        e.stopPropagation();
-        showJsonlViewer(session);
-      };
-    }
+    const moreBtn = item.querySelector('.session-more-btn');
+    if (moreBtn) moreBtn.onclick = (e) => { e.stopPropagation(); openSessionMenu(session, { anchor: moreBtn }); };
 
     const archiveBtn = item.querySelector('.session-archive-btn');
     if (archiveBtn) archiveBtn.onclick = (e) => { e.stopPropagation(); return toggleArchived(session); };
@@ -809,6 +789,8 @@ function dismissRow(session) {
 /** The one menu of a row. position: { x, y } or { anchor }, as showContextMenu takes it. */
 function openSessionMenu(session, position) {
   const id = session.sessionId;
+  // Taken now: the button is off the page again once the pointer has left the row.
+  const box = position.anchor?.getBoundingClientRect();
   const facts = {
     alive: isSessionRunning(id),
     dismissible: isRowDismissible(id),
@@ -827,10 +809,7 @@ function openSessionMenu(session, position) {
     resumeWithConfig: () => showResumeSessionDialog(session),
     togglePin: () => togglePin(session),
     toggleMute: () => toggleSpeechMute(session),
-    moveToWindow: () => {
-      const box = position.anchor?.getBoundingClientRect();
-      openMoveMenu(session.sessionId, box ? box.left : position.x, box ? box.bottom : position.y);
-    },
+    moveToWindow: () => openMoveMenu(session.sessionId, box ? box.left : position.x, box ? box.bottom : position.y),
     copyId: () => copyText(session.sessionId),
     toggleArchive: () => toggleArchived(session),
   });
@@ -860,6 +839,39 @@ async function archiveSessionList(sessions) {
   loadProjects();
 }
 
+function buildMark(className, title, html) {
+  const mark = document.createElement('span');
+  mark.className = className;
+  mark.title = title;
+  mark.innerHTML = html;
+  return mark;
+}
+
+/** The buttons at the right end of the row. The stylesheet shows them under the pointer, in place of context and age. */
+function buildRowActions(session) {
+  const id = session.sessionId;
+  const looks = {
+    stop: ['session-stop-btn', 'Stop session', SidebarMenu.STOP_ICON],
+    dismiss: ['session-dismiss-btn', 'Dismiss', SidebarMenu.DISMISS_ICON],
+    archive: ['session-archive-btn', session.archived ? 'Unarchive' : 'Archive', ICONS.archive(15)],
+    more: ['session-more-btn', 'More', PICONS.dots(14)],
+  };
+  const actions = document.createElement('div');
+  actions.className = 'session-actions';
+  const shown = SidebarMenu.rowActions({
+    // A signal can report a start before this window's list of running ids has it.
+    alive: isSessionRunning(id) || !!sessionSignals.get(id)?.live,
+    dismissible: isRowDismissible(id),
+    isTerminal: session.type === 'terminal',
+  });
+  for (const action of shown) {
+    const button = document.createElement('button');
+    [button.className, button.title, button.innerHTML] = looks[action];
+    actions.append(button);
+  }
+  return actions;
+}
+
 function buildSessionItem(session) {
   const item = document.createElement('div');
   item.className = 'session-item';
@@ -877,26 +889,14 @@ function buildSessionItem(session) {
   const row = document.createElement('div');
   row.className = 'session-row';
 
-  // Pin
-  const pin = document.createElement('span');
-  pin.className = 'session-pin' + (session.starred ? ' pinned' : '');
-  pin.innerHTML = session.starred
-    ? '<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1-.707.707c-.28-.28-.576-.49-.888-.656L10.073 9.333l-.07 3.181a.5.5 0 0 1-.853.354l-3.535-3.536-4.243 4.243a.5.5 0 1 1-.707-.707l4.243-4.243L1.372 5.11a.5.5 0 0 1 .354-.854l3.18-.07L8.37 .722A3.37 3.37 0 0 1 9.12.074a.5.5 0 0 1 .708.002l-.707.707z"/></svg>'
-    : '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1-.707.707c-.28-.28-.576-.49-.888-.656L10.073 9.333l-.07 3.181a.5.5 0 0 1-.853.354l-3.535-3.536-4.243 4.243a.5.5 0 1 1-.707-.707l4.243-4.243L1.372 5.11a.5.5 0 0 1 .354-.854l3.18-.07L8.37 .722A3.37 3.37 0 0 1 9.12.074a.5.5 0 0 1 .708.002l-.707.707z"/></svg>';
-
-  // Speech mute. Rendered only when muted so the row is unchanged in the normal
-  // case, and re-derived here rather than toggled imperatively because morphdom
-  // rebuilds this element on every sidebar render.
-  const speechMuted = !!(window.speech && window.speech.isMuted(session.sessionId));
-  const mute = document.createElement('span');
-  mute.className = 'session-mute' + (speechMuted ? ' muted' : '');
-  mute.title = speechMuted ? 'Muted — click to let this session speak' : 'Mute this session';
-  mute.innerHTML = speechMuted ? ICONS.speakerMuted(12) : ICONS.speakerOn(12);
-
-  // What applies to the session, as small marks in front of its name.
+  // What applies to the session, as small marks in front of its name. Asked of
+  // speech here and not kept, because every render builds the row again.
   const marksEl = document.createElement('span');
   marksEl.className = 'session-marks';
-  marksEl.append(pin, mute);
+  if (session.starred) marksEl.append(buildMark('session-pin', 'Pinned: click to unpin', ICONS.pin(12)));
+  if (window.speech && window.speech.isMuted(session.sessionId)) {
+    marksEl.append(buildMark('session-mute', 'Muted: click to let this session speak', ICONS.speakerMuted(12)));
+  }
 
   const summaryEl = document.createElement('div');
   summaryEl.className = 'session-summary';
@@ -947,13 +947,9 @@ function buildSessionItem(session) {
     marksEl.append(boltEl);
   } catch {}
 
-  // Started by a scheduled task: a clock, with which one and when in its
-  // tooltip. Compact, because this row already carries six controls.
+  // Started by a scheduled task: a clock with its name.
   if (session.scheduleId && typeof scheduleChipHtml === 'function') {
-    const chip = document.createElement('span');
-    chip.className = 'session-schedule-chip';
-    chip.innerHTML = scheduleChipHtml(session, { compact: true });
-    marksEl.appendChild(chip);
+    marksEl.append(buildMark('session-schedule-chip', '', scheduleChipHtml(session, { compact: true })));
   }
 
   if (session.type === 'terminal') {
@@ -963,56 +959,9 @@ function buildSessionItem(session) {
     summaryEl.prepend(badge);
   }
 
-  // Action buttons container
-  const actions = document.createElement('div');
-  actions.className = 'session-actions';
-
-  const stopBtn = document.createElement('button');
-  const dismissible = typeof isDismissibleSession === 'function' && isDismissibleSession(session.sessionId);
-  stopBtn.className = 'session-stop-btn' + (dismissible ? ' session-dismiss-btn' : '');
-  stopBtn.title = dismissible ? 'Dismiss session' : 'Stop session';
-  stopBtn.innerHTML = dismissible ? SidebarMenu.DISMISS_ICON : SidebarMenu.STOP_ICON;
-
-  const archiveBtn = document.createElement('button');
-  archiveBtn.className = 'session-archive-btn';
-  archiveBtn.title = session.archived ? 'Unarchive' : 'Archive';
-  archiveBtn.innerHTML = ICONS.archive(16);
-
-  const forkBtn = document.createElement('button');
-  forkBtn.className = 'session-fork-btn';
-  forkBtn.title = 'Fork session';
-  forkBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M8 3h-5v5"/><path d="M21 3l-7.536 7.536a5 5 0 0 0-1.464 3.534v6.93"/><path d="M3 3l7.536 7.536a5 5 0 0 1 1.464 3.534v.93"/></svg>';
-
-  const jsonlBtn = document.createElement('button');
-  jsonlBtn.className = 'session-jsonl-btn';
-  jsonlBtn.title = 'View messages';
-  jsonlBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></svg>';
-
-  const launchConfigBtn = document.createElement('button');
-  launchConfigBtn.className = 'session-launch-config-btn';
-  launchConfigBtn.title = 'Resume with config';
-  launchConfigBtn.innerHTML = ICONS.launchConfig(14);
-
-  const isUnread = responseReadySessions.has(session.sessionId);
-  const unreadBtn = document.createElement('button');
-  unreadBtn.className = 'session-unread-btn';
-  unreadBtn.title = isUnread ? 'Mark as read' : 'Mark as unread';
-  unreadBtn.innerHTML = isUnread ? ICONS.markRead(14) : ICONS.markUnread(14);
-
-  actions.appendChild(stopBtn);
-  actions.appendChild(unreadBtn);
-  if (session.type !== 'terminal') {
-    actions.appendChild(forkBtn);
-    actions.appendChild(jsonlBtn);
-    actions.appendChild(archiveBtn);
-    actions.appendChild(launchConfigBtn);
-  }
-
   // Drag handle for tearing the session into another window.
   //
-  // On the LEFT: .session-actions is absolutely positioned over the right end of
-  // the row on hover, so a right-side handle would sit under it. Width mirrors
-  // the .slug-group-expand gutter so rows stay aligned.
+  // On the LEFT: under the pointer the right end of the row is for its buttons.
   //
   // A handle rather than the whole row: the row's click-to-open is an
   // on-property (see rebindSidebarEvents), and making the entire row a drag
@@ -1027,14 +976,11 @@ function buildSessionItem(session) {
   // clicking it here is understood as "bring it to this window".
   if (typeof window._isOwnedElsewhere === 'function' && window._isOwnedElsewhere(session.sessionId)) {
     item.classList.add('owned-elsewhere');
-    const elsewhere = document.createElement('span');
-    elsewhere.className = 'session-elsewhere';
-    elsewhere.title = 'Open in another window — click to bring it here';
-    elsewhere.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2V9"></path></svg>';
-    marksEl.appendChild(elsewhere);
+    marksEl.append(buildMark('session-elsewhere', 'Open in another window — click to bring it here',
+      '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2V9"></path></svg>'));
   }
 
-  row.append(dragHandle, buildStateSymbol(), marksEl, summaryEl, buildSessionPill(), dataEl, actions);
+  row.append(dragHandle, buildStateSymbol(), marksEl, summaryEl, buildSessionPill(), dataEl, buildRowActions(session));
   item.appendChild(row);
   showSessionState(item, stateForSession(session));
 

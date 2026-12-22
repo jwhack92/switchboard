@@ -40,13 +40,14 @@
 
   function ctxState(sessionId) {
     const tokens = contexts[sessionId];
+    const state = (data.ultracode || []).includes(sessionId) ? { ultracode: true } : null;
     return {
       sidecar: tokens ? {
         total_input_tokens: tokens, context_window_size: 1000000,
         used_percentage: tokens / 10000, ts: Date.now() / 1000,
       } : null,
-      state: null,
-      codes: { sidecar: tokens ? null : 'ENOENT', state: 'ENOENT', handoff: null },
+      state,
+      codes: { sidecar: tokens ? null : 'ENOENT', state: state ? null : 'ENOENT', handoff: null },
       handoffReadable: null,
     };
   }

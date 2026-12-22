@@ -3,8 +3,8 @@
 // data: projects (as get-projects replies), active (running ids), order,
 // signals ({ id: Signals }, as get-session-signals will reply), and optionally
 // ready (finished, not read), collapsed (project paths), contexts
-// ({ id: tokens }), owners ({ id: windowId }), schedules, tasks ({ path: reply })
-// and inject() for anything else the page needs after boot.
+// ({ id: tokens }), ultracode ([ids]), owners ({ id: windowId }), schedules,
+// tasks ({ path: reply }) and inject() for anything else the page needs after boot.
 // Check kinds are listed in shoot.js. Every name and path here is invented.
 (function () {
   'use strict';
@@ -127,6 +127,8 @@
     ${REREAD}`;
   const rightClick = (n) => `document.querySelector('#si-${sid(n)} .session-summary')
     .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))`;
+  const hoverRow = (n) => [{ action: 'hover', selector: `#si-${sid(n)} .session-summary` }];
+  const actionsOf = (n) => `#si-${sid(n)} .session-actions button`;
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
 
@@ -170,6 +172,18 @@
         // No session is pinned, so every row goes; the count does not.
         after('showStarredOnly = true; refreshSidebar();', text('#sidebar-countline', TWELVE_COUNTED)),
         after('showStarredOnly = true; refreshSidebar();', count('#sidebar-content .session-item:not(.rowless)', 0)),
+        // Marks only for what applies, and the buttons only under the pointer.
+        visible('.session-marks', { equals: 0 }),
+        visible('.session-actions button', { equals: 0 }),
+        { ...visible(actionsOf(1), { equals: 3 }), before: hoverRow(1), at: [340, 444] },
+        { ...visible(actionsOf(1), { equals: 2 }), before: hoverRow(1), at: [185] },
+        { ...visible(`#si-${sid(1)} .session-data`, { equals: 0 }), before: hoverRow(1) },
+        { ...text('.ctx-menu .ctx-item', 'Stop'),
+          before: [...hoverRow(1), { action: 'inject', code: `document.querySelector('#si-${sid(1)} .session-more-btn').click()` }] },
+        // Only the text box while a name is edited.
+        { ...visible(actionsOf(1), { equals: 0 }),
+          before: [{ action: 'inject', code: `document.querySelector('#si-${sid(1)} .session-summary').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))` },
+            { action: 'hover', selector: `#si-${sid(1)}` }] },
         // The one that asks is still there to be seen and clicked.
         after('showStarredOnly = true; refreshSidebar();', count('#rowless-alarms .session-item.rowless[data-state="attention"]', 1)),
         // Read by hand: the row follows without a render of the list.
@@ -250,10 +264,35 @@
         return data;
       },
       expect: [
-        count(RUNNING_ROWS, 12), count('#sidebar-content .session-pin.pinned', 2),
+        count(RUNNING_ROWS, 12), count('#sidebar-content .session-pin', 2),
         { check: 'metric', name: 'rowPx', min: 26, max: 32 },
         after(rightClick(1), text('.ctx-menu .ctx-item', 'Stop')),
         after(rightClick(15), text('.ctx-menu .ctx-item', 'Dismiss')),
+        { ...visible(`#si-${sid(15)} .session-dismiss-btn`, { equals: 1 }), before: hoverRow(15) },
+        // Its exit was kept by main, so main is told.
+        { ...text('#told', sid(15)), before: [
+          { action: 'inject', code: `document.body.insertAdjacentHTML('beforeend', '<i id="told"></i>');
+            window.api.dismissSessionExit = (id) => { document.getElementById('told').textContent = id; };
+            document.querySelector('#si-${sid(15)} .session-dismiss-btn').click()` }] },
+      ],
+    },
+    // The second row has every mark, the first none.
+    marks: {
+      build(nowMs) {
+        const data = emptyData();
+        const ids = running(data, nowMs, [2, 1]);
+        Object.assign(data.projects[0].sessions[1], { starred: 1, scheduleId: 1, scheduledAt: new Date(nowMs - 9 * MIN).toISOString() });
+        data.schedules = [{ id: 1, name: 'Nightly audit', cwd: DIRS[0], projectId: null, trackId: null, enabled: true, prompt: 'x' }];
+        data.owners = { [ids[1]]: 2 };
+        data.ultracode = [ids[1]];
+        data.inject = () => { speech.toggleMuted(ids[1]); refreshSidebar(); };
+        return data;
+      },
+      expect: [
+        visible('.session-pin, .session-mute, .handoff-bolt, .session-schedule-chip, .session-elsewhere', { equals: 5 }),
+        visible(`#si-${sid(1)} .session-marks`, { equals: 0 }),
+        { ...visible('.session-schedule-chip .mark-label', { equals: 1 }), at: [340, 444] },
+        { ...visible('.session-schedule-chip .mark-label', { equals: 0 }), at: [185] },
       ],
     },
     'chips-18': {
