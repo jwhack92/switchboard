@@ -429,6 +429,7 @@ test('at the beginning of a part stands which session it goes on from; Show puts
   assert.equal(lineOf(v).length, 0, 'the beginning is not there yet');
   await v.scroll(0);
   assert.match(v.shown()[0], /^Goes on from \u201cmore\u201d, day one Show$/);
+  assert.deepEqual([lineOf(v)[0].role, lineOf(v)[0].ariaLabel], ['group', 'Goes on from \u201cmore\u201d, day one'], 'it gets the keyboard when its button goes');
   assert.equal(v.asked.some(([id]) => id !== 'c'), false, 'nothing of it is read before it is wanted');
 
   const [line] = lineOf(v);

@@ -1202,6 +1202,7 @@ function startRename(summaryEl, session) {
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'session-rename-input';
+  input.ariaLabel = 'Name of the session';
   input.value = SessionChains.titleOf(session) || '';
   // Read back, not kept from above: a text input drops line breaks from what
   // it is given, and it is the box's own text that "unchanged" is judged by.

@@ -41,6 +41,8 @@ function wrapInGridCard(sessionId, { together = false } = {}) {
   const card = document.createElement('div');
   card.className = 'grid-card';
   card.dataset.sessionId = sessionId;
+  card.setAttribute('role', 'group');
+  card.setAttribute('aria-label', displayName);
   // The card outlives the id: a new one is written on it (app.js rekeySessionMaps).
   const currentId = () => card.dataset.sessionId;
 

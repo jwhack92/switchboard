@@ -30,7 +30,7 @@ test('the tree as text has the order, the depth and the states', () => {
 });
 
 /** keyboardSomewhere() in a page with the tab that is open and the button of a closed sidebar. */
-function somewhere({ sidebar = true } = {}) {
+function somewhere({ sidebar = true, ignoreHeldKey = () => {} } = {}) {
   const page = keyPage();
   const seen = (el, yes) => { el.getClientRects = () => (yes ? [{}] : []); return el; };
   const tab = seen(page.make('button', { cls: 'sidebar-tab active' }), sidebar);
@@ -38,7 +38,7 @@ function somewhere({ sidebar = true } = {}) {
   page.document.querySelector = () => tab;
   page.document.getElementById = () => expand;
   const { keyboardSomewhere } = load(cut('public/dialogs.js', 'function keyboardSomewhere() {', 'function openAppDialog(request, done) {'), {
-    file: 'public/dialogs.js', globals: page.globals,
+    file: 'public/dialogs.js', globals: { ...page.globals, ignoreHeldKey },
   });
   return { page, tab, expand, seen, keyboardSomewhere };
 }
@@ -52,8 +52,16 @@ test('what had the keyboard went out of sight: the tab that is open gets it, or 
   }
 });
 
+test('the key that closed a dialog may still be down, and does not press the button that got the keyboard', () => {
+  const at = [];
+  const { page, expand, keyboardSomewhere } = somewhere({ sidebar: false, ignoreHeldKey: () => at.push(page.document.activeElement) });
+  keyboardSomewhere();
+  assert.deepEqual(at, [page.document.body], 'before it gets it');
+  assert.equal(page.document.activeElement, expand);
+});
+
 test('nobody loses the keyboard who has it', () => {
-  const { page, seen, keyboardSomewhere } = somewhere();
+  const { page, seen, keyboardSomewhere } = somewhere({ ignoreHeldKey: () => assert.fail('nothing moved') });
   const field = seen(page.make('input'), true);
   field.focus();
   keyboardSomewhere();
