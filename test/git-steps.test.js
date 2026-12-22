@@ -1,0 +1,153 @@
+// How many gits each thing the Git tab does starts (scripts/bench/git-steps.js counts
+// them in the real app), and that what is kept of a folder is not believed for too long.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+require('../test-support/git-here'); // the gits are started on this thread, where they can be counted
+require('../test-support/patient-git');
+const starter = require('../git-off-main');
+const started = [];
+const { runGit } = starter;
+starter.runGit = (file, args, options, ...rest) => { started.push({ args, cwd: options.cwd }); return runGit(file, args, options, ...rest); };
+
+const git = require('../git');
+const { gitIn, commitAll, configure, repoWith, initRepo } = require('../test-support/git-repo');
+const { readTrace, inARow, shortArgs } = require('../scripts/bench/git-steps');
+
+const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git not installed' };
+
+function folder(t) {
+  const made = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-steps-')));
+  t.after(() => fs.rmSync(made, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  return made;
+}
+const write = (repo, name, text) => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), text); };
+/** Its config is a minute old: one that was written this moment is not relied on (git-place.js). */
+function makeRepo(t, files = { 'a.txt': 'a\n', 'b.txt': 'b\n' }) {
+  const repo = repoWith(files, folder(t));
+  const then = new Date(Date.now() - 60_000);
+  fs.utimesSync(path.join(repo, '.git', 'config'), then, then);
+  return repo;
+}
+
+const VERBS = ['rev-parse', 'config', 'ls-files', 'status', 'log', 'diff', 'commit', 'update-index', 'checkout-index', 'diff-index', 'diff-tree', 'rev-list', 'worktree', 'for-each-ref', 'symbolic-ref', 'check-attr', 'cat-file', 'ls-tree'];
+/** The gits that act() starts, by their command: "config, status". */
+async function gitsOf(act) {
+  started.length = 0;
+  const answer = await act();
+  return { answer, gits: started.map(({ args }) => args.find((arg) => VERBS.includes(arg)) || args.at(-1)).sort().join(', ') };
+}
+
+test('a look at the changes: four gits, and one more after somebody wrote the index', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'a.txt', 'A\n');
+  assert.equal((await git.snapshot(repo)).changes.length, 1);
+  assert.equal((await gitsOf(() => git.snapshot(repo))).gits, 'config, diff, log, status');
+  gitIn(repo, 'add', 'a.txt');
+  const { answer, gits } = await gitsOf(() => git.snapshot(repo));
+  assert.deepEqual([gits, answer.changes[0].code], ['config, diff, log, ls-files, status', 'M ']);
+  assert.equal((await gitsOf(() => git.status(repo))).gits, 'config, status');
+});
+
+test('branch, last commit and upstream come from the same look', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const said = async () => { const { branch, detached, head, ahead, behind } = await git.snapshot(repo); return [branch, detached, head, ahead, behind]; };
+  const short = () => gitIn(repo, 'rev-parse', '--short', 'HEAD');
+  assert.deepEqual(await said(), ['main', false, short(), null, null]);
+  gitIn(repo, 'branch', 'up');
+  gitIn(repo, 'branch', '-q', '--set-upstream-to=up');
+  configure(repo, { 'status.aheadBehind': 'false', 'core.abbrev': '12' });
+  write(repo, 'a.txt', 'A\n');
+  commitAll(repo, 'more');
+  assert.deepEqual(await said(), ['main', false, short(), 1, 0]);
+  assert.equal(short().length, 12);
+  assert.deepEqual(await git.status(repo), { branch: 'main', dirty: false, ahead: 1, behind: 0 });
+  gitIn(repo, 'branch', '-D', 'up'); // its name is still in the config
+  assert.deepEqual(await said(), ['main', false, short(), null, null]);
+  gitIn(repo, 'checkout', '-q', '--detach');
+  gitIn(repo, 'pack-refs', '--all');
+  assert.deepEqual(await said(), ['', true, short(), null, null]);
+  assert.equal((await git.status(repo)).branch, 'HEAD');
+});
+
+test('before the first commit: as ever, no branch and no number', needsGit, async (t) => {
+  const repo = initRepo(folder(t));
+  write(repo, 'a.txt', 'a\n');
+  const { branch, head, detached, changes, commits, stats } = await git.snapshot(repo);
+  assert.deepEqual([branch, head, detached, changes.length, commits, stats], ['', '', false, 1, [], { insertions: 1, deletions: 0 }]);
+  await assert.rejects(git.status(repo), /no commit yet/);
+});
+
+test('what is kept of a folder goes when its repository is another one, or gone', needsGit, async (t) => {
+  const outer = makeRepo(t, { 'in/a.txt': 'a\n' });
+  const inner = path.join(outer, 'in');
+  const root = async () => (await git.snapshot(inner)).root;
+  assert.equal(await root(), outer);
+  assert.doesNotMatch((await gitsOf(root)).gits, /rev-parse/, 'a folder of the repository is kept too');
+  initRepo(inner);
+  assert.equal(await root(), inner, 'a repository of its own now');
+  fs.rmSync(path.join(inner, '.git'), { recursive: true });
+  assert.equal(await root(), outer);
+
+  await git.snapshot(outer);
+  fs.rmSync(path.join(outer, '.git'), { recursive: true });
+  assert.deepEqual(await git.snapshot(outer), { git: false });
+  initRepo(outer);
+  assert.deepEqual((await git.snapshot(outer)).commits, []);
+  fs.rmSync(path.join(outer, '.git', 'HEAD'));
+  assert.deepEqual(await git.snapshot(outer), { git: false }, 'the folder is there, and no repository any more');
+});
+
+test('a config that names another folder for the files is seen', needsGit, async (t) => {
+  const [repo, other] = [makeRepo(t), folder(t)];
+  assert.equal((await git.snapshot(repo)).root, repo);
+  configure(repo, { 'core.worktree': other });
+  await assert.rejects(git.fileDiff(repo, 'a.txt'));
+  configure(repo, { 'core.worktree': repo });
+  write(repo, 'a.txt', 'A\n');
+  assert.equal((await git.snapshot(repo)).changes.length, 1);
+  configure(repo, { 'core.bare': 'true' }, path.join(repo, '.git', 'config'), '[core]\n\trepositoryformatversion = 0\n');
+  assert.deepEqual(await git.snapshot(repo), { git: false });
+});
+
+test('a worktree has its own index, and the repository of the main folder', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const tree = path.join(folder(t), 'tree');
+  gitIn(repo, 'worktree', 'add', '-q', '-b', 'other', tree);
+  write(tree, 'a.txt', 'A\n');
+  const { root, branch, changes } = await git.snapshot(tree);
+  assert.deepEqual([root, branch, changes.length, (await git.snapshot(repo)).changes.length], [tree, 'other', 1, 0]);
+  assert.equal(await git.gitCommonDir(tree), path.join(repo, '.git'));
+  gitIn(tree, 'add', 'a.txt');
+  const { gits, answer } = await gitsOf(() => git.snapshot(tree));
+  assert.deepEqual([gits, answer.changes[0].code], ['config, diff, log, ls-files, status', 'M ']);
+});
+
+test('a submodule that comes later is looked into, with the filters of its own config off', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  await git.snapshot(repo);
+  const sub = repoWith({ 'x.txt': 'x\n', '.gitattributes': '*.txt filter=z\n' }, path.join(repo, 'sub'));
+  gitIn(repo, '-c', 'advice.addEmbeddedRepo=false', 'add', 'sub');
+  commitAll(repo, 'sub');
+  const ran = path.join(repo, '.git', 'ran');
+  configure(sub, { 'filter.z.clean': `touch '${ran.split(path.sep).join('/')}'; cat` });
+  write(sub, 'x.txt', 'X\n');
+  for (let i = 0; i < 2; i += 1) assert.deepEqual((await git.snapshot(repo)).changes.map(({ path: name }) => name), ['sub']);
+  assert.equal(fs.existsSync(ran), false);
+});
+
+test('the bench reads what git wrote of itself', () => {
+  const trace = (sid, from, to, ...argv) => [{ event: 'version' }, { event: 'start', sid, time: `2026-12-22T10:00:00.${from}Z`, argv: ['git', ...argv] }, ...(to ? [{ event: 'atexit', sid, time: `2026-12-22T10:00:00.${to}Z` }] : [])].map((line) => JSON.stringify(line)).join('\n');
+  const one = readTrace(trace('a', '000000', '000400', '--no-pager', '-c', 'a=b', 'status', '-z'));
+  const two = readTrace(trace('b', '000500', '003000', 'log'));
+  const three = readTrace(trace('c/d', '000200', '000900', 'gc'));
+  assert.deepEqual([one.own, three.own, shortArgs(one.args)], [true, false, 'status -z']);
+  assert.deepEqual([inARow([two, three, one]), inARow([one, three]), inARow([])], [2, 1, 0]);
+  assert.equal(readTrace(trace('e', '000000', null, 'log')).to, null);
+  assert.equal(readTrace(''), null);
+});

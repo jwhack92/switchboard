@@ -20,7 +20,8 @@ const USER_SCOPES = new Set(['system', 'global', 'command']);
 //
 // git is asked by the beginning only: with a UTF-8 locale the "." of its pattern
 // does not match a byte that is not UTF-8 (glibc), so it left out such a name.
-const KEYS_BEGIN = '^(filter|lfs\\.extension)\\.';
+// "include" and "includeif" name files that hold more of it: see `steady`.
+const KEYS_BEGIN = '^(filter|lfs\\.extension|include|includeif)\\.';
 const KEYS = /^(filter\.[^]*\.(clean|process|required)|lfs\.extension\.[^]*\.clean)$/;
 const MAX_BYTES = 64 * 1024;
 
@@ -30,7 +31,6 @@ function parseEntries(output, withScope) {
   const entries = [];
   for (let i = withScope ? 1 : 0; i < parts.length - 1; i += withScope ? 2 : 1) {
     const [key, ...value] = parts[i].split('\n');
-    if (!KEYS.test(key)) continue;
     // A key without "=" stands for true.
     entries.push({ user: withScope && USER_SCOPES.has(parts[i - 1]), key, value: value.length ? value.join('\n') : 'true' });
   }
@@ -70,12 +70,18 @@ const OPTIONS = ['clean', 'process', 'required'];
 /**
  * The filters of one repository, by name: { user, own }. `user` has the user's
  * values, or is null when they have not set this filter up; `own` has the
- * options that the repository's config names.
+ * options that the repository's config names. Beside them, for all of it:
+ * `steady`: nothing else than its own config files can change what the repository
+ * names. `named`: the filters it names in any way, also with a "smudge" alone.
  */
 function filtersFrom(entries) {
   const filters = new Map();
+  const ofRepository = entries.filter(({ user }) => !user).map(({ key }) => key);
+  filters.steady = !ofRepository.some(key => /^include(if)?\./.test(key));
+  filters.named = new Set(ofRepository.map(key => /^filter\.([^]*)\.[^.]*$/.exec(key)?.[1]).filter(name => name !== undefined));
   let foreign = false;
   for (const { user, key, value } of entries) {
+    if (!KEYS.test(key)) continue;
     if (key.startsWith('lfs.')) { foreign ||= !user; continue; }
     const [, name, option] = /^filter\.([^]*)\.([a-z]+)$/.exec(key);
     if (!filters.has(name)) filters.set(name, { user: {}, own: [] });

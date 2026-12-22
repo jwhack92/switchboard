@@ -1,0 +1,144 @@
+'use strict';
+// git-place.js: where the repository of a folder is, and what can be known of it
+// without a git.
+//
+//   placeOf(read, dir) → { bare, inside, root, gitDir, commonDir }
+//       inside: it has files on disk, and `root` is their top folder ('' otherwise).
+//       Rejects with git's reason when there is no repository. read: as in git.js.
+//   forget(dir)          the next question goes to git
+//   indexFile(place), indexStamp(place), stateStamp(place)
+//
+// Each start of git costs 100 to 400 ms on a busy Windows computer, and these were
+// asked for again before everything the Git tab does. One git answers all of them, and
+// the answer is kept for as long as git would find the same: it looks for .git from the
+// folder upwards, and reads "bare" and the folder of the files (core.worktree) from the
+// config of the repository, where it follows no include. So the answer holds while
+//   - .git at the top is the same folder, or the same file (a worktree, a submodule),
+//   - that config, and the one of the worktree, have not been written, and
+//   - no folder between the two has become a repository.
+// Every other command still finds the repository by itself: a folder that git refuses
+// to open is refused there.
+//
+// HEAD and the refs are not read here, only when their files were written: with packed
+// refs or reftable they are somewhere else, and git knows where.
+
+const fsp = require('fs/promises');
+const path = require('path');
+
+const KEPT = 200;
+const QUESTIONS = ['--is-bare-repository', '--is-inside-work-tree', '--absolute-git-dir', '--git-common-dir', '--show-toplevel'];
+// With one of these git does not look for .git from the folder upwards.
+const ELSEWHERE = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR'];
+const CLOCK_STEP_MS = 10; // the times of files can be that far behind
+const TAIL_BYTES = 32; // of a SHA-256
+
+const kept = new Map();   // dir → { place, guard }
+const asking = new Map(); // dir → the answer that is on its way
+
+/** One text for "this file was not written since". time: false for a folder, whose time says that something in it is new. */
+async function written(file, time = true) {
+  try {
+    const stat = await fsp.lstat(file, { bigint: true });
+    return [stat.dev, stat.ino, stat.birthtimeNs, ...(time && !stat.isDirectory() ? [stat.mtimeNs, stat.ctimeNs, stat.size] : [])].join('-');
+  } catch (err) {
+    return err.code === 'ENOENT' || err.code === 'ENOTDIR' ? '' : `? ${Math.random()}`; // cannot be told: never the same
+  }
+}
+
+/** Whether one of these was written while git was asked, or just before: then its answer can be of the time before. */
+const writtenSince = async (files, ms) => (await Promise.all(files.map(file => fsp.lstat(file).then(stat => stat.mtimeMs > ms - CLOCK_STEP_MS, () => false)))).some(Boolean);
+
+const configFiles = ({ gitDir, commonDir }) => [path.join(commonDir, 'config'), path.join(gitDir, 'config.worktree')];
+
+/** What the answer for `dir` depends on, as one text, or null when it is not to be kept. */
+async function guardOf(dir, place) {
+  if (!place.inside || ELSEWHERE.some(name => process.env[name] !== undefined)) return null;
+  const below = path.relative(place.root, dir);
+  if (below.startsWith('..') || path.isAbsolute(below)) return null; // the way there is a link
+  const between = [];
+  for (let at = dir; path.relative(place.root, at); at = path.dirname(at)) between.push(path.join(at, '.git'), path.join(at, 'HEAD'));
+  const [top, ...rest] = await Promise.all([written(path.join(place.root, '.git')), ...configFiles(place).map(file => written(file)), ...between.map(file => written(file))]);
+  // Something of that name on the way: git may find another repository there.
+  if (!top || rest.slice(2).some(Boolean)) return null;
+  return [top, ...rest].join('|');
+}
+
+function parsePlace(dir, stdout) {
+  const lines = stdout.split(/\r?\n/);
+  if (lines.at(-1) === '') lines.pop();
+  const inside = lines[1] === 'true';
+  // Another number of lines: a folder has a line break in its name.
+  if (lines.length !== (inside ? 5 : 4) || !/^(true|false)$/.test(lines[0])) return null;
+  return { bare: lines[0] === 'true', inside, root: inside ? path.resolve(lines[4]) : '', gitDir: path.resolve(dir, lines[2]), commonDir: path.resolve(dir, lines[3]) };
+}
+
+async function askGit(read, dir) {
+  let stdout;
+  let failed = null;
+  try { ({ stdout } = await read(['rev-parse', ...QUESTIONS], dir)); } catch (err) {
+    // Without files it answers the others first, and then fails over the top folder.
+    if (err.code !== 128 || !err.stdout) throw err;
+    failed = err;
+    stdout = err.stdout;
+  }
+  const place = parsePlace(dir, stdout);
+  if (place && !(failed && place.inside)) return place;
+  const one = async (question) => (await read(['rev-parse', question], dir)).stdout.replace(/\r?\n$/, '');
+  const inside = await one('--is-inside-work-tree') === 'true';
+  return { bare: await one('--is-bare-repository') === 'true', inside, root: inside ? path.resolve(await one('--show-toplevel')) : '',
+    gitDir: path.resolve(dir, await one('--absolute-git-dir')), commonDir: path.resolve(dir, await one('--git-common-dir')) };
+}
+
+async function placeOf(read, dir) {
+  const known = kept.get(dir);
+  if (known) {
+    if (await guardOf(dir, known.place) === known.guard) return known.place;
+    if (kept.get(dir) === known) kept.delete(dir);
+  }
+  if (!asking.has(dir)) {
+    asking.set(dir, (async () => {
+      const from = Date.now();
+      const place = await askGit(read, dir);
+      const guard = await guardOf(dir, place);
+      if (guard !== null && !await writtenSince(configFiles(place), from)) {
+        if (kept.size >= KEPT) kept.delete(kept.keys().next().value);
+        kept.set(dir, { place, guard });
+      }
+      return place;
+    })().finally(() => asking.delete(dir)));
+  }
+  return asking.get(dir);
+}
+
+const forget = (dir) => kept.delete(dir);
+
+/** The index of a repository or worktree. */
+const indexFile = ({ root, gitDir }) => (process.env.GIT_INDEX_FILE ? path.resolve(root, process.env.GIT_INDEX_FILE) : path.join(gitDir, 'index'));
+
+/**
+ * Another text once somebody has written the index, if only to refresh it. With its last
+ * bytes, where git puts a hash of all before them.
+ */
+async function indexStamp(place) {
+  const file = indexFile(place);
+  const when = await written(file);
+  if (!when) return '';
+  let handle;
+  try {
+    handle = await fsp.open(file);
+    const { size } = await handle.stat();
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(TAIL_BYTES), 0, TAIL_BYTES, Math.max(0, size - TAIL_BYTES));
+    return `${when}-${buffer.toString('hex', 0, bytesRead)}`;
+  } catch { return `? ${Math.random()}`; } finally { await handle?.close(); }
+}
+
+/** One text for the config, HEAD and the index as they are: what "git status" says of a file that nobody writes hangs on them. */
+async function stateStamp(place) {
+  const { gitDir } = place;
+  return (await Promise.all([...configFiles(place), path.join(gitDir, 'HEAD'), path.join(gitDir, 'logs', 'HEAD')].map(file => written(file)).concat(indexStamp(place)))).join('|');
+}
+
+/** One text for the config of the repository alone. */
+const configStamp = async (place) => (await Promise.all(configFiles(place).map(file => written(file)))).join('|');
+
+module.exports = { placeOf, forget, indexFile, indexStamp, stateStamp, configStamp };
