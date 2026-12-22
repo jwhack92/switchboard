@@ -126,3 +126,21 @@ test('the keys: Alt with an arrow and nothing else', () => {
   assert.deepEqual([step('ArrowLeft'), step('ArrowRight'), step('ArrowUp')], [-1, 1, 0]);
   for (const more of [{ altKey: false }, { ctrlKey: true }, { shiftKey: true }, { metaKey: true }]) assert.equal(step('ArrowLeft', more), 0);
 });
+
+test('side buttons: a press counts once, whether the page, the window or both get it', () => {
+  let time = 0;
+  const steps = [];
+  const pressed = require('../public/view-history').createSideButtons((step) => steps.push(step), () => time);
+  const at = (ms, from, step) => { time = ms; pressed(from, step); };
+  at(0, 'page', -1);
+  at(5, 'window', -1);
+  assert.deepEqual(steps, [-1], 'both ways');
+  at(100, 'page', -1);
+  at(180, 'page', -1);
+  assert.deepEqual(steps, [-1, -1, -1], 'two quick presses');
+  at(190, 'window', 1);
+  assert.deepEqual(steps, [-1, -1, -1, 1], 'the other button');
+  at(1000, 'window', 1);
+  at(1400, 'page', 1);
+  assert.deepEqual(steps.slice(4), [1, 1], 'two presses, each its own way');
+});
