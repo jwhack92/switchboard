@@ -89,6 +89,17 @@
     stop.focus();
   }
 
+  let left = null;    // the session that was on screen when the keyboard was here last
+
+  /** F6 (window-parts.js): back to the row it was on, or to that of another session that has come on screen since. False without a row to see. */
+  api.enter = () => {
+    if (!seen(list)) return false;
+    const active = list.querySelector('.session-item.active');
+    const stop = (left !== activeSessionId && active && seen(active) && active) || shownStops().find((el) => el.tabIndex === 0) || shownStops()[0];
+    moveTo(stop);
+    return !!stop;
+  };
+
   /**
    * Before a render. Answers a function for after it, which gives the keyboard back
    * and answers whether the list has it. A click leaves the focus on a header too;
@@ -133,6 +144,7 @@
     if (stop.matches(HEADS)) reach(stop, false);
   });
   list.addEventListener('focusin', (e) => {
+    left = activeSessionId;
     const stop = e.target.closest(STOPS);
     if (stop && e.target.tagName !== 'INPUT' && e.target.matches(':focus-visible')) {
       stop.classList.add('has-keyboard');

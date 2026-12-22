@@ -29,6 +29,7 @@ const HELP_NEWS = [
     { id: 'model', group: 'sessions', text: 'See the model and the effort of a session, and change them with a click, also while it works.', where: 'The button in the terminal header, and More in the menu of a session' },
     { id: 'pin-colors', group: 'sessions', text: 'Give a pinned session or a folder a color, to find it again in the list, the grid and the quick switcher.', where: 'Color, under More in the menu of a pinned session, and in the menu of a folder' },
     { id: 'line-height', group: 'terminal', text: 'Put more space between the lines of the terminals.', where: 'Terminal line height, in Global settings', show: 'setting:sv-terminal-line-height' },
+    { id: 'parts', group: 'keyboard', text: 'Go from the terminal to the list of sessions and back with one key.', where: 'It goes through the file panel too, when that is open', key: 'parts' },
     { id: 'full-screen', group: 'keyboard', text: 'Switch to full screen while the keyboard is in a terminal too.', where: 'Under Keys in Global settings, None leaves F11 to the program', key: 'full-screen' },
   ] },
   { title: '22 December 2026', entries: [

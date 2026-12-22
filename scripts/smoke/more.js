@@ -20,6 +20,7 @@ const { checkSuggested } = require('./suggested');
 const { smallThings } = require('./small-things');
 const { gaps } = require('./gaps');
 const { smallGets: smallGets3 } = require('./small-gets-3');
+const { smallGets: smallGets4 } = require('./small-gets-4');
 const { checkTidySessions } = require('./tidy-sessions');
 const { checkWorkPage } = require('./work-page');
 const { checkCloudSessions } = require('./cloud-sessions');
@@ -573,6 +574,7 @@ async function runChecks(run, out, results) {
 
   for (const [name, body] of gaps({ run, SESSIONS, tab, open, sleep, page: () => page })) await check(name, () => body(picture));
   for (const [name, body] of smallGets3({ run, out, outsideDir, outside, SESSIONS, tab, open, page: () => page, git: (...args) => inHarbor(run, ...args) })) await check(name, () => body(picture));
+  for (const [name, body] of smallGets4({ run, SESSIONS, tab, open, page: () => page })) await check(name, () => body(picture));
 
   await check('cloud sessions are started, attached to, opened, taken over and removed', () => checkCloudSessions({
     page, run, out, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }));

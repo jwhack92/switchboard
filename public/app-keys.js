@@ -39,6 +39,8 @@
     { id: 'nav-down', key: `${MOD}+ArrowDown`, name: 'Card below; outside the grid: next session' },
     { id: 'nav-left', key: `${MOD}+ArrowLeft`, name: 'Card to the left; outside the grid: previous session' },
     { id: 'nav-right', key: `${MOD}+ArrowRight`, name: 'Card to the right; outside the grid: next session' },
+    { id: 'next-part', key: 'F6', name: 'Next part of the window: list, terminal, file panel' },
+    { id: 'part-before', key: 'Shift+F6', name: 'Part of the window before' },
     { id: 'back', key: 'Alt+ArrowLeft', name: 'Back to the view before' },
     { id: 'forward', key: 'Alt+ArrowRight', name: 'Forward again' },
     { id: 'help', key: 'F1', name: 'Help' },
