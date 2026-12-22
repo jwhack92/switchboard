@@ -774,7 +774,11 @@ async function restartProjectTask(projectPath, label, { showLog = true } = {}) {
   }
   const run = await withTaskConfirmation(projectPath, label, opts =>
     window.api.restartTask(projectPath, label, opts));
-  if (!run) return;
+  if (!run) {
+    // Not confirmed: the old run goes on, and so does its log.
+    if (activeTaskView?.projectPath === projectPath && activeTaskView.label === label) await showTaskLog(projectPath, label);
+    return;
+  }
   applyTaskRun(run);
   if (showLog) await showTaskLog(projectPath, label);
 }

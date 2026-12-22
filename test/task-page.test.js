@@ -32,3 +32,19 @@ test('a task that prints without end does not fill the memory of the page', () =
   assert.ok(entry.outputMirror.length <= 1024 * 1024, `kept ${entry.outputMirror.length}`);
   assert.ok(entry.outputMirror.length >= 256 * 1024, 'as much as the main process keeps');
 });
+
+test('Restart that is not confirmed brings the log on screen back', async () => {
+  const shown = [];
+  const entry = { terminal: { reset() {} }, outputMirror: 'old', loading: false, queued: [] };
+  const page = load(cut(FILE, 'async function restartProjectTask(', 'function applyTaskRun(run) {'), {
+    file: FILE,
+    globals: {
+      taskLogViews: new Map([['a', entry]]), taskViewKey: (_p, label) => label, activeTaskView: { projectPath: 'p', label: 'a' },
+      withTaskConfirmation: async () => null, applyTaskRun() {}, showTaskLog: async (...args) => shown.push(args), window: { api: {} },
+    },
+  });
+  await page.restartProjectTask('p', 'a', { showLog: false });
+  assert.deepEqual(shown, [['p', 'a']]);
+  await page.restartProjectTask('p', 'b', { showLog: false });
+  assert.equal(shown.length, 1, 'a log that is not on screen is not opened');
+});
