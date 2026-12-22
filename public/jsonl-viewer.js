@@ -660,6 +660,7 @@ function renderJsonlEntry(entry, results, agentsOf) {
   if (!div.children.length) return null;
   if (hasText) div.prepend(historyCopyButton('Copy message'));
   if (timeChip) div.prepend(timeChip);
+  if (hasText) HistoryMarks.dress(div, entry);
 
   return div;
 }
@@ -760,9 +761,10 @@ let historySessionId = null; // the session whose messages the view holds
 async function showJsonlViewer(session, at = null) {
   const mine = ++historyRequest, before = historyScreen();
   const read = (end) => window.api.readSessionJsonl(session.sessionId, end);
-  const [result, agents] = await Promise.all([
+  const [result, agents, useMarks] = await Promise.all([
     read(),
     window.api.listSessionAgents(session.sessionId).catch(() => []),
+    HistoryMarks.load(session.sessionId),
   ]);
   if (mine !== historyRequest || historyScreen() !== before) return;
   hideAllViewers();
@@ -777,6 +779,7 @@ async function showJsonlViewer(session, at = null) {
   historySeek.reset();
   HistoryLeft.reset();
   historyAgents.start(session.sessionId, agents);
+  useMarks();
   historySessionId = session.sessionId;
   const displayName = session.name || session.aiTitle || session.summary || session.sessionId;
   jsonlViewerTitle.textContent = displayName;
@@ -853,7 +856,7 @@ function writeHistory(result, agents, read) {
       }
     } : null,
     near: () => page.el.isConnected && body.clientHeight > 0 && body.scrollTop < body.clientHeight,
-    all: () => toStart || historyFind.needs(page) || historySeek.needs(page) || HistoryLeft.needs(page) || historyJump.needs(page),
+    all: () => toStart || historyFind.needs(page) || historySeek.needs(page) || HistoryLeft.needs(page) || historyJump.needs(page) || HistoryMarks.needs(page),
     written: () => historyJump.written(page),
   });
   body.replaceChildren(page.el);

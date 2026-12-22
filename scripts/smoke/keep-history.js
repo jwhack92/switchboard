@@ -13,6 +13,7 @@ const { makeTranscript } = require('./transcripts');
 
 const SESSIONS = {
   buoy: { id: 'c1111111-1111-4111-8111-111111111111', title: 'Paint the buoy' },
+  fork: { id: 'c3333333-3333-4333-8333-333333333333', title: 'Splice the rope again' },
   rope: { id: 'c2222222-2222-4222-8222-222222222222', title: 'Splice the rope' },
 };
 const HOUR_MS = 3600 * 1000;
@@ -27,6 +28,11 @@ function fill(run) {
       sessionId: session.id, cwd: run.harbor, title: session.title, startMs: Date.now() - 6 * HOUR_MS, turns: 30,
     }));
   }
+  // A fork: the messages of the other session, with their ids, and more of its own.
+  const lines = fs.readFileSync(fileOf(run, SESSIONS.rope), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const copied = lines.map((line) => ({ ...line, sessionId: SESSIONS.fork.id, forkedFrom: { sessionId: SESSIONS.rope.id, messageUuid: line.uuid } }));
+  fs.writeFileSync(fileOf(run, SESSIONS.fork), JSON.stringify({ type: 'custom-title', customTitle: SESSIONS.fork.title, sessionId: SESSIONS.fork.id }) + '\n'
+    + copied.map((line) => JSON.stringify(line) + '\n').join(''));
 }
 
 async function runChecks(run, out, results) {
@@ -89,6 +95,57 @@ async function runChecks(run, out, results) {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false });
     await page.screenshot(path.join(out, 'labels-history.png'));
     await page.send('Emulation.clearDeviceMetricsOverride');
+  });
+
+  await check('a message gets a bookmark and a note, and the list and the keys lead there, in a fork too', async () => {
+    const { rope, fork } = SESSIONS;
+    const at = (text) => `document.activeElement?.classList.contains('jsonl-marked') && document.activeElement.textContent.includes(${JSON.stringify(text)})`;
+    const press = (key) => page.key(key, { code: `Key${key.toUpperCase()}`, keyCode: key.toUpperCase().charCodeAt(0) });
+    const mark = async (text) => {
+      await page.eval(`(() => {
+        const el = [...document.querySelectorAll('.jsonl-entry')].find((one) => one.querySelector('.jsonl-text')?.textContent.trim() === ${JSON.stringify(text)});
+        document.querySelector('.smoke-marked')?.classList.remove('smoke-marked');
+        el.classList.add('smoke-marked');
+        el.scrollIntoView({ block: 'center' });
+      })()`);
+      await page.click('.smoke-marked > .jsonl-mark', 'the bookmark of a message');
+      await page.waitFor('its note to have the keyboard', `document.activeElement.matches('.smoke-marked .jsonl-note input')`);
+    };
+    await viewMessages(page, rope);
+    await page.waitFor('the messages', `document.getElementById('jsonl-viewer-session-id').textContent === ${JSON.stringify(rope.id)} && document.querySelectorAll('.jsonl-entry').length > 50`);
+    await mark('Answer 4.');
+    await page.typeLine('the good knot');
+    await page.waitFor('the message to have the keyboard', at('Answer 4.'));
+    await mark('Answer 20.');
+    await page.escape();
+    await page.waitFor('the message to have it, and the history still there', at('Answer 20.'));
+    await press('n');
+    await page.waitFor('the first one again', at('Answer 4.'));
+    await press('p');
+    await page.waitFor('the last one', at('Answer 20.'));
+    await page.click('#history-marks-btn', 'Bookmarks');
+    await page.waitFor('both in the list', `[...document.querySelectorAll('.history-marks-list .history-mine-text')].map((el) => el.textContent).join() === 'the good knot · Answer 4.,Answer 20.'`);
+    for (const [width, scale, name] of [[800, 2, 'marks-200'], [1200, 1, 'marks-100']]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height: 600, deviceScaleFactor: scale, mobile: false });
+      await page.screenshot(path.join(out, `${name}.png`));
+    }
+    await page.send('Emulation.clearDeviceMetricsOverride');
+    await page.escape();
+
+    await viewMessages(page, fork);
+    await page.waitFor('them in the fork', `document.getElementById('jsonl-viewer-session-id').textContent === ${JSON.stringify(fork.id)}
+      && [...document.querySelectorAll('.jsonl-note input')].map((el) => el.value).join() === 'the good knot,' && document.getElementById('history-marks-btn').textContent === 'Bookmarks (2)'`);
+    await page.click('#history-marks-btn', 'Bookmarks');
+    await page.enter();
+    await page.waitFor('the first one of the list', at('Answer 4.'));
+    await picture();
+    await press('b');
+    await page.waitFor('it to be gone', `document.querySelectorAll('.jsonl-marked').length === 1`);
+    await page.send('Page.reload');
+    await openOlder(page);
+    await page.waitFor('the row again', shown(row(rope)), 15000);
+    await viewMessages(page, rope);
+    await page.waitFor('the one that is left, after a reload', `[...document.querySelectorAll('.jsonl-marked .jsonl-text')].map((el) => el.textContent.trim()).join() === 'Answer 20.'`);
   });
 }
 

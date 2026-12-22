@@ -496,6 +496,7 @@ requireShape('schedules', {
   primaryKey: ['id'],
 });
 const scheduleRuns = require('./schedule-runs-db').scheduleRunsStore(db, { ensureColumns, requireShape });
+const bookmarks = require('./session-bookmarks').createBookmarksTable(db);
 
 // Record successful imports separately from schedule rows: deleting an
 // imported task must not make its source file eligible for import again.
@@ -1349,7 +1350,7 @@ return {
   listTracks, listAllTracks, getTrack, insertTrack, updateTrack, deleteTrack,
   listSchedules, listSchedulesByProject, getSchedule, insertSchedule, updateSchedule, deleteSchedule,
   getImportedScheduleFiles, importLegacySchedule,
-  recordScheduleRun, rekeyScheduleSession, ...scheduleRuns,
+  recordScheduleRun, rekeyScheduleSession, ...scheduleRuns, ...bookmarks,
   setSessionAssignment, copySessionAssignment, copyStar, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
   listSavedPrompts, putSavedPrompts, deleteSavedPrompt,

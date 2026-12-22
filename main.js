@@ -1014,6 +1014,9 @@ require('./session-branch').registerSessionBranch({
 // --- The labels of a session ---
 require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModule, changed: () => notifyRendererProjectsChanged('sessions') });
 
+// --- Bookmarks in the message history ---
+require('./session-bookmarks').registerBookmarks({ ipcMain, log, db: dbModule });
+
 // --- Git history (read only) ---
 // A session's folder: where its transcript was written (its worktree, if it
 // has one), else where it was started.
