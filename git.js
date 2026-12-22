@@ -81,7 +81,8 @@
 //     big `stats.insertions` — one number in the Git tab's +/- line —
 //     under-counts instead. snapshot awaits it.
 //
-// runBounded, read and addToGitignore are this fork's own. Nothing else is changed: same signatures, same return shapes.
+// runBounded, read, currentBranch and addToGitignore are this fork's own.
+// Nothing else is changed: same signatures, same return shapes.
 
 const { execFile } = require('child_process');
 const fs = require('fs');
