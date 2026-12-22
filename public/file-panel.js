@@ -935,7 +935,8 @@ function renderMessage(tab) {
   messageToolbar.setNav(historyState());
   messageBodyEl.replaceChildren();
   // The system's own message ends in the path, which has a line of its own.
-  const reason = tab.error?.replace(/, \w+ '([^']*)'$/, (end, named) => (named === tab.filePath ? '' : end));
+  const reason = /^ENOENT\b/.test(tab.error || '') ? 'This file does not exist any more.'
+    : tab.error?.replace(/, \w+ '([^']*)'$/, (end, named) => (named === tab.filePath ? '' : end));
   for (const text of [reason || 'Loading...', tab.filePath]) {
     const line = document.createElement('div');
     line.className = 'fp-message-line';
