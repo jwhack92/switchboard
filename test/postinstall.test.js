@@ -91,3 +91,11 @@ test('installElectron lets a failed download fail the install', () => {
     assert.throws(() => installElectron(root, () => { throw new Error('no network'); }), /no network/);
   });
 });
+
+// better-sqlite3 13 has a binding.gyp, no install script and "gypfile": false.
+// The lockfile does not carry gypfile, so npm ci would compile the package
+// although it ships prebuilds, and fails where there is no C++ toolchain.
+test('npm is told not to compile better-sqlite3, which ships prebuilds', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  assert.equal(pkg.allowScripts?.['better-sqlite3'], false);
+});

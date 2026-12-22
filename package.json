@@ -20,6 +20,9 @@
     "release": "npm run bundle:codemirror && electron-builder --publish always",
     "postinstall": "node scripts/postinstall.js"
   },
+  "allowScripts": {
+    "better-sqlite3": false
+  },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",
