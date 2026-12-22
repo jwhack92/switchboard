@@ -50,6 +50,7 @@ function bootPage() {
   page.body = element(page, 'body');
   page.active = page.body;
   const document = {
+    getSelection: () => ({ isCollapsed: true }),
     get activeElement() { return page.active; },
     body: page.body,
     createElement: (tag) => { const el = element(page, tag); made.push(el); return el; },
