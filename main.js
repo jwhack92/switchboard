@@ -666,6 +666,7 @@ function buildMenu() {
 
 const { deriveProjectPath } = require('./derive-project-path');
 const { folderHasProject } = require('./folder-projects');
+const { worktreeTranscripts } = require('./worktree-folder');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
@@ -2467,6 +2468,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         );
       } catch {}
     }
+    if (isNew && sessionOptions?.worktree) for (const f of worktreeTranscripts(PROJECTS_DIR, projectFolder)) knownJsonlFiles.add(f);
 
     // Read slug from the session's jsonl file (for plan-accept detection)
     if (!startFresh) {
@@ -2592,6 +2594,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     projectPath, firstResize: true,
     projectFolder, knownJsonlFiles, sessionSlug,
     isPlainTerminal, forkFrom: sessionOptions?.forkFrom || null,
+    worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
   };

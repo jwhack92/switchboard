@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const { writesHere } = require('./worktree-folder');
 
 /**
  * Every change of a live session's id (fork, plan-accept, /clear) goes through one rekey().
@@ -359,6 +360,17 @@ function detectSessionTransitions(folder) {
   } catch { return; }
 
   const noteOf = clearNoteMemo();
+  const idOf = (file) => path.basename(file, '.jsonl');
+  const look = {
+    signals: (file) => readNewSessionSignals(path.join(folderPath, file), idOf(file)),
+    clearedIn: (file) => (validClearNote(noteOf(idOf(file)), idOf(file)) ? noteOf(idOf(file)).host_token : null),
+  };
+  for (const [sessionId, session] of activeSessions) {
+    if (!writesHere(session, sessionId, folder, currentFiles, look)) continue;
+    log.info(`[worktree] session=${sessionId} writes to ${folder}, not ${session.projectFolder}`);
+    session.projectFolder = folder;
+    session.worktreeLaunch = false;
+  }
   clearPass(folder, currentFiles, noteOf);
 
   for (const [sessionId, session] of [...activeSessions]) {

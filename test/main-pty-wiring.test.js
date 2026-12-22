@@ -3284,3 +3284,20 @@ test('main-pty-wiring: open-terminal tells the saved record which session runs a
   assert.equal((await h.invoke('open-terminal', a, 's2', 'C:\\no-such-folder', false)).ok, false);
   assert.deepEqual(opened, ['s1', 's1']);
 });
+
+test('main-pty-wiring: open-terminal notes a launch with --worktree on the record, and the transcripts its worktrees hold already', async () => {
+  const env = spawnFakes();
+  const asked = [];
+  const worktreeTranscripts = (...args) => { asked.push(args); return ['old.jsonl']; };
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, worktreeTranscripts } });
+  const a = h.window();
+  const tree = await start(h, env, a, 's1', { options: { worktree: true } });
+  assert.equal(tree.session.worktreeLaunch, true);
+  assert.deepEqual([...tree.session.knownJsonlFiles], ['old.jsonl']);
+  assert.deepEqual(asked, [['C:\\nowhere\\projects', tree.session.projectFolder]]);
+  // A resume passes no --worktree (harnesses/claude.js), so it has no other folder.
+  const resumed = await start(h, env, a, 's2', { isNew: false, options: { worktree: true } });
+  assert.equal(resumed.session.worktreeLaunch, false);
+  assert.equal((await start(h, env, a, 's3')).session.worktreeLaunch, false);
+  assert.equal(asked.length, 1);
+});
