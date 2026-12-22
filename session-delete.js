@@ -37,6 +37,8 @@ async function measure(file) {
 }
 
 const exists = (file) => fsp.lstat(file).then(() => true, () => false);
+/** For sure: a file that another program holds can refuse the question. */
+const isGone = (file) => fsp.lstat(file).then(() => false, (err) => err.code === 'ENOENT');
 
 /** The transcripts of a session first, then the rest. One that worked in a worktree can have files in two project folders. */
 async function pathsOf(id, { claudeDir, projectsDir }) {
@@ -106,6 +108,11 @@ function createSessionDelete({ claudeDir, projectsDir, trash, isArchived, runsHe
         await trash(file);
         if (transcripts.includes(file)) gone.push(...foldersOf(file));
       } catch (err) {
+        // It went all the same: with one before it, or the bin said so too late.
+        if (gone.length && await isGone(file)) {
+          if (transcripts.includes(file)) gone.push(...foldersOf(file));
+          continue;
+        }
         log.warn(`[session-delete] ${id}: the recycle bin did not take ${path.basename(path.dirname(file))}/${path.basename(file)}: ${err.message}`);
         if (transcripts.includes(file) && !gone.length) return { error: `It could not be put in the recycle bin, so nothing was deleted. ${err.message}` };
         left.push(file);
