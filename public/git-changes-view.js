@@ -271,7 +271,13 @@ function createGitChangesView(firstProject, firstRepo) {
     const inOrder = gitChangeGroups(shown).flatMap(([, changes]) => changes);
     parts = groups === 'session' && who.known ? changedByGroups(inOrder, who.known, sessionFilesName) : null;
     listed = (parts ? parts.flatMap(([, changes]) => changes) : inOrder).map(change => byPath.get(change.path));
-    if (!listed.includes(selected)) {
+    const wanted = review?.select && listed.find(file => file.path === review.select);
+    if (!wanted && who.known && review) review.select = null; // it is not in the list any more
+    if (wanted) {
+      selected = wanted;
+      current = review.select = null;
+      if (scope === 'all') requestAnimationFrame(() => { if (scroller && listed.includes(wanted)) toTop(wanted); });
+    } else if (!listed.includes(selected)) {
       selected = listed.find(file => file.path === selected?.path) || listed[0] || null;
       current = null;
     }
