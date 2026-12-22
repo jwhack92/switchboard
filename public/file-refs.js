@@ -218,7 +218,9 @@
     const choose = ui.chooseFile || chooseFile;
     const Observer = ui.IntersectionObserver || root.IntersectionObserver;
     const later = ui.setTimeout || ((fn, ms) => setTimeout(fn, ms));
+    const texts = () => (node ? ui.textRefs : root.TextRefs); // text-refs.js, loaded after this file
     let items = new Map();
+    let parts = new Map(); // what the document or a message is made of → how often it was looked through
     const answers = new Map(); // [context, reference] → answer, undefined when main could not be asked
     let generation = 0;
 
@@ -229,7 +231,9 @@
 
     const unfinished = target => !!target?.partial && !target.choices?.length;
 
-    function mark({ element, link }, target) {
+    function mark(item, target, isBetter = false) {
+      if (item.better && !isBetter) return; // the text around it said more
+      const { element, link } = item;
       if (target && (target.filePath || target.choices?.length)) {
         element.classList.add('file-ref');
         element.tabIndex = 0;
@@ -241,9 +245,37 @@
       }
     }
 
+    // The names in the plain text of a part, each with the fullest reading that is there.
+    function markPlaces(part, found, targets) {
+      // From the end: a link splits the text that the ones before it are in.
+      for (const text of [...found].reverse()) {
+        const isThere = ({ reference }) => {
+          const target = targets.get(reference);
+          return !!(target?.filePath || target?.choices?.length);
+        };
+        for (const place of links.chooseReadings(text.places, isThere).reverse()) {
+          const element = texts().elementFor(text, place);
+          if (!element) continue;
+          const item = items.get(element) || { element };
+          item.reference = place.reference;
+          item.better = true;
+          items.set(element, item);
+          mark(item, targets.get(place.reference), true);
+        }
+      }
+      // What the search did not get to is looked for again, as for a link.
+      const looks = parts.get(part);
+      if (![...targets.values()].some(unfinished) || looks >= LOOK_AGAIN_MS.length) return;
+      const current = generation;
+      parts.set(part, looks + 1);
+      later(() => { if (current === generation) observer.observe(part); }, LOOK_AGAIN_MS[looks]);
+    }
+
     function onVisible(entries) {
       const groups = new Map();
+      const seen = [];
       for (const entry of entries) {
+        if (entry.isIntersecting && parts.has(entry.target)) seen.push(entry.target);
         const item = entry.isIntersecting && items.get(entry.target);
         if (!item) continue;
         observer.unobserve(entry.target);
@@ -252,10 +284,22 @@
         if (!groups.has(key)) groups.set(key, { context, list: [] });
         groups.get(key).list.push(item);
       }
+      const named = [];
+      for (const part of seen) {
+        if (!items.has(part)) observer.unobserve(part);
+        const found = texts().findPlaces(part);
+        if (!found.length) continue;
+        const context = contextOf({ element: part });
+        const key = JSON.stringify(context);
+        if (!groups.has(key)) groups.set(key, { context, list: [] });
+        const references = [...new Set(found.flatMap(text => text.places.map(place => place.reference)))];
+        named.push({ part, found, key, references });
+      }
       const current = generation;
       for (const [key, { context, list }] of groups) {
         const keyOf = reference => JSON.stringify([key, reference]);
-        const fresh = [...new Set(list.map(item => item.reference))].filter(reference => !answers.has(keyOf(reference)));
+        const wanted = [...list.map(item => item.reference), ...named.filter(one => one.key === key).flatMap(one => one.references)];
+        const fresh = [...new Set(wanted)].filter(reference => !answers.has(keyOf(reference)));
         for (let i = 0; i < fresh.length; i += BATCH) {
           const batch = fresh.slice(i, i + BATCH);
           const reply = ask(batch, context);
@@ -277,6 +321,18 @@
           });
         }
       }
+      for (const { part, found, key, references } of named) {
+        const keyOf = reference => JSON.stringify([key, reference]);
+        const asked = references.map(reference => answers.get(keyOf(reference)));
+        Promise.all(asked).then(all => {
+          if (current !== generation) return;
+          const targets = new Map(references.map((reference, n) => [reference, all[n]]));
+          references.forEach((reference, n) => {
+            if (unfinished(all[n]) && answers.get(keyOf(reference)) === asked[n]) answers.delete(keyOf(reference));
+          });
+          markPlaces(part, found, targets);
+        });
+      }
     }
     const observer = new Observer(onVisible);
 
@@ -292,7 +348,7 @@
       const item = itemAt(event.target);
       if (!item || (!item.link && !item.element.classList.contains('file-ref'))) return;
       // A drag that selects text ends in a click.
-      const selection = event.type === 'click' && ui.getSelection?.();
+      const selection = event.type === 'click' && (ui.getSelection ? ui.getSelection() : root.getSelection?.());
       if (selection && String(selection) && item.element.contains(selection.anchorNode)) return;
       event.preventDefault();
       const { element, reference, anchor, location } = item;
@@ -318,6 +374,10 @@
       click: follow,
       auxclick: event => (event.button === 1 ? follow(event) : undefined),
       keydown: event => (event.key === 'Enter' ? follow(event) : undefined),
+      // Its text is new, and what was laid around the names is gone.
+      'code-colored': event => {
+        for (let at = event.target; at && at !== container; at = at.parentNode) if (parts.has(at)) observer.observe(at);
+      },
     };
     for (const [type, handler] of Object.entries(handlers)) container.addEventListener(type, handler);
 
@@ -326,12 +386,19 @@
       observer.disconnect();
       answers.clear();
       items = new Map();
+      parts = new Map();
     }
 
     function add(part) {
       for (const [element, item] of collect(part)) {
         items.set(element, item);
         if (item.reference) observer.observe(element);
+      }
+      if (!texts()) return;
+      for (const child of [...part.children]) {
+        if (!texts().mayName(child)) continue;
+        parts.set(child, 0);
+        observer.observe(child);
       }
     }
 

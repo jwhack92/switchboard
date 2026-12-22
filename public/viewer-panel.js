@@ -160,6 +160,12 @@ class ViewerPanel {
     this.previewEl.tabIndex = -1;
     // A code block that was colored has new text nodes for the find bar.
     this.previewEl.addEventListener('code-colored', () => this._findBar?.refresh());
+    // So has a text with a name that became a link; many come at once.
+    this.previewEl.addEventListener('text-linked', () => {
+      if (!this._findBar) return;
+      clearTimeout(this._linkedTimer);
+      this._linkedTimer = setTimeout(() => this._findBar?.refresh());
+    });
     container.appendChild(this.previewEl);
 
     // Anything that is not text at all: an image, a PDF, a sandboxed HTML

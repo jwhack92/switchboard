@@ -128,6 +128,7 @@ const LINES = [
   ['path', 'src/app.js;main.js', ['harbor/src/app.js', 'harbor/main.js']],
   ['path', 'file=src/app.js', ['harbor/src/app.js']],
   ['path', '--config=tsconfig.json', ['harbor/tsconfig.json']],
+  ['path', 'Run `node src/server.js --watch` and "cat main.js"', ['harbor/src/server.js', 'harbor/main.js']],
   ['path', 'node ./src/server.js --watch', ['harbor/src/server.js']],
   ['path', '[src/app.js]', ['harbor/src/app.js']],
   ['path', '{src/app.js}', ['harbor/src/app.js']],
