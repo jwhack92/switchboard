@@ -2196,6 +2196,8 @@ module.exports = {
   // The fire gate is module state, so a test that drives two ticks needs to be
   // able to empty it. The rule itself is public/schedule-time.js's.
   resetScheduleFireMemo,
+  // For tasks that come from a file (settings-carry.js).
+  normalizeScheduleTiming, normalizeScheduleConfig,
   assignSession, recordLaunchAssignment,
   buildProjectTrees, sessionProjectFolders,
 };

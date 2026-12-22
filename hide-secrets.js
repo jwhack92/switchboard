@@ -31,10 +31,15 @@ function looksRandom(run) {
   return changes.length >= 4 && /[a-z]/i.test(run);
 }
 
-function hideSecrets(text) {
-  let out = String(text ?? '').slice(0, LONGEST);
+function hidden(text) {
+  let out = text;
   for (const [pattern, instead] of KNOWN) out = out.replace(pattern, instead);
   return out.replace(/[A-Za-z0-9_+=]{20,}/g, (run) => (looksRandom(run) ? HIDDEN : run));
 }
 
-module.exports = { hideSecrets };
+const hideSecrets = (text) => hidden(String(text ?? '').slice(0, LONGEST));
+
+/** Whether anything in the whole text looks like one: such a text stays on this computer (settings-carry.js). */
+const hasSecret = (text) => hidden(String(text ?? '')) !== String(text ?? '');
+
+module.exports = { hideSecrets, hasSecret };

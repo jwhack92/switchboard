@@ -1,0 +1,65 @@
+/* The dialogs of "Another computer" in the settings (settings-carry.js). Loaded after
+   style.css and looks.css. */
+
+.add-project-dialog.carry-dialog {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 560px;
+  max-width: 100%;
+  overflow: hidden;
+  color-scheme: var(--scheme);
+}
+.add-project-dialog.carry-import { width: 760px; }
+.carry-dialog > h3, .carry-dialog > .add-project-actions, .carry-error { flex: none; }
+.carry-body { min-height: 0; margin: 0 -20px; padding: 0 20px; overflow-y: auto; overscroll-behavior: contain; }
+.carry-dialog p { margin: 0 0 12px; }
+.carry-dialog h4 { margin: 16px 0 6px; color: var(--c-text-86b); font-size: 12px; font-weight: 600; }
+.carry-about { color: var(--c-quiet-78b); font-size: 12px; font-weight: 400; line-height: 1.4; }
+.carry-error:not(:empty) { margin-top: 12px; }
+
+.carry-tick { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; color: var(--c-text-86b); font-size: 13px; }
+label.carry-tick { cursor: pointer; }
+.carry-tick input { flex: none; margin: 0; align-self: center; }
+.carry-tick > span:not(.carry-about, .carry-state) { min-width: 0; overflow-wrap: anywhere; }
+.carry-tick > :is(.carry-about, .carry-state) { flex: none; margin-left: auto; }
+.carry-tick:has(input:disabled) { cursor: default; color: var(--c-quiet-73c); }
+.carry-state { color: var(--c-quiet-78b); font-size: 11px; }
+.carry-dialog :is(input, button):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+
+.carry-warning:empty { display: none; }
+.carry-parts + .carry-warning { margin: 10px 0 0; color: var(--c-waiting-77); font-size: 12px; line-height: 1.4; }
+.carry-list { margin: 0; padding-left: 18px; color: var(--c-quiet-78b); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* --- Where the folders are --- */
+.carry-table { max-height: 236px; overflow-y: auto; border: 1px solid rgb(var(--c-veil) / 0.08); border-radius: 8px; }
+.carry-folders table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.carry-folders :is(th, td) { padding: 7px 10px; text-align: left; vertical-align: top; font-weight: 400; }
+.carry-folders thead th { padding-block: 5px; color: var(--c-quiet-78b); font-size: 11px; }
+.carry-folders tbody tr { border-top: 1px solid rgb(var(--c-veil) / 0.06); }
+.carry-folders th:first-child { width: 44%; }
+.carry-path { color: var(--c-text-86b); font-size: 12px; overflow-wrap: anywhere; }
+.add-project-dialog .carry-folders .folder-input-row input { min-width: 0; padding: 6px 8px; font-size: 12px; }
+.carry-folders .add-project-browse-btn { padding: 6px 10px; font-size: 12px; }
+.carry-wrong { color: var(--c-failed-84); font-size: 12px; }
+.carry-wrong:not(:empty) { margin-top: 4px; }
+
+/* --- What would change --- */
+.carry-part { border-top: 1px solid rgb(var(--c-veil) / 0.08); padding: 4px 0; }
+.carry-part-head { font-weight: 600; }
+.carry-tick.is-same { padding-left: 21px; color: var(--c-quiet-78b); }
+.carry-item { margin-left: 21px; padding: 2px 0 6px; }
+.carry-item > :not(.carry-tick) { margin-left: 21px; }
+.carry-values { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1px 8px; font-size: 12px; line-height: 1.45; }
+.carry-word { color: var(--c-quiet-78b); }
+.carry-value { max-height: 7.3em; overflow-y: auto; color: var(--c-text-83b); white-space: pre-wrap; overflow-wrap: anywhere; }
+.carry-risk { margin-bottom: 2px; color: var(--c-waiting-77); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+
+/* In the settings: what the last export, import or Undo did. */
+#sv-carry-says:not(:empty) { padding: 10px 14px; color: var(--c-text-86b); font-size: 12px; overflow-wrap: anywhere; }
+
+@media (max-width: 620px) {
+  .carry-folders thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .carry-folders :is(table, tbody, tr, th, td) { display: block; width: auto; }
+  .carry-folders th:first-child { width: auto; padding-bottom: 0; }
+}

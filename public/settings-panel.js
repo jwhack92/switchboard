@@ -580,6 +580,39 @@
           </div>
         </div>
       </div>
+      <div class="settings-section" data-group="carry">
+        <div class="settings-section-title">Another computer</div>
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Export to a file</span>
+            <div class="settings-description" id="sv-carry-export-text">Write settings, keys, saved prompts, groups and scheduled tasks into one file. You choose which, and see what stays out.</div>
+          </div>
+          <div class="settings-field-control">
+            <button type="button" class="settings-check-updates-btn" id="sv-carry-export" aria-describedby="sv-carry-export-text">Export…</button>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Import from a file</span>
+            <div class="settings-description" id="sv-carry-import-text">Take them from such a file. You see what is different first, and tick what you want.</div>
+          </div>
+          <div class="settings-field-control">
+            <button type="button" class="settings-check-updates-btn" id="sv-carry-import" aria-describedby="sv-carry-import-text">Import…</button>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Undo the last import</span>
+            <div class="settings-description" id="sv-carry-undo-text">There is no import to undo.</div>
+          </div>
+          <div class="settings-field-control">
+            <button type="button" class="settings-check-updates-btn" id="sv-carry-undo" aria-describedby="sv-carry-undo-text" disabled>Undo</button>
+          </div>
+        </div>
+        <div id="sv-carry-says" role="status"></div>
+      </div>
       <div class="settings-section" data-group="help">
         <div class="settings-section-title">Help and updates</div>
         <div class="settings-field">
@@ -960,10 +993,20 @@
       });
     }
 
+    const itsSave = field('sv-save-btn');
+    const saveBtnIsHere = () => field('sv-save-btn') === itsSave;
+    function hasEdits() {
+      const { settings, error } = editedSettings();
+      return !!error || Object.keys(settings).length > 0 || ctxLimitsEdited();
+    }
+    // After an import the form is behind. One with something typed in it stays: only that is saved.
+    if (!isProject) window.SettingsCarry?.attach(settingsViewerBody, {
+      reload: async () => { if (saveBtnIsHere() && settingsViewer.style.display !== 'none' && !hasEdits()) await openSettingsViewer(scope, projectPath); },
+    });
+
     // Escape. The button Cancel says what it does; a key pressed too often does not.
     async function leave() {
-      const { settings, error } = editedSettings();
-      const isEdited = !!error || Object.keys(settings).length > 0 || ctxLimitsEdited();
+      const isEdited = hasEdits();
       if (isEdited && !await confirmDialog('Close the settings? What you changed is not saved.', { confirm: 'Discard', danger: true })) return;
       closeSettingsViewer();
     }

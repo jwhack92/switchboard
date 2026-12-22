@@ -87,6 +87,7 @@ const HELP_NEWS = [
 
     { id: 'quit', group: 'safety', text: 'Quit without losing work: a question names the sessions still working and the text that is not saved.', where: 'Settings: Ask before quitting', show: 'setting:sv-ask-quit' },
     { id: 'awake', group: 'safety', text: 'Keep the computer awake while a session works.', where: 'Settings: Keep the computer awake while a session works. It is off at first', show: 'setting:sv-keep-awake' },
+    { id: 'carry', group: 'safety', text: 'Take settings, keys, saved prompts and groups to another computer in one file.', where: 'Settings: Another computer', show: 'setting:sv-carry-export' },
     { id: 'elsewhere', group: 'safety', text: 'See which sessions run in another program, and be asked before one is opened a second time.', where: 'The mark “elsewhere” or “background” in its row' },
   ] },
 ];

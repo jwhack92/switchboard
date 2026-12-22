@@ -36,6 +36,7 @@ const { checkOneThread } = require('./one-thread');
 const { checkListViews } = require('./list-views');
 const { checkFolderGroups } = require('./folder-groups');
 const { checkNextMessages, nextOverQuit, nextStill } = require('./next-messages');
+const { checkSettingsCarry } = require('./settings-carry');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
@@ -1035,6 +1036,12 @@ async function runChecks(run, out, results) {
   await check('next messages go one after the other, each after a turn, and stop at a usage limit', () => checkNextMessages({
     page, second, open, picture, session: SESSIONS.dashed,
   }));
+
+  await check('settings go into a file, come from one with other paths and only as far as they are ticked, and Undo takes them back', async () => {
+    await checkSettingsCarry({ page, second, folders: [run.spaced, run.dashed], outsideDir, picture });
+    await page.click(`${row(SESSIONS.main)} .session-summary`, 'an open session');
+    await hasKeyboard(page, SESSIONS.main.id);
+  });
 
   await check('a page that crashes comes back with its sessions', async () => {
     const mine = [SESSIONS.special, SESSIONS.spaced, SESSIONS.dashed];
