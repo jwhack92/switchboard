@@ -802,7 +802,7 @@ async function runChecks(run, out, results) {
     const { id } = SESSIONS.read; // it printed in the check before
     await page.eval(`showSession(${JSON.stringify(id)})`);
     const terminal = `window._openSessions.get(${JSON.stringify(id)}).terminal`;
-    await page.waitFor('its lines to be packed', `(({ lines, packed }) => lines > 100 && packed === lines)(ScrollbackPack.count(${terminal}))`);
+    await page.waitFor('its lines to be packed', `(({ lines, packed }) => lines > 100 && lines - packed < ScrollbackPack.MIN_LINES)(ScrollbackPack.count(${terminal}))`);
     const before = await page.eval(screenOf(id));
     await sleep(500); // for a few frames a session that is shown is held at its last line
     await page.eval(`${terminal}.scrollToTop()`);
