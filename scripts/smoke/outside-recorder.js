@@ -36,6 +36,12 @@ electron.powerSaveBlocker.stop = (id) => { note('asleep'); return stop.call(elec
 // The browser: a run opens none.
 electron.shell.openExternal = async (url) => { note('opened', { url }); };
 
+// The folder that is chosen is the one in the file `folder`.
+electron.dialog.showOpenDialog = async () => {
+  const file = path.join(dir, 'folder');
+  return fs.existsSync(file) ? { canceled: false, filePaths: [fs.readFileSync(file, 'utf8')] } : { canceled: true, filePaths: [] };
+};
+
 electron.app.setBadgeCount = (n) => { note('count', { n }); return true; };
 electron.BrowserWindow.prototype.setOverlayIcon = (_image, words) => note('count', { n: parseInt(words, 10) || 0 });
 

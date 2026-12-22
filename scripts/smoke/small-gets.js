@@ -122,4 +122,24 @@ async function checkReadingSize({ page, session, file, open, openSecond, closeWi
   if (await page.eval('window.api.getZoomFactor()') !== zoom) throw new Error('the whole window has another size');
 }
 
-module.exports = { checkPulls, checkSearchIn, checkFoldAll, checkReadingSize };
+/** On the screen of a session whose folder is gone. */
+async function checkFolderMoved({ page, run, session, outsideDir, sleep, picture }) {
+  const from = run[session.project];
+  const to = from + '-renamed';
+  fs.mkdirSync(to);
+  await page.eval(`window.api.setSetting(${JSON.stringify('project:' + from)}, { chrome: true })`);
+  fs.writeFileSync(path.join(outsideDir, 'folder'), to);
+  await page.eval(`[...document.querySelectorAll('.open-failure button')].find((el) => el.offsetParent && el.textContent.startsWith('Choose the folder')).id = 'smoke-choose'`);
+  await page.click('#smoke-choose', 'Choose the folder');
+  await page.waitFor('the question', `document.querySelector('.app-dialog')?.textContent.includes('its settings')`);
+  await picture();
+  await sleep(700); // a click sooner than this is taken for a slip (dialogs.js)
+  await page.enter();
+  await page.waitFor('the new folder in the list', `cachedAllProjects.some((p) => p.projectPath === ${JSON.stringify(to)})`);
+  const [kept, left] = await page.eval(`Promise.all([${JSON.stringify('project:' + to)}, ${JSON.stringify('project:' + from)}].map((key) => window.api.getSetting(key)))`);
+  if (!kept?.chrome || left) throw new Error(`the settings did not go along: ${JSON.stringify([kept, left])}`);
+  await page.waitFor('the session under its old folder', `cachedAllProjects.find((p) => p.projectPath === ${JSON.stringify(from)})?.sessions.some((s) => s.sessionId === ${JSON.stringify(session.id)})`);
+  fs.unlinkSync(path.join(outsideDir, 'folder'));
+}
+
+module.exports = { checkFolderMoved, checkPulls, checkSearchIn, checkFoldAll, checkReadingSize };

@@ -120,6 +120,9 @@ contextBridge.exposeInMainWorld('api', {
   notifyAllowed: () => ipcRenderer.invoke('notify-allowed'),
   notifyExample: () => ipcRenderer.invoke('notify-example'),
   getSettingDefaults: () => ipcRenderer.invoke('get-setting-defaults'),
+  // A folder that was moved: folder-moved.js. The first only counts what there is to move.
+  countFolderMoved: (from, to) => ipcRenderer.invoke('count-folder-moved', from, to),
+  folderMoved: (from, to) => ipcRenderer.invoke('folder-moved', from, to),
   folderExists: (folder) => ipcRenderer.invoke('folder-exists', folder),
   getEffectiveSettings: (projectPath) => ipcRenderer.invoke('get-effective-settings', projectPath),
   getScheduleCreatorCommand: () => ipcRenderer.invoke('get-schedule-creator-command'),

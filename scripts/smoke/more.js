@@ -813,6 +813,10 @@ async function runChecks(run, out, results) {
     await page.waitFor('the reason on screen', `document.body.innerText.includes('does not exist any more') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('does not exist any more'))`, 3000);
   });
 
+  await check('a folder that was renamed is chosen, and what was kept for it goes along', () => smallGets.checkFolderMoved({
+    page, run, session: SESSIONS.gone, outsideDir, sleep, picture,
+  }));
+
   await check('a session behind another one is read and shown with all it has printed', async () => {
     const { id } = SESSIONS.read;
     await open(SESSIONS.read);

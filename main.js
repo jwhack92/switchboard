@@ -2286,6 +2286,16 @@ function effectiveSettings(projectPath) {
 }
 ipcMain.handle('get-effective-settings', (_event, projectPath) => effectiveSettings(projectPath));
 
+require('./folder-moved').registerFolderMoved({
+  ipcMain, log, moveFolderData: require('./db').moveFolderData, listProjects: require('./db').listProjects,
+  async done() {
+    projects.refreshPlanWatchers();
+    await projects.syncAllProjectBriefs(); // they name the folders
+    registry.broadcast('project-order', projectOrder.get());
+    notifyRendererProjectsChanged();
+  },
+});
+
 // Asked before a session is started there (public/start-box.js). Not existsSync: a drive that does not answer would hold up every window.
 ipcMain.handle('folder-exists', (_event, folder) => fs.promises.stat(String(folder || '')).then((stat) => stat.isDirectory(), () => false));
 

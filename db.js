@@ -1310,6 +1310,8 @@ function moveSessionAssignment(fromId, toId) {
   return copied;
 }
 
+const { moveFolderData } = require('./folder-moved').folderMovedStore(db, { writing });
+
 const writeCount = db.prepare('SELECT total_changes()').pluck();
 /** Rows written through this connection so far: the same number means that nothing here was written since. */
 function getWriteCount() {
@@ -1336,7 +1338,7 @@ return {
   recordScheduleRun, rekeyScheduleSession, ...scheduleRuns,
   setSessionAssignment, copySessionAssignment, copyStar, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
-  listSavedPrompts, putSavedPrompts, deleteSavedPrompt,
+  listSavedPrompts, putSavedPrompts, deleteSavedPrompt, moveFolderData,
   closeDb,
 };
 }
