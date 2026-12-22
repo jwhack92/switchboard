@@ -219,6 +219,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
     sessionRestore: { schedule() {}, flush() {}, freeze() {}, noteStarting: () => () => {}, noteOpened: () => () => {} },
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },
+    sessionPaste: require('../session-paste'),
     ...globals,
   };
   // The open-terminal block asks for one module by name: a Claude terminal's
