@@ -71,6 +71,7 @@ const HELP_NEWS = [
     { id: 'everywhere', group: 'keyboard', text: 'Come from any program to the next session that needs you, with a key you choose or an icon beside the clock.', where: 'Settings: From other programs. Both are off at first', show: 'setting:sv-everywhereKey' },
     { id: 'next-waiting', group: 'keyboard', text: 'Go straight to the next session that needs you.', where: 'With its key only', key: 'next-waiting' },
     { id: 'back', group: 'keyboard', text: 'Go back to the session or page you looked at before, and forward again.', where: 'Also with the side buttons of the mouse', key: 'back' },
+    { id: 'word-jump', group: 'keyboard', text: 'Go word by word in a terminal; the keys for the previous and next session there are now the ones with Up and Down.', where: 'In the terminal, on Windows and Linux', key: 'left-right' },
     { id: 'all-keys', group: 'keyboard', text: 'Look up any key, and use every list, menu and dialog without the mouse.', where: 'Help, All keys', key: 'help-keys', show: 'keys' },
     { id: 'own-keys', group: 'keyboard', text: 'Give the actions of the app the keys you want, or none.', where: 'Settings: Keys of the app', show: 'setting:sv-keys' },
 

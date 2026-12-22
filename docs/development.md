@@ -19,6 +19,7 @@ npm run smoke      # starts the real app and checks the main things
 - `npm run smoke -- --program dist/linux-unpacked/switchboard` checks a built app instead of the source folder. Delete `resources/app-update.yml` from that copy first, so that it looks for no update.
 - `npm run bench` measures the real app with invented data of a heavy user. Its options are at the top of `scripts/bench/run.js`. `node scripts/bench/start.js --app <dir> --app <dir>` compares how two checkouts start.
 - A script of the page gets its tag in `public/index.html`, with `defer` as all of them have. The editor (`codemirror-bundle.js`) has no tag: a page script that opens a file or a diff asks for it with `needEditor()` or `readWithEditor()` (`public/editor-load.js`).
+- `node scripts/upgrade/run.js <folder of an older version>` goes from that version to this one and back on an invented data folder, and says what is lost or different. Not part of CI. How to make the folder stands at its top.
 - `npm run electron-dev` keeps its data in `~/.switchboard-dev`, apart from the installed app. It needs a Unix shell. Elsewhere, set `SWITCHBOARD_DATA_DIR` yourself.
 - `SWITCHBOARD_HOT_RELOAD=1` reloads the app when a file changes. A change to `main.js` restarts the app and ends its sessions.
 
