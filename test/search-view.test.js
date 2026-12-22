@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
 const view = require('../public/search-view');
-const { searchStatusText, searchMarks, setSearchPassages, buildSearchPassage, bindSearchPassage } = view;
+const { searchStatusText, emptyFilterText, searchMarks, setSearchPassages, buildSearchPassage, bindSearchPassage } = view;
 
 const nextTurn = () => new Promise(setImmediate);
 
@@ -167,6 +167,28 @@ test('a failed search keeps the list and says so', async () => {
   await nextTurn();
   assert.deepEqual([...page.searchMatchIds], ['1']);
   assert.equal(line(), 'The search failed. Try again.');
+  page.refreshSidebar();
+  assert.equal(line(), 'The search failed. Try again.');
+});
+
+test('a filter button that leaves nothing says so, and only its own line goes again', async () => {
+  let rows = 0;
+  const { page, search, line } = searchPage({ emptyFilterText, sidebarContent: { querySelector: () => (rows ? {} : null) } });
+  page.refreshSidebar();
+  assert.equal(line(), null, 'no session at all: the first start has words for that');
+  page.showStarredOnly = true;
+  page.refreshSidebar();
+  assert.equal(line(), 'No pinned sessions.');
+  page.showTodayOnly = true;
+  page.refreshSidebar();
+  assert.equal(line(), 'No pinned sessions today.');
+  rows = 1;
+  page.refreshSidebar();
+  assert.equal(line(), null);
+  rows = 0;
+  page.refreshSidebar();
+  search('a').reject(new Error('no'));
+  await nextTurn();
   page.refreshSidebar();
   assert.equal(line(), 'The search failed. Try again.');
 });

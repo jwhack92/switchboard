@@ -1116,13 +1116,24 @@ function sidebarFiltered() {
   return showStarredOnly || showRunningOnly || showTodayOnly;
 }
 
+let filterLine = ''; // what the line says because the filter buttons left nothing
+
 /** The line for a search over sessions, after every draw of the list. */
 function showSessionsFound() {
-  if (searchShown) showSearchStatus(searchStatusText({ ...searchShown, filtered: sidebarFiltered() }));
+  if (searchShown) {
+    showSearchStatus(searchStatusText({ ...searchShown, filtered: sidebarFiltered() }));
+    return;
+  }
+  // The filter buttons can leave nothing. Only its own line is taken away again, not that a search failed.
+  if (searchStatus.textContent !== filterLine) return;
+  const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item');
+  filterLine = empty ? emptyFilterText({ pinned: showStarredOnly, running: showRunningOnly, today: showTodayOnly }) : '';
+  showSearchStatus(filterLine);
 }
 
 /** Empties the box. Nothing is filtered then, and an answer on its way filters nothing either. */
 function forgetSearch() {
+  filterLine = '';
   searchVersion++;
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = null;
@@ -2043,6 +2054,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       // Catch up on changes that happened while on another tab
       if (projectReload.pending()) loadProjects({ resort: listWasSearched });
       else if (listWasSearched) refreshSidebar({ resort: true });
+      else showSessionsFound(); // leaving the tab emptied the line
       listWasSearched = false;
     } else if (tabName === 'projects') {
       // The Projects tab shares the main area with Sessions: the same grid,

@@ -52,6 +52,11 @@ function searchStatusText({ found, shown = null, newestOnly = true, noun, folder
   return text;
 }
 
+/** The line above a list that the filter buttons have emptied. */
+function emptyFilterText({ pinned, running, today }) {
+  return `No ${pinned ? 'pinned ' : running ? 'running ' : ''}sessions${today ? ' today' : ''}.`;
+}
+
 // --- Where a session matches ---
 
 let searchPassages = {};   // session id → { uuid, find, snippet }, of the search that is shown
@@ -96,5 +101,5 @@ function bindSearchPassage(item, session) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { searchStatusText, pickSearchHits, setSearchPassages, searchMarks, buildSearchPassage, bindSearchPassage };
+  module.exports = { searchStatusText, emptyFilterText, pickSearchHits, setSearchPassages, searchMarks, buildSearchPassage, bindSearchPassage };
 }
