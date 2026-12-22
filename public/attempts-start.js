@@ -235,7 +235,10 @@
     Attempts.taken([...Attempts.all().filter((one) => one.id !== task.id), task]); // main tells it too, maybe after the first row
     const settings = await resolveDefaultSessionOptions(target);
     let failed = 0;
-    for (const attempt of task.attempts) if (!await startOne(task, attempt, target, settings, words)) failed += 1;
+    for (const attempt of task.attempts) {
+      if (!Attempts.isWanted(task.id, attempt.n)) return; // the user has decided while they start
+      if (!await startOne(task, attempt, target, settings, words)) failed += 1;
+    }
     showStatusNote({
       key: `attempts-${task.id}`, error: failed > 0, ms: failed ? 0 : 10000, action: { label: 'Compare', run: () => window.AttemptsCompare.open(task.id) },
       text: failed ? `${failed} of ${task.attempts.length} attempts at “${task.name}” did not start. The row in the list shows why.` : `${task.attempts.length} attempts at “${task.name}” started. They are at the top of the list.`,

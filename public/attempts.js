@@ -163,6 +163,10 @@ const Attempts = (() => {
 
   // --- Keep one ---
 
+  const decided = new Set(); // the tasks of which one was kept here
+  /** False once one was kept, or the attempt is gone: then attempts-start.js starts no session for it any more. */
+  const isWanted = (id, n) => !decided.has(id) && !!byId(id)?.attempts.some((attempt) => attempt.n === n);
+
   const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
   /** The question, the stop of the others, and what becomes of their worktrees. Answers whether it was kept. */
@@ -187,6 +191,7 @@ const Attempts = (() => {
       return false;
     }
     rest = still.attempts.filter((attempt) => attempt.n !== n);
+    decided.add(id);
 
     // Asked again: one can have started, or have another id, while the question was open.
     const failed = [];
@@ -228,7 +233,7 @@ const Attempts = (() => {
   window.api.onSessionAttempts?.(taken);
   ask('list').then((answer) => { if (answer?.ok) taken(answer.tasks); });
 
-  return Object.assign(api, { ask, taken, sessionOf, sessionsOf, nowText, takeOut, holds, keep, dissolve });
+  return Object.assign(api, { ask, taken, sessionOf, sessionsOf, nowText, takeOut, holds, keep, isWanted, dissolve });
 })();
 
 if (typeof window !== 'undefined') window.Attempts = Attempts;

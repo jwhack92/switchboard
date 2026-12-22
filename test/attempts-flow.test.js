@@ -82,3 +82,15 @@ test('the question which one to keep is void when another window has decided mea
   assert.deepEqual(page.stopped, [], 'the one that was kept there goes on');
   assert.equal(page.told.length, 1);
 });
+
+test('nothing more is started once one is kept or the group is gone', async () => {
+  const page = openPage({ plan: () => ({ ok: true, refs: ['refs/heads/main'], from: 'refs/heads/main', open: 0 }), make: () => ({ ok: true, task: taskOf(1, 2, 3) }) });
+  page.whileStarting = async () => { page.whileStarting = null; await page.window.Attempts.keep('t', 1); };
+  await turns();
+  page.window.AttemptsStart.open({ projectPath: '/r' });
+  await turns();
+  Object.assign(page.body.querySelector('.attempts-text'), { value: 'Fix' }).oninput();
+  page.body.querySelector('.add-project-add-btn').onclick();
+  await turns(30);
+  assert.deepEqual(page.started, [['/w/fix-1', 'Fix']]);
+});
