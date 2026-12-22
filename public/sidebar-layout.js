@@ -215,7 +215,7 @@ sidebarList.addEventListener('mousedown', (e) => { if (e.target.closest(JUMP)) e
 sidebarList.addEventListener('click', (e) => {
   const target = e.target.closest(JUMP);
   if (target) jumpToAlarm(target.dataset.kind || target.dataset.part, target.dataset.edge);
-  else layoutSidebar();    // a header may just have opened or closed its group
+  else if (!e.target.closest('.session-item')) layoutSidebar();    // a header may just have opened or closed its group
 });
 sidebarList.addEventListener('scroll', updateEdgeChips, { passive: true });
 new ResizeObserver(() => layoutSidebar()).observe(sidebarList);

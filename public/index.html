@@ -81,6 +81,7 @@
   <link rel="stylesheet" href="markdown-diagrams.css">
   <link rel="stylesheet" href="quit-question.css">
   <link rel="stylesheet" href="session-elsewhere.css">
+  <link rel="stylesheet" href="remote-link.css">
   <link rel="stylesheet" href="first-start.css">
   <link rel="stylesheet" href="sidebar-marks.css">
   <link rel="stylesheet" href="start-box.css">
@@ -93,6 +94,7 @@
   <link rel="stylesheet" href="schedules-page.css">
   <link rel="stylesheet" href="find-in-files.css">
   <link rel="stylesheet" href="while-away.css">
+  <link rel="stylesheet" href="set-aside.css">
   <link rel="stylesheet" href="looks.css">
   <link rel="stylesheet" href="settings-pages.css">
   <link rel="stylesheet" href="forced-colors.css">
@@ -308,6 +310,8 @@
   <script src="session-config.js"></script>
   <script src="session-config-form.js"></script>
   <script src="utils.js"></script>
+  <script src="schedule-run-text.js"></script>
+  <script src="snooze.js"></script>
   <script src="session-state.js"></script>
   <script src="signals-client.js"></script>
   <script src="session-marks.js"></script>
@@ -367,6 +371,7 @@
   <script src="dialogs.js"></script>
   <script src="program-notice.js"></script>
   <script src="session-elsewhere.js"></script>
+  <script src="remote-link.js"></script>
   <script src="session-lookup.js"></script>
   <script src="view-history.js"></script>
   <script src="switcher-actions.js"></script>
@@ -402,7 +407,9 @@
                               ReferenceError. projects.js:50 requires the same
                               file, so main and the page read a tracker the
                               same way.
-         snooze.js            projectSnoozed / projectWokeAt / nextWakeDelayMs /
+         snooze.js            (loaded further up, before session-state.js, which
+                              a signal of main can ask before this line)
+                              projectSnoozed / projectWokeAt / nextWakeDelayMs /
                               resolveSnoozePresets / snoozeWakeDescription /
                               toLocalInputValue -> projects-view.js:673, :770,
                               :784-785, :929, :2470, :3565, :3580, :3609, :3619,
@@ -433,8 +440,6 @@
        runs, which is the same failure a missing feature would give, whereas a
        missing tag is the silent one this fork has already been bitten by. -->
   <script src="plan-parser.js"></script>
-  <script src="schedule-run-text.js"></script>
-  <script src="snooze.js"></script>
   <script src="schedule-time.js"></script>
   <script src="schedules.js"></script>
   <script src="project-slug.js"></script>
@@ -464,6 +469,7 @@
   <script src="speech.js"></script>
   <script src="session-alerts.js"></script>
   <script src="while-away.js"></script>
+  <script src="set-aside.js"></script>
   <!-- Before ctx-handoff.js, whose Continue asks window.ContinueName what to
        call the new session (and starts it unnamed if this is absent).
        prompt-screen.js is loaded before ctx-handoff.js too, which reads the

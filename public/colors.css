@@ -138,6 +138,7 @@
   --c-violet-74: #c090e0; --c-violet-75: #b7a0df; --c-violet-77: #b9a2ff; --c-violet-78: #c9a2fb;
   --c-violet-85: #d9c0fc; --c-violet-86: #dbcbea; --c-violet-87: #d9ccff; --c-violet-92: #e6ddff;
   --c-violet-tint3: 180 140 255; --c-violet-tint4: 160 130 255;
+  --c-remote-78: #b9c7b4; --c-remote-82: #c6d3c1; --c-remote-tint: 185 199 180;
   --c-violet-fill-72: #b48cff; --c-violet-fill-86: #dbcbea;
   --c-teal-79: #86cbb5; --c-teal-82: #92d3c8;
   --c-lane-1: #74cf86; --c-lane-2: #8992dc; --c-lane-3: #e0aa63; --c-lane-4: #df7180; --c-lane-5: #5fb3d9;
@@ -286,6 +287,7 @@
     --c-violet-74: #8437ad; --c-violet-75: #6e49a1; --c-violet-77: #6e3dc4; --c-violet-78: #7c38ba;
     --c-violet-85: #643e8e; --c-violet-86: #693c8b; --c-violet-87: #5d4092; --c-violet-92: #5e4092;
     --c-violet-tint3: 131 88 201; --c-violet-tint4: 122 89 210;
+    --c-remote-78: #4f6048; --c-remote-82: #44543e; --c-remote-tint: 95 118 86;
     --c-violet-fill-72: #a37aec; --c-violet-fill-86: #af78da;
     --c-teal-79: #0d6854; --c-teal-82: #055b52;
     --c-lane-1: #39a355; --c-lane-2: #7e86ec; --c-lane-3: #c4820d; --c-lane-4: #e2697b; --c-lane-5: #0b9bca;

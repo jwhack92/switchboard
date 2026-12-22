@@ -14,14 +14,18 @@ const { App, waitFor, sleep } = require('./app');
 const { row, shown, choose, viewMessages, newWindow, openOlder, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks, watchSent } = require('./checks');
 const { checkLayers, checkListKeys } = require('./keyboard');
 const { checkTogether } = require('./together');
+const { checkMeetings } = require('./meetings');
 const { checkSuggested } = require('./suggested');
 const { smallThings } = require('./small-things');
+const { checkRemoteLink } = require('./remote-link');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
+const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
+const { checkEase } = require('./ease');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -641,6 +645,9 @@ async function runChecks(run, out, results) {
   await check('a command Claude suggests goes to the prompt with a click, and is not sent', () =>
     checkSuggested({ page, session: SESSIONS.words, sleep, picture }));
 
+  await check('a session connected to Remote Control is marked, and its link is opened and copied', () => checkRemoteLink({
+    page, run, session: SESSIONS.words, waitFor, picture, opened: () => outside().filter(({ what }) => what === 'opened').map(({ url }) => url), log: path.join(out, 'app.log') }));
+
   await check('the computer is kept awake while a session works, once that is wanted', () => checkKeepAwake({
     page, session: SESSIONS.special, waitFor, picture, last: () => outside().filter(({ what }) => what === 'awake' || what === 'asleep').at(-1)?.what }));
 
@@ -720,6 +727,10 @@ async function runChecks(run, out, results) {
     clickNotification: () => fs.writeFileSync(path.join(outsideDir, 'click'), ''),
   }));
 
+  await check('one Escape closes one layer, and the menus and keys for a new session leave the right thing on screen', () => checkMeetings({
+    page, run, SESSIONS, open, sleep, picture,
+  }));
+
   await check('a new session starts with a saved prompt', async () => {
     await page.click(`${await headerOf(run.harbor)} .project-new-btn`, 'the + of the folder');
     await page.eval('[...document.querySelectorAll(".new-session-popover .popover-option")].find((b) => b.textContent.includes("saved prompt")).id = "smoke-prompt"');
@@ -733,6 +744,10 @@ async function runChecks(run, out, results) {
 
   await check('a session starts from one field, behind the one on screen and on the empty page', () => checkStartBox({
     page, run, out, session: SESSIONS.main, open: () => open(SESSIONS.main), openSecond, closeWindow: (one) => app.closeWindow(one), sleep, sameFolder, picture,
+  }));
+
+  await check('a session is named without opening it, Escape leaves the messages, and changes without a project lead to Git', () => checkEase({
+    page, on: SESSIONS.main, other: SESSIONS.spaced, open, picture,
   }));
 
   await check('the voice reads the first reply, and its button keeps the keyboard', async () => {
@@ -883,6 +898,10 @@ async function runChecks(run, out, results) {
     await second.typeLine('rest');
     await picture(second);
   });
+
+  await check('a session set aside is counted in no window until it asks something new', () => checkSetAside({
+    page, second, open, picture, asks: SESSIONS.dashed, there: SESSIONS.main,
+  }));
 
   await check('the open questions of two windows are answered from one list, and only what was read', () => checkAnswers({
     page, second, open, picture, mine: [SESSIONS.spaced, SESSIONS.dashed], theirs: SESSIONS.main,
@@ -1232,13 +1251,16 @@ async function runChecks(run, out, results) {
   const early = due - Date.now() < 12000;
   if (early) { await scheduleRuns(); await scheduleClock(); await schedulePage(); await runNowTwice(); }
 
-  await check('a setting changed in one window is there after a quit and a new start', async () => {
+  await check('a setting changed in one window, and a session set aside, are there after a quit and a new start', async () => {
     await second.click('#global-settings-btn', 'the Settings button');
     await second.fill('#sv-visible-count', '7', 'the number of sessions shown');
     await second.click('#sv-save-btn', 'Save');
     await second.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
+    await asideOverQuit(page, SESSIONS.dashed);
     await quit();
     await start();
+    await asideStill(page, SESSIONS.dashed);
+    await page.eval(`window.api.takeSessionBack(${JSON.stringify(SESSIONS.dashed.id)})`);
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the number in the form', 'document.querySelector("#sv-visible-count")?.value === "7"');
     await picture();

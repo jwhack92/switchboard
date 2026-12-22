@@ -112,11 +112,12 @@
   }
   api.paint = paint;
 
-  function openViewMenu() {
-    showContextMenu(items(flagsNow(), {
+  /** ticked: the line that was just pressed. The keyboard stays on it. */
+  function openViewMenu(ticked) {
+    const menu = showContextMenu(items(flagsNow(), {
       // Open again: more than one can be ticked.
-      toggle: (name) => { setFlags(toggle(flagsNow(), name)); openViewMenu(); },
-      scripted: () => { scriptedRuns.toggle(); openViewMenu(); },
+      toggle: (name) => { setFlags(toggle(flagsNow(), name)); openViewMenu(LABELS[name]); },
+      scripted: () => { scriptedRuns.toggle(); openViewMenu(SCRIPTED); },
       overview: toggleGridView,
       newWindow: () => window.api.newWindow(),
       resort: () => {
@@ -124,6 +125,7 @@
         loadProjects({ resort: true });
       },
     }, { mac: isMac, scripted: scriptedNow() }), { anchor: viewBtn });
+    if (ticked) [...menu.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === ticked)?.focus({ preventScroll: true });
   }
 
   function foldersInOrder() {
@@ -137,7 +139,7 @@
     }));
   }
 
-  viewBtn.onclick = openViewMenu;
+  viewBtn.onclick = () => openViewMenu();
   plusBtn.title = `New Scratch session (${shortcut('T', isMac)})`;
   // Not for the second click of a double click: that would start two.
   plusBtn.onclick = (e) => { if (e.detail < 2) startScratchSession(); };

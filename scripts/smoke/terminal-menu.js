@@ -45,7 +45,7 @@ async function checkTerminalMenu({ page, session, other, sleep, picture }) {
   const noMenu = async (why) => { await sleep(200); if (await page.eval('!!document.querySelector(".ctx-menu")')) throw new Error(`a menu ${why}`); };
 
   await openOlder(page);
-  await page.click(`${row(other)} .session-time`, 'the other session');
+  await page.click(`${row(other)} .session-summary`, 'the other session');
   await hasKeyboard(page, other.id);
   await page.typeLine('the pier at night');
   await says(page, other.id, 'heard: the pier at night');
@@ -126,7 +126,7 @@ async function checkTerminalMenu({ page, session, other, sleep, picture }) {
   await says(page, other.id, 'heard: stand-in ready');
   await page.waitFor('the end to be in view', `(() => { const { active } = ${terminalOf(other.id)}.buffer; return active.viewportY === active.baseY; })()`);
 
-  await page.click(`${row(session)} .session-time`, 'the session with the box');
+  await page.click(`${row(session)} .session-summary`, 'the session with the box');
   await hasKeyboard(page, session.id);
   await page.enter(); // the text goes, for whoever comes next
   await says(page, session.id, 'heard: "pier at night"');
@@ -140,7 +140,7 @@ async function checkKeepAwake({ page, session, waitFor, picture, last }) {
     await page.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
   };
   await openOlder(page);
-  await page.click(`${row(session)} .session-time`, 'the session');
+  await page.click(`${row(session)} .session-summary`, 'the session');
   await hasKeyboard(page, session.id);
   await page.typeLine('work');
   await page.waitFor('it to work', `stateForId(${JSON.stringify(session.id)}).state === 'running'`);

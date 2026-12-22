@@ -121,7 +121,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     ClosedWindow: { canReopen: () => false },
     document, console, setTimeout: () => 0, clearTimeout() {}, isMac: mac, calls, terminal,
     cachedAllProjects: [{ sessions }], cachedProjectTreeAll: { projects },
-    needsYou: new Set(), sessionNeedsYou: (id) => ctx.needsYou.has(id), attentionSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
+    needsYou: new Set(), sessionNeedsYou: (id) => ctx.needsYou.has(id), aside: new Set(), isSessionSetAside: (id) => ctx.aside.has(id), attentionSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
     activePtyIds: new Set([...running, ...Object.keys(owned)]), myWindowId: 1, activeTab: tab, openSessions: new Map(), sessionMap: new Map(sessions.map(s => [s.sessionId, s])),
     activeSessionId: active,
     sessionEventTime: (s) => s.modified,
@@ -750,9 +750,9 @@ test('an action chosen after the session got a new id is done to the session as 
 
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'messages', 'files', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'start', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'files', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'start', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
   assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'start', 'edit-prompts', 'grid', 'settings', 'processes', 'schedules', 'help', 'keys', 'window'], 'no session on screen');
-  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'git', 'move', 'waiting', 'away', 'start', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'start', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
   assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'files', 'copy-id', 'git', 'waiting', 'away', 'start', 'edit-prompts', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
@@ -762,6 +762,16 @@ test('only what makes sense now is offered', () => {
   assert.equal(named(here({ handoff: button('Hand off', true) })), undefined, 'the button is off');
   const grid = here({ view: 'grid' }).switcherActions('fix the tools').find((a) => a.key === 'action:grid');
   assert.deepEqual([grid.name, grid.shortcut], ['Leave the grid', 'Ctrl+Shift+G']);
+});
+
+test('a session that is set aside: no place among those that need you, its own label, and the way back', () => {
+  const h = here();
+  h.needsYou.add('fix the tools');
+  assert.equal(h.quickSwitchStatus('fix the tools'), 'attention');
+  h.aside.add('fix the tools');
+  assert.equal(h.quickSwitchStatus('fix the tools'), 'aside');
+  const names = h.switcherActions('fix the tools').filter((a) => /aside|take-back/.test(a.key)).map((a) => a.name);
+  assert.deepEqual([...names], ['Take this session back', 'Set this session aside until another time…']);
 });
 
 test('what was picked rises in its group and never above another one', async () => {

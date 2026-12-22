@@ -32,6 +32,7 @@ const HELP_NEWS = [
     { id: 'commands', group: 'sessions', text: 'Click a command that Claude suggests to put it at the prompt, where Enter runs it.', where: 'The link in the terminal, or Put at the prompt in the message history' },
     { id: 'prompts', group: 'sessions', text: 'Keep texts you use often, with blanks for the branch, the date or a word it asks for, and put one into a session.', where: 'Prompts in the status bar', key: 'prompts', show: 'action:edit-prompts' },
     { id: 'restore', group: 'sessions', text: 'Reopen the sessions of the last run in the windows they were in.', where: 'A bar at the top after the start. Settings: Reopen last sessions at startup', show: 'setting:sv-restore-startup' },
+    { id: 'remote', group: 'sessions', text: 'See which sessions have Remote Control on, and open the page of one.', where: 'The mark in its row, and its menu' },
     { id: 'messages', group: 'sessions', text: 'Read a conversation without starting it, copy from it, list what you wrote, and save it as a Markdown file.', where: 'View messages on a session', key: 'my-messages', show: 'action:messages' },
     { id: 'terminal-menu', group: 'sessions', text: 'Copy, paste, search or open what is under the pointer from a menu in the terminal.', where: 'Right click in a terminal', key: 'terminal-menu' },
     { id: 'processes', group: 'sessions', text: 'See how much memory and CPU each running session uses, and end one there.', where: 'Processes in the status bar', show: 'action:processes' },
@@ -51,6 +52,7 @@ const HELP_NEWS = [
 
     { id: 'notify', group: 'alerts', text: 'Get a system notification when a session needs you or has finished, and click it to go there.', where: 'Settings: Notify When a Session Needs You. It is off at first', show: 'setting:sv-notifyNeedsYou' },
     { id: 'answers', group: 'alerts', text: 'Read what each waiting session asks, in one list, and answer there without opening it.', where: 'The count in the status bar', key: 'answers', show: 'action:waiting' },
+    { id: 'aside', group: 'alerts', text: 'Set a session aside whose question can wait: until a time, or until it does something new.', where: 'Menu of a session' },
     { id: 'away', group: 'alerts', text: 'See what each session did since you last looked at it: waiting, failed, done or still working.', where: 'A line in the status bar when you come back, or its key', key: 'away', show: 'action:away' },
     { id: 'taskbar', group: 'alerts', text: 'See on the taskbar button how many sessions need you.', where: 'Settings: Count on the Taskbar Button', show: 'setting:sv-taskbarCount' },
 

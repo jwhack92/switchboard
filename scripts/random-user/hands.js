@@ -21,7 +21,7 @@ const RUNNING = `(id) => { const e = openSessions.get(id); return !!e && !e.clos
 const PLACE = `(selector) => {
   const el = document.querySelector(selector);
   if (!el || !el.getClientRects().length || el.disabled) return null;
-  el.scrollIntoView({ block: 'nearest' });
+  (el.closest('.session-item') || el).scrollIntoView({ block: 'nearest' }); // the row knows what lies over the edges of the list
   const box = el.getBoundingClientRect();
   return { x: box.left + Math.min(box.width / 2, 200), y: box.top + box.height / 2 };
 }`;
@@ -54,6 +54,24 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     })()`);
     return found && click(page, '[data-random-user]');
   }
+
+  /** An entry of the menu that a button opens, by how it begins. The menu of a folder asks git first, but not for long. */
+  async function choose(page, button, ...labels) {
+    if (!await click(page, button)) return false;
+    for (let i = 0; i < 16; i++) {
+      const found = await page.value(`(() => {
+        document.querySelectorAll('[data-random-user]').forEach((el) => el.removeAttribute('data-random-user'));
+        const item = [...document.querySelectorAll('.ctx-item:not(.disabled)')].find((el) => ${JSON.stringify(labels)}.some((label) => el.querySelector('.ctx-label').textContent.startsWith(label)));
+        item?.setAttribute('data-random-user', '');
+        return !!item;
+      })()`);
+      if (found) return click(page, '[data-random-user]');
+      await sleep(25);
+    }
+    return false;
+  }
+  const VIEW_MENU = '#view-menu-btn';
+  const inRowMenu = (page, id, ...labels) => choose(page, `${rowOf(id)} .session-more-btn`, ...labels);
 
   /** What has the keyboard: { terminal: its session, or null, layer, covered }. */
   const keyboard = (page) => page.value(`(() => {
@@ -126,7 +144,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     stats: viaTab('stats'),
     processes: (page) => click(page, '#process-view-btn'),
     files: (page) => click(page, '.fp-files-btn'),
-    messages: (page, { s }) => click(page, `${rowOf(SESSIONS[s].id)} .session-jsonl-btn`),
+    messages: (page, { s }) => inRowMenu(page, SESSIONS[s].id, 'View messages'),
     git: (page) => click(page, '#terminal-history-btn'),
     changed: (page) => click(page, '#session-files-btn'),
     switcher: (page) => press(page, 'Ctrl+Shift+P'),
@@ -137,14 +155,14 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     plans: viaTab('plans'),
     memory: viaTab('memory'),
     project: async (page) => await viaTab('projects')(page) && (await sleep(100), click(page, '#projects-content .proj-row')),
-    projectSettings: (page) => click(page, '#sidebar-content .project-settings-btn'),
+    projectSettings: (page) => choose(page, '#sidebar-content .project-more-btn', 'Project settings'),
     newDialog: async (page) => await click(page, '#sidebar-content .project-new-btn') && click(page, '.new-session-popover .popover-option:nth-child(2)'),
   };
 
   const STEPS = {
     async open(page, { s, how }) {
       const id = await wanted(page, s);
-      if (how !== 'switcher') return click(page, `${rowOf(id)} .session-time`);
+      if (how !== 'switcher') return click(page, `${rowOf(id)} .session-summary`);
       const { title } = SESSIONS.find((one) => one.id === id);
       await press(page, 'Ctrl+Shift+P');
       if (!await page.value('!!quickSwitcher')) return false;
@@ -156,7 +174,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
     async openThenType(page, { s, at }) {
       const id = await wanted(page, s);
       const wasRunning = await page.value(`(${RUNNING})(${JSON.stringify(id)})`) && isStarted(id);
-      if (!await click(page, `${rowOf(id)} .session-time`)) return false;
+      if (!await click(page, `${rowOf(id)} .session-summary`)) return false;
       const { terminal, layer } = await keyboard(page);
       if (layer || !terminal) return true; // it is on its way: what has the keyboard now is a rule's business
       const text = `now${word(at)}`;
@@ -193,8 +211,8 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
       else if (end === 'click') await click(page, '#terminals');
       return true;
     },
-    pin: (page, { s }) => click(page, `${rowOf(SESSIONS[s].id)} .session-pin`),
-    unread: (page, { s }) => click(page, `${rowOf(SESSIONS[s].id)} .session-unread-btn`),
+    pin: (page, { s }) => inRowMenu(page, SESSIONS[s].id, 'Pin', 'Unpin'),
+    unread: (page, { s }) => inRowMenu(page, SESSIONS[s].id, 'Mark as'),
     async archive(page, { s, undo }) {
       if (!await click(page, `${rowOf(SESSIONS[s].id)} .session-archive-btn`)) return false;
       await sleep(50);
@@ -212,8 +230,11 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
       if (how === 'button') return click(page, '#search-clear');
       return (await keyboard(page)).search && press(page, 'Esc');
     },
-    filter: (page, { id }) => click(page, `#${id}`),
-    grid: (page, { how }) => (how === 'key' ? press(page, 'Ctrl+Shift+G') : click(page, '#grid-toggle-btn')),
+    async filter(page, { label }) {
+      if (!await choose(page, VIEW_MENU, label)) return false;
+      return press(page, 'Esc'); // it opens again for the next tick
+    },
+    grid: (page, { how }) => (how === 'key' ? press(page, 'Ctrl+Shift+G') : choose(page, VIEW_MENU, 'Session overview')),
     async card(page, { n, twice }) {
       const id = await page.value(`(() => { const cards = [...document.querySelectorAll('.grid-card')]; return cards.length ? cards[${n} % cards.length].dataset.sessionId : null; })()`);
       return !!id && click(page, `.grid-card[data-session-id="${id}"] .grid-card-name`, { count: twice ? 2 : 1 });
@@ -225,7 +246,7 @@ function createHands({ run, inMain, typing, isStarted, noteStopped, windows }) {
       const target = to === 'new' ? null : await other.value('myWindowId');
       return page.value(`(() => { const id = activeSessionId; if (!id || !openSessions.has(id) || openSessions.get(id).closed) return false; moveSessionTo(id, ${target}); return true; })()`);
     },
-    newWindow: (page) => (windows().length > 2 ? false : click(page, '#new-window-btn')),
+    newWindow: (page) => (windows().length > 2 ? false : choose(page, VIEW_MENU, 'New window')),
     async closeWindow(page) {
       if (windows().length < 2) return false; // the last one ends the app
       page.leaving = Date.now();

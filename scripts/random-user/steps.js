@@ -67,7 +67,7 @@ const KEYS = [...new Set(KEY_GROUPS.flatMap(({ keys }) => keys).filter((key) => 
 
 const VIEWS = ['settings', 'help', 'stats', 'processes', 'files', 'messages', 'git', 'changed', 'switcher', 'prompts', 'answers', 'recent', 'projects', 'plans', 'memory', 'project', 'projectSettings', 'newDialog'];
 const SAYINGS = ['ask', 'work', 'rest', 'fail', 'later', 'permit', 'permit twice', 'run', 'halt', 'stay'];
-const FILTERS = ['star-toggle', 'running-toggle', 'today-toggle', 'archive-toggle'];
+const FILTERS = ['Pinned', 'Running', 'Today', 'Archived']; // of the View menu
 
 /** how often, name, what else it needs. The window `w` is chosen for every one. */
 const KINDS = [
@@ -84,7 +84,7 @@ const KINDS = [
   [4, 'archive', (r) => ({ s: r.below(COUNT), undo: r.chance(0.7) })],
   [4, 'search', (r) => ({ text: r.one(['boat a', 'boat', 'fleet', 'zzz', 'boat cb']) })],
   [4, 'clearSearch', (r) => ({ how: r.one(['button', 'Escape']) })],
-  [3, 'filter', (r) => ({ id: r.one(FILTERS) })],
+  [3, 'filter', (r) => ({ label: r.one(FILTERS) })],
   [6, 'grid', (r) => ({ how: r.one(['button', 'key']) })],
   [3, 'card', (r) => ({ n: r.below(12), twice: r.chance(0.3) })],
   [6, 'move', (r) => ({ to: r.one(['other', 'other', 'new']) })],

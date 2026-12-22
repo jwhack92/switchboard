@@ -34,7 +34,8 @@ const KEY_LAYERS = [
 
 const KEY_STOPS = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
 
-/** Does this one lie on top? Only that one may take the keyboard back: two that both do pass it to each other for ever. */
+/** Does this one lie on top? Only that one is meant by an Escape, and only it may
+ *  take the keyboard back: two that both do pass it to each other for ever. */
 function isTopLayer(overlay) {
   const layers = document.querySelectorAll(KEY_LAYERS);
   return layers[layers.length - 1] === overlay;
@@ -47,7 +48,11 @@ function holdDialogKeys(overlay, { box = overlay.firstElementChild, modal = true
   let last = null; // where the keyboard was in the dialog
 
   if (!box.getAttribute('role')) box.setAttribute('role', 'dialog');
-  if (modal) box.setAttribute('aria-modal', 'true');
+  if (modal) {
+    box.setAttribute('aria-modal', 'true');
+    // A click on its text leaves the keyboard in the box: on the page nothing would hear its Escape.
+    if (box.getAttribute('tabindex') === null) box.tabIndex = -1;
+  }
   const title = box.querySelector('h3');
   if (title && !box.getAttribute('aria-label') && !box.getAttribute('aria-labelledby')) {
     if (!title.id) title.id = 'dialog-name-' + ++dialogNameId;

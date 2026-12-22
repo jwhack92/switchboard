@@ -15,6 +15,13 @@
 //   endLeft    for quit, the last event: gives the programs QUIT_WAIT_MS from
 //              there to end by themselves, then ends them. It blocks, which the
 //              exit would do in the same place. The windows are gone by then.
+//   letGo      for the exit of the process itself, whichever way it goes. On
+//              Windows node-pty reads each terminal in a worker, which hands the
+//              text over through a pipe of its own. When the app ended with a
+//              little of it still in there, the worker waited for somebody to read
+//              that (FlushFileBuffers), and the main thread, which would have,
+//              waited for the worker: electron.exe stayed for ever, without a
+//              window. A pipe with this end closed has nothing to wait for.
 
 /**
  * What Windows gives a program that ignores the close of its console, too. There
@@ -31,12 +38,18 @@ function createPtyKeeper({
   now = Date.now, pause = pauseThread,
 }) {
   const live = new Map(); // terminal -> when its close was asked for, or null
+  const pipes = new Set(); // what the workers hand their text over through; some outlive the program by a second
   let quitting = false;
 
   function spawn(file, args, options) {
     if (quitting) throw new Error('Switchboard is quitting.');
     const terminal = pty.spawn(file, args, options);
     live.set(terminal, null);
+    const pipe = terminal._agent?._outSocket;
+    if (pipe) {
+      pipes.add(pipe);
+      pipe.once('close', () => pipes.delete(pipe));
+    }
     terminal.onExit(() => {
       live.delete(terminal);
       releasePty(terminal);
@@ -97,7 +110,11 @@ function createPtyKeeper({
     }
   }
 
-  return { spawn, closeAll, endLeft };
+  function letGo() {
+    for (const pipe of pipes) try { pipe.destroy(); } catch {}
+  }
+
+  return { spawn, closeAll, endLeft, letGo };
 }
 
 module.exports = { createPtyKeeper, QUIT_WAIT_MS };

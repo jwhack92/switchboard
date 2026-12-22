@@ -387,6 +387,7 @@ let workflowScanner = null;
 let sessionFiles = null;
 let scheduleRuns = null; // made further down
 let whileAway = null;    // too
+let sessionAside = null; // too
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
@@ -394,6 +395,11 @@ const sessionSignals = createSessionSignals({
   readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
   statusFile: cliStatus,
+  aside: { // made below
+    of: (id) => sessionAside?.of(id) ?? null,
+    ids: () => sessionAside?.ids() ?? [],
+    news: (id, kind) => !!sessionAside?.news(id, kind),
+  },
   onChange: (id, entry) => {
     registry.broadcast('session-signals', id, entry);
     taskbar.update(sessionSignals.snapshot());
@@ -403,6 +409,14 @@ const sessionSignals = createSessionSignals({
     if (scheduleRuns) scheduleRuns.changed(id, entry);
     if (whileAway) whileAway.changed(id, entry);
   },
+});
+// Sessions set aside until later.
+const { isSetAside, errorWord } = require('./public/session-state');
+sessionAside = require('./session-aside').createSessionAside({
+  ipcMain, registry, log, findSession: resolveLiveSession,
+  load: () => getSetting('sessionsAside'), save: (list) => setSetting('sessionsAside', list),
+  errorOf: (id) => errorWord(sessionSignals.entry(id)),
+  changed: (id) => sessionSignals.changed(id),
 });
 // --- The question before a quit that would stop work (quit-question.js) ---
 // Before every other handler of 'before-quit', and before the first window.
@@ -426,6 +440,7 @@ const sessionOutside = require('./session-outside').createSessionOutside({
   electron: { app, ipcMain, Notification }, registry, log,
   findSession: resolveLiveSession,
   waitingIds: () => sessionSignals.waitingIds(),
+  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }),
   settings: () => resolveEffectiveSettings(SETTING_DEFAULTS, getSetting('global') || {}),
 });
 // The computer stays awake while a session works, if the user wants that.
@@ -472,7 +487,7 @@ workflowScanner = createWorkflowScanner({
   projectsDir: PROJECTS_DIR,
   activeSessions,
   onChange: (key) => sessionSignals.changed(key),
-  onTick: () => { sessionSignals.refreshTurns(); taskbar.update(sessionSignals.snapshot()); },
+  onTick: () => { sessionSignals.refreshTurns(); sessionAside.look(); taskbar.update(sessionSignals.snapshot()); },
 });
 workflowScanner.start();
 
@@ -1300,8 +1315,9 @@ ipcMain.handle('open-path', async (_event, target) => {
 });
 
 // --- IPC: get-project-lists ---
+const remoteLink = require('./remote-link');
 ipcMain.handle('open-external', (_event, url) => {
-  log.info('[open-external IPC]', url);
+  log.info('[open-external IPC]', remoteLink.forLog(url));
   if (/^https?:\/\//i.test(url)) return shell.openExternal(url);
 });
 
@@ -2327,6 +2343,7 @@ ipcMain.handle('report-prompt-screen', (event, sessionId, state) => {
   sessionSignals.noteScreen(sessionId, state);
   return { ok: true };
 });
+remoteLink.registerRemoteLink({ ipcMain, shell, registry, findSession: resolveLiveSession, signals: sessionSignals });
 
 // --- IPC: get-active-sessions ---
 // Deliberately app-wide, not per-window: every sidebar shows a green dot for
@@ -2450,6 +2467,7 @@ ipcMain.handle('read-session-jsonl', (_event, sessionId, before) => (
 ipcMain.handle('archive-session', (_event, sessionId, archived) => {
   const val = archived ? 1 : 0;
   setArchived(sessionId, val);
+  if (val) sessionAside.takeBack(sessionId); // it is put away for good, and would come back unread
   notifyRendererProjectsChanged('sessions');
   return { archived: val };
 });
@@ -3001,8 +3019,9 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
             title: session._titleText, titleBusy: session._titleBusy, idleMs: Date.now() - session._idleSince, asked: session._asked,
           }));
           log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
-          registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
+          // Its signals first, as in cli-status.js.
           if (notice.kind === 'attention') sessionSignals.noteNeedsYou(session, currentId, notice.text);
+          registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
         }
       }
     }
@@ -3339,6 +3358,7 @@ sessionTransitions.init({
   //   broadcast,        after a re-key every window is told the new owner,
   //   ownerId           the one ownerId gives under the new id
   copyStar: dbModule.copyStar,
+  rekeyAside: (oldId, newId) => sessionAside.rekey(oldId, newId),
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.
   waitingRekeyed: (session) => {
@@ -3988,6 +4008,7 @@ app.on('before-quit', (event) => {
 
 // The exit after this event waits for every terminal's program.
 app.on('quit', () => pty.endLeft());
+process.on('exit', () => pty.letGo());
 
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {

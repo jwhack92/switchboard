@@ -63,7 +63,7 @@ async function checkFind({ page, harbor, session, open, tab, picture }) {
     await page.waitFor('the list to go', `!(${shown('.ff-list')}) && (${shown('#file-panel-viewer')})`);
     await page.click('.fp-files-btn', 'Files, to close');
     await openOlder(page);
-    await page.click(`.session-item[data-session-id="${session.id}"] .session-time`, 'the row of the session');
+    await page.click(`.session-item[data-session-id="${session.id}"] .session-summary`, 'the row of the session');
     await hasKeyboard(page, session.id, 'after the search');
 
     await tab('projects');

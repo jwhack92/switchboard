@@ -12,7 +12,7 @@
 //
 // Depends on globals: SessionState, sessionSignals (signals-client.js),
 // sessionMap, openSessions, activeSessionId (app.js), openPanelOver,
-// historyPanel (git-graph-panel.js), openSessionFiles, sessionFilesEl,
+// openSessionHistory, historyPanel (git-graph-panel.js), openSessionFiles, sessionFilesEl,
 // sessionFilePlace, sessionFileDoings (session-files.js), reviewChanges,
 // CHANGED_BY_HINT (changed-by.js), alertDialog (dialogs.js).
 
@@ -110,7 +110,11 @@ function createTurnFilesView(sessionId, turn, note) {
   review.disabled = true;
   const all = sessionFilesEl('button', 'gg-btn', 'All files of this session');
   all.addEventListener('click', () => openSessionFiles(sessionId));
-  actions.append(review, all);
+  // For a folder of no project, which the Changes view does not have.
+  const git = sessionFilesEl('button', 'gg-btn tf-git', 'Git history');
+  git.hidden = true;
+  git.addEventListener('click', () => openSessionHistory(sessionId));
+  actions.append(review, git, all);
   el.append(status, list, where, sessionFilesEl('div', 'sf-hint', CHANGED_BY_HINT), actions);
   let gone = false;
 
@@ -128,7 +132,12 @@ function createTurnFilesView(sessionId, turn, note) {
     const place = await window.api.sessionReviewPlace(sessionId, turn.files.map((file) => file.path)).catch((err) => ({ error: err.message }));
     if (gone) return;
     if (!place || place.error) {
-      where.textContent = place?.error ? `They cannot be reviewed: ${place.error}` : 'To review them, attach the folder of their repository to a project.';
+      where.textContent = place?.error ? `They cannot be reviewed: ${place.error}` : 'To review them here, attach the folder of their repository to a project. Git history shows what is not committed yet, without a project.';
+      if (!place) {
+        review.hidden = true;
+        git.hidden = false;
+        if (document.activeElement === all) git.focus();
+      }
       return;
     }
     const inside = new Set(place.inside);
@@ -146,7 +155,7 @@ function createTurnFilesView(sessionId, turn, note) {
       body.append(el);
       findPlace();
     },
-    focus() { if (!el.contains(document.activeElement)) (review.disabled ? all : review).focus({ preventScroll: true }); },
+    focus() { if (!el.contains(document.activeElement)) (!review.disabled ? review : git.hidden ? all : git).focus({ preventScroll: true }); },
     destroy() { gone = true; },
   };
 }

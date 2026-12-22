@@ -12,20 +12,20 @@ const M = require('../public/sidebar-menu.js');
 const s = { sessionId: 's1' };
 const live = { alive: true, dismissible: false, unread: false, starred: false, muted: false, isTerminal: false, archived: false };
 const calls = [];
-const act = Object.fromEntries(['stop', 'dismiss', 'fork', 'viewMessages', 'changedFiles', 'toggleUnread', 'resumeWithConfig',
+const act = Object.fromEntries(['stop', 'dismiss', 'rename', 'fork', 'viewMessages', 'changedFiles', 'toggleUnread', 'resumeWithConfig',
   'togglePin', 'toggleMute', 'moveToWindow', 'copyId', 'toggleArchive'].map((name) => [name, () => calls.push(name)]));
 const labels = (items) => items.filter((i) => i.label).map((i) => i.label);
 const disabled = (items) => items.filter((i) => i.disabled).map((i) => i.label);
 
-test('session menu: the eleven items in order for a live Claude session', () => {
-  assert.deepEqual(labels(M.sessionItems(s, live, act)), ['Stop', 'Fork', 'View messages', 'Changed files', 'Mark as unread', 'Resume with config…', 'Pin', 'Mute', 'Move to window…', 'Copy session ID', 'Archive']);
+test('session menu: the twelve items in order for a live Claude session', () => {
+  assert.deepEqual(labels(M.sessionItems(s, live, act)), ['Stop', 'Rename…', 'Fork', 'View messages', 'Changed files', 'Mark as unread', 'Resume with config…', 'Pin', 'Mute', 'Move to window…', 'Copy session ID', 'Archive']);
 });
 
 test('an exited row shows Dismiss in place of Stop; a row neither live nor dismissible shows neither', () => {
   assert.equal(labels(M.sessionItems(s, { ...live, alive: false, dismissible: true }, act))[0], 'Dismiss');
   const none = labels(M.sessionItems(s, { ...live, alive: false }, act));
   assert.equal(none.includes('Stop') || none.includes('Dismiss'), false);
-  assert.equal(none[0], 'Fork');
+  assert.equal(none[0], 'Rename…');
 });
 
 test('read, pinned, muted and archived flip their labels', () => {
@@ -33,8 +33,16 @@ test('read, pinned, muted and archived flip their labels', () => {
   for (const want of ['Mark as read', 'Unpin', 'Unmute', 'Unarchive']) assert.ok(l.includes(want), want);
 });
 
-test('a terminal row: Stop, Mark as unread, Pin, Mute, Move to window…, Copy session ID', () => {
-  assert.deepEqual(labels(M.sessionItems(s, { ...live, isTerminal: true }, act)), ['Stop', 'Mark as unread', 'Pin', 'Mute', 'Move to window…', 'Copy session ID']);
+test('set aside: offered where something could call for the user; one that is aside can be taken back, in the menu and on the row', () => {
+  const aside = (facts) => labels(M.sessionItems(s, { ...live, ...facts }, act)).filter((label) => /aside|back/i.test(label));
+  assert.deepEqual(aside({}), []);
+  assert.deepEqual(aside({ aside: '', canSetAside: true }), ['Set aside…']);
+  assert.deepEqual(aside({ aside: 'until 3:00 PM', canSetAside: true }), ['Take it back', 'Set aside until another time…']);
+  assert.deepEqual(M.rowActions({ alive: true, dismissible: false, isTerminal: false, aside: true }), ['back', 'stop', 'archive', 'more']);
+});
+
+test('a terminal row: Stop, Rename…, Mark as unread, Pin, Mute, Move to window…, Copy session ID', () => {
+  assert.deepEqual(labels(M.sessionItems(s, { ...live, isTerminal: true }, act)), ['Stop', 'Rename…', 'Mark as unread', 'Pin', 'Mute', 'Move to window…', 'Copy session ID']);
 });
 
 test('a session that runs cannot be resumed, and only one that runs can change windows', () => {
@@ -43,7 +51,7 @@ test('a session that runs cannot be resumed, and only one that runs can change w
 });
 
 test('each item calls its own action once and nothing else', () => {
-  const names = ['stop', 'fork', 'viewMessages', 'changedFiles', 'toggleUnread', 'resumeWithConfig', 'togglePin', 'toggleMute', 'moveToWindow', 'copyId', 'toggleArchive'];
+  const names = ['stop', 'rename', 'fork', 'viewMessages', 'changedFiles', 'toggleUnread', 'resumeWithConfig', 'togglePin', 'toggleMute', 'moveToWindow', 'copyId', 'toggleArchive'];
   M.sessionItems(s, live, act).filter((i) => i.label).forEach((item, n) => {
     calls.length = 0;
     item.onClick();

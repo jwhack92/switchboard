@@ -10,10 +10,12 @@ const { cut, load } = require('../test-support/source-cut');
 test('a pin, a name and an archive are told to every window, after they are stored', () => {
   const handlers = {};
   const log = [];
+  const back = [];
   const globals = {
     ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } },
     toggleStar: () => { log.push('stored'); return 1; }, setName: () => log.push('stored'), setArchived: () => log.push('stored'),
     getCachedSession: () => null, updateSearchTitle() {},
+    sessionAside: { takeBack: (id) => back.push(id) },
     notifyRendererProjectsChanged: (reason) => log.push('told ' + reason),
   };
   load(cut('main.js', '// --- IPC: toggle-star ---', '// --- IPC: transcripts, read from the end'), { file: 'main.js', globals });
@@ -21,5 +23,6 @@ test('a pin, a name and an archive are told to every window, after they are stor
   assert.equal(handlers['toggle-star'](null, 's').starred, 1);
   assert.equal(handlers['rename-session'](null, 's', 'Tide').name, 'Tide');
   assert.equal(handlers['archive-session'](null, 's', 1).archived, 1);
+  assert.deepEqual(back, ['s'], 'one that is archived is not set aside any more');
   assert.deepEqual(log, Array(3).fill(['stored', 'told sessions']).flat());
 });

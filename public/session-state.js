@@ -1,15 +1,33 @@
 // What state a session is in, from main's signals. Every window's surfaces read
 // this, and main requires it too, so the taskbar and the rows cannot disagree.
 (function () {
+  const { snoozeWakeDescription } = typeof window !== 'undefined' ? window : require('./snooze.js');
   const LONG_TURN_MS = 30 * 60 * 1000;
   // How long the hook may lag the title before a marker read overrules it.
   const TURN_LAG_MS = 2000;
 
-  const STATE_ORDER = ['error', 'attention', 'long', 'running', 'ready', 'idle'];
+  const STATE_ORDER = ['error', 'attention', 'long', 'running', 'ready', 'idle', 'aside'];
   const STATE_LABEL = {
     error: 'Error', attention: 'Needs you', long: 'Long turn', running: 'Working',
-    ready: 'Finished, not read yet', idle: 'Open',
+    ready: 'Finished, not read yet', idle: 'Open', aside: 'Set aside',
   };
+
+  /** The user set it aside (session-aside.js) and it has not come back. Then it calls for nobody, whatever it does. */
+  const isSetAside = (signals, nowMs = Date.now()) => !!signals?.aside
+    && (signals.aside.untilMs === null || signals.aside.untilMs > nowMs);
+
+  /**
+   * The one rule whether a session waits for the user: every count, list,
+   * shortcut, notification and the voice go by it. needsYou alone says that a
+   * question is open.
+   */
+  const callsUser = (signals, nowMs) => !!signals?.needsYou && !isSetAside(signals, nowMs);
+
+  /** 'until 3:00 PM', or 'set aside' with no time. */
+  function asideText(aside, nowMs = Date.now()) {
+    if (aside.untilMs === null) return 'set aside';
+    return `until ${snoozeWakeDescription(new Date(aside.untilMs).toISOString(), new Date(nowMs))}`;
+  }
 
   const isAlarm = (state) => state === 'error' || state === 'attention';
 
@@ -47,6 +65,7 @@
 
   /** The state in words: "Working", "Error: exited 1". */
   function stateText(st) {
+    if (st.state === 'aside') return `Set aside ${st.aside.untilMs === null ? 'until it does something new' : st.asideText}`;
     return (STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '');
   }
 
@@ -57,11 +76,15 @@
     const turn = turnOf(sig);
     const running = !!alive && turn.running;
     const elapsed = running && turn.sinceMs !== null ? nowMs - turn.sinceMs : 0;
-    const word = errorWord(sig);
+    const aside = isSetAside(sig, nowMs) ? sig.aside : null;
+    // The error it had when it was set aside is part of what was set aside.
+    const found = errorWord(sig);
+    const word = aside && found === aside.error ? '' : found;
 
     let state = '';
     if (word) state = 'error';
-    else if (sig.needsYou) state = 'attention';
+    else if (aside) state = 'aside';
+    else if (callsUser(sig, nowMs)) state = 'attention';
     else if (elapsed >= LONG_TURN_MS) state = 'long';
     else if (running) state = 'running';
     else if (responseReady) state = 'ready';
@@ -78,12 +101,15 @@
       longMinutes: state === 'long' ? Math.floor(elapsed / 60000) : null,
       workflows,
       waiting,
+      aside,
+      asideText: aside ? asideText(aside, nowMs) : '',
     };
   }
 
   function pillFor(st) {
     if (st.state === 'error') return { kind: 'error', text: st.word };
     if (st.state === 'attention') return { kind: 'attention', text: 'needs you' };
+    if (st.state === 'aside') return { kind: 'aside', text: st.asideText };
     if (st.state === 'long') return { kind: 'long', text: `long turn ${st.longMinutes}m` };
     const wf = st.workflows;
     if (wf && wf.count > 0) return { kind: 'workflow', text: `wf ${wf.finished}/${wf.started}` };
@@ -110,7 +136,7 @@
   /** The count line: one part per state that has any, plus the live workflows. */
   function countLine(sts) {
     let workflows = 0;
-    const n = { attention: 0, error: 0, long: 0, running: 0, idle: 0 };
+    const n = { attention: 0, error: 0, long: 0, running: 0, idle: 0, aside: 0 };
     for (const st of sts) {
       workflows += st.workflows?.count || 0;
       if (st.waiting) continue;    // counted under workflows only
@@ -124,6 +150,7 @@
       ['long', n.long, `${n.long} long`],
       ['running', n.running, `${n.running} working`],
       ['idle', n.idle, `${n.idle} idle`],
+      ['aside', n.aside, `${n.aside} set aside`],
     ].filter(([, count]) => count > 0)
       .map(([key, count, text]) => ({ key, n: count, text }));
     return { parts, text: parts.map((p) => p.text).join(' · ') || 'Nothing running' };
@@ -141,7 +168,7 @@
 
   const api = {
     LONG_TURN_MS, TURN_LAG_MS, STATE_ORDER, STATE_LABEL,
-    turnOf, sessionStateOf, errorWord, stateText, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
+    turnOf, sessionStateOf, isSetAside, callsUser, asideText, errorWord, stateText, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
   };
 
   if (typeof window !== 'undefined') window.SessionState = api;

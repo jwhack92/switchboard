@@ -240,6 +240,17 @@ test('a command goes only to an empty prompt, and never into a question or a ses
   }
 });
 
+test('a command of Claude Code itself goes there without the "!", by the same rules', async () => {
+  const page = setup();
+  assert.equal((await page.typing.typeSlashCommand(page.target, '/remote-control')).typed, true);
+  assert.deepEqual(page.sent, [['one', paste('/remote-control')]]);
+  for (const screen of [BOX('my own words'), SHELL_BOX(''), QUESTION, WORKING]) {
+    const other = setup({ screen });
+    assert.equal((await other.typing.typeSlashCommand(other.target, '/remote-control')).typed, false);
+    assert.deepEqual(other.sent, []);
+  }
+});
+
 test('a command with more than one plain line in it is not typed, whoever asks', async () => {
   for (const command of ['a\nb', 'a\rb', 'a\x1b[201~\rb', '', ' ']) {
     const page = setup();

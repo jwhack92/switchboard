@@ -1,0 +1,149 @@
+'use strict';
+// Sessions the user set aside until later: which, until when, and what brings
+// them back. Whether one counts now is said by public/session-state.js, from
+// what of() answers; every surface asks there.
+//
+// A session comes back
+//   - at its time
+//   - when the user takes it back
+//   - when it asks something new, unless the user chose otherwise. The question
+//     that was open when it was set aside is not new (session-signals.js)
+//   - with no time ("until it does something new"): also when it ends a turn
+//
+// No timer: look() is called with the scanner's tick (main.js), and compares with
+// the clock, so that a computer that slept past the time is no special case.
+
+const KEEP_MS = 90 * 24 * 60 * 60 * 1000; // one without a time whose session never came back
+
+const isTime = (value) => Number.isFinite(value) && value > 0;
+
+/** The saved list, without what is damaged. */
+function readSaved(saved) {
+  const list = new Map();
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return list;
+  for (const [id, one] of Object.entries(saved)) {
+    if (!one || typeof one !== 'object' || !(one.untilMs === null || isTime(one.untilMs)) || !isTime(one.atMs)) continue;
+    list.set(id, { untilMs: one.untilMs, sooner: one.sooner !== false, atMs: one.atMs, error: '' });
+  }
+  return list;
+}
+
+/**
+ * load(), save(object)   what is kept over a restart
+ * findSession(id)        { id, session } under the id it has now; session is null when it does not run
+ * errorOf(id)            the error it shows now, or ''
+ * changed(id)            its signals are to be sent to the windows again
+ */
+function createSessionAside({ ipcMain, registry, log, load, save, findSession, errorOf, changed, now = Date.now }) {
+  const list = readSaved(load());
+  let returned = []; // came back while the app was closed: for the first window that asks
+
+  function write() {
+    // A plain terminal ends with the app, and with it what was said of it.
+    save(Object.fromEntries([...list].filter(([, one]) => !one.isTerminal)
+      .map(([id, { untilMs, sooner, atMs }]) => [id, { untilMs, sooner, atMs }])));
+  }
+
+  /** For callers that a failed write must not stop: a terminal's output, the tick. */
+  function keep() {
+    try { write(); } catch (err) { log.error('[aside] not saved:', err); }
+  }
+
+  const isOver = (one) => one.untilMs !== null && one.untilMs <= now();
+
+  for (const [id, one] of list) {
+    if (isOver(one)) returned.push(id);
+    else if (one.untilMs !== null || now() - one.atMs < KEEP_MS) continue;
+    list.delete(id);
+  }
+  if (returned.length) keep();
+
+  function set(id, { untilMs = null, sooner = true } = {}) {
+    if (typeof id !== 'string' || !id) return { ok: false, error: 'This is no session.' };
+    if (untilMs !== null && !(isTime(untilMs) && untilMs > now())) return { ok: false, error: 'Pick a time in the future.' };
+    const { id: liveId, session } = findSession(id);
+    if (session?.sig?.needsYou) session.sig.movedOn = false; // whatever was typed into it: this question is not new
+    const before = list.get(liveId);
+    list.set(liveId, {
+      untilMs, sooner: untilMs === null || sooner !== false, atMs: now(),
+      error: errorOf(liveId), isTerminal: !!session?.isPlainTerminal,
+    });
+    try { write(); } catch (err) {
+      if (before) list.set(liveId, before);
+      else list.delete(liveId);
+      log.error('[aside] not saved:', err);
+      return { ok: false, error: 'It could not be saved.' };
+    }
+    log.info(`[aside] session=${liveId} until=${untilMs === null ? 'news' : new Date(untilMs).toISOString()}`);
+    changed(liveId);
+    return { ok: true };
+  }
+
+  function remove(id, why) {
+    if (!list.delete(id)) return false;
+    log.info(`[aside] session=${id} back: ${why}`);
+    keep();
+    return true;
+  }
+
+  function takeBack(id) {
+    const { id: liveId } = findSession(id);
+    if (remove(liveId, 'taken back')) changed(liveId);
+    return { ok: true };
+  }
+
+  /** The question it still has is asked once more; one with none is marked as not read. */
+  function tellReturned(id) {
+    const { session } = findSession(id);
+    const owner = registry.ownerId(id);
+    if (session?.sig?.needsYou && !session.exited) {
+      // One that no window shows is told of by session-outside.js.
+      const text = [...(session._asked || [])].at(-1) || 'Claude has a question for you';
+      if (owner != null) registry.sendTo(owner, 'terminal-notification', id, text, { kind: 'attention', text });
+      return;
+    }
+    const target = owner ?? registry.allWindows()[0]?.id;
+    if (target != null) registry.sendTo(target, 'session-returned', id);
+    else returned.push(id);
+  }
+
+  ipcMain.handle('set-session-aside', (_event, id, wish) => set(id, wish || undefined));
+  ipcMain.handle('take-session-back', (_event, id) => takeBack(id));
+  ipcMain.handle('returned-sessions', () => { const ids = returned; returned = []; return ids; });
+
+  return {
+    takeBack,
+    /** { untilMs, sooner, error } or null. One whose time is over is still in it until the next look(). */
+    of(id) {
+      const one = list.get(id);
+      return one ? { untilMs: one.untilMs, sooner: one.sooner, error: one.error } : null;
+    },
+    ids: () => [...list.keys()],
+    /** kind: 'question' (a new one) or 'finished'. True when that brings the session back; its signals are the caller's to send. */
+    news(id, kind) {
+      const one = list.get(id);
+      if (!one) return false;
+      if (!isOver(one) && !(kind === 'question' ? one.sooner : one.untilMs === null)) return false;
+      return remove(id, kind);
+    },
+    look() {
+      for (const [id, one] of [...list]) {
+        if (one.isTerminal && !findSession(id).session) { if (remove(id, 'the terminal has ended')) changed(id); continue; }
+        if (!isOver(one)) continue;
+        remove(id, 'its time');
+        changed(id);
+        tellReturned(id);
+      }
+    },
+    /** The session goes on under another id (session-transitions.js). */
+    rekey(oldId, newId) {
+      const one = list.get(oldId);
+      if (!one) return;
+      list.delete(oldId);
+      list.set(newId, one);
+      keep();
+    },
+  };
+}
+
+module.exports = { createSessionAside, KEEP_MS };

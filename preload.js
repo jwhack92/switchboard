@@ -42,6 +42,16 @@ contextBridge.exposeInMainWorld('api', {
   getStopStates: () => ipcRenderer.invoke('get-stop-states'),
   getSessionSignals: () => ipcRenderer.invoke('get-session-signals'),
   reportPromptScreen: (id, state) => ipcRenderer.invoke('report-prompt-screen', id, state),
+  // Remote Control of a session (remote-link.js). remote: { address, cols } or null
+  reportRemoteLink: (id, remote) => ipcRenderer.invoke('report-remote-link', id, remote),
+  openRemoteLink: (id) => ipcRenderer.invoke('open-remote-link', id),
+  // Sessions set aside until later (session-aside.js)
+  setSessionAside: (id, wish) => ipcRenderer.invoke('set-session-aside', id, wish),
+  takeSessionBack: (id) => ipcRenderer.invoke('take-session-back', id),
+  returnedSessions: () => ipcRenderer.invoke('returned-sessions'),
+  onSessionReturned: (callback) => {
+    ipcRenderer.on('session-returned', (_event, id) => callback(id));
+  },
   dismissSessionExit: (id) => ipcRenderer.invoke('dismiss-session-exit', id),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),

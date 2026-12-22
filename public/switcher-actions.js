@@ -10,7 +10,7 @@
 //   view-history.js: viewOnScreen, showStats, showGrid
 //   dialogs.js: openFirstSession, showNewSessionDialog, launchNewSession (app.js)
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
-//   saved-prompts.js: SavedPrompts; run-command.js: RunCommand
+//   saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
 //   copy-text.js: copyText; help-view.js: Help
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
@@ -138,11 +138,15 @@ function switcherActions(here) {
     add(true, 'rename', 'Rename this session', () => askSessionName(sessionNow()), { also: 'name title' });
     add(true, 'star', session.starred ? 'Unpin this session' : 'Pin this session', () => toggleSessionStar(sessionNow()), { also: 'star unstar' });
     add(!!window.speech, 'mute', muted ? 'Unmute this session' : 'Mute this session', () => toggleSessionMute(sessionNow()), { also: 'mute voice speak notifications' });
+    const isAside = isSessionSetAside(here);
+    add(isAside, 'take-back', 'Take this session back', () => window.SetAside.takeBack(idNow()), { also: 'set aside later snooze' });
+    add(isAside || live, 'aside', isAside ? 'Set this session aside until another time…' : 'Set this session aside…', () => window.SetAside.open(sessionNow()), { also: 'later snooze remind postpone' });
     add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
     add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
     add(isClaude, 'copy-id', 'Copy the ID of this session', () => copyText(idNow()), { also: 'clipboard' });
     add(isClaude && /^[\w-]+$/.test(here), 'copy-resume', 'Copy the resume command of this session', () => copyText(resumeCommand(sessionNow())), { also: 'clipboard claude --resume' });
     add(!!session.projectPath, 'git', 'Git history of this session', () => openSessionHistory(idNow()), { also: 'commits log project' });
+    for (const { id, name, also, run, blocked } of window.RemoteLink?.actionsFor(idNow()) || []) add(!blocked, id, name, run, { also, where: 'Remote Control' });
     add(live, 'move', 'Move this session to a new window', WINDOW_SHORTCUTS.KeyO, { also: 'tear off', shortcut: shortcut('O') });
   }
   const typesInto = session && session.type !== 'terminal' && !!entry && !entry.closed;

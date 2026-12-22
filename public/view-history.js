@@ -3,7 +3,7 @@
 // message history).
 //
 // The side buttons of the mouse, and Alt+Left / Alt+Right outside a terminal and
-// a text field.
+// a text field. Escape goes back from a message history.
 //
 // Nobody tells this file where the user goes: it looks at what is on screen when
 // a view is shown or hidden or another session gets active, once that has stood
@@ -18,7 +18,8 @@
 // The first part is pure. The rest reads these when it is called:
 //   app.js: activeSessionId, activeTab, activeTaskView, openSessions, sessionMap,
 //     isOwnedElsewhere, the elements of the views
-//   quick-switcher.js: showTerminalArea, closeCoveringViews, showQuickSwitchNote
+//   quick-switcher.js: showTerminalArea, closeCoveringViews, showQuickSwitchNote, ignoreHeldKey
+//   history-page.js: historyKeyPlace, historyIsCovered
 //   grid-view.js, plans-memory-view.js, projects-view.js, task-runner.js,
 //   jsonl-viewer.js, settings-panel.js, dialogs.js: the function that opens each view
 
@@ -241,6 +242,21 @@ function handleViewHistoryKey(e) {
   if (!e.repeat) goInViewHistory(step);
   return true;
 }
+
+/**
+ * Escape leaves a message history for what was on screen before it. Not while something
+ * in it takes the key: the find bar, a list of its header, a file beside it.
+ */
+function leaveMessages(e) {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (!isViewShown(jsonlViewer) || historyKeyPlace(e) !== 'inside' || historyIsCovered()) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  ignoreHeldKey(); // held, it would go on into the terminal and interrupt the session
+  goInViewHistory(-1);
+}
+// After history-find.js and history-jump.js, which take their own Escape first.
+if (typeof document !== 'undefined') document.addEventListener('keydown', leaveMessages);
 
 /** Called by app.js once its elements are there. */
 function startViewHistory() {

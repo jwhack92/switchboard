@@ -12,6 +12,7 @@
 // Nothing is chosen by itself:
 //   - the keyboard goes to a session and never to a button, so an Enter that is
 //     still down, or comes too early, does nothing
+//   - a number only brings the keyboard to that choice: Enter sends it
 //   - when a question has changed or moved on the screen, a press on it counts
 //     only after SETTLE_MS: it was meant for what stood there before
 //
@@ -23,12 +24,12 @@
 // Reads when called: openSessions, sessionMap, isMac (app.js), quickSwitchItems,
 // goToSession, ignoreHeldKey (quick-switcher.js), myWindowId, handoffScreenRead
 // (ctx-handoff.js), holdDialogKeys (dialog-keys.js), shortProjectPath (utils.js),
-// PromptTyping, QuestionScreen.
+// PromptTyping, QuestionScreen, SessionState (session-state.js).
 
 (function () {
   'use strict';
 
-  const KEYS = 'Up and Down go through the sessions \u00b7 Tab goes to the choices \u00b7 Esc closes';
+  const KEYS = 'Up and Down go through the sessions \u00b7 a number goes to that choice, Enter sends it \u00b7 Esc closes';
   const SETTLE_MS = 600;
   const SENT_MS = 1500; // so long at least "Sent" can be read
 
@@ -51,7 +52,7 @@
   function showCount(ids) {
     const count = (ids || []).length;
     countButton.hidden = !count;
-    countButton.textContent = `${count} waiting`;
+    countButton.textContent = SessionState.alarmText('attention', count); // the words of the line above the list
     countButton.title = `${count === 1 ? 'A session waits' : `${count} sessions wait`} for your answer: show the question${count === 1 ? '' : 's'} (${isMac ? 'Cmd' : 'Ctrl'}+Shift+A)`;
   }
   countButton.addEventListener('click', () => open());
@@ -117,6 +118,9 @@
         const at = all.indexOf(document.activeElement.closest('.ao-card'));
         const to = at < 0 ? 0 : at + (e.key === 'ArrowDown' ? 1 : -1);
         focusCard(all[Math.max(0, Math.min(all.length - 1, to))]);
+      } else if (['1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        focusChoice(e);
       } else if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); // held: one press is one answer
     });
 
@@ -130,6 +134,11 @@
   function focusCard(card) {
     card.focus({ preventScroll: true });
     card.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  /** On the card with the keyboard. Nothing is sent. */
+  function focusChoice({ key }) {
+    document.activeElement.closest('.ao-card')?.querySelector(`.ao-choice[data-n="${key}"]`)?.focus();
   }
 
   /** Reads all questions anew, if the list can be seen. One reading at a time. */
@@ -243,6 +252,7 @@
       choices.setAttribute('aria-label', 'Choices');
       for (const choice of row.choices) {
         const button = make('button', 'ao-btn ao-choice', choices);
+        button.dataset.n = choice.n;
         make('span', 'ao-number', button, `${choice.n}.`);
         make('span', 'ao-label', button, choice.label);
         button.addEventListener('click', () => send(shown, row, choice, name));
@@ -298,5 +308,5 @@
 
   function say(shown, text) { shown.note.textContent = text || KEYS; }
 
-  window.AnswerOutside = { open, waitingChanged };
+  window.AnswerOutside = { open, waitingChanged, close: (options) => list?.close(options) };
 })();
