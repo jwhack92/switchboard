@@ -93,3 +93,20 @@ test('a task that runs stays in the list when the file no longer has it, or cann
   h.exit({ exitCode: 0 });
   assert.deepEqual(rows(), []);
 });
+
+test('Restart leaves the task running when tasks.json cannot be read', async () => {
+  let broken = false;
+  const procs = [];
+  const manager = createTaskManager({
+    pty: { spawn() { const proc = { kills: 0, kill() { proc.kills++; }, write() {}, resize() {}, onData() {}, onExit() {} }; procs.push(proc); return proc; } },
+    loadProjectTasks: () => { if (broken) throw new Error('tasks.json: Unexpected token'); return [task('server')]; },
+    baseEnv: {}, log: LOG, getShellProfile: () => ({ path: '/bin/sh', args: [] }),
+  });
+  manager.startTask(PROJECT, 'server', { confirmed: true });
+  await settle();
+  broken = true;
+  const answer = manager.restartTask(PROJECT, 'server');
+  assert.equal(procs[0].kills, 0);
+  assert.equal(answer.running, true);
+  assert.match(answer.notRestarted, /server.*goes on.*Unexpected token/);
+});

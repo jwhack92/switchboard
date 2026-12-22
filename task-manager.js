@@ -554,7 +554,10 @@ function createTaskManager(options = {}) {
       // start. Check it BEFORE stopping: refusing after the kill would leave a
       // running server dead and nothing put back.
       const gate = taskConfirmation(projectPath, label);
-      if (!runOptions.confirmed && !gate.error && !gate.trusted) {
+      if (gate.error) {
+        return { ...serializeRun(run, true), notRestarted: `“${label}” was not restarted and goes on running, because it could not be started again. ${gate.error}` };
+      }
+      if (!runOptions.confirmed && !gate.trusted) {
         return { projectPath, label, state: run.state, running: true, needsConfirmation: true, confirmation: gate };
       }
       stopTask(projectPath, label);
