@@ -16,6 +16,9 @@ const { runGit } = starter;
 starter.runGit = (file, args, options, ...rest) => { started.push({ args, cwd: options.cwd }); return runGit(file, args, options, ...rest); };
 
 const git = require('../git');
+const { setStaged } = require('../git-stage');
+const { commit, lastCommit } = require('../git-commit');
+const { discard } = require('../git-discard');
 const { gitIn, commitAll, configure, repoWith, initRepo } = require('../test-support/git-repo');
 const { readTrace, inARow, shortArgs } = require('../scripts/bench/git-steps');
 
@@ -93,6 +96,67 @@ test('a filter that comes into the config a moment after a look does not run', n
   await git.fileDiff(more, 'a.txt');
   await git.snapshot(more);
   assert.equal(fs.existsSync(ran), false);
+});
+
+/** The files of the list, as the page hands them to main. */
+const seenIn = async (repo, ...names) => (await git.snapshot(repo)).changes.filter(({ path: name }) => names.includes(name));
+
+test('stage, unstage, commit, amend, discard: with all that the page shows afterwards', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  for (const name of ['a.txt', 'b.txt']) write(repo, name, 'other\n');
+  const same = async ({ state }) => assert.deepEqual(state, await git.snapshot(repo));
+  const step = async (act, wanted) => { const { answer, gits } = await gitsOf(act); assert.equal(gits, wanted); await same(answer); return answer; };
+
+  let seen = await seenIn(repo, 'a.txt', 'b.txt');
+  await step(() => setStaged(repo, seen, true), 'config, diff, log, status, status, update-index');
+  seen = await seenIn(repo, 'b.txt');
+  await step(() => setStaged(repo, seen, false), 'config, diff, diff-index, log, status, status, update-index');
+  seen = await seenIn(repo, 'a.txt');
+  const { made, last } = await step(() => commit(repo, { message: 'one\n\nmore', seen }), 'commit, config, diff, log, log, ls-files, rev-list, status, status');
+  assert.deepEqual([made.subject, made.differs, made.short], ['one', [], gitIn(repo, 'rev-parse', '--short', 'HEAD')]);
+  const { answer, gits } = await gitsOf(() => lastCommit(repo));
+  assert.deepEqual([gits, last], ['log, rev-list', answer]);
+  assert.deepEqual([answer.message, answer.shared], ['one\n\nmore', false]);
+  const amended = await step(() => commit(repo, { message: 'two', amend: made.id, seen: [] }), 'commit, config, diff, diff-tree, log, log, log, rev-list, rev-list, rev-parse, status, status');
+  assert.deepEqual([amended.made.subject, amended.made.differs, gitIn(repo, 'rev-list', '--count', 'HEAD')], ['two', [], '2']);
+
+  seen = await seenIn(repo, 'b.txt');
+  const binned = [];
+  await step(() => discard(repo, seen, { trash: async (file) => { binned.push(fs.readFileSync(file, 'utf8')); } }), 'checkout-index, config, diff, log, status, status');
+  assert.deepEqual([binned, fs.readFileSync(path.join(repo, 'b.txt'), 'utf8')], [['other\n'], 'b\n']);
+});
+
+test('the last commit is shared once a remote branch has it, and there is none before the first', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  gitIn(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal((await lastCommit(repo)).shared, true);
+  assert.equal(await lastCommit(initRepo(folder(t))), null);
+});
+
+test('what a hook puts into the first commit, and into a later one, is said', needsGit, async (t) => {
+  const repo = initRepo(folder(t));
+  write(repo, '.git/hooks/pre-commit', '#!/bin/sh\nn=$(ls | wc -l)\necho x > "hook $n"\ngit add "hook $n"\n');
+  fs.chmodSync(path.join(repo, '.git', 'hooks', 'pre-commit'), 0o755);
+  for (const name of ['a.txt', 'c.txt']) {
+    write(repo, name, 'a\n');
+    await setStaged(repo, [name], true);
+    const { made } = await commit(repo, { message: name, seen: await seenIn(repo, name) });
+    assert.match(made.differs.join(), /^hook \d$/);
+  }
+});
+
+test('a file that is staged as a submodule: its config is found by the look after it', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const sub = repoWith({ 'x.txt': 'x\n', '.gitattributes': '*.txt filter=z\n' }, path.join(repo, 'sub'));
+  gitIn(repo, '-c', 'advice.addEmbeddedRepo=false', 'add', 'sub');
+  commitAll(repo, 'sub');
+  gitIn(repo, 'rm', '-q', '--cached', 'sub');
+  write(sub, 'x.txt', 'X\n');
+  const ran = path.join(repo, '.git', 'ran');
+  configure(sub, { 'filter.z.clean': `touch '${ran.split(path.sep).join('/')}'; cat` });
+  const [staged] = (await git.snapshot(repo)).changes.filter(({ code }) => code === 'D ');
+  const { left, state } = await setStaged(repo, [staged], false);
+  assert.deepEqual([left, state.changes.map(({ code }) => code), fs.existsSync(ran)], [[], [' M'], false]);
 });
 
 test('branch, last commit and upstream come from the same look', needsGit, async (t) => {

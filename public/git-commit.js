@@ -206,9 +206,10 @@ const gitCommit = (() => {
 
   // --- What main knows ---
 
+  const lastKey = ({ head, ahead }) => `${head} ${ahead}`;
   /** The last commit, asked for when it is another one, or was pushed. */
   async function askLast({ project, repo, state }) {
-    const now = `${repo.head} ${repo.ahead}`;
+    const now = lastKey(repo);
     if (state.asked === now) return;
     state.asked = now;
     const answer = await window.api.projectGitLastCommit(project.id, repo.path).catch(() => null);
@@ -255,7 +256,9 @@ const gitCommit = (() => {
     if (answer?.made) {
       state.made = { ...answer.made, amended: !!amend };
       if (amend) state.draft.amend = null; else state.draft.text = '';
-      state.last = null;
+      // It came with the answer, so that nobody has to ask for it when the box is drawn.
+      state.last = answer.last || null;
+      if (answer.last && answer.state) state.asked = lastKey(answer.state);
       keep(state);
       // What a hook changed stays until the next commit.
       if (!answer.made.differs.length) sayFor(state);
@@ -264,7 +267,7 @@ const gitCommit = (() => {
     else if (answer?.failed) state.failed = answer.failed;
     else if (!answer?.made) state.failed = { why: answer?.error || 'Git gave no answer.', output: '' };
     if (shown?.state === state) paint();
-    if (answer?.changes) showGitChanges(project, repo.path, answer.changes);
+    if (answer?.changes) showGitChanges(project, repo.path, answer.changes, answer.state);
   }
 
   addEventListener('storage', ({ key }) => {

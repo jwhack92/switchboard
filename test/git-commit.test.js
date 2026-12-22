@@ -100,10 +100,11 @@ test('a git that writes the index between the look and the commit is noticed', n
   const seen = await seenIn(repo);
   const before = headOf(repo);
   write(repo, 'b.txt', 'B\n');
-  const { runBounded } = git;
-  t.mock.method(git, 'runBounded', async (args, root, ...rest) => {
-    if (root === repo && args.includes('--absolute-git-dir')) gitIn(repo, 'add', 'b.txt');
-    return runBounded(args, root, ...rest);
+  const { changedFiles } = git;
+  t.mock.method(git, 'changedFiles', async (...args) => {
+    const looked = await changedFiles(...args);
+    if (args[0] === repo) gitIn(repo, 'add', 'b.txt');
+    return looked;
   });
   assert.equal((await commit(repo, { message: 'm', seen })).stale, true);
   assert.equal(headOf(repo), before);

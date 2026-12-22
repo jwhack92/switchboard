@@ -2,7 +2,7 @@
 // git-commit.js: "Commit" in the Git tab: what `git commit` does with what is staged.
 //
 //   lastCommit(dir) → { id, short, subject, message, shared } or null before the first
-//   commit(dir, { message, amend, seen }) → { changes, made, stale, failed }
+//   commit(dir, { message, amend, seen }) → { changes, made, stale, failed, state, last }
 //   stop(dir)       ends the commit that runs in this repository
 //
 // seen: { path, code, oldPath, inIndex } of every file that was staged in the list
@@ -12,6 +12,7 @@
 // made: { id, short, subject, differs }. differs: files that went in otherwise than
 // they were staged, which a hook can do, and another git while the hooks run.
 // failed: { why, output }, with what git and the hooks printed.
+// state: as in git-stage.js, unless it is stale. last: the new commit as lastCommit() has it.
 //
 // It is the user's own order: the hooks and the signing of the repository run as
 // in a terminal, and get none of the options git.js puts before a look, but these:
@@ -26,6 +27,7 @@
 const fsp = require('fs/promises');
 const path = require('path');
 const git = require('./git');
+const { indexStamp } = require('./git-place');
 const { inTurn, committing, notWhileCommitting, indexFree, lockFile, lockedError } = require('./git-stage');
 
 const COMMIT_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
@@ -38,22 +40,31 @@ const ESCAPES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\
 
 const look = async (root, args, more) => (await git.runBounded([...git.GLOBAL_ARGS, ...args], root, { env: git.GIT_ENV, ...more })).stdout;
 
-/** The last commit with its parents, or null before the first one. */
-async function headOf(root) {
-  const id = (await look(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allowExitCodes: [1] })).trim();
-  if (!id) return null;
-  const [short, parents, subject, ...message] = (await look(root, ['log', '-1', '--no-color', '--no-notes', '--format=%h%x00%P%x00%s%x00%B', id, '--'])).split('\0');
-  return { id, short, parents, subject, message: message.join('\0').trimEnd() };
+/**
+ * The last commit with its parents, or null before the first one. withFiles: also `files`, what it changed
+ * from its parent as committedFiles() says it, and `short` is as long as `id` then: git shortens both or none.
+ */
+async function headOf(root, { withFiles = false } = {}) {
+  const raw = withFiles ? ['--root', '-z', ...RAW] : [];
+  // --ignore-missing: before the first commit it says nothing, and does not fail.
+  const out = await look(root, ['log', '-1', '--ignore-missing', '--no-color', '--no-notes', ...raw, '--format=%H%x00%h%x00%P%x00%s%x00%B%x00', 'HEAD', '--'], withFiles ? { maxBytes: MAX_LIST_BYTES } : {});
+  if (!out.trim()) return null;
+  const [id, short, parents, subject, message, ...rest] = out.split('\0'); // a message holds no NUL
+  return { id, short, parents, subject, message: message.trimEnd(), ...withFiles && { files: filesFrom(rest.join('\0').replace(/^[\0\n]+/, '')) } };
 }
+
+/** The last commit when no remote branch has it, or ''. */
+const unsharedHead = async (root) => (await look(root, ['rev-list', '--max-count=1', 'HEAD', '--not', '--remotes', '--'])).trim();
 
 /** Whether a remote branch has it, as of the last fetch or push. */
 const isShared = async (root, id) => !(await look(root, ['rev-list', '--max-count=1', id, '--not', '--remotes', '--'])).trim();
 
 async function lastCommit(dir) {
-  const head = await headOf(dir);
+  // Without an answer it counts as shared, and is not replaced.
+  const [head, unshared] = await Promise.all([headOf(dir), unsharedHead(dir).catch(() => '')]);
   if (!head) return null;
   const { id, short, subject, message } = head;
-  return { id, short, subject, message, shared: await isShared(dir, id) };
+  return { id, short, subject, message, shared: unshared !== id };
 }
 
 const isStaged = (change) => change.status !== 'conflicted' && change.staged;
@@ -72,10 +83,12 @@ function stagedFiles(changes) {
   return files;
 }
 
-/** The same for what a commit changed. before: the id of the one to compare with, or null for none. */
-async function committedFiles(root, before, id) {
-  const between = before ? [before, id] : ['--root', '--no-commit-id', id];
-  const parts = (await look(root, ['diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', '--ignore-submodules=none', ...between, '--'], { maxBytes: MAX_LIST_BYTES })).split('\0');
+const RAW = ['--raw', '--no-renames', '--no-abbrev', '--ignore-submodules=none'];
+/** The same for what is different in commit `id` from commit `before`. */
+const committedFiles = async (root, before, id) => filesFrom(await look(root, ['diff-tree', '-r', '-z', ...RAW, before, id, '--'], { maxBytes: MAX_LIST_BYTES }));
+
+function filesFrom(raw) {
+  const parts = raw.split('\0');
   const files = new Map();
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const [, mode, , now] = parts[i].split(' ');
@@ -93,42 +106,37 @@ const asText = (output) => String(output || '').replace(/\r\n/g, '\n').replace(E
   .split('\n').filter(line => !line.startsWith('[GNUPG:] ')).map(line => line.slice(line.lastIndexOf('\r', line.length - 2) + 1).trimEnd()).join('\n').trim();
 
 async function hooksBefore(root) {
-  const found = await Promise.all(HOOKS_BEFORE.map(async (name) => {
-    // Without the option that hides the hooks from every look.
-    const { stdout } = await git.runBounded(['rev-parse', '--git-path', `hooks/${name}`], root, { env: git.GIT_ENV });
-    return fsp.stat(path.resolve(root, stdout.replace(/\r?\n$/, ''))).then(stat => stat.isFile(), () => false);
-  }));
+  // Without the option that hides the hooks from every look. All of them are in one folder.
+  const { stdout } = await git.runBounded(['rev-parse', '--git-path', 'hooks'], root, { env: git.GIT_ENV });
+  const folder = path.resolve(root, stdout.replace(/\r?\n$/, ''));
+  const found = await Promise.all(HOOKS_BEFORE.map(name => fsp.stat(path.join(folder, name)).then(stat => stat.isFile(), () => false)));
   return HOOKS_BEFORE.filter((_, i) => found[i]);
 }
 
 const isSeen = (one) => !!one && typeof one.path === 'string' && typeof one.code === 'string' && typeof one.inIndex === 'string';
-
-/** Another text once somebody has written the index, if only to refresh it. */
-async function indexStamp(root) {
-  const file = path.resolve(root, (await look(root, ['rev-parse', '--git-path', 'index'])).replace(/\r?\n$/, ''));
-  return () => fsp.stat(file, { bigint: true }).then(stat => [stat.mtimeNs, stat.size, stat.ino].join('-'), () => '');
-}
 
 /** All that has to be so before git is started. Holds the repository when it answers with `args`. */
 async function prepare(dir, { message, amend, seen }, options, tries = 3) {
   if (typeof message !== 'string' || !message.trim()) throw new Error('A commit needs a message');
   if (message.length > MAX_MESSAGE || message.includes('\0')) throw new Error('This message is too long, or not text');
   if (!Array.isArray(seen) || !seen.every(isSeen)) throw new Error('This is not a list of files');
-  const stampNow = await indexStamp(dir);
-  const stamp = await stampNow();
-  const { root, changes, off, leftOff } = await git.changedFiles(dir);
+  const ownPlace = await git.placeOf(dir);
+  const stamp = await indexStamp(ownPlace);
+  const { root, place, head, changes, off, leftOff } = await git.changedFiles(dir);
   notWhileCommitting(root);
   if (changes.some(change => change.status === 'conflicted')) throw new Error('Some files have a conflict. Solve it first.');
-  const gitDir = (await look(root, ['rev-parse', '--absolute-git-dir'])).replace(/\r?\n$/, '');
-  const operation = git.gitOperation(gitDir);
+  const operation = git.gitOperation(place.gitDir);
   if (operation && operation !== 'bisect') throw new Error(`A ${operation} is in progress in this repository, and a commit would be a part of it. Finish it in a terminal.`);
   const staged = changes.filter(isStaged);
   if (stagedKey(staged) !== stagedKey(seen)) return { root, stale: true, changes };
   if (!staged.length && !amend) throw new Error('Nothing is staged');
-  const before = await headOf(root);
+  let before = head.oid ? { id: head.oid } : null;
   if (amend) {
     if (before?.id !== amend) return { root, stale: true, changes };
-    if (await isShared(root, amend)) throw new Error('A remote branch has the last commit by now, so it is not replaced');
+    let shared;
+    [before, shared] = await Promise.all([headOf(root), isShared(root, amend)]);
+    if (before?.id !== amend) return { root, stale: true, changes };
+    if (shared) throw new Error('A remote branch has the last commit by now, so it is not replaced');
   }
   if (leftOff.length) {
     const hooks = await hooksBefore(root);
@@ -140,7 +148,7 @@ async function prepare(dir, { message, amend, seen }, options, tries = 3) {
   await indexFree(await lockFile(root), options).catch((err) => { throw err.code === 'LOCKED' ? Object.assign(new Error(err.message.replace('nothing was staged or unstaged', NOT_DONE)), { code: 'LOCKED' }) : err; });
   // A session's git came between the look and this: look again. Its commit must not be the one that is amended.
   const moved = !!amend && (await look(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allowExitCodes: [1] })).trim() !== amend;
-  if (moved || await stampNow() !== stamp) return tries > 1 ? prepare(dir, { message, amend, seen }, options, tries - 1) : { root, stale: true, changes };
+  if (moved || await indexStamp(ownPlace) !== stamp) return tries > 1 ? prepare(dir, { message, amend, seen }, options, tries - 1) : { root, stale: true, changes };
   committing.add(root);
   return { root, staged, before, args: ['-c', 'core.fsmonitor=', '-c', 'i18n.commitEncoding=UTF-8', ...off,
     'commit', '--quiet', '--cleanup=whitespace', ...(amend ? ['--amend'] : []), '-F', '-'] };
@@ -180,16 +188,19 @@ async function commit(dir, request, options) {
     }).catch((err) => { error = err; });
     stops.delete(root);
     // Not what git said counts, but what is there: a hook that runs after the commit can fail or hang too.
-    const now = await headOf(root);
+    const [now, state, unshared] = await Promise.all([headOf(root, { withFiles: !amend }), git.stateAfter(dir), unsharedHead(root).catch(() => '')]);
+    const { changes } = state;
     const parents = amend ? before.parents : before?.id || '';
     const isOurs = !!now && now.id !== before?.id && now.parents === parents
       && (!error || now.message.includes(request.message.trim().split(/\r?\n/)[0].trimEnd()));
-    if (error && !isOurs) return { changes: (await git.changedFiles(dir)).changes, made: null, failed: { why: await refused(root, error, { stopped }), output: asText(error.stderr) } };
+    if (error && !isOurs) return { changes, state, made: null, failed: { why: await refused(root, error, { stopped }), output: asText(error.stderr) } };
     // Without an error and not the last one: a session has made another since.
-    const made = isOurs ? { id: now.id, short: now.short, subject: now.subject, differs: differences(stagedFiles(staged), await committedFiles(root, before?.id, now.id)) }
+    const short = isOurs && (state.commits.find(({ hash }) => hash === now.id)?.shortHash || now.id.slice(0, 7));
+    const made = isOurs ? { id: now.id, short, subject: now.subject, differs: differences(stagedFiles(staged), now.files || await committedFiles(root, before.id, now.id)) }
       : { id: '', short: '', subject: request.message.trim().split(/\r?\n/)[0], differs: [] };
     const after = error ? { why: 'The commit is made, but a hook that runs after it did not end well:', output: asText(error.stderr) } : undefined;
-    return { changes: (await git.changedFiles(dir)).changes, made, failed: after };
+    const last = isOurs ? { id: now.id, short, subject: now.subject, message: now.message, shared: unshared !== now.id } : null;
+    return { changes, state, made, last, failed: after };
   } finally {
     stops.delete(root);
     committing.delete(root);
@@ -197,7 +208,7 @@ async function commit(dir, request, options) {
 }
 
 async function stop(dir) {
-  const root = path.resolve((await look(dir, ['rev-parse', '--show-toplevel'])).replace(/\r?\n$/, ''));
+  const { root } = await git.placeOf(dir);
   stops.get(root)?.();
   return { stopped: stops.has(root) };
 }
