@@ -1,0 +1,75 @@
+'use strict';
+// pull-make-ipc.js: the channels of "Make a pull request…" (pull-make.js) and of
+// "Show the log" (pull-log.js).
+//
+// The page names a place: { session }, or { projectId, folderPath }, a folder attached
+// to a project. Main looks it up. Every answer is { ok: true, ... } or
+// { ok: false, error, output, stale }. stale: look again, something has moved.
+
+const path = require('path');
+const { withoutFolders } = require('./log-detail');
+
+const isShare = (folder) => /^[\\/]{2}/.test(folder);
+
+/**
+ * cachedFolder(id), liveFolder(id): where a session wrote its transcript, and where it was started
+ * isSession(id)
+ * made: pulls-made.js. keptOf(id): the pull requests of a session, as the list has them
+ * changed(): a session has one more
+ * told(event, folder, { wide }): the other windows read the folder again (folder-told.js)
+ */
+function registerPullMakeIpc({ ipcMain, log, projects, cachedFolder, liveFolder, isSession, made, keptOf, changed, told = () => {},
+  create = require('./pull-make').createPullMake, createLog = require('./pull-log').createPullLog }) {
+  const pulls = create({ log, madeFor: made.ofBranch });
+  const logs = createLog({ log });
+
+  function folderOf(place) {
+    if (typeof place?.session !== 'string') return projects.attachedFolder(place?.projectId, place?.folderPath).path;
+    // A share only when the user has opened the session there: else it is a name in a transcript.
+    const [cached, live] = [cachedFolder(place.session), liveFolder(place.session)];
+    const usable = (folder) => typeof folder === 'string' && path.isAbsolute(folder);
+    const folder = usable(cached) && (!isShare(cached) || cached === live) ? cached : usable(live) ? live : null;
+    if (!folder) throw new Error('The folder of this session is not known.');
+    return folder;
+  }
+
+  /** The sessions it is of now have it in their row, their menu and the header. */
+  function keep(pull, { repo, branch }, place, sessions) {
+    const ids = [...new Set([place.session, ...(Array.isArray(sessions) ? sessions.slice(0, 50) : [])])].filter((id) => typeof id === 'string' && isSession(id));
+    if (made.add({ url: pull.url, repo, branch }, ids, keptOf)) changed();
+  }
+
+  const actions = {
+    facts: (folder) => pulls.facts(folder),
+    async look(folder, _event, place, request) {
+      const answer = await pulls.look(folder, { into: request?.into });
+      if (answer.existing) keep(answer.existing, answer, place, request?.sessions);
+      return answer;
+    },
+    async make(folder, event, place, request) {
+      const answer = await pulls.make(folder, request, { by: event.sender.id });
+      if (answer.pull) keep(answer.pull, answer, place, request?.sessions);
+      if (answer.pushed) told(event, folder, { wide: true });
+      return answer;
+    },
+  };
+
+  const failure = (what, err) => {
+    log.info(`[pull-make] ${what}: ${withoutFolders(err.message)}`);
+    return { ok: false, error: err.message, output: err.output || '', stale: !!err.stale };
+  };
+
+  ipcMain.handle('pull-make', async (event, action, place, request) => {
+    try {
+      if (action === 'stop') { pulls.stop(event.sender.id); return { ok: true }; }
+      if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
+      return { ok: true, ...await actions[action](folderOf(place), event, place, request) };
+    } catch (err) { return failure(action, err); }
+  });
+  ipcMain.handle('pull-log', async (_event, url) => {
+    try { return { ok: true, ...await logs.read(url) }; } catch (err) { return failure('log', err); }
+  });
+  return { running: pulls.running };
+}
+
+module.exports = { registerPullMakeIpc };
