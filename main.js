@@ -285,8 +285,9 @@ if (app.isPackaged || process.env.FORCE_UPDATER) {
 // for db functions that are only needed in one place (getTrack,
 // setSessionAssignment, rekeyScheduleSession), and projects.init wants the
 // whole module.
-// One that is in use, on a full disk or not writable is waited for: this start
-// then only says so, and the app starts anew when it is over.
+//
+// A database that is in use, on a full disk or not writable is waited for: this
+// start then only says so, and the app starts anew when it is over.
 const dbTrouble = require('./db-trouble');
 const DB_DIR = process.env.SWITCHBOARD_DATA_DIR ? path.resolve(process.env.SWITCHBOARD_DATA_DIR) : path.join(os.homedir(), '.switchboard');
 const loadDb = () => require('./db');
@@ -1899,7 +1900,7 @@ const { hiddenTest } = require('./public/worktree-groups');
 const searchStore = require('./search-store').createSearchStore({
   workerPath: path.join(__dirname, 'workers', 'search.js'),
   workerData: {
-    dbPath: path.join(DB_DIR, 'search.db'),
+    dbPath: path.join(process.env.SWITCHBOARD_DATA_DIR ? path.resolve(process.env.SWITCHBOARD_DATA_DIR) : path.join(os.homedir(), '.switchboard'), 'search.db'),
     projectsDir: PROJECTS_DIR,
   },
   log,

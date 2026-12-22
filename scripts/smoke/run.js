@@ -30,8 +30,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
-const { App, waitFor, sleep } = require('./app');
+const { execFileSync, spawn } = require('child_process');
+const { App, Page, waitFor, sleep } = require('./app');
 const { row, shown, isAlive, programs, programOf, says, talk, createChecks } = require('./checks');
 const more = require('./more');
 const endurance = require('./endurance');
@@ -349,7 +349,62 @@ async function runChecks(run, out, results) {
     }
   });
 
+  /** Another program has the right to write to the database until free() is called. */
+  const holdDatabase = async () => {
+    // Electron as Node: the database module is built for it.
+    const holder = spawn(require('electron'), ['-e', `
+      const db = new (require('better-sqlite3'))(process.argv[1]); db.exec('BEGIN IMMEDIATE'); console.log('held');
+      process.stdin.on('end', () => process.exit(0)).resume();`, path.join(run.data, 'switchboard.db')],
+    { cwd: path.join(__dirname, '..', '..'), env: { ...run.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+    const ended = new Promise((resolve) => holder.once('exit', resolve));
+    await Promise.race([new Promise((resolve) => holder.stdout.once('data', resolve)), ended.then(() => { throw new Error('the database could not be held'); })]);
+    return { free: () => { holder.stdin.end(); return ended; } };
+  };
+
+  await check('a change that the database does not take is said', async () => {
+    const held = await holdDatabase();
+    try {
+      await page.eval(`window.api.setSetting('smoke', 1).then(() => 'saved', () => 'refused')`, 20000);
+      await page.waitFor('the notice', 'document.getElementById("main-fault-notice")?.textContent.includes("Another program is using the database")');
+      await picture();
+    } finally { await held.free(); }
+    await page.eval(`window.api.getMainFaults().then((list) => Promise.all(list.filter((f) => f.kind === 'db-not-saved').map((f) => window.api.clearMainFault(f.id))))`);
+    await page.eval(`window.api.setSetting('smoke', null)`);
+  });
+
   await check('the second quit ends everything too', quit);
+
+  await check('a start while another program has the database waits, and starts anew when it is free', async () => {
+    const held = await holdDatabase();
+    try {
+      const from = fs.statSync(path.join(out, 'app.log')).size;
+      start();
+      page = null; // it has no window
+      await waitFor('the app to wait for the database', () => {
+        app.assertRunning();
+        return fs.readFileSync(path.join(out, 'app.log')).subarray(from).includes('waiting for the database: busy');
+      }, 20000);
+      if ((await app.targets()).length) throw new Error('it opened a window without its database');
+    } catch (err) {
+      await app.kill(); // before the database is free: it would start anew by itself
+      throw err;
+    } finally { await held.free(); }
+    // The new one is no child of this program. Chromium writes its port into the folder main.js gives it.
+    const portFile = path.join(run.data, 'electron', 'DevToolsActivePort');
+    const next = await waitFor('the app to start anew with a window', async () => {
+      const [port] = fs.readFileSync(portFile, 'utf8').split('\n');
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2000) })).json();
+      return app.exit && list.find((t) => t.type === 'page' && t.url.endsWith('/public/index.html'));
+    }, 30000);
+    if (app.exit.code !== 0) throw new Error(`the start that waited ended with code ${app.exit.code}, signal ${app.exit.signal}`);
+    const other = await new Page(next, () => {}).open();
+    try {
+      await other.waitFor('the list', `!!document.querySelector(${JSON.stringify(row(short))})`, 15000);
+    } finally {
+      other.send('Page.close').catch(() => {});
+      await waitFor('it to end', () => fetch(next.webSocketDebuggerUrl.replace(/^ws(:\/\/[^/]+).*/, 'http$1/json/version')).then(() => false, () => true), 15000);
+    }
+  });
 }
 
 const SETS = {

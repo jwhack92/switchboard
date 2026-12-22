@@ -94,25 +94,24 @@ function waitForDatabase(err, { app, dialog, log, mainFaults, dbPath, load, look
     }
   }
 
-  /** Shows what is wrong until it is over or something else is wrong. Null when the user quits. */
-  async function showUntilOver() {
+  /** Shows what is wrong until it is over or something else is wrong: { db }, which is null then. Null when the user quits. */
+  function showUntilOver() {
     const shown = state;
     const [message, what] = WAITS[shown];
-    const over = new AbortController();
-    let quit = false;
-    let db = null;
-    const box = dialog.showMessageBox({
-      type: 'warning', title: 'Switchboard', message, detail: `${what}\n\n${path.dirname(dbPath)} (${code})`, buttons: ['Quit'], noLink: true, signal: over.signal,
-    }).then(() => { quit = true; });
-    try {
-      while (!quit && !db && state === shown) {
-        await new Promise((resolve) => setTimeout(resolve, lookEveryMs));
-        if (!quit) db = attempt();
-      }
-    } finally { over.abort(); }
-    if (quit && !db) return null;
-    await box;
-    return { db };
+    const box = new AbortController();
+    return new Promise((resolve, reject) => {
+      const timer = setInterval(() => {
+        let db;
+        try { db = attempt(); } catch (failed) { end(() => reject(failed)); return; }
+        if (db || state !== shown) end(() => resolve({ db }));
+      }, lookEveryMs);
+      // Nothing waits for the box to say that it is closed: without a window or
+      // another timer that answer can stay away for good.
+      const end = (settle) => { clearInterval(timer); settle(); box.abort(); };
+      dialog.showMessageBox({
+        type: 'warning', title: 'Switchboard', message, detail: `${what}\n\n${path.dirname(dbPath)} (${code})`, buttons: ['Quit'], noLink: true, signal: box.signal,
+      }).then(() => { clearInterval(timer); resolve(null); }, reject);
+    });
   }
 
   async function run() {
