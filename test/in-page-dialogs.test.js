@@ -282,8 +282,10 @@ const QUESTIONS = {
   ],
   'folder-moved.js': ["if (!await confirmDialog(…, { title: 'Was this folder moved?', confirm: 'Yes, use the new folder' })) return;"],
   'git-file-viewer.js': [
-    "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // a file opened from its diff
+    "const answer = await confirmDialog(…, { title: 'Unsaved text', confirm: 'Save', other: 'Go back without saving' });",   // a file opened from its diff
   ],
+  // Undo of a change that was taken back, in a file that is another one by now.
+  'git-edit.js': ["if (await confirmDialog(…, { title: 'Not undone', confirm: 'Copy the lines' })) await copyText(lines);"],
   'git-worktrees-view.js': [
     "if (!await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;",         // a worktree's folder
     "if (!await confirmDialog(…, { title, confirm: 'Take off the list', danger: true })) return;",   // those whose folder is gone
@@ -387,8 +389,9 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // nor a session that could not be set aside, nor a plan or an agent file whose editor could not be loaded, nor a file that was not staged or could not be moved by hand.
   // Nor a folder that was not hidden or not shown again, nor an Undo in the Projects tab that did not work,
   // nor a stop, a delete, a move or an attach (failure-note.js).
+  // Nor a change that was not taken back, or whose Undo found another file.
   // The Worktrees view reads its list again after three of its five.
-  assert.deepEqual(files(uses.awaited), ['failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-stage.js', ...Array(5).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'task-runner.js', 'task-runner.js', 'turn-files.js']);
+  assert.deepEqual(files(uses.awaited), ['failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-stage.js', ...Array(5).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'task-runner.js', 'task-runner.js', 'turn-files.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

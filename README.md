@@ -228,7 +228,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Right`, `Left` | same | Open, close a folder; `Left` on a session goes to its folder | Sessions list |
 | `Menu`, `Shift+F10` | same | Open the menu of the session or folder | Sessions list |
 | `Esc` | same | Back to the session on screen | Sessions list |
-| `Ctrl+S` | | Save | Editors, not diffs |
+| `Ctrl+S` | | Save | Editors, not the diffs of a session |
 | `Ctrl+G` | | Go to line | Editors, inline diff |
 | `Tab`, `Shift+Tab` | same | Indent more, less | Editors |
 | `Ctrl+M` | `Shift+Option+M` | `Tab` goes to the next button; press it again and `Tab` indents. For once: `Esc`, then `Tab` | Editors |
@@ -245,6 +245,8 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `N`, `P` | same | Next, previous change | Changes, on the Git tab of a project |
 | `F7`, `Shift+F7` | same | Next, previous change | A diff that a session shows next to its terminal |
 | `O` | same | Open the file at this change | Changes, on the Git tab of a project |
+| `E` | same | Edit the file in its diff, at this line. `Esc` goes back | Changes, on the Git tab of a project |
+| `T` | same | Take back this change: the file gets the lines from before | Changes, on the Git tab of a project |
 | `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
 | `S` | same | Stage the file; take it out of the index again | Changes, on the Git tab of a project |
 | `Up`, `Down`, `Home`, `End` | same | Go through the files and folders. `Enter` shows a file | List of files in Changes |

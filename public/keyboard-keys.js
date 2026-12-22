@@ -103,7 +103,7 @@
       { id: 'list-leave', key: '`Esc`', mac: 'same', what: 'Back to the session on screen', where: 'Sessions list', from: ['sidebar-keys: Escape', 'sidebar-strip: Escape'] },
     ] },
     { place: 'Editors and text fields', keys: [
-      { id: 'save', key: '`Ctrl+S`', mac: '', what: 'Save', where: 'Editors, not diffs', from: ['codemirror-setup: s Mod-s', 'viewer-toolbar: s'] },
+      { id: 'save', key: '`Ctrl+S`', mac: '', what: 'Save', where: 'Editors, not the diffs of a session', from: ['codemirror-setup: s Mod-s', 'viewer-toolbar: s'] },
       { id: 'go-to-line', key: '`Ctrl+G`', mac: '', what: 'Go to line', where: 'Editors, inline diff', from: ['codemirror-setup: g Mod-g'] },
       { id: 'indent', key: '`Tab`, `Shift+Tab`', mac: 'same', what: 'Indent more, less', where: 'Editors', from: ['editor-keys-setup: Tab'] },
       { id: 'tab-leaves', key: '`Ctrl+M`', mac: '`Shift+Option+M`', what: '`Tab` goes to the next button; press it again and `Tab` indents. For once: `Esc`, then `Tab`', where: 'Editors', from: ['editor-keys-setup: Ctrl-m'] },
@@ -122,6 +122,8 @@
       { id: 'next-change', key: '`N`, `P`', mac: 'same', what: 'Next, previous change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: n p'] },
       { id: 'panel-change', key: '`F7`, `Shift+F7`', mac: 'same', what: 'Next, previous change', where: 'A diff that a session shows next to its terminal', from: ['file-panel: F7'] },
       { id: 'open-change', key: '`O`', mac: 'same', what: 'Open the file at this change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: o'] },
+      { id: 'edit-change', key: '`E`', mac: 'same', what: 'Edit the file in its diff, at this line. `Esc` goes back', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: e'] },
+      { id: 'take-back', key: '`T`', mac: 'same', what: 'Take back this change: the file gets the lines from before', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: t'] },
       { id: 'reviewed', key: '`R`', mac: 'same', what: 'Mark the file as reviewed, or take the mark off', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: r'] },
       { id: 'stage', key: '`S`', mac: 'same', what: 'Stage the file; take it out of the index again', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: s'] },
       { id: 'change-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through the files and folders. `Enter` shows a file', where: 'List of files in Changes', from: ['git-file-tree: ArrowUp ArrowDown Home End'] },

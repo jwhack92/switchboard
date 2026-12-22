@@ -293,6 +293,8 @@ class ViewerPanel {
    * @param {boolean} [options.readOnly]   the same, for a file that is only looked at
    * @param {boolean} [options.asText]     it was read as its source; so is each later read
    * @param {boolean} [options.preview]    overrides the stored preview preference
+   * @param {Object} [options.against]     { text, split, wrap }: the editor shows what differs from
+   *                                       that text, side by side or in one column
    */
   open(title, filePath, content, options = {}) {
     const again = filePath === this.filePath;
@@ -366,7 +368,7 @@ class ViewerPanel {
     if (options.tail && this.toolbar.gotoLineBtn) this.toolbar.gotoLineBtn.style.display = 'none';
 
     // Set wrap default based on file type
-    this.wrapMode = isMd;
+    this.wrapMode = isMd || !!options.against?.wrap;
     this.toolbar.setWrapMode(this.wrapMode);
     if (this.editorView && this.editorView._wrapCompartment) {
       this.editorView.dispatch({
@@ -491,6 +493,13 @@ class ViewerPanel {
   }
 
   _createEditor(content, filePath) {
+    const { against } = this._options;
+    if (against) {
+      this.editorView = window.createDiffEditor(
+        this.editorEl, against.text, content, filePath, { split: against.split, wrap: this.wrapMode, readOnly: this._readOnly },
+      );
+      return;
+    }
     // A file a link led to can be of any kind.
     if (this.opts.language === 'auto' || this._options.readOnly) {
       this.editorView = window.createEditableViewer(
@@ -706,8 +715,13 @@ class ViewerPanel {
       this.reveal(target);
       return snapshot.options.unavailable ? Promise.resolve() : this._reloadFromDisk();
     }
-    this.editorView.setState(snapshot.state);
-    this.editorView._wrapCompartment = snapshot.wrapCompartment;
+    if (snapshot.options.against) {
+      // That state belongs to two editors that are gone. The text is what counts.
+      this.editorView.dispatch({ changes: { from: 0, to: this.editorView.state.doc.length, insert: snapshot.state.doc } });
+    } else {
+      this.editorView.setState(snapshot.state);
+      this.editorView._wrapCompartment = snapshot.wrapCompartment;
+    }
     this.wrapMode = snapshot.wrapMode;
     this.toolbar.setWrapMode(this.wrapMode);
     this._jsonState = snapshot.jsonState;

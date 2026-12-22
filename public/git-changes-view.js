@@ -20,6 +20,7 @@
 // Texts and names come from the repository: they only go into textContent and
 // attributes. git-diff-model.js reads the diffs, DiffColors (in the bundle,
 // diff-colors-setup.js) knows the languages, git-file-viewer.js opens a file,
+// git-edit.js edits one and takes a change back,
 // and the list on the left is project-git-view.js's. Which session changed what
 // is changed-by.js's: `files` are all changes, `listed` those that are shown.
 // The tree of folders is git-file-tree.js's, staging git-stage.js's, and
@@ -373,6 +374,9 @@ function createGitChangesView(firstProject, firstRepo) {
     paintBody(file);
   }
 
+  // Without a commit there are two diffs, and neither is the file against what was.
+  const canEdit = (file) => !!repo.head && canOpen(file) && !file.error && gitTextPossible(file.change, file.model);
+
   const canOpen = (file) => file.change.status !== 'deleted' && !file.path.endsWith('/') && !file.model?.submodule;
 
   function paintHead(file) {
@@ -399,16 +403,18 @@ function createGitChangesView(firstProject, firstRepo) {
       reviewed.title = 'Folds the file until it changes again (R)';
       const open = gitButton('gd-btn', 'Open here', 'Open the file in the app, at this change (O)');
       open.onclick = () => openFile(file);
+      const edit = gitButton('gd-btn', 'Edit', 'Edit the file in its diff, at the line you point at (E). A double click on a line does it too');
+      edit.onclick = () => editFile(file);
       const outside = gitButton('gd-btn', 'Open\u2026', 'Open the file outside Switchboard');
       outside.setAttribute('aria-haspopup', 'menu');
       outside.onclick = () => window.FileMenu.showOpenMenu(`${repo.root || repo.path}/${file.path}`, outside, lineInView(file));
       const by = gitEl('span', 'gd-head-by');
       const staging = stage.buttons(change);
-      file.parts = { fold, code, path, since, lines, box, open, outside, by, stage: staging };
-      file.head.append(fold, by, since, lines, reviewed, staging.stage, staging.unstage, open, outside);
+      file.parts = { fold, code, path, since, lines, box, edit, open, outside, by, stage: staging };
+      file.head.append(fold, by, since, lines, reviewed, staging.stage, staging.unstage, edit, open, outside);
       paintBy(file);
     }
-    const { fold, code, path, since, lines, box, open, outside } = file.parts;
+    const { fold, code, path, since, lines, box, edit, open, outside } = file.parts;
     fold.title = name;
     fold.setAttribute('aria-expanded', String(!file.folded));
     code.className = `git-file-code ${change.status}`;
@@ -433,6 +439,8 @@ function createGitChangesView(firstProject, firstRepo) {
     file.parts.stage.paint(change);
     open.hidden = !canOpen(file);
     open.setAttribute('aria-label', `Open ${file.path}`);
+    edit.hidden = !canEdit(file);
+    edit.setAttribute('aria-label', `Edit ${file.path}`);
     outside.hidden = open.hidden;
     outside.setAttribute('aria-label', `Open ${file.path} outside Switchboard`);
     file.el.classList.toggle('folded', file.folded);
@@ -455,6 +463,8 @@ function createGitChangesView(firstProject, firstRepo) {
       const made = gitDiffRows(file.model, split);
       file.rows = made.rows;
       file.changes = made.changes;
+      file.takes = new Map(); // first row → its change, where that can be taken back
+      if (canEdit(file)) for (const change of made.changes) if (gitBlockPossible(file.change, file.model, gitBlockOf(made.rows, change))) file.takes.set(change.from, change);
       file.rowsSplit = split;
     }
     return file.rows;
@@ -508,7 +518,11 @@ function createGitChangesView(firstProject, firstRepo) {
     if (block._filled || !file.rows) return;
     block._filled = true;
     const open = canOpen(file);
-    block.replaceChildren(...file.rows.slice(from, to).map(row => rowEl(row, open)));
+    block.replaceChildren(...file.rows.slice(from, to).map((row, i) => {
+      const el = rowEl(row, open);
+      if (file.takes.has(from + i)) el.append(takeEl(file, file.takes.get(from + i)));
+      return el;
+    }));
     block.style.height = '';
     markCurrent(block);
     if (!file.plain) { toColor.add(block); colorSoon(); }
@@ -530,6 +544,15 @@ function createGitChangesView(firstProject, firstRepo) {
     button.tabIndex = -1; // "Open here" and O are the way for the keyboard
     button.setAttribute('aria-label', `Open the file at line ${line.at}`);
     button._line = line;
+    return button;
+  }
+
+  function takeEl(file, change) {
+    const button = gitButton('gd-take', '', 'Take back this change: the file gets the lines from before. Undo is in the status bar (T)');
+    button.append(gitEl('span', 'gd-take-icon', '\u21a9'), gitEl('span', 'gd-take-text', 'Take back'));
+    button.tabIndex = -1; // T is the way for the keyboard
+    button.setAttribute('aria-label', `Take back the change at line ${change.line}`);
+    button._take = { file, change };
     return button;
   }
 
@@ -697,7 +720,7 @@ function createGitChangesView(firstProject, firstRepo) {
           file.pictures = seen; // another picture has another diff: the hash of its content is in it
           file.model = parseGitDiff(diff);
           file.rows = null;
-          if (current?.file === file) current = null;
+          if (current?.file === file) leaveChange();
           settleMark(file);
           paintBody(file);
           keep?.();
@@ -992,6 +1015,22 @@ function createGitChangesView(firstProject, firstRepo) {
     if (say) spoken.textContent = say;
   }
 
+  let left = null; // { file, line }: the change gone to last, when the diff of its file became another one
+  function leaveChange() {
+    left = { file: current.file, line: current.file.changes?.[current.index]?.line || 1 };
+    current = null;
+    place.textContent = '';
+  }
+
+  /** The first change from there on, while the place is on screen: so N goes on after a line was corrected or taken back. */
+  function changeAfterLeft(file) {
+    if (left?.file !== file) return -1;
+    const row = file.rows.findIndex(({ line, left: old, right }) => (line || right || old)?.at >= left.line);
+    if (row < 0 || !inSight(rowsBox(file, { from: row, to: row + 1 }))) return -1;
+    const index = file.changes.findIndex(change => change.line >= left.line);
+    return index < 0 ? file.changes.length : index;
+  }
+
   /** Where a step begins: the change gone to last while it is on screen, else what is at the top. */
   function startOfStep() {
     const line = topLine();
@@ -1004,6 +1043,8 @@ function createGitChangesView(firstProject, firstRepo) {
     const file = topFile();
     if (!file) return null;
     if (!file.rows || file.folded || !file.blocks.length) return { file, index: -1, on: false };
+    const after = changeAfterLeft(file);
+    if (after >= 0) return { file, index: after, on: false };
     const y = line + headPx(file);
     let index = 0;
     while (index < file.changes.length && rowBox(file, file.changes[index].from) < y) index += 1;
@@ -1047,6 +1088,7 @@ function createGitChangesView(firstProject, firstRepo) {
   }
 
   async function arrive(file, index, mine) {
+    pointed = left = null;
     current = { file, index };
     select(file);
     current = { file, index }; // select() forgets it
@@ -1073,6 +1115,47 @@ function createGitChangesView(firstProject, firstRepo) {
     const change = file.changes?.[current?.file === file && current.index >= 0 ? current.index : 0];
     openGitFile(project, repo, file.path, line || change?.line || 1);
   }
+
+  let pointed = null; // { file, line }: clicked last
+  const inSight = (box) => box.bottom > topLine() && box.top < scroller.getBoundingClientRect().bottom;
+  const codeOf = ({ file, line }) => [...(file.el?.querySelectorAll('.gd-code') || [])].find(code => code._line === line);
+  const pointedInSight = () => {
+    const code = pointed && codeOf(pointed);
+    return code && inSight(code.getBoundingClientRect()) ? pointed : null;
+  };
+
+  /** The line that was clicked, else that of the change gone to, else the first one in view. */
+  function lineToEdit(file) {
+    const at = pointedInSight();
+    if (at?.file === file) return at.line;
+    const wanted = lineInView(file);
+    const lines = file.rows.flatMap(row => [row.line, row.right, row.left]).filter(Boolean);
+    return lines.find(line => line.at === wanted && line.kind !== 'ctx') || lines.find(line => line.at === wanted) || lines[0];
+  }
+
+  function editFile(file, line = null, column = 1) {
+    if (!canEdit(file)) return;
+    rowsOf(file);
+    editGitFile({ project, repo, file, line: line || lineToEdit(file), column, split });
+  }
+
+  let taking = false;
+  async function takeBack(file, change) {
+    if (taking || !file.takes?.has(change.from) || file.takes.get(change.from) !== change) return;
+    taking = true;
+    try { await takeBackGitChange({ project, repo, file, change }); } finally { taking = false; }
+  }
+
+  /** The change gone to with N and P: the one that has the mark at its side. */
+  function takeCurrent() {
+    const { file, index } = current || {};
+    const change = index >= 0 && !file.folded && file.rows && file.changes[index];
+    if (!change || !inSight(rowsBox(file, change))) spoken.textContent = place.textContent = 'Go to a change first (N)';
+    else if (!file.takes.has(change.from)) spoken.textContent = place.textContent = 'This change cannot be taken back here';
+    else takeBack(file, change);
+  }
+
+  const rowsBox = (file, { from, to }) => ({ top: rowBox(file, from), bottom: rowBox(file, to - 1) + GIT_ROW_PX });
 
   /** For an editor outside: the change gone to while it is on screen, else the first line of the file that can be seen. */
   function lineInView(file) {
@@ -1105,6 +1188,8 @@ function createGitChangesView(firstProject, firstRepo) {
     const act = {
       n: () => goChange(1),
       p: () => goChange(-1),
+      e: () => { const file = pointedInSight()?.file || fileOfKey(); if (file && !e.repeat) editFile(file); },
+      t: () => { if (!e.repeat) takeCurrent(); },
       o: () => { const file = fileOfKey(); if (file && !e.repeat) openFile(file); },
       r: () => { const file = fileOfKey(); if (file && !e.repeat) setReviewed(file, !file.mark); },
       s: () => { const file = fileOfKey(); if (file && !e.repeat) stage.toggle(file.change); },
@@ -1117,6 +1202,24 @@ function createGitChangesView(firstProject, firstRepo) {
   pane.addEventListener('click', (e) => {
     const button = e.target.closest('button.gd-no');
     if (button) openFile(button.closest('.gd-file')._file, button._line.at);
+    const take = e.target.closest('button.gd-take');
+    if (take) takeBack(take._take.file, take._take.change);
+    const code = e.target.closest('.gd-code');
+    if (code) pointed = { file: code.closest('.gd-file')._file, line: code._line };
+  });
+  pane.addEventListener('dblclick', (e) => {
+    const code = e.target.closest('.gd-code');
+    if (!code || e.button) return;
+    // The browser has chosen the word: its start is the place in the line.
+    const word = getSelection();
+    let column = 1;
+    if (word.rangeCount && code.contains(word.getRangeAt(0).startContainer)) {
+      const before = document.createRange();
+      before.setStart(code, 0);
+      before.setEnd(word.getRangeAt(0).startContainer, word.getRangeAt(0).startOffset);
+      column += before.toString().length;
+    }
+    editFile(code.closest('.gd-file')._file, code._line, column);
   });
   // A selection side by side takes the text of the side it began on.
   pane.addEventListener('mousedown', (e) => {
