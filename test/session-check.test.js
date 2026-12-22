@@ -65,7 +65,7 @@ test('a session that starts in another window is seen soon by a window in which 
 
 const APP = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
 
-test('app.js: a signal, a new owner, a main fault, a stop and output each lead to a check; so does the window coming back', () => {
+test('app.js: a signal, a new owner, a main fault, a stop and output each lead to a check', () => {
   assert.match(APP, /onSessionSignals\?\.\(\(\) => checkSessionsSoon\(\)\)/);
   assert.match(APP, /onMainFault\?\.\(\(\) => checkSessionsSoon\(\)\)/);
   assert.match(cut('public/app.js', 'window.api.onSessionOwnerChanged(', 'window.api.onWindowsChanged('), /checkSessionsSoon\(\);/);

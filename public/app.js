@@ -2673,8 +2673,9 @@ if (typeof window.api.onDriverHalted === 'function') {
 renderStopControl();
 refreshStopState();
 // Catches a HALT file written by something other than this UI. Slower than the
-// broadcast on purpose — this is a fallback, not the primary path.
-whileVisible(() => refreshStopState({ onlyChanges: true }), 60 * 1000);
+// broadcast on purpose — this is a fallback, not the primary path. A window
+// that comes back asks at once: nobody may think that tasks run when they do not.
+whileVisible(() => refreshStopState({ onlyChanges: true }), 60 * 1000, { always: true });
 quotaGaugeEl.addEventListener('click', () => {
   document.querySelector('.sidebar-tab[data-tab="stats"]')?.click();
 });
