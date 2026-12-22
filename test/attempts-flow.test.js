@@ -111,3 +111,21 @@ test('a dialog that is opened again while the worktrees are made does not offer 
   assert.match(page.told[0], /still in/);
   assert.equal((await open()).value, 'Fix');
 });
+
+const facts = (over) => ({ ok: true, text: 'Done.', workedMs: 1, tokens: 1, commits: 0, open: 1, files: [{ path: 'a.js', status: 'modified', insertions: 1, deletions: 0 }], fileCount: 1, insertions: 1, deletions: 0, ...over });
+async function compare(answers) {
+  const page = openPage({ look: () => facts(), diff: () => ({ ok: true, diff: '+one' }), ...answers });
+  await turns();
+  page.tell([taskOf(1, 2, 3)]);
+  page.window.AttemptsCompare.open('t');
+  await turns();
+  return page;
+}
+
+test('the attempts are read again with one diff of the chosen file for each', async () => {
+  const page = await compare();
+  assert.deepEqual([page.count('look'), page.count('diff')], [3, 3]);
+  page.body.querySelector('.gg-btn').onclick();
+  await turns();
+  assert.deepEqual([page.count('look'), page.count('diff')], [6, 6]);
+});

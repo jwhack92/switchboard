@@ -95,7 +95,7 @@
     root.append(bar, heads, filesTitle, files, diffTitle, diffs);
     diffTitle.hidden = true;
 
-    let columns = []; // { attempt, node, parts, facts, state, request, stale }
+    let columns = []; // { attempt, node, parts, facts, state, request, stale, reading }
     let chosen = null; // the path whose diffs are shown
     let diffRequest = 0;
     let gone = false;
@@ -164,14 +164,16 @@
     async function read(column) {
       if (document.hidden) { column.stale = true; return; }
       column.stale = false;
+      column.reading = true;
       const request = ++column.request;
       column.node.setAttribute('aria-busy', 'true');
       const facts = await Attempts.ask('look', id, column.attempt.n);
       if (gone || request !== column.request) return;
+      column.reading = false;
       column.node.removeAttribute('aria-busy');
       column.facts = facts.ok ? facts : { text: '', workedMs: null, tokens: null, commits: null, open: null, error: facts.error };
       paintFacts(column);
-      if (columns.some((one) => !one.facts)) return; // the list of files comes once, for all of them
+      if (columns.some((one) => !one.facts || one.reading)) return; // the list of files comes once for all of them, and with it the diffs
       paintFiles();
     }
 
