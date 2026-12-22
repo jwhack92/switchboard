@@ -255,3 +255,49 @@ test('a filter gets the user\'s own language settings', needsGit, async (t) => {
   fs.writeFileSync(path.join(repo, 'a.nb'), 'code\nout 2\n');
   assert.deepEqual((await look(repo)).paths, []);
 });
+
+test('looking never writes the index and never takes its lock, with a filter running too', needsGit, async (t) => {
+  users([['filter.z.clean', leaves('looked', STRIP)]]);
+  const repo = makeRepo();
+  const inner = makeRepo(undefined, path.join(repo, 'lib'));
+  gitIn(repo, 'add', '-A');
+  gitIn(repo, 'commit', '-q', '-m', 'sub');
+  const head = gitIn(repo, 'rev-parse', 'HEAD');
+  // One file has only a new time, which a plain git would write down, and one is changed.
+  const again = () => {
+    const past = new Date(Date.now() - 50_000 - Math.random() * 40_000);
+    for (const folder of [repo, inner]) fs.utimesSync(path.join(folder, 'a.nb'), past, past);
+  };
+  again();
+  for (const folder of [repo, inner]) fs.writeFileSync(path.join(folder, 'b.nb'), 'MORE\nout 2\n');
+  fs.writeFileSync(path.join(repo, 'new.nb'), 'x\n');
+
+  // The name of everything that comes or goes in the two .git folders.
+  const seen = [];
+  const quiet = async () => { for (let n = -1; n !== seen.length;) { n = seen.length; await new Promise(resolve => setTimeout(resolve, 300)); } };
+  const watchers = [repo, inner].map(folder => fs.watch(path.join(folder, '.git'), (_type, name) => seen.push(String(name))));
+  t.after(() => watchers.forEach(watcher => watcher.close()));
+  await quiet(); // what the lines above did can still be reported
+  seen.length = 0;
+  const indexes = () => [repo, inner].map(folder => fs.readFileSync(path.join(folder, '.git', 'index')).toString('hex'));
+  const before = indexes();
+  fs.rmSync(marker('looked'), { force: true });
+
+  await git.status(repo);
+  const { changes } = await git.snapshot(repo);
+  assert.deepEqual(changes.map(change => change.path), ['b.nb', 'lib', 'new.nb']);
+  for (const name of ['b.nb', 'lib', 'new.nb']) await git.fileDiff(repo, name);
+  await service.log(repo);
+  await service.compare(repo, head, null);
+  for (const name of ['b.nb', 'new.nb']) await service.fileDiff(repo, { from: head, to: null, path: name });
+  assert.equal(ran('looked'), true, 'the filter ran');
+  await quiet();
+  assert.deepEqual(indexes(), before);
+  assert.deepEqual(seen.filter(name => name.startsWith('index')), []);
+
+  again();
+  gitIn(repo, 'status');
+  await quiet();
+  assert.ok(seen.includes('index.lock'), 'the check itself sees a lock');
+  assert.notDeepEqual(indexes(), before);
+});
