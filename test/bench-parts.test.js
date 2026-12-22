@@ -22,6 +22,8 @@ test('bench options: what is unknown, no number or does not fit together is refu
   assert.throws(() => parseOptions(['--runs']), /--runs needs a value/);
   for (const bad of ['many', '-1', '1.5', '']) assert.throws(() => parseOptions(['--runs', bad]), /--runs needs a whole number/);
   assert.throws(() => parseOptions(['--runs', '0']), /at least 1/);
+  assert.equal(parseOptions(['--only', 'sessions']).only, 'sessions');
+  assert.throws(() => parseOptions(['--only', 'search']), /--only can be: sessions/);
   assert.throws(() => parseOptions(['--printing', '9']), /not more than --sessions/);
   assert.throws(() => parseOptions(['--transcripts', '10', '--big', '3', '--sessions', '8']), /--transcripts/);
 });
