@@ -154,11 +154,20 @@ function createSessionKeep({
     if (again) { again = again === 'all' || ids === 'all' ? 'all' : new Set([...again, ...ids]); return working; }
     again = ids === 'all' ? 'all' : new Set(ids);
     return inTurn(async () => {
-      const jobs = jobsFor(again);
+      // With those that went without a copy: there can be room now, or the disk is there again.
+      const jobs = jobsFor(again === 'all' ? again : new Set([...again, ...without.keys()]));
       again = null;
       if (closed || !jobs.length) return;
-      const from = now(), states = {};
-      await send(jobs, (answer) => { took(answer); states[answer.state] = (states[answer.state] || 0) + 1; });
+      const from = now(), states = {}, open = new Set(jobs.map(({ id }) => id));
+      let error = 'the copying ended early';
+      try {
+        await send(jobs, (answer) => { open.delete(answer.id); took(answer); states[answer.state] = (states[answer.state] || 0) + 1; });
+      } catch (err) {
+        error = err.message;
+        throw err;
+      } finally {
+        for (const id of open) took({ id, state: 'failed', error });
+      }
       const said = Object.entries(states).filter(([state]) => state !== 'same').map(([state, n]) => `${state}=${n}`);
       if (said.length) log.info(`[keep] ${said.join(' ')} after ${now() - from} ms`);
       if (states.copied || states.dropped) changed();
@@ -220,7 +229,8 @@ function createSessionKeep({
 
   async function overview() {
     const { days, from, file, paused } = await retention({ claudeDir });
-    return { days, from, file, paused, count: kept.size, bytes: usedBytes(), full: [...without.values()].filter((why) => why === 'full').length };
+    const whys = [...without].filter(([id, why]) => wanted.has(id)).map(([, why]) => why);
+    return { days, from, file, paused, count: kept.size, bytes: usedBytes(), full: whys.filter((why) => why === 'full').length, failed: whys.filter((why) => why !== 'full').length };
   }
 
   function choose(id, on) {

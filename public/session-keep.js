@@ -29,13 +29,14 @@
   const sizeText = (bytes) => (bytes < 1e6 ? `${Math.ceil(bytes / 1e3)} KB` : bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
 
   /** What Settings say, in sentences. */
-  function overviewText({ days, from, file, paused, count, bytes, full }) {
+  function overviewText({ days, from, file, paused, count, bytes, full, failed = 0 }) {
     const age = `${days} ${days === 1 ? 'day' : 'days'}`;
     const text = [paused ? `Claude Code cannot read a settings file and deletes nothing until it is repaired: ${file}`
       : `Claude Code deletes a session ${age} after its last change (cleanupPeriodDays, ${
         { default: 'not set, so its default', user: 'from your settings', managed: 'from your organization', project: 'from a project' }[from]}). Switchboard does not change that`];
     text.push(count ? `${count} ${count === 1 ? 'copy uses' : 'copies use'} ${sizeText(bytes)}` : 'There is no copy yet');
     if (full) text.push(`${full} ${full === 1 ? 'session has' : 'sessions have'} no newest copy, because the space is full`);
+    if (failed) text.push(`${failed} ${failed === 1 ? 'session has' : 'sessions have'} no newest copy for another reason, which the card beside the row names`);
     return `${text.join('. ')}.`;
   }
 

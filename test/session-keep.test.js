@@ -33,11 +33,11 @@ function setup(t, { limitGb = 1, ids = ['a', 'b'] } = {}) {
     getCachedSession: (id) => cached.get(id) || null,
   };
   s.make = () => createSessionKeep({
-    db: s.db, log: { info() {}, warn() {}, error: (...args) => assert.fail(args.join(' ')) }, claudeDir, dir,
+    db: s.db, log: { info() {}, warn() {}, error: (...args) => { if (!s.mayFail) assert.fail(args.join(' ')); } }, claudeDir, dir,
     limitGb: () => s.limitGb, changed: () => { s.told++; }, indexed: (...args) => s.indexed.push(args), now: () => s.clock,
     setTimer: (fn, ms) => { s.timers.push({ fn, ms }); return { unref() {} }; }, clearTimer() {},
     retention: async () => ({ days: s.days, paused: s.days === null }),
-    run: ({ projectsDir, copiesDir, jobs, limits }, told) => { s.runs.push(jobs.map((job) => `${job.does} ${job.id}`)); return createSessionCopies({ projectsDir, copiesDir }).run(jobs, limits, told); },
+    run: ({ projectsDir, copiesDir, jobs, limits }, told) => { if (s.mayFail) return Promise.reject(new Error('no space left')); s.runs.push(jobs.map((job) => `${job.does} ${job.id}`)); return createSessionCopies({ projectsDir, copiesDir }).run(jobs, limits, told); },
   });
   s.keep = s.make();
   return s;
@@ -164,6 +164,28 @@ test('a /clear takes the choice along, and what cannot be noted any more is made
   assert.equal(s.kept.has('a'), false);
   await s.make().start();
   assert.equal(s.kept.has('a'), true);
+});
+
+test('when the copying fails as a whole it is said, and tried again with the next one', async (t) => {
+  const s = setup(t);
+  s.mayFail = true;
+  s.keep.choose('a', true);
+  await s.keep.start();
+  assert.equal((await s.keep.info('a')).why, 'no space left');
+  assert.equal((await s.keep.overview()).failed, 1);
+  assert.match(overviewText({ ...await s.keep.overview(), from: 'default' }), /1 session has no newest copy for another reason/);
+  s.mayFail = false;
+  s.wanted.add('b');
+  await s.keep.choiceChanged('b');
+  assert.deepEqual([[...s.kept.keys()].sort(), (await s.keep.info('a')).why], [['a', 'b'], '']);
+});
+
+test('a session that is not wanted any more is not counted among those without room', async (t) => {
+  const s = setup(t, { limitGb: 1e-9 });
+  s.keep.choose('a', true);
+  await s.keep.start();
+  s.keep.choose('a', false);
+  assert.equal((await s.keep.overview()).full, 0);
 });
 
 test('a clock that is set back does not put the copy off', async (t) => {
