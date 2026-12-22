@@ -68,4 +68,4 @@ function waitForDriverLock({ store, isPidAlive, createSampler, onLocked, onRefus
   return { stop() { stopped = true; clearTimer(timer); } };
 }
 
-module.exports = { waitForDriverLock, couldHoldLock, RETRY_MS };
+module.exports = { waitForDriverLock, RETRY_MS };

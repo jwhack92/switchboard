@@ -145,4 +145,4 @@ if (typeof window !== 'undefined' && window.api?.onSessionsElsewhere) {
     window.api.getSessionsElsewhere().then(applySessionsElsewhere).catch(() => {});
   });
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { askAboutElsewhere, settleElsewhere };
+if (typeof module !== 'undefined' && module.exports) module.exports = { settleElsewhere };

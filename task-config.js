@@ -761,20 +761,14 @@ function recordTaskTrust(store, projectPath, label, fingerprint) {
 }
 
 module.exports = {
-  TASKS_RELATIVE_PATH,
-  buildCommandLine,
   describeResolvedTask,
   describeTaskRun,
-  expandString,
-  flattenTaskGraph,
   isInsideRoot,
   isTaskTrusted,
   loadProjectTasks,
   loadTasksFromText,
-  normalizeTask,
   parseEnvText,
   parseJsonc,
-  platformKey,
   quoteForDisplay,
   recordTaskTrust,
   resolveEnvFile,
@@ -782,5 +776,4 @@ module.exports = {
   taskFileForWorkspace,
   taskRunFingerprint,
   trustKey,
-  worktreeParentPath,
 };

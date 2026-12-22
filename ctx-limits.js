@@ -227,8 +227,8 @@ function writeProjectLimits(ctxDir, slug, limit, rearm, fsMod = fs) {
 }
 
 module.exports = {
-  DEFAULT_LIMIT, DEFAULT_REARM, LIMIT_MIN, LIMIT_MAX, REARM_MIN, REARM_MAX, LIMITS_FILE, LIMITS_VERSION, LIMITS_MAX_BYTES, SLUG_RE,
-  RENAME_RETRIES, validLimit, validRearm, limitsPath, slugForProject, projectKey, readLimitsDoc, effectiveLimits,
+  DEFAULT_LIMIT, DEFAULT_REARM, LIMITS_MAX_BYTES, SLUG_RE,
+  RENAME_RETRIES, validLimit, validRearm, slugForProject, projectKey, readLimitsDoc, effectiveLimits,
   readProjectLimits,
   validationError, writeProjectLimits,
 };

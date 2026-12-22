@@ -1216,7 +1216,4 @@ module.exports = {
   contextWindowFor,
   assignColors,
   dayNumber,
-  MAX_RANGE_DAYS,
-  MAX_POINTS,
-  OTHER_SLUG,
 };

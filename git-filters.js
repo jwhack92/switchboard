@@ -135,4 +135,4 @@ async function filtersOf(read, root, files, names) {
   return names.filter(name => used.has(name));
 }
 
-module.exports = { readFilters, filtersFrom, parseEntries, planFilters, filterArgs, filtersOf };
+module.exports = { readFilters, filtersFrom, planFilters, filterArgs, filtersOf };

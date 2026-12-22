@@ -62,4 +62,4 @@ function createProjectOrder({ getSetting, setSetting, broadcast }) {
   return { get, sync, move };
 }
 
-module.exports = { ORDER_KEY, mergeFolders, moveFolder, createProjectOrder };
+module.exports = { mergeFolders, moveFolder, createProjectOrder };

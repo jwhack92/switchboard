@@ -2069,16 +2069,15 @@ async function projectGitIgnore(projectId, folderPath, filePath) {
 
 module.exports = {
   init,
-  projectsRoot, slugify, uniqueSlug,
+  projectsRoot, slugify,
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
-  folderGitStatus, folderGitInfo, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, attachedFolder,
+  folderGitStatus, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
-  PROJECT_FILES, ADDED_FILES_DIR,
   readProjectPlan, readProjectSideFile, PROJECT_SIDE_FILES, setPlanItem, appendPlanItem, recordPlanLink,
-  initPlanWatch, refreshPlanWatchers, stopPlanWatchers,
+  initPlanWatch, stopPlanWatchers,
   editPlanItem,
-  listEnvFiles, defaultEnvSelection, copyEnvFiles,
+  listEnvFiles, defaultEnvSelection,
   createTrack, updateTrack, deleteTrack,
   listSchedules, createSchedule, updateSchedule, deleteSchedule, resolveScheduleLaunch, resolveScheduleContext,
   dueSchedules, missedSchedules, recordScheduleRun, importLegacySchedules, schedulePausedReason,
@@ -2086,5 +2085,5 @@ module.exports = {
   // able to empty it. The rule itself is public/schedule-time.js's.
   resetScheduleFireMemo,
   assignSession, recordLaunchAssignment,
-  projectForCwd, buildProjectTrees, sessionProjectFolders,
+  buildProjectTrees, sessionProjectFolders,
 };

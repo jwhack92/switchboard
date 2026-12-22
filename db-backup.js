@@ -393,6 +393,6 @@ function startForApp({ db, log, report, setTimer = setTimeout, setRepeat = setIn
 }
 
 module.exports = {
-  TABLES, isDamage, readTables, writeBackup, backupIfDue, backupBeforeMigration, listBackups, backupsToKeep, newestBackup,
+  TABLES, isDamage, backupIfDue, backupBeforeMigration, backupsToKeep, newestBackup,
   openWithRecovery, recoveryText, startForApp,
 };

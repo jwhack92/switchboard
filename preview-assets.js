@@ -74,4 +74,4 @@ async function handlePreviewAssetRequest(request) {
   }
 }
 
-module.exports = { PREVIEW_SCHEME, PREVIEW_SCHEMES, MAX_ASSET_BYTES, createPreviewAssetUrl, handlePreviewAssetRequest };
+module.exports = { PREVIEW_SCHEME, PREVIEW_SCHEMES, createPreviewAssetUrl, handlePreviewAssetRequest };

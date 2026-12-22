@@ -1342,8 +1342,8 @@ function setupDragAndDrop(container, entry) {
 // browser, where this file is loaded as a plain <script> and `module` is undefined.
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { wasIntentionalExit, osc7Folder, watchTerminalFolder, linkContext,
-    isImeComposing, shouldSendSpaceDirectly, modifiedEnterSequence, setupTerminalKeyBindings, decodeOsc52Payload,
-    safeFit, rowsThatActuallyFit, fitWhenSettled, RESIZE_SETTLE_MS, visibleEscapes,
+    shouldSendSpaceDirectly, modifiedEnterSequence, setupTerminalKeyBindings, decodeOsc52Payload,
+    safeFit, rowsThatActuallyFit, fitWhenSettled, RESIZE_SETTLE_MS,
     forceRepaint, scheduleSettledRepaint, SETTLE_REPAINT_MS, MAX_REPAINT_WAIT_MS,
     applySyncMarkers, ESC_SYNC_START, ESC_SYNC_END };
 }

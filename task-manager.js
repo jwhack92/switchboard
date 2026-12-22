@@ -753,4 +753,4 @@ function createTaskManager(options = {}) {
   };
 }
 
-module.exports = { createTaskManager, taskKey };
+module.exports = { createTaskManager };

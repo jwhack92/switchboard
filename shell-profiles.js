@@ -288,4 +288,4 @@ function shellArgs(shellPath, cmd, extraArgs, platform = process.platform) {
   return [];
 }
 
-module.exports = { discoverShellProfiles, getShellProfiles, refreshShellProfiles, listWslDistros, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgForShell, quoteArgvForShell, quoteProgramForShell, isCmdShell, exeExists, pwshCandidates, findGitBash, windowsEnvFacts };
+module.exports = { getShellProfiles, refreshShellProfiles, listWslDistros, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgForShell, quoteArgvForShell, quoteProgramForShell, isCmdShell, exeExists, pwshCandidates, findGitBash, windowsEnvFacts };

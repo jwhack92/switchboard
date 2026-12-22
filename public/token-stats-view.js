@@ -1498,7 +1498,7 @@ if (typeof window !== 'undefined' && window.api && typeof window.api.onTokenStat
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     TOK_NEEDS_RESTART, TOK_ALL_FROM,
-    formatTokens, tokNum, tokDayKey, tokParseDay, tokDayLabel, tokRangeFor, tokOutcome, tokOffAction, tokFileCount,
-    tokNearestIndex, tokStepPath, tokBucketDays, tokYTicks, tokXTicks, tokCounterValue, tokUsd, tokRatioSentence,
+    formatTokens, tokDayKey, tokParseDay, tokDayLabel, tokRangeFor, tokOutcome, tokOffAction, tokFileCount,
+    tokNearestIndex, tokStepPath, tokBucketDays, tokYTicks, tokUsd, tokRatioSentence,
   };
 }

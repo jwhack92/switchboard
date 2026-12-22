@@ -388,7 +388,7 @@
     return stopped;
   }
 
-  const api = { parseJsonForReader, renderTree, openMatches, lineColumn };
+  const api = { parseJsonForReader, renderTree, openMatches };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.JsonReader = api;
 })(typeof window !== 'undefined' ? window : globalThis);
