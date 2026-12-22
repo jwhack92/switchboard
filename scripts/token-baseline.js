@@ -12,7 +12,7 @@
 //
 // better-sqlite3 is built for Electron's ABI, so this runs under Electron as
 // Node, not plain node:
-//   PowerShell: $env:ELECTRON_RUN_AS_NODE=1; & "C:/Users/jhack/Bitbucket/switchboard/node_modules/.bin/electron.cmd" "C:/Users/jhack/Bitbucket/switchboard/scripts/token-baseline.js"
+//   PowerShell: $env:ELECTRON_RUN_AS_NODE=1; & "C:/Users/alice/Bitbucket/switchboard/node_modules/.bin/electron.cmd" "C:/Users/alice/Bitbucket/switchboard/scripts/token-baseline.js"
 //
 // Options:
 //   --db <path>        the store to read (default: token-usage.db in
@@ -287,7 +287,7 @@ function main() {
   } catch (err) {
     return failed('better-sqlite3 could not be loaded (' + err.message + ').\n'
       + 'Run this under Electron as Node, not plain node:\n'
-      + '  $env:ELECTRON_RUN_AS_NODE=1; & "C:/Users/jhack/Bitbucket/switchboard/node_modules/.bin/electron.cmd" "' + __filename.replace(/\\/g, '/') + '"');
+      + '  $env:ELECTRON_RUN_AS_NODE=1; & "C:/Users/alice/Bitbucket/switchboard/node_modules/.bin/electron.cmd" "' + __filename.replace(/\\/g, '/') + '"');
   }
 
   let db = null;
@@ -299,7 +299,7 @@ function main() {
       // only fails on the wrong ABI when the first handle is made.
       const hint = /NODE_MODULE_VERSION|was compiled against/.test(err.message)
         ? '\nRun this under Electron as Node, not plain node:\n'
-          + '  $env:ELECTRON_RUN_AS_NODE=1; & "C:/Users/jhack/Bitbucket/switchboard/node_modules/.bin/electron.cmd" "' + __filename.replace(/\\/g, '/') + '"'
+          + '  $env:ELECTRON_RUN_AS_NODE=1; & "C:/Users/alice/Bitbucket/switchboard/node_modules/.bin/electron.cmd" "' + __filename.replace(/\\/g, '/') + '"'
         : '';
       return failed('Could not open ' + dbPath + ': ' + err.message + hint);
     }

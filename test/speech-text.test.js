@@ -57,7 +57,7 @@ test('inline code keeps its words but loses the backticks', () => {
 });
 
 test('paths and file references are not read character by character', () => {
-  const out = stripForSpeech('See public/app.js:511 and C:\\Users\\jhack\\thing.txt for detail.');
+  const out = stripForSpeech('See public/app.js:511 and C:\\Users\\alice\\thing.txt for detail.');
   assert.ok(!out.includes('app.js'), 'file name should be replaced: ' + out);
   assert.ok(!out.includes('C:\\'), 'windows path should be replaced: ' + out);
   assert.ok(/that file|that path/.test(out));
