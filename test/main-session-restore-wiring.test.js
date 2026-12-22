@@ -86,6 +86,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     releaseFileWatchers() {},
     dragProxy: { destroy() { steps.push('ghost'); } },
     sessionHandover: createSessionHandover(),
+    consoleLimitReason: () => null,
   };
   const controller = run('controller', shared, { './session-restore': null });
   shared.sessionRestore = peek(controller, 'sessionRestore');
