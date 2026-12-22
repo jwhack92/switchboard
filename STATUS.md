@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 15:10
+Last round: 2026-12-22 15:18
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 15:18 five cloud runs: notes, fork gaps, speed, data size, stop and worktrees
 - 2026-12-22 15:10 150 of 150 quits clean; the odd one cannot be reproduced
 - 2026-12-22 15:09 preview 2c1172f8, suite clean; three cloud runs
 - 2026-12-22 15:03 ready for the switch: the tested version is in place, commands given
