@@ -67,7 +67,9 @@ function boot(agents = []) {
   h.list = viewer.children[0];
   h.rowsEl = h.list.querySelector('.ag-rows');
   h.rows = () => h.rowsEl.querySelectorAll('.ag-open').map((button) => [button.dataset.key, button.children[2].textContent.split(' ')[0]].join(' '));
-  h.box = byId.get('jsonl-viewer-header').children[1];
+  const [texts, box] = byId.get('jsonl-viewer-header').children;
+  h.box = box;
+  h.openAnswer = () => texts.children[1].children[0].fire('click');
   h.settle = () => new Promise(setImmediate);
   return h;
 }
@@ -120,4 +122,22 @@ test('no row moves from under the pointer because of news, but each says what is
   assert.deepEqual(h.rows(), ['b Running']);
   h.rowsEl.fire('pointerleave');
   assert.deepEqual(h.rows(), ['c Running', 'b Running']);
+});
+
+test('a window that is seen again shows what came meanwhile: the first agent, or the new answer', async () => {
+  const h = boot();
+  await h.page.open('s');
+  const hide = (hidden) => { h.document.hidden = hidden; h.onDocument.visibilitychange(); return h.settle(); };
+  await hide(true);
+  h.agents = [agent('a')];
+  h.said = 'First';
+  await hide(false);
+  assert.deepEqual(h.chosen, ['a']);
+  h.openAnswer();
+  await h.settle();
+  assert.equal(h.box.textContent, 'First');
+  await hide(true);
+  h.said = 'Second';
+  await hide(false);
+  assert.equal(h.box.textContent, 'Second');
 });

@@ -390,6 +390,10 @@
       if (news.agents?.some((agent) => agent.key === on.key)) { grow(); if (boxOf) fillBox(); }
     }
     render();
+    chooseFirst();
+  }
+
+  function chooseFirst() {
     if (!on.key && on.agents.size) choose([...rows].find(([, { button }]) => button)?.[0]);
   }
 
@@ -399,8 +403,10 @@
     if (on !== mine || document.hidden) return;
     take(got);
     render();
+    historyAgents.setList(forHistory());
     if (query) find(false);
-    if (on.key) grow();
+    if (on.key) { grow(); if (boxOf) fillBox(); }
+    chooseFirst();
   }
 
   document.addEventListener('visibilitychange', () => {
