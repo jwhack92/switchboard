@@ -20,7 +20,7 @@
   // The rows of keyboard-keys.js name these ids in `acts`.
   const ACTIONS = [
     { id: 'switcher', key: withShift('KeyP'), name: 'Quick switcher' },
-    { id: 'next-waiting', key: withShift('KeyJ'), name: 'Next session that needs you' },
+    { id: 'next-waiting', key: withShift('KeyJ'), name: 'Up next: the next session that needs you, then the next unread one' },
     { id: 'answers', key: withShift('KeyA'), name: 'Needs you' },
     { id: 'away', key: withShift('KeyS'), name: 'Since you were away' },
     { id: 'message-all', key: withShift('KeyY'), name: 'Message all sessions' },
