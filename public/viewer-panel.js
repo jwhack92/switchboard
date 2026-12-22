@@ -487,6 +487,11 @@ class ViewerPanel {
       && window.TextBase.plainText(this.getContent()) !== this._base;
   }
 
+  /** True when text typed in this file is not saved, on screen or left for another file. */
+  holdsUnsaved(filePath) {
+    return filePath === this.filePath ? this.isDirty() : this._drafts.has(filePath);
+  }
+
   /** One save at a time: the second one needs the base the first one sets. */
   _save() {
     const opened = this._opened;

@@ -31,6 +31,13 @@ async function panelPage() {
   page.go = async (id) => { page.eval(`switchPanel(${JSON.stringify(id)})`); await page.settle(); };
   page.openIn = async (id, filePath) => { await page.eval(`openFileInPanel(${JSON.stringify(id)}, ${JSON.stringify(filePath)})`); await page.settle(); };
   page.shown = () => page.body.querySelector('#file-panel-viewer').style.display !== 'none';
+  page.isOpen = () => page.body.querySelector('#file-panel').classList.contains('open');
+  page.close = async () => { page.eval('handleClose()'); await page.settle(); };
+  page.asked = [];
+  page.answer = true;   // what the user says to a question
+  page.window.confirmDialog = async (message) => { page.asked.push(message); return page.answer; };
+  page.answers = [];
+  page.api.mcpDiffResponse = (...args) => page.answers.push(args);
   await page.go('s1');
   await page.openIn('s1', FILE);
   return page;
@@ -164,10 +171,125 @@ test('a picture drawn again while its tab was away is the new one', async () => 
 test('typed text outlives the close button, and says so when the file is opened again', async () => {
   const page = await panelPage();
   type(page.viewer, 'typed');
-  page.eval('handleClose()');
+  await page.close();
   await page.openIn('s1', FILE);
   assert.equal(page.viewer.getContent(), 'v1\ntyped');
   assert.equal(notice(page.viewer), 'restored');
+});
+
+test('the close button asks when there is unsaved text, and only then', async () => {
+  const page = await panelPage();
+  type(page.viewer, 'typed');
+  page.answer = false;
+  await page.close();
+  assert.equal(page.asked.length, 1);
+  assert.match(page.asked[0], /a\.txt/);
+  assert.equal(page.isOpen(), true);
+  assert.equal(page.viewer.getContent(), 'v1\ntyped');
+  await page.viewer._save();
+  await page.close();
+  assert.equal(page.asked.length, 1);
+  assert.equal(page.isOpen(), false);
+});
+
+test('a diff that comes in while the question is open is not closed by the answer', async () => {
+  const page = await panelPage();
+  type(page.viewer, 'typed');
+  let say;
+  page.window.confirmDialog = () => new Promise((r) => { say = r; });
+  page.eval('handleClose()');
+  page.mcp.onMcpOpenDiff('s1', 'd1', DIFF);
+  say(true);
+  await page.settle();
+  assert.deepEqual(page.answers, []);
+  assert.equal(page.isOpen(), true);
+});
+
+// --- Something is opened over a file with unsaved text ---
+
+const DIFF = { oldFilePath: OTHER, oldContent: 'other\n', newContent: 'new\n' };
+const WAYS = {
+  'Claude closes it': (page) => page.mcp.onMcpCloseTab('s1', 'd1'),
+  'Claude closes all': (page) => page.mcp.onMcpCloseAllDiffs('s1'),
+  'the user closes it': (page) => page.eval('handleClose()'),
+};
+for (const [way, close] of Object.entries(WAYS)) {
+  test(`a diff over a file with unsaved text: the file is back when ${way}`, async () => {
+    const page = await panelPage();
+    type(page.viewer, 'typed');
+    page.mcp.onMcpOpenDiff('s1', 'd1', DIFF);
+    assert.equal(page.shown(), false);
+    close(page);
+    await page.settle();
+    assert.equal(page.isOpen(), true);
+    assert.equal(page.shown(), true);
+    assert.equal(page.viewer.getContent(), 'v1\ntyped');
+    assert.deepEqual(page.asked, []);
+  });
+
+  test(`a diff over a file with nothing typed: the panel closes when ${way}`, async () => {
+    const page = await panelPage();
+    page.mcp.onMcpOpenDiff('s1', 'd1', DIFF);
+    close(page);
+    await page.settle();
+    assert.equal(page.isOpen(), false);
+  });
+}
+
+test('the diff was of the file itself and is written: the user is asked which text to keep', async () => {
+  const page = await panelPage();
+  type(page.viewer, 'typed');
+  page.mcp.onMcpOpenDiff('s1', 'd1', { ...DIFF, oldFilePath: FILE });
+  page.disk.set(FILE, 'new\n');
+  page.mcp.onMcpCloseTab('s1', 'd1');
+  await page.settle();
+  assert.equal(page.viewer.getContent(), 'v1\ntyped');
+  assert.equal(notice(page.viewer), 'changed');
+});
+
+test('a diff in a background session: its file waits there, the one on screen stays', async () => {
+  const page = await panelPage();
+  await page.openIn('s2', OTHER);
+  type(page.viewer, 'typed');
+  await page.go('s2');
+  page.mcp.onMcpOpenDiff('s1', 'd1', DIFF);
+  page.mcp.onMcpCloseTab('s1', 'd1');
+  await page.settle();
+  assert.equal(page.viewer.getContent(), 'other\n');
+  await page.go('s1');
+  assert.equal(page.viewer.getContent(), 'v1\ntyped');
+});
+
+test('files Claude opens one over the other come back in turn, each only once', async () => {
+  const page = await panelPage();
+  type(page.viewer, 'typed');
+  page.mcp.onMcpOpenFile('s1', { filePath: OTHER, content: 'other\n' });
+  type(page.viewer, 'typed too');
+  page.mcp.onMcpOpenDiff('s1', 'd1', DIFF);
+  page.mcp.onMcpCloseTab('s1', 'd1');
+  await page.settle();
+  assert.equal(page.viewer.getContent(), 'other\ntyped too');
+  // The user goes back to the first by its path; it is not under itself then.
+  await page.openIn('s1', FILE);
+  assert.equal(page.viewer.getContent(), 'v1\ntyped');
+  await page.close();
+  assert.equal(page.viewer.getContent(), 'other\ntyped too');
+  await page.close();
+  assert.equal(page.isOpen(), false);
+  assert.equal(page.asked.length, 2);
+});
+
+test('the file list over a file with unsaved text: closing the list shows the file', async () => {
+  const page = await panelPage();
+  page.window.sessionMap.set('s1', { projectPath: 'C:\\w' });
+  page.api.listProjectDirectory = async () => ({ ok: true, entries: [] });
+  type(page.viewer, 'typed');
+  page.eval("openFileBrowser('s1')");
+  await page.settle();
+  assert.equal(page.shown(), false);
+  await page.close();
+  assert.equal(page.shown(), true);
+  assert.equal(page.viewer.getContent(), 'v1\ntyped');
 });
 
 // --- The Save button of a diff ---
@@ -175,12 +297,9 @@ test('typed text outlives the close button, and says so when the file is opened 
 /** A diff of FILE from 'v1' to 'new' in s1; `answer` is what the user says to the question. */
 async function diffPage(answer) {
   const page = await panelPage();
-  page.asked = [];
+  page.answer = answer;
   page.said = [];
-  page.window.confirmDialog = async (message) => { page.asked.push(message); return answer; };
   page.window.alert = (message) => page.said.push(message);
-  page.answers = [];
-  page.api.mcpDiffResponse = (...args) => page.answers.push(args);
   page.mcp.onMcpOpenDiff('s1', 'd1', { oldFilePath: FILE, oldContent: 'v1\n', newContent: 'new\r\n' });
   page.save = () => page.eval('handleDiffSave()');
   return page;

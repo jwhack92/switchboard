@@ -165,10 +165,16 @@ function initFilePanel() {
 
 // ── Handlers ────────────────────────────────────────────────────────
 
-function handleClose() {
+async function handleClose() {
   if (!currentPanelSessionId) return;
   const state = getSessionState(currentPanelSessionId);
   const tab = state.currentTab;
+
+  if (tab?.type === 'file' && fpViewerPanel.holdsUnsaved(tab.filePath)) {
+    const question = `${tab.label} has unsaved text. Close it? The text comes back when you open the file here again, but only until this window is closed.`;
+    if (!await confirmDialog(question, { title: 'Unsaved text', confirm: 'Close the file' })) return;
+    if (state.currentTab !== tab) return;   // Claude opened something else meanwhile
+  }
 
   if (tab) {
     if (tab.type === 'diff' && !tab.resolved) {
@@ -179,11 +185,9 @@ function handleClose() {
       tab.editorView = null;
     }
     if (tab.type === 'file') closeFileTab(tab);
-    state.currentTab = null;
   }
 
-  state.panelVisible = false;
-  hidePanel();
+  showNextTab(state);
 }
 
 async function handleDiffSave() {
@@ -257,6 +261,7 @@ function getSessionState(sessionId) {
   if (!filePanelState.has(sessionId)) {
     filePanelState.set(sessionId, {
       currentTab: null,
+      covered: [],   // file tabs with unsaved text that something was opened over
       panelVisible: false,
       panelWidth: DEFAULT_PANEL_WIDTH,
       mcpActive: false,
@@ -311,6 +316,7 @@ function openFileTab(sessionId, data) {
 
   // Destroy previous
   destroyCurrentTab(state);
+  state.covered = state.covered.filter((tab) => tab.filePath !== data.filePath);
 
   state.currentTab = {
     type: 'file',
@@ -341,6 +347,7 @@ function openFileTab(sessionId, data) {
   }
 }
 
+/** Make room for another tab. A file with unsaved text waits under it. */
 function destroyCurrentTab(state) {
   const tab = state.currentTab;
   if (!tab) return;
@@ -353,13 +360,31 @@ function destroyCurrentTab(state) {
       delete diffBodyEl._cmGotoLine;
     }
   }
-  if (tab.type === 'file') closeFileTab(tab);
+  if (tab.type === 'file') {
+    if (fpViewerPanel.holdsUnsaved(tab.filePath)) state.covered.push(tab);
+    closeFileTab(tab);
+  }
+}
+
+/**
+ * The current tab was closed: show the file with unsaved text it was opened
+ * over, or close the panel. Claude opens a diff at any time, also while the user
+ * types in a file here, and without this the text was off the screen for good.
+ */
+function showNextTab(state) {
+  state.currentTab = state.covered.pop() || null;
+  state.panelVisible = !!state.currentTab;
+  if (filePanelState.get(currentPanelSessionId) !== state) return;
+  if (!state.currentTab) { hidePanel(); return; }
+  showPanel(state);
+  renderPanel(currentPanelSessionId);
 }
 
 /** Empty the viewer, but only when this tab's file is in it: a file opened in a
  *  session in the background must not take the one on screen away. */
 function closeFileTab(tab) {
   if (fpShownTab !== tab) return;
+  if (typeof tab.content === 'string') tab.content = fpViewerPanel.fileText();
   fpViewerPanel.destroy();
   fpShownTab = null;
 }
@@ -567,9 +592,7 @@ function closeAllDiffs(sessionId) {
 
   if (state.currentTab?.type === 'diff') {
     destroyCurrentTab(state);
-    state.currentTab = null;
-    state.panelVisible = false;
-    if (currentPanelSessionId === sessionId) hidePanel();
+    showNextTab(state);
   }
 }
 
@@ -580,9 +603,7 @@ function closeDiffByDiffId(sessionId, diffId) {
 
   state.currentTab.resolved = true;
   destroyCurrentTab(state);
-  state.currentTab = null;
-  state.panelVisible = false;
-  if (currentPanelSessionId === sessionId) hidePanel();
+  showNextTab(state);
 }
 
 // ── Panel Show/Hide ─────────────────────────────────────────────────
