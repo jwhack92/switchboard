@@ -6,6 +6,7 @@ const { deriveProjectPath } = require('./derive-project-path');
 const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
 const { readSessionFile } = getHarness(DEFAULT_HARNESS);
 const { encodeProjectPath } = require('./encode-project-path');
+const { titleToStore } = require('./session-title');
 
 /**
  * Session cache module.
@@ -124,18 +125,21 @@ function refreshFolder(folder) {
     // state, so an append costs the size of the append rather than the size of
     // the whole file. Fetched per changed session on purpose: a folder holds
     // many sessions and only a couple change per flush.
-    const s = readSessionFile(filePath, folder, projectPath, getCachedSession(sessionId));
+    const prev = getCachedSession(sessionId);
+    const s = readSessionFile(filePath, folder, projectPath, prev);
     if (s) {
       sessionsToUpsert.push(s);
       // Title precedence: user rename (session_meta.name) > JSONL custom-title > JSONL ai-title.
       // Only customTitle (Claude /title) promotes to session_meta.name — AI titles must NEVER
       // be written there or they'd overwrite the user's UI rename on the next index pass.
-      const name = getMeta(s.sessionId)?.name || s.customTitle || s.aiTitle || '';
+      const storedName = getMeta(s.sessionId)?.name;
+      const newName = titleToStore(s, prev, storedName);
+      const name = newName || storedName || s.aiTitle || '';
       searchEntriesToUpsert.push({
         id: s.sessionId, type: 'session', folder: s.folder,
         title: (name ? name + ' ' : '') + s.summary, body: s.textContent,
       });
-      if (s.customTitle) namesToSet.push({ id: s.sessionId, name: s.customTitle });
+      if (newName) namesToSet.push({ id: s.sessionId, name: newName });
     }
     changed = true;
   }
@@ -371,7 +375,8 @@ function populateCacheViaWorker() {
         for (const s of sessions) {
           // Only JSONL custom-title (genuine user title) promotes to the DB name column.
           // AI titles must not — see refreshFolder for the rationale.
-          if (s.customTitle) setName(s.sessionId, s.customTitle);
+          const newName = titleToStore(s, null, getMeta(s.sessionId)?.name);
+          if (newName) setName(s.sessionId, newName);
         }
         upsertSearchEntries(sessions.map(s => {
           // Search title precedence matches the sidebar: user rename > custom-title > ai-title.
