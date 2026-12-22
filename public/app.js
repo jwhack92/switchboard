@@ -702,12 +702,14 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
     const here = openSessions.get(sessionId);
     if (here && !here.closed && !depth) {
       showSession(sessionId);
+      fitForHistory(here);
       return;
     }
     if (here) releaseSessionView(sessionId);
 
     // Shown and fitted first: the history must not arrive in a terminal of 80 columns.
     const entry = createTerminalEntry(session);
+    const { cols, rows } = entry.terminal;
     showSession(sessionId);
     fitForHistory(entry);
 
@@ -753,8 +755,12 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
 
     sessionOwners.set(sessionId, myWindowId);
     // Main asks a Claude session to redraw at the first size after it was
-    // opened, and xterm does not report the same size again.
-    window.api.resizeTerminal(sessionId, entry.terminal.cols, entry.terminal.rows);
+    // opened, and xterm does not report the same size again. A plain terminal
+    // is told only when the fit changed nothing, so that nobody was told.
+    const { terminal } = entry;
+    if (session.type !== 'terminal' || (terminal.cols === cols && terminal.rows === rows)) {
+      window.api.resizeTerminal(sessionId, terminal.cols, terminal.rows);
+    }
     // The session is probably not in this window's sidebar yet.
     loadProjects();
     pollActiveSessions();

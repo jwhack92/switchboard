@@ -303,7 +303,7 @@ test('every line is there once and in order, however the moves, slow pages, relo
 const ADOPT = "/** The banner an adopt shows when the session it was carrying is already gone. */";
 
 /** app.js's adopt code on fakes. `answers`: what main says to each open-terminal, in order. */
-function adopting(answers, { meta = null, known = [] } = {}) {
+function adopting(answers, { meta = null, known = [], fitted: [cols, rows] = [130, 40] } = {}) {
   const log = [];
   const sessions = new Map();
   const context = load(cut('public/app.js', ADOPT, 'window.api.onAdoptSession(adoptSession);'), { file: 'public/app.js', globals: {
@@ -325,7 +325,7 @@ function adopting(answers, { meta = null, known = [] } = {}) {
     },
     releaseSessionView: (id) => { log.push(['release', id]); sessions.delete(id); },
     showSession: (id) => log.push(['show', id]),
-    fitForHistory: (entry) => { Object.assign(entry.terminal, { cols: 130, rows: 40 }); log.push(['fit']); },
+    fitForHistory: (entry) => { Object.assign(entry.terminal, { cols, rows }); log.push(['fit']); },
     loadProjects() {}, pollActiveSessions() {},
   } });
   return { log, sessions, context, adopt: (message) => context.adoptSession(message) };
@@ -361,10 +361,10 @@ test('adopt of a session that ended on the way: its history, then the banner; th
 
 test('adopt while this page opens the session already, after a reload: it is shown, not opened a second time', async () => {
   const h = adopting([]);
-  h.sessions.set('s1', { closed: false });
+  h.sessions.set('s1', { closed: false, terminal: {} });
   h.context.sessionMap.set('s1', { sessionId: 's1' });
   await h.adopt(MESSAGE);
-  assert.deepEqual(h.log, [['show', 's1']]);
+  assert.deepEqual(h.log, [['show', 's1'], ['fit']]);
 });
 
 test('adopt of a session that is re-keyed meanwhile: opened under its new id, also when this page heard of it first', async () => {
@@ -409,9 +409,18 @@ test('every way to move a session goes through the snapshot, and the page loads 
 
 test('adopt: the terminal is shown and has its real size before main is asked for the history', async () => {
   const h = adopting([{ ok: true }]);
-  await h.adopt(MESSAGE);
+  await h.adopt({ ...MESSAGE, isPlainTerminal: false });
   assert.deepEqual(h.log.map(([what]) => what), ['show', 'fit', 'open', 'resize']);
   assert.deepEqual(h.log.at(-1), ['resize', 's1', 130, 40], 'xterm reports a size once, and that was before the session was opened');
+});
+
+test('adopt of a plain terminal: main is told its size once, as each time can make the shell print its prompt again', async () => {
+  const h = adopting([{ ok: true }]);
+  await h.adopt(MESSAGE);
+  assert.ok(!h.log.some(([what]) => what === 'resize'), 'xterm has reported it when it was fitted');
+  const same = adopting([{ ok: true }], { fitted: [80, 24] });
+  await same.adopt(MESSAGE);
+  assert.deepEqual(same.log.at(-1), ['resize', 's1', 80, 24], 'the size of a new xterm is not reported');
 });
 
 test('adopt of a session that ended: its history too is written at the real width', async () => {
@@ -448,4 +457,22 @@ test('a pane that can not be measured gets the size of a terminal that was', () 
   other.fitted = true;
   p.context.fitForHistory(entry);
   assert.deepEqual([entry.terminal.cols, entry.terminal.rows], [130, 40]);
+});
+
+test('main.js tells a page what was moved to it once it has loaded, each time until the session is open', () => {
+  const handover = createSessionHandover();
+  const s = plainTerminal();
+  handover.begin(s, { sessionId: 's', windowId: 4, snapshot: null });
+  const sent = [];
+  let loaded = null;
+  load(cut('main.js', "win.webContents.on('did-finish-load', () => {", '// Surface renderer errors in the main log.'), { file: 'main.js', globals: {
+    sessionHandover: handover,
+    win: { id: 4, webContents: { on: (_name, fn) => { loaded = fn; }, executeJavaScript: async () => {}, send: (...args) => sent.push(args) } },
+  } });
+  loaded();
+  handover.pageGone(4, [s]);
+  loaded();
+  handover.attach(s);
+  loaded();
+  assert.deepEqual(sent.map(([channel, message]) => [channel, message.sessionId]), [['adopt-session', 's'], ['adopt-session', 's']]);
 });
