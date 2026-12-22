@@ -281,6 +281,10 @@ const QUESTIONS = {
   'git-file-viewer.js': [
     "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // a file opened from its diff
   ],
+  'git-worktrees-view.js': [
+    "if (!await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;",         // a worktree's folder
+    "if (!await confirmDialog(…, { title, confirm: 'Take off the list', danger: true })) return;",   // those whose folder is gone
+  ],
   'projects-view.js': [
     "&& !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",                // a running session, from its row on either tab
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
@@ -369,8 +373,8 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // "Add to .gitignore" reads the list again after it. A Restart of a
   // task that was refused has its log back on screen before the message.
   // A file that was not opened outside the app has nothing after its message, nor a Scratch folder that cannot be made,
-  // nor a session that could not be set aside.
-  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'git-file-viewer.js', 'git-graph-panel.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
+  // nor a session that could not be set aside. The Worktrees view reads its list again after three of its five.
+  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'git-file-viewer.js', 'git-graph-panel.js', ...Array(5).fill('git-worktrees-view.js'), 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {
