@@ -24,7 +24,10 @@
     "postinstall": "node scripts/postinstall.js"
   },
   "allowScripts": {
-    "better-sqlite3": false
+    "better-sqlite3": false,
+    "electron-winstaller": false,
+    "esbuild": true,
+    "node-pty": true
   },
   "overrides": {
     "semver@~7.7.3": "~7.8.6"
