@@ -200,6 +200,28 @@ test('the store waits for it: no walk and no scan meanwhile, then both; Rebuild 
   assert.deepEqual(out.later, [1, 2]);
 });
 
+test('a renamed folder takes its whole history along, from a store with the rows of an older version too', async () => {
+  const out = await run(`
+    const db = upgraded(olderStore());
+    add(db, 1, { gone: 1 }, some('m', NOW, 1200));
+    add(db, 2, {}, some('later', NOW + DAY, 3));
+    add(db, 3, { session: S2 }, some('fork', NOW, 2));
+    db.exec("UPDATE files SET head_hash = 'v1:same' WHERE id < 3");
+    // The new path has one of the old answers too, and the old path has one of the fork's.
+    db.exec("INSERT INTO sightings VALUES ('m001', 2), ('fork001', 1)");
+    const moved = require('./token-usage-moved').prepareMoved(db);
+    const pairs = moved.pairs();
+    let steps = 1;
+    while (!moved.step(pairs[0])) steps++;
+    return { pairs: pairs.length, steps, owners: db.prepare('SELECT file_id, COUNT(*) AS n FROM responses GROUP BY 1').all(),
+      others: db.prepare('SELECT s.message_id AS id, s.file_id AS file FROM sightings s JOIN responses r ON r.message_id = s.message_id AND r.file_id <> s.file_id').all(),
+      ofTheOld: db.prepare('SELECT COUNT(*) FROM sightings WHERE file_id = 1').pluck().get(), files: db.prepare('SELECT id FROM files').pluck().all() };`);
+  assert.equal(out.pairs, 1);
+  assert.ok(out.steps > 2, 'in steps');
+  assert.deepEqual(out.owners, [{ file_id: 2, n: 1203 }, { file_id: 3, n: 2 }]);
+  assert.deepEqual([out.others, out.ofTheOld, out.files], [[{ id: 'fork001', file: 2 }], 0, [2, 3]]);
+});
+
 test('its process answers when it is gone, once, and not after a stop', () => {
   const child = () => Object.assign(new EventEmitter(), { killed: 0, kill() { this.killed++; } });
   const said = [];

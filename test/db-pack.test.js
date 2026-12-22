@@ -11,7 +11,9 @@ const path = require('path');
 const { createThreadHost } = require('../test-support/thread-host');
 const { createSessionStarts } = require('../session-starts');
 const { createDataFolder } = require('../data-folder');
-const { folderText } = require('../public/data-folder-settings');
+const said = require('../public/data-folder-settings');
+const { sizeText } = require('../public/session-keep');
+const folderText = (state) => said.folderText(state, sizeText).replace(/\u00a0/g, ' ');
 
 const APP_DIR = path.join(__dirname, '..');
 const ENV = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
