@@ -34,6 +34,10 @@ A session that failed while you were elsewhere is different: the first click sho
 
 **Fork** in the menu of a session starts a new session that continues from the old one. The old one stays as it is.
 
+### When it goes the wrong way
+
+`Esc` in the session stops what Claude is doing, and `Esc` twice at an empty prompt lists your messages, to go back to before one and say it differently. **Stop** ends the whole session; while it works, its question also offers **Only this turn**, which is that `Esc`.
+
 ### When the context is full
 
 A meter in the terminal header shows how full the context of a session is. **Hand off** asks the session to write down what the next one has to know, and **Continue in new session** starts one that reads it, with the options, the labels and the pin of the old one.

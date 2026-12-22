@@ -6,6 +6,7 @@
 const HELP_MORE = [
   { id: 'options', group: 'sessions', text: 'Start a session with a permission mode, model, worktree, more folders or other options.', where: 'Claude with options…, behind the + of a folder', also: 'launch plan accept bypass dangerously skip permissions chrome effort tools system prompt directories' },
   { id: 'fork', group: 'sessions', text: 'Continue from a session in a new one, and leave the old one as it is.', where: 'Fork, in the menu of a session', also: 'clone branch duplicate copy' },
+  { id: 'interrupt', group: 'sessions', text: 'Stop what Claude is doing, and go back to before a message to say it differently.', where: 'Esc in the session stops the turn. Esc twice at an empty prompt lists your messages to go back to', also: 'rewind undo interrupt cancel wrong edit resend checkpoint' },
   { id: 'name', group: 'sessions', text: 'Rename a session, pin it, or give it labels to find it by.', where: 'The menu of a session. Labels… is under More', also: 'title tag star favorite' },
   { id: 'archive', group: 'sessions', text: 'Archive a session, and delete an archived one for good.', where: 'The menu of a session. The filter Archived in the View menu shows them again', also: 'remove hide trash unarchive restore' },
   { id: 'plain-terminal', group: 'sessions', text: 'Open a plain terminal, or a session that belongs to no project.', where: 'New terminal in the menu beside the +, and the + itself', key: 'scratch', also: 'scratch shell bash powershell console temporary' },

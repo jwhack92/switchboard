@@ -268,7 +268,7 @@ const QUESTIONS = {
   'git-discard.js': ["if (!await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;"],
   'git-stage.js': ["if (only.length && !await confirmDialog(…, { title: 'Lose the staged text?', confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {"],
   'app.js': [
-    "if (!await confirmDialog(…, { confirm: 'Stop', danger: true })) return;",                 // stop a session
+    "} else if (!await confirmDialog(…, { confirm: 'Stop', danger: true })) return;",          // stop a session
     "if (!await confirmDialog(…, { confirm: 'Resume' })) return;",                             // let scheduled tasks run again
   ],
   'keys-settings.js': ["if (!await confirmDialog(…, { confirm: 'Set all' })) return;"], // every key of the app gets its default
@@ -340,6 +340,8 @@ const QUESTIONS = {
   ],
   'worktree-remove.js': ["if (!await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;"],   // the folder of a worktree, from the list
   'review-place.js': ["if (!await confirmDialog(…, { title, confirm: 'Make the project' })) return null;"],
+  // Stop a session that works. The third button stops only its turn.
+  'stop-turn.js': ["return await confirmDialog(…, { confirm: 'Stop', other: 'Only this turn', danger: true });"],
   'tidy-sessions.js': ["if (!await confirmDialog(…, { title: 'Delete for good', confirm: 'Delete', danger: true })) return;"],
   // tokConfirm hands its label on, and answers yes for an explicit true only.
   'token-stats-view.js': ["try { return typeof confirmDialog === 'function' ? (await confirmDialog(…, { confirm })) === true : false; } catch { return false; }"],

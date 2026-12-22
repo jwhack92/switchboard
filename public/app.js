@@ -1333,7 +1333,11 @@ async function confirmAndStopSession(sessionId) {
   const currentId = () => (held && held.session && held.session.sessionId) || sessionId;
   // Named, for the row under the pointer may have moved just before the click.
   const name = stopQuestionName(sessionMap.get(sessionId) || held?.session, sessionId);
-  if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
+  if (globalThis.StopTurn?.works(currentId())) {
+    const what = await StopTurn.ask(name); // stop-turn.js
+    if (what === 'other') StopTurn.stop(currentId());
+    if (what !== true) return;
+  } else if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
   const stopping = currentId();
   noteStopping(stopping, true);
   const stopped = await stopSessionPlain(stopping);
