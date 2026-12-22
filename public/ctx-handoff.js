@@ -2673,8 +2673,8 @@ function handoffInit() {
         // re-key: the typing path and the looks hold it. A fork or a plan-accept continues
         // the conversation and takes everything along. A /clear starts a new conversation
         // in the same terminal: every field gets its fresh value, and only the terminal's
-        // own facts stay (ENTRY_FIELD_CLASS, entryAfterClear).
-        if (reason === 'clear') {
+        // own facts stay (ENTRY_FIELD_CLASS, entryAfterClear). So does a /resume of another one.
+        if (reason === 'clear' || reason === 'resume') {
           Object.assign(entry, entryAfterClear(entry, newId, { clearedAtMs: info && info.clearedAtMs, nowMs: Date.now() }));
         } else {
           entry.id = newId;

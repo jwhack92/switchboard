@@ -230,3 +230,27 @@ test('it follows its session to a new id, and an old id finds it', () => {
   h.handlers['take-session-back']('a');
   assert.deepEqual(h.aside.ids(), []);
 });
+
+test('after a /resume the one the terminal has left is itself again, and one that is archived takes nothing from the one that went on', () => {
+  // The terminal of 'a' is on 'b' now, and 'a' was set aside before that.
+  const h = rig({ saved: { a: { untilMs: NOW + HOUR, atMs: NOW - HOUR } } });
+  const goOn = (one) => { one.map.delete('a'); one.rec.priorIds = ['a']; one.map.set('b', one.rec); };
+  goOn(h);
+  h.set({ untilMs: null }, 'b');
+  h.set({ untilMs: NOW + 2 * HOUR }, 'a');
+  assert.deepEqual(['a', 'b'].map((id) => h.aside.of(id).untilMs), [NOW + 2 * HOUR, null]);
+  h.handlers['take-session-back']('a');
+  assert.deepEqual([h.aside.of('a'), h.state('b')], [null, 'aside']);
+  h.aside.archived('a');
+  assert.equal(h.state('b'), 'aside');
+  h.aside.archived('b');
+  assert.deepEqual([h.aside.of('b'), h.saved], [null, {}]);
+
+  // Its time, while the other one asks something: that question is not its own.
+  const late = rig({ saved: { a: { untilMs: NOW + HOUR, atMs: NOW - HOUR } } });
+  goOn(late);
+  late.owners = new Map([['b', 2]]);
+  late.signals.noteNeedsYou(late.rec, 'b', 'Claude needs your permission');
+  late.T += HOUR; late.aside.look();
+  assert.deepEqual(late.sent, [[1, 'session-returned', 'a']]);
+});

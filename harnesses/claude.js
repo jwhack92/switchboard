@@ -14,7 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { scanLines } = require('../jsonl-scan');
+const { scanLineRanges, withoutLongTexts, CUT } = require('../jsonl-scan');
 const { ROW_TAG } = require('../session-row-version');
 const { encodeProjectPath, belongsToFolder } = require('../encode-project-path');
 const { deriveProjectPath, resolveWorktreePath } = require('../derive-project-path');
@@ -93,6 +93,7 @@ function transcriptPath({ sessionId, folder, sessionFile }) {
 const HEAD_BYTES = 4096;          // guard window for append-only transcripts
 const TEXT_CONTENT_CAP = 8000;    // how much body text the search index keeps
 const TEXT_LINE_CAP = 500;
+const LONG_LINE = 2048;           // bytes. A shorter one is parsed sooner than looked through
 
 function hashHead(fd, stat) {
   const n = Math.min(HEAD_BYTES, stat.size);
@@ -122,7 +123,7 @@ function stateFrom(prev, folder) {
     aiTitle: prev.aiTitle || null,
     firstTimestamp: prev.firstTimestamp || null,
     lastTimestamp: prev.lastTimestamp || null,
-    // A transcript that was moved here is looked at afresh: see applyLine.
+    // A transcript that was moved here is looked at afresh: see applyEntry.
     cwd: (prev.folder === folder && prev.cwd) || null,
     scripted: prev.scripted ?? null,
     pulls: prev.pulls || null,
@@ -142,9 +143,39 @@ const isMessage = (entry) => entry.type === 'user' || entry.type === 'assistant'
  */
 const isWork = (entry) => isMessage(entry) && !entry.isMeta && !entry.isCompactSummary;
 
-function applyLine(line, st, folder, sessionId) {
-  let entry;
-  try { entry = JSON.parse(line); } catch { return; }
+/** The first text block of a record of any kind, whatever it is there. */
+function firstText({ message: msg }) {
+  if (typeof msg === 'string') return msg;
+  return typeof msg?.content === 'string' ? msg.content : msg?.content?.[0]?.text;
+}
+
+function parsed(line) {
+  try { return JSON.parse(line); } catch { return null; }
+}
+
+/**
+ * Whether a text that was cut out of this record is one that applyEntry would look at: whatever that
+ * reads has to stand here. Three things need not. Of isMeta and isCompactSummary only counts whether
+ * there is something. An id in forkedFrom or sessions has 36 characters, with every one of them
+ * written as an escape still fewer than are cut out, and a longer text is no id either way.
+ */
+function lacksText(entry, st) {
+  if (!entry || typeof entry !== 'object') return false;
+  const { type, role, timestamp, cwd, slug, customTitle, aiTitle, entrypoint, sessionId, prUrl } = entry;
+  if ([type, role, timestamp, cwd, slug, customTitle, aiTitle, entrypoint, sessionId, prUrl].includes(CUT)) return true;
+  return (!st.summary || st.textContent.length < TEXT_CONTENT_CAP) && firstText(entry) === CUT;
+}
+
+function applyLine(data, from, to, st, folder, sessionId) {
+  const short = to - from >= LONG_LINE ? withoutLongTexts(data, from, to) : null;
+  if (short) {
+    const entry = parsed(short);
+    if (!lacksText(entry, st)) return applyEntry(entry, st, folder, sessionId);
+  }
+  applyEntry(parsed(data.toString('utf8', from, to)), st, folder, sessionId);
+}
+
+function applyEntry(entry, st, folder, sessionId) {
   if (!entry || typeof entry !== 'object') return;
 
   // Only texts are taken from a record. The database refuses anything else, and
@@ -176,9 +207,7 @@ function applyLine(line, st, folder, sessionId) {
   // every text block and pushes only for conversation records — a different
   // corpus, which would need a new head-hash tag (see hashHead) and another
   // re-index to make old and new rows consistent.
-  const msg = entry.message;
-  const found = typeof msg === 'string' ? msg :
-    (typeof msg?.content === 'string' ? msg.content : msg?.content?.[0]?.text);
+  const found = firstText(entry);
   const text = isText(found) ? found : '';
 
   if (!st.summary && (entry.type === 'user' || (entry.type === 'message' && entry.role === 'user'))) {
@@ -238,8 +267,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
     // Hash and scan the same descriptor and only the size captured above.
     // Concurrent appends are left for the next pass; read errors return null
     // rather than saving partial metadata under a supposedly up-to-date mtime.
-    const { consumed, read, tail } = scanLines(fd, start, line => applyLine(line, st, folder, sessionId), stat.size);
-    if (tail) applyLine(tail, st, folder, sessionId);
+    const { consumed, read, tail } = scanLineRanges(fd, start, (data, from, to) => applyLine(data, from, to, st, folder, sessionId), stat.size);
     const after = fs.fstatSync(fd);
     if (after.size < stat.size || (after.size === stat.size && after.mtimeMs !== stat.mtimeMs)) {
       onUnread();

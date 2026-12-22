@@ -340,6 +340,7 @@ const cliStatus = createCliStatus({
   idOf: (session) => sessionTransitions.keyOf(session),
   onRemote: (id, session, remote) => sessionSignals.noteRemote(session, id, remoteLink.remoteOfFile(remote)), // both made further down
   onOutsiders: () => sessionElsewhere.changed(), // made further down
+  onMoved: (session, id, sinceMs) => sessionTransitions.followProgram(session, id, sinceMs),
   onStatus: createStatusEffects({
     signals: { // made further down
       noteBusy: (...args) => sessionSignals.noteBusy(...args),
@@ -2746,7 +2747,7 @@ ipcMain.handle('archive-session', (_event, sessionId, archived, ownRows) => {
   // One row is put away with all it stands for, and not with the parts the window shows in rows of their own.
   for (const id of [sessionId, ...(isOneRow() ? sessionLinks.archiveWith(sessionId, !!val, ownRows) : [])]) {
     setArchived(id, val);
-    if (val) sessionAside.takeBack(id); // it is put away for good, and would come back unread
+    if (val) sessionAside.archived(id); // it is put away for good, and would come back unread
   }
   notifyRendererProjectsChanged('sessions');
   return { archived: val };
@@ -3625,7 +3626,7 @@ sessionTransitions.init({
   sendToOwner: registry.sendToOwner,
   rekeyOwner: registry.rekeyOwner,
   // ...and so must everything that names the session by id. A fork, a
-  // plan-accept or a followed /clear is the ONLY way a session's id changes
+  // plan-accept, a followed /clear or /resume is the ONLY way a session's id changes
   // in this fork, all through rekey() in session-transitions.js (Claude is
   // launched with --session-id, so there is no temp id to resolve), which
   // makes this the one place all three have to be applied:
@@ -3650,12 +3651,21 @@ sessionTransitions.init({
   copyKeepCopy: (oldId, newId) => { dbModule.copyKeepCopy(oldId, newId); sessionKeep.choiceChanged(newId); }, // after the pin
   copyLabels: dbModule.copyLabels,
   copyStartOptions: dbModule.copyStartOptions,
+  // For a followed /resume: the project and track the other conversation is filed under, and
+  // like one that is opened by a click it is taken out of the archive, or it would run without a row.
+  getMeta: dbModule.getMeta,
+  resumed: (_oldId, newId) => {
+    if (!getMeta(newId)?.archived) return;
+    setArchived(newId, 0);
+    notifyRendererProjectsChanged('sessions');
+  },
   rekeyAside: (oldId, newId) => sessionAside.rekey(oldId, newId),
+  // After a /resume it stays with the session that was left, whose work it is, and pauses there.
+  rekeyNext: (oldId, newId) => nextMessages.rekey(oldId, newId),
   linkParts: (oldId, newId, kind) => sessionLinks.moved(oldId, newId, kind),
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.
   waitingRekeyed: (session) => {
-    nextMessages.rekey(session.priorIds.at(-1), session.realSessionId);
     sessionRestore.noteRekeyed(session.priorIds.at(-1), session.realSessionId);
     // Every window has the signals by id, and only the one that shows the session hears of the new one otherwise.
     sessionSignals.changed(session.priorIds.at(-1));
@@ -3745,7 +3755,7 @@ require('./session-delete').registerSessionDelete({
 // --- The page "Tidy up sessions" ---
 require('./tidy-sessions').registerTidySessions({
   ipcMain, app, log, db: dbModule, claudeDir: CLAUDE_DIR, projectsDir: PROJECTS_DIR, runsHere: runsInTerminal,
-  elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id) => sessionAside.takeBack(id), changed: () => notifyRendererProjectsChanged('sessions'),
+  elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id) => sessionAside.archived(id), changed: () => notifyRendererProjectsChanged('sessions'),
 });
 
 // Which Switchboard this is, and whether the one on disk is another by now.

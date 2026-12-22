@@ -816,7 +816,7 @@ function populateCacheViaWorker() {
       return;
     }
     if (msg.type === 'folder') {
-      results.push(msg.result);
+      results[msg.n] = msg.result; // in the order of the folders, whichever is read first
       return;
     }
 

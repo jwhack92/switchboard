@@ -80,11 +80,17 @@ function readSaved(saved) {
  * turnEnd(id, session)   → { end, text, atMs } or null (next-messages-turn.js)
  */
 function createNextMessages({
-  ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession, signalsOf, turnEnd,
+  ipcMain, registry, log, getSetting, setSetting, deleteSetting, findSession: findLive, signalsOf, turnEnd,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, newId = () => crypto.randomUUID(),
 }) {
   const lists = new Map(); // id → list
   let jobs = 0;
+
+  /** One with a list is meant itself: its terminal can have left it for another conversation (/resume). */
+  function findSession(id) {
+    const found = findLive(id);
+    return found.id !== id && lists.has(id) ? { id, session: null } : found;
+  }
 
   const freshList = (kept) => ({
     items: [], sent: [], paused: false, why: '', ...kept,

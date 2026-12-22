@@ -428,3 +428,19 @@ test('what cannot be saved is not shown as done', async () => {
   assert.equal((await h.call('add', 'a', 'one')).error, 'It could not be saved.');
   assert.deepEqual([(await h.view()).count, h.told], [0, []]);
 });
+
+test('a /resume: the list stays with the conversation that was left, paused, and nothing of it goes to the other one', async () => {
+  const h = rig();
+  await h.call('add', 'a', 'for a');
+  h.map.delete('a');
+  h.map.set('b', Object.assign(h.rec, { priorIds: ['a'] }));
+  h.owners.set('b', 1);
+  h.signals.changed('a');
+  h.signals.changed('b');
+  await h.pass(10000);
+  assert.equal(h.jobs.length, 0);
+  const [left, other] = [await h.call('list', 'a'), await h.call('list', 'b')];
+  assert.deepEqual([left.id, left.items.map((one) => one.text), left.paused, left.why, left.running], ['a', ['for a'], true, 'The session has ended.', false]);
+  assert.deepEqual([other.id, other.items, other.running], ['b', [], true]);
+  assert.match((await h.call('goOn', 'a')).error, /not running/);
+});
