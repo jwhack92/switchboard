@@ -46,8 +46,19 @@ function transcriptPath(sessionId) {
   return path.join(PROJECTS_DIR, folder, sessionId + '.jsonl');
 }
 
+/** Something the user (or a finished task) said, which begins a turn: not the result of a tool, not a hook's note. */
+function beginsTurn(entry) {
+  if (!entry || entry.type !== 'user' || entry.isMeta || entry.isSidechain) return false;
+  const content = entry.message && entry.message.content;
+  return typeof content === 'string'
+    || (Array.isArray(content) && content.length > 0 && !content.some((block) => block && block.type === 'tool_result'));
+}
+
 /**
- * The assistant text appended since `sinceBytes`.
+ * The assistant text of the last turn, as far as it was appended since `sinceBytes`.
+ *
+ * Only the last turn: the offset stands still while a session is muted, in the
+ * background or the voice is off, and what it said then is old by now.
  *
  * The baseline case matters more than it looks: called with no offset, this
  * returns the CURRENT size and no text, rather than everything from byte zero.
@@ -65,17 +76,18 @@ function newTextSince(sessionId, sinceBytes) {
   if (!resumable) return { text: '', bytes: size, baseline: true };
   if (sinceBytes === size) return { text: '', bytes: size };
 
-  const entries = [];
+  let entries = [];
   let consumed = sinceBytes;
   try {
     const r = scanLines(file, sinceBytes, (line) => {
       let entry;
       try { entry = JSON.parse(line); } catch { return; }
-      entries.push(entry);
+      if (beginsTurn(entry)) entries = [];
+      else if (entry && !entry.isSidechain) entries.push(entry);
     }, size);
-    // A trailing partial line is a write caught mid-flush. Do not bank it, or
-    // the completed line is skipped on the next pass.
-    consumed = r.tail ? sinceBytes : r.consumed;
+    // Up to the last whole line. A partial one behind it is a write caught
+    // mid-flush, and is read on the next pass.
+    consumed = r.consumed;
   } catch (err) {
     return { error: String(err && err.message || err), text: '', bytes: sinceBytes };
   }
