@@ -12,7 +12,7 @@
 
 ## A whole repository: Changes
 
-The Git tab of a project has two halves, **Changes** and **History**. **Changes** shows the branch, the changed files and their diffs: one file or all of them below each other, unified or side by side, in the colors of the language. A changed picture is shown before and after, with its sizes.
+The Git tab of a project has three views, **Changes**, **History** and **Worktrees**. **Changes** shows the branch, the changed files and their diffs: one file or all of them below each other, unified or side by side, in the colors of the language. A changed picture is shown before and after, with its sizes.
 
 - `N` and `P` go to the next and previous change. `O`, or a click on a line number, opens the file there.
 - `R` marks a file as reviewed. The mark goes when the file changes again, and when Switchboard ends.
@@ -20,3 +20,14 @@ The Git tab of a project has two halves, **Changes** and **History**. **Changes*
 - **By session** groups the list by session. When you come from the **Changed files** of a session, only its changes are shown.
 
 Looking changes nothing in the repository. **Add to .gitignore** does, and so does saving a file you opened.
+
+## Many folders of one repository: Worktrees
+
+**Worktrees**, in the Git tab of a project, lists the worktrees of the repository: the branch, the last commit, the sessions in each, how many files are not committed, and how many commits are on no other branch and not pushed. **Size** measures one when you ask. From each you can start a session or a terminal, see its changes, or open its folder.
+
+- **Remove…** deletes the folder of one with `git worktree remove`, after a question. The branch always stays. A worktree cannot be removed while a session or a task runs in it, while it is locked, has files that are not committed or not tracked, holds commits that are on no branch, or has another repository or a link that leads out of it. The row says which it is.
+- Files that Git ignores, such as `.env` or `node_modules`, are deleted with the folder. The question names them.
+- **Clean up…** lists those that can go and whose branch is merged into the main one. Nothing is chosen at first. A branch that was squashed into the main one does not count as merged.
+- **New worktree…** makes a new branch and its folder, and starts a session in it.
+
+Nothing is removed unless you ask for it.
