@@ -359,6 +359,7 @@ test('main.js acts when the page of a window crashes or is replaced, not when a 
     sessionMove: { cancelFrom: (id) => from.push(id) },
     conversationSearch: { leave: (id) => left.push(id) },
     sessionHandover: createSessionHandover(),
+    messageAll: { pageGone() {} },
     registry: { sessionsOwnedBy: (id) => (id === 7 ? ['s1'] : []) },
     activeSessions: new Map([['s1', shown]]),
     releaseFileWatchers: (id) => watchers.release(id),

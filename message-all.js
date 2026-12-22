@@ -304,6 +304,13 @@ function createMessageAll({
     answerTo(copy.session, what, copy.enteredAtMs).catch(() => '').then((said) => { take(said); changed(); });
   }
 
+  /** The page that was to look for the text is gone, by a reload too: nobody presses Enter, or says what became of it. */
+  function pageGone(windowId) {
+    const gone = messages.flatMap((m) => m.copies).filter((c) => c.state === 'sending' && c.windowId === windowId);
+    for (const copy of gone) finish(copy, 'dropped', copy.entered ? 'lost' : 'unsent');
+    if (gone.length) changed();
+  }
+
   /** The user, or a button of the app, typed into the session. */
   function typed(session, data) {
     if (typeof data === 'string' && data && !TERMINAL_REPLY.test(data)) lastKeyAt.set(session, now());
@@ -330,7 +337,7 @@ function createMessageAll({
     if (all.length) changed();
   }
 
-  return { create, choose, cancel, offer, enter, done, typed, ended, left, snapshot };
+  return { create, choose, cancel, offer, enter, done, pageGone, typed, ended, left, snapshot };
 }
 
 module.exports = { createMessageAll, holdReason, checkText, keysFor, NOTICE_MS, ODD_IDLE_MS, LOOK_EVERY_MS, MISSED_LOOKS, SENDING_MS, KEPT };

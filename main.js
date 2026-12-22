@@ -868,6 +868,7 @@ function createWindow(opts = {}) {
     sessionMove.cancelFrom(win.id);
     // The next page counts its viewers from the start, and would never end these watches.
     releaseFileWatchers(win.id);
+    messageAll.pageGone(win.id);
     sessionHandover.pageGone(win.id, registry.sessionsOwnedBy(win.id).map(id => activeSessions.get(id)));
   };
   win.webContents.on('render-process-gone', pageGone);
@@ -983,6 +984,7 @@ function createWindow(opts = {}) {
     sessionHandover.windowGone(win.id);
     sessionRestore.windowGone(win.id);
     releaseFileWatchers(win.id);
+    messageAll.pageGone(win.id);
     // Tell the survivors, so their sidebars stop showing this window as a
     // "move to" target and re-render the released sessions as unowned.
     for (const sessionId of released) registry.broadcast('session-owner-changed', { sessionId, windowId: null });

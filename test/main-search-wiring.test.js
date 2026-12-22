@@ -78,7 +78,7 @@ test('the searches of a window end when it is closed, reloaded or crashed', () =
     file: 'main.js',
     globals: {
       win, conversationSearch: { leave: (...args) => left.push(args) }, activeSessions: new Map(), releaseFileWatchers() {},
-      sessionMove: { cancelFrom() {} }, sessionHandover: { pageGone() {} }, registry: { sessionsOwnedBy: () => [] },
+      sessionMove: { cancelFrom() {} }, sessionHandover: { pageGone() {} }, messageAll: { pageGone() {} }, registry: { sessionsOwnedBy: () => [] },
     },
   });
   const [closed, reloaded, crashed] = [1, 2, 3].map(windowOf);

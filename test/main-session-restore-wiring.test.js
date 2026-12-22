@@ -86,6 +86,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     releaseFileWatchers() {},
     dragProxy: { destroy() { steps.push('ghost'); } },
     sessionHandover: createSessionHandover(),
+    messageAll: { pageGone() {} },
     taskbar: { noteWindow() {} }, fromAnywhere: { start() {} },
     consoleLimitReason: () => null,
   };
