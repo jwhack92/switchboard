@@ -48,6 +48,12 @@ More to read:
 
 The Projects tab puts folders, sessions, a plan, files and Git of one project on one page. Tracks divide the sessions of a project. **Attach folder…** in the menu of a project adds a folder, as it is or as a new Git worktree. A project can be snoozed: it leaves the list until a time you choose, or until one of its sessions needs you.
 
+## Start Again and Delete
+
+What you choose for a session in the start dialog, such as the permission mode, the model or more folders, is used again when you start it from its row. **Started with** in its menu shows it, and **Resume with config…** changes it. Everything you did not choose follows the settings.
+
+**Delete for good…** in the menu of an archived session moves its conversation to the recycle bin. Your project files stay.
+
 ## Several Windows
 
 `Ctrl+Shift+N`, or **New window** in the View menu above the session list, opens another window. All windows share the same sessions, and each running session is shown in one window at a time.
@@ -83,7 +89,7 @@ The grid stays on when a window reloads, but not after a restart of the app.
 
 ![IDE Emulation](build/screenshot-ide.png)
 
-Switchboard can also act as an IDE for Claude: a file change that Claude proposes appears as a diff that you can edit, accept or reject. **Side-by-Side** and **Inline** switch between two views; in the inline one you can accept or reject single chunks, then accept the result.
+Switchboard can also act as an IDE for Claude: a file change that Claude proposes appears as a diff that you can edit, accept or reject. **Side-by-Side** and **Inline** switch between two views; in the inline one you can accept or reject single chunks, then accept the result. When the file changes on disk meanwhile, a bar above the diff says so.
 
 This is off by default: turn on **IDE Emulation** in **Global Settings**. It applies to sessions started after that. Leave it off to let Claude use your own editor, such as VS Code or Cursor.
 
@@ -91,6 +97,7 @@ This is off by default: turn on **IDE Emulation** in **Global Settings**. It app
 
 - **Changes** — On the Git tab of a project: the branch, the changed files and their diffs, and which session changed each file. A file can be marked as reviewed. [More about it](docs/reviewing-changes.md)
 - **History** — The other half of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
+- **Not merged yet** — A card on the Overview of a project: the branches with commits that are not in the main branch, newest first, and the session that made the last commit where that is known.
 - **In the browser** — A right-click on a project, or on a folder in the Sessions tab, opens the repository in the browser when its origin is on GitHub, GitLab or Bitbucket.
 
 ## Schedules and Tasks
