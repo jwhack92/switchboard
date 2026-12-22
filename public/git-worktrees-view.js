@@ -125,7 +125,7 @@
     const only = check.only ? `, with ${check.only} commit${check.only === 1 ? '' : 's'} that ${check.only === 1 ? 'is' : 'are'} nowhere else` : '';
     return [
       `This folder is deleted: ${check.path}`,
-      check.branch ? `The branch “${check.branch}” stays${only}.` : 'It is on no branch, and all of its commits are on another one.',
+      check.branch ? `The branch “${check.branch}” stays${only}.` : 'It is on no branch, and a branch or a tag has all of its commits.',
       WorktreeDialogs.lostText(check),
       WorktreeDialogs.ignoredText(check),
       check.attached.length ? `It is also detached from ${check.attached.join(', ')}.` : '',

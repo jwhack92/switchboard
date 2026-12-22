@@ -507,10 +507,44 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     // The outer one could never be removed while this one is there.
     const around = entries.find((entry) => !entry.main && !entry.foreign && key.startsWith(fileKey(entry.path) + path.sep));
     if (around) throw new Error(`This is inside another worktree: ${around.path}`);
-    await git.worktreeAdd(entries[0].path, place, name, { from });
+    if (entries.some((entry) => !entry.foreign && fileKey(entry.path) === key)) throw new Error("A worktree at this path is still on Git's list, though its folder is gone. Take it off the list first, or choose another folder.");
+    const main = entries[0].path;
+    const folders = []; // that git makes on the way to it, the inner one first
+    for (let up = path.dirname(place); up !== path.dirname(up) && await isMissing(up); up = path.dirname(up)) folders.push(up);
+    // On its own and first: it fails when somebody else made the branch meanwhile, so from here on it is ours.
+    await git.run(['branch', '--no-track', name, from], main);
+    const start = (await text(['rev-parse', '--verify', `refs/heads/${name}`], main)).trim();
+    try {
+      await git.worktreeAdd(main, place, name);
+    } catch (err) {
+      const kept = await undoAdd({ main, place, key, name, start, folders }).catch((why) => why.message);
+      throw kept ? new Error(`${err.message}\n\nWhat was made before that is still there: ${place}\n${kept}`) : err;
+    }
     log.info(`[worktrees] made ${place}`);
     return { path: place, branch: name };
   });
+
+  /**
+   * Takes away what add() made before it failed: git leaves the branch, and
+   * after a hook that said no the folder too. Only what is ours: this branch
+   * while nothing was committed on it, the worktree that has it, and folders
+   * that are empty. Answers why something had to stay, or ''.
+   */
+  async function undoAdd({ main, place, key, name, start, folders }) {
+    const made = (await entriesOf(main)).find((entry) => entry.branch === name && !entry.foreign && fileKey(entry.path) === key);
+    if (made) {
+      if (!(await isMissing(place))) {
+        // A hook can have made a link to a folder of the user, and older versions of git for Windows go through it.
+        const { links, mounts } = await walk(place);
+        if (links.length || mounts.length) return `It has a link that leads out of it: ${[...links, ...mounts][0]}.`;
+      }
+      // Twice: one that git did not get to finish is locked.
+      await git.run(['worktree', 'remove', '--force', '--force', made.given], main, { timeout: CHANGE_TIMEOUT_MS });
+    }
+    await git.run(['update-ref', '-d', `refs/heads/${name}`, start], main);
+    for (const folder of folders) await fsp.rmdir(folder).catch(() => {}); // not one with something in it
+    return '';
+  }
 
   return { list, details, size, check, remove, mergedOnes, prune, plan, add, stop, knows };
 }

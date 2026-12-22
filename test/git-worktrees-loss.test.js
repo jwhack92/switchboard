@@ -187,4 +187,42 @@ test('nothing goes on for a view that is closed', async (t) => {
   assert.ok(trees && !fs.existsSync(places[0]));
 });
 
+test('a new one that fails half way leaves nothing behind, and takes nothing that was there', async (t) => {
+  const { repo, at, trees } = setUp(t);
+  const spec = { name: 'feat/new', from: 'refs/heads/main', target: path.join(at('deep'), 'down', 'new') };
+  const traces = () => [fs.existsSync(at('deep')), gitIn(repo, 'branch', '--list', 'feat/new'), gitIn(repo, 'worktree', 'list').split('\n').length];
+  // A file that cannot be written: Git itself takes the folder away, but not the branch.
+  gitIn(repo, 'config', 'filter.broken.smudge', 'false');
+  gitIn(repo, 'config', 'filter.broken.required', 'true');
+  write(path.join(repo, '.git', 'info', 'attributes'), 'a.txt filter=broken\n');
+  await assert.rejects(trees.add(repo, spec), /smudge filter broken failed/);
+  assert.deepEqual(traces(), [false, '', 1]);
+  fs.rmSync(path.join(repo, '.git', 'info', 'attributes'));
+  // A hook that says no: Git leaves both.
+  const hook = path.join(repo, '.git', 'hooks', 'post-checkout');
+  write(hook, '#!/bin/sh\necho no such luck >&2\nexit 1\n');
+  fs.chmodSync(hook, 0o755);
+  await assert.rejects(trees.add(repo, spec), /no such luck/);
+  assert.deepEqual(traces(), [false, '', 1]);
+  // A folder that was there stays, empty as it is.
+  fs.mkdirSync(at('deep'));
+  await assert.rejects(trees.add(repo, spec), /no such luck/);
+  assert.deepEqual(traces(), [true, '', 1]);
+  assert.deepEqual(fs.readdirSync(at('deep')), []);
+  // What the hook made a link to is not gone through.
+  write(path.join(at('shared'), 'keep.js'));
+  write(hook, `#!/bin/sh\nln -s '${at('shared')}' node_modules\nexit 1\n`);
+  await assert.rejects(trees.add(repo, spec), /is still there/);
+  assert.ok(fs.existsSync(path.join(at('shared'), 'keep.js')) && fs.existsSync(spec.target));
+  assert.ok(gitIn(repo, 'branch', '--list', 'feat/new'));
+});
+
+test('a new one where a worktree was whose folder is gone: said so, and nothing is made', async (t) => {
+  const { repo, make, trees } = setUp(t);
+  const place = make('fix');
+  fs.rmSync(place, { recursive: true });
+  await assert.rejects(trees.add(repo, { name: 'again', from: 'refs/heads/main', target: place }), /still on Git's list/);
+  assert.equal(gitIn(repo, 'branch', '--list', 'again'), '');
+});
+
 });
