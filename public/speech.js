@@ -127,16 +127,19 @@
     return window.tts.speak(text, speakOpts(cachedSettings));
   }
 
+  /** Speak Alerts, as far as it is known: the alert path cannot wait for the settings. */
+  function alertsWanted() { return cachedSettings.speakAlerts !== false; }
+
   /** A background session wants something. */
   function announceAttention(sessionId, name, message) {
-    if (!shouldSpeakFor(sessionId)) return false;
+    if (!alertsWanted() || !shouldSpeakFor(sessionId)) return false;
     const who = (name || 'a session').trim();
     return say(who + ' ' + stateFromMessage(message) + '.');
   }
 
   /** A background session finished its turn. */
   function announceFinished(sessionId, name) {
-    if (!shouldSpeakFor(sessionId)) return false;
+    if (!alertsWanted() || !shouldSpeakFor(sessionId)) return false;
     const who = (name || 'a session').trim();
     return say(who + ' finished.');
   }
