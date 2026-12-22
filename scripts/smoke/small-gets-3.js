@@ -96,6 +96,8 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
       await open(read);
       await chosen('from its row');
       await stop();
+      // The lists are read again a moment later, and a menu that is open stays as it was made.
+      await page.waitFor('the row to know what was chosen', `sessionMap.get(${JSON.stringify(read.id)}).startOptions?.model === 'opus'`);
       await page.click(`${row(read)} .session-more-btn`, 'its menu');
       await page.waitFor('the menu to say it', `(${menuItem('Started with:')})?.textContent === 'Started with: Plan mode, opus'`);
       await narrow('options', '.ctx-menu, .ctx-menu *');
