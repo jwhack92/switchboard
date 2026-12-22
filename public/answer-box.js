@@ -93,7 +93,7 @@
   function stayFor(row) {
     card.isLeft = true;
     card.looks = ''; // built anew when it waits again and the text is gone
-    card.status.textContent = `${row ? 'It asks you something now.' : 'It no longer waits for you: it works, or was looked at.'} Your text stays here. ${items.length ? 'Next goes on without it.' : ''}`.trim();
+    card.status.textContent = `${row ? 'It asks you something now: Next leads there.' : 'It works again, or was looked at.'} Your text stays here.`;
     countEl.textContent = items.length ? `${items.length} waiting` : '';
     seenButton.hidden = true;
     nextButton.hidden = !items.length;

@@ -55,7 +55,7 @@
     let isMade = false;
     const written = { title: false, body: false }; // by the user: another branch to go into leaves it
 
-    const box = root.WorktreeDialogs.openDialog('Make a pull request', 'gl-dialog pm-dialog', () => { request += 1; });
+    const box = root.WorktreeDialogs.openDialog('Make a pull request', 'gl-dialog pm-dialog', () => { request += 1; if (busy) stop(); });
     const { dialog, actions } = box;
     const heading = dialog.querySelector('h3');
     const form = el('div', 'pm-form');
@@ -100,8 +100,9 @@
       if (!busy) { box.close(); return; }
       cancel.disabled = true;
       status.textContent = 'Stopping…';
-      ask('stop', { repo: seen.repo, branch: seen.branch });
+      stop();
     };
+    const stop = () => ask('stop', { repo: seen.repo, branch: seen.branch });
     cancel.focus();
 
     function output(printed) {
@@ -205,7 +206,7 @@
       for (const one of controls()) one.disabled = false;
       if (answer.pushed || answer.pull) done();
       if (box.closed) {
-        // Closed with Escape meanwhile: somebody has to hear how it ended.
+        // Closed with Escape, which stops it as the button does: somebody has to hear how far it was.
         if (answer.pull) showCopyNote(`Pull request #${answer.pull.number} is made.`);
         else if (answer.existing) showCopyNote(`Pull request #${answer.existing.number} was there already.`);
         else await alertDialog([answer.failed?.why || answer.error, answer.failed?.output || answer.output].filter(Boolean).join('\n'), { title: 'The pull request' });
@@ -219,7 +220,7 @@
       paint();
       tellIn(problem, answer.failed?.why || answer.error);
       output(answer.failed?.output || answer.output);
-      (dialog.querySelector('.gl-output') || problem).scrollIntoView({ block: 'nearest' });
+      dialog.scrollTop = dialog.scrollHeight; // not into view: the buttons stand over the end of it
     }
 
     function paintDone(pull, line) {

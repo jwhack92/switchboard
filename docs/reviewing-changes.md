@@ -100,10 +100,10 @@ A merge never pushes, pulls or fetches, and touches no branch but the one you me
 **Make a pull request…** is in the Git tab of a project, under **Changes**, and behind **More** in the menu of a session. It is there when the remote `origin` is on github.com and the branch is not the main one and has commits that the main one does not. It takes [gh](https://cli.github.com), the program of GitHub, signed in with `gh auth login`.
 
 - The dialog shows the title and the text, the branch it goes into, and the commits. One commit gives its message, several give a list. The template of the repository is added below. You can change all of it, and make it a draft.
-- When the branch, or some of its commits, are not on GitHub yet, the dialog says that they are pushed first. The hooks of the repository run then, and **Stop** ends the push. Nothing is pushed with force. Nothing is pushed or made before you press the button.
-- It goes into the repository of `origin`, also when that is a fork.
+- When the branch, or some of its commits, are not on GitHub yet, the dialog says that they are pushed first. The hooks of the repository run then, and **Stop** or `Esc` ends the push, and so does closing the window. Nothing is pushed with force. Nothing is pushed or made before you press the button.
+- It goes into the repository of `origin`, also when that is a fork. The dialog names the one Git really pushes to. When a session changes `origin` or adds commits while the dialog is open, nothing goes: you see the new state first.
 - The session has the new pull request in its row, its menu and the terminal header at once. When there was one for the branch already, you see that one.
-- When something fails, the dialog says what was done before it, such as a branch that was pushed without a pull request.
+- When something fails, the dialog says what was done before it, such as a branch that was pushed without a pull request, or that nobody can know whether GitHub has it.
 
 ## Pull requests: their state
 

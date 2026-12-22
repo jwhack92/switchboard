@@ -142,9 +142,14 @@ async function runChecks(run, out, results) {
     if (there('claude/build-the-pier') || there('claude/build-the-pier', run.other) || fs.existsSync(gh('posted'))) throw new Error('something was published that was not shown');
 
     fs.writeFileSync(gh('refuse'), '');
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 700, deviceScaleFactor: 1, mobile: false }); // the dialog is higher than that
     await press('Push and make the pull request');
     await saysIn('what was done and what not', '.gl-problem', '“claude/build-the-pier” was pushed, but no pull request was made. GitHub said:');
     await saysIn('what gh printed', '.gl-output', 'Validation Failed');
+    const seen = await page.eval(`(() => { const at = document.querySelector('.gl-output').getBoundingClientRect(); return document.elementFromPoint(at.left + 20, at.bottom - 6)?.className; })()`);
+    await page.screenshot(path.join(out, 'pull-make-refused-low.png'));
+    await page.send('Emulation.clearDeviceMetricsOverride');
+    if (seen !== 'gl-output') throw new Error(`what gh printed is behind something: ${seen}`);
     if (there('claude/build-the-pier') !== gitIn(run, run.pier, 'rev-parse', 'HEAD')) throw new Error('the branch is not at origin');
     await pictures('refused');
     fs.unlinkSync(gh('refuse'));
@@ -224,7 +229,7 @@ async function runChecks(run, out, results) {
     await page.eval('window.api.mergeSetting("global", { pullChecks: false })');
   });
 
-  await check('the app is closed while a push is under way: nothing is published after it', async () => {
+  await check('Escape while a push is under way stops it, and closing the app too: nothing is published after it', async () => {
     const mark = path.join(run.home, 'hook runs');
     const hooks = path.join(run.harbor, '.git', 'hooks');
     fs.mkdirSync(hooks, { recursive: true });
@@ -234,6 +239,14 @@ async function runChecks(run, out, results) {
     await page.eval(`window.PullMake.open({ place: { session: ${JSON.stringify(buoy.id)} }, sessions: [] }); 1`);
     await press('Push and make the pull request');
     await waitFor('the hook', () => fs.existsSync(mark), 15000);
+    await page.escape();
+    await page.waitFor('how far it was', `document.body.textContent.includes('Nothing was pushed, and no pull request was made. It was stopped.')`, 15000);
+    await picture();
+    await page.enter();
+    fs.unlinkSync(mark);
+    await page.eval(`window.PullMake.open({ place: { session: ${JSON.stringify(buoy.id)} }, sessions: [] }); 1`);
+    await press('Push and make the pull request');
+    await waitFor('the hook again', () => fs.existsSync(mark), 15000);
     await app.closeWindow(page);
     await waitFor('the app to end', () => app.exit, 20000);
     await sleep(9000);
