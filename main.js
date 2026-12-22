@@ -512,6 +512,9 @@ const sessionRestore = createRestoreController({
   onError: (err) => log.error('[restore] the record of the open sessions could not be read or saved:', err),
 });
 registry.onOwnersChanged(sessionRestore.schedule);
+const windowReturn = require('./window-return').createWindowReturn({
+  find: (sessionId) => resolveLiveSession(sessionId), isShown: (id) => registry.ownerId(id) != null,
+});
 
 function isOnSomeDisplay(x, y) {
   return screen.getAllDisplays().some(d => {
@@ -552,7 +555,7 @@ function nextWindowBounds() {
 // attach to them (restore-after-crash).
 const CRASH_LIMIT = 3;
 const CRASH_SPAN_MS = 2 * 60 * 1000;
-const crashedWindows = new Set(); // ids of windows whose new page has not asked for its sessions yet
+const crashedWindows = new Set(); // ids of windows whose new page, after a crash or a reload, has not asked for its sessions yet
 
 function recoverFromCrashes(win) {
   const id = win.id; // cannot be read any more once the window is destroyed
@@ -564,6 +567,12 @@ function recoverFromCrashes(win) {
   const show = (page) => win.loadFile(path.join(__dirname, 'public', page))
     .catch((err) => log.error(`[window] window ${id} could not load ${page}:`, err));
 
+  // A page after the first one is a reload: it gets the sessions of the window back, as after a crash.
+  let hadPage = false;
+  win.webContents.on('did-navigate', () => {
+    if (hadPage && registry.sessionsOwnedBy(id).length) crashedWindows.add(id); // with none it starts as always
+    hadPage = true;
+  });
   win.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
     if (reason === 'clean-exit') return;
     const now = Date.now();
@@ -724,6 +733,7 @@ function createWindow(opts = {}) {
   win.on('move', saveWindowLayout);
   win.on('resize', sessionRestore.schedule);
   win.on('move', sessionRestore.schedule);
+  let lastPlace = null; // can't be asked any more once it is closed
   win.on('close', (event) => {
     if (event?.defaultPrevented) return; // the question before a quit (quit-question.js)
     // Closing the last window quits the app (window-all-closed). The record is
@@ -740,6 +750,7 @@ function createWindow(opts = {}) {
       dragProxy.destroy();
     }
     flushWindowLayout();
+    lastPlace = win.isMinimized() ? win.getNormalBounds() : win.getBounds();
   });
   // Its page keeps it open after all.
   win.webContents.on('will-prevent-unload', () => {
@@ -758,6 +769,7 @@ function createWindow(opts = {}) {
     // old code killed every session in the app here, which with more than one
     // window would destroy the other windows' work.
     const released = registry.releaseWindow(win.id);
+    windowReturn.closed(win.id, { sessions: released, activeSessionId: sessionRestore.activeIn(win.id), bounds: lastPlace });
     sessionHandover.windowGone(win.id);
     sessionRestore.windowGone(win.id);
     releaseFileWatchers(win.id);
@@ -765,6 +777,7 @@ function createWindow(opts = {}) {
     // "move to" target and re-render the released sessions as unowned.
     for (const sessionId of released) registry.broadcast('session-owner-changed', { sessionId, windowId: null });
     registry.broadcast('windows-changed', registry.describeWindows());
+    if (released.length) registry.broadcast('closed-window', windowReturn.last(), true);
   });
 
   registry.broadcast('windows-changed', registry.describeWindows());
@@ -3005,6 +3018,15 @@ function reopenLastRun(firstWindowId) {
   }
 }
 
+// The window that was closed last, with its sessions that still run and that no window shows.
+ipcMain.handle('reopen-closed-window', () => {
+  const ok = windowReturn.reopen((bounds) => createWindow(savedPlace(bounds)));
+  registry.broadcast('closed-window', windowReturn.last(), false);
+  return { ok };
+});
+
+ipcMain.handle('closed-window-sessions', () => windowReturn.last());
+
 ipcMain.handle('restore-status', (event) => sessionRestore.status(registry.windowIdOf(event)));
 
 // Only the window that is asked can answer: status() is null for every other sender.
@@ -3025,16 +3047,18 @@ ipcMain.handle('restore-forget', (event) => {
 ipcMain.handle('restore-take', (event) => sessionRestore.take(registry.windowIdOf(event)));
 
 // What a page that replaces a crashed one attaches to: the sessions this window
-// still shows. Null for every other page.
+// still shows. The page after a reload gets them too, and that of a closed window
+// that was opened again (window-return.js). Null for every other page.
 ipcMain.handle('restore-after-crash', (event) => {
   const windowId = registry.windowIdOf(event);
-  if (!crashedWindows.delete(windowId)) return null;
-  const sessions = registry.sessionsOwnedBy(windowId).flatMap((sessionId) => {
+  const reopened = windowReturn.take(windowId);
+  if (!crashedWindows.delete(windowId) && !reopened) return null;
+  const sessions = [...registry.sessionsOwnedBy(windowId), ...(reopened?.sessions || [])].flatMap((sessionId) => {
     const session = activeSessions.get(sessionId);
     if (!session || session.exited) return [];
     return [{ sessionId, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined, running: true }];
   });
-  return { sessions, activeSessionId: sessionRestore.activeIn(windowId) };
+  return { sessions, activeSessionId: reopened ? reopened.activeSessionId : sessionRestore.activeIn(windowId) };
 });
 
 ipcMain.on('restore-note-active', (event, sessionId) => {

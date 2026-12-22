@@ -155,6 +155,7 @@ function switcherActions(here) {
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
   add(!processView, 'processes', 'Show processes', onPage(openProcessView), { also: 'memory cpu' });
   add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.KeyboardHelp.open()), { also: 'keys help hotkeys', shortcut: shortcut('H') });
+  add(ClosedWindow.canReopen(), 'reopen-window', 'Open the closed window again', ClosedWindow.reopen, { also: 'restore sessions last' });
   add(true, 'window', 'New window', WINDOW_SHORTCUTS.KeyN, { also: 'open', shortcut: shortcut('N') });
   return list;
 }

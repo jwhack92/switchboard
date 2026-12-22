@@ -12,16 +12,19 @@ test('main: closing a window tells the others of each session it showed, then of
   let closed;
   const released = [];
   const gone = [];
+  const kept = [];
   load(cut('main.js', "win.on('closed', () => {", "registry.broadcast('windows-changed', registry.describeWindows());\n  return win;"), {
     file: 'main.js',
     globals: {
       win: { id: 2, on: (_event, fn) => { closed = fn; } },
       releaseFileWatchers() {},
       sessionHandover: { windowGone: (id) => { gone.push(id); } },
-      sessionRestore: { windowGone: (id) => { gone.push(id); } },
+      sessionRestore: { windowGone: (id) => { gone.push(id); }, activeIn: () => 'b' },
+      windowReturn: { closed: (id, record) => { kept.push([id, { ...record, sessions: [...record.sessions] }]); }, last: () => 2 },
+      lastPlace: { x: 5 },
       registry: {
         releaseWindow: (id) => { released.push(id); return ['a', 'b']; },
-        broadcast: (channel, payload) => { sent.push([channel, { ...payload }]); },
+        broadcast: (channel, payload) => { sent.push([channel, typeof payload === 'object' ? { ...payload } : payload]); },
         describeWindows: () => ({}),
       },
     },
@@ -33,7 +36,9 @@ test('main: closing a window tells the others of each session it showed, then of
     ['session-owner-changed', { sessionId: 'a', windowId: null }],
     ['session-owner-changed', { sessionId: 'b', windowId: null }],
     ['windows-changed', {}],
+    ['closed-window', 2],
   ]);
+  assert.deepEqual(kept, [[2, { sessions: ['a', 'b'], activeSessionId: 'b', bounds: { x: 5 } }]], 'for opening it again');
 });
 
 test('page: the sidebar is drawn again, once, when sessions come to or leave another window, and not for this one', () => {

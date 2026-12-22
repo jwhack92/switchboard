@@ -275,6 +275,9 @@ contextBridge.exposeInMainWorld('api', {
   getWindowInfo: () => ipcRenderer.invoke('get-window-info'),
   listWindows: () => ipcRenderer.invoke('list-windows'),
   newWindow: () => ipcRenderer.invoke('new-window'),
+  reopenClosedWindow: () => ipcRenderer.invoke('reopen-closed-window'),
+  closedWindowSessions: () => ipcRenderer.invoke('closed-window-sessions'),
+  onClosedWindow: (callback) => { ipcRenderer.on('closed-window', (_event, count, told) => callback(count, told)); },
 
   // ── The sessions of the last run ─────────────────────────────────────
   // { sessions, windows }: how many there are to reopen. Null: nothing to ask here.
