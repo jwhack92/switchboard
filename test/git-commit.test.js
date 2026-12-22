@@ -229,7 +229,8 @@ test('a signature that cannot be made does not hang, and says that a terminal is
   assert.equal(headOf(repo), before);
 });
 
-test('an SSH key with a passphrase does not hang either', { skip: needsGit.skip || (spawnSync('ssh-keygen', ['-?']).error && 'no ssh-keygen') }, async (t) => {
+const signsWithSsh = () => { const [, major, minor] = /(\d+)\.(\d+)/.exec(spawnSync('git', ['--version'], { encoding: 'utf8' }).stdout || '') || []; return major > 2 || (major === '2' && minor >= 34); };
+test('an SSH key with a passphrase does not hang either', { skip: needsGit.skip || (!signsWithSsh() && 'this git signs with no SSH key: that came with 2.34') || (spawnSync('ssh-keygen', ['-?']).error && 'no ssh-keygen') }, async (t) => {
   const repo = makeRepo(t);
   const key = path.join(repo, '.git', 'key');
   assert.equal(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', 'secret words', '-f', key]).status, 0);
