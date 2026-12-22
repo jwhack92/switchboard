@@ -143,6 +143,7 @@ function gitOverviewHtml(repo) {
   const statParts = [];
   if (repo.stats.insertions) statParts.push(`<span class="git-plus">+${repo.stats.insertions}</span>`);
   if (repo.stats.deletions) statParts.push(`<span class="git-minus">−${repo.stats.deletions}</span>`);
+  if (repo.stats.uncounted) statParts.push('<span title="Git could not compare the changed files. In a partial clone some of their text is not on this computer.">Lines not counted</span>');
   return `
     ${gitWarningHtml(repo)}
     <section class="git-summary">

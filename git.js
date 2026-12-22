@@ -200,9 +200,10 @@ function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BU
 }
 
 /** Everything read() gives. Output over the limit is an error here, as in run(). */
-async function readAll(args, cwd) {
-  const { stdout, truncated } = await read(args, cwd);
-  if (truncated) throw childError(args, { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }, stdout);
+const readAll = async (args, cwd) => whole(verbOf(args), await read(args, cwd));
+
+function whole(verb, { stdout, truncated }) {
+  if (truncated) throw childError([verb], { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }, stdout);
   return stdout;
 }
 
@@ -277,8 +278,7 @@ async function currentBranch(dir) {
 /** Branch, whether anything is modified or untracked, and ahead/behind upstream. */
 async function status(dir) {
   const branch = await currentBranch(dir);
-  const { off, submodules } = await checkoutArgs(await topOf(dir));
-  const porcelain = await readAll([...off, 'status', '--porcelain', ...submodules], dir);
+  const porcelain = whole('status', await readStatus(dir, await checkoutArgs(await topOf(dir)), '--porcelain'));
   let ahead = null;
   let behind = null;
   try {
@@ -286,7 +286,7 @@ async function status(dir) {
     const [b, a] = counts.split(/\s+/).map(Number);
     if (Number.isFinite(a) && Number.isFinite(b)) { ahead = a; behind = b; }
   } catch {}
-  return { branch, dirty: porcelain.length > 0, ahead, behind };
+  return { branch, dirty: porcelain.trim().length > 0, ahead, behind };
 }
 
 const CONFLICT_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
@@ -386,14 +386,14 @@ function gitOperation(gitDir) {
 async function snapshot(dir, { commitLimit = 20 } = {}) {
   if (!await isGitRepo(dir)) return { git: false };
 
-  const { off, submodules } = await checkoutArgs(await topOf(dir));
+  const checkout = await checkoutArgs(await topOf(dir));
   const [branchName, head, porcelain, counts, logOutput, statOutput, gitDirOutput] = await Promise.all([
     readOr(['rev-parse', '--abbrev-ref', 'HEAD'], dir),
     readOr(['rev-parse', '--short', 'HEAD'], dir),
-    readAll([...off, 'status', '--porcelain=v1', '-z', '--untracked-files=all', ...submodules], dir),
+    readStatus(dir, checkout, '--porcelain=v1', '-z', '--untracked-files=all').then(answer => whole('status', answer)),
     readOr(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], dir, ''),
     readOr(['log', `-${Math.max(1, Math.min(100, Number(commitLimit) || 20))}`, '--date=iso-strict', '--pretty=format:%H%x00%h%x00%an%x00%aI%x00%s%x1e'], dir, ''),
-    readOr([...off, ...DIFF_ARGS, '--ignore-submodules=none', ...submodules, '--shortstat', 'HEAD', '--'], dir),
+    readOr([...checkout.off, ...DIFF_ARGS, '--ignore-submodules=none', ...checkout.submodules, '--shortstat', 'HEAD', '--'], dir, null),
     readOr(['rev-parse', '--git-dir'], dir, ''),
   ]);
 
@@ -402,6 +402,8 @@ async function snapshot(dir, { commitLimit = 20 } = {}) {
   const ahead = counts ? Number(aheadRaw) : null;
   const behind = counts ? Number(behindRaw) : null;
   const stats = parseShortStat(statOutput);
+  // Without a commit there is no HEAD to compare with, and that is no failure.
+  if (statOutput === null && head) stats.uncounted = true;
   stats.insertions += await countUntrackedInsertions(dir, changes);
   const gitDir = gitDirOutput ? path.resolve(dir, gitDirOutput.trim()) : null;
   const detached = branchName.trim() === 'HEAD';
@@ -433,8 +435,10 @@ const GLOBAL_ARGS = [
 // 100 bytes a file: some 600,000 files.
 const MAX_INDEX_BYTES = 64 * 1024 * 1024;
 const SUBMODULES_AT_ONCE = 4;
-// LC_ALL: git-graph-service.js recognizes two messages by their text.
+// LC_ALL: git-graph-service.js and MISSING recognize messages by their text.
 const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', LC_ALL: 'C' };
+// What git says when it needs a file's text that a partial clone left out.
+const MISSING = /unable to read [0-9a-f]{40}|from promisor remote|lazy fetching disabled/i;
 const DIFF_ARGS = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', '-M'];
 
 /** A path inside the repository, the way git writes it ("/" on every system). */
@@ -521,9 +525,23 @@ function read(args, root, options) {
   return runBounded([...GLOBAL_ARGS, ...args], root, { env: GIT_ENV, ...options });
 }
 
+/**
+ * `git status`. To see a rename it compares texts, and in a partial clone some
+ * of them are missing: then once more without renames.
+ */
+async function readStatus(dir, { off, submodules }, ...options) {
+  const status = (...more) => read([...off, 'status', ...more, ...submodules, ...options], dir);
+  try {
+    return await status();
+  } catch (err) {
+    if (err.code !== 128) throw err; // 128 is git's own "fatal"
+    return status('--no-renames').catch(() => { throw err; });
+  }
+}
+
 /** What git lists as changed, or only the entries under one path. */
-async function listChanges(root, { off, submodules }, ...names) {
-  const { stdout, truncated } = await read([...off, 'status', '--porcelain=v1', '-z', '--untracked-files=all', ...submodules, '--', ...names], root);
+async function listChanges(root, checkout, ...names) {
+  const { stdout, truncated } = await readStatus(root, checkout, '--porcelain=v1', '-z', '--untracked-files=all', '--', ...names);
   // The last name can be cut short, and would then be another file's.
   if (truncated) throw new Error('Git lists too many changed files');
   return parsePorcelain(stdout);
@@ -561,9 +579,10 @@ async function fileDiff(dir, filePath) {
     }
     try {
       out = await read([...args, 'HEAD', '--', ...names], root, bounded);
-    } catch {
-      const [staged, unstaged] = await Promise.all([['--cached'], []].map(side => (
-        read([...args, ...side, '--', ...names], root, bounded).catch(() => ({ stdout: '', truncated: false })))));
+    } catch (err) {
+      if (MISSING.test(err.message)) throw new Error('The text of this file is not on this computer (a partial clone), and Switchboard does not fetch it. "git diff" in a terminal does.');
+      // No commit yet, so no HEAD. When these fail too, it was something else.
+      const [staged, unstaged] = await Promise.all([['--cached'], []].map(side => read([...args, ...side, '--', ...names], root, bounded))).catch(() => { throw err; });
       out = { stdout: [staged.stdout, unstaged.stdout].filter(Boolean).join('\n'), truncated: staged.truncated || unstaged.truncated };
     }
   }
@@ -620,5 +639,5 @@ module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, status,
   parsePorcelain, snapshot, fileDiff, addToGitignore,
-  safeRelative, noFilters, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS,
+  safeRelative, noFilters, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING,
 };

@@ -26,7 +26,7 @@
 
 const fsp = require('fs/promises');
 const path = require('path');
-const { parsePorcelain, safeRelative, noFilters, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS } = require('./git');
+const { parsePorcelain, safeRelative, noFilters, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING } = require('./git');
 
 const LIMITS = {
   commitsPerPage: 5000,
@@ -40,9 +40,6 @@ const LIMITS = {
 };
 const MB = 1024 * 1024;
 const DEFAULT_PAGE = 300;
-
-// What git says when a file's text was left out of a partial clone.
-const MISSING = /unable to read [0-9a-f]{40}|from promisor remote|lazy fetching disabled/i;
 
 // git's name for "no files at all", for SHA-1 and SHA-256 repositories.
 const EMPTY_TREE = {
