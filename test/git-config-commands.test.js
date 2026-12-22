@@ -141,3 +141,44 @@ test('a list that is too long is an error that names the command, not a list cut
   await assert.rejects(git.status(repo), /^Error: git status produced more than \d+ bytes of output$/);
   await assert.rejects(git.snapshot(repo), /git status produced more than/);
 });
+
+test('a submodule\'s filters do not run either, also in one below another', needsGit, async (t) => {
+  const { repo, command, ran } = makeRepo(t);
+  gitIn(repo, 'checkout', '-q', '--', '.');
+  // Repositories in the repository, which is all a submodule is to git.
+  const inner = path.join(repo, 'lib');
+  const below = path.join(inner, 'deep er');
+  for (const [folder, name] of [[below, 'below'], [inner, 'inner']]) {
+    fs.mkdirSync(folder, { recursive: true });
+    gitIn(folder, 'init', '-q', '-b', 'main');
+    for (const [key, value] of [['user.email', 'test@example.com'], ['user.name', 'Test'], ['core.autocrlf', 'false']]) gitIn(folder, 'config', key, value);
+    fs.writeFileSync(path.join(folder, '.gitattributes'), `*.txt filter=${name}\n`);
+    fs.writeFileSync(path.join(folder, 'a.txt'), 'one\n');
+    gitIn(folder, 'add', '-A');
+    gitIn(folder, 'commit', '-q', '-m', 'init');
+    gitIn(folder, 'config', `filter.${name}.clean`, command(name, 'cat'));
+  }
+  gitIn(repo, 'add', 'lib');
+  gitIn(repo, 'commit', '-q', '-m', 'lib');
+  // As long as before, so git has to look inside.
+  fs.writeFileSync(path.join(below, 'a.txt'), 'two\n');
+
+  for (const dir of [repo, path.join(inner, '..', 'lib')]) assert.equal((await git.status(dir)).dirty, true);
+  const { changes, stats } = await git.snapshot(repo);
+  assert.deepEqual(changes.map(change => [change.path, change.status]), [['lib', 'modified']], 'its open changes are still seen');
+  assert.deepEqual(stats, { insertions: 0, deletions: 0 });
+  assert.match((await git.fileDiff(repo, 'lib')).diff, /^\+Subproject commit [0-9a-f]{40}-dirty$/m);
+  fs.writeFileSync(path.join(inner, 'a.txt'), 'two\n');
+  assert.equal((await git.status(repo)).dirty, true);
+  for (const name of ['inner', 'below']) assert.equal(ran(name), false, name);
+
+  // What cannot be switched off is not looked into; the rest is still shown.
+  gitIn(inner, 'config', 'filter.a=b.clean', command('odd', 'cat'));
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'two\n');
+  assert.deepEqual((await git.snapshot(repo)).changes.map(change => change.path), ['a.txt']);
+  await git.fileDiff(repo, 'a.txt');
+  for (const name of ['inner', 'below', 'odd']) assert.equal(ran(name), false, name);
+
+  gitIn(repo, 'status');
+  for (const name of ['inner', 'below']) assert.equal(ran(name), true, `${name}, plain git`);
+});

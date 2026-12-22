@@ -272,7 +272,8 @@ async function gitCommonDir(dir) {
 /** Branch, whether anything is modified or untracked, and ahead/behind upstream. */
 async function status(dir) {
   const branch = await ask(['rev-parse', '--abbrev-ref', 'HEAD'], dir);
-  const porcelain = await readAll([...await noFilters(read, dir), 'status', '--porcelain'], dir);
+  const { off, submodules } = await checkoutArgs(await topOf(dir));
+  const porcelain = await readAll([...off, 'status', '--porcelain', ...submodules], dir);
   let ahead = null;
   let behind = null;
   try {
@@ -380,14 +381,14 @@ function gitOperation(gitDir) {
 async function snapshot(dir, { commitLimit = 20 } = {}) {
   if (!await isGitRepo(dir)) return { git: false };
 
-  const off = await noFilters(read, dir);
+  const { off, submodules } = await checkoutArgs(await topOf(dir));
   const [branchName, head, porcelain, counts, logOutput, statOutput, gitDirOutput] = await Promise.all([
     readOr(['rev-parse', '--abbrev-ref', 'HEAD'], dir),
     readOr(['rev-parse', '--short', 'HEAD'], dir),
-    readAll([...off, 'status', '--porcelain=v1', '-z', '--untracked-files=all'], dir),
+    readAll([...off, 'status', '--porcelain=v1', '-z', '--untracked-files=all', ...submodules], dir),
     readOr(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], dir, ''),
     readOr(['log', `-${Math.max(1, Math.min(100, Number(commitLimit) || 20))}`, '--date=iso-strict', '--pretty=format:%H%x00%h%x00%an%x00%aI%x00%s%x1e'], dir, ''),
-    readOr([...off, ...DIFF_ARGS, '--ignore-submodules=none', '--shortstat', 'HEAD', '--'], dir),
+    readOr([...off, ...DIFF_ARGS, '--ignore-submodules=none', ...submodules, '--shortstat', 'HEAD', '--'], dir),
     readOr(['rev-parse', '--git-dir'], dir, ''),
   ]);
 
@@ -424,6 +425,9 @@ const GLOBAL_ARGS = [
   '--no-pager', '--literal-pathspecs',
   '-c', 'core.fsmonitor=', '-c', 'diff.autoRefreshIndex=false', '-c', 'log.showSignature=false', '-c', 'core.quotepath=false', '-c', 'i18n.logOutputEncoding=UTF-8',
 ];
+// 100 bytes a file: some 600,000 files.
+const MAX_INDEX_BYTES = 64 * 1024 * 1024;
+const SUBMODULES_AT_ONCE = 4;
 // LC_ALL: git-graph-service.js recognizes two messages by their text.
 const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', LC_ALL: 'C' };
 const DIFF_ARGS = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', '-M'];
@@ -438,18 +442,73 @@ function safeRelative(root, filePath) {
   return relative.split(path.sep).join('/');
 }
 
-/**
- * What goes before a command that reads the files on disk: no filter runs.
- * git has no one switch for this, so each filter the config has is emptied.
- */
-async function noFilters(read, root) {
+/** The names of the filters a repository's config has. */
+async function filterNames(read, root) {
   // Exit code 1: there is none.
   const { stdout, truncated } = await read(['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|process)$'], root,
     { timeout: 5_000, maxBytes: 8192, allowExitCodes: [1] });
   const names = new Set(stdout.split('\0').filter(Boolean).map(key => key.replace(/\.[^.]*$/, '')));
   // "-c" ends a name at the first "=".
   if (truncated || [...names].some(name => name.includes('='))) throw new Error('the filters of this repository cannot be switched off, so the files on disk are not read');
-  return [...names].flatMap(name => ['-c', `${name}.clean=`, '-c', `${name}.process=`, '-c', `${name}.required=false`]);
+  return names;
+}
+
+const switchOff = (names) => [...names].flatMap(name => ['-c', `${name}.clean=`, '-c', `${name}.process=`, '-c', `${name}.required=false`]);
+
+/**
+ * What goes before a command that reads the files on disk: no filter runs.
+ * git has no one switch for this, so each filter the config has is emptied.
+ * That does not cover a submodule, which has a config of its own: use it with
+ * --ignore-submodules=dirty, as DIFF_ARGS has it, or use checkoutArgs.
+ */
+async function noFilters(read, root) {
+  return switchOff(await filterNames(read, root));
+}
+
+/** The folders of the submodules that are checked out. */
+async function submodulesOf(root) {
+  const { stdout, truncated } = await read(['ls-files', '--stage', '-z'], root, { maxBytes: MAX_INDEX_BYTES });
+  if (truncated) throw new Error('Too many files to look for submodules');
+  const links = stdout.split('\0').filter(entry => entry.startsWith('160000 '))
+    .map(entry => path.join(root, entry.slice(entry.indexOf('\t') + 1)));
+  const there = await Promise.all(links.map(folder => fsp.lstat(path.join(folder, '.git')).then(() => true, () => false)));
+  return links.filter((_, i) => there[i]);
+}
+
+/**
+ * For a command that also looks into submodules: `off` goes before it and
+ * `submodules` after it. git hands `off` on to the git it starts in a
+ * submodule, so it has to name the filters of all of them. When they cannot be
+ * told, git does not look for open changes in submodules.
+ */
+async function checkoutArgs(root) {
+  const own = filterNames(read, root);
+  own.catch(() => {}); // it is awaited below
+  const names = new Set();
+  let submodules = [];
+  try {
+    const seen = new Set();
+    let folders = await submodulesOf(root);
+    while (folders.length) {
+      const next = [];
+      for (let i = 0; i < folders.length; i += SUBMODULES_AT_ONCE) {
+        await Promise.all(folders.slice(i, i + SUBMODULES_AT_ONCE).map(async (folder) => {
+          // A link can lead back to a folder above it.
+          const real = await fsp.realpath(folder);
+          if (seen.has(real)) return;
+          seen.add(real);
+          const [found, below] = await Promise.all([filterNames(read, folder), submodulesOf(folder)]);
+          found.forEach(name => names.add(name));
+          next.push(...below);
+        }));
+      }
+      folders = next;
+    }
+  } catch {
+    submodules = ['--ignore-submodules=dirty'];
+  }
+  for (const name of await own) names.add(name);
+  return { off: switchOff(names), submodules };
 }
 
 /** One hardened command, bounded in time and output. */
@@ -458,8 +517,8 @@ function read(args, root, options) {
 }
 
 /** What git lists as changed, or only the entries under one path. */
-async function listChanges(root, off, ...names) {
-  const { stdout, truncated } = await read([...off, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...names], root);
+async function listChanges(root, { off, submodules }, ...names) {
+  const { stdout, truncated } = await read([...off, 'status', '--porcelain=v1', '-z', '--untracked-files=all', ...submodules, '--', ...names], root);
   // The last name can be cut short, and would then be another file's.
   if (truncated) throw new Error('Git lists too many changed files');
   return parsePorcelain(stdout);
@@ -475,13 +534,13 @@ async function topOf(dir) {
 async function fileDiff(dir, filePath) {
   const root = await topOf(dir);
   const relative = safeRelative(root, filePath);
-  const off = await noFilters(read, root);
-  const change = (await listChanges(root, off)).find(item => item.path === relative || item.path === filePath);
+  const checkout = await checkoutArgs(root);
+  const change = (await listChanges(root, checkout)).find(item => item.path === relative || item.path === filePath);
   if (!change) throw new Error('File is not currently changed');
 
   const bounded = { maxBytes: 1024 * 1024 };
   // A submodule with changes inside is in the list, so its diff says so.
-  const args = [...off, ...DIFF_ARGS, '--ignore-submodules=none', '--unified=3'];
+  const args = [...checkout.off, ...DIFF_ARGS, '--ignore-submodules=none', ...checkout.submodules, '--unified=3'];
   let out;
   if (change.status === 'untracked') {
     const nullPath = process.platform === 'win32' ? 'NUL' : '/dev/null';
@@ -540,7 +599,7 @@ async function appendIgnoreLine(dir, filePath) {
   const text = stat ? await fsp.readFile(file, 'latin1') : '';
   const present = text.split(/\r?\n/).includes(Buffer.from(line).toString('latin1'));
   // The name as git lists it: a repository inside this one ends in "/".
-  const listed = (await listChanges(root, await noFilters(read, root), name))
+  const listed = (await listChanges(root, await checkoutArgs(root), name))
     .some(change => change.status === 'untracked' && change.path === filePath);
   if (present && !listed) return { added: false };
   if (!listed) throw new Error('This is not an untracked file');
