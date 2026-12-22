@@ -7,6 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { AFTER_MS } = require('../plan-use');
 const { boot, T0 } = require('../test-support/plan-use-boot');
+const { cut } = require('../test-support/source-cut');
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -118,4 +119,10 @@ test('taken back while the message is on its way: that is not said to have worke
   await h.goTo(OVER);
   assert.equal(h.typed().length, 1);
   assert.deepEqual(h.plan.setGoOn('a', false), { ok: false, error: 'The message is on its way.' });
+});
+
+test('main: an archived session that still runs counts as set aside', () => {
+  const block = cut('main.js', '  lastDone: (id) => sessionFiles.lastDone(id),', '  autoOn: () =>');
+  const of = (archived) => new Function('isSetAside', 'sessionAside', 'getMeta', `return ({ ${block} }).isAside('a');`)(() => false, { of: () => null }, () => ({ archived }));
+  assert.deepEqual([of(1), of(0)], [true, false]);
 });

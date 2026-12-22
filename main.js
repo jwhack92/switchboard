@@ -588,7 +588,7 @@ planUse = require('./plan-use').createPlanUse({
   noteLimit: (session, id, limit) => sessionSignals.noteLimit(session, id, limit),
   readLimit: (id) => sessionFiles.limit(id),
   lastDone: (id) => sessionFiles.lastDone(id),
-  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }),
+  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }) || !!getMeta(id)?.archived, // put away for good
   autoOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).goOnAfterLimit === true,
   lastUsage: () => usageSource.lastKnown(),
   recent: (q) => tokenUsage.recent(q),

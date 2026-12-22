@@ -56,7 +56,7 @@ const cleanWords = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u
  * noticeOn()        the setting
  * halted()          why everything automatic is stopped now, or ''
  * programId(session)   the id its Claude Code says it has, or null (cli-status.js): it knows of a /clear first
- * isAside(id)       the user set it aside (session-aside.js)
+ * isAside(id)       the user set it aside (session-aside.js) or archived it
  * autoOn()          the setting goOnAfterLimit
  * lastDone(id)      what it was at before the limit, or '' (session-limit.js)
  */
