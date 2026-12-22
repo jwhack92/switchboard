@@ -662,7 +662,8 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
     e.preventDefault();
     e.stopPropagation();
     if (hoverPreview) hideSessionHoverPreview(id);
-    showContextMenu(sessionMenuItems(session), { x: e.clientX, y: e.clientY });
+    const at = { x: e.clientX, y: e.clientY };
+    showContextMenu(sessionMenuItems(session, at), at);
   };
   if (hoverPreview) attachSessionHoverPreview(row, session);
   return row;
@@ -3238,7 +3239,7 @@ function buildMenu(items, depth = 0) {
         openCtxMenu._subs.push(sub);
       };
       row._openSub = openSub;
-      row._closeSub = () => { if (sub) { sub.remove(); openCtxMenu._subs = openCtxMenu._subs.filter(s => s !== sub); row._sub = sub = null; row.classList.remove('open'); row.setAttribute('aria-expanded', 'false'); } };
+      row._closeSub = () => { if (sub) { sub.querySelectorAll('.ctx-item.open').forEach(o => o._closeSub?.()); sub.remove(); openCtxMenu._subs = openCtxMenu._subs.filter(s => s !== sub); row._sub = sub = null; row.classList.remove('open'); row.setAttribute('aria-expanded', 'false'); } };
       row.onmouseenter = openSub;
       row.onclick = (e) => { e.stopPropagation(); openSub(); };
     } else if (!item.disabled) {
@@ -3295,15 +3296,14 @@ function terminalLaunchItems(project, target) {
 
 function newSessionItems(project, track) {
   const target = launchTargetFor(project, track);
-  return [
-    { label: 'Claude', icon: ICONS.claude(14), onClick: async () => { const o = await resolveDefaultSessionOptions(target); o.runtime = 'claude'; launchNewSession(target, o); } },
-    ...terminalLaunchItems(project, target),
-    { sep: true },
+  const [claude, options, prompt] = SidebarMenu.newSessionItems({
+    claude: async () => { const o = await resolveDefaultSessionOptions(target); o.runtime = 'claude'; launchNewSession(target, o); },
     // dialogs.js takes the project alone: this fork has one CLI, so the
     // runtime argument upstream passes here would be a dead parameter.
-    { label: 'Claude with options…', muted: true, onClick: () => showNewSessionDialog(target) },
-    { label: 'Claude with a saved prompt…', muted: true, onClick: () => window.SavedPrompts.startSession(target) },
-  ];
+    options: () => showNewSessionDialog(target),
+    prompt: () => window.SavedPrompts.startSession(target),
+  });
+  return [claude, options, prompt, ...terminalLaunchItems(project, target)];
 }
 
 function showNewSessionMenu(project, track, anchor) {
@@ -3366,7 +3366,7 @@ function stopAllMenuItems(project) {
   if (running.tasks.length) parts.push(`${running.tasks.length} task${running.tasks.length === 1 ? '' : 's'}`);
   if (running.busy.length) parts.push(`${running.busy.length} working`);
   return [{
-    label: 'Stop all',
+    label: 'Stop all…',
     icon: '<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>',
     hint: parts.join(', '),
     onClick: () => stopAllInProject(project),
@@ -3380,23 +3380,30 @@ function showProjectMenu(project, position, options) {
 
 function projectMenuItems(project, { fromPage = false, repo = [] } = {}) {
   const isDone = project.status === 'done';
-  return [
-    !fromPage && { label: 'Open overview', icon: PICONS.open(14), onClick: () => selectProject(project.id, { tab: 'overview' }) },
-    { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, null) },
-    { label: 'New track…', icon: PICONS.list(14), onClick: () => promptNewTrack(project) },
-    { sep: true },
-    { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameProjectFlow(project) },
-    { label: 'Attach folder…', icon: PICONS.folder(14), onClick: () => attachFolderAsk(project) },
-    { label: 'New scheduled task…', icon: PICONS.clock(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) },
-    { label: 'Settings', icon: ICONS.gear(14), onClick: () => selectProject(project.id, { tab: 'settings' }) },
-    { label: 'Open project folder', icon: PICONS.open(14), onClick: () => window.api.openPath(project.root) },
-    ...repo,
-    { sep: true },
-    ...snoozeMenuItems(project),
-    ...stopAllMenuItems(project),
-    { label: isDone ? 'Reopen project' : 'Mark as done', icon: PICONS.check(14), onClick: () => toggleProjectDone(project) },
-    { label: 'Remove project…', icon: PICONS.trash(14), danger: true, onClick: () => removeProjectFlow(project) },
-  ].filter(Boolean);
+  return SidebarMenu.inGroups([
+    [
+      !fromPage && { label: 'Open overview', icon: PICONS.open(14), onClick: () => selectProject(project.id, { tab: 'overview' }) },
+      { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, null) },
+      { label: 'New track…', icon: PICONS.list(14), onClick: () => promptNewTrack(project) },
+      { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) },
+    ],
+    [
+      { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameProjectFlow(project) },
+      { label: 'Project settings', icon: ICONS.gear(14), onClick: () => selectProject(project.id, { tab: 'settings' }) },
+      { label: 'More', icon: PICONS.dots(14), submenu: SidebarMenu.inGroups([
+        [{ label: 'Attach folder…', icon: PICONS.folder(14), onClick: () => attachFolderAsk(project) }],
+        folderPlaceItems(project.root, repo),
+      ]) },
+    ],
+    [
+      ...snoozeMenuItems(project),
+      { label: isDone ? 'Reopen project' : 'Mark as done', icon: PICONS.check(14), onClick: () => toggleProjectDone(project) },
+    ],
+    [
+      ...stopAllMenuItems(project),
+      { label: 'Remove project…', icon: PICONS.trash(14), danger: true, onClick: () => removeProjectFlow(project) },
+    ],
+  ]);
 }
 
 function trackMenuItems(project, track) {
@@ -3409,7 +3416,7 @@ function trackMenuItems(project, track) {
   return [
     sessions.length ? { label: 'Resume latest', icon: PICONS.play(13), onClick: () => openSession(sessions[0]) } : null,
     { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, track) },
-    { label: 'New scheduled task…', icon: PICONS.clock(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: track.id, project }) },
+    { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: track.id, project }) },
     { label: 'Show all sessions', icon: PICONS.list(14), onClick: () => openTrackInPanes(project, track.id) },
     { sep: true },
     { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameTrackFlow(project, track) },
@@ -3426,7 +3433,7 @@ function trackMenuItems(project, track) {
   ].filter(Boolean);
 }
 
-/** The "Move to…" section of a session menu: tracks of its project, other projects, or no project. */
+/** Where a session can be moved, for the submenu of its menu: tracks of its project, other projects, or no project. */
 function sessionMoveItems(session) {
   const info = projectForSession(session);
   const project = info?.project || null;
@@ -3462,10 +3469,10 @@ function sessionMoveItems(session) {
         ? { label: p.name, submenu: [{ label: 'General', onClick: () => move(p.id, null) }, ...tracks.map(t => ({ label: t.name, onClick: () => move(p.id, t.id) }))] }
         : { label: p.name, onClick: () => move(p.id, null) };
     });
-    // Behind one row, so the menu reads as an action.
-    moveItems.push({ sep: true }, { label: project ? 'Move to another project' : 'Move to project', icon: PICONS.folder(14), submenu: projectRows });
+    if (project) moveItems.push({ sep: true }, { head: 'Move to another project' });
+    moveItems.push(...projectRows);
   }
-  if (session.projectId) moveItems.push({ sep: true }, {
+  if (session.projectId) moveItems.push(moveItems.length ? { sep: true } : null, {
     label: `Remove from ${project ? project.name : 'project'}…`,
     icon: PICONS.x(13), hint: 'stays in the Sessions tab',
     onClick: async () => {
@@ -3474,8 +3481,8 @@ function sessionMoveItems(session) {
       move(null, null);
     },
   });
-  else if (info?.byCwd) moveItems.push({ sep: true }, { label: 'Filed by its folder', disabled: true });
-  return moveItems;
+  else if (info?.byCwd) moveItems.push({ sep: true }, { label: 'It is here because of its folder', disabled: true });
+  return moveItems.filter(Boolean);
 }
 
 /**
@@ -3490,38 +3497,15 @@ const copyIdItems = (session) => [
   ...(window.RemoteLink?.menuItems(session.sessionId) || []),
 ].filter(Boolean);
 
-function sessionMenuItems(session) {
-  const moveItems = sessionMoveItems(session);
-  const running = isSessionRunning(session.sessionId);
-  const unread = typeof responseReadySessions !== 'undefined' && responseReadySessions.has(session.sessionId);
-  const folder = { projectPath: session.projectPath };
+/** The menu of a session on the Projects tab: the one of its row (sidebar.js). */
+function sessionMenuItems(session, position) {
   // A fork runs in the source's folder and is filed where the source is, so
   // the pane shows it straight away.
   const info = projectForSession(session);
   const forkTarget = info
     ? { ...launchTargetFor(info.project, (info.project.tracks || []).find(t => t.id === session.trackId) || null), projectPath: session.projectPath }
-    : folder;
-  const sessionActions = [
-    session.type !== 'terminal' && !running ? { label: 'Resume with config…', icon: ICONS.launchConfig(14), onClick: () => showResumeSessionDialog(session) } : null,
-    session.type !== 'terminal' ? { label: 'Fork', icon: PICONS.fork(14), onClick: () => forkSession(session, forkTarget) } : null,
-    session.type !== 'terminal' ? { label: unread ? 'Mark as read' : 'Mark as unread', icon: unread ? ICONS.markRead(14) : ICONS.markUnread(14), onClick: () => { if (unread) clearUnread(session.sessionId); else markUnread(session.sessionId); refreshSidebar(); } } : null,
-    ...window.SetAside.menuItems(session),
-    session.type !== 'terminal' ? { label: 'View messages', icon: PICONS.messages(14), onClick: () => showJsonlViewer(session) } : null,
-    session.type !== 'terminal' ? { label: 'Changed files', icon: PICONS.list(14), onClick: () => openSessionFiles(session.sessionId) } : null,
-  ].filter(Boolean);
-  const stateActions = [
-    ...copyIdItems(session),
-    running ? { label: 'Stop', icon: '<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>', onClick: () => confirmAndStopSession(session.sessionId) } : null,
-    isDismissibleSession(session.sessionId) ? { label: 'Dismiss', icon: PICONS.x(14), hint: 'never started', onClick: () => dismissSession(session.sessionId) } : null,
-    session.type !== 'terminal' ? { label: session.archived ? 'Unarchive' : 'Archive', icon: PICONS.archive(14), onClick: () => toggleArchiveSession(session) } : null,
-  ].filter(Boolean);
-  return [
-    ...sessionActions,
-    sessionActions.length && moveItems.length ? { sep: true } : null,
-    ...moveItems,
-    moveItems.length && stateActions.length ? { sep: true } : null,
-    ...stateActions,
-  ].filter(Boolean);
+    : { projectPath: session.projectPath };
+  return sessionMenuEntries(session, position, { fork: () => forkSession(session, forkTarget) });
 }
 
 // --- Flows (create, rename, attach, detach, done, remove) ---

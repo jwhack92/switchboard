@@ -13,13 +13,16 @@ const DAY = 86400000;
 const labels = (items) => items.map((item) => item.label || (item.sep ? '-' : item.head));
 const act = (calls) => new Proxy({}, { get: (_, name) => (...args) => { calls.push([name, ...args].join(' ')); } });
 
-test('View menu: four checkboxes, then Session grid Ctrl+Shift+G, New window Ctrl+Shift+N, Re-sort now', () => {
+test('View menu: four checkboxes, the grid and the windows, then what otherwise only a key opens', () => {
   const calls = [];
   const items = V.items(OFF, act(calls));
-  assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', '-', 'Session grid', 'New window', 'Re-sort now']);
-  assert.deepEqual(items.filter((item) => item.hint).map((item) => item.hint), ['Ctrl+Shift+G', 'Ctrl+Shift+N']);
-  for (const item of items) item.onClick?.();
-  assert.deepEqual(calls, ['toggle running', 'toggle pinned', 'toggle today', 'toggle archived', 'overview', 'newWindow', 'resort']);
+  assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', '-', 'Session grid', 'New window', '-', 'Quick switcher', 'Needs you', 'Since you were away', 'More']);
+  assert.deepEqual(items.filter((item) => item.hint).map((item) => item.hint), ['Ctrl+Shift+G', 'Ctrl+Shift+N', 'Ctrl+Shift+P', 'Ctrl+Shift+A', 'Ctrl+Shift+S']);
+  const more = items.at(-1).submenu;
+  assert.deepEqual(labels(more), ['Back', 'Forward', '-', 'Scheduled tasks', 'Sort the list now']);
+  for (const item of [...items, ...more]) item.onClick?.();
+  assert.deepEqual(calls, ['toggle running', 'toggle pinned', 'toggle today', 'toggle archived', 'overview', 'newWindow', 'switcher', 'needsYou', 'away',
+    'back', 'forward', 'schedules', 'resort']);
 });
 
 test('View menu: scripted runs have a line only when there are any, or while they are shown', () => {
@@ -48,12 +51,13 @@ test('toggle combines as today', () => {
   assert.deepEqual(V.toggle({ ...OFF, running: true }, 'today'), { ...OFF, running: true, today: true });
 });
 
-test('plus menu: New session in a project…, New terminal, Add project…', () => {
+test('plus menu: a session with a first message, in a folder, a terminal; then a folder for the list', () => {
   const calls = [];
   const items = V.plusItems(act(calls));
-  assert.deepEqual(labels(items), ['New session in a project…', 'New terminal', 'Add project…']);
-  for (const item of items) item.onClick();
-  assert.deepEqual(calls, ['pickFolder', 'terminal', 'addProject']);
+  assert.deepEqual(labels(items), ['New session with a first message…', 'New session in a folder…', 'New terminal', '-', 'Add folder…']);
+  assert.equal(items[0].hint, 'Ctrl+Shift+B');
+  for (const item of items) item.onClick?.();
+  assert.deepEqual(calls, ['startField', 'pickFolder', 'terminal', 'addFolder']);
 });
 
 test('the folder list: the open ones in their order, the recent ones newest first, the rest behind "Other folders"', () => {

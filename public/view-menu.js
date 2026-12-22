@@ -4,7 +4,8 @@
 // Depends on: showContextMenu, PICONS (projects-view.js), ICONS (icons.js),
 // startScratchSession, startScratchTerminal (scratch-session.js),
 // showNewSessionPopover, showAddProjectDialog (dialogs.js), toggleGridView
-// (grid-view.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), isMac (terminal-manager.js),
+// and WINDOW_SHORTCUTS (grid-view.js), openQuickSwitcher (quick-switcher.js), goInViewHistory
+// (view-history.js), StartBox (start-box.js), SchedulesPage (schedules-page.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), isMac (terminal-manager.js),
 // isListedAbove, listedFolderName (sidebar.js),
 // and app.js: the show* flags, sortedOrder, cachedAllProjects, refreshSidebar, loadProjects, scriptedRuns
 (function () {
@@ -19,7 +20,10 @@
   const TICKED = box('<path d="M4 7.2 6.2 9.4 10 4.9" stroke-width="1.8"/>');
   const GRID_ICON = '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>';
   const WINDOW_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"/><path d="M8 21h11a2 2 0 0 0 2-2V9"/></svg>';
-  const RESORT_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>';
+  const SEARCH_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>';
+  const QUESTION_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M12 8v4M12 15.5v.01"/></svg>';
+  const AWAY_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+  const MORE_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>';
 
   const shortcut = (letter, mac) => `${mac ? 'Cmd' : 'Ctrl'}+Shift+${letter}`;
 
@@ -35,7 +39,18 @@
       { sep: true },
       { label: 'Session grid', icon: GRID_ICON, hint: shortcut('G', mac), onClick: () => act.overview() },
       { label: 'New window', icon: WINDOW_ICON, hint: shortcut('N', mac), onClick: () => act.newWindow() },
-      { label: 'Re-sort now', icon: RESORT_ICON, onClick: () => act.resort() },
+      { sep: true },
+      // What otherwise only a key opens.
+      { label: 'Quick switcher', icon: SEARCH_ICON, hint: shortcut('P', mac), onClick: () => act.switcher() },
+      { label: 'Needs you', icon: QUESTION_ICON, hint: shortcut('A', mac), onClick: () => act.needsYou() },
+      { label: 'Since you were away', icon: AWAY_ICON, hint: shortcut('S', mac), onClick: () => act.away() },
+      { label: 'More', icon: MORE_ICON, submenu: [
+        { label: 'Back', hint: `${mac ? 'Option' : 'Alt'}+Left`, onClick: () => act.back() },
+        { label: 'Forward', hint: `${mac ? 'Option' : 'Alt'}+Right`, onClick: () => act.forward() },
+        { sep: true },
+        { label: 'Scheduled tasks', onClick: () => act.schedules() },
+        { label: 'Sort the list now', onClick: () => act.resort() },
+      ] },
     ];
   }
 
@@ -47,11 +62,13 @@
     return next;
   }
 
-  function plusItems(act) {
+  function plusItems(act, { mac = false } = {}) {
     return [
-      { label: 'New session in a project…', onClick: () => act.pickFolder() },
+      { label: 'New session with a first message…', hint: shortcut('B', mac), onClick: () => act.startField() },
+      { label: 'New session in a folder…', onClick: () => act.pickFolder() },
       { label: 'New terminal', onClick: () => act.terminal() },
-      { label: 'Add project…', onClick: () => act.addProject() },
+      { sep: true },
+      { label: 'Add folder…', onClick: () => act.addFolder() },
     ];
   }
 
@@ -120,6 +137,12 @@
       scripted: () => { scriptedRuns.toggle(); openViewMenu(SCRIPTED); },
       overview: toggleGridView,
       newWindow: () => window.api.newWindow(),
+      switcher: openQuickSwitcher,
+      needsYou: WINDOW_SHORTCUTS.KeyA,
+      away: WINDOW_SHORTCUTS.KeyS,
+      back: () => goInViewHistory(-1),
+      forward: () => goInViewHistory(1),
+      schedules: () => window.SchedulesPage.open(),
       resort: () => {
         window.SidebarMotion?.letGo();    // the pointer is over the sidebar
         loadProjects({ resort: true });
@@ -146,8 +169,9 @@
   newBtn.onclick = () => showContextMenu(plusItems({
     pickFolder: () => showContextMenu(folderItems(foldersInOrder(), Date.now(), ({ project }) => showNewSessionPopover(project, newBtn)), { anchor: newBtn }),
     terminal: startScratchTerminal,
-    addProject: showAddProjectDialog,
-  }), { anchor: newBtn });
+    addFolder: showAddProjectDialog,
+    startField: () => window.StartBox.open(),
+  }, { mac: isMac }), { anchor: newBtn });
 
   /** Answers whether the key was this one. From the page and from every terminal. */
   api.handleScratchKey = (e) => {

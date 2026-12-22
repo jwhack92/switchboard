@@ -14,6 +14,7 @@ async function checkRemoteLink({ page, run, session, waitFor, picture, opened, l
   const menu = async () => {
     await page.click(`${row(session)} .session-more-btn`, 'the menu of the row');
     await page.waitFor('the menu', '!!document.querySelector(".ctx-menu")');
+    await page.eval(`[...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.trim() === 'More')._openSub()`);
     return page.eval('[...document.querySelectorAll(".ctx-menu .ctx-label")].map((el) => el.textContent)');
   };
   const has = (labels, wanted, not) => {

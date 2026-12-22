@@ -831,8 +831,8 @@ function dismissRow(session) {
   else if (didNotOpen(session.sessionId)) { dropUnopened(session.sessionId); refreshSidebar(); }
 }
 
-/** The one menu of a row. position: { x, y } or { anchor }, as showContextMenu takes it. */
-function openSessionMenu(session, position) {
+/** The entries of the one menu of a session. position: where it opens, for the list of the windows. fork: where a fork goes, if not beside it. */
+function sessionMenuEntries(session, position, { fork = () => forkRow(session) } = {}) {
   const id = session.sessionId;
   // Taken now: the button is off the page again once the pointer has left the row.
   const box = position.anchor?.getBoundingClientRect();
@@ -846,26 +846,32 @@ function openSessionMenu(session, position) {
     isTerminal: session.type === 'terminal',
     archived: !!session.archived,
   };
-  const items = SidebarMenu.sessionItems(session, facts, {
+  // Not for a terminal: filing one needs persistTerminalSession(), which
+  // terminal-manager.js does not have.
+  const moves = facts.isTerminal || typeof sessionMoveItems !== 'function' ? [] : sessionMoveItems(session);
+  return SidebarMenu.sessionItems(session, facts, {
     stop: () => confirmAndStopSession(session.sessionId),
     dismiss: () => dismissRow(session),
     rename: () => askSessionName(sessionMap.get(session.sessionId) || session),    // switcher-actions.js
-    fork: () => forkRow(session),
-    viewMessages: () => showJsonlViewer(session),
+    fork,
+    messageHistory: () => showJsonlViewer(session),
     changedFiles: () => openSessionFiles(session.sessionId),
     toggleUnread: () => toggleUnread(session),
     ...window.SetAside.actionsOf(session),
-    resumeWithConfig: () => showResumeSessionDialog(session),
+    resumeWithOptions: () => showResumeSessionDialog(session),
     togglePin: () => toggleSessionStar(session),
     toggleMute: () => toggleSessionMute(session),
     moveToWindow: () => openMoveMenu(session.sessionId, box ? box.left : position.x, box ? box.bottom : position.y),
     toggleArchive: () => toggleArchiveSession(session),
-  }, copyIdItems(session));
-  // Not for a terminal: filing one needs persistTerminalSession(), which
-  // terminal-manager.js does not have.
-  const moves = facts.isTerminal || typeof sessionMoveItems !== 'function' ? [] : sessionMoveItems(session);
-  if (moves.length && !moves[0].sep) items.push({ sep: true });
-  showContextMenu([...items, ...moves], position);
+  }, {
+    copyItems: copyIdItems(session),
+    moves: { label: projectForSession(session) ? 'Move to track or project' : 'Move to project', items: moves },
+  });
+}
+
+/** The menu of a row. position: { x, y } or { anchor }, as showContextMenu takes it. */
+function openSessionMenu(session, position) {
+  showContextMenu(sessionMenuEntries(session, position), position);
 }
 
 /** The menu of a header; position as for a row's. */
@@ -875,6 +881,12 @@ function openHeaderMenu(project, { anchor, x, y }) {
   // Whether the menu was opened with a key: the list of tasks then takes the keyboard.
   const byKey = !!document.activeElement?.matches?.('#sidebar-content :focus-visible');
   const items = SidebarMenu.headerItems(project, {
+    start: {
+      claude: async () => launchNewSession(project, await resolveDefaultSessionOptions(project)),
+      options: () => showNewSessionDialog(project),
+      prompt: () => window.SavedPrompts.startSession(project),
+      terminal: () => launchTerminalSession(project),
+    },
     tasks: () => showTaskPopover(project, { getBoundingClientRect: () => box, contains: () => false, matches: () => byKey }),
     schedule: () => (typeof showScheduleDialog === 'function' ? showScheduleDialog({ cwd: project.projectPath }) : launchScheduleCreator(project)),
     settings: () => openSettingsViewer('project', project.projectPath),

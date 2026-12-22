@@ -715,7 +715,7 @@
     recordOutput, recordInput, recordKey, note,
     forgetSession, rekeySession,
     inspect, viewportRows,
-    capture, repair,
+    capture, repair, reportAndRepair,
     focusMark,
   };
 })();

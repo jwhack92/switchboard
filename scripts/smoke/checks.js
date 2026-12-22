@@ -21,10 +21,12 @@ const screenOf = (id) => `(() => {
   return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
 })()`;
 
-/** Chooses an entry of the menu that is open (showContextMenu), by how it begins. */
+/** Chooses an entry of the menu that is open (showContextMenu), by how it begins. One behind "More" too. */
 async function choose(page, label) {
   await page.waitFor(`"${label}" in the menu`, `(() => {
-    const item = [...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.trim().startsWith(${JSON.stringify(label)}));
+    const find = () => [...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.trim().startsWith(${JSON.stringify(label)}));
+    if (!find()) [...document.querySelectorAll('.ctx-menu:not(.ctx-submenu) .ctx-item')].find((el) => el.textContent.trim() === 'More')?._openSub();
+    const item = find();
     item?.setAttribute('data-smoke', 'chosen');
     return !!item;
   })()`);

@@ -197,6 +197,7 @@
       ],
       [
         !isAtBottom(terminal) && { label: 'Scroll to the end', onClick: () => terminal.scrollToBottom() },
+        { label: 'Repaint and save a report', hint: `${isMac ? 'Cmd' : 'Ctrl'}+Shift+D`, onClick: () => window.TermDiag?.reportAndRepair() },
         terminal.buffer.active.baseY > 0 && { label: 'Clear the scrollback', onClick: () => clearScrollback(entry) },
       ],
     ].map((group) => group.filter(Boolean)).filter((group) => group.length);

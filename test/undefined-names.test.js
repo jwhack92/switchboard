@@ -104,7 +104,7 @@ test('the page scripts use no name and no window.api call that nobody defines', 
   }
   const answer = checkPage(Object.fromEntries(own.map((src) => [src, read('public', src)])), { given, api: exposedKeys(read('preload.js'), 'api') });
   // Behind a look at `module`, at the top of those that a test loads as well.
-  const wrong = answer.wrong.filter((line) => !/^((find-in-view|file-refs)\.js:[56]|sidebar-model\.js:5|session-state\.js:4|sidebar-details\.js:10|view-menu\.js:13) require$/.test(line));
+  const wrong = answer.wrong.filter((line) => !/^((find-in-view|file-refs)\.js:[56]|sidebar-model\.js:5|session-state\.js:4|sidebar-details\.js:10|view-menu\.js:\d+) require$/.test(line));
   assert.deepEqual(wrong, []);
   assert.deepEqual(answer.guarded, Object.keys(NOBODY_DEFINES).sort());
   assert.deepEqual(answer.unclear, SET_BY_VARIABLE);

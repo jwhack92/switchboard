@@ -132,7 +132,7 @@ async function runChecks(run, out, results) {
   await check('a schedule is made', async () => {
     const header = await headerOf(run.harbor);
     await page.click(`${header} .project-more-btn`, 'the menu of the folder');
-    await choose(page, 'Create scheduled task');
+    await choose(page, 'New scheduled task');
     await page.fill('#sd-name', 'Smoke round', 'the name');
     await page.eval(`document.querySelector('.sd-preset[data-every="30m"]').focus()`);
     await page.enter();
