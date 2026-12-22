@@ -14,5 +14,5 @@
 }
 .viewer-notice span { flex: 1; min-width: 180px; }
 .viewer-notice-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.viewer-notice-action { padding: 2px 8px; font: inherit; color: var(--c-accent-82); background: transparent; border: 1px solid rgb(var(--c-accent-tint2) / 0.3); border-radius: 4px; cursor: pointer; }
+.viewer-notice-action { color: var(--c-accent-82); background: transparent; border: 1px solid rgb(var(--c-accent-tint2) / 0.3); cursor: pointer; }
 .viewer-notice-action:hover { background: rgb(var(--c-accent-tint2) / 0.12); }

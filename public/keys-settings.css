@@ -39,13 +39,9 @@
 .is-asking .ks-key { background: rgb(var(--c-accent-tint5) / 0.16); border-color: var(--c-accent-82); color: var(--c-text-93); }
 .ks-btn {
   flex-shrink: 0;
-  padding: 4px 10px;
-  background: rgb(var(--c-veil) / 0.04);
-  border: 1px solid rgb(var(--c-veil) / 0.12);
-  border-radius: 6px;
-  color: var(--c-text-86);
-  font: inherit;
-  font-size: 12px;
+  background: var(--plain-bg);
+  border: 1px solid var(--plain-line);
+  color: var(--plain-text);
   cursor: pointer;
 }
 .ks-btn:hover { background: rgb(var(--c-veil) / 0.09); }

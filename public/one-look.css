@@ -33,19 +33,21 @@
    Two sizes. At the foot of a dialog: 32 high (looks.css). Everywhere else, in a
    row, a bar or beside a field: 26 high. */
 .ao-btn, .sp-btn, .gg-btn, .token-btn, .help-show, .help-jump, .process-view-end, .process-view-close, .gg-panel-top > .gg-btn,
-#history-find-btn, #history-mine-btn, #history-save-btn, #history-back-btn {
+.sf-more, .ks-btn, .viewer-notice-action, #file-panel-actions button,
+#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn {
   padding: 4px 12px;
   border-radius: var(--button-radius);
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
 }
-.sa-foot .sa-btn, .new-session-start-btn.start-box-start { padding: 7px 16px; border-radius: var(--button-radius); font-size: 13px; font-weight: 500; line-height: 16px; }
+.sa-foot .sa-btn, .first-start-btn, .start-box-start:is(.new-session-start-btn, .new-session-cancel-btn) { padding: 7px 16px; border-radius: var(--button-radius); font-size: 13px; font-weight: 500; line-height: 16px; }
 
 /* ---- Where the keyboard is: one ring ----
    Around what stands by itself; inside the edge where something is cut off there (lists, menus, bars of a diff). */
 :is(.ao-btn, .sp-btn, .gg-btn, .token-btn, .first-start-btn, .process-view-end, .process-view-close,
-  #history-find-btn, #history-mine-btn, #history-save-btn, #history-back-btn):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+  .sf-more, .viewer-notice-action, #file-panel-actions button,
+  #history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 button:is(.crumb, .fp-toolbar-btn, .viewer-toolbar-copy-path):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 #search-input:focus-visible, #search-bar #search-input:focus-visible, select.gg-ref:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 0; box-shadow: none; }
 :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea):focus-visible:not(.xterm-helper-textarea, .quick-switch-input, .sp-search, .cm-editor *) {
@@ -53,6 +55,11 @@ button:is(.crumb, .fp-toolbar-btn, .viewer-toolbar-copy-path):focus-visible { ou
   outline-offset: 0;
   box-shadow: none;
 }
+
+/* What a field is for ends in dots when it is wider than the field. */
+input:placeholder-shown { text-overflow: ellipsis; }
+/* The last word of an empty view does not stand alone. */
+.first-start p, .plans-empty, .projects-empty-text { text-wrap: balance; }
 
 /* The names are longer than their icons: in a narrow window the space around them gives way first. */
 @media (max-width: 900px) {
