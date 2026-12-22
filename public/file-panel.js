@@ -15,6 +15,7 @@
  *   window.FileBrowser, window.createMergeViewer, window.createUnifiedMergeViewer,
  *   window.createViewerToolbar, confirmDialog, window.TextBase (text-base.js),
  *   DiffDraft (diff-draft.js), openSessions (from app.js),
+ *   focusSessionView (open-failure.js),
  *   showContextMenu (from projects-view.js)
  */
 
@@ -592,6 +593,15 @@ function releaseFilePanel(sessionId) {
   }
 }
 
+/** The session is gone for good, and its tabs with it (app.js forgetGoneSessions). */
+function forgetFilePanel(sessionId) {
+  for (const tab of filePanelState.get(sessionId)?.tabs.tabs || []) {
+    tab.closed = true;
+    disposeTab(tab);
+  }
+  filePanelState.delete(sessionId);
+}
+
 /** A tab the model removed. Unsaved text in it waits in the viewer for the file. */
 function disposeTab(tab) {
   if (tab.type === 'diff') dropDiffView(tab);
@@ -806,7 +816,8 @@ function lastShownFile() {
 }
 
 function focusTerminal() {
-  if (typeof openSessions !== 'undefined') openSessions.get(currentPanelSessionId)?.terminal?.focus();
+  const entry = typeof openSessions !== 'undefined' && openSessions.get(currentPanelSessionId);
+  if (entry) focusSessionView(entry);
 }
 
 // The first read goes through read-project-file, which keeps the path inside

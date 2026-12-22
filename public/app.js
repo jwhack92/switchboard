@@ -1480,7 +1480,8 @@ function forgetGoneSessions() {
   if (!cachedAllProjects.length) return;
   const inProjects = (cachedProjectTreeAll?.projects || []).flatMap((p) => [p.sessions, ...(p.tracks || []).map((t) => t.sessions)]);
   const kept = [sessionMap, sessionEventTimes];
-  if (typeof filePanelState !== 'undefined') kept.push(filePanelState);
+  // Not dropped as they are: a file beside the session can have unsaved text.
+  if (typeof filePanelState !== 'undefined') kept.push({ keys: () => filePanelState.keys(), delete: forgetFilePanel });
   if (typeof sessionHoverPreviewCache !== 'undefined') kept.push(sessionHoverPreviewCache);
   const gone = dropGoneSessions(kept, {
     lists: [...cachedAllProjects.map((p) => p.sessions), ...inProjects],
