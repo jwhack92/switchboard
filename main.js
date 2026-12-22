@@ -2319,21 +2319,24 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   const value = mergeSetting(key, patch, unset);
   // A key that was taken out counts as its default from now on.
   const now = !unset.length ? patch : { ...Object.fromEntries(unset.map((name) => [name, SETTING_DEFAULTS[name]])), ...patch };
-  if (key === 'global' && ('terminalFontSize' in now || 'terminalFontFamily' in now)) {
+  if (key === 'global') globalSettingsSaved(now, value);
+  return { ok: true, value };
+});
+
+/** now: the global settings that were just written; value: all of them. Also for those from a file (settings-carry.js). */
+function globalSettingsSaved(now, value) {
+  if ('terminalFontSize' in now || 'terminalFontFamily' in now) {
     const { terminalFontSize, terminalFontFamily } = value;
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
-  if (key === 'global') {
-    sessionOutside.settingsSaved(now);
-    taskbar.update(sessionSignals.snapshot());
-  }
-  if (key === 'global') keepAwake.settingsSaved(now);
-  if (key === 'global') sessionKeep.settingsSaved(now);
-  if (key === 'global') appLook.settingsSaved(now);
-  if (key === 'global') fromAnywhere.settingsSaved(now);
-  if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
-  return { ok: true, value };
-});
+  sessionOutside.settingsSaved(now);
+  taskbar.update(sessionSignals.snapshot());
+  keepAwake.settingsSaved(now);
+  sessionKeep.settingsSaved(now);
+  appLook.settingsSaved(now);
+  fromAnywhere.settingsSaved(now);
+  if (Object.keys(now).length) registry.broadcast('settings-changed', now);
+}
 
 // --- IPC: project order ---
 const projectOrder = require('./project-order').createProjectOrder({ getSetting, setSetting, broadcast: registry.broadcast });
@@ -2488,6 +2491,12 @@ require('./folder-moved').registerFolderMoved({
     registry.broadcast('folder-groups', folderGroups.get());
     notifyRendererProjectsChanged();
   },
+});
+
+// Settings, keys, prompts and groups go to another computer in one file, and come from one.
+require('./settings-carry').registerSettingsCarry({
+  ipcMain, dialog, registry, log, defaults: SETTING_DEFAULTS, appVersion: app.getVersion(), scratch: scratchPath(),
+  store: dbModule, tasks: projects, shells: refreshShellProfiles, globalSettingsSaved, listsChanged: () => notifyRendererProjectsChanged(),
 });
 
 // Asked before a session is started there (public/start-box.js). Not existsSync: a drive that does not answer would hold up every window.

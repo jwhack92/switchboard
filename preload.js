@@ -249,6 +249,8 @@ contextBridge.exposeInMainWorld('api', {
 
   // Saved prompts (saved-prompts.js). Each resolves to its result or to { error }.
   savedPrompts: (action, ...args) => ipcRenderer.invoke('saved-prompts', action, ...args),
+  // Settings in a file for another computer (settings-carry.js). Each resolves to its result or to { error }.
+  settingsCarry: (action, ...args) => ipcRenderer.invoke('settings-carry', action, ...args),
   // The commands, skills and agents of a session: { commands } or { error } (session-commands.js)
   getSessionCommands: (sessionId) => ipcRenderer.invoke('session-commands', sessionId),
   onSavedPromptsChanged: (cb) => ipcRenderer.on('saved-prompts-changed', () => cb()),

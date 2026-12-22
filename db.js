@@ -1354,6 +1354,7 @@ function moveSessionAssignment(fromId, toId) {
 }
 
 const { moveFolderData } = require('./folder-moved').folderMovedStore(db, { writing });
+const settingsCarry = require('./settings-carry-db').settingsCarryStore(db, { writing });
 
 const writeCount = db.prepare('SELECT total_changes()').pluck();
 /** Rows written through this connection so far: the same number means that nothing here was written since. */
@@ -1384,7 +1385,7 @@ return {
   setSessionAssignment, copySessionAssignment, copyStar, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
   listSavedPrompts, putSavedPrompts, deleteSavedPrompt, moveFolderData,
-  ...sessionLinks,
+  ...sessionLinks, ...settingsCarry,
   closeDb,
 };
 }
