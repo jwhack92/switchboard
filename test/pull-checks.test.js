@@ -32,6 +32,8 @@ test('the checks: one that failed counts first, one that was started again count
   assert.deepEqual(of([run('test', ''), run('lint', 'FAILURE'), { name: 'ci/old', state: 'ERROR' }]), ['failed', ['lint', 'ci/old'], 0]);
   assert.deepEqual(of([run('lint', 'SUCCESS', { at: '2026-12-01T11:00:00Z' }), run('lint', 'FAILURE')]), ['passed', [], 0]);
   assert.deepEqual(of([run('lint', 'SUCCESS', { flow: 'Other' }), run('lint', 'FAILURE')])[0], 'failed', 'the same name in another workflow');
+  const waits = run('lint', '', { status: 'QUEUED', at: '0001-01-01T00:00:00Z' }); // so gh writes that it has not begun
+  assert.deepEqual(of([waits, run('lint', 'FAILURE')])[0], 'running', 'started again, and waiting for a computer');
   assert.deepEqual(of(Array.from({ length: 8 }, (_, i) => run(`t${i}`, 'FAILURE')))[2], 3);
 });
 
