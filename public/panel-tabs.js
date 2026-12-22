@@ -26,6 +26,22 @@ function createPanelTabs({ maxClean = 8, maxHistory = 50, foldCase = false, onRe
 
   const findFile = filePath => tabs.find(tab => tab.type === 'file' && key(tab.filePath) === key(filePath));
 
+  /** The new place of a folder: its root was renamed, or something below that. */
+  function moveFolder(entry, newPath) {
+    const root = newPath(entry.root);
+    if (root !== entry.root) {
+      entry.root = root;
+      return true;
+    }
+    if (!entry.path) return false;
+    const base = root.replace(/[\\/]+$/, '');
+    const before = `${base}/${entry.path}`;
+    const now = newPath(before);
+    if (now === before || !key(now).startsWith(key(base) + '/')) return false;
+    entry.path = now.slice(base.length + 1);
+    return true;
+  }
+
   function record(entry) {
     if (same(history[at], entry)) return;
     history = history.slice(0, at + 1);
@@ -196,15 +212,22 @@ function createPanelTabs({ maxClean = 8, maxHistory = 50, foldCase = false, onRe
      * Files were renamed: `newPath(filePath)` is where one is now. A tab that has
      * the new name already showed a file that was deleted. The renamed one takes
      * its place, unless the other is the active one: that stays on screen.
+     * True when a tab was changed.
      */
     rename(newPath) {
-      for (const entry of history) if (entry.type === 'file') entry.filePath = newPath(entry.filePath);
+      for (const entry of history) {
+        if (entry.type === 'file') entry.filePath = newPath(entry.filePath);
+        else moveFolder(entry, newPath);
+      }
+      const folder = tabs.find(tab => tab.type === 'folder');
+      const folderMoved = !!folder && moveFolder(folder, newPath);
       const moved = tabs.filter(tab => tab.filePath && newPath(tab.filePath) !== tab.filePath);
       for (const tab of moved) tab.filePath = newPath(tab.filePath);
       for (const tab of moved.filter(one => one.type === 'file')) {
         const other = tabs.find(one => one !== tab && one.type === 'file' && key(one.filePath) === key(tab.filePath));
         if (other) drop(active === other ? tab : other);
       }
+      return folderMoved || moved.length > 0;
     },
 
     back: () => step(-1),

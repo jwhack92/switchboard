@@ -178,8 +178,8 @@ function fakeEditor(text) {
     destroy() { this.destroyed = true; },
     type(next) { text = next; for (const fn of on.get('keyup') || []) fn(); },
     click() { for (const fn of on.get('click') || []) fn(); },
-    /** Reject on one chunk: it acts on the press and takes its button away, so no click follows. */
-    rejectChunk(next) { text = next; for (const fn of on.get('mousedown') || []) fn(); },
+    /** Reject on one chunk: the text has changed when its click reaches the editor. */
+    rejectChunk(next) { text = next; for (const fn of on.get('click') || []) fn(); },
   };
 }
 
@@ -196,7 +196,7 @@ function page() {
       + ' let shownTab = null;'
       + cut('public/file-panel.js', 'function answerDiff(tab, action, content = null) {', 'function handleClose() {')
       + cut('public/file-panel.js', 'function sendDraft(tab, draft) {', 'async function handleDiffSave() {')
-      + cut('public/file-panel.js', 'function getSessionState(sessionId) {', '// The pushed `content` is not used')
+      + cut('public/file-panel.js', 'function getSessionState(sessionId) {', 'function openFileTab(sessionId, data) {')
       + cut('public/file-panel.js', 'function closeDiffs(sessionId, wanted) {', '// ── Panel Show/Hide')
       + cut('public/file-panel.js', 'function renderDiffContent(tab) {', '// ── IDE Emulation Indicator')
       + 'function basename(file) { return file; }'
