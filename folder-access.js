@@ -12,6 +12,9 @@ const { createDriveLook } = require('./drive-look');
  * So a share, and a drive that may stand for one, is asked in the background first, one look at a
  * time per drive or share (drive-look.js).
  *
+ * What this cannot prevent: a share that goes away while it is in use. For TRUST_MS after its last
+ * answer the lists still look at it directly, and for FRESH_MS so does what the user asks for.
+ *
  * On other systems and for a local drive all of this says yes at once.
  */
 
@@ -21,8 +24,10 @@ const DROPPED_END = /[^.\\]\.\\|[^\\][. ]$/;
 const DEVICE_NAME = /\\(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.[^\\]*)?$/i;
 
 const WAIT_MS = 4000;      // for something the user asked for
-const TRUST_MS = 20000;    // a share that answered may be looked at directly for this long
-const RETRY_MS = 30000;    // one that did not is asked again after this
+const TRUST_MS = 20000;    // a share that answered may be looked at directly for this long, by the lists
+const FRESH_MS = 2000;     // and by something the user asked for
+const RETRY_MS = 30000;    // one that did not is asked again after this, each time after twice as long
+const RETRY_MAX_MS = 5 * 60 * 1000;
 
 // The server is not there, or the way to it: Node has no name of its own for most of these.
 const NO_ANSWER = new Set(['UNKNOWN', 'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH', 'ECONNREFUSED', 'ECONNRESET', 'EIO']);
@@ -31,14 +36,21 @@ class NotReachable extends Error {
   constructor(message) { super(message); this.code = 'NOT_REACHABLE'; }
 }
 
+function startTimer(fn, ms) {
+  const timer = setTimeout(fn, ms);
+  timer.unref();
+  return () => clearTimeout(timer);
+}
+
 function createFolderAccess({
-  platform = process.platform, home = os.homedir(), now = () => performance.now(),
+  platform = process.platform, home = os.homedir(), now = () => performance.now(), later = startTimer,
   realpathSync = fs.realpathSync, statSync = fs.statSync,
   driveLook = createDriveLook(), behind = driveLook.behind,
 } = {}) {
-  const roots = new Map();   // root -> { state, at, looking }
+  const roots = new Map();   // root -> { state, at, looking, since, turnedAway, retryMs, cancel }
   const reals = new Map();   // folder on a share -> its real path, as last seen
   const listeners = new Set();
+  let ended = false;
   const isShare = (p) => /^[\\/]{2}/.test(p);
   const rootOf = (p) => path.win32.parse(path.win32.resolve(p)).root.toLowerCase();
   const homeRoot = platform === 'win32' ? rootOf(home) : null;
@@ -48,60 +60,91 @@ function createFolderAccess({
     if (platform !== 'win32' || typeof p !== 'string' || !p) return null;
     const root = rootOf(p);
     if (!root || (root === homeRoot && !isShare(root))) return null;
-    if (!roots.has(root)) roots.set(root, { root, state: 'new', at: -Infinity, looking: null });
+    if (!roots.has(root)) roots.set(root, { root, state: 'new', at: -Infinity, looking: null, since: 0, turnedAway: false, retryMs: RETRY_MS, cancel: null });
     return roots.get(root);
   }
 
   function look(entry) {
-    entry.looking ||= behind(entry.root).then(
+    if (entry.looking) return entry.looking;
+    entry.cancel?.();
+    entry.cancel = null;
+    entry.since = now();
+    entry.looking = behind(entry.root).then(
       (real) => (isShare(real) ? 'answers' : 'local'),
       // A drive that is not plugged in, a share without the right to it: that is a quick answer each time.
       (err) => (NO_ANSWER.has(err.code) ? 'silent' : 'away'),
     ).then((state) => {
       const before = entry.state;
       Object.assign(entry, { state, at: now(), looking: null });
-      if (before !== state && (state === 'answers' || state === 'local')) for (const fn of listeners) fn(entry.root);
+      if (state === 'silent') lookLater(entry);
+      else entry.retryMs = RETRY_MS;
+      if (state !== 'answers' && state !== 'local') return state;
+      const news = before !== state || entry.turnedAway;
+      entry.turnedAway = false;
+      if (news) for (const fn of listeners) fn(entry.root);
       return state;
     });
     return entry.looking;
   }
 
-  const age = (entry) => now() - entry.at;
-  const isGood = (entry) => entry.state === 'local' || (entry.state === 'answers' && age(entry) < TRUST_MS);
+  /** So that it is found again when nobody asks for it. */
+  function lookLater(entry) {
+    if (ended) return;
+    entry.cancel = later(() => look(entry), entry.retryMs);
+    entry.retryMs = Math.min(entry.retryMs * 2, RETRY_MAX_MS);
+  }
 
-  /** Whether main may look at this path right now without a long wait. If not, it is asked in the background. */
-  function mayLook(p) {
+  const age = (entry) => now() - entry.at;
+  const isGood = (entry, trustMs = TRUST_MS) => entry.state === 'local' || (entry.state === 'answers' && age(entry) < trustMs);
+
+  /**
+   * Whether main may look at this path right now without a long wait. If not, it is asked in the
+   * background, and onAnswer follows. tell false: not for this caller, it has what it needs.
+   */
+  function mayLook(p, { tell = true } = {}) {
     const entry = entryOf(p);
     if (!entry || isGood(entry)) return true;
     if (entry.state === 'answers' || age(entry) >= RETRY_MS) look(entry);
-    return entry.state === 'away';
+    if (entry.state === 'away') return true;
+    if (tell) entry.turnedAway = true;
+    return false;
   }
 
-  /** The same for something the user asked for: waits a little. */
+  /** Whether it answers within waitMs, counted from the start of the look: a look that is out is waited for once. */
+  async function inTime(entry, waitMs) {
+    const looking = look(entry);
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(resolve, Math.max(0, entry.since + waitMs - now()), 'silent'); });
+    const state = await Promise.race([looking, late]);
+    clearTimeout(timer);
+    if (state === 'silent') entry.turnedAway = true;
+    return state !== 'silent';
+  }
+
+  /** The same for something the user asked for: waits a little, and tries again what was silent. */
   async function answers(p, waitMs = WAIT_MS) {
     const entry = entryOf(p);
-    if (!entry || isGood(entry)) return true;
-    // It was silent a moment ago: not the same wait again for every click.
-    if (entry.state === 'silent' && age(entry) < RETRY_MS) return false;
-    let timer;
-    const late = new Promise((resolve) => { timer = setTimeout(resolve, waitMs, 'silent'); });
-    const state = await Promise.race([look(entry), late]);
-    clearTimeout(timer);
-    return state !== 'silent';
+    return !entry || isGood(entry, FRESH_MS) || inTime(entry, waitMs);
   }
 
   const nameOf = (p) => (isShare(p) ? path.win32.parse(path.win32.resolve(p)).root.replace(/\\$/, '') : `Drive ${path.win32.parse(p).root.slice(0, 2)}`);
 
   const whyNot = (p) => `${nameOf(p)} cannot be reached. Check the network and try again.`;
 
-  /** Throws a message for the user when the drive or share of this path does not answer. Before any direct look at a path the page names. */
-  async function mustAnswer(p) {
-    if (!await answers(p)) throw new NotReachable(whyNot(p));
+  /** Throws a message for the user when the drive or share of one of these paths does not answer. Before any direct look at a path the page names. */
+  async function mustAnswer(...paths) {
+    const good = await Promise.all(paths.map((p) => answers(p)));
+    const silent = good.indexOf(false);
+    if (silent >= 0) throw new NotReachable(whyNot(paths[silent]));
   }
 
-  /** Those of the paths that main may look at, after a short wait for the others. */
-  async function reachable(paths, waitMs) {
-    const good = await Promise.all(paths.map((p) => answers(p, waitMs)));
+  /** For a list: those of the paths that main may look at, after a short wait for the others. One that was silent a moment ago is not asked again. */
+  async function reachable(paths, waitMs = WAIT_MS) {
+    const good = await Promise.all(paths.map((p) => {
+      const entry = entryOf(p);
+      if (!entry || isGood(entry)) return true;
+      return (entry.state !== 'silent' || age(entry) >= RETRY_MS) && inTime(entry, waitMs);
+    }));
     return paths.filter((_p, i) => good[i]);
   }
 
@@ -138,21 +181,24 @@ function createFolderAccess({
   function realPath(p) {
     const entry = entryOf(p);
     if (!entry || entry.state === 'local') return realpathSync(p);
-    if (mayLook(p)) {
-      const real = realpathSync(p);
-      reals.set(p, real);
-      return real;
-    }
-    return reals.get(p) || p;
+    const seen = reals.get(p);
+    if (!mayLook(p, { tell: !seen })) return seen || p;
+    const real = realpathSync(p);
+    reals.set(p, real);
+    return real;
   }
 
   return {
     mayLook, answers, whyNot, mustAnswer, reachable, whatIsWrong, explain, realPath,
     /** For the end of the app. */
-    end: driveLook.end,
-    /** fn(root) when a drive or share answers that did not before. */
+    end() {
+      ended = true;
+      for (const entry of roots.values()) entry.cancel?.();
+      driveLook.end();
+    },
+    /** fn(root) when a drive or share answers that did not before, or that someone was not let look at meanwhile (mayLook). */
     onAnswer(fn) { listeners.add(fn); },
   };
 }
 
-module.exports = { ...createFolderAccess(), createFolderAccess, MAX_CWD, WAIT_MS, TRUST_MS, RETRY_MS };
+module.exports = { ...createFolderAccess(), createFolderAccess, MAX_CWD, WAIT_MS, TRUST_MS, FRESH_MS, RETRY_MS, RETRY_MAX_MS };

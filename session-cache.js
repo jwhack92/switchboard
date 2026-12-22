@@ -162,7 +162,7 @@ function refreshNow(folder, changedIds = null) {
 
   const knownPath = known?.projectPath;
   // On a share that is not answering it counts as there: to look would stop the app for half a minute.
-  const isThere = knownPath && (!folderAccess.mayLook(knownPath) || fs.existsSync(knownPath));
+  const isThere = knownPath && (!folderAccess.mayLook(knownPath, { tell: false }) || fs.existsSync(knownPath));
   let projectPath = isThere ? knownPath : deriveProjectPath(folderPath);
   // A row with no index time was only written by buildProjectsFromCache: no window was told of it.
   const listedPath = (known?.indexMtimeMs && knownPath) || null;

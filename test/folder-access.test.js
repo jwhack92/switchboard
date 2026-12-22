@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { createFolderAccess, TRUST_MS, RETRY_MS, MAX_CWD } = require('../folder-access');
+const { createFolderAccess, TRUST_MS, FRESH_MS, RETRY_MS, RETRY_MAX_MS, WAIT_MS, MAX_CWD } = require('../folder-access');
 
 const settle = () => new Promise(setImmediate);
 
@@ -17,8 +17,10 @@ function boot(shares, platform = 'win32') {
   let clock = 1000;
   const looks = [];
   const syncLooks = [];
+  const timers = [];
   const access = createFolderAccess({
     platform, home: 'C:\\Users\\someone', now: () => clock,
+    later: (fn, ms) => { timers.push({ fn, at: clock + ms }); return () => { timers.splice(0, timers.length, ...timers.filter((x) => x.fn !== fn)); }; },
     behind: (root) => {
       looks.push(root);
       const says = shares[root];
@@ -27,7 +29,18 @@ function boot(shares, platform = 'win32') {
     },
     realpathSync: (p) => { syncLooks.push(p); return p.toUpperCase(); },
   });
-  return { access, looks, syncLooks, pass: (ms) => { clock += ms; } };
+  /** The clock goes on, with every timer that is due on the way. */
+  const pass = async (ms) => {
+    const end = clock + ms;
+    for (let due; (due = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0]);) {
+      timers.splice(timers.indexOf(due), 1);
+      clock = due.at;
+      due.fn();
+      await settle();
+    }
+    clock = end;
+  };
+  return { access, looks, syncLooks, timers, pass, skip: (ms) => { clock += ms; } };
 }
 const DEAD = '\\\\server\\share\\work\\demo';
 
@@ -50,43 +63,130 @@ test('a share that does not answer is never looked at by main, and asked once at
   assert.deepEqual([looks, syncLooks], [['\\\\server\\share\\'], []]);
 });
 
-test('one that was silent is asked again after a while, not at every click', async () => {
-  const { access, looks, pass } = boot({ '\\\\server\\share\\': 'UNKNOWN' });
-  assert.equal(await access.answers(DEAD), false);
-  assert.equal(await access.answers(DEAD), false);
+test('one that was silent: a click tries again at once, a list does not', async () => {
+  const shares = { '\\\\server\\share\\': 'UNKNOWN' };
+  const { access, looks, skip } = boot(shares);
   await assert.rejects(access.mustAnswer(DEAD), { code: 'NOT_REACHABLE', message: '\\\\server\\share cannot be reached. Check the network and try again.' });
+  skip(1000);
+  assert.deepEqual(await access.reachable([DEAD]), []);
+  assert.equal(access.mayLook(DEAD), false);
   assert.equal(looks.length, 1);
-  pass(RETRY_MS);
+  shares['\\\\server\\share\\'] = '\\\\server\\share\\';
+  assert.equal(await access.answers(DEAD), true);
+  skip(RETRY_MS - 1000);
+  assert.equal(await access.answers(DEAD), true);
+});
+
+test('nobody has to ask for a silent share to be found again: it is asked by itself, less and less often', async () => {
+  const shares = { '\\\\server\\share\\': 'UNKNOWN' };
+  const { access, looks, timers, pass } = boot(shares);
+  const told = [];
+  access.onAnswer((root) => told.push(root));
+  assert.equal(await access.answers(DEAD), false);
+  await pass(RETRY_MS);
+  assert.equal(looks.length, 2);
+  await pass(60 * 60 * 1000);
+  assert.ok(looks.length > 10 && looks.length < 20, `${looks.length} looks in an hour`);
+  assert.deepEqual(told, []);
+  shares['\\\\server\\share\\'] = '\\\\server\\share\\';
+  await pass(RETRY_MAX_MS);
+  assert.deepEqual(told, ['\\\\server\\share\\']);
+  assert.equal(timers.length, 0);
+});
+
+test('after the end of the app no share is asked any more', async () => {
+  const { access, timers } = boot({ '\\\\server\\share\\': 'UNKNOWN' });
+  await access.answers(DEAD);
+  assert.equal(timers.length, 1);
+  access.end();
+  assert.equal(timers.length, 0);
+});
+
+test('one look is waited for once: who comes while it is out waits only for the rest of the time', async () => {
+  const { access, skip } = boot({});
+  assert.equal(access.mayLook(DEAD), false);
+  skip(WAIT_MS);
+  const before = performance.now();
+  assert.equal(await access.answers(DEAD), false);
+  assert.ok(performance.now() - before < WAIT_MS / 2);
+});
+
+test('a share that answers too late for a click is told of when it does', async () => {
+  const shares = { '\\\\server\\share\\': '\\\\server\\share\\' };
+  const { access, skip } = boot(shares);
+  await access.answers(DEAD);
+  let told = 0;
+  access.onAnswer(() => told++);
+  delete shares['\\\\server\\share\\'];
+  skip(FRESH_MS);
+  assert.equal(await access.answers(DEAD, 5), false);
+  shares['\\\\server\\share\\ later']('\\\\server\\share\\');
+  await settle();
+  assert.equal(told, 1);
+});
+
+test('several paths at once: the first that does not answer is named', async () => {
+  const { access } = boot({ 'd:\\': 'D:\\', '\\\\server\\share\\': 'UNKNOWN' });
+  await access.mustAnswer('D:\\work', null, undefined, 'C:\\');
+  await assert.rejects(access.mustAnswer('D:\\work', DEAD), { message: /^\\\\server\\share cannot be reached/ });
+});
+
+test('a list that was refused while a healthy share was asked again is told when it answers', async () => {
+  const { access, looks, skip } = boot({ '\\\\server\\share\\': '\\\\server\\share\\' });
+  let told = 0;
+  access.onAnswer(() => told++);
+  await access.answers(DEAD);
+  access.realPath(DEAD);
+  assert.equal(told, 1);
+  skip(TRUST_MS);
   assert.equal(access.mayLook(DEAD), false);
   await settle();
-  assert.equal(looks.length, 2);
+  assert.deepEqual([told, access.mayLook(DEAD)], [2, true]);
+  // Nobody missed anything: the last real path was known, or the caller said so.
+  skip(TRUST_MS);
+  access.realPath(DEAD);
+  assert.equal(access.mayLook(DEAD, { tell: false }), false);
+  await settle();
+  assert.deepEqual([told, looks.length], [2, 3]);
+});
+
+test('a share that went away while it was in use: a click asks it first, though it answered a moment ago', async () => {
+  const shares = { '\\\\server\\share\\': '\\\\server\\share\\' };
+  const { access, looks, skip } = boot(shares);
+  await access.answers(DEAD);
+  await access.answers(DEAD);
+  assert.equal(looks.length, 1, 'once for one click');
+  shares['\\\\server\\share\\'] = 'UNKNOWN';
+  skip(FRESH_MS);
+  assert.equal(await access.answers(DEAD), false);
+  assert.equal(access.mayLook(DEAD), false);
 });
 
 test('a share that answers may be looked at for a while; then its last real path is used until it has answered again', async () => {
   const shares = { '\\\\server\\share\\': '\\\\server\\share\\' };
-  const { access, looks, syncLooks, pass } = boot(shares);
+  const { access, looks, syncLooks, skip } = boot(shares);
   const told = [];
   access.onAnswer((root) => told.push(root));
   assert.equal(await access.answers(DEAD), true);
   assert.equal(access.mayLook(DEAD), true);
   assert.equal(access.realPath(DEAD), DEAD.toUpperCase());
   shares['\\\\server\\share\\'] = 'UNKNOWN';
-  pass(TRUST_MS);
+  skip(TRUST_MS);
   assert.equal(access.realPath(DEAD), DEAD.toUpperCase());
   assert.deepEqual([looks.length, syncLooks.length], [2, 1]);
   await settle();
   assert.equal(access.mayLook(DEAD), false);
   shares['\\\\server\\share\\'] = '\\\\server\\share\\';
-  pass(RETRY_MS);
+  skip(RETRY_MS);
   access.mayLook(DEAD);
   await settle();
   assert.deepEqual(told, ['\\\\server\\share\\', '\\\\server\\share\\'], 'told at the first answer, and when it was back');
 });
 
 test('a drive letter: a local one is asked once, a mapped one is a share, one that is not there is a quick answer', async () => {
-  const { access, looks, pass } = boot({ 'd:\\': 'D:\\', 'n:\\': '\\\\server\\share', 'q:\\': 'ENOENT' });
+  const { access, looks, skip } = boot({ 'd:\\': 'D:\\', 'n:\\': '\\\\server\\share', 'q:\\': 'ENOENT' });
   for (const p of ['D:\\work', 'N:\\work', 'Q:\\work']) assert.equal(await access.answers(p), true);
-  pass(TRUST_MS);
+  skip(TRUST_MS);
   assert.deepEqual(['D:\\work', 'N:\\work', 'Q:\\work'].map((p) => access.mayLook(p)), [true, false, true]);
   assert.deepEqual(looks, ['d:\\', 'n:\\', 'q:\\', 'n:\\']);
 });
