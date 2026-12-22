@@ -129,7 +129,20 @@
     // One that moved or went takes the keyboard with it.
     if (had && document.activeElement !== had) (had.isConnected ? had : signs.children[Math.min(place, signs.children.length - 1)] || plus).focus();
     oneStop();
+    markEdges();
   }
+
+  /** Marks an edge that signs are behind, in the color of an alarm if one of them is: 30 do not fit in a low window. */
+  function markEdges() {
+    const { top, bottom } = signs.getBoundingClientRect();
+    const boxes = [...signs.children].map((sign) => ({ state: sign.dataset.state, box: sign.getBoundingClientRect() }));
+    for (const [edge, isBehind] of [['above', (box) => box.top + box.height / 2 < top], ['below', (box) => box.bottom - box.height / 2 > bottom]]) {
+      const states = boxes.filter(({ box }) => isBehind(box)).map(({ state }) => state);
+      signs.dataset[edge] = states.length ? SessionState.rollupOf(states)?.state || 'more' : '';
+    }
+  }
+  signs.addEventListener('scroll', markEdges, { passive: true });
+  new ResizeObserver(markEdges).observe(signs);    // the window got lower, or the sidebar was closed
 
   /** Tab stops at one of them; the arrows go through the others. */
   function oneStop(at = document.activeElement?.closest?.('.strip-session') || signs.querySelector('[tabindex="0"]') || signs.querySelector('.active') || signs.firstChild) {

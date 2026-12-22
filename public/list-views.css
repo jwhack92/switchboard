@@ -79,9 +79,18 @@
   width: 100%;
   min-height: 0;
   padding: 2px 0 6px;
+  border: solid transparent;
+  border-width: 3px 0;
   overflow-y: auto;
   scrollbar-width: none;
 }
+/* More signs behind that edge, and whether one of them calls. */
+.strip-sessions[data-above="more"] { border-top-color: var(--c-quiet-53b); }
+.strip-sessions[data-below="more"] { border-bottom-color: var(--c-quiet-53b); }
+.strip-sessions[data-above="attention"] { border-top-color: var(--c-waiting-77); }
+.strip-sessions[data-below="attention"] { border-bottom-color: var(--c-waiting-77); }
+.strip-sessions[data-above="error"] { border-top-color: var(--c-failed-63); }
+.strip-sessions[data-below="error"] { border-bottom-color: var(--c-failed-63); }
 .strip-new,
 .strip-session {
   display: flex;
@@ -114,5 +123,9 @@
 .strip-session:is([data-state="idle"], [data-state="aside"]) .strip-letters { color: var(--c-quiet-72c); font-weight: 500; }
 
 @media (forced-colors: active) {
+  /* Transparent ones would show there. */
+  .strip-sessions { border-color: Canvas; }
+  .strip-sessions[data-above]:not([data-above=""]) { border-top-color: Highlight; }
+  .strip-sessions[data-below]:not([data-below=""]) { border-bottom-color: Highlight; }
   .strip-session.active { outline: 2px solid Highlight; outline-offset: -2px; }
 }

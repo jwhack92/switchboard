@@ -798,6 +798,11 @@
         ...[[BY('state'), say("[...document.querySelectorAll('.strip-session')].map((el) => el.dataset.state).slice(0, 7).join()"), text('#said', 'attention,attention,error,running,long,running,running')],
           [OPENS, `document.querySelector('.strip-session[data-session-id="${sid(8)}"]').click();`, count(`.strip-session.active[data-session-id="${sid(8)}"]`, 1)]]
           .map(([first, then, check]) => ({ ...check, before: [{ action: 'inject', code: first + CLOSE_SIDEBAR }, { action: 'wait', ms: 100 }, { action: 'inject', code: then }] })),
+        // In a low window an edge says that there are more behind it, and that one of them calls.
+        ...[[BY('state'), 'more', ''], [BY('none'), 'error', ''], [BY('none') + `delete __standin.data.signals['${sid(20)}'];` + ASKS_NOW(17), 'attention', ''],
+          [BY('state') + "document.querySelector('.strip-sessions').scrollTop = 1e4;", '', 'error']].map(([then, below, above]) => (
+          { ...count(`.strip-sessions[data-below="${below}"][data-above="${above}"]`, 1),
+            before: [{ action: 'inject', code: `document.getElementById('app-container').style.flex = '0 0 320px'; ${CLOSE_SIDEBAR}` }, { action: 'wait', ms: 200 }, { action: 'inject', code: then }] })),
         // One that ends under the pointer goes when the pointer leaves.
         ...[[[], 20], [[{ action: 'leave' }], 19]].map(([then, equals]) => (
           { ...count('.strip-session', equals), before: [{ action: 'leave' }, { action: 'inject', code: CLOSE_SIDEBAR }, { action: 'hover', selector: `.strip-session[data-session-id="${sid(4)}"]` },
