@@ -3,7 +3,8 @@
 //
 // One fs.watch per file, shared by the windows that show it: viewer panels are
 // per window, so two windows can show the same file, and one of them closing it
-// must not end the other's.
+// must not end the other's. One window can show it twice too, on the Files tab
+// and beside a terminal, so its viewers are counted.
 //
 // Many programs save by writing a new file and renaming it over the old one.
 // fs.watch reports that as 'rename', which used to be ignored, so the viewer
@@ -20,7 +21,7 @@ const fs = require('fs');
  * file is there. Paths are taken as they are: the caller resolves them.
  */
 function createFileWatchers({ send, watch = fs.watch, settleMs = 300, retryMs = 200, retries = 10 }) {
-  const entries = new Map(); // filePath -> { watcher, inode, timer, windows: Set<number> }
+  const entries = new Map(); // filePath -> { watcher, inode, timer, windows: Map<windowId, viewers> }
 
   const inodeOf = (filePath) => { try { return fs.statSync(filePath, { bigint: true }).ino; } catch { return null; } };
 
@@ -56,7 +57,7 @@ function createFileWatchers({ send, watch = fs.watch, settleMs = 300, retryMs = 
       if (left > 0) later(filePath, entry, retryMs, left - 1);
       return;
     }
-    for (const windowId of entry.windows) send(windowId, filePath);
+    for (const windowId of entry.windows.keys()) send(windowId, filePath);
   }
 
   function drop(filePath, entry, windowId) {
@@ -72,15 +73,17 @@ function createFileWatchers({ send, watch = fs.watch, settleMs = 300, retryMs = 
     watch(filePath, windowId) {
       if (windowId == null) return { ok: false, error: 'no window' };
       const known = entries.get(filePath);
-      if (known) { known.windows.add(windowId); return { ok: true }; }
-      const entry = { watcher: null, inode: null, timer: null, windows: new Set([windowId]) };
+      if (known) { known.windows.set(windowId, (known.windows.get(windowId) || 0) + 1); return { ok: true }; }
+      const entry = { watcher: null, inode: null, timer: null, windows: new Map([[windowId, 1]]) };
       try { start(filePath, entry); } catch (err) { return { ok: false, error: err.message }; }
       entries.set(filePath, entry);
       return { ok: true };
     },
     unwatch(filePath, windowId) {
       const entry = entries.get(filePath);
-      if (entry) drop(filePath, entry, windowId);
+      const viewers = entry?.windows.get(windowId);
+      if (viewers > 1) entry.windows.set(windowId, viewers - 1);
+      else if (entry) drop(filePath, entry, windowId);
       return { ok: true };
     },
     /** A window closed: drop everything it watched. */

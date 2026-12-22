@@ -144,6 +144,25 @@ test('two windows share a watch; the last one to leave ends it, and nothing is s
   assert.equal(sent.length, 1);
 });
 
+test('two viewers of one window show the file; closing one leaves the watch to the other', async () => {
+  const filePath = newFile();
+  const { w, sent, made } = make();
+  w.watch(filePath, 1);
+  w.watch(filePath, 1);
+  w.unwatch(filePath, 1);
+  made[0].say('change');
+  await until(() => sent.length, 'the message for the viewer that is still open');
+  assert.deepEqual(sent, [[1, filePath]], 'one message, not one per viewer');
+  w.unwatch(filePath, 1);
+  assert.equal(made[0].closed, true);
+
+  // A window that closed says nothing for each of its viewers.
+  w.watch(filePath, 1);
+  w.watch(filePath, 1);
+  w.release(1);
+  assert.equal(made[1].closed, true);
+});
+
 test('no window, or no file: an answer, not a throw', () => {
   const { w } = make();
   assert.equal(w.watch(newFile(), null).ok, false);
