@@ -143,11 +143,9 @@ const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && la
 const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node-pty'), log, mode: process.env.SWITCHBOARD_PTY_CONNECT });
 const pty = require('./pty-quit').createPtyKeeper({ pty: ptyLaunches, closePty, releasePty, log });
 const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log });
-// The old file-based cron loop (`startScheduler`) is GONE — projects.js owns
-// scheduling now, and two tickers would each fire every schedule-*.md task.
-// What survives is `scanSchedules`, the reader for those files: it feeds
+// projects.js owns scheduling. `scanSchedules` reads the older schedule-*.md files: it feeds
 // projects.importLegacySchedules once per launch, which turns each file into
-// a folder schedule in the DB. schedule-ipc.js also survives (see its init
+// a folder schedule in the DB. schedule-ipc.js reads them too (see its init
 // below) — it has no timer of its own, only the user-pressed "run now" and
 // the /create-schedule slash command, so it cannot double-fire anything.
 const { scanSchedules } = require('./schedule-runner');
@@ -3761,7 +3759,7 @@ if (!gotSingleInstanceLock) {
     setTimeout(searchStore.start, 15000);
     scheduleIpc.ensureScheduleCreatorCommand();
 
-    // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string.
+    // The runCommand of "run now" — takes argv, not a shell string.
     // Returns null when the run has started, else the reason, or a promise of it, for whoever asked for it.
     const { spawn: cpSpawn } = require('child_process');
     function runScheduleCommand(claudeArgv, cwd, name, onDone) {
@@ -3770,8 +3768,7 @@ if (!gotSingleInstanceLock) {
       const profile = resolveShell(profileId);
       const plan = planLaunch({ ...LAUNCH_HOST, binary: 'claude', args: claudeArgv, profile, env: cleanPtyEnv, target: 'child' });
 
-      // THE single gate. Both spawn paths reach this function — the cron loop
-      // in schedule-runner.js and `run-schedule-now` in schedule-ipc.js — so
+      // THE single gate. `run-schedule-now` in schedule-ipc.js spawns through this function, so
       // checking here means there is no second route to a spawn. Checked
       // synchronously, immediately before spawning, because an async check
       // would leave a window open between the check and the spawn.
@@ -3887,17 +3884,13 @@ if (!gotSingleInstanceLock) {
     // becomes a folder schedule and is remembered in the DB's import ledger
     // (including after the schedule is deleted, so a retry cannot resurrect
     // it), while a folder that was missing this time can still be picked up
-    // next time. schedule-runner.js is kept for exactly this: scanSchedules
-    // reads those files. Its `startScheduler` cron loop is NOT started and
-    // no longer imported -- two tickers would each fire every one of them.
+    // next time.
     try {
       const imported = projects.importLegacySchedules(scanSchedules(log));
       if (imported) log.info(`[schedule] Imported ${imported} schedule file(s) as folder schedules`);
     } catch (err) { log.error('[schedule] legacy import failed', err); }
 
-    // The driver lock, honoured rather than merely logged. The old
-    // startScheduler ran whatever `lock.ok` said, which made the warning
-    // above untrue: a second instance did schedule. A scheduled run is a
+    // The driver lock, honoured rather than merely logged. A scheduled run is a
     // Claude session, so two instances ticking is two of every run.
     const waiting = waitForDriverLock({
       store: driverStore, isPidAlive: custody.isPidAlive, createSampler: createProcessSampler, log,

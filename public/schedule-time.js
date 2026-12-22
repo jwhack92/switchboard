@@ -169,10 +169,7 @@
   // --- Firing once, per kind (the DST rule above, made usable) ---
 
   /**
-   * The local wall-clock minute an instant falls in. Carried over from
-   * schedule-runner.js localSlotKey (2837596), where the fall-back double-fire
-   * was first closed; identical output, so a calendar schedule suppressed
-   * there is suppressed here.
+   * The local wall-clock minute an instant falls in.
    */
   function localSlotKey(d) {
     return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}T${d.getHours()}:${d.getMinutes()}`;

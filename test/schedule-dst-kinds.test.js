@@ -25,10 +25,6 @@ const {
 // So both directions are pinned below, and both must stay pinned:
 //   a cron / day / weekdays / week entry in the repeated hour fires ONCE
 //   a 15m / 30m / hour entry in the repeated hour fires TWICE
-//
-// test/schedule-dst.test.js stays as the record for the old file-based
-// schedule-runner, which is untouched; the parity check below keeps its
-// localSlotKey and this module's from drifting apart.
 
 // --- The real 2026-11-01 boundary, in a child process pinned to Pacific ---
 //
@@ -38,11 +34,9 @@ const {
 // makes these assertions run everywhere. `probe` is spawned once, at load.
 
 const MODULE = path.join(__dirname, '..', 'public', 'schedule-time.js');
-const RUNNER = path.join(__dirname, '..', 'schedule-runner.js');
 
 const PROBE = `
 const st = require(${JSON.stringify(MODULE)});
-const runner = require(${JSON.stringify(RUNNER)});
 const iso = (ms) => new Date(ms).toISOString();
 const FIRST = Date.parse('2026-11-01T08:30:00Z');   // 01:30 PDT
 const SECOND = Date.parse('2026-11-01T09:30:00Z');  // 01:30 PST, the repeat
@@ -130,12 +124,6 @@ process.stdout.write(JSON.stringify({
     const dueAt = gate.due(HALF, nowMs);
     return dueAt === null ? null : iso(dueAt);
   })(),
-  parity: {
-    runnerFirst: runner.localSlotKey(new Date(FIRST)),
-    runnerSecond: runner.localSlotKey(new Date(SECOND)),
-    mineFirst: st.localSlotKey(new Date(FIRST)),
-    mineSecond: st.localSlotKey(new Date(SECOND)),
-  },
   springForward: {
     // 2026-03-08: local 02:00-02:59 never happens. A 02:30 daily runs right
     // after it, at 03:00.
@@ -235,13 +223,6 @@ test('two ticks inside one minute fire once', () => {
 
 test('a long gap between ticks fires once, not once per missed slot', () => {
   assert.equal(probe.afterLongGap, '2026-11-01T08:30:00.000Z');
-});
-
-test('localSlotKey here is the same function as schedule-runner 2837596', () => {
-  assert.equal(probe.parity.mineFirst, probe.parity.runnerFirst);
-  assert.equal(probe.parity.mineSecond, probe.parity.runnerSecond);
-  assert.equal(probe.parity.mineFirst, probe.parity.mineSecond,
-    'and it still collapses the repeated minute');
 });
 
 test('a time in the hour that is skipped in spring fires once, right after it', () => {
