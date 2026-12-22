@@ -32,6 +32,23 @@ function readTextFile(filePath) {
   return decodeText(fs.readFileSync(filePath));
 }
 
+/**
+ * decodeText of the last `bytes` of a file of `size` bytes, from the start of a
+ * line on. In one line longer than that, from the start of a letter on.
+ */
+function readTextEnd(filePath, size, bytes) {
+  const buffer = Buffer.alloc(Math.min(size, bytes));
+  const fd = fs.openSync(filePath, 'r');
+  let read;
+  try { read = fs.readSync(fd, buffer, 0, buffer.length, size - buffer.length); } finally { fs.closeSync(fd); }
+  let start = 0;
+  if (buffer.length < size) {
+    start = buffer.indexOf(10) + 1;
+    if (!start || start === read) for (start = 0; start < 4 && (buffer[start] & 0xC0) === 0x80;) start++;
+  }
+  return decodeText(buffer.subarray(start, read));
+}
+
 /** The file as it is now, or null when there is none. */
 function currentText(filePath) {
   try { return readTextFile(filePath); } catch (err) {
@@ -54,13 +71,55 @@ function refuseTextSave(filePath, content, base) {
   return refusal(currentText(filePath), content, base);
 }
 
+function writeAll(fd, bytes, from, to) {
+  while (from < to) from += fs.writeSync(fd, bytes, from, to - from, from);
+}
+
+/**
+ * writeFileSync(path, text) for a file that somebody wrote: when the disk is
+ * full, the file keeps what it held. writeFileSync empties the file first and
+ * then finds that the new text does not fit. Here the part by which the file
+ * grows is written first, behind the old text: that is what needs new space.
+ * Not a second file renamed over this one: that would lose its owner, its
+ * rights and its links.
+ */
+function writeTextInPlace(filePath, text) {
+  const next = Buffer.from(text, 'utf8');
+  let fd;
+  try { fd = fs.openSync(filePath, 'r+'); } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    try { fs.writeFileSync(filePath, next, { flag: 'wx' }); } catch (failed) {
+      // Half of a new file is no file. One that somebody else just made is theirs.
+      if (failed.code !== 'EEXIST') { try { fs.unlinkSync(filePath); } catch {} }
+      throw failed;
+    }
+    return;
+  }
+  try {
+    const old = fs.readFileSync(fd);
+    try {
+      writeAll(fd, next, old.length, next.length);
+      writeAll(fd, next, 0, Math.min(old.length, next.length));
+      fs.ftruncateSync(fd, next.length);
+    } catch (err) {
+      try {
+        fs.ftruncateSync(fd, old.length);
+        writeAll(fd, old, 0, old.length);
+      } catch {}
+      throw err;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /** Write an editor's text with the line ends and byte order mark the file has. */
 function saveTextFile(filePath, content, base) {
   const disk = currentText(filePath);
   const refused = refusal(disk, content, base);
   if (refused) return refused;
-  fs.writeFileSync(filePath, disk ? keepFileFormat(content, disk.content) : content, 'utf8');
+  writeTextInPlace(filePath, disk ? keepFileFormat(content, disk.content) : content);
   return { ok: true };
 }
 
-module.exports = { NOT_UTF8, decodeText, readTextFile, refuseTextSave, saveTextFile };
+module.exports = { NOT_UTF8, decodeText, readTextFile, readTextEnd, refuseTextSave, saveTextFile, writeTextInPlace };

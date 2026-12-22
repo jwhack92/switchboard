@@ -19,7 +19,9 @@ async function renderPanel(profiles) {
     style: {},
     textContent: '',
     innerHTML: '',
+    value: '',
     addEventListener() {},
+    focus() {},
     querySelector() { return fakeEl(); },
     querySelectorAll() { return []; },
   });
@@ -39,6 +41,7 @@ async function renderPanel(profiles) {
     window,
     document: { getElementById: (id) => elements[id] || (elements[id] = fakeEl()) },
     escapeHtml: (s) => String(s),
+    nameFields() {},
     shortProjectPath: (p) => String(p),
     TERMINAL_THEMES: {},
     PERMISSION_MODES: [],

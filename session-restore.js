@@ -8,6 +8,8 @@
 // kill runs no quit handler, and then the last such write is all there is.
 // When quitting starts, the caller flushes once and freezes: from then on the
 // windows and sessions go away one by one, and none of that may be recorded.
+// hold() is the same for windows that are only closing: letGo() ends it when
+// one of them stays after all, or a new one is made.
 //
 // The start of a launch, in order:
 //   startup(mode)       reads the last run's record. Nothing is written before
@@ -37,15 +39,15 @@ const SNAPSHOT_DEBOUNCE_MS = 500;
 function createRestoreController({ readSnapshot, writeSnapshot, collect, transcriptExists, setTimeout, clearTimeout, nowIso, onError }) {
   let timer = null;
   let frozen = false;
+  let held = false;
   let phase = 'starting'; // -> 'waiting' for accept or dismiss -> 'saving'
   let planned = [];       // the windows of the last run, by window index
   let pending = [];       // its sessions not reopened yet: [{ windowIndex, sessionId, projectPath, projectFolder }]
   const windowIds = new Map();      // window index -> the window of this launch that stands for it
-  const starting = new Set();       // session ids whose terminal is being started right now
   const activeByWindow = new Map(); // window id -> the session it shows
   let savedWhileWaiting = false;
 
-  const canSave = () => phase !== 'starting' && !frozen;
+  const canSave = () => phase !== 'starting' && !frozen && !held;
 
   function cancelTimer() {
     if (timer) clearTimeout(timer);
@@ -107,6 +109,17 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     frozen = true;
   }
 
+  function hold() {
+    cancelTimer();
+    held = true;
+  }
+
+  function letGo() {
+    if (!held) return;
+    held = false;
+    schedule();
+  }
+
   function startSaving() {
     phase = 'saving';
     schedule();
@@ -115,6 +128,11 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   function noteActive(windowId, sessionId) {
     activeByWindow.set(windowId, sessionId);
     schedule();
+  }
+
+  /** The window is closed: it shows nothing any more, and its id is not given again. */
+  function windowGone(windowId) {
+    activeByWindow.delete(windowId);
   }
 
   /** A session has a new id. */
@@ -126,16 +144,6 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   function activeIn(windowId) {
     if (activeByWindow.has(windowId)) return activeByWindow.get(windowId);
     return planned.find((_w, i) => windowIds.get(i) === windowId)?.activeSessionId || null;
-  }
-
-  /**
-   * Its terminal is being started, which main has to wait for. Until the
-   * returned function is called take() leaves it out: a window that reloads in
-   * between would start it a second time.
-   */
-  function noteStarting(sessionId) {
-    starting.add(sessionId);
-    return () => { starting.delete(sessionId); };
   }
 
   /**
@@ -196,12 +204,13 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
 
   /**
    * The sessions this window has yet to reopen: { sessions, activeSessionId },
-   * or null. A window that reloads partway gets the rest, and none twice.
+   * or null. A window that reloads partway gets the rest. One that is being
+   * started right then is among them: main attaches to it (launch-gate.js).
    */
   function take(windowId) {
     const index = planned.findIndex((_w, i) => windowIds.get(i) === windowId);
     if (index === -1) return null;
-    const sessions = pending.filter((e) => e.windowIndex === index && !starting.has(e.sessionId))
+    const sessions = pending.filter((e) => e.windowIndex === index)
       .map(({ sessionId, projectPath, projectFolder }) => ({ sessionId, projectPath, projectFolder }));
     if (!sessions.length) return null;
     const { activeSessionId } = planned[index];
@@ -222,7 +231,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   }
 
   return {
-    schedule, flush, freeze, isFrozen: () => frozen, noteActive, noteRekeyed, activeIn, noteStarting, noteOpened,
+    schedule, flush, freeze, hold, letGo, isFrozen: () => frozen || held, noteActive, windowGone, noteRekeyed, activeIn, noteOpened,
     startup, status, accept, assign, take, forget, dismiss,
   };
 }

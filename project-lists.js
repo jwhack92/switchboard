@@ -17,12 +17,13 @@ const empty = () => ({ projects: [], allProjects: [], tree: { projects: [] }, tr
 /**
  * indexed()       whether there is anything to list yet; populate() fills it and tells the windows
  * reconcile()     checks every folder of the projects folder against the index
+ * recheck()       the same in the background; tells the windows itself when it finds something
  * watching()      whether the watcher runs. If not, every read checks, at most once in SHARE_MS
  * stamp()         moves with everything the lists are built from
  * buildLists()    { projects, allProjects }: without and with the archived sessions
  * buildTrees(l)   one project tree for each list in l
  */
-function createProjectLists({ indexed, populate, reconcile, watching, stamp, buildLists, buildTrees, log, now = () => performance.now() }) {
+function createProjectLists({ indexed, populate, reconcile, recheck, watching, stamp, buildLists, buildTrees, log, now = () => performance.now() }) {
   let checkedAt = -Infinity;
   let last = null; // { at, stamp, answer }
 
@@ -40,8 +41,11 @@ function createProjectLists({ indexed, populate, reconcile, watching, stamp, bui
         populate();
         return empty();
       }
-      if (now() - checkedAt >= (watching() ? CHECK_EVERY_MS : SHARE_MS)) {
-        reconcile();
+      const isWatched = watching();
+      if (now() - checkedAt >= (isWatched ? CHECK_EVERY_MS : SHARE_MS)) {
+        // The first answer has to be right. Later the check is a safety net, and nobody waits for it.
+        if (isWatched && checkedAt > -Infinity) recheck();
+        else reconcile();
         checkedAt = now();
       }
       if (last && last.stamp === stamp() && now() - last.at < SHARE_MS) return last.answer;

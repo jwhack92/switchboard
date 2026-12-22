@@ -77,6 +77,15 @@ test('main-fault-notice: the exact headings, lines and buttons of A4, A5, A6 and
     heading: 'A terminal reported an error', lines: ['Fix the login: Error: read EIO'], buttons: B3 });
   assert.deepEqual(M.noticeText(rec({ kind: 'schedule', firstLine: 'Digest: Not a directory: /gone' }), ''), {
     heading: 'A scheduled task failed', lines: ['Digest: Not a directory: /gone'], buttons: ['Dismiss'] });
+  // The database notices (db-backup.js)
+  assert.deepEqual(M.noticeText(rec({ kind: 'db-recovered', firstLine: 'A new one was made.' }), ''), {
+    heading: 'Switchboard rebuilt its database', lines: ['A new one was made.'], buttons: ['Show details', 'Dismiss'] });
+  assert.match(M.noticeText(rec({ kind: 'db-damaged', firstLine: 'SqliteError: malformed' }), '').lines[0], /^Quit and start Switchboard/);
+  assert.deepEqual(M.noticeText(rec({ kind: 'backup-failed', firstLine: 'Error: ENOSPC' }), '').lines,
+    ['Names, settings, projects and schedules were not backed up: Error: ENOSPC']);
+  // db-trouble.js
+  assert.deepEqual(M.noticeText(rec({ kind: 'db-not-saved', firstLine: 'The disk is full.' }), ''), {
+    heading: 'A change may not be saved', lines: ['The disk is full.'], buttons: ['Open log folder', 'Dismiss'] });
   // A kind this page does not know is drawn as an internal error.
   assert.deepEqual(M.noticeText(rec({ kind: 'something-new' }), T), M.noticeText(rec(), T));
   // "Happened N times" belongs to A2 only.

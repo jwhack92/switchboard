@@ -983,7 +983,12 @@ function tokRenderDaily(container, data) {
   if (hasOther) series.push({ slug: TOK_OTHER, label: 'Other', cls: 'token-s-other' });
 
   const chart = tokEl('div', 'daily-chart token-chart');
+  chart.setAttribute('role', 'group');
+  chart.setAttribute('aria-label', 'Tokens per project and per ' + perCol);
   const every = Math.max(1, Math.ceil(cols.length / 15));
+  // In two years of days "Oct 3" is there twice.
+  const years = cols[0].from.slice(0, 4) !== cols[cols.length - 1].to.slice(0, 4);
+  const dayName = (day) => tokDayLabel(day) + (years ? ' ' + day.slice(0, 4) : '');
   cols.forEach((col, i) => {
     const colEl = tokEl('div', 'daily-chart-col token-col');
     const values = series.map(s => {
@@ -1006,17 +1011,22 @@ function tokRenderDaily(container, data) {
     });
     colEl.appendChild(stack);
 
-    const when = col.from === col.to ? tokDayLabel(col.from) : tokDayLabel(col.from) + ' – ' + tokDayLabel(col.to);
+    const when = col.from === col.to ? dayName(col.from) : dayName(col.from) + ' – ' + dayName(col.to);
     const top = series.map((s, si) => ({ label: s.label, v: values[si] })).filter(x => x.v > 0)
       .sort((a, b) => b.v - a.v).slice(0, 4).map(x => x.label + ': ' + formatTokens(x.v));
-    colEl.title = [when, 'Total ' + formatTokens(col.total) + (tokMeasure === 'raw' ? ' raw' : ' weighted')].concat(top).join('\n');
+    const said = [when, 'Total ' + formatTokens(col.total) + (tokMeasure === 'raw' ? ' raw' : ' weighted')].concat(top);
+    colEl.title = said.join('\n');
+    // A title on a plain div is not read out by a screen reader.
+    colEl.setAttribute('role', 'img');
+    colEl.setAttribute('aria-label', said.join(', '));
 
     if (i % every === 0) {
       const day = Number(col.from.slice(8, 10));
-      // The month is named on the first label and wherever it changes.
-      const prev = i >= every ? cols[i - every].from.slice(0, 7) : '';
+      // The month is named on the first label and wherever it changes, and so
+      // is the year in a chart with more than one.
+      const prev = i >= every ? cols[i - every].from : '';
       colEl.appendChild(tokEl('div', 'daily-chart-label token-day-label',
-        prev !== col.from.slice(0, 7) ? tokDayLabel(col.from) : String(day)));
+        prev.slice(0, 7) !== col.from.slice(0, 7) ? (years && prev.slice(0, 4) !== col.from.slice(0, 4) ? dayName : tokDayLabel)(col.from) : String(day)));
     }
     chart.appendChild(colEl);
   });
@@ -1069,7 +1079,14 @@ function tokRenderModels(container, outcome) {
   const tbody = tokEl('tbody');
   const addRow = (label, m, share, isTotal) => {
     const tr = tokEl('tr', isTotal ? 'token-row-total' : '');
-    tokCell(tr, label, 'token-model', isTotal ? '' : String(m.model || ''));
+    const name = tokCell(tr, label, 'token-model', isTotal ? '' : String(m.model || ''));
+    // Its weighted number uses the usual ratios, not this model's own: that is
+    // said beside the name, or it reads like the ones that are known.
+    if (m.priced === false) {
+      const note = tokEl('span', 'token-card-note', ' price unknown');
+      note.title = 'This model is not in the price table. Weighted with the ratios most models have.';
+      name.appendChild(note);
+    }
     tokCell(tr, formatTokens(m.input), 'num', tokNum(m.input));
     tokCell(tr, formatTokens(m.output), 'num', tokNum(m.output));
     tokCell(tr, formatTokens(m.cache_write), 'num', tokNum(m.cache_write) + ' (5 m ' + tokNum(m.cache_write_5m) + ' · 1 h ' + tokNum(m.cache_write_1h) + ')');

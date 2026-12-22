@@ -4,6 +4,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { spawnSync } = require('child_process');
 const { execOffMain } = require('../exec-off-main');
 
@@ -16,16 +19,20 @@ test('exec-off-main: gives the output as a Buffer, arguments unchanged', async (
 test('exec-off-main: rejects for a program that is not there, one that fails, and one that runs out of time', async () => {
   await assert.rejects(execOffMain('no-such-program-here'), /ENOENT/);
   await assert.rejects(execOffMain(process.execPath, ['-e', 'process.exit(3)']), /Command failed/);
-  await assert.rejects(execOffMain(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { timeout: 1500 }), /ended after 1500 ms/);
+  await assert.rejects(execOffMain(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { timeout: 300 }), /ended after 300 ms/);
 });
 
-test('exec-off-main: an exit does not wait for a program that is still running', () => {
+test('exec-off-main: an exit does not wait for a program that is still running', (t) => {
   const file = JSON.stringify(require.resolve('../exec-off-main'));
-  const program = "console.log('up'); setTimeout(() => {}, 15000)";
-  const started = Date.now();
-  // The exit is asked for once the program is surely running.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-exec-off-main-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const up = JSON.stringify(path.join(dir, 'up'));
+  // Under its name only once the number is in it: read too early it is 0, and to end 0 is to end the whole test run.
+  const program = `const fs = require('fs'); fs.writeFileSync(${up} + '.new', String(process.pid)); fs.renameSync(${up} + '.new', ${up}); setTimeout(() => {}, 300000)`;
+  // The exit is asked for once the program is running.
   const run = spawnSync(process.execPath, ['-e', `require(${file}).execOffMain(process.execPath, ['-e', ${JSON.stringify(program)}]).catch(() => {});
-    setTimeout(() => process.exit(0), 3000)`], { timeout: 30000 });
+    setInterval(() => { if (require('fs').existsSync(${up})) process.exit(0); }, 20)`], { timeout: 120000 });
+  // The program runs for five minutes, and after two of them this would be no exit but a kill.
   assert.equal(run.status, 0, String(run.stderr));
-  assert.ok(Date.now() - started < 12000, `${Date.now() - started} ms`);
+  try { process.kill(Number(fs.readFileSync(path.join(dir, 'up'), 'utf8'))); } catch { /* on Windows it has ended with the one that started it */ }
 });

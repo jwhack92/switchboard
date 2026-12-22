@@ -4,8 +4,8 @@
 // Every other token test replaces at least one of those with a stub.
 //
 // better-sqlite3 is built for Electron's ABI, so each scenario runs in a child:
-// this same file, started with the Electron binary as Node and
-// TU_E2E_SCENARIO naming the scenario. The child gathers facts and writes them
+// this same file, in a thread of its own inside one Electron process started as
+// Node (test-support/thread-host.js), with TU_E2E_SCENARIO naming it. The child gathers facts and writes them
 // to result.json; the parent half (plain `node --test`) asserts on them.
 //
 // Build contract rule 5: the real ~/.switchboard is never opened. The child
@@ -643,12 +643,17 @@ async function scenarioWatcherDown() {
   const t = require(STORE);
   const reported = [];
   const handles = [];
+  const names = [];
   const watcher = require('../projects-watcher').watchProjects({
     dir: dirs.projectsDir, log, report() {}, hasProjectPath: () => true, notify() {}, reindexMemory() {},
     refresh: () => false,
     noteTranscript: (filename) => { reported.push(filename.replace(/\\/g, '/')); t.noteChanged(filename); },
     recover: () => { t.catchUp(); return false; },
-    watch: (...args) => { const h = fs.watch(...args); handles.push(h); return h; },
+    watch: (dir, options, heard) => {
+      const h = fs.watch(dir, options, (type, name) => { heard(type, name); names.push(path.basename(String(name))); });
+      handles.push(h);
+      return h;
+    },
   });
   let skew = 0;
   assert.deepEqual(t.init({
@@ -657,7 +662,9 @@ async function scenarioWatcherDown() {
     clock: { now: () => Date.now() + skew, setTimeout: (fn, ms) => setTimeout(fn, ms === 10000 ? 0 : ms) },   // the startup walk at once
   }), { ok: true, state: 'ok' });
   await waitFor('the backfill', () => walkSettled(t));
-  await sleep(300);           // the events of the files written above
+  // Events come in order: with this one those of the files written above are through.
+  write(`${SLUG}/mark.txt`, 'x');
+  await waitFor('the events of the files written above', () => names.includes('mark.txt'));
   skew += 61 * 1000;
 
   const facts = {};
@@ -731,7 +738,7 @@ async function scenarioRename() {
     await t.summary(opening);
     await waitFor('the walk after the rename', () => { const s = walkSettled(t); return s && s.lastCatchupMs !== last ? s : null; });
     // Bounded: what is still wrong then is for the asserts to say.
-    await waitFor('the history to follow', () => { const s = t.status(); return s.filesMissing === 0 && s.files === 5; }, 5000).catch(() => {});
+    await waitFor('the history to follow', () => { const s = t.status(); return s.filesMissing === 0 && s.files === 5; }).catch(() => {});
     const after = snapshot(t._handle());
     t.rescan();
     await waitFor('the rebuild', () => walkSettled(t));
@@ -834,9 +841,10 @@ if (process.env.TU_E2E_SCENARIO) {
 // =========================================================== parent half ======
 
 const test = require('node:test');
-const { spawnSync } = require('child_process');
+const { createThreadHost } = require('../test-support/thread-host');
 // Under plain node, require('electron') is the path of the binary.
 const electronBin = require('electron');
+const host = createThreadHost({ execPath: electronBin, cwd: APP_DIR, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
 
 const roots = [];
 test.after(() => {
@@ -845,23 +853,23 @@ test.after(() => {
   }
 });
 
-const results = new Map();
+const results = new Map(); // name -> the promise of its facts
 function runScenario(name, env) {
-  if (results.has(name)) return results.get(name);
+  if (!results.has(name)) results.set(name, startScenario(name, env));
+  return results.get(name);
+}
+async function startScenario(name, env) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'token-usage-e2e-'));
   roots.push(root);
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(dataDir);
-  const r = spawnSync(electronBin, [__filename], {
-    cwd: APP_DIR,
+  const r = await host.run({
+    file: __filename,
     env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dataDir, TU_E2E_SCENARIO: name }, env || {}),
-    encoding: 'utf8',
     timeout: 120000,
   });
-  assert.equal(r.status, 0, `scenario ${name} failed (status ${r.status}, signal ${r.signal})\n${r.stderr}\n${r.stdout}`);
-  const facts = JSON.parse(fs.readFileSync(path.join(root, 'result.json'), 'utf8'));
-  results.set(name, facts);
-  return facts;
+  assert.equal(r.status, 0, `scenario ${name} failed (status ${r.status})\n${r.stderr}\n${r.stdout}`);
+  return JSON.parse(fs.readFileSync(path.join(root, 'result.json'), 'utf8'));
 }
 
 // Two hours ago, on a whole second: inside the default "last 30 local days".
@@ -983,8 +991,8 @@ function checkQueries(q, stage, label) {
   }
 }
 
-test('e2e backfill: the worker, parser and store turn a transcript tree into one row per response', () => {
-  const f = pipeline();
+test('e2e backfill: the worker, parser and store turn a transcript tree into one row per response', async () => {
+  const f = await pipeline();
   assert.equal(f.firstSummary.error, undefined);
   assert.equal(f.firstSummary.totals.responses, 0, 'nothing is counted before the first walk');
   assert.equal(f.firstSummary.scan.queryMode, 'worker');
@@ -1028,8 +1036,8 @@ test('e2e backfill: the worker, parser and store turn a transcript tree into one
   assert.equal(f.backfill.snap.invariants.indexes, 7, 'the indexes are built when the first walk ends');
 });
 
-test('e2e backfill: the design 7.3 invariants hold and the five queries agree with the rows', () => {
-  const f = pipeline();
+test('e2e backfill: the design 7.3 invariants hold and the five queries agree with the rows', async () => {
+  const f = await pipeline();
   checkInvariants(f.backfill.snap, 'backfill');
   assert.equal(f.backfill.snap.invariants.sessions, 2);
   checkQueries(f.backfill.queries, 1, 'backfill');
@@ -1048,8 +1056,8 @@ test('e2e backfill: the design 7.3 invariants hold and the five queries agree wi
   assert.equal(q.contextO.title, 'The original');
 });
 
-test('e2e append: noteChanged + flush resume both files and count only the new lines', () => {
-  const f = pipeline();
+test('e2e append: noteChanged + flush resume both files and count only the new lines', async () => {
+  const f = await pipeline();
   assert.deepEqual(f.append.notes, [
     { ok: true, queued: true }, { ok: true, queued: true }, { ok: true, queued: true }, { ok: true, queued: false },
   ]);
@@ -1077,8 +1085,8 @@ test('e2e append: noteChanged + flush resume both files and count only the new l
     { input: 30 + 9, output: 77 + 15, cache_read: 5000 + 900, responses: 2 });
 });
 
-test('e2e cascade: after the original is rewritten, a flush leaves the store equal to a fresh rebuild', () => {
-  const f = pipeline();
+test('e2e cascade: after the original is rewritten, a flush leaves the store equal to a fresh rebuild', async () => {
+  const f = await pipeline();
   assert.deepEqual(f.cascade.note, { ok: true, queued: true });
   assert.deepEqual(f.cascade.flushOriginal, { ok: true, scanned: 1, missing: 0 });
   // Re-reading the original reset every other file that carried its responses ...
@@ -1117,8 +1125,8 @@ test('e2e cascade: after the original is rewritten, a flush leaves the store equ
   assert.equal(f.rebuild.status.filesWithErrors, 0);
 });
 
-test('e2e: nothing was logged at warn or error, and the store closes cleanly', () => {
-  const f = pipeline();
+test('e2e: nothing was logged at warn or error, and the store closes cleanly', async () => {
+  const f = await pipeline();
   assert.deepEqual(f.logs, []);
   assert.deepEqual(f.broadcastChannels, ['token-stats-changed']);
   assert.deepEqual(f.shutdown, [{ ok: true }, { ok: true }]);
@@ -1131,8 +1139,8 @@ test('e2e: nothing was logged at warn or error, and the store closes cleanly', (
   assert.ok(!f.dbFiles.some((n) => n.includes('.corrupt-')));
 });
 
-test('e2e catch-up walk across a cascade: a pass resumed from a row the cascade has reset is refused, and the next flush makes the store equal to a rebuild', () => {
-  const f = runScenario('walk', { TU_E2E_BASE_MS: String(BASE) });
+test('e2e catch-up walk across a cascade: a pass resumed from a row the cascade has reset is refused, and the next flush makes the store equal to a rebuild', async () => {
+  const f = await runScenario('walk', { TU_E2E_BASE_MS: String(BASE) });
   assert.equal(f.summaryThatWalks, 'catchup', 'opening the tab more than a minute after the last walk starts one');
   assert.equal(f.summaryAnswer.error, undefined, 'a query asked while a walk is running is answered');
   assert.equal(f.summaryAnswer.scan.queryMode, 'worker');
@@ -1161,16 +1169,16 @@ test('e2e catch-up walk across a cascade: a pass resumed from a row the cascade 
   assert.deepEqual(f.logs, []);
 });
 
-test('e2e: transcripts written while the watcher was down are counted once it is back', () => {
-  const f = runScenario('watcherDown', { TU_E2E_BASE_MS: String(BASE) });
+test('e2e: transcripts written while the watcher was down are counted once it is back', async () => {
+  const f = await runScenario('watcherDown', { TU_E2E_BASE_MS: String(BASE) });
   assert.deepEqual(f.running, [false]);
   assert.deepEqual(f.reported, [], 'no event told the store about them');
   assert.deepEqual(f.before, ['msg_o1', 'msg_o2', 'msg_o3', 'msg_s1', 'msg_s2']);
   assert.deepEqual(f.after, ['msg_c1', 'msg_c2', 'msg_o1', 'msg_o2', 'msg_o3', 'msg_s1', 'msg_s2', 'msg_s3']);
 });
 
-test('e2e rename: after a transcript folder is renamed, the next walk leaves what a rebuild from nothing gives', () => {
-  const f = runScenario('rename', { TU_E2E_BASE_MS: String(BASE) });
+test('e2e rename: after a transcript folder is renamed, the next walk leaves what a rebuild from nothing gives', async () => {
+  const f = await runScenario('rename', { TU_E2E_BASE_MS: String(BASE) });
   assert.deepEqual(Array.from(new Set(f.before.rows.map((r) => r.slug))), [SLUG]);
   const steps = [[f.renamed, 'C--e2e-moved'], [f.recased, 'C--E2E-Moved']];
   steps.forEach(([{ after, rebuilt }, slug], i) => {
@@ -1183,8 +1191,8 @@ test('e2e rename: after a transcript folder is renamed, the next walk leaves wha
   assert.deepEqual(f.logs, []);
 });
 
-test('agreement: decideUpsert and the SQL upsert hold the same rows after every order of the same sightings', () => {
-  const f = runScenario('agreement');
+test('agreement: decideUpsert and the SQL upsert hold the same rows after every order of the same sightings', async () => {
+  const f = await runScenario('agreement');
   assert.equal(f.orders.length, AG_ORDERS.length);
   assert.deepEqual(f.logs, []);
   const allSightings = Array.from(new Set(AG_SIGHTINGS.map(([file, id]) => id + ' @ ' + AG_FILES[file].rel))).sort();
@@ -1198,8 +1206,8 @@ test('agreement: decideUpsert and the SQL upsert hold the same rows after every 
   }
 });
 
-test('agreement: where design 1.4 / 1.5 promise an order-independent row, every order gives that row', () => {
-  const f = runScenario('agreement');
+test('agreement: where design 1.4 / 1.5 promise an order-independent row, every order gives that row', async () => {
+  const f = await runScenario('agreement');
   const first = f.orders[0];
   for (const o of f.orders) {
     // Ids seen only in main files with distinct births and a single best line.

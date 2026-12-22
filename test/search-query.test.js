@@ -5,16 +5,18 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const { createThreadHost } = require('../test-support/thread-host');
+
 const APP_DIR = path.join(__dirname, '..');
-const electronBin = require('electron');
+const ENV = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+const host = createThreadHost({ execPath: require('electron'), cwd: APP_DIR, env: ENV });
 
 /** Runs `body` with `db` = the real db.js on a fresh data folder; answers what it returns. */
-function inDb(body) {
+async function inDb(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-search-'));
   try {
     const code = `const db = require(${JSON.stringify(path.join(APP_DIR, 'db.js'))});
@@ -28,18 +30,16 @@ function inDb(body) {
         db.closeDb();
         console.log(JSON.stringify(out));
       }, (err) => { console.error(err); process.exit(1); });`;
-    const r = spawnSync(electronBin, ['-e', code], {
-      cwd: APP_DIR, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dir }, encoding: 'utf8',
-    });
+    const r = await host.run({ code, env: { ...ENV, SWITCHBOARD_DATA_DIR: dir }, timeout: 60000 });
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout.trim().split('\n').pop());
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 
-test('search: one or two characters find the sessions that contain them, on the sidebar and on the project page', () => {
-  const out = inDb(`
+test('search: one or two characters find the sessions that contain them, on the sidebar and on the project page', async () => {
+  const out = await inDb(`
     add('body', 'first title', 'fix the UI of the db \\u4e2d\\u6587 at 5% in a_b');
     add('title', 'CI pipeline', 'nothing here');
     add('other', 'zzz', 'xyxyx');
@@ -64,8 +64,8 @@ test('search: one or two characters find the sessions that contain them, on the 
   });
 });
 
-test('search: every hit comes back, also a long text among many short ones', () => {
-  const out = inDb(`
+test('search: every hit comes back, also a long text among many short ones', async () => {
+  const out = await inDb(`
     for (let i = 0; i < 60; i++) { add('s' + i, 'deploy ' + i, 'deploy'); add('p' + i, 'x', 'deploy', 'plan'); }
     add('live', 'long one', 'words '.repeat(1000) + 'deploy');
     return { hits: ids('session', 'deploy').length, live: ids('session', 'deploy').includes('live'),

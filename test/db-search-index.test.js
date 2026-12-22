@@ -5,16 +5,18 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const { createThreadHost } = require('../test-support/thread-host');
+
 const APP_DIR = path.join(__dirname, '..');
-const electronBin = require('electron');
+const ENV = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+const host = createThreadHost({ execPath: require('electron'), cwd: APP_DIR, env: ENV });
 
 /** Runs `body` with `db` = the real db.js on a fresh data folder and `rows()` = the search rows; answers what it returns. */
-function inDb(body) {
+async function inDb(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-db-search-'));
   try {
     const code = `const db = require(${JSON.stringify(path.join(APP_DIR, 'db.js'))});
@@ -27,18 +29,16 @@ function inDb(body) {
       raw.close();
       db.closeDb();
       console.log(JSON.stringify(out));`;
-    const r = spawnSync(electronBin, ['-e', code], {
-      cwd: APP_DIR, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dir }, encoding: 'utf8',
-    });
+    const r = await host.run({ code, env: { ...ENV, SWITCHBOARD_DATA_DIR: dir }, timeout: 60000 });
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout.trim().split('\n').pop());
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 
-test('upsertSearchEntries: an unchanged row is not written; a changed title, body or folder is, once, and is found', () => {
-  const out = inDb(`
+test('upsertSearchEntries: an unchanged row is not written; a changed title, body or folder is, once, and is found', async () => {
+  const out = await inDb(`
     // A text cap can cut an emoji in half; the database keeps the half as U+FFFD.
     const e = { id: 's1', type: 'session', folder: 'F', title: 'red apple', body: 'some words \\ud83d' };
     const empty = { id: 's2', type: 'session', folder: null, title: '', body: null };
@@ -54,8 +54,8 @@ test('upsertSearchEntries: an unchanged row is not written; a changed title, bod
   assert.deepEqual([out.old, out.now], [0, 1]);
 });
 
-test('syncSearchType: the rows of one type become the given list; unchanged rows and other types are left alone', () => {
-  const out = inDb(`
+test('syncSearchType: the rows of one type become the given list; unchanged rows and other types are left alone', async () => {
+  const out = await inDb(`
     const m = (id, body) => ({ id, type: 'memory', folder: null, title: id, body });
     db.upsertSearchEntries([{ id: 'a', type: 'plan', title: 'plan a', body: 'plan' }]);
     db.syncSearchType('memory', [m('a', 'alpha'), m('b', 'bravo'), m('c', 'charlie')]);
@@ -75,16 +75,16 @@ test('syncSearchType: the rows of one type become the given list; unchanged rows
   assert.deepEqual(out.counts, [1, 1]);
 });
 
-test('getSearchTitles: the titles of one type, a rename included', () => {
-  const out = inDb(`
+test('getSearchTitles: the titles of one type, a rename included', async () => {
+  const out = await inDb(`
     db.upsertSearchEntries([{ id: 'a', type: 'session', title: 'one', body: 'x' }, { id: 'b', type: 'session', title: 'two', body: 'x' }, { id: 'p', type: 'plan', title: 'plan', body: 'x' }]);
     db.updateSearchTitle('b', 'session', 'new name');
     return db.getSearchTitles('session').sort((a, b) => a.id.localeCompare(b.id));`);
   assert.deepEqual(out, [{ id: 'a', title: 'one' }, { id: 'b', title: 'new name' }]);
 });
 
-test('searchByType: every word, anywhere, in any order', () => {
-  const out = inDb(`
+test('searchByType: every word, anywhere, in any order', async () => {
+  const out = await inDb(`
     const add = (type, id, title, body) => db.upsertSearchEntries([{ id, type, title, body }]);
     add('plan', 'a', 'Context plan', 'the handoff goes in PO 12');
     add('plan', 'b', 'Handoff', 'no such thing');
@@ -96,9 +96,9 @@ test('searchByType: every word, anywhere, in any order', () => {
   assert.deepEqual(out, ['ac', 'a', 'a', 'c', '', 'ac', '', '', 'a', 'm']);
 });
 
-test('searchByType: the full-text index is asked once for all rows, not once for each row of that type', () => {
+test('searchByType: the full-text index is asked once for all rows, not once for each row of that type', async () => {
   // With search_map first, SQLite runs one MATCH per session: over a second for a common word in 1200 sessions.
-  const out = inDb(`
+  const out = await inDb(`
     const row = (id, type, title, body) => ({ id, type, folder: null, title, body });
     db.upsertSearchEntries([row('far', 'session', 'x', 'one boat among many other words of the harbor log'), row('near', 'session', 'boat', 'boat boat'),
       row('none', 'session', 'x', 'nothing here'), row('note', 'memory', 'boat', 'boat')]);

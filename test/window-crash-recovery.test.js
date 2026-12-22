@@ -14,6 +14,7 @@ const path = require('path');
 const vm = require('vm');
 const { EventEmitter } = require('events');
 const { ROOT, cut, load, peek } = require('../test-support/source-cut');
+const { OPEN_FAILURE, panelElement } = require('../test-support/open-failure');
 const { createRestoreController } = require('../session-restore');
 const { runRestore } = require('../public/session-restore-runner');
 
@@ -252,6 +253,7 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
   Object.defineProperty(calls, 'loads', { value: 0, writable: true }); // not a call to compare
   const openSessions = new Map();
   const ctx = load([
+    OPEN_FAILURE,
     cut('public/app.js', 'async function openSession(session, customOptions', '// Handle window resize'),
     cut('public/app.js', '/** The banner an adopt shows', 'window.api.onAdoptSession(adoptSession);'),
     cut('public/app.js', 'const crashedView = ', '// The bar, and the list of what this window reopens'),
@@ -263,13 +265,14 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
       RelaunchOptions: require('../public/relaunch-options'),
       activeSessionId: remembered, activeTaskView: null, gridViewActive: false,
       gridCards: new Map(), pendingSessions: new Map(),
-      terminalArea: { style: { display: '' } }, document: { activeElement: null },
+      terminalArea: { style: { display: '' } }, document: { activeElement: null, createElement: panelElement },
+      activePtyIds: new Set(), refreshSidebar() {},
       sessionStorage: { getItem: () => null },
       encodeProjectPath: (p) => 'folder of ' + p,
       loadProjects: async () => { calls.loads++; }, windowIdentityReady: Promise.resolve(), updateRunningIndicators() {},
       isOwnedElsewhere: () => false, resolveDefaultSessionOptions: async () => ({ resumes: true }),
-      createTerminalEntry: (session) => { const made = { session, closed: false, terminal: { write() {} } }; openSessions.set(session.sessionId, made); return made; },
-      showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; },
+      createTerminalEntry: (session) => { const made = { session, closed: false, element: panelElement(), terminal: { write() {} } }; openSessions.set(session.sessionId, made); return made; },
+      showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; }, takeViewTurn: () => () => true,
       setActiveSession: (id) => { calls.push('active ' + id); ctx.activeSessionId = id; },
       fitUnseen() {}, pollActiveSessions() {}, fitForHistory() {}, sessionOwners: new Map(), myWindowId: 1,
       window: { api: {
@@ -325,6 +328,8 @@ test('a session that ended while the page was down is not started again, and is 
 test('a session without a transcript that ends just before the attach leaves no row that says it runs', async () => {
   const h = await page({ crashed: { sessions: [running('new')], activeSessionId: null }, ended: ['new'] });
   assert.equal(h.ctx.pendingSessions.get('new').exited, true);
+  await h.ctx.retryOpen(h.openSessions.get('new'));
+  assert.deepEqual(h.calls.at(-1), ['open', 'new', { resumes: true }], 'Retry starts it, it does not look for the one that ended');
 });
 
 test('an ordinary reload is as it was: the remembered session comes back', async () => {

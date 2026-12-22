@@ -11,6 +11,41 @@
 // disposed of meanwhile; the move then goes on without a snapshot.
 const SNAPSHOT_WAIT_MS = 5000;
 
+const MOUSE_ENCODINGS = { SGR: '\x1b[?1006h', SGR_PIXELS: '\x1b[?1016h' };
+const CURSOR_SHAPES = { block: 2, underline: 4, bar: 6 };
+
+/**
+ * What the serialize addon leaves out: how the mouse is reported, without which
+ * a program reads a click as typed characters, the shape of the cursor, and the title.
+ */
+function unserialized({ terminal, ptyTitle }) {
+  const { coreMouseService, coreService } = terminal._core || {};
+  const { cursorStyle, cursorBlink } = coreService?.decPrivateModes || {};
+  const shape = CURSOR_SHAPES[cursorStyle];
+  return (MOUSE_ENCODINGS[coreMouseService?.activeEncoding] || '')
+    + (shape ? `\x1b[${cursorBlink ? shape - 1 : shape} q` : '')
+    + (ptyTitle ? `\x1b]2;${ptyTitle}\x07` : '');
+}
+
+// After a wrapped line with room at its end (the window was made wider since) the
+// serialize addon writes "-" up to the edge and one more, and takes them away
+// again: one step back, up, and to the first of them.
+const FORCED_WRAP = /\x1b\[1D\x1b\[1X\x1b\[A\x1b\[\d+C\x1b\[(\d+)X\x1b\[\d+D\x1b\[B/g;
+
+/**
+ * In a window of another width that hits the wrong cells, and the dashes stay in
+ * the middle of a word. Without them the line goes on, as the program printed it.
+ */
+function withoutForcedWraps(text) {
+  let out = '';
+  let from = 0;
+  for (const found of text.matchAll(FORCED_WRAP)) {
+    out += text.slice(from, found.index - Number(found[1]) - 1);
+    from = found.index + found[0].length;
+  }
+  return out + text.slice(from);
+}
+
 /**
  * The terminal's whole text as escape sequences, and the number of the last
  * piece of output in it. Null when this window has nothing to hand over: main
@@ -29,7 +64,7 @@ function snapshotSession(sessionId) {
     entry.terminal.write('', () => {
       clearTimeout(timer);
       let text = null;
-      try { text = entry.serializeAddon.serialize(); } catch (e) { console.warn('[tearoff] could not serialize, main will replay its buffer', e); }
+      try { text = withoutForcedWraps(entry.serializeAddon.serialize()) + unserialized(entry); } catch (e) { console.warn('[tearoff] could not serialize, main will replay its buffer', e); }
       resolve(text === null ? null : { text, mark });
     });
   });

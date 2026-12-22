@@ -12,13 +12,13 @@ const path = require('path');
 const { createFileWatchers } = require('../file-watch');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-file-watch-'));
-test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 let count = 0;
 const newFile = () => { const p = path.join(dir, `f${++count}.md`); fs.writeFileSync(p, 'one\n'); return p; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(condition, what) {
-  for (let i = 0; i < 200; i++) { if (condition()) return; await wait(25); }
+  for (const end = Date.now() + 10_000; Date.now() < end;) { if (condition()) return; await wait(25); }
   assert.fail(`never happened: ${what}`);
 }
 /** Save the way many programs do. */
@@ -62,7 +62,7 @@ function fakeWatch() {
 const make = (more) => {
   const sent = [];
   const fake = fakeWatch();
-  const w = createFileWatchers({ send: (id, p) => sent.push([id, p]), watch: fake.watch, settleMs: 10, retryMs: 10, retries: 30, ...more });
+  const w = createFileWatchers({ send: (...args) => sent.push(args), watch: fake.watch, settleMs: 10, retryMs: 10, retries: 30, ...more });
   return { w, sent, made: fake.made };
 };
 
@@ -95,7 +95,7 @@ test('a replaced file is watched anew, also when only a change was reported', as
   assert.equal(made[2].closed, true);
 });
 
-test('a file that is missing for a moment is waited for, one that stays away is not reported', async () => {
+test('a file that is missing for a moment is waited for, one that stays away is reported as gone, once', async () => {
   const filePath = newFile();
   const { w, sent, made } = make({ retries: 200 });
   w.watch(filePath, 1);
@@ -112,8 +112,20 @@ test('a file that is missing for a moment is waited for, one that stays away is 
   gone.w.watch(other, 1);
   fs.rmSync(other);
   gone.made[0].say('rename');
-  await wait(100);
-  assert.deepEqual(gone.sent, []);
+  await until(() => gone.sent.length, 'the message that it is gone');
+  await wait(60);
+  assert.deepEqual(gone.sent, [[1, other, { gone: true }]]);
+  assert.equal(gone.made[0].closed, true);
+
+  // Its folder is watched now. Another file in it is not this one.
+  fs.writeFileSync(other, 'again\n');
+  gone.made[1].say('rename', 'another.md');
+  await wait(60);
+  assert.equal(gone.sent.length, 1);
+  gone.made[1].say('rename', path.basename(other));
+  await until(() => gone.sent.length === 2, 'the message that it is back');
+  assert.deepEqual(gone.sent[1], [1, other]);
+  assert.equal(gone.made[1].closed, true, 'the file itself is watched again');
   gone.w.release(1);
 });
 
@@ -168,4 +180,33 @@ test('no window, or no file: an answer, not a throw', () => {
   assert.equal(w.watch(newFile(), null).ok, false);
   assert.equal(w.watch(path.join(dir, 'nope'), 1).ok, false);
   assert.deepEqual(w.unwatch(path.join(dir, 'nope'), 1), { ok: true });
+});
+
+test('a file that is written without a pause is reported while that lasts', async () => {
+  const filePath = newFile();
+  const { w, sent, made } = make({ settleMs: 50, maxWaitMs: 200 });
+  w.watch(filePath, 1);
+  const writer = setInterval(() => made[0].say('change'), 10);
+  try { await until(() => sent.length >= 2, 'two messages during the writing'); } finally { clearInterval(writer); }
+  w.release(1);
+});
+
+test('a file that was deleted and comes back much later is reported by the real watch', async (t) => {
+  const filePath = newFile();
+  const sent = [];
+  const w = createFileWatchers({ send: (...args) => sent.push(args), settleMs: 20, retryMs: 10, retries: 2 });
+  t.after(() => w.release(1));
+  w.watch(filePath, 1);
+  await wait(100);
+  fs.rmSync(filePath);
+  await until(() => sent.some(([, , more]) => more?.gone), 'the message that it is gone');
+  await wait(100);
+  sent.length = 0;
+  fs.writeFileSync(filePath, 'back\n');
+  await until(() => sent.length, 'the message that it is back');
+  assert.deepEqual(sent[0], [1, filePath]);
+  sent.length = 0;
+  await wait(150);
+  fs.writeFileSync(filePath, 'and written\n');
+  await until(() => sent.length, 'a write after that');
 });

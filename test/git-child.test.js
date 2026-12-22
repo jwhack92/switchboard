@@ -6,12 +6,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const childProcess = require('node:child_process');
 
+require('../test-support/git-here');
 const git = require('../git');
 const { groupLister, parseGroups, endedGroups } = require('../git-child');
+const { heldTimers, stopsGrowing } = require('../test-support/git-repo');
 
-const haveGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
+const haveGit = childProcess.spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
 const needsGit = { skip: !haveGit && 'git not installed' };
 
 function tmp(t) {
@@ -28,7 +30,15 @@ const until = async (check, ms) => {
   return false;
 };
 
+test('the time limit is a real one', needsGit, async (t) => {
+  const started = Date.now();
+  await assert.rejects(git.run(['-c', 'alias.wait=!sleep 60', 'wait'], tmp(t), { timeout: 300 }), { timedOut: true, message: 'git wait timed out after 300ms' });
+  assert.ok(Date.now() - started >= 290, 'not before its time');
+});
+
 test('the time limit ends what git has started as well', needsGit, async (t) => {
+  // On Windows the answer waits at most five seconds for the end of all of them: not here.
+  const timeIsUp = heldTimers(t, 6_000, { never: 5_000 });
   // Each program adds to a file again and again, for as long as it runs. perl
   // comes with Git for Windows and is one of the programs of its shell.
   const beat = 'perl beat.pl';
@@ -39,33 +49,47 @@ test('the time limit ends what git has started as well', needsGit, async (t) => 
     'a chain of programs': `!echo a | ${beat} | cat`,
     'a program from elsewhere': `!'${process.execPath.replace(/\\/g, '/')}' -e 'setInterval(() => require("fs").appendFileSync("beat", "x"), 100)'; true`,
   };
-  await Promise.all(Object.entries(kinds).map(async ([kind, command]) => {
+  const all = Object.entries(kinds).map(([kind, command]) => {
     const dir = tmp(t);
     fs.writeFileSync(path.join(dir, 'beat.pl'), script);
     const file = path.join(dir, 'beat');
     const size = () => (fs.existsSync(file) ? fs.statSync(file).size : 0);
     const running = git.run(['-c', `alias.hang=${command}`, 'hang'], dir, { timeout: 6_000 });
     running.catch(() => {});
-    assert.equal(await until(() => size() > 1, 5_900), true, `${kind} has started`);
+    return { kind, size, running };
+  });
+  await Promise.all(all.map(async ({ kind, size }) => assert.equal(await until(() => size() > 1, 30_000), true, `${kind} has started`)));
+  assert.equal(timeIsUp(), all.length);
+  await Promise.all(all.map(async ({ kind, size, running }) => {
     await assert.rejects(running, { timedOut: true, message: 'git hang timed out after 6000ms' });
-    // On a busy computer the answer does not wait for the end of all of them, which then comes a little later.
-    let last = -1;
-    const stands = async () => { const before = last; last = size(); return before === last; };
-    for (let i = 0; i < 10 && !(await stands()); i += 1) await new Promise(resolve => setTimeout(resolve, 1_000));
-    assert.equal(await stands(), true, `${kind} runs on`);
+    assert.equal(await stopsGrowing(size), true, `${kind} runs on`);
   }));
 });
 
 test('a git that has ended by itself has not timed out, and what it left running stays', needsGit, async (t) => {
   // As a hook of "worktree add" that starts a watcher: it holds git's output open.
   const dir = tmp(t);
-  fs.writeFileSync(path.join(dir, 'beat.pl'), 'for (1..80) { open F, ">>", "beat"; print F "x"; close F; select undef, undef, undef, 0.1 }');
-  const size = () => fs.statSync(path.join(dir, 'beat')).size;
-  const leave = (code) => git.run(['-c', `alias.leave=!perl beat.pl & echo done; echo why >&2; exit ${code}`, 'leave'], dir, { timeout: 3_000 });
-  assert.equal(await leave(0), 'done');
-  const before = size();
-  assert.equal(await until(() => size() > before, 2_000), true, 'it was ended');
-  await assert.rejects(leave(3), { code: 3, message: 'why' });
+  // It ends by itself after a minute at most, and at once when this test is over.
+  fs.writeFileSync(path.join(dir, 'beat.pl'), 'for (1..600) { last if -e "stop"; open F, ">>", $ARGV[0]; print F "x"; close F; select undef, undef, undef, 0.1 }');
+  const size = (name) => (fs.existsSync(path.join(dir, name)) ? fs.statSync(path.join(dir, name)).size : 0);
+  const timeIsUp = heldTimers(t, 3_000);
+  const exits = [];
+  const { spawn } = childProcess;
+  t.mock.method(childProcess, 'spawn', (...args) => { const child = spawn(...args); exits.push(new Promise(resolve => child.once('exit', resolve))); return child; });
+  const leave = (code) => git.run(['-c', `alias.leave=!perl beat.pl beat${code} & echo done; echo why >&2; exit ${code}`, 'leave'], dir, { timeout: 3_000 });
+  const both = Promise.allSettled([leave(0), leave(3)]);
+  try {
+    assert.deepEqual(await Promise.all(exits), [0, 3]);
+    assert.equal(await until(() => size('beat0') && size('beat3'), 30_000), true, 'both programs have started');
+    assert.equal(timeIsUp(), 2, 'the output is still held open');
+    const [fine, failed] = await both;
+    assert.equal(fine.value, 'done');
+    assert.deepEqual([failed.reason.code, failed.reason.message, !!failed.reason.timedOut], [3, 'why', false]);
+    for (const name of ['beat0', 'beat3']) {
+      const before = size(name);
+      assert.equal(await until(() => size(name) > before, 30_000), true, 'it was ended');
+    }
+  } finally { fs.writeFileSync(path.join(dir, 'stop'), ''); }
 });
 
 test('output, exit code and messages come as before; what is written to git arrives', needsGit, async (t) => {

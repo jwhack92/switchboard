@@ -76,6 +76,8 @@ function remapFileActionRelative(root, relativePath, change) {
 // this fallback after their stale-request checks. Preserve the current editor.
 async function openUnsupportedFile(result, filePath, projectRoot) {
   if (result?.code !== 'PREVIEW_UNAVAILABLE') return false;
+  // Another application is not started from here (note 1 at the top), so the click is told why nothing opens.
+  if (typeof window.api.openFileExternally !== 'function') { alert(result.error || 'This file cannot be shown here.'); return true; }
   try {
     const opened = await window.api.openFileExternally(filePath, projectRoot);
     if (!opened?.ok) throw new Error(opened?.error || 'Could not open the file in its default application.');

@@ -98,11 +98,23 @@ test('a kill queued before the terminal is ready still skips the fork', async ()
 
 test('an ended terminal is let go: its reader stops, the console is not closed', () => {
   let stopped = 0;
-  const { term } = conptyTerminal({ _conoutSocketWorker: { dispose() { stopped++; } } });
+  let closed = 0;
+  const { term } = conptyTerminal({ _conoutSocketWorker: { dispose() { stopped++; } }, _inSocket: { destroy() { closed++; } } });
   releasePty(term);
-  assert.deepEqual([stopped, term.kills], [1, 0]);
+  assert.deepEqual([stopped, closed, term.kills], [1, 1, 0]);
   releasePty({ pid: 5 }); // macOS and Linux have no such thread
   releasePty(null);
+});
+
+test('a terminal that ended leaves no open pipe', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+  const term = require('node-pty').spawn(process.env.ComSpec, ['/c', 'exit'], { cols: 80, rows: 24 });
+  const { inSocket, outSocket } = term._agent;
+  await new Promise((resolve) => { term.onExit(resolve); });
+  releasePty(term);
+  for (const socket of [inSocket, outSocket]) {
+    if (!socket.closed) await new Promise((resolve) => { socket.once('close', resolve); });
+  }
+  term.write('late'); // a key that was on its way
 });
 
 test('the installed node-pty has the reader under that name', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
@@ -179,6 +191,7 @@ test('node-pty shape (installed): the private names the fast path rests on are t
   const killText = agent.slice(killStart, agent.indexOf('WindowsPtyAgent.prototype.', killStart + 1));
   assert.ok(killText.includes('this._getConsoleProcessList().then('));
   assert.ok(agent.includes('this._exitCode = exitCode;'));
+  assert.ok(agent.includes('this._outSocket = new net_1.Socket();'), 'the pipe that pty-quit.js closes at the exit');
   const terminal = fs.readFileSync(path.join(root, 'lib', 'windowsTerminal.js'), 'utf8');
   const termKillStart = terminal.indexOf('WindowsTerminal.prototype.kill = ');
   assert.ok(termKillStart >= 0);

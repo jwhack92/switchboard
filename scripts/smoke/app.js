@@ -11,8 +11,12 @@ const WebSocket = require('ws');
 const repo = path.join(__dirname, '..', '..');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** On a computer that is busy with other work: SMOKE_PATIENCE=4 waits four times as long. */
+const PATIENCE = Math.max(1, Number(process.env.SMOKE_PATIENCE) || 1);
+
 /** Asks until the answer is truthy. what: named in the error, so a timeout says what was missing. */
 async function waitFor(what, ask, ms = 8000) {
+  ms *= PATIENCE;
   const until = Date.now() + ms;
   let last = '';
   for (;;) {
@@ -34,6 +38,7 @@ class Page {
     this.targetId = target.id;
     this.pending = new Map();
     this.seq = 0;
+    this.onEvent = null; // takes the events for a while, a heap snapshot for one
     this.clicks = 0; // so that a check can say it used none
     this.ws = new WebSocket(target.webSocketDebuggerUrl, { perMessageDeflate: false });
     this.ws.on('message', (raw) => {
@@ -42,6 +47,8 @@ class Page {
       if (call) {
         this.pending.delete(id);
         if (error) call.reject(new Error(error.message)); else call.resolve(result);
+      } else if (this.onEvent) {
+        this.onEvent(method, params);
       } else if (method === 'Runtime.exceptionThrown') {
         const { exception, text } = params.exceptionDetails;
         onError(`uncaught: ${(exception && exception.description) || text}`);
@@ -158,34 +165,61 @@ class Page {
   }
 }
 
+/** The main process, over the debugger of Node (inspect: true). A connection like the one to a window, without a page. */
+class MainProcess extends Page {
+  async open() {
+    await waitFor('the connection to the main process', () => this.ws.readyState === WebSocket.OPEN);
+    await this.send('Runtime.enable');
+    return this;
+  }
+}
+
 // What stands after --electron on the command line of run.js, for the apps of both sets.
 const at = process.argv.indexOf('--electron');
 const SWITCHES = at > 0 ? process.argv.slice(at + 1) : [];
+// The program after --program: a built app instead of this folder (npx electron-builder --dir).
+const ownArgs = at > 0 ? process.argv.slice(0, at) : process.argv;
+const PROGRAM = ownArgs.includes('--program') ? path.resolve(ownArgs[ownArgs.indexOf('--program') + 1] || '') : null;
+
+/** Why a built app may not be started for a check, or null. One that knows where updates are would fetch and install them. */
+function refuseProgram(program) {
+  if (!fs.existsSync(program) || !fs.statSync(program).isFile()) return `there is no program ${program}`;
+  const folders = [path.join(path.dirname(program), 'resources'), path.join(path.dirname(program), '..', 'Resources')];
+  const updates = folders.map((dir) => path.join(dir, 'app-update.yml')).find((file) => fs.existsSync(file));
+  return updates ? `it would look for updates: delete ${updates} from this copy first` : null;
+}
 
 /**
  * One start of the app. errors: what its windows reported since they were last taken.
  * appDir: the folder of the app, with its own Electron. extraArgs: options for Electron itself,
- * before the app; switches: the ones after it.
+ * before the app; switches: the ones after it. inspect: with main().
+ * program: a built app, which needs no folder and no Electron.
  */
 class App {
-  constructor({ env, userData, logFile, appDir = repo, extraArgs = [], switches = SWITCHES }) {
+  constructor({ env, userData, logFile, appDir = repo, extraArgs = [], switches = SWITCHES, inspect = false, program = appDir === repo ? PROGRAM : null }) {
     this.pages = [];
     this.errors = [];
     this.exit = null; // { code, signal } once the process has ended
+    const why = program && refuseProgram(program);
+    if (why) throw new Error(`refused: ${why}`);
     const args = [
-      ...extraArgs, appDir, `--user-data-dir=${userData}`,
+      ...extraArgs, ...(program ? [] : [appDir]), `--user-data-dir=${userData}`,
       '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', // 0: a free port, which it prints
       // Chromium asks for updates and dictionaries on its own; a check needs no network.
       '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
       // A covered window must keep drawing, or its screenshot never comes.
       '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+      ...(inspect ? ['--inspect=127.0.0.1:0'] : []),
       ...switches,
     ];
     // Neither root nor the runners of GitHub can use Chromium's sandbox on Linux.
     if (process.platform === 'linux') args.push('--no-sandbox');
     // On Linux a process group of its own, so that kill() reaches Chromium's helpers too.
-    const electron = require(require.resolve('electron', { paths: [appDir] }));
-    this.child = spawn(electron, args, { env, cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+    const electron = program || require(require.resolve('electron', { paths: [appDir] }));
+    // A page that crashes on Linux may first be written out whole for the system's crash
+    // reports, for a minute on a runner of GitHub. With this limit it is not.
+    const command = process.platform === 'linux' ? ['prlimit', '--core=1:1', electron, ...args] : [electron, ...args];
+    this.child = spawn(command[0], command.slice(1), { env, cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     this.child.on('error', (err) => { this.exit = { code: null, signal: err.message }; });
     this.child.on('exit', (code, signal) => { this.exit = { code, signal }; });
     const log = fs.createWriteStream(logFile, { flags: 'a' });
@@ -193,17 +227,24 @@ class App {
     for (const stream of [this.child.stdout, this.child.stderr]) {
       stream.on('data', (chunk) => {
         log.write(chunk);
-        if (this.port) return;
+        if (this.port && (this.mainUrl || !inspect)) return;
         printed += chunk;
         this.onPrinted?.(printed);
         const found = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(printed);
         if (found) this.port = Number(found[1]);
+        this.mainUrl = /Debugger listening on (ws:\/\/\S+)/.exec(printed)?.[1];
       });
     }
   }
 
   assertRunning() {
     if (this.exit) throw new Error(`the app has ended (code ${this.exit.code}, signal ${this.exit.signal})`);
+  }
+
+  /** The connection to the main process. Only of an app that was started with inspect. */
+  async main() {
+    const webSocketDebuggerUrl = await waitFor('the debugger of the main process', () => { this.assertRunning(); return this.mainUrl; }, 20000);
+    return new MainProcess({ webSocketDebuggerUrl }, () => {}).open();
   }
 
   /** The app's windows as the debugging port lists them. */
@@ -234,7 +275,7 @@ class App {
     page.ws.on('message', (raw) => { gone = gone || JSON.parse(raw).method === 'Inspector.targetCrashed'; });
     await page.send('Inspector.enable');
     page.send('Page.crash').catch(() => {}); // a page that is gone does not answer
-    await waitFor('the page to crash', () => gone || page.closed);
+    await waitFor('the page to crash', () => gone || page.closed, 30000);
     page.ws.terminate();
     // Between the two pages a connection can be made that never gets an answer.
     const next = await waitFor('the new page to answer', async () => {
@@ -266,4 +307,4 @@ class App {
   }
 }
 
-module.exports = { App, Page, waitFor, sleep };
+module.exports = { App, Page, PATIENCE, waitFor, sleep, refuseProgram };

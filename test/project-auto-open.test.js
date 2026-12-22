@@ -110,6 +110,7 @@ function boot({ addReply, afterLoad = [], settings = {} } = {}) {
     launchNewSession: async (project, options) => { calls.order.push('launch'); calls.launches.push({ project, options }); },
   };
   vm.createContext(ctx);
+  ctx.holdDialogKeys = () => ({ release() {} }); // public/dialog-keys.js, tested in dialog-keys.test.js
   vm.runInContext(fs.readFileSync(DIALOGS, 'utf8'), ctx, { filename: DIALOGS });
   const app = {
     ctx, calls,
@@ -393,7 +394,7 @@ const MAIN_HANDLERS = cut(fs.readFileSync(MAIN, 'utf8'), '// --- IPC: add-projec
  */
 function bootMain(t, { hidden, platform = process.platform } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-add-project-'));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const projectsDir = path.join(base, 'claude-projects');
   const work = path.join(base, 'work');
   fs.mkdirSync(projectsDir);
@@ -662,6 +663,7 @@ const VIEW_SRC = fs.readFileSync(PROJECTS_VIEW, 'utf8');
 // in the dialog around it is a fake below.
 const CREATE_BLOCK = [
   cut(VIEW_SRC, 'function findTreeProject(id) {', 'function selectedProject() {', 'projects-view.js'),
+  cut(VIEW_SRC, 'function pathBasename(p) {', 'function isPathInside(', 'projects-view.js'),
   cut(VIEW_SRC, 'function launchTargetFor(project, track = null) {', '/**', 'projects-view.js'),
   cut(VIEW_SRC, '  let creating = false;', "  q('#np-add-folder').onclick", 'projects-view.js'),
 ].join('\n');
@@ -827,4 +829,37 @@ test('New project on the Projects tab: confirmed twice while the first is out, o
   assert.equal(app.calls.create.length, 1);
   assert.equal(app.calls.closed, 1);
   assert.equal(app.calls.opened.length, 1);
+});
+
+test('New project on the Projects tab: Enter does not skip the question what to do with a repository', async () => {
+  const app = bootProjectsTab({ reply: { ok: true, project: PROJECT, errors: [] }, tree: [PROJECT] });
+  const repo = { path: 'C:\\src\\repo', mode: null, git: null, branch: '', envFiles: [], copyEnv: new Set() };
+  app.ctx.folders.push(repo);
+  await app.ctx.create();                      // nobody knows yet that it is one
+  repo.git = { git: true, branch: 'main' };
+  await app.ctx.create();
+  assert.equal(app.calls.create.length, 0);
+  assert.deepEqual(app.calls.errors, ['Still looking at repo. Try again in a moment.', 'Choose how to work in repo first.']);
+  repo.mode = 'worktree';
+  await app.ctx.create();
+  assert.equal(app.calls.create[0].folders[0].mode, 'worktree');
+});
+
+test('New project on the Projects tab, dismissed while the request is out: the list is reloaded, nothing opens, a failure is said', async () => {
+  for (const [answer, alerts] of [
+    [{ ok: true, project: PROJECT, errors: [] }, []],
+    [{ ok: true, project: PROJECT, errors: ['repo: no'] }, [/Alpha: the project was made, but some worktrees were not\.\n\nrepo: no/]],
+    [{ error: 'disk full' }, [/Alpha: the project was not made\.\n\ndisk full/]],
+  ]) {
+    const reply = deferred();
+    const app = bootProjectsTab({ reply: () => reply.promise, tree: [PROJECT] });
+    const pending = app.ctx.create();
+    await settle();
+    app.ctx.dismiss();
+    reply.resolve(answer);
+    await pending;
+    assert.deepEqual(app.calls.order.filter((step) => !/alert|dismissed/.test(step)), ['create', 'load']);
+    assert.equal(app.calls.alerts.length, alerts.length);
+    alerts.forEach((text, i) => assert.match(app.calls.alerts[i], text));
+  }
 });

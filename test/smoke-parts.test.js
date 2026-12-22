@@ -10,6 +10,8 @@ const assert = require('node:assert/strict');
 const { realFolders, refuseFolders, smokeEnv } = require('../scripts/smoke/folders');
 const { makeTranscript, LONG_BYTES } = require('../scripts/smoke/transcripts');
 const { createChecks } = require('../scripts/smoke/checks');
+const { trend } = require('../scripts/smoke/measure');
+const { report } = require('../scripts/smoke/endurance');
 
 const linux = realFolders({ HOME: '/home/someone' }, ['/home/someone'], 'linux');
 const refuse = (root, folders, real = linux) => refuseFolders(root, folders, real, 'linux');
@@ -88,4 +90,28 @@ test('smoke: a check that is known to fail prints NOTE for that fault only', asy
   assert.match(lines[4], /take the mark off/);
   await check('a rare one that did not show', async () => {}, { known: 'reason on screen', rare: true });
   assert.doesNotMatch(lines[5], /take the mark off/);
+});
+
+test('smoke endurance: growth is told from noise, from one odd round and from a value that settles', () => {
+  const rounds = Array.from({ length: 20 }, (_, i) => i);
+  const noise = (i) => [0, 3, -2, 1, -3, 2][i % 6];
+  assert.equal(trend(rounds.map((i) => 1000 + noise(i))).grows, false);
+  assert.equal(trend(rounds.map((i) => (i === 12 ? 5000 : 1000))).grows, false);
+  assert.equal(trend(rounds.map((i) => 1000 - 5 * i)).grows, false);
+  assert.equal(trend(rounds.map(() => 0)).grows, false);
+  const leak = trend(rounds.map((i) => 1000 + 5 * i + noise(i)));
+  assert.ok(leak.grows && Math.abs(leak.perRound - 5) < 0.5, JSON.stringify(leak));
+  assert.ok(trend(rounds).grows, 'also from nothing');
+});
+
+test('smoke endurance: the report is about the last half, and names a list only when it grows', () => {
+  const rounds = Array.from({ length: 12 }, (_, i) => ({ round: i + 1, values: {
+    'main.heapMB': i < 6 ? 30 + i : 36, // fills a cache, and stops
+    'window 1.list sessionMap': 20 + i,
+    'window 1.list openSessions': 8,
+  } }));
+  const { lines, grown } = report(rounds);
+  assert.deepEqual(grown, ['window 1.list sessionMap']);
+  assert.match(lines[0], /round 1 +round 7 +round 12/);
+  assert.equal(lines.length, 3, lines.join('\n'));
 });

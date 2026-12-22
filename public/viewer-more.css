@@ -1,0 +1,30 @@
+/* The file viewer: text that comes from the disk while it is read
+   (viewer-follow.js, disk-marks.js). Loaded after style.css. */
+
+/* What a program has just written. The mark goes by itself. */
+@keyframes from-disk { from { background-color: rgba(140,227,157,0.3); } to { background-color: rgba(140,227,157,0.1); } }
+.cm-editor .cm-line.cm-from-disk,
+.markdown-preview .from-disk { background-color: rgba(140,227,157,0.1); box-shadow: inset 3px 0 0 #8ce39d; animation: from-disk 1.2s ease-out; }
+/* Lines went away above this one. */
+.cm-editor .cm-line.cm-gone-from-disk { box-shadow: inset 0 1px 0 #f1afbd; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-editor .cm-line.cm-from-disk,
+  .markdown-preview .from-disk { animation: none; }
+}
+@media (forced-colors: active) {
+  .cm-editor .cm-line.cm-from-disk,
+  .markdown-preview .from-disk { outline: 1px solid Highlight; }
+}
+
+/* Only the end of a long file: its first line is not line 1. */
+.viewer-panel-editor.only-tail .cm-lineNumbers { display: none !important; }
+
+/* What can be done with a file that has no preview. */
+.viewer-panel-unavailable { flex-direction: column; gap: 14px; }
+.viewer-outside { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.viewer-outside-btn { height: 28px; padding: 0 12px; border-color: rgba(255,255,255,0.35); }
+.viewer-outside-btn:focus-visible { outline: 1px solid #8ccbff; outline-offset: -1px; }
+
+/* The list of recent files (recent-files.js); the rest is the quick switcher's. */
+.recent-file-icon { display: inline-flex; flex-shrink: 0; color: #a4a4b8; }

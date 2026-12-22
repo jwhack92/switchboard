@@ -6,17 +6,39 @@
 // a phase, an item and a tick are.
 //
 // A tracker is markdown: every level-2 heading is a phase, the "- [ ]" lines
-// under it are its items. A heading may carry its own checkbox
+// ("1. [ ]" too) under it are its items. A heading may carry its own checkbox
 // ("## [x] Phase 1: …"). A phase is done when its heading is ticked, or when
 // it has items and all of them are ticked. A tracker with no level-2 headings
 // is read as one phase per top-level item. A todo file is just its items.
 
 (function (root) {
-  const CHECKBOX_RE = /^(\s*[-*]\s+\[)( |x|X)(\]\s*)(.*)$/;
+  const CHECKBOX_RE = /^(\s*(?:[-*+]|\d{1,9}[.)])\s+\[)( |x|X)(\]\s*)(.*)$/;
   const HEADING_RE = /^(#{1,6})(\s+)(?:\[( |x|X)\]\s+)?(.*)$/;
 
   function splitLines(text) {
     return String(text || '').split(/\r?\n/);
+  }
+
+  /**
+   * Which lines are in a ``` or ~~~ block, its two ends too: a "- [ ]" or a "##"
+   * there is an example, not an item. A block that is never closed is none, or a
+   * forgotten end would hide everything below it.
+   */
+  function codeLines(lines) {
+    const inCode = lines.map(() => false);
+    for (let i = 0; i < lines.length; i++) {
+      const [, mark] = /^\s*(`{3,}(?!.*`)|~{3,})/.exec(lines[i]) || [];
+      if (!mark) continue;
+      const isEnd = (line) => {
+        const text = line.trim();
+        return text.length >= mark.length && text === mark[0].repeat(text.length);
+      };
+      const end = lines.findIndex((line, at) => at > i && isEnd(line));
+      if (end === -1) continue;
+      inCode.fill(true, i, end + 1);
+      i = end;
+    }
+    return inCode;
   }
 
   /** The content with line `lineNo` replaced. Every other line keeps its text and its own line end. */
@@ -44,7 +66,9 @@
    * that does. -1 when there is none, or more than one to choose from.
    */
   function findLine(content, lineNo, key) {
-    const keys = splitLines(content).map(lineKey);
+    const lines = splitLines(content);
+    const inCode = codeLines(lines);
+    const keys = lines.map((line, i) => (inCode[i] ? null : lineKey(line)));
     if (typeof key !== 'string') return -1;
     if (keys[lineNo] === key) return lineNo;
     const first = keys.indexOf(key);
@@ -60,9 +84,11 @@
     const phases = [];
     if (!content) return { phases, done: 0, total: 0, next: null };
     const lines = splitLines(content);
+    const inCode = codeLines(lines);
     let current = null;
     let sawHeading = false;
     for (let i = 0; i < lines.length; i++) {
+      if (inCode[i]) continue;
       const h = lines[i].match(HEADING_RE);
       if (h && h[1].length === 2) {
         sawHeading = true;
@@ -76,7 +102,7 @@
     if (!sawHeading) {
       // No phases written yet: each top-level item stands for one.
       for (let i = 0; i < lines.length; i++) {
-        const item = itemAt(lines, i);
+        const item = inCode[i] ? null : itemAt(lines, i);
         if (item && !/^\s/.test(lines[i])) phases.push({ title: item.text, line: i, key: item.key, headingDone: item.done, items: [], single: true });
       }
     }
@@ -93,8 +119,9 @@
     const items = [];
     if (!content) return items;
     const lines = splitLines(content);
+    const inCode = codeLines(lines);
     for (let i = 0; i < lines.length; i++) {
-      const item = itemAt(lines, i);
+      const item = inCode[i] ? null : itemAt(lines, i);
       if (item) items.push(item);
     }
     return items;

@@ -182,11 +182,12 @@ test('main-launch-wiring: a run that did not start or did not end well is said',
     assert.equal(bootScheduler({ host }).run(), null);
   });
 
-  await t.test('a program that cannot be started is an answer, not an uncaught error', () => {
+  await t.test('a program that cannot be started is an answer with the reason, not an uncaught error', async () => {
     const child = fakeChild(undefined);
     const s = bootScheduler({ host, child });
-    assert.match(s.run(), /could not be started/);
+    const answer = s.run();
     child.emit('error', new Error('spawn EACCES'));
+    assert.match(await answer, /claude\.exe could not be started: spawn EACCES/);
     assert.ok(s.log.lines.some((line) => line.includes('spawn EACCES')));
     assert.equal(s.done(), 1);
   });
@@ -199,6 +200,15 @@ test('main-launch-wiring: a run that did not start or did not end well is said',
     child.emit('exit', 1);
     assert.deepEqual(s.reports, [['schedule', 'nightly: Claude ended with code 1. Error: not logged in']]);
     assert.ok(s.log.lines.every((line) => line.length < 70000), 'what it printed does not fill the log');
+    // With -p claude says some things as its answer, on stdout: a limit that is reached, for one.
+    const answer = Object.assign(fakeChild(7), { stdout: new EventEmitter() });
+    const told = bootScheduler({ host, child: answer });
+    told.run();
+    answer.stdout.emit('data', 'thinking\n'.repeat(100000) + 'Credit balance is too low\n');
+    answer.emit('exit', 1);
+    assert.deepEqual(told.reports, [['schedule', 'nightly: Claude ended with code 1. Credit balance is too low']]);
+    assert.equal(told.spawns[0].options.stdio[1], 'pipe');
+    assert.ok(told.log.lines.some((line) => line.includes('Credit balance is too low') && line.length < 70000));
     const fine = fakeChild(6);
     const ok = bootScheduler({ host, child: fine });
     ok.run();

@@ -42,6 +42,10 @@ function fill(run) {
   fs.mkdirSync(path.dirname(run.plan), { recursive: true });
   fs.writeFileSync(run.plan, PLAN);
   fs.mkdirSync(path.join(run.home, '.claude', 'sessions')); // the stand-in keeps its status there
+  // The lock a Switchboard left that Windows ended, with a pid that is another program's now: this one's.
+  const locks = process.platform === 'win32' ? path.join(run.env.LOCALAPPDATA, 'switchboard-driver') : path.join(run.home, '.switchboard-driver');
+  fs.mkdirSync(locks, { recursive: true });
+  fs.writeFileSync(path.join(locks, 'LOCK'), JSON.stringify({ pid: process.pid, startedAtMs: Date.now() - 86400000 }));
   writeMoreTranscripts(run.home, run, Date.now());
   fs.rmdirSync(run.gone); // its session cannot start
 }
@@ -52,9 +56,9 @@ async function runChecks(run, out, results) {
   let second = null;
   let due = 0; // when the schedule runs
   let scheduled = null; // the row of the session it started
-  const start = async () => {
+  const start = async (options) => {
     if (run.over) throw new Error('the run is over');
-    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log') });
+    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), ...options });
     [page] = await app.windows(1);
     for (const session of Object.values(SESSIONS)) await page.waitFor(`"${session.title}" in the list`, shown(row(session)), 15000);
   };
@@ -79,6 +83,13 @@ async function runChecks(run, out, results) {
     await hasKeyboard(page, session.id);
     return programOf(run, session.id);
   };
+  const openSecond = async () => {
+    const before = [...app.pages];
+    await page.click('#new-window-btn', 'the button for a new window');
+    const other = (await app.windows(before.length + 1)).find((p) => !before.includes(p));
+    await other.waitFor('the list in the second window', `window._getMyWindowId() != null && (${shown(row(SESSIONS.main))})`, 15000);
+    return other;
+  };
   const startsOf = (id) => programs(run).filter((p) => p.sessionId === id).length;
   const sameFolder = (a, b) => fs.realpathSync.native(a) === fs.realpathSync.native(b);
   const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
@@ -94,6 +105,11 @@ async function runChecks(run, out, results) {
     const header = await headerOf(run.harbor);
     await page.click(`${header} .project-schedule-btn`, 'the clock of the folder');
     await page.fill('#sd-name', 'Smoke round', 'the name');
+    await page.eval(`document.querySelector('.sd-preset[data-every="30m"]').focus()`);
+    await page.enter();
+    if (await page.eval(`document.activeElement.matches('.sd-preset.selected') && document.activeElement.dataset.every`) !== '30m') throw new Error('the keyboard fell off the choice it pressed');
+    const unnamed = await page.eval(`[...document.querySelectorAll('.schedule-dialog :is(input, select, textarea)')].filter((el) => !el.labels?.[0]?.textContent.trim() && !el.getAttribute('aria-label')).map((el) => el.id).join()`);
+    if (unnamed) throw new Error(`fields without a name: ${unnamed}`);
     await page.click('.sd-preset[data-every="hour"]', 'every hour');
     await page.fill('#sd-prompt', 'walk the pier', 'the prompt');
     // The next full minute, or the one after when this one is nearly over.
@@ -210,7 +226,16 @@ async function runChecks(run, out, results) {
     await page.click('.task-confirm-allow-btn', 'Run task');
     await page.waitFor('it to be counted at the folder', `document.querySelector(${JSON.stringify(button)}).textContent.trim() === '1'`);
     await waitFor('the program of the task', () => fs.existsSync(path.join(run.lighthouse, 'lamp.pid')));
+    const file = path.join(run.lighthouse, '.vscode', 'tasks.json');
+    const tasks = fs.readFileSync(file);
+    fs.writeFileSync(file, '{ "tasks": [');
+    await page.waitFor('the mark that the file has an error', `document.querySelector(${JSON.stringify(button)}).classList.contains('error')`);
     await page.click(button, 'the tasks again: the click on the question closed them');
+    await page.waitFor('the running task under the error', `(${shown('.task-popover-error')}) && (${shown('.task-popover-row .task-row-action.stop')})`);
+    await picture();
+    fs.writeFileSync(file, tasks);
+    await page.waitFor('the menu to close for the new list', `!document.querySelector('.task-popover') && !document.querySelector(${JSON.stringify(button)}).classList.contains('error')`);
+    await page.click(button, 'the tasks once more');
     await page.click('.task-popover-row .task-row-action.stop', 'Stop');
     const pid = Number(fs.readFileSync(path.join(run.lighthouse, 'lamp.pid'), 'utf8'));
     await waitFor('the task to end', () => !isAlive(pid));
@@ -235,6 +260,34 @@ async function runChecks(run, out, results) {
     await page.waitFor('the mark to go', `${chip(SESSIONS.main)} === ''`);
   });
 
+  await check('the voice reads the first reply, and its button keeps the keyboard', async () => {
+    const { id } = SESSIONS.main;
+    const button = '#status-bar-speech button';
+    await open(SESSIONS.main);
+    // This computer may have no voice: what the engine would get is written down.
+    await page.eval(`window.said = []; speechSynthesis.speak = (u) => { said.push(u.text); setTimeout(() => u.onend(), 20); }; 0`);
+    await page.click(button, 'the voice button');
+    await page.waitFor('the voice to say that it is on', `said.join() === 'Voice on.'`);
+    await hasKeyboard(page, id).catch(() => page.click(`#terminals .terminal-container.visible`, 'the terminal'));
+    await talk(page, id, 'work');
+    await page.waitFor('the session to be busy', `sessionBusyState.get(${JSON.stringify(id)}) === true`);
+    await talk(page, id, 'rest');
+    await page.waitFor('the reply to be read', `said.at(-1) === 'heard: rest'`);
+    await page.eval(`document.querySelector(${JSON.stringify(button)}).focus()`);
+    await picture();
+    // What the browser tells this window when another one has switched the voice.
+    const elsewhere = (on) => page.eval(`localStorage.setItem('speechEnabled', '${on}'); dispatchEvent(new StorageEvent('storage', { key: 'speechEnabled' })); 0`);
+    const text = `document.querySelector(${JSON.stringify(button)}).textContent`;
+    await elsewhere(false);
+    await page.waitFor('the button to show that the voice is off', `${text} === 'Voice off'`);
+    await elsewhere(true);
+    await page.waitFor('the button to show that the voice is on', `${text} === 'Voice on'`);
+    await page.enter();
+    await page.waitFor('the voice to be off, and the button to have the keyboard',
+      `document.activeElement.matches(${JSON.stringify(button)}) && document.activeElement.getAttribute('aria-pressed') === 'false'`);
+    await page.eval('delete speechSynthesis.speak');
+  });
+
   await check('a session that ends by itself says so', async () => {
     const { pid } = await open(SESSIONS.ends);
     await page.typeLine('fail');
@@ -250,7 +303,55 @@ async function runChecks(run, out, results) {
   await check('a session that cannot start says why', async () => {
     await page.click(`${row(SESSIONS.gone)} .session-time`, 'the row of the session');
     await page.waitFor('the reason on screen', `document.body.innerText.includes('no longer exists') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('no longer exists'))`, 3000);
-  }, { known: 'the reason on screen' }); // openSession in public/app.js returns before it shows the terminal with the reason
+  });
+
+  await check('a session behind another one is read and shown with all it has printed', async () => {
+    const { id } = SESSIONS.words;
+    await open(SESSIONS.words);
+    await page.typeLine('run');
+    await says(page, id, 'line 20 of the run');
+    await page.click(`${row(SESSIONS.special)} .session-time`, 'another session');
+    await hasKeyboard(page, SESSIONS.special.id);
+    // It waits for the slow timer, and who reads the screen gets it all the same.
+    const [waited, left] = await page.eval(`new Promise((resolve) => {
+      const waiting = () => terminalWriteBuffers.get(${JSON.stringify(id)})?.size || 0;
+      const from = Date.now();
+      const look = () => {
+        const size = waiting();
+        if (size < 200 && Date.now() - from < 5000) return setTimeout(look, 5);
+        handoffScreenRead(${JSON.stringify(id)});
+        resolve([size, waiting()]);
+      };
+      look();
+    })`);
+    if (waited < 200) throw new Error('its output is written as fast as that of the session in view');
+    if (left) throw new Error(`${left} characters still waited after its screen was read`);
+    await page.eval(`window.api.sendInput(${JSON.stringify(id)}, 'halt\\r')`);
+    await says(page, id, 'the run ended after');
+    await page.click(`${row(SESSIONS.words)} .session-time`, 'the session that printed');
+    await hasKeyboard(page, id);
+    const text = await page.eval(screenOf(id));
+    const count = Number(/the run ended after (\d+) lines/.exec(text)[1]);
+    const got = [...text.matchAll(/line (\d+) of the run/g)].map((found) => Number(found[1]));
+    if (got.length !== count || got.some((n, i) => n !== i + 1)) throw new Error(`${got.length} lines of ${count}, or not in order`);
+    await picture();
+  });
+
+  await check('sessions that print while the grid opens and closes still follow their output', async () => {
+    const ids = [SESSIONS.words.id, SESSIONS.special.id, SESSIONS.dashed.id, SESSIONS.spaced.id];
+    const type = (text) => page.eval(`${JSON.stringify(ids)}.forEach((id) => window.api.sendInput(id, ${JSON.stringify(text + '\r')}))`);
+    await type('run');
+    await sleep(500);
+    await page.eval('toggleGridView()');
+    await sleep(1000);
+    await picture();
+    await page.eval('toggleGridView()');
+    await sleep(500);
+    await type('halt');
+    for (const id of ids) await page.waitFor('the end of the run', `${screenOf(id)}.trimEnd().endsWith(' lines')`);
+    const left = await page.eval(`${JSON.stringify(ids)}.map((id) => window._openSessions.get(id).terminal.buffer.active).filter((b) => b.viewportY < b.baseY).length`);
+    if (left) throw new Error(`${left} of ${ids.length} stand somewhere above their last line`);
+  });
 
   await check('output that runs while a session moves arrives once and in order', async () => {
     const { id } = SESSIONS.main;
@@ -349,6 +450,88 @@ async function runChecks(run, out, results) {
     if (page.clicks !== clicks) throw new Error('the mouse was used');
   });
 
+  await check('menus and dialogs keep the keyboard, and give it back', async () => {
+    const { id } = SESSIONS.special;
+    const focused = (what, selector) => page.waitFor(what, `document.activeElement.matches(${JSON.stringify(selector)})`);
+    const down = () => page.key('ArrowDown', { keyCode: 40 });
+    await hasKeyboard(page, id);
+    const plus = `${await headerOf(run.lighthouse)} .project-new-btn`;
+    // The next repaint of the list gives the keyboard to the terminal, so the button gets it right before the key.
+    await page.eval(`document.querySelector(${JSON.stringify(plus)}).focus()`);
+    await page.enter();
+    await focused('the first item of the menu', '.new-session-popover .popover-option:first-child');
+    await down();
+    await page.enter();
+    await focused('Start in the dialog', '.new-session-dialog .new-session-start-btn');
+    await picture();
+    await page.key('Tab', { keyCode: 9 });
+    await focused('Tab to stay in the dialog', '.new-session-dialog *');
+    await page.key('}', { code: 'BracketRight', keyCode: 221, modifiers: 10 }); // the next session
+    await focused('the shortcut to leave the dialog alone', '.new-session-dialog *');
+    await page.escape();
+    await page.waitFor('the dialog to close', '!document.querySelector(".new-session-overlay")');
+    await hasKeyboard(page, id, 'after the dialog');
+
+    await page.eval(`showContextMenu([{ label: 'One', submenu: [{ label: 'Two', onClick: () => { window.smokeChose = true; } }] }])`);
+    await down();
+    await page.key('ArrowRight', { keyCode: 39 });
+    await focused('the submenu', '.ctx-submenu .ctx-item');
+    await page.enter();
+    await page.waitFor('the item to be chosen', 'window.smokeChose && !document.querySelector(".ctx-menu")');
+    await hasKeyboard(page, id, 'after the menu');
+
+    // The switcher opens over the history and over a menu, and its keys are its own.
+    const switcher = () => page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
+    await page.click('#terminal-history-btn', 'History');
+    await focused('the history', '.gg-panel *');
+    await switcher();
+    await focused('the switcher over the history', '.quick-switch-input');
+    await page.escape();
+    await focused('the history again', '.gg-panel *');
+    await page.escape();
+    await hasKeyboard(page, id, 'after the history');
+    await page.eval(`showContextMenu([{ label: 'One', onClick: () => {} }])`);
+    await switcher();
+    await focused('the switcher in place of the menu', '.quick-switch-input');
+    await page.send('Input.insertText', { text: SESSIONS.special.title });
+    await page.enter();
+    await page.waitFor('both to be gone', '!document.querySelector(".quick-switch, .ctx-menu")');
+    await hasKeyboard(page, id, 'after the switcher');
+
+    // Held, the Escape that closes the search would interrupt the session.
+    await page.key('f', { code: 'KeyF', keyCode: 70, modifiers: 2 });
+    await focused('the search bar', '.terminal-search-input');
+    await page.eval('window.smokeSent = []; window._openSessions.get(activeSessionId).terminal.onData((data) => window.smokeSent.push(data)); 0');
+    const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+    for (const autoRepeat of [false, true, true]) await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', autoRepeat, ...escape });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...escape });
+    await hasKeyboard(page, id, 'after the search');
+    const sent = await page.eval('window.smokeSent');
+    if (sent.length) throw new Error(`the session got ${JSON.stringify(sent)}`);
+  });
+
+  await check('a full-screen program that has printed a lot keeps the mouse and the paste marks over a reload', async () => {
+    const { id } = SESSIONS.dashed;
+    const modesNow = () => page.eval(`(() => {
+      const { modes, buffer, _core } = window._openSessions.get(${JSON.stringify(id)}).terminal;
+      return [buffer.active.type, modes.mouseTrackingMode, _core.coreMouseService.activeEncoding, modes.bracketedPasteMode].join();
+    })()`);
+    await page.click(`${row(SESSIONS.dashed)} .session-time`, 'an open session');
+    await hasKeyboard(page, id);
+    await page.typeLine('full');
+    await says(page, id, 'full screen');
+    // The console of an older Windows keeps the switch to the other screen to itself: then it is the normal one, before and after.
+    const before = await modesNow();
+    if (!before.endsWith(',drag,SGR,true')) throw new Error(`the terminal was ${before} before the reload`);
+    await page.eval('window.smokeOldPage = true');
+    await page.send('Page.reload');
+    await page.waitFor('the new page', `!window.smokeOldPage && (${shown(row(SESSIONS.dashed))})`, 15000);
+    await says(page, id, 'full screen', 15000);
+    const after = await modesNow();
+    if (after !== before) throw new Error(`the terminal was ${before} and is now ${after}`);
+    if (process.platform !== 'win32' && !after.startsWith('alternate')) throw new Error(`the terminal is now ${after}`);
+  });
+
   /** Closes every window, the last one ends the app. The sessions that came through the crash have to end too. */
   const quit = async () => {
     await sleep(700); // the record of the open sessions is written 0.5 s after a change
@@ -377,10 +560,8 @@ async function runChecks(run, out, results) {
     await says(page, program.sessionId, 'heard: walk the pier');
     if (programs(run).filter((p) => p.args.includes('walk the pier')).length !== 1) throw new Error('it was started more than once');
     if (late) throw new Error('it ran a minute late');
-    // armNextTick in main.js: a timer that fires a millisecond before the minute can aim the next one a whole minute on.
-  }, { known: 'it ran a minute late', rare: true });
+  });
 
-  // session-cache.js does not hand out the scheduleId that is stored, so only the page that started the session knows it.
   const scheduleClock = () => check('a scheduled session keeps its clock when the page is loaded again', async () => {
     if (!scheduled) throw new Error('no schedule ran');
     const clock = `!!document.querySelector(${JSON.stringify(`${scheduled} .session-schedule-chip`)})`;
@@ -388,7 +569,7 @@ async function runChecks(run, out, results) {
     await page.send('Page.reload');
     await page.waitFor('the new page', `!window.smokeOldPage && (${shown(scheduled)})`, 15000);
     await page.waitFor('the clock in its row', clock, 1000);
-  }, { known: 'the clock in its row' });
+  });
 
   // Not over a restart: a minute that passes while the app is closed is not made up for.
   const early = due - Date.now() < 12000;
@@ -409,6 +590,49 @@ async function runChecks(run, out, results) {
   });
 
   if (!early) { await scheduleRuns(); await scheduleClock(); }
+
+  // Closed from the main process: only that does what the title bar's button does. Page.close skips the 'close' event.
+  const closeLikeTheButton = async (main, which) => {
+    const { exceptionDetails: thrown } = await main.send('Runtime.evaluate', {
+      expression: `process.mainModule.require('electron').BrowserWindow.getAllWindows().filter(${which}).forEach((w) => w.close())`,
+    });
+    if (thrown) throw new Error(thrown.exception.description);
+  };
+  const { main: here, words: there } = SESSIONS;
+
+  await check('a new session whose window closes can be opened in the other window', async () => {
+    await quit();
+    await start({ inspect: true });
+    if (await page.eval(shown('.restore-bar-btn--primary'))) await page.eval('window.api.restoreDismiss()');
+    const other = await openSecond();
+    const id = await other.eval(`launchNewSession({ projectPath: ${JSON.stringify(run.harbor)} }, null)`);
+    await says(other, id, 'stand-in ready');
+    const gone = await other.eval('window._getMyWindowId()');
+    const main = await app.main();
+    await closeLikeTheButton(main, `(w) => w.id === ${gone}`);
+    main.ws.terminate();
+    await app.windows(1).catch(() => {});
+    app.pages = [page];
+    const item = `.session-item[data-session-id="${id}"]`;
+    await page.click(`${item} .session-time`, 'its row in the window that is left');
+    await says(page, id, 'stand-in ready');
+    if (startsOf(id) !== 1) throw new Error('it was started again');
+  });
+
+  await check('two windows closed together come back as two', async () => {
+    const other = await openSecond();
+    for (const [where, session] of [[page, here], [other, there]]) {
+      await where.click(`${row(session)} .session-time`, `the row of "${session.title}"`);
+      await says(where, session.id, 'stand-in ready');
+    }
+    await picture(other);
+    const main = await app.main();
+    await closeLikeTheButton(main, '() => true');
+    main.ws.terminate(); // the app does not end while a debugger is connected
+    await waitFor('the process of the app to end', () => app.exit, 15000);
+    await start();
+    await page.waitFor('the offer of two windows', 'document.querySelector(".restore-bar-text")?.textContent.includes("in 2 windows")', 15000);
+  });
 }
 
 // Its time allows for the minute a late schedule takes more.

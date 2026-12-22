@@ -26,6 +26,7 @@ function boot(answer = []) {
         querySelectorAll: () => chips,
       },
       updateProjectStatusDots: () => { redraws++; },
+      activePtyIds: new Set(),
     },
   });
   const row = (id) => {
@@ -56,4 +57,11 @@ test('waiting chip: a window that opens later asks main', async () => {
   page.listeners.load();
   await new Promise(setImmediate);
   assert.deepEqual([...page.waiting], ['a']);
+});
+
+test('waiting chip: news that comes while app.js is still to load is kept, and draws nothing that needs it', () => {
+  const page = boot();
+  delete page.ctx.activePtyIds;
+  page.listeners.waiting(['a']);
+  assert.deepEqual([[...page.waiting], page.redraws()], [['a'], 0]);
 });

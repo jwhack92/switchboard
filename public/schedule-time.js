@@ -68,20 +68,8 @@
    * once ran double summer time — and nothing else depends on it, so three
    * hours is the cheap safe answer. See createFireGate.
    *
-   * KNOWN LIMITATION, deliberately not fixed. This memo is in memory only, so
-   * a restart inside the repeated hour forgets that the first 01:30 fired and
-   * the second one fires too - the exact double-run 2837596 closed, in the one
-   * window where the process does not survive. A restart is the only way to
-   * reach it; a running app collapses the repeat correctly.
-   *
-   * It is not fixed because the obvious persisted marker does not answer the
-   * question. `schedules.lastRunAt` (db.js:419, written by scheduleRecordRun at
-   * db.js:668) is an instant, and the two 01:30s are one wall-clock slot an
-   * hour apart in UTC - so `lastRunAt >= dueAt` is false for the second one and
-   * suppresses nothing. Fixing it properly means persisting the SLOT KEY that
-   * fireSlotKey computes, i.e. a new column, which is a schema change for a
-   * once-a-year window of a few minutes. If that column is ever added, seed
-   * this memo from it at startup and the gate needs no other change.
+   * This memo is in memory only. After a restart inside the repeated hour
+   * `ranAlready` answers, from the recorded last run.
    */
   const MEMO_RETENTION_MS = 3 * 60 * 60 * 1000;
 
@@ -90,7 +78,7 @@
   const CRON_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
   // Check if a cron field matches a value. Supports *, ranges (1-5), lists
-  // (1,3,5), steps (*/5, 1-30/5) and names. A step over * counts from 0, as in
+  // (1,3,5), steps (*/5, 5/15, 1-30/5) and names. A step over * counts from 0, as in
   // the old schedule-runner, so imported crons keep the days they had. Anything
   // else (1#1, 5L) never matches: read by the number it starts with, "the first
   // Monday" ran every Monday.
@@ -104,13 +92,15 @@
     if (from === '*') return to === undefined && value % step === 0;
     const number = (text) => (/^\d+$/.test(text) ? Number(text) : names.indexOf(text.toLowerCase()));
     const lo = number(from);
-    const hi = to === undefined ? lo : number(to);
+    // 5/15 is every 15 from 5 on, as cron has it.
+    const hi = to !== undefined ? number(to) : by === undefined ? lo : Infinity;
     return lo >= 0 && value >= lo && value <= hi && (value - lo) % step === 0;
   }
 
-  /** The day half of a cron line. Sunday is 0 and 7. */
-  function cronDayMatches([, , dom, month, dow], date) {
+  /** The day half of a cron line. Sunday is 0 and 7, and 7 where a range ends on its name (sat-sun). */
+  function cronDayMatches([, , dom, month, weekdays], date) {
     const day = date.getDay();
+    const dow = weekdays.replace(/-sun\b/gi, '-7');
     return cronFieldMatches(dom, date.getDate()) &&
       cronFieldMatches(month, date.getMonth() + 1, CRON_MONTHS) &&
       (cronFieldMatches(dow, day, CRON_DAYS) || (day === 0 && cronFieldMatches(dow, 7, CRON_DAYS)));
@@ -130,9 +120,35 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
+  /** The clock on the wall at an instant, as a number that only another wall time is compared with. */
+  const wallTime = (ms) => ms - new Date(ms).getTimezoneOffset() * MINUTE_MS;
+
+  /**
+   * The clock readings that were left out just before this minute, when the
+   * clock was put forward: 02:00 to 02:59 at 03:00. A time in there runs then.
+   */
+  function skippedReadings(date) {
+    if (date.getMinutes() % 30 !== 0) return []; // no zone changes its clock at another minute
+    const wall = Math.floor(wallTime(date.getTime()) / MINUTE_MS);
+    const before = Math.floor(wallTime(date.getTime() - MINUTE_MS) / MINUTE_MS);
+    if (wall - before > 3 * 60) return []; // a zone that moved over the date line: a day, and no hour
+    return Array.from({ length: Math.max(0, wall - before - 1) }, (_, i) => {
+      const at = new Date((before + 1 + i) * MINUTE_MS);
+      return {
+        getMinutes: () => at.getUTCMinutes(), getHours: () => at.getUTCHours(), getDay: () => at.getUTCDay(),
+        getDate: () => at.getUTCDate(), getMonth: () => at.getUTCMonth(),
+      };
+    });
+  }
+
   /** Does this schedule fire in the minute containing `date` (local time)? */
   function dueThisMinute(schedule, date) {
     if (!schedule) return false;
+    if (namesMinute(schedule, date)) return true;
+    return CALENDAR_KINDS.has(schedule.every) && skippedReadings(date).some((reading) => namesMinute(schedule, reading));
+  }
+
+  function namesMinute(schedule, date) {
     const minute = date.getMinutes();
     const hour = date.getHours();
     const day = date.getDay();
@@ -253,9 +269,7 @@
    * the last MEMO_RETENTION_MS is what actually makes "once per wall-clock
    * slot" true.
    *
-   * The memo is in memory only. A restart inside a repeated wall-clock hour
-   * can still double-fire a calendar schedule; closing that needs the fired
-   * slots persisted with the row, and is not attempted here.
+   * The memo is in memory only; for a restart see ranAlready.
    */
   function createFireGate() {
     // schedule id → Map<fire key, the due minute it was fired for>
@@ -279,7 +293,8 @@
        * Read-only: call `markFired` to commit.
        */
       due(schedule, nowMs) {
-        const dueAt = dueSince(schedule, lastTickMs, nowMs);
+        // A clock that was put back has no window behind it, only its minute.
+        const dueAt = dueSince(schedule, lastTickMs > nowMs ? null : lastTickMs, nowMs);
         if (dueAt === null) return null;
         return hasFired(schedule, dueAt) ? null : dueAt;
       },
@@ -310,7 +325,11 @@
        * app does not keep a row per schedule it has ever seen.
        */
       endTick(nowMs, liveIds) {
-        if (Number.isFinite(nowMs)) lastTickMs = nowMs;
+        if (Number.isFinite(nowMs)) {
+          lastTickMs = nowMs;
+          // Fired while the clock was ahead. Kept, it would swallow the run of that day when it comes.
+          for (const slots of fired.values()) for (const [key, at] of slots) if (at > nowMs + MEMO_RETENTION_MS) slots.delete(key);
+        }
         if (liveIds) {
           const live = new Set([...liveIds].map(String));
           for (const id of [...fired.keys()]) if (!live.has(id)) fired.delete(id);
@@ -345,16 +364,40 @@
   }
 
   /**
+   * A time that was recorded, in ms, or NaN when there is none or it lies more
+   * than a day ahead: the clock was wrong then. Taken as it is, such a last run
+   * kept the schedule from running until that day, a year for a clock that was
+   * a year off. A smaller step is left alone, so that a corrected clock starts
+   * nothing twice.
+   */
+  function recordedTime(value, nowMs) {
+    const at = Date.parse(value || '');
+    return at > nowMs + 24 * 60 * MINUTE_MS ? NaN : at;
+  }
+
+  /**
+   * Has the time at `dueAtMs` had its run, when the last one began at `lastRunMs`
+   * (NaN: none)? For a calendar kind also when the clock on the wall showed it
+   * before that run: in the hour that comes twice, the second 01:30.
+   */
+  function ranAlready(schedule, dueAtMs, lastRunMs) {
+    if (!Number.isFinite(lastRunMs)) return false;
+    return dueAtMs <= lastRunMs || (CALENDAR_KINDS.has(schedule?.every) && wallTime(dueAtMs) <= wallTime(lastRunMs));
+  }
+
+  /**
    * A run that should have happened while the app was closed: there is a due
    * minute after the last run (or the schedule's creation) and before now, and
    * after it was last turned on or given its time.
    */
   function missedRun(schedule, nowMs) {
     if (!schedule || !schedule.catchUp) return false;
-    const last = Date.parse(schedule.lastRunAt || schedule.created || '');
-    if (!Number.isFinite(last)) return false;
-    const since = Math.max(last, Date.parse(schedule.armedAt || '') || 0);
-    const due = nextDueAt(schedule, since);
+    const last = [schedule.lastRunAt, schedule.created].map((value) => recordedTime(value, nowMs)).find(Number.isFinite);
+    if (last === undefined) return false;
+    const since = Math.max(last, recordedTime(schedule.armedAt, nowMs) || 0);
+    const ranAt = recordedTime(schedule.lastRunAt, nowMs);
+    let due = nextDueAt(schedule, since);
+    while (due !== null && due <= nowMs && ranAlready(schedule, due, ranAt)) due = nextDueAt(schedule, due);
     return due !== null && due <= nowMs;
   }
 
@@ -440,7 +483,7 @@
   const api = {
     PRESETS, EVERY_VALUES, WEEKDAYS, CALENDAR_KINDS, INTERVAL_KINDS,
     MAX_TICK_CATCHUP_MINUTES, MEMO_RETENTION_MS,
-    cronMatches, dueThisMinute, nextDueAt, missedRun, describeTiming, presetFromCron,
+    cronMatches, dueThisMinute, nextDueAt, missedRun, recordedTime, ranAlready, describeTiming, presetFromCron,
     describeNextRun, timeOfDay,
     localSlotKey, utcSlotKey, fireSlotKey, dueSince, createFireGate,
   };

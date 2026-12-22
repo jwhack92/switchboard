@@ -39,11 +39,11 @@ test('Save pressed again while the first one is under way creates one schedule',
 
 /** The launch half of the file. `launched` is what launchNewSession does. */
 function page(launched) {
-  const h = { said: [], reported: [], due: null };
+  const h = { said: [], reported: [], due: null, entry: {} };
   const context = load(cut(FILE, '// --- Launching ---', 'async function toggleScheduleEnabled(schedule) {') + cut(FILE, '// --- Wiring ---'), {
     file: FILE,
     globals: {
-      SessionConfig: { resolveOptions: () => ({}) }, launchNewSession: async () => launched(), alert: (text) => h.said.push(text), console: { error() {} },
+      SessionConfig: { resolveOptions: () => ({}) }, launchNewSession: async () => launched(), openSessions: new Map([['session-id', h.entry]]), alert: (text) => h.said.push(text), console: { error() {} },
       window: { api: {
         getEffectiveSettings: async () => ({}), resolveScheduleLaunch: async () => LAUNCH,
         onScheduleDue: (fn) => { h.due = fn; }, reportScheduleNotStarted: (...args) => h.reported.push(args),
@@ -69,6 +69,9 @@ test('a due run whose terminal did not open is reported, without a box over the 
   fine.due(LAUNCH);
   await settle();
   assert.deepEqual(fine.reported, []);
+  fine.entry.onNotStarted('error code: 193');
+  assert.equal(fine.reported.length, 1, 'Windows refused the program after the terminal had opened');
+  assert.match(fine.reported[0][1], /terminal could not be opened/);
 });
 
 test('Run now says so when the terminal did not open', async () => {

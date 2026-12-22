@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const FILE = path.join(__dirname, '..', 'public', 'prompt-screen.js');
-const { PROMPT_MARKS, promptScreen } = require('../public/prompt-screen');
+const { PROMPT_MARKS, promptScreen, boxWidth } = require('../public/prompt-screen');
 
 const P = '\u276f';                 // the prompt pointer
 const NB = '\u00a0';                // the no-break space the program puts after it
@@ -247,3 +247,35 @@ test('prompt-screen: echoSeen is false while a question panel is open above the 
   const plain = ['\u273b Worked for 6s', '', '', '', '', '', '', RULE, P + '\u00a0' + text, RULE, '  status'];
   assert.equal(echoSeen({ rows: plain, cursorY: 8 }, text), true);
 });
+
+test('a question near the top of a tall window is seen: the rows are counted from the last written one', () => {
+  const { promptScreen } = require('../public/prompt-screen');
+  const rows = ['heard: "menu"', '─'.repeat(40), ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Enter to confirm · Esc to cancel'];
+  assert.equal(promptScreen({ rows: [...rows, ...Array(50).fill('')], cursorY: 6 }).state, 'question');
+  // One that has scrolled far up is still an old one.
+  assert.equal(promptScreen({ rows: [...rows, ...Array(25).fill('output'), ''], cursorY: 31 }).state, 'unknown');
+});
+
+test('boxWidth: what the program draws beside its input box is not part of the box', () => {
+  const line = (n) => '\u2500'.repeat(n);
+  const beside = [line(96) + '   /\\_/\\', `${P} look at`.padEnd(99) + '( o.o )', '  the harbor'.padEnd(99) + ' > ^ <', line(96) + '   Name'];
+  assert.equal(boxWidth(['', ...beside, '  manual mode on']), 96);
+  assert.equal(boxWidth(['', beside[0], beside[1], line(96), '']), 96, 'only beside the upper line');
+  assert.equal(boxWidth(['', line(86) + ' ultracode \u2500' + '   /\\_/\\', beside[1], beside[3], '']), 0, 'the lines do not end at one place');
+  assert.equal(boxWidth(['', line(84) + ' ultracode \u2500' + '   /\\_/\\', beside[1], beside[3], '']), 96, 'words in the upper line');
+  for (const { rows } of [S02C, S04B, S06A, S02SAY]) assert.equal(boxWidth(rows), 0, 'nothing beside it');
+  assert.equal(boxWidth([line(96) + '  x', 'no box here', line(96)]), 0);
+});
+
+test('the example in an empty box is no draft while the cursor stands before it', () => {
+  const at = (cursorX) => promptScreen({ ...S01STATUS, cursorX }).state;
+  assert.deepEqual([2, 5, null, undefined].map(at), ['empty', 'draft', 'draft', 'draft']);
+  const other = withText(S01STATUS, 'fix the pier');
+  assert.equal(promptScreen({ ...other, cursorX: 2 }).state, 'draft', 'typed text with the cursor moved to its start');
+});
+
+function withText(read, text) {
+  const rows = [...read.rows];
+  rows[read.cursorY] = P + NB + text;
+  return { ...read, rows };
+}

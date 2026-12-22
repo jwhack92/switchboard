@@ -124,6 +124,7 @@ function ensureScheduleCreatorCommand() {
 
 function init(log, runCommand) {
   const { parseFrontmatter, createScheduleSession, buildScheduleCommand } = require('./schedule-runner');
+  const running = new Set(); // the files whose run has not ended
 
   ipcMain.handle('get-schedule-creator-command', () => {
     try {
@@ -182,7 +183,7 @@ function init(log, runCommand) {
       return null;
     }
   });
-  ipcMain.handle('run-schedule-now', (_event, filePath) => {
+  ipcMain.handle('run-schedule-now', async (_event, filePath) => {
     try {
       const content = fs.readFileSync(filePath, 'utf8');
       const { meta, body, unread } = parseFrontmatter(content);
@@ -208,13 +209,20 @@ function init(log, runCommand) {
         prompt: body,
       };
 
+      // A second press would be a second Claude on the same files, and the same bill.
+      if (running.has(filePath)) {
+        return { ok: false, error: `“${schedule.name}” is still running, so it was not started again. Stop tasks in the status bar ends it.` };
+      }
+
       const { sessionId, jsonlPath } = createScheduleSession(schedule);
       let error;
       try {
         const { claudeArgs } = buildScheduleCommand(sessionId, schedule);
-        error = runCommand(claudeArgs, projectPath, `Manual run ${schedule.name}`, () => {});
+        running.add(filePath);
+        error = await runCommand(claudeArgs, projectPath, `Manual run ${schedule.name}`, () => running.delete(filePath));
       } catch (err) { error = err.message; }
       if (error) {
+        running.delete(filePath);
         log.error(`[schedule] ${schedule.name} was not started: ${error}`);
         // Nobody will ever write to the session that was made for it.
         fs.rmSync(jsonlPath, { force: true });

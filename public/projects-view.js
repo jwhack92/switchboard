@@ -45,8 +45,6 @@
 // task-runner.js: showTaskPopover, closeTaskPopover, tasksByPath, activeTaskView
 // dialogs.js: showNewSessionDialog, launchTerminalSession, forkSession,
 //   resolveDefaultSessionOptions
-// terminal-manager.js: forgetTerminalHistory, persistTerminalSession,
-//   forgetPersistedTerminalSession
 // jsonl-viewer.js: renderJsonlText
 // viewer-panel.js: ViewerPanel
 // plan-parser.js: parsePlan, parseTodos
@@ -555,7 +553,7 @@ function markHtml(project, size = 28, extraClass = '') {
  * two tracks in a project never share one. General is grey.
  */
 function trackColors(project, track) {
-  if (!track) return { fg: '#9090a8', bg: 'rgba(255,255,255,0.08)' };
+  if (!track) return { fg: '#a0a0b8', bg: 'rgba(255,255,255,0.08)' };
   const index = Math.max(0, (project.tracks || []).findIndex(t => t.id === track.id));
   const h = Math.round((projectHue(project.id) + 40 + index * 137.5) % 360);
   return { fg: `hsl(${h},78%,72%)`, bg: `hsla(${h},70%,60%,0.16)` };
@@ -576,20 +574,31 @@ function sessionTitle(session) {
 }
 
 /**
- * Archive or unarchive a session. Archiving a live session stops it first; a
- * session that has not ended, or whose stop failed, is left as it is.
+ * Archive or unarchive a session. Archiving a live session asks, then stops it
+ * first; a session that has not ended, or whose stop failed, is left as it is.
  */
 async function toggleArchiveSession(session) {
   const newVal = session.archived ? 0 : 1;
-  if (newVal && activePtyIds.has(session.sessionId)) {
-    const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
+  // As it is in the question. The record itself gets another id when its
+  // terminal moves on to a new conversation while the box is open; that one is
+  // then neither stopped nor archived.
+  const asked = { ...session };
+  const id = asked.sessionId;
+  if (newVal && activePtyIds.has(id)
+    && !await confirmDialog(archiveRunningQuestion(session), { confirm: 'Archive', danger: true })) return;
+  const onScreen = activeSessionId === id;
+  let stopped = false;
+  // Asked again: it can have ended while the box was open.
+  if (newVal && activePtyIds.has(id)) {
+    const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(id);
     pollActiveSessions();
     if (!mayArchive) return;
+    stopped = true;
   }
-  await window.api.archiveSession(session.sessionId, newVal);
-  if (newVal) forgetTerminalHistory(session.sessionId);
-  session.archived = newVal;
+  await window.api.archiveSession(id, newVal);
+  if (session.sessionId === id) session.archived = newVal;
   loadProjects();
+  if (newVal) noteArchived([asked], { stopped: stopped ? [asked] : [], shown: stopped && onScreen ? asked : null });
 }
 
 /** The J row: title over one meta line (dot, track label, CLI, age, size). */
@@ -628,6 +637,9 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   if (session.messageCount) parts.push(`<span class="pane-sep">·</span><span>${session.messageCount} msgs</span>`);
   row.innerHTML = `<span class="pane-title">${escapeHtml(sessionTitle(session))}</span><span class="pane-meta">${parts.join('')}</span>`;
   row.querySelector('.pane-meta').append(buildWaitingChip(id));
+  // The title and not the row: the row holds a button of its own.
+  pressable(row.querySelector('.pane-title'));
+  if (id === activeSessionId) row.querySelector('.pane-title').setAttribute('aria-current', 'true');
   // A floating button, shown on hover: dismiss a session that never started
   // (nothing to archive), otherwise archive or unarchive.
   const dismissible = typeof isDismissibleSession === 'function' && isDismissibleSession(id);
@@ -789,14 +801,16 @@ function projectSortTime(project) {
 
 function projectSubline(project) {
   const sessions = projectSessionsAll(project);
-  const state = groupState(sessions);
   const trackCount = (project.tracks || []).length;
   const parts = [trackCount ? `${trackCount} track${trackCount === 1 ? '' : 's'}` : 'no tracks'];
   parts.push(`${sessions.length} session${sessions.length === 1 ? '' : 's'}`);
   if (groupHas(sessions, 'attention')) parts.push('needs input');
   else if (projectSnoozed(project, Date.now())) parts.push(`wakes ${snoozeWakeDescription(project.snoozedUntil)}`);
   else if (projectWokeAt(project, Date.now())) parts.push(`woke ${formatDate(new Date(project.snoozedUntil))}`);
-  else if (projectSortTime(project)) parts.push(formatDate(new Date(projectSortTime(project))));
+  else {
+    const time = projectSortTime(project);
+    if (time) parts.push(formatDate(new Date(time)));
+  }
   return parts.join(' · ');
 }
 
@@ -833,6 +847,8 @@ function buildProjectRow(project) {
     `<span class="proj-text"><span class="proj-name">${escapeHtml(project.name)}</span><span class="proj-sub">${escapeHtml(projectSubline(project))}</span></span>` +
     `<span class="proj-status"><span class="proj-task-indicator" role="img">${PICONS.play(10)}<span class="proj-task-running-count"></span></span>${stateDot(state)}${runningCount ? `<span class="proj-count">${runningCount}</span>` : ''}</span>`;
   updateProjectTaskIndicator(row, project);
+  pressable(row, { label: `${project.name}, ${projectSubline(project)}` });
+  if (project.id === projectsUi.selectedProjectId) row.setAttribute('aria-current', 'true');
   return row;
 }
 
@@ -856,7 +872,9 @@ function renderProjectList() {
   toolbar.innerHTML = `<button type="button" class="proj-new-btn" id="proj-new-btn">${PICONS.plus(12)}<span>New project</span></button>`;
   list.appendChild(toolbar);
 
-  const byEvent = (a, b) => projectSortTime(b) - projectSortTime(a);
+  // Once for each project: the time is made from all of its sessions.
+  const times = new Map(projects.map(p => [p, projectSortTime(p)]));
+  const byEvent = (a, b) => times.get(b) - times.get(a);
   const active = [], snoozed = [], done = [];
   for (const p of projects) (p.status === 'done' ? done : isProjectSnoozed(p) ? snoozed : active).push(p);
   active.sort(byEvent);
@@ -886,6 +904,7 @@ function renderProjectList() {
     label.className = 'proj-section proj-section--toggle' + (projectsUi.snoozedOpen ? ' open' : '');
     label.id = 'proj-sec-snoozed';
     label.innerHTML = `${PICONS.chevronRight(9)}<span>Snoozed · ${snoozed.length}</span>`;
+    pressable(label, { expanded: !!projectsUi.snoozedOpen });
     list.appendChild(label);
     if (projectsUi.snoozedOpen) for (const project of snoozed) list.appendChild(buildProjectRow(project));
   }
@@ -895,6 +914,7 @@ function renderProjectList() {
     label.className = 'proj-section proj-section--toggle' + (projectsUi.doneOpen ? ' open' : '');
     label.id = 'proj-sec-done';
     label.innerHTML = `${PICONS.chevronRight(9)}<span>Done · ${done.length}</span>`;
+    pressable(label, { expanded: !!projectsUi.doneOpen });
     list.appendChild(label);
     if (projectsUi.doneOpen) for (const project of done) list.appendChild(buildProjectRow(project));
   }
@@ -995,6 +1015,16 @@ function leaveProjectViews() {
 }
 
 /**
+ * Plans and Agent files show their list and leave the pane as it is. Coming from
+ * the page of a project, which has just gone, there was nothing left in it.
+ */
+function showPaneAfterProject() {
+  if ([planViewer, statsViewer, memoryViewer, settingsViewer, jsonlViewer].some((el) => el.style.display !== 'none')) return;
+  terminalArea.style.display = '';
+  if (!gridViewActive && !activeTaskView && !openSessions.has(activeSessionId)) placeholder.style.display = '';
+}
+
+/**
  * Re-render whatever project view is on screen (after loadProjects).
  *
  * A running session writes its transcript constantly and every write reaches
@@ -1050,8 +1080,9 @@ function refreshProjectViews({ reason = 'project' } = {}) {
  */
 function ensureWorkingTerminalVisible(project, { refit = false } = {}) {
   if (!projectsUi.working || gridViewActive || activeTaskView || !activeSessionId) return;
-  // The transcript occupies the same content pane as the terminal.
-  if (jsonlViewer.style.display !== 'none') return;
+  // The transcript occupies the same content pane as the terminal, and the
+  // settings lie over it: with the terminal back they had no room left.
+  if (jsonlViewer.style.display !== 'none' || settingsViewer.style.display !== 'none') return;
   const entry = openSessions.get(activeSessionId);
   const session = sessionMap.get(activeSessionId) || entry?.session;
   const rememberedHere = projectNavigation(project).mode === 'session' &&
@@ -1090,14 +1121,17 @@ function ensureWorkingTerminalVisible(project, { refit = false } = {}) {
 }
 
 /**
- * True while the user is typing a todo on the page, or in the Files tab's
- * editor. None of them carries an id, so the focus restore above cannot bring
- * them back; nothing may rebuild the page under them.
+ * True while the user is typing a todo on the page, a name on the Settings tab,
+ * or in the Files tab's editor. Nothing may rebuild the page under them: the
+ * focus restore above brings back a field, not what was typed in it. And a
+ * settings field saves when it loses the focus, which it does when it is taken
+ * off the page: half a name would be stored as the name.
  */
 function editingInPage() {
   const active = document.activeElement;
   if (!active || !projectViewer?.contains(active)) return false;
   return active.classList.contains('ws-todo-input') || active.classList.contains('ws-todo-edit')
+    || (!!active.closest('.ws-settings') && active.type === 'text' && active.value !== active.defaultValue)
     || !!active.closest('.viewer-panel-editor');
 }
 
@@ -1172,10 +1206,11 @@ function applySessionStatus(project) {
 /** Called at the end of showSession(). Turns working mode on or off. */
 function onSessionShown(sessionId) {
   if (activeTab !== 'projects') return;
-  if (gridViewActive) { leaveWorking(); return; }
+  // Without the page of the project: it would stay beside the terminals.
+  if (gridViewActive) { hideProjectChrome(); return; }
   const session = sessionMap.get(sessionId);
   const info = projectForSession(session);
-  if (!info) { leaveWorking(); return; }
+  if (!info) { hideProjectChrome(); return; }
   enterWorking(info.project, session);
 }
 
@@ -1268,11 +1303,7 @@ function applyPaneWidth() {
       document.body.style.userSelect = '';
       saveProjectsUi();
       window.dispatchEvent(new Event('resize'));
-      window.api.getSetting('global').then(g => {
-        const global = g || {};
-        global.projectPaneWidth = projectsUi.paneWidth;
-        window.api.setSetting('global', global);
-      }).catch(() => {});
+      window.api.mergeSetting('global', { projectPaneWidth: projectsUi.paneWidth }).catch(() => {});
     });
   }
   // The width outlives the session: read it back from the global setting on start.
@@ -1380,6 +1411,7 @@ function renderOverview() {
   const running = runningTasksFor(project);
   const sessions = projectSessionsAll(project);
   const state = groupState(sessions);
+  const back = rememberFocus(projectViewer);
 
   projectViewer.innerHTML = `
     <div class="ws-header">
@@ -1404,11 +1436,11 @@ function renderOverview() {
         </div>
       </div>
       <div class="ws-tabs">
-        <button type="button" class="ws-tab ${tabName === 'overview' ? 'active' : ''}" data-tab="overview">Overview</button>
-        <button type="button" class="ws-tab ${tabName === 'plan' ? 'active' : ''}" data-tab="plan" title="Phases from plan-tracker.md and the todos, with the sessions that worked on them">Plan <span class="ws-tab-meta" id="ws-tab-plan-meta"></span></button>
-        <button type="button" class="ws-tab ${tabName === 'files' ? 'active' : ''}" data-tab="files" title="The project folder: brief, plan, todos and anything else the project keeps">Files</button>
-        <button type="button" class="ws-tab ${tabName === 'git' ? 'active' : ''}" data-tab="git" title="Working changes and history of the attached repositories">Git</button>
-        <button type="button" class="ws-tab ${tabName === 'settings' ? 'active' : ''}" data-tab="settings">Settings</button>
+        <button type="button" class="ws-tab ${tabName === 'overview' ? 'active' : ''}" ${tabName === 'overview' ? 'aria-current="page" ' : ''}data-tab="overview">Overview</button>
+        <button type="button" class="ws-tab ${tabName === 'plan' ? 'active' : ''}" ${tabName === 'plan' ? 'aria-current="page" ' : ''}data-tab="plan" title="Phases from plan-tracker.md and the todos, with the sessions that worked on them">Plan <span class="ws-tab-meta" id="ws-tab-plan-meta"></span></button>
+        <button type="button" class="ws-tab ${tabName === 'files' ? 'active' : ''}" ${tabName === 'files' ? 'aria-current="page" ' : ''}data-tab="files" title="The project folder: brief, plan, todos and anything else the project keeps">Files</button>
+        <button type="button" class="ws-tab ${tabName === 'git' ? 'active' : ''}" ${tabName === 'git' ? 'aria-current="page" ' : ''}data-tab="git" title="Working changes and history of the attached repositories">Git</button>
+        <button type="button" class="ws-tab ${tabName === 'settings' ? 'active' : ''}" ${tabName === 'settings' ? 'aria-current="page" ' : ''}data-tab="settings">Settings</button>
       </div>
     </div>
     <div class="ws-body" id="ws-body"></div>`;
@@ -1428,6 +1460,7 @@ function renderOverview() {
   projectViewer.querySelector('#ws-tasks').onclick = (e) => showTaskPopover(taskPseudoProject(project), e.currentTarget);
   projectViewer.querySelector('#ws-schedules').onclick = (e) => showProjectScheduleMenu(project, e.currentTarget);
   projectViewer.querySelector('#ws-add-folder').onclick = () => attachFolderAsk(project);
+  back();
   loadProjectFiles(project).then(() => { if (selectedProject()?.id === project.id) renderPlanMeta(project); });
   loadProjectGit(project).then(changed => { if (changed && selectedProject()?.id === project.id) applyGitStatus(project); });
 }
@@ -1621,7 +1654,9 @@ function editItemInline(project, kind, item, textEl, afterSave) {
     input.replaceWith(textEl);
     afterSave?.();
   };
-  input.onblur = () => { if (!input.disabled) restore(); };
+  // Another program in front takes the focus off the field too, but the field
+  // stays the active element: that is not leaving it.
+  input.onblur = () => { if (!input.disabled && document.activeElement !== input) restore(); };
   textEl.replaceWith(input);
   input.focus();
   input.select();
@@ -1639,6 +1674,36 @@ async function appendTodo(project, text) {
   if (result?.error) { alert(result.error); return false; }
   await loadProjectFiles(project, { force: true });
   return true;
+}
+
+// Text typed for a new todo, until it is added or given up with Escape. The
+// cards and the Plan tab are drawn again meanwhile (a tick on another todo, a
+// file a session wrote), and the field comes back with its text.
+const todoDrafts = new Map(); // projectId → text
+
+/** The field for a new todo on top of `list`. `onAdded` draws the list again. */
+function openTodoField(project, list, onAdded, { focus = true } = {}) {
+  if (list.querySelector('.ws-todo-input')) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'ws-input ws-todo-input';
+  input.placeholder = 'What needs doing?';
+  input.value = todoDrafts.get(project.id) || '';
+  input.oninput = () => todoDrafts.set(project.id, input.value);
+  input.onkeydown = async (e) => {
+    if (e.key === 'Escape') { todoDrafts.delete(project.id); input.remove(); return; }
+    if (e.key !== 'Enter') return;
+    const text = input.value.trim();
+    if (!text) return;
+    input.disabled = true;
+    // Gone while main writes it: a field drawn meanwhile would offer it a second time.
+    todoDrafts.delete(project.id);
+    if (await appendTodo(project, text)) { await onAdded(); return; }
+    todoDrafts.set(project.id, text);
+    input.disabled = false;
+  };
+  list.prepend(input);
+  if (focus) input.focus();
 }
 
 /** Open one of the project's own files on the Files tab, in the page's editor. */
@@ -1798,6 +1863,7 @@ function renderPlanBody(project, body, state) {
   const open = todos.filter(t => !t.done);
   const doneTodos = todos.filter(t => t.done);
   const pct = plan.total ? Math.round((plan.done / plan.total) * 100) : 0;
+  const back = rememberFocus(body);
 
   body.innerHTML = `
     <div class="ws-plan">
@@ -1847,24 +1913,10 @@ function renderPlanBody(project, body, state) {
 
   const toggleDone = body.querySelector('#plan-todo-done');
   if (toggleDone) toggleDone.onclick = () => { state.showDone = !state.showDone; renderPlanBody(project, body, state); };
-  body.querySelector('#plan-todo-add').onclick = () => {
-    if (todosEl.querySelector('.ws-todo-input')) return;
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'ws-input ws-todo-input';
-    input.placeholder = 'What needs doing?';
-    input.onkeydown = async (e) => {
-      if (e.key === 'Escape') { input.remove(); return; }
-      if (e.key !== 'Enter') return;
-      const text = input.value.trim();
-      if (!text) return;
-      input.disabled = true;
-      if (await appendTodo(project, text)) { await loadProjectPlan(project); renderPlanBody(project, body, state); }
-      else input.disabled = false;
-    };
-    todosEl.prepend(input);
-    input.focus();
-  };
+  const added = async () => { await loadProjectPlan(project); renderPlanBody(project, body, state); };
+  body.querySelector('#plan-todo-add').onclick = () => openTodoField(project, todosEl, added);
+  if (todoDrafts.get(project.id)) openTodoField(project, todosEl, added, { focus: false });
+  back();
 }
 
 function buildPhaseRow(project, state, phase, index) {
@@ -1886,12 +1938,15 @@ function buildPhaseRow(project, state, phase, index) {
   box.className = 'ws-phase-box';
   box.checked = !!phase.done;
   box.title = phase.done ? 'Mark the phase as not done' : 'Mark the whole phase as done';
+  box.setAttribute('aria-label', phase.title);
   box.onclick = (e) => e.stopPropagation();
   box.onchange = async () => {
+    const back = rememberFocus(projectViewer);
     box.disabled = true;
     const result = await window.api.setPlanItem(project.id, 'plan', phase.line, box.checked, phase.key);
     if (result?.error) { alert(result.error); box.disabled = false; box.checked = !box.checked; return; }
     await reloadPlanAndRender(project, state);
+    back();
   };
   const title = document.createElement('span');
   title.className = 'ws-phase-title';
@@ -1916,11 +1971,13 @@ function buildPhaseRow(project, state, phase, index) {
     const chevron = document.createElement('span');
     chevron.className = 'ws-phase-chevron';
     chevron.innerHTML = expanded ? PICONS.chevronDown(11) : PICONS.chevronRight(11);
+    pressable(chevron, { label: `Items of ${phase.title}`, expanded });
     head.appendChild(chevron);
     head.onclick = () => {
       const open = !row.classList.contains('expanded');
       row.classList.toggle('expanded', open);
       chevron.innerHTML = open ? PICONS.chevronDown(11) : PICONS.chevronRight(11);
+      chevron.setAttribute('aria-expanded', String(open));
       if (open) { state.expanded.add(phase.line); state.collapsed.delete(phase.line); }
       else { state.expanded.delete(phase.line); state.collapsed.add(phase.line); }
     };
@@ -1936,11 +1993,14 @@ function buildPhaseRow(project, state, phase, index) {
       const itemBox = document.createElement('input');
       itemBox.type = 'checkbox';
       itemBox.checked = item.done;
+      itemBox.setAttribute('aria-label', item.text);
       itemBox.onchange = async () => {
+        const back = rememberFocus(projectViewer);
         itemBox.disabled = true;
         const result = await window.api.setPlanItem(project.id, 'plan', item.line, itemBox.checked, item.key);
         if (result?.error) { alert(result.error); itemBox.disabled = false; itemBox.checked = !itemBox.checked; return; }
         await reloadPlanAndRender(project, state);
+        back();
       };
       const text = document.createElement('span');
       text.className = 'ws-todo-text';
@@ -1979,12 +2039,15 @@ function buildTodoRow(project, state, item) {
   box.type = 'checkbox';
   box.checked = item.done;
   box.title = item.done ? 'Mark open' : 'Mark done';
+  box.setAttribute('aria-label', item.text);
   box.onchange = async () => {
+    const back = rememberFocus(projectViewer);
     box.disabled = true;
     const result = await window.api.setPlanItem(project.id, 'todos', item.line, box.checked, item.key);
     if (result?.error) { alert(result.error); box.disabled = false; box.checked = !box.checked; return; }
     await loadProjectFiles(project, { force: true });
     await reloadPlanAndRender(project, state);
+    back();
   };
   const text = document.createElement('span');
   text.className = 'ws-todo-text';
@@ -2030,8 +2093,12 @@ window.api.onProjectPlanChanged?.((projectId) => {
     if (projectsUi.working) { renderPanes(project); return; }
     if (projectViewer && projectViewer.style.display !== 'none') {
       if (editingInPage()) return;
-      if (projectTab(project) === 'plan') renderPlanTab(project, projectViewer.querySelector('#ws-body'));
-      else renderOverview();
+      const tab = projectTab(project);
+      if (tab === 'plan') renderPlanTab(project, projectViewer.querySelector('#ws-body'));
+      else renderPlanMeta(project); // all that the other tabs show of the plan
+      // The cards alone: a tick must not take the page back to its top.
+      const side = tab === 'overview' && projectViewer.querySelector('#ws-side');
+      if (side && side._shown !== sideCardsKey(project)) renderSideCards(project, side);
     }
   });
 });
@@ -2066,6 +2133,7 @@ function ensureProjectEditor() {
   const panel = new ViewerPanel(host, {
     copyPath: true, copyContent: true, language: 'auto', storageKey: 'markdownPreviewMode',
     onSave: (filePath, content, base) => saveProjectEditorFile(filePath, content, base),
+    openTarget: openProjectLink,
   });
   projectEditor = { host, panel, projectId: null, rel: null };
   return projectEditor;
@@ -2098,7 +2166,26 @@ async function saveProjectEditorFile(filePath, content, base) {
   return { ok: true, content: saved, note: result.note };
 }
 
-async function openFileInProjectEditor(project, rel, { allowExternal = false } = {}) {
+/** `file` relative to the project folder, or null when it is not inside it. */
+function projectRelative(root, file) {
+  const forward = value => value.replace(/\\/g, '/').replace(/\/+$/, '');
+  const fold = value => (window.api.platform === 'win32' ? value.toLowerCase() : value);
+  const base = forward(root) + '/';
+  const target = forward(file);
+  return fold(target).startsWith(fold(base)) ? target.slice(base.length) : null;
+}
+
+// A link in a file of the project opens in the tree's editor. Anything else, and
+// a link that would drop unsaved edits, is shown read-only with a way back.
+function openProjectLink(target) {
+  const ed = projectEditor;
+  const project = findTreeProject(ed.projectId);
+  const rel = project && projectRelative(project.root, target.filePath);
+  if (!rel || ed.panel.isDirty() || ed.panel.viewingLink()) return ed.panel.openLinked(target);
+  return openFileInProjectEditor(project, rel, { target });
+}
+
+async function openFileInProjectEditor(project, rel, { allowExternal = false, target } = {}) {
   const state = filesState(project);
   state.selected = rel;
   const request = state.openRequest = (state.openRequest || 0) + 1;
@@ -2107,14 +2194,18 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
   projectViewer.querySelectorAll('.ws-file-row').forEach(r => r.classList.toggle('selected', r.dataset.rel === rel));
   const ed = ensureProjectEditor();
   const filePath = project.root + '/' + rel;
-  // Same file already open: keep the editor and whatever is typed in it.
+  // Same file already open: keep the editor and whatever is typed in it. The
+  // same goes for the file a link was followed from: a click in the tree goes
+  // back to it, a re-render of the tab leaves the linked file on screen.
   // Compared with the path that was asked for: panel.filePath is main's answer,
   // a real path, which on Windows has backslashes and so never equals this one.
   // A click on a preview reads it again: nothing is typed there, and the watch
   // does not see it when only the pictures or styles of an HTML page change.
-  const again = allowExternal && ed.panel._mediaMode;
+  const again = allowExternal && ed.panel._mediaMode && !ed.panel.viewingLink();
   if (!again && ed.projectId === project.id && ed.rel === rel && ed.requestedPath === filePath) {
     host.replaceChildren(ed.host);
+    if (allowExternal) ed.panel.backToStart();
+    ed.panel.reveal(target);
     return;
   }
   let result;
@@ -2134,6 +2225,7 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
     state.selected = ed.projectId === project.id ? ed.rel : null;
     projectViewer.querySelectorAll('.ws-file-row').forEach(row => row.classList.toggle('selected', row.dataset.rel === state.selected));
     if (allowExternal) await openUnsupportedFile(result, filePath, project.root);
+    else if (target) ed.panel.notice.say(result.error);
     return;
   }
   if (!result?.ok) {
@@ -2144,7 +2236,7 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false } =
   ed.rel = rel;
   ed.requestedPath = filePath;
   host.replaceChildren(ed.host);
-  ed.panel.open(`${project.name} · ${rel}`, result.filePath || filePath, result.content, result);
+  ed.panel.open(`${project.name} · ${rel}`, result.filePath || filePath, result.content, { ...result, target });
 }
 
 async function listProjectDir(project, state, rel) {
@@ -2155,7 +2247,9 @@ async function listProjectDir(project, state, rel) {
   try { result = await window.api.listProjectDirectory(project.root, rel); } catch (err) { result = { ok: false, error: err.message }; }
   if (generation !== (state.cacheGeneration || 0)) return [];
   const entries = result?.ok ? result.entries : [];
-  state.cache.set(rel, { at: Date.now(), entries, error: result?.ok ? null : (result?.error || 'Could not read the folder') });
+  // Main lists only the first entries of a very full folder.
+  const more = result?.ok && result.truncated ? result.total - entries.length : 0;
+  state.cache.set(rel, { at: Date.now(), entries, more, error: result?.ok ? null : (result?.error || 'Could not read the folder') });
   return entries;
 }
 
@@ -2177,24 +2271,29 @@ async function applyProjectFileAction(change) {
     }
   }
   const ed = projectEditor;
-  if (ed && change.newFilePath) {
+  if (ed) {
     await ed.panel.saveDone();
+    // The file of the tree, and the ones its links led to.
     const project = findTreeProject(ed.projectId);
     const rel = project ? remapFileActionRelative(project.root, ed.rel, change) : ed.rel;
     if (rel !== ed.rel) {
       ed.rel = rel;
       // The same file is still open: a click on its new name must not read it
       // again. A preview is read again: the address of an HTML page has its path in it.
-      ed.requestedPath = ed.panel._mediaMode ? null : project.root + '/' + rel;
+      const preview = ed.panel._mediaMode && !ed.panel.viewingLink();
+      ed.requestedPath = rel && !preview ? project.root + '/' + rel : null;
+      if (!rel) ed.projectId = null;
     }
-    ed.panel.relocate(filePath => remapFileActionPath(filePath, change), project && `${project.name} · ${rel}`);
-  } else if (ed?.panel.filePath && remapFileActionPath(ed.panel.filePath, change) === null) {
-    // Main's question before the trash said that unsaved edits go with it.
-    ed.panel.destroy({ discard: true });
-    ed.projectId = null;
-    ed.rel = null;
-    const host = projectViewer?.querySelector('#ws-editor');
-    if (host?.contains(ed.host)) host.innerHTML = '<div class="ws-editor-empty">Pick a file to read or edit it here.</div>';
+    const wasOpen = !!ed.panel.filePath;
+    const shown = await ed.panel.followMoves(filePath => remapFileActionPath(filePath, change),
+      project && rel && `${project.name} · ${rel}`);
+    if (wasOpen && !shown) {
+      ed.projectId = null;
+      ed.rel = null;
+      ed.requestedPath = null;
+      const host = projectViewer?.querySelector('#ws-editor');
+      if (host?.contains(ed.host)) host.innerHTML = '<div class="ws-editor-empty">Pick a file to read or edit it here.</div>';
+    }
   }
   const project = selectedProject();
   const list = projectViewer?.querySelector('#ws-files-list');
@@ -2210,21 +2309,40 @@ async function renderFileTree(project, list, state) {
       rows.push({ entry, depth });
       if (entry.type === 'directory' && state.expanded.has(entry.relativePath)) await walk(entry.relativePath, depth + 1);
     }
+    // A list that is not the whole folder, or not read at all, must not look like one.
+    const { more, error } = state.cache.get(rel) || {};
+    if (more) rows.push({ note: `${more.toLocaleString()} more are not shown`, depth });
+    if (error && rel) rows.push({ note: error, depth });
   }
   await walk('', 0);
   if (!list.isConnected || state.renderRequest !== request) return;
+  // Asked at every change of a session: rows that are the same stay, with the
+  // focus and the scroll place in them.
+  const shown = JSON.stringify([state.selected, state.cache.get('')?.error, rows.map(({ entry, depth, note }) => (entry
+    ? [entry.relativePath, entry.type, entry.viewable, depth, entry.type === 'directory' && state.expanded.has(entry.relativePath)] : [note, depth]))]);
+  if (list._shown === shown) return;
+  list._shown = shown;
+  const back = rememberFocus(list);
   list.replaceChildren();
   const rootError = state.cache.get('')?.error;
   if (rootError) { list.innerHTML = `<div class="ws-card-text muted">${escapeHtml(rootError)}</div>`; return; }
   if (!rows.length) { list.innerHTML = '<div class="ws-card-text muted">The project folder is empty.</div>'; return; }
-  for (const { entry, depth } of rows) {
+  for (const { entry, depth, note } of rows) {
+    if (note) {
+      const line = document.createElement('div');
+      line.className = 'ws-card-text muted';
+      line.style.paddingLeft = `${10 + depth * 14}px`;
+      line.textContent = note;
+      list.appendChild(line);
+      continue;
+    }
     const isDir = entry.type === 'directory';
     const open = isDir && state.expanded.has(entry.relativePath);
     const row = document.createElement('div');
     row.className = 'ws-file-row' + (isDir ? ' is-dir' : '') + (!isDir && entry.type !== 'file' ? ' is-binary' : '') +
       (state.selected === entry.relativePath ? ' selected' : '');
     row.dataset.rel = entry.relativePath;
-    row.tabIndex = 0;
+    pressable(row, isDir ? { expanded: open } : {});
     bindFileEntryMenu(row, project.root, entry, () => openFileInProjectEditor(project, entry.relativePath, { allowExternal: true }));
     row.style.paddingLeft = `${10 + depth * 14}px`;
     row.title = entry.type === 'file' && entry.viewable === false ? entry.relativePath + '\nOpen in default application' : entry.relativePath;
@@ -2235,11 +2353,12 @@ async function renderFileTree(project, list, state) {
         await renderFileTree(project, list, state);
         return;
       }
-      if (entry.type !== 'file') return;
+      // A link too: main opens the file it leads to, or says why not.
       openFileInProjectEditor(project, entry.relativePath, { allowExternal: true });
     };
     list.appendChild(row);
   }
+  back();
 }
 
 async function renderFilesTab(project, body) {
@@ -2395,6 +2514,7 @@ function renderSideCards(project, side) {
   const pct = plan.phases.length ? Math.round((plan.done / plan.phases.length) * 100) : 0;
   const addedFiles = project.addedFiles || [];
   side._shown = sideCardsKey(project);
+  const back = rememberFocus(side);
 
   side.innerHTML = `
     <div class="ws-card">
@@ -2406,7 +2526,7 @@ function renderSideCards(project, side) {
     </div>
     <div class="ws-card">
       <div class="ws-card-h"><span class="ws-card-title">Todos</span><span class="ws-card-meta">${open.length ? `${open.length} open` : ''}${doneTodos ? ` · ${doneTodos} done` : ''}</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-todo-add">${PICONS.plus(11)}<span>Add</span></button></div>
-      <div id="ws-todos">${open.length ? open.slice(0, 8).map(t => `<div class="ws-todo" data-line="${t.line}"><input type="checkbox" data-line="${t.line}" title="Mark done"><span class="ws-todo-text" title="Double-click to edit">${escapeHtml(t.text)}</span><button type="button" class="ws-item-start" data-line="${t.line}" title="Start a session on this todo">${PICONS.play(10)}</button></div>`).join('') : '<div class="ws-card-text muted">Nothing open. Any session can add to todos.md.</div>'}${open.length > 8 ? `<button type="button" class="ws-ghost ws-ghost--muted" id="ws-todo-more">+ ${open.length - 8} more</button>` : ''}</div>
+      <div id="ws-todos">${open.length ? open.slice(0, 8).map(t => `<div class="ws-todo" data-line="${t.line}"><input type="checkbox" data-line="${t.line}" title="Mark done" aria-label="${escapeHtml(t.text)}"><span class="ws-todo-text" title="Double-click to edit">${escapeHtml(t.text)}</span><button type="button" class="ws-item-start" data-line="${t.line}" title="Start a session on this todo">${PICONS.play(10)}</button></div>`).join('') : '<div class="ws-card-text muted">Nothing open. Any session can add to todos.md.</div>'}${open.length > 8 ? `<button type="button" class="ws-ghost ws-ghost--muted" id="ws-todo-more">+ ${open.length - 8} more</button>` : ''}</div>
       <div class="ws-card-hint">Any session can add here. Try "add a todo: …" in a session of this project.</div>
     </div>
     <div class="ws-card ws-recent-files-card">
@@ -2444,9 +2564,11 @@ function renderSideCards(project, side) {
   side.querySelectorAll('.ws-todo input').forEach(box => {
     const item = open.find(t => t.line === Number(box.dataset.line));
     box.onchange = async () => {
+      const back = rememberFocus(side);
       box.disabled = true;
       if (await toggleFileLine(project, 'todos.md', item, box.checked)) renderSideCards(project, side);
       else { box.disabled = false; box.checked = !box.checked; }
+      back();
     };
   });
   // Double-click the text to edit it in place; a single click does nothing.
@@ -2469,24 +2591,11 @@ function renderSideCards(project, side) {
   });
   const more = side.querySelector('#ws-todo-more');
   if (more) more.onclick = () => openProjectFileInEditor(project, 'todos.md');
-  side.querySelector('#ws-todo-add').onclick = () => {
-    const list = side.querySelector('#ws-todos');
-    if (list.querySelector('.ws-todo-input')) return;
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'ws-input ws-todo-input';
-    input.placeholder = 'What needs doing?';
-    input.onkeydown = async (e) => {
-      if (e.key === 'Escape') { input.remove(); return; }
-      if (e.key !== 'Enter') return;
-      const text = input.value.trim();
-      if (!text) return;
-      input.disabled = true;
-      if (await appendTodo(project, text)) renderSideCards(project, side);
-    };
-    list.prepend(input);
-    input.focus();
-  };
+  const todoList = side.querySelector('#ws-todos');
+  const added = () => renderSideCards(project, side);
+  side.querySelector('#ws-todo-add').onclick = () => openTodoField(project, todoList, added);
+  if (todoDrafts.get(project.id)) openTodoField(project, todoList, added, { focus: false });
+  back();
 }
 
 // --- Settings tab ---
@@ -2608,6 +2717,8 @@ function renderSettings(project, body) {
   for (const track of project.tracks || []) tracksEl.appendChild(buildTrackSettingsRow(project, track));
   q('#ws-set-new-track').onclick = () => promptNewTrack(project);
 
+  nameFields(body);
+
   q('#ws-set-status').onclick = () => toggleProjectDone(project);
   const wakeBtn = q('#ws-set-wake');
   if (wakeBtn) wakeBtn.onclick = () => wakeProject(project);
@@ -2644,7 +2755,7 @@ function buildTrackSettingsRow(project, track) {
   const colors = trackColors(project, track);
   row.innerHTML = `
     <span class="ws-trow-dot" style="background:${colors.fg}"></span>
-    <input type="text" class="ws-input ws-trow-name" value="${escapeHtml(track.name)}" spellcheck="false" title="Rename (Enter or click away to save)">
+    <input type="text" class="ws-input ws-trow-name" aria-label="Name of the track" value="${escapeHtml(track.name)}" spellcheck="false" title="Rename (Enter or click away to save)">
     <span class="ws-trow-cwd"></span>
     <select class="ws-select ws-trow-cli" title="CLI for new sessions"></select>
     <button type="button" class="ws-ghost ws-ghost--sm ws-trow-status">${track.status === 'done' ? 'Reopen' : 'Done'}</button>
@@ -2691,6 +2802,7 @@ function buildTrackSettingsRow(project, track) {
 function renderStrip(project) {
   const running = runningTasksFor(project);
   const branch = (project.folders || []).find(f => f.mode === 'worktree')?.branch;
+  const back = rememberFocus(projectStrip);
   projectStrip.innerHTML = `
     <button type="button" class="ws-btn ws-btn--sm" id="strip-back">${PICONS.back(13)}<span>Overview</span></button>
     ${markHtml(project, 22, 'proj-mark--sm')}
@@ -2706,6 +2818,7 @@ function renderStrip(project) {
   projectStrip.querySelector('#strip-schedules').onclick = (e) => showProjectScheduleMenu(project, e.currentTarget);
   projectStrip.querySelector('#strip-new').onclick = (e) => showNewSessionMenu(project, null, e.currentTarget);
   projectStrip.querySelector('#strip-more').onclick = (e) => showContextMenu(projectMenuItems(project, { fromPage: true }), { anchor: e.currentTarget });
+  back();
 }
 
 function trackCwdLabel(project, track) {
@@ -2944,11 +3057,12 @@ function renderPanes(project) {
   const open = todos.filter(t => !t.done).length;
   const pct = plan.phases.length ? Math.round((plan.done / plan.phases.length) * 100) : 0;
   const expanded = projectsUi.expandedLists;
+  const back = rememberFocus(projectPanes);
 
   const pane = document.createElement('div');
   pane.className = 'pane';
   pane.innerHTML = `<div class="pane-label"><span>Sessions</span><span class="ws-flex"></span>` +
-    `<span class="pane-seg">${GROUP_MODES.map(([m, label]) => `<button type="button" class="pane-seg-btn${m === mode ? ' on' : ''}" data-mode="${m}">${label}</button>`).join('')}</span>` +
+    `<span class="pane-seg">${GROUP_MODES.map(([m, label]) => `<button type="button" class="pane-seg-btn${m === mode ? ' on' : ''}" aria-pressed="${m === mode}" data-mode="${m}">${label}</button>`).join('')}</span>` +
     `<button type="button" class="pane-icon-btn pane-icon-btn--primary" id="pane-new-session" title="New session in the project">${PICONS.plus(12)}</button></div>`;
   pane.querySelectorAll('.pane-seg-btn').forEach(btn => {
     btn.onclick = () => { projectsUi.groupBy[project.id] = btn.dataset.mode; saveProjectsUi(); renderPanes(project); };
@@ -2984,6 +3098,8 @@ function renderPanes(project) {
   foot.innerHTML = `
     <div class="pane-foot-row" id="pane-plan" title="Open plan-tracker.md"><span>Plan</span><div class="ws-progress ws-progress--sm"><div class="ws-progress-fill" style="width:${pct}%"></div></div><span>${plan.phases.length ? `${plan.done}/${plan.phases.length}` : '—'}</span></div>
     <div class="pane-foot-row" id="pane-todos" title="Open todos.md"><span>Todos</span><span class="ws-flex"></span><span><b>${open}</b> open</span></div>`;
+  pressable(foot.querySelector('#pane-plan'));
+  pressable(foot.querySelector('#pane-todos'));
   foot.querySelector('#pane-plan').onclick = () => openProjectFileInEditor(project, 'plan-tracker.md');
   foot.querySelector('#pane-todos').onclick = () => openProjectFileInEditor(project, 'todos.md');
   pane.appendChild(foot);
@@ -2994,6 +3110,7 @@ function renderPanes(project) {
     input.focus({ preventScroll: true });
     input.setSelectionRange(...selection);
   }
+  back();
   projectsUi.lastStateKey = projectSessionsAll(project).map(s => s.sessionId + ':' + sessionState(s)).join('|');
   const active = pane.querySelector('.pane-session.here');
   if (active && !searching) active.scrollIntoView({ block: 'nearest' });
@@ -3021,10 +3138,11 @@ function renderPanes(project) {
 
 function closeContextMenu() {
   if (!openCtxMenu) return;
+  const { _keys } = openCtxMenu;
   openCtxMenu.remove();
   openCtxMenu = null;
+  _keys?.release();
   document.removeEventListener('pointerdown', onCtxPointerDown, true);
-  document.removeEventListener('keydown', onCtxKey, true);
 }
 
 function onCtxPointerDown(e) {
@@ -3032,10 +3150,6 @@ function onCtxPointerDown(e) {
   // Submenus hang off document.body, not the root menu, so they count as inside too.
   const inside = openCtxMenu.contains(e.target) || openCtxMenu._subs.some(s => s.contains(e.target));
   if (!inside) closeContextMenu();
-}
-
-function onCtxKey(e) {
-  if (e.key === 'Escape') { e.stopPropagation(); closeContextMenu(); }
 }
 
 function placeMenu(menu, { x, y, anchor }) {
@@ -3060,14 +3174,17 @@ function buildMenu(items, depth = 0) {
   menu.className = 'ctx-menu';
   for (const item of items) {
     if (!item) continue;
-    if (item.sep) { const sep = document.createElement('div'); sep.className = 'ctx-sep'; menu.appendChild(sep); continue; }
+    if (item.sep) { const sep = document.createElement('div'); sep.className = 'ctx-sep'; sep.setAttribute('role', 'separator'); menu.appendChild(sep); continue; }
     if (item.head) { const head = document.createElement('div'); head.className = 'ctx-head'; head.textContent = item.head; menu.appendChild(head); continue; }
     const row = document.createElement('div');
     row.className = 'ctx-item' + (item.danger ? ' danger' : '') + (item.disabled ? ' disabled' : '') + (item.muted ? ' muted' : '');
     row.innerHTML = `<span class="ctx-icon">${item.icon || ''}</span><span class="ctx-label">${escapeHtml(item.label)}</span>` +
       (item.hint ? `<span class="ctx-hint">${escapeHtml(item.hint)}</span>` : '') +
       (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
+    if (item.disabled) row.setAttribute('aria-disabled', 'true');
     if (item.submenu) {
+      row.setAttribute('aria-haspopup', 'menu');
+      row.setAttribute('aria-expanded', 'false');
       let sub = null;
       const openSub = () => {
         if (sub) return;
@@ -3083,9 +3200,12 @@ function buildMenu(items, depth = 0) {
         sub.style.left = `${left}px`;
         sub.style.top = `${top}px`;
         row.classList.add('open');
+        row.setAttribute('aria-expanded', 'true');
+        row._sub = sub;
         openCtxMenu._subs.push(sub);
       };
-      row._closeSub = () => { if (sub) { sub.remove(); openCtxMenu._subs = openCtxMenu._subs.filter(s => s !== sub); sub = null; row.classList.remove('open'); } };
+      row._openSub = openSub;
+      row._closeSub = () => { if (sub) { sub.remove(); openCtxMenu._subs = openCtxMenu._subs.filter(s => s !== sub); row._sub = sub = null; row.classList.remove('open'); row.setAttribute('aria-expanded', 'false'); } };
       row.onmouseenter = openSub;
       row.onclick = (e) => { e.stopPropagation(); openSub(); };
     } else if (!item.disabled) {
@@ -3109,12 +3229,12 @@ function showContextMenu(items, position) {
   document.body.appendChild(menu);
   openCtxMenu = menu;
   placeMenu(menu, position || { x: 20, y: 20 });
+  menu._keys = holdMenuKeys(menu, { items: '.ctx-item', close: closeContextMenu, menus: () => [menu, ...menu._subs] });
   setTimeout(() => {
-    // A menu closed before this ran would leave listeners that nothing takes
-    // off again, and the key one swallows every Escape from then on.
+    // A menu closed before this ran would leave a listener that nothing takes
+    // off again.
     if (openCtxMenu !== menu) return;
     document.addEventListener('pointerdown', onCtxPointerDown, true);
-    document.addEventListener('keydown', onCtxKey, true);
   }, 0);
   return menu;
 }
@@ -3190,13 +3310,15 @@ function askRepoMode(folderPath, info) {
         <div class="np-ask-opt"><button type="button" class="ws-btn np-ask-btn np-ask-btn--wt" data-mode="worktree">New worktree</button><div class="np-help">A worktree under the project on its branch. Your checkout is untouched.</div></div>
       </div>
       <div class="add-project-actions"><button class="add-project-cancel-btn" type="button">Cancel</button></div>`;
-    const done = (value) => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(value); };
+    const done = (value) => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(value); };
     function onKey(e) { if (e.key === 'Escape') done(null); }
     dialog.querySelectorAll('.np-ask-btn').forEach(btn => { btn.onclick = () => done(btn.dataset.mode); });
     dialog.querySelector('.add-project-cancel-btn').onclick = () => done(null);
     document.addEventListener('keydown', onKey);
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
+    const keys = holdDialogKeys(overlay);
+    dialog.querySelector('.np-ask-btn').focus();
   });
 }
 
@@ -3272,7 +3394,6 @@ function sessionMoveItems(session) {
     if (result?.error) { alert(result.error); return; }
     session.projectId = projectId;
     session.trackId = trackId;
-    if (session.type === 'terminal') persistTerminalSession(session);
     loadProjects();
   };
   const moveItems = [];
@@ -3364,7 +3485,7 @@ function showPromptDialog({ title, label, value = '', placeholder = '', confirm 
     dialog.className = 'add-project-dialog ws-prompt';
     dialog.innerHTML = `
       <h3>${escapeHtml(title)}</h3>
-      ${label ? `<label class="new-project-label">${escapeHtml(label)}</label>` : ''}
+      ${label ? `<label class="new-project-label" for="ws-prompt-input">${escapeHtml(label)}</label>` : ''}
       <div class="folder-input-row"><input type="${escapeHtml(type)}" id="ws-prompt-input" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(value)}"${min ? ` min="${escapeHtml(min)}"` : ''}></div>
       ${help ? `<div class="add-project-hint" style="margin-top:8px;">${escapeHtml(help)}</div>` : ''}
       <div class="add-project-actions">
@@ -3373,8 +3494,9 @@ function showPromptDialog({ title, label, value = '', placeholder = '', confirm 
       </div>`;
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
+    const keys = holdDialogKeys(overlay);
     const input = dialog.querySelector('#ws-prompt-input');
-    const finish = (result) => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(result); };
+    const finish = (result) => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(result); };
     const onKey = (e) => { if (e.key === 'Escape') finish(null); if (e.key === 'Enter' && !e.target.matches('button')) finish(input.value.trim() || null); };
     document.addEventListener('keydown', onKey);
     dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(null);
@@ -3460,12 +3582,13 @@ async function deleteTrackFlow(project, track) {
         <button class="add-project-cancel-btn" type="button">Cancel</button>
         <button class="add-project-add-btn" type="button">Delete track</button>
       </div>`;
-    const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(value); };
+    const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(value); };
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); finish(null); } };
     dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(null);
     dialog.querySelector('.add-project-add-btn').onclick = () => finish({ archiveSessions: dialog.querySelector('input').checked });
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
+    const keys = holdDialogKeys(overlay);
     document.addEventListener('keydown', onKey);
     dialog.querySelector('.add-project-cancel-btn').focus();
   });
@@ -3476,11 +3599,7 @@ async function deleteTrackFlow(project, track) {
     if (session.trackId !== track.id && !result.sessionIds?.includes(session.sessionId)) continue;
     session.trackId = null;
     session.formerTrackName = result.formerTrackName;
-    if (choice.archiveSessions) {
-      session.archived = 1;
-      forgetTerminalHistory(session.sessionId);
-      if (session.type === 'terminal') forgetPersistedTerminalSession(session.sessionId);
-    } else if (session.type === 'terminal') persistTerminalSession(session);
+    if (choice.archiveSessions) session.archived = 1;
   }
   if (projectsUi.trackByProject[project.id] === track.id) delete projectsUi.trackByProject[project.id];
   await loadProjects();
@@ -3580,12 +3699,13 @@ function confirmStopWork(project, running, { schedules = [], markDone = false } 
         <button class="add-project-cancel-btn" type="button">Cancel</button>
         <button class="add-project-add-btn" type="button">${escapeHtml(confirmLabel)}</button>
       </div>`;
-    const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(value); };
+    const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(value); };
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); finish(false); } };
     dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(false);
     dialog.querySelector('.add-project-add-btn').onclick = () => finish(true);
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
+    const keys = holdDialogKeys(overlay);
     document.addEventListener('keydown', onKey);
     dialog.querySelector('.add-project-cancel-btn').focus();
   });
@@ -3641,7 +3761,8 @@ let projectWakeTimer = null;
 
 /** Snoozed as the list sees it: the wake time is ahead and no session needs input. */
 function isProjectSnoozed(project) {
-  return projectSnoozed(project, Date.now(), groupHas(projectSessionsAll(project), 'attention'));
+  // The clock first: asking every session is only for the few that it hides.
+  return projectSnoozed(project, Date.now()) && !groupHas(projectSessionsAll(project), 'attention');
 }
 
 function projectSnoozedKey(projects) {
@@ -3724,11 +3845,27 @@ function projectStatusChip(project) {
 // The app can come back from a sleep or a throttled background window after
 // a wake time passed. Focus is the moment the user looks, so repaint then.
 window.addEventListener('focus', () => {
+  // A new window can get the focus while its page still loads, before app.js has run.
+  if (typeof projectsLoadedOnce === 'undefined' || !projectsLoadedOnce) return;
   if ((currentProjectTree()?.projects || []).some(p => p.snoozedUntil)) renderProjectList();
 });
 
+/** Files of this project with text typed on the Files tab that is not saved: nothing shows it once the project is gone. */
+function unsavedProjectFiles(project) {
+  const panel = projectEditor?.panel;
+  if (!panel) return [];
+  const paths = [...panel._drafts.keys()].filter(filePath => isPathInside(filePath, project.root));
+  if (projectEditor.projectId === project.id && panel.isDirty()) paths.push(panel.filePath);
+  return [...new Set(paths)].map(pathBasename);
+}
+
 async function removeProjectFlow(project) {
-  if (!await confirmDialog(`Remove ${project.name} from Switchboard?\n\nThe folder ${project.root} and all sessions stay on disk.`, { confirm: 'Remove', danger: true })) return;
+  const goes = [];
+  const unsaved = unsavedProjectFiles(project);
+  if (unsaved.length) goes.push(`Unsaved text in ${unsaved.join(', ')} is lost.`);
+  const schedules = schedulesForProject(project).length;
+  if (schedules) goes.push(`Its ${schedules === 1 ? 'scheduled task is' : `${schedules} scheduled tasks are`} deleted.`);
+  if (!await confirmDialog([`Remove ${project.name} from Switchboard?`, ...goes, `The folder ${project.root} and all sessions stay on disk.`].join('\n\n'), { confirm: 'Remove', danger: true })) return;
   const result = await window.api.deleteProject(project.id);
   if (result?.error) { alert(result.error); return; }
   projectsUi.navigationByProject.delete(project.id);
@@ -3759,6 +3896,7 @@ function buildCwdField(project, current, firstOptionLabel, extraOptions, onChang
     select.appendChild(o);
   }
   select.onchange = () => onChange(select.value || null);
+  select.setAttribute('aria-label', label.textContent);
   field.append(label, select);
   return field;
 }
@@ -3835,6 +3973,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
   `;
   overlay.appendChild(dialog);
   document.body.appendChild(overlay);
+  const keys = holdDialogKeys(overlay);
 
   const q = (sel) => dialog.querySelector(sel);
   const nameInput = q('#np-name');
@@ -3880,6 +4019,10 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
   }
 
   function renderFolders() {
+    const hadKeys = foldersEl.contains(document.activeElement);
+    const back = rememberFocus(foldersEl);
+    // Held, the Enter that chose would press what has the focus next: Remove.
+    if (hadKeys) ignoreHeldKey();
     foldersEl.replaceChildren();
     if (!folders.length) {
       const none = document.createElement('div');
@@ -4008,6 +4151,8 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     const undecided = folders.some(f => f.mode === null && f.git?.git === true);
     createBtn.disabled = undecided;
     createBtn.title = undecided ? 'Choose how to work in each repository first.' : '';
+    back();
+    if (hadKeys && document.activeElement === document.body) q('#np-add-folder').focus();
   }
 
   function renderPreview() {
@@ -4041,9 +4186,10 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     errorEl.style.display = text ? 'block' : 'none';
   }
 
-  function close() {
+  function close(back) {
     overlay.remove();
     document.removeEventListener('keydown', onKey);
+    keys.release(back);
   }
 
   async function addFolder(folderPath) {
@@ -4070,11 +4216,25 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
   // Enter while the first request was out made a second project, and now a
   // second session with it. Given back only when the dialog stays open.
   let creating = false;
+  // Cancel and Escape while main is at it: the project is still made, but the
+  // user is not taken to it, and no session opens (as in dialogs.js).
+  let dismissed = false;
+  function dismiss() {
+    dismissed = true;
+    close();
+  }
 
   async function create() {
     if (creating) return;
     const name = nameInput.value.trim();
     if (!name) { showError('Give the project a name.'); nameInput.focus(); return; }
+    // Enter does not ask the button. A repository without an answer would be
+    // worked in as it is, and until it is looked at nobody knows it is one.
+    const open = folders.find(f => f.mode === null);
+    if (open) {
+      showError(open.git === null ? `Still looking at ${pathBasename(open.path)}. Try again in a moment.` : `Choose how to work in ${pathBasename(open.path)} first.`);
+      return;
+    }
     showError('');
     creating = true;
     createBtn.disabled = true;
@@ -4097,8 +4257,14 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     }
     createBtn.disabled = false;
     createBtn.textContent = 'Create project';
+    if (dismissed) {
+      await loadProjects();
+      const why = result?.error ? [result.error] : result?.errors || [];
+      if (why.length) await alertDialog(`${name}: ${result.error ? 'the project was not made' : 'the project was made, but some worktrees were not'}.\n\n${why.join('\n')}`);
+      return;
+    }
     if (!result || result.error) { creating = false; showError(result?.error || 'Could not create the project.'); return; }
-    close();
+    close({ focus: false });
     projectsUi.selectedProjectId = result.project?.id || null;
     setProjectTab(projectsUi.selectedProjectId, 'overview');
     saveProjectsUi();
@@ -4126,14 +4292,14 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     try { window.TermDiag && window.TermDiag.focusMark('browse-folder'); } catch {}
     return addFolder(await window.api.browseFolder());
   };
-  q('.add-project-cancel-btn').onclick = close;
+  q('.add-project-cancel-btn').onclick = dismiss;
   createBtn.onclick = create;
   nameInput.addEventListener('input', () => { renderBranchLine(); renderPreview(); });
   branchInput.addEventListener('input', () => { renderBranchLine(); renderPreview(); });
   sharedBox.addEventListener('change', () => { renderFolders(); renderPreview(); });
 
   function onKey(e) {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') dismiss();
     if (e.key === 'Enter' && (document.activeElement === nameInput || document.activeElement === branchInput)) create();
   }
   document.addEventListener('keydown', onKey);

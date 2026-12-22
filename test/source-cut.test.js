@@ -42,7 +42,7 @@ const FILE = path.join(TMP, 'fixture.js');
 const FILE_CRLF = path.join(TMP, 'fixture-crlf.js');
 fs.writeFileSync(FILE, LINES.join('\n'));
 fs.writeFileSync(FILE_CRLF, LINES.join('\r\n'));
-test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 /** The one message of a failed cut or load, as an assert.throws matcher. */
 const says = (file, what) => ({ name: 'Error', message: `source-cut: ${file}: ${what}` });
