@@ -555,7 +555,7 @@ function markHtml(project, size = 28, extraClass = '') {
  * two tracks in a project never share one. General is grey.
  */
 function trackColors(project, track) {
-  if (!track) return { fg: '#9090a8', bg: 'rgba(255,255,255,0.08)' };
+  if (!track) return { fg: '#a0a0b8', bg: 'rgba(255,255,255,0.08)' };
   const index = Math.max(0, (project.tracks || []).findIndex(t => t.id === track.id));
   const h = Math.round((projectHue(project.id) + 40 + index * 137.5) % 360);
   return { fg: `hsl(${h},78%,72%)`, bg: `hsla(${h},70%,60%,0.16)` };
