@@ -1,13 +1,15 @@
 'use strict';
 
 // The pure parts of the smoke check (scripts/smoke): which folders it refuses,
-// what environment the app gets, and the invented transcripts. The check itself
-// needs a screen and is started with `npm run smoke`.
+// what environment the app gets, the invented transcripts, and when a check
+// that is known to fail may say so. The check itself needs a screen and is
+// started with `npm run smoke`.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { realFolders, refuseFolders, smokeEnv } = require('../scripts/smoke/folders');
 const { makeTranscript, LONG_BYTES } = require('../scripts/smoke/transcripts');
+const { createChecks } = require('../scripts/smoke/checks');
 
 const linux = realFolders({ HOME: '/home/someone' }, ['/home/someone'], 'linux');
 const refuse = (root, folders, real = linux) => refuseFolders(root, folders, real, 'linux');
@@ -68,4 +70,22 @@ test('smoke transcripts: every line is a record of the session, and each one fol
 test('smoke transcripts: the long one is at least 5 MB', () => {
   const text = makeTranscript({ sessionId: 'x'.repeat(36), cwd: '/work', title: 'Long', startMs: 0, minBytes: LONG_BYTES });
   assert.ok(LONG_BYTES >= 5 * 1024 * 1024 && Buffer.byteLength(text) >= LONG_BYTES);
+});
+
+test('smoke: a check that is known to fail prints NOTE for that fault only', async (t) => {
+  const lines = [];
+  t.mock.method(console, 'log', (line) => lines.push(line));
+  const results = [];
+  const { check } = createChecks({ run: {}, out: '.', results, on: () => ({}) });
+  const fails = (message) => async () => { throw new Error(message); };
+  await check('works', async () => {});
+  await check('breaks', fails('no reason on screen'));
+  await check('known', fails('no reason on screen'), { known: 'reason on screen' });
+  await check('another fault', fails('the window closed'), { known: 'reason on screen' });
+  await check('mended', async () => {}, { known: 'reason on screen' });
+  assert.deepEqual(results.map((r) => r.outcome), ['PASS', 'FAIL', 'NOTE', 'FAIL', 'PASS']);
+  assert.match(lines[2], /^NOTE known .*known fault: no reason on screen$/);
+  assert.match(lines[4], /take the mark off/);
+  await check('a rare one that did not show', async () => {}, { known: 'reason on screen', rare: true });
+  assert.doesNotMatch(lines[5], /take the mark off/);
 });
