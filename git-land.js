@@ -625,7 +625,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
 
   const undo = (folder, id) => inTurn(async () => {
     const one = made.get(id);
-    if (!one || one.common !== await commonOf(folder)) throw new Error('This merge is not known any more.');
+    if (!one || one.common !== await commonOf(folder)) throw new Error('This merge cannot be undone here any more. Nothing was changed.');
     const { into, was, is, common } = one;
     const why = await whyNotUndo(folder, one);
     if (why) throw new Error(why);

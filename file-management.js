@@ -32,7 +32,7 @@ async function manageProjectEntry(projectPath, relativePath, action, { shell, pl
   if (action === 'reveal') {
     shell.showItemInFolder(filePath);
   } else if (action === 'open-folder') {
-    if (!stat.isDirectory()) throw new Error('Not a folder');
+    if (!stat.isDirectory()) throw new Error('This is not a folder');
     const error = await openFolder(filePath, { shell, platform });
     if (error) throw new Error(error);
   } else {

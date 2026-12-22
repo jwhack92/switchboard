@@ -1533,7 +1533,7 @@ ipcMain.handle('open-path', async (_event, target) => {
   try {
     const resolved = path.resolve(String(target || ''));
     await folderAccess.mustAnswer(resolved);
-    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) return { error: 'Not a folder' };
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) return { error: `The folder “${path.basename(resolved) || resolved}” is not there any more. It may have been moved, renamed or deleted.` };
     const err = await openFolder(resolved, { shell });
     return err ? { error: err } : { ok: true };
   } catch (err) {
@@ -1854,14 +1854,14 @@ ipcMain.handle('read-file-for-panel', async (_event, filePath, options) => {
 // rendered preview could name — is refused here rather than written.
 ipcMain.handle('save-file-for-panel', folderTold.after(async (_event, filePath, content, base) => {
   try {
-    if (typeof content !== 'string') return { ok: false, error: 'Nothing to save' };
+    if (typeof content !== 'string') return { ok: false, error: 'The text did not arrive. Save it again.' };
     const resolved = path.resolve(filePath);
     await folderAccess.mustAnswer(resolved);
     if (!panelPaths.allows(resolved)) {
       log.warn(`[panel] refused a save to a path Switchboard never opened: ${resolved}`);
-      return { ok: false, error: 'Switchboard did not open this file, so it will not save it.' };
+      return { ok: false, error: 'Switchboard saves only files that it has opened itself. Copy your text, open the file again, and paste it there.' };
     }
-    if (!fs.existsSync(resolved)) return { ok: false, error: 'File does not exist' };
+    if (!fs.existsSync(resolved)) return { ok: false, error: 'The file is not there any more. It may have been moved, renamed or deleted.' };
     return saveTextFile(resolved, content, base);
   } catch (err) {
     return { ok: false, error: err.message };
@@ -1985,7 +1985,7 @@ ipcMain.handle('save-plan', (_event, filePath, content, base) => {
   try {
     const resolved = path.resolve(filePath);
     if (!resolved.startsWith(PLANS_DIR)) {
-      return { ok: false, error: 'path outside plans directory' };
+      return { ok: false, error: 'This file is not in the folder of the plans. Copy your text, open the plan again, and paste it there.' };
     }
     return saveTextFile(resolved, content, base);
   } catch (err) {
@@ -2232,13 +2232,13 @@ const ctxLimitsSlug = ctxLimits.slugForProject;
 try {
   ipcMain.handle('read-ctx-limits', (_event, projectPath) => {
     const slug = ctxLimitsSlug(projectPath);
-    if (!slug) return { error: 'bad project' };
+    if (!slug) return { error: 'This folder cannot have limits of its own.' };
     return ctxLimits.readProjectLimits(claudeCtxDir(), slug);
   });
   // limit, rearm: integers in tokens, or null for "the default's".
   ipcMain.handle('write-ctx-limits', (_event, projectPath, limit, rearm) => {
     const slug = ctxLimitsSlug(projectPath);
-    if (!slug) return { ok: false, error: 'bad project' };
+    if (!slug) return { ok: false, error: 'This folder cannot have limits of its own.' };
     const result = ctxLimits.writeProjectLimits(claudeCtxDir(), slug, limit, rearm);
     if (result.ok) log.info(`[ctx-limits] ${slug} limit=${limit == null ? 'default' : limit} rearm=${rearm == null ? 'default' : rearm}`);
     else log.warn(`[ctx-limits] ${slug} refused: ${result.error}`);
@@ -2336,14 +2336,14 @@ ipcMain.handle('read-memory', async (_event, filePath) => {
 ipcMain.handle('save-memory', async (_event, filePath, content, base) => {
   try {
     await folderAccess.mustAnswer(filePath);
-    if (typeof content !== 'string') return { ok: false, error: 'nothing to save' };
+    if (typeof content !== 'string') return { ok: false, error: 'The text did not arrive. Save it again.' };
     const resolved = path.resolve(filePath);
-    if (!resolved.endsWith('.md')) return { ok: false, error: 'not a .md file' };
+    if (!resolved.endsWith('.md')) return { ok: false, error: 'Only files that end in .md are saved here.' };
     if (!memoryPaths.allows(resolved)) {
       log.warn(`[memory] refused a save to a file the memory list does not hold: ${resolved}`);
-      return { ok: false, error: 'Switchboard did not list this as an agent file, so it will not save it.' };
+      return { ok: false, error: 'This file is not in the list of agent files any more. Copy your text, refresh the list, and open the file again.' };
     }
-    if (!fs.existsSync(resolved)) return { ok: false, error: 'file does not exist' };
+    if (!fs.existsSync(resolved)) return { ok: false, error: 'The file is not there any more. It may have been moved, renamed or deleted.' };
     return saveTextFile(resolved, content, base);
   } catch (err) {
     console.error('Error saving memory file:', err);
@@ -2838,7 +2838,7 @@ function placeOfSession(sessionId) {
 /** What `read(path)` answers about a session's transcript, or { error }. */
 async function readTranscript(sessionId, read) {
   const place = placeOfSession(sessionId);
-  if (!place) return { error: 'Session not found in cache' };
+  if (!place) return { error: 'This session is not in the list any more. Its transcript may have been deleted.' };
   try {
     return await read(place + '.jsonl');
   } catch (err) {
@@ -2876,7 +2876,7 @@ ipcMain.handle('list-session-agents', (_event, sessionId) => {
 });
 ipcMain.handle('read-session-agent', (_event, sessionId, key, before) => {
   const dir = sessionDirOf(sessionId);
-  return dir ? readSessionAgent(dir, key, pageEnd(before)) : { error: 'Session not found in cache' };
+  return dir ? readSessionAgent(dir, key, pageEnd(before)) : { error: 'This session is not in the list any more. Its transcript may have been deleted.' };
 });
 require('./history-export').registerHistoryExport({
   ipcMain, dialog, registry, log,

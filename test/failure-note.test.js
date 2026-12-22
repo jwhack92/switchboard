@@ -36,10 +36,10 @@ test('the box of a failure has the raw reason behind Details, once', async () =>
 });
 
 test('each reason why projects.js attaches no folder has its own way on', () => {
-  const said = ['git worktree add failed: x', 'This repository is attached already.', '/w/x already exists', '“a b” cannot be the name of a branch. Use letters.', '/w/x/y is not the root of a git repository (/w/x is)'].map(attachNext);
+  const said = ['Git could not make the worktree. x', 'This repository is attached already.', '/w/x already exists', '“a b” cannot be the name of a branch. Use letters.', '/w/x/y is not the root of a git repository (/w/x is)'].map(attachNext);
   assert.equal(new Set(said).size, said.length);
   assert.ok(!said.includes(attachNext('anything else')));
-  for (const words of ['git worktree add failed: ', 'attached already', 'already exists', 'cannot be the name of a branch', 'is not the root of a git repository']) assert.ok(source('projects.js').includes(words), words);
+  for (const words of ['Git could not make the worktree. ', 'attached already', 'already exists', 'cannot be the name of a branch', 'is not the root of a git repository']) assert.ok(source('projects.js').includes(words), words);
 });
 
 test('a session that main did not move is said, one that is there already is not', async () => {

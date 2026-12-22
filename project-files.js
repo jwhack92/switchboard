@@ -75,13 +75,13 @@ function resolveProjectEntry(projectPath, relativePath = '') {
   const root = fs.realpathSync(projectPath);
   const candidate = path.resolve(root, relativePath);
   if (!isWithinRoot(root, candidate)) {
-    throw new Error('Path is outside the project folder');
+    throw new Error('This leads to a place outside the project folder, so it is not opened here.');
   }
   // Before the disk is asked where it leads: that would ask the other computer.
-  if (networkLink.leadsToNetwork(root, path.relative(root, candidate))) throw new Error('Path is outside the project folder');
+  if (networkLink.leadsToNetwork(root, path.relative(root, candidate))) throw new Error('This leads to a place outside the project folder, so it is not opened here.');
   const resolved = fs.realpathSync(candidate);
   if (!isWithinRoot(root, resolved)) {
-    throw new Error('Path is outside the project folder');
+    throw new Error('This leads to a place outside the project folder, so it is not opened here.');
   }
   return { root, resolved };
 }

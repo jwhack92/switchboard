@@ -93,7 +93,7 @@ test('merges in the folder of the target, with the message as it was typed; Undo
   assert.ok(!fs.existsSync(path.join(repo, 'new.txt')));
   assert.equal(gitIn(repo, 'status', '--porcelain'), '');
   assert.deepEqual(await land.merges(repo), []);
-  await assert.rejects(land.undo(repo, done.undo), /not known any more/);
+  await assert.rejects(land.undo(repo, done.undo), /cannot be undone here any more/);
 });
 
 test('fast-forward only when it is possible', needsGit, async (t) => {

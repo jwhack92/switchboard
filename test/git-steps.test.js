@@ -82,10 +82,10 @@ test('the diff of a file from the list: one git, and the whole way again when an
   assert.deepEqual(await read(), ['diff, ls-files, status', '-a,+AA']);
   await git.snapshot(repo);
   gitIn(repo, 'commit', '-q', '-m', 'A');
-  await assert.rejects(git.fileDiff(repo, 'a.txt'), /not currently changed/);
+  await assert.rejects(git.fileDiff(repo, 'a.txt'), /no changes any more/);
   await git.snapshot(repo);
   fs.rmSync(path.join(repo, 'new.txt'));
-  await assert.rejects(git.fileDiff(repo, 'new.txt'), /not currently changed/);
+  await assert.rejects(git.fileDiff(repo, 'new.txt'), /no changes any more/);
   await assert.rejects(git.fileDiff(repo, '../x'), /outside the repository/);
 });
 

@@ -55,7 +55,7 @@ test('a folder with the name the user typed is still said, not stepped over', as
   const p = boot();
   assert.equal(await p.create('Website'), 'website');
   p.removeAll();
-  assert.match(await p.create('Website'), /^A folder named "website" already exists in /);
+  assert.match(await p.create('Website'), /^There is already a folder “website” in /);
   assert.deepEqual(fs.readdirSync(p.root), ['website']);
 });
 

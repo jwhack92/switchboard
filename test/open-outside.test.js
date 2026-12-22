@@ -134,7 +134,7 @@ test('main opens a folder for the page through the same rule, and nothing that i
     globals: { ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, path, fs, folderAccess: { mustAnswer: async () => {} }, shell: {}, openFolder: async (folder) => { asked.push(folder); return ''; } },
   });
   assert.equal((await handlers['open-path'](null, dir)).ok, true);
-  assert.equal((await handlers['open-path'](null, file('plain.txt'))).error, 'Not a folder');
+  assert.equal((await handlers['open-path'](null, file('plain.txt'))).error, 'The folder “plain.txt” is not there any more. It may have been moved, renamed or deleted.');
   assert.deepEqual(asked, [dir]);
 });
 

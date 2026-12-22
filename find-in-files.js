@@ -101,7 +101,7 @@ function createFindInFiles({
       log.error('[find-in-files] the thread ended:', why);
       const { request } = box;
       discard(page);
-      if (request) send(page, { type: 'done', id: request.id, error: 'The search ended unexpectedly.', limits: [], large: 0 });
+      if (request) send(page, { type: 'done', id: request.id, error: 'The search stopped by itself, so more may match. Search again.', limits: [], large: 0 });
     };
     worker.on('error', (err) => failed(err.message));
     worker.on('exit', (code) => failed(`exit code ${code}`));
@@ -152,7 +152,7 @@ function createFindInFiles({
     if (closed) return;
     const request = cleanRequest(asked);
     if (!request) {
-      if (Number.isSafeInteger(asked?.id)) send(page, { type: 'done', id: asked.id, error: 'This cannot be searched for.', limits: [], large: 0 });
+      if (Number.isSafeInteger(asked?.id)) send(page, { type: 'done', id: asked.id, error: 'The search did not start. Type the words again.', limits: [], large: 0 });
       return;
     }
     hearEnd(page);

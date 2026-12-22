@@ -261,7 +261,7 @@ test('what fails after the commit does not hide that it is made', needsGit, asyn
   const before = headOf(repo);
   const { changedFiles, runBounded } = git;
   // A hook has written more new files than can be listed, and the commit is too large to compare in time.
-  t.mock.method(git, 'changedFiles', async (dir) => { if (dir === repo && headOf(repo) !== before) throw new Error('Git lists too many changed files'); return changedFiles(dir); });
+  t.mock.method(git, 'changedFiles', async (dir) => { if (dir === repo && headOf(repo) !== before) throw new Error('Too many files are changed to list them here.'); return changedFiles(dir); });
   t.mock.method(git, 'runBounded', async (args, root, ...rest) => { if (root === repo && args.includes('diff-tree')) throw new Error('git diff-tree timed out'); return runBounded(args, root, ...rest); });
   const { made, changes, failed } = await commit(repo, { message: 'one', seen });
   assert.deepEqual([made.id, made.subject, changes], [headOf(repo), 'one', null]);
