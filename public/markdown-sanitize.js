@@ -433,7 +433,7 @@
       .split(RAW_HTML_MARK).join('&lt;');
   }
 
-  const api = { renderMarkdownSafe, sanitizeMarkdownHtml, escapeHtmlMarkup, safeUrlValue, decodeEntitiesOnce, localImageUrl };
+  const api = { renderMarkdownSafe, sanitizeMarkdownHtml, escapeHtmlMarkup, maskRawHtml, safeUrlValue, decodeEntitiesOnce, localImageUrl };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -192,6 +192,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  * @param {boolean} opts.copyPath     - Show copy-path button
  * @param {boolean} opts.copyContent  - Show copy-content button
  * @param {boolean} opts.preview      - Show preview toggle
+ * @param {boolean} opts.outline      - Make a button for the headings of a Markdown file
  * @param {boolean} opts.wrap         - Show wrap toggle
  * @param {boolean} opts.save         - Show save button
  * @param {boolean} opts.close        - Show close button
@@ -208,6 +209,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  *   .titleEl      - Title span
  *   .pathEl       - Path span
  *   .previewBtn   - Preview button (or null)
+ *   .outlineBtn   - Headings button (or null)
  *   .wrapBtn      - Wrap button (or null)
  *   .saveBtn      - Save button (or null)
  *   .closeBtn     - Close button (or null)
@@ -317,6 +319,8 @@ function createViewerToolbar(opts = {}) {
     viewEl.appendChild(button);
     return button;
   };
+  const outlineBtn = iconButton(opts.outline, 'viewer-outline-btn', 'Headings', window.ICONS.outline);
+  outlineBtn?.setAttribute('aria-haspopup', 'menu');
   const findBtn = iconButton(opts.find, 'viewer-find-btn', 'Find (Ctrl+F)', window.ICONS.find);
   const refreshBtn = iconButton(opts.refresh, 'viewer-refresh-btn', 'Refresh (F5)', window.ICONS.refresh);
 
@@ -374,6 +378,7 @@ function createViewerToolbar(opts = {}) {
     titleEl,
     pathEl,
     previewBtn,
+    outlineBtn,
     wrapBtn,
     saveBtn,
     closeBtn,
