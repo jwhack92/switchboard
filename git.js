@@ -20,7 +20,7 @@
 //   isGitRepo    → false          (`rev-parse --is-inside-work-tree` throws)
 //   branchExists → false
 //   version      → null           (only git-not-installed gets that far)
-//   snapshot     → { git: false } (it asks isGitRepo before anything else)
+//   snapshot     → { git: false }
 //   repoRoot, status, gitCommonDir, worktreeAdd, worktreeRemove, fileDiff
 //                → reject, message = git's own stderr, e.g. "fatal: not a git
 //                  repository (or any of the parent directories): .git", or
@@ -31,8 +31,9 @@
 // detachFolder catches worktreeRemove (:944), folderGitInfo catches status
 // (:1904), projectGitInfo catches snapshot. projectGitDiff does not catch
 // fileDiff: `guarded` in main.js does, and only an attached folder gets there.
-// snapshot's isGitRepo guard turns a non-repo into an ordinary
-// `{ git: false }` result rather than a throw.
+// snapshot turns a non-repo into an ordinary `{ git: false }` result rather
+// than a throw. A repository git refuses to open does throw there, with git's
+// reason, while isGitRepo says false to it as to any failure.
 //
 // FORK NOTE — what differs from upstream d4a51aa:git.js.
 //
@@ -220,8 +221,10 @@ async function version() {
   try { return await ask(['--version']); } catch { return null; }
 }
 
+const insideWorkTree = async (dir) => (await ask(['rev-parse', '--is-inside-work-tree'], dir)) === 'true';
+
 async function isGitRepo(dir) {
-  try { return (await ask(['rev-parse', '--is-inside-work-tree'], dir)) === 'true'; } catch { return false; }
+  try { return await insideWorkTree(dir); } catch { return false; }
 }
 
 /** Top-level directory of the checkout that contains dir. Rejects outside a repo. */
@@ -390,9 +393,17 @@ function gitOperation(gitDir) {
   return null;
 }
 
-/** Read-only state used by the project Git tab. `{ git: false }` outside a repo. */
+/**
+ * Read-only state used by the project Git tab. `{ git: false }` outside a repo.
+ * A repository git refuses to open (a damaged config, another owner) is not
+ * that: it rejects with git's reason.
+ */
 async function snapshot(dir, { commitLimit = 20 } = {}) {
-  if (!await isGitRepo(dir)) return { git: false };
+  const inside = await insideWorkTree(dir).catch((err) => {
+    if (err.code === 'ENOENT' || /not a git repository/i.test(err.message)) return false;
+    throw err;
+  });
+  if (!inside) return { git: false };
 
   const checkout = await checkoutArgs(await topOf(dir));
   const [branchName, head, porcelain, counts, logOutput, statOutput, gitDirOutput] = await Promise.all([

@@ -296,6 +296,23 @@ test('a repository that cannot be read says so, and the others are still shown',
   assert.deepEqual([repositories[1].path, repositories[1].git, repositories[1].branch, repositories[1].error], [good, true, 'main', undefined]);
 });
 
+test('a repository that git refuses to open says why; a folder that is none does not', needsGit, async (t) => {
+  const damaged = makeRepo(t);
+  fs.appendFileSync(path.join(damaged, '.git', 'config'), '[broken\n');
+  const unknown = makeRepo(t);
+  gitIn(unknown, 'config', 'core.repositoryformatversion', '99');
+  const plain = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-no-repo-')));
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true }));
+  const folders = [damaged, unknown, plain, path.join(plain, 'gone')];
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => folders.map(folder => ({ path: folder })) }, log: {} });
+  const { repositories } = await projects.projectGitInfo('p1');
+  assert.deepEqual(repositories.map(repo => repo.git), [false, false, false, false]);
+  assert.match(String(repositories[0].error), /bad config/);
+  assert.match(String(repositories[1].error), /version/);
+  assert.deepEqual(repositories.slice(2).map(repo => repo.error), [undefined, undefined]);
+  assert.equal(await git.isGitRepo(damaged), false);
+});
+
 test('main.js and preload.js offer the call', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   assert.match(read('main.js'), /ipcMain\.handle\('project-git-ignore', guarded\(\(id, folderPath, filePath\) => projects\.projectGitIgnore\(id, folderPath, filePath\)\)\)/);
