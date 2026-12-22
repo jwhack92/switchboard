@@ -36,7 +36,8 @@
 //   launchNewSession, openSession, showSession, setActiveSession,
 //   pollActiveSessions, hideAllViewers, fitAndScroll, sessionEventTime,
 //   isDismissibleSession, dismissSession, clearUnread, markUnread,
-//   confirmAndStopSession, showJsonlViewer, showResumeSessionDialog
+//   confirmAndStopSession, showJsonlViewer, showResumeSessionDialog,
+//   stopSessionForArchive, stopSessionPlain
 // utils.js: escapeHtml, formatDate, cleanDisplayName, shortProjectPath
 // icons.js: ICONS.claude, ICONS.terminal, ICONS.archive, ICONS.gear,
 //   ICONS.launchConfig, ICONS.markRead, ICONS.markUnread
@@ -572,10 +573,17 @@ function sessionTitle(session) {
   return cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session';
 }
 
-/** Archive or unarchive a session. Archiving a live session stops it first. */
+/**
+ * Archive or unarchive a session. Archiving a live session stops it first; a
+ * session that has not ended, or whose stop failed, is left as it is.
+ */
 async function toggleArchiveSession(session) {
   const newVal = session.archived ? 0 : 1;
-  if (newVal && activePtyIds.has(session.sessionId)) { await window.api.stopSession(session.sessionId); pollActiveSessions(); }
+  if (newVal && activePtyIds.has(session.sessionId)) {
+    const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
+    pollActiveSessions();
+    if (!mayArchive) return;
+  }
   await window.api.archiveSession(session.sessionId, newVal);
   if (newVal) forgetTerminalHistory(session.sessionId);
   session.archived = newVal;
@@ -606,6 +614,10 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   if (session.scheduleId && typeof scheduleChipHtml === 'function') parts.push(scheduleChipHtml(session));
   // The CLI mark, same as the status bar: the logo says which CLI, no word needed.
   parts.push(`<span class="pane-cli-icon${session.type === 'terminal' ? ' is-terminal' : ''}" title="${escapeHtml(cliLabel(session))}">${cliIcon(session, 12)}</span>`);
+  // Ultracode on: the bolt the Sessions tab shows (ctx-handoff.js). Always in
+  // the row and empty otherwise, so it can be filled in place between renders.
+  const bolt = typeof handoffBoltState === 'function' ? handoffBoltState(id) : null;
+  parts.push(`<span class="handoff-bolt"${bolt ? ` title="${escapeHtml(bolt.title)}"` : ''}>${bolt ? bolt.html : ''}</span>`);
   // The last message's time, the same as the Sessions tab. A session with no
   // transcript yet shows when it started.
   parts.push(`<span>${escapeHtml(formatDate(new Date(session.modified || sessionEventTime(session))))}</span>`);
@@ -1524,7 +1536,10 @@ async function loadProjectFiles(project, { force = false } = {}) {
     const cached = projectsUi.files.get(key);
     if (!force && cached && Date.now() - cached.at < 5000) return;
     let content = '';
-    try { content = await window.api.readMemory(project.root + '/' + name); } catch {}
+    try {
+      const res = await window.api.readProjectSideFile(project.id, name);
+      content = res && res.ok ? res.content : '';
+    } catch {}
     projectsUi.files.set(key, { content: typeof content === 'string' ? content : '', at: Date.now() });
   }));
 }
@@ -3458,8 +3473,8 @@ function anyRunningWork(running) {
 /** Stop every running session and task in one project. */
 async function stopRunningWork(running) {
   for (const session of running.sessions) {
-    try { await window.api.stopSession(session.sessionId); } catch {}
-    activePtyIds.delete(session.sessionId);
+    const stopped = typeof stopSessionPlain === 'function' && await stopSessionPlain(session.sessionId);
+    if (stopped) activePtyIds.delete(session.sessionId);
   }
   for (const task of running.tasks) {
     try { await window.api.stopTask(task.projectPath, task.label); } catch {}

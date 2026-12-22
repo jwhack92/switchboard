@@ -104,6 +104,8 @@ let cachedAllProjects = [];
 let cachedProjectTree = { projects: [] };    // archived excluded
 let cachedProjectTreeAll = { projects: [] }; // everything
 let activePtyIds = new Set();
+// Live sessions whose Stop stalled or failed, replaced by the running check; another file reads it behind typeof.
+let didNotStopIds = new Set();
 let sortedOrder = []; // [{ projectPath, itemIds: [itemId, ...] }, ...] — single source of truth for sidebar order
 let activeTab = 'sessions';
 let cachedPlans = [];
@@ -401,9 +403,16 @@ window.api.onSessionDetected((tempId, realId) => {
   pollActiveSessions();
 });
 
-window.api.onSessionForked((oldId, newId) => {
+window.api.onSessionForked((oldId, newId, reason, info) => {
   const entry = openSessions.get(oldId);
   if (!entry) return;
+  let clearName = null;
+  if (reason === 'clear') {
+    try {
+      if (typeof handoffContinueName === 'function') clearName = handoffContinueName(oldId);
+    } catch {}
+    if (typeof clearName !== 'string' || !clearName.trim()) clearName = null;
+  }
 
   entry.session.sessionId = newId;
   if (activeSessionId === oldId) setActiveSession(newId);
@@ -427,18 +436,35 @@ window.api.onSessionForked((oldId, newId) => {
 
   terminalHeaderId.textContent = newId;
 
-  // Main moves the running session to the new id but not its saved name
-  // (session-transitions.js), so the reload below would bring the row back
-  // unnamed. Save the name under the new id first, the way a rename does, and
-  // keep a name Continue gave "ours" (ctx-handoff.js handoffNameStore), so the
-  // next Continue still counts its number up. Neither may stop the re-key.
+  // What follows a re-key lives in three places, on purpose.
+  //   main (session-transitions.js rekey): everything that is a database row or
+  //     a main-process map: the owner, the pin, the project filing, plan links,
+  //     the schedule.
+  //   here: this window's own maps (above) and the name, because the list of
+  //     names Continue has given is in the window's storage (continue-name.js).
+  //   ctx-handoff.js (its own listener, which runs before this one): the handoff
+  //     entry.
+  // The name. A fork or a plan-accept is the same conversation under a new id:
+  // its saved name goes along unchanged, and stays "ours" if Continue gave it.
+  // A /clear starts a new conversation in the same terminal: it gets the name
+  // Continue would give (handoffContinueName: the title the session was showing
+  // and the next number), asked above under the OLD id, before anything moved.
+  // The cleared conversation keeps its name. Main has to know the name before
+  // the reload below, or the row comes back unnamed. Nothing here may stop the
+  // re-key. The header title is not written here: syncTerminalHeaderName, at
+  // the end of loadProjects, is its only writer.
+  if (reason === 'clear') entry.session.name = clearName;
   const carriedName = entry.session.name;
   if (typeof carriedName === 'string' && carriedName.trim()) {
     const notSaved = (err) => console.warn('[fork] the session name was not carried to the new id', err);
     try { Promise.resolve(window.api.renameSession(newId, carriedName)).catch(notSaved); } catch (err) { notSaved(err); }
     try {
       const names = typeof handoffNameStore === 'function' ? handoffNameStore() : null;
-      if (names && names.isOurs(oldId, carriedName)) names.remember(newId, carriedName);
+      if (reason === 'clear') {
+        if (names) names.remember(newId, carriedName);
+      } else {
+        if (names && names.isOurs(oldId, carriedName)) names.remember(newId, carriedName);
+      }
     } catch {}
   }
 
@@ -447,8 +473,6 @@ window.api.onSessionForked((oldId, newId) => {
     if (item) {
       document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
       item.classList.add('active');
-      const summary = item.querySelector('.session-summary');
-      if (summary) terminalHeaderName.textContent = summary.textContent;
     }
   });
   pollActiveSessions();
@@ -1043,15 +1067,66 @@ function dismissSession(sessionId) {
 }
 
 async function confirmAndStopSession(sessionId) {
+  // The open session's record, held across the box: a re-key rewrites its id
+  // (the session-forked listener), so the stop goes to the id it has then.
+  const held = typeof openSessions !== 'undefined' ? openSessions.get(sessionId) : undefined;
+  const currentId = () => (held && held.session && held.session.sessionId) || sessionId;
   if (!await confirmDialog('Stop this session?', { confirm: 'Stop', danger: true })) return;
-  await window.api.stopSession(sessionId);
-  activePtyIds.delete(sessionId);
-  if (!gridViewActive && activeSessionId === sessionId) {
+  if (!await stopSessionPlain(currentId())) {
+    // Not stopped: the terminal stays on screen and in the running set.
+    refreshSidebar();
+    return;
+  }
+  const id = currentId();
+  activePtyIds.delete(id);
+  if (!gridViewActive && activeSessionId === id) {
     setActiveSession(null);
     terminalHeader.style.display = 'none';
     placeholder.style.display = '';
   }
   refreshSidebar();
+}
+
+// The two functions below are the only code under public/ that makes the stop
+// call. Every other place asks one of them and gets a boolean; neither rejects.
+// What main can answer, and what each makes of it:
+//   { ok: true }                          the kill was sent: stopped. With
+//                                         { wait: true } main adds ended, true
+//                                         once the session has ended and false
+//                                         when it has not after its wait; a main
+//                                         that does not wait sends no ended,
+//                                         which counts as ended.
+//   { ok: false, error: 'not running' }   no terminal under that id: stopped,
+//                                         and it may be archived. With rekeyedTo
+//                                         the terminal lives on under that id.
+//   { ok: false, error: 'stop failed' }   the kill threw: not stopped.
+//   anything else, or no answer           not stopped.
+// A call that rejects counts as not stopped too: an older main rejects when the
+// kill throws.
+// On rekeyedTo the plain one tries once more under the new id: a Stop button
+// exists only on a row believed to be running, so the click meant that
+// terminal. It never tries a third time: a second move counts as not stopped.
+// The waiting one never tries again: it is for Archive, and an Archive of a
+// conversation that moved on must not kill the live terminal; the conversation
+// under the old id has none, so it may be archived.
+async function stopSessionPlain(sessionId) {
+  const ask = async (id) => {
+    try { return await window.api.stopSession(id); } catch { return null; }
+  };
+  const movedTo = (answer) => (answer && answer.error === 'not running' && typeof answer.rekeyedTo === 'string' && answer.rekeyedTo) || null;
+  const stopped = (answer) => !!answer && (answer.ok === true || (answer.error === 'not running' && !movedTo(answer)));
+  const first = await ask(sessionId);
+  const newId = movedTo(first);
+  if (!newId) return stopped(first);
+  return stopped(await ask(newId));
+}
+
+async function stopSessionForArchive(sessionId) {
+  let answer;
+  try { answer = await window.api.stopSession(sessionId, { wait: true }); } catch { return false; }
+  if (!answer) return false;
+  if (answer.ok === true) return answer.ended !== false;
+  return answer.error === 'not running';
 }
 
 // --- Terminal header controls ---
@@ -1070,6 +1145,8 @@ terminalStopBtn.addEventListener('click', () => {
 const POLL_FAST_MS = 3000;
 const POLL_IDLE_MS = 30000;
 let pollTimer = null;
+// True once loadProjects has filled the lists. Before that the status bar would read "0 sessions" from empty lists.
+let projectsLoadedOnce = false;
 
 function scheduleActiveSessionsPoll() {
   if (pollTimer) clearTimeout(pollTimer);
@@ -1083,6 +1160,13 @@ async function pollActiveSessions() {
     activePtyIds = new Set(ids);
     updateRunningIndicators();
     updateTerminalHeader();
+    if (projectsLoadedOnce) { try { renderDefaultStatus(); } catch {} }
+  } catch {}
+  try {
+    if (typeof window.api.getStopStates === 'function') {
+      didNotStopIds = new Set(await window.api.getStopStates());
+      updateTerminalHeader();
+    }
   } catch {}
   scheduleActiveSessionsPoll();
 }
@@ -1126,8 +1210,9 @@ function updateRunningIndicators() {
 function updateTerminalHeader() {
   if (!activeSessionId) return;
   const running = activePtyIds.has(activeSessionId);
-  terminalHeaderStatus.className = running ? 'running' : 'stopped';
-  terminalHeaderStatus.textContent = running ? 'Running' : 'Stopped';
+  const didNotStop = running && typeof didNotStopIds !== 'undefined' && didNotStopIds.has(activeSessionId);
+  terminalHeaderStatus.className = didNotStop ? 'did-not-stop' : (running ? 'running' : 'stopped');
+  terminalHeaderStatus.textContent = didNotStop ? 'Did not stop' : (running ? 'Running' : 'Stopped');
   terminalStopBtn.style.display = running ? '' : 'none';
   updatePtyTitle();
 }
@@ -1287,7 +1372,11 @@ async function loadProjects({ resort = false, reason = 'project' } = {}) {
     await hydrateProjectTasks([cachedProjects, cachedAllProjects], extraPaths);
   }
   refreshSidebar({ resort, reason });
+  projectsLoadedOnce = true;
   renderDefaultStatus();
+  syncTerminalHeaderName();
+  // The corner notice names a session by the title of its row: one drawn before the rows were loaded gets its title now.
+  if (typeof MainFaultNotice !== 'undefined' && MainFaultNotice && typeof MainFaultNotice.redraw === 'function') MainFaultNotice.redraw();
 }
 
 // Sidebar rendering (slugId, folderId, buildSlugGroup, renderProjects,
@@ -1419,6 +1508,21 @@ async function showTerminalHeader(session) {
   } catch {
     terminalHeaderShell.style.display = 'none';
   }
+}
+
+// The only writer of the header title after the first draw. The first draw is
+// showTerminalHeader; the task log writes its own label (public/task-runner.js
+// showTaskLog). Called at the end of loadProjects and by the sidebar's rename.
+// Does nothing in grid view and while a task log has the pane, where the
+// header belongs to something else.
+function syncTerminalHeaderName() {
+  if (!activeSessionId) return;
+  if (gridViewActive) return;
+  const s = sessionMap.get(activeSessionId) || openSessions.get(activeSessionId)?.session;
+  if (!s) return;
+  const title = cleanDisplayName(s.name || s.aiTitle || s.summary);
+  if (!title || title === terminalHeaderName.textContent) return;
+  terminalHeaderName.textContent = title;
 }
 
 // Every call into the task runner from this file and from sidebar.js is

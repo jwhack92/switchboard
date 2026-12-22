@@ -139,6 +139,8 @@
     // Discover available shell profiles
     let shellProfiles = [];
     try { shellProfiles = await window.api.getShellProfiles(); } catch {};
+    const autoPicked = shellProfiles.find(p => p.autoPick);
+    const autoPickLabel = autoPicked ? 'Auto (' + escapeHtml(autoPicked.name) + ')' : 'Auto (detect)';
     // Chromium fills the voice list about a second after load, so ask the engine
     // rather than reading getVoices() directly here.
     let speechVoices = [];
@@ -230,13 +232,46 @@
               <span class="settings-label">Pre-launch Command</span>
               ${useGlobalCheckbox('preLaunchCmd')}
             </div>
-            <div class="settings-description">Prepended to the claude command (e.g. "aws-vault exec profile --")</div>
+            <div class="settings-description">Prepended to the claude command (e.g. "aws-vault exec profile --"). On Windows it runs in Git Bash unless the project picks another shell.</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-pre-launch" placeholder="e.g. aws-vault exec profile --" value="${escapeHtml(preLaunchValue)}" ${fieldDisabled('preLaunchCmd')}>
           </div>
         </div>
       </div>
+
+      ${isProject ? `<div class="settings-section" id="sv-ctx-limits-section">
+        <div class="settings-section-title">Context Handoff</div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Handoff Limit (K tokens)</span>
+            <div class="settings-description">The ctx-handoff hook asks a session in this project for a handoff when its context passes this. 100 to 950; blank = the default (<span id="sv-ctx-limit-default">400</span>K).</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="number" class="settings-input settings-input-compact" id="sv-ctx-limit" min="100" max="950" step="1" placeholder="400">
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Re-arm Step (K tokens)</span>
+            <div class="settings-description">After a handoff the hook asks again this far past it. 25 to 500; blank = the default (<span id="sv-ctx-rearm-default">150</span>K). Saved at once to the hook's limits.json, by its own button; running sessions take it at their next event.</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="number" class="settings-input settings-input-compact" id="sv-ctx-rearm" min="25" max="500" step="1" placeholder="150">
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <div class="settings-description" id="sv-ctx-limits-note"></div>
+          </div>
+          <div class="settings-field-control">
+            <button class="settings-check-updates-btn" id="sv-ctx-limits-save">Save Handoff Limits</button>
+          </div>
+        </div>
+      </div>` : ''}
 
       ${!isProject ? `<div class="settings-section">
         <div class="settings-section-title">Application</div>
@@ -289,11 +324,11 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Shell Profile</span>
-            <div class="settings-description">Shell used for terminal and Claude sessions. Changes take effect for new sessions only.</div>
+            <div class="settings-description">Shell for plain terminals, shell tasks and pre-launch commands. On Windows, Claude sessions start claude.exe directly, and PowerShell profiles are not loaded.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-shell-profile">
-              <option value="auto" ${shellProfileValue === 'auto' ? 'selected' : ''}>Auto (detect)</option>
+              <option value="auto" ${shellProfileValue === 'auto' ? 'selected' : ''}>${autoPickLabel}</option>
               ${shellProfiles.map(p =>
                 `<option value="${escapeHtml(p.id)}" ${shellProfileValue === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
               ).join('')}
@@ -541,6 +576,50 @@
       saveBtn.style.color = '#fff';
       setTimeout(() => closeSettingsViewer(), 600);
     });
+
+    // Context handoff limits: the hook's <ctx folder>/limits.json, through main
+    // (read-ctx-limits / write-ctx-limits, ctx-limits.js). Not part of Save
+    // Settings: it is another file, and main may refuse a value, which is said
+    // here. The inputs are in K tokens; blank = the default's.
+    const ctxSection = settingsViewerBody.querySelector('#sv-ctx-limits-section');
+    if (ctxSection) {
+      const limitIn = settingsViewerBody.querySelector('#sv-ctx-limit');
+      const rearmIn = settingsViewerBody.querySelector('#sv-ctx-rearm');
+      const note = settingsViewerBody.querySelector('#sv-ctx-limits-note');
+      const saveCtx = settingsViewerBody.querySelector('#sv-ctx-limits-save');
+      const k = (tokens) => String(tokens / 1000);
+      const show = (reply) => {
+        if (!reply || reply.error) { note.textContent = 'Could not read the limits' + (reply && reply.error ? ' (' + reply.error + ').' : '.'); return; }
+        limitIn.value = reply.own.limit == null ? '' : k(reply.own.limit);
+        rearmIn.value = reply.own.rearm == null ? '' : k(reply.own.rearm);
+        settingsViewerBody.querySelector('#sv-ctx-limit-default').textContent = k(reply.defaults.limit);
+        settingsViewerBody.querySelector('#sv-ctx-rearm-default').textContent = k(reply.defaults.rearm);
+        limitIn.placeholder = k(reply.defaults.limit);
+        rearmIn.placeholder = k(reply.defaults.rearm);
+        note.textContent = 'In use: ' + k(reply.effective.limit) + 'K, then ' + k(reply.effective.rearm) + 'K past each handoff.'
+          + (reply.code === 'EVERSION' ? ' limits.json is not version 1, so the hook ignores it: the built-in numbers apply, and it is not saved over.'
+            : reply.code === 'ESIZE' ? ' limits.json is over 64 KB, so the hook ignores it: the built-in numbers apply, and it is not saved over.'
+            : reply.code ? ' limits.json could not be read (' + reply.code + '): the built-in numbers apply.' : '');
+      };
+      // parseLimitK (ctx-handoff.js): blank = null, text the input could not
+      // read (validity.badInput) refused, else whole tokens.
+      if (typeof window.api.readCtxLimits !== 'function' || typeof parseLimitK !== 'function') {
+        ctxSection.style.display = 'none';
+      } else {
+        window.api.readCtxLimits(projectPath).then(show, () => show(null));
+        saveCtx.addEventListener('click', async () => {
+          const limit = parseLimitK(limitIn, 'The limit');
+          const rearm = parseLimitK(rearmIn, 'The re-arm step');
+          if (limit.error || rearm.error) { note.textContent = limit.error || rearm.error; return; }
+          let reply;
+          try { reply = await window.api.writeCtxLimits(projectPath, limit.value, rearm.value); }
+          catch (err) { reply = { ok: false, error: String(err && err.message || err) }; }
+          if (!reply || !reply.ok) { note.textContent = 'Not saved: ' + ((reply && reply.error) || 'no answer from Switchboard'); return; }
+          show(reply);
+          note.textContent = 'Saved. ' + note.textContent;
+        });
+      }
+    }
 
     // Cancel button
     settingsViewerBody.querySelector('#sv-cancel-btn').addEventListener('click', () => {

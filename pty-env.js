@@ -1,4 +1,5 @@
 // Environment for PTY children.
+// main.js loads this file after its reloader line: a change here needs an app restart.
 //
 // Three jobs:
 //
@@ -53,11 +54,18 @@ const CLAUDE_SESSION_VARS = [
   'CLAUDE_CODE_USE_POWERSHELL_TOOL',
   'CLAUDE_EFFORT',
   'CLAUDE_PID',
+  // Not a Claude Code variable: Switchboard's own tag for a Claude terminal
+  // (main.js sets a fresh one after this strip). It is in this list because
+  // the rule is the same: an inherited one must not reach a child.
+  'SWITCHBOARD_TERMINAL_ID',
+  // Also Switchboard's own: turns on electron-reloader (main.js). An instance
+  // started from a terminal of a hot-reload instance must not inherit it.
+  'SWITCHBOARD_HOT_RELOAD',
 ];
 
 const LOCALE_VARS = ['LC_ALL', 'LC_CTYPE', 'LANG'];
 
-function buildPtyEnv(sourceEnv, platform = process.platform) {
+function buildPtyEnv(sourceEnv, platform = process.platform, facts = null) {
   const env = Object.fromEntries(
     Object.entries(sourceEnv).filter(([k]) =>
       !k.startsWith('ELECTRON_') &&
@@ -94,7 +102,117 @@ function buildPtyEnv(sourceEnv, platform = process.platform) {
   // what a GUI launch actually produces.
   if (platform === 'darwin' && !LOCALE_VARS.some((k) => env[k])) env.LC_CTYPE = 'UTF-8';
 
+  if (platform === 'win32' && facts) return fillWindowsEnv(env, facts);
+
   return env;
 }
 
-module.exports = { buildPtyEnv, CLAUDE_SESSION_VARS };
+function keyOf(env, name) {
+  const upper = name.toUpperCase();
+  return Object.keys(env).find((k) => k.toUpperCase() === upper);
+}
+
+function fillWhenUnset(env, name, value) {
+  const key = keyOf(env, name);
+  if (key !== undefined && env[key]) return;
+  env[key === undefined ? name : key] = value;
+}
+
+function samePathEntry(a, b) {
+  const norm = (p) => p.replace(/\\+$/, '').toLowerCase();
+  return norm(a) === norm(b);
+}
+
+function fillWindowsEnv(env, facts) {
+  const pathKeys = Object.keys(env).filter((k) => k.toUpperCase() === 'PATH');
+  if (pathKeys.length > 1) {
+    const lastKey = pathKeys[pathKeys.length - 1];
+    const value = env[lastKey];
+    for (const k of pathKeys) delete env[k];
+    env[lastKey] = value;
+  }
+
+  if (!LOCALE_VARS.some((name) => { const k = keyOf(env, name); return k !== undefined && env[k]; })) {
+    const locale = facts.locale;
+    const lang = typeof locale === 'string' && (/^[A-Za-z]{2,3}(_[A-Z]{2})?\.UTF-8$/.test(locale) || locale === 'C.UTF-8')
+      ? locale
+      : (langFromLocaleTag(facts.intl) || 'C.UTF-8');
+    fillWhenUnset(env, 'LANG', lang);
+  }
+
+  const git = facts.git;
+  if (git) {
+    const pathKey = keyOf(env, 'PATH');
+    if (pathKey !== undefined) {
+      const front = [git.root + '\\cmd', git.root + '\\bin'];
+      const back = [git.root + '\\mingw64\\bin', git.root + '\\usr\\bin'];
+      const entries = String(env[pathKey]).split(';');
+      let at = entries.findIndex((e) => /\\system32$/i.test(e.replace(/\\+$/, '')));
+      if (at < 0) at = 0;
+      const before = entries.slice(0, at);
+      const toInsert = front.filter((f) => !before.some((e) => samePathEntry(e, f)));
+      const after = entries.slice(at).filter((e) => !front.some((f) => samePathEntry(e, f)));
+      const result = [...before, ...toInsert, ...after];
+      for (const b of back) {
+        if (!result.some((e) => samePathEntry(e, b))) result.push(b);
+      }
+      env[pathKey] = result.join(';');
+    }
+    fillWhenUnset(env, 'CLAUDE_CODE_GIT_BASH_PATH', git.root + '\\bin\\bash.exe');
+    fillWhenUnset(env, 'MSYSTEM', 'MINGW64');
+  }
+
+  const profileKey = keyOf(env, 'USERPROFILE');
+  if (profileKey !== undefined && env[profileKey]) fillWhenUnset(env, 'HOME', env[profileKey]);
+
+  return env;
+}
+
+function langFromLocaleTag(tag) {
+  if (typeof tag !== 'string') return null;
+  let t = tag;
+  for (const ext of ['-u-', '-x-']) {
+    const i = t.indexOf(ext);
+    if (i >= 0) t = t.slice(0, i);
+  }
+  if (t === 'und') return null;
+  t = t.replace(/-/g, '_');
+  if (!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(t)) return null;
+  return t + '.UTF-8';
+}
+
+// The values every terminal child is given so that programs draw as in a real
+// terminal. Spread AFTER the base at each site, so they win over what the base
+// holds.
+//
+// TERM_PROGRAM=iTerm.app: Claude Code checks this to decide whether to emit
+// OSC 9 notifications (e.g. "needs your attention"). Without it, the packaged
+// app's minimal Electron environment won't trigger those sequences.
+const TERMINAL_IDENTITY_ENV = Object.freeze({
+  TERM: 'xterm-256color',
+  COLORTERM: 'truecolor',
+  TERM_PROGRAM: 'iTerm.app',
+  TERM_PROGRAM_VERSION: '3.6.6',
+  FORCE_COLOR: '3',
+  ITERM_SESSION_ID: '1',
+});
+
+// Environment of the hidden `claude "/stats"` run (main.js, refresh-stats).
+//
+// Git Bash rewrites an argument that starts with a slash into a Windows path,
+// so Claude was handed "C:/Program Files/Git/stats" as a prompt in place of
+// the command /stats. MSYS2_ARG_CONV_EXCL exempts arguments that START with
+// the listed prefixes: this adds /stats and nothing else. Not MSYS_NO_PATHCONV:
+// this environment is inherited by the login shell's profile scripts, by
+// Claude and by every hook it starts, and the wide switch would stop path
+// conversion for all of them. A shell that is not MSYS ignores the variable.
+function statsPtyEnv(baseEnv) {
+  const held = baseEnv.MSYS2_ARG_CONV_EXCL;
+  return {
+    ...baseEnv,
+    ...TERMINAL_IDENTITY_ENV,
+    MSYS2_ARG_CONV_EXCL: typeof held === 'string' && held !== '' ? held + ';/stats' : '/stats',
+  };
+}
+
+module.exports = { buildPtyEnv, CLAUDE_SESSION_VARS, TERMINAL_IDENTITY_ENV, statsPtyEnv, langFromLocaleTag };

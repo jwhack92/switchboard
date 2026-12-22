@@ -40,8 +40,10 @@ if (process.platform === 'win32') {
 // electron-log's console transport writes to stdout/stderr on every log call. If
 // whatever launched us handed Electron a pipe and then exited, that write fails
 // with EPIPE — and with no 'error' listener Node re-throws it as an uncaught
-// exception in the main process, so the whole app dies with a modal
-// "A JavaScript error occurred in the main process" dialog, triggered by
+// exception in the main process. That used to raise Electron's modal
+// "A JavaScript error occurred in the main process" box (the app did not die:
+// it ran on behind the box); since the crash guard, main-faults.js logs it and
+// shows the corner notice instead. Either way it would be triggered by
 // something as ordinary as clicking a session.
 //
 // The file transport is the log that matters (%APPDATA%/switchboard/logs);
@@ -54,19 +56,74 @@ for (const stream of [process.stdout, process.stderr]) {
   });
 }
 
-try { require('electron-reloader')(module, { watchRenderer: true }); } catch {};
+if (process.env.SWITCHBOARD_HOT_RELOAD === '1') { try { require('electron-reloader')(module, { watchRenderer: true }); } catch {} }
+// Hot reload is opt-in: without SWITCHBOARD_HOT_RELOAD=1 a save, merge or checkout
+// in this folder does not relaunch the app (a relaunch kills every session).
+log.info(process.env.SWITCHBOARD_HOT_RELOAD === '1' ? '[hot-reload] on' : '[hot-reload] off');
+
+// The crash guard's fault list (main-faults.js): what the main process does
+// with an error nobody caught, the fault file beside the log, and a line for
+// every way the app can exit. Loaded on this side of the reloader line on
+// purpose, so a change to it needs an app restart (the reloader itself runs
+// only when hot reload is on, SWITCHBOARD_HOT_RELOAD=1). The app can run without it:
+// hence the guarded require and a stand-in with the same method names. From here
+// on an uncaught error and an unhandled rejection are handled by main-faults,
+// and Electron's own box no longer shows for them; errors raised by the
+// requires above the reloader line still get Electron's box.
+const MAIN_FAULTS_METHODS = ['report', 'list', 'dismiss', 'clear', 'noteWindow', 'noteMainLoaded', 'noteExitPath', 'flush',
+  'installBreadcrumbs', 'installListeners', 'logFile'];
+let mainFaults;
+try {
+  mainFaults = require('./main-faults').createMainFaults({ log, app, dialog, broadcast: registry.broadcast });
+  for (const name of MAIN_FAULTS_METHODS) {
+    if (typeof mainFaults[name] !== 'function') throw new Error('main-faults.js has no ' + name + '()');
+  }
+} catch (err) {
+  try { log.error('[main-fault] load failed', err); } catch {}
+  mainFaults = {};
+  for (const name of MAIN_FAULTS_METHODS) mainFaults[name] = () => undefined;
+  mainFaults.list = () => [];
+}
+mainFaults.installBreadcrumbs(process, app);
+mainFaults.installListeners(process);
 
 // Environment for PTY children — Electron internals stripped, inherited Claude
 // Code session markers stripped, and a UTF-8 LC_CTYPE guaranteed when the
 // parent handed us no locale. See pty-env.js for why each of those matters;
 // the Claude-marker strip in particular is ours and has no upstream equivalent.
-const { buildPtyEnv } = require('./pty-env');
+const { buildPtyEnv, TERMINAL_IDENTITY_ENV, statsPtyEnv } = require('./pty-env');
 
-const cleanPtyEnv = buildPtyEnv(process.env);
+const { windowsEnvFacts } = require('./shell-profiles');
+const launchFacts = windowsEnvFacts();
+const cleanPtyEnv = buildPtyEnv(process.env, process.platform, launchFacts);
+if (launchFacts) {
+  const lang = cleanPtyEnv.LANG;
+  const from = lang === process.env.LANG ? 'inherited' : lang === launchFacts.locale ? 'git' : lang === 'C.UTF-8' ? 'default' : 'intl';
+  log.info(`[launch-env] lang=${lang} from=${from} ms=${launchFacts.ms}`);
+}
+
+// The pty guard: the one gate for every terminal write, resize and kill
+// (pty-guard.js). Nothing else in this file calls a session's pty. Required
+// after the electron-reloader line: a change in pty-guard.js needs an app restart.
+const { createPtyGuard } = require('./pty-guard');
+const { closePty } = require('./pty-close');
+const ptyGuard = createPtyGuard({
+  log,
+  setTimer: setTimeout,
+  clearTimer: clearTimeout,
+  // node-pty's own kill() freezes this thread about 1 s per terminal on Windows
+  // ConPTY (a synchronous fork; 21 s at a 14-session quit); closePty does not.
+  killPty: (p) => closePty(p),
+  // A stop that has not ended its terminal after 8 s. The id is asked at that
+  // moment: a re-key may have moved the record since the kill.
+  onStall: (session) => mainFaults.report('stop-stalled', null, { sessionId: sessionTransitions.keyOf(session) }),
+});
 
 // Shell profiles → shell-profiles.js
 const { resolveEffectiveSettings } = require('./resolve-effective-settings');
 const { discoverShellProfiles, getShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgvForShell } = require('./shell-profiles');
+const { planLaunch, planTerminal, markAutoPick, launchLogLine } = require('./launch-plan');
+const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && launchFacts.git };
 // The old file-based cron loop (`startScheduler`) is GONE — projects.js owns
 // scheduling now, and two tickers would each fire every schedule-*.md task.
 // What survives is `scanSchedules`, the reader for those files: it feeds
@@ -83,19 +140,21 @@ const { encodeProjectPath } = require('./encode-project-path');
 //
 // Required AFTER the electron-reloader line above, deliberately. The reloader
 // freezes module.children at that instant, so a module required BEFORE it
-// relaunches the app on every save — and a relaunch kills every PTY and every
+// relaunches the app on every save (only when hot reload is on,
+// SWITCHBOARD_HOT_RELOAD=1) — and a relaunch kills every PTY and every
 // Claude session running in one. harnesses/ therefore sits on the same side as
 // db.js, session-cache.js, shell-profiles.js and pty-env.js: the cost is that
 // an edit under harnesses/ needs a manual restart before it is in effect (its
 // unit tests still run without the app), which is the trade this file already
 // makes for every other module of its kind.
-const { getHarness, DEFAULT_HARNESS, allHarnesses } = require('./harnesses');
+const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDue } = require('./harnesses');
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
 // live task PTYs and preview-assets owns the token→folder map behind every open
-// preview: an auto-relaunch triggered by editing one of them would kill running
+// preview: an auto-relaunch triggered by editing one of them (only when hot
+// reload is on, SWITCHBOARD_HOT_RELOAD=1) would kill running
 // tasks and dead-link every preview URL already handed to the renderer. The
 // cost is the usual one — editing any of these needs a manual restart before it
 // is in effect.
@@ -105,6 +164,7 @@ const { manageProjectEntry } = require('./file-management');
 const { PREVIEW_SCHEME, PREVIEW_SCHEMES, handlePreviewAssetRequest } = require('./preview-assets');
 const { createTaskManager } = require('./task-manager');
 const { createPanelPathGuard } = require('./save-containment');
+const { readMemoryFile } = require('./memory-read');
 
 // Token analytics (the Stats > Tokens tab). The store is derived data and must
 // never be able to stop the app: a syntax error, a missing file or a missing
@@ -151,9 +211,9 @@ const panelPaths = createPanelPathGuard({ log });
 // locations -- so "savable" means "the Memory tab listed this", which is
 // precisely the set of files the editor can open.
 //
-// NOT seeded from `read-memory`: that handler reads any .md that exists, so
-// recording what it read would let the renderer launder a path of its choosing
-// into this set with a read of its choosing. That is the hole, not the fix.
+// NOT seeded from `read-memory`: that handler only reads what this set already
+// holds (memory-read.js). Recording its reads would let the renderer launder a
+// path of its choosing into the set, which is the hole, not the fix.
 //
 // The limit is far above any plausible memory-file count and deliberately not
 // the default 4096: one scan seeds the whole set in one go, and a scan that
@@ -200,7 +260,7 @@ const {
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, deleteSearchType,
   searchByType, searchSessionIds, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting,
-  // A session whose id changes (fork / plan-accept) has to take its filing
+  // A session whose id changes (fork, plan-accept, /clear) has to take its filing
   // with it. Upstream also destructures `moveSessionAssignment`, for the
   // temp-id launch of a harness that only learns its id from its
   // transcript; this fork is Claude-only and passes --session-id, so the
@@ -233,6 +293,16 @@ const activeSessions = new Map();
  * Returns { id, session } with the id the session actually lives under now, or
  * { id, session: null } when it really is gone. Direct hit first; the scan is
  * over live sessions only, which is a handful.
+ *
+ * This lookup follows ANY earlier id with no time limit, until another
+ * terminal is started under that id (then forgetPriorId of
+ * session-transitions.js, which open-terminal calls when it starts a terminal,
+ * has taken the id out of the list). It is for the callers that must never
+ * take a moved session for a dead one: tear-off adopt, the busy flag for the
+ * meter, session meta, and stop-session's "it moved" answer. Typed input and
+ * resize do not come here: they use sessionTransitions.resolveInputSession,
+ * which follows only the newest earlier id and only for 5 seconds, so that a
+ * key addressed to a long-dead id can never reach a terminal.
  */
 function resolveLiveSession(sessionId) {
   const direct = activeSessions.get(sessionId);
@@ -367,6 +437,8 @@ function createWindow(opts = {}) {
       if (/^https?:\/\//i.test(url)) shell.openExternal(url).catch(() => {});
     }
   });
+  // The crash guard needs to know when a window has finished loading, and when Windows ends the session.
+  mainFaults.noteWindow(win);
   // Override window.open so xterm WebLinksAddon's default handler (which does
   // window.open() then sets location.href) routes through our IPC instead of
   // creating a child BrowserWindow.
@@ -512,7 +584,8 @@ function buildMenu() {
         // — which is what makes it safe to offer as a normal menu item.
         //
         // Worth having explicitly: electron-reloader hot-reloads renderer files
-        // in dev, but there was no way to reload by hand, and Ctrl+R is not
+        // in dev (only when hot reload is on, SWITCHBOARD_HOT_RELOAD=1), but
+        // there was no way to reload by hand, and Ctrl+R is not
         // bound on its own once a custom application menu replaces the default.
         { role: 'reload' },
         { role: 'forceReload' },
@@ -555,7 +628,8 @@ const { readSessionFile, readFolderFromFilesystem, refreshFolder, reconcileCache
 // Deliberately required HERE, below the electron-reloader line at the top of
 // this file, for the same reason db.js / harnesses/ / task-manager are: the
 // reloader froze module.children at that point, so anything required ABOVE it
-// relaunches the whole app when it is saved — and a relaunch kills every PTY,
+// relaunches the whole app when it is saved (only when hot reload is on,
+// SWITCHBOARD_HOT_RELOAD=1) — and a relaunch kills every PTY,
 // every running Claude session and every task. projects.js is exactly the
 // wrong module to have that property: it holds fs.watch handles for each
 // project's plan tracker AND the in-memory half of the schedule double-fire
@@ -787,7 +861,9 @@ ipcMain.handle('delete-track', guarded((id, options = {}) => {
     session.formerTrackName = track.name;
     if (archiveSessions && !session.exited) {
       session.stopRequested = true;
-      try { session.pty.kill(); } catch (error) { log.error('[delete-track] stop failed', error); }
+      const sent = ptyGuard.kill(session, '[delete-track]', { sessionId: sid });
+      // A kill that threw is news like a failed Stop: the notice and "Did not stop" show for it.
+      if (!sent.ok) mainFaults.report('stop-failed', sent.cause, { sessionId: sid });
     }
   }
   return result;
@@ -849,6 +925,7 @@ ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, 
 ipcMain.handle('add-project-files', guarded((id, sourcePaths) => projects.addProjectFiles(id, sourcePaths)));
 ipcMain.handle('list-recent-project-files', guarded((id) => projects.listRecentProjectFiles(id)));
 ipcMain.handle('get-project-plan', guarded((id) => projects.readProjectPlan(id)));
+ipcMain.handle('read-project-side-file', guarded((id, name) => projects.readProjectSideFile(id, name)));
 ipcMain.handle('set-plan-item', guarded((id, kind, line, done) => projects.setPlanItem(id, kind, line, done)));
 ipcMain.handle('append-plan-item', guarded((id, kind, text) => projects.appendPlanItem(id, kind, text)));
 ipcMain.handle('edit-plan-item', guarded((id, kind, line, text) => projects.editPlanItem(id, kind, line, text)));
@@ -970,6 +1047,26 @@ ipcMain.handle('diag-open-folder', async () => {
 });
 
 ipcMain.handle('diag-dir', () => DIAG_DIR);
+
+// --- IPC: main faults ---
+// The list lives in the main process, so a window that is reloaded gets it
+// again by asking.
+ipcMain.handle('get-main-faults', () => mainFaults.list());
+ipcMain.handle('dismiss-main-fault', (_event, id) => {
+  mainFaults.dismiss(id);
+  return { ok: true };
+});
+ipcMain.handle('open-main-log', () => {
+  try {
+    const file = mainFaults.logFile();
+    if (!file) return { ok: false, error: 'no fault file' };
+    shell.showItemInFolder(file);
+    return { ok: true, dir: path.dirname(file) };
+  } catch (e) {
+    return { ok: false, error: String(e && e.message) };
+  }
+});
+ipcMain.handle('clear-main-fault', (_event, id) => { mainFaults.clear(id); return { ok: true }; });
 
 // --- IPC: MCP bridge ---
 ipcMain.on('mcp-diff-response', (_event, sessionId, diffId, action, editedContent) => {
@@ -1405,9 +1502,17 @@ try {
 //   back to whatever was on disk and rendered it without comment, which is how
 //   the stats page showed April data for five months without complaining.
 //
-// NOTE: accepting the trust prompt writes a persistent decision into
+// NOTE (not verified): accepting the trust prompt writes a persistent decision into
 // ~/.claude.json for the directory it runs in. That is a real state change and
 // was taken deliberately.
+//
+// The run keeps its argument. Git Bash rewrites an argument that starts with a
+// slash into a Windows path, so Claude was handed "C:/Program Files/Git/stats"
+// as a prompt in place of the command /stats. statsPtyEnv (pty-env.js) exempts
+// that one argument, for this run only. Measured 2026-10-06 with Git Bash:
+// /stats arrives unchanged and /c/Users is still converted. NOT measured:
+// whether Stats > Activity then finishes inside the 10 second limit.
+// On Windows the run starts claude.exe directly (launch-plan.js), with no shell between.
 let statsRefreshInFlight = null;
 ipcMain.handle('refresh-stats', async () => {
   if (statsRefreshInFlight) return statsRefreshInFlight;
@@ -1417,18 +1522,16 @@ ipcMain.handle('refresh-stats', async () => {
     const result = await refreshStatsCache(STATS_CACHE_PATH, () => {
       const globalSettings = getSetting('global') || {};
       const profile = resolveShell(globalSettings.shellProfile || SETTING_DEFAULTS.shellProfile);
+      const plan = planLaunch({ ...LAUNCH_HOST, binary: 'claude', args: ['/stats'], shellCommand: 'claude "/stats"', profile, env: cleanPtyEnv, target: 'pty' });
+      log.info(launchLogLine({ kind: 'stats', plan }, LAUNCH_HOST.fs));
+      if (plan.how === 'none') return { error: plan.error };
       return runStatsCommand({
         spawn: (...args) => pty.spawn(...args),
-        shell: profile.path,
-        args: shellArgs(profile.path, 'claude "/stats"', profile.args || []),
+        shell: plan.file,
+        args: plan.args,
         options: {
           name: 'xterm-256color', cols: 120, rows: 40, cwd: os.homedir(),
-          env: {
-            ...cleanPtyEnv,
-            TERM: 'xterm-256color', COLORTERM: 'truecolor',
-            TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.6.6',
-            FORCE_COLOR: '3', ITERM_SESSION_ID: '1',
-          },
+          env: statsPtyEnv(cleanPtyEnv),
         },
       });
     });
@@ -1481,6 +1584,87 @@ ipcMain.handle('get-usage', async () => {
     return { _error: true, _verdict: 'unknown', _reason: 'exception' };
   }
 });
+
+// --- IPC: ctx-handoff limits (<ctx folder>/limits.json, per project) ---
+//
+// The hook's handoff limit and re-arm step, per project (ctx-limits.js says
+// how the file is read and written). The renderer names a project by its path;
+// the key in the file is Claude Code's folder name for it (encodeProjectPath),
+// which is what the hook's project_slug() gives for the same folder. The
+// folder is read-ctx-state's (claudeCtxDir). Kept out of the read-ctx-state
+// reply for the reason the handoff switch is: four tests pin that reply.
+const ctxLimits = require('./ctx-limits');
+const ctxLimitsSlug = ctxLimits.slugForProject;
+try {
+  ipcMain.handle('read-ctx-limits', (_event, projectPath) => {
+    const slug = ctxLimitsSlug(projectPath);
+    if (!slug) return { error: 'bad project' };
+    return ctxLimits.readProjectLimits(claudeCtxDir(), slug);
+  });
+  // limit, rearm: integers in tokens, or null for "the default's".
+  ipcMain.handle('write-ctx-limits', (_event, projectPath, limit, rearm) => {
+    const slug = ctxLimitsSlug(projectPath);
+    if (!slug) return { ok: false, error: 'bad project' };
+    const result = ctxLimits.writeProjectLimits(claudeCtxDir(), slug, limit, rearm);
+    if (result.ok) log.info(`[ctx-limits] ${slug} limit=${limit == null ? 'default' : limit} rearm=${rearm == null ? 'default' : rearm}`);
+    else log.warn(`[ctx-limits] ${slug} refused: ${result.error}`);
+    return result;
+  });
+} catch (err) {
+  try { log.error('[ctx-limits] handler registration failed', err); } catch {}
+}
+
+// --- IPC: handoff switch (the ctx-handoff hook's opt-out marker <id>.off) ---
+//
+// While <ctx folder>/<session id>.off exists the hook asks that session for no
+// handoff by itself; only existence counts, and a request typed with its marker
+// is still honoured (ctx_handoff.py, "Opt-out", opted_out). The header switch
+// reads, makes and deletes that one file and nothing else. CTX_ID_RE keeps a
+// renderer string from becoming a path; the folder is read-ctx-state's
+// (claudeCtxDir). Kept out of the read-ctx-state reply on purpose: four tests
+// pin that reply and its file calls exactly.
+// env: Switchboard's own environment opts every session out by the hook's rule
+// (pty-env.js passes CLAUDE_CTX_HANDOFF on to every session it starts).
+function handoffOffByEnv() {
+  return ['off', '0', 'false', 'no'].includes(String(process.env.CLAUDE_CTX_HANDOFF || '').trim().toLowerCase());
+}
+function handoffOffFile(sessionId) {
+  return path.join(claudeCtxDir(), sessionId + '.off');
+}
+try {
+  ipcMain.handle('read-handoff-off', (_event, sessionId) => {
+    if (typeof sessionId !== 'string' || !CTX_ID_RE.test(sessionId)) return { error: 'bad session id' };
+    return { off: fs.existsSync(handoffOffFile(sessionId)), env: handoffOffByEnv() };
+  });
+  ipcMain.handle('set-handoff-off', (_event, sessionId, off) => {
+    if (typeof sessionId !== 'string' || !CTX_ID_RE.test(sessionId)) return { error: 'bad session id' };
+    if (typeof off !== 'boolean') return { error: 'bad value' };
+    // The renderer learns of a re-key after main made it: an earlier id it
+    // still holds means the session that runs now under the live id.
+    const id = resolveLiveSession(sessionId).id;
+    if (typeof id !== 'string' || !CTX_ID_RE.test(id)) return { error: 'bad session id' };
+    const file = handoffOffFile(id);
+    let code = null;
+    try {
+      if (off) fs.writeFileSync(file, '', { flag: 'a' });   // made if missing; one that is there is kept as it is
+      else fs.unlinkSync(file);
+    } catch (err) {
+      // Deleting one that is already gone is what was asked for.
+      if (!(err && err.code === 'ENOENT' && !off)) code = (err && err.code) || 'EWRITE';
+    }
+    // On: the earlier id's marker goes too, so that id does not come back off.
+    if (!off && id !== sessionId) {
+      try { fs.unlinkSync(handoffOffFile(sessionId)); } catch {}
+    }
+    const now = fs.existsSync(file);
+    if (code) log.warn(`[handoff-off] ${off ? 'make' : 'delete'} failed id=${id} code=${code} now=${now ? 'off' : 'on'}`);
+    else log.info(`[handoff-off] ${now ? 'off' : 'on'} id=${id}${id !== sessionId ? ` (asked as ${sessionId})` : ''}`);
+    // ok: the file is as asked, which is what the hook reads (a folder of that name counts as off).
+    return { ok: now === off, off: now, env: handoffOffByEnv(), code, id };
+  });
+} catch (err) {
+  try { log.error('[handoff-off] handler registration failed', err); } catch {}
+}
 
 // --- IPC: get-memories ---
 function folderToShortPath(folder) {
@@ -1650,18 +1834,9 @@ function collectAndIndexMemories() {
 ipcMain.handle('get-memories', () => collectAndIndexMemories());
 
 // --- IPC: read-memory ---
-ipcMain.handle('read-memory', (_event, filePath) => {
-  try {
-    const resolved = path.resolve(filePath);
-    // Allow paths under ~/.claude/ or any .md file that exists
-    if (!resolved.endsWith('.md')) return '';
-    if (!resolved.startsWith(CLAUDE_DIR) && !fs.existsSync(resolved)) return '';
-    return fs.readFileSync(resolved, 'utf8');
-  } catch (err) {
-    console.error('Error reading memory file:', err);
-    return '';
-  }
-});
+// Contained like `save-memory` below: only a file the Memory tab listed
+// (memoryPaths) is read; anything else is '' and a warn. See memory-read.js.
+ipcMain.handle('read-memory', (_event, filePath) => readMemoryFile(filePath, { allows: (p) => memoryPaths.allows(p), log }));
 
 // --- IPC: save-memory ---
 // Contained to the files the Memory tab itself listed (memoryPaths, seeded by
@@ -1810,7 +1985,7 @@ ipcMain.handle('get-setting-defaults', () => ({ ...SETTING_DEFAULTS }));
 
 ipcMain.handle('get-shell-profiles', () => {
   _shellProfiles = null; // refresh on each request
-  return getShellProfiles();
+  return markAutoPick(getShellProfiles(), process.platform, process.env);
 });
 
 ipcMain.handle('get-effective-settings', (_event, projectPath) => {
@@ -1889,6 +2064,19 @@ ipcMain.handle('get-active-sessions', () => {
   return active;
 });
 
+// --- IPC: get-stop-states ---
+// The ids of live sessions whose Stop stalled or failed. The windows ask it in
+// the same 3 s check that asks get-active-sessions, and show "Did not stop".
+ipcMain.handle('get-stop-states', () => {
+  const ids = [];
+  for (const [sessionId, session] of activeSessions) {
+    if (session.exited) continue;
+    const state = ptyGuard.stopState(session);
+    if (state === 'stalled' || state === 'failed') ids.push(sessionId);
+  }
+  return ids;
+});
+
 // --- IPC: get-session-owners --- sessionId → windowId (null = displayed nowhere)
 ipcMain.handle('get-session-owners', () => {
   const out = {};
@@ -1916,11 +2104,26 @@ ipcMain.handle('get-active-terminals', () => {
 });
 
 // --- IPC: stop-session ---
-ipcMain.handle('stop-session', (_event, sessionId) => {
+// The exact key only, no owner rule, and never the 5 s follow of typing: the
+// Archive paths send ids from a list up to 3 s old, and following an old id
+// would kill the live terminal that moved on. An old id is answered with
+// where it went. The kill itself, "once", the 8 s watch: pty-guard.js.
+ipcMain.handle('stop-session', async (_event, sessionId, options) => {
   const session = activeSessions.get(sessionId);
-  if (!session || session.exited) return { ok: false, error: 'not running' };
+  if (!session || session.exited) {
+    const moved = resolveLiveSession(sessionId);
+    if (moved.session && !moved.session.exited && moved.id !== sessionId) {
+      return { ok: false, error: 'not running', rekeyedTo: moved.id };
+    }
+    return { ok: false, error: 'not running' };
+  }
   session.stopRequested = true;
-  session.pty.kill();
+  const sent = ptyGuard.kill(session, '[stop]', { sessionId });
+  if (!sent.ok) {
+    mainFaults.report('stop-failed', sent.cause, { sessionId });
+    return { ok: false, error: 'stop failed' };
+  }
+  if (options && options.wait === true) return { ok: true, ended: await ptyGuard.whenStopped(session) };
   return { ok: true };
 });
 
@@ -2202,34 +2405,30 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   }
 
   let ptyProcess;
+  let startupLine = null;
   let mcpServer = null;
+  let hostToken = null;
   try {
     if (isPlainTerminal) {
       // Plain terminal: interactive login shell, no claude command
       // Inject a shell function to override `claude` with a helpful message
       const claudeShim = 'claude() { echo "\\033[33mTo start a Claude session, use the + button in the sidebar.\\033[0m"; return 1; }; export -f claude 2>/dev/null;';
-      ptyProcess = pty.spawn(shell, shellArgs(shell, undefined, shellExtraArgs), {
+      const tplan = planTerminal({ platform: LAUNCH_HOST.platform, profile: { path: shell, args: shellExtraArgs } });
+      ptyProcess = pty.spawn(tplan.file, tplan.args, {
         name: 'xterm-256color',
         cols: 120,
         rows: 30,
         cwd: isWsl ? os.homedir() : projectPath,
         env: {
           ...cleanPtyEnv,
-          TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.6.6', FORCE_COLOR: '3', ITERM_SESSION_ID: '1',
+          ...TERMINAL_IDENTITY_ENV,
           CLAUDECODE: '1',
           // ZDOTDIR trick won't work reliably; instead inject via ENV (sh/bash) or precmd
           ENV: claudeShim,
           BASH_ENV: claudeShim,
         },
       });
-      // For zsh, ENV/BASH_ENV don't apply — write the function after shell starts
-      setTimeout(() => {
-        if (!ptyProcess._isDisposed) {
-          try {
-            ptyProcess.write(claudeShim + ' clear\n');
-          } catch {}
-        }
-      }, 300);
+      startupLine = tplan.typeShim ? claudeShim + ' clear\n' : null;
     } else {
       // Argv is built by the harness and quoted here, so a value can never be
       // spliced into the command line as shell syntax.
@@ -2245,7 +2444,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         sessionId, isNew, startFresh, options: sessionOptions,
       });
 
-      let claudeCmd = claudeHarness.binary + ' ' + quoteArgvForShell(shell, claudeArgs);
+      const flags = [];
+      let preLaunchCmd = '';
 
       // preLaunchCmd is raw shell by design (e.g. "aws-vault exec profile --") — block newlines only
       if (sessionOptions?.preLaunchCmd) {
@@ -2253,7 +2453,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         if (/[\r\n]/.test(pre)) {
           return { ok: false, error: 'preLaunchCmd must not contain newlines' };
         }
-        claudeCmd = pre + ' ' + claudeCmd;
+        preLaunchCmd = pre;
       }
 
       // Start MCP server for this session so Claude CLI sends diffs/file opens to Switchboard
@@ -2263,7 +2463,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           // panelPaths.watchWindow for the same reason as the reattach path
           // above: the bridge's own pushes are what make an MCP diff savable.
           mcpServer = await startMcpServer(sessionId, [projectPath], panelPaths.watchWindow(win), log);
-          claudeCmd += ' --ide';
+          flags.push('--ide');
         } catch (err) {
           log.error(`[mcp] Failed to start MCP server for ${sessionId}: ${err.message}`);
         }
@@ -2271,8 +2471,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
 
       const ptyEnv = {
         ...cleanPtyEnv,
-        TERM: 'xterm-256color', COLORTERM: 'truecolor',
-        TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.6.6', FORCE_COLOR: '3', ITERM_SESSION_ID: '1',
+        ...TERMINAL_IDENTITY_ENV,
         // Empty unless this is a project session with extra directories;
         // then it is what makes each added directory's CLAUDE.md load.
         ...projectEnv,
@@ -2280,17 +2479,24 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
       if (mcpServer) {
         ptyEnv.CLAUDE_CODE_SSE_PORT = String(mcpServer.port);
       }
+      hostToken = require('crypto').randomUUID();
+      ptyEnv.SWITCHBOARD_TERMINAL_ID = hostToken;
 
-      ptyProcess = pty.spawn(shell, shellArgs(shell, claudeCmd, shellExtraArgs), {
+      const plan = planLaunch({ ...LAUNCH_HOST, binary: claudeHarness.binary, args: claudeArgs, flags, preLaunchCmd, profile: shellProfile, env: ptyEnv, target: 'pty' });
+      if (plan.how === 'none') {
+        if (mcpServer) shutdownMcpServer(sessionId);
+        return { ok: false, error: plan.error };
+      }
+
+      ptyProcess = pty.spawn(plan.file, plan.args, {
         name: 'xterm-256color',
         cols: 120,
         rows: 30,
         cwd: isWsl ? os.homedir() : projectPath,
-        // TERM_PROGRAM=iTerm.app: Claude Code checks this to decide whether to emit
-        // OSC 9 notifications (e.g. "needs your attention"). Without it, the packaged
-        // app's minimal Electron environment won't trigger those sequences.
         env: ptyEnv,
       });
+      log.info(`[terminal-tag] session=${sessionId} tag=${hostToken.slice(0, 8)}`);
+      log.info(launchLogLine({ kind: 'session', id: sessionId, plan }, LAUNCH_HOST.fs));
 
     }
   } catch (err) {
@@ -2304,8 +2510,19 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     projectFolder, knownJsonlFiles, sessionSlug,
     isPlainTerminal, forkFrom: sessionOptions?.forkFrom || null,
     mcpServer, _openedAt: Date.now(),
+    hostToken,
   };
+  // A terminal starts under this id: from now on the id means this terminal.
+  // A terminal that once had the id and has moved on (a fork, a plan-accept,
+  // a /clear) forgets it here, so a late Stop under the id cannot reach it.
+  sessionTransitions.forgetPriorId(sessionId);
   activeSessions.set(sessionId, session);
+  // For zsh, ENV/BASH_ENV don't apply — write the function after shell starts.
+  // Through the guard like every other write, and so below the record: nothing
+  // is typed into a terminal that is stopping or has ended.
+  if (startupLine) {
+    setTimeout(() => { ptyGuard.write(session, startupLine); }, 300);
+  }
 
   // A session launched from a project is filed there. `session.projectId` is
   // not decoration: projects.js reads it off activeSessions to decide which
@@ -2351,8 +2568,14 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
 
   ptyProcess.onData(data => {
     const currentId = session.realSessionId || sessionId;
+    // The first output lets the guard apply a size it was holding (pty-guard.js).
+    ptyGuard.markOutput(session);
 
     // Parse OSC sequences (title changes, progress, notifications, etc.)
+    // Two passes over a chunk: all its titles (OSC 0) are read first, then
+    // its OSC 9 texts. So a progress report is weighed against the last title
+    // of its own chunk even when it was written ahead of that title, and a
+    // busy event leaves before a notification written ahead of the title.
     if (data.includes('\x1b]')) {
       const oscMatches = data.matchAll(/\x1b\](\d+);([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
       for (const m of oscMatches) {
@@ -2375,10 +2598,20 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
           // Keep the raw codepoint in the log. A glyph the harness does not
           // recognise reads as state=none, which is indistinguishable from a
           // plain title — and it was exactly this field that caught Claude
-          // 2.1.228 moving the spinner from braille to half-circles.
+          // 2.1.228 moving the spinner from braille to half-circles. The line
+          // is written only when harnesses' titleLogDue says it is due, and the
+          // same answer says whether the character is remembered in
+          // _titleSeen. _titleNow is the LATEST title's state; _titleBusy is
+          // the last TELLING title's (read by read-ctx-state), so the two
+          // differ after a plain or unrecognised title.
           const firstChar = payload.trim()[0];
           const cp = firstChar ? 'U+' + firstChar.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') : 'none';
-          log.debug(`[OSC 0] session=${currentId} char=${cp} state=${titleState || 'none'} wasBusy=${!!session._cliBusy}`);
+          const titleNow = titleState || 'none';
+          const titleSeen = session._titleSeen || (session._titleSeen = new Set());
+          const titleLog = titleLogDue({ state: titleNow, previous: session._titleNow, codePoint: cp, seen: titleSeen });
+          if (titleLog.due) log.debug(`[OSC 0] session=${currentId} char=${cp} state=${titleNow} wasBusy=${!!session._cliBusy}`);
+          if (titleLog.remember) titleSeen.add(cp);
+          session._titleNow = titleNow;
           if (isBusy && !session._cliBusy) {
             session._cliBusy = true;
             session._oscIdle = false;
@@ -2399,29 +2632,30 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
         // OSC 9;4 progress: 4;0; = clear/done, 4;1;N = running at N%, 4;2;N = error, 4;3; = indeterminate
         if (payload.startsWith('4;')) {
           const level = payload.split(';')[1];
-          // 4;0 is NOT treated as idle here, deliberately — upstream's
-          // progressBusyState() vetoes it with the terminal title, and that veto
-          // does not work for this fork.
+          log.debug(`[OSC 9;4] session=${currentId} level=${level} payload="${payload}" wasBusy=${!!session._cliBusy} titleNow=${session._titleNow || 'none'}`);
+          // A report of level 1 to 3 raises busy only while the latest title
+          // does not say idle (harnesses' progressBusyState): the title is the
+          // program's own word. A session whose latest title is a spinner is
+          // busy already. A plain terminal, an unrecognised title and a new
+          // session before its first idle title are treated as before: the
+          // report raises busy.
           //
-          // For a Claude session _titleBusy is true in exactly the states
-          // _cliBusy is, so the clear can never fire: the change is inert.
-          // For a PLAIN TERMINAL nothing ever sets _titleBusy, so the veto is
-          // permanently false and any child emitting OSC 9;4 progress — curl,
-          // npm, git clone — would go busy on 4;1 and idle on 4;0. That reaches
-          // setActivity() in the renderer, which calls
-          // window.speech.announceFinished(). The app would talk at you because
-          // a download finished.
-          //
-          // So: no benefit where it would be safe, an audible regression where
-          // it would fire. Revisit only if a title-busy signal exists for plain
-          // terminals, which would need something other than Claude's OSC 0.
+          // The skip of level 0 is a rule kept in main.js on purpose (the
+          // conventions name it): the end of progress is never read as
+          // finished, whatever a rule in another file answers. Any program in a
+          // plain terminal sends it (curl, npm, git clone), and "finished" is
+          // spoken: the app would talk at you because a download finished.
           if (level === '0') continue;
-          log.debug(`[OSC 9;4] session=${currentId} level=${level} payload="${payload}" wasBusy=${!!session._cliBusy}`);
-          if ((level === '1' || level === '2' || level === '3') && !session._cliBusy) {
-            session._cliBusy = true;
-            session._oscIdle = false;
-            log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
-            registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
+          const titleIdle = session._titleNow === 'idle';
+          if (progressBusyState({ level, titleIdle }) === 'busy') {
+            if (!session._cliBusy) {
+              session._cliBusy = true;
+              session._oscIdle = false;
+              log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
+              registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
+            }
+          } else if (titleIdle && progressBusyState({ level, titleIdle: false }) === 'busy') {
+            log.debug(`[OSC 9;4] session=${currentId} level=${level} ignored: title says idle`);
           }
         } else {
           // Regular notification (attention, permission, etc.)
@@ -2461,7 +2695,12 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     registry.sendToOwner(currentId, 'terminal-data', currentId, data);
   });
 
+  // A terminal's own connection can report an error. After a Stop or an exit
+  // that is teardown noise; on a live terminal it goes on the fault list.
+  ptyGuard.watchPtyErrors(session, ptyProcess, (err) => mainFaults.report('pty', err, { sessionId: session.realSessionId || sessionId }));
+
   ptyProcess.onExit(({ exitCode, signal }) => {
+    ptyGuard.noteExit(session);
     session.exited = true;
     // Clean up MCP server
     const mcpId = session.realSessionId || sessionId;
@@ -2469,6 +2708,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     session.mcpServer = null;
 
     const realId = session.realSessionId || sessionId;
+    // The id this terminal started with is touched only while it still points
+    // at THIS record. After a re-key another terminal can live under it.
+    const startIdIsOurs = sessionTransitions.keyOf(session, sessionId) === sessionId;
     // The renderer needs to tell "the user ended this" from "this died" to
     // decide whether to tear the terminal down or leave it up with a banner.
     // A signal kill reports exitCode 0, so pass the signal and the
@@ -2481,14 +2723,14 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
     // If a fork/plan-accept transition re-keyed this session under realId
     // but the PTY exited before transition detection ran, also notify the
     // renderer for the original sessionId so it doesn't stay stuck as "Running".
-    if (realId !== sessionId && activeSessions.has(sessionId)) {
+    if (realId !== sessionId && startIdIsOurs) {
       registry.broadcast('process-exited', sessionId, exitCode, signal, stopRequested);
     }
     activeSessions.delete(realId);
     // Clean up the original key too in case transition detection hasn't run yet
-    activeSessions.delete(sessionId);
+    if (startIdIsOurs) activeSessions.delete(sessionId);
     registry.clearOwner(realId);
-    registry.clearOwner(sessionId);
+    if (startIdIsOurs) registry.clearOwner(sessionId);
   });
 
   if (sessionOptions?.forkFrom) {
@@ -2573,46 +2815,50 @@ ipcMain.handle('session-drag-cancel', () => sessionMove.dragCancel());
 
 // --- IPC: terminal-input (fire-and-forget) ---
 ipcMain.on('terminal-input', (event, sessionId, data) => {
-  const session = activeSessions.get(sessionId);
-  if (!session || session.exited) return;
-  // Only the owning window may drive the PTY. A window that has just handed a
+  // The same three steps as terminal-resize, in the same order.
+  // (1) Find the live session.
+  // It follows the newest earlier id for 5 s, so a key pressed while a re-key lands is not lost; the owner is asked under the live id, as the re-key took the owner away from the old one.
+  const found = sessionTransitions.resolveInputSession(sessionId, Date.now());
+  if (!found || found.session.exited) return;
+  const { id: liveId, session } = found;
+  // (2) Only the owning window may drive the PTY. A window that has just handed a
   // session over can still have in-flight keystrokes; accepting them would type
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
-  if (registry.ownerId(sessionId) != null && !registry.isOwner(sessionId, windowId)) return;
-  session.pty.write(data);
+  if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
+  // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
+  ptyGuard.write(session, data);
 });
 
 // --- IPC: terminal-resize (fire-and-forget) ---
 ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
-  const session = activeSessions.get(sessionId);
-  // A PTY has exactly one size. Letting a non-owner resize it is how two
+  // The same three steps as terminal-input, in the same order.
+  // (1) Find the live session.
+  // It follows the newest earlier id for 5 s, so a size sent while a re-key lands is not lost; the owner is asked under the live id, as the re-key took the owner away from the old one.
+  const found = sessionTransitions.resolveInputSession(sessionId, Date.now());
+  if (!found || found.session.exited) return;
+  const { id: liveId, session } = found;
+  // (2) A PTY has exactly one size. Letting a non-owner resize it is how two
   // windows corrupt each other's rendering, so non-owners are ignored outright.
   const windowId = registry.windowIdOf(event);
-  if (registry.ownerId(sessionId) != null && !registry.isOwner(sessionId, windowId)) return;
-  if (session && !session.exited) {
-    // For plain terminals, suppress buffering during resize to avoid
-    // accumulating prompt redraws that pollute reattach replay
-    if (session.isPlainTerminal) session._suppressBuffer = true;
+  if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
+  // (3) The gate. One rule stays in this file on purpose: a plain terminal's
+  // 200 ms buffer hold. It is set before the resize and cleared 200 ms later
+  // whatever the guard answers, so prompt redraws do not pile up in the
+  // reattach replay.
+  if (session.isPlainTerminal) session._suppressBuffer = true;
+  ptyGuard.resize(session, cols, rows);
+  if (session.isPlainTerminal) {
+    setTimeout(() => { session._suppressBuffer = false; }, 200);
+  }
 
-    session.pty.resize(cols, rows);
-
-    if (session.isPlainTerminal) {
-      setTimeout(() => { session._suppressBuffer = false; }, 200);
-    }
-
-    // First resize: nudge to force TUI redraw on reattach (skip for plain terminals — causes duplicate prompts)
-    if (session.firstResize && !session.isPlainTerminal) {
-      session.firstResize = false;
-      setTimeout(() => {
-        try {
-          session.pty.resize(cols + 1, rows);
-          setTimeout(() => {
-            try { session.pty.resize(cols, rows); } catch {}
-          }, 50);
-        } catch {}
-      }, 50);
-    }
+  // First resize: nudge to force TUI redraw on reattach (skip for plain terminals — causes duplicate prompts)
+  if (session.firstResize && !session.isPlainTerminal) {
+    session.firstResize = false;
+    setTimeout(() => {
+      ptyGuard.resize(session, cols + 1, rows);
+      setTimeout(() => { ptyGuard.resize(session, cols, rows); }, 50);
+    }, 50);
   }
 });
 
@@ -2635,15 +2881,22 @@ ipcMain.on('close-terminal', (event, sessionId) => {
 
 // Session transitions → session-transitions.js
 const sessionTransitions = require('./session-transitions');
+// The folder the ctx-handoff hook writes its notes to, worked out at each call.
+// The same expression stands first in the read-ctx-state handler, which is not
+// edited here: another test file cuts that handler as it is.
+function claudeCtxDir() {
+  return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'claude-ctx');
+}
 sessionTransitions.init({
   PROJECTS_DIR, activeSessions, log, rekeyMcpServer,
   // A fork re-keys the session; ownership and the MCP window must follow it.
   sendToOwner: registry.sendToOwner,
   rekeyOwner: registry.rekeyOwner,
-  // ...and so must everything that names the session by id. A fork or a
-  // plan-accept is the ONLY place in this fork where a session's id changes
-  // (Claude is launched with --session-id, so there is no temp id to
-  // resolve), which makes this the one place all three have to be applied:
+  // ...and so must everything that names the session by id. A fork, a
+  // plan-accept or a followed /clear is the ONLY way a session's id changes
+  // in this fork, all through rekey() in session-transitions.js (Claude is
+  // launched with --session-id, so there is no temp id to resolve), which
+  // makes this the one place all three have to be applied:
   //   copySessionAssignment  the new id belongs to the same project/track
   //   rekeyPlanLinks         a plan item says which session is working it
   //   rekeyScheduleSession   schedule.lastSessionId is what the ticker asks
@@ -2653,7 +2906,30 @@ sessionTransitions.init({
   copySessionAssignment,
   rekeyPlanLinks,
   rekeyScheduleSession: dbModule.rekeyScheduleSession,
+  // For the /clear re-key:
+  //   copyStar          on a /clear the pin is copied to the new id
+  //   readClearOrigin   the hook's note <id>.origin.json, which says which
+  //                     terminal cleared; null when the id is not a session
+  //                     id (then no file is touched), or the note is not
+  //                     there or does not parse
+  //   broadcast,        after a re-key every window is told the new owner,
+  //   ownerId           the one ownerId gives under the new id
+  copyStar: dbModule.copyStar,
+  readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
+    ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value
+    : null),
+  broadcast: registry.broadcast,
+  ownerId: registry.ownerId,
+  // The hook's opt-out marker follows the session: <new id>.off is made when
+  // <old id>.off exists. Nothing is deleted; one already there is kept.
+  copyHandoffOff: (oldId, newId) => {
+    if (typeof oldId !== 'string' || typeof newId !== 'string' || !CTX_ID_RE.test(oldId) || !CTX_ID_RE.test(newId)) return;
+    if (!fs.existsSync(path.join(claudeCtxDir(), oldId + '.off'))) return;
+    fs.writeFileSync(path.join(claudeCtxDir(), newId + '.off'), '', { flag: 'a' });
+    log.info(`[handoff-off] follows ${oldId} → ${newId}`);
+  },
 });
+log.info(`[clear-detect] notes dir=${claudeCtxDir()}`);
 const { detectSessionTransitions } = sessionTransitions;
 
 // --- fs.watch on projects directory ---
@@ -2752,6 +3028,8 @@ ipcMain.handle('updater-download', () => {
 });
 ipcMain.handle('updater-install', () => {
   if (!autoUpdater) return;
+  // A line in the fault file, so an exit that follows is known to be the updater's.
+  mainFaults.noteExitPath('updater-install');
   autoUpdater.quitAndInstall();
 });
 
@@ -2928,6 +3206,9 @@ function startScheduleTicker() {
 // launch quits immediately; the first brings its window to the front.
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
+  // This process is a second app instance that lost the single-instance lock and quits at once. The mark keeps
+  // the next start from taking its few lines in the fault file for the previous run.
+  mainFaults.noteExitPath('second-instance');
   app.quit();
 } else {
   // Focus the existing window when a second launch is attempted.
@@ -3019,9 +3300,7 @@ if (!gotSingleInstanceLock) {
       const globalSettings = getSetting('global') || {};
       const profileId = globalSettings.shellProfile || SETTING_DEFAULTS.shellProfile;
       const profile = resolveShell(profileId);
-      const shell = profile.path;
-      const cmd = 'claude ' + quoteArgvForShell(shell, claudeArgv);
-      const args = shellArgs(shell, cmd, profile.args || []);
+      const plan = planLaunch({ ...LAUNCH_HOST, binary: 'claude', args: claudeArgv, profile, env: cleanPtyEnv, target: 'child' });
 
       // THE single gate. Both spawn paths reach this function — the cron loop
       // in schedule-runner.js and `run-schedule-now` in schedule-ipc.js — so
@@ -3036,9 +3315,16 @@ if (!gotSingleInstanceLock) {
         return;
       }
 
-      log.info(`[schedule] Running: ${shell} ${args.join(' ')}`);
+      if (plan.how === 'none') {
+        log.error(`[schedule] ${name} could not start: ${plan.error}`);
+        if (onDone) onDone();
+        return;
+      }
+
+      log.info(`[schedule] Running: ${plan.file} ${plan.args.join(' ')}`);
+      log.info(launchLogLine({ kind: 'schedule', name, plan }, LAUNCH_HOST.fs));
       const startedAtMs = Date.now();
-      const child = cpSpawn(shell, args, {
+      const child = cpSpawn(plan.file, plan.args, {
         cwd,
         stdio: ['ignore', 'ignore', 'pipe'],
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
@@ -3083,7 +3369,8 @@ if (!gotSingleInstanceLock) {
     // --- Global stop, process custody, shared usage poll -------------
     // Ordered deliberately: reap BEFORE the scheduler can fire, so a child
     // orphaned by a crash or by electron-reloader's app.exit(0) (which emits
-    // neither before-quit nor will-quit) is dealt with before new work starts.
+    // neither before-quit nor will-quit; the reloader runs only when hot reload
+    // is on, SWITCHBOARD_HOT_RELOAD=1) is dealt with before new work starts.
     driverStore.init({ log });
     custody.init({ log, store: driverStore });
     usageSource.init({ log });
@@ -3155,6 +3442,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  // The pending fault counts are written first. No try: no entry point of main-faults throws.
+  mainFaults.flush();
   // Shut down all MCP servers
   shutdownAllMcp();
 
@@ -3176,8 +3465,9 @@ app.on('before-quit', () => {
   }
 
   // Token store: stop the scanner and its timers (and an init that has not run
-  // yet). Not relied on for correctness -- a reloader relaunch emits neither
-  // quit event -- so a failure here is only logged.
+  // yet). Not relied on for correctness -- a reloader relaunch (only when hot
+  // reload is on, SWITCHBOARD_HOT_RELOAD=1) emits neither quit event -- so a
+  // failure here is only logged.
   try {
     clearTimeout(tokenUsageInitTimer);
     tokenUsage.shutdown();
@@ -3186,10 +3476,8 @@ app.on('before-quit', () => {
   }
 
   // Kill all PTY processes on quit
-  for (const [, session] of activeSessions) {
-    if (!session.exited) {
-      try { session.pty.kill(); } catch {}
-    }
+  for (const [sessionId, session] of activeSessions) {
+    if (!session.exited) ptyGuard.kill(session, '[quit]', { force: true, sessionId });
   }
 
   // The plan-tracker watchers are projects.js's, not projectsWatcher's.
@@ -3218,3 +3506,6 @@ app.on('will-quit', () => {
   closeDb();
   try { tokenUsage.close(); } catch {}
 });
+
+// The last statement of the file: from here on a fault no longer means the start failed while main.js was loading.
+mainFaults.noteMainLoaded();

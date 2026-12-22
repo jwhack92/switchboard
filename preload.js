@@ -22,6 +22,10 @@ contextBridge.exposeInMainWorld('api', {
   onTokenStatsChanged: (cb) => ipcRenderer.on('token-stats-changed', (_e, info) => cb(info)),
   // The context-handoff hook's sidecar + state for one session, read by main.
   readCtxState: (sessionId) => ipcRenderer.invoke('read-ctx-state', sessionId),
+  readHandoffOff: (sessionId) => ipcRenderer.invoke('read-handoff-off', sessionId),
+  readCtxLimits: (projectPath) => ipcRenderer.invoke('read-ctx-limits', projectPath),
+  writeCtxLimits: (projectPath, limit, rearm) => ipcRenderer.invoke('write-ctx-limits', projectPath, limit, rearm),
+  setHandoffOff: (sessionId, off) => ipcRenderer.invoke('set-handoff-off', sessionId, off),
   getMemories: () => ipcRenderer.invoke('get-memories'),
   readMemory: (filePath) => ipcRenderer.invoke('read-memory', filePath),
   saveMemory: (filePath, content) => ipcRenderer.invoke('save-memory', filePath, content),
@@ -32,7 +36,8 @@ contextBridge.exposeInMainWorld('api', {
   getHarnesses: () => ipcRenderer.invoke('get-harnesses'),
   getActiveSessions: () => ipcRenderer.invoke('get-active-sessions'),
   getActiveTerminals: () => ipcRenderer.invoke('get-active-terminals'),
-  stopSession: (id) => ipcRenderer.invoke('stop-session', id),
+  stopSession: (id, options) => ipcRenderer.invoke('stop-session', id, options),
+  getStopStates: () => ipcRenderer.invoke('get-stop-states'),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),
@@ -99,6 +104,7 @@ contextBridge.exposeInMainWorld('api', {
   addProjectFiles: (id, sourcePaths) => ipcRenderer.invoke('add-project-files', id, sourcePaths),
   listRecentProjectFiles: (id) => ipcRenderer.invoke('list-recent-project-files', id),
   getProjectPlan: (id) => ipcRenderer.invoke('get-project-plan', id),
+  readProjectSideFile: (id, name) => ipcRenderer.invoke('read-project-side-file', id, name),
   setPlanItem: (id, kind, line, done) => ipcRenderer.invoke('set-plan-item', id, kind, line, done),
   appendPlanItem: (id, kind, text) => ipcRenderer.invoke('append-plan-item', id, kind, text),
   editPlanItem: (id, kind, line, text) => ipcRenderer.invoke('edit-plan-item', id, kind, line, text),
@@ -169,7 +175,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('cli-busy-state', (_event, sessionId, busy) => callback(sessionId, busy));
   },
   onSessionForked: (callback) => {
-    ipcRenderer.on('session-forked', (_event, oldId, newId) => callback(oldId, newId));
+    ipcRenderer.on('session-forked', (_event, oldId, newId, reason, info) => callback(oldId, newId, reason, info));
   },
   onProjectsChanged: (callback) => {
     ipcRenderer.on('projects-changed', () => callback());
@@ -234,6 +240,14 @@ contextBridge.exposeInMainWorld('api', {
   onUpdaterEvent: (callback) => {
     ipcRenderer.on('updater-event', (_event, type, data) => callback(type, data));
   },
+  // The corner notice of main's faults (public/main-fault-notice.js); against an older main process the four invokes reject, so callers catch.
+  onMainFault: (callback) => {
+    ipcRenderer.on('main-fault', (_event, record) => callback(record));
+  },
+  getMainFaults: () => ipcRenderer.invoke('get-main-faults'),
+  dismissMainFault: (id) => ipcRenderer.invoke('dismiss-main-fault', id),
+  clearMainFault: (id) => ipcRenderer.invoke('clear-main-fault', id),
+  openMainLog: () => ipcRenderer.invoke('open-main-log'),
 
   // MCP bridge (main → renderer)
   onMcpOpenDiff: (callback) => {
