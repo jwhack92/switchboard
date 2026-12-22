@@ -4,7 +4,7 @@
 // session meet: which layer one Escape closes after a click on plain text, and
 // what is on screen after it. Called by more.js, in its app.
 
-const { hasKeyboard } = require('./checks');
+const { row, hasKeyboard, watchSent } = require('./checks');
 
 /** at: { page, run, SESSIONS, open, sleep, picture } */
 async function checkMeetings({ page, run, SESSIONS, open, sleep, picture }) {
@@ -80,6 +80,19 @@ async function checkMeetings({ page, run, SESSIONS, open, sleep, picture }) {
     }
     await page.escape();
     await page.waitFor('the button again', `document.activeElement.id === 'view-menu-btn'`);
+  });
+
+  // The Enter that ends a new name is not for the session: it would send what stands at its prompt.
+  await step('a new name for the session on screen', async () => {
+    await open(special);
+    await watchSent(page);
+    await page.eval(`document.querySelector(${JSON.stringify(`${row(special)} .session-summary`)}).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await page.waitFor('the box for the name', `document.activeElement.matches('.session-rename-input')`);
+    await page.enter(); // left as it was: nothing is saved
+    await hasKeyboard(page, special.id, 'after the name');
+    await sleep(100);
+    const sent = await page.eval('window.smokeSent');
+    if (sent.length) throw new Error(`the session got ${JSON.stringify(sent)}`);
   });
 
   // A Scratch session is shown as any other new one: with the Sessions list beside it.
