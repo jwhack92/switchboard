@@ -306,6 +306,10 @@ contextBridge.exposeInMainWorld('api', {
   sessionFilesWatch: (sessionId, visible) => ipcRenderer.invoke('session-files-watch', sessionId, visible),
   sessionFilesOverlaps: () => ipcRenderer.invoke('session-files-overlaps'),
   onSessionFilesTouched: (callback) => ipcRenderer.on('session-files-touched', (_event, sessionId) => callback(sessionId)),
+  // "Work of this session" (work-page.js): what is known without git, then each repository of that answer.
+  sessionWork: (sessionId) => ipcRenderer.invoke('session-work', sessionId),
+  sessionWorkRepository: (sessionId, root) => ipcRenderer.invoke('session-work-repository', sessionId, root),
+  onSessionWorkTouched: (callback) => ipcRenderer.on('session-work-touched', (_event, sessionId) => callback(sessionId)),
   // Which session changed what (changed-by.js). ask: { head, files, paths, again } of a list of changes; the
   // view says when it is 'hidden' or 'closed'. The files of a session's last turn, and where they can be reviewed.
   changedBy: (projectId, folderPath, ask) => ipcRenderer.invoke('changed-by', projectId, folderPath, ask),

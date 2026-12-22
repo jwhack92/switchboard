@@ -1001,6 +1001,13 @@ require('./changed-by').createChangedBy({
   allFolders: () => dbModule.listAllProjectFolders(),
 }).registerIpc(ipcMain);
 
+// --- "Work of this session" (work-page.js) ---
+require('./work-page').createWorkPage({
+  projectsDir: PROJECTS_DIR, log, sessionFiles, folderOf: getCachedFolder, allSessions: getAllCached,
+  cachedPath: (id) => getCachedSession(id)?.projectPath, livePath: (id) => resolveLiveSession(id).session?.projectPath,
+  runningIds: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key),
+}).registerIpc(ipcMain);
+
 // --- Branches with work that is not merged, for a project's page ---
 require('./project-branches').registerProjectBranches({
   ipcMain, log, foldersOf: (id) => {
