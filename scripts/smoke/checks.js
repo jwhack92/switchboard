@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { waitFor } = require('./app');
+const { waitFor, sleep } = require('./app');
 const { isAlive, programs } = require('./run-folder');
 
 const row = (session) => `.session-item[data-session-id="${session.id}"]`;
@@ -84,6 +84,18 @@ async function talk(where, id, text) {
   await says(where, id, `heard: ${text}`);
 }
 
+/** After a check that failed: a box it left open would lie over the page of every check after it. */
+async function closeBoxes(app) {
+  for (const page of app.pages) {
+    try {
+      for (let i = 0; i < 4 && await page.eval(`!![...document.querySelectorAll('[aria-modal="true"]')].find((el) => el.getClientRects().length)`); i++) {
+        await page.escape();
+        await sleep(200);
+      }
+    } catch { /* a page that is gone or does not answer has no box to close */ }
+  }
+}
+
 /**
  * check(name, body, { known, rare }) runs one and adds { name, outcome } to results.
  *   known    part of the message a fault of the app that is not fixed yet makes
@@ -112,6 +124,7 @@ function createChecks({ run, out, results, on }) {
           return 'main process: ' + f.kind + ' ' + f.firstLine;
         }))`));
         if (errors.length || !taken) await take();
+        if (errors.length) await closeBoxes(app);
       } catch (err) { errors.push(`after the check: ${err.message}`); }
     }
     if (app) errors.push(...app.takeErrors());
