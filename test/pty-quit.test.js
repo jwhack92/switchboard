@@ -176,7 +176,8 @@ test('without a quit nothing is ended: app.exit alone, as the reloader calls it,
 
 test('main.js starts every terminal through the keeper and calls it at the end of a quit', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(src, /^const pty = require\('\.\/pty-quit'\)\.createPtyKeeper\(\{ pty: ptyLaunches, closePty, releasePty, log \}\);$/m);
+  assert.match(src, /^const lateStart = require\('\.\/late-start'\)\.createLateStart\(\{ pty: ptyLaunches, closePty, /m);
+  assert.match(src, /^const pty = require\('\.\/pty-quit'\)\.createPtyKeeper\(\{ pty: lateStart, closePty: lateStart\.closePty, releasePty, log \}\);$/m);
   assert.match(src, /^const ptyLaunches = require\('\.\/pty-spawn'\)\.createPtySpawner\(\{ pty: require\('node-pty'\), log, mode: process\.env\.SWITCHBOARD_PTY_CONNECT, copiesDir: path\.join\(app\.getPath\('userData'\), 'pty-native'\) \}\);$/m);
   assert.equal(src.match(/require\('node-pty'\)/g).length, 1);
   const tasks = src.slice(src.indexOf('createTaskManager({'));

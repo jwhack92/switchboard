@@ -15,6 +15,8 @@ const { createPtySpawner } = require('../pty-spawn');
 const { createPtyKeeper } = require('../pty-quit');
 const { closePty, releasePty } = require('../pty-close');
 const { holdQuitForTerminals } = require('../quit-wait');
+const { createLateStart } = require('../late-start');
+const { shellArgs, findGitBash } = require('../shell-profiles');
 
 const onWindows = { skip: process.platform !== 'win32' && 'Windows only', timeout: 90000 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -210,4 +212,32 @@ test('a folder that is not there: the console of the failed start is closed too,
   run.term.kill();
   await run.over;
   assert.deepEqual(fs.readdirSync(s.copies), ['conpty-1.node']);
+});
+
+const git = process.platform === 'win32' && findGitBash();
+
+test('a Git Bash that is stopped while it reads a slow profile does not run its command any more', { ...onWindows, skip: !git && 'needs Git Bash on Windows' }, async (t) => {
+  const s = setUp(t);
+  const late = createLateStart({ pty: s.spawner, closePty, dir: path.join(s.dir, 'notes'), log: { warn: (text) => s.warnings.push(text) } });
+  const keeper = createPtyKeeper({ pty: late, closePty: late.closePty, releasePty, log: { warn: (text) => s.warnings.push(text) } });
+  const run = async (name, close, after) => {
+    const home = path.join(s.dir, name);
+    fs.mkdirSync(home);
+    fs.writeFileSync(path.join(home, '.bash_profile'), 'sleep 3\necho read > ~/profile\n');
+    const term = keeper.spawn(git.bash, shellArgs(git.bash, 'echo started > ~/started', []), { cwd: home, env: { ...process.env, HOME: home }, cols: 80, rows: 24 });
+    const exits = [];
+    s.terms.push({ term, exits });
+    term.onData(() => {});
+    const over = new Promise((resolve) => term.onExit(({ exitCode }) => { exits.push(exitCode); resolve(); }));
+    if (close) setTimeout(() => close(term), after);
+    const there = (file) => fs.existsSync(path.join(home, file));
+    for (const until = Date.now() + 40000; !there('profile') && Date.now() < until;) await sleep(100);
+    assert.ok(there('profile'), `${name}: the profile runs to its end, else this tests nothing`);
+    await (close ? sleep(1500) : over);
+    return there('started');
+  };
+  const stop = (term) => term.kill();
+  assert.deepEqual(await Promise.all([run('left alone', null), run('stopped at once', stop, 100), run('stopped later', stop, 2000)]), [true, false, false]);
+  assert.equal(await run('quit', () => keeper.closeAll(), 1000), false);
+  assert.deepEqual(s.warnings, []);
 });
