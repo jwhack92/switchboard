@@ -1470,8 +1470,8 @@ ipcMain.handle('undo-project-removal', guarded(async (undo) => {
   for (const id of result.trackId ? result.sessionIds : []) {
     const session = activeSessions.get(id);
     if (session) Object.assign(session, { trackId: result.trackId, formerTrackName: null });
-  }
     if (!getMeta(id)?.archived) sessionAside.unarchived(id);
+  }
   return result;
 }));
 ipcMain.handle('get-projects-root', guarded(() => projects.projectsRoot()));
