@@ -53,6 +53,29 @@ test('any words in any conversations: the same sessions and the same passages as
   for (const what of ['yields', 'found', 'nothing', 'titleOnly', 'short']) assert.ok(out[what] > 25, what + ' ' + JSON.stringify(out));
 });
 
+test('every character there is can be found by itself: the index folds none in another way than the search', async () => {
+  const out = await inSearchIndex(`
+    const { fold } = require('./search-text');
+    // The rare forms: capitals, second forms, combining marks, what is no character, half an emoji.
+    const chars = [];
+    for (let c = 1; c < 0x110000; c++) {
+      const char = String.fromCodePoint(c);
+      if (char.toLowerCase() !== char || char.toUpperCase() !== char || /\\p{M}|\\p{Cn}/u.test(char) && c % 65536 > 65533 || c >= 0xd800 && c < 0xe000 && c % 64 === 0) chars.push(char);
+    }
+    const lines = chars.map((char, i) => say('user', 'x ' + char, i));
+    put('f/s', ...lines);
+    readAll(index);
+    const Database = require('better-sqlite3');
+    const db = new Database(dbPath);
+    db.exec("CREATE VIRTUAL TABLE temp.terms USING fts5vocab('main', 'words', 'row')");
+    const has = db.prepare('SELECT 1 FROM terms WHERE term >= ? AND term < ? || char(1114111)');
+    const missing = chars.filter((char) => char.trim() && !has.get(fold(char), fold(char)));
+    db.close();
+    const found = ['\\uffff', '\\ufffe', '\\ud83d'].map((char) => find(index, char, ['f/s']).places.length);
+    return { some: chars.length > 2500, missing: missing.map((c) => c.codePointAt(0).toString(16)), found };`);
+  assert.deepEqual(out, { some: true, missing: [], found: [1, 1, 1] });
+});
+
 test('one question to the index is about a part of the messages, so that a search can give way after it', async () => {
   const out = await inSearchIndex(`
     const paths = Array.from({ length: 30 }, (_, s) => 'f/s' + s);

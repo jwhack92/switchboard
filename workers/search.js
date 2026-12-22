@@ -158,7 +158,10 @@ function createSearchWorker({ index, post, pause = () => new Promise(setImmediat
     /** Resolves when the work it caused is done. */
     handle(msg) {
       if (ended) return Promise.resolve();
-      if (msg.type === 'query') searches.set(msg.id, { request: msg.request, steps: null });
+      if (msg.type === 'query') {
+        cancel(msg.id);   // one with the same number would keep its connection
+        searches.set(msg.id, { request: msg.request, steps: null });
+      }
       else if (msg.type === 'cancel') cancel(msg.id);
       else if (msg.type === 'check') toCheck = true;
       else if (msg.type === 'changed') notes.push(msg);
