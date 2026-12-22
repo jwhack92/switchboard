@@ -171,8 +171,9 @@
     el.addEventListener('mousedown', (e) => { if (e.target !== input) e.preventDefault(); });
 
     const { toolbar } = panel;
-    el.style.top = `${(toolbar.el.offsetTop || 0) + (toolbar.el.offsetHeight || 0)}px`;
+    // First: the place of the toolbar is measured from the viewer only with it.
     panel.container.classList.add('has-symbol-picker');
+    el.style.top = `${(toolbar.el.offsetTop || 0) + (toolbar.el.offsetHeight || 0)}px`;
     panel.container.appendChild(el);
     draw();
     input.focus();
