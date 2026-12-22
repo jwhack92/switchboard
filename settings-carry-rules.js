@@ -92,6 +92,7 @@ const SETTINGS = {
   speechWindowSec: number('Longest spoken reply (seconds)', 5, 300),
   restoreOnStartup: oneOf('Reopen last sessions at startup', { ask: 'Ask', auto: 'Automatically', off: 'Off' }),
   askBeforeQuit: { ...onOff('Ask before quitting'), risk: (on) => (on ? null : 'Quitting stops running work without a question.') },
+  goOnAfterLimit: { ...onOff('Go on by itself after a usage limit'), risk: (on) => (on ? 'Sessions that a limit stopped go on without a question.' : null) },
   keepAwake: onOff('Keep the computer awake while a session works'),
   visibleSessionCount: number('Sessions shown for each folder', 1, 100),
   sessionMaxAgeDays: number('Days a session is shown', 1, 365),
@@ -112,7 +113,7 @@ const LOOKS = {
   terminalFontFamily: line('Terminal font', 500, { say: (value) => value || 'the built-in list' }),
 };
 // Of this computer. dangerouslySkipPermissions goes with permissionMode.
-const STAYS = ['projectBaseDir', 'sidebarWidth', 'startSetOnStartup', 'dangerouslySkipPermissions'];
+const STAYS = ['projectBaseDir', 'sidebarWidth', 'startSetOnStartup', 'pullChecks', 'dangerouslySkipPermissions'];
 
 /** A value of an object as its rule sees it; undefined when it has none. */
 function valueIn(rules, name, row) {

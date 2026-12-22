@@ -56,6 +56,7 @@ test('every row of the settings that the app writes goes along or is said to sta
   const ROWS = {
     appKeys: null, folderGroups: null, starredProjects: null, sidebarProjectOrder: null, global: null,
     editorChoice: /editor/, oneRowForWork: /how the lists show/, searchTitlesOnly: /search the sessions/, taskTrust: /tasks of a folder may run/,
+    nextMessages: /waits to be sent/, startSets: /start sets/, sessionAttempts: '', cloudSessions: '', pullChecksSeen: '',
     sessionsAside: '', planUse: '', sessionRestore: '', programCopies: '', sessionScanWanted: '',
   };
   const files = ['', 'public'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir)).filter((name) => name.endsWith('.js') && !name.includes('bundle')).map((name) => path.join(ROOT, dir, name)));

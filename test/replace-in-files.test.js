@@ -309,3 +309,66 @@ test('a page that is gone takes its undo along, and what is no request is none',
     assert.equal(cleanReplace(wrong), null);
   }
 });
+
+test('an expression never cuts a letter that takes two places', async () => {
+  const root = tree('halves', { 'a.txt': 'a😀b\n', 'b.txt': '-😀\n' });
+  const app = main();
+  const found = await list(root, 'a.', { regex: true });
+  await app.replace(root, 'a.', '[$&]', found.files, { regex: true });
+  assert.equal(read(root, 'a.txt'), '[a😀]b\n');
+  // "\-" is no expression with the flag u, so this one sees halves.
+  const half = await list(root, '\\-.', { regex: true });
+  const answer = await app.replace(root, '\\-.', '$&x', half.files, { regex: true });
+  assert.deepEqual([states(answer), read(root, 'b.txt')], [{ 'b.txt': 'halved' }, '-😀\n']);
+});
+
+test('a file is written only when its new list is made: an expression can take forever on the new text', async () => {
+  const root = tree('order', { 'a.txt': 'old\n' });
+  const found = await list(root, 'old');
+  const posted = [];
+  const order = [];
+  const { createReplacer } = require('../workers/replace-in-files');
+  const { exec } = RegExp.prototype;
+  const replacer = createReplacer({ post: (message) => posted.push(message), write: () => order.push('write') });
+  RegExp.prototype.exec = function (text) { if (text === 'new') order.push('list'); return exec.call(this, text); };
+  try { await replacer.replace({ root, words: 'old', by: 'new', files: found.files }); } finally { RegExp.prototype.exec = exec; }
+  assert.deepEqual([order, posted[0].state], [['list', 'write'], 'done']);
+});
+
+test('Stop while the windows are still asked: no file is written', async () => {
+  const root = tree('early', { 'a.txt': 'old' });
+  const { files } = await list(root, 'old');
+  const win = createWindow();
+  win.webContents.deaf = true;
+  const app = main([win], { windowMs: 60000 });
+  const answer = app.replace(root, 'old', 'new', files);
+  app.stop(1);
+  win.webContents.ipc['replace-in-editors-answer']({ sender: win.webContents }, 1, []);
+  const { files: none, stopped, left } = await answer;
+  assert.deepEqual([none, stopped, left, read(root, 'a.txt')], [[], true, 1, 'old']);
+});
+
+test('an Undo that could not begin can be tried again', async () => {
+  const root = tree('later', { 'a.txt': 'old' });
+  const win = createWindow();
+  const app = main([win], { windowMs: 20 });
+  const { undo } = await app.replace(root, 'old', 'new', (await list(root, 'old')).files);
+  win.webContents.deaf = true;
+  const failed = await app.undo(undo);
+  assert.match(failed.error, /does not answer/);
+  assert.equal(failed.undo, undo);
+  win.webContents.deaf = false;
+  assert.deepEqual([states(await app.undo(undo)), read(root, 'a.txt')], [{ 'a.txt': 'done' }, 'old']);
+});
+
+test('typed text counts too when the file is reached through a folder that became a link', posix, async () => {
+  const root = repo('linked', { 'a/x.txt': 'old\n', 'b/x.txt': 'old\n' });
+  fs.rmSync(path.join(root, 'a'), { recursive: true });
+  fs.symlinkSync('b', path.join(root, 'a'));
+  const file = path.join(root, 'b', 'x.txt');
+  const win = createWindow({ [file]: 'typed old\n' });
+  const found = await list(root, 'old', { unsaved: [{ filePath: file, text: 'typed old\n' }] });
+  assert.ok(found.files.length && found.files.every(({ editor }) => editor));
+  await main([win]).replace(root, 'old', 'new', found.files);
+  assert.deepEqual([win.webContents.texts[file], read(root, 'b/x.txt')], ['typed new\n', 'old\n']);
+});

@@ -22,7 +22,8 @@
         return letters.every((letter) => (at = name.indexOf(letter, at + 1)) >= 0);
       });
     }
-    const points = ({ name }) => (name === words[0] ? 3 : name.startsWith(words[0]) ? 2 : new RegExp(`(?:^|[^a-z0-9])${words[0].replace(/[^a-z0-9]/g, '\\$&')}`, 'u').test(name) ? 1 : 0);
+    const begins = new RegExp(`(?:^|[^a-z0-9])${words[0].replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}`, 'u');
+    const points = ({ name }) => (name === words[0] ? 3 : name.startsWith(words[0]) ? 2 : begins.test(name) ? 1 : 0);
     let best = 0;
     found.forEach((one, i) => { if (points(one) > points(found[best])) best = i; });
     return { rows: found.map(({ item }) => item), best: found.length ? best : -1 };
@@ -170,8 +171,9 @@
     el.addEventListener('mousedown', (e) => { if (e.target !== input) e.preventDefault(); });
 
     const { toolbar } = panel;
-    el.style.top = `${(toolbar.el.offsetTop || 0) + (toolbar.el.offsetHeight || 0)}px`;
+    // First: the place of the toolbar is measured from the viewer only with it.
     panel.container.classList.add('has-symbol-picker');
+    el.style.top = `${(toolbar.el.offsetTop || 0) + (toolbar.el.offsetHeight || 0)}px`;
     panel.container.appendChild(el);
     draw();
     input.focus();
