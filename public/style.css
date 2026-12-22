@@ -3336,6 +3336,30 @@ body { display: flex; flex-direction: column; }
   outline-offset: 1px;
 }
 
+/* What a program said, word for word, under the message. */
+.app-dialog-raw {
+  margin-top: 10px;
+  padding: 8px 10px;
+  max-height: 30vh;
+  font-family: 'SF Mono', 'Fira Code', Menlo, monospace;
+  font-size: 12px;
+  background: rgb(var(--c-veil) / 0.06);
+  border-radius: 6px;
+}
+.app-dialog-raw[hidden] { display: none; }
+.app-dialog-details { margin-right: auto; }
+/* The same beside a line of the page (plain-words.js tellIn). */
+.plain-words-details {
+  padding: 0 4px;
+  font: inherit;
+  text-decoration: underline;
+  color: var(--c-accent-82);
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
 .app-dialog .app-dialog-danger {
   background: rgb(var(--c-failed-tint4) / 0.18);
   color: var(--c-failed-84);

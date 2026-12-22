@@ -407,8 +407,9 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // Nor a change that was not taken back, or whose Undo found another file.
   // The Worktrees view reads its list again after four of its six.
   // Nor a color that was not saved.
+  // Nor what a program said, word for word (plain-words.js).
   // Of several attempts at one task: worktrees that were not made, and four on the way to keeping one.
-  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'turn-files.js', 'work-page.js']);
+  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', 'plain-words.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'turn-files.js', 'work-page.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {
@@ -774,6 +775,34 @@ test('an alert has one button and resolves, with nothing, however it is closed',
   labelled.alertBox('Saved.', { title: 'Done', ok: 'Close' });
   assert.deepEqual(labelled.box().labels, ['Close']);
   assert.equal(labelled.box().heading.text, 'Done');
+});
+
+test('what Node said is put in plain words, and "Details" opens it without answering the box', async () => {
+  const { plainWords } = require('../public/plain-words');
+  const app = boot({ globals: { plainWords } });
+  const raw = "Not saved. EACCES: permission denied, open 'C:\\a\\b.md'";
+  const closed = app.alertBox(raw);
+  const box = app.box();
+  assert.deepEqual(box.labels, ['Details', 'OK']);
+  assert.match(box.message.text, /^Not saved\. The system does not allow this for “b\.md”\./);
+  const shown = box.dialog.find('app-dialog-raw');
+  assert.equal(shown.text, raw);
+  assert.equal(shown.hidden, true);
+  assert.equal(app.dom.active, box.confirm, 'Enter still closes it');
+  app.wait();
+  app.key('Tab');
+  app.key('Enter');
+  assert.equal(shown.hidden, false);
+  assert.equal(await peek(closed), PENDING);
+  box.buttons[0].fire('click');
+  assert.equal(shown.hidden, true);
+  app.key('Escape');
+  assert.equal(await peek(closed), undefined);
+
+  const word = boot({ globals: { plainWords } });
+  word.alertBox(raw, { title: 'Details', asIs: true });
+  assert.deepEqual(word.box().labels, ['OK']);
+  assert.equal(word.box().message.text, raw);
 });
 
 test('window.alert is replaced by the in-page box, marked, and does not block', async () => {

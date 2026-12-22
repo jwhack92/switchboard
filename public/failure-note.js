@@ -3,21 +3,21 @@
 // the reason and what to do next. A line that goes by itself is missed when the
 // user has looked away, and then the session is believed to have stopped.
 //
-// Depends on globals: alertDialog (dialogs.js)
+// Depends on globals: alertDialog (dialogs.js), plainWords (plain-words.js)
 
 /** The reason as a sentence, without what Electron puts before it. */
 function failureReason(error) {
-  const text = String((error && error.message) || error || '').replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '').trim();
+  const text = String((error && error.message) || error || '').replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '').trim();
   return text && !/[.!?:]$/.test(text) ? `${text}.` : text;
 }
 
 /** what: a sentence without its point. next: whole sentences. */
 async function sayFailure(what, error, next) {
-  const reason = failureReason(error);
-  await alertDialog([`${what}.${reason ? ` ${reason[0].toUpperCase()}${reason.slice(1)}` : ''}`, next].join('\n\n'), { title: 'This did not work' });
+  const { text, raw } = globalThis.plainWords?.(failureReason(error)) || { text: failureReason(error), raw: '' };
+  await alertDialog([`${what}.${text ? ` ${text[0].toUpperCase()}${text.slice(1)}` : ''}`, next].filter(Boolean).join('\n\n'), { title: 'This did not work', ...(raw && { raw }) });
 }
 
-const TRY_AGAIN = 'Try it again. If it fails again, start Switchboard anew.';
+const TRY_AGAIN = 'Try it again. If it fails again, restart Switchboard.';
 
 /** What helps after a folder was not attached, by the reason main gave (projects.js). */
 function attachNext(error) {

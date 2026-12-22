@@ -17,14 +17,19 @@ async function copyText(text) {
   }
 }
 
+/** How long a line stays that goes by itself: as long as it takes to notice and read it. */
+function noteTime(text) {
+  return Math.max(4000, 2000 + String(text).length * 70);
+}
+
 /** A note, not a dialog: the terminal keeps the keyboard. */
 function showCopyNote(message) {
   document.querySelector('.copy-note')?.remove();
   const note = document.createElement('div');
   note.className = 'copy-note';
   note.setAttribute('role', 'alert');
-  note.textContent = message;
+  note.textContent = globalThis.plainWords?.(message).text ?? message;
   document.body.appendChild(note);
   clearTimeout(copyNoteTimer);
-  copyNoteTimer = setTimeout(() => note.remove(), 4000);
+  copyNoteTimer = setTimeout(() => note.remove(), noteTime(note.textContent));
 }

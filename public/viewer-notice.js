@@ -39,7 +39,8 @@ function createViewerNotice(actions) {
 
   const line = (text) => {
     const span = document.createElement('span');
-    span.textContent = text;
+    if (typeof tellIn === 'function') tellIn(span, text); // plain-words.js
+    else span.textContent = text;
     return span;
   };
   let detail = '';

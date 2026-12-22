@@ -602,9 +602,13 @@ function confirmDialog(message, { title, confirm = 'OK', cancel = 'Cancel', dang
   return queueAppDialog({ message, title, confirm, cancel, danger, other });
 }
 
-/** Show a message in the page. Resolves, with nothing, once it is closed. */
-function alertDialog(message, { title, ok = 'OK' } = {}) {
-  return queueAppDialog({ message, title, confirm: ok, cancel: null, danger: false }).then(() => {});
+/**
+ * Show a message in the page. Resolves, with nothing, once it is closed.
+ *   raw    what a program said, for the button "Details". Found in the message by itself (plain-words.js).
+ *   asIs   true: the message is what a program said, and is shown word for word
+ */
+function alertDialog(message, { title, ok = 'OK', raw = '', asIs = false } = {}) {
+  return queueAppDialog({ message, title, confirm: ok, cancel: null, danger: false, raw, asIs }).then(() => {});
 }
 
 // One box at a time, first in first out. Two failures can arrive together (a
@@ -707,8 +711,19 @@ function openAppDialog(request, done) {
   const text = document.createElement('div');
   text.className = 'app-dialog-message';
   text.id = 'app-dialog-message';
-  text.textContent = String(request.message);
+  // What Node, SQLite or Git said in plain words, and behind "Details" as it was.
+  const said = (!request.asIs && globalThis.plainWords?.(request.message)) || { text: String(request.message), raw: '' };
+  text.textContent = said.text;
   dialog.appendChild(text);
+  const raw = request.raw || said.raw;
+  const rawText = raw ? document.createElement('div') : null;
+  if (raw) {
+    rawText.className = 'app-dialog-message app-dialog-raw';
+    rawText.id = 'app-dialog-raw';
+    rawText.textContent = raw;
+    rawText.hidden = true;
+    dialog.appendChild(rawText);
+  }
 
   const actions = document.createElement('div');
   actions.className = 'add-project-actions';
@@ -722,10 +737,13 @@ function openAppDialog(request, done) {
   };
   // Cancel first, the action last, as in every other dialog here. An alert
   // has the one button.
+  const detailsBtn = raw ? makeButton('add-project-cancel-btn app-dialog-details', 'Details') : null;
+  detailsBtn?.setAttribute('aria-expanded', 'false');
+  detailsBtn?.setAttribute('aria-controls', 'app-dialog-raw');
   const cancelBtn = request.cancel === null ? null : makeButton('add-project-cancel-btn', request.cancel);
   const otherBtn = request.other ? makeButton('add-project-cancel-btn', request.other) : null;
   const confirmBtn = makeButton('add-project-add-btn' + (request.danger ? ' app-dialog-danger' : ''), request.confirm);
-  const buttons = [cancelBtn, otherBtn, confirmBtn].filter(Boolean);
+  const buttons = [detailsBtn, cancelBtn, otherBtn, confirmBtn].filter(Boolean);
   const answerOf = (btn) => (btn === otherBtn ? 'other' : btn === confirmBtn);
   dialog.appendChild(actions);
   overlay.appendChild(dialog);
@@ -751,6 +769,13 @@ function openAppDialog(request, done) {
     overlay.remove();
     restoreFocusAfterAppDialog(previous);
     done(result);
+  }
+
+  /** A button was pressed. "Details" is no answer: it opens and closes what the program said. */
+  function press(btn) {
+    if (btn !== detailsBtn) { finish(answerOf(btn)); return; }
+    rawText.hidden = !rawText.hidden;
+    detailsBtn.setAttribute('aria-expanded', String(!rawText.hidden));
   }
 
   // On the window, in the capture phase: ahead of xterm, of the other dialogs'
@@ -795,13 +820,13 @@ function openAppDialog(request, done) {
       // the focus on no button (after a click on the text), the first press
       // puts the ring back and the second one answers.
       const pressed = buttons.find((btn) => btn === document.activeElement);
-      if (pressed) finish(answerOf(pressed));
+      if (pressed) press(pressed);
       else confirmBtn.focus();
     }
   }
 
   for (const btn of buttons) {
-    btn.addEventListener('click', () => { if (!tooSoonToClick()) finish(answerOf(btn)); });
+    btn.addEventListener('click', () => { if (!tooSoonToClick()) press(btn); });
   }
   // The backdrop is a way out here, unlike in the dialogs that hold typed
   // work: there is nothing in this box to lose. Only a click that began on it,

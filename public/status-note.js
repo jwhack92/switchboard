@@ -14,10 +14,13 @@ const statusNoteUi = { el: null, hover: false, before: null }; // before: what h
  *   error    draws it in the error color
  *   ms       how long it stays; 0 or absent: until it is clicked away
  *   action   { label, run }: the button; pressing it also removes the note
+ * What Node, SQLite or Git said comes in plain words (plain-words.js), and
+ * without an action of its own the button shows what it was.
  */
 function showStatusNote({ key = null, text, error = false, ms = 0, action = null }) {
   if (key) clearStatusNote(key);
-  const note = { key, text: String(text), error, ms, action, timer: 0 };
+  const said = globalThis.plainWords?.(text) || { text: String(text), raw: '' };
+  const note = { key, text: said.text, error, ms, action: action || (said.raw ? { label: 'Details', run: () => showRaw(said.raw) } : null), timer: 0 };
   statusNotes.push(note);
   armStatusNote(note);
   drawStatusNote();
