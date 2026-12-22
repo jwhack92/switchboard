@@ -12,7 +12,7 @@ const { unmergedBranches, createProjectBranches, BRANCHES_MAX } = require('../pr
 const { committedBy } = require('../session-commits-read');
 const { createChangedBy } = require('../changed-by');
 const { projectBranchList, showProjectBranches } = require('../public/project-branches');
-const { gitIn, repoWith } = require('../test-support/git-repo');
+const { gitIn, commitSame, setRef, repoWith } = require('../test-support/git-repo');
 
 const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git not installed' };
 
@@ -27,15 +27,9 @@ function repository(t) {
   const repo = path.join(folder(t), 'repo');
   fs.mkdirSync(repo);
   repoWith({ 'a.txt': 'a\n' }, repo);
-  gitIn(repo, 'branch', '-M', 'main');
-  const commit = (branch, subject, minute, from = 'main') => {
-    const parent = spawnSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branch}`], { cwd: repo, encoding: 'utf8' }).stdout.trim() || gitIn(repo, 'rev-parse', from);
-    const at = `2026-05-01T10:${String(minute).padStart(2, '0')}:00Z`;
-    const made = spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit-tree', `${parent}^{tree}`, '-p', parent, '-m', subject],
-      { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: at, GIT_AUTHOR_DATE: at } }).stdout.trim();
-    gitIn(repo, 'update-ref', `refs/heads/${branch}`, made);
-    return made;
-  };
+  const commit = (branch, subject, minute, from = 'main') => commitSame(repo, subject, {
+    branch, from: `refs/heads/${from}`, ms: Date.parse(`2026-05-01T10:${String(minute).padStart(2, '0')}:00Z`), name: 'T', email: 't@example.invalid',
+  });
   return { repo, commit };
 }
 
@@ -46,7 +40,7 @@ test('the branches with commits that are not in main, the newest first, with how
   const last = commit('feat/new', 'Two <b>', 9);
   gitIn(repo, 'branch', 'same');
   const merged = commit('merged', 'In main', 3);
-  gitIn(repo, 'update-ref', 'refs/heads/main', merged);
+  setRef(repo, 'refs/heads/main', merged);
   const { base, branches, more } = await unmergedBranches(repo);
   assert.deepEqual([base, more], ['main', 0]);
   assert.deepEqual(branches.map(({ name, ahead, subject }) => [name, ahead, subject]), [['feat/new', 2, 'Two <b>'], ['old', 1, 'Old work']]);
@@ -59,7 +53,7 @@ test('what is in the main branch of origin is merged too, by the last fetch; its
   const there = commit('done', 'Merged there', 1, 'trunk');
   commit('open', 'Not merged', 2, 'trunk');
   assert.equal((await unmergedBranches(repo)).base, null, 'nothing says which one is the main branch');
-  gitIn(repo, 'update-ref', 'refs/remotes/origin/trunk', there);
+  setRef(repo, 'refs/remotes/origin/trunk', there);
   gitIn(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
   const { base, branches } = await unmergedBranches(repo);
   assert.deepEqual([base, branches.map((branch) => branch.name)], ['trunk', ['open']]);
@@ -72,10 +66,10 @@ test('branches that are merged at origin take no place from the open ones, and a
   let there = '';
   for (let i = 0; i < BRANCHES_MAX; i++) {
     there = commit('trunk', `Work ${i}`, 10 + i);
-    gitIn(repo, 'update-ref', `refs/heads/done-${i}`, there);
+    setRef(repo, `refs/heads/done-${i}`, there);
   }
   gitIn(repo, 'branch', '-D', 'trunk');
-  gitIn(repo, 'update-ref', 'refs/remotes/origin/main', there);
+  setRef(repo, 'refs/remotes/origin/main', there);
   const { branches, more } = await unmergedBranches(repo);
   assert.deepEqual([branches.map(({ name }) => name), more], [['open'], 0]);
 });
