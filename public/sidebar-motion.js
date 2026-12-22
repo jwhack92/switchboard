@@ -50,7 +50,10 @@
   let owed = false;     // a change waits for it to leave
 
   let dragging = false;    // a project is being dragged, and the page hears nothing of the pointer
-  const isHeld = () => over || dragging;
+  // A name is being typed in a row: a row that goes to another place loses its box, and the
+  // rest of the name would go to the terminal. The first click of a double click starts the session.
+  const renaming = () => typeof document !== 'undefined' && !!document.querySelector('#sidebar-content .session-rename-input');
+  const isHeld = () => over || dragging || renaming();
   const owe = () => { owed = true; };
 
   function release() {
@@ -202,7 +205,7 @@
     if (slides.length) Promise.allSettled(slides.map((s) => s.finished)).then(done);
   }
 
-  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, setDragging, holdList, flush, letGo, places, slide };
+  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, release, setDragging, holdList, flush, letGo, places, slide };
 
   if (typeof window !== 'undefined') {
     window.SidebarMotion = api;

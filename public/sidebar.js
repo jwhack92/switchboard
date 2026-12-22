@@ -1092,6 +1092,7 @@ function startRename(summaryEl, session) {
     // matched `fallback` below and was saved as a typed name.
     if (input.value === openedWith) {
       input.replaceWith(summaryEl);
+      SidebarMotion.release();
       return;
     }
     const title = await saveSessionName(session, input.value);
@@ -1104,6 +1105,7 @@ function startRename(summaryEl, session) {
       startRename(newSummary, session);
     });
     input.replaceWith(newSummary);
+    SidebarMotion.release();    // the rows go to their places now
   };
 
   // The box goes, and the keyboard with it. Held, the key would go on into the session.
@@ -1125,6 +1127,7 @@ function startRename(summaryEl, session) {
         startRename(restored, session);
       });
       input.replaceWith(restored);
+      SidebarMotion.release();
       keyboardBack();
     }
   });

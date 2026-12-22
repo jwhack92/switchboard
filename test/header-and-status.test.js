@@ -1300,6 +1300,7 @@ function bootRenameBox(session, sync) {
   const globals = {
     document: { createElement: element }, ignoreHeldKey: () => order.push('held key ignored'), restoreFocusAfterAppDialog: (to) => order.push(['keyboard back', to]),
     window: { api: { renameSession: async (id, name) => { order.push(['saved', id, name]); return { name }; } } },
+    SidebarMotion: { release() {} },
   };
   if (sync) globals.syncTerminalHeaderName = () => { order.push(['sync', session.name]); sync(); };
   const ctx = load(RENAME_BOX, { file: 'public/sidebar.js', globals });
