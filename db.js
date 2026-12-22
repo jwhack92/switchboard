@@ -1,14 +1,13 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 const os = require('os');
+const store = require('./db-store');
 const { tooShortForIndex, matchText, likePattern } = require('./search-query');
 
 // SWITCHBOARD_DATA_DIR overrides the data dir so a dev/test instance can run
 // alongside the installed app without sharing its DB (main.js also isolates
 // Electron userData / the single-instance lock off the same variable).
-const DATA_DIR = process.env.SWITCHBOARD_DATA_DIR
-  ? path.resolve(process.env.SWITCHBOARD_DATA_DIR)
-  : path.join(os.homedir(), '.switchboard');
+const { DATA_DIR } = store;
 const fs = require('fs');
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -1238,6 +1237,11 @@ function getWriteCount() {
   return writeCount.get();
 }
 
+/** One more copy of the database beside it (db-store.js). */
+function copyDb() {
+  return store.makeCopy(db);
+}
+
 function closeDb() {
   try { db.close(); } catch {}
 }
@@ -1258,5 +1262,5 @@ module.exports = {
   recordScheduleRun, rekeyScheduleSession,
   setSessionAssignment, copySessionAssignment, copyStar, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
-  closeDb,
+  copyDb, closeDb,
 };

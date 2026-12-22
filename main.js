@@ -256,6 +256,10 @@ if (app.isPackaged || process.env.FORCE_UPDATER) {
     registry.broadcast('updater-event', 'error', { message: err?.message || String(err) });
   });
 }
+// Before db.js opens it: a database that is damaged, in use or on a full disk.
+// This start then only says so, waits or asks, and starts the app again.
+if (require('./db-trouble').takeOver({ app, dialog, log, mainFaults }) === true) return;
+
 // The module object as well as the names: the project handlers below reach
 // for db functions that are only needed in one place (getTrack,
 // setSessionAssignment, rekeyScheduleSession), and projects.init wants the
@@ -3434,6 +3438,9 @@ if (!gotSingleInstanceLock) {
     // The same for a cache that an update emptied, before the watcher has filled
     // in one folder: from then on every transcript is read on the main thread.
     if (searchFtsRecreated || !isCachePopulated()) populateCacheViaWorker();
+
+    // A copy of the database a day. Not during the scan of all projects, which writes a lot.
+    app.once('before-quit', require('./db-store').startCopies({ copy: dbModule.copyDb, writeCount: getWriteCount, busy: sessionCache.isScanning, log }));
 
     // Check for updates after launch
     if (autoUpdater) {

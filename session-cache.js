@@ -577,4 +577,5 @@ module.exports = {
   sendStatus,
   populateCacheViaWorker,
   hasScanned: () => scanned,
+  isScanning: () => populatingCache,
 };
