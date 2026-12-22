@@ -453,7 +453,7 @@ const keepAwake = require('./keep-awake').createKeepAwake({
 });
 // "Waiting for you": the open questions, and an answer from any window.
 const sessionAnswer = require('./session-answer').createSessionAnswer({
-  ipcMain, registry, log, findSession: resolveLiveSession, signals: sessionSignals,
+  ipcMain, registry, log, findSession: resolveLiveSession, signals: sessionSignals, versionOf: cliStatus.versionOf,
   write(session, data) {
     if (!ptyGuard.write(session, data)) return false;
     sessionSignals.noteInput(session, sessionTransitions.keyOf(session), data); // as for a key in the terminal

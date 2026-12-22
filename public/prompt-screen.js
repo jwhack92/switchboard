@@ -184,7 +184,7 @@
         for (let y = top - 2; y >= Math.max(0, top - 21); y--) if (PROMPT_MARKS.WORKING.test(rows[y])) return null;
       }
       // The line under a menu, wherever the menu is.
-      if (rows.slice(top).some((row) => /Enter to confirm|Esc to cancel/.test(row))) return null;
+      if (rows.slice(top).some((row) => PROMPT_MARKS.QUESTION.slice(1).some((mark) => mark.test(row)))) return null;
       return box.join('').slice(PROMPT_MARKS.POINTER.length).replace(/\s/g, '');
     } catch {
       return null;

@@ -1,0 +1,131 @@
+{
+ "bash": {
+  "cols": 160,
+  "cursorY": -3,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   " Bash command",
+   " Run node one-liner printing 8*8",
+   "",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " node -e \"console.log(8*8)\"",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   "",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. Yes, and don’t ask again for: node *",
+   "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+   "   4. No",
+   "",
+   " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel"
+  ]
+ },
+ "edit": {
+  "cols": 89,
+  "cursorY": 9,
+  "rows": [
+   "─────────────────────────────────────────────────────────────────────────────────────────",
+   " Opened changes in Switchboard ⧉",
+   " boats.txt",
+   " Do you want to make this edit to boats.txt?",
+   " ❯ 1. Yes",
+   "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands)",
+   "      for this session (shift+tab)",
+   "   3. No",
+   "",
+   " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel"
+  ]
+ },
+ "fetch": {
+  "cols": 160,
+  "cursorY": 14,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   " Fetch · from the web-fetch agent                                                                                            ctrl+x r to report unwanted prompt",
+   " Claude wants to fetch content from example.com",
+   "",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " url: https://example.com/",
+   " │ prompt: Return only the exact text content of the HTML <title> element of this page, exactly as it appears. Output nothing else.",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   "",
+   " Do you want to allow Claude to fetch this content?",
+   " ❯ 1. Yes",
+   "   2. Yes, and don't ask again for example.com",
+   "   3. No, and tell Claude what to do differently",
+   "",
+   " enter to confirm · esc to cancel"
+  ]
+ },
+ "one": {
+  "cols": 160,
+  "cursorY": 10,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   "  Ask · Boat",
+   "",
+   "  Which boat?",
+   "  ❯ 1. old",
+   "       Old boat",
+   "    2. new",
+   "       New boat",
+   "    3. Type something else",
+   "",
+   "  ↑/↓ to navigate · enter to select · esc to cancel"
+  ]
+ },
+ "ticks": {
+  "cols": 160,
+  "cursorY": 13,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   "  Ask · Sizes",
+   "",
+   "  Which sizes?",
+   "  ❯ 1. [ ] small",
+   "           Small",
+   "    2. [ ] medium",
+   "           Medium",
+   "    3. [ ] large",
+   "           Large",
+   "    4. [ ] Type something else",
+   "       Submit",
+   "",
+   "  ↑/↓ to navigate · space to toggle · esc to cancel"
+  ]
+ },
+ "several": {
+  "cols": 160,
+  "cursorY": 10,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   "  Ask  Colour   Size   Submit",
+   "",
+   "  Which colour?",
+   "  ❯ 1. red",
+   "       Red",
+   "    2. green",
+   "       Green",
+   "    3. Type something else",
+   "",
+   "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"
+  ]
+ },
+ "trust": {
+  "cols": 160,
+  "cursorY": 10,
+  "rows": [
+   "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+   " Trust this folder?",
+   "",
+   " C:\\work\\quay",
+   "",
+   " Files here can run code without asking. Learn more",
+   "",
+   " ❯ No, exit",
+   "   Yes, I trust this folder",
+   "",
+   " enter to confirm · esc to cancel"
+  ]
+ }
+}

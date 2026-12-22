@@ -20,14 +20,16 @@ const QUIET_MS = 500;      // after a key in the terminal
 const TRIES = 6;
 const BETWEEN_MS = 150;
 const CHANGED_MS = 300;    // output comes in many pieces: one word to the windows for all of them
+const PARTS = new Set(['hints', 'top', 'choices']); // unknownPart of question-screen.js
 
 /**
  * findSession(id)   { id, session } under the id it has now; session is null when it has ended
  * signals           session-signals.js: which sessions wait for an answer, and since when
+ * versionOf(session)   the version of Claude Code that runs in it, or null
  * write(session, data)   types into the terminal as the user would. False when it did not get there.
  */
 function createSessionAnswer({
-  ipcMain, registry, findSession, signals, write, log,
+  ipcMain, registry, findSession, signals, write, log, versionOf = () => null,
   now = Date.now, setTimeout: later = setTimeout, clearTimeout: cancel = clearTimeout,
 }) {
   let lastRequest = 0;
@@ -136,6 +138,20 @@ function createSessionAnswer({
     }, CHANGED_MS);
   }
 
+  const unknownForms = new Set();
+
+  /** A question that waits is drawn in a form the app does not know. One line for each version and part; never what the screen says. */
+  function formUnknown(event, sessionId, part) {
+    if (!PARTS.has(part) || registry.ownerId(sessionId) !== registry.windowIdOf(event)) return;
+    const { session } = findSession(sessionId);
+    if (!session) return;
+    const line = `[answer] a question of Claude Code ${versionOf(session) || '(version not known)'} has a form that is not known here: ${part}`;
+    if (unknownForms.has(line)) return;
+    unknownForms.add(line);
+    log.warn(line);
+  }
+
+  ipcMain.on('unknown-question', formUnknown);
   ipcMain.handle('waiting-questions', list);
   ipcMain.handle('answer-question', (_event, wanted) => answer(wanted || undefined));
   ipcMain.on('question-read', told);

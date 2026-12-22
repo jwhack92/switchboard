@@ -399,3 +399,30 @@ test('the number of agents redraws the list; what else runs tells only the card'
   assert.equal(page.redraws.length, 2);
   assert.deepEqual(told, ['a', 'a', 'a']);
 });
+
+test('a question that waits in an unknown form is told to main at the second check, and not while it is drawn or known', async () => {
+  const h = bootScreens({ a: 'unknown' });
+  const told = [];
+  let part = 'hints';
+  h.api.reportUnknownQuestion = (...args) => { told.push(args); };
+  h.ctx.window.QuestionScreen = { unknownPart: () => part };
+  const check = (needsYouSinceMs) => {
+    h.api.snapshot = { a: sig({ live: true, needsYou: needsYouSinceMs !== null, needsYouSinceMs }) };
+    return h.ctx.refreshSessionSignals();
+  };
+  await check(NOW);
+  await check(NOW);
+  assert.deepEqual(told, [], 'it has just come');
+  const long = NOW - 60_000;
+  await check(long);
+  assert.deepEqual(told, []);
+  await check(long);
+  assert.deepEqual(told, [['a', 'hints']]);
+  part = null;
+  await check(long);
+  part = 'top';
+  await check(long);
+  await check(null);
+  await check(long);
+  assert.equal(told.length, 1, 'never twice in a row');
+});
