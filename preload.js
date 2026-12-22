@@ -247,6 +247,11 @@ contextBridge.exposeInMainWorld('api', {
   onSessionFilesTouched: (callback) => ipcRenderer.on('session-files-touched', (_event, sessionId) => callback(sessionId)),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
 
+  // The question before a quit (quit-question.js). step 'look': which files have text that is not
+  // saved; 'ask': show the question in data. The reply names the same step, or 'answer'.
+  onQuitQuestion: (callback) => ipcRenderer.on('quit-question', (_event, step, token, data) => callback(step, token, data)),
+  replyQuitQuestion: (step, token, value) => ipcRenderer.send('quit-question', step, token, value),
+
   // ── Multi-window + session tear-off ──────────────────────────────────
   getWindowInfo: () => ipcRenderer.invoke('get-window-info'),
   listWindows: () => ipcRenderer.invoke('list-windows'),

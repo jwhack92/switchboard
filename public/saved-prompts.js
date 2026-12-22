@@ -610,7 +610,7 @@
       name.focus();
     }
 
-    shown = { close, refresh };
+    shown = { close, refresh, isChanged: () => !!editing?.isChanged() };
     renderList();
     body.querySelector('.sp-new').focus();
     refresh();
@@ -619,5 +619,5 @@
   window.api.onSavedPromptsChanged?.(() => shown?.refresh());
   document.getElementById('saved-prompts-btn')?.addEventListener('click', openForSession);
 
-  window.SavedPrompts = { openForSession, openEditor, startSession, addButton, addFirstMessage };
+  window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, openEditor, startSession, addButton, addFirstMessage };
 })();

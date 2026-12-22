@@ -369,6 +369,21 @@ const sessionSignals = createSessionSignals({
     if (sessionFiles) sessionFiles.runningChanged();
   },
 });
+// --- The question before a quit that would stop work (quit-question.js) ---
+// Before every other handler of 'before-quit', and before the first window.
+const quitQuestion = require('./quit-wiring').askBeforeQuit({
+  app, ipcMain, registry, log, sessions: activeSessions,
+  signals: () => sessionSignals.snapshot(),
+  tasks: () => taskManager.running(),
+  custody,
+  titleOf: (id) => {
+    const cached = getCachedSession(id);
+    return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
+  },
+  settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
+  ending: () => sessionRestore.isFrozen(),
+  openSession: (id) => sessionOutside.open(id),
+});
 // Notifications of the system, and the count on the taskbar button.
 const sessionOutside = require('./session-outside').createSessionOutside({
   electron: { app, ipcMain, nativeImage, Notification }, registry, log,
@@ -393,7 +408,7 @@ sessionFiles = require('./session-files').createSessionFiles({
     .map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectFolder })),
 });
 sessionFiles.registerIpc(ipcMain);
-app.on('before-quit', () => sessionFiles.shutdown());
+app.on('before-quit', (e) => { if (!e.defaultPrevented) sessionFiles.shutdown(); });
 
 // Window geometry is persisted as a LIST, written by one debounced snapshotter
 // for all windows at once. Per-window writes to the shared `global` settings row
@@ -533,7 +548,7 @@ function recoverFromCrashes(win) {
   });
   // It may only be busy, and a reload would lose what is typed in it.
   win.on('unresponsive', () => log.warn(`[window] window ${id} does not respond`));
-  win.on('close', () => { closing = true; });
+  win.on('close', (event) => { closing = !event?.defaultPrevented; });
   win.on('closed', () => crashedWindows.delete(id));
 }
 
@@ -669,7 +684,8 @@ function createWindow(opts = {}) {
   win.on('move', saveWindowLayout);
   win.on('resize', sessionRestore.schedule);
   win.on('move', sessionRestore.schedule);
-  win.on('close', () => {
+  win.on('close', (event) => {
+    if (event?.defaultPrevented) return; // the question before a quit (quit-question.js)
     // Closing the last window quits the app (window-all-closed). The record is
     // made here, because 'closed' below takes this window's sessions from it.
     if (process.platform !== 'darwin' && registry.windowCount() === 1) {
@@ -1948,7 +1964,7 @@ ipcMain.handle('driver-clear-halt', () => {
 // --- The process view: which session uses how much (process-view.js) ---
 const processView = require('./process-view').createProcessView({ registry, sessions: activeSessions, stopState: ptyGuard.stopState, log });
 ipcMain.handle('process-view-watch', (event, mode) => processView.watch(event, mode));
-app.on('before-quit', () => processView.shutdown());
+app.on('before-quit', (e) => { if (!e.defaultPrevented) processView.shutdown(); });
 
 // --- Scheduled tasks ---
 const scheduleIpc = require('./schedule-ipc');
@@ -2000,6 +2016,8 @@ const SETTING_DEFAULTS = {
   shellProfile: 'auto',
   // What a start does with the sessions that were open last time: 'ask', 'auto' or 'off'.
   restoreOnStartup: 'ask',
+  // One question before a quit that would stop work (quit-question.js).
+  askBeforeQuit: true,
 };
 
 // The settings panel needs the app's real defaults so it never renders — and
@@ -3106,9 +3124,12 @@ ipcMain.handle('updater-download', () => {
 });
 ipcMain.handle('updater-install', () => {
   if (!autoUpdater) return;
-  // A line in the fault file, so an exit that follows is known to be the updater's.
-  mainFaults.noteExitPath('updater-install');
-  autoUpdater.quitAndInstall();
+  // On Windows the installer starts before the quit, so the question comes first.
+  quitQuestion.run('restart', () => {
+    // A line in the fault file, so an exit that follows is known to be the updater's.
+    mainFaults.noteExitPath('updater-install');
+    autoUpdater.quitAndInstall();
+  });
 });
 
 // --- Scheduled task ticker ---
@@ -3564,8 +3585,8 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', () => {
-  if (quitWait.begun()) return;
+app.on('before-quit', (event) => {
+  if (event?.defaultPrevented || quitWait.begun()) return;
   // The pending fault counts are written first. No try: no entry point of main-faults throws.
   mainFaults.flush();
   // Before anything ends: the sessions open now are what the next start offers.
