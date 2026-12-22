@@ -5,6 +5,7 @@
 //   placeOf(read, dir) → { bare, inside, root, gitDir, commonDir }
 //       inside: it has files on disk, and `root` is their top folder ('' otherwise).
 //       Rejects with git's reason when there is no repository. read: as in git.js.
+//   worktreePlace(root) → { gitDir, commonDir }, from its files
 //   forget(dir)          the next question goes to git
 //   indexFile(place), indexStamp(place), configStamp(place), stateStamp(place)
 //       a stamp is another text once somebody has written what it is about
@@ -112,6 +113,22 @@ async function placeOf(read, dir) {
   return asking.get(dir);
 }
 
+/**
+ * { gitDir, commonDir } of a folder that git has named as a worktree, without a git, or null: its .git
+ * is the folder itself, or a file with the path of its own one in the common folder.
+ */
+async function worktreePlace(root) {
+  const own = path.join(root, '.git');
+  const read = async (file) => (await fsp.readFile(file, 'utf8')).replace(/\r?\n$/, '');
+  try {
+    if ((await fsp.lstat(own)).isDirectory()) return { gitDir: own, commonDir: own };
+    const [, named] = /^gitdir: ([^]+)$/.exec(await read(own)) || [];
+    if (!named) return null;
+    const gitDir = path.resolve(root, named);
+    return { gitDir, commonDir: path.resolve(gitDir, await read(path.join(gitDir, 'commondir'))) };
+  } catch { return null; }
+}
+
 const forget = (dir) => kept.delete(dir);
 
 /** The index of a repository or worktree. */
@@ -150,4 +167,4 @@ function userConfigFiles() {
 /** One text for the config of the repository, and for what the user sets up for all of theirs. */
 const configStamp = async (place) => (await Promise.all([...configFiles(place), ...userConfigFiles()].map(file => written(file)))).join('|');
 
-module.exports = { placeOf, forget, indexFile, indexStamp, stateStamp, configStamp };
+module.exports = { placeOf, worktreePlace, forget, indexFile, indexStamp, stateStamp, configStamp };

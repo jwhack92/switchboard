@@ -19,6 +19,8 @@ const git = require('../git');
 const { setStaged } = require('../git-stage');
 const { commit, lastCommit } = require('../git-commit');
 const { discard } = require('../git-discard');
+const { createGitGraphService } = require('../git-graph-service');
+const { createGitWorktrees } = require('../git-worktrees');
 const { gitIn, commitAll, configure, repoWith, initRepo } = require('../test-support/git-repo');
 const { readTrace, inARow, shortArgs } = require('../scripts/bench/git-steps');
 
@@ -244,6 +246,60 @@ test('a submodule that comes later is looked into, with the filters of its own c
   write(sub, 'x.txt', 'X\n');
   for (let i = 0; i < 2; i += 1) assert.deepEqual((await git.snapshot(repo)).changes.map(({ path: name }) => name), ['sub']);
   assert.equal(fs.existsSync(ran), false);
+});
+
+test('History: where the repository is and which filters are off is known, and no stash is looked for where there is none', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const service = createGitGraphService();
+  write(repo, 'a.txt', 'A\n');
+  await service.log(repo);
+  const look = () => gitsOf(() => service.log(repo));
+  assert.equal((await look()).gits, 'for-each-ref, log, rev-parse, status');
+  gitIn(repo, 'stash', '-q');
+  const { answer, gits } = await look();
+  assert.deepEqual([gits, answer.stashes.length, answer.refs.map(({ name }) => name), answer.repo.branch], ['for-each-ref, log, log, rev-parse, status', 1, ['main'], 'main']);
+  gitIn(repo, 'pack-refs', '--all');
+  assert.equal((await look()).answer.stashes.length, 1);
+  gitIn(repo, 'checkout', '-q', '--detach');
+  assert.deepEqual((({ repo: { branch, detached }, head }) => [branch, detached, head])((await look()).answer), ['', true, gitIn(repo, 'rev-parse', 'HEAD')]);
+  const empty = initRepo(folder(t));
+  assert.deepEqual((({ repo: { branch }, head, commits }) => [branch, head, commits])(await service.log(empty)), ['main', null, []]);
+  fs.rmSync(path.join(repo, '.git', 'HEAD'));
+  assert.equal((await service.log(repo)).state, 'not-a-repo');
+});
+
+test('Worktrees: the config they share is read once, and one with a config of its own is asked for it', needsGit, async (t) => {
+  const repo = makeRepo(t, { 'a.txt': 'a\n', '.gitattributes': '*.txt filter=z\n' });
+  const at = folder(t);
+  const trees = ['one', 'two', 'three'].map((name) => path.join(at, name));
+  for (const tree of trees) { gitIn(repo, 'worktree', 'add', '-q', '-b', path.basename(tree), tree); write(tree, 'a.txt', 'A\n'); }
+  const ran = path.join(repo, '.git', 'ran');
+  const own = createGitWorktrees({ log: { info() {}, warn() {} } });
+  await own.list(repo);
+  const all = () => gitsOf(() => Promise.all(trees.map((tree) => own.details(repo, tree))));
+  const { answer, gits } = await all();
+  assert.deepEqual([gits, answer.map(({ changed }) => changed)], ['config, rev-list, rev-list, rev-list, status, status, status', [1, 1, 1]]);
+  configure(repo, { 'extensions.worktreeConfig': 'true' });
+  configure(repo, { 'filter.z.clean': `touch '${ran.split(path.sep).join('/')}'; cat` }, path.join(repo, '.git', 'worktrees', 'two', 'config.worktree'), '');
+  await all();
+  assert.ok(started.some(({ args, cwd }) => args.includes('config') && cwd === trees[1]));
+  assert.equal(fs.existsSync(ran), false);
+});
+
+test('a user who includes a config for some folders only: each worktree is asked', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const tree = path.join(folder(t), 'tree');
+  gitIn(repo, 'worktree', 'add', '-q', '-b', 'tree', tree);
+  const user = path.join(folder(t), 'user');
+  configure(null, { [`includeIf.gitdir:${tree.split(path.sep).join('/')}/.path`]: '/none' }, user, '');
+  const before = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = user;
+  t.after(() => { if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = before; });
+  await Promise.all([git.snapshot(repo), git.snapshot(tree)]);
+  started.length = 0;
+  fs.appendFileSync(user, '# written\n');
+  await Promise.all([git.snapshot(repo), git.snapshot(tree)]);
+  assert.deepEqual(started.filter(({ args }) => args.includes('config')).map(({ cwd }) => cwd).sort(), [repo, tree].sort());
 });
 
 test('the bench reads what git wrote of itself', () => {

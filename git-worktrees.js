@@ -21,6 +21,7 @@ const path = require('path');
 const { Worker } = require('worker_threads');
 const { filterArgs } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
+const { worktreePlace } = require('./git-place');
 const { fileKey } = require('./file-identity');
 const { branchNameProblem } = require('./public/branch-name');
 
@@ -220,7 +221,8 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   /** Its files, as "git status" tells of them. ignored: those too that git was told to ignore. */
   async function filesOf(dir, { ignored = false } = {}) {
-    const off = await filterArgs(read, dir);
+    // Before one is removed the config is read in any case.
+    const off = await filterArgs(read, dir, await worktreePlace(dir), { fresh: ignored });
     // With core.ignorecase from a repository that came from Windows, git takes a new A.txt for a.txt and tells nothing of it.
     const byCase = process.platform === 'linux' ? ['-c', 'core.ignorecase=false'] : [];
     const ask = (...more) => read([...off, ...byCase, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=dirty', ...(ignored ? ['--ignored=matching'] : []), ...more], dir);

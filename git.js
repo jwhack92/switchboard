@@ -93,7 +93,7 @@ const path = require('path');
 const { isUtf8 } = require('buffer');
 const { findGit } = require('./git-program');
 const { runGit } = require('./git-off-main');
-const { readFilters, planFilters, filtersOf } = require('./git-filters');
+const { filtersNow, planFilters, filtersOf } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
 const { stampChanges, stampOf } = require('./git-stamps');
 const { asOlder, branchOf } = require('./git-status');
@@ -228,10 +228,8 @@ async function version() {
   try { return await ask(['--version']); } catch { return null; }
 }
 
-const insideWorkTree = async (dir) => (await ask(['rev-parse', '--is-inside-work-tree'], dir)) === 'true';
-
 async function isGitRepo(dir) {
-  try { return await insideWorkTree(dir); } catch { return false; }
+  try { return (await placeOf(dir)).inside; } catch { return false; }
 }
 
 /** Top-level directory of the checkout that contains dir. Rejects outside a repo. */
@@ -538,8 +536,8 @@ async function submodulesOf(root, place) {
  * told, git does not look for open changes in submodules. `leftOff` has the
  * repositories with a filter that does not run, and the names.
  */
-async function checkoutArgs(root, place) {
-  const own = readFilters(read, root);
+async function checkoutArgs(root, place, options) {
+  const own = filtersNow(read, root, place, options);
   own.catch(() => {}); // it is awaited below
   const found = [];
   let submodules = [];
@@ -556,7 +554,7 @@ async function checkoutArgs(root, place) {
           seen.add(real);
           const inside = await placeOf(folder);
           const isTop = [folder, real].some(name => !path.relative(inside.root, name));
-          const [filters, below, elsewhere] = await Promise.all([readFilters(read, folder), submodulesOf(folder, inside), isTop ? '' : ask(['rev-parse', '--show-cdup'], folder)]);
+          const [filters, below, elsewhere] = await Promise.all([filtersNow(read, folder, inside, options), submodulesOf(folder, inside), isTop ? '' : ask(['rev-parse', '--show-cdup'], folder)]);
           if (elsewhere) throw new Error('The files of this submodule are not in its folder'); // `below` is not all of them then
           planFilters([filters]); // throws when one cannot be switched off
           found.push({ folder, filters });
@@ -694,7 +692,7 @@ function topIn({ inside, root }) {
  * files. A command run there has another config than one run at the top, so what
  * is read for the top does not hold for it: such a folder is not looked at.
  */
-async function openCheckout(dir, own = null, { fresh = false } = {}) {
+async function openCheckout(dir, own = null, options) {
   const here = own || await placeOf(dir);
   const root = topIn(here);
   let place = here;
@@ -703,22 +701,15 @@ async function openCheckout(dir, own = null, { fresh = false } = {}) {
     const [own, top] = await Promise.all([here, place].map(({ gitDir }) => fsp.realpath(gitDir)));
     if (own !== top) throw new Error('This folder is the git folder of another repository than the one its files are in, so they are not read');
   }
-  const [state, config] = await Promise.all([places.stateStamp(place), places.configStamp(place)]); // before anything is read
-  const plan = !fresh && plans.get(root);
-  if (plan && plan.config === config && Date.now() - plan.at < SEEN_KEPT_MS && !(await submodulesOf(root, place).catch(() => [root])).length) {
-    return { root, place, checkout: { ...plan.checkout, state } };
-  }
-  const checkout = await checkoutArgs(root, place);
-  if (checkout.steady) keep(plans, root, { at: Date.now(), config, checkout }); else plans.delete(root);
-  return { root, place, checkout: { ...checkout, state } };
+  const state = await places.stateStamp(place); // before anything is read
+  return { root, place, checkout: { ...await checkoutArgs(root, place, options), state } };
 }
 
-// What was seen a moment ago is not asked again: which filters are off, and which files
-// are changed. Only while the files it came from are as they were then, and not for long:
-// the config of the system, and rules for files to ignore, are not among those.
-// Whoever writes something asks anew (changedFiles).
+// Which files are changed is not asked again a moment later, for the diff of one of them.
+// Only while the files it came from are as they were then, and not for long: the config of
+// the system, and rules for files to ignore, are not among those. The same goes for the
+// filters that are off (git-filters.js). Whoever writes something asks anew (changedFiles).
 const SEEN_KEPT_MS = 10_000;
-const plans = new Map(); // top folder → { at, config, checkout }, without submodules only
 const looks = new Map(); // folder → { at, root, place, checkout, changes }
 
 /** { root, checkout, change } from the last list of this folder, or null when it may not be so any more. */

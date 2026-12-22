@@ -14,6 +14,8 @@
 // Everything here only reads the config. git has no switch for this, so the
 // answer is a list of "-c" options that go before the command.
 
+const { configStamp } = require('./git-place');
+
 const USER_SCOPES = new Set(['system', 'global', 'command']);
 // Git LFS runs programs of its own, its "extensions", and takes them from the
 // same config.
@@ -72,12 +74,14 @@ const OPTIONS = ['clean', 'process', 'required'];
  * values, or is null when they have not set this filter up; `own` has the
  * options that the repository's config names. Beside them, for all of it:
  * `steady`: nothing else than its own config files can change what the repository
- * names. `named`: the filters it names in any way, also with a "smudge" alone.
+ * names. `everywhere`: and it is the same in all its worktrees, as nobody includes a file
+ * for some folders only. `named`: the filters it names in any way, also with a "smudge" alone.
  */
 function filtersFrom(entries) {
   const filters = new Map();
   const ofRepository = entries.filter(({ user }) => !user).map(({ key }) => key);
   filters.steady = !ofRepository.some(key => /^include(if)?\./.test(key));
+  filters.everywhere = filters.steady && !entries.some(({ key }) => key.startsWith('includeif.'));
   filters.named = new Set(ofRepository.map(key => /^filter\.([^]*)\.[^.]*$/.exec(key)?.[1]).filter(name => name !== undefined));
   let foreign = false;
   for (const { user, key, value } of entries) {
@@ -98,6 +102,36 @@ function filtersFrom(entries) {
 }
 
 const readFilters = async (read, root) => filtersFrom(await readEntries(read, root));
+
+const KEPT_MS = 10_000;
+const KEPT = 200;
+const kept = new Map();   // top folder, or git folder for all its worktrees → { at, stamp, filters }
+const asking = new Map(); // git folder → the question that is on its way
+
+/**
+ * readFilters, but not again right after it was asked, while the config files have not been written.
+ * place: { gitDir, commonDir } of the repository, or null when it is not known. fresh: ask in any case, for whoever writes something then.
+ */
+async function filtersNow(read, root, place, { fresh = false } = {}) {
+  if (!place) return readFilters(read, root);
+  const stamp = await configStamp(place); // before git reads them
+  const known = () => [root, place.commonDir].map(key => kept.get(key)).find(one => one && one.stamp === stamp && Date.now() - one.at < KEPT_MS)?.filters;
+  if (!fresh) {
+    // The worktrees of one repository are all looked at together.
+    if (!known()) await asking.get(place.commonDir)?.catch(() => {});
+    if (known()) return known();
+  }
+  const at = Date.now();
+  const question = readFilters(read, root);
+  if (!asking.has(place.commonDir)) asking.set(place.commonDir, question);
+  try {
+    const filters = await question;
+    for (const key of [root, place.commonDir]) kept.delete(key);
+    if (kept.size >= KEPT) kept.clear();
+    if (filters.steady) kept.set(filters.everywhere ? place.commonDir : root, { at, stamp, filters });
+    return filters;
+  } finally { if (asking.get(place.commonDir) === question) asking.delete(place.commonDir); }
+}
 
 /** The values that put the user's in the place of the repository's `own`, or null when that cannot be done. */
 function usersValues(user, own) {
@@ -133,10 +167,10 @@ function planFilters(repositories) {
 /**
  * The options for a command that reads the files on disk of one repository.
  * They do not cover a submodule, which has a config of its own: use them with
- * --ignore-submodules=dirty, or checkoutArgs in git.js.
+ * --ignore-submodules=dirty, or checkoutArgs in git.js. place: as for filtersNow.
  */
-async function filterArgs(read, root) {
-  return planFilters([await readFilters(read, root)]).args;
+async function filterArgs(read, root, place, options) {
+  return planFilters([await filtersNow(read, root, place, options)]).args;
 }
 
 /** Which of these filters the files use. */
@@ -147,4 +181,4 @@ async function filtersOf(read, root, files, names) {
   return names.filter(name => used.has(name));
 }
 
-module.exports = { readFilters, filtersFrom, planFilters, filterArgs, filtersOf };
+module.exports = { readFilters, filtersNow, filtersFrom, planFilters, filterArgs, filtersOf };
