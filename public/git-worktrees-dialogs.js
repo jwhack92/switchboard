@@ -3,6 +3,7 @@
 //
 //   WorktreeDialogs.cleanUp({ ask, title })   true when something was removed
 //   WorktreeDialogs.create({ ask })           { path, start } of the new one, or null
+//   WorktreeDialogs.openDialog, .field        what a dialog is made of, for git-land.js
 //
 // ask(action, ...args) is main (git-worktrees-ipc.js). Whatever comes from the
 // repository, names and paths, is only ever text.
@@ -267,5 +268,5 @@
     });
   }
 
-  root.WorktreeDialogs = { cleanUp, create, ignoredText, lostText };
+  root.WorktreeDialogs = { cleanUp, create, ignoredText, lostText, openDialog, field };
 })(typeof window !== 'undefined' ? window : globalThis);

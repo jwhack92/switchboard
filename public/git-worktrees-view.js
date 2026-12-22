@@ -15,7 +15,7 @@
 // launchNewSession, pathBasename (app.js), launchInView (switcher-actions.js),
 // launchTargetFor, PICONS (projects-view.js), rememberFocus (press-keys.js),
 // createGitGraphView, watchOnScreen (git-graph-view.js), openPanelOver
-// (git-graph-panel.js), gitEmptyState (project-git-view.js), FileBrowser
+// (git-graph-panel.js), gitEmptyState (project-git-view.js), GitLand (git-land.js), FileBrowser
 // (file-browser.js), WorktreeDialogs (git-worktrees-dialogs.js), window.api.
 
 (function (root) {
@@ -29,7 +29,7 @@
 
   function stateOf(project, folderPath) {
     const key = `${project.id}\n${folderPath}`;
-    if (!states.has(key)) states.set(key, { key, folderPath, entries: null, facts: new Map(), sizes: new Map(), busy: new Map(), left: [], looking: 0, request: 0, at: 0, error: '' });
+    if (!states.has(key)) states.set(key, { key, folderPath, entries: null, facts: new Map(), sizes: new Map(), busy: new Map(), left: [], merges: [], looking: 0, request: 0, at: 0, error: '' });
     const state = states.get(key);
     state.project = project;
     return state;
@@ -56,6 +56,15 @@
     }
     paint(state);
     lookOn(state);
+    if (result.ok) loadMerges(state, request);
+  }
+
+  /** What was merged here and can still be undone. */
+  async function loadMerges(state, request) {
+    const { merges = [] } = await window.api.gitLand('merges', placeOf(state)).catch(() => ({}));
+    if (request !== state.request || JSON.stringify(merges) === JSON.stringify(state.merges)) return;
+    state.merges = merges;
+    paint(state);
   }
 
   /** The next ones, while somebody can see them. What is left waits until then. */
@@ -87,6 +96,24 @@
   }
 
   // --- What can be done ---
+
+  const placeOf = (state) => ({ projectId: state.project.id, folderPath: state.folderPath });
+
+  function mergeOne(state, entry) {
+    GitLand.open({
+      place: placeOf(state), branch: entry.branch, done: () => changed(state),
+      remove: (path) => { const one = state.entries.find((other) => other.path === path && !other.main); if (one) removeOne(state, one); },
+    });
+  }
+
+  async function undoMerge(state, { id, into }) {
+    if (state.undoing) return;
+    state.undoing = true;
+    const result = await window.api.gitLand('undo', placeOf(state), id).catch((err) => ({ ok: false, error: err.message }));
+    state.undoing = false;
+    if (!result.ok) await alertDialog(result.error, { title: `The merge into “${into}” was not undone` });
+    changed(state);
+  }
 
   const targetIn = (state, entry) => ({ ...launchTargetFor(state.project), projectPath: entry.path });
 
@@ -262,6 +289,7 @@
         button('Terminal', `Open a terminal in ${name}`, () => startTerminal(state, entry), PICONS.terminal(12)),
         button('Changes', `Changes in ${name}`, () => showChanges(state, entry)),
       );
+      if (entry.branch) actions.append(button('Merge into…', `Merge ${entry.branch} into another branch`, () => mergeOne(state, entry), PICONS.branch(12)));
     }
     if (there) {
       actions.append(button('Open folder', `Open the folder of ${name}`, () => openFolder(entry), PICONS.folder(12)));
@@ -331,6 +359,12 @@
       note.append(el('span', '', gone.length === 1 ? 'One worktree has no folder any more.' : `${gone.length} worktrees have no folder any more.`),
         button('Take off the list…', 'Take worktrees without a folder off the list', () => forget(state)));
       section.append(note);
+    }
+    for (const merge of state.merges) {
+      const line = el('div', 'wt-landed');
+      line.append(el('span', '', `${merge.branches.map((name) => `“${name}”`).join(', ')} ${merge.branches.length === 1 ? 'is' : 'are'} merged into “${merge.into}”.`),
+        button('Undo', `Undo the merge into ${merge.into}`, () => undoMerge(state, merge)));
+      section.append(line);
     }
     const list = el('ul', 'wt-list');
     list.append(...state.entries.map((entry) => rowFor(state, entry)));

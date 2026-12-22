@@ -82,7 +82,9 @@ electron.dialog.showOpenDialog = async () => {
 electron.shell.trashItem = async (file) => {
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin, { recursive: true });
-  fs.renameSync(file, path.join(bin, `${fs.readdirSync(bin).length}-${path.basename(file)}`));
+  const name = path.basename(file);
+  const there = fs.readdirSync(bin);
+  fs.renameSync(file, path.join(bin, there.includes(name) ? `${there.length}-${name}` : name));
   note('binned', { file });
 };
 

@@ -36,6 +36,7 @@
       settings: ICONS.gear(14),
       remove: PICONS.trash(14),
       folder: PICONS.folder(14),
+      branch: PICONS.branch(14),
       more: PICONS.dots(14),
       plus: PICONS.plus(14),
       claude: ICONS.claude(14),
@@ -154,6 +155,7 @@
         { sep: true },
         { label: 'Tasks…', icon: icon.tasks, onClick: act.tasks },
         { label: 'New scheduled task…', icon: icon.schedule, onClick: act.schedule },
+        act.merge && { label: 'Merge into…', icon: icon.branch, onClick: act.merge },
         { sep: true },
         { label: 'Search in this folder', icon: icon.search, onClick: act.search },
         act.star, // a row of project-stars.js

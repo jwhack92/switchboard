@@ -242,6 +242,8 @@ contextBridge.exposeInMainWorld('api', {
   gitGraphWatch: (viewId, source) => ipcRenderer.invoke('git-graph-watch', viewId, source),
   gitGraphUnwatch: (viewId) => ipcRenderer.invoke('git-graph-unwatch', viewId),
   onGitGraphChanged: (callback) => ipcRenderer.on('git-graph-changed', (_event, viewId, stamp) => callback(viewId, stamp)),
+  // "Merge into…": git-land-ipc.js has the actions, and says what a place is.
+  gitLand: (action, place, ...args) => ipcRenderer.invoke('git-land', action, place, ...args),
   // The worktrees of an attached folder's repository: git-worktrees-ipc.js has the actions.
   gitWorktrees: (action, projectId, folderPath, ...args) => ipcRenderer.invoke('git-worktrees', action, projectId, folderPath, ...args),
   // { ok, files, defaults } — the .env files a folder has, and the ones the

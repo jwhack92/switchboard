@@ -234,4 +234,4 @@ async function stop(dir) {
   return { stopped: early.length > 0 || stops.has(root) };
 }
 
-module.exports = { lastCommit, commit, stop, asText };
+module.exports = { lastCommit, commit, stop, asText, NO_TERMINAL };

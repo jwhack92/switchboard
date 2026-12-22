@@ -64,8 +64,9 @@ const HELP_NEWS = [
     { id: 'edit-change', group: 'git', text: 'Correct a line where you see it in a diff, and take back one change with Undo.', where: 'Edit beside a file in the Git tab of a project, Changes', key: 'edit-change', show: 'git-changes' },
     { id: 'changed-by', group: 'git', text: 'See which session changed each file, and list the changes by session or as a tree of folders.', where: 'Git tab of a project, Changes', show: 'git-changes' },
     { id: 'reviewed', group: 'git', text: 'Mark a file as reviewed; the mark goes when the file changes again.', where: 'Git tab of a project, Changes', key: 'reviewed', show: 'git-changes' },
-    { id: 'worktrees', group: 'git', text: 'See what each worktree still holds, start a session in one, make a new one, or remove one without losing work.', where: 'Git tab of a project, Worktrees', show: 'git-worktrees' },
     { id: 'commit-staged', group: 'git', text: 'Stage files, commit them, and take changes back; what a file held goes to the recycle bin.', where: 'Git tab of a project, Changes: below the list, and the menu of a file', key: 'commit-staged', show: 'git-changes' },
+    { id: 'merge-into', group: 'git', text: 'Merge the branches of your sessions: see first what comes and whether it fits, and undo it afterwards.', where: 'Git tab of a project, Worktrees: Merge into…, and the menu of a worktree in the list of sessions', show: 'git-worktrees' },
+    { id: 'worktrees', group: 'git', text: 'See what each worktree still holds, start a session in one, make a new one, or remove one without losing work.', where: 'Git tab of a project, Worktrees', show: 'git-worktrees' },
     { id: 'commit-graph', group: 'git', text: 'See the commits as a graph with branches and tags, and compare two of them.', where: 'History in the terminal header, or in the Git tab of a project', show: 'action:git' },
 
     { id: 'search-all', group: 'search', text: 'Find words anywhere in your conversations, in any order, and click the line found to read on from there.', where: 'The search box over the list of sessions', show: 'search' },
