@@ -10,6 +10,7 @@ const path = require('path');
 
 const sessionCache = require('../session-cache');
 const { readFolder } = require('../folder-projects');
+const { heldTimers } = require('../test-support/git-repo');
 
 // The line that says "done" is taken away after five seconds. No test is about that, and
 // the file's process would stay for it.
@@ -295,7 +296,7 @@ test('a folder whose rows were removed is indexed again at the next check', (t) 
 
 test('a recheck drops a folder that is gone', (t) => {
   const h = bootChecked(t);
-  fs.rmSync(path.join(h.root, 'F'), { recursive: true });
+  fs.rmSync(path.join(h.root, 'F'), { recursive: true, maxRetries: 10, retryDelay: 200 });
   assert.equal(sessionCache.reconcileCacheFromFilesystem({ recheck: true }), true);
   assert.equal(h.cache.size, 0);
 });
@@ -315,7 +316,7 @@ test('a new project folder without sessions counts as a change once, also when a
   assert.deepEqual(h.listed(), ['/e']);
   assert.equal(sessionCache.refreshFolder('E'), true);
   assert.equal(sessionCache.refreshFolder('E'), false);
-  fs.rmSync(path.join(h.root, 'E'), { recursive: true });
+  fs.rmSync(path.join(h.root, 'E'), { recursive: true, maxRetries: 10, retryDelay: 200 });
   assert.equal(sessionCache.refreshFolder('E'), true);
   assert.equal(sessionCache.refreshFolder('E'), false);
 });
@@ -544,15 +545,19 @@ test('a scan that hangs, dies or throws is said and made again, and the list is 
   t.mock.method(console, 'error', () => {});
   const awake = setInterval(() => {}, 1000); // the module's own timers do not keep the test alive
   t.after(() => clearInterval(awake));
+  // Only the one that hangs runs out of time, and at once: the others may be slow to start.
+  const SILENT_MS = 60_001;
+  const timeIsUp = heldTimers(t, SILENT_MS);
   for (const [what, code] of Object.entries(broken)) {
     const worker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-scan-')), 'scan.js');
-    t.after(() => fs.rmSync(path.dirname(worker), { recursive: true, force: true }));
+    t.after(() => fs.rmSync(path.dirname(worker), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
     fs.writeFileSync(worker, code);
-    const h = boot(t, { scanWorker: worker, scanSilentMs: 500, scanAgainMs: 200 });
+    const h = boot(t, { scanWorker: worker, scanSilentMs: SILENT_MS, scanAgainMs: 20 });
     h.append('F', 's1', user('/p'));
     const listed = h.announced();
     const said = h.onStatus(/could not be read .* Trying again in a minute/);
     sessionCache.populateCacheViaWorker();
+    if (what === 'hangs') assert.equal(timeIsUp(), 1);
     await said;
     fs.writeFileSync(worker, `require(${JSON.stringify(path.join(__dirname, '..', 'workers', 'scan-projects.js'))})`);
     await listed;

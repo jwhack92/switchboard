@@ -10,7 +10,7 @@ const path = require('path');
 const { createOpenOutside, SHOWN_TYPES } = require('../open-outside');
 
 const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-outside-')));
-test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 const file = (name, content = 'text\n') => { const p = path.join(dir, name); fs.writeFileSync(p, content); return p; };
 
 function make(more) {

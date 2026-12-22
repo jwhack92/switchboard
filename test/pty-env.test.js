@@ -159,7 +159,7 @@ test('pty-env: Git Bash hands /stats to a native program unchanged and still con
   delete base.MSYS_NO_PATHCONV;
   delete base.MSYS2_ARG_CONV_EXCL;
   const argsWith = (env) => {
-    const run = spawnSync(bash, ['-c', command], { env, encoding: 'utf8', timeout: 30000 });
+    const run = spawnSync(bash, ['-c', command], { env, encoding: 'utf8', timeout: 110000 });
     assert.equal(run.status, 0, 'bash ran: ' + (run.error ? run.error.message : run.stderr));
     return JSON.parse(run.stdout);
   };

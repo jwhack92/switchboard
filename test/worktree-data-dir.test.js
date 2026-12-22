@@ -12,7 +12,7 @@ const { cut } = require('../test-support/source-cut');
 /** An app folder whose .git is a file (a worktree), a folder (the main checkout) or absent (packaged). */
 function appFolder(t, git) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-worktree-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const appDir = path.join(root, 'app-branch');
   fs.mkdirSync(appDir);
   if (git === 'file') fs.writeFileSync(path.join(appDir, '.git'), 'gitdir: elsewhere\n');
