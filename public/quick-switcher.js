@@ -310,7 +310,7 @@ function openQuickSwitcher() {
   const input = make('quick-switch-input', box, 'input');
   input.type = 'text';
   input.spellcheck = false;
-  input.placeholder = 'Go to a session, start one in a project, or find an action';
+  input.placeholder = 'Go to a session, start one in a project, or find an action or a setting';
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-expanded', 'true');
   input.setAttribute('aria-controls', 'quick-switch-list');
@@ -341,7 +341,7 @@ function openQuickSwitcher() {
   /** The sessions first, as many as leave room for the rest. */
   function find() {
     if (!input.value.trim()) return { found: items, others: [], left: 0 };
-    extras ||= { projects: switcherProjects(), actions: switcherActions(here), picks: readPicks(localStorage) };
+    extras ||= { projects: switcherProjects(), actions: switcherActions(here), settings: switcherSettings, picks: readPicks(localStorage) };
     const picked = (item) => Math.max(item.time, extras.picks.get('session:' + item.session.sessionId) || 0);
     const id = SessionLookup.idQuery(input.value);
     const isNumber = named.query === input.value.trim();
@@ -349,7 +349,7 @@ function openQuickSwitcher() {
     const more = findSwitcherExtras(input.value, extras, extras.picks);
     return {
       found: rankQuickSwitchItems(filterQuickSwitchItems(id || isNumber ? everyItem : items, input.value, { id, also: isNumber ? named.ids : undefined }), picked),
-      others: [...more.projects, ...more.actions],
+      others: [...more.projects, ...more.actions, ...more.settings],
       left: more.left,
     };
   }

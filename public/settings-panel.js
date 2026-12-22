@@ -174,9 +174,8 @@
 
     settingsViewerBody.innerHTML = `
     <div class="settings-form">
-      <div class="settings-section">
-        <div class="settings-section-title">Claude CLI Options</div>
-
+      <div class="settings-section" data-group="claude">
+        <div class="settings-section-title">Claude</div>
         <div class="settings-field">
           <div class="settings-field-info">
             <div class="settings-field-header">
@@ -193,6 +192,32 @@
               ).join('')}
               <option value="${DANGEROUS_SKIP}" ${permModeValue === DANGEROUS_SKIP ? 'selected' : ''}>Dangerous Skip (--dangerously-skip-permissions)</option>
             </select>
+          </div>
+        </div>
+
+        <div class="settings-field settings-field-wide">
+          <div class="settings-field-info">
+            <div class="settings-field-header">
+              <span class="settings-label">Pre-launch Command</span>
+              ${useGlobalCheckbox('preLaunchCmd')}
+            </div>
+            <div class="settings-description">Stands before the claude command. On Windows it runs in Git Bash unless the project picks another shell.</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="text" class="settings-input" id="sv-pre-launch" placeholder="e.g. aws-vault exec profile --" value="${escapeHtml(preLaunchValue)}" ${fieldDisabled('preLaunchCmd')}>
+          </div>
+        </div>
+
+        <div class="settings-field settings-field-wide">
+          <div class="settings-field-info">
+            <div class="settings-field-header">
+              <span class="settings-label">Additional Directories</span>
+              ${useGlobalCheckbox('addDirs')}
+            </div>
+            <div class="settings-description">More folders that Claude may work in, separated by commas</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="text" class="settings-input" id="sv-add-dirs" placeholder="/path/to/dir1, /path/to/dir2" value="${escapeHtml(addDirsValue)}" ${fieldDisabled('addDirs')}>
           </div>
         </div>
 
@@ -235,40 +260,19 @@
           </div>
         </div>
 
-        <div class="settings-field settings-field-wide">
+        ${isProject ? '' : `<div class="settings-field">
           <div class="settings-field-info">
-            <div class="settings-field-header">
-              <span class="settings-label">Additional Directories</span>
-              ${useGlobalCheckbox('addDirs')}
-            </div>
-            <div class="settings-description">More folders that Claude may work in, separated by commas</div>
+            <span class="settings-label">IDE Emulation</span>
+            <div class="settings-description">Claude shows files and diffs in a panel beside the terminal. Turn it off to use your own editor. Only new sessions follow a change.</div>
           </div>
           <div class="settings-field-control">
-            <input type="text" class="settings-input" id="sv-add-dirs" placeholder="/path/to/dir1, /path/to/dir2" value="${escapeHtml(addDirsValue)}" ${fieldDisabled('addDirs')}>
+            <label class="settings-toggle"><input type="checkbox" id="sv-mcp-emulation" ${mcpEmulationValue ? 'checked' : ''}><span class="settings-toggle-slider"></span></label>
           </div>
-        </div>
+        </div>`}
       </div>
 
-      <div class="settings-section">
-        <div class="settings-section-title">Session Launch</div>
-
-        <div class="settings-field settings-field-wide">
-          <div class="settings-field-info">
-            <div class="settings-field-header">
-              <span class="settings-label">Pre-launch Command</span>
-              ${useGlobalCheckbox('preLaunchCmd')}
-            </div>
-            <div class="settings-description">Stands before the claude command. On Windows it runs in Git Bash unless the project picks another shell.</div>
-          </div>
-          <div class="settings-field-control">
-            <input type="text" class="settings-input" id="sv-pre-launch" placeholder="e.g. aws-vault exec profile --" value="${escapeHtml(preLaunchValue)}" ${fieldDisabled('preLaunchCmd')}>
-          </div>
-        </div>
-      </div>
-
-      ${isProject ? `<div class="settings-section" id="sv-ctx-limits-section">
+      ${isProject ? `<div class="settings-section" data-group="handoff" id="sv-ctx-limits-section">
         <div class="settings-section-title">Context Handoff</div>
-
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Handoff Limit (K tokens)</span>
@@ -297,24 +301,8 @@
             <button class="settings-check-updates-btn" id="sv-ctx-limits-save">Save Handoff Limits</button>
           </div>
         </div>
-      </div>` : ''}
-
-      ${!isProject ? `<div class="settings-section">
-        <div class="settings-section-title">Application</div>
-
-        <div class="settings-field">
-          <div class="settings-field-info">
-            <span class="settings-label">New project folder</span>
-            <div class="settings-description">Where "Add project folder" starts to look. Leave empty for the place
-              where you added the last one.</div>
-          </div>
-          <div class="settings-field-control">
-            <input type="text" class="settings-input" id="sv-project-base"
-                   placeholder="the last one used"
-                   value="${escapeHtml(String(projectBaseValue || ''))}">
-          </div>
-        </div>
-
+      </div>` : `<div class="settings-section" data-group="look">
+        <div class="settings-section-title">Appearance</div>
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Text size</span>
@@ -346,17 +334,6 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Terminal Font</span>
-            <div class="settings-description">An installed monospaced font, or several separated by commas. Leave empty for the built-in list.</div>
-          </div>
-          <div class="settings-field-control">
-            <input type="text" class="settings-input" id="sv-terminal-font" placeholder="built-in"
-                   value="${escapeHtml(String(fontFamilyValue || ''))}">
-          </div>
-        </div>
-
-        <div class="settings-field">
-          <div class="settings-field-info">
             <span class="settings-label">Terminal Font Size</span>
             <div class="settings-description">8 to 32. Ctrl+mouse wheel over a terminal changes it too, in every window.</div>
           </div>
@@ -367,43 +344,21 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Shell Profile</span>
-            <div class="settings-description">Shell for plain terminals, shell tasks and pre-launch commands. On Windows, Claude sessions start claude.exe directly, and PowerShell profiles are not loaded.</div>
+            <span class="settings-label">Terminal Font</span>
+            <div class="settings-description">An installed monospaced font, or several separated by commas. Leave empty for the built-in list.</div>
           </div>
           <div class="settings-field-control">
-            <select class="settings-select" id="sv-shell-profile">
-              <option value="auto" ${shellProfileValue === 'auto' ? 'selected' : ''}>${autoPickLabel}</option>
-              ${shellProfiles.map(p =>
-                `<option value="${escapeHtml(p.id)}" ${shellProfileValue === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
-              ).join('')}
-            </select>
+            <input type="text" class="settings-input" id="sv-terminal-font" placeholder="built-in"
+                   value="${escapeHtml(String(fontFamilyValue || ''))}">
           </div>
         </div>
-
-        <div class="settings-field">
-          <div class="settings-field-info">
-            <span class="settings-label">Reopen last sessions at startup</span>
-            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. Plain terminals do not.</div>
-          </div>
-          <div class="settings-field-control">
-            <select class="settings-select" id="sv-restore-startup">
-              ${[['ask', 'Ask'], ['auto', 'Automatically'], ['off', 'Off']]
-                .map(([v, l]) => `<option value="${v}"${restoreValue === v ? ' selected' : ''}>${l}</option>`)
-                .join('')}
-            </select>
-          </div>
-        </div>
-
-        <div class="settings-field">
-          <div class="settings-field-info">
-            <span class="settings-label" id="sv-ask-quit-label">Ask before quitting</span>
-            <div class="settings-description" id="sv-ask-quit-text">Show one question when quitting would stop a session that works or waits for your answer, a terminal with a running program, a task, or would lose text that is not saved.</div>
-          </div>
-          <div class="settings-field-control">
-            <label class="settings-toggle"><input type="checkbox" id="sv-ask-quit" aria-labelledby="sv-ask-quit-label" aria-describedby="sv-ask-quit-text"${askBeforeQuitValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
-          </div>
-        </div>
-
+      </div>
+      <div class="settings-section" data-group="alerts">
+        <div class="settings-section-title">Notifications</div>
+        ${notifySettings.html(notifyValues).trim()}
+      </div>
+      <div class="settings-section" data-group="voice">
+        <div class="settings-section-title">Voice</div>
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Speak Replies</span>
@@ -459,8 +414,9 @@
             <input type="number" class="settings-input settings-input-compact" id="sv-speech-window" min="5" max="300" value="${speechWindowValue}">
           </div>
         </div>
-        ${notifySettings.html(notifyValues)}
-
+      </div>
+      <div class="settings-section" data-group="sessions">
+        <div class="settings-section-title">Sessions</div>
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Max Visible Sessions</span>
@@ -483,17 +439,60 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">IDE Emulation</span>
-            <div class="settings-description">Claude shows files and diffs in a panel beside the terminal. Turn it off to use your own editor. Only new sessions follow a change.</div>
+            <span class="settings-label">Reopen last sessions at startup</span>
+            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. Plain terminals do not.</div>
           </div>
           <div class="settings-field-control">
-            <label class="settings-toggle"><input type="checkbox" id="sv-mcp-emulation" ${mcpEmulationValue ? 'checked' : ''}><span class="settings-toggle-slider"></span></label>
+            <select class="settings-select" id="sv-restore-startup">
+              ${[['ask', 'Ask'], ['auto', 'Automatically'], ['off', 'Off']]
+                .map(([v, l]) => `<option value="${v}"${restoreValue === v ? ' selected' : ''}>${l}</option>`)
+                .join('')}
+            </select>
           </div>
         </div>
-      </div>` : ''}
 
-      ${!isProject ? `<div class="settings-section">
-        <div class="settings-section-title">Help</div>
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label" id="sv-ask-quit-label">Ask before quitting</span>
+            <div class="settings-description" id="sv-ask-quit-text">Show one question when quitting would stop a session that works or waits for your answer, a terminal with a running program, a task, or would lose text that is not saved.</div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-ask-quit" aria-labelledby="sv-ask-quit-label" aria-describedby="sv-ask-quit-text"${askBeforeQuitValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
+          </div>
+        </div>
+      </div>
+      <div class="settings-section" data-group="folders">
+        <div class="settings-section-title">Folders and shell</div>
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">New project folder</span>
+            <div class="settings-description">Where "Add project folder" starts to look. Leave empty for the place
+              where you added the last one.</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="text" class="settings-input" id="sv-project-base"
+                   placeholder="the last one used"
+                   value="${escapeHtml(String(projectBaseValue || ''))}">
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Shell Profile</span>
+            <div class="settings-description">Shell for plain terminals, shell tasks and pre-launch commands. On Windows, Claude sessions start claude.exe directly, and PowerShell profiles are not loaded.</div>
+          </div>
+          <div class="settings-field-control">
+            <select class="settings-select" id="sv-shell-profile">
+              <option value="auto" ${shellProfileValue === 'auto' ? 'selected' : ''}>${autoPickLabel}</option>
+              ${shellProfiles.map(p =>
+                `<option value="${escapeHtml(p.id)}" ${shellProfileValue === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
+              ).join('')}
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="settings-section" data-group="help">
+        <div class="settings-section-title">Help and updates</div>
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Keyboard Shortcuts</span>
@@ -503,9 +502,7 @@
             <button type="button" class="settings-check-updates-btn" id="sv-keys-btn">Show the list</button>
           </div>
         </div>
-      </div>
-      <div class="settings-section">
-        <div class="settings-section-title">Updates</div>
+
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Version</span>
@@ -516,13 +513,15 @@
             <button class="settings-check-updates-btn" id="sv-check-updates-btn">Check for Updates</button>
           </div>
         </div>
-      </div>` : ''}
+      </div>`}
 
-      <div class="session-config-error" id="sv-save-error" role="alert"></div>
-      <div class="settings-btn-row">
-        <button class="settings-cancel-btn" id="sv-cancel-btn">Cancel</button>
-        <button class="settings-save-btn" id="sv-save-btn">Save Settings</button>
-        ${isProject ? '<button class="settings-remove-btn" id="sv-remove-btn">Hide Project</button>' : ''}
+      <div class="settings-foot">
+        <div class="session-config-error" id="sv-save-error" role="alert"></div>
+        <div class="settings-btn-row">
+          <button class="settings-cancel-btn" id="sv-cancel-btn">Cancel</button>
+          <button class="settings-save-btn" id="sv-save-btn">Save Settings</button>
+          ${isProject ? '<button class="settings-remove-btn" id="sv-remove-btn">Hide Project</button>' : ''}
+        </div>
       </div>
     </div>
   `;
@@ -533,26 +532,42 @@
     settingsViewerBody.focus();
     if (other) settingsViewerBody.scrollTop = 0;
 
+    const field = (id) => settingsViewerBody.querySelector('#' + id);
+
+    // Which control has which setting. Those of notify-settings.js are named by their key.
+    const CONTROLS = {
+      permissionMode: 'sv-perm-mode', worktree: 'sv-worktree', worktreeName: 'sv-worktree-name', chrome: 'sv-chrome',
+      preLaunchCmd: 'sv-pre-launch', addDirs: 'sv-add-dirs',
+      ...(isProject ? {} : {
+        terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', uiScale: 'sv-ui-scale',
+        projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup',
+        askBeforeQuit: 'sv-ask-quit', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
+        speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
+        ...Object.fromEntries(Object.keys(notifyValues).map((key) => [key, 'sv-' + key])),
+      }),
+    };
+    /** The value of a setting among these, as its control has it. */
+    const pick = (values, key) => (key === 'permissionMode' && values.dangerouslySkipPermissions ? DANGEROUS_SKIP : values[key] ?? '');
+    const held = (id) => { const el = field(id); return el.type === 'checkbox' ? el.checked : el.value; };
+    const put = (id, value) => { const el = field(id); if (el.type === 'checkbox') el.checked = value === true; else el.value = String(value); };
+    // What a project gets where it has no value of its own.
+    const fromGlobal = { ...appDefaults, ...globalSettings };
+
     // Use-global checkboxes toggle field disabled state
+    const ownValues = new Map(); // what a ticked box took out of its field: it is there again without the tick
     settingsViewerBody.querySelectorAll('.use-global-cb').forEach(cb => {
       cb.addEventListener('change', () => {
-        const field = cb.dataset.field;
-        const fieldMap = {
-          permissionMode: 'sv-perm-mode',
-          worktree: 'sv-worktree',
-          worktreeName: 'sv-worktree-name',
-          chrome: 'sv-chrome',
-          preLaunchCmd: 'sv-pre-launch',
-          addDirs: 'sv-add-dirs',
-        };
-        const input = settingsViewerBody.querySelector('#' + fieldMap[field]);
-        if (input) input.disabled = cb.checked;
+        const id = CONTROLS[cb.dataset.field];
+        if (cb.checked) {
+          ownValues.set(id, held(id));
+          put(id, pick(fromGlobal, cb.dataset.field));
+        } else if (ownValues.has(id)) put(id, ownValues.get(id));
+        field(id).disabled = cb.checked;
       });
     });
 
     notifySettings.wire(settingsViewerBody);
 
-    const field = (id) => settingsViewerBody.querySelector('#' + id);
     const saveError = field('sv-save-error');
 
     // min and max on a number input are advisory only: [key, id, label, min, max, default, whole]
@@ -564,7 +579,10 @@
       ['speechWindowSec', 'sv-speech-window', 'Spoken Window', 5, 300, 30, true],
     ];
 
-    /** Every setting as the form has it; undefined: the project uses the global one. */
+    // The settings that were put back to the default: their keys are taken out, not written.
+    const putBack = new Set();
+
+    /** Every setting as the form has it; undefined: the project uses the global one, or it was put back. */
     function readForm() {
       const form = {
         worktree: field('sv-worktree').checked,
@@ -599,6 +617,8 @@
       form.speechVoice = field('sv-speech-voice').value || '';
       for (const [key, id] of NUMBERS) form[key] = field(id).validity?.badInput ? 'not a number' : field(id).value.trim();
       Object.assign(form, notifySettings.read(settingsViewerBody));
+      for (const key of putBack) form[key] = undefined;
+      if (putBack.has('permissionMode')) form.dangerouslySkipPermissions = undefined;
       return form;
     }
 
@@ -618,7 +638,7 @@
         settings.dangerouslySkipPermissions = form.dangerouslySkipPermissions;
       }
       for (const [key, , label, min, max, normal, whole] of NUMBERS) {
-        if (!(key in settings)) continue;
+        if (settings[key] === undefined) continue;
         const n = settings[key] === '' ? normal : Number(settings[key]);
         if (!(n >= min && n <= max) || (whole && !Number.isInteger(n))) {
           return { error: `${label} must be a ${whole ? 'whole ' : ''}number from ${min} to ${max}.` };
@@ -629,6 +649,59 @@
     }
 
     let saveCtxLimits = null; // set below, when the project has them
+    let ctxLimitsEdited = () => false;
+
+    // --- The marks: what differs from its default, and what a project has from the global settings ---
+
+    /** What counts now: what is typed, or where the form was not touched what is stored. A list may have no entry for that. */
+    function valueNow(key) {
+      if (putBack.has(key)) return pick(appDefaults, key);
+      const typed = pick(readForm(), key);
+      return typed === pick(rendered, key) ? pick({ ...appDefaults, ...current }, key) : typed;
+    }
+
+    /** A value in words. */
+    function inWords(key, value) {
+      if (typeof value === 'boolean') return value ? 'On' : 'Off';
+      const option = [...(field(CONTROLS[key]).options || [])].find((one) => one.value === String(value));
+      return option ? option.textContent.trim() : String(value) || 'empty';
+    }
+
+    function markOf(key) {
+      const id = CONTROLS[key];
+      if (isProject) {
+        const box = settingsViewerBody.querySelector(`.use-global-cb[data-field="${key}"]`);
+        return { id, say: () => (box.checked ? '' : `Set for this project. Global: ${inWords(key, pick(fromGlobal, key))}`) };
+      }
+      const normal = pick(appDefaults, key);
+      return {
+        id,
+        say() {
+          const value = valueNow(key);
+          // An empty number is saved as the default.
+          const same = String(value) === String(normal) || (value === '' && NUMBERS.some(([name]) => name === key));
+          return same || appDefaults[key] === undefined ? '' : `Changed. Default: ${inWords(key, normal)}`;
+        },
+        reset() {
+          put(id, normal);
+          if (current[key] !== undefined || (key === 'permissionMode' && current.dangerouslySkipPermissions !== undefined)) putBack.add(key);
+        },
+      };
+    }
+
+    // The two numbers of another file. Empty is their default.
+    const limitMark = (id) => ({
+      id,
+      say: () => (field(id).value === '' ? '' : `Changed. Default: ${field(id).placeholder}`),
+      reset: () => { field(id).value = ''; },
+    });
+
+    // Typed into again after it was put back: it is a value like any other.
+    for (const [key, id] of Object.entries(CONTROLS)) for (const type of ['input', 'change']) field(id)?.addEventListener(type, () => putBack.delete(key));
+    const marks = window.SettingsMarks?.attach(settingsViewerBody.querySelector('.settings-form'), [
+      ...Object.keys(CONTROLS).map(markOf),
+      ...(isProject ? ['sv-ctx-limit', 'sv-ctx-rearm'].map(limitMark) : []),
+    ]);
 
     // Save button
     settingsViewerBody.querySelector('#sv-save-btn').addEventListener('click', async () => {
@@ -636,6 +709,7 @@
       saveError.textContent = error || '';
       if (error) return;
       if (saveCtxLimits && !await saveCtxLimits()) {
+        window.SettingsFind?.clear(); // or what is wrong is hidden
         saveError.textContent = 'The handoff limits were not saved, see above.';
         return;
       }
@@ -711,6 +785,7 @@
         limitIn.value = reply.own.limit == null ? '' : k(reply.own.limit);
         rearmIn.value = reply.own.rearm == null ? '' : k(reply.own.rearm);
         shown = [typed(limitIn), typed(rearmIn)];
+        marks?.update();
         settingsViewerBody.querySelector('#sv-ctx-limit-default').textContent = k(reply.defaults.limit);
         settingsViewerBody.querySelector('#sv-ctx-rearm-default').textContent = k(reply.defaults.rearm);
         limitIn.placeholder = k(reply.defaults.limit);
@@ -741,7 +816,8 @@
         saveCtx.addEventListener('click', writeLimits);
         // Limits typed and not saved by their own button: Save Settings closes
         // the page, and they would be gone.
-        saveCtxLimits = async () => !shown || (shown[0] === typed(limitIn) && shown[1] === typed(rearmIn)) || writeLimits();
+        ctxLimitsEdited = () => !!shown && (shown[0] !== typed(limitIn) || shown[1] !== typed(rearmIn));
+        saveCtxLimits = async () => !ctxLimitsEdited() || writeLimits();
       }
     }
 
@@ -765,6 +841,15 @@
         window.api.updaterCheck();
       });
     }
+
+    // Escape. The button Cancel says what it does; a key pressed too often does not.
+    async function leave() {
+      const { settings, error } = editedSettings();
+      const isEdited = !!error || Object.keys(settings).length > 0 || ctxLimitsEdited();
+      if (isEdited && !await confirmDialog('Close the settings? What you changed is not saved.', { confirm: 'Discard', danger: true })) return;
+      closeSettingsViewer();
+    }
+    window.SettingsFind?.attach({ project: isProject, leave });
 
     // Remove project button
     const removeBtn = settingsViewerBody.querySelector('#sv-remove-btn');

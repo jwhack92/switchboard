@@ -1,6 +1,7 @@
 // What the quick switcher (quick-switcher.js) offers besides sessions, once
 // something is typed: a new session in a project or folder, and what the app can
-// do now. Everything runs the function that its button or key runs.
+// do now, and the global settings by their names. Everything runs the function that
+// its button or key runs.
 //
 // The functions down to rememberPick are pure or take what they need. The rest
 // reads the page's globals when it is called:
@@ -14,9 +15,11 @@
 //   copy-text.js: copyText; help-view.js: Help
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
 //   process-view.js, git-graph-panel.js, session-files.js, jsonl-viewer.js
+//   settings-list.js: SettingsList; settings-find.js: SettingsFind
 
 /** More than this many projects for one word is a list nobody reads. */
 const SWITCHER_MAX_PROJECTS = 8;
+const SWITCHER_MAX_SETTINGS = 5;
 const PICKS_KEY = 'quickSwitchPicks';
 const PICKS_MAX = 200;
 
@@ -161,18 +164,31 @@ function switcherActions(here) {
   return list;
 }
 
-/** Projects, then actions, for the typed text. sources: what switcherProjects and switcherActions gave. */
-function findSwitcherExtras(query, { projects, actions }, picks) {
+/** The global settings with the typed words in their label. */
+function switcherSettings(query) {
+  return (window.SettingsList?.settingsByLabel(query) || []).map(({ id, label, group }) => ({
+    type: 'setting', key: 'setting:' + id, name: label, where: `Setting · ${group}`,
+    run: () => viewHistory.during(() => {
+      closeCoveringViews({ focus: false });
+      return window.SettingsFind.show(id);
+    }),
+  }));
+}
+
+/** Projects, then actions, then settings, for the typed text. sources: what switcherProjects and switcherActions gave, and switcherSettings. */
+function findSwitcherExtras(query, { projects, actions, settings = () => [] }, picks) {
   const words = switcherWords(query);
-  if (!words.length) return { projects: [], actions: [], left: 0 };
+  if (!words.length) return { projects: [], actions: [], settings: [], left: 0 };
   const found = rankPicked(projects.filter((p) => matchesProject(p, words)), picks);
+  const named = rankPicked(settings(query), picks);
   return {
     projects: found.slice(0, SWITCHER_MAX_PROJECTS),
     actions: rankPicked(actions.filter((a) => matchesAction(a, words)), picks),
-    left: Math.max(0, found.length - SWITCHER_MAX_PROJECTS),
+    settings: named.slice(0, SWITCHER_MAX_SETTINGS),
+    left: Math.max(0, found.length - SWITCHER_MAX_PROJECTS) + Math.max(0, named.length - SWITCHER_MAX_SETTINGS),
   };
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { findSwitcherExtras, rankPicked, readPicks, rememberPick, SWITCHER_MAX_PROJECTS };
+  module.exports = { findSwitcherExtras, rankPicked, readPicks, rememberPick, SWITCHER_MAX_PROJECTS, SWITCHER_MAX_SETTINGS };
 }

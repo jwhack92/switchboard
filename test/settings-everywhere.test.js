@@ -37,7 +37,7 @@ test('main tells every window what was saved for all of them', () => {
   const handlers = new Map();
   load(cut('main.js', "ipcMain.handle('merge-setting'", '// --- IPC: project order ---'), {
     file: 'main.js',
-    globals: { ipcMain: { handle: (name, cb) => handlers.set(name, cb) }, mergeSetting: (_key, patch) => patch, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} } },
+    globals: { ipcMain: { handle: (name, cb) => handlers.set(name, cb) }, mergeSetting: (_key, patch) => patch, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} }, SETTING_DEFAULTS: { uiScale: 1 } },
   });
   const merge = handlers.get('merge-setting');
   merge(null, 'project:/p', { chrome: true });
@@ -45,6 +45,8 @@ test('main tells every window what was saved for all of them', () => {
   assert.deepEqual(sent, []);
   merge(null, 'global', { uiScale: 1.2 });
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['settings-changed', { uiScale: 1.2 }]]);
+  merge(null, 'global', {}, ['uiScale']);
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[1])), ['settings-changed', { uiScale: 1 }], 'put back to the default');
 });
 
 test('a window takes over the settings saved in another one', () => {

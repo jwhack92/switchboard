@@ -2064,12 +2064,14 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   }
   if (!Array.isArray(unset)) return { ok: false, error: 'unset must be a list of keys' };
   const value = mergeSetting(key, patch, unset);
-  if (key === 'global' && ('terminalFontSize' in patch || 'terminalFontFamily' in patch)) {
+  // A key that was taken out counts as its default from now on.
+  const now = !unset.length ? patch : { ...Object.fromEntries(unset.map((name) => [name, SETTING_DEFAULTS[name]])), ...patch };
+  if (key === 'global' && ('terminalFontSize' in now || 'terminalFontFamily' in now)) {
     const { terminalFontSize, terminalFontFamily } = value;
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
-  if (key === 'global') sessionOutside.settingsSaved(patch);
-  if (key === 'global' && Object.keys(patch).length) registry.broadcast('settings-changed', patch);
+  if (key === 'global') sessionOutside.settingsSaved(now);
+  if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
   return { ok: true, value };
 });
 
@@ -2152,6 +2154,7 @@ const SETTING_DEFAULTS = {
   preLaunchCmd: '',
   addDirs: '',
   visibleSessionCount: 10,
+  sessionMaxAgeDays: 3,
   sidebarWidth: 340,
   terminalTheme: 'switchboardNeutral',
   terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js
