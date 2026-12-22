@@ -1,0 +1,344 @@
+{
+ "schema": [
+  "CREATE TABLE session_meta (\n    sessionId TEXT PRIMARY KEY,\n    name TEXT,\n    starred INTEGER DEFAULT 0,\n    archived INTEGER DEFAULT 0\n  , projectId TEXT, trackId TEXT, formerTrackName TEXT, scheduleId TEXT, scheduledAt TEXT)",
+  "CREATE TABLE session_cache (\n    sessionId TEXT PRIMARY KEY,\n    folder TEXT NOT NULL,\n    projectPath TEXT,\n    summary TEXT,\n    firstPrompt TEXT,\n    created TEXT,\n    modified TEXT,\n    messageCount INTEGER DEFAULT 0,\n    slug TEXT,\n    aiTitle TEXT,\n    fileMtime TEXT,\n    customTitle TEXT,\n    textContent TEXT,\n    headHash TEXT,\n    indexedBytes INTEGER DEFAULT 0,\n    firstTimestamp TEXT,\n    lastTimestamp TEXT\n  )",
+  "CREATE TABLE cache_meta (\n    folder TEXT PRIMARY KEY,\n    projectPath TEXT,\n    indexMtimeMs REAL\n  )",
+  "CREATE TABLE settings (\n    key TEXT PRIMARY KEY,\n    value TEXT\n  )",
+  "CREATE INDEX idx_session_cache_folder ON session_cache(folder)",
+  "CREATE INDEX idx_session_cache_slug ON session_cache(slug)",
+  "CREATE TABLE projects (\n    id TEXT PRIMARY KEY,\n    name TEXT NOT NULL,\n    slug TEXT NOT NULL UNIQUE,\n    root TEXT NOT NULL,\n    status TEXT NOT NULL DEFAULT 'active',\n    sharedBranch INTEGER NOT NULL DEFAULT 1,\n    branchName TEXT,\n    defaultCwd TEXT,\n    snoozedUntil TEXT,\n    snoozedAt TEXT,\n    created TEXT NOT NULL,\n    modified TEXT NOT NULL\n  )",
+  "CREATE TABLE project_folders (\n    projectId TEXT NOT NULL,\n    path TEXT NOT NULL,\n    mode TEXT NOT NULL DEFAULT 'in-place',\n    sourcePath TEXT,\n    branch TEXT,\n    sortOrder INTEGER NOT NULL DEFAULT 0,\n    PRIMARY KEY (projectId, path)\n  )",
+  "CREATE TABLE tracks (\n    id TEXT PRIMARY KEY,\n    projectId TEXT NOT NULL,\n    name TEXT NOT NULL,\n    cwd TEXT,\n    cli TEXT,\n    status TEXT NOT NULL DEFAULT 'active',\n    sortOrder INTEGER NOT NULL DEFAULT 0,\n    created TEXT NOT NULL\n  )",
+  "CREATE TABLE schedules (\n    id TEXT PRIMARY KEY,\n    name TEXT NOT NULL,\n    projectId TEXT,\n    trackId TEXT,\n    cwd TEXT,\n    prompt TEXT NOT NULL,\n    every TEXT NOT NULL,\n    atHour INTEGER,\n    atMinute INTEGER,\n    weekday INTEGER,\n    cron TEXT,\n    cli TEXT,\n    enabled INTEGER NOT NULL DEFAULT 1,\n    catchUp INTEGER NOT NULL DEFAULT 0,\n    sourceFile TEXT,\n    lastRunAt TEXT,\n    lastSessionId TEXT,\n    sessionConfig TEXT,\n    created TEXT NOT NULL\n  )",
+  "CREATE TABLE legacy_schedule_imports (\n    sourceFile TEXT PRIMARY KEY,\n    importedAt TEXT NOT NULL\n  )",
+  "CREATE TABLE plan_links (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    projectId TEXT NOT NULL,\n    file TEXT NOT NULL,\n    itemText TEXT NOT NULL,\n    sessionId TEXT NOT NULL,\n    kind TEXT NOT NULL,\n    at TEXT NOT NULL\n  )",
+  "CREATE INDEX idx_project_folders_path ON project_folders(path)",
+  "CREATE INDEX idx_tracks_project ON tracks(projectId)",
+  "CREATE INDEX idx_schedules_project ON schedules(projectId)",
+  "CREATE INDEX idx_plan_links_project ON plan_links(projectId)",
+  "CREATE VIRTUAL TABLE search_fts USING fts5(\n    title, body, tokenize='trigram case_sensitive 0'\n  )",
+  "CREATE TABLE search_map (\n    rowid INTEGER PRIMARY KEY,\n    id TEXT NOT NULL,\n    type TEXT NOT NULL,\n    folder TEXT\n  )",
+  "CREATE INDEX idx_search_map_type_id ON search_map(type, id)"
+ ],
+ "rows": {
+  "session_meta": [
+   {
+    "sessionId": "s1",
+    "name": "My name, \"quoted\" é",
+    "starred": 1,
+    "archived": 0,
+    "projectId": "p1",
+    "trackId": "t1",
+    "formerTrackName": null,
+    "scheduleId": null,
+    "scheduledAt": null
+   },
+   {
+    "sessionId": "s2",
+    "name": null,
+    "starred": 0,
+    "archived": 1,
+    "projectId": null,
+    "trackId": null,
+    "formerTrackName": null,
+    "scheduleId": "c1",
+    "scheduledAt": "2026-12-01T08:00:00.000Z"
+   }
+  ],
+  "session_cache": [
+   {
+    "sessionId": "s1",
+    "folder": "-work-my-app",
+    "projectPath": "/work/my app",
+    "summary": "Summary of s1",
+    "firstPrompt": "Go",
+    "created": "2026-12-01T08:00:00.000Z",
+    "modified": "2026-12-01T08:00:00.000Z",
+    "messageCount": 2,
+    "slug": null,
+    "aiTitle": null,
+    "fileMtime": "2026-12-01T08:00:00.000Z",
+    "customTitle": null,
+    "textContent": "Text of s1",
+    "headHash": "v1:0123",
+    "indexedBytes": 100,
+    "firstTimestamp": "2026-12-01T08:00:00.000Z",
+    "lastTimestamp": "2026-12-01T08:00:00.000Z"
+   },
+   {
+    "sessionId": "s2",
+    "folder": "-work-my-app",
+    "projectPath": "/work/my app",
+    "summary": "Summary of s2",
+    "firstPrompt": "Go",
+    "created": "2026-12-01T08:00:00.000Z",
+    "modified": "2026-12-01T08:00:00.000Z",
+    "messageCount": 2,
+    "slug": null,
+    "aiTitle": "Made up",
+    "fileMtime": "2026-12-01T08:00:00.000Z",
+    "customTitle": "Typed",
+    "textContent": "Text of s2",
+    "headHash": "v1:0123",
+    "indexedBytes": 100,
+    "firstTimestamp": "2026-12-01T08:00:00.000Z",
+    "lastTimestamp": "2026-12-01T08:00:00.000Z"
+   }
+  ],
+  "cache_meta": [
+   {
+    "folder": "-work-my-app",
+    "projectPath": "/work/my app",
+    "indexMtimeMs": 1000
+   }
+  ],
+  "settings": [
+   {
+    "key": "db_version",
+    "value": "4"
+   },
+   {
+    "key": "global",
+    "value": "{\"permissionMode\":\"plan\",\"terminalTheme\":\"nord\",\"uiScale\":1.25,\"visibleSessionCount\":7,\"hiddenProjects\":[\"/work/hidden\"],\"windowLayout\":[{\"x\":0,\"y\":0,\"width\":1400,\"height\":900},{\"x\":1500,\"y\":0,\"width\":900,\"height\":900}],\"windowBounds\":{\"x\":1,\"y\":2,\"width\":800,\"height\":600},\"ofAnOlderVersion\":[1,null,\"x\"]}"
+   },
+   {
+    "key": "project:/work/my app",
+    "value": "{\"permissionMode\":null,\"dangerouslySkipPermissions\":true,\"addDirs\":\"/a, /b\"}"
+   },
+   {
+    "key": "searchTitlesOnly",
+    "value": "true"
+   },
+   {
+    "key": "taskTrust",
+    "value": "{\"/work/my app\\u0000build\":\"abc\"}"
+   }
+  ],
+  "projects": [
+   {
+    "id": "p1",
+    "name": "App",
+    "slug": "app",
+    "root": "/work/app",
+    "status": "active",
+    "sharedBranch": 1,
+    "branchName": null,
+    "defaultCwd": null,
+    "snoozedUntil": null,
+    "snoozedAt": null,
+    "created": "2026-12-01T08:00:00.000Z",
+    "modified": "2026-12-01T08:00:00.000Z"
+   },
+   {
+    "id": "p2",
+    "name": "Later",
+    "slug": "later",
+    "root": "/work/later",
+    "status": "active",
+    "sharedBranch": 1,
+    "branchName": null,
+    "defaultCwd": null,
+    "snoozedUntil": "2027-03-01T08:00:00.000Z",
+    "snoozedAt": "2026-12-01T08:00:00.000Z",
+    "created": "2026-12-01T08:00:00.000Z",
+    "modified": "2026-12-01T08:00:00.000Z"
+   }
+  ],
+  "project_folders": [
+   {
+    "projectId": "p1",
+    "path": "/work/my app",
+    "mode": "in-place",
+    "sourcePath": null,
+    "branch": null,
+    "sortOrder": 0
+   }
+  ],
+  "tracks": [
+   {
+    "id": "t1",
+    "projectId": "p1",
+    "name": "Docks",
+    "cwd": null,
+    "cli": null,
+    "status": "active",
+    "sortOrder": 0,
+    "created": "2026-12-01T08:00:00.000Z"
+   }
+  ],
+  "schedules": [
+   {
+    "id": "c1",
+    "name": "Nightly",
+    "projectId": null,
+    "trackId": null,
+    "cwd": "/work/my app",
+    "prompt": "- do it",
+    "every": "day",
+    "atHour": 3,
+    "atMinute": 15,
+    "weekday": null,
+    "cron": null,
+    "cli": "claude",
+    "enabled": 1,
+    "catchUp": 1,
+    "sourceFile": null,
+    "lastRunAt": "2026-12-01T08:00:00.000Z",
+    "lastSessionId": "s2",
+    "sessionConfig": "\"{}\"",
+    "created": "2026-12-01T08:00:00.000Z"
+   },
+   {
+    "id": "c2",
+    "name": "Imported",
+    "projectId": null,
+    "trackId": null,
+    "cwd": "/work/my app",
+    "prompt": "- do it",
+    "every": "cron",
+    "atHour": 3,
+    "atMinute": 15,
+    "weekday": null,
+    "cron": "0 6 * * 1",
+    "cli": "claude",
+    "enabled": 1,
+    "catchUp": 1,
+    "sourceFile": "/work/my app/schedule-tide.md",
+    "lastRunAt": null,
+    "lastSessionId": null,
+    "sessionConfig": "\"{}\"",
+    "created": "2026-12-01T08:00:00.000Z"
+   }
+  ],
+  "legacy_schedule_imports": [
+   {
+    "sourceFile": "/work/my app/schedule-tide.md",
+    "importedAt": "2026-12-01T08:00:00.000Z"
+   }
+  ],
+  "plan_links": [
+   {
+    "id": 1,
+    "projectId": "p1",
+    "file": "todos",
+    "itemText": "Paint it",
+    "sessionId": "s1",
+    "kind": "ticked",
+    "at": "2026-12-01T08:00:00.000Z"
+   }
+  ],
+  "search_fts": [
+   {
+    "rowid": 1,
+    "title": "Summary of s1",
+    "body": "Text of s1"
+   },
+   {
+    "rowid": 2,
+    "title": "Summary of s2",
+    "body": "Text of s2"
+   }
+  ],
+  "search_map": [
+   {
+    "rowid": 1,
+    "id": "s1",
+    "type": "session",
+    "folder": "-work-my-app"
+   },
+   {
+    "rowid": 2,
+    "id": "s2",
+    "type": "session",
+    "folder": "-work-my-app"
+   }
+  ]
+ },
+ "statements": [
+  "SELECT value FROM settings WHERE key = 'db_version'",
+  "INSERT OR REPLACE INTO settings (key, value) VALUES ('db_version', ?)",
+  "PRAGMA table_info(session_cache)",
+  "PRAGMA table_info(projects)",
+  "PRAGMA index_list(projects)",
+  "PRAGMA index_info(\"sqlite_autoindex_projects_2\")",
+  "PRAGMA table_info(project_folders)",
+  "PRAGMA table_info(tracks)",
+  "PRAGMA table_info(schedules)",
+  "PRAGMA table_info(legacy_schedule_imports)",
+  "PRAGMA table_info(plan_links)",
+  "PRAGMA table_info(session_meta)",
+  "SELECT * FROM session_meta WHERE sessionId = ?",
+  "SELECT * FROM session_meta",
+  "\n    INSERT INTO session_meta (sessionId, name) VALUES (?, ?)\n    ON CONFLICT(sessionId) DO UPDATE SET name = excluded.name\n  ",
+  "\n    INSERT INTO session_meta (sessionId, starred) VALUES (?, 1)\n    ON CONFLICT(sessionId) DO UPDATE SET starred = CASE WHEN starred = 1 THEN 0 ELSE 1 END\n  ",
+  "\n    INSERT INTO session_meta (sessionId, archived) VALUES (?, ?)\n    ON CONFLICT(sessionId) DO UPDATE SET archived = excluded.archived\n  ",
+  "SELECT COUNT(*) as cnt FROM session_cache",
+  "\n    SELECT sessionId, folder, projectPath, summary, firstPrompt, created, modified,\n           messageCount, slug, aiTitle, fileMtime\n    FROM session_cache\n  ",
+  "\n    INSERT INTO session_cache (sessionId, folder, projectPath, summary, firstPrompt, created, modified, messageCount, slug, aiTitle, fileMtime, customTitle, textContent, headHash, indexedBytes, firstTimestamp, lastTimestamp)\n    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n    ON CONFLICT(sessionId) DO UPDATE SET\n      folder = excluded.folder, projectPath = excluded.projectPath,\n      summary = excluded.summary, firstPrompt = excluded.firstPrompt,\n      created = excluded.created, modified = excluded.modified,\n      messageCount = excluded.messageCount, slug = excluded.slug,\n      aiTitle = excluded.aiTitle, fileMtime = excluded.fileMtime,\n      customTitle = excluded.customTitle, textContent = excluded.textContent,\n      headHash = excluded.headHash, indexedBytes = excluded.indexedBytes,\n      firstTimestamp = excluded.firstTimestamp, lastTimestamp = excluded.lastTimestamp\n  ",
+  "SELECT sessionId, fileMtime FROM session_cache WHERE folder = ?",
+  "SELECT folder FROM session_cache WHERE sessionId = ?",
+  "SELECT * FROM session_cache WHERE sessionId = ?",
+  "DELETE FROM session_cache WHERE sessionId = ?",
+  "DELETE FROM session_cache WHERE folder = ?",
+  "SELECT * FROM cache_meta WHERE folder = ?",
+  "SELECT * FROM cache_meta",
+  "\n    INSERT INTO cache_meta (folder, projectPath, indexMtimeMs)\n    VALUES (?, ?, ?)\n    ON CONFLICT(folder) DO UPDATE SET\n      projectPath = excluded.projectPath, indexMtimeMs = excluded.indexMtimeMs\n  ",
+  "DELETE FROM cache_meta WHERE folder = ?",
+  "DELETE FROM search_fts WHERE rowid IN (SELECT rowid FROM search_map WHERE type = 'session' AND id = ?)",
+  "DELETE FROM search_map WHERE type = 'session' AND id = ?",
+  "DELETE FROM search_fts WHERE rowid IN (SELECT rowid FROM search_map WHERE type = 'session' AND folder = ?)",
+  "DELETE FROM search_map WHERE type = 'session' AND folder = ?",
+  "DELETE FROM search_fts WHERE rowid IN (SELECT rowid FROM search_map WHERE type = ?)",
+  "DELETE FROM search_map WHERE type = ?",
+  "INSERT OR REPLACE INTO search_fts(rowid, title, body) VALUES (?, ?, ?)",
+  "INSERT OR REPLACE INTO search_map(id, type, folder) VALUES (?, ?, ?)",
+  "SELECT rowid FROM search_map WHERE id = ? AND type = ?",
+  "UPDATE search_fts SET title = ? WHERE rowid = (SELECT rowid FROM search_map WHERE id = ? AND type = ?)",
+  "DELETE FROM search_fts WHERE rowid = ?",
+  "DELETE FROM search_map WHERE rowid = ?",
+  "SELECT value FROM settings WHERE key = ?",
+  "\n    INSERT INTO settings (key, value) VALUES (?, ?)\n    ON CONFLICT(key) DO UPDATE SET value = excluded.value\n  ",
+  "DELETE FROM settings WHERE key = ?",
+  "\n    SELECT search_map.id, snippet(search_fts, 1, '<mark>', '</mark>', '...', 40) as snippet\n    FROM search_fts\n    JOIN search_map ON search_fts.rowid = search_map.rowid\n    WHERE search_map.type = ? AND search_fts MATCH ?\n    ORDER BY rank\n    LIMIT ?\n  ",
+  "\n    SELECT search_map.id\n    FROM search_map\n    CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid\n    WHERE search_map.type = 'session'\n      AND search_map.id IN (SELECT value FROM json_each(?))\n      AND search_fts MATCH ?\n  ",
+  "SELECT * FROM projects ORDER BY created",
+  "SELECT * FROM projects WHERE id = ?",
+  "SELECT * FROM projects WHERE slug = ?",
+  "\n    INSERT INTO projects (id, name, slug, root, status, sharedBranch, branchName, created, modified)\n    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n  ",
+  "DELETE FROM projects WHERE id = ?",
+  "SELECT * FROM project_folders WHERE projectId = ? ORDER BY sortOrder, path",
+  "SELECT * FROM project_folders ORDER BY projectId, sortOrder, path",
+  "\n    INSERT INTO project_folders (projectId, path, mode, sourcePath, branch, sortOrder)\n    VALUES (?, ?, ?, ?, ?, ?)\n    ON CONFLICT(projectId, path) DO UPDATE SET\n      mode = excluded.mode, sourcePath = excluded.sourcePath,\n      branch = excluded.branch, sortOrder = excluded.sortOrder\n  ",
+  "DELETE FROM project_folders WHERE projectId = ? AND path = ?",
+  "DELETE FROM project_folders WHERE projectId = ?",
+  "SELECT * FROM tracks WHERE projectId = ? ORDER BY sortOrder, created",
+  "SELECT * FROM tracks ORDER BY projectId, sortOrder, created",
+  "SELECT * FROM tracks WHERE id = ?",
+  "\n    INSERT INTO tracks (id, projectId, name, cwd, cli, status, sortOrder, created)\n    VALUES (?, ?, ?, ?, ?, ?, ?, ?)\n  ",
+  "DELETE FROM tracks WHERE id = ?",
+  "DELETE FROM tracks WHERE projectId = ?",
+  "SELECT sessionId FROM session_meta WHERE trackId = ?",
+  "\n    UPDATE session_meta SET formerTrackName = ?, trackId = NULL,\n      archived = CASE WHEN ? THEN 1 ELSE archived END\n    WHERE trackId = ?\n  ",
+  "SELECT * FROM schedules ORDER BY created",
+  "SELECT * FROM schedules WHERE projectId = ? ORDER BY created",
+  "SELECT * FROM schedules WHERE id = ?",
+  "\n    INSERT INTO schedules (id, name, projectId, trackId, cwd, prompt, every, atHour, atMinute, weekday, cron, cli, enabled, catchUp, sourceFile, lastRunAt, lastSessionId, created, sessionConfig)\n    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n  ",
+  "DELETE FROM schedules WHERE id = ?",
+  "UPDATE schedules SET lastRunAt = ?, lastSessionId = ? WHERE id = ?",
+  "SELECT sourceFile FROM legacy_schedule_imports",
+  "INSERT OR IGNORE INTO legacy_schedule_imports (sourceFile, importedAt) VALUES (?, ?)",
+  "DELETE FROM schedules WHERE projectId = ?",
+  "UPDATE schedules SET trackId = NULL WHERE trackId = ?",
+  "UPDATE schedules SET lastSessionId = ? WHERE lastSessionId = ?",
+  "\n    INSERT INTO session_meta (sessionId, scheduleId, scheduledAt) VALUES (?, ?, ?)\n    ON CONFLICT(sessionId) DO UPDATE SET scheduleId = excluded.scheduleId, scheduledAt = excluded.scheduledAt\n  ",
+  "UPDATE session_meta SET scheduleId = ?, scheduledAt = ? WHERE sessionId = ?",
+  "UPDATE session_meta SET scheduleId = NULL, scheduledAt = NULL WHERE scheduleId = ?",
+  "\n    INSERT INTO session_meta (sessionId, projectId, trackId) VALUES (?, ?, ?)\n    ON CONFLICT(sessionId) DO UPDATE SET projectId = excluded.projectId, trackId = excluded.trackId\n  ",
+  "UPDATE session_meta SET projectId = NULL, trackId = NULL WHERE projectId = ?",
+  "UPDATE session_meta SET trackId = NULL WHERE trackId = ?",
+  "INSERT INTO plan_links (projectId, file, itemText, sessionId, kind, at) VALUES (?, ?, ?, ?, ?, ?)",
+  "SELECT * FROM plan_links WHERE projectId = ? ORDER BY at",
+  "DELETE FROM plan_links WHERE projectId = ?",
+  "UPDATE plan_links SET sessionId = ? WHERE sessionId = ?"
+ ]
+}

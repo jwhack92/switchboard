@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 
 const { cut, load } = require('../test-support/source-cut');
+const { OPEN_FAILURE, panelElement } = require('../test-support/open-failure');
 const RelaunchOptions = require('../public/relaunch-options');
 const { relaunch, noteWorktrees } = require('../session-relaunch');
 const { buildLaunchArgs } = require('../harnesses/claude');
@@ -33,7 +34,7 @@ function page({ settings = {}, answers = [] } = {}) {
   };
   const openSessions = new Map();
   p.ctx = load(
-    cut('public/app.js', 'async function launchNewSession(', '// Legacy alias')
+    OPEN_FAILURE + cut('public/app.js', 'async function launchNewSession(', '// Legacy alias')
       + cut('public/app.js', 'async function openSession(session, customOptions', '// --- The sessions of the last run ---')
       + cut('public/app.js', 'window.api.onProcessExited(', '// ── Session tear-off (see session-drag.js for the gesture)'),
     { file: 'public/app.js', globals: {
@@ -43,28 +44,35 @@ function page({ settings = {}, answers = [] } = {}) {
       pendingSessions: new Map(), sessionMap: new Map(), openSessions, cachedProjects: [], cachedAllProjects: [], gridCards: new Map(),
       activeSessionId: null, gridViewActive: false, sessionEventTimes: new Map(),
       createTerminalEntry: (session) => {
-        const entry = { session, terminal: { write() {}, cols: 1, rows: 1 }, closed: false };
+        const entry = { session, element: panelElement(), terminal: { write() {}, cols: 1, rows: 1 }, closed: false };
         openSessions.set(session.sessionId, entry);
         return entry;
       },
-      destroySession: (id) => openSessions.delete(id),
+      destroySession: (id) => openSessions.delete(id), flushTerminalBuffer() {},
+      document: { createElement: panelElement }, activePtyIds: new Set(),
       wasIntentionalExit: ({ exitCode }) => exitCode === 0,
-      showSession() {}, fitUnseen() {}, refreshSidebar() {}, pollActiveSessions() {}, loadProjects() {},
+      showSession() {}, placeOpened() {}, takeViewTurn: () => () => true, fitUnseen() {}, refreshSidebar() {}, pollActiveSessions() {}, loadProjects() {},
     } },
   );
   p.click = (options) => p.ctx.openSession(p.ctx.sessionMap.get('new-id'), options);
+  p.retry = () => p.ctx.retryOpen(openSessions.get('new-id'));
   return p;
 }
 const PROJECT = { projectPath: '/work/app', projectId: 'p1', trackId: 't1' };
 
-test('a fork that could not be started is started as a fork by the click on its row', async () => {
+test('a fork that could not be started is started as a fork by Retry', async () => {
   const p = page({ settings: { preLaunchCmd: 'broken --' }, answers: [{ ok: false, error: 'claude was not found' }] });
   await p.ctx.launchNewSession(PROJECT, { preLaunchCmd: 'broken --', forkFrom: 'source' });
   p.settings = { preLaunchCmd: 'repaired --', chrome: true };
   await p.click();
+  assert.equal(p.opens.length, 1, 'the click on its row shows why');
+  await p.retry();
   assert.deepEqual(p.opens[1], { id: 'new-id', isNew: false, options: {
     forkFrom: 'source', preLaunchCmd: 'repaired --', chrome: true, projectId: 'p1', trackId: 't1', relaunch: true,
   } });
+  p.exit('new-id', 1, 0, false);
+  await p.click();
+  assert.deepEqual(p.opens[2].options, { forkFrom: 'source', preLaunchCmd: 'repaired --', chrome: true, filed: true, relaunch: true }, 'it has run by now');
 });
 
 test('a fork that ran for a moment says that it is filed already: main leaves it where the user moved it', async () => {
@@ -89,6 +97,21 @@ test('a prompted session that ended with an error gets its prompt again, and is 
   p.exit('new-id', 1, 0, false);
   await p.click();
   assert.deepEqual(p.opens.at(-1).options, {}, 'an ordinary resume');
+});
+
+test('a program that Windows refused after open-terminal had answered ok: the panel says why, and Retry is the first start again', async () => {
+  const p = page();
+  await p.ctx.launchNewSession(PROJECT, { initialPrompt: 'do it', scheduleId: 'n' });
+  const entry = p.ctx.openSessions.get('new-id');
+  p.exit('new-id', 193, undefined, false, 'Error spawning PTY: Cannot create process, error code: 193');
+  assert.ok(entry.openFailure, 'the panel, not the line of a session that ended');
+  assert.equal(entry.closed, true);
+  assert.equal(p.ctx.pendingSessions.get('new-id').exited, true);
+  await p.click();
+  assert.equal(p.opens.length, 1, 'a click shows the panel');
+  await p.retry();
+  assert.deepEqual(p.opens[1].options, { initialPrompt: 'do it', scheduleId: 'n', relaunch: true }, 'its schedule has no run yet');
+  assert.equal(entry.openFailure, null);
 });
 
 test('what was chosen for the first start stays, what came from the settings follows them', async () => {
@@ -116,7 +139,7 @@ test('what was chosen for the first start stays, what came from the settings fol
 /** A repository and a folder of transcripts. */
 function disk(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-relaunch-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const [project, projectsDir] = [path.join(root, 'app'), path.join(root, 'projects')];
   for (const dir of [path.join(project, '.git'), projectsDir]) fs.mkdirSync(dir, { recursive: true });
   return {

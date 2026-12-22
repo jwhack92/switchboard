@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
 const { spawnSync } = require('child_process');
+const { pathToFileURL } = require('url');
 
 const { createGitGraphWatches, repoStamp } = require('../git-graph-watch');
 
@@ -176,7 +177,7 @@ test('a look that fails is not a change and does not end the watch', async () =>
 
 test('the stamp changes with a commit, a branch, a checkout and a stash, and not by itself', { skip: !haveGit && 'git not installed' }, async (t) => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-gw-'));
-  t.after(() => fs.rmSync(repo, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const git = (...args) => {
     const r = spawnSync('git', ['-c', 'user.email=test@example.com', '-c', 'user.name=Test', ...args], { cwd: repo, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
@@ -200,6 +201,26 @@ test('the stamp changes with a commit, a branch, a checkout and a stash, and not
     assert.equal(await repoStamp(dirs), now, `${name}: the same again`);
     last = now;
   }
+});
+
+test('a shallow clone that gets more history has another stamp', { skip: !haveGit && 'git not installed' }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-gw-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgSign=false', '-c', 'maintenance.auto=false', ...args], { cwd: dir, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  git('init', '-q', '-b', 'main', 'source');
+  for (const name of ['one', 'two', 'three']) git('-C', 'source', 'commit', '-q', '--allow-empty', '-m', name);
+  git('clone', '-q', '--depth', '1', pathToFileURL(path.join(dir, 'source')).href, 'clone');
+  const gitDir = path.join(dir, 'clone', '.git');
+  const stamp = () => repoStamp({ gitDir, commonDir: gitDir });
+  const first = await stamp();
+  git('-C', 'clone', 'fetch', '-q', '--deepen', '1');
+  const second = await stamp();
+  assert.notEqual(second, first);
+  git('-C', 'clone', 'fetch', '-q', '--unshallow');
+  assert.notEqual(await stamp(), second);
 });
 
 test('the stamp of a folder that is not there is still a stamp', async () => {

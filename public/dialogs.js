@@ -1,7 +1,8 @@
 // --- Dialogs & session launch helpers ---
 // Depends on globals: launchNewSession, cachedProjects, cachedAllProjects, sessionMap,
 // pendingSessions, openSessions, activePtyIds, refreshSidebar, pollActiveSessions (app.js)
-// Depends on: ICONS (icons.js)
+// Depends on: ICONS (icons.js), holdDialogKeys (dialog-keys.js),
+// holdMenuKeys (menu-keys.js)
 
 // --- New session dialog ---
 async function resolveDefaultSessionOptions(project) {
@@ -30,6 +31,7 @@ async function forkSession(session, project) {
 }
 
 async function launchScheduleCreator(project) {
+  const stillWanted = takeViewTurn();
   const options = await resolveDefaultSessionOptions(project);
   // Pre-create a JSONL session with the schedule creation prompt, then resume into it
   const result = await window.api.createScheduleSession(project.projectPath);
@@ -71,14 +73,13 @@ async function launchScheduleCreator(project) {
   options.hasTranscript = true;
   options.appendSystemPrompt = result.systemPrompt;
   pendingSessions.get(result.sessionId).launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
-  const openResult = await window.api.openTerminal(result.sessionId, project.projectPath, false, options);
+  const openResult = await askForTerminal(result.sessionId, project.projectPath, false, options);
   if (!openResult.ok) {
-    entry.terminal.write(`\r\nError: ${openResult.error}\r\n`);
-    entry.closed = true;
+    sessionOpenFailed(entry, openResult.error, { focus: stillWanted() });
     return;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(result.sessionId, !!openResult.mcpActive);
-  showSession(result.sessionId);
+  placeOpened(entry, stillWanted());
   pollActiveSessions();
 }
 
@@ -119,17 +120,23 @@ function showNewSessionPopover(project, anchorEl) {
   }
   popover.style.left = rect.left + 'px';
 
+  const keys = holdMenuKeys(popover, { items: '.popover-option', close: () => popover.remove() });
+  const remove = popover.remove.bind(popover);
+  popover.remove = () => {
+    remove();
+    document.removeEventListener('mousedown', onClickOutside);
+    keys.release();
+  };
+
   // Close on click outside
   function onClickOutside(e) {
-    if (!popover.contains(e.target) && e.target !== anchorEl) {
-      popover.remove();
-      document.removeEventListener('mousedown', onClickOutside);
-    }
+    if (!popover.contains(e.target) && e.target !== anchorEl) popover.remove();
   }
-  setTimeout(() => document.addEventListener('mousedown', onClickOutside), 0);
+  setTimeout(() => { if (popover.isConnected) document.addEventListener('mousedown', onClickOutside); }, 0);
 }
 
 async function launchTerminalSession(project) {
+  const stillWanted = takeViewTurn();
   const sessionId = crypto.randomUUID();
   const projectPath = project.projectPath;
   const session = {
@@ -164,14 +171,13 @@ async function launchTerminalSession(project) {
 
   const entry = createTerminalEntry(session);
 
-  const result = await window.api.openTerminal(sessionId, projectPath, true, { type: 'terminal' });
+  const result = await askForTerminal(sessionId, projectPath, true, { type: 'terminal' });
   if (!result.ok) {
-    entry.terminal.write(`\r\nError: ${result.error}\r\n`);
-    entry.closed = true;
+    sessionOpenFailed(entry, result.error, { focus: stillWanted() });
     return;
   }
 
-  showSession(sessionId);
+  placeOpened(entry, stillWanted());
   pollActiveSessions();
 }
 
@@ -245,11 +251,14 @@ async function showNewSessionDialog(project) {
   overlay.appendChild(dialog);
   document.body.appendChild(overlay);
 
+  const keys = holdDialogKeys(overlay);
+
   const form = mountSessionConfig(dialog, effective);
 
-  function close() {
+  function close(back) {
     overlay.remove();
     document.removeEventListener('keydown', onKey);
+    keys.release(back);
   }
 
   function start() {
@@ -260,11 +269,11 @@ async function showNewSessionDialog(project) {
     // mcpEmulation:false; main.js and buildLaunchArgs each guard on
     // truthiness, so the falsy ones emit no flag. Filtering here would only
     // put back the "missing or merely falsy?" ambiguity the registry removed.
-    close();
+    close({ focus: false });
     launchNewSession(project, options);
   }
 
-  dialog.querySelector('.new-session-cancel-btn').onclick = close;
+  dialog.querySelector('.new-session-cancel-btn').onclick = () => close();
   dialog.querySelector('.new-session-start-btn').onclick = start;
   dialog.querySelector('.new-session-start-btn').focus();
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
@@ -304,6 +313,8 @@ async function showResumeSessionDialog(session) {
   overlay.appendChild(dialog);
   document.body.appendChild(overlay);
 
+  const keys = holdDialogKeys(overlay);
+
   const form = mountSessionConfig(dialog, effective);
   // Resuming an existing session cannot move it into a fresh worktree — the
   // old dialog offered no worktree control for exactly that reason, and the
@@ -314,9 +325,10 @@ async function showResumeSessionDialog(session) {
     if (row) row.hidden = true;
   }
 
-  function close() {
+  function close(back) {
     overlay.remove();
     document.removeEventListener('keydown', onKey);
+    keys.release(back);
   }
 
   function resume() {
@@ -326,11 +338,11 @@ async function showResumeSessionDialog(session) {
     // rather than sent: a resume must not create one.
     delete options.worktree;
     delete options.worktreeName;
-    close();
+    close({ focus: false });
     openSession(session, options);
   }
 
-  dialog.querySelector('.new-session-cancel-btn').onclick = close;
+  dialog.querySelector('.new-session-cancel-btn').onclick = () => close();
   dialog.querySelector('.new-session-start-btn').onclick = resume;
   dialog.querySelector('.new-session-start-btn').focus();
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
@@ -402,11 +414,13 @@ function showAddProjectDialog() {
   const pathInput = dialog.querySelector('#add-project-path');
   const errorEl = dialog.querySelector('#add-project-error');
   const addBtn = dialog.querySelector('.add-project-add-btn');
+  const keys = holdDialogKeys(overlay);
   pathInput.focus();
 
-  function close() {
+  function close(back) {
     overlay.remove();
     document.removeEventListener('keydown', onKey);
+    keys.release(back);
   }
 
   // Cancel, Escape and a click outside the dialog go through dismiss(): the
@@ -453,7 +467,8 @@ function showAddProjectDialog() {
       errorEl.style.display = 'block';
       return;
     }
-    close();
+    const opensSession = result.created === true && !dismissed;
+    close({ focus: !opensSession });
 
     await loadProjects();
     // Only a project this Add created opens with a session in it, under the
@@ -463,7 +478,7 @@ function showAddProjectDialog() {
     // only shown again. An Add the user dismissed while the request was out
     // gets no session either: the project is in the list just reloaded, and
     // that is all.
-    if (result.created === true && !dismissed) await openFirstSession({ projectPath: result.projectPath });
+    if (opensSession && !dismissed) await openFirstSession({ projectPath: result.projectPath });
   }
 
   dialog.querySelector('.add-project-browse-btn').onclick = async () => {
@@ -601,13 +616,15 @@ function showNextAppDialog() {
  */
 function restoreFocusAfterAppDialog(previous) {
   const there = !!previous && previous !== document.body && previous.isConnected && typeof previous.focus === 'function';
-  const typing = there && (previous.tagName === 'INPUT' || previous.tagName === 'TEXTAREA' || previous.isContentEditable === true);
+  // A terminal that has left the screen meanwhile, for a session moved here, takes no keys.
+  const seen = there && previous.getClientRects?.().length !== 0;
+  const typing = seen && (previous.tagName === 'INPUT' || previous.tagName === 'TEXTAREA' || previous.isContentEditable === true);
   if (!typing) {
     try {
       // app.js globals; absent or not yet set up, this falls through.
       const entry = activeSessionId ? openSessions.get(activeSessionId) : null;
       if (entry && entry.terminal && entry.element && entry.element.offsetParent !== null) {
-        entry.terminal.focus();
+        focusSessionView(entry);
         return;
       }
     } catch {}

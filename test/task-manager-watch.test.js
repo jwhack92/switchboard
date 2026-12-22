@@ -24,7 +24,7 @@ function boot(t) {
     return watcher;
   });
   const manager = createTaskManager({ log: LOG, baseEnv: {} });
-  t.after(() => { manager.shutdown(); fs.rmSync(project, { recursive: true, force: true }); });
+  t.after(() => { manager.shutdown(); fs.rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   manager.listTasks(project);
   return { project, vscode, write, open, manager, on: (dir) => open.filter(w => w.dir === dir) };
 }

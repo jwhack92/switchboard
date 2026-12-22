@@ -23,7 +23,7 @@ function boot(over = {}) {
   };
   const lists = createProjectLists({
     now: () => h.ms, indexed: () => h.indexed, watching: () => h.watching, stamp: () => h.stamp,
-    populate: note('populate'), reconcile: note('reconcile'),
+    populate: note('populate'), reconcile: note('reconcile'), recheck: note('recheck'),
     buildLists: note('lists', () => ({ projects: [h.stamp], allProjects: [h.stamp, 'archived'] })),
     buildTrees: note('trees', (all) => all.map((list) => ({ projects: list }))),
     log: { error: (...args) => h.errors.push(args) },
@@ -59,7 +59,7 @@ test('an old answer is not used again, and the folder is checked every 30 s', ()
   assert.deepEqual(h.calls, ['lists', 'trees']);
   h.ms = 30000;
   h.read();
-  assert.deepEqual(h.calls, ['reconcile', 'lists', 'trees']);
+  assert.deepEqual(h.calls, ['recheck', 'lists', 'trees'], 'in the background: this answer does not wait for it');
 });
 
 test('while the watcher does not run every read checks the folder, windows together once', () => {
@@ -102,7 +102,7 @@ test('a tree that fails leaves the lists, a list build that fails leaves the las
 /** session-cache.js on given rows. counts: how often each table was read. */
 function cacheOf(t, { rows = [], metas = [], folders = [], hidden = [], terminals = [] }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-lists-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   for (const [name] of folders) fs.mkdirSync(path.join(root, name));
   const counts = {}, sent = [];
   const h = { counts, sent, writes: 0, activeSessions: new Map(terminals) };
@@ -142,6 +142,28 @@ test('both lists come from one read of each table, in the order the sidebar show
   assert.notEqual(shown[1].sessions, all[2].sessions);
 });
 
+test('a session that a schedule started is listed with that schedule', (t) => {
+  cacheOf(t, {
+    rows: [row('plain', '/a', 10), row('due', '/a', 30)],
+    metas: [{ sessionId: 'due', scheduleId: 'digest', scheduledAt: '2026-01-01T00:29:00.000Z' }],
+  });
+  const [{ sessions: [due, plain] }] = sessionCache.buildProjectLists().projects;
+  assert.deepEqual([due.scheduleId, due.scheduledAt], ['digest', '2026-01-01T00:29:00.000Z']);
+  assert.equal(plain.scheduleId, null);
+});
+
+test('a session that was filed is listed with its project and track, a plain terminal too', (t) => {
+  // Without them "Move to project" changed nothing on screen, and a session of an attached folder left its project.
+  cacheOf(t, {
+    rows: [row('plain', '/a', 10), row('filed', '/a', 30)],
+    metas: [{ sessionId: 'filed', projectId: 'p1', trackId: 't1', formerTrackName: 'Old' }],
+    terminals: [['t', { isPlainTerminal: true, projectPath: '/a', projectId: 'p1', trackId: null, _openedAt: Date.parse('2026-01-01T00:40:00Z') }]],
+  });
+  const [{ sessions }] = sessionCache.buildProjectLists().projects;
+  assert.deepEqual(sessions.map((s) => [s.sessionId, s.projectId, s.trackId]), [['t', 'p1', null], ['filed', 'p1', 't1'], ['plain', null, null]]);
+  assert.equal(sessions[1].formerTrackName, 'Old');
+});
+
 test('the stamp moves with a database write, an announced change and a plain terminal, and with nothing else', (t) => {
   const h = cacheOf(t, {});
   const stamps = [sessionCache.listStamp()];
@@ -159,7 +181,7 @@ test('the stamp moves with a database write, an announced change and a plain ter
 
 test('both trees come from one read of the project tables and share no node', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-trees-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const counts = {};
   const table = (name, rows) => () => { counts[name] = (counts[name] || 0) + 1; return rows; };
   projects.init({ db: {

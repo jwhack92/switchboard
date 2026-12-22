@@ -13,6 +13,20 @@ const { planLaunch } = require('../launch-plan');
 const { createTaskManager } = require('../task-manager');
 const { argvFixture, realShells } = require('../test-support/argv-launch');
 
+// Most of a launch is waiting for a console and a shell to start and to end, so
+// a few of them run side by side. More than that would only slow each other down.
+let free = 4;
+const queue = [];
+async function inTurn(launch) {
+  if (free) free -= 1; else await new Promise((resolve) => queue.push(resolve));
+  try { return await launch(); } finally { if (queue.length) queue.shift()(); else free += 1; }
+}
+/** Tries each of them, and waits for all before the test ends and its folder goes. */
+async function eachOf(list, check) {
+  const failed = (await Promise.allSettled(list.map(check))).find((result) => result.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
 const WINDOWS_ONLY = { skip: process.platform !== 'win32' && 'real Windows shells' };
 
 // What a folder, a prompt or a system prompt may hold.
@@ -70,7 +84,7 @@ test('launch-quoting: the program a cmd command starts with its last words', () 
   ]) assert.equal(cmdProgram(text), program, text);
 });
 
-test('launch-quoting: every argument arrives unchanged through the real shells', WINDOWS_ONLY, async (t) => {
+test('launch-quoting: every argument arrives unchanged through the real shells', { ...WINDOWS_ONLY, concurrency: true }, async (t) => {
   const fixture = argvFixture();
   t.after(() => fixture.remove());
   const shells = realShells();
@@ -81,7 +95,7 @@ test('launch-quoting: every argument arrives unchanged through the real shells',
     const env = fixture.env(dir || (pre ? fixture.exeDir : fixture.shimDir), more);
     const plan = planLaunch({ platform: 'win32', fs, gitBash, binary: 'claude', args, texts, flags: ['--ide'], preLaunchCmd: pre, profile, env, cwd: fixture.root, target });
     assert.equal(plan.how, 'shell');
-    const got = await fixture.run({ ...plan, env: plan.env || env, target });
+    const got = await inTurn(() => fixture.run({ ...plan, env: plan.env || env, target }));
     assert.ok(got, `${plan.file} ran the program`);
     // Behind a pre-launch program the word claude is an argument, after those of its own.
     const own = ahead || (fixture.preLaunch === pre || pre.startsWith('& ') ? ['claude'] : []);
@@ -89,46 +103,48 @@ test('launch-quoting: every argument arrives unchanged through the real shells',
     return got.slice(own.length);
   }
 
+  const parts = [];
+  const part = (...args) => { parts.push(t.test(...args)); };
   for (const target of ['pty', 'child']) {
-    await t.test(`cmd, claude.cmd without Git Bash (${target})`, async () => {
+    part(`cmd, claude.cmd without Git Bash (${target})`, async () => {
       assert.deepEqual(await arrive({ profile: shells.cmd, args: HARD, target }), [...HARD, '--ide']);
     });
-    await t.test(`cmd, a pre-launch program (${target})`, async () => {
+    part(`cmd, a pre-launch program (${target})`, async () => {
       assert.deepEqual(await arrive({ profile: shells.cmd, args: HARD, pre: fixture.preLaunch, target }), [...HARD, '--ide']);
     });
   }
 
-  await t.test('cmd, a pre-launch "set X=1 &&" before claude.cmd', async () => {
-    for (const pre of ['set SB_TEST=1 &&', 'set SB_TEST=1 && @', 'if 1==1']) {
+  part('cmd, a pre-launch "set X=1 &&" before claude.cmd', async () => {
+    await eachOf(['set SB_TEST=1 &&', 'set SB_TEST=1 && @', 'if 1==1'], async (pre) => {
       assert.deepEqual(await arrive({ profile: shells.cmd, args: HARD, pre, dir: fixture.shimDir }), [...HARD, '--ide'], pre);
-    }
+    });
   });
 
-  await t.test('cmd, a pre-launch program that is a .cmd: on PATH, after a "set", by its path, in the project folder', async () => {
+  part('cmd, a pre-launch program that is a .cmd: on PATH, after a "set", by its path, in the project folder', async () => {
     fs.writeFileSync(fixture.root + '\\local.cmd', `@${fixture.preLaunch} %*\r\n`);
     const dir = fixture.exeDir + ';' + fixture.shimDir;
     const ahead = ['run', '--', 'claude'];
-    for (const pre of ['wrap run --', 'set SB_TEST=1 && wrap run --', `"${fixture.shimDir}\\wrap.cmd" run --`, 'shim\\wrap run --', 'local run --', '%SB_WRAP% run --']) {
+    await eachOf(['wrap run --', 'set SB_TEST=1 && wrap run --', `"${fixture.shimDir}\\wrap.cmd" run --`, 'shim\\wrap run --', 'local run --', '%SB_WRAP% run --'], async (pre) => {
       assert.deepEqual(await arrive({ profile: shells.cmd, args: HARD, pre, dir, ahead }), [...HARD, '--ide'], pre);
-    }
+    });
   });
 
-  await t.test('Git Bash, claude from npm and a pre-launch program', { skip: !shells.gitBash && 'no Git Bash' }, async () => {
-    for (const pre of ['', fixture.preLaunch]) {
+  part('Git Bash, claude from npm and a pre-launch program', { skip: !shells.gitBash && 'no Git Bash' }, async () => {
+    await eachOf(['', fixture.preLaunch], async (pre) => {
       assert.deepEqual(await arrive({ profile: shells.gitBash, gitBash: shells.git, args: HARD, pre }), [...HARD, '--ide'], pre || 'npm');
-    }
+    });
   });
 
-  await t.test('Git Bash, a first prompt that starts with a slash; a path beside it is still converted', { skip: !shells.gitBash && 'no Git Bash' }, async () => {
+  part('Git Bash, a first prompt that starts with a slash; a path beside it is still converted', { skip: !shells.gitBash && 'no Git Bash' }, async () => {
     const arriveWith = (prompt, pre) => arrive({ profile: shells.gitBash, gitBash: shells.git, args: ['--add-dir', '/c/Users', prompt], texts: [prompt], pre });
-    for (const prompt of ['/daily-report now', '/daily-report "a;b" & 100% ^x \\', '/c fix it', '//double', '/\u00fcberblick \u00df', '/plan\nsecond /line',
-      '@/c/Users/x fix', '(/c/Users)', 'see=/c/Users', '#/c/x', 'src/a.js:/c/x']) {
+    await eachOf(['/daily-report now', '/daily-report "a;b" & 100% ^x \\', '/c fix it', '//double', '/\u00fcberblick \u00df', '/plan\nsecond /line',
+      '@/c/Users/x fix', '(/c/Users)', 'see=/c/Users', '#/c/x', 'src/a.js:/c/x'], async (prompt) => {
       assert.deepEqual(await arriveWith(prompt, ''), ['--add-dir', 'C:/Users', prompt, '--ide'], prompt);
-    }
+    });
     assert.deepEqual(await arriveWith('/daily-report now', fixture.preLaunch), ['--add-dir', 'C:/Users', '/daily-report now', '--ide']);
   });
 
-  await t.test('Git Bash, an additional system prompt and a first prompt that both start with a slash', { skip: !shells.gitBash && 'no Git Bash' }, async () => {
+  part('Git Bash, an additional system prompt and a first prompt that both start with a slash', { skip: !shells.gitBash && 'no Git Bash' }, async () => {
     const args = ['--add-dir', '/c/Users', '--append-system-prompt', '/caveman always; or not', '/daily now'];
     const got = await arrive({ profile: shells.gitBash, gitBash: shells.git, args, texts: ['/daily now', '/caveman always; or not'] });
     assert.deepEqual(got, ['--add-dir', 'C:/Users', ...args.slice(2), '--ide']);
@@ -138,10 +154,11 @@ test('launch-quoting: every argument arrives unchanged through the real shells',
   // after a space and an empty argument on wrongly by itself, so they are left out.
   const SOFT = HARD.filter((arg) => arg !== '' && !arg.includes('"') && arg !== 'C:\\dir end\\');
   for (const name of ['powershell', 'pwsh']) {
-    await t.test(`${name}, a pre-launch program`, { skip: !shells[name] && 'not installed' }, async () => {
+    part(`${name}, a pre-launch program`, { skip: !shells[name] && 'not installed' }, async () => {
       assert.deepEqual(await arrive({ profile: shells[name], args: SOFT, pre: '& ' + fixture.preLaunch }), [...SOFT, '--ide']);
     });
   }
+  await Promise.all(parts);
 });
 
 test('launch-quoting: a task in a cmd profile gets its arguments too, from a program with a space in its path and from a .cmd on PATH', WINDOWS_ONLY, async (t) => {
@@ -157,7 +174,7 @@ test('launch-quoting: a task in a cmd profile gets its arguments too, from a pro
     { ...base, label: 'text with a quoted path', type: 'shell', executable: `"${fixture.shimDir}\\claude.cmd"` },
     { ...base, label: 'text in the task folder', type: 'shell', executable: 'shim\\claude' },
   ];
-  for (const { label, ahead = [] } of tasks) {
+  await eachOf(tasks, async ({ label, ahead = [] }) => {
     let spawned = null;
     const manager = createTaskManager({
       platform: 'win32', fs, baseEnv: fixture.env(fixture.shimDir), send() {},
@@ -167,6 +184,6 @@ test('launch-quoting: a task in a cmd profile gets its arguments too, from a pro
     });
     manager.startTask(fixture.root, label, { confirmed: true });
     for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(await fixture.run(spawned), [...ahead, ...HARD], label);
-  }
+    assert.deepEqual(await inTurn(() => fixture.run(spawned)), [...ahead, ...HARD], label);
+  });
 });

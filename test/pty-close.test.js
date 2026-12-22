@@ -71,6 +71,17 @@ test('a shell that ended in the meantime, or has no pid: nothing is ended', asyn
   }
 });
 
+test('no program yet (pid 0) at the 5 s mark: nobody is ended; a pid that came after the kill is the one used', async () => {
+  for (const [later, expected] of [[0, []], [43, [43]]]) {
+    const t = timers();
+    const { term } = conptyTerminal({ _innerPid: 0 });
+    closePty(term, { setTimer: t.setTimer, platform: 'win32' });
+    term._agent._innerPid = later;
+    t.made[0].fn();
+    assert.deepEqual(await term.list, expected);
+  }
+});
+
 test('a kill queued before the terminal is ready still skips the fork', async () => {
   const t = timers();
   const { term, original } = conptyTerminal();
@@ -87,11 +98,23 @@ test('a kill queued before the terminal is ready still skips the fork', async ()
 
 test('an ended terminal is let go: its reader stops, the console is not closed', () => {
   let stopped = 0;
-  const { term } = conptyTerminal({ _conoutSocketWorker: { dispose() { stopped++; } } });
+  let closed = 0;
+  const { term } = conptyTerminal({ _conoutSocketWorker: { dispose() { stopped++; } }, _inSocket: { destroy() { closed++; } } });
   releasePty(term);
-  assert.deepEqual([stopped, term.kills], [1, 0]);
+  assert.deepEqual([stopped, closed, term.kills], [1, 1, 0]);
   releasePty({ pid: 5 }); // macOS and Linux have no such thread
   releasePty(null);
+});
+
+test('a terminal that ended leaves no open pipe', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+  const term = require('node-pty').spawn(process.env.ComSpec, ['/c', 'exit'], { cols: 80, rows: 24 });
+  const { inSocket, outSocket } = term._agent;
+  await new Promise((resolve) => { term.onExit(resolve); });
+  releasePty(term);
+  for (const socket of [inSocket, outSocket]) {
+    if (!socket.closed) await new Promise((resolve) => { socket.once('close', resolve); });
+  }
+  term.write('late'); // a key that was on its way
 });
 
 test('the installed node-pty has the reader under that name', { skip: process.platform !== 'win32' && 'Windows only' }, () => {

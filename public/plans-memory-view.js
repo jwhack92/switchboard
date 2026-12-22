@@ -2,7 +2,7 @@
 // Depends on globals: cachedPlans, plansContent, planPanel, planViewer,
 // memoryContent, memoryPanel, memoryViewer, placeholder, terminalArea,
 // statsViewer, settingsViewer, jsonlViewer (app.js)
-// Depends on: formatDate (utils.js)
+// Depends on: formatDate (utils.js), pressable (press-keys.js)
 
 let currentPlanContent = "";
 let currentPlanFilePath = "";
@@ -61,6 +61,7 @@ function buildPlanItem(plan) {
   row.appendChild(info);
   item.appendChild(row);
 
+  pressable(item);
   item.addEventListener('click', () => openPlan(plan));
   return item;
 }
@@ -162,10 +163,12 @@ function buildMemoryGroup(key, label, files) {
   countBadge.textContent = files.length;
   header.appendChild(countBadge);
 
+  pressable(header, { label: `${label}, ${files.length} file${files.length === 1 ? '' : 's'}`, expanded: !isCollapsed });
   header.addEventListener('click', () => {
     const nowCollapsed = !group.classList.contains('collapsed');
     group.classList.toggle('collapsed');
     memoryCollapsedState.set(key, nowCollapsed);
+    header.setAttribute('aria-expanded', String(!nowCollapsed));
   });
 
   group.appendChild(header);
@@ -217,6 +220,8 @@ function buildMemoryItem(file) {
   info.appendChild(pathEl);
   info.appendChild(metaEl);
   row.appendChild(info);
+  // The name and not the row: a schedule's row holds a button of its own.
+  pressable(titleEl, { label: `${file.filename}, ${file.displayPath}` });
 
   // Play button for schedule files
   if (isSchedule) {

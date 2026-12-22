@@ -7,6 +7,7 @@ const { spawnSync } = require('child_process');
 
 const realGit = require('../git');
 const { createGitGraphService, assertHash, revspecFor, safeRelative, clipDiff, parseChanges, LIMITS } = require('../git-graph-service');
+const { gitIn, gitWith, initRepo, configure } = require('../test-support/git-repo');
 
 // The history service (git-graph-service.js), against throwaway repositories.
 // First ported from doctly/switchboard fedffd5 test/git-graph-service.test.js
@@ -15,39 +16,11 @@ const { createGitGraphService, assertHash, revspecFor, safeRelative, clipDiff, p
 const haveGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
 const needsGit = { skip: !haveGit && 'git not installed' };
 
-// For the commands that build a repository, not for those of the service.
-// After a commit git starts two more programs to see whether the repository
-// needs tidying up, and it never does here. Whoever signs their own commits
-// would have a signing program started for each of these as well.
-const BUILD_CONFIG = { 'maintenance.auto': 'false', 'commit.gpgSign': 'false', 'tag.gpgSign': 'false' };
-const BUILD_ENV = { ...process.env, GIT_CONFIG_COUNT: String(Object.keys(BUILD_CONFIG).length) };
-Object.entries(BUILD_CONFIG).forEach(([key, value], i) => {
-  BUILD_ENV[`GIT_CONFIG_KEY_${i}`] = key;
-  BUILD_ENV[`GIT_CONFIG_VALUE_${i}`] = value;
-});
-
-/** Runs git on a repository of the test. `input` goes to its standard input. */
-function gitWith(input, repo, ...args) {
-  const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8', env: BUILD_ENV, input });
-  if (r.status !== 0) throw new Error(r.stderr || `git ${args[0]} failed`);
-  return r.stdout.trim();
-}
-
-const gitIn = (repo, ...args) => gitWith(undefined, repo, ...args);
-
 function tmp(prefix = 'switchboard-gg-') {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
-function rm(dir) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
-
-function initRepo(repo) {
-  // No template: git would copy a dozen sample hooks into every repository.
-  gitIn(repo, 'init', '-q', '-b', 'main', '--template=');
-  fs.appendFileSync(path.join(repo, '.git', 'config'),
-    '[user]\n\temail = test@example.com\n\tname = Test\n[core]\n\tautocrlf = false\n');
-  return repo;
-}
+function rm(dir) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 
 let shared = null;
 test.after(() => { if (shared) rm(shared); });
@@ -116,6 +89,9 @@ function setup(git = {}) {
   });
   return { service, calls };
 }
+
+// Each test has a repository of its own, so some run at the same time. (The body is not indented: it is the rest of the file.)
+test.describe('git-graph-service', { concurrency: 4 }, () => {
 
 // --- What the page may send ---
 
@@ -205,8 +181,7 @@ test('the repository is not written to', needsGit, async (t) => {
 
 test('a partial clone: nothing is fetched, and a commit shows its files without their text', needsGit, async (t) => {
   const source = makeRepo(t);
-  gitIn(source, 'config', 'uploadpack.allowFilter', 'true');
-  gitIn(source, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+  configure(source, { 'uploadpack.allowFilter': 'true', 'uploadpack.allowAnySHA1InWant': 'true' });
   const text = Array.from({ length: 50 }, (_, i) => `line ${i}\n`).join('');
   write(source, 'old.txt', text);
   const first = commit(source, 'first');
@@ -229,6 +204,21 @@ test('a partial clone: nothing is fetched, and a commit shows its files without 
   assert.deepEqual(detail.files.map(f => [f.path, f.status]), [['new.txt', 'added'], ['old.txt', 'deleted']]);
   await assert.rejects(service.fileDiff(clone, { from: first, to: second, path: 'new.txt' }), /not on this computer.*partial clone/);
   assert.deepEqual(gitDirOf(clone), before);
+
+  // A rename in the index whose old text is missing: the open changes are still told.
+  gitIn(clone, 'reset', '-q', '--soft', first);
+  gitIn(clone, 'reset', '-q', '--mixed', first);
+  gitIn(clone, 'update-index', '--force-remove', 'old.txt');
+  write(clone, 'renamed.txt', text + 'more\n');
+  gitIn(clone, 'add', 'renamed.txt');
+  write(clone, 'loose.txt', 'x\n');
+  const open = gitDirOf(clone);
+  const log = await service.log(clone);
+  assert.equal(log.statusUnknown, false);
+  assert.equal(log.uncommitted.count, 3);
+  assert.deepEqual((await service.compare(clone, first, null)).files.map(f => [f.path, f.status]),
+    [['old.txt', 'deleted'], ['renamed.txt', 'added'], ['loose.txt', 'untracked']]);
+  assert.deepEqual(gitDirOf(clone), open);
 });
 
 // --- The list ---
@@ -395,6 +385,111 @@ test('log: stashes come with the commit they were taken from, whatever log.date 
   assert.equal(result.commits.length, 1, 'they are not commits of the list');
 });
 
+test('commit: a stash lists the new files it holds, each with its diff', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'README.md', '# hallo\n');
+  write(repo, 'new dir/new.txt', 'one\ntwo\n');
+  gitIn(repo, 'stash', 'push', '-q', '-u');
+  const { service } = setup();
+  const [stash] = (await service.log(repo)).stashes;
+  const detail = await service.commit(repo, stash.hash);
+  assert.deepEqual(detail.files, [
+    { path: 'README.md', oldPath: null, status: 'modified', insertions: 1, deletions: 1 },
+    { path: 'new dir/new.txt', oldPath: null, status: 'untracked', insertions: 2, deletions: 0 },
+  ]);
+  assert.equal(detail.fileCount, 2);
+  const ask = (name) => service.fileDiff(repo, { from: detail.commit.parents[0], to: stash.hash, path: name });
+  assert.match((await ask('new dir/new.txt')).diff, /new file mode 100644[^]*\n\+one\n\+two\n/);
+  assert.match((await ask('README.md')).diff, /\n-# hello\n\+# hallo\n/);
+  assert.equal((await ask('nope.txt')).diff, '');
+
+  // Only new files, and one without.
+  write(repo, 'alone.txt', 'x\n');
+  gitIn(repo, 'stash', 'push', '-q', '-u');
+  write(repo, 'README.md', '# hullo\n');
+  gitIn(repo, 'stash', 'push', '-q');
+  const [without, alone] = (await service.log(repo)).stashes;
+  assert.deepEqual((await service.commit(repo, alone.hash)).files.map(f => [f.path, f.status]), [['alone.txt', 'untracked']]);
+  assert.deepEqual((await service.commit(repo, without.hash)).files.map(f => [f.path, f.status]), [['README.md', 'modified']]);
+});
+
+test('commit: a file taken out of the index before the stash is listed once', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  gitIn(repo, 'rm', '-q', '--cached', 'README.md');
+  write(repo, 'README.md', '# hallo\n');
+  write(repo, 'new.txt', 'one\n');
+  gitIn(repo, 'stash', 'push', '-q', '-u');
+  const { service } = setup();
+  const [stash] = (await service.log(repo)).stashes;
+  assert.match(gitIn(repo, 'ls-tree', '--name-only', stash.hash + '^3'), /README\.md/, 'git keeps it on both sides');
+  const { files, fileCount } = await service.commit(repo, stash.hash);
+  assert.deepEqual(files.map(f => [f.path, f.status]), [['README.md', 'modified'], ['new.txt', 'untracked']]);
+  assert.equal(fileCount, 2);
+});
+
+test('commit: a merge of three is not taken for a stash', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const [, second, third] = ['main', 'b', 'c'].map((name) => {
+    if (name !== 'main') { gitIn(repo, 'checkout', '-q', '--orphan', name); gitIn(repo, 'rm', '-q', '-rf', '.'); write(repo, name + '.txt', name + '\n'); commit(repo, name); }
+    return gitIn(repo, 'rev-parse', 'HEAD');
+  });
+  const tree = gitIn(repo, 'rev-parse', 'main^{tree}');
+  const merge = gitIn(repo, 'commit-tree', tree, '-p', 'main', '-p', second, '-p', third, '-m', 'merge');
+  assert.deepEqual((await setup().service.commit(repo, merge)).files, []);
+});
+
+test('log: more refs than the limit: the answer says so', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const { service } = setup();
+  const few = await service.log(repo);
+  assert.equal(few.refsTruncated, false);
+  const packed = (count) => fs.writeFileSync(path.join(repo, '.git', 'packed-refs'), '# pack-refs with: peeled fully-peeled sorted \n'
+    + Array.from({ length: count }, (_, i) => `${few.head} refs/tags/t${String(i).padStart(6, '0')}\n`).join(''));
+  packed(LIMITS.refs - 1); // and main
+  const full = await service.log(repo);
+  assert.deepEqual([full.refs.length, full.refsTruncated], [LIMITS.refs, false]);
+  packed(LIMITS.refs);
+  const over = await service.log(repo);
+  assert.deepEqual([over.refs.length, over.refsTruncated], [LIMITS.refs, true]);
+  assert.equal((await service.log(repo, { more: true })).refsTruncated, false, 'a further page brings no refs');
+
+  // Cut by its size: no ref with half a hash.
+  const small = setup({ runBounded: (args, cwd, options) => realGit.runBounded(args, cwd, args.includes('for-each-ref') ? { ...options, maxBytes: 1000 } : options) });
+  const cut = await small.service.log(repo);
+  assert.equal(cut.refsTruncated, true);
+  assert.ok(cut.refs.length > 1 && cut.refs.every(ref => ref.hash === few.head));
+});
+
+test('log: the names of branches and tags cannot be read: the commits still come, and it is said', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const { service } = setup();
+  assert.equal((await service.log(repo)).refsUnknown, false);
+  // A branch whose commit is not there. Such a branch is no reason for "git log" to stop.
+  fs.writeFileSync(path.join(repo, '.git', 'refs', 'heads', 'broken'), '1234567890'.repeat(4) + '\n');
+  const broken = await service.log(repo);
+  assert.deepEqual([broken.commits.map(c => c.subject), broken.refs, broken.refsUnknown], [['init'], [], true]);
+
+  // The commits are not asked for after the names, but with them.
+  const order = [];
+  let namesEnd;
+  const slow = setup({
+    runBounded: (args, cwd, options) => {
+      if (args.includes('for-each-ref')) { order.push('names'); return new Promise((_, reject) => { namesEnd = () => reject(Object.assign(new Error('git for-each-ref timed out'), { timedOut: true })); }); }
+      if (args.includes('--date-order')) { order.push('commits'); setImmediate(() => namesEnd()); }
+      return realGit.runBounded(args, cwd, options);
+    },
+  });
+  const late = await slow.service.log(repo);
+  assert.deepEqual(order, ['names', 'commits']);
+  assert.deepEqual([late.commits.length, late.refsUnknown, late.repo.branch], [1, true, 'main']);
+  assert.equal((await service.log(repo, { more: true })).refsUnknown, false, 'a further page brings no names');
+
+  const empty = initRepo(tmp());
+  t.after(() => rm(empty));
+  const none = await setup({ runBounded: (args, cwd, options) => (args.includes('for-each-ref') ? Promise.reject(new Error('no')) : realGit.runBounded(args, cwd, options)) }).service.log(empty);
+  assert.deepEqual([none.commits, none.refsUnknown], [[], true]);
+});
+
 test('log: a very long subject is cut, and separators in it do no harm', needsGit, async (t) => {
   const repo = makeRepo(t);
   gitIn(repo, 'commit', '-q', '--allow-empty', '-m', 'S'.repeat(5000));
@@ -480,6 +575,21 @@ test('commit: message, people, and the files against the first parent', needsGit
   assert.deepEqual(root.files.map(f => [f.path, f.status]), [['README.md', 'added']], 'the first commit is shown against nothing');
 });
 
+test('commit: a message that is cut says so, also one without an empty line', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const { service } = setup();
+  const lines = Array.from({ length: 5000 }, (_, i) => `line ${i}`).join('\n');
+  const read = async (message) => (await service.commit(repo, gitWith(message, repo, 'commit-tree', 'HEAD^{tree}', '-F', '-'))).commit;
+  const plain = await read('short\n');
+  assert.deepEqual([plain.subject, plain.body, plain.bodyCut], ['short', '', false]);
+  const body = await read(`short\n\n${lines}\n`);
+  assert.deepEqual([body.subject, body.body.length, body.bodyCut], ['short', LIMITS.bodyChars, true]);
+  const subject = await read(`${lines}\n`);
+  assert.deepEqual([subject.subject.length, subject.body, subject.bodyCut], [LIMITS.subjectChars + 1, '', true]);
+  const huge = await read('x'.repeat(3 * 1024 * 1024));
+  assert.deepEqual([huge.subject.length, huge.bodyCut], [LIMITS.subjectChars + 1, true]);
+});
+
 test('parseChanges: a rename, a type change, a name with a tab, and an entry cut short', () => {
   const entry = (code, ...names) => [`:100644 100644 aaaaaaa bbbbbbb ${code}`, ...names];
   const raw = [...entry('T', 'link'), ...entry('R090', 'old name', 'new\tname'), ...entry('A', 'Data'), ...entry('D', 'gone'), ''].join('\0');
@@ -551,6 +661,22 @@ test('fileDiff: commit to commit, against nothing, a rename, and nothing but the
   await assert.rejects(service.fileDiff(repo, { from: first, to: second, path: 'a', oldPath: '../outside.txt' }), /path/);
 });
 
+test('the open changes of a repository without a commit, also where hashes are SHA-256', needsGit, async (t) => {
+  for (const format of ['sha1', 'sha256']) {
+    const repo = tmp();
+    t.after(() => rm(repo));
+    const made = spawnSync('git', ['init', '-q', '-b', 'main', `--object-format=${format}`], { cwd: repo, encoding: 'utf8' });
+    if (made.status !== 0) { t.diagnostic(`this git has no ${format}`); continue; }
+    write(repo, 'staged.txt', 'one\n');
+    gitIn(repo, 'add', 'staged.txt');
+    write(repo, 'new.txt', 'two\n');
+    const { service } = setup();
+    const { files } = await service.compare(repo, null, null);
+    assert.deepEqual(files.map(f => [f.path, f.status]), [['staged.txt', 'added'], ['new.txt', 'untracked']], format);
+    for (const { path: name } of files) assert.match((await service.fileDiff(repo, { path: name })).diff, /\n\+(one|two)/, `${format} ${name}`);
+  }
+});
+
 test('fileDiff: a file git does not know is read only when git lists it as untracked', needsGit, async (t) => {
   const repo = makeRepo(t);
   const head = headOf(repo);
@@ -569,10 +695,7 @@ test('fileDiff: a repository\'s own diff program and color setting are not used'
   write(repo, '.gitattributes', '*.md diff=evil\n');
   write(repo, 'README.md', '# two\n');
   const second = commit(repo, 'second');
-  gitIn(repo, 'config', 'diff.external', 'false');
-  gitIn(repo, 'config', 'diff.evil.textconv', 'false');
-  gitIn(repo, 'config', 'core.fsmonitor', 'false');
-  gitIn(repo, 'config', 'color.ui', 'always');
+  configure(repo, { 'diff.external': 'false', 'diff.evil.textconv': 'false', 'core.fsmonitor': 'false', 'color.ui': 'always' });
   const { service } = setup();
   assert.match((await service.fileDiff(repo, { from: first, to: second, path: 'README.md' })).diff, /\n-# hello\n\+# two\n/);
   assert.equal((await service.log(repo)).commits[0].subject, 'second');
@@ -584,11 +707,7 @@ test('a repository\'s filters (Git LFS is one) do not run: not for the count, th
   const head = commit(repo, 'attributes');
   const marker = path.join(repo, '.git', 'ran').replace(/\\/g, '/');
   const program = `echo ran >> '${marker}'; cat`;
-  gitIn(repo, 'config', 'filter.Evil.One.clean', program);
-  gitIn(repo, 'config', 'filter.Evil.One.required', 'true');
-  gitIn(repo, 'config', 'filter.two.process', program);
-  gitIn(repo, 'config', 'filter.two.required', 'true');
-  gitIn(repo, 'config', 'filter.evil.clean', program);
+  configure(repo, { 'filter.Evil.One.clean': program, 'filter.Evil.One.required': 'true', 'filter.two.process': program, 'filter.two.required': 'true', 'filter.evil.clean': program });
   write(repo, 'README.md', '# hallo\n'); // as long as before: git has to look inside
   write(repo, 'new.txt', 'new\n');
   const { service } = setup();
@@ -656,4 +775,6 @@ test('only a few git processes run at once', async (t) => {
   await Promise.all(Array.from({ length: 40 }, () => service.log(dir)));
   assert.equal(most, LIMITS.processes);
   assert.equal(running, 0);
+});
+
 });

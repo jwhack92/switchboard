@@ -51,7 +51,7 @@ const terminal = (projectPath, more = {}) => ({ isPlainTerminal: true, exited: f
  */
 function boot(t, { active = [], cached = [], dirs = [], meta = [], hidden = [] } = {}) {
   const projectsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-terminal-row-'));
-  t.after(() => fs.rmSync(projectsDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(projectsDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   for (const d of dirs) fs.mkdirSync(path.join(projectsDir, d.folder), { recursive: true });
 
   const folderMeta = new Map(dirs.map(d => [d.folder, { folder: d.folder, projectPath: d.projectPath, indexMtimeMs: 1 }]));

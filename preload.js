@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   // file holds something else by now (text-file.js).
   savePlan: (filePath, content, base) => ipcRenderer.invoke('save-plan', filePath, content, base),
   getStats: () => ipcRenderer.invoke('get-stats'),
-  refreshStats: () => ipcRenderer.invoke('refresh-stats'),
+  refreshStats: (options) => ipcRenderer.invoke('refresh-stats', options),
   getUsage: () => ipcRenderer.invoke('get-usage'),
   // Token analytics (Stats > Tokens). Each resolves to its result or to
   // { error }; with an OLD main process (no handler yet) the invoke rejects,
@@ -46,7 +46,9 @@ contextBridge.exposeInMainWorld('api', {
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived) => ipcRenderer.invoke('archive-session', id, archived),
-  openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions),
+  // Never rejects: every caller shows a refusal, and none of them an error that was thrown.
+  openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions)
+    .catch((err) => ({ ok: false, error: err.message })),
   // { ids, shown, words, ... }: every match, and how many of them to show (conversation-search.js).
   search: (type, query, titleOnly) => ipcRenderer.invoke('search', type, query, titleOnly),
   // Project-scoped search: which of THESE session ids match. Returns an
@@ -74,7 +76,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   // Atomic merge — use this, not setSetting, for any partial update, or a
   // concurrent save from another window silently reverts your keys.
-  mergeSetting: (key, patch) => ipcRenderer.invoke('merge-setting', key, patch),
+  // `unset`: keys to remove in the same write.
+  mergeSetting: (key, patch, unset) => ipcRenderer.invoke('merge-setting', key, patch, unset),
+  onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop
   getDriverStatus: () => ipcRenderer.invoke('driver-status'),
@@ -194,8 +198,9 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-detected', (_event, tempId, realId) => callback(tempId, realId));
   },
   onProcessExited: (callback) => {
-    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped) =>
-      callback(sessionId, exitCode, signal, userStopped));
+    // `startError`: only when the program could not start: Windows refused it, or Git Bash had no console left.
+    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped, startError) =>
+      callback(sessionId, exitCode, signal, userStopped, startError));
   },
   onTerminalNotification: (callback) => {
     ipcRenderer.on('terminal-notification', (_event, sessionId, message, notice) => callback(sessionId, message, notice));
@@ -302,6 +307,11 @@ contextBridge.exposeInMainWorld('api', {
 
   // App version
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  // Which copy this is, and the notice that the one on disk is another (public/program-notice.js)
+  getProgramState: () => ipcRenderer.invoke('get-program-state'),
+  onProgramChanged: (callback) => { ipcRenderer.on('program-changed', () => callback()); },
+  dismissProgramNotice: () => ipcRenderer.invoke('dismiss-program-notice'),
+  restartProgram: () => ipcRenderer.invoke('restart-program'),
 
   // Auto-updater
   updaterCheck: () => ipcRenderer.invoke('updater-check'),
@@ -339,14 +349,20 @@ contextBridge.exposeInMainWorld('api', {
   },
   // The text of an open diff the user has changed and not answered yet.
   mcpDiffDraft: (sessionId, diffId, text) => ipcRenderer.send('mcp-diff-draft', sessionId, diffId, text),
-  readFileForPanel: (filePath) => ipcRenderer.invoke('read-file-for-panel', filePath),
+  readFileForPanel: (filePath, options) => ipcRenderer.invoke('read-file-for-panel', filePath, options),
   // Main refuses a save to a file it never surfaced (save-containment.js), so
   // this fails with an explanatory error rather than writing an arbitrary path.
   saveFileForPanel: (filePath, content, base) => ipcRenderer.invoke('save-file-for-panel', filePath, content, base),
   watchFile: (filePath) => ipcRenderer.invoke('watch-file', filePath),
   unwatchFile: (filePath) => ipcRenderer.invoke('unwatch-file', filePath),
+  // Main opens types that only show something, by the real file behind a link
+  // (open-outside.js). Anything else can be shown in its folder.
+  canOpenInDefaultProgram: (filePath) => ipcRenderer.invoke('can-open-in-default-program', filePath),
+  openInDefaultProgram: (filePath) => ipcRenderer.invoke('open-in-default-program', filePath),
+  showFileInFolder: (filePath) => ipcRenderer.invoke('show-file-in-folder', filePath),
   onFileChanged: (callback) => {
-    ipcRenderer.on('file-changed', (_event, filePath) => callback(filePath));
+    // change: { gone: true } when the file was deleted.
+    ipcRenderer.on('file-changed', (_event, filePath, change) => callback(filePath, change));
   },
 
   // ── Project file browser + previews ──────────────────────────────────
@@ -372,7 +388,8 @@ contextBridge.exposeInMainWorld('api', {
   // ── Terminal file links ──────────────────────────────────────────────
   // Batch-validates references scraped from terminal output. Main stats them;
   // nothing here reaches a shell.
-  resolveTerminalFiles: (references) => ipcRenderer.invoke('resolve-terminal-files', references),
+  resolveTerminalFiles: (references, context) => ipcRenderer.invoke('resolve-terminal-files', references, context),
+  getSessionFileRoots: (sessionId) => ipcRenderer.invoke('session-file-roots', sessionId),
 
   // ── Project tasks (.vscode/tasks.json) ───────────────────────────────
   listTasksForProjects: (projectPaths) => ipcRenderer.invoke('list-tasks-for-projects', projectPaths),

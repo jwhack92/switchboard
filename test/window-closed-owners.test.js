@@ -18,6 +18,7 @@ test('main: closing a window tells the others of each session it showed, then of
       win: { id: 2, on: (_event, fn) => { closed = fn; } },
       releaseFileWatchers() {},
       sessionHandover: { windowGone: (id) => { gone.push(id); } },
+      sessionRestore: { windowGone: (id) => { gone.push(id); } },
       registry: {
         releaseWindow: (id) => { released.push(id); return ['a', 'b']; },
         broadcast: (channel, payload) => { sent.push([channel, { ...payload }]); },
@@ -27,7 +28,7 @@ test('main: closing a window tells the others of each session it showed, then of
   });
   closed();
   assert.deepEqual(released, [2]);
-  assert.deepEqual(gone, [2], 'a move to this window is not waited for any longer');
+  assert.deepEqual(gone, [2, 2], 'no move to this window is waited for, and what it showed is forgotten');
   assert.deepEqual(sent, [
     ['session-owner-changed', { sessionId: 'a', windowId: null }],
     ['session-owner-changed', { sessionId: 'b', windowId: null }],
@@ -48,7 +49,7 @@ test('page: the sidebar is drawn again, once, when sessions come to or leave ano
         window: { api: { onSessionOwnerChanged: (fn) => { owner = fn; } } },
         setTimeout: (fn) => { timers.set(++ids, fn); return ids; },
         clearTimeout: (id) => { timers.delete(id); },
-        projectsLoadedOnce: true, updateRunningIndicators() {}, checkSessionsSoon() {}, clearNotifications() {}, sessionRestore: { check() {} },
+        projectsLoadedOnce: true, listReleasedSession() {}, updateRunningIndicators() {}, checkSessionsSoon() {}, clearNotifications() {}, sessionRestore: { check() {} },
         refreshSidebar: (how) => { draws.push({ ...how }); },
       },
     });
@@ -78,4 +79,29 @@ test('page: the sidebar is drawn again, once, when sessions come to or leave ano
   page.projectsLoadedOnce = false;
   owner({ sessionId: 'a', windowId: 2 });
   assert.equal(pass(), 0, 'before the first load there is only an empty list to draw');
+});
+
+test('page: a session without a row whose window closed gets one; one that ended, is shown or is known does not', async () => {
+  const meta = { sessionId: 'new', projectPath: '/p', isPlainTerminal: false, exited: false, ownerWindowId: null };
+  const run = async (answer, known = []) => {
+    let loads = 0;
+    const sessionMap = new Map(known.map((id) => [id, {}]));
+    const pendingSessions = new Map();
+    const page = load(cut('public/released-sessions.js', 'async function listReleasedSession(', null), {
+      file: 'public/released-sessions.js',
+      globals: {
+        sessionMap, pendingSessions, encodeProjectPath: (p) => 'folder of ' + p, loadProjects: () => { loads++; },
+        window: { api: { getSessionMeta: async () => answer } },
+      },
+    });
+    await page.listReleasedSession('new');
+    return { loads, rows: [...pendingSessions.values()].map((p) => [p.session.sessionId, p.projectPath, p.folder]) };
+  };
+  assert.deepEqual(await run(meta), { loads: 1, rows: [['new', '/p', 'folder of /p']] });
+  assert.deepEqual(await run({ ...meta, isPlainTerminal: true }), { loads: 1, rows: [] }, 'main lists it');
+  const nothing = { loads: 0, rows: [] };
+  assert.deepEqual(await run(null), nothing);
+  assert.deepEqual(await run({ ...meta, exited: true }), nothing);
+  assert.deepEqual(await run({ ...meta, ownerWindowId: 3 }), nothing);
+  assert.deepEqual(await run(meta, ['new']), nothing);
 });

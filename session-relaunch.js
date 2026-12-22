@@ -87,4 +87,4 @@ function relaunch({ sessionId, projectPath, projectsDir, sessionOptions, othersS
   return { isNew: true, sessionOptions: options };
 }
 
-module.exports = { relaunch, noteWorktrees };
+module.exports = { relaunch, noteWorktrees, hasTranscript };

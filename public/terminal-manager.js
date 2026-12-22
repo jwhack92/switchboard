@@ -7,7 +7,7 @@
 // Depends on: toggleGridView, isSessionNavKey, handleSessionNavKey, focusGridCard,
 // wrapInGridCard, showGridView, handleWindowShortcut, isWordJumpKey (grid-view.js)
 // Depends on: handleQuickSwitchKey (quick-switcher.js), copyText (copy-text.js)
-// Depends on: shellEscape (utils.js)
+// Depends on: shellEscape (utils.js), focusSessionView (open-failure.js)
 
 // --- Terminal key bindings ---
 // Enter with a modifier is typed as a kitty sequence (modifiedEnterSequence).
@@ -54,6 +54,37 @@ function decodeOsc52Payload(payload) {
   return new TextDecoder().decode(bytes);
 }
 
+// The folder in an OSC 7 report (a file: URL with a host and a folder), or null. The host is
+// ignored; on Windows only a path with a drive letter is a folder here.
+function osc7Folder(value, windows) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'file:') return null;
+    const folder = decodeURIComponent(url.pathname);
+    if (/[\x00-\x1f\x7f]/.test(folder)) return null;
+    if (windows) return /^\/[a-z]:\//i.test(folder) ? folder.slice(1) : null;
+    return folder.startsWith('/') && !folder.startsWith('//') ? folder : null;
+  } catch {
+    return null;
+  }
+}
+
+// A plain terminal's shell says where it is. A Claude session is not listened
+// to: main reads its folder from the transcript.
+function watchTerminalFolder(terminal, entry, windows) {
+  if (entry.session.type !== 'terminal') return null;
+  return terminal.parser.registerOscHandler(7, value => {
+    const folder = osc7Folder(value, windows);
+    if (folder) entry.cwd = folder;
+    return true;
+  });
+}
+
+// What main needs to work out the folders a relative name is looked up in.
+function linkContext(entry) {
+  return { sessionId: entry.session.sessionId, ...(entry.cwd ? { cwd: entry.cwd } : {}) };
+}
+
 // What Enter with a modifier types, or null when it is not ours to take.
 // Shift+Enter is a newline to Claude Code (kitty CSI 13;2u), Ctrl+Enter its
 // "send now" (CSI 13;5u). A plain terminal has no "send now", so there
@@ -65,10 +96,20 @@ function modifiedEnterSequence(e, { mac, plainTerminal }) {
   return plainTerminal ? '\x1b[13;2u' : '\x1b[13;5u';
 }
 
-function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, isPlainTerminal = () => false } = {}) {
+function setupTerminalKeyBindings(terminal, container, { onFind, isPlainTerminal = () => false } = {}) {
+  /**
+   * Is this the key of the letter? e.key alone is "C" with Caps Lock on and "\u0441"
+   * on a Russian keyboard; xterm goes by the key and would send Ctrl+C for both.
+   */
+  function isLetterKey(e, letter) {
+    const typed = e.key.toLowerCase();
+    if (typed === letter) return true;
+    return typed.length === 1 && typed > '\x7f' && e.code === `Key${letter.toUpperCase()}`;
+  }
+
   const handleKey = (e) => {
     // Cmd/Ctrl+F → open terminal search bar
-    if (e.key === 'f' && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) {
+    if (isLetterKey(e, 'f') && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) {
       if (e.type === 'keydown' && onFind) onFind();
       return false;
     }
@@ -98,7 +139,7 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, i
     const enterSequence = modifiedEnterSequence(e, { mac: isMac, plainTerminal: isPlainTerminal() });
     if (enterSequence) {
       if (e.type === 'keydown') {
-        window.api.sendInput(getSessionId(), enterSequence);
+        terminal.input(enterSequence); // like any key: also down to the last line, and the selection goes
       }
       return false;
     }
@@ -106,16 +147,18 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, i
     // On Windows/Linux, Ctrl+V is captured by xterm as a control character (0x16)
     // instead of triggering a paste. Return false to block xterm's key pipeline and
     // let Electron's Edit menu { role: 'paste' } handle the actual clipboard paste.
-    if (!isMac && e.key === 'v' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+    if (!isMac && isLetterKey(e, 'v') && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
       return false;
     }
 
     // On Windows/Linux, Ctrl+C with a selection should copy instead of sending SIGINT.
     // When nothing is selected, Ctrl+C falls through to xterm (sends SIGINT as normal).
-    if (!isMac && e.key === 'c' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+    if (!isMac && isLetterKey(e, 'c') && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
       if (terminal.hasSelection()) {
         if (e.type === 'keydown') {
           copyText(terminal.getSelection());
+          // Or the next Ctrl+C, meant to interrupt, would copy again.
+          terminal.clearSelection();
         }
         return false;
       }
@@ -135,9 +178,10 @@ function setupTerminalKeyBindings(terminal, container, getSessionId, { onFind, i
       if (e.type === 'keydown') {
         e.preventDefault();
         // Hold-Space is the CLI's push-to-talk. You are about to talk, so stop
-        // talking at you — otherwise the mic hears the synthesised voice.
-        if (window.speech) window.speech.cancel();
-        window.api.sendInput(getSessionId(), ' ');
+        // talking at you — otherwise the mic hears the synthesised voice. A
+        // space that is only typed silences nothing.
+        if (e.repeat && window.speech) window.speech.cancel();
+        terminal.input(' ');
       }
       return false;
     }
@@ -226,7 +270,41 @@ function safeFit(entry, _isRetry) {
   entry.fitted = true;
   // xterm no-ops a resize to identical dimensions, so a fit that changes nothing
   // costs nothing — no PTY resize, no SIGWINCH, no repaint.
-  entry.terminal.resize(dims.cols, rows);
+  resizeInPlace(entry.terminal, dims.cols, rows);
+}
+
+/**
+ * With fewer rows xterm keeps the last line in view, with more the first one.
+ * So text the user has scrolled up to moved away a little with every change
+ * between the grid and a session alone. Here the first line stays.
+ */
+function resizeInPlace(terminal, cols, rows) {
+  const marker = rows === terminal.rows || isAtBottom(terminal) ? null : markTopLine(terminal);
+  terminal.resize(cols, rows);
+  // xterm puts off the redraw of a terminal it takes for hidden, as one just moved
+  // into a card is. Its scroll area then has the old height for a while, cannot
+  // reach the last line, and xterm takes the jump back for the user scrolling up:
+  // the session no longer followed its output, and ended at its first line.
+  terminal._core?._renderService?._pausedResizeTask?.flush();
+  if (!marker) return;
+  if (!marker.isDisposed) moveView(terminal, marker.line - terminal.buffer.active.viewportY);
+  marker.dispose();
+}
+
+/** A marker that stays with the first line in view while lines go out at the top of the buffer. */
+function markTopLine(terminal) {
+  const { active } = terminal.buffer;
+  return terminal.registerMarker(active.viewportY - active.baseY - active.cursorY);
+}
+
+/**
+ * terminal.scrollLines() counts from where the scroll area stands, and that
+ * learns of a new size only a frame later. This counts from the buffer.
+ */
+function moveView(terminal, lines) {
+  const service = terminal._core?._bufferService;
+  if (service) service.scrollLines(lines);
+  else terminal.scrollLines(lines);
 }
 
 function scheduleFitRetry(entry) {
@@ -328,6 +406,22 @@ const terminalFont = typeof TerminalFont === 'undefined' ? null : TerminalFont.c
   refit: fitWhenSettled,
   save: size => window.api.mergeSetting('global', { terminalFontSize: size }),
 });
+
+// A window moved to a screen with another scaling keeps its size, but a cell of a
+// terminal does not: it is a whole number of the screen's pixels. Columns were
+// cut off at the right or missing until something else changed the size.
+function onScalingChange(refit) {
+  matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
+    .addEventListener('change', () => { refit(); onScalingChange(refit); }, { once: true });
+}
+if (typeof matchMedia === 'function') {
+  onScalingChange(() => {
+    // The others are fitted when they are shown.
+    for (const entry of [...openSessions.values(), ...taskLogViews.values()]) {
+      if (entry.element.getClientRects().length) fitWhenSettled(entry);
+    }
+  });
+}
 
 // Keep the scroll position right for the first frames after a fit. xterm draws
 // a terminal that was hidden in its new size only once it notices that it is on
@@ -441,13 +535,23 @@ function scheduleSettledRepaint(entry) {
 const ESC_SYNC_START = '\x1b[?2026h';
 const ESC_SYNC_END = '\x1b[?2026l';
 const SYNC_BUFFER_TIMEOUT = 500; // max ms to hold data waiting for sync end
-const terminalWriteBuffers = new Map(); // sessionId → { chunks, size, syncDepth, syncCarry, rafId, timerId, hiddenTimerId, hiddenDue }
+const terminalWriteBuffers = new Map(); // sessionId → { chunks, size, syncDepth, syncCarry, rafId, timerId, hiddenTimerId, hiddenDue, asks }
 
-// A hidden window (minimized, or fully covered) gets no animation frames, so
-// there the flush runs on a timer. Without it a busy session's output piled up
+// A terminal nobody sees is written to on a timer, not on every frame: at each
+// write that scrolls, xterm draws the whole screen anew, also of a terminal that
+// is not on screen when it draws without WebGL. With 12 sessions printing behind
+// the one in view that was most of the page's work.
+//
+// The same goes for all of a hidden window (minimized, or fully covered). It
+// gets no animation frames, so there the flush runs on a timer. Without it a busy session's output piled up
 // for as long as the window stayed hidden, was parsed in one go when it came
 // back, and the hand-off, which reads the terminal's buffer, read an old screen.
 const HIDDEN_FLUSH_MS = 250;
+// And no more than this waits for a terminal nobody sees (characters), because
+// all of it is parsed at once when the terminal is shown or its screen is read.
+// xterm parses one write without a pause, so no write is larger either. The
+// slowest there is, line ends alone, took 20 ms at this size; usual text 2 ms.
+const MAX_WRITE = 32 * 1024;
 // However the flush is scheduled, no more than this waits for it (characters).
 // Even in the middle of a synchronized update: one torn frame is the lesser harm.
 const MAX_PENDING_OUTPUT = 1024 * 1024;
@@ -489,9 +593,54 @@ function applySyncMarkers(buf, data) {
   return buf.syncDepth;
 }
 
+// What the program in the terminal waits for an answer to (the cursor position,
+// what kind of terminal this is, its colors), and a copy to the clipboard. That
+// is not held back in a terminal nobody sees: programs give up after a moment.
+const ASKS = /\x1b(?:\[[?>=]?[0-9;]*(?:[cn]|\$p)|\[>[0-9]*q|P\$q|\](?:52;|1[0-9];\?|4;[0-9]+;\?))/;
+
+/** Call it before applySyncMarkers, which moves the carried tail on. */
+function noteQuestion(buf, data) {
+  if (!buf.asks) buf.asks = ASKS.test((buf.syncCarry || '') + data);
+}
+
 // The grid shows many panes at once, and only one of them is the active session.
 function isPaneShown(sessionId) {
   return sessionId === activeSessionId || (gridViewActive && gridCards.has(sessionId));
+}
+
+/** Somebody can see this terminal now, or would if nothing covered it. */
+function isOutputSeen(sessionId) {
+  return !windowIsHidden() && isPaneShown(sessionId);
+}
+
+/** How much may wait. Half a synchronized update is worth waiting for longer. */
+function maxPending(sessionId, buf) {
+  return buf.syncDepth > 0 || isOutputSeen(sessionId) ? MAX_PENDING_OUTPUT : MAX_WRITE;
+}
+
+/** In pieces that xterm can pause between. `done` is called after the last one. */
+function writeInPieces(terminal, data, done) {
+  let from = 0;
+  for (; data.length - from > MAX_WRITE; from += MAX_WRITE) terminal.write(data.slice(from, from + MAX_WRITE));
+  terminal.write(from ? data.slice(from) : data, done);
+}
+
+/**
+ * Writes what waits for this terminal, so that its screen can be read or shown
+ * now. True when the terminal then has everything that has arrived. False: half
+ * a synchronized update waits, or xterm has not got through an earlier write.
+ */
+function catchUpTerminal(sessionId) {
+  const buf = terminalWriteBuffers.get(sessionId);
+  if (buf && buf.syncDepth > 0) return false;
+  // As after a key press, xterm parses the next write at once and not in a task
+  // of its own, unless others are queued. There is no public way to ask for it.
+  const queue = openSessions.get(sessionId)?.terminal._core?._writeBuffer;
+  if (buf) {
+    queue?.handleUserInput?.();
+    flushTerminalBuffer(sessionId);
+  }
+  return queue ? !(queue._pendingData > 0) : !buf;
 }
 
 function flushTerminalBuffer(sessionId) {
@@ -505,18 +654,40 @@ function flushTerminalBuffer(sessionId) {
   if (!entry) return;
 
   const data = buf.chunks.join('');
-  const wasAtBottom = isAtBottom(entry.terminal);
-  const savedViewportY = entry.terminal.buffer.active.viewportY;
-  entry.terminal.write(data, () => {
-    if (!isPaneShown(sessionId)) return;
-    scheduleSettledRepaint(entry);
-    if (wasAtBottom) {
-      entry.terminal.scrollToBottom();
-    } else {
-      // Restore scroll position so redraws don't yank the user away
-      entry.terminal.scrollLines(savedViewportY - entry.terminal.buffer.active.viewportY);
-    }
+  const settleView = keepView(entry.terminal);
+  writeInPieces(entry.terminal, data, () => {
+    if (isPaneShown(sessionId)) scheduleSettledRepaint(entry);
+    settleView(isPaneShown(sessionId));
   });
+}
+
+/**
+ * Call it before a write, and what it returns once the write is parsed. xterm
+ * follows the output, or holds the text the user has scrolled up to, on its
+ * own. Two things are left to do, and neither may undo a turn of the wheel that
+ * came while xterm was parsing:
+ *   - at the bottom, go there also when xterm still takes the user for scrolled
+ *     up (a program cleared the scrollback under him);
+ *   - scrolled up, go back to the same height after a program has cleared the
+ *     text there and drawn it again.
+ */
+function keepView(terminal) {
+  if (isAtBottom(terminal)) {
+    terminal.scrollToBottom(); // takes xterm's mark "scrolled up by the user" away
+    return (shown) => {
+      if (shown && !terminal._core?._bufferService?.isUserScrolling) terminal.scrollToBottom();
+    };
+  }
+  const top = terminal.buffer.active.viewportY;
+  const marker = markTopLine(terminal);
+  return (shown) => {
+    const cleared = !marker || marker.isDisposed;
+    marker?.dispose();
+    const { active } = terminal.buffer;
+    // In a full terminal the text has gone out at the top: there is nothing to go back to.
+    const isFull = active.length >= terminal.options.scrollback + terminal.rows;
+    if (shown && cleared && !isFull) moveView(terminal, top - active.viewportY);
+  };
 }
 
 // --- Raw output recorder (diagnostic; off unless switched on) --------------
@@ -616,12 +787,14 @@ function cancelScheduledFlush(buf) {
 }
 
 function scheduleFlush(sessionId, buf) {
+  const seen = isOutputSeen(sessionId);
+  if (!seen && buf.hiddenTimerId && !buf.asks) return; // it is due then already
   cancelScheduledFlush(buf);
-  // A session behind the one on screen has no use for a frame, and asking for one draws one.
-  if (!windowIsHidden() && isPaneShown(sessionId)) {
+  if (seen) {
     buf.rafId = requestAnimationFrame(() => flushTerminalBuffer(sessionId));
     return;
   }
+  if (buf.asks) { flushTerminalBuffer(sessionId); return; }
   // Due from the first unflushed chunk, not from the latest one: output that
   // never pauses must not push the flush ahead of itself.
   if (!buf.hiddenDue) buf.hiddenDue = Date.now() + HIDDEN_FLUSH_MS;
@@ -631,13 +804,13 @@ function scheduleFlush(sessionId, buf) {
 }
 
 // A frame asked for just before the window was hidden does not come, so what
-// waits is rescheduled; on the way back it is written at once. A buffer inside
-// a synchronized update has its own timeout and is left alone.
+// waits is rescheduled; on the way back the terminals on screen are written at
+// once. A buffer inside a synchronized update has its own timeout and is left alone.
 function onWindowVisibilityChange() {
   for (const [sessionId, buf] of [...terminalWriteBuffers]) {
     if (buf.syncDepth > 0) continue;
-    if (windowIsHidden()) scheduleFlush(sessionId, buf);
-    else flushTerminalBuffer(sessionId);
+    if (isOutputSeen(sessionId)) flushTerminalBuffer(sessionId);
+    else scheduleFlush(sessionId, buf);
   }
 }
 if (typeof document !== 'undefined' && document.addEventListener) {
@@ -645,6 +818,36 @@ if (typeof document !== 'undefined' && document.addEventListener) {
 }
 
 // --- Terminal lifecycle helpers ---
+
+// The search addon marks no more matches than this, and then does not say which one is selected.
+const MAX_MATCHES = 1000;
+
+function matchCountText(term, index, count) {
+  if (!term) return '';
+  if (!count) return 'No matches';
+  if (count >= MAX_MATCHES) return `${MAX_MATCHES}+`;
+  return index < 0 ? `${count}` : `${index + 1} of ${count}`;
+}
+
+/**
+ * Colours the match that Next and Previous went to. The search addon selects it
+ * and puts its colour below the selection, so the one match that counts was the
+ * hardest to see. Returns what takes the colour away again.
+ */
+function markCurrentMatch(terminal) {
+  const at = terminal.getSelectionPosition();
+  const { active } = terminal.buffer;
+  const marks = [];
+  for (let y = at ? at.start.y : 1; y <= (at ? at.end.y : 0); y++) {
+    const x = y === at.start.y ? at.start.x : 0;
+    const width = (y === at.end.y ? at.end.x : terminal.cols) - x;
+    const marker = width > 0 && terminal.registerMarker(y - active.baseY - active.cursorY);
+    if (!marker) continue;
+    // The marker last: xterm finds a decoration by its line, and a marker that is gone has none.
+    marks.push(terminal.registerDecoration({ marker, x, width, layer: 'top', backgroundColor: '#EAA549', foregroundColor: '#1a1a1a' }), marker);
+  }
+  return () => marks.forEach((mark) => mark?.dispose());
+}
 
 // Create an xterm instance, wire up IPC, and register in openSessions.
 // Returns the entry. Does NOT make it visible or fit it — call showSession() for that.
@@ -662,7 +865,9 @@ function createTerminalEntry(session) {
   // never opened. See public/terminal-links.js.
   const linkTooltip = TerminalFileLinks.createTooltip(container);
   const linkActions = {
-    resolve: references => window.api.resolveTerminalFiles(references),
+    getContext: () => linkContext(entry),
+    resolve: (references, context) => window.api.resolveTerminalFiles(references, context),
+    chooseFile: (event, answer, open) => window.FileRefs?.chooseFile(event, answer, open),
     showTooltip: linkTooltip.show,
     hideTooltip: linkTooltip.hide,
     // Guarded the way the handler it replaces was: file-panel.js is loaded
@@ -678,8 +883,10 @@ function createTerminalEntry(session) {
   const linkHandler = TerminalFileLinks.createLinkHandler({ getSession: () => entry.session, ...linkActions });
   // xterm does not await activate(), so an async rejection here would be an
   // unhandled promise rejection rather than anything the user could see.
-  const activateLink = (event, uri) => linkHandler.activate(event, uri)
-    .catch(err => console.warn('[terminal] Could not open link:', err));
+  const activateLink = (event, uri) => {
+    if (terminal.hasSelection()) return; // the mouse was dragged over a part of it, to select that
+    linkHandler.activate(event, uri).catch(err => console.warn('[terminal] Could not open link:', err));
+  };
 
   const terminal = new Terminal({
     ...terminalFont.options(),
@@ -776,7 +983,7 @@ function createTerminalEntry(session) {
     hover: linkHandler.hover,
     leave: linkHandler.leave,
   }));
-  const searchAddon = new SearchAddon.SearchAddon();
+  const searchAddon = new SearchAddon.SearchAddon({ highlightLimit: MAX_MATCHES });
   terminal.loadAddon(searchAddon);
   // Used to hand a session's full scrollback to another window when it is torn
   // off. Main's own replay buffer is a 256KB tail, so relying on it would
@@ -793,16 +1000,24 @@ function createTerminalEntry(session) {
   searchBar.className = 'terminal-search-bar';
   searchBar.style.display = 'none';
   searchBar.innerHTML = `
-    <input type="text" class="terminal-search-input" placeholder="Find..." />
-    <span class="terminal-search-count"></span>
-    <button class="terminal-search-prev" title="Previous (Shift+Enter)">&#x25B2;</button>
-    <button class="terminal-search-next" title="Next (Enter)">&#x25BC;</button>
-    <button class="terminal-search-close" title="Close (Escape)">&times;</button>
+    <input type="text" class="terminal-search-input" aria-label="Find in the terminal" placeholder="Find..." />
+    <span class="terminal-search-count" role="status"></span>
+    <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
+    <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>
+    <button class="terminal-search-close" aria-label="Close" title="Close (Escape)">&times;</button>
   `;
   container.appendChild(searchBar);
   const searchInput = searchBar.querySelector('.terminal-search-input');
   const searchCount = searchBar.querySelector('.terminal-search-count');
   const searchOpts = { decorations: { matchBackground: '#515C6A', activeMatchBackground: '#EAA549', matchOverviewRuler: '#515C6A', activeMatchColorOverviewRuler: '#EAA549' } };
+
+  let unmarkMatch = () => {};
+  searchAddon.onDidChangeResults(({ resultIndex, resultCount }) => {
+    unmarkMatch();
+    if (searchBar.style.display === 'none') return;
+    if (resultCount) unmarkMatch = markCurrentMatch(terminal);
+    searchCount.textContent = matchCountText(searchInput.value, resultIndex, resultCount);
+  });
 
   function openSearchBar() {
     searchBar.style.display = 'flex';
@@ -812,6 +1027,7 @@ function createTerminalEntry(session) {
   }
   function closeSearchBar() {
     searchBar.style.display = 'none';
+    unmarkMatch();
     searchAddon.clearDecorations();
     searchInput.value = '';
     searchCount.textContent = '';
@@ -819,10 +1035,11 @@ function createTerminalEntry(session) {
   }
   searchInput.addEventListener('input', () => {
     const q = searchInput.value;
-    if (q) { searchAddon.findNext(q, searchOpts); } else { searchAddon.clearDecorations(); searchCount.textContent = ''; }
+    if (q) { searchAddon.findNext(q, searchOpts); } else { unmarkMatch(); searchAddon.clearDecorations(); searchCount.textContent = ''; }
   });
   searchInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeSearchBar(); e.preventDefault(); }
+    // Held, it would go on into the session and interrupt it.
+    if (e.key === 'Escape') { ignoreHeldKey(); closeSearchBar(); e.preventDefault(); }
     else if (e.key === 'Enter' && e.shiftKey) { searchAddon.findPrevious(searchInput.value, searchOpts); e.preventDefault(); }
     else if (e.key === 'Enter') { searchAddon.findNext(searchInput.value, searchOpts); e.preventDefault(); }
   });
@@ -844,6 +1061,7 @@ function createTerminalEntry(session) {
     getSession: () => entry.session, ...linkActions,
   });
   const fileLinkRegistration = terminal.registerLinkProvider(fileLinks);
+  const folderReports = watchTerminalFolder(terminal, entry, window.api.platform === 'win32');
   // A tooltip is positioned in viewport coordinates, so anything that moves
   // the text out from under the pointer without a mouseout has to dismiss it.
   const linkScroll = terminal.onScroll(linkHandler.leave);
@@ -858,7 +1076,7 @@ function createTerminalEntry(session) {
   terminal.loadAddon({
     activate() {},
     dispose() {
-      fileLinks.dispose(); fileLinkRegistration.dispose();
+      fileLinks.dispose(); fileLinkRegistration.dispose(); folderReports?.dispose();
       linkScroll.dispose(); linkResize.dispose();
       container.removeEventListener('mouseleave', linkHandler.leave);
       container.removeEventListener('wheel', linkHandler.leave);
@@ -896,7 +1114,7 @@ function createTerminalEntry(session) {
     try { window.TermDiag && window.TermDiag.recordInput(entry.session.sessionId, data); } catch {}
     window.api.sendInput(entry.session.sessionId, data);
   });
-  setupTerminalKeyBindings(terminal, container, () => entry.session.sessionId, {
+  setupTerminalKeyBindings(terminal, container, {
     onFind: openSearchBar, isPlainTerminal: () => entry.session.type === 'terminal',
   });
   setupDragAndDrop(container, () => entry.session.sessionId);
@@ -942,7 +1160,10 @@ function teardownSessionView(sessionId, { notifyMain }) {
     terminalWriteBuffers.delete(sessionId);
   }
 
-  if (notifyMain) window.api.closeTerminal(sessionId);
+  if (notifyMain) {
+    window.api.closeTerminal(sessionId);
+    window.speech?.hush?.(sessionId); // it is closed, and its reply is not read on
+  }
 
   // Put the container back where it belongs before removing it, so grid teardown
   // does not leave an orphaned card wrapper behind.
@@ -971,6 +1192,7 @@ function teardownSessionView(sessionId, { notifyMain }) {
   // leaving them would not run away, but a window open all day would still
   // carry a tail for every session it ever showed.
   try { window.TermDiag && window.TermDiag.forgetSession(sessionId); } catch {}
+  if (typeof releaseFilePanel === 'function') releaseFilePanel(sessionId);
   updateGridCount();
   return true;
 }
@@ -1003,8 +1225,8 @@ function releaseSessionView(sessionId) {
 // Make a session visible in the current view mode (grid or single).
 // Handles sidebar highlight, notifications, header, fit, and focus.
 function showSession(sessionId) {
-  // Whatever is being said belongs to the session you are leaving.
-  if (window.speech) window.speech.cancel();
+  // A reply that is being read belongs to the session you are leaving.
+  if (window.speech) window.speech.show(sessionId);
   // And a task log, if one is open, is a view you are leaving too.
   // showTaskLog() is the inverse of this function -- it calls
   // setActiveSession(null) and drops the sidebar highlight -- but nothing
@@ -1052,10 +1274,12 @@ function showSession(sessionId) {
     if (session) showTerminalHeader(session);
     if (entry) {
       entry.element.classList.add('visible');
-      entry.terminal.focus();
+      focusSessionView(entry);
       fitAndScroll(entry);
     }
   }
+  // On the Projects tab the project goes around it, or makes room for it (projects-view.js).
+  if (typeof onSessionShown === 'function') onSessionShown(sessionId);
 }
 
 function setupDragAndDrop(container, getSessionId) {
@@ -1090,7 +1314,7 @@ function setupDragAndDrop(container, getSessionId) {
 // Expose pure key-handling predicates to Node for unit testing. No-op in the
 // browser, where this file is loaded as a plain <script> and `module` is undefined.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { wasIntentionalExit,
+  module.exports = { wasIntentionalExit, osc7Folder, watchTerminalFolder, linkContext,
     isImeComposing, shouldSendSpaceDirectly, modifiedEnterSequence, setupTerminalKeyBindings, decodeOsc52Payload,
     safeFit, rowsThatActuallyFit, fitWhenSettled, RESIZE_SETTLE_MS, visibleEscapes,
     forceRepaint, scheduleSettledRepaint, SETTLE_REPAINT_MS, MAX_REPAINT_WAIT_MS,

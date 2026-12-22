@@ -1,0 +1,144 @@
+'use strict';
+// What is typed on a project's page (public/projects-view.js) while the page is
+// drawn again: a name on the Settings tab, a new todo, an edit in place.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { cut, load, peek } = require('../test-support/source-cut');
+const { El } = require('../test-support/viewer-page');
+
+const VIEW = 'public/projects-view.js';
+const settled = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)); };
+
+/** An input the user is in, inside an element of this class. */
+function field(within, props) {
+  const box = Object.assign(new El(), { className: within });
+  const input = Object.assign(new El('input'), props);
+  box.appendChild(input);
+  return { box, input };
+}
+
+test('a name typed on the Settings tab keeps the page from being drawn again, an untouched field does not', () => {
+  const { box, input } = field('ws-settings', { type: 'text', defaultValue: 'Harbor', value: 'Harb' });
+  const document = { activeElement: input };
+  const page = load(cut(VIEW, 'function editingInPage() {', '/** What a track card is currently showing of it'), { file: VIEW, globals: { document, projectViewer: box } });
+  assert.equal(page.editingInPage(), true);
+  input.value = 'Harbor';
+  assert.equal(page.editingInPage(), false);
+  Object.assign(input, { type: 'checkbox', value: 'on', defaultValue: '' });
+  assert.equal(page.editingInPage(), false, 'a switch holds nothing that is typed');
+});
+
+test('a session that writes the todos has only what shows them drawn again', async () => {
+  const drawn = [];
+  let tab;
+  let changed;
+  const project = { id: 'p1' };
+  const side = { _shown: 'old' };
+  load(cut(VIEW, 'window.api.onProjectPlanChanged?.(', '// --- Files tab: the project folder'), {
+    file: VIEW,
+    globals: {
+      window: { api: { onProjectPlanChanged: (fn) => { changed = fn; } } },
+      findTreeProject: () => project, selectedProject: () => project, loadProjectFiles: async () => {},
+      activeTab: 'projects', projectsUi: { working: false }, editingInPage: () => false, projectTab: () => tab,
+      projectViewer: { style: {}, querySelector: () => side }, sideCardsKey: () => 'new',
+      renderOverview: () => drawn.push(`${tab}: page`), renderPlanTab: () => drawn.push(`${tab}: plan`), renderSideCards: () => { drawn.push(`${tab}: cards`); side._shown = 'new'; }, renderPlanMeta: () => drawn.push(`${tab}: count`),
+    },
+  });
+  for (tab of ['overview', 'plan', 'settings', 'files', 'git']) { changed('p1'); await settled(); }
+  assert.deepEqual(drawn, ['overview: count', 'overview: cards', 'plan: plan', 'settings: count', 'files: count', 'git: count']);
+  drawn.length = 0;
+  tab = 'overview';
+  changed('p1');
+  await settled();
+  assert.deepEqual(drawn, ['overview: count'], 'cards that show it already stay');
+});
+
+test('a session that writes does not put the terminal of a project over the open settings', () => {
+  const shown = (display) => ({ style: { display } });
+  const visibleOnly = { classList: { contains: () => true, add() {} } };
+  const covered = (settings) => {
+    const terminalArea = shown('none');
+    const page = load(cut(VIEW, 'function ensureWorkingTerminalVisible(', '/**\n * True while the user is typing a todo'), {
+      file: VIEW,
+      globals: {
+        projectsUi: { working: true }, gridViewActive: false, activeTaskView: null, activeSessionId: 's',
+        settingsViewer: shown(settings), jsonlViewer: shown('none'), openSessions: new Map([['s', { element: visibleOnly }]]), sessionMap: new Map(),
+        projectNavigation: () => ({ mode: 'session', sessionId: 's' }), projectForSession: () => null,
+        mainEl: visibleOnly, projectStrip: shown(''), projectPanes: shown(''), terminalArea, placeholder: shown('none'),
+        document: { getElementById: () => shown('') }, fitAndScroll() {},
+      },
+    });
+    page.ensureWorkingTerminalVisible({ id: 'p1' });
+    return terminalArea.style.display === 'none';
+  };
+  assert.equal(covered('flex'), true, 'what is typed there would be out of sight');
+  assert.equal(covered('none'), false, 'a terminal that was lost still comes back');
+});
+
+// --- A new todo ---
+
+function todoPage(append) {
+  const project = { id: 'p1' };
+  const page = load(cut(VIEW, '// Text typed for a new todo, until', "/** Open one of the project's own files on the Files tab"), {
+    file: VIEW,
+    globals: { document: { createElement: (tag) => Object.assign(new El(tag), { value: '' }) }, appendTodo: append },
+  });
+  /** Draws the list, as the cards and the Plan tab do. */
+  page.draw = () => {
+    const list = new El();
+    list.prepend = (el) => list.insertBefore(el, list.firstChild);
+    if (peek(page, 'todoDrafts').get('p1')) page.openTodoField(project, list, () => { page.added = true; }, { focus: false });
+    return list;
+  };
+  page.open = (list) => page.openTodoField(project, list, () => { page.added = true; });
+  page.field = (list) => list.querySelector('.ws-todo-input');
+  page.write = (list, text) => { page.field(list).value = text; page.field(list).oninput(); };
+  return page;
+}
+
+test('a typed todo comes back when the list is drawn again; Escape gives it up', () => {
+  const page = todoPage();
+  const list = page.draw();
+  page.open(list);
+  page.write(list, 'buy rope');
+  const again = page.draw();
+  assert.equal(page.field(again).value, 'buy rope');
+  page.field(again).onkeydown({ key: 'Escape' });
+  assert.equal(page.field(page.draw()), null);
+});
+
+test('a todo that could not be written stays in the field, and can be sent again', async () => {
+  const sent = [];
+  const page = todoPage(async (_project, text) => { sent.push(text); return sent.length > 1; });
+  const list = page.draw();
+  page.open(list);
+  page.write(list, 'buy rope');
+  const first = page.field(list).onkeydown({ key: 'Enter' });
+  assert.equal(page.field(page.draw()), null, 'while it is written no second field offers it');
+  await first;
+  assert.equal(page.field(list).disabled, false);
+  assert.equal(page.field(page.draw()).value, 'buy rope');
+  await page.field(list).onkeydown({ key: 'Enter' });
+  assert.equal(page.added, true);
+  assert.equal(page.field(page.draw()), null);
+  assert.deepEqual(sent, ['buy rope', 'buy rope']);
+});
+
+// --- An edit in place ---
+
+test('an edit in place stays while another program has the focus, and ends when the field is left', () => {
+  const document = { createElement: (tag) => Object.assign(new El(tag), { select() {} }), activeElement: null };
+  const page = load(cut(VIEW, 'function editItemInline(', 'async function toggleFileLine('), { file: VIEW, globals: { document } });
+  const row = new El();
+  const text = row.appendChild(new El('span'));
+  page.editItemInline({ id: 'p1' }, 'todos', { text: 'one' }, text);
+  const input = row.querySelector('.ws-todo-edit');
+  document.activeElement = input;
+  input.onblur();
+  assert.equal(input.isConnected || row.contains(input), true);
+  document.activeElement = null;
+  input.onblur();
+  assert.equal(row.contains(text), true);
+  assert.equal(row.contains(input), false);
+});

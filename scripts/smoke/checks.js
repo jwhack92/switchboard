@@ -1,0 +1,81 @@
+'use strict';
+
+// What both sets of checks use (run.js, more.js): how one is run and reported,
+// what the stand-in left behind, and the parts of the page they look at.
+//
+// A check also fails when a page reported an error, or the main process a
+// fault, while it ran.
+
+const fs = require('fs');
+const path = require('path');
+const { waitFor } = require('./app');
+const { isAlive, programs } = require('./run-folder');
+
+const row = (session) => `.session-item[data-session-id="${session.id}"]`;
+const shown = (selector) => `!!document.querySelector(${JSON.stringify(selector)})?.offsetParent`;
+
+/** The text of a session's terminal in this window, or '' without one. */
+const screenOf = (id) => `(() => {
+  const entry = window._openSessions.get(${JSON.stringify(id)});
+  const buffer = entry && entry.terminal.buffer.active;
+  return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
+})()`;
+
+const programOf = (run, sessionId) => waitFor(`the program of session ${sessionId.slice(0, 8)}`,
+  () => programs(run).find((p) => p.sessionId === sessionId && isAlive(p.pid)));
+
+const says = (where, id, text, ms) => where.waitFor(`"${text}" in the terminal`, `${screenOf(id)}.includes(${JSON.stringify(text)})`, ms);
+
+/** The terminal itself, not its search bar. */
+const hasKeyboard = (where, id, when = '') => where.waitFor(`the terminal to have the keyboard ${when}`.trim(),
+  `activeSessionId === ${JSON.stringify(id)} && document.activeElement === window._openSessions.get(activeSessionId)?.terminal.textarea`);
+
+/** Waits until the terminal has the keyboard, types there, and reads the program's answer. */
+async function talk(where, id, text) {
+  await hasKeyboard(where, id);
+  await where.typeLine(text);
+  await says(where, id, `heard: ${text}`);
+}
+
+/**
+ * check(name, body, { known, rare }) runs one and adds { name, outcome } to results.
+ *   known    part of the message a fault of the app that is not fixed yet makes
+ *            it fail with. It then prints NOTE and not FAIL; any other failure is one.
+ *   rare     the fault only shows now and then, so a pass does not mean it is gone
+ * picture(where) is for a body: it takes the screenshot of the check while what
+ * it opened is on screen. Without it, it is taken at the end.
+ * on() tells the app of now, and the page a check works in.
+ */
+function createChecks({ run, out, results, on }) {
+  let take = async () => {};
+
+  async function check(name, body, { known, rare } = {}) {
+    const from = Date.now();
+    const file = path.join(out, `${String(results.length + 1).padStart(2, '0')}-${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`);
+    let taken = false;
+    take = async (where = on().page) => { await where.screenshot(file); taken = true; };
+    const errors = [];
+    run.now = name;
+    try { await body(); } catch (err) { errors.push(err.message); }
+    const { app, page } = on();
+    if (app && app.pages.includes(page)) {
+      try {
+        errors.push(...await page.eval(`window.api.getMainFaults().then((list) => list.map((f) => {
+          window.api.clearMainFault(f.id);
+          return 'main process: ' + f.kind + ' ' + f.firstLine;
+        }))`));
+        if (errors.length || !taken) await take();
+      } catch (err) { errors.push(`after the check: ${err.message}`); }
+    }
+    if (app) errors.push(...app.takeErrors());
+    const detail = errors.join(' | ').replace(/\s*\n\s*/g, ' ');
+    const outcome = !detail ? 'PASS' : known && errors.length === 1 && detail.includes(known) ? 'NOTE' : 'FAIL';
+    results.push({ name, outcome });
+    const mended = known && !rare && !detail ? ' (no longer known to fail: take the mark off)' : '';
+    console.log(`${outcome} ${name} (${((Date.now() - from) / 1000).toFixed(1)} s)${mended}${detail ? `: ${outcome === 'NOTE' ? 'known fault: ' : ''}${detail}` : ''}`);
+  }
+
+  return { check, picture: (where) => take(where) };
+}
+
+module.exports = { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks };

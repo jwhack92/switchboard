@@ -148,7 +148,7 @@ function bootHandlers(opts = {}) {
     handlers, log, ctxRoot, ctxDir, fsCalls, sessions, knobs,
     call: (name, ...args) => handlers.get(name)({ sender: null }, ...args),
     write: (file, text) => fs.writeFileSync(path.join(ctxDir, file), text),
-    cleanup: () => fs.rmSync(ctxRoot, { recursive: true, force: true }),
+    cleanup: () => fs.rmSync(ctxRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }),
   };
 }
 

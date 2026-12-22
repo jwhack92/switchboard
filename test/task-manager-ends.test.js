@@ -72,3 +72,41 @@ test('Restart after a Stop, and Restart twice, start it once', async () => {
   assert.equal(h.procs.length, 2);
   assert.equal(h.run('server').state, 'running');
 });
+
+test('a task that runs stays in the list when the file no longer has it, or cannot be read', async () => {
+  const tasks = [task('server'), task('build')];
+  const h = await boot();
+  h.manager = createTaskManager({
+    pty: { spawn: () => ({ kill() {}, write() {}, resize() {}, onData() {}, onExit(fn) { h.exit = fn; } }) },
+    loadProjectTasks: () => { if (h.broken) throw new Error('tasks.json: Unexpected token'); return tasks; },
+    baseEnv: {}, log: LOG, getShellProfile: () => ({ path: '/bin/sh', args: [] }),
+  });
+  const rows = () => h.manager.listTasks(PROJECT).tasks.map((row) => [row.label, row.supported, !!row.run?.running]);
+  await (h.manager.startTask(PROJECT, 'server', { confirmed: true }), settle());
+  tasks.shift();
+  assert.deepEqual(rows(), [['build', true, false], ['server', false, true]]);
+  assert.match(h.manager.listTasks(PROJECT).tasks[1].error, /no longer in tasks\.json/);
+  h.broken = true;
+  assert.deepEqual(rows(), [['server', false, true]]);
+  assert.match(h.manager.listTasks(PROJECT).error, /Unexpected token/);
+  h.manager.stopTask(PROJECT, 'server');
+  h.exit({ exitCode: 0 });
+  assert.deepEqual(rows(), []);
+});
+
+test('Restart leaves the task running when tasks.json cannot be read', async () => {
+  let broken = false;
+  const procs = [];
+  const manager = createTaskManager({
+    pty: { spawn() { const proc = { kills: 0, kill() { proc.kills++; }, write() {}, resize() {}, onData() {}, onExit() {} }; procs.push(proc); return proc; } },
+    loadProjectTasks: () => { if (broken) throw new Error('tasks.json: Unexpected token'); return [task('server')]; },
+    baseEnv: {}, log: LOG, getShellProfile: () => ({ path: '/bin/sh', args: [] }),
+  });
+  manager.startTask(PROJECT, 'server', { confirmed: true });
+  await settle();
+  broken = true;
+  const answer = manager.restartTask(PROJECT, 'server');
+  assert.equal(procs[0].kills, 0);
+  assert.equal(answer.running, true);
+  assert.match(answer.notRestarted, /server.*goes on.*Unexpected token/);
+});

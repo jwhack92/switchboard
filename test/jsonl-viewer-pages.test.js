@@ -13,6 +13,7 @@ const FILES = ['history-page.js', 'history-agents.js', 'jsonl-viewer.js'].map((n
   new vm.Script(fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8'), { filename: name })));
 
 class El {
+  focus() {}
   constructor() {
     this.children = [];
     this.parentElement = null;
@@ -84,7 +85,7 @@ class El {
 }
 
 /** The viewer on a transcript given as pages of entries, oldest page first. agents: { key: pages }. */
-function viewer(pages, { height = 300, agents = {}, list = [] } = {}) {
+function viewer(pages, { height = 300, agents = {}, list = [], page = {} } = {}) {
   const body = Object.assign(new El(), { isBody: true, clientHeight: height });
   const asked = [];
   const gate = { wait: null };
@@ -112,6 +113,7 @@ function viewer(pages, { height = 300, agents = {}, list = [] } = {}) {
         listSessionAgents: async () => list,
         readSessionAgent: (id, key, before) => answer(agents[key], key, before),
       },
+      ...page,
     },
     document: { createElement: () => new El(), getElementById: (id) => byId[id], querySelectorAll: () => [] },
     MutationObserver: class { observe() {} },
@@ -334,4 +336,23 @@ test('a message carries its uuid, so that a search result can name it', () => {
   const v = viewer([[]]);
   assert.equal(v.render({ ...user('hi'), uuid: 'u1' }).dataset.uuid, 'u1');
   assert.equal('uuid' in v.render(user('hi')).dataset, false);
+});
+
+test('links and code are looked for in every slice, once, before it is shown; another session starts anew', async () => {
+  const seen = { slices: [], headings: [], added: [], cleared: 0 };
+  const texts = (el) => el.children.map((c) => c.textContent.trim());
+  const v = viewer([many('a', 9), many('b', 9)], { page: {
+    decorateRendered: (slice) => { assert.equal(slice.isConnected, false); seen.slices.push(...texts(slice)); },
+    FileRefs: {
+      markHeadings: (el) => seen.headings.push(el.textContent.trim()),
+      attach: () => ({ add: (slice) => seen.added.push(...texts(slice)), clear: () => { seen.cleared++; } }),
+    },
+  } });
+  await v.show();
+  await v.scroll(0);
+  const all = [...many('a', 9), ...many('b', 9)].map((e) => e.message.content);
+  for (const which of ['slices', 'headings', 'added']) assert.deepEqual([...seen[which]].sort(), all, which);
+  assert.equal(seen.cleared, 0);
+  await v.show('other');
+  assert.equal(seen.cleared, 1);
 });

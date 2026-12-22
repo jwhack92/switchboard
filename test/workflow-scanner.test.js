@@ -20,7 +20,7 @@ const record = (extra) => ({
 
 function rig(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-wf-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const h = { dir, changed: [], ticks: 0, ahead: 0, bytes: 0 };
   h.rec = record();
   h.map = new Map([['s1', h.rec]]);
@@ -362,7 +362,7 @@ test('main.js: the watch on the projects folder tells the scanner of every chang
   assert.match(callIn(src, 'createWorkflowScanner'), /changesKnown: \(\) => !!projectsWatcher && projectsWatcher\.running\(\)/);
   const call = src.slice(src.indexOf('watchProjects({\n'));
   assert.match(call, /noteTranscript: \(filename\) => \{ workflowScanner\.noteChanged\(filename\);/);
-  assert.match(call, /recover: \(\) => \{\s*workflowScanner\.noteChanged\(null\);/);
+  assert.match(call, /recover: .*\(\) => \{\s*workflowScanner\.noteChanged\(null\);/);
 });
 
 /** A scanner that is told of changes; `listed()` gives the folders read since the last call. */

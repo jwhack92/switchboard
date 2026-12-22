@@ -18,14 +18,13 @@ const { createSessionHandover } = require('../session-handover');
 const BLOCKS = {
   registry: ['window-registry.js', "const { BrowserWindow } = require('electron');", null],
   controller: ['main.js', "const { createRestoreController } = require('./session-restore');", 'function isOnSomeDisplay(x, y) {'],
-  mcpStart: ['main.js', 'const started = sessionRestore.noteStarting(sessionId);', '      const ptyEnv = {'],
   windowEvents: ['main.js', "win.on('resize', saveWindowLayout);", "registry.broadcast('windows-changed', registry.describeWindows());\n  return win;"],
   beforeQuit: ['main.js', "app.on('before-quit', () => {", "app.on('will-quit', () => {"],
   defaults: ['main.js', 'const SETTING_DEFAULTS = {', "// The settings panel needs the app's real defaults"],
   transitions: ['main.js', 'sessionTransitions.init({', 'log.info(`[clear-detect]'],
   exit: ['main.js', 'ptyProcess.onExit(({ exitCode, signal }) => {', 'if (sessionOptions?.forkFrom) {\n    log.info(`[fork-spawn]'],
   ipc: ['main.js', '/** createWindow options for a saved place.', '// Metadata a destination window needs to build a view'],
-  startup: ['main.js', 'const restoreMode = ', '    startProjectsWatcher();\n\n'],
+  startup: ['main.js', 'const restoreMode = ', "    startProjectsWatcher();\n    require('./older-main')"],
   onDisplay: ['main.js', 'function isOnSomeDisplay(x, y) {', '/** Bounds for a window we are creating with no explicit position. */'],
   open: ['main.js', '// --- IPC: open-terminal ---', "ipcMain.handle('get-window-info', (event) => {"],
   lock: ['main.js', 'const gotSingleInstanceLock = app.requestSingleInstanceLock();', '// Focus the existing window when a second launch is attempted.'],
@@ -87,6 +86,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     releaseFileWatchers() {},
     dragProxy: { destroy() { steps.push('ghost'); } },
     sessionHandover: createSessionHandover(),
+    consoleLimitReason: () => null,
   };
   const controller = run('controller', shared, { './session-restore': null });
   shared.sessionRestore = peek(controller, 'sessionRestore');
@@ -121,11 +121,12 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
         isFocused: () => false,
         getBounds: () => (minimized ? { x: -32000, y: -32000, width: 160, height: 28 } : bounds),
         getNormalBounds: () => bounds,
-        webContents: { send() {} },
+        webContents: { send() {}, on: (name, fn) => win.on(name, fn) },
         on(name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
         fire(name) { for (const fn of listeners[name] || []) fn({}); },
         /** As Electron closes a window: 'close', gone, 'closed'. */
-        shut() { win.fire('close'); destroyed = true; win.fire('closed'); },
+        shut() { win.fire('close'); win.gone(); },
+        gone() { destroyed = true; win.fire('closed'); },
       };
       windows.push(win);
       registry.register(win);
@@ -208,6 +209,71 @@ test('closing one of two windows does not freeze, and its sessions stay in the r
   assert.deepEqual(h.saved().unowned.map((e) => e.sessionId), ['a']);
 });
 
+test('two windows closed together: both are still there at the second close, and each keeps its sessions', () => {
+  // "Close all windows" of the Windows taskbar. A window outlives its 'close' event.
+  const h = boot();
+  const first = h.window();
+  const second = h.window();
+  h.session('a', first);
+  h.session('b', second);
+  first.fire('close');
+  assert.equal(h.controller.isFrozen(), false, 'the other one may stay');
+  second.fire('close');
+  assert.equal(h.controller.isFrozen(), true);
+  first.gone();
+  second.gone();
+  h.controller.flush(); // as before-quit does
+  h.advance(60000);
+  assert.deepEqual(h.savedIds(), [['a'], ['b']]);
+  assert.deepEqual(h.saved().unowned, []);
+});
+
+test('two of three windows closing do not freeze', () => {
+  const h = boot();
+  const [first, second, third] = [h.window(), h.window(), h.window()];
+  h.session('a', first);
+  h.session('c', third);
+  first.fire('close');
+  second.fire('close');
+  first.gone();
+  second.gone();
+  assert.equal(h.controller.isFrozen(), false);
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.savedIds(), [['c']]);
+  assert.deepEqual(h.saved().unowned.map((e) => e.sessionId), ['a']);
+});
+
+test('a window whose page keeps it open is not closing: the record goes on', () => {
+  const h = boot();
+  const first = h.window();
+  const second = h.window();
+  h.session('a', first);
+  first.fire('close');
+  second.fire('close');
+  first.fire('will-prevent-unload');
+  second.gone();
+  assert.equal(h.controller.isFrozen(), false);
+  h.session('later', first);
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.savedIds(), [['a', 'later']]);
+  first.shut();
+  assert.equal(h.controller.isFrozen(), true, 'closed after all');
+  assert.deepEqual(h.savedIds(), [['a', 'later']]);
+});
+
+test('a window made while all others close keeps the record going; a quit does not', () => {
+  const h = boot();
+  h.window().fire('close');
+  assert.equal(h.controller.isFrozen(), true);
+  h.controller.letGo(); // createWindow
+  assert.equal(h.controller.isFrozen(), false);
+  h.controller.freeze();
+  h.controller.letGo();
+  assert.equal(h.controller.isFrozen(), true);
+  const block = cut('main.js', 'function createWindow(opts = {}) {', 'function buildMenu() {');
+  assert.match(block, /registry\.register\(win\);\s+sessionRestore\.letGo\(\);/);
+});
+
 test('on a Mac the app outlives its last window, so closing it does not freeze', () => {
   const h = boot({ platform: 'darwin' });
   const win = h.window();
@@ -236,6 +302,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     projectsWatcher: null,
     ctxWatch: { close: noop },
     memoryIndex: { close: noop },
+    sessionCache: { close: noop },
     searchStore: { close: noop },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: noop },
@@ -244,6 +311,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     custody: { reap: () => ({ degraded: false }) },
     driverStore: { releaseLock: noop },
     pty: { closeAll: () => h.steps.push('close the rest') },
+    quitWait: { begun: () => false },
     ptyGuard: {
       // A terminal can end while the loop runs: the exit takes its session off the books.
       kill(session, _tag, { sessionId }) {
@@ -346,7 +414,7 @@ test('a session gets a new id while the page of its window is down: it is still 
   const h = boot();
   const win = h.window();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'restore-rekey-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const real = require('../session-transitions');
   run('transitions', {
     ...h.shared, PROJECTS_DIR: root,
@@ -389,6 +457,42 @@ test('a session that ends leaves the record, also one no window shows', () => {
   ended({ exitCode: 1 });
   h.advance(SNAPSHOT_DEBOUNCE_MS);
   assert.deepEqual(h.saved().unowned, []);
+});
+
+test('a session that ends is shown by no window any more, and every window is told', () => {
+  // Each window keeps a list of who shows what. Nobody took an ended session out of it.
+  const h = boot();
+  const shown = h.window();
+  h.window();
+  const session = h.session('b', shown, { realSessionId: 'b' });
+  const told = [];
+  let ended = null;
+  run('exit', {
+    ...h.shared,
+    registry: { ...h.registry, broadcast: (...args) => told.push(args) },
+    session, sessionId: 'a', sessionOptions: {},
+    ptyProcess: { onExit: (fn) => { ended = fn; } },
+    ptyGuard: { noteExit() {} },
+    sessionWaiting: { ended() {} }, cliStatus: { ended() {} },
+    sessionSignals: { noteExit() {} },
+    shutdownMcpServer() {},
+    sessionTransitions: { keyOf: () => 'b' }, // it was started as a, and has gone on as b since
+  });
+  ended({ exitCode: 0 });
+  assert.equal(h.registry.ownerId('b'), null);
+  assert.equal(JSON.stringify(told.filter(([channel]) => channel === 'session-owner-changed')),
+    JSON.stringify([['session-owner-changed', { sessionId: 'b', windowId: null }]]));
+});
+
+test('a closed window leaves nothing behind in the record of what each window shows', () => {
+  const h = boot();
+  h.window();
+  const second = h.window();
+  h.controller.noteActive(second.id, 'a');
+  assert.equal(h.controller.activeIn(second.id), 'a');
+  const { id } = second;
+  second.shut();
+  assert.equal(h.controller.activeIn(id), null);
 });
 
 test('a second instance that quits at once never writes its empty list over the record', () => {
@@ -470,28 +574,6 @@ test('restore-forget: what did not reopen in that window leaves the record', () 
   assert.deepEqual(h.savedIds(), [['a'], []]);
 });
 
-test('while open-terminal waits for the MCP server, a reload is not given that session again', async () => {
-  for (const fails of [false, true]) {
-    const h = relaunch([['a', 'b']], { mode: 'auto' });
-    const [win] = h.windows;
-    let settle;
-    const src = cut(...BLOCKS.mcpStart);
-    const { go } = load('async function go() { let mcpServer = null; if (true) {\n' + src + '\n}', {
-      file: 'main.js',
-      globals: {
-        ...h.shared, sessionId: 'a', projectPath: '/work/a', flags: [], win,
-        panelPaths: { watchWindow: (w) => w },
-        startMcpServer: () => new Promise((resolve, reject) => { settle = () => (fails ? reject(new Error('port')) : resolve({})); }),
-      },
-    });
-    const waiting = go();
-    assert.deepEqual(h.ask('restore-take', win).sessions, [entry('b')]);
-    settle();
-    await waiting;
-    assert.equal(h.ask('restore-take', win).sessions.length, 2, 'the wait is over: from here on noteOpened decides');
-  }
-});
-
 test("with restoreOnStartup 'auto' the windows are made at once and nothing is asked", () => {
   const h = relaunch([['a'], ['b']], { places: [BOUNDS, SECOND], mode: 'auto' });
   assert.deepEqual(h.made, [{ bounds: BOUNDS }, { bounds: SECOND }]);
@@ -561,12 +643,33 @@ test('open-terminal takes a session it attaches to off the waiting list', async 
   h.shared.setMcpWindow = () => {};
   h.shared.panelPaths = { watchWindow: (w) => w };
   let open = null;
-  run('open', { ...h.shared, ipcMain: { handle: (_name, fn) => { open = fn; } } });
+  run('open', { ...h.shared, require: () => require('../launch-gate'), ipcMain: { handle: (_name, fn) => { open = fn; } } });
   const answer = await open({ sender: win.webContents }, 'a', '/work/a', false, undefined);
   assert.equal(answer.reattached, true);
   h.activeSessions.delete('a'); // it ends again
   h.controller.flush();
   assert.deepEqual(h.savedIds(), [['b']]);
+});
+
+test('open-terminal: a restore that waited for the start in another window leaves the session there; a click still moves it', async () => {
+  const h = relaunch([['a', 'b']]);
+  const [win] = h.windows;
+  const other = h.window();
+  h.ask('restore-accept', win);
+  h.shared.setMcpWindow = () => {};
+  h.shared.panelPaths = { watchWindow: (w) => w };
+  let open = null;
+  run('open', { ...h.shared, require: () => require('../launch-gate'), ipcMain: { handle: (_name, fn) => { open = fn; } } });
+  h.session('a', other, { outputBuffer: [] });
+  const ask = (options) => open({ sender: win.webContents }, 'a', '/work/a', false, options);
+  const answer = await ask({ hasTranscript: true, unlessOpenElsewhere: true });
+  assert.deepEqual([answer.ok, answer.openElsewhere], [false, true]);
+  assert.equal(h.registry.ownerId('a'), other.id);
+  assert.equal((await ask({ hasTranscript: true })).reattached, true);
+  assert.equal(h.registry.ownerId('a'), win.id);
+  assert.equal((await ask({ unlessOpenElsewhere: true })).reattached, true, 'a window that has reloaded gets its own back');
+  h.registry.clearOwner('a');
+  assert.equal((await ask({ unlessOpenElsewhere: true })).reattached, true, 'no window shows it');
 });
 
 test('preload hands the window the six restore calls, each on its own channel', () => {

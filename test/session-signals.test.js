@@ -257,7 +257,7 @@ test('parseTurnMarker: seconds become ms; a null prompt with a stop is a valid e
 
 test('readTurnMarkerFile: reads <dir>/<id>.state.json; no file or an id that is not a uuid is no marker; a busy read or cut-off JSON is "not readable now"', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-turn-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const ID = '0123abcd-0000-4000-8000-000000000001';
   const file = path.join(dir, ID + '.state.json');
   fs.writeFileSync(file, JSON.stringify({ last_prompt_at: 2, last_stop_at: 1, ultracode: null }));

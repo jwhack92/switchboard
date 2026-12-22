@@ -14,7 +14,7 @@ const { cut, load } = require('../test-support/source-cut');
 const { El } = require('../test-support/viewer-page');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-plan-item-'));
-test.after(() => fs.rmSync(root, { recursive: true, force: true }));
+test.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 projects.init({ db: { getProject: (id) => (id === 'p' ? { id: 'p', name: 'P', root } : null) }, log: {} });
 
 const FILES = { plan: path.join(root, 'plan-tracker.md'), todos: path.join(root, 'todos.md') };

@@ -10,8 +10,8 @@ const path = require('node:path');
 // stopSessionPlain and stopSessionForArchive of public/app.js, the only code
 // that makes the stop call:
 //   public/app.js            confirmAndStopSession (the Stop button and its box)
-//   public/sidebar.js        four Archive handlers, bound by rebindSidebarEvents
-//   public/projects-view.js  toggleArchiveSession, and stopRunningWork ("stop
+//   public/sidebar.js        three list Archive handlers, bound by rebindSidebarEvents
+//   public/projects-view.js  toggleArchiveSession (a row's Archive on both tabs), and stopRunningWork ("stop
 //                            all work in a project")
 // Each block is cut out of the file that ships (test-support/source-cut.js)
 // and run against fakes. No line numbers: the markers are a function's first
@@ -62,7 +62,8 @@ function bootStop({ yes = true, answer = { ok: true }, grid = false, onScreen = 
   const activePtyIds = new Set(['sess1', 'other']);
   const terminalHeader = { style: { display: '' } };
   const placeholder = { style: { display: 'none' } };
-  const entry = { session: { sessionId: 'sess1' } };
+  const classes = new Set(['visible']);
+  const entry = { session: { sessionId: 'sess1' }, element: { classList: { remove: (name) => classes.delete(name) } } };
   const ctx = load(STOP_FLOW, {
     file: 'public/app.js',
     globals: {
@@ -95,7 +96,7 @@ function bootStop({ yes = true, answer = { ok: true }, grid = false, onScreen = 
       cleanDisplayName: (name) => name,
     },
   });
-  return { ctx, seen, activePtyIds, terminalHeader, placeholder };
+  return { ctx, seen, activePtyIds, terminalHeader, placeholder, terminalShown: () => classes.has('visible') };
 }
 
 /** The single pane was emptied: no session shown, header hidden, placeholder back. */
@@ -253,17 +254,17 @@ function fiveSessions() {
  *   'archive <id> <0|1>'  window.api.archiveSession, with ' (still in the
  *                         running set)' when the id had not left activePtyIds
  *   'poll', 'reload'      pollActiveSessions, loadProjects
- *   'forget <id>'         forgetTerminalHistory (Projects tab only)
  * stop(id) is what main answers; it may throw, which rejects the call.
  * archive(id, value) is what main answers the archive call; it may throw too.
  */
-function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }), archive = () => undefined, yes = true } = {}) {
+function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }), archive = () => undefined, yes = true, whileAsked = () => {} } = {}) {
   const log = [];
   const stopCalls = [];
+  const notes = [];
   const activePtyIds = new Set(running);
   const globals = {
     activePtyIds,
-    confirmDialog: async () => { log.push('ask'); return yes; },
+    confirmDialog: async () => { log.push('ask'); whileAsked(); return yes; },
     window: {
       api: {
         stopSession: async (...args) => {
@@ -280,10 +281,15 @@ function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }),
     pollActiveSessions: () => { log.push('poll'); },
     loadProjects: () => { log.push('reload'); },
     console: { calls: [], error(...args) { this.calls.push(args); } },
+    activeSessionId: null,
+    archiveRunningQuestion: () => 'Archive it?',
+    noteArchived: (sessions, extra) => { notes.push({ archived: Array.from(sessions, (s) => s.sessionId), stopped: Array.from(extra.stopped, (s) => s.sessionId) }); },
   };
   // The real helper, cut out of public/app.js, on this world's window; undefined until the helper exists.
   globals.stopSessionForArchive = load(STOP_FLOW, { file: 'public/app.js', globals: { window: globals.window } }).stopSessionForArchive;
-  return { log, stopCalls, activePtyIds, globals };
+  // The one function both tabs' rows call.
+  globals.toggleArchiveSession = load(PROJECTS_ARCHIVE, { file: 'public/projects-view.js', globals }).toggleArchiveSession;
+  return { log, notes, stopCalls, activePtyIds, globals };
 }
 
 /** An element that answers only the selectors a test put in it. */
@@ -370,18 +376,14 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
     assert.equal(typeof button.onclick, 'function', `${what} got no click handler`);
     return button.onclick({ stopPropagation() {} });
   };
-  return { ...world, session: (id) => sessionMap.get(id), buttons, rowButtons, click };
+  return { ...world, sessionMap, session: (id) => sessionMap.get(id), buttons, rowButtons, click };
 }
 
 /** The Projects tab's archive function with the five sessions. */
 function bootProjectsArchive(options) {
   const world = archiveWorld(options);
   const sessions = new Map(fiveSessions().map((session) => [session.sessionId, session]));
-  const ctx = load(PROJECTS_ARCHIVE, {
-    file: 'public/projects-view.js',
-    globals: { ...world.globals, forgetTerminalHistory: (id) => { world.log.push(`forget ${id}`); } },
-  });
-  return { ...world, session: (id) => sessions.get(id), toggle: (id) => ctx.toggleArchiveSession(sessions.get(id)) };
+  return { ...world, session: (id) => sessions.get(id), toggle: (id) => world.globals.toggleArchiveSession(sessions.get(id)) };
 }
 
 /**
@@ -390,17 +392,17 @@ function bootProjectsArchive(options) {
  */
 const LIST_PATHS = [
   { name: "the folder's 'Archive all'", asks: true, list: 'folder', run: (page) => page.click(page.buttons.folder, 'the folder archive button') },
-  { name: "a group's archive button", asks: false, list: 'group', run: (page) => page.click(page.buttons.group, 'the group archive button') },
+  { name: "a group's archive button", asks: true, list: 'group', run: (page) => page.click(page.buttons.group, 'the group archive button') },
   { name: "'Archive all older'", asks: true, list: 'older', run: (page) => page.click(page.buttons.older, 'the older-sessions archive button') },
 ];
 
 /**
  * The two paths that archive one session. They poll right after the stop, not
- * at the end. after: what the path does between the archive call and the reload.
+ * at the end.
  */
 const ONE_PATHS = [
-  { name: "a row's archive button", boot: bootSidebar, run: (page, id) => page.click(page.rowButtons[id], `the archive button of ${id}`), after: () => [] },
-  { name: 'archive on the Projects tab', boot: bootProjectsArchive, run: (page, id) => page.toggle(id), after: (id) => [`forget ${id}`] },
+  { name: "a row's archive button", boot: bootSidebar, run: (page, id) => page.click(page.rowButtons[id], `the archive button of ${id}`) },
+  { name: 'archive on the Projects tab', boot: bootProjectsArchive, run: (page, id) => page.toggle(id) },
 ];
 
 const archivedMarks = (page) => ['run1', 'idle1', 'done1', 'run2', 'idle2'].map((id) => `${id}=${page.session(id).archived}`).join(' ');
@@ -485,17 +487,26 @@ test('stop answer: each of the five Archive paths archives a running session onl
         const page = path.boot({ stop: answer });
         await path.run(page, 'run1');
         assert.deepEqual(page.log, mayArchive
-          ? ['stop run1', 'poll', 'archive run1 1 (still in the running set)', ...path.after('run1'), 'reload']
-          : ['stop run1', 'poll']);
+          ? ['ask', 'stop run1', 'poll', 'archive run1 1 (still in the running set)', 'reload']
+          : ['ask', 'stop run1', 'poll']);
+        assert.deepEqual(page.notes, mayArchive ? [{ archived: ['run1'], stopped: ['run1'] }] : []);
         assert.deepEqual(page.stopCalls.map(([id, options]) => [id, { ...options }]), [['run1', { wait: true }]]);
         assert.equal(archivedMarks(page), mayArchive ? 'run1=1 idle1=0 done1=1 run2=0 idle2=0' : 'run1=0 idle1=0 done1=1 run2=0 idle2=0');
       });
     }
 
-    await t.test(`${path.name}: a session that is not running is archived without a stop`, async () => {
+    await t.test(`${path.name}: without a yes a running session is neither stopped nor archived`, async () => {
+      const page = path.boot({ yes: false });
+      await path.run(page, 'run1');
+      assert.deepEqual(page.log, ['ask']);
+      assert.equal(archivedMarks(page), 'run1=0 idle1=0 done1=1 run2=0 idle2=0');
+    });
+
+    await t.test(`${path.name}: a session that is not running is archived without a stop and without a question`, async () => {
       const page = path.boot();
       await path.run(page, 'idle1');
-      assert.deepEqual(page.log, ['archive idle1 1', ...path.after('idle1'), 'reload']);
+      assert.deepEqual(page.notes, [{ archived: ['idle1'], stopped: [] }]);
+      assert.deepEqual(page.log, ['archive idle1 1', 'reload']);
       assert.equal(archivedMarks(page), 'run1=0 idle1=1 done1=1 run2=0 idle2=0');
     });
 
@@ -510,14 +521,14 @@ test('stop answer: each of the five Archive paths archives a running session onl
       const refused = new Error('the kill threw');
       const page = path.boot({ stop: () => { throw refused; } });
       assert.equal(await rejection(path.run(page, 'run1')), null);
-      assert.deepEqual(page.log, ['stop run1', 'poll']);
+      assert.deepEqual(page.log, ['ask', 'stop run1', 'poll']);
       assert.equal(archivedMarks(page), 'run1=0 idle1=0 done1=1 run2=0 idle2=0');
     });
 
     await t.test(`${path.name}: a running session that main says moved to a new id is archived, and no stop goes to the new id`, async () => {
       const page = path.boot({ stop: () => ({ ok: false, error: 'not running', rekeyedTo: 'run1-new' }) });
       await path.run(page, 'run1');
-      assert.deepEqual(page.log, ['stop run1', 'poll', 'archive run1 1 (still in the running set)', ...path.after('run1'), 'reload']);
+      assert.deepEqual(page.log, ['ask', 'stop run1', 'poll', 'archive run1 1 (still in the running set)', 'reload']);
       assert.deepEqual(page.stopCalls.map((args) => args[0]), ['run1']);
     });
 
@@ -527,6 +538,35 @@ test('stop answer: each of the five Archive paths archives a running session onl
       assert.equal(await rejection(path.run(page, 'idle1')), refused);
       assert.deepEqual(page.log, ['archive idle1 1']);
       assert.equal(archivedMarks(page), 'run1=0 idle1=0 done1=1 run2=0 idle2=0', 'the mark is set only after main answered');
+    });
+  }
+});
+
+test('stop answer: a session whose terminal moves to a new id while the Archive question is open: the conversation in the question is archived, the new one keeps running unarchived', async (t) => {
+  // As the session-forked listener of public/app.js does it: on the same record.
+  const moveOn = (page) => {
+    const row = page.session('run1');
+    row.sessionId = 'run1-new';
+    if (page.sessionMap) { page.sessionMap.delete('run1'); page.sessionMap.set('run1-new', row); }
+    page.activePtyIds.delete('run1');
+    page.activePtyIds.add('run1-new');
+    return row;
+  };
+  const paths = [
+    ...LIST_PATHS.map((path) => ({ name: path.name, boot: (options) => bootSidebar({ list: path.list, ...options }), run: path.run })),
+    ...ONE_PATHS.map((path) => ({ name: path.name, boot: path.boot, run: (page) => path.run(page, 'run1') })),
+  ];
+  for (const path of paths) {
+    await t.test(path.name, async () => {
+      let row;
+      const page = path.boot({ whileAsked: () => { row = moveOn(page); } });
+      await path.run(page);
+      assert.deepEqual(page.stopCalls.map((args) => args[0]).filter((id) => id.startsWith('run1')), []);
+      assert.deepEqual(page.log.filter((line) => line.startsWith('archive run1')), ['archive run1 1']);
+      assert.equal(row.archived, 0, 'the row now stands for the new conversation');
+      assert.equal(page.notes.length, 1);
+      assert.ok(page.notes[0].archived.includes('run1'), 'Undo is for the one that was archived');
+      assert.ok(!page.notes[0].stopped.includes('run1'));
     });
   }
 });
@@ -867,7 +907,7 @@ test('stop answer: no file under public/ names stopSession outside the two stop 
 
   // Another file reaches a helper only behind a typeof guard, where a missing helper counts as not stopped.
   const CALLS = [
-    ['sidebar.js', 'stopSessionForArchive', 2],
+    ['sidebar.js', 'stopSessionForArchive', 1],
     ['projects-view.js', 'stopSessionForArchive', 1],
     ['projects-view.js', 'stopSessionPlain', 1],
   ];
@@ -948,6 +988,19 @@ test('stop answer: the Stop button stops the id its session has when the box is 
   });
 });
 
+test("stop answer: a group with nothing running is archived without a question, and Undo is offered for what was archived", async () => {
+  const page = bootSidebar({ list: 'group', running: [] });
+  await page.click(page.buttons.group, 'the group archive button');
+  assert.deepEqual(page.log, ['archive run1 1', 'archive idle1 1', 'archive run2 1', 'archive idle2 1', 'poll', 'reload']);
+  assert.deepEqual(page.notes, [{ archived: ['run1', 'idle1', 'run2', 'idle2'], stopped: [] }]);
+});
+
+test('stop answer: a list Archive names in its note only what was archived', async () => {
+  const page = bootSidebar({ stop: (id) => ({ ok: true, ended: id === 'run1' }), archive: (id) => { if (id === 'idle1') throw new Error('locked'); } });
+  await page.click(page.buttons.folder, 'the folder archive button');
+  assert.deepEqual(page.notes, [{ archived: ['run1', 'idle2'], stopped: ['run1'] }]);
+});
+
 // An empty list: every row of the group is archived already or unknown to the page.
 test("stop answer: a group's archive button on a group whose sessions are all archived or unknown to the page stops nothing, archives nothing, and still polls and reloads once", async () => {
   const page = bootSidebar({ list: 'group' });
@@ -967,4 +1020,14 @@ test("stop answer: with the stop helper missing, 'stop all work' stops no sessio
   assert.equal(await rejection(page.ctx.stopRunningWork({ sessions: [{ sessionId: 's1' }], tasks: work.tasks })), null);
   assert.deepEqual(page.log, ['task C:\\work\\api build', 'task C:\\work\\api lint', 'task C:\\work\\web serve', 'poll']);
   assert.deepEqual([...page.activePtyIds], ['s1', 'elsewhere']);
+});
+
+test('a session that takes a while to end leaves the pane at once, and one that did not stop stays', async () => {
+  // Its terminal stood there without a header until the program was gone, and what was typed went into it.
+  const stopped = bootStop();
+  await stopped.ctx.confirmAndStopSession('sess1');
+  assert.equal(stopped.terminalShown(), false);
+  const failed = bootStop({ answer: { ok: false, error: 'stop failed' } });
+  await failed.ctx.confirmAndStopSession('sess1');
+  assert.equal(failed.terminalShown(), true);
 });

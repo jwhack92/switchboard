@@ -1,13 +1,17 @@
 'use strict';
 
 // The pure parts of the smoke check (scripts/smoke): which folders it refuses,
-// what environment the app gets, and the invented transcripts. The check itself
-// needs a screen and is started with `npm run smoke`.
+// what environment the app gets, the invented transcripts, and when a check
+// that is known to fail may say so. The check itself needs a screen and is
+// started with `npm run smoke`.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { realFolders, refuseFolders, smokeEnv } = require('../scripts/smoke/folders');
 const { makeTranscript, LONG_BYTES } = require('../scripts/smoke/transcripts');
+const { createChecks } = require('../scripts/smoke/checks');
+const { trend } = require('../scripts/smoke/measure');
+const { report } = require('../scripts/smoke/endurance');
 
 const linux = realFolders({ HOME: '/home/someone' }, ['/home/someone'], 'linux');
 const refuse = (root, folders, real = linux) => refuseFolders(root, folders, real, 'linux');
@@ -68,4 +72,46 @@ test('smoke transcripts: every line is a record of the session, and each one fol
 test('smoke transcripts: the long one is at least 5 MB', () => {
   const text = makeTranscript({ sessionId: 'x'.repeat(36), cwd: '/work', title: 'Long', startMs: 0, minBytes: LONG_BYTES });
   assert.ok(LONG_BYTES >= 5 * 1024 * 1024 && Buffer.byteLength(text) >= LONG_BYTES);
+});
+
+test('smoke: a check that is known to fail prints NOTE for that fault only', async (t) => {
+  const lines = [];
+  t.mock.method(console, 'log', (line) => lines.push(line));
+  const results = [];
+  const { check } = createChecks({ run: {}, out: '.', results, on: () => ({}) });
+  const fails = (message) => async () => { throw new Error(message); };
+  await check('works', async () => {});
+  await check('breaks', fails('no reason on screen'));
+  await check('known', fails('no reason on screen'), { known: 'reason on screen' });
+  await check('another fault', fails('the window closed'), { known: 'reason on screen' });
+  await check('mended', async () => {}, { known: 'reason on screen' });
+  assert.deepEqual(results.map((r) => r.outcome), ['PASS', 'FAIL', 'NOTE', 'FAIL', 'PASS']);
+  assert.match(lines[2], /^NOTE known .*known fault: no reason on screen$/);
+  assert.match(lines[4], /take the mark off/);
+  await check('a rare one that did not show', async () => {}, { known: 'reason on screen', rare: true });
+  assert.doesNotMatch(lines[5], /take the mark off/);
+});
+
+test('smoke endurance: growth is told from noise, from one odd round and from a value that settles', () => {
+  const rounds = Array.from({ length: 20 }, (_, i) => i);
+  const noise = (i) => [0, 3, -2, 1, -3, 2][i % 6];
+  assert.equal(trend(rounds.map((i) => 1000 + noise(i))).grows, false);
+  assert.equal(trend(rounds.map((i) => (i === 12 ? 5000 : 1000))).grows, false);
+  assert.equal(trend(rounds.map((i) => 1000 - 5 * i)).grows, false);
+  assert.equal(trend(rounds.map(() => 0)).grows, false);
+  const leak = trend(rounds.map((i) => 1000 + 5 * i + noise(i)));
+  assert.ok(leak.grows && Math.abs(leak.perRound - 5) < 0.5, JSON.stringify(leak));
+  assert.ok(trend(rounds).grows, 'also from nothing');
+});
+
+test('smoke endurance: the report is about the last half, and names a list only when it grows', () => {
+  const rounds = Array.from({ length: 12 }, (_, i) => ({ round: i + 1, values: {
+    'main.heapMB': i < 6 ? 30 + i : 36, // fills a cache, and stops
+    'window 1.list sessionMap': 20 + i,
+    'window 1.list openSessions': 8,
+  } }));
+  const { lines, grown } = report(rounds);
+  assert.deepEqual(grown, ['window 1.list sessionMap']);
+  assert.match(lines[0], /round 1 +round 7 +round 12/);
+  assert.equal(lines.length, 3, lines.join('\n'));
 });

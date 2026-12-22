@@ -178,6 +178,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
     cleanDisplayName: (n) => n, pathBasename: (p) => p.split('/').pop(),
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); if (el) el.focus(); },
     alertDialog: async (text) => { calls.push(['alert', text]); },
+    holdDialogKeys: () => ({ release() {} }), // public/dialog-keys.js, tested in dialog-keys.test.js
     ignoreHeldKey: () => { calls.push(['ignore held key', !!ctx.document.body.all().find(el => el.classList.contains('gg-overlay'))]); },
     handleQuickSwitchKey: (e) => e.code === 'KeyP',
     sessionOnScreenSeen: () => { calls.push(['seen', vm.runInContext('historyPanel', ctx)]); },
@@ -451,6 +452,34 @@ test('a branch that is gone falls back to everything, with a word about it', asy
   assert.match(page.byClass('gg-note')[0].textContent, /gone/);
 });
 
+test('names that are missing, or too many, are said in a line; the commits are there', async () => {
+  let log = baseLog({ refs: [], refsUnknown: true });
+  const page = harness({ log: () => log });
+  await page.open();
+  const note = () => page.byClass('gg-note')[0].textContent;
+  assert.deepEqual(page.subjects(), ['subject c', 'subject b', 'subject a']);
+  assert.equal(note(), 'The names of the branches and tags are missing: git could not list them.');
+  log = baseLog({ refsTruncated: true, statusUnknown: true });
+  page.onChanged(page.named('watch')[0][0], 'x');
+  await page.settle();
+  assert.deepEqual(note().split('\n'), ['Uncommitted changes are not shown: git could not list them.', 'Only 4 of the names of branches and tags are shown: this repository has more.']);
+  log = baseLog();
+  page.onChanged(page.named('watch')[0][0], 'x');
+  await page.settle();
+  assert.equal(note(), '');
+
+  // The branch that is shown stays the one that is chosen.
+  const select = page.byClass('gg-ref')[0];
+  select.value = 'refs/heads/main';
+  select.fire('change');
+  await page.settle();
+  log = baseLog({ refs: [], refsUnknown: true });
+  page.onChanged(page.named('watch')[0][0], 'x');
+  await page.settle();
+  assert.equal(select.value, 'refs/heads/main');
+  assert.ok(select.all().some(el => el.tag === 'option' && el.value === 'refs/heads/main' && el.textContent === 'main'));
+});
+
 test('the choice of remote branches and tags is kept for the next view', async () => {
   const page = harness();
   await page.open();
@@ -462,6 +491,67 @@ test('the choice of remote branches and tags is kept for the next view', async (
   assert.ok(!page.byClass('gg-pill').some(el => el.textContent.startsWith('v1')));
   await page.open();
   assert.equal(page.named('log')[2][1].tags, false);
+});
+
+test('open changes whose commit is not loaded are said above the list, until a further page brings it', async () => {
+  // HEAD is on an old branch: B, below the first page.
+  const first = (more = {}) => baseLog({ head: B, commits: [commitOf(C, [B])], hasMore: true, uncommitted: { count: 12 }, ...more });
+  let log = first();
+  let below = [commitOf(B, [A]), commitOf(A, [])];
+  const page = harness({ log: (_s, { more }) => (more ? { ok: true, state: 'ok', commits: below, hasMore: false, refs: null, stashes: [], uncommitted: null } : log) });
+  await page.open();
+  const note = () => page.byClass('gg-note')[0].textContent;
+  const said = 'Uncommitted changes (12) have no row in this list: the commit they were made on is further down and not loaded.';
+  assert.equal(note(), said);
+  assert.deepEqual(page.subjects(), ['subject c']);
+  page.byClass('gg-more')[0].fire('click');
+  await page.settle();
+  assert.equal(note(), '');
+  assert.equal(page.subjects()[0], 'Uncommitted changes (12)');
+
+  // On the list of one branch they have no place, loaded or not.
+  const select = page.byClass('gg-ref')[0];
+  select.value = 'refs/heads/main';
+  select.fire('change');
+  await page.settle();
+  assert.equal(note(), '');
+  select.value = '';
+  select.fire('change');
+  await page.settle();
+  assert.equal(note(), said);
+  below = [commitOf(D, [])]; // and HEAD further down still
+  log = first({ uncommitted: { count: 3000, more: true } });
+  page.document.body.all().find(el => el.textContent === 'Refresh').fire('click');
+  await page.settle();
+  assert.match(note(), /changes \(3000\+\)/);
+  log = first({ uncommitted: null });
+  page.document.body.all().find(el => el.textContent === 'Refresh').fire('click');
+  await page.settle();
+  assert.equal(note(), '');
+});
+
+test('a tree that is clean by now has no old row: on a refresh, and when the user comes back', async () => {
+  const open = baseLog({ uncommitted: { count: 1 } });
+  let log = open;
+  // The stamp is that of the repository's own files: undoing an edit does not change it.
+  const page = harness({ log: () => log, stamps: ['s1'] });
+  await page.open();
+  const back = async () => { page.tell(false); page.tell(true); await page.settle(); };
+  assert.equal(page.subjects()[0], 'Uncommitted changes (1)');
+  log = baseLog();
+  await back();
+  assert.deepEqual(page.subjects(), ['subject c', 'subject b', 'subject a']);
+  const { length } = page.named('log');
+  await back();
+  assert.equal(page.named('log').length, length, 'with nothing to outdate, nothing is read');
+
+  log = open;
+  const refresh = async () => { page.document.body.all().find(el => el.textContent === 'Refresh').fire('click'); await page.settle(); };
+  await refresh();
+  assert.equal(page.subjects().length, 4);
+  log = baseLog();
+  await refresh();
+  assert.equal(page.subjects().length, 3);
 });
 
 // --- Watching ---
@@ -756,6 +846,9 @@ test('errors and cut answers in the pane are said, not hidden', async () => {
   await again();
   assert.match(pane(), /5000 files and more, the first 1 shown/);
   assert.match(pane(), /rest of the message is not shown/);
+  commit = { ...full, commit: { ...full.commit, body: '' } };
+  await again();
+  assert.match(pane(), /rest of the message is not shown/, 'also when all of it was the subject');
   assert.match(pane(), /against its first parent/);
   assert.match(pane(), /Bob <b@example\.com>/);
   assert.match(pane(), /no text to compare/);
@@ -1017,6 +1110,8 @@ test('index.html loads the files in order, after the header and the dialogs', ()
   assert.ok(order.every((at, i) => at > (i ? order[i - 1] : 0)), String(order));
   assert.ok(html.indexOf('href="git-graph.css"') > html.indexOf('href="style.css"'));
   assert.match(read('git-graph.css'), /\.gg-row \{[^}]*height: 28px/);
+  // Chromium shares a lack of room by width, so without this a long subject cuts the names of the branches away.
+  assert.match(read('git-graph.css'), /\.gg-subject \{ flex: 0 1000 auto;/);
   assert.match(read('projects-view.js'), /tabName === 'git'\) renderProjectGitWorkspace\(project, body\)/);
   // A session that moved reads Changes again, inside the tab's two views, and leaves History alone.
   assert.match(read('projects-view.js'), /if \(projectGitView\(project\) === 'changes'\) renderProjectGitTab\(project, projectViewer\.querySelector\('#git-workspace-view'\)\);/);

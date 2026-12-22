@@ -29,7 +29,7 @@ const APP = 'public/app.js';
 // the block arms nothing.
 const RUNNING_CHECK = cut(APP, 'const POLL_FAST_MS = 3000;',
   "const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');");
-const { dropEndedMarks } = require('../public/session-marks');
+const { dropEndedMarks, dropGoneSessions } = require('../public/session-marks');
 const SessionCheck = require('../public/session-check');
 
 // The header status alone (the last function of the block above).
@@ -703,6 +703,8 @@ function bootTypedName() {
       unreadByHand: new Set(),
       dropEndedMarks,
       SessionCheck,
+      dropGoneSessions,
+      sessionEventTimes: new Map(),
       gridCards: new Map(),
       // The page's elements.
       document: { querySelectorAll: () => [], querySelector: () => null },
@@ -714,6 +716,7 @@ function bootTypedName() {
       terminalHeaderStatus: header.status,
       terminalStopBtn: header.stop,
       // The rest of the page.
+      askForTerminal: (...args) => app.window.api.openTerminal(...args),
       encodeProjectPath: helpers.encodeProjectPath,
       cleanDisplayName: helpers.cleanDisplayName,
       updatePtyTitle: () => {},
@@ -724,7 +727,7 @@ function bootTypedName() {
         openSessions.set(session.sessionId, entry);
         return entry;
       },
-      showSession: (id) => pane.showSession(id),
+      showSession: (id) => pane.showSession(id), takeViewTurn: () => () => true, placeOpened: (entry) => pane.showSession(entry.session.sessionId),
     },
   });
 
@@ -741,6 +744,7 @@ function bootTypedName() {
       gridCards: new Map(),
       placeholder: { style: { display: '' } },
       hidePlanViewer: () => {},
+      focusSessionView: (entry) => entry.terminal.focus(),
       fitAndScroll: () => {},
       showTerminalHeader: (session) => app.showTerminalHeader(session),
     },
@@ -1278,11 +1282,13 @@ function bootRenameBox(session, sync) {
       removeEventListener: () => {},
       replaceWith: (other) => { row.shows = other; },
       focus() {}, select() {},
+      blur() { this.leave(); },
+      press: (key) => heard.filter((l) => l.type === 'keydown').forEach((l) => l.fn({ key })),
       leave: () => Promise.all(heard.filter((l) => l.type === 'blur').map((l) => l.fn({}))),
     };
   };
   const globals = {
-    document: { createElement: element },
+    document: { createElement: element }, ignoreHeldKey: () => order.push('held key ignored'), restoreFocusAfterAppDialog: (to) => order.push(['keyboard back', to]),
     window: { api: { renameSession: async (id, name) => { order.push(['saved', id, name]); return { name }; } } },
   };
   if (sync) globals.syncTerminalHeaderName = () => { order.push(['sync', session.name]); sync(); };
@@ -1320,6 +1326,17 @@ test('header-and-status: a rename updates the header', async () => {
   alone.input.value = 'Still saved';
   await assert.doesNotReject(alone.input.leave());
   assert.deepEqual(alone.order, [['saved', 's3', 'Still saved']]);
+});
+
+test('header-and-status: Enter and Escape in the rename box give the keyboard back, a click elsewhere keeps it there', async () => {
+  for (const key of ['Enter', 'Escape']) {
+    const box = bootRenameBox({ sessionId: 's1', name: 'Mine', summary: 'x' });
+    box.input.press(key);
+    assert.deepEqual(box.order, ['held key ignored', ['keyboard back', null]], key);
+  }
+  const left = bootRenameBox({ sessionId: 's1', name: 'Mine', summary: 'x' });
+  await left.input.leave();
+  assert.deepEqual(left.order, []);
 });
 
 // The session-forked listener, cut by a prefix of its first line so the cut
@@ -1613,4 +1630,59 @@ test('header-and-status: in a narrow header History and Files are icons with a n
     assert.match(code, new RegExp(`setAttribute\\('aria-label', '${name}'\\)`));
     assert.match(code, /\.title = /);
   }
+});
+
+test('header-and-status: the shell name of a session whose answer comes late does not go into the header of the one shown since', async () => {
+  const page = bootTypedName();
+  const { api } = page.app.window;
+  let answer = null;
+  api.getEffectiveSettings = async (projectPath) => ({ shellProfile: projectPath === 'wsl' ? 'wsl:Ubuntu' : 'auto' });
+  api.getShellProfiles = () => new Promise((resolve) => { answer = resolve; });
+  const profiles = [{ id: 'wsl:Ubuntu', name: 'Ubuntu' }];
+  const first = { sessionId: 'a', name: 'A', projectPath: 'wsl' };
+
+  page.app.showTerminalHeader(first);
+  await settled();
+  page.app.showTerminalHeader({ sessionId: 'b', name: 'B', projectPath: 'other' });
+  await settled();
+  answer(profiles);
+  await settled();
+  assert.deepEqual([page.headerName.textContent, page.headerShell.textContent, page.headerShell.style.display], ['B', '', 'none']);
+
+  page.app.showTerminalHeader(first);
+  await settled();
+  first.sessionId = page.headerId.textContent = 'a2'; // it got its real id meanwhile
+  answer(profiles);
+  await settled();
+  assert.deepEqual([page.headerShell.textContent, page.headerShell.style.display], ['Ubuntu', '']);
+});
+
+test('header-and-status: a reload lets go of the sessions that are in no list any more, and of nothing that runs or is open', async () => {
+  const page = bootTypedName();
+  const { app } = page;
+  const files = app.filePanelState = new Map(); // what the page has beside each session (file-panel.js)
+  app.forgetFilePanel = (id) => { filesGone.push(id); files.delete(id); };
+  const filesGone = [];
+  const forgotten = [];
+  app.window.speech = { forget: (id) => forgotten.push(id) };
+  const open = await page.launch();
+  const [{ folder, projectPath, sessions: [row] }] = realRow('listed', {});
+  const rowsOf = (...ids) => () => [{ folder, projectPath, sessions: ids.map((sessionId) => ({ ...row, sessionId })) }];
+  page.rows = rowsOf('listed', 'deleted');
+  await page.reload();
+  for (const id of ['listed', 'deleted', open]) { files.set(id, { currentTab: {} }); app.sessionEventTimes.set(id, 1); }
+
+  page.rows = rowsOf('listed'); // the transcript of the other one was deleted
+  await page.reload();
+  assert.equal(page.session('deleted'), undefined);
+  assert.deepEqual(forgotten, ['deleted']);
+  assert.deepEqual(filesGone, ['deleted'], 'file-panel.js lets go of them, and keeps unsaved text');
+  for (const map of [files, app.sessionEventTimes]) assert.deepEqual([...map.keys()].sort(), ['listed', open].sort());
+  assert.ok(page.session('listed'));
+  assert.ok(page.session(open), 'open, though main has no row for it yet');
+
+  page.rows = () => []; // the index is being built anew
+  app.pendingSessions.clear();
+  await page.reload();
+  assert.ok(page.session('listed'), 'an empty answer says nothing about any session');
 });

@@ -42,7 +42,6 @@ function argvFixture() {
   fs.mkdirSync(shimDir);
   fs.mkdirSync(exeDir);
   const printer = path.join(root, 'print-argv.js');
-  const out = path.join(root, 'argv.json');
   fs.writeFileSync(printer, "require('fs').writeFileSync(process.env.ARGV_OUT, JSON.stringify(process.argv.slice(2)));\n");
   for (const name of ['claude.cmd', 'wrap.cmd']) fs.writeFileSync(path.join(shimDir, name), `@ECHO off\r\nSETLOCAL\r\n"${process.execPath}" "%~dp0..\\print-argv.js" %*\r\n`);
   fs.writeFileSync(path.join(shimDir, 'claude'), `#!/bin/sh\nexec "${slashed(process.execPath)}" "${slashed(printer)}" "$@"\n`);
@@ -54,12 +53,15 @@ function argvFixture() {
   /** The environment of the launch, with claude found in dir. */
   function env(dir, more = {}) {
     const base = Object.fromEntries(Object.entries(process.env).filter(([key]) => !OWN.includes(key.toUpperCase())));
-    return { ...base, Path: [dir, SYSTEM32].join(';'), ARGV_OUT: out, ...more };
+    return { ...base, Path: [dir, SYSTEM32].join(';'), ...more };
   }
 
   /** Starts file with args and answers the argv the program got, or null when it never ran. */
-  async function run({ file, args, verbatim, env: childEnv, target = 'pty' }) {
-    fs.rmSync(out, { force: true });
+  let runs = 0;
+  async function run({ file, args, verbatim, env: planned, target = 'pty' }) {
+    // A file of its own for each, so that several can run at the same time.
+    const out = path.join(root, `argv-${runs += 1}.json`);
+    const childEnv = { ...planned, ARGV_OUT: out };
     const child = target === 'child'
       ? childProcess.spawn(file, args, { cwd: root, env: childEnv, stdio: 'ignore', windowsVerbatimArguments: !!verbatim })
       : childProcess.spawn(process.execPath, [__filename], { stdio: ['pipe', 'ignore', 'inherit'] });

@@ -147,6 +147,7 @@ test('stop state: looked at each minute and on every return of the window, drawn
     file: FILE,
     globals: {
       stopState: { halted, degraded: false, survivors: [] }, renderStopControl: () => { drawn += 1; }, whileVisible: page.whileVisible,
+      pressable() {}, quotaGaugeEl: {},
       window: { api: { getDriverStatus: async () => ({ halted, children: [] }) } },
     },
   });
