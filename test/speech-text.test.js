@@ -143,5 +143,14 @@ test('a relative path is one file, not its folders one by one', () => {
 
 test('the items of a list inside a list are read, code is not', () => {
   assert.equal(stripForSpeech('- One\n    - Two\n    1. Three\n\nAnd:\n\n    const x = 1;\n\nEnd.'),
-    'One Two 1. Three And: End.');
+    'One. Two. 1. Three. And: End.');
+});
+
+test('a heading and the items of a list are sentences of their own', () => {
+  const list = '## Done\n\n' + Array.from({ length: 30 }, (_, i) => `- Item ${i} is repaired now`).join('\n');
+  assert.equal(extractiveSummary(list, 12), 'Done. Item 0 is repaired now. Item 1 is repaired now.');
+});
+
+test('the number of an item is not left standing alone at the end', () => {
+  assert.equal(extractiveSummary('1. Open the gate now\n2. Close the gate again\n3. Paint it', 6), '1. Open the gate now.');
 });

@@ -51,6 +51,8 @@
 
   const UNSPACED = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff0f\uff1a-\uff1f]/g;
 
+  const withStop = (line) => (/[\p{L}\p{N})\]"'`*]\s*$/u.test(line) ? line.trimEnd() + '.' : line);
+
   /**
    * Strip what should not be read aloud.
    *
@@ -69,6 +71,9 @@
     // spans the blank lines around a paragraph and eats the paragraph with it.
     // An item of a list inside a list is indented as far, and is no code.
     out = out.replace(/^[ \t]{4,}(?![-*+][ \t]|\d+[.)][ \t])\S.*$/gm, ' ');
+
+    // A heading or an item is a sentence, with a full stop or without.
+    out = out.replace(/^[ \t]*(#{1,6}|[-*+]|\d+[.)])[ \t]+\S.*$/gm, withStop);
 
     // Markdown furniture that reads badly.
     out = out.replace(/^#{1,6}\s+/gm, '');           // heading markers
