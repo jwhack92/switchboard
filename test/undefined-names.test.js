@@ -23,7 +23,7 @@ const BROWSER = new Set(`window document navigator performance crypto localStora
   setTimeout clearTimeout setInterval requestAnimationFrame cancelAnimationFrame getComputedStyle getSelection atob
   addEventListener removeEventListener dispatchEvent innerWidth innerHeight devicePixelRatio alert confirm
   URL Blob TextDecoder Event Node NodeFilter Range StaticRange Highlight
-  ResizeObserver MutationObserver IntersectionObserver speechSynthesis SpeechSynthesisUtterance`.split(/\s+/));
+  matchMedia ResizeObserver MutationObserver IntersectionObserver speechSynthesis SpeechSynthesisUtterance`.split(/\s+/));
 const LANGUAGE = new Set(vm.runInNewContext('Object.getOwnPropertyNames(globalThis)'));
 const NODE = new Set([...Object.getOwnPropertyNames(globalThis), 'require', 'module', 'exports', '__dirname', '__filename']);
 
