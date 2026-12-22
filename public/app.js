@@ -164,6 +164,7 @@ let searchMatchProjectPaths = null; // Set<string> of project paths matched by n
 //
 const attentionSessions = new Set(); // sessions needing user action (OSC 9)
 const responseReadySessions = new Set(); // Claude finished, user hasn't looked (terminal state)
+const unreadByHand = new Set(); // the ones in it that the user marked: they stay when the session ends
 const sessionBusyState = new Map(); // sessionId → boolean (currently active)
 const finishedAway = new Set(); // on screen when it finished, but nobody was looking
 
@@ -253,6 +254,7 @@ function setActivity(sessionId, active) {
   // started working again would sit showing "response ready" the whole time.
   if (active && responseReadySessions.has(sessionId)) {
     responseReadySessions.delete(sessionId);
+    unreadByHand.delete(sessionId);
     const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
     if (item) item.classList.remove('response-ready');
   }
@@ -320,6 +322,7 @@ function setActivity(sessionId, active) {
 function markAttention(sessionId) {
   attentionSessions.add(sessionId);
   responseReadySessions.delete(sessionId);
+  unreadByHand.delete(sessionId);
   finishedAway.delete(sessionId);
   dropFinishedAlert(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
@@ -339,6 +342,7 @@ function clearAttention(sessionId) {
 
 function clearUnread(sessionId) {
   responseReadySessions.delete(sessionId);
+  unreadByHand.delete(sessionId);
   finishedAway.delete(sessionId);
   dropFinishedAlert(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
@@ -355,6 +359,7 @@ function clearUnread(sessionId) {
 function markUnread(sessionId) {
   if (responseReadySessions.has(sessionId)) return;
   responseReadySessions.add(sessionId);
+  unreadByHand.add(sessionId);
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
   if (item) item.classList.add('response-ready');
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
@@ -437,7 +442,7 @@ function rekeySessionMaps(oldId, newId) {
     sessionOwners.set(newId, sessionOwners.get(oldId));
     sessionOwners.delete(oldId);
   }
-  for (const set of [attentionSessions, responseReadySessions, finishedAway]) {
+  for (const set of [attentionSessions, responseReadySessions, finishedAway, unreadByHand]) {
     if (set.has(oldId)) { set.delete(oldId); set.add(newId); }
   }
   if (dropFinishedAlert(oldId)) announceFinishedSoon(newId);
@@ -803,6 +808,8 @@ window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
   const wasElsewhere = isOwnedElsewhere(sessionId);
   if (windowId == null) sessionOwners.delete(sessionId);
   else sessionOwners.set(sessionId, windowId);
+  // Opened there, so read and answered there: nothing would take the marks away here.
+  if (isOwnedElsewhere(sessionId)) clearNotifications(sessionId);
   // The row's "open in another window" mark. A window that closes changes many at once.
   if (isOwnedElsewhere(sessionId) !== wasElsewhere) {
     clearTimeout(ownersDrawTimer);
@@ -1145,6 +1152,7 @@ function dismissSession(sessionId) {
   }
   attentionSessions.delete(sessionId);
   responseReadySessions.delete(sessionId);
+  unreadByHand.delete(sessionId);
   refreshSidebar();
 }
 
@@ -1271,15 +1279,17 @@ function updateGridCardDots() {
 }
 
 function updateRunningIndicators() {
+  // One that is just starting or has got a new id is not in the set yet (session-marks.js).
+  const isAlive = (id) => activePtyIds.has(id) || openSessions.get(id)?.closed === false;
+  dropEndedMarks({ attention: attentionSessions, busy: sessionBusyState, away: finishedAway, ready: responseReadySessions, byHand: unreadByHand }, isAlive);
   document.querySelectorAll('.session-item').forEach(item => {
     const id = item.dataset.sessionId;
     const running = activePtyIds.has(id);
     item.classList.toggle('has-running-pty', running);
     if (!running) {
-      item.classList.remove('needs-attention', 'response-ready', 'cli-busy');
-      attentionSessions.delete(id);
-      responseReadySessions.delete(id);
-      sessionBusyState.delete(id);
+      item.classList.toggle('needs-attention', attentionSessions.has(id));
+      item.classList.toggle('response-ready', responseReadySessions.has(id));
+      item.classList.toggle('cli-busy', sessionBusyState.get(id) === true);
     }
     const dot = item.querySelector('.session-status-dot');
     if (dot) dot.classList.toggle('running', running);
@@ -1815,6 +1825,8 @@ window.addEventListener('resize', () => {
 });
 
 // --- Tab switching ---
+// The Sessions list still has the rows and the order of a search that a tab switch cleared.
+let listWasSearched = false;
 document.querySelectorAll('.sidebar-tab').forEach(tab => {
   tab.addEventListener('click', () => {
     const tabName = tab.dataset.tab;
@@ -1826,6 +1838,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     document.querySelectorAll('.sidebar-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
 
     // Clear search on tab switch
+    if (searchMatchIds !== null) listWasSearched = true;
     searchInput.value = '';
     searchBar.classList.remove('has-query');
     searchMatchIds = null;
@@ -1861,7 +1874,9 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         placeholder.style.display = '';
       }
       // Catch up on changes that happened while on another tab
-      if (projectReload.pending()) loadProjects();
+      if (projectReload.pending()) loadProjects({ resort: listWasSearched });
+      else if (listWasSearched) refreshSidebar({ resort: true });
+      listWasSearched = false;
     } else if (tabName === 'projects') {
       // The Projects tab shares the main area with Sessions: the same grid,
       // the same active terminal, wrapped in the project strip and pane.
@@ -1882,11 +1897,9 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     } else if (tabName === 'stats') {
       statsContent.style.display = '';
       // Immediately show stats viewer in main area
+      hideAllViewers();
       placeholder.style.display = 'none';
       terminalArea.style.display = 'none';
-      planViewer.style.display = 'none';
-      memoryViewer.style.display = 'none';
-      settingsViewer.style.display = 'none';
       statsViewer.style.display = 'flex';
       loadStats();
     } else if (tabName === 'memory') {

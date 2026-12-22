@@ -3371,7 +3371,7 @@ function showPromptDialog({ title, label, value = '', placeholder = '', confirm 
     document.body.appendChild(overlay);
     const input = dialog.querySelector('#ws-prompt-input');
     const finish = (result) => { overlay.remove(); document.removeEventListener('keydown', onKey); resolve(result); };
-    const onKey = (e) => { if (e.key === 'Escape') finish(null); if (e.key === 'Enter') finish(input.value.trim() || null); };
+    const onKey = (e) => { if (e.key === 'Escape') finish(null); if (e.key === 'Enter' && !e.target.matches('button')) finish(input.value.trim() || null); };
     document.addEventListener('keydown', onKey);
     dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(null);
     dialog.querySelector('.add-project-add-btn').onclick = () => finish(input.value.trim() || null);
