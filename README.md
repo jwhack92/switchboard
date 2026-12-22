@@ -59,6 +59,10 @@ Switchboard monitors all your sessions in the background and shows status indica
 | `Cmd+Shift+P` / `Ctrl+Shift+P` | Go to a session: filter by name, folder or project |
 | `Cmd+Shift+J` / `Ctrl+Shift+J` | Go to the next session that needs you |
 
+## Processes
+
+**Processes** in the status bar lists the running sessions of every window with the memory, CPU and number of processes each one uses, the heaviest first. A row opens into its processes, and **End** stops a session. Memory that processes share is counted in each of them; CPU is a share of the whole computer (100% is every core busy).
+
 ## Editor
 
 | Shortcut | Action |

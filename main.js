@@ -1997,6 +1997,11 @@ ipcMain.handle('driver-clear-halt', () => {
   return { ok: true, halted: driverStore.isHalted() };
 });
 
+// --- The process view: which session uses how much (process-view.js) ---
+const processView = require('./process-view').createProcessView({ registry, sessions: activeSessions, stopState: ptyGuard.stopState, log });
+ipcMain.handle('process-view-watch', (event, mode) => processView.watch(event, mode));
+app.on('before-quit', () => processView.shutdown());
+
 // --- Scheduled tasks ---
 const scheduleIpc = require('./schedule-ipc');
 const speechIpc = require('./speech-ipc');
