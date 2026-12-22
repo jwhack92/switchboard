@@ -24,6 +24,8 @@ const { endTree } = require('./end-tree');
 const MAX_STDERR = 64 * 1024;
 // Ending takes some 0.5 seconds, more on a busy computer. The answer does not wait longer than this.
 const END_LIMIT_MS = 5_000;
+// What git wrote just before its end is read within this time.
+const LAST_OUTPUT_MS = 1_000;
 
 /** The `ps` of the Git for Windows that git belongs to, or null. */
 function groupLister(git, exists = fs.existsSync) {
@@ -79,7 +81,9 @@ async function endWindowsTree(git, pid) {
  * done(err, stdout, stderr) is called once, with what execFile would give:
  * err.code is the exit code, ENOENT for a program that is not there, or
  * ERR_CHILD_PROCESS_STDIO_MAXBUFFER, with the output up to there. err.killed
- * is true after the time limit, once everything has been ended.
+ * is true after the time limit, once everything has been ended. A git that has
+ * ended by itself by then has not timed out: a program it left running, as a
+ * hook of a checkout can, holds its output open. That program is let be.
  */
 function runGit(file, args, { cwd, env, timeout, maxBuffer, input }, done) {
   const windows = process.platform === 'win32';
@@ -110,10 +114,8 @@ function runGit(file, args, { cwd, env, timeout, maxBuffer, input }, done) {
   };
 
   child.on('error', settle); // not started: then it may have no pipes either
-  child.on('close', (code, signal) => {
-    if (over) return;
-    settle(code === 0 ? null : Object.assign(new Error(''), { code, signal }));
-  });
+  const ended = (code, signal) => settle(code === 0 ? null : Object.assign(new Error(''), { code, signal }));
+  child.on('close', (code, signal) => { if (!over) ended(code, signal); });
   child.stderr?.on('data', (chunk) => {
     if (errorSize < MAX_STDERR) errors.push(chunk.subarray(0, MAX_STDERR - errorSize));
     errorSize += chunk.length;
@@ -130,10 +132,14 @@ function runGit(file, args, { cwd, env, timeout, maxBuffer, input }, done) {
   child.stdin?.end(input);
 
   timer = setTimeout(() => {
+    if (child.exitCode !== null) {
+      timer = setTimeout(ended, LAST_OUTPUT_MS, child.exitCode, null);
+      return;
+    }
     over = true;
     const end = () => { endNow(); settle(Object.assign(new Error(''), { code: null, killed: true })); };
     // taskkill goes by number, and only while git runs can nobody else have it.
-    if (!windows || child.exitCode !== null || child.signalCode !== null) { end(); return; }
+    if (!windows || child.signalCode !== null) { end(); return; }
     setTimeout(end, END_LIMIT_MS).unref();
     endWindowsTree(file, child.pid).then(end, end);
   }, timeout);

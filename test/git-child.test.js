@@ -54,6 +54,18 @@ test('the time limit ends what git has started as well', needsGit, async (t) => 
   }));
 });
 
+test('a git that has ended by itself has not timed out, and what it left running stays', needsGit, async (t) => {
+  // As a hook of "worktree add" that starts a watcher: it holds git's output open.
+  const dir = tmp(t);
+  fs.writeFileSync(path.join(dir, 'beat.pl'), 'for (1..80) { open F, ">>", "beat"; print F "x"; close F; select undef, undef, undef, 0.1 }');
+  const size = () => fs.statSync(path.join(dir, 'beat')).size;
+  const leave = (code) => git.run(['-c', `alias.leave=!perl beat.pl & echo done; echo why >&2; exit ${code}`, 'leave'], dir, { timeout: 3_000 });
+  assert.equal(await leave(0), 'done');
+  const before = size();
+  assert.equal(await until(() => size() > before, 2_000), true, 'it was ended');
+  await assert.rejects(leave(3), { code: 3, message: 'why' });
+});
+
 test('output, exit code and messages come as before; what is written to git arrives', needsGit, async (t) => {
   const dir = tmp(t);
   const read = (args, options) => git.runBounded(args, dir, options);
