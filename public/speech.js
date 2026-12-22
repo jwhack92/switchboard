@@ -43,6 +43,12 @@
   let enabled = readStore(STORE_ENABLED, false) === true;
   const muted = new Set();
   readMuted();
+  // Comes when another window has written it: a muted session can move here.
+  window.addEventListener?.('storage', (e) => {
+    if (e.key !== STORE_MUTED) return;
+    readMuted();
+    if (typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' }); // the button in its row
+  });
 
   const spokenBytes = new Map();   // sessionId -> byte offset already spoken
   const turnToken = new Map();     // sessionId -> generation, to drop stale summaries
