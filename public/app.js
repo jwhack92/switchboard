@@ -92,6 +92,8 @@ function getExpandedSlugs() {
 function saveExpandedSlugs() {
   const expanded = [];
   document.querySelectorAll('.slug-group:not(.collapsed)').forEach(g => { if (g.id) expanded.push(g.id); });
+  // One in a list without its rows is not on the page (sidebar-rows.js), and stays as it was.
+  for (const id of getExpandedSlugs()) if (!document.getElementById(id)) expanded.push(id);
   sessionStorage.setItem('expandedSlugs', JSON.stringify(expanded));
 }
 let showArchived = false;

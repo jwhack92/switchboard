@@ -24,7 +24,7 @@ function boot({ grid = false, mac = false, dialog = false } = {}) {
       gridViewActive: grid,
       gridFocusedSessionId: null,
       activeSessionId: 's1',
-      sidebarContent: { querySelectorAll: () => ['s9', 's1', 's2'].map(sessionId => ({ dataset: { sessionId } })) },
+      sidebarOrder: ['s9', 'not-open', 's1', 's2'],
       openSessions: new Map(['s1', 's2', 's9'].map(id => [id, { closed: false }])),
       showSession: id => log.push(`show ${id}`),
       focusGridCard: id => log.push(`card ${id}`),

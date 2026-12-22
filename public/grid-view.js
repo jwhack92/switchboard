@@ -6,7 +6,7 @@
 // as a DOM node: see session-drag.js.
 //
 // Depends on globals from app.js: openSessions, activeSessionId, sessionMap, activePtyIds,
-// sortedOrder, sidebarContent, terminalsEl, gridViewActive, gridViewer, gridViewerCount,
+// sortedOrder, sidebarOrder, terminalsEl, gridViewActive, gridViewer, gridViewerCount,
 // placeholder, terminalHeader, planViewer, statsViewer, memoryViewer, settingsViewer,
 // jsonlViewer, terminalArea, cachedProjects, isMac
 // Depends on: cleanDisplayName, formatDate (utils.js), fitAndScroll, showSession (terminal-manager.js)
@@ -228,11 +228,9 @@ function showGridView() {
   // Hide all terminals first, then wrap cards in sidebar order (grouped by project)
   document.querySelectorAll('.terminal-container').forEach(el => el.classList.remove('visible'));
   const sessionIds = [];
-  // Walk sidebar items to get sessions in display order, grouped by project
-  const sidebarItems = sidebarContent.querySelectorAll('.session-item[data-session-id]');
+  // Walk the sidebar's order (sidebar-rows.js) to get sessions in display order, grouped by project
   let currentProjectPath = null;
-  for (const item of sidebarItems) {
-    const sid = item.dataset.sessionId;
+  for (const sid of sidebarOrder) {
     if (!openSet.has(sid)) continue;
     // Determine project path for this session
     const session = sessionMap.get(sid);
@@ -320,14 +318,7 @@ function toggleGridView() {
 
 // Returns ordered list of open (non-closed) session IDs matching sidebar order.
 function getOrderedOpenSessionIds() {
-  const items = sidebarContent.querySelectorAll('.session-item[data-session-id]');
-  const ids = [];
-  for (const item of items) {
-    const sid = item.dataset.sessionId;
-    const entry = openSessions.get(sid);
-    if (entry && !entry.closed) ids.push(sid);
-  }
-  return ids;
+  return sidebarOrder.filter((sid) => openSessions.has(sid) && !openSessions.get(sid).closed);
 }
 
 function navigateSession(direction) {

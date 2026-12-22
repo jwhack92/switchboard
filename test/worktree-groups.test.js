@@ -60,6 +60,8 @@ test('the project list: the worktrees of a hidden project do not come up as proj
 
 // --- renderProjects itself, on a page that only remembers its elements ---
 
+const ROWS = cut('public/sidebar-rows.js', '/** Every session the last redraw listed', undefined);
+
 class El {
   constructor() { this.className = ''; this.children = []; this.style = {}; this.html = ''; }
   get classList() { return { add: (c) => { this.className += ' ' + c; }, contains: (c) => this.className.split(' ').includes(c) }; }
@@ -73,10 +75,11 @@ class El {
 /** What the sidebar shows: [{ path, worktrees: [name], rows: [session ids] }]. */
 function render(projects, globals = {}) {
   let page;
-  const context = load(cut('public/sidebar.js', 'function renderProjects(projects, resort) {', '/**\n * What the two "archive all" buttons ask.'), {
+  const context = load(ROWS + cut('public/sidebar.js', 'function renderProjects(projects, resort) {', '/**\n * What the two "archive all" buttons ask.'), {
     file: 'public/sidebar.js',
     globals: {
-      document: { createElement: () => new El(), activeElement: null },
+      document: { createElement: () => new El(), activeElement: null, getElementById: () => null },
+      openSessions: new Map(), attentionSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
       sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false,
       visibleSessionCount: 10, sessionMaxAgeDays: 3, activeSessionId: null, activePtyIds: new Set(), sidebarContent: null,
       ICONS: { schedule: () => '', gear: () => '', archive: () => '' },

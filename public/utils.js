@@ -56,6 +56,9 @@ function cleanDisplayName(name) {
   return name;
 }
 
+// Made once: toLocaleDateString makes one per call, a tenth of a millisecond for every row.
+const monthAndDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+
 function formatDate(date) {
   const now = new Date();
   const diff = now - date;
@@ -67,7 +70,7 @@ function formatDate(date) {
   if (mins < 60) return `${mins}m ago`;
   if (hours < 24) return `${hours}h ago`;
   if (days < 7) return `${days}d ago`;
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return isNaN(date) ? 'Invalid Date' : monthAndDay.format(date);
 }
 
 function escapeHtml(str) {

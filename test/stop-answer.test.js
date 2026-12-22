@@ -341,7 +341,8 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
   const groupHeader = element({ '.slug-group-archive-btn': buttons.group }, {}, {
     parentElement: element({}, { '.session-item': groupRows }),
   });
-  const olderList = element({}, { '.session-item': olderRows, '.session-item:not(.archived-item)': olderRows }, {
+  const olderList = element({}, {}, {
+    id: 'older-list-tools',
     classList: { contains: (name) => name === 'sessions-older' },
     style: {},
   });
@@ -358,6 +359,7 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
       ...world.globals,
       sessionMap,
       sidebarContent,
+      olderSessions: new Map([['older-list-tools', olderRows.map((r) => ({ sessionId: r.dataset.sessionId }))]]), // sidebar-rows.js
       activeSessionId: null,
       document: { getElementById: (id) => (id === 'ph-tools' ? folderHeader : null) },
       folderId: () => 'tools',
