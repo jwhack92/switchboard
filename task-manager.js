@@ -261,9 +261,14 @@ function createTaskManager(options = {}) {
   }
 
   function finishRun(run, exitCode, signal) {
+    // node-pty reports a program that crashed or was killed with code 0.
+    if (signal) {
+      exitCode = null;
+      if (!run.stopRequested) run.error = `Task ended by signal ${signal}`;
+    }
     const exitDescription = run.stopRequested
       ? 'Task stopped'
-      : `Task exited${exitCode == null ? '' : ` with code ${exitCode}`}${signal ? ` (signal ${signal})` : ''}`;
+      : (signal ? run.error : `Task exited${exitCode == null ? '' : ` with code ${exitCode}`}`);
     appendOutput(run, `\r\n[${exitDescription}]\r\n`);
     run.endedAt = Date.now();
     run.exitCode = exitCode;
