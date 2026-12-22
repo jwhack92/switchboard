@@ -11,6 +11,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
 const { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
+const { checkTogether } = require('./together');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit } = require('./transcripts');
 
 const PROJECTS = {
@@ -531,6 +532,11 @@ async function runChecks(run, out, results) {
     await page.typeLine('exit 0');
     await page.waitFor('the shell to end', `!activePtyIds.has(${JSON.stringify(plain)})`);
   });
+  await check('notifications, the switcher, changed files, prompts, dialogs and menus do not get in each other\'s way', () => checkTogether({
+    page, run, SESSIONS, open, waitFor, sleep, headerOf, picture,
+    outsideShown: () => JSON.stringify(outside().filter((entry) => entry.what === 'shown')),
+    clickNotification: () => fs.writeFileSync(path.join(outsideDir, 'click'), ''),
+  }));
 
   await check('a new session starts with a saved prompt', async () => {
     await page.click(`${await headerOf(run.harbor)} .project-new-btn`, 'the + of the folder');

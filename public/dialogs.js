@@ -124,6 +124,7 @@ function showNewSessionPopover(project, anchorEl) {
     popover.style.top = (rect.bottom + 4) + 'px';
   }
   popover.style.left = rect.left + 'px';
+  newSessionMenuKeys(popover, anchorEl); // open-menus.js
 
   // Close on click outside
   function onClickOutside(e) {
@@ -296,6 +297,7 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
 }
 
 async function showResumeSessionDialog(session) {
+  const previous = document.activeElement;
   const effective = await window.api.getEffectiveSettings(session.projectPath);
 
   const overlay = document.createElement('div');
@@ -332,6 +334,8 @@ async function showResumeSessionDialog(session) {
   function close() {
     overlay.remove();
     document.removeEventListener('keydown', onKey);
+    ignoreHeldKey();
+    restoreFocusAfterAppDialog(previous);
   }
 
   function resume() {
@@ -391,6 +395,7 @@ async function openFirstSession(target, { runtime = null } = {}) {
 }
 
 function showAddProjectDialog() {
+  const previous = document.activeElement;
   const overlay = document.createElement('div');
   overlay.className = 'add-project-overlay';
 
@@ -422,6 +427,8 @@ function showAddProjectDialog() {
   function close() {
     overlay.remove();
     document.removeEventListener('keydown', onKey);
+    ignoreHeldKey();
+    restoreFocusAfterAppDialog(previous);
   }
 
   // Cancel, Escape and a click outside the dialog go through dismiss(): the

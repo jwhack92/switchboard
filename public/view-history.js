@@ -200,6 +200,7 @@ const viewHistory = createViewHistory({
 
 /** step: -1 back, 1 forward. What lies over the page is what "back" leaves first. */
 function goInViewHistory(step) {
+  closeOpenMenus(); // open-menus.js
   if (quickSwitcher) { quickSwitcher.close(); return; }
   if (isDialogOpen()) return;
   if (historyPanel || processView) { if (step < 0) closeCoveringViews(); return; }
@@ -209,10 +210,13 @@ function goInViewHistory(step) {
   viewHistory.go(step).catch((err) => console.error('[views] the view could not be shown', err));
 }
 
+/** A checkbox is an INPUT too, and has no use for these keys. */
+const hasNoText = (el) => el?.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio');
+
 /** True when the key is Alt+Left or Alt+Right and not the terminal's or a text field's. */
 function handleViewHistoryKey(e) {
   const step = viewHistoryStep(e);
-  if (!step || isTextEditingTarget(e.target)) return false;
+  if (!step || (isTextEditingTarget(e.target) && !hasNoText(e.target))) return false;
   e.preventDefault();
   if (!e.repeat) goInViewHistory(step);
   return true;

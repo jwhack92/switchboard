@@ -82,6 +82,7 @@ function boot({ addReply, afterLoad = [], settings = {} } = {}) {
     console: { error: (...a) => calls.errors.push(a), log() {}, warn() {} },
     cachedAllProjects: [],
     cachedProjects: [],
+    ignoreHeldKey() {},
     document: {
       createElement: () => { const el = fakeEl(); created.push(el); return el; },
       body: { appendChild() {} },

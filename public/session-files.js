@@ -274,6 +274,11 @@ function createSessionFilesView(sessionId) {
       document.addEventListener('visibilitychange', tell);
       tell();
     },
+    rekey(_oldId, newId) {
+      sessionId = newId;
+      sessionFilesOpen = { sessionId, load };
+      tell();
+    },
     focus() { if (!el.contains(document.activeElement)) (el.classList.contains('sf-reading') ? sessionFileViewer.host.querySelector('button') : only).focus({ preventScroll: true }); },
     destroy() {
       gone = true;

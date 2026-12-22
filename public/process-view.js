@@ -8,8 +8,9 @@
 // stop as everywhere else. Single processes are only shown.
 //
 // Depends on globals: sessionMap, confirmAndStopSession, sessionOnScreenSeen
-// (app.js), cleanDisplayName, shortProjectPath (utils.js), ignoreHeldKey
-// (quick-switcher.js), restoreFocusAfterAppDialog (dialogs.js)
+// (app.js), cleanDisplayName, shortProjectPath (utils.js), ignoreHeldKey,
+// handleQuickSwitchKey (quick-switcher.js), handleViewHistoryKey
+// (view-history.js), restoreFocusAfterAppDialog (dialogs.js)
 
 const NOT_KNOWN = '\u2013';
 
@@ -193,8 +194,9 @@ function openProcessView() {
   closeBtn.addEventListener('click', () => close());
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) { e.preventDefault(); close(); } });
   overlay.addEventListener('keydown', (e) => {
-    // Nothing pressed here is a shortcut of the page underneath.
+    // Nothing pressed here is a shortcut of the page underneath, but the ways to a session and back work.
     e.stopPropagation();
+    if (handleQuickSwitchKey(e) || handleViewHistoryKey(e)) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); }
   });
 

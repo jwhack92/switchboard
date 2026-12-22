@@ -188,6 +188,8 @@ async function openSessionHere(session) {
 /** Main brought this window to the front for a session it shows. */
 function showFocusedSession(sessionId) {
   if (quickSwitcher) quickSwitcher.close();
+  window.SavedPrompts?.leaveSession(); // saved-prompts.js
+  closeOpenMenus();
   // The Enter that chose it may still be down, and now repeats in this window.
   ignoreHeldKey();
   const entry = openSessions.get(sessionId);
@@ -266,6 +268,7 @@ function handleQuickSwitchKey(e) {
     // Not over a dialog: it is asking something, and its keys are its own.
     if (!e.repeat && !document.querySelector(QUICK_SWITCH_DIALOGS)) {
       ignoreHeldKey();
+      closeOpenMenus(); // open-menus.js
       if (action === 'next') goToNextNeedingYou();
       else if (quickSwitcher) quickSwitcher.close();
       else openQuickSwitcher();

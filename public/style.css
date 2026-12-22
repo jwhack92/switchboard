@@ -131,6 +131,8 @@ body { display: flex; flex-direction: column; }
 
 #status-bar-activity {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: #8ccbff;
 }
 
@@ -140,6 +142,8 @@ body { display: flex; flex-direction: column; }
 
 #status-bar-updater {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: #c2c2c2;
   font-style: italic;
 }
@@ -190,6 +194,7 @@ body { display: flex; flex-direction: column; }
 
 .stop-btn {
   font: inherit;
+  white-space: nowrap; /* the bar has one line: its texts are cut before a button breaks */
   font-size: 10px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1382,7 +1387,8 @@ body { display: flex; flex-direction: column; }
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 0;
+  /* Room for the name: the buttons go to a second line before it is gone. */
+  min-width: 110px;
   flex: 1;
   overflow: hidden;
 }
@@ -1396,7 +1402,7 @@ body { display: flex; flex-direction: column; }
   text-overflow: ellipsis;
   flex-shrink: 1;
   min-width: 60px;
-  max-width: 30%;
+  max-width: 100%;
 }
 
 #terminal-header-pty-title {
@@ -1408,6 +1414,7 @@ body { display: flex; flex-direction: column; }
   text-overflow: ellipsis;
   padding-left: 6px;
   border-left: 1px solid rgba(255,255,255,0.08);
+  flex-shrink: 100; /* before the name */
 }
 
 #terminal-header-id {
@@ -1415,7 +1422,11 @@ body { display: flex; flex-direction: column; }
   color: #b9b9c5;
   font-family: 'SF Mono', 'Fira Code', Menlo, monospace;
   white-space: nowrap;
-  flex-shrink: 0;
+  /* Gives way first: a name that is cut to make room for an id tells nobody anything. */
+  flex-shrink: 1000;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #terminal-header-shell {
@@ -3787,6 +3798,7 @@ body { display: flex; flex-direction: column; }
   max-width: 90vw;
   max-height: 100%;
   overflow-y: auto;
+  color-scheme: dark; /* its scrollbar */
   overscroll-behavior: contain;
   /* The height of the action bar below, which stays at the bottom edge: a field that
      gets the keyboard is otherwise scrolled just into view, behind the bar. */
@@ -3899,7 +3911,7 @@ body { display: flex; flex-direction: column; }
    match whatever background the dialog carries, and a copy diverges in silence. */
 .new-session-dialog .new-session-actions {
   position: sticky;
-  bottom: 0;
+  bottom: -24px; /* over the padding too, or fields show below the buttons */
   margin: 20px -24px 0;
   padding: 14px 24px;
   background: inherit;

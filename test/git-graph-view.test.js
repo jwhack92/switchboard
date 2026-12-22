@@ -179,7 +179,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); if (el) el.focus(); },
     alertDialog: async (text) => { calls.push(['alert', text]); },
     ignoreHeldKey: () => { calls.push(['ignore held key', !!ctx.document.body.all().find(el => el.classList.contains('gg-overlay'))]); },
-    handleQuickSwitchKey: (e) => e.code === 'KeyP',
+    handleQuickSwitchKey: (e) => e.code === 'KeyP', handleViewHistoryKey: (e) => { if (e.altKey) calls.push(['back', e.key]); },
     sessionOnScreenSeen: () => { calls.push(['seen', vm.runInContext('historyPanel', ctx)]); },
     api: {
       gitGraphLog: answer('log', log),
@@ -943,12 +943,27 @@ test('keys pressed in the panel do not reach the page, but Escape and the switch
   page.byClass('gg-list')[0].fire('keydown', { key: 'ArrowDown', ...nav });
   page.byClass('gg-list')[0].fire('keydown', { key: 'g', shiftKey: true, ...nav });
   page.byClass('gg-list')[0].fire('keydown', { key: 'o', shiftKey: true, ...nav });
+  page.byClass('gg-list')[0].fire('keydown', { key: 'ArrowLeft', altKey: true });
+  assert.deepEqual(page.named('back'), [['ArrowLeft']], 'Alt+Left goes back from the panel, and only once');
   assert.deepEqual(reached, []);
   assert.equal(page.byClass('gg-list')[0].fire('keydown', { key: 'P', code: 'KeyP', shiftKey: true, ...nav }).stopped, false);
   page.byClass('gg-panel')[0].focus();
   assert.equal(page.document.activeElement, page.byClass('gg-panel')[0], 'a click on its text leaves the keyboard in it');
   page.byClass('gg-find')[0].fire('keydown', { key: 'Escape' });
   assert.equal(page.byClass('gg-overlay').length, 0);
+});
+
+test('the panel stays, and goes on with the session, when that one gets a new id', () => {
+  const page = harness();
+  const heard = [];
+  page.ctx.testView = () => ({ mount() {}, focus() {}, destroy() {}, rekey: (...ids) => heard.push(ids) });
+  vm.runInContext("openPanelOver({ sessionId: 'sess', title: 'Files', view: testView })", page.ctx);
+  page.ctx.activeSessionId = 'sess-2';
+  vm.runInContext("historyPanel.rekey('other', 'other-2'); historyPanel.rekey('sess', 'sess-2')", page.ctx);
+  assert.deepEqual(heard, [['sess', 'sess-2']]);
+  page.terminal.focus();
+  page.terminal.fire('focusin');
+  assert.equal(page.byClass('gg-overlay').length, 1, 'the terminal behind is still the one it was opened over');
 });
 
 test('the key that closes the panel is held back from the session, which counts as seen again once the panel is gone', () => {

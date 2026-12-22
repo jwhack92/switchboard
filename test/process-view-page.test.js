@@ -94,6 +94,7 @@ function setup({ answer = null, names = {} } = {}) {
     cleanDisplayName: (n) => n, shortProjectPath: (p) => p.split('\\').slice(-2).join('/'),
     confirmAndStopSession: async (id) => { calls.push(['stop', id]); },
     restoreFocusAfterAppDialog: () => { calls.push(['focus back']); terminal.focus(); },
+    handleQuickSwitchKey: (e) => e.code === 'KeyP' && !!calls.push(['switcher']), handleViewHistoryKey: (e) => e.altKey === true && !!calls.push(['back']),
     ignoreHeldKey: () => { calls.push(['ignore held key']); },
     sessionOnScreenSeen: () => { calls.push(['seen', vm.runInContext('processView', ctx)]); },
     window: { api: {
@@ -299,6 +300,10 @@ test('keys pressed in it do not reach the shortcuts of the page', () => {
   t.open();
   assert.equal(t.byClass('process-view')[0].fire('keydown', { key: 'f' }).stopped, true);
   assert.ok(t.overlay());
+  // Those of the quick switcher and of back and forward are for everywhere but a dialog.
+  assert.equal(t.byClass('process-view')[0].fire('keydown', { key: 'P', code: 'KeyP' }).stopped, true, 'the page must not act on it a second time');
+  t.byClass('process-view')[0].fire('keydown', { key: 'ArrowLeft', altKey: true });
+  assert.deepEqual(t.calls.slice(-2), [['switcher'], ['back']]);
   assert.equal(t.byClass('process-view')[0].fire('mousedown').stopped, false);
   assert.ok(t.overlay(), 'a click in it is not a click beside it');
 });

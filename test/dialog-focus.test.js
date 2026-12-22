@@ -104,6 +104,7 @@ for (const [name, open] of DIALOGS) {
     }
     dialog.querySelector('.new-session-cancel-btn').onclick();
     page.active = page.body;
+    page.calls.length = 0;
     page.ctx.repaintEnds();
     assert.deepEqual(page.calls, ['terminal focus'], 'closed: the terminal gets it back as before');
   });
@@ -114,6 +115,21 @@ for (const [name, open] of DIALOGS) {
     assert.equal(page.active, page.dialog().querySelector('.new-session-start-btn'));
   });
 }
+
+test('Resume Session and Add Project give the keyboard back when they close', async () => {
+  for (const open of [(page) => DIALOGS[1][1](page), (page) => page.ctx.showAddProjectDialog()]) {
+    const page = bootPage();
+    const terminal = element(page, 'textarea');
+    terminal.parent = page.body;
+    Object.assign(terminal, { isConnected: true });
+    terminal.focus();
+    await open(page);
+    assert.notEqual(page.active, terminal);
+    const cancel = page.dialog();
+    (cancel.querySelector('.new-session-cancel-btn').onclick || cancel.querySelector('.add-project-cancel-btn').onclick)();
+    assert.equal(page.active, terminal);
+  }
+});
 
 test('every dialog of the page counts as open, and nothing else does', () => {
   const page = bootPage();
