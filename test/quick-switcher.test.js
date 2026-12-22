@@ -588,6 +588,7 @@ test('the page\'s session keys leave the text cursor of a field and the folding 
   const moved = [];
   let switched = 0;
   const ctx = {
+    isDialogOpen: () => false,
     isMac: false, handleQuickSwitchKey: (e) => { if (e.code === 'KeyP') switched++; return e.code === 'KeyP'; }, toggleGridView() {}, window: { api: {} },
     document: { addEventListener: (_type, fn) => { listener = fn; } },
     handleSessionNavKey: (e) => { moved.push(e.target.name); },
