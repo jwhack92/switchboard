@@ -56,7 +56,7 @@ function boot({ hidden = false, grid = null } = {}) {
       rekeySessionEventTime: () => {},
       isAtBottom: () => true,
       scheduleSettledRepaint: (entry) => { entry.repaints++; },
-      recordRaw: () => {},
+      recordRaw: () => {}, noteOutputForCheck: () => {},
       Date: { now: () => time },
       setTimeout: (cb, ms) => { const id = nextId++; timers.set(id, { cb, at: time + ms }); return id; },
       clearTimeout: id => timers.delete(id),

@@ -158,7 +158,7 @@ function bootPage({ onScreen = 'front', speech = 'recorder', voiceOn = true, row
       gridCards: new Map(), terminalWriteBuffers: new Map(), gridFocusedSessionId: null,
       projectsLoadedOnce: false, sessionRestore: { check() {} },
       setActiveSession: (id) => { ctx.activeSessionId = id; },
-      releaseSessionView() {}, refreshSidebar() {}, updateRunningIndicators() {},
+      releaseSessionView() {}, refreshSidebar() {}, updateRunningIndicators() {}, checkSessionsSoon() {},
       gridViewActive: true,
       terminalHeaderPtyTitle: header,
       refreshProjectViews: (how) => { refreshes.push({ ...how }); },
