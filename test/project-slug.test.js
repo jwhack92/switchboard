@@ -12,7 +12,7 @@ const { cut, load } = require('../test-support/source-cut');
 const projects = require('../projects');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-project-slug-'));
-test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 /** An empty projects root. `rows` are the projects the database holds. */
 function boot() {

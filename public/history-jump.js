@@ -6,7 +6,7 @@
 //
 // Depends on globals: jsonlViewer, jsonlViewerBody (app.js), historyPage
 // (jsonl-viewer.js), historyFind (history-find.js), history-page.js,
-// history-read.js, history-text.js.
+// history-read.js, history-text.js, holdDialogKeys (dialog-keys.js).
 
 const HISTORY_JUMP_TOP = 6; // px above a message that was jumped to
 
@@ -25,6 +25,7 @@ function createHistoryPanel(button, name, fill, closed = () => {}) {
   button.setAttribute('aria-expanded', 'false');
 
   const outside = (e) => { if (!box.contains(e.target) && !button.contains(e.target)) panel.close({ focus: false }); };
+  let keys = null;
   const panel = {
     box,
     isOpen: () => !box.hidden,
@@ -34,6 +35,7 @@ function createHistoryPanel(button, name, fill, closed = () => {}) {
       button.setAttribute('aria-expanded', 'true');
       document.addEventListener('pointerdown', outside, true);
       document.addEventListener('focusin', outside);
+      keys = holdDialogKeys(box, { box, modal: false }); // dialog-keys.js
       fill(box)?.focus();
     },
     close({ focus = true } = {}) {
@@ -42,6 +44,7 @@ function createHistoryPanel(button, name, fill, closed = () => {}) {
       button.setAttribute('aria-expanded', 'false');
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('focusin', outside);
+      keys.release({ focus: false });
       if (focus) button.focus();
       closed();
       box.replaceChildren();

@@ -116,7 +116,7 @@ test('a missing entry throws rather than resolving to nothing', () => {
 // not, so the one look at the new name is answered as they answer it.
 test('a name can change only in its capital letters, unless another item has the new one', async (t) => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-case-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const file = path.join(dir, 'readme.md');
   fs.writeFileSync(file, 'text');
   const { lstatSync } = fs;

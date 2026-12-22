@@ -13,6 +13,7 @@ const FILES = ['history-text.js', 'history-page.js', 'history-read.js', 'history
   new vm.Script(fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8'), { filename: name })));
 
 class El {
+  focus() {}
   constructor() {
     this.children = [];
     this.parentElement = null;

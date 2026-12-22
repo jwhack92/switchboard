@@ -148,7 +148,9 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
     renderMarkdownDocument: (text) => 'rendered:' + text,
     requestAnimationFrame: () => {},
-    setTimeout, clearTimeout, console,
+    // A button's "Saved" goes after a second or more: the file's process does not stay for it.
+    setTimeout: (fn, ms, ...args) => { const timer = setTimeout(fn, ms, ...args); return ms >= 1000 ? timer.unref() : timer; },
+    clearTimeout, console,
     ...globals,
   };
   window.window = window;

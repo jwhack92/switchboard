@@ -80,7 +80,7 @@ test('a read that throws gives empty text', () => {
 
 test('says when the file is not UTF-8, so that the viewer shows it read only', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-memory-read-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const filePath = path.join(dir, 'm.md');
   fs.writeFileSync(filePath, Buffer.from('F\xfc\xdfe\n', 'latin1'));
   assert.deepEqual(readMemoryFile(filePath, { allows: () => true }), { content: 'F\uFFFD\uFFFDe\n', notUtf8: true });

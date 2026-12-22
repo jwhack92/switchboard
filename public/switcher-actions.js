@@ -101,10 +101,7 @@ function switcherProjects() {
 async function askSessionName(session) {
   // As the text field shows it: without line breaks.
   const now = String(session.name || session.aiTitle || session.summary || '').replace(/[\r\n]/g, '').trim();
-  const previous = document.activeElement;
   const typed = await showPromptDialog({ title: 'Rename session', label: 'Name', value: now, confirm: 'Rename' });
-  ignoreHeldKey(); // it would go on into the session that gets the keyboard back
-  restoreFocusAfterAppDialog(previous);
   if (!typed || typed === now) return;
   await saveSessionName(session, typed);
   refreshSidebar();

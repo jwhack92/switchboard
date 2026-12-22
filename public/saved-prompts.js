@@ -11,7 +11,7 @@
 //
 // Reads when called: openSessions, sessionMap, cachedAllProjects,
 // cachedProjectTreeAll, launchNewSession (app.js), ignoreHeldKey
-// (quick-switcher.js), restoreFocusAfterAppDialog, confirmDialog,
+// (quick-switcher.js), holdDialogKeys (dialog-keys.js), confirmDialog,
 // resolveDefaultSessionOptions, showNewSessionDialog (dialogs.js),
 // cleanDisplayName, shortProjectPath (utils.js).
 
@@ -21,8 +21,6 @@
   const T = window.PromptText;
   const MAX_ROWS = 100;
   const NOTE_MS = 7000;
-  // The app's question boxes, which can come up over ours.
-  const BOXES = '.app-dialog-overlay';
 
   let shown = null; // { close, refresh, target } of the list or the editor on screen; target: the session a list types into
 
@@ -57,49 +55,30 @@
 
   /** An overlay that keeps the keyboard. onKey(e) sees each key first; true: it is done with it. */
   function openLayer({ className, label, onKey, onBackdrop }) {
-    const previous = document.activeElement;
     document.querySelector('.sp-note')?.remove(); // about the time before, and in the way
     // new-session-overlay: one of the classes by which the app knows a dialog.
     const overlay = el('div', 'new-session-overlay ' + className);
-    const box = el('div', className + '-box', { role: 'dialog', 'aria-modal': 'true', 'aria-label': label });
+    const box = el('div', className + '-box', { 'aria-label': label });
     overlay.append(box);
-    let last = null;
-
-    const stops = () => [...box.querySelectorAll('input, select, textarea, button, [tabindex="0"]')]
-      .filter((node) => !node.disabled && node.offsetParent);
-    function onFocusIn(e) {
-      if (box.contains(e.target)) { last = e.target; return; }
-      if (e.target.closest?.(BOXES)) return;
-      ((last && last.isConnected && last) || stops()[0])?.focus();
-    }
     overlay.addEventListener('keydown', (e) => {
       // Nothing typed here is a shortcut of the page or the dialog underneath.
       e.stopPropagation();
       if (e.isComposing || e.keyCode === 229) return;
-      if (onKey(e)) { e.preventDefault(); return; }
-      if (e.key !== 'Tab') return;
-      const list = stops();
-      const at = list.indexOf(document.activeElement);
-      const next = e.shiftKey ? at - 1 : at + 1;
-      if (at >= 0 && list[next]) return;
-      e.preventDefault();
-      list.at(e.shiftKey ? -1 : 0)?.focus();
+      if (onKey(e)) e.preventDefault();
     });
     let pressed = false;
     overlay.addEventListener('mousedown', (e) => { pressed = e.target === overlay; if (pressed) e.preventDefault(); });
     overlay.addEventListener('click', (e) => { if (pressed && e.target === overlay) onBackdrop(); });
 
     document.body.appendChild(overlay);
-    document.addEventListener('focusin', onFocusIn, true);
+    const keys = holdDialogKeys(overlay);
     return {
       box,
       close() {
-        document.removeEventListener('focusin', onFocusIn, true);
         overlay.remove();
         shown = null;
-        // Back to a button too when a dialog is still open under this one: the terminal is behind it.
-        if (previous?.isConnected && previous.closest('.new-session-overlay')) previous.focus();
-        else restoreFocusAfterAppDialog(previous);
+        // A dialog that is still open under this one takes the keyboard from the terminal again.
+        keys.release();
       },
     };
   }

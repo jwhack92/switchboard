@@ -159,6 +159,7 @@ async function saveSettings(stored, edits) {
     querySelectorAll: () => [],
   });
   const body = element('body');
+  body.focus = () => {};
   const inputs = new Map();
   Object.defineProperty(body, 'innerHTML', { set(html) { this.html = html; }, get() { return this.html; } });
   body.querySelector = (selector) => {
@@ -180,7 +181,7 @@ async function saveSettings(stored, edits) {
   } };
   vm.runInNewContext(read('public/settings-panel.js'), {
     window, document: { getElementById: id => (elements[id] ||= element(id)) },
-    ...require('../test-support/no-notify-settings'), escapeHtml: String, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [],
+    ...require('../test-support/no-notify-settings'), escapeHtml: String, nameFields() {}, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [],
     sessionStorage: { getItem: () => null }, setTimeout() {},
   });
   await window.openSettingsViewer('global');

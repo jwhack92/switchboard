@@ -1,12 +1,13 @@
 'use strict';
 // Runs code against the real search-index.js, on folders of its own. better-sqlite3 is built for
-// Electron, so it runs in the Electron binary as Node; the app is not started. Throws when the code
-// throws; the tests assert.
+// Electron, so it runs in the Electron binary as Node, one process for a test file and a thread for
+// each call; the app is not started. Rejects when the code throws; the tests assert.
 
-const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+
+const { createThreadHost } = require('./thread-host');
 
 const ROOT = path.join(__dirname, '..');
 const own = (file) => JSON.stringify(path.join(ROOT, file));
@@ -20,7 +21,8 @@ const own = (file) => JSON.stringify(path.join(ROOT, file));
  *   find(index, query, paths, more)   from task 3: query() with no title matching
  *   projects, dbPath, fs, path, zlib, isDamage, wordsOf
  */
-function inSearchIndex(body) {
+let host = null;
+async function inSearchIndex(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-search-'));
   try {
     const code = `
@@ -37,15 +39,14 @@ function inSearchIndex(body) {
       const find = (i, q, paths, more) => { const words = wordsOf(q); return i.query({ words, paths, inTitle: words.map(() => []), ...more }); };
       const index = make();
       (async () => { ${body} })().then(
-        (out) => { fs.writeSync(1, '\\nRESULT ' + JSON.stringify(out)); process.exit(0); },
-        (err) => { fs.writeSync(2, String(err && err.stack)); process.exit(1); });`;
-    const r = spawnSync(require('electron'), ['-e', code], {
-      cwd: ROOT, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dir }, encoding: 'utf8', timeout: 60000,
-    });
-    if (r.status !== 0) throw new Error('in-search-index: ' + (r.stderr || r.error || 'ended without a result'));
+        (out) => process.stdout.write('\\nRESULT ' + JSON.stringify(out), () => process.exit(0)),
+        (err) => process.stderr.write(String(err && err.stack), () => process.exit(1)));`;
+    host ||= createThreadHost({ execPath: require('electron'), cwd: ROOT, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+    const r = await host.run({ code, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dir }, timeout: 60000 });
+    if (r.status !== 0 || !r.stdout.includes('RESULT ')) throw new Error('in-search-index: ' + (r.stderr || 'ended without a result'));
     return JSON.parse(r.stdout.slice(r.stdout.lastIndexOf('RESULT ') + 'RESULT '.length));
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 

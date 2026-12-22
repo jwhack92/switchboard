@@ -604,7 +604,7 @@ test("readSessionFile's resume gate survives a row with no runtime or sessionFil
     assert.deepEqual(meaningful(resumed), meaningful(full),
       'resumed state must equal a full re-read');
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -626,7 +626,7 @@ test('a stale head hash still forces a full re-read', () => {
     assert.deepEqual(meaningful(resumed), meaningful(full));
     assert.equal(resumed.bytesRead, full.bytesRead, 'a mismatched head must re-read everything');
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -643,7 +643,7 @@ test('the head hash carries this fork\'s v2 tag', () => {
     assert.ok(s, 'a one-message transcript still indexes');
     assert.match(s.headHash, /^v2:[0-9a-f]{40}$/);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -679,7 +679,7 @@ test('textContent is capped per line and in total', () => {
     // The cap is on the indexed text only: the session itself is fully parsed.
     assert.equal(s.messageCount, 40, 'every message is still counted');
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -703,7 +703,7 @@ test('the cap survives an incremental append', () => {
     assert.ok(resumed.textContent.length <= 8000 + 500 + 1,
       `still capped after an append, got ${resumed.textContent.length}`);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -738,7 +738,7 @@ test('the harness parser and the one the cache still uses agree',
         assert.deepEqual(a, b, `${key} differs between the two parsers`);
       }
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
 

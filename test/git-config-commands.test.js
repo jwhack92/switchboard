@@ -38,6 +38,9 @@ function makeRepo(t) {
   };
 }
 
+// Each test has a repository of its own, so some run at the same time. (The body is not indented: it is the rest of the file.)
+test.describe('git-config-commands', { concurrency: 4 }, () => {
+
 test('looking at a folder before it is attached starts nothing its config names', needsGit, async (t) => {
   const { repo, command, ran } = makeRepo(t);
   configure(repo, { 'core.fsmonitor': command('fsmonitor', 'false'), 'filter.z.clean': command('filter', 'cat') });
@@ -213,4 +216,6 @@ test('a submodule\'s filters do not run either, also in one below another', need
 
   gitIn(repo, 'status');
   for (const name of ['inner', 'below']) assert.equal(ran(name), true, `${name}, plain git`);
+});
+
 });

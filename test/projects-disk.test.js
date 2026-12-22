@@ -103,9 +103,13 @@ test('a folder full of data does not keep a new file beside it out of Recent Fil
   const { make } = setUp(t);
   const { id, root } = await make({ name: 'Harbor' });
   fs.mkdirSync(path.join(root, 'data'));
-  // Many at a time: one after the other they take five seconds on Windows.
-  let made = 0;
-  await Promise.all(Array.from({ length: 16 }, async () => { while (made < 5200) await fs.promises.writeFile(path.join(root, 'data', `${made++}.txt`), ''); }));
+  fs.writeFileSync(path.join(root, 'data', 'one.txt'), '');
+  // The folder's list says 5200 files: to make them all takes five seconds on Windows.
+  const { readdirSync } = fs;
+  t.mock.method(fs, 'readdirSync', (folder, ...rest) => {
+    const list = readdirSync(folder, ...rest);
+    return path.basename(folder) === 'data' ? Array(5200).fill(list[0]) : list;
+  });
   await new Promise((resolve) => setTimeout(resolve, 20));
   fs.writeFileSync(path.join(root, 'notes.md'), 'new');
   // The order a folder is listed in is the disk's: named so that it is after on most.

@@ -8,9 +8,9 @@
 // stop as everywhere else. Single processes are only shown.
 //
 // Depends on globals: sessionMap, confirmAndStopSession, sessionOnScreenSeen
-// (app.js), cleanDisplayName, shortProjectPath (utils.js), ignoreHeldKey,
+// (app.js), cleanDisplayName, shortProjectPath (utils.js),
 // handleQuickSwitchKey (quick-switcher.js), handleViewHistoryKey
-// (view-history.js), restoreFocusAfterAppDialog (dialogs.js)
+// (view-history.js), holdDialogKeys (dialog-keys.js)
 
 const NOT_KNOWN = '\u2013';
 
@@ -41,11 +41,9 @@ let processView = null; // { render, close } while it is on screen
 
 function openProcessView() {
   if (processView) return;
-  const previous = document.activeElement;
   const rows = new Map(); // session id → its row, in the order on screen
   let shown = null;
   let pointerInList = false;
-  let lastFocus = null;
 
   const make = (className, parent, tag = 'div', text = '') => {
     const el = document.createElement(tag);
@@ -157,14 +155,6 @@ function openProcessView() {
     if (!box.contains(document.activeElement)) box.focus({ preventScroll: true });
   }
 
-  // Code behind the view moves the focus too: the app's question gives it to
-  // the terminal when it closes. Typing must not go where nobody looks. A box
-  // that opens on top of the view may have it.
-  function onFocusIn(e) {
-    if (box.contains(e.target)) lastFocus = e.target;
-    else if (!e.target.closest('[class*="overlay"]')) keepFocus(lastFocus);
-  }
-
   function tell() {
     const mine = processView;
     window.api.watchProcessView(document.hidden ? 'hidden' : 'visible').then((list) => {
@@ -176,17 +166,12 @@ function openProcessView() {
 
   /** focus: false when the user goes on to a session, not back to where they were. */
   function close({ focus = true } = {}) {
-    // Held, the key that closes it would go on into the session: Escape
-    // interrupts it, and Enter on the Close button answers its question.
-    if (focus) ignoreHeldKey();
     processView = null;
-    document.removeEventListener('focusin', onFocusIn, true);
     document.removeEventListener('visibilitychange', tell);
     overlay.remove();
     window.api.watchProcessView('closed').catch(() => {});
-    if (!focus) return;
-    restoreFocusAfterAppDialog(previous);
-    if (document.hasFocus()) sessionOnScreenSeen();
+    keys.release({ focus });
+    if (focus && document.hasFocus()) sessionOnScreenSeen();
   }
 
   listEl.addEventListener('mouseenter', () => { pointerInList = true; });
@@ -202,7 +187,7 @@ function openProcessView() {
 
   processView = { render, close };
   document.body.appendChild(overlay);
-  document.addEventListener('focusin', onFocusIn, true);
+  const keys = holdDialogKeys(overlay, { start: () => box.focus({ preventScroll: true }) });
   document.addEventListener('visibilitychange', tell);
   closeBtn.focus();
   tell();

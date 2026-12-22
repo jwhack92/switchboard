@@ -70,10 +70,9 @@
   scrollbar-width: thin;
   scrollbar-color: rgba(255,255,255,0.14) transparent;
 }
-.git-file-row.reviewed .git-file-path { color: #7d7d92; }
+.git-file-row.reviewed .git-file-path { color: #9090a6; }
 .git-file-reviewed { display: none; color: #74cf86; }
 .git-file-row.reviewed .git-file-reviewed { display: inline; }
-.gd .git-file-meta { color: #85859a; }
 
 .gd .git-file-row { content-visibility: auto; contain-intrinsic-height: auto 40px; }
 
@@ -138,7 +137,7 @@
   border: 0;
   padding: 0 6px 0 0;
   background: transparent;
-  color: #70708a;
+  color: #8a8aa2;
   font: inherit;
   text-align: right;
   user-select: none;
