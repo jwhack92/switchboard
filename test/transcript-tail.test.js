@@ -89,6 +89,8 @@ test('the last reply is the last assistant text, not a tool call, a thought or w
     { type: 'user', message: { role: 'user', content: 'the assistant is done' } },
   ]) + '{"type":"assistant","mess');
   assert.deepEqual(await lastAssistantMessage(file), { text: 'one\n\n\ntwo', truncated: false });
+  const copied = { type: 'api-request-blob', hash: 'h', message: { role: 'assistant', content: [{ type: 'text', text: 'an older one' }] } };
+  assert.equal((await lastAssistantMessage(fileOf(jsonl([assistant({ type: 'text', text: 'the newest' }), copied])))).text, 'the newest');
   const long = await lastAssistantMessage(fileOf(jsonl([{ message: { role: 'assistant', content: 'x'.repeat(5000) } }])));
   assert.deepEqual([long.text.length, long.truncated], [4000, true]);
   assert.deepEqual(await lastAssistantMessage(fileOf(jsonl([{ type: 'user' }]))), { text: '', truncated: false });
