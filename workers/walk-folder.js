@@ -25,22 +25,38 @@ function isInside(folder, file) {
   return rest !== '..' && !rest.startsWith('..' + path.sep) && !path.isAbsolute(rest);
 }
 
+/** The lower half: on Windows the number of one and the same disk comes with 64 bits or with 32, as the file was asked for. */
+const diskOf = (file) => BigInt.asUintN(32, fs.lstatSync(file, { bigint: true }).dev);
+
+/** What is mounted below a folder, from Linux's own table. One from the same disk shows nowhere else. */
+function mountsIn(top, table) {
+  const places = table.split('\n').map((line) => (line.split(' ')[4] || '').replace(/\\([0-7]{3})/g, (_, code) => String.fromCharCode(parseInt(code, 8))));
+  // The table is in bytes, a name in it can be UTF-8.
+  return places.map((place) => Buffer.from(place, 'latin1').toString()).filter((place) => place.startsWith(top + '/')).map((place) => place.slice(top.length + 1));
+}
+
 /**
  * sizes: true   { bytes, unread }: what the files take up, one with several names once
- * otherwise     { links, repositories, unread }: links that lead out of the folder,
- *               folders with a repository of their own, and folders that cannot be
- *               read. By their names from `folder`.
+ * otherwise     { links, mounts, repositories, unread }: links that lead out of
+ *               the folder, folders where another disk or folder is mounted,
+ *               folders with a repository of their own, and folders that cannot
+ *               be read. By their names from `folder`.
  */
 function walk(folder, { sizes = false } = {}) {
-  const found = { bytes: 0, links: [], repositories: [], unread: [] };
+  const found = { bytes: 0, links: [], mounts: [], repositories: [], unread: [] };
   const top = fs.realpathSync.native(folder);
   const seen = new Set();
   const note = (list, name) => { if (list.length < NAMED) list.push(name || '.'); };
   const left = [''];
+  const disk = sizes ? null : diskOf(top);
+  if (!sizes && process.platform === 'linux') for (const name of mountsIn(top, fs.readFileSync('/proc/self/mountinfo', 'latin1'))) note(found.mounts, name);
   while (left.length) {
     const inside = left.pop();
     let entries;
     try { entries = fs.readdirSync(path.join(top, inside), { withFileTypes: true }); } catch { note(found.unread, inside); continue; }
+    // One without a folder of files has no .git in it.
+    if (!sizes && inside && ['HEAD', 'objects', 'refs'].every((name) => entries.some((entry) => entry.name === name))
+      && path.basename(inside) !== '.git') note(found.repositories, inside);
     for (const entry of entries) {
       const name = path.join(inside, entry.name);
       const full = path.join(top, name);
@@ -70,6 +86,9 @@ function walk(folder, { sizes = false } = {}) {
           }
         } catch { note(found.unread, name); }
       }
+      if (isFolder && !sizes) {
+        try { if (diskOf(full) !== disk && !found.mounts.includes(name)) note(found.mounts, name); } catch { note(found.unread, name); }
+      }
       if (isFolder) left.push(name);
     }
   }
@@ -80,4 +99,4 @@ if (parentPort) {
   try { parentPort.postMessage({ found: walk(workerData.folder, workerData) }); } catch (err) { parentPort.postMessage({ error: err.message }); }
 }
 
-module.exports = { walk };
+module.exports = { walk, mountsIn };

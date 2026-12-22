@@ -11,6 +11,7 @@ const path = require('node:path');
 
 require('../test-support/patient-git'); // before git.js
 const { createGitWorktrees } = require('../git-worktrees');
+const { walk, mountsIn } = require('../workers/walk-folder');
 const { gitIn, repoWith } = require('../test-support/git-repo');
 
 const log = { info() {}, warn() {} };
@@ -138,6 +139,26 @@ test('a new file whose name differs only by case is seen where the disk tells th
   const place = make('fix');
   write(path.join(place, 'A.txt'), 'only here\n');
   assert.deepEqual((await trees.check(repo, place)).stays, ['1 file is not tracked by Git: A.txt.']);
+});
+
+test('a folder of another disk and a bare repository inside are found', (t) => {
+  const { at } = setUp(t);
+  const top = at('plain');
+  write(path.join(top, 'node_modules', 'big', 'x.js'));
+  for (const name of ['objects/info/x', 'refs/heads/main', 'HEAD']) write(path.join(top, 'store', 'lib.git', name));
+  const other = path.join(top, 'node_modules', 'big');
+  const lstat = fs.lstatSync;
+  // A second disk takes a right that a test does not have.
+  t.mock.method(fs, 'lstatSync', (file, ...more) => { const stat = lstat(file, ...more); if (file === other) stat.dev = 987654n; return stat; });
+  const found = walk(top);
+  assert.deepEqual(found.mounts, [path.join('node_modules', 'big')]);
+  assert.deepEqual(found.repositories, [path.join('store', 'lib.git')]);
+  assert.deepEqual(walk(at('repo')).mounts, []);
+});
+
+test('a folder that is mounted from the same disk is found', () => {
+  const table = '30 1 8:1 / / rw - ext4 /dev/sda1 rw\n31 30 8:1 /home/x /work/fix/a\\040b rw - ext4 /dev/sda1 rw\n32 30 8:1 /y /work/fix-2/c rw - ext4 /dev/sda1 rw\n';
+  assert.deepEqual(mountsIn('/work/fix', table), ['a b']);
 });
 
 });

@@ -347,8 +347,9 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const unwatched = await unwatchedFiles(dir);
     if (unwatched.length) why.push(`Git was told not to look for changes in ${count(unwatched.length, 'file')}: ${named(unwatched)}.`);
     if (why.length) return why; // the rest reads the whole folder
-    const { links, repositories, unread } = await walk(dir, { by });
+    const { links, mounts, repositories, unread } = await walk(dir, { by });
     if (links.length) why.push(`It has a link that leads out of it: ${links[0]}. What is behind it could be deleted too. Remove the link first.`);
+    if (mounts.length) why.push(`Another disk or folder is mounted in it: ${mounts[0]}. What is there would be deleted too. Unmount it first.`);
     if (repositories.length) why.push(`Another repository is inside it: ${repositories[0]}.`);
     if (unread.length) why.push(`This part of it cannot be read: ${unread[0]}.`);
     return why;
