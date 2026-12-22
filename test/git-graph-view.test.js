@@ -488,6 +488,67 @@ test('the choice of remote branches and tags is kept for the next view', async (
   assert.equal(page.named('log')[2][1].tags, false);
 });
 
+test('open changes whose commit is not loaded are said above the list, until a further page brings it', async () => {
+  // HEAD is on an old branch: B, below the first page.
+  const first = (more = {}) => baseLog({ head: B, commits: [commitOf(C, [B])], hasMore: true, uncommitted: { count: 12 }, ...more });
+  let log = first();
+  let below = [commitOf(B, [A]), commitOf(A, [])];
+  const page = harness({ log: (_s, { more }) => (more ? { ok: true, state: 'ok', commits: below, hasMore: false, refs: null, stashes: [], uncommitted: null } : log) });
+  await page.open();
+  const note = () => page.byClass('gg-note')[0].textContent;
+  const said = 'Uncommitted changes (12) have no row in this list: the commit they were made on is further down and not loaded.';
+  assert.equal(note(), said);
+  assert.deepEqual(page.subjects(), ['subject c']);
+  page.byClass('gg-more')[0].fire('click');
+  await page.settle();
+  assert.equal(note(), '');
+  assert.equal(page.subjects()[0], 'Uncommitted changes (12)');
+
+  // On the list of one branch they have no place, loaded or not.
+  const select = page.byClass('gg-ref')[0];
+  select.value = 'refs/heads/main';
+  select.fire('change');
+  await page.settle();
+  assert.equal(note(), '');
+  select.value = '';
+  select.fire('change');
+  await page.settle();
+  assert.equal(note(), said);
+  below = [commitOf(D, [])]; // and HEAD further down still
+  log = first({ uncommitted: { count: 3000, more: true } });
+  page.document.body.all().find(el => el.textContent === 'Refresh').fire('click');
+  await page.settle();
+  assert.match(note(), /changes \(3000\+\)/);
+  log = first({ uncommitted: null });
+  page.document.body.all().find(el => el.textContent === 'Refresh').fire('click');
+  await page.settle();
+  assert.equal(note(), '');
+});
+
+test('a tree that is clean by now has no old row: on a refresh, and when the user comes back', async () => {
+  const open = baseLog({ uncommitted: { count: 1 } });
+  let log = open;
+  // The stamp is that of the repository's own files: undoing an edit does not change it.
+  const page = harness({ log: () => log, stamps: ['s1'] });
+  await page.open();
+  const back = async () => { page.tell(false); page.tell(true); await page.settle(); };
+  assert.equal(page.subjects()[0], 'Uncommitted changes (1)');
+  log = baseLog();
+  await back();
+  assert.deepEqual(page.subjects(), ['subject c', 'subject b', 'subject a']);
+  const { length } = page.named('log');
+  await back();
+  assert.equal(page.named('log').length, length, 'with nothing to outdate, nothing is read');
+
+  log = open;
+  const refresh = async () => { page.document.body.all().find(el => el.textContent === 'Refresh').fire('click'); await page.settle(); };
+  await refresh();
+  assert.equal(page.subjects().length, 4);
+  log = baseLog();
+  await refresh();
+  assert.equal(page.subjects().length, 3);
+});
+
 // --- Watching ---
 
 test('the repository is watched while the view can be seen, and only then', async () => {

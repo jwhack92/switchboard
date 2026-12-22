@@ -251,7 +251,7 @@
 
     /** The lines above the list: `first`, and what the answer leaves out. */
     function paintNote(answer, first = '') {
-      note.textContent = [first, ...gitGraphNotes(answer)].filter(Boolean).join('\n');
+      note.textContent = [first, ...gitGraphNotes(answer, !show.ref)].filter(Boolean).join('\n');
     }
 
     function failed(mode, error) {
@@ -647,9 +647,10 @@
       try { answer = await window.api.gitGraphWatch(id, source); } catch {}
       if (destroyed || !visible) return;
       const seen = (answer && answer.stamp) || null;
-      const changed = seen !== stamp;
+      // Files that are put back as they were leave no trace in the stamp.
+      const changed = seen !== stamp || !!(data && data.uncommitted);
       stamp = seen;
-      // The first time, or something happened while nobody looked.
+      // The first time, or something happened while nobody looked, or can have.
       if (!data && !loading) load('first');
       else if (changed) load('refresh');
     }
