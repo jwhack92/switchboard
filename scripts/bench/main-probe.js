@@ -39,6 +39,44 @@ function watch(owner, name) {
 for (const name of ['open', 'openSync', 'readFile', 'readFileSync']) watch(fs, name);
 for (const name of ['open', 'readFile']) watch(fs.promises, name);
 
+/** What the pages ask main, and what main tells them, by channel. */
+probe.asked = {};
+probe.told = {};
+const count = (list, channel) => { list[channel] = (list[channel] || 0) + 1; };
+const { ipcMain, app } = require('electron');
+for (const name of ['handle', 'on']) {
+  const real = ipcMain[name];
+  ipcMain[name] = function (channel, fn) {
+    const counted = (...args) => { count(probe.asked, channel); return fn(...args); };
+    counted.listener = fn; // removeListener(channel, fn) finds it by this
+    return real.call(this, channel, counted);
+  };
+}
+app.on('web-contents-created', (_event, contents) => {
+  const real = contents.send;
+  contents.send = function (channel, ...args) { count(probe.told, channel); return real.call(this, channel, ...args); };
+});
+
+/** The worker threads that run now, by their file: most of the memory of the main process is theirs. */
+const threads = new Map();
+const workerThreads = require('worker_threads');
+workerThreads.Worker = class extends workerThreads.Worker {
+  constructor(file, options) {
+    super(file, options);
+    threads.set(this, String(file).split(/[\\/]/).pop());
+    this.on('exit', () => threads.delete(this));
+  }
+};
+probe.threads = async () => {
+  const list = [];
+  for (const [worker, name] of threads) {
+    const heap = await worker.getHeapStatistics?.().catch(() => null);
+    list.push({ name, heapMb: heap && heap.total_physical_size / 1048576, externalMb: heap && heap.external_memory / 1048576 });
+  }
+  return list;
+};
+probe.endThread = (name) => [...threads].find(([, one]) => one === name)?.[0].terminate();
+
 /** What each process of the app has used so far. A thread of the main process counts there. */
 probe.processes = () => require('electron').app.getAppMetrics()
   .map(({ type, cpu, memory }) => ({ type, cpuSeconds: cpu.cumulativeCPUUsage, memoryMb: memory.workingSetSize / 1024 }));

@@ -17,6 +17,7 @@ npm run smoke      # starts the real app and checks the main things
 - `npm run random-user -- --seed 1 --steps 300` clicks and types at random in the real app and checks after each step what must always hold: the keyboard, the session on screen, the windows. The same seed does the same again. `--shortest` looks for the shortest list of steps that still fails. `--all` of the smoke check has 150 steps of it, on Linux.
 - `npm run smoke -- --program dist/linux-unpacked/switchboard` checks a built app instead of the source folder. Delete `resources/app-update.yml` from that copy first, so that it looks for no update.
 - `npm run bench` measures the real app with invented data of a heavy user. Its options are at the top of `scripts/bench/run.js`.
+- `node scripts/bench/features.js --against <folder>` runs this version and an earlier one, a checkout in that folder with its own `npm ci` and `npm run bundle:codemirror`, with the same 3,000 sessions, 12 of them running in 3 windows. It says what is worse by more than a tenth: start, memory, processor time at rest and at work, keys, and every view after 200 openings. About 20 minutes; `--only rest` or another part takes about two for each version. A new view needs a line in `scripts/bench/features-views.js`.
 - `npm run electron-dev` keeps its data in `~/.switchboard-dev`, apart from the installed app. It needs a Unix shell. Elsewhere, set `SWITCHBOARD_DATA_DIR` yourself.
 - `SWITCHBOARD_HOT_RELOAD=1` reloads the app when a file changes. A change to `main.js` restarts the app and ends its sessions.
 
