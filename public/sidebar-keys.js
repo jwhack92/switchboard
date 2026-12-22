@@ -10,7 +10,7 @@
 (function () {
   'use strict';
 
-  const HEADS = '.project-header, .worktree-header, .older-fold-head, .slug-group-header, .slug-group-more, .sessions-more-toggle';
+  const HEADS = '.folder-group-header, .project-header, .worktree-header, .older-fold-head, .slug-group-header, .slug-group-more, .sessions-more-toggle';
   const STOPS = `${HEADS}, .session-item`;
   // What says whether a head is open: a class on itself, or on the group around it.
   const isOpen = (head) => {
@@ -50,14 +50,17 @@
   api.dress = (root) => {
     const lit = list.querySelector('.has-keyboard');
     const litKey = lit && keyOf(lit);
-    for (const stop of root.querySelectorAll(STOPS)) {
+    const hasGroups = !!root.querySelector('.folder-group');
+    for (const stop of SidebarMotion.outline(root, STOPS)) {
+      const key = keyOf(stop);
       stop.setAttribute('role', 'treeitem');
-      if (keyOf(stop) === litKey) stop.classList.add('has-keyboard');
-      stop.setAttribute('tabindex', keyOf(stop) === currentKey ? '0' : '-1');
+      if (key === litKey) stop.classList.add('has-keyboard');
+      stop.setAttribute('tabindex', key === currentKey ? '0' : '-1');
       const inner = stop.closest('.worktree-group, .older-folder');
-      stop.setAttribute('aria-level', stop.matches('.project-header, .older-fold-head') ? '1' : inner && !stop.matches('.worktree-header, .sessions-more-toggle') ? '3' : '2');
+      const level = stop.matches('.folder-group-header, .project-header, .older-fold-head') ? 1 : inner && !stop.matches('.worktree-header, .sessions-more-toggle') ? 3 : 2;
+      stop.setAttribute('aria-level', String(level + (hasGroups && stop.closest('.folder-group-folders') ? 1 : 0)));
       if (stop.matches('.session-item')) continue;
-      reach(stop, keyOf(stop) === litKey);
+      reach(stop, key === litKey);
       const live = stop.id ? document.getElementById(stop.id) : null;
       if (live?.hasAttribute('aria-expanded')) stop.setAttribute('aria-expanded', live.getAttribute('aria-expanded'));
     }
@@ -65,11 +68,11 @@
 
   /** After a render or a click: which heads are open, and one stop for Tab that can be seen. */
   api.sync = () => {
-    for (const head of list.querySelectorAll(HEADS)) {
+    for (const head of SidebarMotion.outline(list, HEADS)) {
       const open = isOpen(head);
       if (open !== null) set(head, 'aria-expanded', String(open));
     }
-    let current = [...list.querySelectorAll('[tabindex="0"]')].find((el) => el.matches(STOPS));
+    let current = SidebarMotion.outline(list, STOPS).find((el) => el.tabIndex === 0);
     if (current && seen(current)) return;
     current?.setAttribute('tabindex', '-1');
     current = list.querySelector('.session-item.active');
@@ -113,10 +116,10 @@
 
   /** The head over a stop, or null. */
   function headOver(stop) {
-    const box = stop.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, #older-fold');
-    const head = box?.matches('.slug-group, .older-folder, .worktree-group, .project-group, #older-fold') ? box.firstElementChild : null;
+    const box = stop.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold');
+    const head = box?.matches('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold') ? box.firstElementChild : null;
     if (head && head !== stop) return head;
-    return box?.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, #older-fold')?.firstElementChild || null;
+    return box?.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold')?.firstElementChild || null;
   }
 
   // A class and not :focus-within: on the way from a row to its button nothing has the

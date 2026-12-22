@@ -5,9 +5,10 @@ const path = require('path');
 const vm = require('vm');
 const Module = require('module');
 
+const { createAppKeys } = require('../public/app-keys');
 const { cut } = require('../test-support/source-cut');
 const {
-  rankQuickSwitchItems, filterQuickSwitchItems, quickSwitchKey, QUICK_SWITCH_MAX_ROWS,
+  rankQuickSwitchItems, filterQuickSwitchItems, quickSwitchKey: switchKey, QUICK_SWITCH_MAX_ROWS,
 } = require('../public/quick-switcher');
 
 // The quick switcher (public/quick-switcher.js): its list, its keys, and where
@@ -49,7 +50,9 @@ test('filter: every word, in any order, in the name, the folder or the project',
   assert.deepEqual(names('loginwork'), [], 'a word does not run from one field into the next');
 });
 
-test('keys: by position, with exactly the platform modifier and Shift', () => {
+test('keys: by position, with exactly the platform modifier and Shift', (t) => {
+  t.after(() => { delete global.AppKeys; });
+  const quickSwitchKey = (e, mac) => { global.AppKeys = createAppKeys({ mac }); return switchKey(e); };
   assert.equal(quickSwitchKey(key('KeyP', { key: 'з' }), false), 'open', 'a Cyrillic layout');
   assert.equal(quickSwitchKey(key('KeyJ'), false), 'next');
   assert.equal(quickSwitchKey(key('KeyK'), false), null);
@@ -122,10 +125,14 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     document, console, setTimeout: () => 0, clearTimeout() {}, isMac: mac, calls, terminal,
     cachedAllProjects: [{ sessions }], cachedProjectTreeAll: { projects },
     needsYou: new Set(), sessionNeedsYou: (id) => ctx.needsYou.has(id), aside: new Set(), isSessionSetAside: (id) => ctx.aside.has(id), attentionSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
+    // The rule of the rows (session-state.js), as far as a list needs it. agents: go on after the turn. failed: in error.
+    agents: new Set(), failed: new Set(),
+    stateForId: (id) => ({ state: ctx.failed.has(id) ? 'error' : ctx.aside.has(id) ? 'aside' : ctx.needsYou.has(id) ? 'attention' : ctx.sessionBusyState.get(id) || ctx.agents.has(id) ? 'running' : ctx.responseReadySessions.has(id) ? 'ready' : '' }),
     activePtyIds: new Set([...running, ...Object.keys(owned)]), myWindowId: 1, activeTab: tab, openSessions: new Map(), sessionMap: new Map(sessions.map(s => [s.sessionId, s])),
     activeSessionId: active,
     sessionEventTime: (s) => s.modified,
     isOwnedElsewhere: (id) => !!owned[id], runsElsewhere: (id) => otherProgram.includes(id), copyText: did('copy'), resumeCommand: (s) => 'claude --resume ' + s.sessionId,
+    FolderGroups: { nameOf: () => '' },
     cleanDisplayName: (n) => n, shortProjectPath: (p) => p.split('\\').slice(-2).join('/'), formatDate: () => 'then',
     openSession: async (s) => { calls.push(['open', s.sessionId]); return openReply; },
     setActiveSession: (id) => { calls.push(['active', id]); ctx.activeSessionId = id; },
@@ -133,9 +140,9 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     hideAllViewers: () => { calls.push(['uncover']); }, hideProjectChrome: () => { calls.push(['hide project page']); }, onSessionShown: (id) => { calls.push(['project of', id]); },
     clearNotifications: (id) => { calls.push(['clear', id]); },
     isTopLayer: (overlay) => document.body.children.at(-1) === overlay, // dialog-keys.js
-    restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); el.focus(); },
+    restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); (el || terminal).focus(); },
     cachedProjects: folders, cachedProjectTree: { projects: open }, gridViewActive: false, historyPanel: null, processView: null,
-    viewHistory: { during: (run) => run() }, viewOnScreen: () => view && { kind: view }, WINDOW_SHORTCUTS: { KeyE: did('prompts'), KeyO: did('move'), KeyN: did('new window'), KeyB: did('start field') },
+    viewHistory: { during: (run) => run() }, viewOnScreen: () => view && { kind: view }, WINDOW_SHORTCUTS: { prompts: did('prompts'), 'tear-off': did('move'), 'new-window': did('new window'), start: did('start field'), 'message-all': did('message all') }, messageRecipients: () => running,
     launchTargetFor: (p) => ({ projectPath: p.root, projectId: p.id, trackId: null, projectName: p.name }),
     openFirstSession: async (at, { runtime }) => { calls.push(['start', at.projectPath, runtime]); },
     showNewSessionDialog: async (at, { launch }) => { calls.push(['options for', at.projectPath]); ctx.startFromDialog = launch; },
@@ -143,6 +150,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     closeOpenMenus: () => { ctx.menusClosed = (ctx.menusClosed || 0) + 1; }, showStats: did('stats'), showGrid: did('grid'), toggleGridView: did('leave grid'), openSettingsViewer: did('settings'), openProcessView: did('processes'),
     confirmAndStopSession: did('ask to stop'), openSessionHistory: did('git'), openSessionFiles: did('files'), showJsonlViewer: (s) => did('messages')(s.sessionId),
     toggleSessionStar: (s) => did('star')(s.sessionId), toggleSessionMute: (s) => did('mute')(s.sessionId), refreshSidebar() {},
+    SessionChains: require('../test-support/no-session-chains'),
     showPromptDialog: async ({ value }) => { calls.push(['ask name', value]); return typedName; }, saveSessionName: async (s, name) => did('save name')(s.sessionId, name),
     localStorage: { getItem: () => ctx.stored, setItem: (_key, value) => { ctx.stored = value; } }, stored: null,
   };
@@ -151,17 +159,18 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   const query = document.querySelector;
   document.getElementById = (id) => (id === 'handoff-primary-btn' ? handoff : null);
   document.querySelector = (selector) => (selector.startsWith('.sidebar-tab') ? tabButton : query(selector));
-  ctx.window = { WhileAway: { isOpen: () => false, open: did('away') }, SchedulesPage: { isOpen: () => false, open: did('schedules') }, Help: { isOpen: () => false, open: (at) => calls.push(['help', at]) }, addEventListener: (type, fn) => winHeard.push({ type, fn }), removeEventListener: (type, fn) => { const i = winHeard.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) winHeard.splice(i, 1); }, api: {
+  ctx.window = { PlanUse: { isOpen: () => false, open: did('plan-use') }, WhileAway: { isOpen: () => false, open: did('away') }, SchedulesPage: { isOpen: () => false, open: did('schedules') }, TidySessions: { isOpen: () => false, open: did('tidy') }, Help: { isOpen: () => false, open: (at) => calls.push(['help', at]) }, addEventListener: (type, fn) => winHeard.push({ type, fn }), removeEventListener: (type, fn) => { const i = winHeard.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) winHeard.splice(i, 1); }, api: {
     getSessionMeta: async (id) => {
       if (id in live) return live[id];
       if (!ctx.activePtyIds.has(id)) return null;
       return { sessionId: id, projectPath: 'C:\\work\\' + id, exited: false, ownerWindowId: owned[id] ? 2 : null };
     },
     onShowSession: (fn) => { onShow = fn; },
-    search: async (type, query, titleOnly) => { calls.push(['search', type, query, titleOnly]); return search(query); },
+    search: async (type, query, titleOnly, only, page) => { calls.push(['search', type, query, titleOnly, page]); return search(query); },
     focusSession: async (id) => { calls.push(['focus window of', id]); if (focusReply instanceof Error) throw focusReply; return focusReply; },
   } };
   vm.createContext(ctx);
+  ctx.AppKeys = require('../public/app-keys').createAppKeys();
   ctx.SessionLookup = require('../public/session-lookup');
   for (const file of ['public/switcher-actions.js', 'public/quick-switcher.js']) vm.runInContext(read(file), ctx, { filename: file });
   const byClass = (c) => document.body.all().filter(el => el.classList.contains(c));
@@ -207,6 +216,13 @@ test('a session marked unread by hand while it works is shown as working', () =>
   assert.deepEqual(h.states(), ['Working']);
 });
 
+test('the list says what the row says: working while agents go on, and not "set aside" of one that has failed since', () => {
+  const h = harness([session('agents'), session('failed')], { running: ['agents', 'failed'] });
+  h.responseReadySessions.add('agents'); h.agents.add('agents');
+  h.aside.add('failed'); h.failed.add('failed');
+  assert.deepEqual([h.quickSwitchStatus('agents'), h.quickSwitchStatus('failed')], ['working', '']);
+});
+
 test('a key-up or a held key does nothing, and is still kept from the shell; a second press closes', () => {
   const h = harness([session('a')]);
   assert.equal(h.press('KeyP', { type: 'keyup' }).handled, true);
@@ -243,6 +259,16 @@ test('the session you are in is listed, but is not the first choice until you ty
   h.typeText('here');
   assert.deepEqual(h.names(), ['here']);
   assert.equal(h.selected(), 0);
+});
+
+test('work that is one row is found by the name of its row, the newest part first, and by its own', () => {
+  const h = harness([session('old', { name: 'Lamp', modified: 1 }), session('new', { aiTitle: 'Bend the hook', modified: 5 })]);
+  h.SessionChains = { titleOf: () => 'Lamp', partText: (s) => (s.sessionId === 'old' ? ' (part 1 of 2)' : '') };
+  h.press('KeyP');
+  h.typeText('lamp');
+  assert.deepEqual(h.names().slice(0, 2), ['Lamp', 'Lamp (part 1 of 2)']);
+  h.typeText('hook');
+  assert.equal(h.names()[0], 'Lamp');
 });
 
 test('typing filters by project too; no match says so and Enter does nothing', async () => {
@@ -334,6 +360,18 @@ test('a session another window shows: that window comes forward and the session 
   assert.deepEqual(h.calls, [['focus back'], ['focus window of', 'a'], ['clear', 'a']]);
 });
 
+test('a list that closed for a session gives the keyboard back when none comes on screen here', async () => {
+  for (const [id, more] of [['theirs', { owned: { theirs: true } }], ['ended', { live: { ended: null } }]]) {
+    const h = harness([session(id)], more);
+    h.document.activeElement = h.document.body; // "Needs you" lets go of it: the session is next
+    await h.goToSession({ session: session(id), running: true });
+    assert.deepEqual(h.calls.filter(([what]) => what === 'focus back' || what === 'open'), [['focus back']], id);
+  }
+  const h = harness([session('theirs')], { owned: { theirs: true } });
+  await h.goToSession({ session: session('theirs'), running: true });
+  assert.ok(!h.calls.some(([what]) => what === 'focus back'), 'what has the keyboard keeps it');
+});
+
 test('when that window has just closed, or main cannot be reached, the session opens here', async () => {
   for (const focusReply of [{ ok: false }, new Error('gone')]) {
     const h = harness([session('a')], { owned: { a: true }, focusReply });
@@ -392,11 +430,13 @@ test('the key that closed the list does not run on into the terminal', () => {
     h.press('KeyP');
     assert.equal(h.windowKey('keyup', 'p'), false);
     h.typeKey(k);
+    assert.equal(h.windowKey('keypress', k), true, 'the character that the browser sends after the keydown');
     assert.equal(h.windowKey('keydown', k, true), true, 'a repeat of the held key');
     assert.equal(h.windowKey('keydown', 'Shift', false), false);
     assert.equal(h.windowKey('keydown', k, true), true, 'a modifier does not end it');
     assert.equal(h.windowKey('keyup', k), false);
     assert.equal(h.windowKey('keydown', k, false), false, 'pressed again, it is meant');
+    assert.equal(h.windowKey('keypress', k), false);
     assert.equal(h.windowKey('keydown', k, true), false);
     assert.equal(h.winHeard.length, 0);
   }
@@ -594,7 +634,7 @@ test('the terminal hands both shortcuts to the switcher and keeps them from the 
   const body = cut('public/terminal-manager.js', 'function setupTerminalKeyBindings(', "  terminal.attachCustomKeyEventHandler((e) => {");
   const seen = [];
   const ctx = {
-    isMac: false, isSessionNavKey: () => false, handleWindowShortcut: () => false, isWordJumpKey: () => false, modifiedEnterSequence: () => null, shouldSendSpaceDirectly: () => false, window: {},
+    AppKeys: createAppKeys(), isMac: false, isSessionNavKey: () => false, handleWindowShortcut: () => false, modifiedEnterSequence: () => null, shouldSendSpaceDirectly: () => false, window: {},
     handleQuickSwitchKey: (e) => { seen.push(e.code); return e.code === 'KeyP' || e.code === 'KeyJ'; },
   };
   vm.createContext(ctx);
@@ -612,10 +652,10 @@ test('the page\'s session keys leave the text cursor of a field and the folding 
   const moved = [];
   let switched = 0;
   const ctx = {
-    isDialogOpen: () => false, closeOpenMenus() {}, handleViewHistoryKey: () => false,
+    AppKeys: createAppKeys(), isDialogOpen: () => false, closeOpenMenus() {}, handleViewHistoryKey: () => false,
     isMac: false, handleQuickSwitchKey: (e) => { if (e.code === 'KeyP') switched++; return e.code === 'KeyP'; }, toggleGridView() {}, window: { api: {} },
     document: { addEventListener: (_type, fn) => { listener = fn; } },
-    handleSessionNavKey: (e) => { moved.push(e.target.name); },
+    handleSessionNavKey: (e) => { if (ctx.isSessionNavKey(e)) moved.push(e.target.name); },
   };
   const nav = cut('public/grid-view.js', '// --- Session navigation (Cmd+Shift+[/], Cmd+Arrow) ---', undefined);
   const go = ctx.handleSessionNavKey;
@@ -656,7 +696,7 @@ test('page, preload and main are wired', () => {
   assert.ok(html.indexOf('src="quick-switcher.js"') > 0);
   assert.ok(html.indexOf('src="quick-switcher.js"') < html.indexOf('src="app.js"'));
   for (const file of ['switcher-actions.js', 'view-history.js']) assert.ok(html.includes(`src="${file}"`), file);
-  const listener = cut('public/app.js', '  // Global keyboard shortcuts (covers non-terminal focus)', '    // Session navigation: Cmd+Shift+[/], Cmd+Arrow\n    handleSessionNavKey(e);');
+  const listener = cut('public/app.js', '  // Global keyboard shortcuts (covers non-terminal focus)', '    // Session navigation\n    handleSessionNavKey(e);');
   assert.match(listener, /if \(handleQuickSwitchKey\(e\)\) return;/);
   const preload = read('preload.js');
   assert.match(preload, /focusSession: \(sessionId\) => ipcRenderer\.invoke\('focus-session', sessionId\)/);
@@ -704,9 +744,9 @@ test('a name finds sessions, then new sessions, then actions; the folder of a pr
   h.typeText('new shop');
   assert.deepEqual(h.names(), ['New session in Webshop']);
   h.typeText('new');
-  assert.deepEqual(h.names(), ['Move this session to a new window', 'Start Claude with a first message', 'Open Help', 'New window'], 'the words of the label alone list no project');
+  assert.deepEqual(h.names(), ['Move this session to a new window', 'New session with a first message', 'Add folder…', 'Open Help', 'New window'], 'the words of the label alone list no project');
   h.typeText('session');
-  assert.equal(h.names().length, 0, 'nearly every action has that word');
+  assert.deepEqual(h.names(), ['Tidy up sessions'], 'nearly every action has that word, and one is about all of them');
 });
 
 test('Enter starts a session as the button does; with Ctrl the options come first and Start launches them', async () => {
@@ -724,7 +764,7 @@ test('an action runs the function of its button, for the session on screen', asy
   for (const [text, call] of [
     ['stop', ['ask to stop', id]], ['star', ['star', id]], ['message', ['messages', id]], ['git', ['git', id]], ['changed files', ['files', id]], ['prompt', ['prompts']],
     ['settings', ['settings', 'global']], ['stats', ['stats']], ['grid', ['grid', id]], ['processes', ['processes']], ['last runs', ['schedules']], ['shortcuts', ['help', 'keys']], ['what is new', ['help', undefined]],
-    ['new window', ['move']], ['copy id', ['copy', id]], ['first message', ['start field']], ['rename', ['ask name', id]],
+    ['new window', ['move']], ['copy id', ['copy', id]], ['first message', ['start field']], ['rename', ['ask name', id]], ['message all', ['message all']],
   ]) assert.deepEqual((await pick(here(), text))[0], call, text);
   assert.deepEqual(await pick(here({ typedName: 'Boats' }), 'rename'), [['ask name', id], ['save name', id, 'Boats']]);
   assert.deepEqual(await pick(here({ typedName: id }), 'rename'), [['ask name', id]], 'an unchanged name is not saved');
@@ -750,18 +790,19 @@ test('an action chosen after the session got a new id is done to the session as 
 
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'files', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'start', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
-  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'start', 'edit-prompts', 'grid', 'settings', 'processes', 'schedules', 'help', 'keys', 'window'], 'no session on screen');
-  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'start', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'files', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window'], 'no session on screen');
+  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
-  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'files', 'copy-id', 'git', 'waiting', 'away', 'start', 'edit-prompts', 'settings', 'stats', 'processes', 'schedules', 'help', 'keys', 'window']);
+  ended.messageRecipients = () => [];
+  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'files', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'add-project', 'edit-prompts', 'settings', 'stats', 'processes', 'schedules', 'tidy', 'help', 'keys', 'window']);
   const button = (label, disabled) => ({ textContent: label, style: { display: '' }, getAttribute: () => String(disabled), click() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');
   assert.equal(named(here({ handoff: button('Hand off', true) })), undefined, 'the button is off');
   const grid = here({ view: 'grid' }).switcherActions('fix the tools').find((a) => a.key === 'action:grid');
-  assert.deepEqual([grid.name, grid.shortcut], ['Leave the grid', 'Ctrl+Shift+G']);
+  assert.deepEqual([grid.name, grid.shortcut], ['Leave the session grid', 'Ctrl+Shift+G']);
 });
 
 test('a session that is set aside: no place among those that need you, its own label, and the way back', () => {
@@ -771,7 +812,7 @@ test('a session that is set aside: no place among those that need you, its own l
   h.aside.add('fix the tools');
   assert.equal(h.quickSwitchStatus('fix the tools'), 'aside');
   const names = h.switcherActions('fix the tools').filter((a) => /aside|take-back/.test(a.key)).map((a) => a.name);
-  assert.deepEqual([...names], ['Take this session back', 'Set this session aside until another time…']);
+  assert.deepEqual([...names], ['Bring this session back', 'Set this session aside until another time…']);
 });
 
 test('what was picked rises in its group and never above another one', async () => {
@@ -821,7 +862,7 @@ test('a pull request finds the sessions main names, and a late answer counts for
   h.typeText('#123');
   await settled();
   assert.deepEqual(h.names(), ['Old pier']);
-  assert.deepEqual(h.calls, [['search', 'session', '#12', false], ['search', 'session', '#123', false]]);
+  assert.deepEqual(h.calls, [['search', 'session', '#12', false, 'switcher'], ['search', 'session', '#123', false, 'switcher']]);
   h.typeText('lamp');
   assert.deepEqual(h.names(), ['Lamp']);
   h.typeText('https://github.com/o/r/pull/7');
@@ -863,4 +904,12 @@ test('a session is muted and unmuted there without the voice too, for that also 
     h.typeKey('Enter');
     assert.deepEqual(h.calls.at(-1), ['mute', 'a']);
   }
+});
+
+test('a full path that is typed or pasted offers to add that folder, unless the list has it', () => {
+  const { typedFolder } = require('../public/switcher-actions');
+  for (const [query, folder] of [['C:\\work\\new app', 'C:\\work\\new app'], ['"C:\\work\\new"', 'C:\\work\\new'], [' d:/x ', 'd:/x'], ['\\\\nas\\share', '\\\\nas\\share'], ['work\\new', ''], ['c:', ''], ['/home/me', '']]) {
+    assert.equal(typedFolder(query, true), folder, query);
+  }
+  for (const [query, folder] of [['/home/me', '/home/me'], ["'/home/me/a b'", '/home/me/a b'], ['/', ''], ['//', ''], ['home', '']]) assert.equal(typedFolder(query, false), folder, query);
 });

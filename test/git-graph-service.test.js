@@ -331,8 +331,15 @@ test('log: an empty repository, a plain folder, a missing folder and a bare repo
 
   const plain = tmp();
   t.after(() => rm(plain));
-  assert.deepEqual(await service.log(plain), { ok: true, state: 'not-a-repo', folder: plain }, 'the page names the folder');
-  assert.equal((await service.log(path.join(plain, 'gone'))).state, 'no-folder');
+  assert.deepEqual(await service.log(plain), { ok: true, state: 'not-a-repo', problem: null, folder: plain }, 'the page names the folder');
+  const gone = await service.log(path.join(plain, 'gone'));
+  assert.equal(gone.state, 'no-folder');
+  assert.match(gone.problem, /no longer exists/);
+  // An open commit says the same as the list beside it.
+  for (const ask of [() => service.commit(gone.folder, 'a'.repeat(40)), () => service.compare(gone.folder, 'a'.repeat(40), null), () => service.fileDiff(gone.folder, { to: 'a'.repeat(40), path: 'a.txt' })]) {
+    await assert.rejects(ask, { message: gone.problem });
+  }
+  await assert.rejects(service.commit(plain, 'a'.repeat(40)), /not a Git repository/);
 
   const repo = makeRepo(t);
   const bare = tmp();
@@ -349,9 +356,19 @@ test('log: no git on this computer is told apart from a broken repository', asyn
   const dir = tmp();
   t.after(() => rm(dir));
   const missing = setup({ runBounded: async () => { throw Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }); } });
-  assert.equal((await missing.service.log(dir)).state, 'no-git');
+  const { state, problem } = await missing.service.log(dir);
+  assert.deepEqual([state, problem], ['no-git', null]);
   const broken = setup({ runBounded: async () => { throw Object.assign(new Error('fatal: detected dubious ownership in repository'), { code: 128 }); } });
   await assert.rejects(broken.service.log(dir), /dubious ownership/);
+});
+
+test('log: on Windows a folder too long to start git in is not "git was not found"', { skip: process.platform !== 'win32' }, async (t) => {
+  const base = tmp();
+  t.after(() => rm(base));
+  const long = path.join(base, 'x'.repeat(100), 'y'.repeat(200));
+  fs.mkdirSync(long, { recursive: true });
+  const { service } = setup({ runBounded: async () => { throw Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }); } });
+  assert.match((await service.log(long)).problem, /Windows can start a program only in one of at most 258/);
 });
 
 test('log: from a folder below the top, paths are those of the repository', needsGit, async (t) => {

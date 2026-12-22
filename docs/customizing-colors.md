@@ -6,7 +6,7 @@
 
 ---
 
-> **Un mode clair est maintenant intégré** : **Global Settings → Appearance → Look** (Dark, Light, As the system says). Il s'applique aussitôt à toutes les fenêtres, sans rien modifier et sans être écrasé par une mise à jour. Ce guide ne sert plus qu'à choisir ses *propres* couleurs, en laissant **Look** sur **Dark**.
+> **Un mode clair est maintenant intégré** : **Global settings → Appearance → Look** (Dark, Light, As the system says). Il s'applique aussitôt à toutes les fenêtres, sans rien modifier et sans être écrasé par une mise à jour. Ce guide ne sert plus qu'à choisir ses *propres* couleurs, en laissant **Look** sur **Dark**.
 
 ## 1. Présentation
 
@@ -156,7 +156,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 - **Mise à jour automatique** : Switchboard se met à jour seul (au lancement et toutes les 4 h) ; chaque nouvelle version réécrit `app.asar` et **annule** la personnalisation. Relancez alors le script.
 - **Application non signée** : l'avertissement Windows à l'installation est normal.
-- **Terminal** : la zone terminal (xterm) a son propre thème, réglable directement dans **Global Settings → Terminal Theme** (Switchboard, Switchboard Neutral, Ghostty, Tokyo Night, Catppuccin Mocha, Dracula, Nord, Solarized Dark).
+- **Terminal** : la zone terminal (xterm) a son propre thème, réglable directement dans **Global settings → Terminal theme** (Switchboard, Switchboard Neutral, Ghostty, Tokyo Night, Catppuccin Mocha, Dracula, Nord, Solarized Dark).
 - **Thème clair = premier jet** : la conversion sombre → clair est volontairement « best-effort ». Si une zone vous paraît peu lisible, ajustez le bloc de correctifs en fin de `style.css` (section « correctifs zone conversation » du script).
 - **Version testée** : Switchboard v0.0.30. Une refonte de la CSS dans une version future peut nécessiter d'adapter la table de correspondance.
 

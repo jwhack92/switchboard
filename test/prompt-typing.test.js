@@ -27,7 +27,7 @@ function setup({ screen = BOX(''), onInput } = {}) {
   };
   const ctx = {
     console, Date, Map, Set, Promise,
-    setTimeout: (fn, ms) => setTimeout(fn, ms >= 400 ? 60 : 2),
+    setTimeout: (fn, ms) => setTimeout(fn, ms >= 400 ? 60 : 2), clearTimeout,
     openSessions: page.openSessions,
     sessionOnScreen: () => (page.covered ? null : page.shown),
     isOwnedElsewhere: (id) => page.owned.has(id),
@@ -267,4 +267,73 @@ test('a command is sent once the shell box shows it whole, and only then', async
   };
   assert.deepEqual(await run(SHELL_BOX('npm test')), [true, 1]);
   for (const screen of [SHELL_BOX('npm test x'), SHELL_BOX('[Pasted text #1]'), BOX('! npm test'), BOX(''), QUESTION]) assert.deepEqual(await run(screen), [false, 0], screen.rows[3]);
+});
+
+test('a command goes to an empty prompt of the session on screen, without Enter', async () => {
+  const pick = (page, how) => page.typing.typeSlashCommand(page.target, '/deploy', { onScreen: true, ...how });
+  const page = setup();
+  assert.equal((await pick(page)).typed, true);
+  assert.deepEqual(page.sent, [['one', paste('/deploy')]]);
+
+  for (const [why, meanwhile, how] of [
+    [/Another session is on screen/, (p) => { p.shown = 'two'; }],
+    [/There is text at the prompt already/, (p) => { p.one.screen = BOX('half a line'); }],
+    [/asking you something/, (p) => { p.one.screen = QUESTION; }],
+    [/is working/, (p) => { p.inputs.one = { busy: true }; }],
+    [/^$/, () => {}, { wanted: () => false }],
+  ]) {
+    const one = setup();
+    meanwhile(one);
+    const reply = await pick(one, how);
+    assert.equal(reply.typed, false);
+    assert.match(reply.why, why);
+    assert.deepEqual(one.sent, []);
+  }
+});
+
+test('a session just started gets the text once it shows its prompt, after a question it asks first', async () => {
+  const page = setup({ screen: { rows: ['starting'], cursorY: 0 } });
+  const heard = new Set();
+  page.one.terminal.onWriteParsed = (fn) => { heard.add(fn); return { dispose: () => heard.delete(fn) }; };
+  const draw = async (screen) => { page.one.screen = screen; for (const fn of [...heard]) fn(); await new Promise((resolve) => setTimeout(resolve, 20)); };
+  page.shown = 'two'; // the user has gone on
+  const typed = page.typing.typeWhenReady(page.target, 'fix it');
+  await draw(QUESTION);
+  await draw(WORKING);
+  assert.deepEqual(page.sent, []);
+  await draw(BOX(''));
+  assert.equal((await typed).typed, true);
+  assert.deepEqual(page.sent, [['one', paste('fix it')]]);
+  assert.equal(heard.size, 0);
+});
+
+test('a session that ends before it shows its prompt gets nothing, and that is said', async () => {
+  const page = setup({ screen: QUESTION });
+  page.one.terminal.onWriteParsed = () => ({ dispose() {} });
+  const typed = page.typing.typeWhenReady(page.target, 'fix it');
+  page.one.closed = true;
+  assert.deepEqual({ ...await typed }, { typed: false, why: 'The session has ended.' });
+  assert.deepEqual(page.sent, []);
+});
+
+test('a session just started gets no text into what the user types there meanwhile: their Enter would send both', async () => {
+  const page = setup({ screen: { rows: ['starting'], cursorY: 0 } });
+  const heard = new Set();
+  page.one.terminal.onWriteParsed = (fn) => { heard.add(fn); return { dispose: () => heard.delete(fn) }; };
+  const draw = async (screen) => { page.one.screen = screen; for (const fn of [...heard]) fn(); await new Promise((resolve) => setTimeout(resolve, 20)); };
+  const typed = page.typing.typeWhenReady(page.target, 'fix it');
+  await draw(BOX('yes'));
+  assert.deepEqual(page.sent, []);
+  await draw(BOX(''));
+  assert.equal((await typed).typed, true);
+  assert.deepEqual(page.sent, [['one', paste('fix it')]]);
+});
+
+test('typing that begins between the two looks at the screen keeps the text out too', async () => {
+  const page = setup();
+  page.one.terminal.onWriteParsed = () => ({ dispose() {} });
+  let looks = 0;
+  page.flushed = () => { looks += 1; if (looks === 2) page.one.screen = BOX('yes'); if (looks === 3) page.one.closed = true; };
+  assert.equal((await page.typing.typeWhenReady(page.target, 'fix it')).typed, false);
+  assert.deepEqual(page.sent, []);
 });

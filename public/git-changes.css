@@ -127,6 +127,12 @@
 
 .gd-note { padding: 7px 12px; border-bottom: 1px solid rgb(var(--c-veil) / 0.04); color: var(--c-quiet-72); font: 11px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; overflow-wrap: anywhere; white-space: pre-wrap; }
 
+/* ---- Staging (git-stage.js) ---- */
+.gd-stage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 8px 7px 12px; border-right: 1px solid rgb(var(--c-veil) / 0.055); border-bottom: 1px solid rgb(var(--c-veil) / 0.055); background: rgb(var(--c-well) / 0.08); color: var(--c-quiet-69b); font-size: 11px; }
+.gd-stage-count { margin-right: auto; font-variant-numeric: tabular-nums; }
+.gd-stage-btn[hidden] { display: none; }
+.gd-stage-btn[aria-disabled="true"], .gd-stage-btn[aria-disabled="true"]:hover { background: rgb(var(--c-veil) / 0.03); color: var(--c-quiet-59); cursor: default; }
+
 /* ---- Rows ---- */
 .gd-body { font: 11.5px/18px 'SF Mono', 'Cascadia Mono', Consolas, 'Fira Code', Menlo, monospace; tab-size: 4; color: var(--c-text-82); }
 .gd-body[hidden] { display: none; }
@@ -159,11 +165,23 @@ button.gd-no:hover { color: var(--c-text-90b); background: rgb(var(--c-accent-ti
 .gd-row.del, .gd-half.del { background: rgb(var(--c-removed-tint) / 0.13); }
 .add > .gd-sign { color: var(--c-added-76); }
 .del > .gd-sign { color: var(--c-removed-75); }
-.add > .gd-code .gd-word { background: rgb(var(--c-added-tint2) / 0.34); border-radius: 2px; }
-.del > .gd-code .gd-word { background: rgb(var(--c-removed-tint2) / 0.38); border-radius: 2px; }
+/* The line under a word is for the light look, where its ground is about as light as that of the row. */
+.add > .gd-code .gd-word { background: rgb(var(--c-added-tint2) / 0.34); border-radius: 2px; box-shadow: inset 0 -1px 0 var(--c-added-under); }
+.del > .gd-code .gd-word { background: rgb(var(--c-removed-tint2) / 0.38); border-radius: 2px; box-shadow: inset 0 -1px 0 var(--c-removed-under); }
 .gd-row.current { box-shadow: inset 3px 0 0 var(--c-accent-71); }
 
 .gd.from-old .gd-half.new .gd-code, .gd.from-new .gd-half.old .gd-code { user-select: none; }
+
+/* Lines that do not wrap (git-diff-wrap.js). The text goes left by --gd-x and is
+   cut where the numbers end; a row cuts it on the right. */
+.gd.nowrap .gd-row, .gd.nowrap .gd-half { overflow: clip; }
+.gd.nowrap .gd-code, .gd.nowrap .gd-hunk { white-space: pre; overflow-wrap: normal; }
+.gd.nowrap .gd-code { width: max-content; min-width: 100%; transform: translateX(calc(-1 * var(--gd-x, 0px))); clip-path: inset(0 0 0 var(--gd-x, 0px)); }
+.gd.nowrap .gd-hunk { overflow: hidden; text-overflow: ellipsis; }
+.gd-hscroll { position: sticky; bottom: 0; z-index: 1; overflow-x: auto; overflow-y: hidden; background: var(--c-raised-19); scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.25) transparent; }
+.gd-hscroll > div { height: 1px; width: calc((var(--gd-columns) + 2 * var(--gd-digits) + 3) * 1ch + 36px); }
+.gd.split .gd-hscroll > div { width: calc(50% + (var(--gd-columns) + var(--gd-digits) + 3) * 1ch + 24px); }
+.gd-hscroll:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 
 /* Colors of the languages, those of the app's editor (Dracula). */
 .gd-code .tok-comment { color: var(--c-accent-68); }
@@ -183,7 +201,8 @@ button.gd-no:hover { color: var(--c-text-90b); background: rgb(var(--c-accent-ti
   .git-tab-body--changes { padding: 0 14px 20px; }
   .git-tab-body--changes .git-tab-shell { padding-top: 14px; }
   .gd-main { grid-template-columns: minmax(0, 1fr); }
-  .gd-side { position: static; max-height: 30vh; }
+  .gd-side { position: static; max-height: 40vh; }
+  .gd-stage { border-right: 0; }
   .gd .git-file-list { border-right: 0; border-bottom: 1px solid rgb(var(--c-veil) / 0.055); }
   .gd-head { flex-wrap: wrap; gap: 2px 10px; }
   .gd-fold { flex-basis: 100%; }

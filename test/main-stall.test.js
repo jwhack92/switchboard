@@ -131,8 +131,8 @@ test('main stall: the work of the projects watcher has a name in the line', () =
       mainStall: { named: (name, fn) => (...args) => { steps.push(name); const answer = fn(...args); steps.push('/' + name); return answer; } },
       watchProjects: (options) => { watched = options; },
       PROJECTS_DIR: '/p', projectsWatcher: null, log: {}, activeSessions: new Map(), memoryIndex: {}, notifyRendererProjectsChanged() {},
-      tokenUsage: { catchUp() {} }, sessionFiles: { noteTranscript() {}, recheck() {} }, sessionWork: { noteTranscript() {}, recheck() {} }, searchStore: { changed() {}, check() {} },
-      detectSessionTransitions: (folder) => steps.push('detect ' + folder),
+      tokenUsage: { catchUp() {} }, sessionFiles: { noteTranscript() {}, recheck() {} }, sessionKeep: { noteTranscript() {} }, sessionTasks: { noteTranscript() {}, recheck() {} }, agentsPage: { noteTranscript() {}, recheck() {} }, sessionWork: { noteTranscript() {}, recheck() {} }, searchStore: { changed() {}, check() {} },
+      detectSessionTransitions: (folder) => steps.push('detect ' + folder), sessionLinks: { changed() {} }, getCachedSession() {},
       refreshFolder: () => 'refreshed', reconcileCacheFromFilesystem: () => 'reconciled',
     },
   });
@@ -148,7 +148,7 @@ test('main stall: what of a memory pass holds the thread has a name in the line'
   load(cut('main.js', 'const inMemoryIndex = ', '// --- IPC: read-memory ---'), {
     file: 'main.js',
     globals: {
-      mainStall: h.stall, require: () => ({ createMemoryIndex: (options) => { given = options; return {}; } }),
+      mainStall: h.stall, folderAccess: {}, require: () => ({ createMemoryIndex: (options) => { given = options; return {}; } }),
       CLAUDE_DIR: '/c', PROJECTS_DIR: '/p', getSetting: () => null, log: {}, ipcMain: { handle() {} }, dbModule: {}, upsertSearchEntries() {},
       getAllFolderMeta: () => { h.now += 300; return 'meta'; },
       deriveProjectPath: (dir) => { h.now += 200; return dir; },

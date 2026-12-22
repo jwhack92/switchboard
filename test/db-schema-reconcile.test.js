@@ -94,8 +94,8 @@ test('foreign higher-version database is reconciled, not crashed', async () => {
 
 // Rows from before cwd was kept may name another project of the same folder. A
 // session that is not written to again would keep its row for good.
-// The same goes for whether it was a scripted run.
-test('a cache without cwd or scripted is to be read again once, and its rows stay on screen until then', async () => {
+// The same goes for whether it was a scripted run, and for its pull requests.
+test('a cache without cwd, scripted or pulls is to be read again once, and its rows stay on screen until then', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-db-cwd-'));
   try {
     const seed = await runInElectronNode(`
@@ -121,7 +121,7 @@ test('a cache without cwd or scripted is to be read again once, and its rows sta
       const r = await runInElectronNode(`
         const db = require('./db.js');
         ${then}
-        console.log(JSON.stringify({ rows: db.getAllCached().length, listed: db.getAllCached()[0]?.scripted, name: db.getMeta('s1').name, meta: [...db.getAllFolderMeta().values()], row: db.getCachedSession('s1'), wanted: db.getSetting('sessionScanWanted') }));
+        console.log(JSON.stringify({ rows: db.getAllCached().length, listed: [db.getAllCached()[0]?.scripted, db.getAllCached()[0]?.pulls], name: db.getMeta('s1').name, meta: [...db.getAllFolderMeta().values()], row: db.getCachedSession('s1'), wanted: db.getSetting('sessionScanWanted') }));
       `, dir);
       assert.equal(r.status, 0, r.stderr);
       return JSON.parse(r.stdout.trim().split('\n').pop());
@@ -133,14 +133,24 @@ test('a cache without cwd or scripted is to be read again once, and its rows sta
     assert.equal(first.name, 'Mine');
     assert.deepEqual(first.meta, [{ folder: '-w-x-y', projectPath: '/w/x y', indexMtimeMs: 123, emptyPaths: [] }]);
 
-    await start(`db.upsertCachedSessions([{ sessionId: 's1', folder: '-w-x-y', projectPath: '/w/x-y', cwd: '/w/x-y', scripted: 1 }]);
+    await start(`db.upsertCachedSessions([{ sessionId: 's1', folder: '-w-x-y', projectPath: '/w/x-y', cwd: '/w/x-y', scripted: 1, pulls: '[]' }]);
       db.setFolderMeta('-w-x-y', '/w/x y', 456, ['/w/x.y']); db.setSetting('sessionScanWanted', false);`);
     const again = await start('');
     assert.equal(again.rows, 1);
     assert.equal(again.wanted, false);
     assert.equal(again.row.cwd, '/w/x-y');
-    assert.deepEqual([again.row.scripted, again.listed], [1, 1]);
+    assert.deepEqual([again.row.scripted, again.listed], [1, [1, '[]']]);
     assert.deepEqual(again.meta, [{ folder: '-w-x-y', projectPath: '/w/x y', indexMtimeMs: 456, emptyPaths: ['/w/x.y'] }]);
+
+    // A row of a version for which a title was a use of the session: read again, and only once.
+    const store = (headHash) => `db.upsertCachedSessions([{ sessionId: 's1', folder: '-w-x-y', projectPath: '/w/x-y', headHash: '${headHash}' }]); db.setSetting('sessionScanWanted', false);`;
+    await start(store('v4:aa'));
+    assert.equal((await start('')).wanted, false);
+    await start(store('v3:aa'));
+    const older = await start('');
+    assert.deepEqual([older.wanted, older.row.headHash], [true, 'older v3:aa']);
+    await start("db.setSetting('sessionScanWanted', false);");
+    assert.equal((await start('')).wanted, false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }

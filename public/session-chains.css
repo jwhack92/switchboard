@@ -1,0 +1,80 @@
+/* Work that went on in a new session: the number in its row, the parts in the
+   details card (session-chains.js) and the border in the message history
+   (history-parts.js). */
+
+.session-parts {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border: 1px solid rgb(var(--c-veil) / 0.22);
+  border-radius: 8px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--c-quiet-74d);
+  cursor: pointer;
+}
+.session-parts:hover { color: var(--c-text-87); border-color: rgb(var(--c-veil) / 0.4); }
+
+/* The menus that name the parts, and the View menu with its long line. */
+.ctx-menu:has(> .ctx-item[title^="Read the messages of this part"]) { max-width: min(460px, 92vw); }
+.ctx-menu:has(> .ctx-item[title^="After /clear or Hand off"]) { max-width: min(380px, 92vw); }
+
+.session-passage-part { font-weight: 600; }
+
+/* The card can be reached with the pointer when there is something to press in it. */
+#sidebar-details-card:has(.details-parts) { pointer-events: auto; }
+#sidebar-details-card > .details-parts {
+  grid-column: 1 / -1;
+  max-height: 210px;
+  margin: 5px -6px -3px;
+  padding-top: 6px;
+  border-top: 1px solid rgb(var(--c-veil) / 0.1);
+  overflow-y: auto;
+  white-space: normal;
+}
+.details-parts-head { padding: 0 6px 3px; color: var(--c-quiet-69d); }
+.details-part {
+  display: grid;
+  grid-template-columns: 1.6em minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--c-text-86d);
+  cursor: pointer;
+}
+.details-part:hover { background: rgb(var(--c-veil) / 0.08); }
+.details-part[aria-current] .details-part-name { font-weight: 600; }
+.details-part-n, .details-part-when { color: var(--c-quiet-69d); font-variant-numeric: tabular-nums; }
+.details-part-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.details-part-when { white-space: nowrap; }
+
+.jsonl-part {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 10px 14px;
+  padding: 8px 12px;
+  border: 1px solid rgb(var(--c-veil) / 0.12);
+  border-radius: 6px;
+  background: rgb(var(--c-veil) / 0.03);
+  font-size: 12px;
+  color: var(--c-quiet-79);
+}
+.jsonl-part:focus { outline: none; }
+.jsonl-part-text { overflow-wrap: anywhere; text-align: center; }
+
+@media (forced-colors: active) {
+  .details-part:hover { outline: 1px solid Highlight; }
+}

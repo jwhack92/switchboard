@@ -24,7 +24,7 @@ const BLOCKS = {
   transitions: ['main.js', 'sessionTransitions.init({', 'log.info(`[clear-detect]'],
   exit: ['main.js', 'ptyProcess.onExit(({ exitCode, signal }) => {', 'if (sessionOptions?.forkFrom) {\n    log.info(`[fork-spawn]'],
   ipc: ['main.js', '/** createWindow options for a saved place.', '// Metadata a destination window needs to build a view'],
-  startup: ['main.js', 'const restoreMode = ', "    startProjectsWatcher();\n    require('./older-main')"],
+  startup: ['main.js', 'const restoreMode = ', "    require('./older-main')"],
   onDisplay: ['main.js', 'function isOnSomeDisplay(x, y) {', '/** Bounds for a window we are creating with no explicit position. */'],
   open: ['main.js', '// --- IPC: open-terminal ---', "ipcMain.handle('get-window-info', (event) => {"],
   lock: ['main.js', 'const gotSingleInstanceLock = app.requestSingleInstanceLock();', '// Focus the existing window when a second launch is attempted.'],
@@ -86,7 +86,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     releaseFileWatchers() {},
     dragProxy: { destroy() { steps.push('ghost'); } },
     sessionHandover: createSessionHandover(),
-    taskbar: { noteWindow() {} },
+    taskbar: { noteWindow() {} }, fromAnywhere: { start() {} },
     consoleLimitReason: () => null,
   };
   const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './window-return': null });
@@ -303,7 +303,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     dragProxy: { destroy: noop },
     projectsWatcher: null,
     memoryIndex: { close: noop },
-    sessionCache: { close: noop },
+    sessionCache: { close: noop }, sessionLinks: { close: noop },
     searchStore: { close: noop },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: noop },
@@ -452,7 +452,7 @@ test('a session that ends leaves the record, also one no window shows', () => {
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
     cliStatus: { ended() {} },
-    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} },
+    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} }, messageAll: { ended() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'a' },
   });
@@ -476,7 +476,7 @@ test('a session that ends is shown by no window any more, and every window is to
     ptyProcess: { onExit: (fn) => { ended = fn; } },
     ptyGuard: { noteExit() {} },
     cliStatus: { ended() {} },
-    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} },
+    sessionSignals: { noteExit() {} }, scheduleRuns: { ended() {} }, messageAll: { ended() {} },
     shutdownMcpServer() {},
     sessionTransitions: { keyOf: () => 'b' }, // it was started as a, and has gone on as b since
   });
@@ -634,6 +634,13 @@ test('a session whose transcript moved to another project folder still comes bac
   h.launch();
   h.ask('restore-accept', h.windows[0]);
   assert.deepEqual(h.ask('restore-take', h.windows[0]).sessions, [entry('moved')]);
+});
+
+test('at a start without the drive of the transcripts, the sessions of the last run are still offered', () => {
+  const h = boot({ record: recordOf([['a', 'b']]), startup: false });
+  h.shared.fs.readdirSync = () => { throw Object.assign(new Error('no such folder'), { code: 'ENOENT' }); };
+  h.launch();
+  assert.deepEqual(h.ask('restore-status', h.windows[0]), { sessions: 2, windows: 1 });
 });
 
 test('open-terminal takes a session it attaches to off the waiting list', async () => {

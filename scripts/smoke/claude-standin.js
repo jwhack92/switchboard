@@ -10,7 +10,8 @@
 //   stay    the end of its terminal no longer ends it
 //   ask, work, rest   its status file says that it waits, is busy, or is idle
 //   permit  asks for a permission in a box as Claude Code draws it; "permit twice" asks
-//           a second thing after it, "permit long" shows more than a list has room for.
+//           a second thing after it, "permit long" shows more than a list has room for,
+//           "permit many" has seven short choices.
 //           Says "answered: <keys>" at the end
 //   later   asks a second later, when another session can be on screen
 //   run, halt         prints numbered lines, and stops
@@ -18,9 +19,11 @@
 //   fail    prints a reason and ends by itself with code 3
 //   box     from then on it draws its input box as Claude Code does, and takes
 //           pastes. There "menu" puts a question on the screen, any key takes it off,
+//           "permit" does too and says in the status file that it waits, "plain" ends the box,
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so
+//           "limit" ends the turn at a limit of the plan that was over 50 seconds ago. "unbox" ends the box
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
@@ -59,7 +62,8 @@ if (args[0] === 'agents') {
   process.exit(0);
 }
 const isStats = args.includes('/stats');
-const sessionId = after('--resume') || after('--session-id') || after('attach');
+// A fork has both, and is the second one.
+const sessionId = after('--session-id') || after('--resume') || after('attach');
 // Written whole or not at all: the run may read it at any moment.
 const record = path.join(runDir, `${process.pid}.json`);
 fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));
@@ -105,7 +109,7 @@ if (isStats) {
       if (ch !== '\r') { typed += ch; if (ch >= ' ' && ch !== '\x7f') process.stdout.write(ch); continue; }
       typed = typed.replace(/[^ -~\u00a0-\uffff]/g, '');
       process.stdout.write(`\r\nheard: ${typed}\r\n> `);
-      remember(typed);
+      if (typed) remember(typed); // the real one takes no empty prompt
       // Like a program that will not go: then the app has to end it, not only close its terminal.
       if (typed === 'stay') { process.on('SIGHUP', () => note('', { told: 'to end' })); process.stdin.on('error', () => {}); setInterval(() => {}, 1000); }
       if (typed === 'work' || typed === 'rest') tellStatus(typed === 'work' ? 'busy' : 'idle');
@@ -115,8 +119,8 @@ if (isStats) {
       if (typed === 'later') setTimeout(() => { asked = true; tellStatus('waiting', 'permission prompt'); }, 1000);
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
-      if (typed === 'box') box = drawBox();
-      if (typed.startsWith('permit')) box = askPermission(typed.slice(7), () => { box = null; });
+      if (typed === 'box') box = drawBox(() => { box = null; });
+      if (typed.startsWith('permit')) box = askPermission(typed.slice(6).trim(), () => { box = null; });
       if (typed === 'full') process.stdout.write(`\x1b[?1049h\x1b[?1002;1006;2004h${`\x1b[H\x1b[2J${'the tide comes in '.repeat(100)}`.repeat(400)}\x1b[H\x1b[2Jfull screen\r\n`);
       if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
       typed = '';
@@ -133,6 +137,10 @@ function askPermission(kind, done) {
     [' \u2610 Color', '', 'Which color does the gate get?', '', '\u276f 1. Red', '     Like the old one', '  2. Blue', '     Like the sea',
       '  3. Type something.', null, '  4. Chat about this', '', 'Enter to select \u00b7 \u2191/\u2193 to navigate \u00b7 Esc to cancel'],
   ].slice(0, kind === 'twice' ? 2 : 1);
+  if (kind === 'many') {
+    questions[0] = [' \u2610 Harbor', '', 'Which harbor is next?', '',
+      ...['Hamburg', 'Rotterdam', 'Antwerp', 'Lisbon', 'Genoa', 'Piraeus', 'Valencia'].map((name, i) => `${i ? ' ' : '\u276f'} ${i + 1}. ${name}`), '', 'Enter to select \u00b7 \u2191/\u2193 to navigate \u00b7 Esc to cancel'];
+  }
   const keys = [];
   // The program breaks its lines itself, and keeps the indent (for a choice: that of its text).
   const wrapped = (row) => {
@@ -146,6 +154,7 @@ function askPermission(kind, done) {
   };
   const draw = () => {
     const edge = '\u2500'.repeat(process.stdout.columns);
+    if (keys.length) process.stdout.write('\x1b[H\x1b[2J'); // the box that has its answer is gone
     process.stdout.write(`\r\n\u25cf I need the tide table.\r\n\r\n${[null, ...questions[keys.length]].flatMap((row) => (row === null ? edge : wrapped(row))).join('\r\n')}`);
     tellStatus('waiting', keys.length ? 'input needed' : 'permission prompt');
   };
@@ -169,12 +178,23 @@ function remoteSign(how) {
   return `  \x1b]8;id=rc;https://claude.ai/code/session_smoke${process.pid}?m=0\x07\x1b[2m/rc active\x1b[22m\x1b]8;;\x07`;
 }
 
-/** The screen of the program with its input box. Returns what takes its input. */
-function drawBox() {
+/**
+ * The console of Windows 10 takes the link off the sign. There the stand-in says
+ * it as a newer Claude Code does, in its status file, until it is off again.
+ */
+function tellRemote(sign) {
+  if (process.platform !== 'win32' || Number(os.release().split('.')[2]) >= 22000) return;
+  fs.mkdirSync(path.join(os.homedir(), '.claude', 'sessions'), { recursive: true });
+  tellStatus(sign ? 'idle' : null, undefined, sessionId, { bridgeSessionId: sign.includes('active') ? `session_smoke${process.pid}` : null });
+}
+
+/** The screen of the program with its input box. Returns what takes its input. done: the box has ended. */
+function drawBox(done) {
   const rule = '\u2500'.repeat(40);
   const heard = [];
   let draft = '';
   let menu = false;
+  let waits = false;
   let shell = false;
   let answer = [];
   let remote = '';
@@ -191,16 +211,29 @@ function drawBox() {
   process.stdout.write('\x1b[?2004h');
   draw();
   return (input) => {
-    if (menu) { menu = false; heard.push(`menu got ${input}`); draw(); return; }
+    if (menu) {
+      menu = false;
+      if (waits) tellStatus('idle');
+      waits = false;
+      heard.push(`menu got ${input}`);
+      draw();
+      return;
+    }
     // A paste goes into the box whole, its line ends too. Else Enter sends.
     for (const part of input.split(/(\x1b\[200~[^]*?\x1b\[201~)/)) {
       if (part.startsWith('\x1b[200~')) { draft += part.slice(6, -6); continue; }
       for (const ch of part) {
         if (ch === '!' && !draft && !shell) { shell = true; continue; }
         if (ch !== '\r') { draft += ch; continue; }
-        if (draft === 'menu') menu = true;
-        else if (draft === 'suggest') answer = suggestion();
-        else if (draft.startsWith('/remote-control')) remote = remoteSign(draft.split(' ')[1]);
+        if (draft === 'plain') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[Hstand-in ready\r\n> '); done(); return; }
+        if (draft === 'menu' || draft === 'permit') {
+          menu = true;
+          waits = draft === 'permit';
+          if (waits) tellStatus('waiting', 'permission prompt');
+        } else if (draft === 'suggest') answer = suggestion();
+        else if (draft === 'limit') meetLimit();
+        else if (draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[H> '); done(); return; }
+        else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
         draft = '';
         shell = false;
@@ -222,12 +255,24 @@ function remember(text, id = sessionId) {
     line('user', text) + line('assistant', [{ type: 'text', text: `heard: ${text}` }], { id: `msg_${process.pid}_${Date.now()}`, model: 'claude-smoke', usage }));
 }
 
+/** The turn ends at a limit of the plan: the line of Claude Code about it, in the form that names the second. */
+function meetLimit() {
+  tellStatus('busy');
+  remember('limit');
+  const file = path.join(os.homedir(), '.claude', 'projects', encodeProjectPath(process.cwd()), `${sessionId}.jsonl`);
+  fs.appendFileSync(file, JSON.stringify({
+    type: 'assistant', isApiErrorMessage: true, error: 'rate_limit', sessionId, cwd: process.cwd(), timestamp: new Date().toISOString(),
+    message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: `Claude AI usage limit reached|${Math.round(Date.now() / 1000) - 50}` }] },
+  }) + '\n');
+  setTimeout(() => tellStatus('idle'), 300);
+}
+
 /** The file the real program keeps about itself, as cli-status.js reads it. The folder is there when a run wants it. Null takes it away. */
-function tellStatus(status, waitingFor, id = sessionId) {
+function tellStatus(status, waitingFor, id = sessionId, more = {}) {
   const file = path.join(os.homedir(), '.claude', 'sessions', `${process.pid}.json`);
   if (!status) { fs.rmSync(file, { force: true }); return; }
   fs.writeFileSync(file, JSON.stringify({
     pid: process.pid, sessionId: id, cwd: process.cwd(), startedAt: Date.now() - Math.round(process.uptime() * 1000),
-    status, statusUpdatedAt: Date.now(), waitingFor,
+    status, statusUpdatedAt: Date.now(), waitingFor, ...more,
   }));
 }

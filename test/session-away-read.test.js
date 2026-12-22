@@ -75,3 +75,11 @@ test('no transcript yet', async (t) => {
   assert.deepEqual(await away(dir, START), { text: '', files: [] });
   assert.equal(await away(dir + '-gone', START), null);
 });
+
+test('a session that asks shows nothing of the turn before; words of the turn that the user saw begin stay', async (t) => {
+  const at = (minute) => START + minute * 60000;
+  const before = [[0, 'user', 'first'], [1, 'assistant', says('The old answer')]];
+  assert.equal((await away(transcript(t, [...before, [10, 'user', 'second']]), at(11))).text, '');
+  assert.equal((await away(transcript(t, [...before, [10, 'user', 'second'], [12, 'assistant', says('I look')]]), at(13))).text, 'I look');
+  assert.equal((await away(transcript(t, before), at(5))).text, 'The old answer');
+});

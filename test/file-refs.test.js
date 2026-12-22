@@ -516,6 +516,7 @@ function messageViewer() {
     document,
     jsonlViewer,
     historyCopyButton: () => new Element('button'),
+    HistoryMarks: { dress() {} },
     escapeHtml: text => { const div = new Element('div'); div.textContent = text; return div.innerHTML; },
     ViewerPanel: class {
       constructor(container, opts) { this.opts = opts; this.opened = []; this.destroyed = 0; panels.push(this); }

@@ -8,7 +8,7 @@ const path = require('path');
 
 const { HELP_NEWS, HELP_NEWS_GROUPS } = require('../public/help-news');
 const { KEY_GROUPS } = require('../public/keyboard-keys');
-const { helpHasNews, helpMatches, helpKey, helpNewsIds } = require('../public/help-view');
+const { helpHasNews, helpMatches, helpKey: keyOfHelp, helpNewsIds } = require('../public/help-view');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
 const entries = HELP_NEWS.flatMap((batch) => batch.entries);
@@ -23,7 +23,11 @@ test('an entry is one plain sentence with a place', () => {
     assert.ok(where && !where.endsWith('.'), id);
   }
   assert.equal(new Set(entries.map((entry) => entry.id)).size, entries.length, 'an id is used twice');
-  for (const batch of HELP_NEWS) assert.ok(batch.title && batch.entries.length <= 35 && batch.entries.length, batch.title);
+  // Help shows a batch in its groups: a group is what one reads at once.
+  for (const batch of HELP_NEWS) {
+    assert.ok(batch.title && batch.entries.length, batch.title);
+    for (const id of groups) assert.ok(batch.entries.filter((entry) => entry.group === id).length <= 20, `${batch.title}: too much in ${id}`);
+  }
 });
 
 test('the newest batch is on top', () => {
@@ -37,6 +41,7 @@ test('the key and the place of an entry are there', () => {
   const actions = [...read('switcher-actions.js').matchAll(/\badd\([^\n]*?'([\w-]+)', /g)].map((m) => m[1]);
   const settings = [...read('settings-panel.js').matchAll(/id="(sv-[\w-]+)"/g)].map((m) => m[1]);
   settings.push(...[...read('notify-settings.js').matchAll(/key: '(\w+)'/g)].map((m) => `sv-${m[1]}`));
+  settings.push(...[...read('from-anywhere.js').matchAll(/id="(sv-\w+)"/g)].map((m) => m[1]));
   for (const { id, key, show } of entries) {
     if (key) assert.ok(keys.has(key), `${id}: no key ${key}`);
     if (!show) continue;
@@ -63,7 +68,9 @@ test('the search wants every word, in any order', () => {
   assert.equal(helpMatches('anything', '  '), true);
 });
 
-test('F1 opens Help, but in a terminal it goes to the program; Ctrl+Shift+H opens the keys there too', () => {
+test('F1 opens Help, but in a terminal it goes to the program; Ctrl+Shift+H opens the keys there too', (t) => {
+  t.after(() => { delete global.AppKeys; });
+  const helpKey = (e, mac) => { global.AppKeys = require('../public/app-keys').createAppKeys({ mac }); return keyOfHelp(e); };
   const at = (...classes) => ({ classList: { contains: (name) => classes.includes(name) } });
   const terminal = at('xterm-helper-textarea');
   assert.equal(helpKey({ key: 'F1', target: at() }, false), 'news');

@@ -4,10 +4,11 @@
 // claude.ai/code or on a phone. While it is connected the program shows "/rc" or
 // "/rc active" under its input box, a link to the session, and "/rc failed" when
 // the connection broke (code.claude.com/docs/en/remote-control, "Check connection
-// status", and the changelog). That line is the only sign it gives to others:
-// neither its status file nor the transcript is documented to say it.
+// status", and the changelog). Not every version shows it (2.1.355 did not), and
+// the console of Windows 10 takes the link off it. Newer versions have the
+// session in their status file, and then main knows it from there (cli-status.js).
 //
-// So the window that owns the terminal reads the rows under the box, at the
+// For the others the window that owns the terminal reads the rows under the box, at the
 // check it makes of an idle screen anyway (checkOwnedScreens, signals-client.js),
 // and tells main, which holds the answer for all windows (remote-link.js in the
 // root). Only those rows: above the box stands the conversation, and anybody can
@@ -85,6 +86,7 @@
     const { terminal } = entry;
     if (!read) return;
     const held = sessionSignals.get(id)?.remote || null;
+    if (held?.fromFile) return;
     const said = terminal.buffer.active.type === 'alternate' ? { on: false, missing: true } : readSign(read, linkReader(terminal), window.PromptScreen);
     if (!said) return;
     const last = lastLooks.get(entry) || { cols: held?.cols || 0, without: 0 };
@@ -134,7 +136,7 @@
     if (remote?.address) {
       return [
         { id: 'remote-open', name: 'Open in the browser', also: 'remote control phone claude.ai', run: () => open(id) },
-        { id: 'remote-copy', name: 'Copy the link', also: 'remote control address url clipboard', run: () => copy(id) },
+        { id: 'remote-copy', name: 'Copy link', also: 'remote control address url clipboard', run: () => copy(id) },
       ];
     }
     const entry = openSessions.get(id);

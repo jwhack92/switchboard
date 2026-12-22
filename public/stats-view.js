@@ -141,7 +141,7 @@ function statsTooLongNote(stats) {
   note.setAttribute('role', 'status');
   const text = document.createElement('span');
   text.textContent = `${stats ? `These numbers go up to ${stats.lastComputedDate || 'the last update'}` : 'There are no numbers yet'}, and a minute was not enough to update them. `
-    + 'Claude Code reads every transcript on this computer for that. With a long history it can take an hour or more and slow other work down. ';
+    + 'Claude Code reads every conversation on this computer for that. With a long history it can take an hour or more and slow other work down. ';
   const button = document.createElement('button');
   button.className = 'stats-long-update';
   button.textContent = 'Update anyway';
@@ -278,8 +278,8 @@ function buildUsageSection(usage) {
   // The page can stay open for hours, and nothing reads the limits again by itself.
   const readAt = new Date(usage._readAt ?? usageReadNow(usage)._readAt);
   title.textContent = items.length
-    ? `Usage Limits \u00b7 as of ${String(readAt.getHours()).padStart(2, '0')}:${String(readAt.getMinutes()).padStart(2, '0')}`
-    : 'Usage Limits';
+    ? `Usage limits \u00b7 as of ${String(readAt.getHours()).padStart(2, '0')}:${String(readAt.getMinutes()).padStart(2, '0')}`
+    : 'Usage limits';
   titleRow.appendChild(title);
 
   const refreshBtn = document.createElement('button');
@@ -631,10 +631,10 @@ function buildStatsSummary(stats, dailyMap) {
   const models = stats.modelUsage || {};
 
   const cards = [
-    { value: totalSessions === null ? '\u2013' : totalSessions.toLocaleString('en-US'), label: 'Total Sessions' },
-    { value: totalMessages.toLocaleString('en-US'), label: 'Total Messages' },
-    { value: currentStreak === null ? '\u2013' : currentStreak + 'd', label: 'Current Streak' },
-    { value: longestStreak + 'd', label: 'Longest Streak' },
+    { value: totalSessions === null ? '\u2013' : totalSessions.toLocaleString('en-US'), label: 'All sessions' },
+    { value: totalMessages.toLocaleString('en-US'), label: 'All messages' },
+    { value: currentStreak === null ? '\u2013' : currentStreak + 'd', label: 'Current streak' },
+    { value: longestStreak + 'd', label: 'Longest streak' },
   ];
 
   // The cache lists a model under its alias and under its dated name: one card, with both.

@@ -84,7 +84,7 @@
 //     big `stats.insertions` — one number in the Git tab's +/- line —
 //     under-counts instead. snapshot awaits it.
 //
-// runBounded, read, currentBranch and addToGitignore are this fork's own.
+// runBounded, read, currentBranch, changedFiles and addToGitignore are this fork's own.
 // Nothing else is changed: same signatures, same return shapes.
 
 const fs = require('fs');
@@ -97,6 +97,7 @@ const { readFilters, planFilters, filtersOf } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
 const { stampChanges } = require('./git-stamps');
 const { picturesOf } = require('./git-pictures');
+const { isOnlineOnly } = require('./cloud-file');
 
 const MAX_BUFFER = 4 * 1024 * 1024;
 const MAX_DIFF_LENGTH = 1024 * 1024;
@@ -124,6 +125,11 @@ function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, in
   };
 }
 
+// Without it git for Windows fails on a file or an object past 260 characters,
+// also below a folder that is much shorter. Not for "worktree": it would make a
+// checkout that the user's own git cannot read.
+const LONG_PATHS = process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
+
 // Looked for once (git-program.js says where), and again after a failed start:
 // git may have moved.
 let program = null;
@@ -135,7 +141,8 @@ function spawnGit(args, cwd, timeout, done, options) {
     process.nextTick(done, Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }), '', '');
     return;
   }
-  runGit(program.file, args, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
+  const argv = verbOf(args) === 'worktree' ? args : [...LONG_PATHS, ...args];
+  runGit(program.file, argv, childOptions(cwd, timeout, program.vars, options), (err, ...output) => {
     if (err && err.code === 'ENOENT') program = null;
     done(err, ...output);
   });
@@ -238,13 +245,17 @@ async function branchExists(repo, name) {
 
 /**
  * Check the branch out at targetPath, creating the branch from HEAD if needed.
+ * from: a full ref to begin a new branch at. It is then an error when the branch exists.
  * The user's own order, and so is worktreeRemove: hooks and filters run, and a
  * partial clone fetches the files it needs.
  */
-async function worktreeAdd(repo, targetPath, branch) {
+async function worktreeAdd(repo, targetPath, branch, { from } = {}) {
   // A first checkout of a large repo is slow on purpose: it gets the long budget.
   const slow = { timeout: WORKTREE_TIMEOUT_MS };
-  if (await branchExists(repo, branch)) {
+  if (from) {
+    // Not tracked: a push would otherwise go to the branch it begins at.
+    await run(['worktree', 'add', '--no-track', '-b', branch, targetPath, from], repo, slow);
+  } else if (await branchExists(repo, branch)) {
     await run(['worktree', 'add', targetPath, branch], repo, slow);
   } else {
     await run(['worktree', 'add', '-b', branch, targetPath], repo, slow);
@@ -374,7 +385,7 @@ async function countUntrackedInsertions(dir, changes) {
     if (relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) continue;
     try {
       const stat = await fsp.stat(absolute);
-      if (!stat.isFile() || stat.size > MAX_UNTRACKED_STAT_BYTES) continue;
+      if (!stat.isFile() || stat.size > MAX_UNTRACKED_STAT_BYTES || isOnlineOnly(stat)) continue;
       const content = await fsp.readFile(absolute);
       if (content.includes(0)) continue;
       if (content.length) insertions += content.toString('utf8').split('\n').length - (content.at(-1) === 10 ? 1 : 0);
@@ -594,6 +605,19 @@ async function listChanges(root, checkout, ...names) {
   return parsePorcelain(stdout);
 }
 
+/**
+ * For git-stage.js: { root, changes, off, ownFilters }. changes: the list as snapshot() has it, with its
+ * stamps. off: what goes before a command that must not start a filter only this repository names.
+ * ownFilters(files): the names of those filters that these files need.
+ */
+async function changedFiles(dir) {
+  const { root, checkout } = await openCheckout(dir);
+  const changes = await listChanges(root, checkout);
+  await stampChanges(root, changes);
+  const names = checkout.leftOff.find(repo => !path.relative(root, repo.folder))?.names || [];
+  return { root, changes, off: checkout.off, ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
+}
+
 /** The top of the repository: git names files from there, also when asked in a subfolder. */
 async function topOf(dir) {
   const { stdout } = await read(['rev-parse', '--show-toplevel'], dir);
@@ -773,6 +797,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
-  parsePorcelain, snapshot, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
+  parsePorcelain, gitOperation, snapshot, changedFiles, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING,
 };

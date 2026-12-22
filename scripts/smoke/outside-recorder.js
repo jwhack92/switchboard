@@ -1,13 +1,13 @@
 'use strict';
 
 // Loaded into the main process before the app (electron -r), by more.js only.
-// Takes the place of the system's notifications and of the count on the
-// taskbar, and notes when the computer is kept awake: a run has nobody to read them, and most Linux runners cannot show
+// Takes the place of the system's notifications, of the recycle bin and of the
+// count on the taskbar, and notes when the computer is kept awake: a run has nobody to read them, and most Linux runners cannot show
 // any. The folder in SMOKE_OUTSIDE gets one line in `log` for each, and a file
 // `click` there is a click on the newest notification, a file `close` one on the
 // close button of the window: the debugging port can only close a page, and the
 // app is never asked then. A file `copied` holds the paths of files (JSON) that a
-// file manager puts on the clipboard.
+// file manager puts on the clipboard, a file `memory` what the status bar shows.
 
 const fs = require('fs');
 const path = require('path');
@@ -33,20 +33,77 @@ const { start, stop } = electron.powerSaveBlocker;
 electron.powerSaveBlocker.start = (type) => { note('awake', { type }); return start.call(electron.powerSaveBlocker, type); };
 electron.powerSaveBlocker.stop = (id) => { note('asleep'); return stop.call(electron.powerSaveBlocker, id); };
 
+// The recycle bin: a folder of the run.
+electron.shell.trashItem = async (file) => {
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.renameSync(file, path.join(bin, path.basename(file)));
+};
+
 // The browser: a run opens none.
 electron.shell.openExternal = async (url) => { note('opened', { url }); };
+
+// The key that works everywhere: a run takes none from the system, and a file `key`
+// is a press of it. One key is another program's.
+let everywhere = null;
+electron.globalShortcut.register = (key, run) => {
+  if (key === 'Ctrl+Alt+F9') return false;
+  everywhere = run;
+  note('key', { key });
+  return true;
+};
+electron.globalShortcut.unregister = (key) => { note('key-gone', { key }); };
+electron.BrowserWindow.prototype.blur = function blur() { note('back'); };
+electron.BrowserWindow.prototype.isFocused = function isFocused() { return this === front; };
+let front = null; // without a desktop no window is reliably in front: the one that was asked to be
+const { focus } = electron.BrowserWindow.prototype;
+electron.BrowserWindow.prototype.focus = function focusIt() { front = this; note('front', { id: this.id }); return focus.call(this); };
+
+// The icon in the notification area: `tray` is a click on it, `tray-menu` one on the
+// line of its menu that begins with the text in the file.
+let tray = null;
+let trayMenu = null;
+const { setToolTip, destroy } = electron.Tray.prototype;
+Object.assign(electron.Tray.prototype, {
+  setToolTip(text) { tray = this; note('tray', { text }); return setToolTip.call(this, text); },
+  setContextMenu(menu) { trayMenu = menu; },
+  popUpContextMenu(menu) { trayMenu = menu; },
+  destroy() { tray = null; note('tray-gone'); return destroy.call(this); },
+});
+// The folder that is chosen is the one in the file `folder`.
+electron.dialog.showOpenDialog = async () => {
+  const file = path.join(dir, 'folder');
+  return fs.existsSync(file) ? { canceled: false, filePaths: [fs.readFileSync(file, 'utf8')] } : { canceled: true, filePaths: [] };
+};
+// The recycle bin: a folder of the run. Runners have none, and a user's own is not for this.
+electron.shell.trashItem = async (file) => {
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.renameSync(file, path.join(bin, `${fs.readdirSync(bin).length}-${path.basename(file)}`));
+  note('binned', { file });
+};
 
 electron.app.setBadgeCount = (n) => { note('count', { n }); return true; };
 electron.BrowserWindow.prototype.setOverlayIcon = (_image, words) => note('count', { n: parseInt(words, 10) || 0 });
 
 const requests = {
   click: () => newest?.emit('click', {}),
+  key: () => { note('pressed'); everywhere?.(); },
+  away: () => { front = null; },
+  tray: () => tray?.emit('click', {}),
+  'tray-menu': (text) => {
+    tray?.emit('right-click', {});
+    note('menu', { labels: trayMenu.items.map((item) => item.label) });
+    trayMenu.items.find((item) => item.label.startsWith(text))?.click();
+  },
   close: () => electron.BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().endsWith('/index.html'))?.close(),
   copied: (text) => {
     const uris = JSON.parse(text).map((file) => `${pathToFileURL(file)}\r\n`).join('');
     electron.clipboard.writeBuffer('text/uri-list', Buffer.from(uris));
     note('copied');
   },
+  // What the status bar is told, for a computer that is short of memory or space.
+  memory: (text) => { for (const win of electron.BrowserWindow.getAllWindows()) win.webContents.send('session-memory', JSON.parse(text)); },
 };
 setInterval(() => {
   for (const [name, act] of Object.entries(requests)) {

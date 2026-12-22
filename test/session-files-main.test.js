@@ -85,7 +85,7 @@ test('a thread that dies answers what was asked, starts again with the next need
     assert.equal(h.workers.length, i);
     const answer = h.files.list(A);
     h.workers.at(-1).emit('error', new Error('boom'));
-    assert.match((await answer).error, /failed/);
+    assert.match((await answer).error, /could not be read/);
   }
   h.files.runningChanged();
   assert.equal(h.workers.length, 3);

@@ -10,18 +10,24 @@
 //
 // It looks at a few files instead of asking git: a look costs no process.
 
-const fsp = require('fs/promises');
 const path = require('path');
+const folderAccess = require('./folder-access');
 
 const POLL_MS = 2000;
 const MAX_PER_WINDOW = 4;
 const MAX_REF_DIRS = 2000;
 
-/** One string for "the refs, HEAD and the index are as they were". */
-async function repoStamp({ gitDir, commonDir }) {
+/**
+ * One string for "the refs, HEAD and the index are as they were". Throws when the share does not
+ * answer: that is no change, and each view would hold a thread that every file operation needs.
+ */
+async function repoStamp({ gitDir, commonDir }, { access = folderAccess } = {}) {
+  const { fsp } = access;
+  if (!access.mayLook(gitDir, { tell: false })) throw new Error('its drive or share does not answer');
+  const unlessSilent = (instead) => (err) => { if (err.code === 'NOT_REACHABLE') throw err; return instead; };
   const parts = [];
   const note = async (file, time = true) => {
-    const stat = await fsp.stat(file).catch(() => null);
+    const stat = await fsp.stat(file).catch(unlessSilent(null));
     parts.push(stat ? `${stat.size}:${time ? stat.mtimeMs : ''}` : '-');
   };
   await note(path.join(gitDir, 'HEAD'));
@@ -39,7 +45,7 @@ async function repoStamp({ gitDir, commonDir }) {
   for (let i = 0; i < dirs.length && i < MAX_REF_DIRS; i += 1) {
     parts.push(dirs[i]);
     await note(dirs[i]);
-    const entries = await fsp.readdir(dirs[i], { withFileTypes: true }).catch(() => []);
+    const entries = await fsp.readdir(dirs[i], { withFileTypes: true }).catch(unlessSilent([]));
     for (const entry of entries) if (entry.isDirectory()) dirs.push(path.join(dirs[i], entry.name));
   }
   return parts.join('|');

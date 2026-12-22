@@ -159,3 +159,10 @@ test('Run now while the same file still runs starts no second run', async () => 
   refusal = null;
   assert.equal((await press(file)).ok, true, 'one that never started does not count');
 });
+
+test('a schedule file on a share that does not answer is not read, and the reason is said', async (t) => {
+  t.mock.method(require('../folder-access'), 'mustAnswer', async () => { throw new Error('share cannot be reached'); });
+  const read = t.mock.method(fs, 'readFileSync');
+  assert.deepEqual(await handlers.get('run-schedule-now')(null, '//server/share/schedule-a.md'), { ok: false, error: 'share cannot be reached' });
+  assert.equal(read.mock.callCount(), 0);
+});

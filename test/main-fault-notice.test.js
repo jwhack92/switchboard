@@ -45,7 +45,7 @@ test('main-fault-notice: preload forwards the five notice calls', () => {
 });
 
 test('main-fault-notice: the text builder gives one line and a count only above 1, and never inserts markup from the error text', () => {
-  assert.deepEqual(M.noticeText(rec(), ''), { heading: 'Switchboard hit an internal error', lines: ['TypeError: x is not a function'], buttons: B3 });
+  assert.deepEqual(M.noticeText(rec(), ''), { heading: 'Something in Switchboard went wrong', lines: ['TypeError: x is not a function'], buttons: B3 });
   assert.deepEqual(M.noticeText(rec({ count: 2 }), '').lines, ['TypeError: x is not a function', 'Happened 2 times']);
   assert.equal(M.noticeText(rec({ count: 1000 }), '').lines[1], 'Happened 1000 times');
   const EVIL = '<img src=x onerror=alert(1)>';
@@ -138,7 +138,7 @@ test('main-fault-notice: the model shows the newest open notice with "+N more", 
   assert.deepEqual(M.noticeModel([], ui, titleOf), { chip: '', panel: null });
   // Three open, in any order: the newest by firstAt shows.
   assert.deepEqual(M.noticeModel([a, c, b], ui, titleOf), { chip: '',
-    panel: { id: 'c', heading: 'Switchboard hit an internal error', lines: ['Error: c'], more: '+2 more', details: null, buttons: B3 } });
+    panel: { id: 'c', heading: 'Something in Switchboard went wrong', lines: ['Error: c'], more: '+2 more', details: null, buttons: B3 } });
   assert.equal(M.noticeModel([a], ui, titleOf).panel.more, '');
   // Two records of the same moment: the one whose id sorts first shows, whatever order they came in.
   const twin = rec({ id: 'c0', firstAt: 3000, firstLine: 'Error: twin' });
@@ -352,7 +352,7 @@ test('main-fault-notice: on the page: the list is asked at load and drawn as tex
   const EVIL = '<img src=x onerror=alert(1)>';
   const page = await bootNotice({ list: [rec({ firstLine: EVIL })] });
   assert.deepEqual(page.calls, [['onMainFault'], ['getMainFaults']], 'it listens before it asks');
-  assert.deepEqual(page.shown(), { heading: 'Switchboard hit an internal error', lines: [EVIL], more: '', details: null, buttons: B3 });
+  assert.deepEqual(page.shown(), { heading: 'Something in Switchboard went wrong', lines: [EVIL], more: '', details: null, buttons: B3 });
   assert.equal(page.dom.htmlWrites, 0);
   assert.equal(page.notice.id, 'main-fault-notice');
   assert.equal(page.notice.parent, page.dom.body);
@@ -380,7 +380,7 @@ test('main-fault-notice: on the page: the list is asked at load and drawn as tex
     assert.equal(odd.shown(), null);
     // The page still works afterwards.
     odd.emit(rec({ id: 'real' }));
-    assert.equal(odd.shown().heading, 'Switchboard hit an internal error');
+    assert.equal(odd.shown().heading, 'Something in Switchboard went wrong');
   }
 
   // The start after a run that did not close normally and recorded two errors.
@@ -696,6 +696,6 @@ test("main-fault-notice: the notice's layer is below the in-page box layer, and 
 
 test('main-fault-notice: index.html loads main-fault-notice.js once, directly below terminal-diagnostics.js', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-  assert.equal(html.split('<script src="main-fault-notice.js"></script>').length - 1, 1);
-  assert.match(html, /<script src="terminal-diagnostics\.js"><\/script>\r?\n\s*<script src="main-fault-notice\.js"><\/script>\r?\n\s*<script src="terminal-manager\.js"><\/script>/);
+  assert.equal(html.split('<script defer src="main-fault-notice.js"></script>').length - 1, 1);
+  assert.match(html, /<script defer src="terminal-diagnostics\.js"><\/script>\r?\n\s*<script defer src="main-fault-notice\.js"><\/script>\r?\n\s*<script defer src="terminal-manager\.js"><\/script>/);
 });

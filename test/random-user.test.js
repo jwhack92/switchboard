@@ -34,7 +34,7 @@ const terminal = (id, more) => ({ id, closed: false, opening: false, failed: fal
 const good = (more = {}) => ({
   window: 1, tab: 'sessions', grid: false, active: 'a', task: false, focus: { name: 'textarea', seen: true, inert: false, inTop: false }, layers: [], modal: false, question: false,
   views: [], area: true, placeholder: false, placeholderOnTop: false, gridShown: false, header: { id: 'a', name: 'A' }, title: 'A', wantedTitle: 'A', name: 'A', row: 'A', rowActive: true,
-  activeRows: ['a'], paneRows: [], cards: [], focusedCards: [], owners: {}, running: ['a'], open: [terminal('a', { shown: true, keyboard: true })], overflow: 0, ...more,
+  activeRows: ['a'], paneRows: [], cards: [], focusedCards: [], owners: {}, running: ['a'], open: [terminal('a', { shown: true, keyboard: true })], overflow: 0, count: 0, states: {}, ...more,
 });
 const rules = (...looks) => judge(looks).map(({ rule }) => rule);
 
@@ -62,9 +62,16 @@ test('each rule finds what it is for', () => {
     ['header of another session', { header: { id: 'b', name: 'B' } }],
     ['names differ', { header: { id: 'a', name: 'Old' } }],
     ['row not marked', { rowActive: false, activeRows: [] }],
+    ['states differ', { count: 1 }],
+    ['states differ', { states: { b: { state: 'running', row: 'ready', asks: false, switcher: 'working', live: true } } }],
+    ['states differ', { states: { b: { state: 'running', row: null, asks: false, switcher: 'ready', live: true } } }],
     ['another row marked', { active: null, activeRows: ['a'], open: [], header: null, row: null, placeholder: true }],
   ]) assert.deepEqual(rules(good(more)), [rule]);
   assert.deepEqual(rules(good(), good({ window: 2 })), ['session in two windows']);
+  const says = (state) => ({ states: { b: { state, row: state, asks: false, switcher: { ready: 'ready', aside: 'aside' }[state] || '', live: true } } });
+  const other = { window: 2, active: null, activeRows: [], open: [], header: null, placeholder: true, row: null };
+  assert.deepEqual(rules(good(says('aside')), good({ ...other, ...says('idle') })), ['windows disagree']);
+  assert.deepEqual(rules(good(says('ready')), good({ ...other, ...says('idle') })), [], 'read there, and not here');
   assert.deepEqual(rules(good({ owners: { a: 2 } }), good({ window: 2, active: null, activeRows: [], open: [], header: null, placeholder: true, row: null })), ['windows disagree']);
 });
 

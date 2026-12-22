@@ -60,6 +60,8 @@ function viewerPage({ files = {}, fileRefs = true } = {}) {
     URL, Blob, atob,
     CustomEvent: class {},
   });
+  vm.runInContext(source('editor-load.js'), context);
+  Object.assign(context, { needEditor: window.needEditor, readWithEditor: window.readWithEditor });
   vm.runInContext(source('icons.js'), context);
   context.ICONS = window.ICONS;
   vm.runInContext(source('viewer-toolbar.js'), context);

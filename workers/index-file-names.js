@@ -16,6 +16,8 @@ const { parentPort, isMainThread } = require('node:worker_threads');
 
 const LIMITS = { files: 100000, ms: 4000, depth: 32, roots: 6, hitAge: 30000, missAge: 10000 };
 const FOLDERS_AT_A_TIME = 32;
+// Of the 4 threads that every file operation of the app shares, this thread's too. One on a dead share is held.
+const READS_AT_ONCE = 3;
 const DEFAULT_MATCHES = 40;
 const SKIPPED = new Set(['.git', 'node_modules', 'vendor', '.venv', 'venv', '__pycache__']);
 const WORKTREES = new Set(['.worktrees', '.claude-worktrees']);
@@ -53,10 +55,28 @@ function createNameIndex({ fsp = fs.promises, now = Date.now, platform = process
   const fold = folder(platform);
   const kept = new Map(); // root -> { root, built, building }, the least used first
 
-  const list = dir => Promise.resolve().then(() => fsp.readdir(dir, { withFileTypes: true })).catch(() => []);
+  let reading = 0;
+  const queue = [];
+  async function list(dir, walked) {
+    if (reading < READS_AT_ONCE) reading++;
+    else await new Promise(resolve => queue.push(resolve));
+    try {
+      return walked.over ? [] : await fsp.readdir(dir, { withFileTypes: true });
+    } catch {
+      return [];
+    } finally {
+      const next = queue.shift();
+      if (next) next(); else reading--;
+    }
+  }
 
   // Breadth first, so what a limit cuts off is the deepest.
   async function walk(root) {
+    const walked = { over: false };
+    try { return await walkUntil(root, walked); } finally { walked.over = true; }
+  }
+
+  async function walkUntil(root, walked) {
     const names = new Map();
     const started = now();
     const queue = [{ dir: root, name: path.basename(root), relative: '', depth: 0 }];
@@ -67,7 +87,7 @@ function createNameIndex({ fsp = fs.promises, now = Date.now, platform = process
       if (left <= 0) return { names, partial: true };
       const batch = queue.slice(at, at + FOLDERS_AT_A_TIME);
       at += batch.length;
-      const listed = await before(Promise.all(batch.map(item => list(item.dir))), left);
+      const listed = await before(Promise.all(batch.map(item => list(item.dir, walked))), left);
       if (listed === TIMED_OUT) return { names, partial: true };
       for (let i = 0; i < batch.length; i++) {
         const parent = batch[i];

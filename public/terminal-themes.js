@@ -14,10 +14,11 @@ const TERMINAL_THEMES = {
   },
   // What Switchboard Neutral is while the app is light, and a theme like the others.
   // contrast: Claude Code and other programs pick colors for a dark ground, some
-  // of them as fixed values. xterm darkens those that could not be read.
+  // of them as fixed values. xterm darkens those that could not be read, but not
+  // dim text: that is plain text at half its strength, so plain text is black.
   switchboardLight: {
     label: 'Switchboard Light', contrast: 4.5,
-    background: '#ffffff', foreground: '#26262f', cursor: '#c2274a', selectionBackground: '#cfd6f2',
+    background: '#ffffff', foreground: '#000000', cursor: '#c2274a', selectionBackground: '#cfd6f2',
     black: '#26262f', red: '#b8243f', green: '#1a7430', yellow: '#8a5a00', blue: '#2a56b8', magenta: '#8a37ab', cyan: '#0b6b7a', white: '#6a6a78',
     brightBlack: '#62626f', brightRed: '#c93450', brightGreen: '#1f7f36', brightYellow: '#946200', brightBlue: '#3a5fd0', brightMagenta: '#9a46bd', brightCyan: '#0a7585', brightWhite: '#3c3c48',
     // A line that was found is marked with these two, under text in the colors above.

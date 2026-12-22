@@ -94,7 +94,7 @@ function createSessionFilesView(sessionId) {
   only.type = 'checkbox';
   only.checked = true;
   label.append(only, 'Changed only');
-  const count = sessionFilesEl('span', 'sf-count', 'Reading the transcript\u2026');
+  const count = sessionFilesEl('span', 'sf-count', 'Reading the conversation\u2026');
   count.setAttribute('role', 'status');
   const review = sessionFilesEl('button', 'gg-btn sf-review', 'Review changes');
   review.title = 'Show what this session changed in the Changes view of its project';
@@ -226,7 +226,7 @@ function createSessionFilesView(sessionId) {
 
   async function openFile(path, name, failed) {
     const mine = ++opening;
-    const got = await window.api.readFileForPanel(path).catch((err) => ({ error: err.message }));
+    const got = await readWithEditor(window.api.readFileForPanel(path), failed).catch((err) => ({ error: err.message }));
     if (gone || mine !== opening) return;
     if (!got.ok && got.code !== 'PREVIEW_UNAVAILABLE') {
       failed.textContent = got.code === 'ENOENT' ? 'This file is not there any more.' : `It cannot be opened: ${got.error}`;

@@ -10,14 +10,14 @@ const no = () => assert.fail('asked');
 
 /** A search over `list`. index: what search-store.js answers, null when there is no worker. */
 function searchOver(list, { answer = null, state = {}, start = () => [], titles = [] } = {}) {
-  const requests = [];
+  const requests = [], signals = [];
   return Object.assign(createConversationSearch({
     index: {
-      query: async (request) => { requests.push(request); return typeof answer === 'function' ? answer(request) : answer; },
+      query: async (request, signal) => { signals.push(signal); requests.push(request); return typeof answer === 'function' ? answer(request) : answer; },
       state: () => ({ ready: false, behind: true, failed: false, done: 0, files: 0, ...state }),
     },
     sessions: () => [...list], titles: () => titles, searchStart: start,
-  }), { requests });
+  }), { requests, signals });
 }
 const READ = { ready: true, behind: false };
 
@@ -31,6 +31,17 @@ test('newest first, the whole list, only what the sidebar can show', async () =>
   assert.equal(shown, 200);
   assert.deepEqual(words, ['x']);
   assert.deepEqual((await search.search('x', true)).ids, ids, 'titles only, the same order');
+});
+
+test('limited to some sessions, the others are not looked at, and the text comes for those alone', async () => {
+  const passage = { uuid: 'u' };
+  const search = searchOver([session('a', 1), session('b', 2), session('c', 3), session('hidden', 4, { listed: false })], {
+    state: READ, answer: ({ paths }) => ({ places: paths.map((_, i) => i), passages: paths.map(() => passage) }),
+  });
+  const { ids, passages } = await search.search('x', false, { only: ['a', 'c', 'hidden', 'gone'] });
+  assert.deepEqual([ids, Object.keys(passages).sort(), search.requests[0].paths], [['c', 'a'], ['a', 'c'], ['F/c', 'F/a']]);
+  assert.deepEqual((await searchOver([session('a', 1), session('b', 2)], { start: () => ['a', 'b'] }).search('x', true, { only: ['b'] })).ids, ['b']);
+  assert.deepEqual((await search.search('x', false, { only: [] })).ids, [], 'a project without a session');
 });
 
 test('an empty query asks nobody', async () => {
@@ -60,6 +71,20 @@ test('whole: the old index is not asked', async () => {
   const passage = { uuid: 'u', find: 'x', snippet: 'x' };
   const search = searchOver([session('a', 3), session('b', 2), session('c', 1)], { answer: { places: [0, 2], passages: [passage, null] }, state: READ, start: no });
   assert.deepEqual(await search.search('x'), { ids: ['a', 'c'], passages: { a: passage }, coverage: 'whole', shown: 200, words: ['x'] });
+});
+
+test('what is read while a search runs is not in its answer: it asks again, or adds the start of each', async () => {
+  const list = [session('a', 3), session('b', 2)];
+  const state = { ready: false, behind: true, failed: false, done: 0, files: 2 };
+  let asked = 0;
+  const change = (next, places) => async () => { asked++; Object.assign(state, next); return { places: asked > 1 ? [0, 1] : places, passages: [] }; };
+  const over = (query, searchStart) => createConversationSearch({ index: { query, state: () => ({ ...state }) }, sessions: () => [...list], titles: () => [], searchStart });
+  const first = await over(change({ ready: true, behind: false }, [0]), no).search('x');
+  assert.deepEqual([first.ids, first.coverage, asked], [['a', 'b'], 'whole', 2]);
+  Object.assign(state, { behind: true });
+  asked = 0;
+  const later = await over(change({ behind: false }, [0]), () => ['b']).search('x');
+  assert.deepEqual([later.ids, later.coverage, asked], [['a', 'b'], 'whole', 1]);
 });
 
 test('while reading, both count, in time order', async () => {
@@ -116,4 +141,55 @@ test('a pull request: either way of naming it, an address before its number', as
   assert.deepEqual((await searchOver(list, { answer: holds({ '/o/r/pull/12': [1], '#12': [2] }), state: READ, start: no }).search(url)).ids, ['b']);
   assert.deepEqual((await searchOver(list, { answer: holds({ '#12': [0] }), state: READ, start: no }).search(url)).ids, ['c'], 'no transcript has the address');
   assert.deepEqual((await searchOver(list, { titles: [{ id: 'a', title: 'Fix #12' }, { id: 'b', title: '#120' }], start: no }).search('#12', true)).ids, ['a']);
+});
+
+test('a search nobody waits for any more ends, and the old index is not asked in its place', async () => {
+  const resolvers = [];
+  const search = searchOver([session('a', 1)], { answer: () => new Promise((resolve) => resolvers.push(resolve)), state: READ, start: no });
+  const cancelled = () => search.signals.map((s) => s.aborted);
+  const box = { window: 1, page: '' }, otherWindow = { window: 2, page: '' }, project = { window: 1, page: 'p1' }, otherProject = { window: 1, page: 'p2' };
+  const asked = [search.search('one', false, box), search.search('two', false, otherWindow), search.within('three', ['a'], project), search.within('four', ['a'], otherProject)];
+  assert.deepEqual(cancelled(), [false, false, false, false]);
+
+  asked.push(search.search('newer', false, box));
+  assert.deepEqual(cancelled(), [true, false, false, false, false], 'only the older one of the same box');
+  resolvers[0](null);
+  assert.deepEqual(await asked[0], { ids: [], shown: 200, words: ['one'], cancelled: true });
+
+  search.leave(1, 'p1');
+  assert.deepEqual(cancelled(), [true, false, true, false, false]);
+  resolvers[2](null);
+  assert.deepEqual(await asked[2], []);
+
+  search.leave(1);
+  assert.deepEqual(cancelled(), [true, false, true, true, true], 'the window is gone');
+  resolvers[1]({ places: [0], passages: [null] });
+  assert.deepEqual((await asked[1]).ids, ['a']);
+  search.leave(2);
+  assert.equal(cancelled()[1], false, 'it had its answer');
+});
+
+test('an empty box and titles only end the older search too', async () => {
+  for (const next of [['', false], ['x', true]]) {
+    const search = searchOver([], { answer: () => new Promise(() => {}), state: READ });
+    search.search('one', false, { window: 1, page: '' });
+    await search.search(...next, { window: 1, page: '' });
+    assert.deepEqual(search.signals.map((s) => s.aborted), [true]);
+  }
+});
+
+test('the search for a pull request ends as a whole, and the quick switcher does not end the one of the sidebar', async () => {
+  const resolvers = [];
+  const search = searchOver([session('a', 1)], { answer: () => new Promise((resolve) => resolvers.push(resolve)), state: READ, start: no });
+  const box = { window: 1, page: '' }, switcher = { window: 1, page: 'switcher' };
+  const words = search.search('one', false, box), number = search.search('#12', false, switcher);
+  assert.deepEqual(search.signals.map((s) => s.aborted), [false, false]);
+  search.leave(1, 'switcher');
+  assert.deepEqual(search.signals.map((s) => s.aborted), [false, true]);
+  resolvers[1](null);
+  await new Promise(setImmediate);
+  assert.equal((await number).cancelled, true);
+  assert.equal(search.requests.length, 2, 'its second way of naming it is not looked for any more');
+  resolvers[0]({ places: [0], passages: [null] });
+  assert.deepEqual((await words).ids, ['a']);
 });

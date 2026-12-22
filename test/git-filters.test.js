@@ -102,7 +102,8 @@ test('a filter that fails is a message, not a clean tree', needsGit, async () =>
 test('a filter that hangs ends at the time limit, and costs the History only the open changes', needsGit, async (t) => {
   users([['filter.z.clean', 'cat']]);
   const repo = makeRepo();
-  fs.writeFileSync(path.join(base, 'beat.pl'), 'while (1) { open F, ">>", $ARGV[0]; print F "x"; close F; select undef, undef, undef, 0.1 }');
+  // For a minute, not for ever: a test run that is cut off ends none of its programs.
+  fs.writeFileSync(path.join(base, 'beat.pl'), 'for (1..600) { open F, ">>", $ARGV[0]; print F "x"; close F; select undef, undef, undef, 0.1 }');
   users([['filter.z.clean', `perl '${marker('beat.pl')}' '${marker('beat')}'; cat`]]);
   fs.writeFileSync(path.join(repo, 'a.nb'), 'code\nout 2\n');
   const size = () => (ran('beat') ? fs.statSync(marker('beat')).size : 0);

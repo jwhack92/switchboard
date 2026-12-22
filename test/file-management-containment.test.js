@@ -1,6 +1,6 @@
 // Containment for the file-browser's destructive actions.
 //
-// manageProjectEntry can RENAME and TRASH real files, so the only thing
+// file-by-hand.js can RENAME, MOVE and TRASH real files, so the only thing
 // standing between a crafted relativePath from the renderer and an arbitrary
 // path on disk is resolveManagedEntry. These tests pin that boundary.
 //
@@ -17,7 +17,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { resolveManagedEntry, manageProjectEntry } = require('../file-management');
+const { resolveManagedEntry } = require('../file-management');
+const { doByHand } = require('../file-by-hand');
 
 function scratch() {
   // realpath: on macOS os.tmpdir() is a /var -> /private/var symlink, and
@@ -120,13 +121,13 @@ test('a name can change only in its capital letters, unless another item has the
   const file = path.join(dir, 'readme.md');
   fs.writeFileSync(file, 'text');
   const { lstatSync } = fs;
-  t.mock.method(fs, 'lstatSync', (p, ...rest) => lstatSync(path.basename(String(p)) === 'README.md' ? file : p, ...rest));
-  const result = await manageProjectEntry(dir, 'readme.md', 'rename', 'README.md', {});
+  t.mock.method(fs, 'lstatSync', (p, ...rest) => lstatSync(path.basename(String(p)) === 'README.md' && !fs.readdirSync(dir).includes('README.md') ? file : p, ...rest));
+  const result = await doByHand(dir, 'readme.md', 'rename', 'README.md');
   assert.equal(result.newRelativePath, 'README.md');
   assert.deepEqual(fs.readdirSync(dir), ['README.md']);
 
   t.mock.restoreAll();
   fs.writeFileSync(file, 'another');
   if (fs.readdirSync(dir).length === 1) return;   // this disk does not tell them apart
-  await assert.rejects(manageProjectEntry(dir, 'readme.md', 'rename', 'README.md', {}), /already exists/);
+  await assert.rejects(doByHand(dir, 'readme.md', 'rename', 'README.md'), /already there/);
 });

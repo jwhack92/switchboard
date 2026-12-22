@@ -30,6 +30,8 @@
     return found;
   }
 
+  window.unsavedTexts = collect;
+
   function keep() {
     try {
       const found = collect();

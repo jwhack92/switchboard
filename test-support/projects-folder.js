@@ -31,6 +31,7 @@ function memoryDb() {
     upsertSearchEntries: (list) => { for (const e of list) search.set(e.id, e); },
     keepSearchEntries: (_type, ids) => { for (const id of search.keys()) if (!ids.includes(id)) search.delete(id); },
     setFolderMeta: (folder, projectPath, indexMtimeMs, emptyPaths) => { folders.set(folder, { folder, projectPath, indexMtimeMs, emptyPaths: emptyPaths || [] }); },
+    getFolderMeta: (folder) => folders.get(folder) || null,
     getAllFolderMeta: () => new Map(folders),
     getAllMeta: () => new Map(meta),
     getAllCached: () => [...rows.values()],
@@ -56,6 +57,7 @@ function projectsFolder(t) {
     ...more,
   });
   boot();
+  const scanWanted = () => db.settings.sessionScanWanted;
 
   const file = (folder, id) => path.join(root, folder, id + '.jsonl');
   /** Appends to a transcript. Every write is a second later than the last, whatever the disk's clock keeps. */
@@ -72,14 +74,12 @@ function projectsFolder(t) {
     /** A conversation: a question that names the directory, and its answer. */
     session: (folder, id, cwd, text = 'question of ' + id) => append(folder, id,
       { type: 'user', cwd, message: { content: text } }, { type: 'assistant', cwd, message: { content: 'answer' } }),
-    /** The first scan of all folders, in the real worker. */
+    /** The first scan of all folders, in the real worker, to its very end: the list, what changed meanwhile, the search. */
     scan: async () => {
-      // The status line is cleared 5 s later; the test need not wait for that.
-      const { setTimeout: real } = global;
-      global.setTimeout = (...args) => real(...args).unref();
-      try {
-        await new Promise((resolve) => { onChanged.push(resolve); sessionCache.populateCacheViaWorker(); });
-      } finally { global.setTimeout = real; }
+      await new Promise((resolve) => { onChanged.push(resolve); sessionCache.populateCacheViaWorker(); });
+      sessionCache.buildProjectLists(); // as the window that was told does
+      await sessionCache.checkFolders();
+      while (scanWanted() !== false) await new Promise((resolve) => setTimeout(resolve, 5));
     },
     /** What get-projects answers: { project path: [session ids] }. */
     list: ({ archived = false } = {}) => {

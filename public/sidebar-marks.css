@@ -4,6 +4,7 @@
 
 .session-outside,
 .session-unread,
+.session-copy,
 .session-unopened {
   display: inline-flex;
   align-items: center;
@@ -15,6 +16,9 @@
 .session-outside { color: var(--c-accent-83); }
 /* Amber as the needs-you pill: the same question, only not in a terminal here. */
 .session-outside[data-state="waiting"] { color: var(--c-waiting-77); font-weight: 600; }
+/* Only its copy is left: there to read, and not to go on with. */
+.session-copy { color: var(--c-quiet-78e); }
+.session-item:has(.session-copy) .session-summary { font-style: italic; }
 .session-unread { color: var(--c-accent-82); }
 .session-unopened { color: var(--c-failed-73); }
 
@@ -37,6 +41,9 @@
   #sidebar-content .session-pill { padding: 0 3px; }
   #sidebar-content .session-data { gap: 3px; }
 }
+
+/* Nor is a row out of view: a change of one of 200 would lay out all of them. */
+#sidebar-content .session-item:not(.has-passage) { content-visibility: auto; }
 
 /* The Older fold can hold thousands of rows. A folder that is out of view is not laid out. */
 .older-folder { content-visibility: auto; contain-intrinsic-block-size: auto 240px; }

@@ -36,12 +36,12 @@
     CloseBracketExpected: "Expected ']'",
     EndOfFileExpected: 'Unexpected content after the end of the JSON value',
     InvalidCommentToken: 'Comments are not allowed in .json (they are in .jsonc)',
-    UnexpectedEndOfComment: 'Unterminated comment',
-    UnexpectedEndOfString: 'Unterminated string',
+    UnexpectedEndOfComment: 'This comment is not closed',
+    UnexpectedEndOfString: 'This text is not closed with a quote',
     UnexpectedEndOfNumber: 'Invalid number',
     InvalidUnicode: 'Invalid \\u escape',
     InvalidEscapeCharacter: 'Invalid escape',
-    InvalidCharacter: 'Unescaped control character in a string',
+    InvalidCharacter: 'A control character in a text has to be written with a backslash',
   };
   const DEGRADED_NOTE = 'A key that occurs twice shows its last value, and very long numbers are rounded. '
     + 'The editor has the exact text.';

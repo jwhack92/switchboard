@@ -10,7 +10,7 @@ const { encodeProjectPath } = require('../encode-project-path');
 //
 // Jason: "When you start a new project a session should automatically open in
 // that project". There are two ways to make one:
-//   - Add project on the sidebar (public/dialogs.js showAddProjectDialog). It
+//   - Add folder on the sidebar (public/dialogs.js showAddProjectDialog). It
 //     also brings back a folder Switchboard already knows, listed or hidden,
 //     and Jason's answer for that one is "No session": a session opens only
 //     when the Add created the project entry. Main says which it was
@@ -65,7 +65,7 @@ function fakeEl() {
   };
 }
 
-// --- The sidebar's Add project dialog (public/dialogs.js) ---
+// --- The sidebar's Add folder dialog (public/dialogs.js) ---
 
 /**
  * dialogs.js in a context of its own.
@@ -117,7 +117,7 @@ function boot({ addReply, afterLoad = [], settings = {} } = {}) {
     ctx, calls,
     /** How many keydown listeners the page still holds (the dialog's is removed on close). */
     listeners: () => keydown.size,
-    /** Open the Add project dialog with a path typed in it. */
+    /** Open the Add folder dialog with a path typed in it. */
     open(typed) {
       ctx.showAddProjectDialog();
       const dialog = created[created.length - 1];   // overlay first, dialog second
@@ -130,7 +130,7 @@ function boot({ addReply, afterLoad = [], settings = {} } = {}) {
     press(key) {
       for (const fn of [...keydown]) fn({ key, target: { matches: () => false } });
     },
-    /** Open the Add project dialog, type a path and press Add. */
+    /** Open the Add folder dialog, type a path and press Add. */
     async add(typed) {
       const dialog = app.open(typed);
       await dialog.querySelector('.add-project-add-btn').onclick();
@@ -162,7 +162,29 @@ test('openFirstSession: the folder defaults, an optional runtime, and it never t
   assert.equal(bad.calls.errors.length, 1, 'the reason is logged once');
 });
 
-test('Add project, created: the list is reloaded, then exactly one session opens in the path main returned', async () => {
+test('a path from the quick switcher is added at once; when it is wrong the dialog stays with it and says why', async () => {
+  const app = boot({ addReply: { ok: true, folder: 'x', projectPath: 'C:\\work\\alpha', created: true } });
+  app.ctx.showAddProjectDialog('C:\\work\\alpha');
+  await settle();
+  assert.deepEqual(app.calls.addProject, ['C:\\work\\alpha']);
+  assert.equal(app.calls.launches.length, 1);
+  assert.equal(app.listeners(), 0, 'the dialog is closed');
+
+  const wrong = boot({ addReply: { error: 'There is no folder at this path.' } });
+  const dialog = wrong.open('');
+  wrong.press('Escape');
+  wrong.ctx.showAddProjectDialog('C:\\nowhere');
+  await settle();
+  assert.ok(dialog);
+  assert.equal(wrong.listeners(), 1, 'the dialog is still there');
+  assert.equal(wrong.calls.launches.length, 0);
+  // A click hands its event over: that is no path.
+  const clicked = boot({});
+  clicked.ctx.showAddProjectDialog({ type: 'click' });
+  assert.deepEqual(clicked.calls.addProject, []);
+});
+
+test('Add folder, created: the list is reloaded, then exactly one session opens in the path main returned', async () => {
   const app = boot({
     // Main put the typed path right: other slashes, no trailing separator.
     addReply: { ok: true, folder: 'C--work-alpha', projectPath: 'C:\\work\\alpha', created: true },
@@ -178,7 +200,7 @@ test('Add project, created: the list is reloaded, then exactly one session opens
   assert.equal(app.listeners(), 0, 'the dialog took its key listener with it');
 });
 
-test('Add project, created: the project list is not consulted', async () => {
+test('Add folder, created: the project list is not consulted', async () => {
   // Whatever the reloaded list holds, `created` decides: the list was the guess
   // that got this wrong.
   for (const afterLoad of [
@@ -192,7 +214,7 @@ test('Add project, created: the project list is not consulted', async () => {
   }
 });
 
-test('Add project, not created: a folder Switchboard already knows is shown again and gets no session', async () => {
+test('Add folder, not created: a folder Switchboard already knows is shown again and gets no session', async () => {
   // Jason: "No session". With no sessions, with sessions, and missing from the
   // reloaded list (the hidden project typed in another spelling) alike.
   for (const afterLoad of [
@@ -208,7 +230,7 @@ test('Add project, not created: a folder Switchboard already knows is shown agai
   }
 });
 
-test('Add project: only created === true opens a session', async () => {
+test('Add folder: only created === true opens a session', async () => {
   for (const created of [undefined, null, 1, 'true', 'yes']) {
     const app = boot({ addReply: { ok: true, folder: 'C--work-old', projectPath: 'C:\\work\\old', created } });
     await app.add('C:\\work\\old');
@@ -217,7 +239,7 @@ test('Add project: only created === true opens a session', async () => {
   }
 });
 
-test('Add project that fails starts nothing, and a second attempt still works', async () => {
+test('Add folder that fails starts nothing, and a second attempt still works', async () => {
   const replies = [
     { error: 'Path is not a directory' },
     { ok: true, folder: 'C--work-alpha', projectPath: 'C:\\work\\alpha', created: true },
@@ -240,7 +262,7 @@ test('Add project that fails starts nothing, and a second attempt still works', 
   assert.equal(app.calls.launches[0].project.projectPath, 'C:\\work\\alpha');
 });
 
-test('Add project: a call that rejects, or answers nothing, is an error and not a dead dialog', async () => {
+test('Add folder: a call that rejects, or answers nothing, is an error and not a dead dialog', async () => {
   const replies = [
     () => { throw new Error('ipc is gone'); },
     () => undefined,
@@ -261,7 +283,7 @@ test('Add project: a call that rejects, or answers nothing, is an error and not 
   assert.equal(app.calls.launches.length, 1);
 });
 
-test('Add project with an empty path asks for one and does not use up the one attempt', async () => {
+test('Add folder with an empty path asks for one and does not use up the one attempt', async () => {
   const app = boot({ addReply: { ok: true, folder: 'C--work-alpha', projectPath: 'C:\\work\\alpha', created: true } });
   const dialog = app.open('   ');
   const addBtn = dialog.querySelector('.add-project-add-btn');
@@ -277,7 +299,7 @@ test('Add project with an empty path asks for one and does not use up the one at
   assert.equal(app.calls.launches.length, 1);
 });
 
-test('Add project pressed twice while the first is out: one add-project call and one session', async () => {
+test('Add folder pressed twice while the first is out: one add-project call and one session', async () => {
   const reply = deferred();
   const app = boot({ addReply: () => reply.promise });
   const dialog = app.open('C:\\work\\alpha');
@@ -340,19 +362,19 @@ async function dismissedWhileOut(how) {
   assert.deepEqual(app.calls.order, ['add', 'load']);
 }
 
-test('Add project, Cancel while the request is out: the list is reloaded and no session opens', async () => {
+test('Add folder, Cancel while the request is out: the list is reloaded and no session opens', async () => {
   await dismissedWhileOut((app, dialog) => dialog.querySelector('.add-project-cancel-btn').onclick());
 });
 
-test('Add project, Escape while the request is out: the list is reloaded and no session opens', async () => {
+test('Add folder, Escape while the request is out: the list is reloaded and no session opens', async () => {
   await dismissedWhileOut((app) => app.press('Escape'));
 });
 
-test('Add project, a click outside the dialog while the request is out: the list is reloaded and no session opens', async () => {
+test('Add folder, a click outside the dialog while the request is out: the list is reloaded and no session opens', async () => {
   await dismissedWhileOut((app) => app.overlay().fire('click', { target: app.overlay() }));
 });
 
-test('Add project that is not dismissed while the request is out still opens exactly one session', async () => {
+test('Add folder that is not dismissed while the request is out still opens exactly one session', async () => {
   const { app, dialog, pending, reply } = await addStillOut();
   // Neither of these sends the dialog away: a click inside it, and another key.
   app.overlay().fire('click', { target: dialog });
@@ -409,6 +431,7 @@ function bootMain(t, { hidden, platform = process.platform } = {}) {
   const ctx = {
     ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
     fs, path, require,
+    folderAccess: require('../folder-access'),
     process: { platform },
     PROJECTS_DIR: projectsDir,
     encodeProjectPath,
@@ -429,7 +452,7 @@ function bootMain(t, { hidden, platform = process.platform } = {}) {
       fs.mkdirSync(p, { recursive: true });
       return p;
     },
-    add: (typed) => ({ ...handlers['add-project']({}, typed) }),
+    add: async (typed) => ({ ...await handlers['add-project']({}, typed) }),
     remove: (projectPath) => ({ ...handlers['remove-project']({}, projectPath) }),
     hidden: () => (settings.global && settings.global.hiddenProjects) || [],
     /** Folder names under the stand-in ~/.claude/projects. */
@@ -441,10 +464,10 @@ function bootMain(t, { hidden, platform = process.platform } = {}) {
   };
 }
 
-test('add-project on a folder Switchboard has never seen makes the entry: created is true', (t) => {
+test('add-project on a folder Switchboard has never seen makes the entry: created is true', async (t) => {
   const main = bootMain(t);
   const dir = main.dir('alpha');
-  const reply = main.add(dir);
+  const reply = await main.add(dir);
   assert.deepEqual(reply, { ok: true, folder: encodeProjectPath(dir), projectPath: dir, created: true });
   assert.deepEqual(main.folders(), [reply.folder]);
   const seeds = main.seeds(reply.folder);
@@ -455,13 +478,13 @@ test('add-project on a folder Switchboard has never seen makes the entry: create
   assert.equal(main.calls.notified, 1);
 });
 
-test('add-project on a folder that is already listed, with no sessions: created is false', (t) => {
+test('add-project on a folder that is already listed, with no sessions: created is false', async (t) => {
   // Jason: "No session" for a folder Switchboard already knows. Its entry is
   // the seed transcript from the first Add; nothing is written the second time.
   const main = bootMain(t);
   const dir = main.dir('alpha');
-  assert.equal(main.add(dir).created, true);
-  const again = main.add(dir);
+  assert.equal((await main.add(dir)).created, true);
+  const again = await main.add(dir);
   assert.equal(again.ok, true);
   assert.equal(again.created, false);
   assert.equal(again.projectPath, dir);
@@ -469,30 +492,30 @@ test('add-project on a folder that is already listed, with no sessions: created 
   assert.equal(main.calls.notified, 2, 'the sidebar is still told to reload');
 });
 
-test('add-project on a folder whose name encodes the same as another project: it gets its own entry, and hiding it leaves the other alone', (t) => {
+test('add-project on a folder whose name encodes the same as another project: it gets its own entry, and hiding it leaves the other alone', async (t) => {
   const main = bootMain(t);
   const [first, second] = [main.dir('my app'), main.dir('my-app')];
-  const made = main.add(first);
+  const made = await main.add(first);
   // The other project has a conversation, not only a seed.
   const transcript = path.join(main.projectsDir, made.folder, 'aaaa.jsonl');
   fs.writeFileSync(transcript, JSON.stringify({ type: 'user', cwd: first, message: { content: 'hello' } }) + '\n');
-  const reply = main.add(second);
+  const reply = await main.add(second);
   assert.deepEqual(reply, { ok: true, folder: made.folder, projectPath: second, created: true });
   assert.deepEqual(main.seeds(made.folder).map(s => s.cwd).sort(), [first, first, second].sort());
-  assert.equal(main.add(second).created, false, 'the second time it is there');
-  assert.equal(main.add(first).created, false);
+  assert.equal((await main.add(second)).created, false, 'the second time it is there');
+  assert.equal((await main.add(first)).created, false);
   // remove-project asks for no function that drops the cached folder: this context has none.
   assert.deepEqual(main.remove(second), { ok: true });
   assert.deepEqual(main.hidden(), [second]);
 });
 
-test('add-project: a typed trailing separator is the same project, not a second folder', (t) => {
+test('add-project: a typed trailing separator is the same project, not a second folder', async (t) => {
   const main = bootMain(t);
   const dir = main.dir('alpha');
-  const first = main.add(dir);
+  const first = await main.add(dir);
   const seps = process.platform === 'win32' ? ['\\', '/', '\\\\'] : ['/', '//'];
   for (const sep of seps) {
-    const again = main.add(dir + sep);
+    const again = await main.add(dir + sep);
     assert.equal(again.created, false, `typed with ${sep} on the end`);
     assert.equal(again.projectPath, dir);
     assert.equal(again.folder, first.folder);
@@ -502,7 +525,7 @@ test('add-project: a typed trailing separator is the same project, not a second 
 
   // And a NEW folder typed that way is recorded without the separator.
   const beta = main.dir('beta');
-  const made = main.add(beta + path.sep);
+  const made = await main.add(beta + path.sep);
   assert.equal(made.created, true);
   assert.equal(made.projectPath, beta);
   assert.equal(made.folder, encodeProjectPath(beta));
@@ -510,24 +533,24 @@ test('add-project: a typed trailing separator is the same project, not a second 
 });
 
 test('add-project on Windows: forward slashes or another case are the same project',
-  { skip: process.platform !== 'win32' && 'needs Windows paths and a case-blind disk' }, (t) => {
+  { skip: process.platform !== 'win32' && 'needs Windows paths and a case-blind disk' }, async (t) => {
     const main = bootMain(t);
     const dir = main.dir('Alpha');
-    const first = main.add(dir);
+    const first = await main.add(dir);
     assert.equal(first.created, true);
 
-    const slashed = main.add(dir.replace(/\\/g, '/'));
+    const slashed = await main.add(dir.replace(/\\/g, '/'));
     assert.equal(slashed.created, false);
     assert.equal(slashed.projectPath, dir);
     assert.equal(slashed.folder, first.folder);
 
-    assert.equal(main.add(dir.toUpperCase()).created, false);
-    assert.equal(main.add(dir.toLowerCase()).created, false);
+    assert.equal((await main.add(dir.toUpperCase())).created, false);
+    assert.equal((await main.add(dir.toLowerCase())).created, false);
     assert.deepEqual(main.folders(), [first.folder]);
     assert.equal(main.seeds(first.folder).length, 1);
   });
 
-test('add-project on a hidden project shows it again: created is false even when its entry had to be remade', (t) => {
+test('add-project on a hidden project shows it again: created is false even when its entry had to be remade', async (t) => {
   // The folder under ~/.claude/projects is empty here, so the seed IS written.
   // It is still not a new project: it was hidden, and Jason's answer for a
   // folder Switchboard already knows is "No session".
@@ -535,7 +558,7 @@ test('add-project on a hidden project shows it again: created is false even when
   const dir = main.dir('alpha');
   const other = main.dir('other');
   const fresh = bootMain(t, { hidden: [null, other, dir, 5, ''] });
-  const reply = fresh.add(dir);
+  const reply = await fresh.add(dir);
   assert.equal(reply.ok, true);
   assert.equal(reply.created, false);
   assert.equal(fresh.seeds(reply.folder).length, 1, 'the entry was made');
@@ -544,43 +567,43 @@ test('add-project on a hidden project shows it again: created is false even when
 
   // A project that is not hidden leaves the setting alone.
   const untouched = bootMain(t, { hidden: [other] });
-  assert.equal(untouched.add(dir).created, true);
+  assert.equal((await untouched.add(dir)).created, true);
   assert.deepEqual(untouched.hidden(), [other]);
   assert.equal(untouched.calls.saved, 0);
 });
 
-test('add-project un-hides a project typed with a trailing separator', (t) => {
+test('add-project un-hides a project typed with a trailing separator', async (t) => {
   const main = bootMain(t);
   const dir = main.dir('alpha');
   // Hide it the way the sidebar does, through remove-project.
-  const first = main.add(dir);
+  const first = await main.add(dir);
   assert.equal(first.created, true);
   assert.equal(main.remove(first.projectPath).ok, true);
   assert.deepEqual(main.hidden(), [dir]);
 
-  const back = main.add(dir + path.sep);
+  const back = await main.add(dir + path.sep);
   assert.equal(back.created, false);
   assert.equal(back.projectPath, dir);
   assert.deepEqual(main.hidden(), [], 'it is shown again');
 
   // The hidden entry itself may be the odd spelling.
   const odd = bootMain(t, { hidden: [dir + path.sep] });
-  assert.equal(odd.add(dir).created, false);
+  assert.equal((await odd.add(dir)).created, false);
   assert.deepEqual(odd.hidden(), []);
 });
 
 test('add-project on Windows un-hides a project typed with forward slashes',
-  { skip: process.platform !== 'win32' && 'forward and back slashes only mean the same on Windows' }, (t) => {
+  { skip: process.platform !== 'win32' && 'forward and back slashes only mean the same on Windows' }, async (t) => {
     const scratch = bootMain(t);
     const dir = scratch.dir('alpha');
     const main = bootMain(t, { hidden: [dir] });
-    const reply = main.add(dir.replace(/\\/g, '/'));
+    const reply = await main.add(dir.replace(/\\/g, '/'));
     assert.equal(reply.created, false);
     assert.equal(reply.projectPath, dir);
     assert.deepEqual(main.hidden(), []);
   });
 
-test('add-project un-hides a project typed in another case on Windows, and only there', (t) => {
+test('add-project un-hides a project typed in another case on Windows, and only there', async (t) => {
   // The platform is the handler's own reading of process.platform, so both
   // rules run on any machine. Both spellings are made on disk: one folder where
   // the disk ignores case, two where it does not.
@@ -589,27 +612,27 @@ test('add-project un-hides a project typed in another case on Windows, and only 
   const typed = scratch.dir('ALPHA');
 
   const win = bootMain(t, { hidden: [hiddenAs], platform: 'win32' });
-  const shown = win.add(typed);
+  const shown = await win.add(typed);
   assert.equal(shown.ok, true);
   assert.equal(shown.created, false, 'a hidden project shown again');
   assert.deepEqual(win.hidden(), [], 'C:\\Work and c:\\work are one folder');
 
   const posix = bootMain(t, { hidden: [hiddenAs], platform: 'linux' });
-  const separate = posix.add(typed);
+  const separate = await posix.add(typed);
   assert.equal(separate.ok, true);
   assert.equal(separate.created, true, 'another folder where case counts');
   assert.deepEqual(posix.hidden(), [hiddenAs], 'the other spelling stays hidden');
 });
 
-test('add-project refuses what is not a folder, and writes nothing', (t) => {
+test('add-project refuses what is not a folder, and writes nothing', async (t) => {
   const main = bootMain(t);
   const file = path.join(main.work, 'notes.txt');
   fs.writeFileSync(file, 'x');
-  assert.deepEqual(main.add(file), { error: 'This is a file, not a folder.' });
-  assert.match(main.add(path.join(main.work, 'missing')).error, /no folder at this path/);
+  assert.deepEqual(await main.add(file), { error: `This is not a folder: ${file}` });
+  assert.match((await main.add(path.join(main.work, 'missing'))).error, /^This folder no longer exists: /);
   // path.resolve('') is the app's own folder: nothing typed must not add it.
   for (const nothing of ['', '   ', undefined, null, 5]) {
-    const reply = main.add(nothing);
+    const reply = await main.add(nothing);
     assert.equal(typeof reply.error, 'string', String(nothing));
     assert.equal('created' in reply, false);
   }
@@ -619,7 +642,7 @@ test('add-project refuses what is not a folder, and writes nothing', (t) => {
   assert.equal(main.calls.saved, 0);
 });
 
-test('add-project refuses a path that is not a full path, and writes nothing', (t) => {
+test('add-project refuses a path that is not a full path, and writes nothing', async (t) => {
   // path.resolve('alpha') is alpha inside the working folder of the process,
   // which for the app is its own folder: a bare name that was a folder there
   // was added as a project. Found in review; Jason: "Fix both now". The test
@@ -638,7 +661,7 @@ test('add-project refuses a path that is not a full path, and writes nothing', (
   try {
     for (const typed of typedWays) {
       assert.equal(fs.statSync(path.resolve(typed)).isDirectory(), true, `${typed} is a real folder from here`);
-      assert.deepEqual(main.add(typed), { error: 'Enter the full path of the folder.' }, typed);
+      assert.deepEqual(await main.add(typed), { error: 'Enter the full path of the folder.' }, typed);
     }
   } finally {
     process.chdir(cwd);   // before the temp folders are removed
@@ -650,7 +673,7 @@ test('add-project refuses a path that is not a full path, and writes nothing', (
   assert.deepEqual(main.hidden(), [dir], 'still hidden');
 
   // The same folder by its full path is taken.
-  const reply = main.add(dir);
+  const reply = await main.add(dir);
   assert.equal(reply.ok, true);
   assert.equal(reply.projectPath, dir);
   assert.deepEqual(main.hidden(), []);

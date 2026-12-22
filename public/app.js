@@ -58,6 +58,8 @@ function setActiveSession(id) {
   activeSessionId = id;
   if (id && typeof SessionRecent !== 'undefined') SessionRecent.note(id);
   if (typeof showWindowTitle === 'function') showWindowTitle();
+  window.ListViews?.screenChanged();
+  window.SidebarStrip?.draw();
   // It was written to on a slow timer until now (terminal-manager.js).
   if (id && typeof catchUpTerminal === 'function') catchUpTerminal(id);
   if (id) sessionStorage.setItem('activeSessionId', id);
@@ -85,8 +87,11 @@ function setActiveSession(id) {
   if (typeof onActiveSessionChanged === 'function') onActiveSessionChanged(id);
   if (typeof viewHistory !== 'undefined') viewHistory.changed();
   if (typeof showSessionFilesNote === 'function') showSessionFilesNote(id);
+  window.AgentsPage?.showButton(id);
   if (!id && typeof showElsewhereNote === 'function') showElsewhereNote(null); // for a session: updateTerminalHeader
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(id);
+  if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(id);
+  if (typeof TaskList !== 'undefined') TaskList.showInHeader(id);
   // Main records what each window shows, for the next start.
   window.api.noteActiveSession(id);
 }
@@ -95,9 +100,10 @@ function getExpandedSlugs() {
   try { return new Set(JSON.parse(sessionStorage.getItem('expandedSlugs') || '[]')); } catch { return new Set(); }
 }
 function saveExpandedSlugs() {
-  const expanded = [];
-  document.querySelectorAll('.slug-group:not(.collapsed)').forEach(g => { if (g.id) expanded.push(g.id); });
-  sessionStorage.setItem('expandedSlugs', JSON.stringify(expanded));
+  // One behind "show all" of its folder can have no element now, and keeps its state.
+  const expanded = getExpandedSlugs();
+  document.querySelectorAll('.slug-group').forEach(g => { if (g.classList.contains('collapsed')) expanded.delete(g.id); else if (g.id) expanded.add(g.id); });
+  sessionStorage.setItem('expandedSlugs', JSON.stringify([...expanded]));
 }
 // What the list shows: set by the View menu (view-menu.js).
 let showArchived = false;
@@ -158,6 +164,7 @@ window._applyTerminalTheme = (themeName) => {
 
 /** Global settings at startup, and what any window has just saved. A damaged value is left out: this window keeps what it has. */
 function useSettings(settings) {
+  window.SidebarStrip?.use(settings);
   const { uiScale, visibleSessionCount: count, sessionMaxAgeDays: days, terminalTheme } = settings || {};
   if (count >= 1) visibleSessionCount = Number(count);
   if (days >= 1) sessionMaxAgeDays = Number(days);
@@ -209,18 +216,26 @@ function isUserLookingAt(sessionId) {
 // itself about 6 s later. In the logs 127 of 145 came within 7 s, so "finished"
 // is held back that long and dropped when it was not true.
 const FINISHED_HOLD_MS = 7000;
-const finishedAlerts = new Map(); // sessionId → { timer, aloud }
+// Its agents can go on after the turn. It has finished when they have: they are
+// asked about when the time is over, and at each change after that.
+const finishedAlerts = new Map(); // sessionId → { timer, aloud, waits }
+const agentsGoOn = (sessionId) => stateForId(sessionId).agents > 0;
 
 /** aloud: false when the voice reads the reply itself, and only the notification is wanted. */
 function announceFinishedSoon(sessionId, aloud = true) {
   dropFinishedAlert(sessionId);
   const timer = setTimeout(() => {
+    if (agentsGoOn(sessionId)) { finishedAlerts.get(sessionId).waits = true; return; }
     finishedAlerts.delete(sessionId);
     if (aloud && window.speech) window.speech.announceFinished(sessionId, speechNameFor(sessionId));
     window.sessionAlerts?.finished(sessionId);
   }, FINISHED_HOLD_MS);
-  finishedAlerts.set(sessionId, { timer, aloud });
+  finishedAlerts.set(sessionId, { timer, aloud, waits: false });
 }
+window.api.onSessionSignals((sessionId) => {
+  const held = finishedAlerts.get(sessionId);
+  if (held?.waits && !agentsGoOn(sessionId)) announceFinishedSoon(sessionId, held.aloud);
+});
 
 /** Returns what was held back, if anything. */
 function dropFinishedAlert(sessionId) {
@@ -521,6 +536,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
   }
 
   entry.session.sessionId = newId;
+  entry.session.pulls = entry.session.forkedFrom = null; // the new transcript names its own
   if (activeSessionId === oldId) setActiveSession(newId);
 
   openSessions.delete(oldId);
@@ -674,7 +690,7 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
 // ── Session tear-off (see session-drag.js for the gesture) ──────────────
 
 /** The banner an adopt shows when the session it was carrying is already gone. */
-const ADOPT_EXIT_BANNER = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── session exited during move ──\x1b[0m\r\n';
+const ADOPT_EXIT_BANNER = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── the session ended while it moved ──\x1b[0m\r\n';
 
 /**
  * Mount a session that died while it was being dragged between windows.
@@ -803,7 +819,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
         });
         return;
       }
-      try { entry.terminal.write(`\r\nError adopting session: ${result && result.error}\r\n`); } catch {}
+      try { entry.terminal.write(`\r\nThis session could not be shown here: ${result && result.error}. Click it in the list to try again.\r\n`); } catch {}
       // Do NOT mark the entry closed when the session is alive and we simply
       // ran out of retries: `closed` is what makes a later click take the
       // destroy-then-reopen path, which for an id main no longer holds is a
@@ -829,6 +845,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
     pollActiveSessions();
   } catch (e) {
     console.error('[tearoff] adopt failed', e);
+    globalThis.sayFailure?.('A session came to this window, but cannot be shown', e, 'It may still run. Click it in the list to open it.');
   }
 }
 window.api.onAdoptSession(adoptSession);
@@ -876,6 +893,7 @@ window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
 
 window.api.onWindowsChanged((windows) => {
   knownWindows = Array.isArray(windows) ? windows : [];
+  window.ListViews?.windowsChanged(knownWindows);
   sessionRestore.check();
 });
 
@@ -899,7 +917,7 @@ const SPOKEN_NAME_MAX = 48;
 /** The whole name, or ''. */
 function sessionNameOf(sessionId) {
   const session = sessionMap.get(sessionId);
-  return String((session && (cleanDisplayName(session.name || session.aiTitle || session.summary) || session.slug)) || '').trim();
+  return String((session && (cleanDisplayName(SessionChains.titleOf(session)) || session.slug)) || '').trim();
 }
 function speechNameFor(sessionId) {
   const name = sessionNameOf(sessionId);
@@ -970,10 +988,9 @@ window.api.onTerminalNotification((sessionId, message, notice) => {
       // busy pin must not suppress.
       bumpSessionEvent(sessionId);
       // Its own reply says it better than an alert.
-      if (window.speech && !window.speech.isReadingReply(sessionId)) {
-        window.speech.announceAttention(sessionId, speechNameFor(sessionId), notice.text);
-      }
-      window.sessionAlerts?.question(sessionId, notice.text);
+      const byVoice = !!window.speech && (window.speech.isReadingReply(sessionId)
+        || window.speech.announceAttention(sessionId, speechNameFor(sessionId), notice.text));
+      window.sessionAlerts?.question(sessionId, notice.text, { byVoice });
     }
   } else if (notice?.kind === 'idle') {
     // The delayed reminder of a finished turn. Normally the idle title has ended
@@ -1020,11 +1037,15 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
     ? cachedAllProjects
     : (showArchived ? cachedAllProjects : cachedProjects);
 
+  // One row for work that went on in a new session. What is found in an earlier part is found in that row.
+  const folded = SessionChains.fold(projects, cachedAllProjects, searchMatchIds);
+  projects = folded.projects;
+
   if (searchMatchIds !== null) {
     // A filter button narrows the list further on, so it must get every hit.
-    const { ids, shown, newestOnly } = pickSearchHits(projects, searchMatchIds,
+    const { ids, shown, newestOnly } = pickSearchHits(projects, folded.hits,
       { limit: sidebarFiltered() ? Infinity : searchLimit, isRunning: isSessionRunning });
-    if (searchShown) Object.assign(searchShown, { shown, newestOnly });
+    if (searchShown) Object.assign(searchShown, { shown, newestOnly, found: folded.hits.size });
     projects = projects.map(p => {
       const hasMatchingSessions = p.sessions.some(s => ids.has(s.sessionId));
       const projectMatched = searchMatchProjectPaths && searchMatchProjectPaths.has(p.projectPath);
@@ -1110,12 +1131,18 @@ function showSessionsFound() {
   showSearchStatus(filterLine);
 }
 
-/** Empties the box. Nothing is filtered then, and an answer on its way filters nothing either. */
-function forgetSearch() {
-  filterLine = '';
+/** The answer of a search that is on its way is not wanted any more. */
+function leaveSearch() {
   searchVersion++;
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = null;
+  window.api.leaveSearch();
+}
+
+/** Empties the box. Nothing is filtered then, and an answer on its way filters nothing either. */
+function forgetSearch() {
+  leaveSearch();
+  filterLine = '';
   searchInput.value = '';
   searchBar.classList.remove('has-query');
   searchMatchIds = searchMatchProjectPaths = searchLimit = searchShown = null;
@@ -1145,6 +1172,7 @@ searchInput.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.isComposing) return;
   e.preventDefault();
   if (searchInput.value) { clearSearch(); return; }
+  if (activeTab === 'sessions' && window.SearchIn?.clear()) return;
   const entry = activeSessionId && isTerminalShown(activeSessionId) ? openSessions.get(activeSessionId) : null;
   if (!entry) return;
   ignoreHeldKey();
@@ -1154,8 +1182,7 @@ searchInput.addEventListener('keydown', (e) => {
 searchInput.addEventListener('input', () => {
   // Toggle clear button visibility
   searchBar.classList.toggle('has-query', searchInput.value.length > 0);
-  searchVersion++;
-  clearTimeout(searchDebounceTimer);
+  leaveSearch();
   searchDebounceTimer = setTimeout(runSearch, 200);
 });
 
@@ -1174,7 +1201,7 @@ async function runSearch() {
   const slow = setTimeout(() => { if (mine === searchVersion) showSearchStatus('Searching\u2026'); }, 400);
   let answer;
   try {
-    answer = await window.api.search(type, query, searchTitlesOnly);
+    answer = await window.api.search(type, query, searchTitlesOnly, window.SearchIn?.sessionIds()); // search-in.js
   } catch (err) {
     console.error('[search] failed', err);
     if (mine !== searchVersion) return;
@@ -1207,7 +1234,7 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
   searchReading = coverage === 'reading';
   // When title-only, also match project names
   searchMatchProjectPaths = null;
-  if (searchTitlesOnly && words.length) {
+  if (searchTitlesOnly && words.length && !window.SearchIn?.sessionIds()) {
     const named = cachedAllProjects.filter(p => {
       const name = shortProjectPath(p.projectPath).toLowerCase();
       return words.every(w => name.includes(w));
@@ -1225,8 +1252,10 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
 // While the conversations are read for the first time: count on, and search again when all are there.
 window.api.onSearchState(({ ready, failed, done, files }) => {
   if (!searchReading) return;
-  if (ready || failed) runSearch();
-  else if (searchShown) {
+  if (ready || failed) {
+    searchReading = false;   // once: more states come while that search runs
+    runSearch();
+  } else if (searchShown) {
     Object.assign(searchShown, { done, files });
     showSessionsFound();
   }
@@ -1282,7 +1311,11 @@ async function confirmAndStopSession(sessionId) {
   // Named, for the row under the pointer may have moved just before the click.
   const name = stopQuestionName(sessionMap.get(sessionId) || held?.session, sessionId);
   if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
-  if (!await stopSessionPlain(currentId())) {
+  const stopping = currentId();
+  noteStopping(stopping, true);
+  const stopped = await stopSessionPlain(stopping);
+  noteStopping(stopping, false);
+  if (!stopped) {
     // Not stopped: the terminal stays on screen and in the running set.
     if (typeof SessionRecent !== 'undefined') SessionRecent.wasLeft(currentId());
     refreshSidebar();
@@ -1301,6 +1334,14 @@ async function confirmAndStopSession(sessionId) {
   refreshSidebar();
 }
 
+/** Sessions whose Stop has not been answered yet: 0.4 s for claude, up to 8 s for one that does not react. */
+const stoppingIds = new Set();
+function isStopping(id) { return stoppingIds.has(id); }
+function noteStopping(id, on) {
+  if (on) stoppingIds.add(id); else stoppingIds.delete(id);
+  if (typeof updateTerminalHeader === 'function') updateTerminalHeader();
+}
+
 /** What the question before a stop calls a session. Without a name it is titled with its whole first prompt. */
 function stopQuestionName(session, sessionId) {
   const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
@@ -1311,10 +1352,10 @@ function stopQuestionName(session, sessionId) {
 // The two functions below are the only code under public/ that makes the stop
 // call. Every other place asks one of them and gets a boolean; neither rejects.
 // What main can answer, and what each makes of it:
-//   { ok: true }                          the kill was sent: stopped. With
-//                                         { wait: true } main adds ended, true
-//                                         once the session has ended and false
-//                                         when it has not after its wait; a main
+//   { ok: true, ended }                   the kill was sent. Both ask main to
+//                                         wait: ended is true once the session
+//                                         has ended, and false, not stopped,
+//                                         when it has not after 8 s; a main
 //                                         that does not wait sends no ended,
 //                                         which counts as ended.
 //   { ok: false, error: 'not running' }   no terminal under that id: stopped,
@@ -1330,13 +1371,19 @@ function stopQuestionName(session, sessionId) {
 // The waiting one never tries again: it is for Archive, and an Archive of a
 // conversation that moved on must not kill the live terminal; the conversation
 // under the old id has none, so it may be archived.
+// Called stopped before its end, a session could be resumed in that time, and
+// the resume would only show the terminal that is about to close.
 async function stopSessionPlain(sessionId) {
   const ask = async (id) => {
     if (typeof SessionRecent !== 'undefined') SessionRecent.leave(id);
-    try { return await window.api.stopSession(id); } catch { return null; }
+    // What main could not end it tells itself (main-fault-notice.js).
+    try { return await window.api.stopSession(id, { wait: true }); } catch (err) {
+      globalThis.sayFailure?.('The session was not stopped', err, 'Press Stop again. If that does not help, stop its program under Processes in the status bar.');
+      return null;
+    }
   };
   const movedTo = (answer) => (answer && answer.error === 'not running' && typeof answer.rekeyedTo === 'string' && answer.rekeyedTo) || null;
-  const stopped = (answer) => !!answer && (answer.ok === true || (answer.error === 'not running' && !movedTo(answer)));
+  const stopped = (answer) => !!answer && ((answer.ok === true && answer.ended !== false) || (answer.error === 'not running' && !movedTo(answer)));
   const first = await ask(sessionId);
   const newId = movedTo(first);
   if (!newId) return stopped(first);
@@ -1408,6 +1455,7 @@ function updateGridCardDots() {
       dot.classList.toggle('busy', st === 'running' || st === 'long');
       dot.classList.toggle('running', running && !(st === 'running' || st === 'long'));
     }
+    if (typeof TaskList !== 'undefined') TaskList.showOnCard(card, sid);
   }
 }
 
@@ -1453,15 +1501,18 @@ function updateTerminalHeader() {
   if (!activeSessionId) return;
   const running = activePtyIds.has(activeSessionId);
   const didNotStop = running && typeof didNotStopIds !== 'undefined' && didNotStopIds.has(activeSessionId);
-  const look = didNotStop ? 'did-not-stop' : (running ? 'running' : 'stopped');
-  if (terminalHeaderStatus.className !== look) terminalHeaderStatus.className = look;
+  const stopping = running && typeof isStopping === 'function' && isStopping(activeSessionId);
   const opening = !running && openSessions.get(activeSessionId)?.opening;
-  const status = didNotStop ? 'Did not stop' : running ? 'Running' : opening ? 'Starting\u2026' : 'Stopped';
+  const look = didNotStop && !stopping ? 'did-not-stop' : (running ? 'running' : 'stopped');
+  if (terminalHeaderStatus.className !== look) terminalHeaderStatus.className = look;
+  const status = stopping ? 'Stopping\u2026' : didNotStop ? 'Did not stop' : running ? 'Running' : opening ? 'Starting\u2026' : 'Stopped';
   if (terminalHeaderStatus.textContent !== status) terminalHeaderStatus.textContent = status;
-  terminalStopBtn.style.display = running ? '' : 'none';
+  terminalStopBtn.style.display = running && !stopping ? '' : 'none';
   updatePtyTitle();
   if (typeof showElsewhereNote === 'function') showElsewhereNote(activeSessionId);
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(activeSessionId);
+  if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId);
+  if (typeof TaskList !== 'undefined') TaskList.showInHeader(activeSessionId);
 }
 
 const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');
@@ -1541,7 +1592,7 @@ async function loadProjectsNow({ resort, reason }) {
     loadingStatus.className = 'active';
     loadingStatus.style.display = '';
   }
-  const [{ projects: defaultProjects, allProjects, tree, treeAll }] = await Promise.all([
+  const [{ projects: defaultProjects, allProjects, tree, treeAll, oneRow }] = await Promise.all([
     window.api.getProjectLists(),
     // Scheduled tasks ride along: the folder clocks and the session chips read
     // the cache it fills, and both are rebuilt by the refreshSidebar below.
@@ -1549,6 +1600,7 @@ async function loadProjectsNow({ resort, reason }) {
   ]);
   cachedProjects = defaultProjects;
   cachedAllProjects = allProjects;
+  SessionChains.setOn(oneRow);
   cachedProjectTree = tree;
   cachedProjectTreeAll = treeAll;
   loadingStatus.style.display = 'none';
@@ -1638,6 +1690,7 @@ async function loadProjectsNow({ resort, reason }) {
   }
   if (typeof syncProjects === 'function') await syncProjects(cachedAllProjects);
   refreshSidebar({ resort, reason });
+  window.SearchIn?.refresh();
   if (!projectsLoadedOnce && typeof ListPlace !== 'undefined') ListPlace.restore();
   projectsLoadedOnce = true;
   window.FirstStart?.show();
@@ -1697,6 +1750,11 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
     session.projectId = project.projectId;
     session.trackId = project.trackId || null;
   }
+  // It goes on from another session, whose pin it takes over (main does the same).
+  if (options.goesOnFrom) {
+    session.goesOn = { id: options.goesOnFrom, kind: 'handoff' };
+    session.starred = sessionMap.get(options.goesOnFrom)?.starred || 0;
+  }
   // Started by a scheduled task: the row carries a clock chip, and main
   // records the run against the schedule (recordScheduleRun) from scheduleId.
   if (options.scheduleId) {
@@ -1708,6 +1766,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   const folder = encodeProjectPath(projectPath);
   const launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
   pendingSessions.set(sessionId, { session, projectPath, folder, launch });
+  StartOptions.keep(sessionId, options, launch.settings);
 
   // Inject into cached project data so it appears in sidebar immediately
   sessionMap.set(sessionId, session);
@@ -1750,13 +1809,14 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   // A scheduled launch runs in the background: it shows up in the lists like
   // any session, but does not take over whatever the user is looking at.
   // Shown at the click, and not again: the user may be somewhere else by now.
-  if (focus) placeOpened(entry, false);
+  // The grid shows every open session, so there it gets its card.
+  if (focus || gridViewActive) placeOpened(entry, false);
   pollActiveSessions();
   return sessionId;
 }
 
 async function showTerminalHeader(session) {
-  const displayName = cleanDisplayName(session.name || session.aiTitle || session.summary);
+  const displayName = cleanDisplayName(SessionChains.titleOf(session));
   terminalHeaderName.textContent = displayName;
   terminalHeaderId.textContent = session.sessionId;
   terminalHeader.style.display = '';
@@ -1794,9 +1854,10 @@ function syncTerminalHeaderName() {
   if (gridViewActive) return;
   const s = sessionMap.get(activeSessionId) || openSessions.get(activeSessionId)?.session;
   if (!s) return;
+  if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId); // the list may tell of a new one
   // It names other sessions, which may be the renamed ones.
   if (typeof showSessionFilesNote === 'function') showSessionFilesNote(activeSessionId);
-  const title = cleanDisplayName(s.name || s.aiTitle || s.summary);
+  const title = cleanDisplayName(SessionChains.titleOf(s));
   if (!title || title === terminalHeaderName.textContent) return;
   terminalHeaderName.textContent = title;
 }
@@ -1903,6 +1964,8 @@ function dropUnopened(sessionId) {
 async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath, restored = null } = {}) {
   const { sessionId } = session;
   if (focus) takeViewTurn();
+  // Claude Code has deleted it: there is nothing to start, but its copy can be read (session-keep.js).
+  if (focus && session.onlyCopy && !openSessions.has(sessionId)) return showJsonlViewer(session);
 
   // If already open, handle closed-session cleanup or just show it
   if (openSessions.has(sessionId)) {
@@ -1992,13 +2055,13 @@ async function openRestoredSession({ sessionId, projectPath, type, running }, no
   // the cache yet would be started new under an id that is taken.
   // adopt: main attaches to a running session, and starts nothing if it has just ended.
   const options = running ? { adopt: true }
-    : { ...(await resolveDefaultSessionOptions({ projectPath })), hasTranscript: true };
+    : { ...(await resolveDefaultSessionOptions({ projectPath }, sessionId)), hasTranscript: true };
   // Opened by hand in the meantime. Opening it here would take it away from
   // the other window.
   const entry = openSessions.get(sessionId);
   if ((entry && !entry.closed) || isOwnedElsewhere(sessionId)) return;
   if (!sessionMap.has(sessionId)) {
-    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: '' };
+    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: running && type !== 'terminal' ? 'New session' : '' };
     sessionMap.set(sessionId, session);
     // Without a transcript yet, only the page that crashed knew of it: without
     // this it would run without a row to reach it by.
@@ -2075,7 +2138,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     if (tabName === 'sessions') {
       sessionFilters.style.display = '';
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search sessions...';
+      searchInput.placeholder = 'Search sessions…';
       sidebarContent.style.display = '';
       // Restore terminal area
       hideAllViewers();
@@ -2094,6 +2157,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         placeholder.style.display = '';
       }
       // Catch up on changes that happened while on another tab
+      SidebarMotion.seenAgain();
       if (projectReload.pending()) loadProjects({ resort: listWasSearched });
       else if (listWasSearched) refreshSidebar({ resort: true });
       else showSessionsFound(); // leaving the tab emptied the line
@@ -2102,7 +2166,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       // The Projects tab shares the main area with Sessions: the same grid,
       // the same active terminal, wrapped in the project strip and pane.
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search projects...';
+      searchInput.placeholder = 'Search projects…';
       if (projectsContent) projectsContent.style.display = '';
       if (projectReload.pending()) {
         loadProjects().then(() => { if (typeof showProjectHome === 'function') showProjectHome(); });
@@ -2112,7 +2176,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       }
     } else if (tabName === 'plans') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search plans...';
+      searchInput.placeholder = 'Search plans…';
       plansContent.style.display = '';
       loadPlans();
     } else if (tabName === 'stats') {
@@ -2125,10 +2189,11 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       loadStats();
     } else if (tabName === 'memory') {
       searchBar.style.display = '';
-      searchInput.placeholder = 'Search agent files...';
+      searchInput.placeholder = 'Search agent files…';
       memoryContent.style.display = '';
       loadMemories();
     }
+    window.SearchIn?.paint();
     if (leftTab === 'projects' && (tabName === 'plans' || tabName === 'memory')) showPaneAfterProject();
     // Plans and agent files are read anew each time: a search there starts over.
     const query = typeof ListPlace !== 'undefined' && (tabName === 'sessions' || tabName === 'projects') ? ListPlace.queryOf(tabName) : '';
@@ -2216,19 +2281,17 @@ startViewHistory();
   // e._handled to prevent the document listener from double-firing the same action.
   document.addEventListener('keydown', (e) => {
     if (e._handled) return;
-    // Cmd/Ctrl+Shift+P and +J (quick-switcher.js)
+    // Which keys these are: app-keys.js. The quick switcher and the next session that needs you.
     if (handleQuickSwitchKey(e)) return;
     // History lies over the page, also while the focus is on neither. Its Escape has a listener of its own.
     if (typeof historyPanel !== 'undefined' && historyPanel) return;
-    // Cmd/Ctrl+Shift+T (view-menu.js)
+    // New Scratch session (view-menu.js)
     if (window.ViewMenu?.handleScratchKey(e)) return;
-    // Cmd/Ctrl+Shift+G, N, O (grid-view.js)
+    // Grid, new window and others (WINDOW_SHORTCUTS in grid-view.js)
     if (handleWindowShortcut(e)) return;
-    // Alt+Left and Alt+Right (view-history.js)
+    // Back and Forward (view-history.js)
     if (handleViewHistoryKey(e)) return;
-    // In a field the arrows move the text cursor, and in the editor the brackets fold code.
-    if (arrowBelongsToTarget(e) || e.target.isContentEditable) return;
-    // Session navigation: Cmd+Shift+[/], Cmd+Arrow
+    // Session navigation
     handleSessionNavKey(e);
   });
 }
@@ -2243,6 +2306,7 @@ window.api.onSettingsChanged?.(patch => {
   if (window.speech) window.speech.settingsChanged();
   refreshSidebar();
 });
+AppKeys.onChange(() => refreshSidebar()); // its tooltips name keys
 window.api.onTerminalFontChanged?.(settings => terminalFont.apply(settings));
 
 // Warm up xterm.js renderer so first terminal open is fast
@@ -2282,6 +2346,7 @@ const windowIdentityReady = (async () => {
     const info = await window.api.getWindowInfo();
     myWindowId = info && info.windowId != null ? info.windowId : null;
     knownWindows = (info && info.windows) || [];
+    if (myWindowId != null) window.ListViews?.knowWindow(myWindowId, knownWindows);
     const owners = await window.api.getSessionOwners();
     for (const [sid, wid] of Object.entries(owners || {})) sessionOwners.set(sid, wid);
   } catch (e) {
@@ -2478,7 +2543,7 @@ function billingChips(usage) {
 
   if (usage && usage._verdict === 'unknown') {
     chips.push(buildStateChip({
-      text: usage._reason === 'http_429' ? 'usage: asked too often' : 'usage: not known',
+      text: usage._reason === 'http_429' ? 'Usage: asked too often' : 'Usage: not known',
       title: 'Your usage could not be read. That does not mean that nothing was used.',
       tone: 'warn',
     }));
@@ -2514,7 +2579,7 @@ function billingChips(usage) {
 
   if (usage && usage.schemaChanged) {
     chips.push(buildStateChip({
-      text: 'usage may be wrong',
+      text: 'Usage may be wrong',
       title: 'Anthropic changed how it reports usage. The percentages may belong to other limits than before.',
       tone: 'warn',
     }));
@@ -2566,11 +2631,11 @@ async function refreshQuotaGauge() {
 // Why the numbers are missing, in the few words a status bar has room for.
 function quotaUnavailableText(usage) {
   switch (usage && usage._reason) {
-    case 'http_429': return 'usage: asked too often';
-    case 'http_401': return 'usage: sign-in expired';
-    case 'no_token': return 'usage: not signed in';
-    case 'network':  return 'usage: offline';
-    default:         return 'usage: not known';
+    case 'http_429': return 'Usage: asked too often';
+    case 'http_401': return 'Usage: sign-in expired';
+    case 'no_token': return 'Usage: not signed in';
+    case 'network':  return 'Usage: offline';
+    default:         return 'Usage: not known';
   }
 }
 
@@ -2632,7 +2697,7 @@ function renderStopControl() {
     const btn = document.createElement('button');
     btn.id = 'stop-tasks-btn';
     btn.className = 'stop-btn';
-    btn.textContent = 'Stop tasks';
+    btn.textContent = 'Stop scheduled tasks';
     btn.title = 'Stop every scheduled task, also the ones that run now.\n'
       + 'They stay stopped, after a restart too, until you press Resume.';
     btn.addEventListener('click', engageStop);
@@ -2706,8 +2771,8 @@ async function engageStop() {
     }
   } catch (err) {
     console.error('[stop] halt failed:', err);
-    setStopOutcome('the tasks could not be stopped', 'bad');
-    if (btn) { btn.disabled = false; btn.textContent = 'Stop tasks'; }
+    setStopOutcome('the scheduled tasks could not be stopped: try again', 'bad');
+    if (btn) { btn.disabled = false; btn.textContent = 'Stop scheduled tasks'; }
     renderStopControl();
     return;
   }
@@ -2742,7 +2807,7 @@ async function clearStop() {
     setStopOutcome('scheduled tasks may run again', 'ok');
   } catch (err) {
     console.error('[stop] clear failed:', err);
-    setStopOutcome('the tasks could not be resumed', 'bad');
+    setStopOutcome('the scheduled tasks could not be resumed: try again', 'bad');
   }
   await refreshStopState();
 }
@@ -2787,10 +2852,7 @@ refreshStopState();
 // Catches a HALT file written by something other than this UI. Slower than the
 // broadcast on purpose — this is a fallback, not the primary path.
 setInterval(refreshStopState, 60 * 1000);
-pressable(quotaGaugeEl);
-quotaGaugeEl.addEventListener('click', () => {
-  document.querySelector('.sidebar-tab[data-tab="stats"]')?.click();
-});
+// A click on it opens Plan usage (plan-use.js).
 
 // --- Initialize file panel (MCP bridge UI) ---
 if (typeof initFilePanel === 'function') initFilePanel();

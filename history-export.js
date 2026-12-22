@@ -146,7 +146,7 @@ function createHistoryExport({ tools, only = null }) {
   };
 }
 
-/** Writes it to `target`. Answers { messages }. A file that is there is replaced only once the new one is complete. */
+/** source: a transcript, or several, the earliest first. Writes it to `target`. Answers { messages }. A file that is there is replaced only once the new one is complete. */
 async function writeHistoryExport(source, target, { title, sessionId, tools, only }) {
   const making = path.join(path.dirname(target), `.${crypto.randomBytes(6).toString('hex')}.part`);
   const output = createHistoryExport({ tools, only });
@@ -154,12 +154,14 @@ async function writeHistoryExport(source, target, { title, sessionId, tools, onl
   try {
     let some = `# ${oneLine(title) || 'Conversation'}\n\nSession \`${sessionId}\`\n`;
     try {
-      for await (const line of linesFromStart(source)) {
-        if (!line.trim()) continue;
-        let entry;
-        try { entry = JSON.parse(line); } catch { continue; } // a line that is being written
-        if (entry && typeof entry === 'object') some += output.take(entry);
-        if (some.length > CHUNK_BYTES) { await file.writeFile(some); some = ''; }
+      for (const one of [source].flat()) {
+        for await (const line of linesFromStart(one)) {
+          if (!line.trim()) continue;
+          let entry;
+          try { entry = JSON.parse(line); } catch { continue; } // a line that is being written
+          if (entry && typeof entry === 'object') some += output.take(entry);
+          if (some.length > CHUNK_BYTES) { await file.writeFile(some); some = ''; }
+        }
       }
       await file.writeFile(some);
     } finally {
@@ -181,16 +183,20 @@ function exportFileName(title) {
 
 /** sourceOf(sessionId, agentKey) gives the transcript, or null. */
 function registerHistoryExport({ ipcMain, dialog, registry, log, sourceOf }) {
-  ipcMain.handle('export-history', async (event, sessionId, { agentKey = null, title = '', tools = true, only = null } = {}) => {
+  ipcMain.handle('export-history', async (event, sessionId, { agentKey = null, title = '', tools = true, only = null, parts = [] } = {}) => {
     try {
       const source = typeof sessionId === 'string' && await sourceOf(sessionId, agentKey);
-      if (!source) return { error: 'This conversation is no longer there.' };
+      const sources = [];
+      // Earlier sessions the same work went on from (public/history-parts.js).
+      for (const id of Array.isArray(parts) ? parts : []) sources.push(typeof id === 'string' && await sourceOf(id, null));
+      sources.push(source);
+      if (!sources.every(Boolean)) return { error: 'This conversation is no longer there.' };
       const { canceled, filePath } = await dialog.showSaveDialog(registry.windowOf(event), {
         title: 'Export the conversation', defaultPath: exportFileName(title), filters: [{ name: 'Markdown', extensions: ['md'] }],
       });
       if (canceled || !filePath) return { canceled: true };
       if (path.extname(filePath).toLowerCase() === '.jsonl') return { error: 'A transcript of Claude Code has this ending. Choose a name that ends in .md.' };
-      const { messages } = await writeHistoryExport(source, filePath, {
+      const { messages } = await writeHistoryExport(sources, filePath, {
         title, sessionId, tools: tools !== false, only: Array.isArray(only) ? new Set(only) : null,
       });
       return { messages, name: path.basename(filePath) };

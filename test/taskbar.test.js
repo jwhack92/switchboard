@@ -64,6 +64,7 @@ beforeEach(() => {
 test('overlayMark: how many need you, else an error; working, a long turn and a session waiting on its workflow count for nothing', () => {
   assert.equal(T.overlayMark({ a: e({ needsYou: true }), b: e(crashed), c: e({ needsYou: true }) }, NOW), 2);
   assert.equal(T.overlayMark({ b: e(crashed) }, NOW), 'error');
+  assert.equal(T.overlayMark({ a: e({ needsYou: true, stop: 'stalled' }) }, NOW), 1, 'the status bar counts it too');
   assert.equal(T.overlayMark({ a: e({ busy: true, busySinceMs: NOW - 40 * MIN }) }, NOW), null);
   const turn = (prompt, stop) => ({ promptAtMs: NOW - prompt * MIN, stopAtMs: NOW - stop * MIN, readAtMs: NOW });
   assert.equal(T.overlayMark({ a: e({ busy: true, busySinceMs: NOW - MIN, turn: turn(40, 50) }) }, NOW), null);
@@ -93,6 +94,16 @@ test('with the setting off there is no mark, and the flash stays', () => {
   counts = false;
   tb.update({ a: e({ needsYou: true }) });
   assert.deepEqual(B.overlays, [['img:1', '1 session needs you'], [null, '']]);
+});
+
+test('the icon in the notification area is told the same count, whatever the setting says', () => {
+  const told = [];
+  const other = createTaskbar({ ...opts, counts: () => false, onCount: (mark) => { told.push(mark); throw new Error('x'); } });
+  other.update({ a: e({ needsYou: true }), b: e(crashed) });
+  other.update({ b: e(crashed) });
+  other.update({});
+  assert.deepEqual(told, [1, 'error', null]);
+  assert.deepEqual(T.askingIds({ a: e({ needsYou: true }), b: e(crashed), c: e({ needsYou: true, aside: { untilMs: null, error: '' } }) }, NOW), ['a']);
 });
 
 test('every count has its picture; past nine it is one', () => {

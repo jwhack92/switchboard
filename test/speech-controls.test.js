@@ -11,7 +11,7 @@ test('typing a space does not silence the voice; holding it to talk and Escape d
   let silenced = 0;
   const typed = [];
   const ctx = load(body + '\n  return handleKey;\n}', { file: 'public/terminal-manager.js', globals: {
-    isMac: false, isSessionNavKey: () => false, handleWindowShortcut: () => false, isWordJumpKey: () => false,
+    isMac: false, isSessionNavKey: () => false, handleWindowShortcut: () => false,
     modifiedEnterSequence: () => null, isLetterKey: () => false, handleQuickSwitchKey: () => false,
     shouldSendSpaceDirectly: (e) => e.key === ' ', window: { speech: { cancel: () => { silenced++; } } },
   } });

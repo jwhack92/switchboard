@@ -12,7 +12,7 @@
   const PAIRS = [['dangerouslySkipPermissions', 'permissionMode'], ['worktree', 'worktreeName']];
   // What main writes down as soon as the terminal runs. Written twice, a plan
   // item would name the session twice, and a move to another project be undone.
-  const FILED = ['projectId', 'trackId', 'planItem', 'scheduleId', 'scheduleRunId'];
+  const FILED = ['projectId', 'trackId', 'planItem', 'scheduleId', 'scheduleRunId', 'goesOnFrom'];
 
   /** settings() gives the options the settings alone would have given. */
   function remember(options, settings) {
@@ -24,6 +24,13 @@
     for (const key of FILED) delete launch.options[key];
     // Main would file a fork without a project under the one of its source.
     if (launch.options.forkFrom) launch.options.filed = true;
+  }
+
+  /** Chosen in the Resume dialog: from now on that is its choice, and not the one of the first start. settings: a promise of what the settings give. */
+  function chose(launch, chosen, settings) {
+    if (!launch || !Object.keys(launch.options).length) return;
+    Object.assign(launch.options, chosen);
+    launch.settings = settings.catch(() => ({}));
   }
 
   // One form leaves a setting out where the other says it is off.
@@ -51,7 +58,7 @@
     return { ...options, relaunch: true };
   }
 
-  const api = { remember, started, again };
+  const api = { remember, started, chose, again };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RelaunchOptions = api;
 })(typeof window !== 'undefined' ? window : globalThis);

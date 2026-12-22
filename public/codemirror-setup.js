@@ -1,18 +1,17 @@
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, highlightSpecialChars, ViewPlugin } from '@codemirror/view';
 import { EditorState, Compartment, Prec } from '@codemirror/state';
-import { defaultKeymap, indentWithTab, history, historyKeymap } from '@codemirror/commands';
+import { history } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
 import { LanguageDescription, syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap } from '@codemirror/language';
 import { highlightSelectionMatches } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
-import { MergeView, unifiedMergeView } from '@codemirror/merge';
+import { MergeView, goToNextChunk, goToPreviousChunk, unifiedMergeView } from '@codemirror/merge';
 import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
 import { json } from '@codemirror/lang-json';
 import { html } from '@codemirror/lang-html';
 import { css } from '@codemirror/lang-css';
-import { marked } from 'marked';
 import { rust } from '@codemirror/lang-rust';
 import { go } from '@codemirror/lang-go';
 import { java } from '@codemirror/lang-java';
@@ -25,9 +24,10 @@ import { searchField, setActiveMatch, setSearchQuery } from './find-marks.js';
 import { diskMarksField, setDiskMarks } from './disk-marks.js';
 import { highlightCode } from './code-highlight.js';
 import { editorColors } from './editor-colors-setup.js';
+import { editorKeys } from './editor-keys-setup.js';
 
 const appThemePatch = EditorView.theme({
-  '&': { height: '100%', fontSize: '12.5px' },
+  '&': { height: '100%', fontSize: 'calc(12.5px * var(--read-scale, 1))' }, // reading-size.js
   '.cm-content': { padding: '10px 8px' },
   '.cm-scroller': {
     scrollbarWidth: 'thin',
@@ -71,7 +71,7 @@ function createCMSearchBar(parent, view) {
   bar.className = 'terminal-search-bar';
   bar.style.display = 'none';
   bar.innerHTML = `
-    <input type="text" class="terminal-search-input" aria-label="Find in the file" placeholder="Find..." />
+    <input type="text" class="terminal-search-input" aria-label="Find in the file" placeholder="Find…" />
     <span class="terminal-search-count" role="status"></span>
     <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
     <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>
@@ -308,12 +308,7 @@ function createPlanEditor(parent, content = '', { readOnly = false } = {}) {
       bracketMatching(),
       highlightActiveLine(),
       highlightSelectionMatches(),
-      keymap.of([
-        indentWithTab,
-        ...defaultKeymap,
-        ...historyKeymap,
-        ...foldKeymap,
-      ]),
+      editorKeys(content),
       cmFindKeymap,
       cmGotoLineKeymap,
       cmSaveKeymap,
@@ -430,12 +425,7 @@ function createEditableViewer(parent, content, filename, { wrap = false, readOnl
       bracketMatching(),
       highlightActiveLine(),
       highlightSelectionMatches(),
-      keymap.of([
-        indentWithTab,
-        ...defaultKeymap,
-        ...historyKeymap,
-        ...foldKeymap,
-      ]),
+      editorKeys(content),
       cmFindKeymap,
       cmGotoLineKeymap,
       cmSaveKeymap,
@@ -552,8 +542,7 @@ window.CMMergeView = MergeView;
 window.cmOpenGotoLine = openGotoLine;
 window.DiffColors = DiffColors;
 window.cmOpenSearch = openCMSearch;
+// Of a diff: the view of the new side, or the one of an inline diff.
+window.cmGoToChange = (view, way) => (way > 0 ? goToNextChunk : goToPreviousChunk)(view);
 window.cmSetDiskMarks = (view, places) => view.dispatch({ effects: setDiskMarks.of(places) });
 window.highlightCodeBlock = highlightCode;
-
-marked.setOptions({ breaks: true, gfm: true });
-window.marked = marked;

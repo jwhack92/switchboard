@@ -72,6 +72,7 @@ function toolbarPage(extra = {}) {
     document: { createElement: tag => new Element(tag), addEventListener() {} },
     navigator: { platform: 'Win32' },
     setTimeout: fn => fn(),
+    needEditor: async () => '',
     CustomEvent: class { constructor(type) { this.type = type; } },
     ...extra,
   });
@@ -112,7 +113,7 @@ test('with an old bundle a block stays as it is', async () => {
 
 test('a file preview joins wrapped lines; a message keeps them', () => {
   const context = toolbarPage();
-  // As codemirror-setup.js sets it for the app.
+  // As markdown-sanitize.js sets it for the app.
   marked.setOptions({ breaks: true, gfm: true });
   context.marked = marked;
   for (const name of ['markdown-sanitize.js', 'front-matter.js', 'viewer-toolbar.js', 'jsonl-viewer.js']) {

@@ -4,6 +4,7 @@
 //
 //   const keys = holdMenuKeys(menu, { items, close, menus });
 //   keys.release();          when the menu is off the page
+//   keys.enter(item);        opens its submenu, with the keyboard in it
 //
 //   items  selector of what can be chosen
 //   close  closes the menu, all of it; it calls release()
@@ -30,7 +31,7 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     one.setAttribute('role', 'menu');
     for (const el of one.querySelectorAll(items)) {
       el.tabIndex = -1;
-      el.setAttribute('role', 'menuitem');
+      el.setAttribute('role', el.dataset.role || 'menuitem');
     }
   }
 
@@ -112,7 +113,7 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     else restoreFocusAfterAppDialog(previous);
   }
 
-  return { release };
+  return { release, enter };
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { holdMenuKeys };

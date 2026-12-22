@@ -4,7 +4,7 @@ A scheduled task is a saved prompt and a time. When the time comes, Switchboard 
 
 ## Making one
 
-Choose **Create scheduled task…** in the menu of a folder in the Sessions tab, or press **Schedules** on the page of a project. A task can run every 15 or 30 minutes, every hour, every day, on weekdays or every week. **Session Settings** in the dialog can differ from those of the folder.
+Choose **New scheduled task…** in the menu of a folder in the Sessions tab, or press **Scheduled tasks** on the page of a project. A task can run every 15 or 30 minutes, every hour, every day, on weekdays or every week. **Session settings** in the dialog can differ from those of the folder.
 
 Switchboard has to be running. **Catch up on missed runs** in the dialog runs a task once afterwards when it was due while Switchboard was closed or the computer slept.
 
@@ -13,7 +13,7 @@ Switchboard has to be running. **Catch up on missed runs** in the dialog runs a 
 **All scheduled tasks** in the menu of the clock, or **Scheduled tasks and their last runs** in the quick switcher, shows for each task its last run, its next one, and its last 20 runs:
 
 - finished, with the first line of the reply
-- waiting for you
+- needs you
 - stopped
 - not started, and why
 - missed, because Switchboard was not running or the computer slept; **Make up for it** starts it now
@@ -25,4 +25,4 @@ Switchboard has to be running. **Catch up on missed runs** in the dialog runs a 
 
 ## Turning them off
 
-**Turn off** in the menu of a task keeps it and does not run it. After **Stop tasks** in the status bar no scheduled task starts, after a restart either, until you press **Resume**. A session that a task has already started goes on: stop it like any other. The tasks from `.vscode/tasks.json` are not meant here.
+**Turn off** in the menu of a task keeps it and does not run it. After **Stop scheduled tasks** in the status bar no scheduled task starts, after a restart either, until you press **Resume**. A session that a task has already started goes on: stop it like any other. The tasks from `.vscode/tasks.json` are not meant here.

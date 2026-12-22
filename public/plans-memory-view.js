@@ -2,7 +2,8 @@
 // Depends on globals: cachedPlans, plansContent, planPanel, planViewer,
 // memoryContent, memoryPanel, memoryViewer, placeholder, terminalArea,
 // statsViewer, settingsViewer, jsonlViewer (app.js)
-// Depends on: formatDate (utils.js), pressable (press-keys.js)
+// Depends on: formatDate (utils.js), pressable (press-keys.js), needEditor (editor-load.js),
+// takeViewTurn (view-turn.js)
 
 let currentPlanContent = "";
 let currentPlanFilePath = "";
@@ -68,6 +69,7 @@ function buildPlanItem(plan) {
 }
 
 async function openPlan(plan) {
+  const stillWanted = takeViewTurn(); // the first one waits for the editor
   // Mark active in sidebar
   plansContent.querySelectorAll('.plan-item.active').forEach(el => el.classList.remove('active'));
   const items = plansContent.querySelectorAll('.plan-item');
@@ -77,7 +79,9 @@ async function openPlan(plan) {
     }
   });
 
-  const result = await window.api.readPlan(plan.filename);
+  const [result, noEditor] = await Promise.all([window.api.readPlan(plan.filename), needEditor()]);
+  if (!stillWanted()) return;
+  if (noEditor) { await alertDialog(noEditor, { title: plan.title }); return; }
   currentPlanContent = result.content;
   currentPlanFilePath = result.filePath;
   currentPlanFilename = plan.filename;
@@ -208,7 +212,8 @@ function buildMemoryItem(file) {
 
   const titleEl = document.createElement('div');
   titleEl.className = 'session-summary';
-  titleEl.textContent = file.filename;
+  // Every skill is a SKILL.md: it goes by the name of its folder.
+  titleEl.textContent = file.name || file.filename;
 
   const pathEl = document.createElement('div');
   pathEl.className = 'session-id';
@@ -223,7 +228,7 @@ function buildMemoryItem(file) {
   info.appendChild(metaEl);
   row.appendChild(info);
   // The name and not the row: a schedule's row holds a button of its own.
-  pressable(titleEl, { label: `${file.filename}, ${file.displayPath}` });
+  pressable(titleEl, { label: `${file.name || file.filename}, ${file.displayPath}` });
 
   // Play button for schedule files
   if (isSchedule) {
@@ -238,7 +243,7 @@ function buildMemoryItem(file) {
       e.stopPropagation();
       playBtn.classList.add('running');
       playBtn.innerHTML = spinnerIcon;
-      playBtn.title = 'Running...';
+      playBtn.title = 'Starting…';
       const result = await window.api.runScheduleNow(file.filePath);
       playBtn.classList.remove('running');
       if (result && !result.ok) {
@@ -251,7 +256,7 @@ function buildMemoryItem(file) {
       }
       playBtn.classList.add('done');
       playBtn.innerHTML = checkIcon;
-      playBtn.title = 'Launched!';
+      playBtn.title = 'Started';
       setTimeout(() => {
         playBtn.classList.remove('done');
         playBtn.innerHTML = playIcon;
@@ -268,12 +273,16 @@ function buildMemoryItem(file) {
 }
 
 async function openMemory(file) {
+  const stillWanted = takeViewTurn();
   // Mark active in sidebar
   memoryContent.querySelectorAll('.memory-item.active').forEach(el => el.classList.remove('active'));
   const target = memoryContent.querySelector(`.memory-item[data-filepath="${CSS.escape(file.filePath)}"]`);
   if (target) target.classList.add('active');
 
-  const { content, notUtf8 } = await window.api.readMemory(file.filePath);
+  const [{ content, notUtf8, error }, noEditor] = await Promise.all([window.api.readMemory(file.filePath), needEditor()]);
+  if (!stillWanted()) return;
+  if (noEditor) { await alertDialog(noEditor, { title: file.filename }); return; }
+  if (error) { await alertDialog(error, { title: file.filename }); return; }
   currentMemoryFilePath = file.filePath;
   currentMemoryContent = content;
 
@@ -283,5 +292,5 @@ async function openMemory(file) {
   terminalArea.style.display = 'none';
   memoryViewer.style.display = 'flex';
 
-  memoryPanel.open(file.filename, file.filePath, content, { notUtf8 });
+  memoryPanel.open(file.name ? `${file.name}/${file.filename}` : file.filename, file.filePath, content, { notUtf8 });
 }

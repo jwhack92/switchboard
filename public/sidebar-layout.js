@@ -53,11 +53,15 @@ function buildRowlessItem(sessionId, st) {
   row.className = 'session-row';
   const name = document.createElement('div');
   name.className = 'session-summary';
-  name.textContent = session ? cleanDisplayName(session.name || session.aiTitle || session.summary) : sessionId.slice(0, 8);
-  name.title = session?.projectPath || sessionId;
+  // Without a conversation it is in no list, and only main knows what it is called.
+  const signals = sessionSignals.get(sessionId);
+  const { name: given, projectPath } = signals?.title || {};
+  const folder = projectPath && shortProjectPath(projectPath);
+  name.textContent = session ? cleanDisplayName(session.name || session.aiTitle || session.summary)
+    : given ? cleanDisplayName(given) : folder ? `New session in ${folder}` : sessionId.slice(0, 8);
+  name.title = session?.projectPath || projectPath || sessionId;
   row.append(buildStateSymbol(), name, buildSessionPill());
 
-  const signals = sessionSignals.get(sessionId);
   if (signals?.exit || signals?.faultId) {
     const dismiss = document.createElement('button');
     dismiss.className = 'rowless-dismiss';
@@ -78,7 +82,7 @@ function dismissAlarm(sessionId) {
 
 /** The closed headers that hide a row, the outermost first. */
 function closedHeadersOver(row) {
-  const GROUP = '.project-group, .worktree-group';
+  const GROUP = '.project-group, .worktree-group, .folder-group';
   const headers = [];
   for (let group = row.closest(GROUP); group; group = group.parentElement.closest(GROUP)) {
     if (group.firstElementChild.classList.contains('collapsed')) headers.unshift(group.firstElementChild);
@@ -100,7 +104,7 @@ function shownFor(row) {
 function alarmItems() {
   const origin = sidebarList.getBoundingClientRect().top - sidebarList.scrollTop;
   const items = [];
-  for (const row of sidebarList.querySelectorAll('.session-item[data-state="error"], .session-item[data-state="attention"]')) {
+  for (const row of SidebarMotion.outline(sidebarList, '.session-item[data-state="error"], .session-item[data-state="attention"]')) {
     const kind = row.dataset.state;
     const shown = shownFor(row);
     const same = items.find((item) => item.shown === shown && item.kind === kind);
@@ -158,7 +162,10 @@ function jumpToAlarm(kind, edge) {
   if (at < 0) return;
   const { row } = items[at];
   jumpedToId = row.id;
-  for (const header of closedHeadersOver(row)) header.classList.remove('collapsed');
+  for (const header of closedHeadersOver(row)) {
+    header.classList.remove('collapsed');
+    if (header.matches('.folder-group-header')) FolderGroupsView.opened(header);
+  }
   fitRows();    // the rows just shown may lower all of them, so before the scroll
   row.scrollIntoView({ block: 'center' });
   updateEdgeChips();
@@ -182,7 +189,7 @@ function fitRows({ hold = false } = {}) {
   let headers = 0;
   let foldsPx = 0;
   let headersSoFar = 0;
-  for (const el of sidebarList.querySelectorAll('.project-header, .worktree-header, .rowless-header, .older-fold-head, .session-item')) {
+  for (const el of SidebarMotion.outline(sidebarList, '.folder-group-header, .project-header, .worktree-header, .rowless-header, .older-fold-head, .session-item')) {
     // First, for it asks nothing of the layout: a row in the Older fold counts for nothing.
     const isRow = el.classList.contains('session-item');
     if (isRow && el.closest('#older-fold')) continue;
@@ -210,8 +217,11 @@ function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.p
 
 // Bound once on the list: its content is patched on every render.
 const JUMP = '.edge-chip, #sidebar-countline button';
-// The keyboard stays with the terminal.
-sidebarList.addEventListener('mousedown', (e) => { if (e.target.closest(JUMP)) e.preventDefault(); });
+const GAPS = '#sidebar-content, .folder-group, .folder-group-folders, #older-fold, .older-folders, .older-folder, .sessions-older, .project-group, .project-sessions, .worktree-group, .worktree-sessions, .slug-group, .slug-group-sessions, .slug-group-older';
+// The keyboard stays where it is, also after a click where no row is. That click still ends the typing of a name.
+sidebarList.addEventListener('mousedown', (e) => {
+  if (e.target.closest(JUMP) || (e.target.matches(GAPS) && !document.activeElement?.matches('.session-rename-input'))) e.preventDefault();
+});
 sidebarList.addEventListener('click', (e) => {
   const target = e.target.closest(JUMP);
   if (target) jumpToAlarm(target.dataset.kind || target.dataset.part, target.dataset.edge);

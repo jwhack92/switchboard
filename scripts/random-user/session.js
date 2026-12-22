@@ -20,7 +20,7 @@ const { PROJECTS, SESSIONS } = require('./steps');
 
 const SETTLE_MS = 3000; // what is wrong for less was on its way
 const LOAD_MS = 15000; // for a new window, or a session that is opening, beside other copies
-const STALL_MS = 300;
+const STALL_MS = process.platform === 'win32' ? 1000 : 300; // a new window or terminal alone takes Windows half of that
 const LATE_MS = 2000; // a key can take this long to a program
 const COUNT_EVERY = 100; // steps
 const READY = 'document.readyState === "complete" && typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && window._getMyWindowId() != null';
@@ -157,6 +157,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     async function look() {
       const pages = await findWindows();
       const looks = [];
+      if (!pages.length) return { looks, found: [{ rule: 'no window', text: 'the app runs without a window' }] };
       for (const page of pages) {
         if (!await page.value(READY)) return { looks, found: [{ rule: 'page not loaded', text: 'a window does not finish loading' }] };
         looks.push(await page.value(LOOK));
@@ -230,6 +231,16 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       return [{ rule: 'no way out', text: `Escape does not close ${await page.value('[...document.querySelectorAll(KEY_LAYERS)].at(-1)?.className')}` }];
     }
 
+    /** Who has opened a session waits for its program before typing. On Windows that takes seconds. */
+    async function untilStarted(page) {
+      const opened = `(() => { const e = openSessions.get(activeSessionId); return e && !e.closed && !e.openFailure ? activeSessionId : null; })()`;
+      for (const from = Date.now(); Date.now() - from < LOAD_MS; await sleep(100)) {
+        const id = await page.value(opened);
+        if (!SESSIONS.some((session) => session.id === id) || (started.has(id) && isAlive(started.get(id)))) return;
+        await look(); // reads what the programs say
+      }
+    }
+
     let countAt = COUNT_EVERY;
     await settle();
     await errors(); // what the start took is not the user's
@@ -252,6 +263,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (!acted && !isLast) continue;
       if (/Window|move|reload/.test(step.kind) || app.pages.length !== before) await sleep(60);
       let { looks, found } = await settle();
+      if (step.kind === 'open' && !page.closed) await untilStarted(page).catch(() => {});
       if (!found.length) found = await errors();
       if (!found.length && step.kind === 'leave' && step.how === 'Escape' && app.pages.includes(page)) { found = await wayOut(page).catch(() => []); if (!found.length) ({ looks, found } = await settle()); }
       if (!found.length && done >= countAt) { countAt = done + COUNT_EVERY; found = await count(); }

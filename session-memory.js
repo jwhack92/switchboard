@@ -15,6 +15,19 @@ function totalMemory(sessions) {
   };
 }
 
+/** A name that is shown stays until another session uses clearly more, so that two of a size do not take turns. */
+const CLEARLY_MORE = 1.2;
+
+/** { sessionId, bytes } of the session that uses the most, or null. before: the last answer. */
+function mostMemory(sessions, before = null) {
+  const known = sessions.filter((session) => session.memoryBytes);
+  if (!known.length) return null;
+  const most = known.reduce((a, b) => (b.memoryBytes > a.memoryBytes ? b : a));
+  const still = known.find((session) => session.sessionId === before?.sessionId);
+  const { sessionId, memoryBytes: bytes } = still && most.memoryBytes < still.memoryBytes * CLEARLY_MORE ? still : most;
+  return { sessionId, bytes };
+}
+
 const LOW_SHARE = 0.10;
 /** The hint goes again only a little above the limit, so that it does not come and go. */
 const ENOUGH_SHARE = 0.12;
@@ -34,4 +47,4 @@ function createMemoryLow({ platform = process.platform, freemem = os.freemem, to
   };
 }
 
-module.exports = { totalMemory, createMemoryLow };
+module.exports = { totalMemory, mostMemory, createMemoryLow };

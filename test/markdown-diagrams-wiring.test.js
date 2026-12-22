@@ -85,8 +85,8 @@ test('a copied text has the source of a drawn diagram: it is out of sight, not g
 
 test('index.html loads the drawing code before the pages that use it, and never the bundle', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-  const at = html.indexOf('<script src="markdown-diagrams.js">');
-  assert.ok(at > 0 && at < html.indexOf('<script src="viewer-toolbar.js">'));
+  const at = html.indexOf('<script defer src="markdown-diagrams.js">');
+  assert.ok(at > 0 && at < html.indexOf('<script defer src="viewer-toolbar.js">'));
   assert.match(html, /<link rel="stylesheet" href="markdown-diagrams\.css">/);
   assert.doesNotMatch(html, /diagram-bundle/);
 });

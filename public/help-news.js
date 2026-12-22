@@ -9,7 +9,7 @@
 //          'action:<id>' of the quick switcher (switcher-actions.js), or
 //          'setting:<element>' of the global settings
 //
-// 15 to 35 entries to a batch, the useful ones first, and nothing that was only
+// At most 14 entries to a group of a batch, the useful ones first, and nothing that was only
 // repaired. test/help-news.test.js checks the form, and that every key and place
 // is there.
 
@@ -25,45 +25,63 @@ const HELP_NEWS_GROUPS = [
 
 const HELP_NEWS = [
   { title: '22 December 2026', entries: [
-    { id: 'switcher', group: 'sessions', text: 'Go to any session, start one in any folder, or run an action such as Rename, by typing a part of its name.', where: 'Quick switcher', key: 'switcher', show: 'switcher' },
+    { id: 'switcher', group: 'sessions', text: 'Go to any session, start one in any folder, or run an action such as Rename, by typing a part of its name.', where: 'Quick switcher, in the View menu', key: 'switcher', show: 'switcher' },
     { id: 'older', group: 'sessions', text: 'See what runs, needs you or is pinned, with all other sessions by folder behind one line.', where: 'Older, at the end of the list of sessions' },
-    { id: 'start-field', group: 'sessions', text: 'Start a session by typing what it is to do, with the folder beside it.', where: 'With its key, or on the page without a session', key: 'start', show: 'action:start' },
+    { id: 'tidy', group: 'sessions', text: 'Archive or delete many old sessions at a time, sorted by last use or size, with a filter for those of no use.', where: 'More in the View menu, Tidy up sessions', show: 'action:tidy' },
+    { id: 'start-field', group: 'sessions', text: 'Start a session by typing what it is to do, with the folder beside it.', where: 'New session with a first message, beside the +. Alt+Enter leaves the text unsent', key: 'start', show: 'action:start' },
+    { id: 'message-all', group: 'sessions', text: 'Send one message to all running sessions, each when it can take it: not into an open question or a line half written.', where: 'Message all sessions, beside the +', key: 'message-all', show: 'action:message-all' },
+    { id: 'one-row', group: 'sessions', text: 'See work that went on after /clear or a handoff as one row, with its earlier sessions to read.', where: 'The small number in the row, and All parts, under More in its menu' },
+    { id: 'list-views', group: 'sessions', text: 'Group the list by folder, by state or not at all, and order it by last use, by name or by hand.', where: 'Group and order, in the View menu. Closed, the sidebar shows a sign for each open session' },
+    { id: 'folder-groups', group: 'sessions', text: 'Put folders that belong together under one name, and fold, move or find them by it.', where: 'Group… in the menu of a folder, or drag a folder onto another one' },
     { id: 'paste-picture', group: 'sessions', text: 'Paste a screenshot or copied files into a session.', where: 'In the terminal', key: 'terminal-paste' },
     { id: 'commands', group: 'sessions', text: 'Click a command that Claude suggests to put it at the prompt, where Enter runs it.', where: 'The link in the terminal, or Put at the prompt in the message history' },
-    { id: 'prompts', group: 'sessions', text: 'Keep texts you use often, with blanks for the branch, the date or a word it asks for, and put one into a session.', where: 'Prompts in the status bar', key: 'prompts', show: 'action:edit-prompts' },
+    { id: 'prompts', group: 'sessions', text: 'Keep texts you use often, and put one, or a command, a skill or an agent, at the prompt of a session.', where: 'Saved prompts in the status bar', key: 'prompts', show: 'action:edit-prompts' },
     { id: 'restore', group: 'sessions', text: 'Reopen the sessions of the last run in the windows they were in.', where: 'A bar at the top after the start. Settings: Reopen last sessions at startup', show: 'setting:sv-restore-startup' },
-    { id: 'remote', group: 'sessions', text: 'See which sessions have Remote Control on, and open the page of one.', where: 'The mark in its row, and its menu' },
-    { id: 'messages', group: 'sessions', text: 'Read a conversation without starting it, copy from it, list what you wrote, and save it as a Markdown file.', where: 'View messages on a session', key: 'my-messages', show: 'action:messages' },
+    { id: 'remote', group: 'sessions', text: 'See which sessions have Remote Control on, and open the page of one.', where: 'The mark in its row, and More in its menu' },
+    { id: 'messages', group: 'sessions', text: 'Read a conversation without starting it, copy from it, list what you wrote, and save it as a Markdown file.', where: 'Message history on a session', key: 'my-messages', show: 'action:messages' },
     { id: 'terminal-menu', group: 'sessions', text: 'Copy, paste, search or open what is under the pointer from a menu in the terminal.', where: 'Right click in a terminal', key: 'terminal-menu' },
+    { id: 'keep-copy', group: 'sessions', text: 'Keep a pinned session after Claude Code has deleted it: read its copy, or put it back.', where: 'More in the menu of a session. Settings: Space for copies of sessions', show: 'setting:sv-keep-copies' },
+    { id: 'tasks', group: 'sessions', text: 'See how far a session is with its own list of tasks, and which one it works on.', where: 'The count in the terminal header, the card beside the row, and the cards of the grid' },
+    { id: 'agents', group: 'sessions', text: 'See what each agent of a session does, also after its turn is over, which hang or failed, and what they answered.', where: 'Agents in the terminal header, and under More in the menu of a session', key: 'agents', show: 'action:agents' },
     { id: 'agents-behind', group: 'sessions', text: 'See when agents or shells go on after the turn of a session is over, and which.', where: 'The row of the session, and the card beside it' },
-    { id: 'processes', group: 'sessions', text: 'See how much memory and CPU each running session uses, and end one there.', where: 'Processes in the status bar', show: 'action:processes' },
+    { id: 'processes', group: 'sessions', text: 'See how much memory and CPU each running session uses, and stop one there.', where: 'Processes in the status bar', show: 'action:processes' },
 
     { id: 'file-links', group: 'files', text: 'Open a file named in a terminal, a message or a note with a click, next to the terminal and in tabs.', where: 'File names in a terminal, a message, a plan or a preview' },
     { id: 'folder', group: 'files', text: 'Look through the folder of a session next to its terminal, and find files by name or words in all of them.', where: 'Files in the terminal header, and the Files tab of a project', show: 'folder' },
     { id: 'session-files', group: 'files', text: 'See which files a session and its agents changed or read, and what its last turn changed.', where: 'Changed files in the terminal header', show: 'action:files' },
+    { id: 'reading-size', group: 'files', text: 'Make the text of files, previews and messages larger or smaller, on its own.', where: 'With the pointer over it, or in Settings: Text size in files and messages', key: 'reading-size', show: 'setting:sv-reading-size' },
+    { id: 'light', group: 'files', text: 'Use the app in light colors, or as the system is set.', where: 'Settings: Look', show: 'setting:sv-look' },
+    { id: 'open-outside', group: 'files', text: 'Go on with a file in your editor, at the line in view.', where: 'Open… beside a file, and in the changes of the Git tab' },
+    { id: 'files-by-hand', group: 'files', text: 'Make, rename and move files and folders, copy some in, put one in the recycle bin, and undo a move.', where: 'Files tab of a project: keys, menu, or drag', key: 'file-rename' },
     { id: 'diagrams', group: 'files', text: 'See Mermaid diagrams as drawings.', where: 'Preview of a Markdown file, and the message history' },
 
     { id: 'changes', group: 'git', text: 'Read all changes of a repository below each other or side by side, with the changed words marked.', where: 'Git tab of a project, Changes', key: 'next-change', show: 'git-changes' },
     { id: 'changed-by', group: 'git', text: 'See which session changed each file, and group the changes by session.', where: 'Git tab of a project, Changes', show: 'git-changes' },
     { id: 'reviewed', group: 'git', text: 'Mark a file as reviewed; the mark goes when the file changes again.', where: 'Git tab of a project, Changes', key: 'reviewed', show: 'git-changes' },
+    { id: 'stage', group: 'git', text: 'Stage files, one or all of the list, and see the list as a tree of folders.', where: 'Git tab of a project, Changes', key: 'stage', show: 'git-changes' },
+    { id: 'worktrees', group: 'git', text: 'See what each worktree still holds, start a session in one, make a new one, or remove one without losing work.', where: 'Git tab of a project, Worktrees', show: 'git-worktrees' },
     { id: 'commit-graph', group: 'git', text: 'See the commits as a graph with branches and tags, and compare two of them.', where: 'History in the terminal header, or in the Git tab of a project', show: 'action:git' },
 
     { id: 'search-all', group: 'search', text: 'Find words anywhere in your conversations, in any order, and click the line found to read on from there.', where: 'The search box over the list of sessions', show: 'search' },
     { id: 'search-id', group: 'search', text: 'Find a session by the start of its ID, or by a pull request it names, such as #123.', where: 'The same search box, and the quick switcher', show: 'search' },
 
-    { id: 'notify', group: 'alerts', text: 'Get a system notification when a session needs you or has finished, and click it to go there.', where: 'Settings: Notify When a Session Needs You. It is off at first', show: 'setting:sv-notifyNeedsYou' },
-    { id: 'answers', group: 'alerts', text: 'Read what each waiting session asks, in one list, and answer there without opening it.', where: 'The count in the status bar', key: 'answers', show: 'action:waiting' },
-    { id: 'aside', group: 'alerts', text: 'Set a session aside whose question can wait: until a time, or until it does something new.', where: 'Menu of a session' },
-    { id: 'away', group: 'alerts', text: 'See what each session did since you last looked at it: waiting, failed, done or still working.', where: 'A line in the status bar when you come back, or its key', key: 'away', show: 'action:away' },
-    { id: 'taskbar', group: 'alerts', text: 'See on the taskbar button how many sessions need you.', where: 'Settings: Count on the Taskbar Button', show: 'setting:sv-taskbarCount' },
+    { id: 'notify', group: 'alerts', text: 'Get a system notification when a session needs you or has finished, and click it to go there.', where: 'Settings: Notify when a session needs you. It is off at first', show: 'setting:sv-notifyNeedsYou' },
+    { id: 'answers', group: 'alerts', text: 'Read what each waiting session asks, in one list, and answer there without opening it.', where: 'Needs you, in the View menu, or the count in the status bar. In the grid the answers are on the card', key: 'answers', show: 'action:waiting' },
+    { id: 'aside', group: 'alerts', text: 'Set a session aside whose question can wait: until a time, or until it does something new.', where: 'Set aside, in the menu of a session' },
+    { id: 'away', group: 'alerts', text: 'See what each session did since you last looked at it: waiting, failed, done or still working.', where: 'Since you were away, in the View menu, or a line in the status bar when you come back', key: 'away', show: 'action:away' },
+    { id: 'taskbar', group: 'alerts', text: 'See on the taskbar button how many sessions need you.', where: 'Settings: Count on the taskbar button', show: 'setting:sv-taskbarCount' },
 
-    { id: 'next-waiting', group: 'keyboard', text: 'Go straight to the next session that needs you.', where: 'With its key only', key: 'next-waiting' },
-    { id: 'back', group: 'keyboard', text: 'Go back to the session or page you looked at before, and forward again.', where: 'Also with the side buttons of the mouse', key: 'back' },
+    { id: 'plan-use', group: 'alerts', text: 'See if your plan lasts and which sessions use it, and let those that met a limit go on after it.', where: 'Click the usage in the status bar', show: 'action:plan-use' },
+
+    { id: 'everywhere', group: 'keyboard', text: 'Come from any program to the next session that needs you, with a key you choose or an icon beside the clock.', where: 'Settings: From other programs. Both are off at first', show: 'setting:sv-everywhereKey' },
+    { id: 'next-waiting', group: 'keyboard', text: 'Go straight to the next session that needs you.', where: 'The count above the list of sessions', key: 'next-waiting' },
+    { id: 'back', group: 'keyboard', text: 'Go back to the session or page you looked at before, and forward again.', where: 'The side buttons of the mouse, or More in the View menu', key: 'back' },
+    { id: 'word-jump', group: 'keyboard', text: 'Go word by word in a terminal; the keys for the previous and next session there are now the ones with Up and Down.', where: 'In the terminal, on Windows and Linux', key: 'left-right' },
     { id: 'all-keys', group: 'keyboard', text: 'Look up any key, and use every list, menu and dialog without the mouse.', where: 'Help, All keys', key: 'help-keys', show: 'keys' },
+    { id: 'own-keys', group: 'keyboard', text: 'Give the actions of the app the keys you want, or none.', where: 'Settings: Keys of the app', show: 'setting:sv-keys' },
 
     { id: 'quit', group: 'safety', text: 'Quit without losing work: a question names the sessions still working and the text that is not saved.', where: 'Settings: Ask before quitting', show: 'setting:sv-ask-quit' },
-    { id: 'light', group: 'sessions', text: 'Use the app in light colors, or as the system is set.', where: 'Settings: Look', show: 'setting:sv-look' },
-    { id: 'awake', group: 'safety', text: 'Keep the computer awake while a session works.', where: 'Settings: Keep the computer awake. It is off at first', show: 'setting:sv-keep-awake' },
+    { id: 'awake', group: 'safety', text: 'Keep the computer awake while a session works.', where: 'Settings: Keep the computer awake while a session works. It is off at first', show: 'setting:sv-keep-awake' },
     { id: 'elsewhere', group: 'safety', text: 'See which sessions run in another program, and be asked before one is opened a second time.', where: 'The mark “elsewhere” or “background” in its row' },
   ] },
 ];

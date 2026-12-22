@@ -687,14 +687,14 @@ function bootTypedName() {
         },
       },
       ProjectReload: require('../public/project-reload'),
-      scriptedRuns: { leftOut: [], leaveOut() {} },
+      scriptedRuns: { leftOut: [], leaveOut() {} }, SessionChains: require('../test-support/no-session-chains'),
       // The page's own state (declared above these blocks in public/app.js).
       cachedProjects: [],
       cachedAllProjects: [],
       cachedProjectTree: { projects: [] },
       cachedProjectTreeAll: { projects: [] },
       pendingSessions: new Map(),
-      RelaunchOptions: require('../public/relaunch-options'),
+      StartOptions: require('../public/start-options'), RelaunchOptions: require('../public/relaunch-options'),
       activePtyIds: new Set(),
       activeSessionId: null,
       gridViewActive: false,
@@ -909,6 +909,19 @@ test('header-and-status: the header reads "Did not stop" for a live session whos
   assert.deepEqual(draw(['sess1'], []), HEADER_RUNNING);
   assert.deepEqual(draw(['other'], ['sess1']), HEADER_STOPPED, 'it has ended: the status goes with the session');
   assert.deepEqual(draw([], []), HEADER_STOPPED);
+});
+
+test('header-and-status: while a Stop waits for the end of the session the header reads "Stopping…" and has no Stop button', () => {
+  const header = fakeHeader();
+  const ctx = load(HEADER_STATUS, { file: APP, globals: {
+    activeSessionId: 'sess1', openSessions: new Map(), activePtyIds: new Set(['sess1']), didNotStopIds: new Set(['sess1']), isStopping: (id) => id === 'sess1',
+    terminalHeaderStatus: header.status, terminalStopBtn: header.stop, updatePtyTitle: () => {},
+  } });
+  ctx.updateTerminalHeader();
+  assert.deepEqual(headerState(header), { cls: 'running', text: 'Stopping\u2026', stop: 'none' });
+  ctx.activePtyIds = new Set();
+  ctx.updateTerminalHeader();
+  assert.deepEqual(headerState(header), HEADER_STOPPED);
 });
 
 test('header-and-status: the running check asks which sessions did not stop, replaces the set and redraws the header; a page or a main process without that call changes nothing', async (t) => {
@@ -1304,8 +1317,9 @@ function bootRenameBox(session, sync, redraw) {
     };
   };
   const globals = {
-    document: { createElement: element }, ignoreHeldKey: () => order.push('held key ignored'), restoreFocusAfterAppDialog: (to) => order.push(['keyboard back', to]),
+    document: { createElement: element }, ignoreHeldKey: () => order.push('held key ignored'), restoreFocusAfterAppDialog: (to) => order.push(['keyboard back', to]), SessionChains: require('../test-support/no-session-chains'),
     window: { api: { renameSession: async (id, name) => { order.push(['saved', id, name]); return { name }; } } },
+    SidebarMotion: { release() {} },
   };
   if (sync) globals.syncTerminalHeaderName = () => { order.push(['sync', session.name]); sync(); };
   if (redraw) Object.assign(globals, { setTimeout, refreshSidebar: () => redraw(row.shows) });
@@ -1383,7 +1397,7 @@ test('header-and-status: the session-forked listener writes no header title itse
   const titles = [];
   const order = [];
   let forked = null;
-  const record = { sessionId: 'old-id', name: null, aiTitle: 'Auto title' };
+  const record = { sessionId: 'old-id', name: null, aiTitle: 'Auto title', pulls: '["https://github.com/a/b/pull/1"]', forkedFrom: 'source-id' };
   const rowEl = {
     classList: classes(),
     querySelector: (selector) => (selector === '.session-summary' ? { textContent: 'the text of the sidebar row' } : null),
@@ -1410,6 +1424,7 @@ test('header-and-status: the session-forked listener writes no header title itse
   await settled();
   assert.deepEqual(order, ['active new-id', 'reload']);
   assert.equal(ctx.terminalHeaderId.textContent, 'new-id', 'the id in the header is still the listener\'s to write');
+  assert.deepEqual([record.pulls, record.forkedFrom], [null, null], 'they are those of the session before: its transcript names its own');
   assert.equal(rowEl.classList.contains('active'), true, 'the row is still marked as the one on screen');
   assert.deepEqual(titles, [], 'the title comes from syncTerminalHeaderName at the end of the reload, not from here');
 });

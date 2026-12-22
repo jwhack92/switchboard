@@ -13,7 +13,7 @@ const { withKeyTable } = require('../scripts/readme-keys');
 const { scripts, keysIn, keysOf, ROOT } = require('../test-support/shortcut-scan');
 const { cut, load } = require('../test-support/source-cut');
 const { quickSwitchKey } = require('../public/quick-switcher');
-const { isScratchKey } = require('../public/view-menu');
+const { ACTIONS, createAppKeys } = require('../public/app-keys');
 const { viewHistoryStep } = require('../public/view-history');
 
 const rows = KEY_GROUPS.flatMap((group) => group.keys);
@@ -27,18 +27,24 @@ const NOT_LISTED = {
     forceReload: 'its key is the one kept back above',
     about: 'has no key', unhide: 'has no key',
   },
+  'editor-load': { Space: 'a letter that is kept, unless it presses a button' },
   'focus-watch': { Process: 'an input method', Dead: 'an accent that waits for its letter' },
   'quick-switcher': { Control: 'a held key', Shift: 'a held key', Alt: 'a held key', Meta: 'a held key' },
 };
 // Lines that handle a key without asking for one of their own.
 const READS_ONLY = {
+  'editor-load': [/CapsLock/, /e\.key\.length !== 1/, /typed \+= e\.key/], // letters for an editor that is on its way
+  'editor-keys-setup': [/PASSES\.has/],
   'file-browser': [/keyAction\(event\.key/, /typeAhead\(typed, event\.key/], // read by name
+  'file-panel': [/e\.key\.length === 1 .* typed = true/], // that the user types, not what
   'focus-watch': [/MODIFIER_KEYS\.has/, /Array\.from\(e\.key\)\.length/],
-  'grid-view': [/Object\.hasOwn\(WINDOW_SHORTCUTS, e\.code\)/, /WINDOW_SHORTCUTS\[e\.code\]\(\)/, /dirMap\[e\.key\]/],
+  'from-anywhere': [/getModifierState\?\.\('AltGraph'\)/, /that types “/], // any key: the user chooses one
+  'keys-settings': [/e\.code \|\| e\.key/],                 // any key: it is the new one
   'help-view': [/HELP_SEEN_KEY/],                         // a storage event
   speech: [/STORE_ENABLED|STORE_MUTED/],                  // storage events
   'terminal-diagnostics': [/^key: e\.key,/, /^code: e\.code,/],
   'terminal-manager': [/const typed = /, /typed\.length === 1/], // isLetterKey
+  'file-by-hand': [/const typed = /, /typed\.length === 1/], // the same
 };
 
 /** 'file key' for every key a row names. */
@@ -86,6 +92,7 @@ test('the scan finds a key in each form it knows, and says when it does not', ()
   assert.deepEqual(found("if (['Enter', ' '].includes(e.key)) x();"), ['Enter', ' ']);
   assert.deepEqual(found('const to = { ArrowDown: 1, End: 2 }[e.key];'), ['ArrowDown', 'End']);
   assert.deepEqual(found("isLetterKey(e, 'v')"), ['v']);
+  assert.deepEqual(found("if (AppKeys.actionOf(e) === 'grid' || { back: 1, 'help-keys': 2 }[AppKeys.actionOf(e)]) x();"), ['grid', 'back', 'help-keys']);
   assert.deepEqual(found("[{ key: 'Mod-g', run }]"), ['Mod-g']);
   assert.deepEqual(found("{ role: 'reload' }, { accelerator: 'F5' }", { main: true }).sort(), ['F5', 'reload']);
   assert.deepEqual(found("const to = { Home: 0 }[key]; if (key === 'F5') x();", { byName: true }), ['Home', 'F5']);
@@ -94,40 +101,87 @@ test('the scan finds a key in each form it knows, and says when it does not', ()
 });
 
 // The scan sees no modifiers. The keys that work everywhere are few enough to try all.
-test('the keys that work everywhere are the listed ones, with their modifiers', () => {
-  const NAMES = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', BracketLeft: '[', BracketRight: ']' };
-  const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => ({ code: `Key${letter}`, key: letter.toLowerCase(), name: letter }));
-  const digits = [...'0123456789'].map((digit) => ({ code: `Digit${digit}`, key: digit, name: digit }));
-  const fKeys = Array.from({ length: 12 }, (_, i) => ({ code: `F${i + 1}`, key: `F${i + 1}`, name: `F${i + 1}` }));
-  const others = Object.entries(NAMES).map(([code, name]) => ({ code, name, key: code.startsWith('Bracket') ? name : code }));
+const NAMES = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', BracketLeft: '[', BracketRight: ']' };
+const EVERY_KEY = [
+  ...[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => ({ code: `Key${letter}`, key: letter.toLowerCase(), name: letter })),
+  ...[...'0123456789'].map((digit) => ({ code: `Digit${digit}`, key: digit, name: digit })),
+  ...Array.from({ length: 12 }, (_, i) => ({ code: `F${i + 1}`, key: `F${i + 1}`, name: `F${i + 1}` })),
+  ...Object.entries(NAMES).map(([code, name]) => ({ code, name, key: code.startsWith('Bracket') ? name : code })),
+];
 
-  for (const isMac of [false, true]) {
-    const page = load([ // two files in one scope, as in the page
-      cut('public/grid-view.js', 'const WINDOW_SHORTCUTS = {', '// Returns true if the key combo is a session nav shortcut'),
-      cut('public/grid-view.js', '// Returns true if the key combo is a session nav shortcut', 'function handleSessionNavKey(e) {'),
-      cut('public/terminal-diagnostics.js', '  function isReportHotkey(e) {', '  // --- Focus watch ---'),
-    ].join('\n'), {
-      file: 'public/grid-view.js',
-      globals: { isMac, isDialogOpen: () => false, window: { api: { platform: isMac ? 'darwin' : 'win32' } } },
-    });
-    const pressed = new Set();
-    for (const { code, key, name } of [...letters, ...digits, ...fKeys, ...others]) {
-      for (let bits = 0; bits < 16; bits++) {
-        const e = { type: 'keyup', key, code, ctrlKey: !!(bits & 1), shiftKey: !!(bits & 2), altKey: !!(bits & 4), metaKey: !!(bits & 8), preventDefault() {} };
-        if (e.ctrlKey && e.metaKey) continue; // the handlers do not look at the other one of the two
-        const acts = helpKey(e, isMac) || quickSwitchKey(e, isMac) || viewHistoryStep(e) || isScratchKey(e, isMac) || page.handleWindowShortcut(e) || page.isSessionNavKey(e) || page.isReportHotkey(e);
-        const names = [e.metaKey && 'Cmd', e.ctrlKey && 'Ctrl', e.shiftKey && 'Shift', e.altKey && (isMac ? 'Option' : 'Alt'), name];
-        if (acts) pressed.add(names.filter(Boolean).join('+'));
-      }
+/** What the handlers do with every key there is, as labels. changes: what the user changed. */
+function pressAll(isMac, changes = {}) {
+  const AppKeys = global.AppKeys = createAppKeys({ mac: isMac });
+  AppKeys.use(changes);
+  const page = load([ // two files in one scope, as in the page
+    cut('public/grid-view.js', 'const WINDOW_SHORTCUTS = {', '// Returns true if the key combo is a session nav shortcut'),
+    cut('public/grid-view.js', '// Returns true if the key combo is a session nav shortcut', '// The last four: from card'),
+    cut('public/terminal-diagnostics.js', '  function isReportHotkey(e) {', '  // --- Focus watch ---'),
+    cut('public/view-menu.js', '  api.handleScratchKey = ', '\n})();'),
+  ].join('\n'), {
+    file: 'public/grid-view.js',
+    globals: { AppKeys, api: {}, isDialogOpen: () => false, window: {} },
+  });
+  const pressed = new Set();
+  for (const { code, key, name } of EVERY_KEY) {
+    for (let bits = 0; bits < 16; bits++) {
+      const e = { type: 'keyup', key, code, ctrlKey: !!(bits & 1), shiftKey: !!(bits & 2), altKey: !!(bits & 4), metaKey: !!(bits & 8), preventDefault() {} };
+      const acts = helpKey(e) || quickSwitchKey(e) || viewHistoryStep(e) || page.api.handleScratchKey(e) || page.handleWindowShortcut(e) || page.isSessionNavKey(e) || page.isReportHotkey(e);
+      const names = [e.ctrlKey && 'Ctrl', e.altKey && (isMac ? 'Option' : 'Alt'), e.metaKey && (isMac ? 'Cmd' : 'Win'), e.shiftKey && 'Shift', name];
+      if (acts) pressed.add(names.filter(Boolean).join('+'));
     }
-    const listed = keysFor(isMac ? 'darwin' : 'win32').flatMap((group) => group.keys)
-      .filter(({ id }) => rows.find((row) => row.id === id).global).flatMap(({ key }) => keysOfRow(key));
-    assert.deepEqual([...pressed].sort(), listed.sort(), isMac ? 'Mac' : 'Windows and Linux');
+  }
+  delete global.AppKeys;
+  return { pressed: [...pressed].sort(), AppKeys };
+}
+
+/** The keys that Help shows for the actions the user can change. */
+const listedFor = (isMac, AppKeys) => keysFor(isMac ? 'darwin' : 'win32', AppKeys).flatMap((group) => group.keys)
+  .filter(({ id }) => rows.find((row) => row.id === id).acts).flatMap(({ key }) => keysOfRow(key)).sort();
+
+test('the keys that work everywhere are the listed ones, with their modifiers', () => {
+  for (const isMac of [false, true]) {
+    const { pressed, AppKeys } = pressAll(isMac);
+    assert.ok(pressed.length > 20);
+    assert.deepEqual(pressed, listedFor(isMac, AppKeys), isMac ? 'Mac' : 'Windows and Linux');
+    assert.deepEqual(listedFor(isMac, AppKeys), listedFor(isMac, null), 'the README has them as they are at first');
   }
 });
 
+test('no handler compares keys by itself: with other keys set only those act, and Help shows them', () => {
+  const codes = EVERY_KEY.filter(({ code }) => /^(?:Key|Digit)/.test(code)).map(({ code }) => code);
+  const changes = Object.fromEntries(ACTIONS.map(({ id }, i) => [id, `Ctrl+Alt+Shift+${codes[i]}`]));
+  for (const isMac of [false, true]) {
+    const { pressed, AppKeys } = pressAll(isMac, changes);
+    assert.deepEqual(pressed, ACTIONS.map(({ id }) => AppKeys.label(id)).sort());
+    assert.deepEqual(listedFor(isMac, AppKeys), pressed);
+    assert.deepEqual(pressAll(isMac, Object.fromEntries(ACTIONS.map(({ id }) => [id, '']))).pressed, []);
+  }
+});
+
+test('Help: a row with a key taken off, one with both, and the words that were about the old key', () => {
+  const AppKeys = createAppKeys();
+  AppKeys.use({ back: '', switcher: '', 'nav-left': '', 'nav-right': '', help: 'Ctrl+Shift+KeyF' });
+  const row = (id) => keysFor('win32', AppKeys).flatMap((group) => group.keys).find((one) => one.id === id);
+  assert.equal(row('back').key, 'no key, `Alt+Right`, side buttons of the mouse');
+  assert.equal(row('switcher').key, 'No key');
+  assert.equal(row('left-right').key, 'No key');
+  assert.doesNotMatch(row('left-right').what, /word/);
+  assert.equal(row('help').key, '`Ctrl+Shift+F`');
+  assert.doesNotMatch(row('help').where, /terminal/);
+});
+
+test('every action is in one row of the list, and no script but app-keys.js asks for the key of one', () => {
+  assert.deepEqual(rows.flatMap((row) => row.acts || []).sort(), ACTIONS.map(({ id }) => id).sort());
+  // Letters by their place are only ever keys of actions; F1 and Alt with an arrow have one owner too.
+  const own = new Set(['F1', 'KeyR', ...ACTIONS.map(({ key }) => key.split('+').at(-1)).filter((name) => !name.startsWith('Arrow'))]);
+  const asking = scripts().filter((file) => file !== 'public/app-keys.js')
+    .flatMap((file) => [...keysOf(file).keys].filter((key) => own.has(key) || /^Key[A-Z]$/.test(key)).map((key) => `${file} ${key}`));
+  assert.deepEqual(asking, [], 'ask AppKeys.actionOf(e)');
+});
+
 test('a row is whole, and its id is its own', () => {
-  const NOT_IN_OUR_CODE = ['font-size', 'scroll']; // the wheel is no key, and xterm.js scrolls
+  const NOT_IN_OUR_CODE = ['font-size', 'scroll', 'column']; // the wheel and a drag are no keys, and xterm.js scrolls
   for (const { id, key, mac, what, where, from } of rows) {
     assert.ok(id && key && typeof mac === 'string' && what && where, id || what);
     assert.ok(from.length || NOT_IN_OUR_CODE.includes(id), `${id} says where it is handled`);

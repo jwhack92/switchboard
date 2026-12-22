@@ -234,3 +234,13 @@ test('nothing in the watch or the service reads a file or runs a program synchro
     assert.doesNotMatch(source, /\w+Sync\s*\(/, file);
   }
 });
+
+test('a share that does not answer has no stamp, so nothing has changed, and it is not looked at', async () => {
+  const looked = [];
+  const note = async (p) => { looked.push(p); return { size: 1, mtimeMs: 1 }; };
+  const dirs = { gitDir: 'g', commonDir: 'g' };
+  await assert.rejects(repoStamp(dirs, { access: { mayLook: () => false, fsp: { stat: note } } }));
+  assert.deepEqual(looked, []);
+  const silent = Object.assign(new Error('silent'), { code: 'NOT_REACHABLE' });
+  await assert.rejects(repoStamp(dirs, { access: { mayLook: () => true, fsp: { stat: note, readdir: async () => { throw silent; } } } }), silent);
+});

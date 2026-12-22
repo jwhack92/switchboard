@@ -32,7 +32,7 @@ function boot({ tab = 'sessions' } = {}) {
   const page = load(CARDS, {
     file: 'public/grid-view.js',
     globals: {
-      gridViewActive: true, activeSessionId: null, activeTab: tab, sortedOrder: [], cachedProjects: [], openSessions,
+      window: {}, gridViewActive: true, activeSessionId: null, activeTab: tab, sortedOrder: [], cachedProjects: [], openSessions,
       sessionMap: new Map(), activePtyIds: new Set(['a', 'b']),
       cleanDisplayName: String, shortProjectPath: String, formatDate: String,
       terminalsEl: element(), placeholder: element(), terminalHeader: element(), gridViewer: element(),
@@ -49,6 +49,16 @@ function boot({ tab = 'sessions' } = {}) {
   });
   return { page, log, openSessions };
 }
+
+test('back in the grid, the row of the active session is marked again', () => {
+  const { page, log } = boot();
+  const row = element();
+  page.activeSessionId = 'a';
+  page.document.querySelector = (selector) => (selector === '.session-item[data-session-id="a"]' ? row : null);
+  page.markGridCardAgain();
+  assert.ok(row.classList.contains('active'));
+  assert.deepEqual(log, [], 'and the keyboard stays where it is');
+});
 
 test('a card whose session got a new id selects and stops that one, not the id it was made with', () => {
   const { page, log, openSessions } = boot();

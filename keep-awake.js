@@ -10,9 +10,9 @@ const { turnOf } = require('./public/session-state');
 
 const LINGER_MS = 60 * 1000;
 
-/** By the rule of the question before a quit (quit-work.js): a session that waits for the user does not work. */
-const works = (entry) => entry.live && !entry.isTerminal && !entry.needsYou
-  && (turnOf(entry).running || entry.workflows?.count > 0 || entry.work?.agents > 0);
+/** A turn that waits for the user does not work. What the session started in the background goes on meanwhile. */
+const works = (entry) => entry.live && !entry.isTerminal
+  && (entry.workflows?.count > 0 || entry.work?.agents > 0 || (!entry.needsYou && turnOf(entry).running));
 
 /**
  * signals()    session-signals.js snapshot()
@@ -75,4 +75,4 @@ function createKeepAwake({
   };
 }
 
-module.exports = { createKeepAwake, LINGER_MS };
+module.exports = { createKeepAwake, works, LINGER_MS };

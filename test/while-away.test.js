@@ -10,10 +10,11 @@ const MIN = 60 * 1000;
 
 /** The real signals over invented sessions, as main.js wires them. */
 function setUp() {
-  const h = { now: 1_000_000_000, sent: [], waiting: [], read: [] };
+  const h = { now: 1_000_000_000, sent: [], waiting: [], read: [], agents: {}, aside: new Set() };
   const sessions = new Map();
   let away;
   const signals = createSessionSignals({
+    workOf: (id) => (h.agents[id] ? { agents: h.agents[id], more: 0, list: [] } : null),
     activeSessions: sessions, stopStateOf: () => null, faults: () => [], now: () => h.now, setTimer: () => 0, clearTimer() {},
     onChange: (id, entry) => away.changed(id, entry),
   });
@@ -23,7 +24,7 @@ function setUp() {
     return { id, session: null };
   };
   away = createWhileAway({
-    activeSessions: sessions, findSession, waitingIds: () => h.waiting, now: () => h.now,
+    activeSessions: sessions, findSession, waitingIds: () => h.waiting, isAside: (id) => h.aside.has(id), now: () => h.now,
     registry: { ownerId: () => 1, windowIdOf: (event) => event.window, sendTo: (...args) => h.sent.push(args), broadcast: (...args) => h.sent.push(['all', ...args]) },
     readAway: async (...args) => { h.read.push(args); return null; },
   });
@@ -127,6 +128,30 @@ test('a question that only a notification told of counts too', () => {
   h.waiting = ['a'];
   assert.equal(h.away.rows()[0].state, 'waits');
   assert.equal(h.away.rows()[0].at, h.now + 5);
+});
+
+test('a session whose agents go on after its turn still works, and is done when they are', () => {
+  const h = setUp();
+  h.begin('a');
+  h.agents.a = 2;
+  h.turn('a', 2 * MIN);
+  h.now += 3 * MIN;
+  assert.deepEqual([h.states(), h.away.back(1)], [{ a: 'works' }, []]);
+  delete h.agents.a;
+  h.signals.noteWork('a');
+  assert.deepEqual(h.away.rows().map(({ state, at, workedMs }) => [state, at, workedMs]), [['done', h.now, 5 * MIN]]);
+});
+
+test('one that is set aside is no news, whatever it does, unless it failed; taken back it is', () => {
+  const h = setUp();
+  for (const id of ['asks', 'done', 'ended', 'died']) { h.begin(id); h.turn(id, MIN); h.aside.add(id); }
+  h.asks('asks');
+  h.waiting = ['asks'];
+  h.exit('ended', {});
+  h.exit('died', { exitCode: 3 });
+  assert.deepEqual(h.states(), { died: 'failed' });
+  h.aside.clear();
+  assert.deepEqual(h.states(), { asks: 'waits', done: 'done', ended: 'ended', died: 'failed' });
 });
 
 test('the time of a wait is not time at work', () => {

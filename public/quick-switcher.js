@@ -1,7 +1,7 @@
 // --- Quick switcher ----------------------------------------------------------
 //
 // Cmd/Ctrl+Shift+P opens a list of every session over the page: type to filter
-// by session name, folder or project, arrows to choose, Enter to go there.
+// by session name, folder, group of folders or project, arrows to choose, Enter to go there.
 // Cmd/Ctrl+Shift+J goes straight to the next session that needs you.
 //
 // The beginning of a session's id finds it too, an archived one as well, and
@@ -19,13 +19,13 @@
 // functions down to quickSwitchItems are pure and take what they need, so
 // node --test can run them. The rest reads app.js's globals when it is called:
 //   cachedAllProjects, cachedProjectTreeAll, attentionSessions,
-//   responseReadySessions, sessionBusyState, sessionEventTime, activeSessionId,
+//   responseReadySessions, sessionEventTime, activeSessionId,
 //   activePtyIds, openSessions, sessionMap, openSession, clearNotifications,
 //   isOwnedElsewhere, runsElsewhere (session-elsewhere.js), myWindowId, activeTab, isTerminalShown, setActiveSession
-// signals-client.js (sessionNeedsYou, isSessionSetAside),
+// signals-client.js (stateForId, sessionNeedsYou),
 // view-history.js (viewHistory), switcher-actions.js (switcherProjects,
 // switcherActions, findSwitcherExtras, readPicks, rememberPick)
-// and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
+// session-chains.js (SessionChains) and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
 // (restoreFocusAfterAppDialog), plans-memory-view.js (hideAllViewers),
 // projects-view.js (hideProjectChrome, onSessionShown), git-graph-panel.js
 // (historyPanel), process-view.js (processView).
@@ -53,18 +53,19 @@ function isQuickSwitchRunning(sessionId) {
  * What a session is doing: 'attention', 'ready' (finished, not looked at),
  * 'working', 'aside' (set aside until later), or '' for anything else.
  *
- * The only place this file asks. Needs you is main's word, the one the pill
- * shows, for a session in any window and until the question is answered. The two
- * others hold what THIS window was told, and main tells only the window that
- * shows a session. Their marks can outlive a session (the sidebar clears them
- * only on rows it shows), so one that does not run has no status.
+ * The only place this file asks, and it goes by the state of the row
+ * (signals-client.js), for a session in any window. A question counts beside an
+ * error too, as it does in the status bar. The mark of a finish is this window's
+ * own and can outlive a session (the sidebar clears it only on rows it shows),
+ * so one that does not run has no status.
  */
 function quickSwitchStatus(sessionId) {
-  if (isSessionSetAside(sessionId)) return 'aside';
+  const { state } = stateForId(sessionId);
+  if (state === 'aside') return 'aside';
   if (!isQuickSwitchRunning(sessionId)) return '';
   if (sessionNeedsYou(sessionId)) return 'attention';
   // Before 'ready': a session can be marked unread by hand while it works.
-  if (sessionBusyState.get(sessionId) === true) return 'working';
+  if (state === 'running' || state === 'long') return 'working';
   if (responseReadySessions.has(sessionId)) return 'ready';
   return '';
 }
@@ -75,7 +76,7 @@ function rankQuickSwitchItems(items, timeOf = (item) => item.time) {
   return [...items].sort((a, b) => rank(a) - rank(b) || timeOf(b) - timeOf(a));
 }
 
-/** Every word of the query has to be in the name, the folder or the project, or it is the beginning of the id. */
+/** Every word of the query has to be in the name, the folder, its group or the project, or it is the beginning of the id. */
 function filterQuickSwitchItems(items, query, { id = null, also = new Set() } = {}) {
   const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return items;
@@ -83,18 +84,14 @@ function filterQuickSwitchItems(items, query, { id = null, also = new Set() } = 
     const sessionId = item.session?.sessionId;
     if (also.has(sessionId) || (id && sessionId?.startsWith(id))) return true;
     if (item.archived) return false; // only what was asked for by its id or number
-    const text = `${item.name}\n${item.folder}\n${item.project}`.toLowerCase().replace(/\\/g, '/');
+    const text = `${item.name}\n${item.ownName || ''}\n${item.folder}\n${item.project}\n${item.group || ''}`.toLowerCase().replace(/\\/g, '/');
     return words.every(word => text.includes(word.replace(/\\/g, '/')));
   });
 }
 
-/** 'open' for Cmd/Ctrl+Shift+P, 'next' for Cmd/Ctrl+Shift+J, else null. */
-function quickSwitchKey(e, mac) {
-  // By code: the letter in e.key follows the keyboard layout and Caps Lock.
-  if (!(mac ? e.metaKey : e.ctrlKey) || !e.shiftKey || e.altKey) return null;
-  if (e.code === 'KeyP') return 'open';
-  if (e.code === 'KeyJ') return 'next';
-  return null;
+/** 'open' for the key of the switcher, 'next' for the one to the next session that needs you, else null. */
+function quickSwitchKey(e) {
+  return { switcher: 'open', 'next-waiting': 'next' }[AppKeys.actionOf(e)] || null;
 }
 
 /** Every session the switcher offers, ranked. An archived one only while it runs, or marked as such with `archived`. */
@@ -115,9 +112,11 @@ function quickSwitchItems({ archived = false } = {}) {
   }
   return rankQuickSwitchItems([...sessions.values()].map(session => ({
     session,
-    name: cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session',
+    name: (cleanDisplayName(SessionChains.titleOf(session)) || 'New session') + SessionChains.partText(session),
+    ownName: cleanDisplayName(session.name || session.aiTitle || session.summary), // the row can be called after the whole work
     folder: session.projectPath ? shortProjectPath(session.projectPath) : '',
     project: projectNames.get(session.sessionId) || '',
+    group: FolderGroups.nameOf(session.projectPath),
     running: isQuickSwitchRunning(session.sessionId),
     archived: !!session.archived && !isQuickSwitchRunning(session.sessionId),
     status: quickSwitchStatus(session.sessionId),
@@ -148,6 +147,7 @@ async function goToListedSession({ session, running }) {
       if (reply && reply.ok) {
         // Looked at over there, so whatever this window still held is old.
         clearNotifications(id);
+        keepKeyboardHere();
         return;
       }
       // That window closed in the meantime; nobody shows the session now.
@@ -155,8 +155,13 @@ async function goToListedSession({ session, running }) {
     await openSessionHere(sessionMap.get(meta.sessionId) || { ...session, sessionId: meta.sessionId, projectPath: meta.projectPath });
     return;
   }
-  if (running) { showQuickSwitchNote('That session has ended'); return; }
+  if (running) { showQuickSwitchNote('That session has ended'); keepKeyboardHere(); return; }
   await openSessionHere(session);
+}
+
+/** No session came on screen here. A list that closed for one has left the keyboard nowhere. */
+function keepKeyboardHere() {
+  if (!document.activeElement || document.activeElement === document.body) restoreFocusAfterAppDialog(null);
 }
 
 /** The session the user sees. activeSessionId alone stays set behind Stats and the other views. */
@@ -218,19 +223,22 @@ let ignoringHeldKey = false;
  * Drop the repeats of a key that is still down, until it comes up or another
  * one goes down. The key that closes the list hands the keyboard to a terminal
  * at once: a held Enter would go on to answer the prompt waiting there, and a
- * held Escape would interrupt the session.
+ * held Escape would interrupt the session. The character of the key itself goes
+ * there too: the browser sends it after the keydown, to what has the keyboard then.
  */
 function ignoreHeldKey() {
   if (ignoringHeldKey) return;
   ignoringHeldKey = true;
   const onKey = (e) => {
     if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
-    if (e.type === 'keydown' && e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (e.type === 'keypress' || (e.type === 'keydown' && e.repeat)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     ignoringHeldKey = false;
     window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('keypress', onKey, true);
     window.removeEventListener('keyup', onKey, true);
   };
   window.addEventListener('keydown', onKey, true);
+  window.addEventListener('keypress', onKey, true);
   window.addEventListener('keyup', onKey, true);
 }
 
@@ -273,7 +281,7 @@ function showQuickSwitchNote(text) {
  * it from the shell; it acts on the first key-down only, not on repeats.
  */
 function handleQuickSwitchKey(e) {
-  const action = quickSwitchKey(e, isMac);
+  const action = quickSwitchKey(e);
   if (!action) return false;
   if (e.type === 'keydown') {
     e._handled = true;
@@ -316,7 +324,7 @@ function openQuickSwitcher() {
   const input = make('quick-switch-input', box, 'input');
   input.type = 'text';
   input.spellcheck = false;
-  input.placeholder = 'Go to a session, start one in a project, or find an action or a setting';
+  input.placeholder = 'Go to a session, start one in a project, add a folder by its path, or find an action or a setting';
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-expanded', 'true');
   input.setAttribute('aria-controls', 'quick-switch-list');
@@ -355,7 +363,7 @@ function openQuickSwitcher() {
     const more = findSwitcherExtras(input.value, extras, extras.picks);
     return {
       found: rankQuickSwitchItems(filterQuickSwitchItems(id || isNumber ? everyItem : items, input.value, { id, also: isNumber ? named.ids : undefined }), picked),
-      others: [...more.projects, ...more.actions, ...more.settings],
+      others: [...more.projects, ...addTypedFolder(input.value, extras.projects), ...more.actions, ...more.settings],
       left: more.left,
     };
   }
@@ -364,7 +372,7 @@ function openQuickSwitcher() {
   async function askForNumber() {
     const query = input.value.trim();
     if (named.query === query || !SessionLookup.pullRequestQuery(query)) return;
-    const answer = await window.api.search('session', query, false).catch(() => null);
+    const answer = await window.api.search('session', query, false, null, 'switcher').catch(() => null); // named, or it would end the search of the sidebar
     if (!answer || closed || input.value.trim() !== query) return;
     named = { query, ids: new Set(answer.ids) };
     render();
@@ -391,7 +399,7 @@ function openQuickSwitcher() {
       if (item.type) {
         fillRow(row, {
           name: item.type === 'project' ? `New session in ${item.name}` : item.name,
-          where: item.where === item.name ? '' : item.where,
+          where: [item.group, item.where === item.name ? '' : item.where].filter(Boolean).join(' · '),
           state: item.shortcut || '',
         });
       } else {
@@ -399,7 +407,7 @@ function openQuickSwitcher() {
         const state = id === here ? 'Current' : QUICK_SWITCH_LABELS[item.status] || (item.time ? formatDate(new Date(item.time)) : '');
         fillRow(row, {
           name: item.name,
-          where: [item.project, item.folder].filter(Boolean).join(' · '),
+          where: [item.group, item.project, item.folder].filter(Boolean).join(' · '),
           state: item.running && isOwnedElsewhere(id) ? `${state} · other window`
             : !item.running && runsElsewhere(id) ? `${state} · other program`
             : item.archived ? `${state} · archived` : state,

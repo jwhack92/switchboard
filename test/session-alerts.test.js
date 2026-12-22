@@ -91,3 +91,14 @@ test('main can ask this window to tell of a session that none shows', () => {
   page.unshown('stranger', '');
   assert.deepEqual(page.sent, [{ sessionId: 'stranger', kind: 'question', text: 'Claude has a question for you', name: 'Name stranger', project: '' }]);
 });
+
+test('the sound is for the sessions a notification is for, and is told when the voice says it', () => {
+  for (const [how, id, rings] of [[{}, 'plain', true], [{}, 'muted', false], [{}, 'aside', false], [{ focused: true }, 'plain', false]]) {
+    const page = boot(how);
+    const asked = [];
+    page.window.questionSound = { ask: (...args) => asked.push(args) };
+    page.alerts.question(id, 'x', { byVoice: true });
+    page.unshown(id, 'x');
+    assert.deepEqual(JSON.parse(JSON.stringify(asked)), rings ? [[id, { byVoice: true }], [id, { byVoice: false }]] : [], id);
+  }
+});

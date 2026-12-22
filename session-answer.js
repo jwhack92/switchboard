@@ -1,5 +1,5 @@
 'use strict';
-// "Waiting for you": the questions of the sessions that wait for an answer, for
+// "Needs you": the questions of the sessions that wait for an answer, for
 // any window, and an answer typed into one of them.
 //
 // Main owns the terminals, but a screen is only drawn in the window that shows
@@ -10,6 +10,8 @@
 // typed only when all of this holds, and in the same step as the last look:
 //   - the session still waits for an answer, in the window that was asked
 //   - its screen, read again now, shows the same box: every character of it
+//   - no key has answered a question since the user got this one to read: the
+//     next one can have the same words
 //   - nothing was printed since that reading began, so the screen is not behind
 //   - nobody has just typed into the session, for that answer may not show yet
 //   - this question was not answered from here already
@@ -17,17 +19,20 @@
 
 const READ_MS = 3000;      // a window that is busy for longer gives no answer
 const QUIET_MS = 500;      // after a key in the terminal
+const KEY_MS = 2000;       // so long at most a program takes to draw what a key did
 const TRIES = 6;
 const BETWEEN_MS = 150;
 const CHANGED_MS = 300;    // output comes in many pieces: one word to the windows for all of them
+const PARTS = new Set(['hints', 'top', 'choices']); // unknownPart of question-screen.js
 
 /**
  * findSession(id)   { id, session } under the id it has now; session is null when it has ended
  * signals           session-signals.js: which sessions wait for an answer, and since when
+ * versionOf(session)   the version of Claude Code that runs in it, or null
  * write(session, data)   types into the terminal as the user would. False when it did not get there.
  */
 function createSessionAnswer({
-  ipcMain, registry, findSession, signals, write, log,
+  ipcMain, registry, findSession, signals, write, log, versionOf = () => null,
   now = Date.now, setTimeout: later = setTimeout, clearTimeout: cancel = clearTimeout,
 }) {
   let lastRequest = 0;
@@ -67,16 +72,23 @@ function createSessionAnswer({
   const isAnswered = (session, key) => session._answered?.key === key
     && (session._answered.since === waitsSince(session) || session._answered.mark === session.outputMark);
 
-  /** [{ sessionId, since, windowId, projectPath, text, more, choices, rest, key, answered }], the one that waits longest first. */
+  /** Another one for every question, also when two have the same words. */
+  const askedAs = (session) => `${waitsSince(session)}:${session.sig?.answers?.count || 0}`;
+
+  /** A key has just answered, and nothing was printed since: the box on the screen is the one it answered. */
+  const isBehind = ({ sig, outputMark }) => !!sig?.answers && sig.answers.mark === outputMark && now() - sig.answers.atMs < KEY_MS;
+
+  /** [{ sessionId, asked, since, windowId, projectPath, text, more, choices, rest, key, answered }], the one that waits longest first. */
   async function list(event) {
     const windowId = registry.windowIdOf(event);
     if (windowId != null) listening.add(windowId); // first: what changes while the screens are read counts
     const rows = await Promise.all(signals.waitingIds().map(async (sessionId) => {
       const { session } = findSession(sessionId);
       if (!session) return null;
+      const asked = isBehind(session) ? null : askedAs(session); // before the screen is read: a key in between makes it old
       const question = await read(sessionId, session);
       return {
-        sessionId, since: waitsSince(session) ?? 0, windowId: registry.ownerId(sessionId), projectPath: session.projectPath,
+        sessionId, asked, since: waitsSince(session) ?? 0, windowId: registry.ownerId(sessionId), projectPath: session.projectPath,
         text: '', more: 0, choices: null, rest: false, key: null, ...question,
         answered: !!question?.key && isAnswered(session, question.key),
       };
@@ -85,8 +97,8 @@ function createSessionAnswer({
     return rows.filter((row) => row && still.has(row.sessionId)).sort((a, b) => a.since - b.since);
   }
 
-  /** Types number n for the question `key`. → { ok: true } or { ok: false, why } */
-  async function answer({ sessionId, key, n } = {}) {
+  /** Types number n for the question `key`, the one that list() gave as `asked`. → { ok: true } or { ok: false, why } */
+  async function answer({ sessionId, key, n, asked } = {}) {
     const no = (why) => ({ ok: false, why });
     if (typeof sessionId !== 'string' || typeof key !== 'string' || !key || !Number.isInteger(n) || n < 1 || n > 9) return no('This is no answer.');
     const { session } = findSession(sessionId);
@@ -111,6 +123,7 @@ function createSessionAnswer({
           || session.outputMark !== mark || session._typedAt !== typedAt) { await wait(BETWEEN_MS); continue; }
         if (question.key !== key || !question.choices.some((choice) => choice.n === n)) return no('The question has changed.');
         if (isAnswered(session, key)) return no('This question has an answer already.');
+        if (asked !== undefined && asked !== askedAs(session)) return no('The question has changed.');
         const since = waitsSince(session);
         if (!write(session, String(n))) return no('The session takes no input now.');
         session._answered = { key, since, mark };
@@ -136,6 +149,20 @@ function createSessionAnswer({
     }, CHANGED_MS);
   }
 
+  const unknownForms = new Set();
+
+  /** A question that waits is drawn in a form the app does not know. One line for each version and part; never what the screen says. */
+  function formUnknown(event, sessionId, part) {
+    if (!PARTS.has(part) || registry.ownerId(sessionId) !== registry.windowIdOf(event)) return;
+    const { session } = findSession(sessionId);
+    if (!session) return;
+    const line = `[answer] a question of Claude Code ${versionOf(session) || '(version not known)'} has a form that is not known here: ${part}`;
+    if (unknownForms.has(line)) return;
+    unknownForms.add(line);
+    log.warn(line);
+  }
+
+  ipcMain.on('unknown-question', formUnknown);
   ipcMain.handle('waiting-questions', list);
   ipcMain.handle('answer-question', (_event, wanted) => answer(wanted || undefined));
   ipcMain.on('question-read', told);

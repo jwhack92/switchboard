@@ -247,6 +247,6 @@ test('nothing else creates a WebGL addon, and the pool loads before its user', (
     .filter(f => /new WebglAddon\./.test(fs.readFileSync(path.join(dir, f), 'utf8')));
   assert.deepEqual(makers, ['terminal-manager.js']);
   const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
-  const pool = html.indexOf('<script src="webgl-pool.js">');
-  assert.ok(pool !== -1 && pool < html.indexOf('<script src="terminal-manager.js">'));
+  const pool = html.indexOf('<script defer src="webgl-pool.js">');
+  assert.ok(pool !== -1 && pool < html.indexOf('<script defer src="terminal-manager.js">'));
 });

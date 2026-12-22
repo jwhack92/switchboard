@@ -15,18 +15,35 @@ const { row, shown, choose, viewMessages, newWindow, openOlder, screenOf, isAliv
 const { checkLayers, checkListKeys } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { checkMeetings } = require('./meetings');
+const { checkCommands, checkLogDetail } = require('./own-keys');
 const { checkSuggested } = require('./suggested');
 const { smallThings } = require('./small-things');
+const { gaps } = require('./gaps');
+const { smallGets: smallGets3 } = require('./small-gets-3');
+const { checkTidySessions } = require('./tidy-sessions');
 const { checkRemoteLink } = require('./remote-link');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
+const { checkFromAnywhere } = require('./from-anywhere');
+const { checkPlanUse } = require('./plan-use');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
+const { checkMessageAll } = require('./message-all');
+const { checkTasks, tasksStill, tasksHidden } = require('./tasks');
+const { checkOneThread } = require('./one-thread');
+const { checkListViews } = require('./list-views');
+const { checkFolderGroups } = require('./folder-groups');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
+const { writeFolded, checkFolded } = require('./folded');
+const { checkByHand } = require('./by-hand');
 const { checkStartBox } = require('./start-box');
 const { checkEase } = require('./ease');
+const smallGets = require('./small-gets');
+const { checkEditorChanges } = require('./editor-changes');
+const { checkWorktrees } = require('./worktrees');
+const { checkMenus } = require('./menus');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -63,6 +80,7 @@ function fill(run) {
   fs.mkdirSync(locks, { recursive: true });
   fs.writeFileSync(path.join(locks, 'LOCK'), JSON.stringify({ pid: process.pid, startedAtMs: Date.now() - 86400000 }));
   writeMoreTranscripts(run.home, run, Date.now());
+  writeFolded(run);
   fs.rmdirSync(run.gone); // its session cannot start
 }
 
@@ -118,6 +136,7 @@ async function runChecks(run, out, results) {
     return other;
   };
   const startsOf = (id) => programs(run).filter((p) => p.sessionId === id).length;
+  const openedOutside = () => outside().filter(({ what }) => what === 'opened').map(({ url }) => url);
   const sameFolder = (a, b) => fs.realpathSync.native(a) === fs.realpathSync.native(b);
   const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
   // '' when it does not ask. With what every other place says of it: main has one word for all.
@@ -132,7 +151,7 @@ async function runChecks(run, out, results) {
   await check('a schedule is made', async () => {
     const header = await headerOf(run.harbor);
     await page.click(`${header} .project-more-btn`, 'the menu of the folder');
-    await choose(page, 'Create scheduled task');
+    await choose(page, 'New scheduled task');
     await page.fill('#sd-name', 'Smoke round', 'the name');
     await page.eval(`document.querySelector('.sd-preset[data-every="30m"]').focus()`);
     await page.enter();
@@ -180,9 +199,9 @@ async function runChecks(run, out, results) {
       await page.waitFor('the mark in its row', `${mark} === 'elsewhere'`);
       await question('Open here anyway');
       await picture();
-      await page.enter(); // View messages
+      await page.enter(); // Message history
       await page.waitFor('its messages', shown('#jsonl-viewer'));
-      await question('View messages');
+      await question('Message history');
       await page.escape();
       await page.waitFor('the question to go', `!(${shown('.app-dialog')})`);
       if (await page.eval(`window._openSessions.has(${JSON.stringify(ends.id)})`)) throw new Error('a terminal was left behind');
@@ -228,6 +247,8 @@ async function runChecks(run, out, results) {
     await picture();
     await page.escape();
   });
+
+  await check('rows behind "show all" come when it is clicked, and a change behind another page shows on the way back', () => checkFolded({ run, page, tab, picture }));
 
   await check('a session in a folder with special characters starts there', async () => {
     const { cwd } = await open(SESSIONS.special);
@@ -411,6 +432,11 @@ async function runChecks(run, out, results) {
     page, harbor: run.harbor, session: SESSIONS.main, open, tab, picture,
   }));
 
+  await check('files are renamed, made, moved, copied in and binned by hand, and a move is taken back', () => checkByHand({
+    page, outsideFolder: run.home, tab, picture,
+    binned: () => { try { return fs.readdirSync(path.join(outsideDir, 'bin')); } catch { return []; } },
+  }));
+
   await check('changes are reviewed from the keyboard, and a file that changes again loses its mark', async () => {
     const press = (key) => page.key(key, { code: `Key${key.toUpperCase()}`, keyCode: key.toUpperCase().charCodeAt(0), text: key });
     const countIs = (text) => page.waitFor(`"${text}"`, `document.querySelector('.gd-count')?.textContent === ${JSON.stringify(text)}`);
@@ -514,7 +540,20 @@ async function runChecks(run, out, results) {
     await tab('sessions');
   });
 
+  await check('worktrees: why one stays, the way out of one, a new one with a session', () => checkWorktrees({
+    page, run, out, tab, picture, sleep, git: (...args) => inHarbor(run, ...args),
+  }));
+
   for (const [name, body] of smallThings({ run, out, SESSIONS, tab, open, sleep, page: () => page, git: (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: run.dashed, env: run.env, stdio: 'pipe' }) })) await check(name, () => body(picture));
+
+  await check('changes are staged from a tree of folders, and the editor, its preview and a diff keep the place', () => checkEditorChanges({
+    page, run, out, session: SESSIONS.special, open, tab, picture,
+  }));
+
+  for (const [name, body] of gaps({ run, SESSIONS, tab, open, sleep, page: () => page })) await check(name, () => body(picture));
+  for (const [name, body] of smallGets3({ run, out, outsideDir, outside, SESSIONS, tab, open, page: () => page, git: (...args) => inHarbor(run, ...args) })) await check(name, () => body(picture));
+
+  await check('many old sessions are archived, taken back and deleted at a time', () => checkTidySessions({ run, out, outside, page, picture }));
 
   await check('a task starts, shows its output and stops', async () => {
     const button = `${await headerOf(run.lighthouse)} .project-task-btn`;
@@ -643,11 +682,17 @@ async function runChecks(run, out, results) {
     await onScreen('the box again', 'menu got y');
   });
 
+  await check('a skill and an agent are found by their description and put at an empty prompt, never sent', () =>
+    checkCommands({ page, run, session: SESSIONS.words, sleep, picture }));
+
+  await check('more detail in the log holds at once, and has nothing of what is typed or printed', () =>
+    checkLogDetail({ page, session: SESSIONS.words, sleep, waitFor, picture }));
+
   await check('a command Claude suggests goes to the prompt with a click, and is not sent', () =>
     checkSuggested({ page, session: SESSIONS.words, sleep, picture }));
 
   await check('a session connected to Remote Control is marked, and its link is opened and copied', () => checkRemoteLink({
-    page, run, session: SESSIONS.words, waitFor, picture, opened: () => outside().filter(({ what }) => what === 'opened').map(({ url }) => url), log: path.join(out, 'app.log') }));
+    page, run, session: SESSIONS.words, waitFor, picture, opened: openedOutside, log: path.join(out, 'app.log') }));
 
   await check('the computer is kept awake while a session works, once that is wanted', () => checkKeepAwake({
     page, session: SESSIONS.special, waitFor, picture, last: () => outside().filter(({ what }) => what === 'awake' || what === 'asleep').at(-1)?.what }));
@@ -747,9 +792,33 @@ async function runChecks(run, out, results) {
     page, run, out, session: SESSIONS.main, open: () => open(SESSIONS.main), openSecond, closeWindow: (one) => app.closeWindow(one), sleep, sameFolder, picture,
   }));
 
+  await check('the menus open what otherwise only a key opens, and a session has one menu on both tabs', () => checkMenus({
+    page, session: SESSIONS.main, open, picture,
+  }));
+
   await check('a session is named without opening it, Escape leaves the messages, and changes without a project lead to Git', () => checkEase({
     page, on: SESSIONS.main, other: SESSIONS.spaced, open, picture,
   }));
+
+  await check('a pull request a session opened is in its header, its card and its menu', () => smallGets.checkPulls({
+    page, run, session: SESSIONS.special, open, opened: openedOutside, waitFor, picture,
+  }));
+
+  await check('the search box is limited to one project, and to none again', async () => smallGets.checkSearchIn({
+    page, header: await headerOf(run.harbor), here: SESSIONS.ends, other: SESSIONS.dashed, picture,
+  }));
+
+  await check('all groups of the list and all folders of the tree fold and unfold at once', () => smallGets.checkFoldAll({
+    page, session: SESSIONS.ends, picture,
+  }));
+
+  await check('the text size of messages and files changes under the pointer, in every window', () => smallGets.checkReadingSize({
+    page, session: SESSIONS.read, file: path.join(run.lighthouse, 'lamp.js'), open, openSecond, closeWindow: (one) => app.closeWindow(one), picture,
+  }));
+
+  await check('skills are on the page of agent files, by their names', () => smallGets.checkSkills({ page, run, picture }));
+
+  await check('a fork says what it was forked from, and leads there', () => smallGets.checkOrigin({ page, run, source: SESSIONS.main, picture }));
 
   await check('the voice reads the first reply, and its button keeps the keyboard', async () => {
     const { id } = SESSIONS.main;
@@ -793,8 +862,12 @@ async function runChecks(run, out, results) {
 
   await check('a session that cannot start says why', async () => {
     await page.click(`${row(SESSIONS.gone)} .session-summary`, 'the row of the session');
-    await page.waitFor('the reason on screen', `document.body.innerText.includes('does not exist any more') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('does not exist any more'))`, 3000);
+    await page.waitFor('the reason on screen', `document.body.innerText.includes('no longer exists') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('no longer exists'))`, 3000);
   });
+
+  await check('a folder that was renamed is chosen, and what was kept for it goes along', () => smallGets.checkFolderMoved({
+    page, run, session: SESSIONS.gone, outsideDir, sleep, picture,
+  }));
 
   await check('a session behind another one is read and shown with all it has printed', async () => {
     const { id } = SESSIONS.read;
@@ -904,6 +977,18 @@ async function runChecks(run, out, results) {
     page, second, open, picture, asks: SESSIONS.dashed, there: SESSIONS.main,
   }));
 
+  await check('from another program a key and an icon lead to the session that waits, and back', () => checkFromAnywhere({
+    page, second, open, picture, outside, dir: outsideDir, asks: SESSIONS.dashed, there: SESSIONS.main,
+  }));
+
+  await check('a message to all sessions waits for the ones that ask or have a draft', () => checkMessageAll({
+    page, second, picture, idle: SESSIONS.spaced, asks: SESSIONS.special, drafts: SESSIONS.dashed, there: SESSIONS.main,
+  }));
+
+  await check('the list goes by state, by nothing and by hand, and the closed sidebar shows the open sessions', () => checkListViews({
+    page, second, open, picture, asks: SESSIONS.dashed, quiet: SESSIONS.spaced,
+  }));
+
   await check('the open questions of two windows are answered from one list, and only what was read', () => checkAnswers({
     page, second, open, picture, mine: [SESSIONS.spaced, SESSIONS.dashed], theirs: SESSIONS.main,
   }));
@@ -915,6 +1000,25 @@ async function runChecks(run, out, results) {
 
   await check('an agent that goes on after the turn counts as work, and the card names it', () => checkAgents({
     run, page, second, picture, session: SESSIONS.main, there: SESSIONS.spaced,
+  }));
+
+  await check('a session that stopped at a limit goes on by itself, and one with text at its prompt does not', () => checkPlanUse({
+    page, open, picture, goes: SESSIONS.spaced, typing: SESSIONS.dashed,
+  }));
+
+  await check('the tasks a session keeps for itself are counted in the header, the card and the grid, and their panel follows', async () => {
+    await open(SESSIONS.special);
+    await checkTasks({ run, page, second, out, session: SESSIONS.special });
+  });
+
+  await check('work that went on in new sessions is one row, with its parts in the card, the search and the history', async () => {
+    await checkOneThread({ run, page, second, picture, project: { path: run.harbor } });
+    await page.click(`${row(SESSIONS.main)} .session-summary`, 'an open session');
+    await hasKeyboard(page, SESSIONS.main.id);
+  });
+
+  await check('folders get a group in every window, one that asks is seen on it, and it is dissolved and brought back', () => checkFolderGroups({
+    page, second, open, picture, headerOf, folders: [run.spaced, run.dashed], asks: SESSIONS.dashed, quiet: SESSIONS.spaced,
   }));
 
   await check('a page that crashes comes back with its sessions', async () => {
@@ -976,7 +1080,7 @@ async function runChecks(run, out, results) {
     await page.eval(`document.querySelector(${JSON.stringify(row(SESSIONS.words))}).focus()`);
     await page.key('F10', { keyCode: 121, modifiers: 8 });
     await page.waitFor('the menu of the row to have the keyboard', '!!document.activeElement.closest(".ctx-menu")');
-    while (!await page.eval('document.activeElement.textContent.startsWith("View messages")')) await page.key('ArrowDown', { keyCode: 40 });
+    while (!await page.eval('document.activeElement.matches(".ctx-item") && document.activeElement.textContent.startsWith("Message history")')) await page.key('ArrowDown', { keyCode: 40 });
     await page.enter();
     await page.waitFor('the message history to open', shown('#jsonl-viewer'));
     await goTo(SESSIONS.special, 'weigh the parts');
@@ -1273,6 +1377,11 @@ async function runChecks(run, out, results) {
     await page.click('#sv-cancel-btn', 'Cancel');
   });
 
+  await check('the tasks of a session are there again after a new start', async () => {
+    await open(SESSIONS.special);
+    await tasksStill(page);
+  });
+
   if (!early) { await scheduleRuns(); await scheduleClock(); await schedulePage(); await runNowTwice(); }
 
   // Closed from the main process: only that does what the title bar's button does. Page.close skips the 'close' event.
@@ -1301,6 +1410,12 @@ async function runChecks(run, out, results) {
     await page.click(`${item} .session-summary`, 'its row in the window that is left');
     await says(page, id, 'stand-in ready');
     if (startsOf(id) !== 1) throw new Error('it was started again');
+  });
+
+  await check('the tasks a session wrote down while no window was seen are there with the window', async () => {
+    await open(here);
+    const main = await app.main();
+    try { await tasksHidden({ run, page, main, session: here }); } finally { main.ws.terminate(); }
   });
 
   await check('two windows closed together come back as two', async () => {
@@ -1371,4 +1486,4 @@ async function runChecks(run, out, results) {
 }
 
 // Its time allows for the minute a late schedule takes more.
-module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 240000 };
+module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 300000 };

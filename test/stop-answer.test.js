@@ -235,7 +235,7 @@ const PROJECTS_ARCHIVE = cut('public/projects-view.js', 'async function toggleAr
 const STOP_ANSWERS = [
   ['ok', () => ({ ok: true }), { stopped: true, mayArchive: true }],
   ['ok and ended', () => ({ ok: true, ended: true }), { stopped: true, mayArchive: true }],
-  ['ok and not ended', () => ({ ok: true, ended: false }), { stopped: true, mayArchive: false }],
+  ['ok and not ended', () => ({ ok: true, ended: false }), { stopped: false, mayArchive: false }],
   ["'not running'", () => ({ ok: false, error: 'not running' }), { stopped: true, mayArchive: true }],
   ["'stop failed'", () => ({ ok: false, error: 'stop failed' }), { stopped: false, mayArchive: false }],
   ['an error the page does not know', () => ({ ok: false, error: 'busy' }), { stopped: false, mayArchive: false }],
@@ -311,14 +311,14 @@ const LISTS = ['folder', 'group', 'older'];
 
 /**
  * The sidebar with three lists that hold DIFFERENT sessions: one folder
- * ("tools", whose sessions come from the project), one slug group and one
- * "older" list (theirs come from the rows inside them).
+ * ("tools", whose sessions come from the project), one slug group (its
+ * come from the rows inside it) and one "older" list (most of its have no row).
  *   list   the one that holds the five sessions: 'folder' (default), 'group'
  *          or 'older'
  * The two other lists hold x-run and x-idle, and y-run and y-idle. The page
  * knows all four, none is archived, and the two -run ones are running, so a
  * handler that reaches past its own list shows in the log as a stop or an
- * archive of one of them. The group and the older list also hold a row
+ * archive of one of them. The group and the older list also show a row
  * ("ghost-...") whose session the page does not know. Every row is in the
  * sidebar and has an archive button of its own.
  */
@@ -351,7 +351,8 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
   const groupHeader = element({ '.slug-group-archive-btn': buttons.group }, {}, {
     parentElement: element({}, { '.session-item': groupRows }),
   });
-  const olderList = element({}, { '.session-item': olderRows, '.session-item:not(.archived-item)': olderRows }, {
+  const olderList = element({}, {}, {
+    id: 'older-list-tools', dataset: {},
     classList: { contains: (name) => name === 'sessions-older' },
     style: {},
   });
@@ -368,6 +369,8 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
       ...world.globals,
       sessionMap,
       sidebarContent,
+      olderSessions: new Map([['older-list-tools', held.older]]),
+      boundRows: new WeakMap(),
       activeSessionId: null,
       document: { getElementById: (id) => (id === 'ph-tools' ? folderHeader : null) },
       folderId: () => 'tools',
@@ -845,7 +848,7 @@ test('stop answer: the two stop helpers read every answer of a stop, and a rejec
     await t.test(`main answers ${said}`, async () => {
       const plain = bootHelpers([answer]);
       assert.equal(await plain.ctx.stopSessionPlain('sess1'), stopped);
-      assert.deepEqual(plain.calls, [['sess1']], 'the plain helper sends the id alone, once');
+      assert.deepEqual(plain.calls, [['sess1', { wait: true }]], 'the plain helper asks once, and waits for the end');
       const waiting = bootHelpers([answer]);
       assert.equal(await waiting.ctx.stopSessionForArchive('sess1'), mayArchive);
       assert.deepEqual(waiting.calls, [['sess1', { wait: true }]], 'the waiting helper asks main to wait, once');
@@ -856,7 +859,7 @@ test('stop answer: the two stop helpers read every answer of a stop, and a rejec
   await t.test('the stop call rejects: not stopped, not to be archived, and neither helper rejects', async () => {
     const plain = bootHelpers([thrown]);
     assert.equal(await plain.ctx.stopSessionPlain('sess1'), false);
-    assert.deepEqual(plain.calls, [['sess1']], 'no second try after a rejection');
+    assert.deepEqual(plain.calls, [['sess1', { wait: true }]], 'no second try after a rejection');
     const waiting = bootHelpers([thrown]);
     assert.equal(await waiting.ctx.stopSessionForArchive('sess1'), false);
     assert.deepEqual(waiting.calls, [['sess1', { wait: true }]]);
@@ -880,7 +883,7 @@ test('stop answer: the two stop helpers read every answer of a stop, and a rejec
     await t.test(`main says the id moved and answers the second try with ${said}: the plain helper tries once under the new id and never a third time`, async () => {
       const h = bootHelpers([moved('sess1-new'), second]);
       assert.equal(await h.ctx.stopSessionPlain('sess1'), stopped);
-      assert.deepEqual(h.calls, [['sess1'], ['sess1-new']]);
+      assert.deepEqual(h.calls, [['sess1', { wait: true }], ['sess1-new', { wait: true }]]);
     });
   }
 
@@ -993,6 +996,16 @@ test('stop answer: the Stop button stops the id its session has when the box is 
   });
 });
 
+test('stop answer: the header says "Stopping" from the yes until main has answered, whatever the answer is', async () => {
+  for (const [said, answer] of STOP_ANSWERS) {
+    const page = bootStop({ answer: { then: (resolve) => resolve(answer()) } });
+    const headers = [];
+    page.ctx.updateTerminalHeader = () => headers.push(page.ctx.isStopping('sess1'));
+    await page.ctx.confirmAndStopSession('sess1');
+    assert.deepEqual(headers, [true, false], said);
+  }
+});
+
 test("stop answer: a group with nothing running is archived without a question, and Undo is offered for what was archived", async () => {
   const page = bootSidebar({ list: 'group', running: [] });
   await page.click(page.buttons.group, 'the group archive button');
@@ -1027,7 +1040,7 @@ test('a mark does not keep the click of the pin or mute that was in its place be
   const row = element({ '.session-pin': pin }, { '.session-marks > *': [pin, bolt, other] }, { dataset: { sessionId: 's1' } });
   load(SIDEBAR_ARCHIVE, {
     file: 'public/sidebar.js',
-    globals: { sessionMap: new Map([['s1', { sessionId: 's1' }]]), sidebarContent: element({}, { '.session-item': [row] }), activeSessionId: null },
+    globals: { boundRows: new WeakMap(), sessionMap: new Map([['s1', { sessionId: 's1' }]]), sidebarContent: element({}, { '.session-item': [row] }), activeSessionId: null },
   }).rebindSidebarEvents([]);
   assert.deepEqual([bolt.onclick, other.onclick], [null, null]);
   assert.ok(pin.onclick && pin.onclick !== stale, 'the pin has its own');

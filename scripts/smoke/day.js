@@ -175,7 +175,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('a message history opens where it was left', async () => {
-    const open = () => fromMenu(LONG, 'View messages', 'message history of 5 MB', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-slice > *').length > 5`);
+    const open = () => fromMenu(LONG, 'Message history', 'message history of 5 MB', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-slice > *').length > 5`);
     const place = () => page.eval('(() => { const p = historyPlace(); return [p.entry.dataset.uuid, Math.round(p.from / 4)]; })()');
     await open();
     await sleep(300);

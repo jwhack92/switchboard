@@ -341,3 +341,23 @@ test('the field finds in the project folder, opens a line beside the list, and l
   await page.render();
   assert.equal(field().value, '', 'another project has a field of its own');
 });
+
+test('a file of the project is not opened without the editor, says why, and opens at the next click', async () => {
+  const page = filesTab();
+  await page.render();
+  page.disk.delete(real('todos.md'));
+  page.api.createProjectFile = async (_id, rel) => { page.disk.set(real(rel), '# todos\n'); return { ok: true }; };
+  const { createEditableViewer } = page.window;
+  delete page.window.createEditableViewer;
+  let there = false;
+  page.window.document.head = { append: (script) => setImmediate(() => {
+    if (there) page.window.createEditableViewer = createEditableViewer;
+    script.fire(there ? 'load' : 'error');
+  }) };
+  page.window.addEventListener = page.window.removeEventListener = () => {};
+  await page.open('todos.md');
+  assert.match(page.window.projectViewer.querySelector('#ws-editor').innerHTML, /could not be loaded/);
+  there = true;
+  await page.open('todos.md');
+  assert.equal(page.editor().panel.getContent(), '# todos\n');
+});

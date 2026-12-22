@@ -12,19 +12,21 @@
 // from a terminal's output callback: no failure here may reach the caller.
 
 const path = require('path');
-const { snapshotAlarms, STATE_LABEL } = require('./public/session-state.js');
+const { snapshotAlarms, callsUser, STATE_LABEL } = require('./public/session-state.js');
 
 const FLASH_MS = 10000;
 const SIZE = 16;
 // Blue, green, red, alpha: the byte order of a bitmap on Windows.
 const RED = [0x70, 0x50, 0xe0, 0xff];
 
+/** The sessions that the count counts. One in error can ask too, and the status bar counts it. */
+const askingIds = (snapshot, nowMs) => Object.entries(snapshot || {}).filter(([, entry]) => callsUser(entry, nowMs)).map(([id]) => id);
+
 /** How many need the user, 'error', or null. */
-function markOf(alarms) {
-  const asking = alarms.filter(({ state }) => state === 'attention').length;
-  return asking || (alarms.some(({ state }) => state === 'error') ? 'error' : null);
+function overlayMark(snapshot, nowMs) {
+  const asking = askingIds(snapshot, nowMs).length;
+  return asking || (snapshotAlarms(snapshot, nowMs).some(({ state }) => state === 'error') ? 'error' : null);
 }
-const overlayMark = (snapshot, nowMs) => markOf(snapshotAlarms(snapshot, nowMs));
 
 const pictureOf = (count) => path.join(__dirname, 'public', 'taskbar-count', `${count > 9 ? '9plus' : count}.png`);
 
@@ -46,9 +48,11 @@ function overlayBitmap() {
 /**
  * counts()          the setting; without it there is no overlay, only the flash
  * makeImage(mark)   the picture of a count, or of 'error'
+ * onCount(mark)     told at every update, whatever the setting says: for the icon
+ *                   in the notification area (from-anywhere.js)
  */
 function createTaskbar({
-  allWindows, ownerWindow, makeImage, counts, setBadge,
+  allWindows, ownerWindow, makeImage, counts, setBadge, onCount = () => {},
   now = Date.now,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
@@ -86,7 +90,9 @@ function createTaskbar({
   /** Called with every change of the signals and with the scanner's tick. */
   function update(snapshot) {
     const alarms = snapshotAlarms(snapshot, now());
-    const next = counts() ? markOf(alarms) : null;
+    const found = overlayMark(snapshot, now());
+    attempt(() => onCount(found));
+    const next = counts() ? found : null;
     if (next !== mark) {
       mark = next;
       if (platform === 'win32') image = (mark && attempt(() => makeImage(mark))) || null;
@@ -118,4 +124,4 @@ function createTaskbar({
   return { update, noteWindow };
 }
 
-module.exports = { FLASH_MS, overlayMark, overlayBitmap, pictureOf, createTaskbar };
+module.exports = { FLASH_MS, overlayMark, askingIds, wordsOf, overlayBitmap, pictureOf, createTaskbar };

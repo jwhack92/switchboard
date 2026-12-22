@@ -21,11 +21,12 @@ const { meaningOf } = require('./db-trouble');
 const TABLES = [
   'session_meta', 'settings', 'projects', 'project_folders', 'tracks', 'schedules', 'plan_links', 'legacy_schedule_imports',
   'saved_prompts', // made by a newer version; here only kept safe
+  'bookmarks', 'kept_sessions', // without its row nobody knows of a copy (session-keep.js)
 ];
 const LABELS = {
   session_meta: 'session names and stars', settings: 'settings', projects: 'projects', project_folders: 'projects',
   tracks: 'projects', plan_links: 'projects', schedules: 'schedules', legacy_schedule_imports: 'schedules',
-  saved_prompts: 'saved prompts',
+  saved_prompts: 'saved prompts', bookmarks: 'bookmarks', kept_sessions: 'list of kept copies',
 };
 const FORMAT = 1;
 const KEEP_NEWEST = 7;

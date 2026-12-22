@@ -26,7 +26,8 @@ const HistoryLeft = (() => {
 
   function keep() {
     const { sessionId, agentKey } = historyAgents.shown();
-    if (!sessionId || agentKey) return; // the page of an agent has a way back of its own
+    // The page of an agent has a way back of its own, and on the Agents page nothing is of the session itself.
+    if (!sessionId || agentKey || window.AgentsPage?.isOpen()) return;
     places.delete(sessionId);
     if (jsonlViewerBody.scrollHeight - jsonlViewerBody.scrollTop - jsonlViewerBody.clientHeight <= AT_END_PX) return;
     const place = historyPlace();

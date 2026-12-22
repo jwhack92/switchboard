@@ -8,9 +8,12 @@
 //   app.js: cachedProjects, cachedProjectTree, sessionMap, openSessions,
 //     sessionEventTime, confirmAndStopSession, refreshSidebar, gridViewActive
 //   view-history.js: viewOnScreen, showStats, showGrid
-//   dialogs.js: openFirstSession, showNewSessionDialog, launchNewSession (app.js)
+//   dialogs.js: openFirstSession, showNewSessionDialog, showAddProjectDialog, launchNewSession (app.js)
+//   worktree-groups.js: samePathKey
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
 //   saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside
+//   message-all-view.js: messageRecipients
+//   task-list.js: TaskList
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
 //   copy-text.js: copyText; help-view.js: Help
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
@@ -28,7 +31,7 @@ const startsAWord = (text, word) => text.split(/[^\p{L}\p{N}]+/u).some((part) =>
 
 /** One word has to be of the project itself, or "new" would list them all. */
 function matchesProject(project, words) {
-  const text = `${project.name}\n${project.where}`.toLowerCase().replace(/\\/g, '/');
+  const text = `${project.name}\n${project.where}\n${project.group || ''}`.toLowerCase().replace(/\\/g, '/');
   return words.some((word) => text.includes(word))
     && words.every((word) => text.includes(word) || startsAWord('new session in', word));
 }
@@ -39,7 +42,7 @@ function matchesProject(project, words) {
  */
 function matchesAction(action, words) {
   const text = `${action.name} ${action.also || ''}`.toLowerCase();
-  const own = text.replace(/\b(this session|the|of|to|a)\b/g, '');
+  const own = text.replace(/\b((this )?session|all sessions|the|of|to|a)\b/g, '');
   return words.every((word) => startsAWord(text, word)) && words.some((word) => startsAWord(own, word));
 }
 
@@ -80,6 +83,7 @@ function switcherProjects() {
   const entry = (key, name, target, sessions, runtime) => ({
     type: 'project', key, name, time: newest(sessions), target, runtime, sessions: sessions || [], // the last three for start-box.js
     where: shortProjectPath(target.projectPath),
+    group: FolderGroups.nameOf(target.projectPath),
     run: () => launchInView(() => openFirstSession(target, { runtime })),
     configure: () => showNewSessionDialog(target, { launch: (at, options) => launchInView(() => launchNewSession(at, options)) }),
   });
@@ -99,11 +103,27 @@ function switcherProjects() {
   return list;
 }
 
+// --- Add a folder ---
+
+/** The full path in what was typed or pasted, or ''. Windows' "Copy as path" puts it in quotes. */
+function typedFolder(query, windows) {
+  const text = String(query || '').trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+  return (windows ? /^(?:[a-z]:[\\/]|\\\\[^\\])/i : /^\/[^/]/).test(text) ? text : '';
+}
+
+/** "Add folder" with that path, unless the list has the folder already. Main looks whether there is one. */
+function addTypedFolder(query, projects) {
+  const folder = typedFolder(query, window.api.platform === 'win32');
+  const plain = (at) => samePathKey(at).replace(/[\\/]+$/, '');
+  if (!folder || projects.some(({ target }) => plain(target.projectPath) === plain(folder))) return [];
+  return [{ type: 'action', key: 'action:add-project', name: 'Add folder', where: folder, run: () => { closeCoveringViews({ focus: false }); showAddProjectDialog(folder); } }];
+}
+
 // --- What the app can do now ---
 
 async function askSessionName(session) {
   // As the text field shows it: without line breaks.
-  const now = String(session.name || session.aiTitle || session.summary || '').replace(/[\r\n]/g, '').trim();
+  const now = String(SessionChains.titleOf(session) || '').replace(/[\r\n]/g, '').trim();
   const typed = await showPromptDialog({ title: 'Rename session', label: 'Name', value: now, confirm: 'Rename' });
   if (!typed || typed === now) return;
   await saveSessionName(session, typed);
@@ -112,7 +132,6 @@ async function askSessionName(session) {
 
 /** here: the session on screen, or null. Then only what needs none is offered. */
 function switcherActions(here) {
-  const shortcut = (letter) => `${isMac ? 'Cmd' : 'Ctrl'}+Shift+${letter}`;
   const list = [];
   const add = (when, id, name, run, more) => {
     if (when) list.push({ type: 'action', key: 'action:' + id, name, run, ...more });
@@ -139,36 +158,42 @@ function switcherActions(here) {
     add(true, 'star', session.starred ? 'Unpin this session' : 'Pin this session', () => toggleSessionStar(sessionNow()), { also: 'star unstar' });
     add(!!window.speech, 'mute', muted ? 'Unmute this session' : 'Mute this session', () => toggleSessionMute(sessionNow()), { also: 'mute voice speak notifications' });
     const isAside = isSessionSetAside(here);
-    add(isAside, 'take-back', 'Take this session back', () => window.SetAside.takeBack(idNow()), { also: 'set aside later snooze' });
+    add(isAside, 'take-back', 'Bring this session back', () => window.SetAside.takeBack(idNow()), { also: 'set aside later snooze take back' });
     add(isAside || live, 'aside', isAside ? 'Set this session aside until another time…' : 'Set this session aside…', () => window.SetAside.open(sessionNow()), { also: 'later snooze remind postpone' });
     add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
+    add(isClaude, 'agents', 'Agents of this session', () => window.AgentsPage.open(idNow()), { also: 'subagents running hang failed', shortcut: AppKeys.label('agents') });
     add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
+    add(!!window.TaskList?.canOpen(), 'tasks', 'Tasks of this session', () => window.TaskList.open(), { also: 'todo list progress' });
     add(isClaude, 'copy-id', 'Copy the ID of this session', () => copyText(idNow()), { also: 'clipboard' });
     add(isClaude && /^[\w-]+$/.test(here), 'copy-resume', 'Copy the resume command of this session', () => copyText(resumeCommand(sessionNow())), { also: 'clipboard claude --resume' });
     add(!!session.projectPath, 'git', 'Git history of this session', () => openSessionHistory(idNow()), { also: 'commits log project' });
     for (const { id, name, also, run, blocked } of window.RemoteLink?.actionsFor(idNow()) || []) add(!blocked, id, name, run, { also, where: 'Remote Control' });
-    add(live, 'move', 'Move this session to a new window', WINDOW_SHORTCUTS.KeyO, { also: 'tear off', shortcut: shortcut('O') });
+    add(live, 'move', 'Move this session to a new window', WINDOW_SHORTCUTS['tear-off'], { also: 'tear off', shortcut: AppKeys.label('tear-off') });
   }
   const typesInto = session && session.type !== 'terminal' && !!entry && !entry.closed;
-  if (typesInto) add(true, 'prompts', 'Put a saved prompt into this session', WINDOW_SHORTCUTS.KeyE, { also: 'text snippet template', shortcut: shortcut('E') });
+  if (typesInto) add(true, 'prompts', 'Put a saved prompt, a command or an agent into this session', WINDOW_SHORTCUTS.prompts, { also: 'text snippet template slash skills', shortcut: AppKeys.label('prompts') });
   const suggested = typesInto && window.RunCommand?.lastOf(entry);
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
-  add(true, 'waiting', 'Waiting for you: answer the open questions', WINDOW_SHORTCUTS.KeyA, { also: 'attention permission', shortcut: shortcut('A') });
-  add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: shortcut('S') });
-  add(true, 'start', 'Start Claude with a first message', WINDOW_SHORTCUTS.KeyB, { also: 'new field', shortcut: shortcut('B') });
+  add(true, 'waiting', 'Needs you: answer the open questions', WINDOW_SHORTCUTS.answers, { also: 'attention permission', shortcut: AppKeys.label('answers') });
+  add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: AppKeys.label('away') });
+  add(!window.PlanUse.isOpen(), 'plan-use', 'Plan usage: how long it lasts, and who uses it', window.PlanUse.open, { also: 'limit quota tokens five hours week continue' });
+  add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS['message-all'], { also: 'broadcast send every', shortcut: AppKeys.label('message-all') });
+  add(true, 'start', 'New session with a first message', WINDOW_SHORTCUTS.start, { also: 'start claude field', shortcut: AppKeys.label('start') });
+  add(true, 'add-project', 'Add folder…', onPage(() => showAddProjectDialog()), { also: 'new project open' });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
-  if (view === 'grid' && !covered) add(true, 'grid', 'Leave the grid', toggleGridView, { also: 'overview hide', shortcut: shortcut('G') });
+  if (view === 'grid' && !covered) add(true, 'grid', 'Leave the session grid', toggleGridView, { also: 'overview hide', shortcut: AppKeys.label('grid') });
   // The key only switches the grid itself: behind a page it would not be seen.
-  else add([...openSessions.values()].some((e) => !e.closed), 'grid', 'Show the grid', onPage(() => showGrid(openSessions.has(activeSessionId) ? activeSessionId : null)),
-    { also: 'overview', shortcut: view === 'session' && !covered ? shortcut('G') : '' });
-  add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global Settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
+  else add([...openSessions.values()].some((e) => !e.closed), 'grid', 'Show the session grid', onPage(() => showGrid(openSessions.has(activeSessionId) ? activeSessionId : null)),
+    { also: 'overview', shortcut: view === 'session' && !covered ? AppKeys.label('grid') : '' });
+  add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
-  add(!processView, 'processes', 'Show processes', onPage(openProcessView), { also: 'memory cpu' });
+  add(!processView, 'processes', 'Processes: memory and CPU', onPage(openProcessView), { also: 'show stop' });
   add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedule cron missed results' });
-  add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: 'F1' });
-  add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: shortcut('H') });
+  add(!window.TidySessions.isOpen(), 'tidy', 'Tidy up sessions', () => window.TidySessions.open(), { also: 'old archive delete many clean disk size' });
+  add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: AppKeys.label('help') });
+  add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: AppKeys.label('help-keys') });
   add(ClosedWindow.canReopen(), 'reopen-window', 'Open the closed window again', ClosedWindow.reopen, { also: 'restore sessions last' });
-  add(true, 'window', 'New window', WINDOW_SHORTCUTS.KeyN, { also: 'open', shortcut: shortcut('N') });
+  add(true, 'window', 'New window', WINDOW_SHORTCUTS['new-window'], { also: 'open', shortcut: AppKeys.label('new-window') });
   return list;
 }
 
@@ -198,5 +223,5 @@ function findSwitcherExtras(query, { projects, actions, settings = () => [] }, p
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { findSwitcherExtras, readPicks, rememberPick, SWITCHER_MAX_SETTINGS };
+  module.exports = { typedFolder, findSwitcherExtras, readPicks, rememberPick, SWITCHER_MAX_SETTINGS };
 }

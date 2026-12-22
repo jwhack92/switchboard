@@ -1,0 +1,32 @@
+/* The list of changed files as a tree of folders (git-file-tree.js). After
+   git-changes.css and changed-by.css. */
+
+.git-folder-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 5px 10px 5px calc(10px + var(--git-tree-px, 0px));
+  background: transparent;
+  color: var(--c-text-80b);
+  font-family: inherit;
+  font-size: 10.5px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.git-folder-row:hover { background: rgb(var(--c-veil) / 0.035); }
+.git-folder-row:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+.git-folder-arrow { flex: none; width: 12px; color: var(--c-quiet-64); font-size: 10px; line-height: 1; text-align: center; }
+.git-folder-row[aria-expanded="false"] .git-folder-arrow { transform: rotate(-90deg); }
+/* Cut at its beginning when it is long: the last folder says the most. */
+.git-folder-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
+.git-folder-name::before { content: '\200e'; }
+.git-folder-count { flex: none; min-width: 18px; margin-left: auto; padding: 0 5px; border-radius: 8px; background: rgb(var(--c-veil) / 0.08); color: var(--c-quiet-76); font-size: 10px; font-variant-numeric: tabular-nums; text-align: center; }
+/* The file on screen is in it. */
+.git-folder-row.holds-selected { background: rgb(var(--c-accent-tint) / 0.11); }
+
+.git-file-list.as-tree .git-file-row { padding-left: calc(10px + var(--git-tree-px, 0px)); }
+.git-file-list.as-tree .gd-by { padding-left: calc(36px + var(--git-tree-px, 0px)); }
+.git-file-list.as-tree > :first-child { margin-top: 4px; }

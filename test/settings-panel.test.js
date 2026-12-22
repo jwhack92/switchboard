@@ -61,7 +61,7 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
     tts: { loadVoices: async () => voices.map((name) => ({ name })) },
     api: {
       getSetting: async (key) => (store[key] ? structuredClone(store[key]) : null),
-      getSettingDefaults: async () => ({ ...DEFAULTS }), getShellProfiles: async () => [], getAppVersion: async () => '0', notifyAllowed: async () => true, onUpdaterEvent() {},
+      getSettingDefaults: async () => ({ ...DEFAULTS }), getShellProfiles: async () => [], getAppVersion: async () => '0', notifyAllowed: async () => true, everywhereKey: async () => ({ key: '', held: false }), onUpdaterEvent() {},
       mergeSetting: async (key, patch, unset = []) => {
         patches.push({ ...patch });
         store[key] = JSON.parse(JSON.stringify({ ...store[key], ...patch }));
@@ -74,11 +74,11 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
   const context = vm.createContext({
     window, console, setTimeout: (fn) => timers.push(fn), sessionStorage: { getItem: () => null }, nameFields() {}, escapeHtml: (s) => String(s ?? ''), shortProjectPath: String,
     document: { getElementById: (id) => (elements[id] ||= { style: { display: '' }, contains: () => true }), createElement: () => control('', '') },
-    restoreFocusAfterAppDialog() {}, PERMISSION_MODES: [{ value: null }, { value: 'plan', label: 'Plan' }],
+    isMac: false, restoreFocusAfterAppDialog() {}, PERMISSION_MODES: [{ value: null }, { value: 'plan', label: 'Plan' }],
     TERMINAL_THEMES: { switchboard: { label: 'A' }, neutral: { label: 'B' } },
     parseLimitK: require('../public/ctx-handoff').parseLimitK,
   });
-  for (const file of ['public/view-return.js', 'public/notify-settings.js', 'public/settings-panel.js']) vm.runInContext(read(file), context, { filename: file });
+  for (const file of ['public/view-return.js', 'public/notify-settings.js', 'public/from-anywhere.js', 'public/settings-panel.js']) vm.runInContext(read(file), context, { filename: file });
   // The page parts are not here: what the form tells them is kept.
   let marks = [];
   let leave = null;
@@ -139,11 +139,12 @@ test('Save writes what was edited here, and nothing else', async () => {
 
 test('a number out of range is refused in words and nothing is saved; an empty one is the default', async () => {
   for (const [id, value, says] of [
-    ['sv-visible-count', '-5', 'Max Visible Sessions must be a whole number from 1 to 100.'],
-    ['sv-max-age', '1.5', 'Session Max Age must be a whole number from 1 to 365.'],
-    ['sv-terminal-font-size', '99', 'Terminal Font Size must be a whole number from 8 to 32.'],
-    ['sv-speech-rate', '9', 'Speech Rate must be a number from 0.5 to 3.'],
-    ['sv-speech-window', '1', 'Spoken Window must be a whole number from 5 to 300.'],
+    ['sv-visible-count', '-5', 'Sessions shown for each folder must be a whole number from 1 to 100.'],
+    ['sv-max-age', '1.5', 'Days a session is shown must be a whole number from 1 to 365.'],
+    ['sv-terminal-font-size', '99', 'Terminal font size must be a whole number from 8 to 32.'],
+    ['sv-reading-size', '20', 'Text size in files and messages must be a whole number from 60 to 250.'],
+    ['sv-speech-rate', '9', 'Speech speed must be a number from 0.5 to 3.'],
+    ['sv-speech-window', '1', 'Longest spoken reply must be a whole number from 5 to 300.'],
   ]) {
     const store = { global: { visibleSessionCount: 7, sessionMaxAgeDays: 7, terminalFontSize: 14, speechRate: 2, speechWindowSec: 60 } };
     const p = await openPanel(store);
@@ -156,7 +157,7 @@ test('a number out of range is refused in words and nothing is saved; an empty o
     p.set(id, '');
     await p.save();
     assert.equal(p.error(), '');
-    const [key, wanted] = { 'sv-visible-count': ['visibleSessionCount', 10], 'sv-max-age': ['sessionMaxAgeDays', 3], 'sv-terminal-font-size': ['terminalFontSize', 12],
+    const [key, wanted] = { 'sv-visible-count': ['visibleSessionCount', 10], 'sv-max-age': ['sessionMaxAgeDays', 3], 'sv-terminal-font-size': ['terminalFontSize', 12], 'sv-reading-size': ['readingSize', 100],
       'sv-speech-rate': ['speechRate', 1], 'sv-speech-window': ['speechWindowSec', 30] }[id];
     assert.deepEqual(p.patches, [{ [key]: wanted, projectBaseDir: '/work' }]);
   }
@@ -164,7 +165,7 @@ test('a number out of range is refused in words and nothing is saved; an empty o
   typo.set('sv-speech-rate', '');
   typo.el('sv-speech-rate').validity.badInput = true; // "1e": the browser gives no value for it
   await typo.save();
-  assert.match(typo.error(), /Speech Rate/);
+  assert.match(typo.error(), /Speech speed/);
 });
 
 test('a save that fails says so and leaves the page open', async () => {
@@ -177,7 +178,7 @@ test('a save that fails says so and leaves the page open', async () => {
   }
 });
 
-test('Save Settings takes the handoff limits along when they were edited, and stays open when they are refused', async () => {
+test('Save takes the handoff limits along when they were edited, and stays open when they are refused', async () => {
   const reply = (own) => ({ ok: true, own, effective: { limit: 400000, rearm: 150000 }, defaults: { limit: 400000, rearm: 150000 }, code: null });
   const written = [];
   const api = {
@@ -231,8 +232,8 @@ test('typed and put back before it was ever saved: nothing is written', async ()
 test('in a project it says what does not come from the global settings, and a ticked box shows their value', async () => {
   const store = { global: { preLaunchCmd: 'aws' }, 'project:/p': { preLaunchCmd: 'own', chrome: true } };
   const p = await openPanel(store, { project: '/p' });
-  assert.equal(p.mark('sv-pre-launch').say(), 'Set for this project. Global: aws');
-  assert.equal(p.mark('sv-chrome').say(), 'Set for this project. Global: Off');
+  assert.equal(p.mark('sv-pre-launch').say(), 'Set for this folder. Global: aws');
+  assert.equal(p.mark('sv-chrome').say(), 'Set for this folder. Global: Off');
   assert.equal(p.mark('sv-worktree').say(), '', 'the ticked box says it');
   const box = p.box('preLaunchCmd');
   box.checked = true;

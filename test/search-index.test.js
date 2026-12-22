@@ -57,12 +57,10 @@ test('it stops and goes on in the middle of a file', async () => {
 test('a step is written whole or not at all', async () => {
   const out = await inSearchIndex(`
     put('f/s', say('user', 'one'), say('user', 'two'), say('user', 'boom'));
-    const real = zlib.deflateRawSync;
-    zlib.deflateRawSync = (text) => { if (text === 'boom') throw new Error('boom'); return real(text); };
+    const failing = make({ deflate: (text) => { if (text === 'boom') throw new Error('boom'); return zlib.deflateRawSync(text); } });
     let threw = false;
-    try { index.readSome('f/s', Infinity); } catch { threw = true; }
+    try { failing.readSome('f/s', Infinity); } catch { threw = true; }
     const n = index.counts();
-    zlib.deflateRawSync = real;
     readAll(index);
     return { threw, n: [n.messages, n.files], then: index.counts().messages };`);
   assert.deepEqual(out, { threw: true, n: [0, 0], then: 3 });
@@ -117,6 +115,18 @@ test('what is gone is dropped, what cannot be read is not', async () => {
   assert.deepEqual(out, {
     seen: { files: 2, changed: [] }, left: ['aa', 'dd'], words: 2, one: [], after: ['aa'], nowhere: { files: 0, changed: [] }, kept: 1,
   });
+});
+
+test('a report about a folder while the projects folder is away drops nothing', async () => {
+  const out = await inSearchIndex(`${TEXTS}
+    put('f/a', say('user', 'aa')); put('f/b', say('user', 'bb'));
+    readAll(index);
+    fs.renameSync(projects, projects + '-away');
+    const seen = [index.changedIn('f', ['a']), index.changedIn('f')];
+    const kept = texts().sort();
+    fs.renameSync(projects + '-away', projects);
+    return { seen, kept, back: index.changed() };`);
+  assert.deepEqual(out, { seen: [[], []], kept: ['aa', 'bb'], back: { files: 2, changed: [] } });
 });
 
 test('a file of another version, or that is no database', async () => {
@@ -208,9 +218,8 @@ test('query: a short word that is in few messages is found without reading the o
     put('f/c', say('user', 'nothing'));
     readAll(index);
     let read = 0;
-    const real = zlib.inflateRawSync;
-    zlib.inflateRawSync = (...args) => { read++; return real(...args); };
-    const ask = (q) => { read = 0; const { places, passages } = find(index, q, ['f/a', 'f/b', 'f/c'], { passages: 9 }); return [places.join(''), passages.map((p) => p.uuid).join(' '), read < 9]; };
+    const counted = make({ inflate: (bytes) => { read++; return zlib.inflateRawSync(bytes).toString(); } });
+    const ask = (q) => { read = 0; const { places, passages } = find(counted, q, ['f/a', 'f/b', 'f/c'], { passages: 9 }); return [places.join(''), passages.map((p) => p.uuid).join(' '), read < 9]; };
     return ['\\u706f\\u5854', '\\u706f', 'x7', '7', '%', 'boat \\u5854', '\\u5854 t'].map(ask);`);
   assert.deepEqual(out, [
     ['01', 'end first', true], ['01', 'end one', true], ['1', 'whole', true], ['01', 'a297 whole', true], ['', '', true],
@@ -287,7 +296,7 @@ test('a number is found whole, and the passage is where it stands', async () => 
     put('f/b', say('user', 'only #1234 and &#123; here'));
     put('f/c', say('user', 'https://github.com/o/r/pull/123/files'));
     readAll(index);
-    const ask = (word) => index.query({ words: [word], paths: ['f/a', 'f/b', 'f/c'], inTitle: [[]], passages: 3, numbered: true });
+    const ask = (word) => run(index.search({ words: [word], paths: ['f/a', 'f/b', 'f/c'], inTitle: [[]], passages: 3, numbered: true }));
     return [ask('#123'), ask('/pull/123').places, ask('/pull/12').places];`);
   assert.deepEqual(out[0].places, [0]);
   assert.deepEqual([out[0].passages[0].uuid, out[0].passages[0].find], ['u1', '#123']);

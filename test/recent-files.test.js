@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createStore } = require('../public/recent-files');
+const { cut, load } = require('../test-support/source-cut');
 
 function make(options) {
   const kept = new Map();
@@ -47,4 +48,23 @@ test('a store that is broken, full or not allowed costs only the list', () => {
   assert.deepEqual(store.of('s'), ['/a']);
   const full = createStore({ storage: { getItem: () => null, setItem() { throw new Error('QuotaExceededError'); } } });
   full.note('s', '/a');
+});
+
+test('the file gets the keyboard, unless the user has gone to something else while it was read', async () => {
+  for (const goesOn of [false, true]) {
+    let arrives;
+    let focused = 0;
+    const page = load(cut('public/recent-files.js', 'async function go(index) {', "input.addEventListener('input', render);"), {
+      file: 'public/recent-files.js',
+      globals: {
+        shown: [{ filePath: '/a' }], sessionId: 's', sessionOnScreen: () => 's', close() {}, document: { activeElement: 'body' },
+        openFileInPanel: () => new Promise((resolve) => { arrives = resolve; }), focusPanel: () => { focused += 1; },
+      },
+    });
+    const gone = page.go(0);
+    if (goesOn) page.document.activeElement = 'terminal';
+    arrives();
+    await gone;
+    assert.equal(focused, goesOn ? 0 : 1);
+  }
 });

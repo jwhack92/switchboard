@@ -18,7 +18,7 @@
 // Booleans are not integers (Number.isInteger(true) is false); 500000.0 and 5e5
 // parse to the integer 500000, as the hook takes them.
 //
-// Main is the only writer (the Project Settings panel through
+// Main is the only writer (the Folder settings panel through
 // 'write-ctx-limits'): one project's entry is changed, every other key in the
 // file -- other projects, unknown keys, unknown keys inside an entry -- is
 // written back as it was, and the write is a temp file in the same folder
@@ -156,7 +156,7 @@ function readProjectLimits(ctxDir, slug, fsMod = fs) {
 // must be a valid integer. → an error message, or '' when it is acceptable.
 function validationError(limit, rearm) {
   if (limit != null && !validLimit(limit)) return 'The limit must be a whole number of tokens from 100K to 950K.';
-  if (rearm != null && !validRearm(rearm)) return '“Ask Again After” must be a whole number of tokens from 25K to 500K.';
+  if (rearm != null && !validRearm(rearm)) return '“Ask again after” must be a whole number of tokens from 25K to 500K.';
   return '';
 }
 

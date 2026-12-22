@@ -71,6 +71,50 @@ test('text in light can be read on the ground and on a raised part', () => {
   assert.deepEqual(code, []);
 });
 
+/** The grounds of a changed line and of a changed word in it, in a diff in light. */
+function diffGrounds(row, kind) {
+  const over = (tint, alpha, ground) => tint.map((v, i) => v * alpha + ground[i] * (1 - alpha)).join(' ');
+  const alphaOf = (rule) => Number(new RegExp(`${rule} \\{ background: rgb\\([^/]+/ ([\\d.]+)`).exec(read('git-changes.css'))[1]);
+  const line = over(channels(light[`--c-${kind}-tint`]), alphaOf(`\\.gd-half\\.${row}`), channels(light['--c-raised-21']));
+  return { line, word: over(channels(light[`--c-${kind}-tint2`]), alphaOf(`\\.${row} > \\.gd-code \\.gd-word`), channels(line)) };
+}
+
+test('code can be read in light on what marks it: a changed word of a diff, the selection, a match', () => {
+  const css = read('git-changes.css');
+  const tokens = [...new Set([...css.matchAll(/\.tok-[^{]*\{ color: var\((--c-[\w-]+)\)/g)].map((match) => match[1]))];
+  assert.ok(tokens.length > 5);
+  const weak = [];
+  for (const [row, kind] of [['add', 'added'], ['del', 'removed']]) {
+    const { word } = diffGrounds(row, kind);
+    for (const name of tokens) if (contrast(light[name], word) < 4.5) weak.push(`${name} on a word that was ${kind}`);
+  }
+  for (const part of ['text', 'keyword', 'type', 'string', 'function', 'constant', 'comment']) {
+    for (const mark of ['selection', 'find']) if (contrast(light[`--c-code-${part}`], light[`--c-code-${mark}`]) < 4.5) weak.push(`${part} on ${mark}`);
+  }
+  assert.deepEqual(weak, []);
+});
+
+test('a changed word of a diff can be told from its line in light: by the line under it', () => {
+  for (const [row, kind] of [['add', 'added'], ['del', 'removed']]) {
+    // The ground of the word is light, for the code on it: no more than 1.2 to 1 to its line.
+    const under = new RegExp(`\\.${row} > \\.gd-code \\.gd-word \\{[^}]*box-shadow: inset 0 -[1-9]\\d*px 0 var\\((--c-[\\w-]+)\\)`).exec(read('git-changes.css'))?.[1];
+    assert.ok(under, `a line under a word that was ${kind}`);
+    for (const [name, ground] of Object.entries(diffGrounds(row, kind))) assert.ok(contrast(light[under], ground) >= 3, `${under} on the ${name}`);
+  }
+});
+
+test('the time of a message can be read on the ground of a question, in both looks', () => {
+  const css = read('style.css');
+  const rule = (selector) => css.slice(css.indexOf(`\n${selector} {`)).split('}')[0];
+  const alpha = (text) => Number(/(?:opacity:|\/) ([\d.]+)/.exec(text)[1]);
+  const over = (color, k, ground) => channels(color).map((v, i) => v * k + channels(ground)[i] * (1 - k)).join(' ');
+  for (const look of [dark, light]) {
+    const ground = over(look['--c-veil'], alpha(rule('.jsonl-user')), look['--c-ground']);
+    const time = look[/var\((--c-[\w-]+)\)/.exec(rule('.jsonl-ts'))[1]];
+    assert.ok(contrast(over(time, alpha(rule('.jsonl-ts-msg')), ground), ground) >= 4.5);
+  }
+});
+
 test('the dots of the states can be seen in light, told apart, and keep their hue', () => {
   const dots = ['--c-running-fill-75', '--c-busy-fill-77', '--c-waiting-fill-77', '--c-failed-fill-69'];
   for (const name of dots) {
@@ -80,4 +124,16 @@ test('the dots of the states can be seen in light, told apart, and keep their hu
   }
   const hues = dots.map((name) => hue(light[name])).sort((a, b) => a - b);
   hues.forEach((one, i) => assert.ok(((hues[(i + 1) % hues.length] - one + 360) % 360) > 25, `hues ${hues}`));
+});
+
+test('the light terminal: each of its colors can be read, and plain text that a program dims', () => {
+  const theme = require('node:vm').runInNewContext(`${read('terminal-themes.js')}\nTERMINAL_THEMES.switchboardLight`);
+  for (const name of ['foreground', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']) {
+    assert.ok(contrast(theme[name], theme.background) >= 4.5, name);
+    const bright = `bright${name[0].toUpperCase()}${name.slice(1)}`;
+    if (theme[bright]) assert.ok(contrast(theme[bright], theme.background) >= 4.5, bright);
+  }
+  // xterm draws dim text at half its strength (DIM_OPACITY), and leaves it out of the contrast it sees to.
+  const half = channels(theme.foreground).map((v, i) => (v + channels(theme.background)[i]) / 2).join(' ');
+  assert.ok(contrast(half, theme.background) >= 3.9);
 });

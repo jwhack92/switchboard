@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createAppLook, GROUND } = require('../app-look');
+const { createAppLook, showWhenDrawn, GROUND } = require('../app-look');
 const { dark, light } = require('../test-support/colors');
 
 function start({ stored = {}, systemIsDark = true } = {}) {
@@ -53,4 +53,43 @@ test('as the system says: the windows go with it', () => {
 
 test('the grounds are those of the page', () => {
   assert.deepEqual(GROUND, { dark: dark['--c-ground'], light: light['--c-ground'] });
+});
+
+function hidden() {
+  const win = Object.assign(new EventEmitter(), {
+    shows: 0, gone: false, webContents: Object.assign(new EventEmitter(), { ipc: new EventEmitter() }),
+    isDestroyed() { return this.gone; }, isVisible() { return this.shows > 0; }, show() { this.shows++; },
+  });
+  showWhenDrawn(win);
+  return win;
+}
+
+test('a new window is shown when its page has drawn, and once', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const win = hidden();
+  t.mock.timers.tick(500);
+  assert.equal(win.shows, 0);
+  win.webContents.ipc.emit('page-drawn');
+  t.mock.timers.tick(10000);
+  win.webContents.emit('render-process-gone');
+  assert.equal(win.shows, 1);
+});
+
+test('a window whose page crashes or never draws is shown all the same, one that is closed is not', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const [crashed, slow, closed] = [hidden(), hidden(), hidden()];
+  crashed.webContents.emit('render-process-gone');
+  closed.gone = true;
+  closed.emit('closed');
+  t.mock.timers.tick(3000);
+  assert.deepEqual([crashed.shows, slow.shows, closed.shows], [1, 1, 0]);
+});
+
+test('main makes its windows hidden and gives them to showWhenDrawn', () => {
+  const main = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
+  const made = main.slice(main.indexOf('const win = new BrowserWindow({'), main.indexOf('registry.register(win);'));
+  assert.match(made, /show: false,/);
+  assert.match(made, /showWhenDrawn\(win\);/);
+  const preload = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'preload.js'), 'utf8');
+  assert.match(preload, /nextFrame\(\(\) => ipcRenderer\.send\('page-drawn'\)\)/, 'the page says so');
 });

@@ -42,7 +42,7 @@ test('searchMarks: the words, whatever the case, as plain text', () => {
 /** Runs fn with a document whose elements take text only. */
 function withDocument(fn) {
   globalThis.document = { createElement: (tag) => ({
-    tag, children: [], textContent: '', appendChild(el) { this.children.push(el); },
+    tag, children: [], dataset: {}, textContent: '', appendChild(el) { this.children.push(el); },
     set innerHTML(_) { throw new Error('markup'); },
   }) };
   try { return fn(); } finally { delete globalThis.document; setSearchPassages(); }
@@ -63,18 +63,18 @@ test('a click on it opens the history there and not the session', () => {
   setSearchPassages({ a: passage }, ['needle']);
   globalThis.showJsonlViewer = (...args) => calls.push(args);
   try {
-    const line = {};
-    bindSearchPassage({ querySelector: (s) => (s === '.session-passage' ? line : null) }, session);
+    const line = { dataset: { of: 'a' } };
+    bindSearchPassage({ querySelectorAll: (s) => (s === '.session-passage' ? [line] : []) }, session);
     let stopped = 0;
     line.onclick({ stopPropagation: () => stopped++ });
     assert.equal(stopped, 1);
     assert.deepEqual(calls, [[session, passage]]);
-    bindSearchPassage({ querySelector: () => null }, session);
+    bindSearchPassage({ querySelectorAll: () => [] }, session);
   } finally { delete globalThis.showJsonlViewer; setSearchPassages(); }
 });
 
 test('the sidebar uses both', () => {
-  assert.match(cut('public/sidebar.js', 'function buildSessionItem(', 'function startRename('), /buildSearchPassage\(session\.sessionId\)/);
+  assert.match(cut('public/sidebar.js', 'function buildSessionItem(', 'function startRename('), /SessionChains\.passages\(session\)/);
   assert.match(cut('public/sidebar.js', 'function rebindSidebarEvents('), /bindSearchPassage\(item, session\)/);
 });
 
@@ -100,7 +100,7 @@ function searchPage(globals = {}) {
       setTimeout: (fn, ms) => { timers.set(nextTimer, { fn, ms }); return nextTimer++; },
       clearTimeout: (id) => timers.delete(id),
       window: { api: {
-        onSearchState: (fn) => { onState.fn = fn; },
+        onSearchState: (fn) => { onState.fn = fn; }, leaveSearch() {},
         getSetting: async () => false, setSetting: async () => {},
         search: (...args) => new Promise((resolve, reject) => asked.push({ args, resolve: (ids, more) => resolve({ ids, shown: 200, words: [], ...more }), reject })),
       } },
@@ -130,7 +130,7 @@ test('a late answer is dropped', async () => {
   asked[0].resolve(['1']);
   await nextTurn();
   assert.deepEqual([...page.searchMatchIds], ['2']);
-  assert.deepEqual(asked.map((a) => a.args), [['session', 'a', false], ['session', 'ab', false]]);
+  assert.deepEqual(asked.map((a) => a.args), [['session', 'a', false, undefined], ['session', 'ab', false, undefined]]);
 });
 
 test('an answer after clearing filters nothing', async () => {
@@ -261,6 +261,20 @@ test('when all is read the search runs again', async () => {
   state({ ready: false, failed: false, done: 5, files: 10 });
   state({ ready: true, failed: false, done: 10, files: 10 });
   assert.deepEqual([asked.length, line()], [3, null]);
+});
+
+test('sessions that are written while it runs again do not begin it anew', async () => {
+  const { asked, search, state, line } = searchPage();
+  search('a').resolve(['1'], { coverage: 'reading', done: 9, files: 10 });
+  await nextTurn();
+  state({ ready: true, failed: false, done: 10, files: 10 });
+  for (const done of [9, 8, 10]) state({ ready: true, failed: false, done, files: 10 });
+  assert.equal(asked.length, 2);
+  asked[1].resolve(['1'], { coverage: 'reading', done: 1, files: 10 });   // the index was damaged and is made anew
+  await nextTurn();
+  assert.equal(line(), '1 session found. Still reading: 1 of 10 conversations, more may be found.');
+  state({ ready: true, failed: false, done: 10, files: 10 });
+  assert.equal(asked.length, 3);
 });
 
 test('the Projects tab has no line, and is searched again too', async () => {

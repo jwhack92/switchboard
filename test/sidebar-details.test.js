@@ -29,15 +29,15 @@ test('details: every line for a long turn with context, workflows and a schedule
     st: st({ state: 'long', longMinutes: 34, workflows }), name: 'Fix the total', tokens: 412345, scheduleName: 'Nightly audit', marks: ['Pinned', 'Ultracode'],
   }), [
     ['Name', 'Fix the total'],
-    ['Project', 'C:/work/apps/storefront'],
+    ['Folder', 'C:/work/apps/storefront'],
     ['State', 'Long turn · 34m'],
     ['Context', '412,345 tokens'],
     ['Last activity', at('2026-12-01T10:30:00.000Z')],
     ['Started', at('2026-12-01T08:00:00.000Z')],
     ['Messages', '212'],
-    ['Session id', '0a1b2c3d-1111'],
+    ['Session ID', '0a1b2c3d-1111'],
     ['Workflows', 'wf_03b9574f-911 11/12, wf_199d7286-51c 3/8'],
-    ['Schedule', 'Nightly audit'],
+    ['Scheduled task', 'Nightly audit'],
     ['Marks', 'Pinned, Ultracode'],
   ]);
 });
@@ -45,14 +45,14 @@ test('details: every line for a long turn with context, workflows and a schedule
 test('details: a line with nothing to say is left out', () => {
   const bare = { sessionId: 's1', projectPath: 'C:/work', messageCount: 0, modified: '2026-12-01T10:30:00.000Z' };
   assert.deepEqual(D.detailsLines(bare, { st: st({ state: '' }), name: 'Terminal' }).map(([label]) => label),
-    ['Name', 'Project', 'State', 'Last activity', 'Session id']);
+    ['Name', 'Folder', 'State', 'Last activity', 'Session ID']);
 });
 
 test('details: the state in words, with why it is an error and that it waits for its workflows', () => {
-  assert.equal(stateLine({}), 'Open');
+  assert.equal(stateLine({}), 'Idle');
   assert.equal(stateLine({ state: '' }), 'Not running');
   assert.equal(stateLine({ state: 'error', word: 'exited 1' }), 'Error: exited 1');
-  assert.equal(stateLine({ waiting: true, workflows }), 'Open · waiting on workflows');
+  assert.equal(stateLine({ waiting: true, workflows }), 'Idle · waiting on workflows');
   assert.equal(stateLine({ state: 'ready', waiting: true, workflows }), 'Finished, not read yet · waiting on workflows');
 });
 
@@ -60,13 +60,21 @@ test('details: the state in words, with why it is an error and that it waits for
 function bootCard(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const listeners = {};
+  const cardListeners = {};
+  const classes = new Set();
+  const card = {
+    id: 'card', setAttribute() {}, hidden: true, style: {}, offsetHeight: 200, lines: [], cells: [], drawn: 0, append() {},
+    replaceChildren(...els) { this.cells = els; this.lines = els.map((el) => el.textContent); this.drawn++; },
+    classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)), contains: (name) => classes.has(name) },
+    addEventListener: (type, fn) => { cardListeners[type] = fn; },
+  };
+  const cell = (tag) => ({ tag, children: [], append(...els) { this.children.push(...els); }, addEventListener(type, fn) { this[type] = fn; } });
   const described = new Set();
-  const answers = { place: [], turn: [] };    // the questions to main, answered by hand
+  const answers = { place: [], turn: [], keep: [] };    // the questions to main, answered by hand
   const ask = (what) => (id) => new Promise((resolve, reject) => { answers[what].push({ id, resolve, reject }); });
-  const card = { id: 'card', setAttribute() {}, hidden: true, style: {}, offsetHeight: 200, lines: [], append() {}, replaceChildren(...els) { this.lines = els.map((el) => el.textContent); } };
   const rows = { 'si-a': 700, 'si-b': 40 };
   const states = { a: st({}) };
-  const window = { innerHeight: 720, SessionState, api: { sessionBranch: ask('place'), sessionTurnFiles: ask('turn') } };
+  const window = { innerHeight: 720, SessionState, api: { sessionBranch: ask('place'), sessionTurnFiles: ask('turn'), sessionKeepInfo: ask('keep') } };
   const page = { hidden: false };
   const ctx = load(fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8'), {
     file: FILE,
@@ -75,7 +83,7 @@ function bootCard(t) {
       document: {
         get hidden() { return page.hidden; },
         addEventListener: (type, fn) => { listeners[type] = fn; },
-        createElement: (tag) => (tag === 'div' ? card : { tag }),
+        createElement: (tag) => (tag === 'div' ? card : cell(tag)),
         body: card,
         getElementById: (id) => {
           if (id === 'sidebar-content') return { addEventListener: (type, fn) => { listeners[type] = fn; } };
@@ -94,7 +102,8 @@ function bootCard(t) {
   });
   const row = (id) => ({ dataset: { sessionId: id } });
   return {
-    card, rows, states, page, answers, described, details: window.SidebarDetails, ctx,
+    card, rows, states, page, answers, described, details: window.SidebarDetails, ctx, window,
+    onCard: (type, e = {}) => cardListeners[type](e),
     over: (id) => listeners.pointerover({ target: { closest: () => (id ? row(id) : null) } }),
     fire: (type) => listeners[type]({}),
     wait: (ms) => t.mock.timers.tick(ms),
@@ -148,11 +157,40 @@ test('details: a render brings an open card up to date, opens none, and closes t
   assert.equal(page.card.hidden, true);
 });
 
+test('details: with a link in it the card waits for the pointer, is not drawn anew under it, and goes with a click', (t) => {
+  const page = bootCard(t);
+  const opened = [];
+  page.window.PullRequests = { cardLinks: () => [{ text: '#123', title: 'Open it', run: () => opened.push(123) }] };
+  page.over('a');
+  page.wait(500);
+  const at = page.card.lines.indexOf('Pull requests');
+  const link = page.card.cells[at + 1].children[0];
+  assert.deepEqual([link.tag, link.textContent, link.title], ['button', '#123', 'Open it']);
+  page.fire('pointerleave');
+  page.wait(300);
+  page.onCard('pointerenter');
+  page.wait(5000);
+  assert.equal(page.card.hidden, false);
+  page.rows['si-a'] = 40;
+  page.details.refresh();
+  assert.equal(page.card.drawn, 1);
+  assert.equal(page.card.style.top, '512px', 'the row went elsewhere, the card is still under the pointer');
+  link.click();
+  assert.deepEqual([opened, page.card.hidden], [[123], true]);
+
+  page.over(null);
+  page.over('a');
+  page.wait(500);
+  page.fire('pointerleave');
+  page.wait(400);
+  assert.equal(page.card.hidden, true, 'the pointer went elsewhere');
+});
+
 test('details: loaded before the list, which refreshes the card after a render', () => {
   const read = (name) => fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8');
   const html = read('index.html');
-  const tag = html.indexOf('<script src="sidebar-details.js">');
-  assert.ok(tag > html.indexOf('<script src="session-state.js">') && tag < html.indexOf('<script src="sidebar.js">'));
+  const tag = html.indexOf('<script defer src="sidebar-details.js">');
+  assert.ok(tag > html.indexOf('<script defer src="session-state.js">') && tag < html.indexOf('<script defer src="sidebar.js">'));
   assert.match(read('sidebar.js'), /SidebarDetails\.refresh\(\);/);
 });
 
@@ -184,6 +222,32 @@ test('details: the branch, the worktree, and the files of the last turn', () => 
   assert.equal(linesOf({}, { turn: { state: 'done', files: [{}, {}] } }).get('Changed'), '2 files in the last turn');
   assert.equal(D.changedText({ state: 'open', files: [{}] }), '1 file in this turn');
   assert.equal(D.changedText({ state: 'done', files: [] }), '');
+});
+
+test('details: the pointer can go to the names of the agents, and a click on one shows it', (t) => {
+  const page = bootCard(t), opened = [];
+  page.window.AgentsPage = { open: (...args) => opened.push(args) };
+  page.states.a = st({ state: 'running', work: { agents: 1, more: 0, list: [task({ startedMs: Date.now() })] } });
+  const show = () => { page.over('a'); page.wait(500); assert.equal(page.card.hidden, false); };
+  show();
+  page.fire('pointerleave');
+  page.wait(200);
+  page.onCard('pointerenter');
+  page.wait(5000);
+  assert.equal(page.card.hidden, false);
+  page.onCard('pointerleave');
+  assert.equal(page.card.hidden, true);
+  page.over(null);
+  show();
+  page.fire('pointerleave');
+  page.wait(400);
+  assert.equal(page.card.hidden, true, 'it went elsewhere');
+  show();
+  const [link] = page.card.cells[page.card.lines.indexOf('Agents') + 1].children;
+  assert.match(link.textContent, /^Read the parser/);
+  link.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [['a', { task: 'a1' }]]);
+  assert.equal(page.card.hidden, true);
 });
 
 const settle = () => new Promise(setImmediate);
@@ -236,4 +300,27 @@ test('details: a hidden window opens no card, asks nothing and closes the one th
   page.wait(1000);
   assert.equal(page.card.hidden, true);
   assert.equal(page.answers.place.length, 1);
+});
+
+test('details: a card with buttons waits for the pointer to come over, keeps the keyboard where it is, and opens the part that is pressed', (t) => {
+  const page = bootCard(t);
+  const read = [];
+  page.ctx.showJsonlViewer = (one) => read.push(one.sessionId);
+  page.window.SessionChains = { partsOf: () => [1, 2], titleOf: (one) => one.name, addParts() {}, askTokens() {}, tokensOf() {} };
+  const open = () => { page.over('a'); page.wait(500); page.fire('pointerleave'); };
+  open();
+  page.wait(200);
+  assert.equal(page.card.hidden, false);
+  page.onCard('pointerenter');
+  page.wait(5000);
+  assert.equal(page.card.hidden, false, 'the pointer is on it');
+  let kept = false;
+  page.onCard('mousedown', { preventDefault: () => { kept = true; } });
+  assert.equal(kept, true);
+  page.onCard('click', { target: { closest: () => null } });
+  page.onCard('click', { target: { closest: () => ({ dataset: { part: 'a' } }) } });
+  assert.deepEqual([read, page.card.hidden], [['a'], true]);
+  open();
+  page.wait(400);
+  assert.equal(page.card.hidden, true, 'it never came');
 });

@@ -6,6 +6,7 @@
 // is an object: { ok: true, ... } or { ok: false, error }.
 
 const fsp = require('fs/promises');
+const folderAccess = require('./folder-access');
 
 function registerGitGraphIpc({
   ipcMain, log, registry, projectFolder, sessionFolders,
@@ -17,7 +18,7 @@ function registerGitGraphIpc({
     if (typeof sessionId === 'string') {
       const folders = sessionFolders(sessionId);
       if (!folders.length) throw new Error('The folder of this session is not known');
-      for (const folder of folders) {
+      for (const folder of await folderAccess.reachable(folders)) {
         const stat = await fsp.stat(folder).catch(() => null);
         if (stat && stat.isDirectory()) return folder;
       }

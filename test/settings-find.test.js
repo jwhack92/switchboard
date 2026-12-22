@@ -11,13 +11,18 @@ const { ROOT } = require('../test-support/source-cut');
 const { SETTINGS, settingMatches, settingsByLabel } = require('../public/settings-list');
 const { settingsGroupAt, settingsKey } = require('../public/settings-find');
 const { notifySettings } = require('../public/notify-settings');
+const { anywhereSettings } = require('../public/from-anywhere');
 const { findSwitcherExtras, SWITCHER_MAX_SETTINGS } = require('../public/switcher-actions');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
+// What the page has around public/from-anywhere.js.
+Object.assign(global, { isMac: false, escapeHtml: String, window: { api: { platform: 'win32' } } });
+
 /** [{ id, label, group }] of the form, from its source. */
 function inTheForm() {
-  const source = read('public/settings-panel.js').replace('${notifySettings.html(notifyValues).trim()}', notifySettings.html({}));
+  const source = read('public/settings-panel.js').replace('${notifySettings.html(notifyValues).trim()}', notifySettings.html({}))
+    .replace('${anywhereSettings.html(anywhereValues).trim()}', anywhereSettings.html({}));
   return source.split('<div class="settings-section" data-group=').slice(1).flatMap((section) => {
     const group = /settings-section-title">([^<]+)</.exec(section)[1];
     return section.split(/<div class="settings-field(?: settings-field-wide)?">/).slice(1).flatMap((row) => {
@@ -36,10 +41,10 @@ test('every setting of the form is in the list, by the same name and in the same
 });
 
 test('a setting is found by the beginning of its words, in any order', () => {
-  assert.equal(settingMatches('Terminal Font Size', 'size term'), true);
-  assert.equal(settingMatches('Terminal Font Size', 'size theme'), false);
+  assert.equal(settingMatches('Terminal font size', 'size term'), true);
+  assert.equal(settingMatches('Terminal font size', 'size theme'), false);
   assert.equal(settingMatches('the message', 'age'), false, 'not in the middle of one');
-  assert.equal(settingMatches('Pre-launch Command', 'pre-launch'), true);
+  assert.equal(settingMatches('Pre-launch command', 'pre-launch'), true);
   assert.equal(settingMatches('anything', ' / '), true, 'no word says nothing');
 });
 
@@ -53,8 +58,8 @@ test('what people call a setting finds it', () => {
 
 test('the quick switcher finds global settings by their label, at most five, and "settings" alone finds none', () => {
   const labels = (query) => settingsByLabel(query).map((one) => one.label);
-  assert.deepEqual(labels('terminal theme'), ['Terminal Theme']);
-  assert.deepEqual(labels('setting theme'), ['Terminal Theme']);
+  assert.deepEqual(labels('terminal theme'), ['Terminal theme']);
+  assert.deepEqual(labels('setting theme'), ['Terminal theme']);
   assert.deepEqual(labels('settings'), []);
   assert.deepEqual(labels('badge'), [], 'the other words are for the filter');
   assert.deepEqual(labels('handoff limit'), [], 'that one belongs to a project');
