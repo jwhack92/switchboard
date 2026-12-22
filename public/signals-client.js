@@ -113,18 +113,6 @@ function countedStates(nowMs = Date.now()) {
     .filter(({ st }) => st.state !== '');
 }
 
-function inFront(sessionId, { activeSessionId, focused, visible }) {
-  return sessionId === activeSessionId && focused && visible;
-}
-
-function isSessionInFront(sessionId) {
-  return inFront(sessionId, {
-    activeSessionId: typeof activeSessionId === 'undefined' ? null : activeSessionId,
-    focused: document.hasFocus(),
-    visible: document.visibilityState === 'visible',
-  });
-}
-
 /**
  * Some prompts send no notification, and Esc makes no busy edge, so the window
  * that owns a terminal reads it while the title is idle. A state is sent when it

@@ -27,7 +27,6 @@ const { readingOf, cleanReadings, addReading, paceOf, averageOf, KEEP_MS } = req
 const { createGoOnQueue, NO_ANSWER_MS } = require('./go-on-queue');
 const { ALONE } = require('./typing-turns');
 
-const SETTING = 'planUse';
 const EARLY_MS = 45 * 60 * 1000;       // a limit met only shortly before it begins anew is no news
 const LOOK_AGAIN_MS = [400, 2000];     // the state of the program can come before its last line
 const AFTER_MS = 60 * 1000;            // the service's clock and this one are not the same
@@ -405,13 +404,11 @@ function createPlanUse({
   /** The time has come. */
   function atTime() {
     dropMoved();
-    let isNews = false;
     for (const [id, session] of stopped()) {
       const { untilMs } = session.sig.limit;
       if (untilMs === null || untilMs > now() || toldOver.has(session)) continue;
       toldOver.add(session);
       noteLimit(session, id, session.sig.limit); // the rows say another thing now
-      isNews = true;
     }
     const due = stopped().map(([, session]) => session).filter((session) => goOn.has(session) && dueOf(session) <= now());
     const next = due.map((session) => ({ session, windowId: goOn.get(session), byHand: false }));

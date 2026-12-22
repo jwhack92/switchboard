@@ -53,6 +53,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
 
   const registryModule = { exports: {} };
   run('registry', { module: registryModule }, {
+    './window-front': null,
     electron: {
       BrowserWindow: {
         // Newest first: the saved order must not lean on Electron's.

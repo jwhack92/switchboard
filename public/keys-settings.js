@@ -6,24 +6,12 @@
 //
 // While a key is asked for, AppKeys answers "none" to every handler, so nothing else acts on
 // it. Reads when called: AppKeys (app-keys.js), TakenKeys (taken-keys.js), confirmDialog (dialogs.js),
-// ignoreHeldKey (quick-switcher.js).
-
-/** Every word of the query is in the text; "ctrl+shift+g" is one word. */
-function keyRowMatches(text, query) {
-  const lower = text.toLowerCase();
-  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => lower.includes(word));
-}
+// ignoreHeldKey (quick-switcher.js), helpMatches (help-view.js).
 
 (function () {
   if (typeof document === 'undefined') return;
 
-  const el = (tag, className, props = {}, ...children) => {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    for (const [key, value] of Object.entries(props)) if (key in node) node[key] = value; else node.setAttribute(key, value);
-    node.append(...children);
-    return node;
-  };
+  const el = (...args) => makeWith(...args); // utils.js
   const NOTE = 'Letters and signs are named as on a US keyboard. The app goes by the place of the key, so on another layout it is the key at that place.';
 
   let table = null; // the one on the page; a form that was closed leaves its own behind
@@ -158,7 +146,7 @@ function keyRowMatches(text, query) {
       const query = input.value.trim();
       let count = 0;
       for (const { row, text } of rows) {
-        row.hidden = !keyRowMatches(text(), query);
+        row.hidden = !helpMatches(text(), query);
         if (!row.hidden) count++;
       }
       found.textContent = !query ? '' : count ? `${count} found` : 'Nothing matches.';
@@ -191,5 +179,3 @@ function keyRowMatches(text, query) {
 
   window.KeysSettings = { attach };
 })();
-
-if (typeof module !== 'undefined' && module.exports) module.exports = { keyRowMatches };

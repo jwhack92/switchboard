@@ -35,4 +35,4 @@ function writeWhole(file, text, fs = nodeFs) {
   }
 }
 
-module.exports = { writeWhole, pauseThread, RENAME_TRIES };
+module.exports = { writeWhole, pauseThread, HELD, RETRY_AFTER_MS, RENAME_TRIES };

@@ -16,6 +16,7 @@
 
 const { linesFromEnd } = require('./transcript-tail');
 const { plainParagraph } = require('./session-away-read');
+const { messageWords } = require('./values');
 
 const BYTES_MAX = 4 * 1024 * 1024;
 const WORDS = /\bhit your\b[^.\n]{0,40}\blimit\b|\blimit reached\b[^\n]{0,20}\bresets?\b|\busage limit reached\b|\bout of (?:extra )?usage\b/i;
@@ -77,13 +78,10 @@ function resetsAt(text, atMs) {
   }
 }
 
-const textOf = (body) => (typeof body === 'string' ? body
-  : Array.isArray(body) ? body.filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block.text).join('\n') : '');
-
 /** { which, atMs, untilMs, isOfModel? } when this line of a transcript says that a limit was met, else null. which: 'five', 'week' or 'other'. */
 function limitOf(entry) {
   if (entry?.type !== 'assistant' || entry.isApiErrorMessage !== true) return null;
-  const text = textOf(entry.message?.content).slice(0, 1000);
+  const text = messageWords(entry.message?.content).slice(0, 1000);
   const atMs = Date.parse(entry.timestamp);
   if (!Number.isFinite(atMs)) return null;
   const untilMs = resetsAt(text, atMs);
@@ -95,7 +93,7 @@ function limitOf(entry) {
 /** Whether more has to come after this line: a prompt, a tool in use, or its result. */
 const isOpenTurn = ({ type, message }) => {
   const has = (kind) => Array.isArray(message?.content) && message.content.some((block) => block?.type === kind);
-  return type === 'user' ? !/^\[Request interrupted/.test(textOf(message?.content)) : has('tool_use');
+  return type === 'user' ? !/^\[Request interrupted/.test(messageWords(message?.content)) : has('tool_use');
 };
 
 /** What a transcript ends with: { limit, atMs, isOpen? }. limit: null when its last turn did not end at a limit; atMs: of the line that says so, 0 without one. isOpen: its turn has no end yet. */
@@ -108,7 +106,7 @@ async function limitAtEnd(file) {
     let entry;
     try { entry = JSON.parse(line); } catch { continue; } // it is being written
     if ((entry?.type !== 'assistant' && entry?.type !== 'user') || entry.isSidechain === true || entry.isMeta === true) continue;
-    if (entry.type === 'user' && NO_TURN.test(textOf(entry.message?.content))) continue;
+    if (entry.type === 'user' && NO_TURN.test(messageWords(entry.message?.content))) continue;
     return { limit: limitOf(entry), atMs: Date.parse(entry.timestamp) || 0, ...(isOpenTurn(entry) && { isOpen: true }) };
   }
   return { limit: null, atMs: 0 };
@@ -127,7 +125,7 @@ async function lastDone(file) {
     let entry;
     try { entry = JSON.parse(line); } catch { continue; }
     if ((entry?.type !== 'assistant' && entry?.type !== 'user') || entry.isSidechain === true || entry.isMeta === true || entry.isApiErrorMessage === true) continue;
-    const text = textOf(entry.message?.content);
+    const text = messageWords(entry.message?.content);
     if (entry.type === 'user' && NO_TURN.test(text)) continue;
     const plain = plainParagraph(text); // '' for the use of a tool and for its result
     if (plain) return plain;

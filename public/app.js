@@ -1641,13 +1641,11 @@ async function loadProjectsNow({ resort, reason }) {
   scriptedRuns.leaveOut([cachedProjects, cachedAllProjects], [cachedProjectTree, cachedProjectTreeAll]);
 
   // Reconcile pending sessions: remove ones that now have real data
-  let hasReinjected = false;
   for (const [sid, pending] of [...pendingSessions]) {
     const realExists = allProjects.some(p => p.sessions.some(s => s.sessionId === sid));
     if (realExists) {
       pendingSessions.delete(sid);
     } else {
-      hasReinjected = true;
       // Still pending — re-inject into cached data
       for (const projList of [cachedProjects, cachedAllProjects]) {
         let proj = projList.find(p => p.projectPath === pending.projectPath);
@@ -1913,7 +1911,7 @@ for (const entryPoint of ['createProjectTaskButton', 'showTaskPopover', 'hydrate
     'renderProjectList', 'showProjectHome', 'refreshProjectViews', 'leaveProjectViews',
     'updateProjectStatusDots', 'dedupTree', 'injectPendingIntoTree', 'removeSessionFromTrees',
     'treeTaskPaths', 'rekeyProjectSessionState', 'forgetProjectSessionState',
-    'selectedProject', 'enterWorking', 'onSessionShown', 'onMessagesShown',
+    'selectedProject', 'enterWorking', 'onSessionShown',
     'hideProjectChrome', 'showContextMenu', 'sessionMenuItems', 'sessionMoveItems',
     'projectRootLabel', 'projectFolderMode', 'findTreeProject', 'taskPseudoProject',
     'updateProjectTaskIndicators',

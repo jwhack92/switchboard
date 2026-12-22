@@ -102,14 +102,7 @@
 
   const known = () => labelsInUse(cachedAllProjects.flatMap((project) => project.sessions));
 
-  function make(tag, className, parent, text) {
-    const el = document.createElement(tag);
-    el.className = className;
-    if (tag === 'button') el.type = 'button';
-    if (text !== undefined) el.textContent = text;
-    parent?.append(el);
-    return el;
-  }
+  const make = (...args) => makeIn(...args); // utils.js
 
   /** The box behind "Labels…". It looks like that of "Set aside…" (set-aside.css). */
   function open(session) {

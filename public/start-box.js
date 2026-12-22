@@ -60,16 +60,7 @@
   let layer = null;     // { close, refresh } while the field lies over the page
   let boxes = 0;
 
-  function el(tag, className, props = {}, ...children) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    for (const [key, value] of Object.entries(props)) {
-      if (key in node) node[key] = value;
-      else node.setAttribute(key, value);
-    }
-    node.append(...children);
-    return node;
-  }
+  const el = (...args) => makeWith(...args); // utils.js
 
   let noteTimer = 0;
   function note(text) {
@@ -136,11 +127,7 @@
 
     function select(index) {
       selected = index;
-      [...listEl.querySelectorAll('.start-box-option')].forEach((row, i) => {
-        row.classList.toggle('selected', i === index);
-        row.setAttribute('aria-selected', String(i === index));
-        if (i === index) row.scrollIntoView({ block: 'nearest' });
-      });
+      markChosen(listEl.querySelectorAll('.start-box-option'), index);
       if (rows[index]) folder.setAttribute('aria-activedescendant', `${id}-folder-${index}`);
       else folder.removeAttribute('aria-activedescendant');
     }

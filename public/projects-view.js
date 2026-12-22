@@ -65,7 +65,7 @@
 // --- What this file hands back ---
 //
 // hideProjectChrome, showProjectHome, leaveProjectViews, refreshProjectViews,
-// updateProjectStatusDots, onSessionShown, onMessagesShown, onTaskLogShown,
+// updateProjectStatusDots, onSessionShown, onTaskLogShown,
 // rekeyProjectSessionState, forgetProjectSessionState, dedupTree,
 // injectPendingIntoTree, removeSessionFromTrees, treeTaskPaths,
 // renderProjectList, selectProject, sessionMoveItems, projectRootLabel,
@@ -1030,9 +1030,7 @@ function showProjectHome() {
 
 /** Called when the user leaves the Projects tab. */
 function leaveProjectViews() {
-  if (projectViewer) projectViewer.style.display = 'none';
-  globalThis.showWindowTitle?.();
-  leaveWorking();
+  hideProjectChrome();
 }
 
 /**
@@ -1236,13 +1234,6 @@ function onSessionShown(sessionId) {
   const info = projectForSession(session);
   if (!info) { hideProjectChrome(); return; }
   enterWorking(info.project, session);
-}
-
-/** Messages use the working layout too, including sessions with no live PTY. */
-function onMessagesShown(session) {
-  if (activeTab !== 'projects') return;
-  const info = projectForSession(session);
-  if (info) enterWorking(info.project, session);
 }
 
 /**
@@ -2895,12 +2886,6 @@ function renderStrip(project) {
   back();
 }
 
-function trackCwdLabel(project, track) {
-  if (!track?.cwd) return '';
-  if (!isPathInside(track.cwd, project.root)) return pathBasename(track.cwd);
-  return track.cwd === project.root ? 'project folder' : track.cwd.slice(project.root.length + 1);
-}
-
 const PANE_GROUP_LIMIT = 8;
 const GROUP_MODES = [['time', 'Time'], ['track', 'Track'], ['state', 'State']];
 
@@ -3130,7 +3115,6 @@ function renderPanes(project) {
   const todos = parseTodos(fileContent(project, 'todos.md'));
   const open = todos.filter(t => !t.done).length;
   const pct = plan.phases.length ? Math.round((plan.done / plan.phases.length) * 100) : 0;
-  const expanded = projectsUi.expandedLists;
   const back = rememberFocus(projectPanes);
 
   const pane = document.createElement('div');

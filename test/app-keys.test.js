@@ -10,9 +10,10 @@ const vm = require('vm');
 const { ACTIONS, createAppKeys, chordOf, typedChord, resolveKeys, keyLabel, keyFromLabel, isKey } = require('../public/app-keys');
 const { takenKey, fixedKeys } = require('../public/taken-keys');
 const { registerAppKeys } = require('../app-keys-ipc');
-const { keyRowMatches } = require('../public/keys-settings');
+const { helpMatches } = require('../public/help-view');
 const { keyPage } = require('../test-support/key-page');
 const { cut } = require('../test-support/source-cut');
+const { ELEMENTS } = require('../test-support/page-elements');
 
 const press = (key, code, held = '', target) => ({
   type: 'keydown', key, code, ctrlKey: held.includes('C'), altKey: held.includes('A'), metaKey: held.includes('M'), shiftKey: held.includes('S'), target,
@@ -216,9 +217,9 @@ function table(platform = 'win32', layout = null) {
     TakenKeys: { takenKey }, api: { platform, setAppKey: async (...args) => { const reply = m.set(...args); if (reply.ok) AppKeys.use(m.stored()); return reply; } },
   });
   const navigator = layout ? { keyboard: { getLayoutMap: async () => new Map(layout) } } : {};
-  const ctx = vm.createContext({ ...page.globals, window, AppKeys, navigator, confirmDialog: async () => true, console });
+  const ctx = vm.createContext({ ...page.globals, window, AppKeys, navigator, helpMatches, confirmDialog: async () => true, console });
   vm.runInContext(cut('public/quick-switcher.js', 'let ignoringHeldKey = false;', 'let quickSwitcher = null;'), ctx);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/keys-settings.js'), 'utf8'), ctx);
+  vm.runInContext(ELEMENTS + fs.readFileSync(path.join(__dirname, '../public/keys-settings.js'), 'utf8'), ctx);
   window.KeysSettings.attach(input);
   const row = (name) => [...page.document.querySelectorAll('.ks-row')].find((one) => one.querySelector('.ks-name').textContent === name);
   return { page, m, AppKeys, input, row, settle: async () => { for (let i = 0; i < 10; i++) await null; } };
@@ -299,7 +300,7 @@ test('a row that lost the keyboard without a blur lets every key go again', () =
 });
 
 test('the table is searched by the action and by the key', () => {
-  assert.equal(keyRowMatches('Show or leave the session grid\nCtrl+Shift+G\n', 'grid ctrl+shift+g'), true);
-  assert.equal(keyRowMatches('Show or leave the session grid\nCtrl+Shift+G\n', 'grid F1'), false);
-  assert.equal(keyRowMatches('x', '  '), true);
+  assert.equal(helpMatches('Show or leave the session grid\nCtrl+Shift+G\n', 'grid ctrl+shift+g'), true);
+  assert.equal(helpMatches('Show or leave the session grid\nCtrl+Shift+G\n', 'grid F1'), false);
+  assert.equal(helpMatches('x', '  '), true);
 });

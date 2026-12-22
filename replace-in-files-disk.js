@@ -12,12 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const { threadId } = require('worker_threads');
 const { resolveProjectEntry } = require('./project-files');
-const { pauseThread } = require('./write-whole');
+const { pauseThread, HELD, RETRY_AFTER_MS } = require('./write-whole');
 const { sumOf, textIn } = require('./replace-in-files-match');
-
-// A scanner or a reader can have the old file open for a moment (Windows).
-const RETRY_AFTER_MS = [10, 25, 60, 150];
-const HELD = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
 /** What stands in the way of one file. `code` is for the page, which has the words for it. */
 class Problem extends Error {

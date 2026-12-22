@@ -34,16 +34,7 @@
     return reply;
   };
 
-  function el(tag, className, props = {}, ...children) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    for (const [key, value] of Object.entries(props)) {
-      if (key in node) node[key] = value;
-      else node.setAttribute(key, value);
-    }
-    node.append(...children.filter((child) => child != null));
-    return node;
-  }
+  const el = (...args) => makeWith(...args); // utils.js
   const button = (className, label, onclick, props = {}) => el('button', className, { type: 'button', textContent: label, onclick, ...props });
 
   let noteTimer = 0;
@@ -158,11 +149,7 @@
 
     function select(index) {
       selected = index;
-      [...listEl.querySelectorAll('.sp-row')].forEach((row, i) => {
-        row.classList.toggle('selected', i === index);
-        row.setAttribute('aria-selected', String(i === index));
-        if (i === index) row.scrollIntoView({ block: 'nearest' });
-      });
+      markChosen(listEl.querySelectorAll('.sp-row'), index);
       if (rows[index]) input.setAttribute('aria-activedescendant', 'sp-row-' + index);
       else input.removeAttribute('aria-activedescendant');
       const row = rows[index];

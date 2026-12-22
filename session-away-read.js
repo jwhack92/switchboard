@@ -6,6 +6,7 @@
 
 const { linesFromEnd } = require('./transcript-tail');
 const { plainLine } = require('./session-notify');
+const { messageWords } = require('./values');
 
 const TEXT_MAX = 420;                 // three lines in a wide panel
 const BYTES_MAX = 16 * 1024 * 1024;   // further back than this it is no news
@@ -38,9 +39,7 @@ async function lastWords(file, since = 0) {
     if (entry?.type !== 'assistant' || entry.isSidechain === true) continue;
     if (Date.parse(entry.timestamp) < since) break;
     const body = entry.message?.content;
-    const text = Array.isArray(body)
-      ? body.filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block.text).join('\n') : '';
-    const plain = plainParagraph(text);
+    const plain = plainParagraph(Array.isArray(body) ? messageWords(body) : '');
     if (plain) return plain;
   }
   return '';

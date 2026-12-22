@@ -27,7 +27,6 @@
 //    comes as a sentence.
 
 const fsp = require('fs/promises');
-const path = require('path');
 const folderAccess = require('./folder-access');
 const { parsePorcelain, safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING } = require('./git');
 const { filterArgs } = require('./git-filters');

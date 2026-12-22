@@ -9,6 +9,7 @@ const path = require('path');
 const vm = require('vm');
 
 const { keyPage } = require('../test-support/key-page');
+const { ELEMENTS } = require('../test-support/page-elements');
 const { tokenAt } = require('../public/complete-paths');
 const { atPath } = require('../public/at-path');
 const CommandList = require('../public/command-list');
@@ -79,7 +80,7 @@ function boot({ answer = () => ({ items: FILES }), folder = '/w', options = {} }
       },
     },
   });
-  vm.runInContext(SOURCE, vm.createContext({ ...page.globals, console }));
+  vm.runInContext(ELEMENTS + SOURCE, vm.createContext({ ...page.globals, console }));
   page.window.CompletePaths.attach(field, { folder: () => folder, ...options });
   field.focus();
   const put = (value, more = {}) => {

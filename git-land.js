@@ -40,7 +40,6 @@ const ZERO = /^0+$/;
 
 const refOf = (branch) => `refs/heads/${branch}`;
 const line = (out) => out.replace(/\r?\n$/, '');
-const isThere = (file) => fsp.lstat(file).then(() => true, () => false);
 const stale = (text) => Object.assign(new Error(text), { stale: true });
 
 /** Settings for one git, beside those the environment brings. As variables: "-c" ends a name at its first "=". */

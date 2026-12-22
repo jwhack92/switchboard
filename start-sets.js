@@ -16,6 +16,7 @@
 
 const { randomUUID } = require('crypto');
 const { clean: cleanOptions } = require('./public/start-options');
+const { usableBounds } = require('./session-restore-plan');
 
 const SETS_KEY = 'startSets';
 const MOST = Object.freeze({ sets: 50, entries: 60, name: 60, title: 200 });
@@ -27,11 +28,6 @@ const isText = (value) => typeof value === 'string' && value !== '';
 const textOrNull = (value) => (isText(value) ? value : null);
 const oneLine = (text, most) => (typeof text === 'string' ? text.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, most).trim() : '');
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
-
-function cleanBounds(bounds) {
-  if (!bounds || !['x', 'y', 'width', 'height'].every((key) => Number.isFinite(bounds[key]))) return null;
-  return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
-}
 
 function cleanEntry(entry, windows) {
   if (!entry || !isText(entry.id) || !isText(entry.projectPath)) return null;
@@ -55,7 +51,7 @@ const inOrder = (entries) => [...entries].sort((a, b) => a.window - b.window); /
 
 function cleanSet(set) {
   if (!set || !isText(set.id) || !oneLine(set.name, MOST.name) || !Array.isArray(set.entries)) return null;
-  const windows = (Array.isArray(set.windows) ? set.windows : []).map((one) => ({ bounds: cleanBounds(one?.bounds), grid: one?.grid === true, active: textOrNull(one?.active) }));
+  const windows = (Array.isArray(set.windows) ? set.windows : []).map((one) => ({ bounds: usableBounds(one?.bounds), grid: one?.grid === true, active: textOrNull(one?.active) }));
   if (!windows.length) windows.push({ bounds: null, grid: false, active: null });
   const seen = new Set();
   const entries = set.entries.map((entry) => cleanEntry(entry, windows.length)).filter((entry) => entry && !seen.has(entry.id) && seen.add(entry.id));

@@ -46,12 +46,7 @@
 
   let lists = 0;
 
-  function el(tag, className, text) {
-    const node = document.createElement(tag);
-    node.className = className;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
+  const el = (...args) => makeEl(...args); // utils.js
 
   /** `text` in `node`, with the parts [from, to] of it marked. */
   function marked(node, text, marks) {
@@ -146,11 +141,7 @@
 
     function select(index) {
       selected = index;
-      box.list.querySelectorAll('.cp-row').forEach((row, i) => {
-        row.classList.toggle('selected', i === index);
-        row.setAttribute('aria-selected', String(i === index));
-        if (i === index) row.scrollIntoView({ block: 'nearest' });
-      });
+      markChosen(box.list.querySelectorAll('.cp-row'), index);
       field.setAttribute('aria-activedescendant', `${id}-${index}`);
     }
 

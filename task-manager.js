@@ -55,7 +55,7 @@ const {
   shellArgs,
   windowsToWslPath,
 } = require('./shell-profiles');
-const { cmdStartsBatch, commandForShell, findExecutable, windowsCommandLine, withExitSuffix } = require('./launch-plan');
+const { cmdStartsBatch, commandForShell, findExecutable, isPowerShell, windowsCommandLine, withExitSuffix } = require('./launch-plan');
 const { cmdCommandLine } = require('./windows-quote');
 const { QUIT_WAIT_MS } = require('./pty-quit');
 
@@ -69,11 +69,6 @@ function defaultPty() {
 
 function taskKey(projectPath, label) {
   return `${projectPath}\0${label}`;
-}
-
-function isPowerShellPath(shellPath) {
-  const base = path.win32.basename(String(shellPath)).toLowerCase();
-  return base.includes('powershell') || base.includes('pwsh');
 }
 
 /** The args behind the command, each quoted unless it is shell text (task-config.js isShellText). */
@@ -229,7 +224,7 @@ function createTaskManager(options = {}) {
       // wsl.exe itself needs a Windows cwd.
       cwd = projectPath;
     }
-    if (platform === 'win32' && isPowerShellPath(shell)) {
+    if (platform === 'win32' && isPowerShell(shell)) {
       let text;
       if (task.type === 'shell') {
         text = withExitSuffix(task.executable + argsText(shell, task), { raw: true });
