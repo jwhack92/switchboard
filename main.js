@@ -2661,8 +2661,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   if (!isPlainTerminal && sessionOptions?.forkFrom && !sessionOptions.projectId && !sessionOptions.filed) {
     const source = getMeta(sessionOptions.forkFrom);
     if (source?.projectId) sessionOptions = { ...sessionOptions, projectId: source.projectId, trackId: source.trackId || null };
-    if (source?.labels) dbModule.copyLabels(sessionOptions.forkFrom, sessionId);
   }
+  if (!isPlainTerminal && sessionOptions?.forkFrom && !sessionOptions.filed && getMeta(sessionOptions.forkFrom)?.labels) dbModule.copyLabels(sessionOptions.forkFrom, sessionId); // also when the project is chosen
   if (!isPlainTerminal) {
     const launchProjectId = sessionOptions?.projectId || getMeta(sessionId)?.projectId || null;
     if (launchProjectId) {
