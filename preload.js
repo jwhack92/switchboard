@@ -31,6 +31,17 @@ contextBridge.exposeInMainWorld('api', {
   getMemories: () => ipcRenderer.invoke('get-memories'),
   readMemory: (filePath) => ipcRenderer.invoke('read-memory', filePath),
   saveMemory: (filePath, content, base) => ipcRenderer.invoke('save-memory', filePath, content, base),
+  // Knowledge folders and handoffs, read only (knowledge-ipc.js). `fresh`: look at the disk again as well;
+  // onNotesChanged tells what comes of it. A folder is only ever chosen in main's own picker.
+  getNotes: (fresh) => ipcRenderer.invoke('get-notes', fresh),
+  readNote: (filePath) => ipcRenderer.invoke('read-note', filePath),
+  searchNotes: (query, titlesOnly) => ipcRenderer.invoke('search-notes', query, titlesOnly),
+  getNoteLinks: (filePath, keys) => ipcRenderer.invoke('note-links', filePath, keys),
+  getNotesGraph: () => ipcRenderer.invoke('notes-graph'),
+  getKnowledgeFolders: () => ipcRenderer.invoke('get-knowledge-folders'),
+  addKnowledgeFolder: () => ipcRenderer.invoke('add-knowledge-folder'),
+  removeKnowledgeFolder: (dir) => ipcRenderer.invoke('remove-knowledge-folder', dir),
+  onNotesChanged: (callback) => ipcRenderer.on('notes-changed', (_event, what) => callback(what)),
   // JSON text, see main.js
   getProjectLists: () => ipcRenderer.invoke('get-project-lists'),
   // Which CLIs this build can drive, as [{ id, label, enabled }]. One row

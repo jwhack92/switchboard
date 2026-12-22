@@ -718,6 +718,8 @@ async function runChecks(run, out, results) {
     await never('menu got');
     await page.typeLine('y');
     await onScreen('the box again', 'menu got y');
+    await page.typeLine('unbox'); // the session is used again
+    await onScreen('the plain prompt', 'stand-in ready');
   });
 
   await check('a skill and an agent are found by their description and put at an empty prompt, never sent', () =>

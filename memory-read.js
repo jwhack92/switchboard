@@ -20,8 +20,9 @@ const { readTextFile } = require('./text-file');
 /**
  * readMemoryFile(filePath, { allows, readFile, log }) -> { content, notUtf8 }
  *   What readTextFile answers, or an empty text when it is not a .md the guard
- *   allows, or cannot be read. A refusal writes one warn naming the resolved
- *   path. Never throws.
+ *   allows, or cannot be read. `missing: true` when the file is gone, so that
+ *   the page does not offer an empty editor for it. A refusal writes one warn
+ *   naming the resolved path. Never throws.
  */
 function readMemoryFile(filePath, { allows, readFile = readTextFile, log } = {}) {
   const nothing = { content: '' };
@@ -35,8 +36,8 @@ function readMemoryFile(filePath, { allows, readFile = readTextFile, log } = {})
   }
   try {
     return readFile(resolved);
-  } catch {
-    return nothing;
+  } catch (err) {
+    return err.code === 'ENOENT' ? { ...nothing, missing: true } : nothing;
   }
 }
 

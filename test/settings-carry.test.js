@@ -55,7 +55,7 @@ test('every row of the settings that the app writes goes along or is said to sta
   // name of the constant or the text -> what the dialog says of it; '' for what is no choice of the user
   const ROWS = {
     appKeys: null, folderGroups: null, starredProjects: null, sidebarProjectOrder: null, folderColors: null, global: null,
-    editorChoice: /editor/, oneRowForWork: /how the lists show/, searchTitlesOnly: /search the sessions/, taskTrust: /tasks of a folder may run/,
+    editorChoice: /editor/, knowledgeFolders: /knowledge folders/, oneRowForWork: /how the lists show/, searchTitlesOnly: /search the sessions/, taskTrust: /tasks of a folder may run/,
     nextMessages: /waits to be sent/, startSets: /start sets/, sessionAttempts: '', cloudSessions: '', pullChecksSeen: '', pullsMade: '',
     sessionsAside: '', planUse: '', sessionRestore: '', programCopies: '', sessionScanWanted: '',
   };

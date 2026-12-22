@@ -23,7 +23,7 @@ Nothing there replaces a file: when a name is taken you are told, and choose. No
 ## Plans and agent files
 
 - **Plans** — View and edit the plan files in `~/.claude/plans`.
-- **Agent files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder.
+- **Agent files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder. Your own folders of notes stand beside them. [More about it](notes.md)
 
 ## Use Switchboard as an IDE for Claude
 

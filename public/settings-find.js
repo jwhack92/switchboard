@@ -232,7 +232,8 @@ function settingsKey(e, { mac, typing }) {
     row.scrollIntoView({ block: 'center' });
     row.classList.add('help-shown'); // help-view.css
     row.addEventListener('animationend', () => row.classList.remove('help-shown'), { once: true });
-    el.focus({ preventScroll: true });
+    // A list that is filled later has no focus of its own: its first button.
+    (el.matches('input, select, button, textarea') ? el : control(row) || el).focus({ preventScroll: true });
   }
 
   window.SettingsFind = { arrange, attach, search, clear, show };

@@ -27,6 +27,11 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '22 December 2026, 22:00', entries: [
+    { id: 'knowledge', group: 'files', text: 'Read your own folders of notes, and the handoffs of your sessions, beside the agent files, with links you can follow.', where: 'The Agent files tab. Choose the folders under Knowledge folders in Global settings', key: 'note-row', show: 'setting:sv-knowledge', also: 'markdown wiki obsidian vault backlinks documentation' },
+    { id: 'note-graph', group: 'files', text: 'See your notes and the links between them as a picture, or as a list.', where: 'Graph, over the list of the Agent files tab', key: 'graph-dot', also: 'map network connections orphan' },
+    { id: 'search-also', group: 'search', text: 'Find notes and sessions with one search: what matches of the other kind stands above the list.', where: 'The search box over the Sessions list and the Agent files', also: 'memory knowledge both' },
+  ] },
   { title: '22 December 2026, 20:00', entries: [
     { id: 'model', group: 'sessions', text: 'See the model and the effort of a session, and change them with a click; while it works, from its next turn on.', where: 'The button in the terminal header, and More in the menu of a session', also: 'opus sonnet haiku fable switch thinking' },
     { id: 'row-card', group: 'sessions', text: 'See where a session works when it went into another folder, and how much memory its programs use.', where: 'The card beside its row: rest the pointer on the row', also: 'tooltip hover details worktree' },

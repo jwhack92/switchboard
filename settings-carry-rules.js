@@ -25,7 +25,7 @@ const NEVER = [
   'Passwords, tokens and whatever else looks like one, with the prompt, task or setting it is in',
   'Values of environment variables',
   'Sessions and their transcripts, start sets, and what waits to be sent to a session',
-  'Places that belong to this computer: where new folders are looked for, hidden folders, windows',
+  'Places that belong to this computer: where new folders are looked for, knowledge folders, hidden folders, windows',
   'The editor that files open in, and how the lists show and search the sessions',
   'Handoff limits, projects with their tracks, and which tasks of a folder may run',
 ];

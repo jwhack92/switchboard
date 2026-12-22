@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the small window for answers (answer-box.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the small window for answers (answer-box.js), the notes (notes.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
@@ -66,6 +66,7 @@ const textKept = require('./text-kept');
 const pullMake = require('./pull-make');
 const catchUp = require('./catch-up');
 const answerBox = require('./answer-box');
+const notes = require('./notes');
 const ipcAnswers = require('./ipc-answers');
 const twoCopies = require('./two-copies');
 const endurance = require('./endurance');
@@ -85,6 +86,7 @@ const { writeStandin, pathDirs, proveStandin } = require('./standin');
 const { KINDS, WIDE, HOSTILE } = require('./diagrams');
 const { makeSteps } = require('../random-user/steps');
 const { runSteps } = require('../random-user/session');
+const { encodeProjectPath } = require('../../encode-project-path');
 
 const QUIT_MS = 15000;
 const SHORT_RUN = { seed: 500, steps: 150 };
@@ -107,6 +109,10 @@ function fill(run) {
   git('add', '.');
   git('commit', '-q', '-m', 'Open the harbor');
   writeTranscripts(run.home, run, Date.now());
+  const memory = path.join(run.home, '.claude', 'projects', encodeProjectPath(run.harbor), 'memory');
+  fs.mkdirSync(memory, { recursive: true });
+  fs.writeFileSync(path.join(memory, 'tide.md'), '# Tide\n\nHigh at noon, see [[pier]] and [[nothing yet]].\n');
+  fs.writeFileSync(path.join(memory, 'pier.md'), '# Pier\n\nBuilt of wood.\n');
 }
 
 async function runChecks(run, out, results) {
@@ -640,6 +646,35 @@ async function runChecks(run, out, results) {
     await page.waitFor('them to close', `!(${shown('#stats-viewer')})`);
   });
 
+  await check('the graph of the notes opens, opens a note and closes', async () => {
+    await tab('memory');
+    await page.waitFor('the notes in the list', '["tide.md", "pier.md"].every((name) => [...document.querySelectorAll("#memory-content .memory-item .session-summary")].some((el) => el.textContent === name))');
+    const settled = () => page.waitFor('a settled picture', 'document.querySelector(".note-graph")?.dataset.state === "settled"');
+    await page.click('#note-graph-btn', 'Graph');
+    await settled();
+    await page.waitFor('what it shows, in words', '/^\\d+ notes, 2 links\\. 1 linked note does not exist/.test(document.querySelector(".note-graph-count").textContent)');
+    await picture();
+    // The keyboard is on the picture; the dot with the most links is the first one it goes to.
+    await page.key('ArrowRight', { keyCode: 39 });
+    await page.waitFor('the title of the dot', 'document.querySelector(".note-graph-tip-title")?.textContent === "tide.md"');
+    await page.enter();
+    await page.waitFor('the note in place of the graph', `!document.querySelector('.note-graph') && (${shown('#memory-viewer')}) && memoryPanel.getContent().startsWith('# Tide')`);
+    await page.click('#note-graph-btn', 'Graph once more');
+    await settled();
+    await page.escape();
+    await page.waitFor('it to close', '!document.querySelector(".note-graph") && document.activeElement.id === "note-graph-btn" && !document.querySelector("#main > [inert]")');
+    await tab('sessions');
+    await page.waitFor('the terminals', shown('#terminal-area'));
+  });
+
+  await check('the search box finds notes beside the sessions', async () => {
+    await page.fill('#search-input', 'pier', 'the search box');
+    await page.waitFor('the notes', 'document.getElementById("search-also").textContent.startsWith("2 notes match too")');
+    await picture();
+    await page.click('#search-clear', 'Clear search');
+    await page.waitFor('them to go', 'document.getElementById("search-also").hidden');
+  });
+
   await check('the Projects tab opens a project and closes', async () => {
     const made = await page.eval('window.api.createProject({ name: "Smoke harbor" })');
     if (made.error) throw new Error(made.error);
@@ -764,6 +799,7 @@ const SETS = {
   pullMake,
   catchUp,
   answerBox,
+  notes,
   ipcAnswers,
   twoCopies,
   // The start, the last round and the two snapshots come on top of the minutes.
@@ -847,6 +883,7 @@ async function main() {
   else if (process.argv.includes('--pull-make')) await runSet(SETS.pullMake, out, results);
   else if (process.argv.includes('--catch-up')) await runSet(SETS.catchUp, out, results);
   else if (process.argv.includes('--answer-box')) await runSet(SETS.answerBox, out, results);
+  else if (process.argv.includes('--notes')) await runSet(SETS.notes, out, results);
   else if (process.argv.includes('--ipc-answers')) await runSet(SETS.ipcAnswers, out, results);
   else if (process.argv.includes('--two-copies')) await runSet(SETS.twoCopies, out, results);
   else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
@@ -865,6 +902,7 @@ async function main() {
     await runSet(SETS.pullMake, out, results);
     await runSet(SETS.catchUp, out, results);
     await runSet(SETS.answerBox, out, results);
+    await runSet(SETS.notes, out, results);
     await runSet(SETS.ipcAnswers, out, results);
     await runSet(SETS.twoCopies, out, results);
     await runSet(tour, out, results);

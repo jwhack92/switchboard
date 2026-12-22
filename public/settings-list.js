@@ -51,6 +51,7 @@
     { id: 'sv-max-age', group: 'Sessions', label: 'Days a session is shown', words: 'max age maximum old hide list sidebar time', only: 'global' },
     { id: 'sv-sidebar-strip', group: 'Sessions', label: 'Open sessions in the closed sidebar', words: 'strip icons collapsed hidden narrow rail list', only: 'global' },
     { id: 'sv-keep-copies', group: 'Sessions', label: 'Space for copies of sessions (GB)', words: 'backup keep delete old cleanup cleanupPeriodDays transcripts retention pinned disk history expire storage', only: 'global' },
+    { id: 'sv-knowledge', group: 'Folders and shell', label: 'Knowledge folders', words: 'notes markdown wiki memory agent files obsidian vault documentation', only: 'global' },
     { id: 'sv-project-base', group: 'Folders and shell', label: 'Where to look for new folders', words: 'project add directory path default location browse folder', only: 'global' },
     { id: 'sv-shell-profile', group: 'Folders and shell', label: 'Shell', words: 'profile terminal bash zsh powershell pwsh cmd wsl git command line', only: 'global' },
     { id: 'sv-keys', group: 'Keys', label: 'Keys of the app', words: 'keyboard shortcuts hotkeys bindings change remap keybindings hotkey combination', only: 'global' },
