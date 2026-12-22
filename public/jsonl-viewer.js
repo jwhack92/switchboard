@@ -604,6 +604,7 @@ function renderJsonlEntry(entry, results, agentsOf) {
       div.appendChild(textEl);
     } else if (block.type === 'tool_use') {
       const toolEl = renderToolUse(block);
+      if (block.id) toolEl.dataset.toolUseId = block.id; // for history-seek.js
       const agentLinks = agentsOf && historyAgents.links(agentsOf(block));
       if (agentLinks) toolEl.querySelector('.jsonl-tool-header').after(agentLinks);
       // Attach matched tool result into the tool block's content area
@@ -659,6 +660,7 @@ async function showJsonlViewer(session, at = null) {
   jsonlViewer.style.display = 'flex';
 
   historyFind.reset();
+  historySeek.reset();
   historyAgents.start(session.sessionId, agents);
   historySessionId = session.sessionId;
   const displayName = session.name || session.aiTitle || session.summary || session.sessionId;
@@ -731,7 +733,7 @@ function writeHistory(result, agents, read) {
       }
     } : null,
     near: () => page.el.isConnected && body.clientHeight > 0 && body.scrollTop < body.clientHeight,
-    all: () => toStart || historyFind.needs(page),
+    all: () => toStart || historyFind.needs(page) || historySeek.needs(page),
   });
   body.replaceChildren(page.el);
   page.start();

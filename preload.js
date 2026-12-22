@@ -235,6 +235,14 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('process-view', (_event, list) => callback(list));
   },
 
+  // The files a session touched: { files } or { error }. watch: whose panel is open (null: none) and
+  // whether it can be seen; touched says that its list has more, overlaps which files two sessions changed.
+  sessionFilesList: (sessionId) => ipcRenderer.invoke('session-files-list', sessionId),
+  sessionFilesWatch: (sessionId, visible) => ipcRenderer.invoke('session-files-watch', sessionId, visible),
+  sessionFilesOverlaps: () => ipcRenderer.invoke('session-files-overlaps'),
+  onSessionFilesTouched: (callback) => ipcRenderer.on('session-files-touched', (_event, sessionId) => callback(sessionId)),
+  onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
+
   // ── Multi-window + session tear-off ──────────────────────────────────
   getWindowInfo: () => ipcRenderer.invoke('get-window-info'),
   listWindows: () => ipcRenderer.invoke('list-windows'),

@@ -96,4 +96,4 @@ async function readSessionAgent(sessionDir, key, before) {
   }
 }
 
-module.exports = { listSessionAgents, readSessionAgent };
+module.exports = { filesOf, listSessionAgents, readSessionAgent };

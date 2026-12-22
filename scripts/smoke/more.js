@@ -11,7 +11,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
 const { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
-const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts } = require('./transcripts');
+const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit } = require('./transcripts');
 
 const PROJECTS = {
   harbor: 'harbor', lighthouse: 'lighthouse', special: 'R & D, Inc (x)', spaced: 'my app', dashed: 'my-app', gone: 'gone',
@@ -128,6 +128,26 @@ async function runChecks(run, out, results) {
     const { cwd } = await open(SESSIONS.special);
     if (!sameFolder(cwd, run.special)) throw new Error(`it was started in ${cwd}`);
     await talk(page, SESSIONS.special.id, 'here');
+  });
+
+  await check('two sessions that change one file are told, and the change is found in the history', async () => {
+    const file = path.join(run.harbor, 'README.md');
+    const note = '#session-files-note:not([hidden])';
+    appendEdit(run.home, run, SESSIONS.special, file, 'toolu_smoke_special');
+    appendEdit(run.home, run, SESSIONS.spaced, file, 'toolu_smoke_spaced');
+    await page.waitFor('the note in the header', `document.querySelector(${JSON.stringify(note)})?.textContent === 'README.md also changed by \u201c${SESSIONS.spaced.title}\u201d'`, 10000);
+    await page.click(note, 'the note');
+    await page.waitFor('the file with the other session', `document.querySelector('.sf-shared .sf-others')?.textContent.includes(${JSON.stringify(SESSIONS.spaced.title)})`);
+    await picture();
+    await page.click('.sf-open', 'the file');
+    await page.waitFor('its text', 'document.querySelector(".sf-viewer .cm-content")?.textContent.includes("The gate is red.")');
+    await page.escape();
+    await page.waitFor('the list again', `(${shown('.sf-list')}) && document.activeElement.classList.contains('sf-open')`);
+    await page.click('.sf-more', 'Messages');
+    await page.click('.sf-event', 'the change');
+    await page.waitFor('its place in the history', `(${shown('#jsonl-viewer')}) && document.querySelector('.history-sought')?.dataset.toolUseId === 'toolu_smoke_special' && document.activeElement.className.includes('history-sought')`);
+    await page.click(`${row(SESSIONS.special)} .session-time`, 'the session');
+    await hasKeyboard(page, SESSIONS.special.id);
   });
 
   await check('search finds a session by a word of its text', async () => {
@@ -373,6 +393,7 @@ async function runChecks(run, out, results) {
     await page.escape();
     await hasKeyboard(page, id, 'after Escape in the quick switcher');
     await visit('#terminal-history-btn', 'History', '.gg-panel');
+    await visit('#session-files-btn', 'the changed files', '.sf-view');
     await visit(`${row(SESSIONS.words)} .session-jsonl-btn`, 'the message history', '#jsonl-viewer', () => goTo(SESSIONS.special, 'weigh the parts'));
     await visit('#process-view-btn', 'the process view', '.process-view');
     await visit('#global-settings-btn', 'Settings', '#settings-viewer #sv-save-btn', async () => {

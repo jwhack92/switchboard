@@ -6,7 +6,8 @@ const { readExactly, hashHead } = require('./token-usage-head');
 /**
  * Token usage parser. Pure accounting rules plus the per-file scan.
  *
- * Loaded ONLY by workers/scan-tokens.js, so a fix here takes effect at the next
+ * Loaded ONLY by threads (workers/scan-tokens.js; workers/session-files.js
+ * takes classifyPath), so a fix here takes effect at the next
  * worker spawn (the Rebuild button) with no app restart. Node built-ins only,
  * no I/O at require time, no database: the store (token-usage.js) applies the
  * same two upsert rules in SQL and stamps `local_day` at write time.

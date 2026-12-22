@@ -124,6 +124,7 @@ function viewer(pages, { height = 300, agents = {}, list = [] } = {}) {
       // What the real one does: with a text in its bar it has the rest loaded.
       openAt(at) { find.waits = true; find.calls.push(['openAt', at, body.rows.length]); vm.runInContext('historyPage', context).readOn(); },
     },
+    historySeek: { reset() {}, needs: () => false },
     hideAllViewers() {}, escapeHtml: (t) => String(t), localImageUrl: () => null, renderMarkdownSafe: (t) => String(t),
     ...els, jsonlViewerBody: body,
   });

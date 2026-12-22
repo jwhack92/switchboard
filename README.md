@@ -23,6 +23,7 @@ Switchboard lists the Claude Code sessions of every project on your computer. Yo
 - **Quick switcher** — `Ctrl+Shift+P` lists all sessions. Type part of a name, folder or project and press Enter. If another window shows the session, that window comes to the front. Typed text also finds projects and folders (**New session in …**) and what the app can do now, such as **Rename this session** or **Open Stats**. What you picked before comes first in its group.
 - **Back and forward** — The side buttons of the mouse go back to the session or page you looked at before in this window, and forward again. A session that has ended or moved to another window is skipped.
 - **Message history** — **View messages** on a session shows its conversation without starting it. **Find** searches all of it. A link at an agent call opens the conversation of that agent, and **Back** returns.
+- **Changed files** — A button in the terminal header, and in the right-click menu of a session. It lists the files the session and its agents changed or read with the file tools, and leads from a change to its place in the message history. When another running session changed one of the same files in the last hour, the header says so. Files changed by a shell command are not seen.
 
 ## Several Windows
 
@@ -131,7 +132,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog |
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
 | `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Processes, Git history, dragging a session |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Processes, Git history, Changed files, dragging a session |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 

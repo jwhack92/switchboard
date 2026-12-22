@@ -5,6 +5,7 @@
 //                                       terminal header, in every window
 //   renderProjectGitHistory(project, body, folderPath)
 //                                       in a project's Git tab
+//   openPanelOver(...)                  the panel itself, for session-files.js too
 //
 // Depends on globals: createGitGraphView (git-graph-view.js), activeSessionId,
 // sessionMap, openSessions (app.js), cleanDisplayName (utils.js),
@@ -13,29 +14,34 @@
 // All of them are asked for at a click or a key, so only the order after
 // dialogs.js matters.
 
-let historyPanel = null; // the one open panel: { sessionId, close }
+let historyPanel = null; // the one panel over the window, whatever is in it: { sessionId, close }
 
-function openSessionHistory(sessionId) {
+/**
+ * A panel over the window that is about one session. view() makes what is in it:
+ * { mount(body), focus(), destroy() }. There is only ever one.
+ */
+function openPanelOver({ sessionId, title, view: makeView }) {
   if (historyPanel) historyPanel.close();
   const session = sessionMap.get(sessionId) || openSessions.get(sessionId)?.session;
   const name = session ? cleanDisplayName(session.name || session.aiTitle || session.summary) : '';
   const previous = document.activeElement;
+  const behind = activeSessionId; // the panel can be about another session than the one on screen
 
   const overlay = gitGraphEl('div', 'gg-overlay');
   const panel = gitGraphEl('div', 'gg-panel');
   panel.tabIndex = -1; // a click on its text keeps the keyboard in the panel
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Git history');
+  panel.setAttribute('aria-label', title);
   const top = gitGraphEl('div', 'gg-panel-top');
   const closeBtn = gitGraphEl('button', 'gg-btn', 'Close');
   closeBtn.type = 'button';
   closeBtn.title = 'Close (Escape)';
-  top.append(gitGraphEl('span', 'gg-panel-title', 'Git history'), gitGraphEl('span', 'gg-panel-name', name), closeBtn);
+  top.append(gitGraphEl('span', 'gg-panel-title', title), gitGraphEl('span', 'gg-panel-name', name), closeBtn);
   const body = gitGraphEl('div', 'gg-panel-body');
   panel.append(top, body);
   overlay.append(panel);
 
-  const view = createGitGraphView({ sessionId });
+  const view = makeView();
   let closed = false;
   /** focus: false when the user goes on to another session, not back to this one. */
   function close({ focus = true } = {}) {
@@ -65,7 +71,7 @@ function openSessionHistory(sessionId) {
   // it is another session's terminal, the user has moved on: close.
   function onFocusIn(e) {
     if (!e.target.closest || !e.target.closest('#terminals')) return;
-    if (activeSessionId !== sessionId) {
+    if (activeSessionId !== behind) {
       close({ focus: false });
       if (document.hasFocus()) sessionOnScreenSeen();
     } else view.focus();
@@ -82,6 +88,10 @@ function openSessionHistory(sessionId) {
   view.mount(body);
   view.focus();
   historyPanel = { sessionId, close };
+}
+
+function openSessionHistory(sessionId) {
+  openPanelOver({ sessionId, title: 'Git history', view: () => createGitGraphView({ sessionId }) });
 }
 
 function addHistoryButton() {
