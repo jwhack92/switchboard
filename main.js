@@ -3085,6 +3085,8 @@ sessionTransitions.init({
   //   broadcast,        after a re-key every window is told the new owner,
   //   ownerId           the one ownerId gives under the new id
   copyStar: dbModule.copyStar,
+  // A question that is open while the id changes stays marked, under the new id.
+  waitingRekeyed: (session) => sessionWaiting.rekeyed(session),
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value
     : null),

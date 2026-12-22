@@ -58,3 +58,14 @@ test('session waiting: a session that ended waits no more', () => {
   h.waiting.ended(h.b);
   assert.equal(h.sent.length, 2);
 });
+
+test('session waiting: a session that gets a new id with a question open is marked under that id', () => {
+  const h = boot();
+  h.waiting.rekeyed(h.a);
+  assert.deepEqual(h.sent, [], 'nothing is open');
+  h.waiting.noticed(h.a, QUESTION);
+  h.activeSessions.delete('a');
+  h.activeSessions.set('a2', h.a);
+  h.waiting.rekeyed(h.a);
+  assert.deepEqual(h.sent.at(-1), ['waiting-sessions', ['a2']]);
+});
