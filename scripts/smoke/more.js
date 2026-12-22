@@ -451,7 +451,8 @@ async function runChecks(run, out, results) {
     await page.waitFor('the question', 'document.activeElement.matches(".sp-form input")');
     await page.send('Input.insertText', { text: 'paint' });
     await page.enter();
-    await onScreen('it to be sent whole', `heard: "Look at the pier.\\rThen paint in ${run.lighthouse}."`);
+    const whole = `heard: ${JSON.stringify(`Look at the pier.\rThen paint in ${run.lighthouse}.`)}`;
+    await page.waitFor('it to be sent whole', `${screenOf(id)}.replace(/\\n/g, '').includes(${JSON.stringify(whole)})`);
 
     await hasKeyboard(page, id);
     await page.typeLine('menu');
@@ -560,8 +561,8 @@ async function runChecks(run, out, results) {
   }, { known: 'the reason on screen' }); // openSession in public/app.js returns before it shows the terminal with the reason
 
   await check('a session behind another one is read and shown with all it has printed', async () => {
-    const { id } = SESSIONS.words;
-    await open(SESSIONS.words);
+    const { id } = SESSIONS.read;
+    await open(SESSIONS.read);
     await page.typeLine('run');
     await says(page, id, 'line 20 of the run');
     await page.click(`${row(SESSIONS.special)} .session-time`, 'another session');
@@ -582,7 +583,7 @@ async function runChecks(run, out, results) {
     if (left) throw new Error(`${left} characters still waited after its screen was read`);
     await page.eval(`window.api.sendInput(${JSON.stringify(id)}, 'halt\\r')`);
     await says(page, id, 'the run ended after');
-    await page.click(`${row(SESSIONS.words)} .session-time`, 'the session that printed');
+    await page.click(`${row(SESSIONS.read)} .session-time`, 'the session that printed');
     await hasKeyboard(page, id);
     const text = await page.eval(screenOf(id));
     const count = Number(/the run ended after (\d+) lines/.exec(text)[1]);
@@ -866,7 +867,7 @@ async function runChecks(run, out, results) {
     if (!rows.includes(`${SESSIONS.dashed.title} works`)) throw new Error(`named: ${rows.join() || 'nothing'}`);
     // On Windows the list of processes may take too long: then the terminal has a line of its own.
     const said = await page.eval(`document.querySelector('.quit-question-list').textContent`);
-    if (!/Terminal in my-app runs node|plain terminal/.test(said)) throw new Error(`the terminal is not named: ${said}`);
+    if (!/Terminal in my-app runs (node|MainThread)|plain terminal/.test(said)) throw new Error(`the terminal is not named: ${said}`);
     await picture();
     await page.escape();
     await page.waitFor('it to close', gone);

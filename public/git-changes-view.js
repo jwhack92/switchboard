@@ -742,6 +742,9 @@ function createGitChangesView(firstProject, firstRepo) {
     if (scope === 'all' || off() < 0) return settle(off);
   }
 
+  /** Not while the file is read again: settle() asks over several frames. */
+  const hasRow = (file, index) => !!file.blocks?.[Math.floor(index / GIT_BLOCK)];
+
   function rowBox(file, index) {
     const block = file.blocks[Math.floor(index / GIT_BLOCK)];
     const row = block._filled && block.children[index % GIT_BLOCK];
@@ -767,7 +770,7 @@ function createGitChangesView(firstProject, firstRepo) {
         && (other === wanted || (wanted.at && other.at === wanted.at && other.kind === wanted.kind && other.text === wanted.text))));
       if (now < 0) return;
       fill(file.blocks[Math.floor(now / GIT_BLOCK)]);
-      settle(() => rowBox(file, now) - topLine() - headPx(file) - above);
+      settle(() => (hasRow(file, now) ? rowBox(file, now) - topLine() - headPx(file) - above : 0));
     };
   }
 
@@ -904,6 +907,7 @@ function createGitChangesView(firstProject, firstRepo) {
     for (const at of [Math.floor(from / GIT_BLOCK), Math.floor(from / GIT_BLOCK) + 1]) if (file.blocks[at]) fill(file.blocks[at]);
     paintPlace(`${file.path}, line ${line}, change ${index + 1} of ${file.changes.length}`);
     await settle(() => {
+      if (!hasRow(file, from)) return 0;
       const top = topLine() + headPx(file);
       return rowBox(file, from) - top - (scroller.getBoundingClientRect().bottom - top) / 4;
     }, mine);
