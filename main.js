@@ -1201,7 +1201,8 @@ ipcMain.handle('add-project', async (_event, typedPath) => {
     const projectPath = path.resolve(typedPath);
 
     const wrong = folderAccess.whatIsWrong(projectPath);
-    if (wrong) return { error: wrong };
+    // "No longer exists" is for a folder the app knew. This one was typed.
+    if (wrong) return { error: wrong.startsWith('This folder no longer exists: ') ? 'There is no folder at this path.' : wrong };
 
     // Unhide if previously hidden. Matched on the resolved path, and without
     // regard to case on Windows, where C:\Work and c:\work are one folder: an
