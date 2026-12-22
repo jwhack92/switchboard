@@ -208,12 +208,15 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
     const rows = [];     // { el, text }
     const sections = []; // from the inside to the outside
 
+    /** What a row shows, a line for each part: a key and the word beside it are not one word. */
+    const rowText = (title, row) => [title, ...[...row.querySelectorAll('.help-what, .help-where, .help-keys')].map((one) => one.textContent)].join('\n');
+
     function addGroup(parent, level, title, items, makeRow, textOf = () => '') {
       const box = el('section', 'help-group');
       const list = el('ul', 'help-list');
       for (const item of items) {
         const row = makeRow(item);
-        rows.push({ el: row, text: `${textOf(item, title)}\n${title}\n${[...row.querySelectorAll('.help-text, .help-keys')].map((one) => one.textContent).join('\n')}` });
+        rows.push({ el: row, text: `${textOf(item, title)}\n${rowText(title, row)}` });
         list.append(row);
       }
       box.append(el(level, 'help-group-title', title), list);
@@ -270,7 +273,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
         const drawn = keyRow(item);
         drawn.hidden = row.el.hidden;
         row.el.replaceWith(drawn);
-        Object.assign(row, { el: drawn, text: `${place}\n${drawn.textContent}` });
+        Object.assign(row, { el: drawn, text: rowText(place, drawn) });
       });
     }
     sections.push(news, more, keys);
