@@ -639,18 +639,21 @@ function flushWindowLayout() {
 
 // The record of the open sessions, for the next start (session-restore.js).
 const { createRestoreController } = require('./session-restore');
+
+// Claude Code moves the transcript along when a session enters a worktree or
+// changes its directory, so it can be under another project than the one the
+// terminal was started in. --resume finds it there by its id, and so must this.
+function sessionHasTranscript(projectFolder, sessionId) {
+  const isIn = (folder) => fs.existsSync(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl'));
+  if (isIn(projectFolder)) return true;
+  // Not readable: on a drive that is not there. They stay on offer until it is back.
+  try { return fs.readdirSync(PROJECTS_DIR).some(isIn); } catch { return true; }
+}
+
 const sessionRestore = createRestoreController({
   readSnapshot: () => getSetting('sessionRestore'),
   writeSnapshot: (snapshot) => setSetting('sessionRestore', snapshot),
-  // Claude Code moves the transcript along when a session enters a worktree or
-  // changes its directory, so it can be under another project than the one the
-  // terminal was started in. --resume finds it there by its id, and so must this.
-  transcriptExists: (projectFolder, sessionId) => {
-    const isIn = (folder) => fs.existsSync(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl'));
-    if (isIn(projectFolder)) return true;
-    // Not readable: on a drive that is not there. They stay on offer until it is back.
-    try { return fs.readdirSync(PROJECTS_DIR).some(isIn); } catch { return true; }
-  },
+  transcriptExists: sessionHasTranscript,
   collect: () => ({
     // Ids count up, so this is the order the windows were made in. A minimized
     // window is kept (its sessions are open), at the place it restores to.
@@ -2457,6 +2460,8 @@ const SETTING_DEFAULTS = {
   shellProfile: 'auto',
   // What a start does with the sessions that were open last time: 'ask', 'auto' or 'off'.
   restoreOnStartup: 'ask',
+  // The id of the set of sessions that starts with the app (start-sets.js); empty: none.
+  startSetOnStartup: '',
   // One question before a quit that would stop work (quit-question.js).
   askBeforeQuit: true,
   // The computer does not go to sleep while a session works (keep-awake.js).
@@ -2485,6 +2490,7 @@ require('./folder-moved').registerFolderMoved({
     await projects.syncAllProjectBriefs(); // they name the folders
     registry.broadcast('project-order', projectOrder.get());
     registry.broadcast('saved-prompts-changed');
+    registry.broadcast('start-sets-changed');
     registry.broadcast('folder-groups', folderGroups.get());
     notifyRendererProjectsChanged();
   },
@@ -3723,6 +3729,29 @@ require('./session-delete').registerSessionDelete({
 require('./tidy-sessions').registerTidySessions({
   ipcMain, app, log, db: dbModule, claudeDir: CLAUDE_DIR, projectsDir: PROJECTS_DIR, runsHere: runsInTerminal,
   elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id) => sessionAside.takeBack(id), changed: () => notifyRendererProjectsChanged('sessions'),
+});
+
+// --- Sets of sessions that start together (start-sets.js, start-sets-run.js) ---
+require('./start-sets-run').registerStartSets({
+  app, ipcMain, registry, log, getSetting, setSetting,
+  links: dbModule.listSessionLinks,
+  madeAt: (id) => {
+    if (runsInTerminal(id)) return Date.now();
+    return Date.parse(getCachedSession(id)?.created) || null;
+  },
+  infoOf: (id) => {
+    const { projectId = null, trackId = null, startOptions = null } = getMeta(id) || {};
+    return { name: titleOf(id), options: require('./public/start-options').read(startOptions), projectId, trackId };
+  },
+  liveSessions: () => [...activeSessions].map(([id, session]) => ({ ...session, id, ownerWindowId: registry.ownerId(id) })),
+  findLive: (id) => { const live = resolveLiveSession(id); return live.session && !live.session.exited ? { id: live.id } : null; },
+  activeIn: sessionRestore.activeIn,
+  makeWindow: (bounds) => createWindow(savedPlace(bounds)),
+  boundsOf: (win) => (win.isMinimized() ? win.getNormalBounds() : win.getBounds()),
+  whatIsWrong: async (folder) => (await folderAccess.answers(folder) ? folderAccess.whatIsWrong(folder) : folderAccess.whyNot(folder)),
+  hasConversation: sessionHasTranscript,
+  ending: () => sessionRestore.isFrozen(),
+  atLaunch: () => getSetting('global')?.startSetOnStartup,
 });
 
 // Which Switchboard this is, and whether the one on disk is another by now.

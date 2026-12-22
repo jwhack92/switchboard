@@ -185,7 +185,7 @@ test('after a move every window hears of the saved prompts and the groups too', 
     folderGroups: { get: () => ['groups'] }, registry: { broadcast: (...args) => sent.push(args) }, notifyRendererProjectsChanged: () => sent.push(['projects']),
   } });
   await wired.done('/w/old', '/w/new');
-  assert.deepEqual(sent, [['project-order', ['/w/new']], ['saved-prompts-changed'], ['folder-groups', ['groups']], ['projects']]);
+  assert.deepEqual(sent, [['project-order', ['/w/new']], ['saved-prompts-changed'], ['start-sets-changed'], ['folder-groups', ['groups']], ['projects']]);
 });
 
 test('the question says that the sessions still need the old folder, and that there is no way back', () => {

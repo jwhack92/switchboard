@@ -247,6 +247,11 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('project-plan-changed', (_event, projectId) => callback(projectId));
   },
 
+  // Sets of sessions that start together (start-sets-run.js has the actions). Each resolves to its result or to { error }.
+  startSets: (action, ...args) => ipcRenderer.invoke('start-sets', action, ...args),
+  onStartSetsChanged: (cb) => ipcRenderer.on('start-sets-changed', () => cb()),
+  onStartSetProgress: (cb) => ipcRenderer.on('start-set-progress', (_event, state) => cb(state)),
+  onStartSetAsk: (cb) => ipcRenderer.on('start-set-ask', (_event, askId, what, data) => cb(askId, what, data)),
   // Saved prompts (saved-prompts.js). Each resolves to its result or to { error }.
   savedPrompts: (action, ...args) => ipcRenderer.invoke('saved-prompts', action, ...args),
   // The commands, skills and agents of a session: { commands } or { error } (session-commands.js)
