@@ -59,7 +59,7 @@ function createReplacer({ post, limits = {}, now = Date.now, write = writeOver }
   }
 
   async function replace({ root: given, words, regex, matchCase, whole, by, files, unsaved: texts }) {
-    const pattern = linePattern(words, regex, { matchCase, whole });
+    const pattern = linePattern(words, regex, { matchCase, whole, letters: true });
     const root = fs.realpathSync(given);
     const unsaved = unsavedBelow(root, texts);
     let rows = 0;
@@ -75,6 +75,8 @@ function createReplacer({ post, limits = {}, now = Date.now, write = writeOver }
       if (!edits.length) return { state: 'same', count: 0 };
       if (edits.reduce((size, { from, to, insert }) => size + insert.length - (to - from), was.text.length) > MAX_TEXT) throw new Problem('grown');
       const text = applyEdits(was.text, edits);
+      // Half a letter cannot be written: it would be another one on the disk.
+      if (!text.isWellFormed()) throw new Problem('halved');
       const after = was.editor ? sumOfText(text) : sumOf(text);
       if (!was.editor) write(was, text);
       return {

@@ -13,7 +13,7 @@
   const REASONS = {
     changed: 'changed since the search', gone: 'not there any more', large: 'over 2 MB', binary: 'not text', encoding: 'not UTF-8 text',
     outside: 'a link, or outside the folder', protected: 'write-protected', owner: 'belongs to another user',
-    several: 'unsaved text in two places', grown: 'would become too large', failed: 'could not be written',
+    several: 'unsaved text in two places', grown: 'would become too large', halved: 'a letter would be cut in two', failed: 'could not be written',
   };
 
   // What can be taken back, by folder: the field of a project is made anew when the

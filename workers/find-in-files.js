@@ -349,7 +349,7 @@ function createFinder({ post, limits = {}, now = Date.now, git = findGit() }) {
   }
 
   async function run(search) {
-    search.pattern = linePattern(search.words, search.regex, search);
+    search.pattern = linePattern(search.words, search.regex, { matchCase: search.matchCase, whole: search.whole, letters: search.replace });
     search.root = resolveProjectEntry(search.root).root;
     if (!fs.statSync(search.root).isDirectory()) throw new Error('This is not a folder');
     search.isInside = insideOf(search.root);

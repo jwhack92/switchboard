@@ -309,3 +309,15 @@ test('a page that is gone takes its undo along, and what is no request is none',
     assert.equal(cleanReplace(wrong), null);
   }
 });
+
+test('an expression never cuts a letter that takes two places', async () => {
+  const root = tree('halves', { 'a.txt': 'a😀b\n', 'b.txt': '-😀\n' });
+  const app = main();
+  const found = await list(root, 'a.', { regex: true });
+  await app.replace(root, 'a.', '[$&]', found.files, { regex: true });
+  assert.equal(read(root, 'a.txt'), '[a😀]b\n');
+  // "\-" is no expression with the flag u, so this one sees halves.
+  const half = await list(root, '\\-.', { regex: true });
+  const answer = await app.replace(root, '\\-.', '$&x', half.files, { regex: true });
+  assert.deepEqual([states(answer), read(root, 'b.txt')], [{ 'b.txt': 'halved' }, '-😀\n']);
+});

@@ -24,11 +24,13 @@ const WORD = '[\\w\\u00AA\\u00B5\\u00BA\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u
 /**
  * The pattern for a line, with the flag g. Throws for an expression that is none.
  * matchCase: upper and lower case count, whatever was typed. whole: only whole words.
+ * letters: an expression takes a letter of two places (an emoji) as one, where it can be read so.
  */
-function linePattern(words, regex, { matchCase = false, whole = false } = {}) {
+function linePattern(words, regex, { matchCase = false, whole = false, letters = false } = {}) {
   const flags = matchCase || caseCounts(words, regex) ? 'g' : 'gi';
   const around = (source) => (whole ? `(?<!${WORD})(?:${source})(?!${WORD})` : source);
   if (regex) {
+    if (letters) try { return (new RegExp(words, flags + 'u'), new RegExp(around(words), flags + 'u')); } catch {} // "\-" is only one without the u
     // By itself first: "a)(b" is none, also where brackets around it would make it one.
     try { return whole ? (new RegExp(words, flags), new RegExp(around(words), flags)) : new RegExp(words, flags); } catch (err) {
       // Without the expression in it, which is in the field.
