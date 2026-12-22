@@ -270,3 +270,15 @@ test('what is typed in a diff after its session got a new id is told under that 
   p.tick();
   assert.deepEqual(p.sent, [['draft', 's-new', 'd', 'typed']]);
 });
+
+test('a diff of a file that was renamed meanwhile goes to the next window with the new name', async () => {
+  const [a, b] = [fakeWindow(), fakeWindow()];
+  const s = await cli(a);
+  await s.openDiff(path.join('docs', 'one'));
+  await s.openDiff(path.join('docs-old', 'two'));
+  bridge.moveDiffFiles(path.join(TMP, 'docs'), path.join(TMP, 'text'));
+  const files = () => { const seen = []; b.webContents.send = (channel, _id, _diff, data) => { if (data) seen.push(data.oldFilePath); }; bridge.setMcpWindow(s.id, b); return seen; };
+  assert.deepEqual(files(), [path.join(TMP, 'text', 'one'), path.join(TMP, 'docs-old', 'two')]);
+  bridge.moveDiffFiles(path.join(TMP, 'text', 'one'), path.join(TMP, 'text', 'uno'));
+  assert.equal(files()[0], path.join(TMP, 'text', 'uno'));
+});

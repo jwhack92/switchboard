@@ -467,6 +467,22 @@ function keepDiffDraft(sessionId, diffId, text) {
 }
 
 /**
+ * A file or a folder was renamed. The page follows in what it shows
+ * (public/file-renames.js); the one that is given an open diff next has to get
+ * the new name too, or Save there finds no file.
+ */
+function moveDiffFiles(from, to) {
+  const key = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  for (const { pendingDiffs } of servers.values()) {
+    for (const { data } of pendingDiffs.values()) {
+      if (!data.oldFilePath) continue;
+      const file = path.resolve(data.oldFilePath);
+      if (key(file) === key(from) || key(file).startsWith(key(from + path.sep))) data.oldFilePath = to + file.slice(from.length);
+    }
+  }
+}
+
+/**
  * Re-key a server entry when session ID changes (e.g. fork).
  */
 function rekeyMcpServer(oldId, newId) {
@@ -534,6 +550,7 @@ module.exports = {
   shutdownAll,
   resolvePendingDiff,
   keepDiffDraft,
+  moveDiffFiles,
   rekeyMcpServer,
   setMcpWindow,
   cleanStaleLockFiles,

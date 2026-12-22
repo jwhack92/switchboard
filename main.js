@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
-const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
+const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
 const { fetchAndTransformUsage, transformUsageResponse } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
@@ -1043,6 +1043,7 @@ ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, 
     if (result.newFilePath) {
       // Unsaved text goes with the file, in every window (public/file-renames.js).
       for (const guard of [panelPaths, memoryPaths]) guard.moved(result.filePath, result.newFilePath);
+      moveDiffFiles(result.filePath, result.newFilePath);
       for (const win of registry.allWindows()) if (win !== registry.windowOf(event)) registry.sendTo(win.id, 'project-entry-renamed', result);
     }
     return { ok: true, ...result };
