@@ -275,7 +275,7 @@
         signature = '';
         where.replaceChildren();
         note.textContent = '';
-        showMessage(STATES[result.state] || 'There is no history to show', { detail: result.folder, retry: true });
+        showMessage(result.problem || STATES[result.state] || 'There is no history to show', { detail: result.folder, retry: true });
         return;
       }
       if (result.refMissing) { show.ref = ''; result.refMissing = false; note.textContent = 'That branch or tag is gone. This is the whole history.'; }

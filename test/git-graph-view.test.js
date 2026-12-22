@@ -286,6 +286,14 @@ test('a folder without history says why, and can be tried again', async () => {
   }
 });
 
+test('a problem main names is shown as it is', async () => {
+  const page = harness({ log: () => ({ ok: true, state: 'no-folder', folder: 'X:\\work', problem: 'Drive X: is not there.' }) });
+  await page.open();
+  const text = page.byClass('gg-message')[0].text();
+  assert.match(text, /Drive X: is not there\./);
+  assert.doesNotMatch(text, /does not exist/);
+});
+
 test('an empty repository, a detached HEAD, an error, and an answer that never comes right', async () => {
   const empty = harness({ log: () => baseLog({ head: null, commits: [], refs: [] }) });
   await empty.open();

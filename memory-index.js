@@ -26,10 +26,11 @@ const folderToShortPath = (folder) => folder.split('-').filter(Boolean).slice(-2
  * hiddenProjects()               the project paths the user hid
  * folderMeta()                   Map of folder → { projectPath }, as the session index knows it
  * deriveProjectPath(dir)         for a folder that is not in it yet
+ * reachable(paths)               those whose drive or share answers
  * surface(filePath)              the file is one the Memory tab offers: it may be read and saved there
  * keepRows(ids), writeRows(rows) drop the memory rows with other ids; write these
  */
-function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta, deriveProjectPath, surface, keepRows, writeRows, log }) {
+function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta, deriveProjectPath, reachable = async (paths) => paths, surface, keepRows, writeRows, log }) {
   // path → { mtimeMs, size, empty, title } of what is in the index.
   const indexed = new Map();
   let closed = false;
@@ -53,7 +54,8 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
     return files;
   }
 
-  async function listProject(folder, projectPath) {
+  /** isThere false: only what Claude Code keeps itself. Each file of a share that does not answer holds a read for half a minute. */
+  async function listProject(folder, projectPath, isThere) {
     // The same two-part short path as the Sessions tab, e.g. "dev/MyClaude".
     const shortName = projectPath ? projectPath.split(/[\\/]/).filter(Boolean).slice(-2).join('/') : folderToShortPath(folder);
     const files = [];
@@ -68,7 +70,7 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
     const home = path.join(projectsDir, folder);
     add(await listMd(home), '~/.claude', 'claude-home');
     add(await listMd(path.join(home, 'memory')), '~/.claude', 'claude-home');
-    if (projectPath) {
+    if (isThere) {
       for (const name of PROJECT_ROOT_FILES) {
         try { add([await statMd(path.join(projectPath, name))], shortName + '/', 'project'); } catch {}
       }
@@ -90,7 +92,8 @@ function createMemoryIndex({ claudeDir, projectsDir, hiddenProjects, folderMeta,
         const meta = known.get(d.name);
         const projectPath = meta ? meta.projectPath : deriveProjectPath(path.join(projectsDir, d.name));
         if (projectPath && hidden.has(projectPath)) continue;
-        projects.push(await listProject(d.name, projectPath));
+        const there = projectPath && (await reachable([projectPath])).length > 0;
+        projects.push(await listProject(d.name, projectPath, there));
       }
     } catch (err) {
       if (err.code !== 'ENOENT') log.error('[memory] scan failed:', err.message);

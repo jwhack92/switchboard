@@ -7,6 +7,7 @@ const { getHarness, DEFAULT_HARNESS } = require('./harnesses');
 const { readSessionFile } = getHarness(DEFAULT_HARNESS);
 const { encodeProjectPath } = require('./encode-project-path');
 const { readFolder, projectPathPicker, emptyProjectPath } = require('./folder-projects');
+const folderAccess = require('./folder-access');
 const { titleToStore } = require('./session-title');
 const { hiddenTest } = require('./public/worktree-groups');
 
@@ -160,7 +161,9 @@ function refreshNow(folder, changedIds = null) {
   if (partial && goneIds.size > 0) return refreshNow(folder);
 
   const knownPath = known?.projectPath;
-  let projectPath = knownPath && fs.existsSync(knownPath) ? knownPath : deriveProjectPath(folderPath);
+  // On a share that is not answering it counts as there: to look would stop the app for half a minute.
+  const isThere = knownPath && (!folderAccess.mayLook(knownPath) || fs.existsSync(knownPath));
+  let projectPath = isThere ? knownPath : deriveProjectPath(folderPath);
   // A row with no index time was only written by buildProjectsFromCache: no window was told of it.
   const listedPath = (known?.indexMtimeMs && knownPath) || null;
   let changed = projectPath !== listedPath;

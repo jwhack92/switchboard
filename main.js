@@ -173,6 +173,7 @@ const { createTaskManager } = require('./task-manager');
 const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
 const { readTextFile, saveTextFile } = require('./text-file');
+const folderAccess = require('./folder-access');
 const { createFileWatchers } = require('./file-watch');
 
 // Token analytics (the Stats > Tokens tab). The store is derived data and must
@@ -745,6 +746,7 @@ sessionCache.init({
 });
 const { readSessionFile, readFolderFromFilesystem, refreshFolder, reconcileCacheFromFilesystem,
         notifyRendererProjectsChanged, sendStatus, populateCacheViaWorker } = sessionCache;
+folderAccess.onAnswer(() => notifyRendererProjectsChanged());
 
 // --- Projects (a piece of work with a folder on disk) ---
 //
@@ -800,7 +802,7 @@ ipcMain.handle('browse-folder', async (event) => {
   const candidates = [global.projectBaseDir, global.lastProjectBrowseDir, os.homedir()];
   let defaultPath;
   for (const c of candidates) {
-    if (c && fs.existsSync(c)) { defaultPath = c; break; }
+    if (c && await folderAccess.answers(c) && fs.existsSync(c)) { defaultPath = c; break; }
   }
 
   // Parent the dialog to the window that asked, not to whichever window a
@@ -825,8 +827,9 @@ ipcMain.handle('browse-folder', async (event) => {
 });
 
 // --- IPC: add-project ---
-ipcMain.handle('add-project', (_event, typedPath) => {
+ipcMain.handle('add-project', async (_event, typedPath) => {
   try {
+    await folderAccess.mustAnswer(typedPath);
     // One spelling for everything below. A typed path can end in a separator or
     // use the other slash, and each spelling encodes to its own folder name: a
     // trailing "\" used to seed a second folder for a project that was already
@@ -840,9 +843,8 @@ ipcMain.handle('add-project', (_event, typedPath) => {
     if (!path.isAbsolute(typedPath)) return { error: 'Enter the full path of the folder.' };
     const projectPath = path.resolve(typedPath);
 
-    // Validate the path exists and is a directory
-    const stat = fs.statSync(projectPath);
-    if (!stat.isDirectory()) return { error: 'Path is not a directory' };
+    const wrong = folderAccess.whatIsWrong(projectPath);
+    if (wrong) return { error: wrong };
 
     // Unhide if previously hidden. Matched on the resolved path, and without
     // regard to case on Windows, where C:\Work and c:\work are one folder: an
@@ -999,11 +1001,14 @@ ipcMain.handle('project-git-ignore', guarded((id, folderPath, filePath) => proje
 ipcMain.handle('get-folder-git-status', guarded((folderPath) => projects.folderGitInfo(String(folderPath || ''))));
 // The .env files a folder has, and the ones the dialog ticks by default,
 // so a new worktree can be offered its repository's local environment.
-ipcMain.handle('list-env-files', guarded((folderPath) => ({
-  ok: true,
-  files: projects.listEnvFiles(String(folderPath || '')),
-  defaults: projects.defaultEnvSelection(String(folderPath || '')),
-})));
+ipcMain.handle('list-env-files', guarded(async (folderPath) => {
+  await folderAccess.mustAnswer(folderPath);
+  return {
+    ok: true,
+    files: projects.listEnvFiles(String(folderPath || '')),
+    defaults: projects.defaultEnvSelection(String(folderPath || '')),
+  };
+}));
 ipcMain.handle('save-project-brief', guarded((id, content, from) => projects.saveBrief(id, content, from)));
 ipcMain.handle('create-project-file', guarded((id, name, content) => projects.createProjectFile(id, name, content)));
 // Open folder / reveal / rename / move-to-trash for an entry in the file
@@ -1070,7 +1075,10 @@ ipcMain.handle('update-schedule', guarded((id, patch) => projects.updateSchedule
 ipcMain.handle('delete-schedule', guarded((id) => projects.deleteSchedule(id)));
 // A due run that the page could not start: nobody asked for it, so the corner notice says it.
 ipcMain.on('schedule-not-started', (_event, name, error) => mainFaults.report('schedule', `${name}: ${error}`));
-ipcMain.handle('resolve-schedule-launch', guarded((id) => projects.resolveScheduleLaunch(id)));
+ipcMain.handle('resolve-schedule-launch', guarded(async (id) => {
+  await folderAccess.mustAnswer(dbModule.getSchedule(id)?.cwd);
+  return projects.resolveScheduleLaunch(id);
+}));
 // Takes a DIALOG SPEC (what the user has picked so far), not a saved row.
 ipcMain.handle('get-schedule-context', guarded((spec) => projects.resolveScheduleContext(spec || {})));
 
@@ -1089,6 +1097,7 @@ ipcMain.handle('get-harnesses', () => allHarnesses()
 ipcMain.handle('open-path', async (_event, target) => {
   try {
     const resolved = path.resolve(String(target || ''));
+    await folderAccess.mustAnswer(resolved);
     if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) return { error: 'Not a folder' };
     const err = await shell.openPath(resolved);
     return err ? { error: err } : { ok: true };
@@ -1255,6 +1264,7 @@ async function listProjectDirectoryAsync(projectPath, relativePath) {
   // Containment first, and unchanged: throws for a non-absolute project root,
   // for an absolute or escaping relative path, and for a symlink that lands
   // outside the project.
+  await folderAccess.mustAnswer(projectPath);
   const { root, resolved } = resolveProjectEntry(projectPath, relativePath);
   const directoryStat = await fsp.lstat(resolved);
   if (!directoryStat.isDirectory()) throw new Error('Path is not a directory');
@@ -1332,6 +1342,7 @@ ipcMain.handle('list-project-directory', async (_event, projectPath, relativePat
 
 ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) => {
   try {
+    await folderAccess.mustAnswer(projectPath);
     const result = readProjectFile(projectPath, relativePath);
     // Main read it and is about to show it, so the panel may write it back.
     panelPaths.surface(result.filePath);
@@ -1348,6 +1359,7 @@ ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) =>
 // `content` for text, which is all the existing callers read.
 ipcMain.handle('read-file-for-panel', async (_event, filePath) => {
   try {
+    await folderAccess.mustAnswer(filePath);
     const result = readPreviewFile(filePath);
     panelPaths.surface(result.filePath);
     return { ok: true, ...result };
@@ -1368,6 +1380,7 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) =>
       log.warn(`[panel] refused a save to a path Switchboard never opened: ${resolved}`);
       return { ok: false, error: 'Switchboard did not open this file, so it will not save it.' };
     }
+    await folderAccess.mustAnswer(resolved);
     if (!fs.existsSync(resolved)) return { ok: false, error: 'File does not exist' };
     return saveTextFile(resolved, content, base);
   } catch (err) {
@@ -1377,7 +1390,10 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) =>
 
 // ── File Watching (for viewer panels) ────────────────────────────────
 const fileWatchers = createFileWatchers({ send: (windowId, filePath) => registry.sendTo(windowId, 'file-changed', filePath) });
-ipcMain.handle('watch-file', (event, filePath) => fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event)));
+ipcMain.handle('watch-file', async (event, filePath) => {
+  if (!await folderAccess.answers(filePath)) return { ok: false, error: 'not reachable' };
+  return fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event));
+});
 ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.resolve(filePath), registry.windowIdOf(event)));
 
 /** Drop a closed window's file subscriptions. */
@@ -1755,6 +1771,7 @@ const memoryIndex = require('./memory-index').createMemoryIndex({
   hiddenProjects: () => new Set((getSetting('global') || {}).hiddenProjects || []),
   folderMeta: getAllFolderMeta,
   deriveProjectPath,
+  reachable: folderAccess.reachable,
   surface: (filePath) => memoryPaths.surface(filePath),
   keepRows: (ids) => dbModule.keepSearchEntries('memory', ids),
   writeRows: upsertSearchEntries,
@@ -2012,17 +2029,20 @@ const taskManager = createTaskManager({
   writeTrust: (store) => setSetting('taskTrust', store),
 });
 
-ipcMain.handle('list-project-tasks', (_event, projectPath) => taskManager.listTasks(projectPath));
-ipcMain.handle('list-tasks-for-projects', (_event, projectPaths) => taskManager.listTasksForProjects(projectPaths));
+// A share that does not answer is left out. When it does, the lists are read again (folderAccess.onAnswer).
+const listTasksThere = async (projectPaths) => taskManager.listTasksForProjects(await folderAccess.reachable(projectPaths, 500));
+ipcMain.handle('list-project-tasks', async (_event, projectPath) => (await listTasksThere([projectPath]))[projectPath] || { tasks: [], error: null, hasTaskFile: false });
+ipcMain.handle('list-tasks-for-projects', (_event, projectPaths) => listTasksThere(projectPaths));
 ipcMain.handle('get-task-run', (_event, projectPath, label) => taskManager.getRun(projectPath, label));
 // `options` carries { confirmed, fingerprint } from the (c) dialog. Dropping it
 // would make every run re-prompt forever, since the grant could never arrive.
-ipcMain.handle('start-task', (_event, projectPath, label, options) => taskManager.startTask(projectPath, label, options));
-ipcMain.handle('restart-task', (_event, projectPath, label, options) => taskManager.restartTask(projectPath, label, options));
+const ifThere = (fn) => async (_event, projectPath, ...rest) => { await folderAccess.mustAnswer(projectPath); return fn(projectPath, ...rest); };
+ipcMain.handle('start-task', ifThere(taskManager.startTask));
+ipcMain.handle('restart-task', ifThere(taskManager.restartTask));
 ipcMain.handle('stop-task', (_event, projectPath, label) => taskManager.stopTask(projectPath, label));
 ipcMain.handle('stop-all-tasks', (_event, projectPath) => taskManager.stopAllTasks(projectPath));
 // Exported for a renderer that wants to show the command before the first run.
-ipcMain.handle('get-task-confirmation', (_event, projectPath, label) => taskManager.getTaskConfirmation(projectPath, label));
+ipcMain.handle('get-task-confirmation', ifThere(taskManager.getTaskConfirmation));
 ipcMain.handle('trust-task', (_event, projectPath, label, fingerprint) => taskManager.trustTask(projectPath, label, fingerprint));
 ipcMain.on('task-input', (_event, projectPath, label, data) => taskManager.sendInput(projectPath, label, data));
 ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManager.resize(projectPath, label, cols, rows));
@@ -2177,6 +2197,10 @@ ipcMain.handle('read-session-agent', (_event, sessionId, key, before) => {
 
 // --- IPC: open-terminal ---
 ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, sessionOptions) => {
+  // First, because it can wait: below, nothing may come between the checks and the start.
+  if (!activeSessions.has(sessionId) && !await folderAccess.answers(projectPath)) {
+    return { ok: false, error: folderAccess.whyNot(projectPath) };
+  }
   const win = registry.windowOf(event);
   if (!win) return { ok: false, error: 'no window' };
 
@@ -2234,9 +2258,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   }
 
   // Spawn new PTY
-  if (!fs.existsSync(projectPath)) {
-    return { ok: false, error: `project directory no longer exists: ${projectPath}` };
-  }
+  const wrong = folderAccess.whatIsWrong(projectPath);
+  if (wrong) return { ok: false, error: wrong };
 
   const isPlainTerminal = sessionOptions?.type === 'terminal';
 
@@ -3447,10 +3470,16 @@ if (!gotSingleInstanceLock) {
     // next time. schedule-runner.js is kept for exactly this: scanSchedules
     // reads those files. Its `startScheduler` cron loop is NOT started and
     // no longer imported -- two tickers would each fire every one of them.
-    try {
+    // Not in a start where a share does not answer: the scan looks into every project folder.
+    (async () => {
+      const folders = [...getAllFolderMeta().values()].map((meta) => meta.projectPath).filter(Boolean);
+      if ((await folderAccess.reachable(folders)).length < folders.length) {
+        log.warn('[schedule] schedule files are not looked for in this start: the folder of a project does not answer');
+        return;
+      }
       const imported = projects.importLegacySchedules(scanSchedules(log));
       if (imported) log.info(`[schedule] Imported ${imported} schedule file(s) as folder schedules`);
-    } catch (err) { log.error('[schedule] legacy import failed', err); }
+    })().catch((err) => log.error('[schedule] legacy import failed', err));
 
     // The driver lock, honoured rather than merely logged. The old
     // startScheduler ran whatever `lock.ok` said, which made the warning

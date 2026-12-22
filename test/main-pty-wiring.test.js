@@ -1323,6 +1323,7 @@ function spawnFakes() {
       readdirSync: () => [],
       readFileSync: () => { throw new Error('ENOENT: no transcript in this test'); },
     },
+    folderAccess: { answers: async () => true, whatIsWrong: (p) => (p === PROJECT ? null : 'not there') },
     path: require('path'),
     os: { homedir: () => 'C:\\home' },
     PROJECTS_DIR: 'C:\\nowhere\\projects',

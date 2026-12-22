@@ -22,10 +22,12 @@
 //  - Upstream works in the attached folder; here every command runs at the top
 //    of the repository, so a session in a subfolder gets right paths.
 //  - A folder that has no history answers with a `state` the page has words
-//    for: no-folder, no-git, not-a-repo.
+//    for: no-folder, no-git, not-a-repo. A `problem` with the folder itself
+//    comes as a sentence.
 
 const fsp = require('fs/promises');
 const path = require('path');
+const folderAccess = require('./folder-access');
 const { parsePorcelain, safeRelative, noFilters, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS } = require('./git');
 
 const LIMITS = {
@@ -186,17 +188,18 @@ function createGitGraphService({ git = require('./git') } = {}) {
   const text = async (args, cwd, options) => (await read(args, cwd, options)).stdout.trim();
   const textOr = (args, cwd, fallback) => text(args, cwd).catch(() => fallback);
 
-  /** Where the repository of a folder is, or { state } when there is none. */
+  /** Where the repository of a folder is, or { state, problem } when there is none. */
   async function locate(folder) {
+    try { await folderAccess.mustAnswer(folder); } catch (err) { return { state: 'no-folder', problem: err.message }; }
     const stat = await fsp.stat(folder).catch(() => null);
-    if (!stat || !stat.isDirectory()) return { state: 'no-folder' };
+    if (!stat || !stat.isDirectory()) return { state: 'no-folder', problem: folderAccess.whatIsWrong(folder) };
     const top = textOr(['rev-parse', '--show-toplevel'], folder, '');
     let out;
     try {
       out = await text(['rev-parse', '--is-bare-repository', '--is-inside-work-tree', '--absolute-git-dir', '--git-common-dir'], folder);
     } catch (err) {
       await top;
-      if (err.code === 'ENOENT') return { state: 'no-git' };
+      if (err.code === 'ENOENT') return { state: 'no-git', problem: folderAccess.whatIsWrong(folder) };
       if (/not a git repository/i.test(err.message)) return { state: 'not-a-repo' };
       throw err;
     }
@@ -269,7 +272,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const skip = whole(opts && opts.skip, 0, 0, 10_000_000);
 
     const repo = await locate(folder);
-    if (repo.state !== 'ok') return { ok: true, state: repo.state, folder };
+    if (repo.state !== 'ok') return { ok: true, state: repo.state, problem: repo.problem || null, folder };
     const { root } = repo;
 
     const [head, branch, refsOut, refFound] = await Promise.all([

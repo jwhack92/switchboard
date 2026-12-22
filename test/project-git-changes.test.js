@@ -283,6 +283,21 @@ test('only a folder attached to the project is written to', needsGit, async (t) 
   assert.deepEqual(await projects.projectGitIgnore('p1', repo, 'x.log'), { ok: true, added: true });
 });
 
+test('a folder that is not there is a problem, not "no repository"; one on a silent share starts no git', async (t) => {
+  const gone = path.join(os.tmpdir(), 'switchboard-gone');
+  let folder = gone;
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: folder }] }, log: {} });
+  const info = async () => (await projects.projectGitInfo('p1')).repositories[0];
+  assert.deepEqual([(await info()).git, (await info()).problem], [false, `This folder does not exist any more: ${gone}`]);
+
+  folder = '\\\\server\\share\\work';
+  t.mock.method(require('../folder-access'), 'mustAnswer', async () => { throw new Error('cannot be reached'); });
+  const asked = t.mock.method(git, 'snapshot');
+  assert.equal((await info()).problem, 'cannot be reached');
+  assert.equal(asked.mock.callCount(), 0);
+  await assert.rejects(projects.projectGitDiff('p1', folder, 'a.txt'), /cannot be reached/);
+});
+
 test('main.js and preload.js offer the call', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   assert.match(read('main.js'), /ipcMain\.handle\('project-git-ignore', guarded\(\(id, folderPath, filePath\) => projects\.projectGitIgnore\(id, folderPath, filePath\)\)\)/);

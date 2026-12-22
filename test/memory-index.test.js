@@ -47,6 +47,14 @@ function setup(t, overrides = {}) {
   return { h, index };
 }
 
+test('a project on a share that does not answer: only what Claude Code keeps itself is read', async (t) => {
+  const { h, index } = setup(t, { reachable: async () => [] });
+  h.write(['work', 'dev', 'app', 'CLAUDE.md'], 'in the project');
+  h.write(['claude', 'projects', 'P-app', 'memory', 'MEMORY.md'], 'memory');
+  const { reads } = await h.during(() => index.list());
+  assert.deepEqual(reads, [h.at('claude', 'projects', 'P-app', 'memory', 'MEMORY.md')]);
+});
+
 test('the list has every place a memory file can be, the project changed last first, and no empty file', async (t) => {
   const { h, index } = setup(t);
   const old = new Date('2026-01-01T00:00:00Z');

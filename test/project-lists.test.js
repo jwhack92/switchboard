@@ -180,6 +180,21 @@ test('both trees come from one read of the project tables and share no node', (t
   assert.notEqual(trees[0].projects[0], trees[1].projects[0]);
 });
 
+test('a project on a share that does not answer is listed, and main does not look there', (t) => {
+  const root = path.join(os.tmpdir(), 'sb-silent-share');
+  const access = require('../folder-access');
+  t.mock.method(access, 'mayLook', () => false);
+  t.mock.method(access, 'realPath', (p) => p);
+  const looks = ['existsSync', 'realpathSync', 'statSync', 'readdirSync'].map((name) => t.mock.method(fs, name));
+  projects.init({ db: {
+    listProjects: () => [{ id: 'p1', name: 'P', root, created: '2026-01-01', modified: '2026-01-01' }],
+    listAllProjectFolders: () => [], listSchedules: () => [], listAllTracks: () => [],
+  } });
+  const [tree] = projects.buildProjectTrees([[{ sessions: [{ ...row('s1', path.join(root, 'app'), 10), projectId: 'p1' }] }]]);
+  assert.deepEqual([tree.projects[0].name, tree.projects[0].sessionCount, tree.projects[0].addedFiles], ['P', 1, []]);
+  assert.deepEqual(looks.flatMap((m) => m.mock.calls.map((c) => String(c.arguments[0]))).filter((p) => p.startsWith(root)), []);
+});
+
 test('preload hands the reason of a change on to the page', () => {
   let api = null;
   const listeners = new Map();

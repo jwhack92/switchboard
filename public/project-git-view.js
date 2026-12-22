@@ -300,7 +300,7 @@ function paintGitRepository(project, state, body) {
       <div class="git-tab-shell">
         <div class="git-tab-top"><div><div class="git-tab-title">Git</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div><span class="git-readonly">Read only</span></div>
         ${picker}
-        <div class="git-empty-state"><div class="git-empty-title">Not a Git repository</div><div>${escapeHtml(repo.path)}</div></div>
+        <div class="git-empty-state"><div class="git-empty-title">${repo.problem ? 'This folder cannot be used' : 'Not a Git repository'}</div><div>${escapeHtml(repo.problem || repo.path)}</div></div>
       </div>`;
   } else {
     const changed = repo.changes.length;

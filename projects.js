@@ -49,6 +49,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
+const folderAccess = require('./folder-access');
 const planParser = require('./public/plan-parser');
 const { slugify, saysTheName } = require('./public/project-slug');
 const { plainText, keepFileFormat } = require('./public/text-base');
@@ -501,7 +502,7 @@ function syncBriefFile(filePath, block) {
  */
 async function syncProjectBrief(projectId) {
   const project = db.getProject(projectId);
-  if (!project) return;
+  if (!project || !await folderAccess.answers(project.root)) return;
   const folders = db.listProjectFolders(projectId);
   const block = managedBlock(project.name, project.root, folders.map(f => f.path));
   for (const file of BRIEF_FILES) {
@@ -601,7 +602,7 @@ function realOrResolved(p) {
   let current = resolved;
   const tail = [];
   for (;;) {
-    try { return path.join(fs.realpathSync(current), ...tail); } catch {}
+    try { return path.join(folderAccess.realPath(current), ...tail); } catch {}
     const parent = path.dirname(current);
     if (parent === current) return resolved;
     tail.unshift(path.basename(current));
@@ -642,7 +643,7 @@ function scheduleNode(row) {
 }
 
 function projectNode(row, folderRows = [], trackRows = [], scheduleRows = []) {
-  const added = addedFilesAtRoot(row.root);
+  const added = folderAccess.mayLook(row.root) ? addedFilesAtRoot(row.root) : { dirPath: path.join(row.root, ADDED_FILES_DIR), files: [] };
   return {
     id: row.id, name: row.name, slug: row.slug, root: row.root,
     status: row.status || 'active',
@@ -679,6 +680,7 @@ async function createProject(spec) {
 
   const folders = [];
   for (const raw of (Array.isArray(spec.folders) ? spec.folders : [])) {
+    await folderAccess.mustAnswer(raw?.path);
     const normalized = normalizeFolderSpec(raw);
     if (normalized.error) return { error: normalized.error };
     if (folders.some(f => f.path === normalized.path)) continue;
@@ -819,6 +821,7 @@ function deleteProject(id) {
 async function attachFolder(id, spec) {
   const row = db.getProject(id);
   if (!row) return { error: 'Project not found' };
+  await folderAccess.mustAnswer(spec?.path);
   const normalized = normalizeFolderSpec(spec);
   if (normalized.error) return { error: normalized.error };
   if (normalized.mode === 'worktree') return attachWorktree(row, normalized);
@@ -1924,6 +1927,7 @@ let planCtx = null;             // { activeSessions, send }
 
 function initPlanWatch(ctx) {
   planCtx = ctx;
+  folderAccess.onAnswer(refreshPlanWatchers);
   refreshPlanWatchers();
 }
 
@@ -1937,7 +1941,7 @@ function refreshPlanWatchers() {
     planWatchers.delete(id);
   }
   for (const row of rows) {
-    if (planWatchers.has(row.id) || !isDirectory(row.root)) continue;
+    if (planWatchers.has(row.id) || !folderAccess.mayLook(row.root) || !isDirectory(row.root)) continue;
     startPlanWatcher(row);
   }
 }
@@ -2023,6 +2027,7 @@ async function folderGitInfo(folderPath, { force = false } = {}) {
   if (!force && cached && Date.now() - cached.at < GIT_STATUS_TTL_MS) return cached.status;
   let status = { git: false };
   try {
+    await folderAccess.mustAnswer(folderPath);
     if (await git.isGitRepo(folderPath)) status = { git: true, ...(await git.status(folderPath)) };
   } catch (err) {
     log.info?.('[projects] git status failed for', folderPath, err.message);
@@ -2041,6 +2046,13 @@ async function folderGitStatus(projectId, { force = false } = {}) {
   return { ok: true, byPath };
 }
 
+/** git.snapshot, with a `problem` when the folder itself cannot be used: that is not "not a repository". */
+async function folderSnapshot(folderPath) {
+  try { await folderAccess.mustAnswer(folderPath); } catch (err) { return { git: false, problem: err.message }; }
+  const state = await git.snapshot(folderPath);
+  return state.git ? state : { ...state, problem: folderAccess.whatIsWrong(folderPath) };
+}
+
 /** Detailed, read-only Git information for the repositories attached to a project. */
 async function projectGitInfo(projectId) {
   if (!db.getProject(projectId)) throw new Error('Project not found');
@@ -2049,7 +2061,7 @@ async function projectGitInfo(projectId) {
     path: folder.path,
     mode: folder.mode || 'in-place',
     sourcePath: folder.sourcePath || null,
-    ...(await git.snapshot(folder.path)),
+    ...(await folderSnapshot(folder.path)),
   })));
   return { ok: true, repositories };
 }
@@ -2065,12 +2077,14 @@ function attachedFolder(projectId, folderPath) {
 /** Diff one changed file, restricted to a folder already attached to the project. */
 async function projectGitDiff(projectId, folderPath, filePath) {
   const folder = attachedFolder(projectId, folderPath);
+  await folderAccess.mustAnswer(folder.path);
   return { ok: true, ...(await git.fileDiff(folder.path, filePath)) };
 }
 
 /** Add one untracked file to .gitignore, under the same restriction. */
 async function projectGitIgnore(projectId, folderPath, filePath) {
   const folder = attachedFolder(projectId, folderPath);
+  await folderAccess.mustAnswer(folder.path);
   return { ok: true, ...(await git.addToGitignore(folder.path, filePath)) };
 }
 
