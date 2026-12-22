@@ -228,7 +228,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
   /** As locate, for the calls that only make sense in a repository. */
   async function repository(folder) {
     const repo = await locate(folder);
-    if (repo.state !== 'ok') throw new Error('This folder is not a Git repository');
+    if (repo.state !== 'ok') throw new Error(repo.problem || 'This folder is not a Git repository');
     return repo;
   }
 

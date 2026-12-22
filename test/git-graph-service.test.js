@@ -335,6 +335,11 @@ test('log: an empty repository, a plain folder, a missing folder and a bare repo
   const gone = await service.log(path.join(plain, 'gone'));
   assert.equal(gone.state, 'no-folder');
   assert.match(gone.problem, /no longer exists/);
+  // An open commit says the same as the list beside it.
+  for (const ask of [() => service.commit(gone.folder, 'a'.repeat(40)), () => service.compare(gone.folder, 'a'.repeat(40), null), () => service.fileDiff(gone.folder, { to: 'a'.repeat(40), path: 'a.txt' })]) {
+    await assert.rejects(ask, { message: gone.problem });
+  }
+  await assert.rejects(service.commit(plain, 'a'.repeat(40)), /not a Git repository/);
 
   const repo = makeRepo(t);
   const bare = tmp();
