@@ -587,6 +587,9 @@ planUse = require('./plan-use').createPlanUse({
   load: () => getSetting('planUse'), save: (value) => setSetting('planUse', value),
   noteLimit: (session, id, limit) => sessionSignals.noteLimit(session, id, limit),
   readLimit: (id) => sessionFiles.limit(id),
+  lastDone: (id) => sessionFiles.lastDone(id),
+  isAside: (id) => isSetAside({ aside: sessionAside.of(id) }),
+  autoOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).goOnAfterLimit === true,
   lastUsage: () => usageSource.lastKnown(),
   recent: (q) => tokenUsage.recent(q),
   titleOf: (id) => {
@@ -2331,6 +2334,7 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   if (key === 'global') sessionKeep.settingsSaved(now);
   if (key === 'global') appLook.settingsSaved(now);
   if (key === 'global') fromAnywhere.settingsSaved(now);
+  if (key === 'global') planUse.settingsSaved(now);
   if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
   return { ok: true, value };
 });
@@ -2430,6 +2434,7 @@ const SETTING_DEFAULTS = {
   trayIcon: false,
   // A note in the status bar when a limit of the plan will be met long before it begins anew (plan-use.js).
   planNotice: true,
+  goOnAfterLimit: false,    // sessions that a limit stopped go on by themselves when it is over (plan-use.js)
   permissionMode: null,
   dangerouslySkipPermissions: false,
   worktree: false,

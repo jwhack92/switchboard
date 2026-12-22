@@ -12,9 +12,10 @@
 // (error: "rate_limit") and says when it resets.
 // "Rate limited" for a moment is another thing, and names no time.
 //
-// limitAtEnd() runs in workers/session-files.js, never on the main thread.
+// limitAtEnd() and lastDone() run in workers/session-files.js, never on the main thread.
 
 const { linesFromEnd } = require('./transcript-tail');
+const { plainParagraph } = require('./session-away-read');
 
 const BYTES_MAX = 4 * 1024 * 1024;
 const WORDS = /\bhit your\b[^.\n]{0,40}\blimit\b|\blimit reached\b[^\n]{0,20}\bresets?\b|\busage limit reached\b|\bout of (?:extra )?usage\b/i;
@@ -104,4 +105,25 @@ async function limitAtEnd(file) {
   return { limit: null, atMs: 0 };
 }
 
-module.exports = { limitOf, limitAtEnd, resetsAt };
+/**
+ * What a session was at when the limit stopped it, as plain text: the last words of Claude in that turn, or
+ * what the user had asked when there are none. '' when neither is found.
+ */
+async function lastDone(file) {
+  let left = BYTES_MAX;
+  for await (const { line } of linesFromEnd(file)) {
+    left -= line.length;
+    if (left < 0) break;
+    if (!line.includes('"assistant"') && !line.includes('"user"')) continue;
+    let entry;
+    try { entry = JSON.parse(line); } catch { continue; }
+    if ((entry?.type !== 'assistant' && entry?.type !== 'user') || entry.isSidechain === true || entry.isMeta === true || entry.isApiErrorMessage === true) continue;
+    const text = textOf(entry.message?.content);
+    if (entry.type === 'user' && NO_TURN.test(text)) continue;
+    const plain = plainParagraph(text); // '' for the use of a tool and for its result
+    if (plain) return plain;
+  }
+  return '';
+}
+
+module.exports = { limitOf, limitAtEnd, lastDone, resetsAt };
