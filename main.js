@@ -2424,6 +2424,9 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
 
     }
   } catch (err) {
+    // No terminal, so no exit that would end it: each try would leave a server
+    // that listens, and its lock file.
+    if (mcpServer) shutdownMcpServer(sessionId);
     return { ok: false, error: `Error spawning PTY: ${err.message}` };
   }
 
