@@ -266,6 +266,8 @@ function refreshNow(folder, changedIds = null) {
 
   // Batch all DB writes to reduce lock contention. The cached rows come last: they say that a
   // transcript is indexed and its title known. Should a write before them fail, it is all done again.
+  // The folder comes first: rows of one nobody knows would stay for good if it were deleted after a crash here.
+  if (!known && sessionsToUpsert.length > 0) setFolderMeta(folder, null, 0);
   for (const { id, name } of namesToSet) {
     setName(id, name);
   }
@@ -642,6 +644,7 @@ function* writeRows(results) {
   if (!getSetting(SCAN_WANTED)) noteScan();
   for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths } of results) {
     const gone = new Set(getCachedByFolder(folder).map((row) => row.sessionId));
+    if (!getFolderMeta(folder)) setFolderMeta(folder, projectPath, 0); // before its rows: see refreshNow
     for (let i = 0; i < sessions.length; i += ROWS_AT_ONCE) {
       const some = sessions.slice(i, i + ROWS_AT_ONCE);
       for (const { sessionId } of some) {
