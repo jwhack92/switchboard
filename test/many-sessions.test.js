@@ -163,6 +163,8 @@ test('a window is called by its session, in its title and in the menu that moves
   const title = windowTitleOf({ name: 'Mend\n the gate', projectPath: '/home/work/harbor' });
   assert.equal(title, 'Mend the gate (work/harbor) \u2013 Switchboard');
   assert.equal(windowTitleOf(null), 'Switchboard');
+  assert.equal(windowTitleOf(null, { name: ' Harbor\nworks ' }), 'Harbor works \u2013 Switchboard');
+  assert.equal(windowLabel({ id: 3, title: 'Harbor \u2013 Switchboard (2)' }), 'Harbor');
   assert.ok(windowTitleOf({ summary: 'x'.repeat(500) }).length < 80);
   assert.equal(windowLabel({ id: 3, title }), 'Mend the gate (work/harbor)');
   assert.equal(windowLabel({ id: 3, title: `${title} \u2013 source in repo, abc1234` }), 'Mend the gate (work/harbor)', 'with what main adds');

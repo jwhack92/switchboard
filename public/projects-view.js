@@ -991,6 +991,7 @@ function selectProject(id, { tab } = {}) {
 /** Hide every piece of project chrome. Called by hideAllViewers and the other openers. */
 function hideProjectChrome() {
   if (projectViewer) projectViewer.style.display = 'none';
+  globalThis.showWindowTitle?.();
   leaveWorking();
 }
 
@@ -1023,6 +1024,7 @@ function showProjectHome() {
 /** Called when the user leaves the Projects tab. */
 function leaveProjectViews() {
   if (projectViewer) projectViewer.style.display = 'none';
+  globalThis.showWindowTitle?.();
   leaveWorking();
 }
 
@@ -1348,6 +1350,7 @@ function showProjectOverview() {
   placeholder.style.display = 'none';
   document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
   projectViewer.style.display = 'flex';
+  globalThis.showWindowTitle?.(); // window-title.js
   renderOverview();
 }
 
