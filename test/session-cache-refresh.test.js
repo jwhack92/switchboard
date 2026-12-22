@@ -494,6 +494,32 @@ test('what is written on during the scan is found, also when a later change in t
   assert.deepEqual(['s000', 'new', 's299'].map((id) => h.cache.get(id)?.messageCount), [21, 1, 21]);
 });
 
+test('the status line says that the search is being prepared, also when a start goes on with it, and how it ended', async (t) => {
+  const h = boot(t);
+  for (let i = 0; i < 30; i++) h.append('F', 's' + i, user('/p'));
+  await h.fullScan();
+  await waitFor(() => /^Preparing the search/.test(h.said.at(-1)), 'the first word of it');
+  await waitFor(() => !h.settings.size, 'the search entries');
+  await waitFor(() => /^Indexed 30 sessions/.test(h.said.at(-1)), 'the end');
+
+  h.settings.set('indexUnfinished', 'search');
+  h.said.length = 0;
+  await sessionCache.startIndexing({ empty: false });
+  await waitFor(() => !h.settings.size, 'the search entries');
+  assert.match(h.said[0], /^Preparing the search \(0\/30\)/);
+  await waitFor(() => h.said.at(-1) === 'The search is ready', 'the end');
+
+  for (const start of [() => sessionCache.populateCacheViaWorker(), () => sessionCache.startIndexing({ empty: false })]) {
+    h.settings.set('indexUnfinished', 'search');
+    h.said.length = 0;
+    let writes = 0;
+    h.onSearchWrite(() => { if (++writes === 2) throw new Error('disk is full'); });
+    await start();
+    await waitFor(() => /disk is full/.test(h.said.at(-1)), 'the failure');
+    assert.equal(h.settings.get('indexUnfinished'), 'search', 'the next start goes on');
+  }
+});
+
 test('the check in a worker finds what the one on the main thread finds, and who asks meanwhile shares it', async (t) => {
   const h = boot(t);
   h.append('F', 's1', user('/p'));

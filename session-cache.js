@@ -536,7 +536,7 @@ const ENTRIES_AT_ONCE = 5;  // an entry in the trigram index takes one or two
 function startIndexing({ empty }) {
   const left = getSetting(UNFINISHED);
   if (empty || left === 'scan') return populateCacheViaWorker();
-  if (left === 'search') fillSearch();
+  if (left === 'search') fillSearch('The search is ready');
   return checkFolders();
 }
 
@@ -605,23 +605,25 @@ async function populateCacheViaWorker() {
     sendStatus('Scan failed: ' + err.message, 'error');
     return;
   }
-  sendStatus('Preparing the search\u2026', 'active');
   notifyRendererProjectsChanged();
-  if (!await fillSearch()) return;
-  sendStatus(`Indexed ${found}`, 'done');
-  // Clear status after a few seconds
-  setTimeout(() => sendStatus(''), 5000);
+  await fillSearch(`Indexed ${found}`);
 }
 
 /**
  * Gives every session its search entry, the newest first, a few at a time. An entry that is right
- * already costs next to nothing. Answers whether it came to its end.
+ * already costs next to nothing. The status line says so all the while, again and again: at a start
+ * there is no window yet that could show the first one.
  */
-async function fillSearch() {
+async function fillSearch(doneText) {
   const started = run;
+  let saidAt = -Infinity;
   try {
     const ids = getAllCached().sort((a, b) => timeOf(b) - timeOf(a)).map((row) => row.sessionId);
     for (let i = 0; i < ids.length; i += ENTRIES_AT_ONCE) {
+      if (performance.now() - saidAt >= 1000) {
+        saidAt = performance.now();
+        sendStatus(`Preparing the search (${i}/${ids.length})\u2026`, 'active');
+      }
       // Read now and not before: a session may have been written on, renamed or deleted since.
       const rows = ids.slice(i, i + ENTRIES_AT_ONCE).map((id) => getCachedSession(id)).filter(Boolean);
       upsertSearchEntries(rows.map((s) => {
@@ -630,13 +632,14 @@ async function fillSearch() {
         return { id: s.sessionId, type: 'session', folder: s.folder, title: (name ? name + ' ' : '') + s.summary, body: s.textContent };
       }));
       await breathe();
-      if (run !== started) return false;
+      if (run !== started) return;
     }
     deleteSetting(UNFINISHED);
-    return true;
+    sendStatus(doneText, 'done');
   } catch (err) {
-    if (run === started) log.error('[index] the search entries could not all be written, the next start goes on', err);
-    return false;
+    if (run !== started) return;
+    log.error('[index] the search entries could not all be written, the next start goes on', err);
+    sendStatus(`The search is incomplete until the next start: ${err.message}`, 'error');
   }
 }
 
