@@ -59,7 +59,7 @@
         case 'update-not-available': updateStatusEl.textContent = '\u2014 up to date'; break;
         case 'download-progress': updateStatusEl.textContent = `\u2014 downloading ${Math.round(data.percent)}%`; break;
         case 'update-downloaded': updateStatusEl.textContent = `\u2014 v${data.version} ready, restart to update`; break;
-        case 'error': updateStatusEl.textContent = '\u2014 the check did not work. Look whether this computer is online, then check again.'; break;
+        case 'error': updateStatusEl.textContent = '\u2014 this did not work. Look whether this computer is online, then try again.'; break;
       }
     });
   }

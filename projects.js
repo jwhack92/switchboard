@@ -887,7 +887,10 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
   const source = typeof spec?.path === 'string' ? path.resolve(spec.path.trim()) : '';
   if (!source || !isDirectory(source)) return { error: `This folder does not exist: ${source || spec?.path}. Choose another one.` };
   let top;
-  try { top = await git.repoRoot(source); } catch { return { error: `${source} is not in a Git repository, so there can be no worktree. Attach it “As it is”.` }; }
+  try { top = await git.repoRoot(source); } catch (err) {
+    // Without git no folder is in a repository. The page has the words for that (public/plain-words.js).
+    return { error: err.code === 'ENOENT' ? err.message : `${source} is not in a Git repository, so there can be no worktree. Attach it “As it is”.` };
+  }
   if (!isSameFolder(top, source)) {
     return { error: `${source} is not the root of a git repository (${top} is)` };
   }
