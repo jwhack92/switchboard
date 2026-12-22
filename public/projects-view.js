@@ -599,7 +599,10 @@ async function toggleArchiveSession(session) {
     }
     stopped = true;
   }
-  await window.api.archiveSession(id, newVal, window.SessionChains?.ownRows(id));
+  try { await window.api.archiveSession(id, newVal, window.SessionChains?.ownRows(id)); } catch (err) {
+    globalThis.sayFailure?.(`“${archivedName(asked)}” was not ${newVal ? 'archived' : 'taken out of the archive'}`, err, stopped ? 'It was stopped. Nothing of the conversation is lost. Archive it again.' : 'Try it again.');
+    return;
+  }
   // Else its error would come back at once under "Not listed here".
   if (newVal && typeof dismissAlarm === 'function') dismissAlarm(id);
   if (session.sessionId === id) session.archived = newVal;
@@ -2442,10 +2445,7 @@ async function renderFilesTab(project, body) {
   window.FindInFiles.onFindKey(list, finder.focus);
   window.FindInFiles.onReplaceKey(list, finder.replace);
   window.FilesByHand?.bind(project, list, body.querySelector('#ws-files-open'));
-  body.querySelector('#ws-files-open').onclick = async () => {
-    const result = await window.api.openPath(project.root);
-    if (result?.error) alert(result.error);
-  };
+  body.querySelector('#ws-files-open').onclick = () => window.FileMenu.openFolder(project.root);
   window.FoldAll?.bindTree(body.querySelector('#ws-files-fold'), project, list, state);
   body.querySelector('#ws-files-refresh').onclick = async () => {
     state.cache.clear();
@@ -2517,10 +2517,7 @@ function bindAddedFilesCard(project, side) {
   });
 
   const open = side.querySelector('#ws-added-files-open');
-  if (open) open.onclick = async () => {
-    const result = await window.api.openPath(project.addedFilesPath);
-    if (result?.error) alert(result.error);
-  };
+  if (open) open.onclick = () => window.FileMenu.openFolder(project.addedFilesPath);
 }
 
 // Recent Files on the Overview. The side cards redraw several times while a
@@ -2732,7 +2729,7 @@ function renderSettings(project, body) {
   };
   nameInput.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); nameInput.blur(); } };
   nameInput.onblur = saveName;
-  q('#ws-set-open').onclick = () => window.api.openPath(project.root);
+  q('#ws-set-open').onclick = () => window.FileMenu.openFolder(project.root);
 
   q('#ws-set-cwd').appendChild(buildCwdField(project, project.defaultCwd, `Project folder (${pathBasename(project.root)})`, [], async (defaultCwd) => {
     const result = await window.api.updateProject(project.id, { defaultCwd });
@@ -2754,7 +2751,7 @@ function renderSettings(project, body) {
       `<button type="button" class="ws-ghost ws-ghost--sm ws-item-open" title="Open folder">${PICONS.open(11)}<span>Open</span></button>` +
       (isWorktree ? `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-checkout" title="Delete the checkout…">${PICONS.trash(12)}</button>` : '') +
       `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-detach" title="Detach. Nothing on disk changes">${PICONS.x(12)}</button>`;
-    row.querySelector('.ws-item-open').onclick = () => window.api.openPath(folder.path);
+    row.querySelector('.ws-item-open').onclick = () => window.FileMenu.openFolder(folder.path);
     row.querySelector('.ws-item-detach').onclick = () => detachFolderFlow(project, folder);
     if (isWorktree) row.querySelector('.ws-item-checkout').onclick = () => removeCheckoutFlow(project, folder);
     foldersEl.appendChild(row);

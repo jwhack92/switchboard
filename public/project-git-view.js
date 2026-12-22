@@ -338,7 +338,7 @@ function gitFolderProblem(repo) {
   if (repo.error) return gitEmptyState('Git cannot read this folder', repo.error);
   if (repo.missing === 'no-git') {
     return gitEmptyState('Git was not found on this computer', 'Install it, then restart Switchboard.',
-      ['Get Git', () => window.api.openExternal(INSTALL_GIT_URL)]);
+      ['Get Git', () => openWebPage(INSTALL_GIT_URL)]);
   }
   if (repo.missing === 'no-folder') return gitEmptyState('This folder does not exist any more', repo.path);
   return gitEmptyState('This folder is not a Git repository', '“git init” in a terminal makes it one.',

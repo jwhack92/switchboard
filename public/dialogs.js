@@ -36,7 +36,10 @@ async function launchScheduleCreator(project) {
   const options = await resolveDefaultSessionOptions(project);
   // Pre-create a JSONL session with the schedule creation prompt, then resume into it
   const result = await window.api.createScheduleSession(project.projectPath);
-  if (!result || !result.sessionId) return;
+  if (!result || !result.sessionId) {
+    await sayFailure('No session was started for the new scheduled task', result?.error, 'Nothing was changed. Try it again.');
+    return;
+  }
 
   const session = {
     sessionId: result.sessionId,
@@ -414,6 +417,7 @@ async function openFirstSession(target, { runtime = null } = {}) {
     return true;
   } catch (err) {
     console.error('[auto-open] no session was started in the new project:', err);
+    globalThis.sayFailure?.(`No session was started in “${pathBasename(target.projectPath)}”`, err, 'The folder itself is in the list. Start a session with the + beside its name.');
     return false;
   }
 }

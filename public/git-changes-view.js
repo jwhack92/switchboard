@@ -809,7 +809,9 @@ function createGitChangesView(firstProject, firstRepo) {
     file.mark = mark;
     gitMarksSet += 1;
     repo.reviewed = files.filter(each => each.mark).map(each => [each.path, each.mark]);
-    window.api.setProjectGitReviewed(project.id, repo.path, file.path, mark).catch(() => {}); // it stays in this window
+    window.api.setProjectGitReviewed(project.id, repo.path, file.path, mark)
+      .then((reply) => { if (reply?.error) throw new Error(reply.error); })
+      .catch((err) => showStatusNote({ key: 'git-reviewed', error: true, text: `The mark on ${file.path} was not saved. It is gone when this list is closed. ${err.message}` }));
   }
 
   function setReviewed(file, on) {

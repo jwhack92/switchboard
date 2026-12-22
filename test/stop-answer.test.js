@@ -264,8 +264,12 @@ function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }),
   const stopCalls = [];
   const notes = [];
   const dismissed = [];
+  const said = [];
   const activePtyIds = new Set(running);
   const globals = {
+    sayFailure: (...words) => said.push(words),
+    archivedName: (session) => session.sessionId,
+    ARCHIVE_NEXT: '',
     dismissAlarm: (id) => { dismissed.push(id); },
     activePtyIds,
     confirmDialog: async () => { log.push('ask'); whileAsked(); return yes; },
@@ -293,7 +297,7 @@ function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }),
   globals.stopSessionForArchive = load(STOP_FLOW, { file: 'public/app.js', globals: { window: globals.window } }).stopSessionForArchive;
   // The one function both tabs' rows call.
   globals.toggleArchiveSession = load(PROJECTS_ARCHIVE, { file: 'public/projects-view.js', globals }).toggleArchiveSession;
-  return { log, notes, stopCalls, dismissed, activePtyIds, globals };
+  return { log, notes, stopCalls, dismissed, said, activePtyIds, globals };
 }
 
 /** An element that answers only the selectors a test put in it. */
@@ -543,8 +547,9 @@ test('stop answer: each of the five Archive paths archives a running session onl
     await t.test(`${path.name}: an archive call that rejects leaves the session's own mark as it was, and the list is not reloaded`, async () => {
       const refused = new Error('the database is locked');
       const page = path.boot({ archive: () => { throw refused; } });
-      assert.equal(await rejection(path.run(page, 'idle1')), refused);
+      assert.equal(await rejection(path.run(page, 'idle1')), null);
       assert.deepEqual(page.log, ['archive idle1 1']);
+      assert.deepEqual(page.said.map(([what, err]) => [/ was not archived$/.test(what), err]), [[true, refused]], 'and it is said');
       assert.equal(archivedMarks(page), 'run1=0 idle1=0 done1=1 run2=0 idle2=0', 'the mark is set only after main answered');
     });
   }
@@ -818,6 +823,7 @@ test('stop answer: a list Archive loop whose archive call rejects leaves that se
       ]);
       assert.equal(archivedMarks(page), 'run1=1 idle1=0 done1=1 run2=1 idle2=1');
       assert.deepEqual(page.globals.console.calls, [['[archive] not archived:', 'idle1', refused]], 'the rejection is written to the console, once, with the full id');
+      assert.deepEqual(page.said.map(([what, err]) => [what, err]), [['“idle1” was not archived', refused]], 'and it is said, once');
       assertOtherListsUntouched(page);
     });
 

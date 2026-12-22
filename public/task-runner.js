@@ -590,7 +590,7 @@ function createTaskLogView(projectPath, label) {
   });
   const fitAddon = new FitAddon.FitAddon();
   terminal.loadAddon(fitAddon);
-  terminal.loadAddon(new WebLinksAddon.WebLinksAddon((_event, url) => { if (!terminal.hasSelection()) window.api.openExternal(url); }));
+  terminal.loadAddon(new WebLinksAddon.WebLinksAddon((_event, url) => { if (!terminal.hasSelection()) openWebPage(url); }));
   terminal.loadAddon(new UnicodeGraphemesAddon.UnicodeGraphemesAddon());
   terminal.unicode.activeVersion = '15';
   if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);

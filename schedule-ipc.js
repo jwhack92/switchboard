@@ -170,7 +170,7 @@ function init(log, runCommand) {
       return { sessionId, systemPrompt };
     } catch (err) {
       log.error('[schedule] Failed to create schedule session:', err);
-      return null;
+      return { error: err.message };
     }
   });
   ipcMain.handle('run-schedule-now', async (_event, filePath) => {
