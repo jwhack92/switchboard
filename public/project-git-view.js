@@ -1,11 +1,13 @@
 // Read-only Git tab for a project. Repositories are the folders attached to
 // the project; all commands run in main and the renderer only receives data.
+// The tab has two views: Changes, here, and History (git-graph-panel.js).
 
 const projectGitTabState = new Map();
 
 function gitTabState(projectId) {
   if (!projectGitTabState.has(projectId)) {
     projectGitTabState.set(projectId, {
+      workspaceView: 'changes',
       repositories: null,
       selectedRepo: null,
       selectedFiles: new Map(),
@@ -15,6 +17,75 @@ function gitTabState(projectId) {
     });
   }
   return projectGitTabState.get(projectId);
+}
+
+// --- The two views of the Git tab ---
+
+function projectGitView(projectOrId) {
+  const projectId = typeof projectOrId === 'string' ? projectOrId : projectOrId?.id;
+  return projectId && gitTabState(projectId).workspaceView === 'history' ? 'history' : 'changes';
+}
+
+function setProjectGitView(projectOrId, view) {
+  const projectId = typeof projectOrId === 'string' ? projectOrId : projectOrId?.id;
+  if (!projectId || !['changes', 'history'].includes(view)) return;
+  gitTabState(projectId).workspaceView = view;
+}
+
+function gitWorkspaceNavHtml(view) {
+  const button = (name, label) => `<button type="button" id="git-workspace-${name}-tab" class="git-workspace-nav-btn${view === name ? ' active' : ''}" data-git-view="${name}" role="tab" aria-selected="${view === name}" aria-controls="git-workspace-view">${label}</button>`;
+  return `<div class="git-workspace-subnav"><div class="git-workspace-nav" role="tablist" aria-label="Git view">${button('changes', 'Changes')}${button('history', 'History')}</div></div>`;
+}
+
+function renderProjectGitWorkspace(project, body) {
+  const view = projectGitView(project);
+  body.className = 'ws-body git-workspace-body';
+  body.innerHTML = `${gitWorkspaceNavHtml(view)}<div class="git-workspace-view" id="git-workspace-view" role="tabpanel" aria-labelledby="git-workspace-${view}-tab"></div>`;
+  body.querySelectorAll('.git-workspace-nav-btn').forEach((button) => {
+    button.onclick = () => {
+      if (button.dataset.gitView === projectGitView(project)) return;
+      setProjectGitView(project, button.dataset.gitView);
+      renderProjectGitWorkspace(project, body);
+    };
+  });
+  const viewBody = body.querySelector('#git-workspace-view');
+  if (view === 'history') renderProjectHistoryTab(project, viewBody);
+  else renderProjectGitTab(project, viewBody);
+}
+
+/** The history of one attached folder. Which one is shared with Changes. */
+function renderProjectHistoryTab(project, body) {
+  const state = gitTabState(project.id);
+  body.className = 'git-workspace-view git-history-body';
+  const folders = (project.folders || []).map(folder => folder.path);
+  if (!folders.length) {
+    const empty = document.createElement('div');
+    empty.className = 'git-empty-state';
+    empty.textContent = 'No folders attached. The history of an attached repository will appear here.';
+    body.replaceChildren(empty);
+    return;
+  }
+  const isRepo = (path) => (state.repositories || []).some(repo => repo.path === path && repo.git);
+  const chosen = folders.includes(state.selectedRepo) ? state.selectedRepo : folders.find(isRepo) || folders[0];
+  state.selectedRepo = chosen;
+  body.replaceChildren();
+  if (folders.length > 1) {
+    const picker = document.createElement('div');
+    picker.className = 'git-repo-picker';
+    picker.setAttribute('role', 'tablist');
+    picker.setAttribute('aria-label', 'Repositories');
+    for (const path of folders) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'git-repo-option' + (path === chosen ? ' active' : '');
+      option.textContent = gitRepoName({ path });
+      option.title = path;
+      option.onclick = () => { state.selectedRepo = path; renderProjectHistoryTab(project, body); };
+      picker.appendChild(option);
+    }
+    body.appendChild(picker);
+  }
+  renderProjectGitHistory(project, body, chosen);
 }
 
 function gitRepoName(repo) {
@@ -176,15 +247,6 @@ function paintGitChanges(project, state, repo, body) {
   paintGitDiff(project, state, repo, body, selected);
 }
 
-function gitCommitsHtml(repo) {
-  if (!repo.commits.length) return '<div class="git-empty-row">No commits yet.</div>';
-  return repo.commits.map(commit => `
-    <div class="git-commit-row">
-      <span class="git-commit-hash mono">${escapeHtml(commit.shortHash)}</span>
-      <span class="git-commit-text"><span class="git-commit-subject">${escapeHtml(commit.subject)}</span><span class="git-commit-meta">${escapeHtml(commit.author)} · ${escapeHtml(gitRelativeTime(commit.date))}</span></span>
-    </div>`).join('');
-}
-
 function paintGitRepository(project, state, body) {
   const repositories = state.repositories || [];
   if (!repositories.length) {
@@ -219,10 +281,6 @@ function paintGitRepository(project, state, body) {
           <div class="git-section-heading"><span>Changes</span><span class="git-section-meta">${changed ? `${changed} file${changed === 1 ? '' : 's'}` : 'Working tree clean'}</span></div>
           ${changed ? '<div class="git-changes"><div class="git-file-list" id="git-file-list"></div><div class="git-diff-pane" id="git-diff-pane"></div></div>' : '<div class="git-empty-row">There are no staged, unstaged, or untracked files.</div>'}
         </section>
-        <section class="git-section">
-          <div class="git-section-heading"><span>Recent commits</span><span class="git-section-meta">${repo.commits.length ? `Latest ${Math.min(20, repo.commits.length)}` : 'No history'}</span></div>
-          <div class="git-commits">${gitCommitsHtml(repo)}</div>
-        </section>
       </div>`;
     if (changed) paintGitChanges(project, state, repo, body);
   }
@@ -240,7 +298,7 @@ function paintGitRepository(project, state, body) {
 
 function renderProjectGitTab(project, body) {
   const state = gitTabState(project.id);
-  body.className = 'ws-body git-tab-body';
+  body.className = 'git-workspace-view git-tab-body';
   if (state.repositories) paintGitRepository(project, state, body);
   else body.innerHTML = '<div class="git-loading"><span class="git-loading-dot"></span>Reading repository…</div>';
 
@@ -251,7 +309,7 @@ function renderProjectGitTab(project, body) {
     if (!result?.ok) throw new Error(result?.error || 'Could not read Git information.');
     state.diffs.clear();
     state.repositories = result.repositories || [];
-    if (body.isConnected && selectedProject()?.id === project.id && projectTab(project) === 'git') {
+    if (body.isConnected && selectedProject()?.id === project.id && projectTab(project) === 'git' && projectGitView(project) === 'changes') {
       paintGitRepository(project, state, body);
     }
   }).catch((err) => {

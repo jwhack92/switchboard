@@ -62,6 +62,7 @@
   <title>Switchboard</title>
   <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="git-graph.css">
 </head>
 <body>
   <div id="app-container">
@@ -297,7 +298,7 @@
          projects-view.js     PICONS.* and showContextMenu -> schedules.js
                               (runtime only, which is why schedules.js may load
                               first, as it does upstream).
-         project-git-view.js  renderProjectGitTab -> projects-view.js:1372,
+         project-git-view.js  renderProjectGitWorkspace -> projects-view.js:1384,
                               bare, when the Git tab is selected.
 
        plan-parser.js, project-git-view.js and file-actions.js are ports of
@@ -311,6 +312,11 @@
   <script src="schedules.js"></script>
   <script src="projects-view.js"></script>
   <script src="project-git-view.js"></script>
+  <!-- The History view, in this order; after dialogs.js and the terminal header. -->
+  <script src="git-graph-layout.js"></script>
+  <script src="git-graph-render.js"></script>
+  <script src="git-graph-view.js"></script>
+  <script src="git-graph-panel.js"></script>
   <script src="plans-memory-view.js"></script>
   <script src="speech-text.js"></script>
   <script src="tts.js"></script>

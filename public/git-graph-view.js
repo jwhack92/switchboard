@@ -1,0 +1,586 @@
+// git-graph-view.js: one History view: the commit list with its graph, and
+// beside it the chosen commit, its files and a file's diff. Read only.
+//
+//   const view = createGitGraphView(source);   { sessionId } or { projectId, folderPath }
+//   view.mount(host);  view.focus();  view.destroy();
+//
+// Follows doctly/switchboard fedffd5 (public/project-git-graph-view.js) in
+// what it shows. It is written anew: upstream paints HTML strings over the
+// whole tab for each click; this builds elements, and puts every commit text,
+// name, branch, path and diff line in through textContent.
+//
+// It asks main to watch the repository only while it can be seen: not hidden,
+// not on another tab, not in a minimized or covered window.
+//
+// Depends on: git-graph-layout.js, git-graph-render.js, window.api.
+
+(function (root) {
+  const FIRST_PAGE = 300;
+  const NEXT_PAGE = 200;
+  const MAX_ROWS = 10_000;     // what one page can hold and stay quick
+  const REFRESH_MAX = 5000;    // main's own limit for one answer
+  const KEY_DELAY_MS = 120;    // holding an arrow key does not load every commit
+  const PREFS_KEY = 'gitGraph.ui';
+
+  const STATES = {
+    'no-folder': 'This folder does not exist any more',
+    'no-git': 'Git was not found on this computer',
+    'not-a-repo': 'This folder is not a Git repository',
+  };
+  const CODES = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R', untracked: '?', conflicted: '!' };
+
+  const el = (...args) => gitGraphEl(...args);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  function button(className, label, title, onClick) {
+    const btn = el('button', className, label);
+    btn.type = 'button';
+    if (title) btn.title = title;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function loadPrefs() {
+    try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; }
+  }
+  function savePrefs(prefs) {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {}
+  }
+
+  /** Calls back with true when the element comes on screen and false when it leaves it. Returns the way to stop. */
+  function watchOnScreen(element, tell) {
+    let shown = false;
+    const report = () => tell(shown && !document.hidden);
+    // Hidden with display:none, taken off the page, on another tab: all of
+    // them reach the observer, so nobody has to remember to call.
+    const observer = new IntersectionObserver((entries) => { shown = entries[entries.length - 1].isIntersecting; report(); });
+    observer.observe(element);
+    document.addEventListener('visibilitychange', report);
+    return () => { observer.disconnect(); document.removeEventListener('visibilitychange', report); };
+  }
+
+  // One listener for the window; each view hears of its own repository.
+  const views = new Map();
+  let nextId = 1;
+  let listening = false;
+  function listen() {
+    if (listening) return;
+    listening = true;
+    window.api.onGitGraphChanged((viewId, stamp) => { const changed = views.get(viewId); if (changed) changed(stamp); });
+  }
+
+  function createGitGraphView(source, { onScreen = watchOnScreen } = {}) {
+    const id = nextId++;
+    const prefs = loadPrefs();
+    const show = { ref: '', remotes: prefs.remotes !== false, tags: prefs.tags !== false };
+    let destroyed = false;
+    let visible = false;
+    let stamp = null;          // the repository as the list shows it
+    let data = null;           // main's answer, with every page loaded so far
+    let signature = '';
+    let rows = [];
+    let rowEls = [];
+    let refsByHash = new Map();
+    // What the pane shows. hash is the row it belongs to ('' for the open
+    // changes). from and to are there when two sides are compared; to is null
+    // for the files on disk. other is the second row of a comparison.
+    let chosen = null;
+    let openFile = '';         // the path whose diff is shown
+    let loading = null;        // 'first' | 'refresh' | 'more'
+    let again = false;         // a change came during a load
+    let loadSeq = 0;
+    let paneSeq = 0;
+    let keyTimer = null;
+    let found = [];
+    let foundAt = -1;
+    let listTop = 0;
+    let paneTop = 0;
+
+    // --- The frame ---
+
+    const rootEl = el('div', 'gg-view');
+    const bar = el('div', 'gg-bar');
+    const refSelect = el('select', 'gg-ref');
+    refSelect.id = `gg-ref-${id}`;
+    refSelect.title = 'Which history to show';
+    refSelect.addEventListener('change', () => { show.ref = refSelect.value; load('first'); });
+    const check = (key, label) => {
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = show[key];
+      box.id = `gg-${key}-${id}`;
+      box.addEventListener('change', () => {
+        show[key] = box.checked;
+        savePrefs({ remotes: show.remotes, tags: show.tags });
+        load('first');
+      });
+      const wrap = el('label', 'gg-check');
+      wrap.append(box, el('span', '', label));
+      return wrap;
+    };
+    const find = el('input', 'gg-find');
+    find.type = 'text';
+    find.id = `gg-find-${id}`;
+    find.placeholder = 'Find in the loaded commits';
+    find.addEventListener('input', () => search(0));
+    find.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+      // The first Escape clears the search; the next one may close the panel.
+      if (e.key === 'Escape' && find.value) { e.preventDefault(); e.stopPropagation(); find.value = ''; search(0); }
+    });
+    const findCount = el('span', 'gg-find-count');
+    const refresh = button('gg-btn', 'Refresh', 'Read the repository again', () => load('refresh'));
+    bar.append(refSelect, check('remotes', 'Remote branches'), check('tags', 'Tags'), find, findCount, refresh);
+
+    const where = el('div', 'gg-where');
+    const note = el('div', 'gg-note');
+    note.setAttribute('role', 'status');
+
+    const split = el('div', 'gg-split');
+    const list = el('div', 'gg-list');
+    list.id = `gg-list-${id}`;
+    list.tabIndex = 0;
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', 'Commits, newest first');
+    list.addEventListener('keydown', onListKey);
+    list.addEventListener('scroll', () => {
+      listTop = list.scrollTop;
+      if (list.scrollTop + list.clientHeight >= list.scrollHeight - 200) loadMore();
+    });
+    const pane = el('div', 'gg-pane');
+    pane.addEventListener('scroll', () => { paneTop = pane.scrollTop; });
+    split.append(list, pane);
+    const message = el('div', 'gg-message');
+    rootEl.append(bar, where, note, split, message);
+    paneText('Choose a commit to see what it changed. Ctrl+click a second one to compare the two.');
+    showMessage('Reading the repository…');
+
+    /** Words instead of the list. '' brings the list back. */
+    function showMessage(text, { detail = '', retry = false } = {}) {
+      message.replaceChildren();
+      message.style.display = text ? '' : 'none';
+      split.style.display = text ? 'none' : '';
+      if (!text) return;
+      message.append(el('div', 'gg-message-title', text));
+      if (detail) message.append(el('div', 'gg-message-detail', detail));
+      if (retry) message.append(button('gg-btn', 'Try again', '', () => load('first')));
+    }
+
+    // --- Loading the list ---
+
+    async function load(mode) {
+      if (destroyed) return;
+      // A refresh waits for the load that runs; anything the user asked for
+      // replaces it.
+      if (loading && mode !== 'first') { if (mode === 'refresh') again = true; return; }
+      const seq = ++loadSeq;
+      loading = mode;
+      again = false;
+      refresh.classList.toggle('gg-busy', true);
+      const have = data && data.commits ? data.commits.length : 0;
+      const limit = mode === 'more' ? NEXT_PAGE : mode === 'refresh' ? Math.min(REFRESH_MAX, Math.max(FIRST_PAGE, have)) : FIRST_PAGE;
+      let result;
+      try {
+        result = await window.api.gitGraphLog(source, {
+          ref: show.ref || null, remotes: show.remotes, tags: show.tags,
+          limit, skip: mode === 'more' ? have : 0, more: mode === 'more',
+        });
+      } catch (err) {
+        result = { ok: false, error: err.message };
+      }
+      if (destroyed || seq !== loadSeq) return;
+      loading = null;
+      refresh.classList.toggle('gg-busy', false);
+      if (!result || !result.ok) failed(mode, (result && result.error) || 'No answer');
+      else if (mode === 'more') addPage(result);
+      else setData(result, mode);
+      if (again) load('refresh');
+    }
+
+    function failed(mode, error) {
+      // A list that is on screen stays there; only what is new is missing.
+      if (mode !== 'first' && data) { note.textContent = `The history could not be read again: ${error}`; paintMore(); return; }
+      data = null;
+      signature = '';
+      where.replaceChildren();
+      showMessage('The history could not be read', { detail: error, retry: true });
+    }
+
+    function loadMore() {
+      if (!loading && data && data.hasMore && data.commits.length < MAX_ROWS && list.clientHeight) load('more');
+    }
+
+    function addPage(result) {
+      if (result.state !== 'ok') { load('refresh'); return; }
+      // A commit made since the first page moves the pages down by one.
+      const known = new Set(data.commits.map(commit => commit.hash));
+      const fresh = result.commits.filter(commit => !known.has(commit.hash));
+      data = { ...data, commits: [...data.commits, ...fresh], hasMore: result.hasMore && result.commits.length > 0 };
+      signature = ''; // it was that of the first page
+      paintList();
+    }
+
+    function setData(result, mode) {
+      if (result.state !== 'ok') {
+        data = null;
+        signature = '';
+        where.replaceChildren();
+        note.textContent = '';
+        showMessage(STATES[result.state] || 'There is no history to show', { detail: result.folder, retry: true });
+        return;
+      }
+      if (result.refMissing) { show.ref = ''; result.refMissing = false; note.textContent = 'That branch or tag is gone. This is the whole history.'; }
+      else note.textContent = result.statusUnknown ? 'Uncommitted changes are not shown: git took too long to list them.' : '';
+      const now = JSON.stringify([result.repo, result.head, result.commits.map(commit => commit.hash), result.hasMore, result.refs, result.stashes, result.uncommitted]);
+      if (mode === 'refresh' && now === signature) return;
+      signature = now;
+      data = result;
+      paintWhere();
+      paintRefs();
+      if (!data.commits.length && !data.head && !data.uncommitted) {
+        showMessage('No commits yet', { detail: data.repo.root });
+        return;
+      }
+      showMessage('');
+      if (mode === 'first') { listTop = 0; list.scrollTop = 0; }
+      paintList();
+      // The files on disk may have changed again; a commit never does.
+      if (mode === 'refresh' && chosen && chosen.to === null) openPane(chosen, { again: true });
+    }
+
+    // --- Painting the list ---
+
+    function paintWhere() {
+      const { repo, head } = data;
+      const at = repo.bare ? 'Bare repository'
+        : repo.detached ? (head ? `HEAD is detached at ${head.slice(0, 8)}` : 'No branch') : repo.branch;
+      const root = el('span', 'gg-root', repo.root);
+      root.title = repo.root;
+      where.replaceChildren(root, el('span', 'gg-at' + (repo.detached && !repo.bare ? ' gg-detached' : ''), at));
+    }
+
+    function paintRefs() {
+      refsByHash = new Map();
+      for (const ref of data.refs || []) {
+        if (!refsByHash.has(ref.hash)) refsByHash.set(ref.hash, []);
+        refsByHash.get(ref.hash).push(ref);
+      }
+      const option = (value, label) => { const o = el('option', '', label); o.value = value; return o; };
+      const options = [option('', 'All branches'), option('HEAD', 'The current branch only')];
+      for (const [type, label] of [['head', 'Branches'], ['remote', 'Remote branches'], ['tag', 'Tags']]) {
+        const refs = (data.refs || []).filter(ref => ref.type === type);
+        if (!refs.length) continue;
+        const group = el('optgroup');
+        group.label = label;
+        // Numbers by value, so that v1.10 comes after v1.9.
+        refs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+        for (const ref of refs) group.append(option(ref.ref, ref.name));
+        options.push(group);
+      }
+      refSelect.replaceChildren(...options);
+      refSelect.value = show.ref;
+    }
+
+    function pills(row) {
+      return (refsByHash.get(row.hash) || [])
+        .filter(ref => (ref.type !== 'remote' || show.remotes) && (ref.type !== 'tag' || show.tags))
+        .map((ref) => {
+          const pill = el('span', `gg-pill gg-pill-${ref.type}${ref.isHead ? ' gg-pill-current' : ''}`, ref.name);
+          pill.title = ref.isHead ? `${ref.name} (checked out)` : ref.name;
+          return pill;
+        });
+    }
+
+    function rowEl(row, index) {
+      const line = el('div', `gg-row gg-row-${row.kind}`);
+      line.id = `gg-row-${id}-${index}`;
+      line.setAttribute('role', 'option');
+      const text = el('div', 'gg-text');
+      if (row.isHead && data.repo.detached) text.append(el('span', 'gg-pill gg-pill-current', 'HEAD'));
+      text.append(...pills(row));
+      if (row.kind === 'stash') text.append(el('span', 'gg-pill gg-pill-stash', `stash ${row.stashIndex}`));
+      const subject = el('span', 'gg-subject', row.subject || '(no message)');
+      subject.title = row.subject;
+      text.append(subject);
+      const author = el('div', 'gg-author', row.authorName);
+      author.title = row.authorName;
+      line.append(el('div', 'gg-lane'), text, el('div', 'gg-date', gitGraphDate(row.authorDate)), author, el('div', 'gg-hash', row.hash.slice(0, 8)));
+      line.addEventListener('click', (e) => choose(index, { compare: e.ctrlKey || e.metaKey }));
+      return line;
+    }
+
+    let more = null;
+    function paintMore() {
+      if (more) more.remove();
+      more = null;
+      if (!data || !data.hasMore) return;
+      more = data.commits.length < MAX_ROWS
+        ? button('gg-more', 'Load older commits', '', loadMore)
+        : el('div', 'gg-more', `These are the newest ${MAX_ROWS.toLocaleString()} commits. Choose one branch or tag above to see an older part.`);
+      list.append(more);
+    }
+
+    function paintList() {
+      // The row at the top stays at the top when commits arrive above it.
+      const topIndex = Math.floor(listTop / GG_ROW_HEIGHT);
+      const top = listTop > 0 ? rows[topIndex] : null;
+      const offset = listTop - topIndex * GG_ROW_HEIGHT;
+
+      rows = gitGraphRows(data);
+      rowEls = rows.map(rowEl);
+      const { svg, width } = gitGraphSvg(rows, computeGitGraphLayout(rows));
+      const graph = el('div', 'gg-graph');
+      graph.append(svg);
+      list.style.setProperty('--gg-lanes', `${width}px`);
+      list.replaceChildren(graph, ...rowEls);
+      more = null;
+      paintMore();
+      if (top) {
+        const now = rows.findIndex(row => row.hash === top.hash && row.kind === top.kind);
+        list.scrollTop = now >= 0 ? now * GG_ROW_HEIGHT + offset : listTop;
+      }
+      markChosen();
+      search(null);
+    }
+
+    // --- Choosing ---
+
+    const indexOf = (hash) => rows.findIndex(row => row.hash === hash);
+
+    function markChosen() {
+      const marked = new Set(chosen ? [chosen.hash, chosen.other] : []);
+      let active = '';
+      rows.forEach((row, i) => {
+        const on = marked.has(row.hash);
+        rowEls[i].classList.toggle('gg-chosen', on);
+        rowEls[i].setAttribute('aria-selected', on ? 'true' : 'false');
+        if (on && row.hash === chosen.hash) active = rowEls[i].id;
+      });
+      list.setAttribute('aria-activedescendant', active);
+    }
+
+    /** Put a row in the pane, or compare it with the one that is there. */
+    function choose(index, { compare = false, wait = 0 } = {}) {
+      const row = rows[index];
+      if (!row) return;
+      const first = compare && chosen ? indexOf(chosen.hash) : -1;
+      if (first >= 0 && first !== index) {
+        // The lower row is the older one: git lists children before parents.
+        const [newer, older] = first < index ? [rows[first], row] : [row, rows[first]];
+        chosen = { hash: rows[first].hash, other: row.hash, from: older.hash, to: newer.hash || null, two: true };
+      } else {
+        chosen = row.kind === 'uncommitted' ? { hash: '', from: data.head, to: null } : { hash: row.hash };
+      }
+      markChosen();
+      clearTimeout(keyTimer);
+      const opened = chosen;
+      if (wait) keyTimer = setTimeout(() => { if (chosen === opened) openPane(opened); }, wait);
+      else openPane(opened);
+    }
+
+    function onListKey(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey || !rows.length) return;
+      const now = chosen ? indexOf(chosen.hash) : -1;
+      const next = { ArrowDown: now + 1, ArrowUp: now < 0 ? 0 : now - 1, Home: 0, End: rows.length - 1 }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      if (next < 0 || next >= rows.length || next === now) return;
+      choose(next, { wait: KEY_DELAY_MS });
+      rowEls[next].scrollIntoView({ block: 'nearest' });
+    }
+
+    // --- Find ---
+
+    /** at: which result to go to, or null to keep the place after a repaint. */
+    function search(at) {
+      found = gitGraphFind(rows, refsByHash, find.value);
+      foundAt = at === null ? Math.min(foundAt, found.length - 1) : -1;
+      const hits = new Set(found);
+      rowEls.forEach((line, i) => line.classList.toggle('gg-found', hits.has(i)));
+      countFound();
+      if (at !== null && found.length) rowEls[found[0]].scrollIntoView({ block: 'nearest' });
+    }
+
+    function countFound() {
+      findCount.textContent = !find.value.trim() ? '' : foundAt < 0 ? `${found.length} found` : `${foundAt + 1} of ${found.length}`;
+    }
+
+    function step(by) {
+      if (!found.length) return;
+      foundAt = foundAt < 0 ? (by > 0 ? 0 : found.length - 1) : (foundAt + by + found.length) % found.length;
+      countFound();
+      choose(found[foundAt], { wait: KEY_DELAY_MS });
+      rowEls[found[foundAt]].scrollIntoView({ block: 'nearest' });
+    }
+
+    // --- The pane: one commit, or two compared ---
+
+    function paneText(text) { pane.replaceChildren(el('div', 'gg-pane-text', text)); }
+
+    /** again: the same thing once more, so what is on screen stays until the answer. */
+    async function openPane(what, { again: sameAgain = false } = {}) {
+      const seq = ++paneSeq;
+      const single = what.from === undefined;
+      const keep = sameAgain ? openFile : '';
+      if (!sameAgain) paneText('Reading…');
+      let result;
+      try {
+        result = single ? await window.api.gitGraphCommit(source, what.hash) : await window.api.gitGraphCompare(source, what.from, what.to);
+      } catch (err) {
+        result = { ok: false, error: err.message };
+      }
+      if (destroyed || seq !== paneSeq) return;
+      if (!result || !result.ok) { paneText(`This could not be read: ${(result && result.error) || 'no answer'}`); return; }
+      const sides = single ? { from: result.commit.parents[0] || null, to: result.commit.hash } : { from: what.from, to: what.to };
+      const head = single ? commitHead(result.commit) : compareHead(what);
+      const diff = el('div', 'gg-diff');
+      const side = paneTop;
+      pane.replaceChildren(head, fileList(result, sides, diff, seq, keep), diff);
+      pane.scrollTop = sameAgain ? side : 0;
+    }
+
+    function field(label, ...parts) {
+      const line = el('div', 'gg-field');
+      line.append(el('span', 'gg-label', label), ...parts);
+      return line;
+    }
+
+    /** A commit's name as a button that shows it. */
+    function commitLink(hash) {
+      return button('gg-link', hash.slice(0, 8), hash, () => {
+        const index = indexOf(hash);
+        if (index >= 0) { choose(index); rowEls[index].scrollIntoView({ block: 'nearest' }); return; }
+        chosen = { hash }; // not loaded in the list; it can still be read
+        markChosen();
+        openPane(chosen);
+      });
+    }
+
+    function person(name, email, date) {
+      const text = el('span', 'gg-person', `${name}${email ? ` <${email}>` : ''}`);
+      const when = el('span', 'gg-when', gitGraphDate(date));
+      when.title = date;
+      return [text, when];
+    }
+
+    function commitHead(commit) {
+      const box = el('div', 'gg-head');
+      box.append(el('div', 'gg-title', commit.subject || '(no message)'));
+      if (commit.body) box.append(el('div', 'gg-body', commit.body + (commit.bodyCut ? '\n… the rest of the message is not shown' : '')));
+      const hash = el('span', 'gg-full-hash', commit.hash);
+      const copy = button('gg-link', 'Copy', 'Copy the commit hash', () => {
+        Promise.resolve(window.api.writeClipboard(commit.hash)).then(() => { copy.textContent = 'Copied'; }, () => {});
+      });
+      box.append(field('Commit', hash, copy));
+      if (commit.parents.length) box.append(field(commit.parents.length > 1 ? 'Parents' : 'Parent', ...commit.parents.map(commitLink)));
+      box.append(field('Author', ...person(commit.authorName, commit.authorEmail, commit.authorDate)));
+      if (commit.committerName !== commit.authorName || commit.commitDate !== commit.authorDate) {
+        box.append(field('Committer', ...person(commit.committerName, commit.committerEmail, commit.commitDate)));
+      }
+      if (commit.parents.length > 1) box.append(el('div', 'gg-hint', 'A merge: the changes are those against its first parent.'));
+      return box;
+    }
+
+    function compareHead(what) {
+      const box = el('div', 'gg-head');
+      if (!what.two) { box.append(el('div', 'gg-title', 'Uncommitted changes')); return box; }
+      box.append(el('div', 'gg-title', 'Two commits compared'));
+      box.append(field('From', commitLink(what.from)));
+      box.append(field('To', what.to ? commitLink(what.to) : el('span', '', 'the files on disk')));
+      return box;
+    }
+
+    function fileList(result, sides, diff, seq, keep) {
+      const box = el('div', 'gg-files');
+      const { files, fileCount, filesCut } = result;
+      let heading = files.length ? plural(fileCount, 'file') + (filesCut ? ' and more' : '') : 'No file changed';
+      if (fileCount > files.length) heading += `, the first ${files.length} shown`;
+      box.append(el('div', 'gg-files-title', heading));
+      let current = null;
+      const lines = files.map((file) => {
+        const line = button('gg-file', '', file.oldPath ? `${file.oldPath} → ${file.path}` : file.path, () => open(file, line));
+        const code = el('span', `gg-code gg-code-${CODES[file.status] ? file.status : 'modified'}`, CODES[file.status] || 'M');
+        line.append(code, el('span', 'gg-path', file.oldPath ? `${file.oldPath} → ${file.path}` : file.path));
+        if (file.binary) line.append(el('span', 'gg-numbers', 'binary'));
+        if (file.insertions) line.append(el('span', 'gg-plus', `+${file.insertions}`));
+        if (file.deletions) line.append(el('span', 'gg-minus', `−${file.deletions}`));
+        return line;
+      });
+      box.append(...lines);
+      let diffSeq = 0;
+      async function open(file, line) {
+        if (current) current.classList.toggle('gg-chosen', false);
+        current = line;
+        openFile = file.path;
+        line.classList.toggle('gg-chosen', true);
+        const mine = ++diffSeq;
+        diff.replaceChildren(el('div', 'gg-diff-title', file.path), el('div', 'gg-pane-text', 'Reading…'));
+        let answer;
+        try {
+          answer = await window.api.gitGraphFileDiff(source, { ...sides, path: file.path, oldPath: file.oldPath });
+        } catch (err) {
+          answer = { ok: false, error: err.message };
+        }
+        if (destroyed || seq !== paneSeq || mine !== diffSeq) return;
+        paintDiff(diff, file, answer);
+      }
+      const start = Math.max(0, files.findIndex(file => file.path === keep));
+      if (files.length) open(files[start], lines[start]);
+      return box;
+    }
+
+    function paintDiff(diff, file, answer) {
+      const title = el('div', 'gg-diff-title', file.path);
+      if (!answer || !answer.ok) { diff.replaceChildren(title, el('div', 'gg-pane-text', `This diff could not be read: ${(answer && answer.error) || 'no answer'}`)); return; }
+      if (!answer.diff) { diff.replaceChildren(title, el('div', 'gg-pane-text', 'There is no text to compare.')); return; }
+      const text = el('div', 'gg-lines');
+      for (const { kind, text: line } of gitGraphDiffLines(answer.diff)) text.append(el('div', `gg-line${kind ? ` gg-line-${kind}` : ''}`, line || ' '));
+      diff.replaceChildren(title, text);
+      if (answer.truncated) diff.append(el('div', 'gg-hint', 'This diff is too large to show in full.'));
+    }
+
+    // --- On screen, off screen ---
+
+    async function setVisible(now) {
+      if (destroyed || now === visible) return;
+      visible = now;
+      if (!now) { window.api.gitGraphUnwatch(id); return; }
+      let answer = null;
+      try { answer = await window.api.gitGraphWatch(id, source); } catch {}
+      if (destroyed || !visible) return;
+      const seen = (answer && answer.stamp) || null;
+      const changed = seen !== stamp;
+      stamp = seen;
+      // The first time, or something happened while nobody looked.
+      if (!data && !loading) load('first');
+      else if (changed) load('refresh');
+    }
+
+    listen();
+    views.set(id, (seen) => { stamp = seen; if (visible) load('refresh'); });
+    const stopLooking = onScreen(rootEl, setVisible);
+
+    return {
+      el: rootEl,
+      /** Put the view somewhere, also a second time: a moved element forgets how far it was scrolled. */
+      mount(host) {
+        const [top, side] = [listTop, paneTop];
+        host.appendChild(rootEl);
+        list.scrollTop = top;
+        pane.scrollTop = side;
+      },
+      focus() { list.focus(); },
+      destroy() {
+        if (destroyed) return;
+        destroyed = true;
+        clearTimeout(keyTimer);
+        stopLooking();
+        views.delete(id);
+        if (visible) window.api.gitGraphUnwatch(id);
+        rootEl.remove();
+      },
+    };
+  }
+
+  root.createGitGraphView = createGitGraphView;
+})(typeof window !== 'undefined' ? window : globalThis);

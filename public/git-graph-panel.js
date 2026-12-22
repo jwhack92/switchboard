@@ -1,0 +1,99 @@
+// git-graph-panel.js: where the History view (git-graph-view.js) opens.
+//
+//   openSessionHistory(sessionId)       over the window, for the folder of a
+//                                       session: the History button in the
+//                                       terminal header, in every window
+//   renderProjectGitHistory(project, body, folderPath)
+//                                       in a project's Git tab
+//
+// Depends on globals: createGitGraphView (git-graph-view.js), activeSessionId,
+// sessionMap, openSessions (app.js), cleanDisplayName (utils.js),
+// restoreFocusAfterAppDialog, alertDialog (dialogs.js). All of them are asked
+// for at a click, so only the order after dialogs.js matters.
+
+let historyPanel = null; // the one open panel: { sessionId, close }
+
+function openSessionHistory(sessionId) {
+  if (historyPanel) historyPanel.close();
+  const session = sessionMap.get(sessionId) || openSessions.get(sessionId)?.session;
+  const name = session ? cleanDisplayName(session.name || session.aiTitle || session.summary) : '';
+  const previous = document.activeElement;
+
+  const overlay = gitGraphEl('div', 'gg-overlay');
+  const panel = gitGraphEl('div', 'gg-panel');
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'Git history');
+  const top = gitGraphEl('div', 'gg-panel-top');
+  const closeBtn = gitGraphEl('button', 'gg-btn', 'Close');
+  closeBtn.type = 'button';
+  closeBtn.title = 'Close (Escape)';
+  top.append(gitGraphEl('span', 'gg-panel-title', 'Git history'), gitGraphEl('span', 'gg-panel-name', name), closeBtn);
+  const body = gitGraphEl('div', 'gg-panel-body');
+  panel.append(top, body);
+  overlay.append(panel);
+
+  const view = createGitGraphView({ sessionId });
+  let closed = false;
+  function close({ focus = true } = {}) {
+    if (closed) return;
+    closed = true;
+    historyPanel = null;
+    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('focusin', onFocusIn);
+    view.destroy();
+    overlay.remove();
+    if (focus) restoreFocusAfterAppDialog(previous);
+  }
+  function onKey(e) {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    // A dialog opened over the panel has the focus, and this key is its own.
+    if (document.activeElement !== document.body && !overlay.contains(document.activeElement)) return;
+    e.preventDefault();
+    close();
+  }
+  // The terminal behind takes the focus on its own, after a repaint of the
+  // sidebar for one. Take it back, or the next key goes to the session. When
+  // it is another session's terminal, the user has moved on: close.
+  function onFocusIn(e) {
+    if (!e.target.closest || !e.target.closest('#terminals')) return;
+    if (activeSessionId !== sessionId) close({ focus: false });
+    else view.focus();
+  }
+  closeBtn.addEventListener('click', () => close());
+  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
+  document.addEventListener('keydown', onKey);
+  document.addEventListener('focusin', onFocusIn);
+  document.body.appendChild(overlay);
+  view.mount(body);
+  view.focus();
+  historyPanel = { sessionId, close };
+}
+
+function addHistoryButton() {
+  const controls = document.getElementById('terminal-header-controls');
+  if (!controls) return;
+  const btn = gitGraphEl('button', 'fp-toolbar-btn', 'History');
+  btn.id = 'terminal-history-btn';
+  btn.type = 'button';
+  btn.title = 'Git history of this session\'s folder';
+  btn.addEventListener('click', async () => {
+    if (activeSessionId) openSessionHistory(activeSessionId);
+    // A task's log has the header too, and belongs to no session.
+    else await alertDialog('Open a session first. History shows the repository of its folder.');
+  });
+  controls.appendChild(btn);
+}
+addHistoryButton();
+
+// The Projects tab rebuilds a project's page when the project changes. The
+// view is kept and moved to the new page, so the place in the list stays.
+let projectHistory = null; // { key, view }
+
+function renderProjectGitHistory(project, body, folderPath) {
+  const key = `${project.id}\n${folderPath}`;
+  if (!projectHistory || projectHistory.key !== key) {
+    if (projectHistory) projectHistory.view.destroy();
+    projectHistory = { key, view: createGitGraphView({ projectId: project.id, folderPath }) };
+  }
+  projectHistory.view.mount(body);
+}

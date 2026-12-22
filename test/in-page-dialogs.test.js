@@ -338,7 +338,8 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // The plan-item edit gives its field the focus back, the worktree loop goes
   // on to the next checkout, the new project opens its session. Each of the
   // three only after the message was dismissed; a fourth belongs here.
-  assert.deepEqual(files(uses.awaited), ['projects-view.js', 'projects-view.js', 'projects-view.js']);
+  // The History button has nothing after its message.
+  assert.deepEqual(files(uses.awaited), ['git-graph-panel.js', 'projects-view.js', 'projects-view.js', 'projects-view.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {
