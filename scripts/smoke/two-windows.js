@@ -165,6 +165,9 @@ async function runChecks(run, out, results) {
       await one.waitFor('the three files', `document.querySelectorAll('.git-file-row').length === 3`, 15000);
     }
     const chosen = `document.querySelector('.git-file-row[aria-pressed="true"], .git-file-row.active, .git-file-row.selected')?.title`;
+    // Which session changed what comes a moment later, and draws the list again.
+    await other.waitFor('the whole list', `document.querySelectorAll('.git-file-line').length === 3 && document.getElementById('git-file-list').textContent.includes('No session known')`);
+    await sleep(300);
     await other.click('.git-file-row[title="sail.txt"]', 'a file');
     await other.waitFor('it to be chosen', `${chosen} === 'sail.txt'`);
     await other.click('#git-commit-text', 'the message');

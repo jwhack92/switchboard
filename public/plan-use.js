@@ -300,7 +300,7 @@
       // Drawn again under the hands of the user, a field does not tell of a change any more: so it is noted here.
       field.addEventListener('input', () => { field.dataset.typed = ''; });
       field.addEventListener('blur', saveWords);
-      field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) saveWords(); });
+      field.addEventListener('change', saveWords); // Enter
       const line = el('label', 'pu-words-line');
       line.append(el('span', '', 'Message'), field);
       async function saveWords() {
