@@ -1293,7 +1293,7 @@ function showSession(sessionId) {
       wrapInGridCard(sessionId);
       fitAndScroll(entry);
       requestAnimationFrame(() => focusGridCard(sessionId));
-      gridViewerCount.textContent = gridCards.size + ' session' + (gridCards.size !== 1 ? 's' : '');
+      updateGridCount();
     }
   } else {
     // Single terminal view
