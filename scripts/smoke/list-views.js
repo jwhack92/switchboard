@@ -49,6 +49,7 @@ async function checkListViews({ page, second, open, picture, asks, quiet }) {
   await page.send('Page.reload');
   await page.waitFor('the same list after a reload', '!window.smokeOldList && typeof ListViews !== "undefined" && !!document.querySelector("#list-all .session-item")', 15000);
   await says(page, quiet.id, 'stand-in ready', 15000);
+  await hasKeyboard(page, quiet.id, 'after the reload');    // the start gives it to the terminal last, and would take it from the row
   const first = await page.eval(`(() => { const rows = document.querySelectorAll('#list-all > .session-item'); rows[1].focus(); return rows[1].id; })()`);
   await page.key('ArrowUp', { keyCode: 38, modifiers: 1 });
   await page.waitFor('Alt+Up to move the second one up, and the keyboard with it', `document.querySelector('#list-all > .session-item').id === ${JSON.stringify(first)} && document.activeElement.id === ${JSON.stringify(first)}`);
