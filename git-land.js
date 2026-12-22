@@ -472,7 +472,8 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     let isOurs = true;
     for (const { branch, head, tree, message, forward } of found) {
       const before = at;
-      const why = run.stopped ? [] : await whyNotAnyMore(target, before, changes);
+      const why = await whyNotAnyMore(target, before, changes);
+      if (run.stopped) why.splice(0, why.length, await refused(dir, { error: { timedOut: true }, stopped: true }, !done.length));
       if (why.length) return { done, failed: { branch, why: why.join('\n'), output: '' }, is: at, isOurs };
       const how = forward ? ['--ff-only'] : ['--no-ff', '--cleanup=whitespace', '-m', message];
       const ran = await runOwn([...off, 'merge', '--commit', '--no-squash', '--no-autostash', '--no-edit', '--no-log', '--no-stat', ...how, head], dir, { env, ...options }, run);
@@ -490,7 +491,9 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       if (!ran.error) ran.error = Object.assign(new Error('Git made no merge'), { stdout: '', stderr: 'Git made no merge' });
       const reason = await refused(dir, ran, !done.length);
       const output = asText(`${ran.error.stdout}\n${ran.error.stderr}`);
-      let kept;
+      let kept = '';
+      // Somebody has written there since the look: git says so before it does anything, and the text stays where it is.
+      if (/would be overwritten by merge/.test(ran.error.stderr)) return { done, is: at, isOurs, failed: { branch, why: reason, output } };
       try { kept = await takeBack(dir, { tree, changes, off }); } catch (err) {
         log.warn(`[merge] not taken back: ${err.message}`);
         kept = `But not all of it could be taken back: ${err.message}\n“git merge --abort” in a terminal in ${dir} does it.`;

@@ -28,7 +28,7 @@ function setUp(t, options = {}) {
   const repo = repoWith(FILES, path.join(base, 'repo'));
   const at = (name) => path.join(base, name.replace(/\//g, '-'));
   const worktrees = createGitWorktrees({ log, ...options });
-  const land = createGitLand({ worktrees, log });
+  const land = createGitLand({ worktrees, log, ...options.git && { git: options.git } });
   const write = (dir, name, text) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); };
   const commit = (dir, files, message = 'work') => {
     for (const [name, text] of Object.entries(files)) if (text === null) fs.rmSync(path.join(dir, name)); else write(dir, name, text);
@@ -213,6 +213,17 @@ test('a key that asks for its passphrase is named as the reason, in a folder and
     assert.match(failed.why, /^Nothing was merged: the signature could not be made/, into);
     assert.equal(head(into), was);
   }
+});
+
+test('what somebody writes in the last moment before git begins stays where it is', needsGit, async (t) => {
+  let before = () => {};
+  const { repo, land, write, branch } = setUp(t, { git: { ...git, runBounded: (args, ...rest) => { if (args.includes('--no-autostash')) before(); return git.runBounded(args, ...rest); } } });
+  branch('fix', { 'a.txt': '1\n2\n3\n4\n5\n6\n7\nEIGHT\n' });
+  before = () => write(repo, 'a.txt', 'mine\n');
+  const { done, failed } = await land.merge(repo, requestOf(await land.look(repo, { branches: ['fix'] })));
+  assert.deepEqual([done, failed.why], [[], 'Nothing was merged. This is what Git and the hooks said:']);
+  assert.match(failed.output, /a\.txt/);
+  assert.deepEqual([read(repo, 'a.txt'), gitIn(repo, 'stash', 'list')], ['mine\n', '']);
 });
 
 test('hooks that run on are stopped, and nothing is left', needsGit, async (t) => {
