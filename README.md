@@ -133,6 +133,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Shift+E` | | Open the saved prompts; close them again | Everywhere, but not over a dialog |
 | `Ctrl+Shift+B` | | Start a session: type what it is to do; close the field again | Everywhere, but not over a dialog |
 | `Ctrl+Shift+G` | | Show or leave the grid | Everywhere, but not over a dialog |
+| `Ctrl+Shift+X` | | Open or close **Agents**: what the agents of the current session do | Everywhere, but not over a dialog |
 | `Ctrl+Shift+L` | | Open or close the list of the files last opened in this session | Everywhere, but not over a dialog |
 | `Ctrl+Shift+M` | | New session in the project or folder of the current one, with the usual settings | Everywhere, but not over a dialog |
 | `Ctrl+Shift+N` | | New window | Everywhere, but not over a dialog |
@@ -164,6 +165,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
 | `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Previous, next message you wrote. With `Shift`: select up to there | Message history |
 | `Ctrl+A` | | Select all loaded messages | Message history |
+| `Up`, `Down`, `Home`, `End` | same | Go through the agents. `Enter` shows the conversation of one | List of agents |
 | `Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown` | same | Choose a file or folder. Typed letters go to a name | The Files panel next to a terminal |
 | `Enter`, `Right` | same | Open it. `Right`: folders only | The Files panel next to a terminal |
 | `Left`, `Backspace` | same | Go to the folder above | The Files panel next to a terminal |
@@ -207,7 +209,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `1` to `9` | same | Go to the choice with that number. `Enter` sends it | Waiting for you |
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Agents, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 

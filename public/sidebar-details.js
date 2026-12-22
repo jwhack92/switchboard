@@ -10,6 +10,7 @@
   const SessionState = typeof window !== 'undefined' ? window.SessionState : require('./session-state.js');
   const DETAILS_DELAY_MS = 500;
   const GAP_PX = 8;
+  const CROSSING_MS = 300; // from the row to the names in the card
 
   const timeText = (iso) => (iso ? new Date(iso).toLocaleString() : '');
 
@@ -20,14 +21,16 @@
     return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   }
 
-  /** The agents or the shells of a session (session-work.js), a line for each. */
-  function workLines(st, kind, nowMs) {
+  /** The agents or the shells of a session (session-work.js): [{ id, line }]. */
+  function workOf(st, kind, nowMs) {
     // One the turn waited for cannot go on without the turn, whatever its transcript left out.
     const turnRuns = ['running', 'long', 'attention'].includes(st.state) && !st.behind;
     const tasks = (st.work?.list || []).filter((task) => task.kind === kind && (turnRuns || !task.front || task.endMs !== null));
-    return tasks.map(({ name, startedMs, endMs, status }) => (
-      `${name} · ${endMs === null ? `running for ${lengthText(nowMs - startedMs)}` : `${status} after ${lengthText(endMs - startedMs)}`}`));
+    return tasks.map(({ id, name, startedMs, endMs, status }) => ({
+      id, line: `${name} · ${endMs === null ? `running for ${lengthText(nowMs - startedMs)}` : `${status} after ${lengthText(endMs - startedMs)}`}`,
+    }));
   }
+  const workLines = (...args) => workOf(...args).map(({ line }) => line);
 
   /** place: git.js folderBranch(). */
   function branchText(place) {
@@ -85,10 +88,12 @@
 
   let restingOn = null;    // the session whose row the pointer is on
   let timer = null;
+  let leaving = 0;
   let asked = {};          // what main answered for this card: { place, turn }
 
   function hide() {
     clearTimeout(timer);
+    clearTimeout(leaving);
     asked = {};    // an answer that is still on its way is for a card that is gone
     card.hidden = true;
     document.getElementById('si-' + restingOn)?.removeAttribute('aria-describedby');
@@ -116,8 +121,10 @@
     const row = document.getElementById('si-' + restingOn);
     const session = sessionMap.get(restingOn);
     if (!row || !session) { hide(); return; }
+    const nowMs = Date.now(), st = stateForSession(session);
+    const agents = workOf(st, 'agent', nowMs);
     const lines = detailsLines(session, {
-      st: stateForSession(session),
+      st, nowMs,
       name: cleanDisplayName(session.name || session.aiTitle || session.summary),
       tokens: handoffContextFill(session.sessionId)?.tokens,
       scheduleName: scheduleById(session.scheduleId)?.name,
@@ -139,6 +146,18 @@
       cell.textContent = text;
       return cell;
     }));
+    card.className = agents.length ? 'has-links' : '';
+    // A name leads to the agent. The keyboard has the menu of the row for that.
+    if (agents.length) card.children[2 * lines.findIndex(([label]) => label === 'Agents') + 1].replaceChildren(...agents.map(({ id, line }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.tabIndex = -1;
+      button.className = 'details-agent';
+      button.textContent = line;
+      button.title = 'Show what this agent does';
+      button.addEventListener('click', () => { const from = restingOn; hide(); window.AgentsPage.open(from, { task: id }); });
+      return button;
+    }));
     row.setAttribute('aria-describedby', card.id);    // a render takes it off
     card.hidden = false;    // first, for its height
     const lowest = window.innerHeight - card.offsetHeight - GAP_PX;
@@ -152,12 +171,21 @@
   api.signalled = (sessionId) => { if (sessionId === restingOn) api.refresh(); };
 
   function restOn(sessionId) {
+    clearTimeout(leaving);
+    if (!sessionId && !card.hidden && card.className === 'has-links') { leaving = setTimeout(letGo, CROSSING_MS); return; }
+    if (sessionId) moveTo(sessionId); else letGo();
+  }
+  const letGo = () => moveTo(null);
+
+  function moveTo(sessionId) {
     if (sessionId === restingOn) return;    // so it does not come back after a click on the same row
     hide();
     restingOn = sessionId;
     if (sessionId) timer = setTimeout(open, DETAILS_DELAY_MS);
   }
 
+  card.addEventListener('pointerenter', () => clearTimeout(leaving));
+  card.addEventListener('pointerleave', letGo);
   const list = document.getElementById('sidebar-content');
   list.addEventListener('pointerover', (e) => restOn(e.target.closest('.session-item')?.dataset.sessionId || null));
   list.addEventListener('pointerleave', () => restOn(null));

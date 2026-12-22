@@ -12,13 +12,13 @@ const M = require('../public/sidebar-menu.js');
 const s = { sessionId: 's1' };
 const live = { alive: true, dismissible: false, unread: false, starred: false, muted: false, isTerminal: false, archived: false };
 const calls = [];
-const act = Object.fromEntries(['stop', 'dismiss', 'rename', 'fork', 'viewMessages', 'changedFiles', 'toggleUnread', 'resumeWithConfig',
+const act = Object.fromEntries(['stop', 'dismiss', 'rename', 'fork', 'viewMessages', 'agents', 'changedFiles', 'toggleUnread', 'resumeWithConfig',
   'togglePin', 'toggleMute', 'moveToWindow', 'copyId', 'toggleArchive'].map((name) => [name, () => calls.push(name)]));
 const labels = (items) => items.filter((i) => i.label).map((i) => i.label);
 const disabled = (items) => items.filter((i) => i.disabled).map((i) => i.label);
 
-test('session menu: the twelve items in order for a live Claude session', () => {
-  assert.deepEqual(labels(M.sessionItems(s, live, act)), ['Stop', 'Rename…', 'Fork', 'View messages', 'Changed files', 'Mark as unread', 'Resume with config…', 'Pin', 'Mute', 'Move to window…', 'Copy session ID', 'Archive']);
+test('session menu: the thirteen items in order for a live Claude session', () => {
+  assert.deepEqual(labels(M.sessionItems(s, live, act)), ['Stop', 'Rename…', 'Fork', 'View messages', 'Agents', 'Changed files', 'Mark as unread', 'Resume with config…', 'Pin', 'Mute', 'Move to window…', 'Copy session ID', 'Archive']);
 });
 
 test('an exited row shows Dismiss in place of Stop; a row neither live nor dismissible shows neither', () => {
@@ -51,7 +51,7 @@ test('a session that runs cannot be resumed, and only one that runs can change w
 });
 
 test('each item calls its own action once and nothing else', () => {
-  const names = ['stop', 'rename', 'fork', 'viewMessages', 'changedFiles', 'toggleUnread', 'resumeWithConfig', 'togglePin', 'toggleMute', 'moveToWindow', 'copyId', 'toggleArchive'];
+  const names = ['stop', 'rename', 'fork', 'viewMessages', 'agents', 'changedFiles', 'toggleUnread', 'resumeWithConfig', 'togglePin', 'toggleMute', 'moveToWindow', 'copyId', 'toggleArchive'];
   M.sessionItems(s, live, act).filter((i) => i.label).forEach((item, n) => {
     calls.length = 0;
     item.onClick();

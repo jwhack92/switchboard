@@ -63,7 +63,8 @@ function bootCard(t) {
   const described = new Set();
   const answers = { place: [], turn: [] };    // the questions to main, answered by hand
   const ask = (what) => (id) => new Promise((resolve, reject) => { answers[what].push({ id, resolve, reject }); });
-  const card = { id: 'card', setAttribute() {}, hidden: true, style: {}, offsetHeight: 200, lines: [], append() {}, replaceChildren(...els) { this.lines = els.map((el) => el.textContent); } };
+  const over = {};
+  const card = { id: 'card', setAttribute() {}, addEventListener: (type, fn) => { over[type] = fn; }, hidden: true, style: {}, offsetHeight: 200, lines: [], append() {}, replaceChildren(...els) { this.children = els; this.lines = els.map((el) => el.textContent); } };
   const rows = { 'si-a': 700, 'si-b': 40 };
   const states = { a: st({}) };
   const window = { innerHeight: 720, SessionState, api: { sessionBranch: ask('place'), sessionTurnFiles: ask('turn') } };
@@ -75,7 +76,7 @@ function bootCard(t) {
       document: {
         get hidden() { return page.hidden; },
         addEventListener: (type, fn) => { listeners[type] = fn; },
-        createElement: (tag) => (tag === 'div' ? card : { tag }),
+        createElement: (tag) => (tag === 'div' ? card : { tag, replaceChildren(...els) { this.links = els; }, addEventListener(type, fn) { this[type] = fn; } }),
         body: card,
         getElementById: (id) => {
           if (id === 'sidebar-content') return { addEventListener: (type, fn) => { listeners[type] = fn; } };
@@ -94,8 +95,7 @@ function bootCard(t) {
   });
   const row = (id) => ({ dataset: { sessionId: id } });
   return {
-    card, rows, states, page, answers, described, details: window.SidebarDetails, ctx,
-    over: (id) => listeners.pointerover({ target: { closest: () => (id ? row(id) : null) } }),
+    card, over: (id) => listeners.pointerover({ target: { closest: () => (id ? row(id) : null) } }), onCard: (type) => over[type](), window, rows, states, page, answers, described, details: window.SidebarDetails, ctx,
     fire: (type) => listeners[type]({}),
     wait: (ms) => t.mock.timers.tick(ms),
   };
@@ -184,6 +184,32 @@ test('details: the branch, the worktree, and the files of the last turn', () => 
   assert.equal(linesOf({}, { turn: { state: 'done', files: [{}, {}] } }).get('Changed'), '2 files in the last turn');
   assert.equal(D.changedText({ state: 'open', files: [{}] }), '1 file in this turn');
   assert.equal(D.changedText({ state: 'done', files: [] }), '');
+});
+
+test('details: the pointer can go to the names of the agents, and a click on one shows it', (t) => {
+  const page = bootCard(t), opened = [];
+  page.window.AgentsPage = { open: (...args) => opened.push(args) };
+  page.states.a = st({ state: 'running', work: { agents: 1, more: 0, list: [task({ startedMs: Date.now() })] } });
+  const show = () => { page.over('a'); page.wait(500); assert.equal(page.card.hidden, false); };
+  show();
+  page.fire('pointerleave');
+  page.wait(200);
+  page.onCard('pointerenter');
+  page.wait(5000);
+  assert.equal(page.card.hidden, false);
+  page.onCard('pointerleave');
+  assert.equal(page.card.hidden, true);
+  page.over(null);
+  show();
+  page.fire('pointerleave');
+  page.wait(300);
+  assert.equal(page.card.hidden, true, 'it went elsewhere');
+  show();
+  const [link] = page.card.children[page.card.lines.indexOf('Agents') + 1].links;
+  assert.match(link.textContent, /^Read the parser/);
+  link.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [['a', { task: 'a1' }]]);
+  assert.equal(page.card.hidden, true);
 });
 
 const settle = () => new Promise(setImmediate);

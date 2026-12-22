@@ -852,6 +852,7 @@ function openSessionMenu(session, position) {
     rename: () => askSessionName(sessionMap.get(session.sessionId) || session),    // switcher-actions.js
     fork: () => forkRow(session),
     viewMessages: () => showJsonlViewer(session),
+    agents: () => window.AgentsPage.open(session.sessionId),
     changedFiles: () => openSessionFiles(session.sessionId),
     toggleUnread: () => toggleUnread(session),
     ...window.SetAside.actionsOf(session),

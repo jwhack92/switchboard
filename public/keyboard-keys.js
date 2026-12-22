@@ -26,6 +26,7 @@
       { id: 'prompts', key: '`Ctrl+Shift+E`', mac: '', what: 'Open the saved prompts; close them again', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyE', 'saved-prompts: KeyE'] },
       { id: 'start', key: '`Ctrl+Shift+B`', mac: '', what: 'Start a session: type what it is to do; close the field again', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyB', 'start-box: KeyB'] },
       { id: 'grid', key: '`Ctrl+Shift+G`', mac: '', what: 'Show or leave the grid', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyG'] },
+      { id: 'agents', key: '`Ctrl+Shift+X`', mac: '', what: 'Open or close **Agents**: what the agents of the current session do', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyX'] },
       { id: 'recent-files', key: '`Ctrl+Shift+L`', mac: '', what: 'Open or close the list of the files last opened in this session', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyL', 'recent-files: KeyL'] },
       { id: 'new-session', key: '`Ctrl+Shift+M`', mac: '', what: 'New session in the project or folder of the current one, with the usual settings', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyM'] },
       { id: 'new-window', key: '`Ctrl+Shift+N`', mac: '', what: 'New window', where: NOT_OVER_A_DIALOG, global: true, from: ['grid-view: KeyN'] },
@@ -65,6 +66,9 @@
     { place: 'Message history', keys: [
       { id: 'my-messages', key: '`Alt+Up`, `Alt+Down`', mac: '`Option+Up`, `Option+Down`', what: 'Previous, next message you wrote. With `Shift`: select up to there', where: 'Message history', from: ['history-jump: ArrowUp ArrowDown'] },
       { id: 'select-messages', key: '`Ctrl+A`', mac: '', what: 'Select all loaded messages', where: 'Message history', from: ['history-jump: a'] },
+    ] },
+    { place: 'Agents', keys: [
+      { id: 'agent-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through the agents. `Enter` shows the conversation of one', where: 'List of agents', from: ['agents-page: ArrowUp ArrowDown Home End'] },
     ] },
     { place: 'Files', keys: [
       { id: 'file-row', key: '`Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown`', mac: 'same', what: 'Choose a file or folder. Typed letters go to a name', where: 'The Files panel next to a terminal', from: ['file-browser: ArrowUp ArrowDown Home End PageUp PageDown'] },
@@ -118,7 +122,7 @@
       { id: 'answer-choice', key: '`1` to `9`', mac: 'same', what: 'Go to the choice with that number. `Enter` sends it', where: 'Waiting for you', from: ['answer-outside: 1 2 3 4 5 6 7 8 9'] },
       { id: 'next-field', key: '`Tab`, `Shift+Tab`', mac: 'same', what: 'Next, previous button or field', where: 'Dialogs, pages', from: ['dialogs: Tab', 'dialog-keys: Tab', 'quit-question: Tab', 'quick-switcher: Tab', 'menu-keys: Tab', 'recent-files: Tab', 'start-box: Tab'] },
       { id: 'clear-search', key: '`Esc`', mac: 'same', what: 'Clear the search. In the empty box: go to the terminal', where: 'Search box of the lists', from: ['app: Escape'] },
-      { id: 'close', key: '`Esc`', mac: 'same', what: 'Close or cancel', where: 'Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field', from: ['codemirror-setup: Escape', 'dialogs: Escape', 'file-refs: Escape', 'find-in-view: Escape', 'git-file-viewer: Escape', 'git-graph-panel: Escape', 'git-graph-view: Escape', 'help-view: Escape', 'history-find: Escape', 'history-jump: Escape', 'jsonl-viewer: Escape', 'view-history: Escape', 'menu-keys: Escape', 'process-view: Escape', 'projects-view: Escape', 'quick-switcher: Escape', 'quit-question: Escape', 'saved-prompts: Escape', 'schedules: Escape', 'session-drag: Escape', 'session-files: Escape', 'sidebar: Escape', 'task-runner: Escape', 'terminal-manager: Escape', 'recent-files: Escape', 'find-in-files: Escape', 'file-panel: Escape', 'answer-outside: Escape', 'settings-find: Escape', 'start-box: Escape', 'set-aside: Escape'] },
+      { id: 'close', key: '`Esc`', mac: 'same', what: 'Close or cancel', where: 'Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Agents, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field', from: ['codemirror-setup: Escape', 'dialogs: Escape', 'file-refs: Escape', 'find-in-view: Escape', 'git-file-viewer: Escape', 'git-graph-panel: Escape', 'git-graph-view: Escape', 'help-view: Escape', 'history-find: Escape', 'history-jump: Escape', 'jsonl-viewer: Escape', 'view-history: Escape', 'menu-keys: Escape', 'process-view: Escape', 'projects-view: Escape', 'quick-switcher: Escape', 'quit-question: Escape', 'saved-prompts: Escape', 'schedules: Escape', 'session-drag: Escape', 'session-files: Escape', 'sidebar: Escape', 'task-runner: Escape', 'terminal-manager: Escape', 'recent-files: Escape', 'find-in-files: Escape', 'file-panel: Escape', 'answer-outside: Escape', 'settings-find: Escape', 'start-box: Escape', 'set-aside: Escape', 'agents-page: Escape'] },
     ] },
   ];
 
