@@ -767,6 +767,9 @@
           { ...count(`#list-${group} #si-${sid(4)}[data-state="attention"]`, 1), before: [
             { action: 'inject', code: OPENS + BY('state') + `void openSession(sessionMap.get('${sid(4)}'));` }, { action: 'wait', ms: 200 },
             { action: 'inject', code: ASKS_NOW(4) }, { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
+        // A pinned one that is opened runs, and is not under "Not running" any more.
+        { ...count(`#list-closed .session-item`, 0), before: [{ action: 'inject', code: OPENS + BY('state') + `void openSession(sessionMap.get('${sid(107)}'));` }, { action: 'wait', ms: 200 },
+          { action: 'inject', code: `__standin.data.active.push('${sid(107)}'); __standin.data.signals['${sid(107)}'] = { ...__standin.data.signals['${sid(4)}'] }; ${REREAD}` }] },
         // By hand it begins with what is on screen; a row is dragged, or moved with the keys, inside its group.
         ...[[[], 'below'], [[{ action: 'inject', code: ALT('ArrowUp', 13) }, { action: 'wait', ms: 300 }], 'above']].map(([then, equals]) => (
           { ...text('#said', equals), before: [{ action: 'inject', code: BY('state') + BY('state', 'hand') }, { action: 'wait', ms: 200 }, ...then, { action: 'inject', code: IS_ABOVE(13, 6) }] })),

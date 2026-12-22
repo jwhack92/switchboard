@@ -200,7 +200,8 @@
 
   /**
    * The list when it is not grouped by folder. folders: [{ project, visible }], what the filters left of each.
-   * A session whose state changes while it is on screen stays in its group until another one is.
+   * A session whose state changes while it is on screen stays in its group until another one is,
+   * but not under "Not running": opened there, it runs.
    */
   function build(folders, { resort }) {
     // All of them: one that goes now comes back as it was.
@@ -226,7 +227,8 @@
     const next = new Map();
     for (const session of all) {
       const id = session.sessionId;
-      const key = (id === onScreen && groupOf.get(id)) || groupNow(session);
+      const was = id === onScreen ? groupOf.get(id) : null;
+      const key = was && was !== 'closed' ? was : groupNow(session);
       next.set(id, key);
       members.get(key).push(session);
     }
