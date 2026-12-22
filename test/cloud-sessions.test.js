@@ -173,7 +173,8 @@ test('a name cannot turn the text around it, and is not cut in the middle of a c
 
 test('what is stored is read whatever it is', () => {
   for (const stored of [undefined, 'x', { v: 2, list: [{ id: ID }] }, { v: 1, list: 'x' }, { v: 1, list: [null, { id: '../x' }] }]) assert.deepEqual(store({ stored }).cloud.list(), []);
-  const [one] = store({ stored: { v: 1, list: [{ id: ID, name: 7, folder: 7, from: 'x', lookedAt: 'x' }, { id: ID }] } }).cloud.list();
+  const [one, other] = store({ stored: { v: 1, list: [{ id: ID, name: 7, folder: 7, from: 'x', lookedAt: 'x' }, { id: ID }, { id: OTHER, lookedAt: 9e15 }] } }).cloud.list();
+  assert.equal(other.lookedAt, null, 'no date: the page could not show it, nor any of the others');
   assert.deepEqual(one, { id: ID, name: '', folder: null, from: 'added', addedAt: null, lookedAt: null, address: at(ID) });
 });
 

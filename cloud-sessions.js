@@ -26,7 +26,7 @@ const LOOKED_THROUGH = 64 * 1024; // of what a start prints; later it is the con
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const isPath = (value) => typeof value === 'string' && value !== '';
-const timeOf = (value) => (Number.isFinite(value) && value > 0 ? value : null);
+const timeOf = (value) => (typeof value === 'number' && value > 0 && value <= 8.64e15 ? value : null); // the last one a Date can have
 
 /** What is stored, whatever it is: { list, removed }. */
 function cleanStored(stored) {
