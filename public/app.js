@@ -395,7 +395,7 @@ function forgetActivity(sessionId) {
   clearNotifications(sessionId);
   document.querySelector(`.session-item[data-session-id="${sessionId}"]`)?.classList.remove('cli-busy');
 }
-// Terminal themes, utils (cleanDisplayName, formatDate, escapeHtml, shellEscape)
+// Terminal themes, utils (cleanDisplayName, formatDate, escapeHtml)
 // are defined in terminal-themes.js and utils.js (loaded before app.js).
 
 // Terminal key bindings, write buffering, isAtBottom, safeFit, fitAndScroll → terminal-manager.js

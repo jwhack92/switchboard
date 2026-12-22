@@ -16,7 +16,7 @@ const document = {
     },
   }),
 };
-const { escapeHtml } = load(cut('public/utils.js', 'function escapeHtml(', 'function shellEscape('), {
+const { escapeHtml } = load(cut('public/utils.js', 'function escapeHtml('), {
   file: 'public/utils.js', globals: { document },
 });
 

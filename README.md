@@ -118,7 +118,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Shift+Enter` | same | New line | Terminal |
 | `Ctrl+Enter` | – | Send now, without waiting for the current turn. In a plain terminal: new line | Terminal |
 | `Ctrl+C` | | Copy the selected text. On Windows and Linux without a selection it goes to the program | Terminal |
-| `Ctrl+V` | | Paste text | Terminal |
+| `Ctrl+V` | | Paste text, a picture, or the paths of copied files | Terminal |
 | `Esc`, `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
 | `Ctrl+G` | | Go to line | Editors, inline diff |
 | `Ctrl+S` | | Save | Editors, not diffs |

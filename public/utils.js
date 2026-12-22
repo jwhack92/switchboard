@@ -81,7 +81,3 @@ function escapeHtml(str) {
   // title="...", where the first quote would end the value.
   return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
-
-function shellEscape(path) {
-  return "'" + path.replace(/'/g, "'\\''") + "'";
-}
