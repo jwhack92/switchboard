@@ -558,6 +558,7 @@ function renderProjects(projects, resort) {
   rebindSidebarEvents(projects);
   layoutSidebar({ hold, before });
   SidebarDetails.refresh();
+  window.PullChecks?.shown();
   if (typeof SessionLabels !== 'undefined') SessionLabels.refresh();
   SidebarKeys.sync();
   window.SidebarStrip?.draw();
@@ -776,6 +777,9 @@ function rebindSidebarEvents(projects) {
 
     const parts = item.querySelector('.session-parts');
     if (parts) parts.onclick = (e) => { e.stopPropagation(); SessionChains.openMenu(session, parts); };
+
+    const pull = item.querySelector('.session-pull');
+    if (pull) pull.onclick = (e) => { e.stopPropagation(); window.PullRequests.openMenu(session.sessionId, pull); };
 
     const mute = item.querySelector('.session-mute');
     if (mute) mute.onclick = (e) => { e.stopPropagation(); toggleSessionMute(session); };
@@ -1074,6 +1078,8 @@ function buildSessionItem(session) {
   if (elsewhereMark) marksEl.append(elsewhereMark);
   const remoteMark = window.RemoteLink?.buildMark(session.sessionId);
   if (remoteMark) marksEl.append(remoteMark);
+  const pullMark = window.PullChecks?.buildMark(session.sessionId);
+  if (pullMark) marksEl.append(pullMark);
   if (session.onlyCopy) marksEl.append(window.SessionKeep.mark(session));
   const partsMark = SessionChains.buildMark(session);
   if (partsMark) marksEl.append(partsMark);

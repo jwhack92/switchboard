@@ -24,6 +24,7 @@ const { checkTidySessions } = require('./tidy-sessions');
 const { checkWorkPage } = require('./work-page');
 const { checkRemoteLink } = require('./remote-link');
 const { checkModelChoice } = require('./model-choice');
+const { checkPullChecks } = require('./pull-checks');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
@@ -704,6 +705,9 @@ async function runChecks(run, out, results) {
 
   await check('the model and the effort of a session are changed with a click, when its turn has ended', () => checkModelChoice({
     page, session: SESSIONS.words, sleep, picture }));
+
+  await check('a pull request whose check failed is marked, and the session is asked with a message that is not sent', () => checkPullChecks({
+    page, run, out, session: SESSIONS.words, waitFor, picture }));
 
   await check('the computer is kept awake while a session works, once that is wanted', () => checkKeepAwake({
     page, session: SESSIONS.special, waitFor, picture, last: () => outside().filter(({ what }) => what === 'awake' || what === 'asleep').at(-1)?.what }));
@@ -1527,4 +1531,4 @@ async function runChecks(run, out, results) {
 }
 
 // Its time allows for the minute a late schedule takes more.
-module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 340000 };
+module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 360000 };

@@ -400,6 +400,7 @@ let agentsPage = null;
 let scheduleRuns = null; // made further down
 let whileAway = null;    // too
 let planUse = null;      // too
+let pullChecks = null;   // too
 let sessionAside = null; // too
 let nextMessages = null; // too
 const sessionSignals = createSessionSignals({
@@ -429,6 +430,7 @@ const sessionSignals = createSessionSignals({
     if (whileAway) whileAway.changed(id, entry);
     if (planUse) planUse.signals(id, entry);
     if (nextMessages) nextMessages.changed(id, entry);
+    if (pullChecks) pullChecks.signals(id, entry);
   },
 });
 // Sessions set aside until later.
@@ -620,6 +622,16 @@ planUse = require('./plan-use').createPlanUse({
 });
 planUse.registerIpc(ipcMain);
 app.on('before-quit', (e) => { if (!e.defaultPrevented) planUse.shutdown(); });
+
+// --- How the pull requests of the sessions stand, asked of the user's own gh ---
+pullChecks = require('./pull-checks').createPullChecks({
+  ipcMain, registry, log, home: os.homedir(),
+  isOn: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }).pullChecks,
+  pullsOf: (id) => require('./public/pull-requests').linksOf(getCachedSession(id)?.pulls).map(({ url }) => url),
+  pushedSince: (id, ms) => sessionFiles.pushed(id, ms),
+  load: () => getSetting('pullChecksSeen'), save: (list) => setSetting('pullChecksSeen', list),
+});
+app.on('will-quit', () => pullChecks.shutdown());
 
 // Window geometry is persisted as a LIST, written by one debounced snapshotter
 // for all windows at once. Per-window writes to the shared `global` settings row
@@ -2365,6 +2377,7 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   if (key === 'global') appLook.settingsSaved(now);
   if (key === 'global') fromAnywhere.settingsSaved(now);
   if (key === 'global') planUse.settingsSaved(now);
+  if (key === 'global') pullChecks.settingsSaved(now);
   if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
   return { ok: true, value };
 });
@@ -2465,6 +2478,8 @@ const SETTING_DEFAULTS = {
   // A note in the status bar when a limit of the plan will be met long before it begins anew (plan-use.js).
   planNotice: true,
   goOnAfterLimit: false,    // sessions that a limit stopped go on by themselves when it is over (plan-use.js)
+  // How the pull requests of the sessions stand: it asks GitHub, through gh (pull-checks.js).
+  pullChecks: false,
   permissionMode: null,
   dangerouslySkipPermissions: false,
   worktree: false,

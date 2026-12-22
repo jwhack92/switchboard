@@ -209,6 +209,12 @@ function createSessionFiles({
     return dir ? ask({ type: 'last-done', id: sessionId, dir }) : Promise.resolve(null);
   }
 
+  /** Whether a session pushed since then (session-pushed-read.js). */
+  function pushed(sessionId, since) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'pushed', id: sessionId, dir, since }) : Promise.resolve(false);
+  }
+
   /**
    * The Changes view of a window, or null when it is closed.
    *   ids, outside  the sessions its answer came from, and those known to belong elsewhere
@@ -245,7 +251,7 @@ function createSessionFiles({
   }
 
   return {
-    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, limit, lastDone, setRepoView,
+    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, limit, lastDone, pushed, setRepoView,
     runningChanged: update,
     shutdown() { closed = true; stop(); },
   };

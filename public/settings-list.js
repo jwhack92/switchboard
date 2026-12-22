@@ -32,6 +32,7 @@
     { id: 'sv-questionSound', group: 'Notifications', label: 'Sound when a session needs you', words: 'alerts beep chime audio ring waiting question', only: 'global' },
     { id: 'sv-taskbarCount', group: 'Notifications', label: 'Count on the taskbar button', words: 'badge number dock overlay', only: 'global' },
     { id: 'sv-planNotice', group: 'Notifications', label: 'Note when a limit will be met early', words: 'usage plan quota pace warning', only: 'global' },
+    { id: 'sv-pullChecks', group: 'Notifications', label: 'State of pull requests', words: 'github gh pr prs checks ci merged review comments failed', only: 'global' },
     { id: 'sv-everywhereKey', group: 'From other programs', label: 'Key that works everywhere', words: 'global hotkey shortcut system wide keyboard front', only: 'global' },
     { id: 'sv-trayIcon', group: 'From other programs', label: 'Icon in the notification area', words: 'tray system menu bar clock background', only: 'global' },
     { id: 'sv-speak-replies', group: 'Voice', label: 'Speak replies', words: 'voice speech sound audio tts talk read out', only: 'global' },
