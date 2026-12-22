@@ -11,8 +11,12 @@ const WebSocket = require('ws');
 const repo = path.join(__dirname, '..', '..');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** On a computer that is busy with other work: SMOKE_PATIENCE=4 waits four times as long. */
+const PATIENCE = Math.max(1, Number(process.env.SMOKE_PATIENCE) || 1);
+
 /** Asks until the answer is truthy. what: named in the error, so a timeout says what was missing. */
 async function waitFor(what, ask, ms = 8000) {
+  ms *= PATIENCE;
   const until = Date.now() + ms;
   let last = '';
   for (;;) {
@@ -309,4 +313,4 @@ class App {
   }
 }
 
-module.exports = { App, Page, waitFor, sleep, refuseProgram };
+module.exports = { App, Page, PATIENCE, waitFor, sleep, refuseProgram };

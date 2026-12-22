@@ -35,7 +35,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
-const { App, Page, waitFor, sleep } = require('./app');
+const { App, Page, PATIENCE, waitFor, sleep } = require('./app');
 const { row, shown, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const more = require('./more');
 const firstStart = require('./first-start');
@@ -193,7 +193,8 @@ async function runChecks(run, out, results) {
 
   await check('Help opens at the keys from a terminal and from the switcher, finds a key and gives the keyboard back', async () => {
     const open = () => page.key('H', { code: 'KeyH', keyCode: 72, modifiers: 10 });
-    const heard = () => page.eval(`(() => { const got = window.smokeTyped || []; if (!window.smokeTyped) { window.smokeTyped = got; window._openSessions.get(${JSON.stringify(short.id)}).terminal.onData((data) => got.push(data)); } return got.join(''); })()`);
+    // Not the reports of the keyboard coming and going: the console of Windows 11 asks for them.
+    const heard = () => page.eval(`(() => { const got = window.smokeTyped || []; if (!window.smokeTyped) { window.smokeTyped = got; window._openSessions.get(${JSON.stringify(short.id)}).terminal.onData((data) => { if (data !== '\\x1b[I' && data !== '\\x1b[O') got.push(data); }); } return got.join(''); })()`);
     const atTheKeys = `document.activeElement?.matches('.help-search') && (() => {
       const page = document.querySelector('.help-page').getBoundingClientRect();
       const title = [...document.querySelectorAll('.help-title')].find((el) => el.textContent === 'All keys').getBoundingClientRect();
@@ -680,6 +681,7 @@ const SETS = {
 async function runSet(set, out, results, options) {
   const from = Date.now();
   const run = Object.assign(setUp(set.projects), { endurance: options });
+  const totalMs = set.totalMs * PATIENCE;
   let timer;
   try {
     run.word = Math.random().toString(36).slice(2, 10);
@@ -690,7 +692,7 @@ async function runSet(set, out, results, options) {
     set.fill(run);
     const cutOff = new Promise((_, reject) => {
       const stop = (why) => reject(new Error(`${why}, at: ${run.now}`));
-      timer = setTimeout(stop, set.totalMs - (Date.now() - from), `not finished after ${set.totalMs / 1000} s`);
+      timer = setTimeout(stop, totalMs - (Date.now() - from), `not finished after ${totalMs / 1000} s`);
       for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop); // the folder has to go then too
     });
     await Promise.race([set.runChecks(run, out, results), cutOff]);
