@@ -679,7 +679,8 @@ async function runChecks(run, out, results) {
   });
 
   await check('sessions that print while the grid opens and closes still follow their output', async () => {
-    const ids = [SESSIONS.words.id, SESSIONS.special.id, SESSIONS.dashed.id, SESSIONS.spaced.id];
+    // Not SESSIONS.words: the check of pictures and files leaves text in its input box.
+    const ids = [SESSIONS.read.id, SESSIONS.special.id, SESSIONS.dashed.id, SESSIONS.spaced.id];
     const type = (text) => page.eval(`${JSON.stringify(ids)}.forEach((id) => window.api.sendInput(id, ${JSON.stringify(text + '\r')}))`);
     await type('run');
     await sleep(500);
