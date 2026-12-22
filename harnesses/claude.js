@@ -20,6 +20,7 @@ const { encodeProjectPath, belongsToFolder } = require('../encode-project-path')
 const { deriveProjectPath, resolveWorktreePath } = require('../derive-project-path');
 const { withLine } = require('../public/pull-requests');
 const { sourceOf } = require('../public/session-origin');
+const CloudLink = require('../public/cloud-link');
 
 const id = 'claude';
 const label = 'Claude';
@@ -109,7 +110,7 @@ function hashHead(fd, stat) {
 /** Accumulator. Every field is either a first-occurrence or a running total,
  *  which is what makes resuming mid-file valid. */
 function emptyState() {
-  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null, scripted: null, pulls: null, forkedFrom: null };
+  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null, scripted: null, pulls: null, forkedFrom: null, cloud: null };
 }
 
 function stateFrom(prev, folder) {
@@ -127,6 +128,7 @@ function stateFrom(prev, folder) {
     scripted: prev.scripted ?? null,
     pulls: prev.pulls || null,
     forkedFrom: prev.forkedFrom || null,
+    cloud: prev.cloud || null,
   };
 }
 
@@ -165,6 +167,7 @@ function applyLine(line, st, folder, sessionId) {
     st.scripted = entry.entrypoint.startsWith('sdk-') && st.scripted !== 0 ? 1 : 0;
   }
   st.pulls = withLine(st.pulls, entry, sessionId);
+  st.cloud = CloudLink.withLine(st.cloud, entry, sessionId);
   if (!st.forkedFrom) st.forkedFrom = sourceOf(entry, sessionId);
   if (isText(entry.slug) && !st.slug) st.slug = entry.slug;
   if (entry.type === 'custom-title' && isText(entry.customTitle)) st.customTitle = entry.customTitle;
@@ -255,7 +258,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
       messageCount: st.messageCount, textContent: st.textContent,
       slug: st.slug, customTitle: st.customTitle, aiTitle: st.aiTitle,
       firstTimestamp: st.firstTimestamp, lastTimestamp: st.lastTimestamp,
-      scripted: st.scripted, pulls: st.pulls, forkedFrom: st.forkedFrom,
+      scripted: st.scripted, pulls: st.pulls, forkedFrom: st.forkedFrom, cloud: st.cloud,
       headHash,
       // A complete JSON value without a newline is displayed but cannot be
       // accumulated safely: re-read it next time instead of double-counting it.
