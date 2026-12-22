@@ -73,8 +73,11 @@ function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVe
   const build = (parts, rows = store.carryRows()) => buildFile(rows, { defaults, parts, platform, appVersion });
 
   function contents() {
-    const { counts, leftOut } = build(PARTS.map((part) => part.id));
-    return { parts: PARTS.map((part) => ({ ...part, count: counts[part.id], leftOut: leftOut.filter((one) => one.part === part.id) })), never: NEVER };
+    const { file, counts, leftOut } = build(PARTS.map((part) => part.id));
+    // Those of the app have a path only when the user typed one: more folders, or a command by its path.
+    const { addDirs, preLaunchCmd } = file.settings;
+    const paths = !!addDirs || /(?:^|[\s"'=])(?:[a-z]:)?[\\/~]/i.test(preLaunchCmd || '');
+    return { parts: PARTS.map((part) => ({ ...part, paths: part.id === 'settings' ? paths : !!part.paths, count: counts[part.id], leftOut: leftOut.filter((one) => one.part === part.id) })), never: NEVER };
   }
 
   async function exportFile(event, parts) {

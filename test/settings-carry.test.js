@@ -399,6 +399,13 @@ test('an export is a file that this app reads, and it asks where first', async (
   assert.ok(out.lines > 40, 'a person can read it');
 });
 
+test('an export says that the settings have a path in them, when they have one', async (t) => {
+  const out = await inDb(t, `
+    const said = async (global) => { db.setSetting('global', global); return (await call('contents')).parts.filter((part) => part.paths).map((part) => part.id).includes('settings'); };
+    return [await said({}), await said({ preLaunchCmd: 'aws-vault exec me --' }), await said({ addDirs: '/home/me/lib' }), await said({ preLaunchCmd: 'C:\\\\Users\\\\me\\\\run.cmd' }), await said({ preLaunchCmd: 'sh ~/run.sh' })];`);
+  assert.deepEqual(out, [false, false, true, true, true]);
+});
+
 test('the page: what is ticked at first, and what is said', () => {
   const { tickedAtFirst, sumUp, undoneText } = require('../public/settings-carry');
   const items = [{ id: 'a', state: 'new', risk: '' }, { id: 'b', state: 'changed', risk: 'skips' }];
