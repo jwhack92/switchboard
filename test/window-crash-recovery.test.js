@@ -297,7 +297,7 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
       createTerminalEntry: (session) => { const made = { session, closed: false, element: panelElement(), terminal: { write() {} } }; openSessions.set(session.sessionId, made); return made; },
       showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; }, takeViewTurn: () => () => true,
       setActiveSession: (id) => { calls.push('active ' + id); ctx.activeSessionId = id; },
-      fitUnseen() {}, pollActiveSessions() {}, fitForHistory() {}, sessionOwners: new Map(), myWindowId: 1,
+      fitUnseen() {}, pollActiveSessions() {}, fitForHistory() {}, endHistory: (_entry, done) => done(), sessionOwners: new Map(), myWindowId: 1,
       window: { api: {
         resizeTerminal() {},
         restoreAfterCrash: async () => crashed,

@@ -98,7 +98,8 @@ function replayed(session) {
   const from = Math.max(0, chunks.length - (session.move ? session.move.unseen : 0));
   const seen = chunks.slice(0, from).join('');
   const told = seen.replace(COPY, '').replace(QUESTION, '');
-  return told === seen ? chunks : [told, ...chunks.slice(from)];
+  const all = told === seen ? chunks : [told, ...chunks.slice(from)];
+  return session.sizeBefore ? [session.sizeBefore, ...all] : all;
 }
 
 function createSessionHandover() {

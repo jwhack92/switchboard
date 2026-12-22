@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { keepOutput } = require('../output-tail');
+const { keepOutput, keepSize } = require('../output-tail');
 const { noteScreen, beginsOnAlternate } = require('../screen-switch');
 
 const session = () => ({ outputBuffer: [], outputBufferSize: 0, altScreen: false });
@@ -32,6 +32,35 @@ test('a sequence that never ends does not keep the buffer from getting smaller',
   for (let i = 0; i < 100; i++) keepOutput(s, 'A'.repeat(1000), 10000);
   assert.ok(sizeOf(s) < 16000, `${sizeOf(s)} characters`);
   assert.equal(s.outputBufferSize, sizeOf(s));
+});
+
+test('the sizes of the terminal stand between the pieces, and go with the text they belong to', () => {
+  const s = session();
+  keepSize(s, 100, 20);
+  keepOutput(s, 'aaaa', 30);
+  keepSize(s, 100, 20); // the same again
+  keepSize(s, 101, 20); // nothing was printed at this one
+  keepSize(s, 150, 40);
+  keepOutput(s, 'bbbb', 30);
+  assert.deepEqual(s.outputBuffer, ['\x1b[=20;100t', 'aaaa', '\x1b[=40;150t', 'bbbb']);
+  assert.equal(s.outputBufferSize, sizeOf(s));
+  keepOutput(s, 'cccc', 30);
+  assert.deepEqual(s.outputBuffer, ['aaaa', '\x1b[=40;150t', 'bbbb', 'cccc']);
+  assert.equal(s.sizeBefore, '\x1b[=20;100t', 'what is left was printed at this one');
+  keepOutput(s, 'd'.repeat(28), 30);
+  assert.deepEqual([s.outputBuffer.length, s.sizeBefore], [1, '\x1b[=40;150t']);
+  assert.equal(s.outputBufferSize, sizeOf(s));
+});
+
+test('a new size does not cut a sequence that is only half there', () => {
+  for (const [pieces, before] of [[['red \x1b[38;5', ';196mtext'], 'red '], [['\x1b]0;a ', 'long ', 'title', '\x07text'], '']]) {
+    const s = session();
+    pieces.slice(0, -1).forEach((piece) => keepOutput(s, piece, 1000));
+    keepSize(s, 150, 40);
+    keepOutput(s, pieces.at(-1), 1000);
+    assert.equal(s.outputBuffer.join(''), before + '\x1b[=40;150t' + pieces.join('').slice(before.length));
+    assert.equal(s.outputBufferSize, sizeOf(s));
+  }
 });
 
 test('the last switch of a piece says which screen it is', () => {

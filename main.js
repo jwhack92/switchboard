@@ -176,7 +176,7 @@ const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDu
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { isOsc9Command, takeOscText } = require('./osc-text');
 const { noteScreen } = require('./screen-switch');
-const { keepOutput } = require('./output-tail');
+const { keepOutput, keepSize } = require('./output-tail');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -3009,6 +3009,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // What it printed so far, and for a session that was moved the text of the
     // terminal it was moved from.
     for (const message of sessionHandover.attach(session)) win.webContents.send('terminal-data', sessionId, ...message);
+    win.webContents.send('history-sent', sessionId);
 
     registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
     // The busy state is sent only when it changes, so the new window is told of a turn that
@@ -3752,7 +3753,7 @@ ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
   // whatever the guard answers, so prompt redraws do not pile up in the
   // reattach replay.
   if (session.isPlainTerminal) session._suppressBuffer = true;
-  ptyGuard.resize(session, cols, rows);
+  if (ptyGuard.resize(session, cols, rows)) keepSize(session, cols, rows);
   if (session.isPlainTerminal) {
     setTimeout(() => { session._suppressBuffer = false; }, 200);
   }

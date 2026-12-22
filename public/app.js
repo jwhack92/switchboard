@@ -444,6 +444,13 @@ function forgetActivity(sessionId) {
 
 // --- IPC listeners from main process ---
 
+window.api.onHistorySent((sessionId) => {
+  const history = openSessions.get(sessionId)?.history;
+  if (!history) return;
+  history.sent = true;
+  history.finish?.();
+});
+
 window.api.onTerminalData((sessionId, data, mark) => {
   const entry = openSessions.get(sessionId);
   if (entry) {
@@ -807,6 +814,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
 
     // adopt:true: attach to what is running. For a session that has ended
     // main answers `exited` and never starts a new process.
+    entry.history = {};
     const result = await window.api.openTerminal(sessionId, session.projectPath, false, { adopt: true });
     if (!result || !result.ok) {
       // Alive, but re-keyed between our liveness check and this call (a fork
@@ -853,9 +861,11 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
     // opened, and xterm does not report the same size again. A plain terminal
     // is told only when the fit changed nothing, so that nobody was told.
     const { terminal } = entry;
-    if (session.type !== 'terminal' || (terminal.cols === cols && terminal.rows === rows)) {
-      window.api.resizeTerminal(sessionId, terminal.cols, terminal.rows);
-    }
+    endHistory(entry, () => {
+      if (session.type !== 'terminal' || (terminal.cols === cols && terminal.rows === rows)) {
+        window.api.resizeTerminal(entry.session.sessionId, terminal.cols, terminal.rows);
+      }
+    });
     // The session is probably not in this window's sidebar yet.
     loadProjects();
     pollActiveSessions();
@@ -1844,6 +1854,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   // empty object: main treats a present options object as an explicit config.
   const result = await askForTerminal(sessionId, projectPath, true, Object.keys(options).length ? options : null);
   entry.opening = false;
+  if (!result.reattached) entry.history = null;
   if (!result.ok) {
     sessionOpenFailed(entry, result.error, { focus: focus && activeSessionId === sessionId });
     return null;
@@ -2037,6 +2048,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (focus) showSession(sessionId);
 
   // Open terminal in main process
+  entry.history = {};
   entry.startedWith = { projectPath, ...(restored ? { known: restored } : { options: customOptions }) };
   const options = await sessionStartOptions(sessionId, projectPath, customOptions);
   let result = await askForTerminal(sessionId, projectPath, false, restored?.hasTranscript ? { ...options, unlessOpenElsewhere: true } : options);
@@ -2068,7 +2080,9 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (pending) pending.exited = false;
   if (pending?.launch) RelaunchOptions.started(pending.launch);
 
-  placeOpened(entry, false); // shown at the click: not again, the user may be somewhere else by now
+  const place = () => placeOpened(entry, false); // shown at the click: not again, the user may be somewhere else by now
+  if (result.reattached) endHistory(entry, place);
+  else place();
   pollActiveSessions();
 }
 

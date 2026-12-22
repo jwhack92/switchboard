@@ -14,6 +14,7 @@ const { SerializeAddon } = require('@xterm/addon-serialize');
 const { cut, load, peek, ROOT } = require('../test-support/source-cut');
 const { createSessionHandover, RECENT_MAX, MOVING_MAX } = require('../session-handover');
 const { noteScreen } = require('../screen-switch');
+const { keepOutput, keepSize } = require('../output-tail');
 
 const plainTerminal = () => ({ outputBuffer: [], isPlainTerminal: true, projectPath: '/proj', rendererAttached: true });
 const texts = (messages) => messages.map(([text]) => text);
@@ -247,11 +248,12 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 function page({ cols = 150, rows = 30 } = {}) {
   const sessions = new Map();
   let onData = null;
+  let onSent = null;
   const context = load(
     cut('public/terminal-manager.js', '// --- Terminal write buffering ---', '// --- Raw output recorder')
       + cut('public/terminal-manager.js', 'function windowIsHidden() {', '// --- Terminal lifecycle helpers ---')
-      + cut('public/terminal-manager.js', 'function fitForHistory(entry) {', '// --- Stale-row repaint ---')
-      + cut('public/app.js', 'window.api.onTerminalData(', "// A session's id can change under us")
+      + cut('public/terminal-manager.js', '// What a running session printed before', '// --- Stale-row repaint ---')
+      + cut('public/app.js', 'window.api.onHistorySent(', "// A session's id can change under us")
       + read('public/session-snapshot.js'),
     { file: 'public/session-snapshot.js', globals: {
       console, setTimeout, clearTimeout,
@@ -259,7 +261,7 @@ function page({ cols = 150, rows = 30 } = {}) {
       document: { visibilityState: 'visible', hidden: false, addEventListener() {} },
       isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {}, noteOutputForCheck() {},
       requestAnimationFrame: (fn) => setTimeout(fn, 1), cancelAnimationFrame: clearTimeout,
-      window: { api: { onTerminalData: (fn) => { onData = fn; }, holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
+      window: { api: { onTerminalData: (fn) => { onData = fn; }, onHistorySent: (fn) => { onSent = fn; }, holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
     } },
   );
   const p = {
@@ -268,8 +270,9 @@ function page({ cols = 150, rows = 30 } = {}) {
       const terminal = new Terminal({ cols, rows, scrollback: 10000, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
       const serializeAddon = new SerializeAddon();
       terminal.loadAddon(serializeAddon);
-      const entry = { terminal, serializeAddon, closed: false };
+      const entry = { session: { sessionId: id }, terminal, serializeAddon, closed: false };
       sessions.set(id, entry);
+      context.takeHistorySizes(entry);
       return entry;
     },
     /** What teardownSessionView does: the view goes, and the output not yet written with it. */
@@ -278,6 +281,7 @@ function page({ cols = 150, rows = 30 } = {}) {
       peek(context, 'terminalWriteBuffers').delete(id);
     },
     receive: (...args) => onData(...args),
+    allSent: (id) => onSent(id),
     async lines(id) {
       context.flushTerminalBuffer(id);
       const { terminal } = sessions.get(id);
@@ -577,6 +581,7 @@ function adopting(answers, { meta = null, known = [], fitted: [cols, rows] = [13
     },
     releaseSessionView: (id) => { log.push(['release', id]); sessions.delete(id); },
     showSession: (id) => log.push(['show', id]),
+    endHistory: (entry, done) => done(),
     fitForHistory: (entry) => { Object.assign(entry.terminal, { cols, rows }); log.push(['fit']); },
     loadProjects() {}, pollActiveSessions() {},
   } });
@@ -736,6 +741,90 @@ test('a pane that can not be measured gets the size of a terminal that was', () 
   other.fitted = true;
   p.context.fitForHistory(entry);
   assert.deepEqual([entry.terminal.cols, entry.terminal.rows], [130, 40]);
+});
+
+const textOf = ({ buffer: { active: b } }) => Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true)).join('\n').trimEnd();
+const wait = (terminal) => new Promise((done) => terminal.write('', done));
+
+/** What main kept, in a page that loads the session anew. `late`: main's answer comes before the text of it. */
+async function loadedAnew(session, { cols, rows, late = false }) {
+  const p = page({ cols: 80, rows: 24 });
+  const entry = p.open('s');
+  p.context.activeSessionId = 's';
+  p.context.safeFit = (e) => { assert.equal(e.history, null); e.terminal.resize(cols, rows); };
+  entry.history = {};
+  const answered = new Promise((done) => { if (late) p.context.endHistory(entry, done); else setTimeout(() => p.context.endHistory(entry, done), 5); });
+  for (const message of createSessionHandover().attach(session)) p.receive('s', ...message);
+  p.allSent('s');
+  await answered;
+  return entry.terminal;
+}
+
+test('a page that is loaded again has every line as it was, though the terminal had other sizes meanwhile', async () => {
+  // The Windows console: after a new size it draws its whole screen again. What
+  // it prints meanwhile can be on its way when the page has the new size already.
+  let seed = 7;
+  const random = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  for (let round = 0; round < 25; round++) {
+    const live = page({ cols: 80, rows: 24 }).open('s').terminal;
+    const screen = page({ cols: 80, rows: 24 }).open('s').terminal; // the console's own
+    const main = { outputBuffer: [], outputBufferSize: 0, altScreen: false, isPlainTerminal: round % 5 === 4 };
+    // Of a plain terminal main does not keep the drawing after a new size.
+    const print = (text, kept = true) => { if (kept) keepOutput(main, text, 256 * 1024); live.write(text); screen.write(text); };
+    let printed = 0;
+    for (let step = 0; step < 12; step++) {
+      await Promise.all([wait(live), wait(screen)]);
+      const [cols, rows] = [60 + random(100), 10 + random(45)];
+      live.resize(cols, rows);
+      if (random(2)) print(`line ${++printed} on its way\r\n`);
+      keepSize(main, cols, rows);
+      await wait(screen);
+      screen.resize(cols, rows);
+      const { baseY } = screen.buffer.active;
+      const drawn = Array.from({ length: rows }, (_, y) => screen.buffer.active.getLine(baseY + y).translateToString(true));
+      const at = screen.buffer.active.cursorY + 1;
+      print(`\x1b[H${drawn.join('\x1b[K\r\n')}\x1b[K\x1b[${at};1H`, !main.isPlainTerminal);
+      for (let n = random(60); n > 0; n--) print(`line ${++printed} of the run\r\n`);
+    }
+    await wait(live);
+    const anew = await loadedAnew(main, { cols: live.cols, rows: live.rows, late: round % 2 === 1 });
+    const lines = (terminal) => new Set(textOf(terminal).match(/line \d+ /g));
+    const lost = [...lines(live)].filter((line) => !lines(anew).has(line));
+    assert.deepEqual(lost, [], `round ${round}`);
+    assert.deepEqual([anew.cols, anew.rows], [live.cols, live.rows]);
+  }
+});
+
+test('a size that the new window gives a session on its way does not hide what was printed meanwhile', () => {
+  const h = createSessionHandover();
+  const s = { ...plainTerminal(), outputBufferSize: 0 };
+  print(h, s, 'seen \x1b]52;c;b2xk\x07');
+  h.begin(s, { sessionId: 's', windowId: 1, snapshot: null });
+  print(h, s, 'unseen \x1b]52;c;bmV3\x07', ' \x1b[3');
+  keepSize(s, 130, 40);
+  assert.equal(texts(h.attach(s)).join(''), 'seen unseen \x1b]52;c;bmV3\x07 \x1b[=40;130t\x1b[3', 'the copy that no page has made yet is still in it');
+});
+
+test('the first line of a short session is still there when its terminal got more rows', async () => {
+  const main = { outputBuffer: [], outputBufferSize: 0, altScreen: false };
+  const lines = ['ready', ...Array.from({ length: 40 }, (_, i) => `line ${i + 1}`)];
+  keepSize(main, 100, 26);
+  keepOutput(main, lines.join('\r\n'), 256 * 1024);
+  keepSize(main, 100, 51); // the console knows only the screen of 26 rows
+  keepOutput(main, `\x1b[H${lines.slice(-26).join('\x1b[K\r\n')}${'\r\n\x1b[K'.repeat(25)}\x1b[26;9H`, 256 * 1024);
+  assert.equal(textOf(await loadedAnew(main, { cols: 100, rows: 51 })), lines.join('\n'));
+});
+
+test('a size is taken only from what main kept, and only a possible one', async () => {
+  const p = page({ cols: 80, rows: 24 });
+  const entry = p.open('s');
+  p.receive('s', 'a program prints \x1b[=40;150tit', 1);
+  assert.deepEqual(await p.lines('s'), ['a program prints it']);
+  assert.equal(entry.terminal.cols, 80);
+  entry.history = {};
+  p.receive('s', '\x1b[=0;0t\x1b[=t\x1b[=9999;9999t', 2);
+  await p.lines('s');
+  assert.deepEqual([entry.terminal.cols, entry.history.sized], [80, undefined]);
 });
 
 test('main.js tells a page what was moved to it once it has loaded, each time until the session is open', () => {

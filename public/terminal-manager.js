@@ -250,6 +250,7 @@ function isAtBottom(terminal) {
 const MAX_FIT_RETRIES = 3;
 
 function safeFit(entry, _isRetry) {
+  if (entry.history?.sized) return; // endHistory() does it
   // Both change the size of a cell, so they come before the measuring: the font
   // may have been changed while this terminal was hidden, and WebGL cells are a
   // whole number of pixels wide where DOM cells are not. In here, and not where
@@ -473,6 +474,39 @@ const UNSEEN_FIT_MS = 1000;
 function fitUnseen(entry) {
   entry.element.classList.add('laid-out');
   setTimeout(() => entry.element.classList.remove('laid-out'), UNSEEN_FIT_MS);
+}
+
+// What a running session printed before this page showed it comes with the sizes
+// its terminal had (output-tail.js), and each part is written at its own.
+//   entry.history   { sized, sent, finish }, from the question to main until the
+//                   text is in. sized: the terminal has a size from there now,
+//                   not its own. sent: main has sent all of it.
+const MOST_CELLS = 1000; // in a row or a column
+
+function takeHistorySizes(entry) {
+  entry.terminal.parser.registerCsiHandler({ prefix: '=', final: 't' }, ([rows, cols]) => {
+    if (entry.history && cols > 1 && rows > 1 && cols <= MOST_CELLS && rows <= MOST_CELLS) {
+      entry.history.sized = true;
+      entry.terminal.resize(cols, rows);
+    }
+    return true;
+  });
+}
+
+/** After main's answer. `done` runs when the text is written and a terminal on screen has its own size. */
+function endHistory(entry, done) {
+  const { history } = entry;
+  history.finish = () => {
+    flushTerminalBuffer(entry.session.sessionId);
+    entry.terminal.write('', () => {
+      entry.history = null;
+      const { sessionId } = entry.session;
+      if (openSessions.get(sessionId) !== entry) return;
+      if (isPaneShown(sessionId)) safeFit(entry);
+      done();
+    });
+  };
+  if (history.sent) history.finish();
 }
 
 /**
@@ -1152,7 +1186,9 @@ function createTerminalEntry(session) {
   setupDragAndDrop(container, entry);
   window.SessionPaste.attach(entry);
   window.TerminalMenu?.attach(entry);
+  takeHistorySizes(entry);
   terminal.onResize(({ cols, rows }) => {
+    if (entry.history?.sized) return; // the program has long had that size
     window.api.resizeTerminal(entry.session.sessionId, cols, rows);
   });
   terminal.onTitleChange(title => {
