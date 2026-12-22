@@ -67,6 +67,16 @@ test('a fork that could not be started is started as a fork by the click on its 
   } });
 });
 
+test('a fork that ran for a moment says that it is filed already: main leaves it where the user moved it', async () => {
+  const p = page();
+  await p.ctx.launchNewSession(PROJECT, { forkFrom: 'source' });
+  for (const _again of [1, 2]) {
+    p.exit('new-id', 1, 0, false);
+    await p.click();
+    assert.deepEqual(p.opens.at(-1).options, { forkFrom: 'source', filed: true, relaunch: true });
+  }
+});
+
 test('a prompted session that ended with an error gets its prompt again, and is not written down twice', async () => {
   const p = page();
   await p.ctx.launchNewSession(PROJECT, { initialPrompt: 'do it', planItem: { itemText: 'x' }, scheduleId: 'n', worktree: true });
@@ -137,6 +147,16 @@ test('without a conversation it is the first start once more, with one it is a r
   d.transcript(d.project, 'prompted');
   assert.deepEqual(d.args('fork', fork), ['--resume', 'fork']);
   assert.deepEqual(d.args('prompted', prompted), ['--resume', 'prompted', '--model', 'opus']);
+});
+
+test('a session that was moved to another project before it could start is started in that one', (t) => {
+  const d = disk(t);
+  const first = { forkFrom: 'source', projectId: 'p', trackId: 't', planItem: { itemText: 'x' }, scheduleId: 'n' };
+  const go = (options, filedIn) => relaunch({ sessionId: 'a', projectPath: d.project, projectsDir: d.projectsDir, sessionOptions: options, filedIn }).sessionOptions;
+  assert.deepEqual(go(first, { projectId: 'q', trackId: null }), { forkFrom: 'source', projectId: 'q', trackId: null, scheduleId: 'n' }, 'the todo is in the plan of the other one');
+  assert.deepEqual(go({ forkFrom: 'source' }, { projectId: 'q', trackId: 'u' }), { forkFrom: 'source', projectId: 'q', trackId: 'u' });
+  assert.deepEqual(go(first, { projectId: 'p', trackId: 'u' }), { ...first, trackId: 'u' });
+  for (const filedIn of [null, { name: 'mine', projectId: null }]) assert.deepEqual(go(first, filedIn), first);
 });
 
 test('a worktree the failed start has left is used again, one that may be another session\'s is not', (t) => {

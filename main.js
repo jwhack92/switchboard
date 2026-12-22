@@ -2404,7 +2404,7 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   // The row of a session whose first start failed: the same start again, unless it has a conversation by now.
   if (sessionOptions?.relaunch) {
     const othersStart = [...activeSessions.values()].some((s) => s.worktreeLaunch && !s.exited);
-    ({ isNew, sessionOptions } = sessionRelaunch.relaunch({ sessionId, projectPath, projectsDir: PROJECTS_DIR, sessionOptions, othersStart }));
+    ({ isNew, sessionOptions } = sessionRelaunch.relaunch({ sessionId, projectPath, projectsDir: PROJECTS_DIR, sessionOptions, othersStart, filedIn: getMeta(sessionId) }));
   }
 
   // A session that belongs to a project starts with that project's root and
@@ -2414,7 +2414,8 @@ ipcMain.handle('open-terminal', async (event, sessionId, projectPath, isNew, ses
   let projectEnv = {};
   // A fork of a project session belongs to the same project and track, even
   // when it is started from the Sessions tab where no project is in play.
-  if (!isPlainTerminal && sessionOptions?.forkFrom && !sessionOptions.projectId) {
+  // Not once it is filed (relaunch-options.js): the user may have taken it out since.
+  if (!isPlainTerminal && sessionOptions?.forkFrom && !sessionOptions.projectId && !sessionOptions.filed) {
     const source = getMeta(sessionOptions.forkFrom);
     if (source?.projectId) sessionOptions = { ...sessionOptions, projectId: source.projectId, trackId: source.trackId || null };
   }

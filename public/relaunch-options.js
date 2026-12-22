@@ -22,6 +22,8 @@
   /** The terminal of the first start ran, if only for a moment. */
   function started(launch) {
     for (const key of FILED) delete launch.options[key];
+    // Main would file a fork without a project under the one of its source.
+    if (launch.options.forkFrom) launch.options.filed = true;
   }
 
   // One form leaves a setting out where the other says it is off.

@@ -67,9 +67,15 @@ function hasTranscript(sessionId, projectsDir) {
 /**
  * What open-terminal goes on with: { isNew, sessionOptions }.
  *   othersStart   another session may be making a worktree here right now
+ *   filedIn       { projectId, trackId } it has now: the user may have moved the row
  */
-function relaunch({ sessionId, projectPath, projectsDir, sessionOptions, othersStart }) {
+function relaunch({ sessionId, projectPath, projectsDir, sessionOptions, othersStart, filedIn }) {
   const options = { ...sessionOptions };
+  if (filedIn?.projectId) {
+    // The todo it was started from is in the plan of the first project.
+    if (options.projectId !== filedIn.projectId) delete options.planItem;
+    Object.assign(options, { projectId: filedIn.projectId, trackId: filedIn.trackId || null });
+  }
   if (options.hasTranscript || hasTranscript(sessionId, projectsDir)) {
     for (const key of ['forkFrom', 'initialPrompt', 'worktree', 'worktreeName']) delete options[key];
     return { isNew: false, sessionOptions: { ...options, hasTranscript: true } };
