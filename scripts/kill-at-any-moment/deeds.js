@@ -111,20 +111,22 @@ const DEEDS = {
     };
   },
   'next message': async ({ ask, no, one, state }) => {
-    const id = one(IDS);
+    const id = one(IDS.slice(1)); // none that runs: there it would be sent
     const [first] = (await ask('nextMessages', 'list', id)).items;
     if (first && state.next[id].length > 3) return { act: async () => refused(await ask('nextMessages', 'remove', id, first.id)), after: (next) => { next.next[id].shift(); } };
     return { act: async () => refused(await ask('nextMessages', 'add', id, `step ${no}`)), after: (next) => { next.next[id].push(`step ${no}`); } };
   },
-  'next message sent': async ({ ask, run, no, one }) => {
-    const id = one(IDS), text = `sail ${no}`;
+  'next message sent': async ({ ask, run, no }) => {
+    const id = IDS[0], text = `sail ${no}`;
     const { page } = run;
     for (const { id: old } of (await ask('nextMessages', 'list', id)).items) await ask('nextMessages', 'remove', id, old);
-    await page.eval(`openSession(sessionMap.get(${JSON.stringify(id)})).then(() => 1)`);
-    await page.waitFor('the program', `sessionSignals.get(${JSON.stringify(id)})?.live && (${screenOf(id)}).includes('stand-in ready')`, 15000);
-    // With its input box, as Claude Code has one: nothing is typed into anything else.
-    await page.eval(`window.api.sendInput(${JSON.stringify(id)}, 'box\\r')`);
-    await page.waitFor('its input box', `(${screenOf(id)}).includes('\u276f')`, 15000);
+    if (!await page.value(`!!sessionSignals.get(${JSON.stringify(id)})?.live`)) {
+      await page.eval(`openSession(sessionMap.get(${JSON.stringify(id)})).then(() => 1)`);
+      await page.waitFor('the program', `sessionSignals.get(${JSON.stringify(id)})?.live && (${screenOf(id)}).includes('stand-in ready')`, 15000);
+      // With its input box, as Claude Code has one: nothing is typed into anything else.
+      await page.eval(`window.api.sendInput(${JSON.stringify(id)}, 'box\\r')`);
+      await page.waitFor('its input box', `(${screenOf(id)}).includes('\u276f')`, 15000);
+    }
     const { itemId } = await ask('nextMessages', 'add', id, text);
     const heard = () => fs.readFileSync(run.heard, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((one) => one.sessionId === id && one.data).map(({ data }) => data).join('');
     const times = () => heard().replaceAll('\x1b[200~', '').replaceAll('\x1b[201~', '').split(`${text}\r`).length - 1;

@@ -19,6 +19,7 @@
 //   --rounds N    how many kills, 24 when it is left out: about a minute
 //   --copies N    so many at the same time, with the seeds N, N+1, ...
 //   --only <deed> this one; can be given several times
+//   --disk        instead of the kills: the same on a full disk and in a folder that is read-only (disk.js; root on Linux)
 //   --tell        print every round
 //   --out <dir>   for the log of the app. Default: kill-at-any-moment in the temporary folder of the system
 //
@@ -28,6 +29,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { runRounds } = require('./kill-at-any-moment/rounds');
+const { runDisk } = require('./kill-at-any-moment/disk');
 const { DEEDS } = require('./kill-at-any-moment/deeds');
 
 const args = process.argv.slice(2);
@@ -49,10 +51,13 @@ async function main() {
   await Promise.all(Array.from({ length: copies }, async (_, i) => {
     const out = path.join(base, `seed-${seed + i}`);
     fs.mkdirSync(out, { recursive: true });
-    const { failures, kills, cut, locks } = await runRounds({ seed: seed + i, rounds, out, only, tell: (line) => { if (args.includes('--tell')) console.log(`[${seed + i}] ${line}`); } });
+    const tell = (line) => { if (args.includes('--tell')) console.log(`[${seed + i}] ${line}`); };
+    const onDisk = args.includes('--disk');
+    const { failures, kills, cut, locks, skipped } = await (onDisk ? runDisk({ seed: seed + i, out, only, tell }) : runRounds({ seed: seed + i, rounds, out, only, tell }));
+    if (skipped) { console.log(`SKIP ${skipped}`); return; }
     failed += failures.length;
     for (const { rule, text, round, deed } of failures) console.log(`FAIL seed ${seed + i}, round ${round}, ${deed}: ${rule}\n     ${text.split('\n').slice(0, 12).join('\n     ')}`);
-    console.log(`${failures.length ? 'FAIL' : 'PASS'} seed ${seed + i}: ${kills} kills, ${cut} of them before the answer, ${locks} locks of git left by a git that was killed. ${out}`);
+    console.log(`${failures.length ? 'FAIL' : 'PASS'} seed ${seed + i}: ${onDisk ? 'a full disk and a read-only folder' : `${kills} kills, ${cut} of them before the answer, ${locks} locks of git left by a git that was killed`}. ${out}`);
   }));
   return failed ? 1 : 0;
 }
