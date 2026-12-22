@@ -1,6 +1,6 @@
 'use strict';
-// A rename in a project's file list, on main's side: the shipped handler of
-// main.js with the real file-management.js, file-watch.js and
+// A rename in a project's file list, on main's side: the handler of
+// file-by-hand.js as main.js registers it, with the real file-watch.js and
 // save-containment.js, on real files. The page's side is in the tests of its
 // editors: project-files-editor, file-panel-unsaved and viewer-unsaved.
 
@@ -10,14 +10,14 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { cut, load } = require('../test-support/source-cut');
-const { manageProjectEntry } = require('../file-management');
+const { registerFilesByHand } = require('../file-by-hand');
 const { createFileWatchers } = require('../file-watch');
 const { createPanelPathGuard } = require('../save-containment');
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-file-rename-')));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
-const HANDLER = cut('main.js', "ipcMain.handle('manage-project-entry'", "ipcMain.handle('add-project-files'");
+const REGISTER = cut('main.js', "require('./file-by-hand').registerFilesByHand({", '// A file of the viewer in its default program');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(condition, what) {
   for (const end = Date.now() + 10_000; Date.now() < end;) { if (condition()) return; await wait(25); }
@@ -39,15 +39,15 @@ function boot(t) {
   const panelPaths = createPanelPathGuard();
   const memoryPaths = createPanelPathGuard();
   let handler;
-  load(HANDLER, {
+  load(REGISTER, {
     file: 'main.js',
     globals: {
       ipcMain: { handle: (_name, fn) => { handler = fn; } },
-      manageProjectEntry, fileWatchers, panelPaths, memoryPaths, path, process,
+      require: (name) => { assert.equal(name, './file-by-hand'); return { registerFilesByHand }; },
+      fileWatchers, panelPaths, memoryPaths,
       moveDiffFiles: (...args) => diffs.push(args),
       log: { error() {}, info() {} },
       shell: { trashItem: async (p) => fs.renameSync(p, path.join(dir, `trash-${path.basename(root)}`)) },
-      dialog: { showMessageBox: async () => ({ response: 1 }) },
       registry: {
         allWindows: () => windows,
         windowOf: (event) => windows.find((w) => w.id === event.sender),
@@ -88,7 +88,8 @@ test('a folder two levels above a file that is open can be renamed', async (t) =
 
 test('the same for moving it to the trash', async (t) => {
   const p = boot(t);
-  const answer = await p.act('one', 'trash');
+  const { id } = await p.act('one', 'look');
+  const answer = await p.act('one', 'trash', id);
   assert.equal(answer.ok, true, answer.error);
   assert.equal(fs.existsSync(p.at('one')), false);
   assert.deepEqual(p.sent, []);
@@ -97,7 +98,7 @@ test('the same for moving it to the trash', async (t) => {
 test('a rename that is refused changes nothing, and the file is still watched', async (t) => {
   const p = boot(t);
   fs.mkdirSync(p.at('taken'));
-  assert.match((await p.act('one', 'rename', 'taken')).error, /already exists/);
+  assert.match((await p.act('one', 'rename', 'taken')).error, /already there/);
   assert.equal(p.panelPaths.allows(p.file), true);
   assert.deepEqual(p.sent, []);
   await wait(150);

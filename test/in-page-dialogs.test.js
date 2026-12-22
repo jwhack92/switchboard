@@ -292,6 +292,12 @@ const QUESTIONS = {
     "if (paused.length && !await confirmDialog(…, { confirm: 'Mark as done' })) return;",      // a track with scheduled tasks
     "if (!await confirmDialog(…, { confirm: 'Remove', danger: true })) return;",               // the project itself
   ],
+  // Files by hand: a name that is taken, moving and copying, and the recycle bin.
+  'file-by-hand.js': [
+    "const again = await confirmDialog(…, { title: 'The name is taken', confirm: 'Move with a number', cancel: 'Leave it' });",
+    "if (!await confirmDialog(…, { confirm: moveToBin, danger: true })) return;",
+    "const again = await confirmDialog(…, { title: 'The name is taken', confirm: 'Copy with a number', cancel: 'Leave out' });",
+  ],
   'saved-prompts.js': ["if (editing.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;"],
   'schedules.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return;"],
   // A session that runs in another program. The third button is the one that opens it twice.
@@ -369,8 +375,8 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // "Add to .gitignore" reads the list again after it. A Restart of a
   // task that was refused has its log back on screen before the message.
   // A file that was not opened outside the app has nothing after its message, nor a Scratch folder that cannot be made,
-  // nor a session that could not be set aside.
-  assert.deepEqual(files(uses.awaited), ['file-menu.js', 'git-file-viewer.js', 'git-graph-panel.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
+  // nor a session that could not be set aside, nor a file that could not be moved by hand.
+  assert.deepEqual(files(uses.awaited), ['file-by-hand.js', 'file-menu.js', 'git-file-viewer.js', 'git-graph-panel.js', 'history-save.js', 'plans-memory-view.js', 'project-git-view.js', ...Array(4).fill('projects-view.js'), 'scratch-session.js', 'set-aside.js', 'task-runner.js', 'turn-files.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

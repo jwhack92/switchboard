@@ -121,8 +121,8 @@ test('macOS: a folder that is a program to the system is shown, not opened', asy
   for (const platform of ['win32', 'linux']) await openFolder(programs[0], { shell, platform });
   assert.deepEqual(calls, [['show', link], ['open', programs[0]], ['open', programs[0]]]);
   calls.length = 0;
-  await manageProjectEntry(dir, 'Tool.app', 'open-folder', undefined, { shell, platform: 'darwin' });
-  await manageProjectEntry(dir, 'src', 'open-folder', undefined, { shell, platform: 'darwin' });
+  await manageProjectEntry(dir, 'Tool.app', 'open-folder', { shell, platform: 'darwin' });
+  await manageProjectEntry(dir, 'src', 'open-folder', { shell, platform: 'darwin' });
   assert.deepEqual(calls, [['show', programs[0]], ['open', plain[0]]]);
 });
 

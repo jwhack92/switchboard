@@ -468,11 +468,10 @@ contextBridge.exposeInMainWorld('api', {
   findInFiles: (request) => ipcRenderer.send('find-in-files-start', request),
   stopFindInFiles: (id) => ipcRenderer.send('find-in-files-stop', id),
   onFindInFiles: (callback) => ipcRenderer.on('find-in-files', (_event, message) => callback(message)),
-  // open-folder / reveal / rename / trash. public/file-actions.js gates its
-  // context-menu rows on this being present, so adding it here is what turns
-  // those rows back on.
-  manageProjectEntry: (projectPath, relativePath, action, newName) =>
-    ipcRenderer.invoke('manage-project-entry', projectPath, relativePath, action, newName),
+  // open-folder and reveal (file-management.js), and what file-by-hand.js does;
+  // `value` is what the action needs besides the path.
+  manageProjectEntry: (projectPath, relativePath, action, value) =>
+    ipcRenderer.invoke('manage-project-entry', projectPath, relativePath, action, value),
   // Another window renamed something: the same object manageProjectEntry answers there.
   onProjectEntryRenamed: (callback) => ipcRenderer.on('project-entry-renamed', (_event, change) => callback(change)),
 

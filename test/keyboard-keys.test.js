@@ -39,6 +39,7 @@ const READS_ONLY = {
   speech: [/STORE_ENABLED|STORE_MUTED/],                  // storage events
   'terminal-diagnostics': [/^key: e\.key,/, /^code: e\.code,/],
   'terminal-manager': [/const typed = /, /typed\.length === 1/], // isLetterKey
+  'file-by-hand': [/const typed = /, /typed\.length === 1/], // the same
 };
 
 /** 'file key' for every key a row names. */

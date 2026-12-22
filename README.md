@@ -81,6 +81,15 @@ The grid stays on when a window reloads, but not after a restart of the app.
 
 **Files** in the terminal header browses the folder of a session in a panel next to the terminal. The field above the list finds files by a few letters of their name and words in the files of the whole folder; ignored files are left out in a Git repository. File links and full file paths in the terminal output open there too.
 
+The **Files** tab of a project shows the project folder with an editor beside it, and is the place to change files by hand:
+
+- **New file** and **New folder** go into the chosen folder. `F2` renames in the row, and a name that Windows does not allow is said while you type.
+- Drag a file or folder onto a folder to move it, or use `Ctrl+X` and `Ctrl+V`. `Ctrl+Z` takes back the last rename or move. An open file follows its new name and keeps unsaved text.
+- Drop files from Explorer on a folder to copy them there.
+- `Delete` moves to the recycle bin, after a question that says how many files are in a folder and which text is not saved.
+
+Nothing there replaces a file: when a name is taken you are told, and choose. Nothing leaves the project folder, also not through a link.
+
 ![IDE Emulation](build/screenshot-ide.png)
 
 Switchboard can also act as an IDE for Claude: a file change that Claude proposes appears as a diff that you can edit, accept or reject. **Side-by-Side** and **Inline** switch between two views; in the inline one you can accept or reject single chunks, then accept the result.
@@ -173,6 +182,10 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Enter` | same | Open it. The keyboard stays in the list | Find field of a list of files |
 | `F5` | same | Search again | Find field of a list of files |
 | `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
+| `F2` | same | Rename the file or folder | Files tab of a project |
+| `Delete` | `Delete`, `Cmd+Backspace` | Move it to the recycle bin, after a question | Files tab of a project |
+| `Ctrl+X`, then `Ctrl+V` | | Move it to the chosen folder; `Esc` before that lets go of it. `Ctrl+V` alone copies in the files that were copied outside | Files tab of a project |
+| `Ctrl+Z` | | Take back the last rename or move | Files tab of a project |
 | `Up`, `Down`, `Home`, `End` | same | Go through sessions and folders. `Tab` goes to the buttons of a session | Sessions list |
 | `Enter` | same | Open the session; open or close the folder | Sessions list |
 | `Right`, `Left` | same | Open, close a folder; `Left` on a session goes to its folder | Sessions list |
