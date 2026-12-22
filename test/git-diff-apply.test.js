@@ -164,3 +164,18 @@ test('where a diff cannot be put onto a text there is no button', () => {
   for (const status of ['untracked', 'added']) assert.equal(apply.gitBlockPossible({ ...MODIFIED, status }, good, block), false);
   assert.equal(apply.gitBlockPossible(MODIFIED, good, block), true);
 });
+
+test('a hunk of many changes is looked through once, not once for each of them', () => {
+  const pairs = 400;
+  const body = Array.from({ length: pairs }, (_, i) => ` same ${i}\n-old ${i}\n+new ${i}\n`).join('');
+  const model = parseGitDiff(`diff --git a/a.txt b/a.txt\nindex 1111111..2222222 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1,${2 * pairs} +1,${2 * pairs} @@\n${body}`);
+  const { rows, changes } = gitDiffRows(model, false);
+  assert.equal(changes.length, pairs);
+  let reads = 0;
+  for (const line of model.hunks[0].lines) {
+    const { cr } = line;
+    Object.defineProperty(line, 'cr', { get() { reads += 1; return cr; } });
+  }
+  for (const change of changes) assert.ok(apply.gitBlockPossible(MODIFIED, model, apply.gitBlockOf(rows, change)));
+  assert.ok(reads < 10 * model.lines, `${reads} looks at ${model.lines} lines`);
+});

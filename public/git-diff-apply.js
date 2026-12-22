@@ -76,7 +76,9 @@
    */
   function gitBlockPossible(change, model, { dels, adds, hunk }) {
     if (!gitTextPossible(change, model) || change.status === 'untracked' || change.status === 'added') return false;
-    if (hunk.lines.some((line) => line.cr !== hunk.lines[0].cr && !line.noEnd)) return false;
+    // Asked for each change of the hunk, and there can be thousands in one.
+    if (hunk.mixedEnds === undefined) hunk.mixedEnds = hunk.lines.some((line) => line.cr !== hunk.lines[0].cr && !line.noEnd);
+    if (hunk.mixedEnds) return false;
     if (dels.some((line) => line.cr) && !hunk.lines.some((line) => isNew(line) && !line.noEnd)) return false;
     const marked = (lines) => lines.some((line) => isFirst(line) && line.text.startsWith(BOM));
     return marked(dels) === marked(adds);
