@@ -39,8 +39,8 @@ const find = (env, ...files) => findGit({ platform: 'win32', env, fs: disk(...fi
 /** Runs a script in a node of its own, with some variables changed (undefined: gone). */
 function inNode(t, script, changes = {}) {
   const dir = tmp(t);
-  // A shell may have switched the search in the working folder off for this test.
-  const gone = { NODEFAULTCURRENTDIRECTORYINEXEPATH: undefined, ...changes };
+  // A shell may have switched the search in the working folder off for this test, or colors on.
+  const gone = { NODEFAULTCURRENTDIRECTORYINEXEPATH: undefined, FORCE_COLOR: undefined, ...changes };
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !(name.toUpperCase() in gone)));
   for (const [name, value] of Object.entries(gone)) if (value !== undefined) env[name] = value;
   const file = path.join(dir, 'ask.js');

@@ -53,27 +53,23 @@ const printed = (file, args) => new Promise((resolve) => {
 
 /** Windows: ends git and all it has started. */
 async function endWindowsTree(git, pid) {
-  const end = (each) => new Promise((resolve) => {
-    endTree(each, resolve, { execFile: (file, args, _options, done) => printed(file, args).then((report) => { resolve(report); done(null); }) });
+  const end = (pids) => new Promise((resolve) => {
+    endTree(pids, resolve, { execFile: (file, args, _options, done) => printed(file, args).then((report) => { resolve(report); done(null); }) });
   });
   const lister = groupLister(git);
   if (!lister) { await end(pid); return; }
   // On a busy computer that ps leaves out a process now and then: one list is
   // not enough to know that there is none.
-  const list = async (times) => {
-    const rows = [];
-    for (let i = 0; i < times; i += 1) rows.push(...parseGroups(await printed(lister, [])));
-    return rows;
-  };
+  const list = async (times) => (await Promise.all(Array.from({ length: times }, () => printed(lister, [])))).flatMap(parseGroups);
   const before = await list(3); // a shell that is gone is not in it any more
   const groups = endedGroups(before, await end(pid));
   // More than once: a program can start another one while it is being ended.
   for (let round = 0; groups.size && round < 4; round += 1) {
     const left = (await list(2)).filter(row => groups.has(row.group));
     if (!left.length) return;
-    // The oldest first, and one after the other: a shell whose program ends goes on to its next one.
-    const pids = new Set(left.sort((a, b) => a.pid - b.pid).map(row => row.windowsPid));
-    for (const each of pids) await end(each);
+    // The oldest first: a shell whose program ends goes on to its next one. All in one
+    // call: each taskkill can take two seconds, and the program runs on meanwhile.
+    await end([...new Set(left.sort((a, b) => a.pid - b.pid).map(row => row.windowsPid))]);
   }
 }
 

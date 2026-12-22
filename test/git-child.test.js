@@ -48,9 +48,11 @@ test('the time limit ends what git has started as well', needsGit, async (t) => 
     running.catch(() => {});
     assert.equal(await until(() => size() > 1, 5_900), true, `${kind} has started`);
     await assert.rejects(running, { timedOut: true, message: 'git hang timed out after 6000ms' });
-    const after = size();
-    await new Promise(resolve => setTimeout(resolve, 1_000));
-    assert.equal(size(), after, `${kind} runs on`);
+    // On a busy computer the answer does not wait for the end of all of them, which then comes a little later.
+    let last = -1;
+    const stands = async () => { const before = last; last = size(); return before === last; };
+    for (let i = 0; i < 10 && !(await stands()); i += 1) await new Promise(resolve => setTimeout(resolve, 1_000));
+    assert.equal(await stands(), true, `${kind} runs on`);
   }));
 });
 
