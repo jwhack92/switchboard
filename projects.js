@@ -1330,8 +1330,8 @@ function resolveScheduleLaunch(id) {
   const row = db.getSchedule(id);
   if (!row) return { error: 'Schedule not found' };
   const context = resolveScheduleContext(row);
-  if (context.error) return context;
-  if (!isDirectory(context.target.projectPath)) return { error: `Not a directory: ${context.target.projectPath}` };
+  if (context.error) return { ...context, name: row.name };
+  if (!isDirectory(context.target.projectPath)) return { name: row.name, error: `Not a directory: ${context.target.projectPath}` };
   return { schedule: scheduleNode(row), ...context };
 }
 

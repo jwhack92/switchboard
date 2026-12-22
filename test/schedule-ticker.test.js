@@ -1,4 +1,5 @@
-// The minute ticker of main.js: what a computer that slept gets when it wakes.
+// The minute ticker of main.js: what a computer that slept gets when it wakes,
+// and what is said about a schedule that could not be started.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,7 +11,7 @@ const START = new Date(2026, 11, 21, 8, 0).getTime();
 
 /** The ticker against a clock and timers that only move when the test says so. */
 function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target: {} }) } = {}) {
-  const h = { now: START, window: { id: 1 }, missed: [], due: [], timers: [], sent: [], asked: 0 };
+  const h = { now: START, window: { id: 1 }, missed: [], due: [], timers: [], sent: [], asked: 0, reports: [] };
   class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [h.now])); } static now() { return h.now; } }
   const context = load('let scheduleTickerStop = null;\n'
     + cut('main.js', 'function fireSchedules(ids, reason) {', '// --- App lifecycle ---'), {
@@ -25,6 +26,7 @@ function boot({ launch = (id) => ({ schedule: { id, name: `Task ${id}` }, target
         dueSchedules: () => h.due.splice(0), missedSchedules: () => { h.asked++; return h.missed.splice(0); },
         resolveScheduleLaunch: launch,
       },
+      mainFaults: { report: (...args) => h.reports.push(args) },
       log: { info() {}, warn() {}, error() {} },
     },
   });
@@ -80,4 +82,12 @@ test('what the first tick after a sleep starts is not started again as a missed 
   h.missed = ['daily', 'weekly'];
   h.pass(120 * MIN);
   assert.deepEqual(h.sent, ['daily', 'weekly']);
+});
+
+test('a schedule that cannot start is named in a notice, and the others still start', () => {
+  const h = boot({ launch: (id) => (id === 'gone' ? { error: 'Not a directory: /gone', name: 'Digest' } : { schedule: { id }, target: {} }) });
+  h.due = ['gone', 'daily'];
+  h.pass(MIN);
+  assert.deepEqual(h.sent, ['daily']);
+  assert.deepEqual(h.reports, [['schedule', 'Digest: Not a directory: /gone']]);
 });

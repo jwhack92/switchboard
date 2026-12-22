@@ -75,6 +75,8 @@ test('main-fault-notice: the exact headings, lines and buttons of A4, A5, A6 and
   // A14
   assert.deepEqual(M.noticeText(rec({ kind: 'pty', sessionId: SID, firstLine: 'Error: read EIO' }), T), {
     heading: 'A terminal reported an error', lines: ['Fix the login: Error: read EIO'], buttons: B3 });
+  assert.deepEqual(M.noticeText(rec({ kind: 'schedule', firstLine: 'Digest: Not a directory: /gone' }), ''), {
+    heading: 'A scheduled task did not start', lines: ['Digest: Not a directory: /gone'], buttons: ['Dismiss'] });
   // A kind this page does not know is drawn as an internal error.
   assert.deepEqual(M.noticeText(rec({ kind: 'something-new' }), T), M.noticeText(rec(), T));
   // "Happened N times" belongs to A2 only.

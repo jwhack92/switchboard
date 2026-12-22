@@ -1054,6 +1054,8 @@ ipcMain.handle('list-schedules', guarded(() => projects.listSchedules()));
 ipcMain.handle('create-schedule', guarded((spec) => projects.createSchedule(spec || {})));
 ipcMain.handle('update-schedule', guarded((id, patch) => projects.updateSchedule(id, patch || {})));
 ipcMain.handle('delete-schedule', guarded((id) => projects.deleteSchedule(id)));
+// A due run that the page could not start: nobody asked for it, so the corner notice says it.
+ipcMain.on('schedule-not-started', (_event, name, error) => mainFaults.report('schedule', `${name}: ${error}`));
 ipcMain.handle('resolve-schedule-launch', guarded((id) => projects.resolveScheduleLaunch(id)));
 // Takes a DIALOG SPEC (what the user has picked so far), not a saved row.
 ipcMain.handle('get-schedule-context', guarded((spec) => projects.resolveScheduleContext(spec || {})));
@@ -3042,7 +3044,7 @@ function fireSchedules(ids, reason) {
 
   for (const id of ids) {
     const launch = projects.resolveScheduleLaunch(id);
-    if (launch.error) { log.warn(`[schedule] ${id}: ${launch.error}`); continue; }
+    if (launch.error) { mainFaults.report('schedule', `${launch.name || id}: ${launch.error}`); continue; }
     log.info(`[schedule] ${reason}: ${launch.schedule.name}`);
     registry.sendTo(win.id, 'schedule-due', launch);
   }

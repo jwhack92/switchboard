@@ -314,3 +314,10 @@ test('a time that passed while the schedule was off, or had another time, was no
   // The dialog sends every field, also when only the name was changed.
   assert.deepEqual(missedAfter([row()], { name: 'b', every: 'day', atHour: 0, atMinute: 0, weekday: null, cron: null, enabled: true, catchUp: true }), ['sched']);
 });
+
+test('a schedule whose folder is gone is refused with its name', () => {
+  withRows([mkRow({ name: 'Digest', cwd: path.join(__dirname, 'no-such-folder') })]);
+  const launch = projects.resolveScheduleLaunch('sched');
+  assert.equal(launch.name, 'Digest');
+  assert.match(launch.error, /Not a directory/);
+});

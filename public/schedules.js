@@ -72,7 +72,7 @@ function scheduleLastRunLabel(schedule) {
 
 // --- Launching ---
 
-/** Start the session for a schedule main says is due. Never steals focus. */
+/** Start the session for a schedule main says is due. Never steals focus. Throws when it did not start. */
 async function launchScheduledSession(launch) {
   if (!launch || launch.error || !launch.schedule || !launch.target) return;
   const { schedule, target, runtime } = launch;
@@ -82,13 +82,14 @@ async function launchScheduledSession(launch) {
   options.runtime = runtimeId;
   options.initialPrompt = schedule.prompt;
   options.scheduleId = schedule.id;
-  await launchNewSession(target, options, { focus: false });
+  const sessionId = await launchNewSession(target, options, { focus: false });
+  if (!sessionId) throw new Error('Its terminal could not be opened. The new row in the session list shows why.');
 }
 
 async function runScheduleNow(schedule) {
   const launch = await window.api.resolveScheduleLaunch(schedule.id);
   if (launch?.error) { alert(launch.error); return; }
-  await launchScheduledSession(launch);
+  try { await launchScheduledSession(launch); } catch (err) { alert(`“${schedule.name}” was not started. ${err.message}`); }
 }
 
 async function toggleScheduleEnabled(schedule) {
@@ -502,6 +503,9 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
 
 if (typeof window !== 'undefined' && window.api?.onScheduleDue) {
   window.api.onScheduleDue((launch) => {
-    launchScheduledSession(launch).catch(err => console.error('[schedule] launch failed', err));
+    launchScheduledSession(launch).catch(err => {
+      console.error('[schedule] launch failed', err);
+      window.api.reportScheduleNotStarted?.(launch.schedule.name, err.message);
+    });
   });
 }
