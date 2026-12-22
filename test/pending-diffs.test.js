@@ -178,6 +178,8 @@ function fakeEditor(text) {
     destroy() { this.destroyed = true; },
     type(next) { text = next; for (const fn of on.get('keyup') || []) fn(); },
     click() { for (const fn of on.get('click') || []) fn(); },
+    /** Reject on one chunk: it acts on the press and takes its button away, so no click follows. */
+    rejectChunk(next) { text = next; for (const fn of on.get('mousedown') || []) fn(); },
   };
 }
 
@@ -228,6 +230,14 @@ test('the page tells main the changed text once per change, and nothing while it
   p.actions.children[0].click();
   p.tick();
   assert.deepEqual(p.sent.slice(1), [['answer', 's', 'd', 'accept-edited', 'last']], 'no draft after the answer');
+});
+
+test('a chunk rejected inside the diff is told to main too', () => {
+  const p = page();
+  p.ctx.openDiffTab('s', 'd', { oldFilePath: 'f', oldContent: 'old', newContent: 'new' });
+  p.editors[0].rejectChunk('old');
+  p.tick();
+  assert.deepEqual(p.sent, [['draft', 's', 'd', 'old']]);
 });
 
 test('the next page shows the changed text, and Accept there gives it to the CLI', () => {
