@@ -296,7 +296,7 @@
       put(stopped, el('h3', '', 'Go on when the limit is over'), list, line, status, note(), problem);
     }
 
-    const note = () => el('p', 'pu-quiet', 'Each gets the message once, a minute after its limit is over. Switchboard has to be open then, with the session in the same window. A session with text at its prompt, or with a question on its screen, gets none.');
+    const note = () => el('p', 'pu-quiet', 'Each gets the message once, a minute after its limit is over. Switchboard has to stay open until then, with the session in the same window. A session with text at its prompt, or with a question on its screen, gets none.');
 
     function drawHints() {
       if (!state || !answer || answer.error) { put(hints); return; }
@@ -449,8 +449,8 @@
   window.api.onPlanGoOn((request, sessionId, text, untilMs) => {
     goOn(sessionId, text, untilMs).catch((err) => ({ ok: false, why: err.message })).then((answer) => window.api.planWentOn(request, answer));
   });
-  window.api.onPlanUseNotSent((title, why) => {
-    showStatusNote({ key: 'plan-go-on', error: true, text: `“${cleanDisplayName(title) || 'A session'}” did not get the message to go on. ${why}`, action: { label: 'Show', run: open } });
+  window.api.onPlanUseNotSent((title, why, more) => {
+    showStatusNote({ key: 'plan-go-on', error: true, text: `“${cleanDisplayName(title) || 'A session'}”${more ? ` and ${more} more` : ''} did not get the message to go on. ${why}`, action: { label: 'Show', run: open } });
   });
   window.api.onPlanUseEarly(({ key, atMs, resetsAtMs }) => {
     const now = Date.now();

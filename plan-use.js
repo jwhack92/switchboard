@@ -15,7 +15,8 @@
 // taken off before it is tried, so there is never a second one. The window that
 // shows the session types it (public/prompt-typing.js), by the rules of a saved
 // prompt and only at an empty prompt. A tick is for the session as it was then: one
-// that is in another window since loses it.
+// that is in another window since loses it. It does not outlive the app either;
+// which there were is saved, so that the next start can say so.
 
 const { readingOf, cleanReadings, addReading, paceOf, KEEP_MS } = require('./plan-pace');
 
@@ -69,15 +70,17 @@ function createPlanUse({
   const sending = new Set();     // the records whose message is on its way
   let timer = null;
   let awakeAtMs = 0;             // nothing is sent before
+  let lost = Array.isArray(saved.ticked) ? saved.ticked.filter((id) => typeof id === 'string') : []; // ticked when the app was closed
 
   function keep() {
-    try { save({ readings, words, hintsOff, told }); } catch (err) { log.error('[plan] not saved:', err); }
+    try { save({ readings, words, hintsOff, told, ticked: [...lost, ...[...goOn.keys()].map(findId).filter(Boolean)] }); } catch (err) { log.error('[plan] not saved:', err); }
   }
   const changed = () => registry.broadcast('plan-use-changed');
 
   // --- The limits ---
 
   function noteUsage(verdict) {
+    tellLost(); // a window asked, so there is one that can say it
     const next = addReading(readings, readingOf(verdict));
     if (next === readings) return;
     readings = next;
@@ -103,10 +106,16 @@ function createPlanUse({
     }
   }
 
-  /** Tells the user that a message to go on was not sent. */
-  function tellNotSent(id, why, { windowId = null } = {}) {
+  /** Tells the user that a message to go on was not sent. more: how many others share the reason. */
+  function tellNotSent(id, why, { windowId = null, more = 0 } = {}) {
     const win = registry.windowById(windowId) || registry.allWindows()[0];
-    if (win) registry.sendTo(win.id, 'plan-use-not-sent', (id && titleOf(id)) || 'A session', why);
+    return !!win && registry.sendTo(win.id, 'plan-use-not-sent', (id && titleOf(id)) || 'A session', why, more);
+  }
+
+  function tellLost() {
+    if (!lost.length || !tellNotSent(lost[0], 'Switchboard was closed before the limit was over.', { more: lost.length - 1 })) return;
+    lost = [];
+    keep();
   }
 
   // --- The sessions that stopped ---
@@ -164,14 +173,14 @@ function createPlanUse({
 
   function forget(session) {
     listed.delete(session);
-    goOn.delete(session);
+    if (goOn.delete(session)) keep();
     arm();
     changed();
   }
 
   /** Takes the tick off, and says why nothing is sent. */
   function refuse(session, why) {
-    goOn.delete(session);
+    if (goOn.delete(session)) keep();
     const id = findId(session);
     log.info(`[plan] session=${id} go on: not sent, ${why}`);
     said.set(session, { ok: false, why, atMs: now() });
@@ -263,6 +272,7 @@ function createPlanUse({
       if (i) setTimer(() => send(session, windowId), i * BETWEEN_MS);
       else send(session, windowId);
     });
+    if (due.length) keep();
     arm();
     if (due.length || isNews) changed();
   }
@@ -290,6 +300,7 @@ function createPlanUse({
     else if (!session.sig?.limit || session.sig.busy || id !== limitIds.get(session)) return; // it goes on already, or there is nothing to go on with
     else if (dueOf(session) > now()) { // another limit is used up since, or the clock was set back
       goOn.set(session, tickedIn);
+      keep();
       arm();
       changed();
       return;
@@ -346,6 +357,7 @@ function createPlanUse({
     if (on) goOn.set(session, registry.ownerId(findId(session)));
     else goOn.delete(session);
     said.delete(session);
+    keep();
     arm();
     changed();
     return { ok: true };

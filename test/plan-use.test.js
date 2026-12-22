@@ -121,7 +121,7 @@ test('one that was not typed says why, in the page and in a line', async () => {
   await h.answer(request, { ok: false, why: 'There is text at the prompt already.' });
   assert.equal(h.row('a').said.why, 'There is text at the prompt already.');
   assert.equal(h.row('a').goOn, false);
-  assert.deepEqual(h.notSent(), [['title of a', 'There is text at the prompt already.']]);
+  assert.deepEqual(h.notSent(), [['title of a', 'There is text at the prompt already.', 0]]);
 });
 
 test('no window, the global stop, a window that gives no answer: nothing is typed, or not a second time', async () => {
@@ -221,6 +221,28 @@ test('the request ends when main gives up on it', async () => {
   await h.goTo(until);
   assert.match(h.row('a').said.why, /did not answer/);
   assert.equal(h.plan.setGoOn('a', true).ok, true);
+});
+
+test('what was ticked when the app was closed is said once, and not ticked', async () => {
+  const h = boot();
+  for (const id of ['a', 'b', 'c']) { h.add(id); await h.stopAt(id, T0 + HOUR); }
+  h.plan.setGoOn('a', true);
+  h.plan.setGoOn('b', true);
+  h.plan.shutdown();
+  const next = boot({ saved: h.saved });
+  next.add('a');
+  assert.equal(next.plan.waiting(), 0);
+  next.plan.noteUsage({ kind: 'unknown' }); // a window is there and asks
+  next.read([5, T0 + 5 * HOUR]);
+  assert.equal(next.notSent().length, 1);
+  assert.equal(next.notSent()[0][0], 'title of a');
+  assert.equal(next.notSent()[0][2], 1, 'one more');
+  assert.match(next.notSent()[0][1], /closed/);
+  await next.goTo(T0 + 3 * HOUR);
+  assert.deepEqual(next.typed(), []);
+  const third = boot({ saved: next.saved });
+  third.plan.noteUsage({ kind: 'unknown' });
+  assert.deepEqual(third.notSent(), []);
 });
 
 test('a timer that comes late after sleep gives the network its moment first, whoever is first', async () => {

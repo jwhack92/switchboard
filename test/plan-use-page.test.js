@@ -92,3 +92,9 @@ test('the terminal gets another id meanwhile: nothing is typed, or no Enter', as
   assert.equal(between.enters(), 0);
 });
 
+test('the note says for how many', () => {
+  const h = setup();
+  h.on.notSent('Fix it', 'Why.', 0);
+  h.on.notSent('Fix it', 'Why.', 2);
+  assert.deepEqual(h.notes, ['“Fix it” did not get the message to go on. Why.', '“Fix it” and 2 more did not get the message to go on. Why.']);
+});
