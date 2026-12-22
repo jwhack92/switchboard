@@ -116,6 +116,7 @@ const ptyGuard = createPtyGuard({
   // node-pty's own kill() freezes this thread about 1 s per terminal on Windows
   // ConPTY (a synchronous fork; 21 s at a 14-session quit); closePty does not.
   killPty: (p) => closePty(p),
+  shape: require('./paste-lines').pasteLines,
   // A stop that has not ended its terminal after 8 s. The id is asked at that
   // moment: a re-key may have moved the record since the kill.
   onStall: (session) => mainFaults.report('stop-stalled', null, { sessionId: sessionTransitions.keyOf(session) }),
