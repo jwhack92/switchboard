@@ -75,6 +75,15 @@ test('syncSearchType: the rows of one type become the given list; unchanged rows
   assert.deepEqual(out.counts, [1, 1]);
 });
 
+test('searchByType asks the index first and not each entry of the type, which takes seconds for thousands', () => {
+  const out = inDb(`
+    const sql = require('fs').readFileSync(${JSON.stringify(path.join(APP_DIR, 'db.js'))}, 'utf8').match(/searchQuery: db\\.prepare\\(\`([^\`]+)\`/)[1];
+    db.upsertSearchEntries([{ id: 'a', type: 'kb', folder: null, title: 'a', body: 'tide table' }, { id: 'b', type: 'memory', folder: null, title: 'b', body: 'tide table' }]);
+    return { plan: raw.prepare('EXPLAIN QUERY PLAN ' + sql).all('kb', '"tide"').map((r) => r.detail), found: db.searchByType('kb', 'tide').map((r) => r.id) };`);
+  assert.match(out.plan[0], /^SCAN search_fts/);
+  assert.deepEqual(out.found, ['a']);
+});
+
 test('deleteSearchEntries: only the rows named, of one type; an id that is not there is no error', () => {
   const out = inDb(`
     const e = (type, id) => ({ id, type, folder: null, title: id, body: 'tide table' });
