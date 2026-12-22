@@ -251,7 +251,8 @@ async function runChecks(run, out, results) {
       await sleep(QUIET_S * 1000);
       const after = await metrics();
       const perMinute = 60000 / ((Date.now() - from) / 1000);
-      for (const [name, key] of [['in all', 'TaskDuration'], ['scripts', 'ScriptDuration'], ['style', 'RecalcStyleDuration'], ['layout', 'LayoutDuration']]) {
+      // Not ScriptDuration: it leaves out what main's messages start, which is most of it.
+      for (const [name, key] of [['in all', 'TaskDuration'], ['style', 'RecalcStyleDuration'], ['layout', 'LayoutDuration']]) {
         note(`12 work, nobody touches it: busy per minute, ${name}`, (after[key] - before[key]) * perMinute);
       }
     });
