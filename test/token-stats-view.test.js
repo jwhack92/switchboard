@@ -1117,10 +1117,10 @@ test('context over time: the handoff line is the session\'s own limit, and its n
     return byClass(byTag(app.tokensBody, 'svg')[0], 'token-ctx-ref-label').map(n => n.textContent);
   };
   assert.deepEqual(await labels({ limit: 500000, rearm: 150000, nextTrigger: 660000, source: 'state' }),
-    ['handoff trigger 500K', 'next handoff trigger 660K', 'context window 1M']);
+    ['handoff limit 500K', 'next handoff at 660K', 'context window 1M']);
   assert.deepEqual(await labels({ limit: 500000, rearm: 150000, nextTrigger: null, source: 'project' }),
-    ['handoff trigger 500K', 'context window 1M']);
-  assert.deepEqual(await labels(undefined), ['handoff trigger 400K', 'context window 1M']);
+    ['handoff limit 500K', 'context window 1M']);
+  assert.deepEqual(await labels(undefined), ['handoff limit 400K', 'context window 1M']);
 });
 
 test('context over time: step line, reference lines, compaction and handoff marks, one tooltip', async () => {
@@ -1137,7 +1137,7 @@ test('context over time: step line, reference lines, compaction and handoff mark
   const line = byClass(svg, 'token-ctx-line')[0];
   assert.match(line.attrs.d, /^M[\d.]+ [\d.]+(H[\d.]+V[\d.]+){2}$/);
   assert.equal(byClass(svg, 'token-ctx-point').length, 3);
-  assert.deepEqual(byClass(svg, 'token-ctx-ref-label').map(n => n.textContent), ['handoff trigger 400K', 'context window 1M']);
+  assert.deepEqual(byClass(svg, 'token-ctx-ref-label').map(n => n.textContent), ['handoff limit 400K', 'context window 1M']);
   assert.equal(byClass(svg, 'token-ctx-mark-label')[0].textContent, `468K ${ARROW} 34K`);
   assert.equal(byClass(svg, 'token-ctx-compaction-drop').length, 1);
   const handoff = byClass(svg, 'token-ctx-handoff')[0];

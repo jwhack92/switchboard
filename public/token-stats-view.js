@@ -1362,10 +1362,10 @@ function tokRenderContext(container, outcome) {
   const refs = [];
   const ht = data.handoffTrigger && typeof data.handoffTrigger === 'object' ? data.handoffTrigger : {};
   const trigger = Number.isInteger(ht.limit) && ht.limit > 0 ? ht.limit : TOK_HANDOFF_TRIGGER;
-  if (trigger <= yMax && trigger !== win) refs.push([trigger, 'handoff trigger ' + formatTokens(trigger)]);
+  if (trigger <= yMax && trigger !== win) refs.push([trigger, 'handoff limit ' + formatTokens(trigger)]);
   // Past a handoff the hook asks again further up: that line too, when it is on the chart.
   const next = Number.isInteger(ht.nextTrigger) ? ht.nextTrigger : null;
-  if (next !== null && next > trigger && next <= yMax && next !== win) refs.push([next, 'next handoff trigger ' + formatTokens(next)]);
+  if (next !== null && next > trigger && next <= yMax && next !== win) refs.push([next, 'next handoff at ' + formatTokens(next)]);
   if (win > 0) refs.push([win, 'context window ' + formatTokens(win)]);
   for (const [v, label] of refs) {
     const y = sy(v);
