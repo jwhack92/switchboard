@@ -3,9 +3,9 @@
 // A set of its own with `--all`: "Make a pull request…" out of the Git tab and out of the
 // menu of a session, and the log of a failed check. Alone: npm run smoke -- --pull-make
 //
-// Nothing leaves this computer. The address of origin is one on github.com, and git is
-// told in the repository to read a bare one on the disk in its place; every way but the
-// disk is forbidden to it there. gh is a script that answers out of files. The rules
+// Nothing leaves this computer. The address of origin is one on github.com, and its ssh is
+// a script that leads to a bare repository on the disk (test-support/ssh-standin.sh); every
+// other way is forbidden to git there. gh is a script that answers out of files. The rules
 // themselves: test/pull-make.test.js, test/pull-log.test.js.
 
 const fs = require('fs');
@@ -21,7 +21,10 @@ const SESSIONS = {
   buoy: { id: 'f2222222-2222-4222-8222-222222222222', project: 'buoy', title: 'Lay the buoy' },
 };
 const { pier, buoy } = SESSIONS;
-const ADDRESS = 'https://github.com/acme/harbor.git';
+const ADDRESS = 'git@github.com:acme/harbor.git';
+const OTHER = 'git@github.com:other/harbor.git';
+const SSH = path.join(__dirname, '..', '..', 'test-support', 'ssh-standin.sh');
+const slashes = (file) => file.split(path.sep).join('/');
 const LOG = [
   ...Array.from({ length: 400 }, (_, i) => `ok ${i} - a boat comes in`),
   '\x1b[31mnot ok 400 - the gate <b>opens</b>\x1b[0m', '  expected 1, got 2', '  @secrets.txt',
@@ -38,10 +41,10 @@ function fill(run) {
   fs.mkdirSync(path.join(harbor, '.github'));
   fs.writeFileSync(path.join(harbor, '.github', 'pull_request_template.md'), '## How was it tried\n');
   commit(harbor, 'README.md', 'Open the harbor');
-  gitIn(run, origin, 'init', '-q', '--bare', '-b', 'main');
+  for (const bare of [origin, run.other]) gitIn(run, bare, 'init', '-q', '--bare', '-b', 'main');
   for (const [key, value] of [['user.name', 'Smoke'], ['user.email', 'smoke@example.invalid'], ['commit.gpgSign', 'false'],
-    ['protocol.allow', 'never'], ['protocol.file.allow', 'always'], [`url.${origin.split(path.sep).join('/')}.insteadOf`, ADDRESS], ['remote.origin.url', ADDRESS], ['remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*']]) gitIn(run, harbor, 'config', key, value);
-  gitIn(run, harbor, 'push', '-q', 'origin', 'main');
+    ['protocol.allow', 'never'], ['protocol.ssh.allow', 'always'], ['ssh.variant', 'simple'], ['core.sshCommand', `SSH_STANDIN_DIR='${slashes(path.dirname(origin))}' sh '${slashes(SSH)}'`], ['remote.origin.url', ADDRESS], ['remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*']]) gitIn(run, harbor, 'config', key, value);
+  for (const address of [OTHER, ADDRESS]) { gitIn(run, harbor, 'remote', 'set-url', 'origin', address); gitIn(run, harbor, 'push', '-q', 'origin', 'main'); }
   for (const [dir, branch] of [[run.pier, 'claude/build-the-pier'], [run.buoy, 'claude/lay-the-buoy']]) {
     fs.rmdirSync(dir); // empty: git makes it
     gitIn(run, harbor, 'worktree', 'add', '-q', '-b', branch, dir);
@@ -78,7 +81,7 @@ async function runChecks(run, out, results) {
   let page = null;
   const { check, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
   const gh = (name) => path.join(run.home, 'gh', name);
-  const there = (branch) => { try { return gitIn(run, run.origin, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`); } catch { return ''; } };
+  const there = (branch, bare = run.origin) => { try { return gitIn(run, bare, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`); } catch { return ''; } };
   const saysIn = (what, selector, text) => page.waitFor(what, `(document.querySelector(${JSON.stringify(selector)})?.textContent || '').includes(${JSON.stringify(text)})`, 15000);
   const button = (text) => `[...document.querySelectorAll('.gl-dialog .add-project-actions button')].find((one) => one.textContent === ${JSON.stringify(text)} && !one.disabled && !one.hidden)`;
   const press = async (text) => {
@@ -126,6 +129,17 @@ async function runChecks(run, out, results) {
     await pictures('dialog');
     await picture();
     if (there('claude/build-the-pier') || fs.existsSync(gh('posted'))) throw new Error('something was published before the button');
+
+    // A session gives origin another address while the dialog is open.
+    gitIn(run, run.pier, 'remote', 'set-url', 'origin', OTHER);
+    await press('Push and make the pull request');
+    await saysIn('that origin is another one', '.gl-problem', '“origin” is other/harbor now, and not acme/harbor any more. Nothing was pushed or made.');
+    await saysIn('the other one', '.pm-push', 'pushed to other/harbor first');
+    await pictures('moved');
+    gitIn(run, run.pier, 'remote', 'set-url', 'origin', ADDRESS);
+    await press('Push and make the pull request');
+    await saysIn('the first one again', '.pm-push', 'pushed to acme/harbor first');
+    if (there('claude/build-the-pier') || there('claude/build-the-pier', run.other) || fs.existsSync(gh('posted'))) throw new Error('something was published that was not shown');
 
     fs.writeFileSync(gh('refuse'), '');
     await press('Push and make the pull request');
@@ -209,6 +223,22 @@ async function runChecks(run, out, results) {
     if (await page.eval(box) !== before) throw new Error('the prompt was changed');
     await page.eval('window.api.mergeSetting("global", { pullChecks: false })');
   });
+
+  await check('the app is closed while a push is under way: nothing is published after it', async () => {
+    const mark = path.join(run.home, 'hook runs');
+    const hooks = path.join(run.harbor, '.git', 'hooks');
+    fs.mkdirSync(hooks, { recursive: true });
+    fs.writeFileSync(path.join(hooks, 'pre-push'), `#!/bin/sh\ntouch '${mark}'\nsleep 8\ntouch '${mark} to its end'\n`, { mode: 0o755 });
+    fs.writeFileSync(gh('list'), '[]');
+    await page.eval(`window.api.mergeSetting('global', { askBeforeQuit: false })`);
+    await page.eval(`window.PullMake.open({ place: { session: ${JSON.stringify(buoy.id)} }, sessions: [] }); 1`);
+    await press('Push and make the pull request');
+    await waitFor('the hook', () => fs.existsSync(mark), 15000);
+    await app.closeWindow(page);
+    await waitFor('the app to end', () => app.exit, 20000);
+    await sleep(9000);
+    if (there('claude/lay-the-buoy')) throw new Error(`the branch was pushed after the app had ended${fs.existsSync(`${mark} to its end`) ? ', and the hook ran to its end' : ''}`);
+  });
 }
 
-module.exports = { projects: { harbor: 'harbor', origin: 'origin.git', pier: 'pier', buoy: 'buoy' }, fill, runChecks, totalMs: 150000 };
+module.exports = { projects: { harbor: 'harbor', origin: 'acme-harbor.git', other: 'other-harbor.git', pier: 'pier', buoy: 'buoy' }, fill, runChecks, totalMs: 150000 };

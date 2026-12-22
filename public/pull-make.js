@@ -31,6 +31,7 @@
     return `${count(push.count, 'commit')} of “${branch}” ${push.count === 1 ? 'is' : 'are'} not on GitHub yet. ${push.count === 1 ? 'It is' : 'They are'} pushed to ${repo} first, and the hooks of this repository run as in a terminal.`;
   }
 
+  const thereAlready = ({ branch, existing }) => `“${branch}” has an open pull request already, into “${existing.into}”.`;
   const goText = (seen, draft) => `${seen?.push && seen.push.kind !== 'none' ? 'Push and make' : 'Make'} the ${draft ? 'draft' : 'pull request'}`;
 
   /** The sessions a pull request of this folder is of: those that run there, else the one used last. */
@@ -99,7 +100,7 @@
       if (!busy) { box.close(); return; }
       cancel.disabled = true;
       status.textContent = 'Stopping…';
-      ask('stop');
+      ask('stop', { repo: seen.repo, branch: seen.branch });
     };
     cancel.focus();
 
@@ -138,7 +139,7 @@
         again.hidden = false;
         return;
       }
-      if (answer.existing) { paintDone(answer.existing, `“${answer.branch}” has an open pull request already, into “${answer.existing.into}”.`); return; }
+      if (answer.existing) { paintDone(answer.existing, thereAlready(answer)); return; }
       if (answer.why) { onlySay(answer.why); cancel.textContent = 'Close'; return; }
       seen = answer;
       problem.textContent = note;
@@ -188,7 +189,7 @@
     async function make() {
       if (busy || go.disabled) return;
       busy = true;
-      const { branch, head, push } = seen;
+      const { repo, branch, head, push } = seen;
       const pushes = push.kind !== 'none';
       for (const one of controls()) one.disabled = true;
       go.disabled = true;
@@ -197,7 +198,7 @@
       status.textContent = pushes ? `Pushing “${branch}”, then making the pull request… The hooks of the repository can take a while.` : 'Making the pull request…';
       cancel.textContent = 'Stop';
       cancel.focus();
-      const answer = await ask('make', { branch, head, into: into.value, title: title.value, body: text.value, draft: draft.checked, sessions });
+      const answer = await ask('make', { repo, branch, head, into: into.value, title: title.value, body: text.value, draft: draft.checked, sessions });
       busy = false;
       cancel.disabled = false;
       cancel.textContent = 'Cancel';
@@ -206,11 +207,13 @@
       if (box.closed) {
         // Closed with Escape meanwhile: somebody has to hear how it ended.
         if (answer.pull) showCopyNote(`Pull request #${answer.pull.number} is made.`);
+        else if (answer.existing) showCopyNote(`Pull request #${answer.existing.number} was there already.`);
         else await alertDialog([answer.failed?.why || answer.error, answer.failed?.output || answer.output].filter(Boolean).join('\n'), { title: 'The pull request' });
         return;
       }
       if (!dialog.contains(document.activeElement)) cancel.focus();
       if (answer.pull) { paintDone(answer.pull, answer.pushed ? `“${branch}” was pushed, and pull request #${answer.pull.number} is made.` : `Pull request #${answer.pull.number} is made.`); return; }
+      if (answer.existing) { paintDone(answer.existing, `${thereAlready(answer)} Nothing was pushed or made.`); return; }
       if (answer.stale) { await look(into.value, answer.error); return; }
       if (answer.pushed) seen = { ...seen, push: { kind: 'none', count: 0 } };
       paint();

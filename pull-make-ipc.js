@@ -47,21 +47,27 @@ function registerPullMakeIpc({ ipcMain, log, projects, cachedFolder, liveFolder,
       return answer;
     },
     async make(folder, event, place, request) {
-      const answer = await pulls.make(folder, request, { by: event.sender.id });
-      if (answer.pull) keep(answer.pull, answer, place, request?.sessions);
+      const page = event.sender;
+      const by = page.id; // it has none any more when it is gone
+      // Its window is closed: nobody could press Stop, or hear how it ends.
+      const end = () => pulls.stop(by);
+      page.once('destroyed', end);
+      const answer = await pulls.make(folder, request, { by }).finally(() => page.removeListener('destroyed', end));
+      const pull = answer.pull || answer.existing;
+      if (pull) keep(pull, answer, place, request?.sessions);
       if (answer.pushed) told(event, folder, { wide: true });
       return answer;
     },
   };
 
   const failure = (what, err) => {
-    log.info(`[pull-make] ${what}: ${withoutFolders(err.message)}`);
+    log.info(`[pull-make] ${what}: ${err.stale ? 'something has moved' : withoutFolders(err.message)}`); // that names repositories and branches
     return { ok: false, error: err.message, output: err.output || '', stale: !!err.stale };
   };
 
   ipcMain.handle('pull-make', async (event, action, place, request) => {
     try {
-      if (action === 'stop') { pulls.stop(event.sender.id); return { ok: true }; }
+      if (action === 'stop') { pulls.stop(event.sender.id, request); return { ok: true }; }
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
       return { ok: true, ...await actions[action](folderOf(place), event, place, request) };
     } catch (err) { return failure(action, err); }
