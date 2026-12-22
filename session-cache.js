@@ -22,7 +22,7 @@ const { readLabels } = require('./public/session-labels');
 let PROJECTS_DIR, activeSessions, broadcast, log;
 let deleteCachedFolder, getCachedByFolder, getCachedSession, upsertCachedSessions, deleteCachedSession;
 let deleteSearchFolder, deleteSearchSession, upsertSearchEntries, keepSearchEntries;
-let keptRows;
+let keptRows, onScanned;
 let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, getSetting, setSetting, getMeta, setName, getWriteCount;
 
 /**
@@ -76,6 +76,7 @@ function init(ctx) {
   getWriteCount = ctx.db.getWriteCount;
   // Sessions whose transcript Claude Code has deleted, and of which there is a copy (session-keep.js).
   keptRows = ctx.keptRows || (() => []);
+  onScanned = ctx.onScanned || (() => {}); // the list was empty before, or old: what goes by it can begin
   ({ scanWorker = path.join(__dirname, 'workers', 'scan-projects.js'), scanSilentMs = SCAN_SILENT_MS, scanAgainMs = SCAN_AGAIN_MS } = ctx);
   clearTimeout(scanAgain);
   scansFailed = 0;
@@ -718,6 +719,7 @@ function populateCacheViaWorker() {
     // Clear status after a few seconds
     setTimeout(() => sendStatus(''), 5000);
     notifyRendererProjectsChanged();
+    onScanned();
   });
 
   worker.on('error', (err) => {

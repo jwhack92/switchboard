@@ -16,6 +16,7 @@
   function keepLines(info, { timeText = (ms) => new Date(ms).toLocaleString() } = {}) {
     if (!info) return [];
     const copied = info.copiedAt ? `made ${timeText(info.copiedAt)}` : '';
+    if (info.why === 'missing') return [['Copy', `${copied}, but it is not in the data folder any more`]];
     if (info.onlyCopy) return [['Copy', `${copied}. Claude Code has deleted this session. Put it back to go on with it`]];
     const none = info.why === 'full' ? 'no newer one: the space for copies is full'
       : info.why === 'off' ? 'none: Settings allow no space for copies'

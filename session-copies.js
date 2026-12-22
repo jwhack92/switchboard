@@ -12,6 +12,9 @@
 // What a copy has is not given up for less: a file of the folder that Claude Code has
 // cleaned away stays in the next copy, and a transcript that lacks what the copy has
 // (another conversation under the same id, or one that was cut off) does not replace it.
+//
+// <copies>/<id>/about.json says what the list needs of the session, for a database that
+// does not know the copy.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -20,6 +23,7 @@ const path = require('path');
 
 const { COPYFILE_EXCL, COPYFILE_FICLONE } = fs.constants;
 const HEAD = 64 * 1024, TAIL = 4096;
+const ABOUT = 'about.json';
 const RETRY = { recursive: true, force: true, maxRetries: 5, retryDelay: 100 };
 
 const isId = (id) => typeof id === 'string' && /^[\w-]{1,100}$/.test(id);
@@ -118,15 +122,31 @@ function createSessionCopies({ projectsDir, copiesDir }) {
     }
   }
 
-  const bytesOf = async (dir) => sizeOf(await filesUnder(dir));
+  /** The copies the database does not know, told as 'found', and those it knows that are not there, as 'missing'. */
+  async function compare(known, told) {
+    const names = await fsp.readdir(copiesDir);
+    for (const id of known) if (isId(id) && !await plainFile(path.join(placeOf(id), `${id}.jsonl`))) told({ id, state: 'missing' });
+    for (const id of names) {
+      if (!isId(id) || known.includes(id) || !await plainFile(path.join(placeOf(id), `${id}.jsonl`))) continue;
+      try {
+        const file = path.join(placeOf(id), ABOUT);
+        const about = JSON.parse(await fsp.readFile(file, 'utf8'));
+        if (!isFolder(about?.folder)) continue;
+        told({ id, state: 'found', about, bytes: await bytesOf(placeOf(id)), copiedAt: Math.floor((await fsp.stat(file)).mtimeMs) });
+      } catch {} // without it nobody can say what it is a copy of
+    }
+  }
+
+  /** Of the files of the session: what is said about it does not count. */
+  const bytesOf = async (dir) => sizeOf((await filesUnder(dir)).filter(({ rel }) => rel !== ABOUT));
 
   /**
    * stamp: of the copy there is, or null. room: how many bytes may be used, that copy left out.
-   * bytes: of that copy; one that has not as many is not whole.
+   * bytes: of that copy; one that has not as many is not whole. about: what the list needs of the session.
    * Answers { state }: 'same', 'full' (no room), 'gone' (no transcript to copy), 'other' (the transcript
    * lacks what the copy has, which stays) or 'copied' with { stamp, bytes }.
    */
-  async function copy({ id, folder, stamp, room, bytes: known }) {
+  async function copy({ id, folder, stamp, room, bytes: known, about }) {
     const source = sourceOf(folder, id);
     const transcript = await plainFile(source + '.jsonl');
     if (!transcript || !transcript.size) return { state: 'gone' }; // an empty one must not replace a copy
@@ -161,6 +181,7 @@ function createSessionCopies({ projectsDir, copiesDir }) {
       for (const { rel } of files) if (!await from(source, rel)) await from(path.join(place, id), rel);
       for (const { rel } of cleaned) await from(path.join(place, id), rel);
       const bytes = await bytesOf(part); // a transcript can have grown since it was looked at
+      if (about) await fsp.writeFile(path.join(part, ABOUT), JSON.stringify(about));
       const had = await plainDir(place);
       if (had) { await fsp.rm(old, RETRY); await rename(place, old); }
       try { await rename(part, place); } catch (err) {
@@ -235,11 +256,13 @@ function createSessionCopies({ projectsDir, copiesDir }) {
 
   /**
    * One after the other. usedBytes: of all copies; limitBytes: how much they may use.
-   * told({ id, state, ... }) after each, state 'failed' with { error }.
+   * told({ id, state, ... }) after each, state 'failed' with { error }. known: the ids of all copies
+   * the database has, to be told what it does not know (compare).
    */
-  async function run(jobs, { usedBytes = 0, limitBytes = Infinity } = {}, told = () => {}) {
+  async function run(jobs, { usedBytes = 0, limitBytes = Infinity, known = null } = {}, told = () => {}) {
     await fsp.mkdir(copiesDir, { recursive: true });
     await tidy();
+    if (known) await compare(known, told);
     let used = usedBytes;
     for (const job of jobs) {
       let answer;
