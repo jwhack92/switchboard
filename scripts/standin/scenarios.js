@@ -544,7 +544,8 @@
         // Its click goes to its folder in the fold, though the pointer is over the list.
         ...[count('.older-folder', 6), visible(`#older-${folderKey(3)}.jumped`, { equals: 1 }), count(CLOSED, 3), count('.project-header.collapsed', 0)]
           .map((check) => ({ ...check, before: [{ action: 'click', selector: header(3) }] })),
-        after(FOLD + say("[...document.querySelectorAll('.older-folder')].at(-1).innerText.replace(/\\s+/g, ' ')"), text('#said', 'work/never-used no sessions')),
+        // Not innerText: a folder out of view is not laid out, and has none.
+        after(FOLD + say("[...[...document.querySelectorAll('.older-folder .sessions-more-toggle')].at(-1).children].map((el) => el.textContent).join(' ')"), text('#said', 'work/never-used no sessions')),
         { ...visible(header(3) + ' button', { equals: 2 }), before: [{ action: 'hover', selector: header(3) }] },
         // Its new session shows, though the group was closed by hand before.
         { ...visible(`${header(0)} + .project-sessions .session-item`, { equals: 1 }), before: [
