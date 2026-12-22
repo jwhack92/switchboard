@@ -34,6 +34,7 @@ const NOT_FOR_USERS = {
 const DEVELOPMENT = /^(?:test|test-support|scripts|docs|build|\.github|\.claude)\/|^(?:\.git\w+|LICENSE|README\.md|CLAUDE\.md|package-lock\.json)$/;
 // Paths that are only known when the app runs, and what they can be.
 const READ_BY_HAND = {
+  'page-bundles.js': [], // esbuild, and only when it runs from source
   'main.js': ['public/index.html', 'public/window-down.html'], // show(page) of a window that crashed
   'pty-spawn.js': ['node_modules/node-pty/lib/utils.js'],
   'workers/pty-connect.js': ['node_modules/node-pty/lib/utils.js'],
