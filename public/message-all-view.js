@@ -114,6 +114,13 @@ function openMessageAll() {
   }
 
   const listed = messageRecipients();
+  // For three of fifteen: all off, then those three.
+  const everyRow = make('label', 'message-all-every', box);
+  const every = make('input', '', everyRow);
+  every.type = 'checkbox';
+  make('span', '', everyRow, 'All sessions');
+  everyRow.hidden = listed.length < 3;
+  every.addEventListener('change', () => { for (const { tick } of ticks) tick.checked = every.checked; update(); });
   const recipients = make('div', 'message-all-recipients', box);
   recipients.setAttribute('role', 'group');
   recipients.setAttribute('aria-label', 'Recipients');
@@ -156,6 +163,8 @@ function openMessageAll() {
   function update() {
     keepMessageDraft(field.value);
     const n = chosen().length;
+    every.checked = n === ticks.length;
+    every.indeterminate = n > 0 && n < ticks.length;
     send.textContent = n === 1 ? 'Send to 1 session' : `Send to ${n} sessions`;
     send.disabled = messageAllSending || n === 0 || !field.value.trim();
     model?.update(messageAllSending ? 0 : n);

@@ -124,6 +124,27 @@ test('unticked sessions get nothing', async () => {
   assert.equal(h.send().disabled, true);
 });
 
+test('one tick takes all of them off and puts them back, and says when only some are ticked', () => {
+  const app = boot({ sessions: { a: 'Alpha', b: 'Beta', c: 'Gamma', d: 'Delta' } });
+  app.open();
+  app.type('stop');
+  const every = app.one('message-all-every').children[0];
+  const press = (on) => { every.checked = on; app.dispatch(every, { type: 'change' }); };
+  assert.deepEqual([every.checked, every.indeterminate, app.send().textContent], [true, false, 'Send to 4 sessions']);
+  press(false);
+  assert.deepEqual([every.checked, every.indeterminate, app.send().disabled], [false, false, true]);
+  app.tick(1, true);
+  assert.deepEqual([every.checked, every.indeterminate, app.send().textContent], [false, true, 'Send to 1 session']);
+  press(true);
+  assert.deepEqual([every.checked, every.indeterminate, app.send().textContent], [true, false, 'Send to 4 sessions']);
+});
+
+test('for two sessions there is no tick for all', () => {
+  const app = boot();
+  app.open();
+  assert.equal(app.one('message-all-every').hidden, true);
+});
+
 test('Ctrl+Enter sends once, Enter does not, nor does a held Ctrl+Enter', async () => {
   for (const more of [{ ctrlKey: true }, { metaKey: true }]) {
     const h = boot();
