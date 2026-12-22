@@ -2210,7 +2210,11 @@ ipcMain.handle('driver-clear-halt', () => {
 });
 
 // --- The process view: which session uses how much (process-view.js) ---
-const processView = require('./process-view').createProcessView({ registry, sessions: activeSessions, stopState: ptyGuard.stopState, log });
+// A disk that gets full is said in the status bar, with the memory.
+const diskLow = require('./disk-space').createDiskLow({
+  log, projectsDir: PROJECTS_DIR, folders: () => [...activeSessions.values()].filter((session) => !session.exited).map((session) => session.projectPath),
+});
+const processView = require('./process-view').createProcessView({ registry, sessions: activeSessions, stopState: ptyGuard.stopState, log, diskLow });
 ipcMain.handle('process-view-watch', (event, mode) => processView.watch(event, mode));
 ipcMain.handle('session-memory-watch', (event, mode) => processView.watchTotal(event, mode));
 app.on('before-quit', (e) => { if (!e.defaultPrevented) processView.shutdown(); });
