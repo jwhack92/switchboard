@@ -94,10 +94,10 @@ test('foreign higher-version database is reconciled, not crashed', async () => {
 
 // Rows from before cwd was kept may name another project of the same folder. A
 // session that is not written to again would keep its row for good.
-test('a cache without cwd is emptied once, and names, folders and settings stay', () => {
+test('a cache without cwd is emptied once, and names, folders and settings stay', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-db-cwd-'));
   try {
-    const seed = runInElectronNode(`
+    const seed = await runInElectronNode(`
       const Database = require('better-sqlite3');
       const db = new Database(require('path').join(process.env.SWITCHBOARD_DATA_DIR, 'switchboard.db'));
       db.exec(\`CREATE TABLE session_cache (
@@ -116,8 +116,8 @@ test('a cache without cwd is emptied once, and names, folders and settings stay'
     assert.equal(seed.status, 0, seed.stderr);
 
     // The second start finds the column and leaves what was read since alone.
-    const start = (then) => {
-      const r = runInElectronNode(`
+    const start = async (then) => {
+      const r = await runInElectronNode(`
         const db = require('./db.js');
         ${then}
         console.log(JSON.stringify({ rows: db.getAllCached().length, name: db.getMeta('s1').name, meta: [...db.getAllFolderMeta().values()], row: db.getCachedSession('s1') }));
@@ -125,14 +125,14 @@ test('a cache without cwd is emptied once, and names, folders and settings stay'
       assert.equal(r.status, 0, r.stderr);
       return JSON.parse(r.stdout.trim().split('\n').pop());
     };
-    const first = start('');
+    const first = await start('');
     assert.equal(first.rows, 0);
     assert.equal(first.name, 'Mine');
     assert.deepEqual(first.meta, [{ folder: '-w-x-y', projectPath: '/w/x y', indexMtimeMs: 0, emptyPaths: [] }]);
 
-    start(`db.upsertCachedSessions([{ sessionId: 's1', folder: '-w-x-y', projectPath: '/w/x-y', cwd: '/w/x-y' }]);
+    await start(`db.upsertCachedSessions([{ sessionId: 's1', folder: '-w-x-y', projectPath: '/w/x-y', cwd: '/w/x-y' }]);
       db.setFolderMeta('-w-x-y', '/w/x y', 456, ['/w/x.y']);`);
-    const again = start('');
+    const again = await start('');
     assert.equal(again.rows, 1);
     assert.equal(again.row.cwd, '/w/x-y');
     assert.deepEqual(again.meta, [{ folder: '-w-x-y', projectPath: '/w/x y', indexMtimeMs: 456, emptyPaths: ['/w/x.y'] }]);
