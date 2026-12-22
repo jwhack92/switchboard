@@ -35,8 +35,10 @@ function beginSessionNews() {
 }
 
 function applySessionSignal(sessionId, entry) {
+  const before = sessionSignals.get(sessionId);
   if (entry) sessionSignals.set(sessionId, entry);
   else sessionSignals.delete(sessionId);
+  window.EndedTerminals?.signalChanged(sessionId, before, entry);
   // Started in another window: the next look at who runs is seconds away (app.js).
   if (entry?.live && typeof activePtyIds !== 'undefined' && !activePtyIds.has(sessionId) && typeof noteRunning === 'function') noteRunning(sessionId);
   tellWhoNeedsYou();

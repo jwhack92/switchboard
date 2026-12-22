@@ -17,6 +17,10 @@
 //
 // A week of clicks in some minutes, and which list keeps something of each (rounds.js).
 //
+//   npm run smoke -- --long-day <rounds> [--every <rounds>] [--snapshots] [--out <dir>]
+//
+// A day without a quit: sessions, tasks and windows that come and end, and what stays of them (long-day.js).
+//
 //   npm run smoke -- --day [--out <dir>]
 //
 // A day with 30 sessions, and how long each click took (day.js).
@@ -72,6 +76,7 @@ const ipcAnswers = require('./ipc-answers');
 const twoCopies = require('./two-copies');
 const endurance = require('./endurance');
 const rounds = require('./rounds');
+const longDay = require('./long-day');
 const day = require('./day');
 const keepRunning = require('./keep-running');
 const pageSpeed = require('./page-speed');
@@ -773,6 +778,7 @@ const SETS = {
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
   rounds: (count) => ({ ...rounds, totalMs: (count * 15 + 600) * 1000 }),
+  longDay: (count) => ({ ...longDay, totalMs: (count * 20 + 600) * 1000 }),
 };
 
 /** One set of checks, in folders and with a stand-in of its own. Adds to results. */
@@ -840,6 +846,11 @@ async function main() {
     const count = Number(process.argv[process.argv.indexOf('--rounds') + 1]);
     if (!(Number.isInteger(count) && count >= 5)) throw new Error('--rounds needs a number, 5 or more');
     await runSet(SETS.rounds(count), out, results, { rounds: count, snapshots: process.argv.includes('--snapshots') });
+  } else if (process.argv.includes('--long-day')) {
+    const count = Number(process.argv[process.argv.indexOf('--long-day') + 1]);
+    const every = process.argv.includes('--every') ? Number(process.argv[process.argv.indexOf('--every') + 1]) : 20;
+    if (!(Number.isInteger(every) && every > 0 && Number.isInteger(count) && count >= every * 4)) throw new Error('--long-day needs a number of rounds, at least four times that of --every (20)');
+    await runSet(SETS.longDay(count), out, results, { rounds: count, every, snapshots: process.argv.includes('--snapshots') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
   else if (process.argv.includes('--keep')) await runSet(keepRunning, out, results);
   else if (process.argv.includes('--keep-history')) await runSet(SETS.keepHistory, out, results);
