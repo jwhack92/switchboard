@@ -302,6 +302,11 @@ contextBridge.exposeInMainWorld('api', {
 
   // App version
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  // Which copy this is, and the notice that the one on disk is another (public/program-notice.js)
+  getProgramState: () => ipcRenderer.invoke('get-program-state'),
+  onProgramChanged: (callback) => { ipcRenderer.on('program-changed', () => callback()); },
+  dismissProgramNotice: () => ipcRenderer.invoke('dismiss-program-notice'),
+  restartProgram: () => ipcRenderer.invoke('restart-program'),
 
   // Auto-updater
   updaterCheck: () => ipcRenderer.invoke('updater-check'),

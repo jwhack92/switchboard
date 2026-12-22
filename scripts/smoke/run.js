@@ -252,6 +252,7 @@ async function runChecks(run, out, results) {
   await check('Settings open and close', async () => {
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));
+    await page.waitFor('which copy of Switchboard this is', `/^(Runs from source|Installed) in ./.test(document.getElementById('sv-program').textContent)`);
     await picture();
     await page.click('#sv-cancel-btn', 'Cancel');
     await page.waitFor('them to close', `!(${shown('#settings-viewer')})`);

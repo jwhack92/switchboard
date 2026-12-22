@@ -3058,6 +3058,19 @@ function startProjectsWatcher() {
 // --- IPC: app version ---
 ipcMain.handle('get-app-version', () => app.getVersion());
 
+// Which Switchboard this is, and whether the one on disk is another by now.
+const appBuild = require('./app-build').createAppBuild({
+  app, log, root: __dirname, getSetting, setSetting, updater: autoUpdater, windowOf: registry.windowById,
+  loaded: () => Object.keys(require.cache),
+  running: () => [...activeSessions.values()].filter((session) => !session.exited).length,
+});
+ipcMain.handle('get-program-state', (event) => appBuild.state(registry.windowIdOf(event)));
+ipcMain.handle('dismiss-program-notice', () => appBuild.later());
+ipcMain.handle('restart-program', () => {
+  mainFaults.noteExitPath('restart-program');
+  appBuild.restart();
+});
+
 // --- IPC: auto-updater ---
 ipcMain.handle('updater-check', () => {
   if (!autoUpdater) return { available: false, dev: true };
@@ -3309,6 +3322,7 @@ if (!gotSingleInstanceLock) {
     });
     log.info(`[startup] Switchboard ${app.getVersion()} — multi-window build`);
     buildMenu();
+    appBuild.start({ watch: process.env.SWITCHBOARD_HOT_RELOAD !== '1' });
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
     const { plan: lastRun } = sessionRestore.startup(restoreMode);

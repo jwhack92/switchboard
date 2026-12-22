@@ -20,6 +20,7 @@ const acorn = require('acorn');
 
 const ROOT = path.join(__dirname, '..');
 const slashes = (file) => file.split(path.sep).join('/');
+const BUILT_IN = new Set(['electron', 'original-fs']); // of Electron
 const nameOf = (file) => slashes(path.relative(ROOT, file));
 
 // electron-builder's own reading of the patterns. It is not a public part of it, so the
@@ -128,7 +129,7 @@ function usedFiles(start, without = []) {
     for (const { name, line, tried } of requires) {
       const by = `${file}:${line}`;
       if (name === null) { if (!ofModule) unclear.push(by); continue; }
-      if (name === 'electron' || isBuiltin(name) || without.includes(name)) continue;
+      if (BUILT_IN.has(name) || isBuiltin(name) || without.includes(name)) continue;
       let found = null;
       try { found = nameOf(createRequire(full).resolve(name)); } catch { /* not there */ }
       // A library tries what may be missing. The app's own requires are all meant.
