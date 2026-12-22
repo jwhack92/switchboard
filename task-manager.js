@@ -597,13 +597,10 @@ function createTaskManager(options = {}) {
 
   function ensureWatch(projectPath) {
     if (watchers.has(projectPath)) return;
+    if (!fs.existsSync(projectPath)) return;
     const projectWatchers = [];
-    if (!fs.existsSync(projectPath)) {
-      watchers.set(projectPath, projectWatchers);
-      return;
-    }
     let timer = null;
-    let watchesVscodeDirectory = false;
+    let vscodeWatcher = null;
     const changed = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
@@ -611,31 +608,48 @@ function createTaskManager(options = {}) {
         send('project-tasks-changed', projectPath);
       }, 150);
     };
+    const watch = (dir, listener) => {
+      const watcher = fs.watch(dir, listener);
+      // Windows reports a watched folder that is deleted as an error. All of
+      // them are closed, and the next look at the list watches what is there.
+      watcher.on('error', error => {
+        logger.debug?.(`[task] watch of ${dir} ended: ${error.message}`);
+        for (const open of projectWatchers.splice(0)) open.close();
+        if (watchers.get(projectPath) === projectWatchers) watchers.delete(projectPath);
+      });
+      projectWatchers.push(watcher);
+      return watcher;
+    };
     const vscodeDir = path.join(projectPath, '.vscode');
     const watchVscodeDirectory = () => {
-      if (watchesVscodeDirectory || !fs.existsSync(vscodeDir)) return;
+      if (vscodeWatcher || !fs.existsSync(vscodeDir)) return;
       try {
-        projectWatchers.push(fs.watch(vscodeDir, (_event, filename) => {
+        vscodeWatcher = watch(vscodeDir, (_event, filename) => {
           if (!filename || String(filename) === 'tasks.json') changed();
-        }));
-        watchesVscodeDirectory = true;
+        });
       } catch (error) {
         logger.debug?.(`[task] could not watch ${vscodeDir}: ${error.message}`);
       }
     };
     try {
-      projectWatchers.push(fs.watch(projectPath, (_event, filename) => {
+      watch(projectPath, (event, filename) => {
         if (!filename || String(filename) === '.vscode') {
+          // The folder went or came: a watch of the one before sees nothing of this one.
+          if (event === 'rename' && vscodeWatcher) {
+            projectWatchers.splice(projectWatchers.indexOf(vscodeWatcher), 1);
+            vscodeWatcher.close();
+            vscodeWatcher = null;
+          }
           watchVscodeDirectory();
           changed();
         }
-      }));
+      });
       watchVscodeDirectory();
       const taskSource = taskFileForWorkspace(projectPath, fs.existsSync, resolveParent(projectPath));
       if (taskSource?.inherited) {
-        projectWatchers.push(fs.watch(path.dirname(taskSource.filePath), (_event, filename) => {
+        watch(path.dirname(taskSource.filePath), (_event, filename) => {
           if (!filename || String(filename) === 'tasks.json') changed();
-        }));
+        });
       }
     } catch (error) {
       logger.debug?.(`[task] could not watch ${projectPath}: ${error.message}`);
