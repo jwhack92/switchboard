@@ -185,7 +185,11 @@ function init(log, runCommand) {
   ipcMain.handle('run-schedule-now', (_event, filePath) => {
     try {
       const content = fs.readFileSync(filePath, 'utf8');
-      const { meta, body } = parseFrontmatter(content);
+      const { meta, body, unread } = parseFrontmatter(content);
+      if (unread) {
+        return { ok: false, error: `The settings at the top of ${path.basename(filePath)} could not be read, so it was not run. `
+          + 'They must start on the first line with ---, end with a line ---, and list the options under cli: one per line. The file must be UTF-8.' };
+      }
       if (!body) return { ok: false, error: 'No prompt in schedule file' };
 
       const commandsDir = path.dirname(filePath);

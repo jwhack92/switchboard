@@ -12,10 +12,22 @@ const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
 // holds, so a `__proto__:` block must not reach Object.prototype.
 const UNSAFE_FRONTMATTER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-/** Parse YAML-like frontmatter from a markdown file (simple key: value parser). */
+/**
+ * Parse YAML-like frontmatter from a markdown file (simple key: value parser).
+ * `unread` is there, and true, when the file has a settings block that gave
+ * no settings. The block is what limits a run, so whoever starts one must not
+ * go on as if there were no limits.
+ */
 function parseFrontmatter(content) {
-  const match = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
-  if (!match) return { meta: {}, body: content.trim() };
+  // An editor on Windows, or git's autocrlf, writes the same file with CRLF
+  // and sometimes a byte order mark.
+  const text = content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const match = text.match(/^---[ \t]*\n([\s\S]*?)\n---[ \t]*\n?([\s\S]*)$/);
+  if (!match) {
+    const plain = { meta: {}, body: text.trim() };
+    // A NUL means UTF-16 read as UTF-8: no line of it can be recognised.
+    return /^\s*---[ \t]*(?:\n|$)|\0/.test(text) ? { ...plain, unread: true } : plain;
+  }
 
   const meta = {};
   let currentKey = null;
@@ -50,7 +62,9 @@ function parseFrontmatter(content) {
   for (const [k, v] of Object.entries(nested)) {
     if (!UNSAFE_FRONTMATTER_KEYS.has(k)) meta[k] = v;
   }
-  return { meta, body: match[2].trim() };
+  const parsed = { meta, body: match[2].trim() };
+  // `cli: { ... }` on one line is YAML, but this parser reads only a block.
+  return typeof meta.cli === 'string' ? { ...parsed, unread: true } : parsed;
 }
 
 // Check if a cron field matches a value. Supports *, ranges (1-5), lists (1,3,5), and steps.
@@ -150,7 +164,11 @@ function scanSchedules(log) {
         for (const file of files) {
           try {
             const content = fs.readFileSync(path.join(commandsDir, file), 'utf8');
-            const { meta, body } = parseFrontmatter(content);
+            const { meta, body, unread } = parseFrontmatter(content);
+            if (unread) {
+              if (log) log.warn(`[schedule] ${file}: its settings block could not be read, skipped`);
+              continue;
+            }
             if (!meta.cron || !body) continue;
             if (meta.enabled === 'false') continue;
             schedules.push({
