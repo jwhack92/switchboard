@@ -501,7 +501,6 @@ function createPlanUse({
   /** tickedIn: the window that showed it when the user ticked it. byHand: the user said now. True when it was sent. */
   async function send(session, tickedIn, byHand) {
     sending.add(session);
-    if (session.sig?.limit) handled.set(session, session.sig.limit.atMs);
     try { return await trySend(session, tickedIn, byHand) === true; } finally {
       sending.delete(session);
       tellRow(session);
@@ -544,7 +543,10 @@ function createPlanUse({
     else if (windowId == null) answer = { ok: false, why: 'No window shows it.' };
     else if (windowId !== tickedIn && tickedIn != null) answer = { ok: false, why: MOVED };
     else if (![null, id, session.realSessionId].includes(programId(session))) answer = { ok: false, why: 'There is another conversation in its terminal now.' };
-    else answer = await typeInto(windowId, id, words);
+    else {
+      handled.set(session, session.sig.limit.atMs);
+      answer = await typeInto(windowId, id, words);
+    }
     if (!answer.ok) { refuse(session, answer.why); return; }
     log.info(`[plan] session=${id} go on: sent`);
     sentAt.set(session, now());

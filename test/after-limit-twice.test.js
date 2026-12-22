@@ -93,3 +93,13 @@ test('a limit whose line is written late is seen: the end of a turn that is stil
   await h.goTo(h.T + 2500);
   assert.equal(h.row('a').goOn, true);
 });
+
+test('one that was set aside when its turn came is in the notice when it is back', async () => {
+  const h = await stopped(['a'], { auto: true });
+  h.aside.add('a');
+  await h.goTo(OVER);
+  assert.deepEqual([h.typed(), noticeOf(h)], [[], null]);
+  h.aside.delete('a');
+  h.plan.signals('a', { live: true, busy: false });
+  assert.deepEqual(noticeOf(h), { kind: 'over', count: 1 });
+});
