@@ -132,4 +132,12 @@ test('a commit on a tag is not lost', async (t) => {
   assert.equal(gitIn(repo, 'log', '-1', '--format=%s', 'v1'), 'released');
 });
 
+test('a new file whose name differs only by case is seen where the disk tells them apart', { skip: process.platform !== 'linux' && 'the disk decides' }, async (t) => {
+  const { repo, make, trees } = setUp(t);
+  gitIn(repo, 'config', 'core.ignorecase', 'true'); // as in a repository that came from Windows
+  const place = make('fix');
+  write(path.join(place, 'A.txt'), 'only here\n');
+  assert.deepEqual((await trees.check(repo, place)).stays, ['1 file is not tracked by Git: A.txt.']);
+});
+
 });
