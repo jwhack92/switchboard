@@ -229,10 +229,27 @@ if (migrations.length > currentDbVersion) {
   // with a few GB of transcripts that takes a minute. In one transaction, or a
   // crash in between would keep those rows for good.
   ensureColumns('cache_meta', ['emptyPaths TEXT']);
-  if (!cols.has('cwd')) {
+  const addCwd = !cols.has('cwd');
+  if (addCwd) dbBackup.backupBeforeMigration(db, BACKUP_DIR);
+  const wantScan = "INSERT OR REPLACE INTO settings (key, value) VALUES ('sessionScanWanted', 'true')";
+  if (addCwd) {
     db.transaction(() => {
       db.exec('ALTER TABLE session_cache ADD COLUMN cwd TEXT');
-      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('sessionScanWanted', 'true')").run();
+      db.prepare(wantScan).run();
+    })();
+  }
+  // The same for rows of a version from before cwd that ran on this database
+  // since: it gives a session the path of its folder, and the head hash says
+  // 'v1:' (hashHead in harnesses/claude.js). They are marked as seen, so that one
+  // the scan does not come to is no reason for a scan at every start. The index
+  // holds only such rows; an older version keeps it up to date too.
+  const olderRow = "headHash >= 'v1:' AND headHash < 'v1;'";
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_session_cache_older ON session_cache(headHash) WHERE ${olderRow}`);
+  const scanWanted = db.prepare("SELECT value FROM settings WHERE key = 'sessionScanWanted'").get()?.value === 'true';
+  if (!scanWanted && db.prepare(`SELECT 1 FROM session_cache WHERE ${olderRow} LIMIT 1`).get()) {
+    db.transaction(() => {
+      db.exec(`UPDATE session_cache SET headHash = 'older ' || headHash WHERE ${olderRow}`);
+      db.prepare(wantScan).run();
     })();
   }
 }
