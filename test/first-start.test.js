@@ -52,6 +52,12 @@ test('without claude the first thing to do is to install it', () => {
   assert.equal(ids('projects', { claude: false })[0], 'project', 'a project can be made without it');
 });
 
+test('a press on "Look again" shows: it looks, and then that claude is still not there', () => {
+  assert.equal(words('sessions', { claude: false, looking: true }).actions[1][1], 'Looking…');
+  assert.match(words('sessions', { claude: false, stillMissing: true }).text, /^It is still not there\. Install it/);
+  assert.deepEqual(ids('sessions', { claude: true, stillMissing: false })[0], 'folder', 'found: the first page');
+});
+
 test('a computer whose sessions are still read is not called empty', () => {
   assert.match(words('sessions', { reading: true }).text, /^Reading/);
   assert.deepEqual(ids('sessions', { reading: true }), []);
