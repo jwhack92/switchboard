@@ -57,6 +57,11 @@ test('the time it worked: not while it waited for the user, nor half an hour wit
   assert.deepEqual(joined([[5, 9], [1, 3], [2, 6], [20, 21]]), [[1, 9], [20, 21]]);
 });
 
+test('one line with a date in the future, or a clock that was set back, does not end the time it worked', (t) => {
+  const reader = linesOf(t, typed(NOW, 'Go') + says(NOW + 500 * MIN, 'Wrong clock.') + says(NOW + 2 * MIN, 'Right again.') + says(NOW + 9 * MIN, 'Done.') + says(NOW + 8 * MIN, 'Of an agent, a little late.'));
+  assert.deepEqual(joined(reader.spans), [[NOW, NOW], [NOW + 2 * MIN, NOW + 9 * MIN], [NOW + 500 * MIN, NOW + 500 * MIN]]);
+});
+
 test('commits only out of the answer to a command, pull requests only with an address that is one', (t) => {
   const reader = linesOf(t, says(NOW, '[main 1111111] said, not done') + result(NOW, 'x', '[feat/\u00e4 2222222] Paint\n 1 file changed\n[main (root-commit) 3333333] Start')
     + line({ type: 'pr-link', prNumber: 7, prUrl: 'https://github.com/o/r/pull/7', timestamp: iso(NOW) })
