@@ -9,6 +9,7 @@ const { encodeProjectPath } = require('./encode-project-path');
 const { readFolder, projectPathPicker, emptyProjectPath } = require('./folder-projects');
 const { titleToStore } = require('./session-title');
 const { timeOf, newestFirst } = require('./newest-first');
+const { inSlices, atOnce } = require('./slices');
 const { hiddenTest } = require('./public/worktree-groups');
 
 /**
@@ -29,13 +30,17 @@ let setFolderMeta, getFolderMeta, getAllFolderMeta, getAllMeta, getAllCached, ge
 const checkedTimes = new Map();
 /** Folders a reconcile changed. It has no broadcast of its own, so the next refreshFolder answers for it. */
 const unannounced = new Set();
+/** The app quits, and the database closes. */
+let closed = false;
 /** How many times the windows were told of a change. */
 let announced = 0;
 
 function init(ctx) {
   checkedTimes.clear();
   unannounced.clear();
+  populatingCache = false;
   scanned = false;
+  closed = false;
   PROJECTS_DIR = ctx.PROJECTS_DIR;
   activeSessions = ctx.activeSessions;
   // The project list and status line are rendered by every window, so these are
@@ -281,7 +286,28 @@ function refreshNow(folder, changedIds = null) {
  * recheck: the watcher missed changes, so nothing learned from it counts.
  * Answers whether the project list may look different now.
  */
-function reconcileCacheFromFilesystem({ recheck = false } = {}) {
+function reconcileCacheFromFilesystem(options) {
+  return atOnce(reconcileSteps(options));
+}
+
+let checking = false;
+/** The same in slices, for a check nobody waits for. Tells the windows when the list may look different. */
+async function reconcileInBackground() {
+  if (checking) return;
+  checking = true;
+  try {
+    if (!await inSlices(reconcileSteps(), { stopped: () => closed })) return;
+    unannounced.clear(); // every window reads the list again now
+    notifyRendererProjectsChanged('sessions');
+  } catch (err) {
+    log.error('[projects] the check of the projects folder failed', err);
+  } finally {
+    checking = false;
+  }
+}
+
+/** One step is one folder. */
+function* reconcileSteps({ recheck = false } = {}) {
   if (populatingCache) return false; // see refreshFolder
   if (recheck) checkedTimes.clear();
   let changed = false;
@@ -312,6 +338,7 @@ function reconcileCacheFromFilesystem({ recheck = false } = {}) {
         failed++;
         firstError = firstError || err;
       }
+      yield;
     }
 
     // A link counts as there, also while the drive it points to is not. And the
@@ -477,22 +504,72 @@ let populatingCache = false;
 /** Whether a full scan came to its end in this run: an index without sessions is then an answer, not a gap. */
 let scanned = false;
 
+const ROWS_AT_ONCE = 5; // a search row takes half a millisecond to write, a long one more
+
+/**
+ * Writes the result of a full scan. The search rows take nearly all of the time and are written
+ * bit by bit. The rows of the list come last and in one step: they say that there is an index, so
+ * a quit on the way leads to a new scan and not to a list with holes.
+ * Answers how many sessions there are.
+ */
+function* writeScan(results) {
+  // Asked before the cached rows go: they say which titles are new.
+  const typedTitles = new Map();
+  for (const { folder, sessions } of results) {
+    for (const s of sessions) {
+      if (s.customTitle) typedTitles.set(s.sessionId, titleToStore(s, getCachedSession(s.sessionId), getMeta(s.sessionId)?.name));
+    }
+    deleteCachedFolder(folder);
+    deleteSearchFolder(folder);
+  }
+  yield;
+
+  for (const { sessions } of results) {
+    for (let i = 0; i < sessions.length; i += ROWS_AT_ONCE) {
+      upsertSearchEntries(sessions.slice(i, i + ROWS_AT_ONCE).map(s => {
+        // Search title precedence matches the sidebar: user rename > custom-title > ai-title.
+        const name = typedTitles.get(s.sessionId) || getMeta(s.sessionId)?.name || s.customTitle || s.aiTitle || '';
+        return {
+          id: s.sessionId, type: 'session', folder: s.folder,
+          title: (name ? name + ' ' : '') + s.summary,
+          body: s.textContent,
+        };
+      }));
+      yield;
+    }
+  }
+
+  let sessionCount = 0;
+  for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths } of results) {
+    sessionCount += sessions.length;
+    if (sessions.length > 0) upsertCachedSessions(sessions);
+    setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths);
+    checkedTimes.delete(folder);
+  }
+  // Only JSONL custom-title (genuine user title) promotes to the DB name column.
+  // AI titles must not — see refreshFolder for the rationale.
+  for (const [id, typedTitle] of typedTitles) if (typedTitle) setName(id, typedTitle);
+  return sessionCount;
+}
+
 function populateCacheViaWorker() {
   if (populatingCache) return;
   populatingCache = true;
+  let answered = false; // the worker is done, and ends while its result is still being written
   sendStatus('Scanning projects\u2026', 'active');
 
   const worker = new Worker(path.join(__dirname, 'workers', 'scan-projects.js'), {
     workerData: { projectsDir: PROJECTS_DIR },
   });
 
-  worker.on('message', (msg) => {
+  worker.on('message', async (msg) => {
     // Progress updates from worker
     if (msg.type === 'progress') {
       sendStatus(msg.text, 'active');
       return;
     }
 
+    answered = true;
     if (!msg.ok) {
       console.error('Worker scan error:', msg.error);
       sendStatus('Scan failed: ' + msg.error, 'error');
@@ -502,41 +579,22 @@ function populateCacheViaWorker() {
 
     sendStatus(`Indexing ${msg.results.length} projects\u2026`, 'active');
 
-    // Write results to DB on main thread (fast)
-    let sessionCount = 0;
-    for (const { folder, projectPath, sessions, indexMtimeMs, emptyPaths } of msg.results) {
-      // Asked before the cached rows go: they say which titles are new.
-      const typedTitles = new Map();
-      for (const s of sessions) {
-        if (s.customTitle) typedTitles.set(s.sessionId, titleToStore(s, getCachedSession(s.sessionId), getMeta(s.sessionId)?.name));
-      }
-      deleteCachedFolder(folder);
-      deleteSearchFolder(folder);
-      if (sessions.length > 0) {
-        sessionCount += sessions.length;
-        upsertCachedSessions(sessions);
-        // Only JSONL custom-title (genuine user title) promotes to the DB name column.
-        // AI titles must not — see refreshFolder for the rationale.
-        for (const [id, typedTitle] of typedTitles) {
-          if (typedTitle) setName(id, typedTitle);
-        }
-        upsertSearchEntries(sessions.map(s => {
-          // Search title precedence matches the sidebar: user rename > custom-title > ai-title.
-          const name = getMeta(s.sessionId)?.name || s.customTitle || s.aiTitle || '';
-          return {
-            id: s.sessionId, type: 'session', folder: s.folder,
-            title: (name ? name + ' ' : '') + s.summary,
-            body: s.textContent,
-          };
-        }));
-      }
-      setFolderMeta(folder, projectPath, indexMtimeMs, emptyPaths);
-      checkedTimes.delete(folder);
+    let sessionCount;
+    try {
+      const steps = writeScan(msg.results);
+      // Rows from before are on screen (an update that made the search anew): they are replaced without a gap.
+      sessionCount = getAllCached().length ? atOnce(steps) : await inSlices(steps, { stopped: () => closed });
+      if (closed) return;
+      populatingCache = false;
+      scanned = true;
+      await inSlices(reconcileSteps(), { stopped: () => closed }); // what changed during the scan
+      if (closed) return;
+    } catch (err) {
+      populatingCache = false;
+      console.error('Scan could not be stored:', err);
+      sendStatus('Scan failed: ' + err.message, 'error');
+      return;
     }
-
-    populatingCache = false;
-    scanned = true;
-    reconcileCacheFromFilesystem(); // what changed during the scan
     sendStatus(`Indexed ${sessionCount} sessions across ${msg.results.length} projects`, 'done');
     // Clear status after a few seconds
     setTimeout(() => sendStatus(''), 5000);
@@ -554,7 +612,7 @@ function populateCacheViaWorker() {
   // Reset the flag here to prevent a permanent lockout where the session list
   // stays empty because populateCacheViaWorker() returns immediately.
   worker.on('exit', (code) => {
-    if (populatingCache) {
+    if (populatingCache && !answered) {
       populatingCache = false;
       if (code !== 0) {
         sendStatus('Scan worker exited unexpectedly', 'error');
@@ -569,6 +627,7 @@ module.exports = {
   readFolderFromFilesystem,
   refreshFolder,
   reconcileCacheFromFilesystem,
+  reconcileInBackground,
   buildProjectLists,
   buildProjectsFromCache,
   listStamp,
@@ -576,4 +635,6 @@ module.exports = {
   sendStatus,
   populateCacheViaWorker,
   hasScanned: () => scanned,
+  /** Nothing is written after this: the database closes right behind it. */
+  close() { closed = true; },
 };

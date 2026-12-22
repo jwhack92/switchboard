@@ -23,7 +23,7 @@ function boot(over = {}) {
   };
   const lists = createProjectLists({
     now: () => h.ms, indexed: () => h.indexed, watching: () => h.watching, stamp: () => h.stamp,
-    populate: note('populate'), reconcile: note('reconcile'),
+    populate: note('populate'), reconcile: note('reconcile'), recheck: note('recheck'),
     buildLists: note('lists', () => ({ projects: [h.stamp], allProjects: [h.stamp, 'archived'] })),
     buildTrees: note('trees', (all) => all.map((list) => ({ projects: list }))),
     log: { error: (...args) => h.errors.push(args) },
@@ -59,7 +59,7 @@ test('an old answer is not used again, and the folder is checked every 30 s', ()
   assert.deepEqual(h.calls, ['lists', 'trees']);
   h.ms = 30000;
   h.read();
-  assert.deepEqual(h.calls, ['reconcile', 'lists', 'trees']);
+  assert.deepEqual(h.calls, ['recheck', 'lists', 'trees'], 'in the background: this answer does not wait for it');
 });
 
 test('while the watcher does not run every read checks the folder, windows together once', () => {
