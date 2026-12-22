@@ -412,6 +412,8 @@ function openQuickSwitcher() {
             : !item.running && runsElsewhere(id) ? `${state} · other program`
             : item.archived ? `${state} · archived` : state,
         });
+        const mark = window.PinColors?.buildMark(item.session);
+        if (mark) row.prepend(mark);
       }
       row.addEventListener('click', (e) => go(i, e));
       return row;

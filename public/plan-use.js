@@ -297,10 +297,15 @@
       field.spellcheck = false;
       field.value = state.words;
       field.dataset.key = 'words';
-      field.addEventListener('change', saveWords);
+      // Drawn again under the hands of the user, a field does not tell of a change any more: so it is noted here.
+      field.addEventListener('input', () => { field.dataset.typed = ''; });
+      field.addEventListener('blur', saveWords);
+      field.addEventListener('change', saveWords); // Enter
       const line = el('label', 'pu-words-line');
       line.append(el('span', '', 'Message'), field);
       async function saveWords() {
+        if (!field.isConnected || !('typed' in field.dataset)) return;
+        delete field.dataset.typed;
         if (field.value === state.words) return;
         state.words = field.value = await window.api.planUseWords(field.value).catch(() => state.words);
       }
@@ -309,7 +314,12 @@
       // Not under the hands of the user, who writes the message.
       if (document.activeElement?.dataset.key === 'words' && stopped.contains(document.activeElement)) {
         const now = document.activeElement;
-        field.value = now.value;
+        // What is not touched shows what another window has made of it.
+        if ('typed' in now.dataset) {
+          field.value = now.value;
+          field.dataset.typed = '';
+          delete now.dataset.typed; // it goes, which is no leaving of the field
+        }
         const [from, to] = [now.selectionStart, now.selectionEnd];
         put(stopped, el('h3', '', 'Go on when the limit is over'), list, line, status, note(), problem);
         field.setSelectionRange(from, to);

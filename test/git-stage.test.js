@@ -309,7 +309,7 @@ test('only a folder attached to the project, and both ends offer the call', need
   assert.equal((await projects.projectGitStage('p1', repo, ['a.txt'], true)).ok, true);
   assert.equal(codes(repo)['a.txt'], 'M ');
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-  assert.match(read('main.js'), /ipcMain\.handle\('project-git-stage', guarded\(\(id, folderPath, files, on\) => projects\.projectGitStage\(id, folderPath, files, on\)\)\)/);
+  assert.match(read('main.js'), /ipcMain\.handle\('project-git-stage', folderTold\.after\(guarded\(\(id, folderPath, files, on\) => projects\.projectGitStage\(id, folderPath, files, on\)\)\)\)/);
   assert.match(read('preload.js'), /projectGitStage: \(id, folderPath, files, on\) => ipcRenderer\.invoke\('project-git-stage', id, folderPath, files, on\)/);
 });
 

@@ -409,6 +409,11 @@ test('add, edit, move, delete, bring back; an old picture of the list does no ha
   await h.call('add', 'a', 'three', 1);
   assert.deepEqual(await texts(), ['one', 'three', 'two\nlines[31m']);
   assert.match((await h.call('edit', 'a', ids[2], 'x')).error, /sent or deleted/);
+  // One that another window has changed since the edit began.
+  assert.match((await h.call('edit', 'a', ids[0], 'mine', 'an older text')).error, /another window/);
+  assert.deepEqual(await texts(), ['one', 'three', 'two\nlines[31m']);
+  await h.call('edit', 'a', ids[0], 'mine', 'one');
+  assert.equal((await texts())[0], 'mine');
 });
 
 test('the limits: 50 messages, 20,000 characters, no empty one, no plain terminal', async () => {

@@ -31,6 +31,17 @@
     return list.slice(0, LABELS_MOST);
   }
 
+  /**
+   * What a box saves that was opened with `before`, when another window has made it `now`
+   * meanwhile: the list of the box, with what came there and without what went there.
+   */
+  function mergeLabels(before, now, chosen) {
+    const has = (list, label) => list.some((one) => same(one, label));
+    const [old, there, mine] = [before, now, chosen].map(cleanLabels);
+    const kept = mine.filter((label) => has(there, label) || !has(old, label));
+    return cleanLabels([...kept, ...there.filter((label) => !has(old, label))]);
+  }
+
   /** What the database holds as a list. */
   function readLabels(stored) {
     if (!stored) return [];
@@ -83,7 +94,7 @@
     return [...count.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).map(({ label }) => label);
   }
 
-  const api = { LABELS_MOST, LABEL_LENGTH, cleanLabels, readLabels, labelQuery, sessionsWithLabels, toggleInQuery, labelsInUse };
+  const api = { LABELS_MOST, LABEL_LENGTH, cleanLabels, mergeLabels, readLabels, labelQuery, sessionsWithLabels, toggleInQuery, labelsInUse };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -153,7 +164,7 @@
       if (typed.length > LABELS_MOST) { wrong.textContent = `A session has at most ${LABELS_MOST} labels.`; input.focus(); return; }
       if (typed.some((one) => Array.from(one).length > LABEL_LENGTH)) { wrong.textContent = `A label has at most ${LABEL_LENGTH} characters.`; input.focus(); return; }
       close();
-      const { ok, error } = await window.api.setSessionLabels(id, cleanLabels(input.value)).catch((err) => ({ ok: false, error: err.message }));
+      const { ok, error } = await window.api.setSessionLabels(id, cleanLabels(input.value), before).catch((err) => ({ ok: false, error: err.message }));
       if (!ok) { await alertDialog(`The labels were not saved. ${error}`); return; }
       if (labelQuery(searchInput.value).labels.length) runSearch();
     }

@@ -76,6 +76,7 @@ async function save(filePath, content, { allowed = [], exists = true, base } = {
     saveTextFile: (...args) => { written.push(args); return { ok: true }; },
     log: { warn: message => warned.push(message) },
     panelPaths: { allows: one => allowed.includes(one) },
+    folderTold: { after: (handler) => handler },
     folderAccess,
   } });
   return { result: { ...await handlers['save-file-for-panel']({}, filePath, content, base) }, written, warned };

@@ -1,0 +1,193 @@
+'use strict';
+// The color of a pinned session and of a folder: what is kept (pin-colors.js), what
+// shows it (public/pin-colors.js), and that it can be seen in both looks.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createThreadHost } = require('../test-support/thread-host');
+const { load } = require('../test-support/source-cut');
+const { dark, light } = require('../test-support/colors');
+const { createFolderColors, registerPinColors } = require('../pin-colors');
+const { samePathKey } = require('../public/worktree-groups');
+const Pin = require('../public/pin-colors');
+const M = require('../public/sidebar-menu');
+
+const ROOT = path.join(__dirname, '..');
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+function store(platform) {
+  const rows = {}, sent = [];
+  return { rows, sent, colors: createFolderColors({ platform, getSetting: (key) => rows[key], setSetting: (key, value) => { rows[key] = value; }, broadcast: (...args) => sent.push(args) }) };
+}
+
+test('a folder has one color, however it is written, and the windows hear of a change once', () => {
+  const { rows, sent, colors } = store('win32');
+  colors.set('C:\\Work\\Harbor', 'red');
+  colors.set('c:/work/harbor/', 'blue');
+  assert.deepEqual(colors.get(), [{ folder: 'c:/work/harbor/', color: 'blue' }]);
+  colors.set('c:/work/harbor/', 'blue');
+  assert.equal(sent.length, 2);
+  colors.set('C:\\Work\\Harbor', 'url(x)');
+  assert.deepEqual(colors.get(), [], 'what is no color is none');
+  rows.folderColors = [{ folder: '/a', color: 'mauve' }, null, { color: 'red' }, { folder: '/b', color: 'red', more: 1 }];
+  assert.deepEqual(colors.get(), [{ folder: '/b', color: 'red' }]);
+  rows.folderColors = 'broken';
+  assert.deepEqual(colors.set(null, 'red'), []);
+});
+
+test('on Linux two folders that differ in capitals are two', () => {
+  const { colors } = store('linux');
+  colors.set('/w/a', 'red'); colors.set('/w/A', 'green');
+  assert.equal(colors.get().length, 2);
+});
+
+test('main keeps the color of a session, tells the windows, and says when it could not', () => {
+  const handlers = {}, kept = [];
+  let told = 0, broken = false;
+  registerPinColors({
+    ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, log: { error() {} }, broadcast() {}, changed: () => { told++; },
+    db: { getSetting: () => null, setSetting: () => { throw new Error('disk full'); }, setColor: (...args) => { if (broken) throw new Error('disk full'); kept.push(args); } },
+  });
+  const set = handlers['set-session-color'];
+  assert.deepEqual([set({}, 's', 'teal'), set({}, 's', 'blue')], [{ ok: true }, { ok: true }]);
+  assert.deepEqual(kept, [['s', null], ['s', 'blue']]);
+  assert.equal(set({}, null, 'blue').ok, false);
+  broken = true;
+  assert.deepEqual(set({}, 's', 'blue'), { ok: false, error: 'disk full' });
+  assert.equal(told, 2);
+  assert.deepEqual(handlers['set-folder-color']({}, '/w', 'blue'), { ok: false, error: 'disk full' });
+});
+
+test('the pin takes its color along to the new id; a new id with a pin of its own keeps its own', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-pin-colors-'));
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dir };
+  try {
+    const r = await createThreadHost({ execPath: require('electron'), cwd: ROOT, env }).run({ env, code: `
+      const db = require(${JSON.stringify(path.join(ROOT, 'db.js'))});
+      const pin = (id, color) => { db.toggleStar(id); db.setColor(id, color); };
+      pin('a', 'red'); db.copyStar('a', 'a2');
+      pin('b', 'red'); pin('b2', 'blue'); db.copyStar('b', 'b2');
+      db.toggleStar('c'); db.setColor('c2', 'green'); db.copyStar('c', 'c2');
+      db.setColor('d', 'red'); db.copyStar('d', 'd2');
+      pin('e', 'gray'); db.toggleStar('e');
+      const out = ['a', 'a2', 'b2', 'c2', 'd2', 'e'].map((id) => { const meta = db.getMeta(id); return meta && [meta.starred, meta.color]; });
+      db.closeDb(); console.log('OUT' + JSON.stringify(out));` });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(/^OUT(.*)$/m.exec(r.stdout)[1]), [[1, 'red'], [1, 'red'], [1, 'blue'], [1, null], null, [0, 'gray']]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+
+test('a color shows only with a pin, and is named wherever it shows', () => {
+  const blue = { starred: 1, color: 'blue' };
+  assert.deepEqual([Pin.pinText(blue), Pin.pinText({ starred: 1 }), Pin.pinText({ starred: 1, color: '"><b>' })], ['Pinned, blue', 'Pinned', 'Pinned']);
+  assert.deepEqual([Pin.ofSession(blue), Pin.ofSession({ starred: 0, color: 'blue' }), Pin.ofSession(undefined)], ['blue', null, null]);
+  assert.deepEqual([Pin.signOf(blue), Pin.signOf({ starred: 0, color: 'blue' })], ['\u{1F535} ', '']);
+  assert.equal(new Set(Pin.COLORS.map((color) => color.sign)).size, 8);
+});
+
+test('the menu: the eight and none, the one in use is ticked, and a click hands on its id', () => {
+  const picked = [];
+  const item = Pin.menuItem('blue', (id) => picked.push(id));
+  assert.equal(item.label, 'Color: Blue');
+  assert.deepEqual(item.submenu.map((one) => one.label), ['None', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Brown', 'Gray']);
+  assert.deepEqual(item.submenu.filter((one) => one.checked).map((one) => one.label), ['Blue']);
+  item.submenu[0].onClick(); item.submenu[1].onClick();
+  assert.deepEqual(picked, [null, 'red']);
+  assert.deepEqual(Pin.menuItem(null, () => {}).submenu.filter((one) => one.checked).map((one) => one.label), ['None']);
+  // Where it stands: behind "More" for a session, in the menu of a folder.
+  const act = new Proxy({}, { get: () => () => {} });
+  const more = M.sessionItems({}, { alive: true, starred: true, color: item }, act).find((one) => one.label === 'More').submenu;
+  assert.ok(more.includes(item));
+  assert.ok(M.headerItems({ sessions: [] }, { color: item, start: {} }).first.includes(item));
+});
+
+/** The page's part, with a list of folders from main. */
+async function page({ folders = [], ok = true } = {}) {
+  const calls = [];
+  const element = () => ({
+    dataset: {}, attributes: {}, children: [], className: '', title: '',
+    setAttribute(name, value) { this.attributes[name] = value; },
+    prepend(el) { this.children.unshift(el); el.remove = () => { this.children.splice(this.children.indexOf(el), 1); }; },
+    querySelector() { return this.children.find((el) => el.className === 'pin-color') || null; },
+  });
+  const listeners = {};
+  const terminalHeader = element();
+  const sessions = new Map([['s', { sessionId: 's', starred: 1, color: 'red' }], ['t', { sessionId: 't', starred: 0, color: 'red' }]]);
+  const context = load(fs.readFileSync(path.join(ROOT, 'public/pin-colors.js'), 'utf8'), { file: 'public/pin-colors.js', globals: {
+    window: { api: {
+      getFolderColors: async () => folders, onFolderColors: (fn) => { listeners.folders = fn; },
+      setSessionColor: async (...args) => { calls.push(args); return ok ? { ok } : { ok, error: 'disk full' }; }, setFolderColor: async (...args) => { calls.push(args); return { ok: true }; },
+    } },
+    document: { createElement: element }, terminalHeader, samePathKey, sessionMap: sessions, gridCards: new Map(), projectsLoadedOnce: true,
+    refreshSidebar: () => calls.push('drawn'), alertDialog: async (text) => { calls.push(text); },
+  } });
+  await new Promise(setImmediate);
+  calls.length = 0;
+  return { calls, listeners, sessions, element, terminalHeader, pin: context.window.PinColors };
+}
+
+test('only a pinned session has the entry; a click is saved, and shown in this window at once', async () => {
+  const { pin, sessions, calls } = await page();
+  assert.equal(pin.sessionItem(sessions.get('t')), null);
+  await pin.sessionItem(sessions.get('s')).submenu.find((one) => one.label === 'Green').onClick();
+  assert.deepEqual(plain(calls), [['s', 'green'], 'drawn']);
+  assert.equal(sessions.get('s').color, 'green');
+});
+
+test('a color that was not saved is said, and does not show', async () => {
+  const { pin, sessions, calls } = await page({ ok: false });
+  await pin.sessionItem(sessions.get('s')).submenu.find((one) => one.label === 'Green').onClick();
+  assert.equal(calls.at(-1), 'The color of the session was not saved. disk full');
+  assert.equal(sessions.get('s').color, 'red');
+});
+
+test('the header of a folder has the mark, and its name after the path; every window follows main', async () => {
+  const { pin, listeners, element, calls } = await page({ folders: [{ folder: 'C:\\w\\a', color: 'blue' }] });
+  const header = Object.assign(element(), { title: 'c:/w/a' });
+  pin.dressFolder(header, 'c:/w/a');
+  assert.deepEqual([header.dataset.pinColor, header.title], ['blue', 'c:/w/a\nColor: Blue']);
+  listeners.folders([]);
+  assert.deepEqual(calls, ['drawn']);
+  const bare = element();
+  pin.dressFolder(bare, 'c:/w/a');
+  assert.deepEqual([bare.dataset.pinColor, bare.title], [undefined, '']);
+});
+
+test('the terminal header has one mark with a name, another after a change, and none without a pin', async () => {
+  const { pin, sessions, terminalHeader } = await page();
+  const session = sessions.get('s');
+  pin.dressHeader(session);
+  const [mark] = terminalHeader.children;
+  assert.deepEqual([mark.dataset.pinColor, mark.title, mark.attributes], ['red', 'Color: Red', { role: 'img', 'aria-label': 'Color: Red' }]);
+  pin.dressHeader(session);
+  assert.equal(terminalHeader.children[0], mark, 'left alone while it is the same');
+  session.color = 'gray';
+  pin.dressHeader(session);
+  assert.deepEqual(terminalHeader.children.map((el) => el.dataset.pinColor), ['gray']);
+  session.starred = 0;
+  pin.dressHeader(session);
+  pin.dressHeader(undefined);
+  assert.equal(terminalHeader.children.length, 0);
+});
+
+test('each color can be seen in both looks, on every ground a mark lies on, and each has its rule', () => {
+  const channels = (color) => (color.startsWith('#') ? [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)) : color.split(' ').map(Number));
+  const brightness = (rgb) => rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => { const [high, low] = [brightness(a), brightness(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+  const css = fs.readFileSync(path.join(ROOT, 'public/pin-colors.css'), 'utf8');
+  const weak = [];
+  for (const { id } of Pin.COLORS) {
+    assert.ok(css.includes(`[data-pin-color="${id}"] { --pin-color: var(--c-pin-${id}); }`), id);
+    for (const [name, look] of Object.entries({ dark, light })) {
+      const under = (tint, alpha) => channels(look[tint]).map((v, i) => v * alpha + channels(look['--c-raised-21'])[i] * (1 - alpha));
+      // The list and the headers, a row that is open or under the pointer, the quick switcher and its chosen row.
+      const grounds = [channels(look['--c-ground']), channels(look['--c-raised-21']), channels(look['--c-raised-24c']), under('--c-accent-tint2', 0.14), under('--c-veil', 0.06), under('--c-busy-tint', 0.16)];
+      const least = Math.min(...grounds.map((ground) => contrast(channels(look[`--c-pin-${id}`]), ground)));
+      if (least < 3) weak.push(`${id} in ${name}: ${least.toFixed(2)}`);
+    }
+  }
+  assert.deepEqual(weak, []);
+});

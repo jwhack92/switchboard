@@ -26,6 +26,7 @@ const { createHash, randomUUID } = require('crypto');
 const { samePathKey } = require('./public/worktree-groups');
 const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
 const { STARS_KEY } = require('./project-stars');
+const { FOLDER_COLORS_KEY, cleanFolderColors } = require('./pin-colors');
 const { PARTS, NEVER } = require('./settings-carry-rules');
 const { buildFile, readFile, Refusal, MAX_BYTES } = require('./settings-carry-file');
 const { foldersOf, compareFile, changesFor } = require('./settings-carry-compare');
@@ -211,6 +212,7 @@ function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVe
     if (wrote('appKeys')) attempt(() => registry.broadcast('app-keys-changed', settings.appKeys || {}));
     if (wrote('sidebarProjectOrder')) attempt(() => registry.broadcast('project-order', settings.sidebarProjectOrder?.order || []));
     if (wrote(STARS_KEY)) attempt(() => registry.broadcast('project-stars', settings[STARS_KEY] || []));
+    if (wrote(FOLDER_COLORS_KEY)) attempt(() => registry.broadcast('folder-colors', cleanFolderColors(settings[FOLDER_COLORS_KEY])));
     if (wrote(GROUPS_KEY)) attempt(() => registry.broadcast('folder-groups', cleanGroups(settings[GROUPS_KEY])));
     if (changes.some((change) => change.kind === 'prompt')) attempt(() => registry.broadcast('saved-prompts-changed'));
     if (changes.some((change) => change.kind === 'schedule')) attempt(listsChanged);

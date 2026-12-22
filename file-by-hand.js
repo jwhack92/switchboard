@@ -286,9 +286,10 @@ async function doByHand(projectPath, relativePath, action, value, deps = {}) {
 /**
  * The page's one call for it. `moved(from, to)`: main's own notes about files
  * follow; the other windows are told, and unsaved text goes with the file in
- * every window (public/file-renames.js).
+ * every window (public/file-renames.js). told(event, path): what else they show of the
+ * folder is read again (folder-told.js).
  */
-function registerFilesByHand({ ipcMain, shell, log, registry, withoutWatches, moved, mustAnswer = async () => {} }) {
+function registerFilesByHand({ ipcMain, shell, log, registry, withoutWatches, moved, mustAnswer = async () => {}, told = () => {} }) {
   ipcMain.handle('manage-project-entry', async (event, projectPath, relativePath, action, value) => {
     try {
       await mustAnswer(projectPath); // on a share that is silent the first look would stop the app
@@ -297,6 +298,7 @@ function registerFilesByHand({ ipcMain, shell, log, registry, withoutWatches, mo
         moved(result.filePath, result.newFilePath);
         for (const win of registry.allWindows()) if (win !== registry.windowOf(event)) registry.sendTo(win.id, 'project-entry-renamed', result);
       }
+      if (action !== 'look' && !result.cancelled) told(event, result.newFilePath || result.filePath || projectPath);
       return { ok: true, ...result };
     } catch (err) {
       if (!(err instanceof Refusal)) log.error('[file-by-hand]', err);

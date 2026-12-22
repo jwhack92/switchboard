@@ -280,6 +280,8 @@ function createFeatures({ run, typing, promised, tools }) {
       if (!await click(page, `#ks-row-${id} .ks-main`)) return false;
       const { key: name, ...more } = parseKey(key);
       await page.key(name, more);
+      // Redo in a text: it asks. One that another action has is refused, and it goes on waiting for a key.
+      if (key === 'Ctrl+Shift+Z') { await sleep(100); await button(page, `#ks-row-${id}`, 'Use'); }
       return true;
     },
 

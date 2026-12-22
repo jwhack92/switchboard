@@ -875,6 +875,7 @@ function createWindow(opts = {}) {
     sessionMove.cancelFrom(win.id);
     // The next page counts its viewers from the start, and would never end these watches.
     releaseFileWatchers(win.id);
+    messageAll.pageGone(win.id);
     sessionHandover.pageGone(win.id, registry.sessionsOwnedBy(win.id).map(id => activeSessions.get(id)));
   };
   win.webContents.on('render-process-gone', pageGone);
@@ -990,6 +991,7 @@ function createWindow(opts = {}) {
     sessionHandover.windowGone(win.id);
     sessionRestore.windowGone(win.id);
     releaseFileWatchers(win.id);
+    messageAll.pageGone(win.id);
     // Tell the survivors, so their sidebars stop showing this window as a
     // "move to" target and re-render the released sessions as unowned.
     for (const sessionId of released) registry.broadcast('session-owner-changed', { sessionId, windowId: null });
@@ -1192,6 +1194,9 @@ require('./session-labels-ipc').registerSessionLabels({ ipcMain, log, db: dbModu
 // --- Bookmarks in the message history ---
 require('./session-bookmarks').registerBookmarks({ ipcMain, log, db: dbModule, changed: () => registry.broadcast('bookmarks-changed') });
 
+// What one window changed in a folder, the others read again (folder-told.js).
+const folderTold = require('./folder-told').createFolderTold({ registry });
+
 // --- The worktrees of a repository (git-worktrees.js) ---
 const gitHistory = require('./git-graph-service').createGitGraphService();
 const { doingOf } = require('./quit-work');
@@ -1201,6 +1206,7 @@ const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath, working: !!doingOf(session, sessionSignals.entry(key)) })),
   withoutWatches: (top, act) => fileWatchers.without(top, act),
   gone: (place) => sessionAttempts.removed(place), // made below
+  told: folderTold.tell,
 });
 
 // --- One task for several sessions, each in a worktree of its own (session-attempts.js) ---
@@ -1217,6 +1223,7 @@ const sessionAttempts = require('./session-attempts').registerSessionAttempts({
 const gitLand = require('./git-land-ipc').registerGitLandIpc({
   ipcMain, log, projects, worktrees: gitWorktrees.worktrees,
   sessionFolders: () => [...getAllCached(), ...activeSessions.values()].map((session) => session.projectPath),
+  told: folderTold.tell,
 });
 
 // --- Git history (read only) ---
@@ -1461,14 +1468,14 @@ ipcMain.handle('get-project-git-status', guarded((id, opts) => projects.folderGi
 ipcMain.handle('get-project-git-info', guarded((id) => projects.projectGitInfo(id)));
 ipcMain.handle('get-project-git-diff', guarded((id, folderPath, filePath) => projects.projectGitDiff(id, folderPath, filePath)));
 ipcMain.handle('get-project-git-pictures', guarded((id, folderPath, filePath, oldPath) => projects.projectGitPictures(id, folderPath, filePath, oldPath)));
-ipcMain.handle('set-project-git-reviewed', guarded((id, folderPath, filePath, mark) => projects.setProjectGitReviewed(id, folderPath, filePath, mark)));
-ipcMain.handle('project-git-ignore', guarded((id, folderPath, filePath) => projects.projectGitIgnore(id, folderPath, filePath)));
-ipcMain.handle('project-git-stage', guarded((id, folderPath, files, on) => projects.projectGitStage(id, folderPath, files, on)));
-ipcMain.handle('project-git-commit', guarded((id, folderPath, request) => projects.projectGitCommit(id, folderPath, request)));
+ipcMain.handle('set-project-git-reviewed', folderTold.after(guarded((id, folderPath, filePath, mark) => projects.setProjectGitReviewed(id, folderPath, filePath, mark))));
+ipcMain.handle('project-git-ignore', folderTold.after(guarded((id, folderPath, filePath) => projects.projectGitIgnore(id, folderPath, filePath))));
+ipcMain.handle('project-git-stage', folderTold.after(guarded((id, folderPath, files, on) => projects.projectGitStage(id, folderPath, files, on))));
+ipcMain.handle('project-git-commit', folderTold.after(guarded((id, folderPath, request) => projects.projectGitCommit(id, folderPath, request)), { wide: true }));
 ipcMain.handle('project-git-commit-stop', guarded((id, folderPath) => projects.projectGitCommitStop(id, folderPath)));
 ipcMain.handle('project-git-last-commit', guarded((id, folderPath) => projects.projectGitLastCommit(id, folderPath)));
-ipcMain.handle('project-git-discard', guarded((id, folderPath, files) => projects.projectGitDiscard(id, folderPath, files,
-  (file) => fileWatchers.without(file, () => shell.trashItem(file)))));
+ipcMain.handle('project-git-discard', folderTold.after(guarded((id, folderPath, files) => projects.projectGitDiscard(id, folderPath, files,
+  (file) => fileWatchers.without(file, () => shell.trashItem(file))))));
 ipcMain.handle('get-folder-git-status', guarded((folderPath) => projects.folderGitBranch(String(folderPath || ''))));
 // The .env files a folder has, and the ones the dialog ticks by default,
 // so a new worktree can be offered its repository's local environment.
@@ -1677,6 +1684,7 @@ ipcMain.handle('resolve-terminal-files', async (_event, references, context) => 
   try { if (needsFolders(references, context)) options = await sessionFolders.forContext(context); } catch (err) { log.warn('[file-links] folders:', err?.message || String(err)); }
   return resolveFileReferences(references, { ...options, names: fileNames });
 });
+ipcMain.handle('session-folder-now', (_event, sessionId) => sessionFolders.latestCwd(sessionId)); // for the card beside its row
 ipcMain.handle('session-file-roots', (_event, sessionId) => sessionFolders.rootsFor(sessionId));
 
 // --- IPC: project file browser + panel previews ---
@@ -1795,7 +1803,7 @@ ipcMain.handle('list-project-directory', async (_event, projectPath, relativePat
 });
 
 // Find in the files of a folder (find-in-files.js).
-const replaceInFiles = require('./replace-in-files').createReplaceInFiles({ log, windows: registry.allWindows });
+const replaceInFiles = require('./replace-in-files').createReplaceInFiles({ log, windows: registry.allWindows, told: folderTold.tell });
 const findInFiles = require('./find-in-files').createFindInFiles({ log, unsavedTexts: replaceInFiles.unsavedTexts });
 for (const part of [findInFiles, replaceInFiles]) {
   part.registerIpc(ipcMain);
@@ -1836,7 +1844,7 @@ ipcMain.handle('read-file-for-panel', async (_event, filePath, options) => {
 // the main process itself put in the panel: an MCP diff/file push, a preview
 // read, or a browser read. Everything else — any path a renderer bug or a
 // rendered preview could name — is refused here rather than written.
-ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) => {
+ipcMain.handle('save-file-for-panel', folderTold.after(async (_event, filePath, content, base) => {
   try {
     if (typeof content !== 'string') return { ok: false, error: 'Nothing to save' };
     const resolved = path.resolve(filePath);
@@ -1850,7 +1858,7 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) =>
   } catch (err) {
     return { ok: false, error: err.message };
   }
-});
+}, { placeOf: (filePath) => path.resolve(filePath) }));
 
 // ── File Watching (for viewer panels) ────────────────────────────────
 const fileWatchers = createFileWatchers({ send: (windowId, ...change) => registry.sendTo(windowId, 'file-changed', ...change), answers: folderAccess.answers });
@@ -1865,7 +1873,7 @@ function releaseFileWatchers(windowId) {
 
 // Files and folders of a project, by hand in its Files tab.
 require('./file-by-hand').registerFilesByHand({
-  ipcMain, shell, log, registry, withoutWatches: fileWatchers.without, mustAnswer: folderAccess.mustAnswer,
+  ipcMain, shell, log, registry, withoutWatches: fileWatchers.without, mustAnswer: folderAccess.mustAnswer, told: folderTold.tell,
   moved: (from, to) => { for (const guard of [panelPaths, memoryPaths]) guard.moved(from, to); moveDiffFiles(from, to); },
 });
 
@@ -2439,6 +2447,9 @@ const projectStars = require('./project-stars').createProjectStars({ getSetting,
 ipcMain.handle('get-project-stars', () => projectStars.get());
 ipcMain.handle('set-project-star', (_event, folder, on) => projectStars.set(folder, on));
 
+// --- The color of a pinned session and of a folder ---
+const folderColors = require('./pin-colors').registerPinColors({ ipcMain, log, db: dbModule, broadcast: registry.broadcast, changed: () => notifyRendererProjectsChanged('sessions') });
+
 // --- IPC: Scratch folder ---
 ipcMain.handle('get-scratch-path', () => scratchPath());
 ipcMain.handle('ensure-scratch-folder', () => ensureScratchFolder());
@@ -2487,6 +2498,7 @@ const diskLow = require('./disk-space').createDiskLow({
 const processView = require('./process-view').createProcessView({ registry, sessions: activeSessions, stopState: ptyGuard.stopState, log, diskLow });
 ipcMain.handle('process-view-watch', (event, mode) => processView.watch(event, mode));
 ipcMain.handle('session-memory-watch', (event, mode) => processView.watchTotal(event, mode));
+ipcMain.handle('session-memory-of', (_event, sessionId) => processView.memoryOf(sessionId));
 app.on('before-quit', (e) => { if (!e.defaultPrevented) processView.shutdown(); });
 
 // --- Scheduled tasks ---
@@ -2584,6 +2596,7 @@ require('./folder-moved').registerFolderMoved({
     registry.broadcast('saved-prompts-changed');
     registry.broadcast('start-sets-changed');
     registry.broadcast('project-stars', projectStars.get());
+    registry.broadcast('folder-colors', folderColors.get());
     registry.broadcast('folder-groups', folderGroups.get());
     notifyRendererProjectsChanged();
   },
@@ -2669,7 +2682,8 @@ ipcMain.handle('restart-task', ifThere(taskManager.restartTask));
 ipcMain.handle('stop-task', (_event, projectPath, label) => taskManager.stopTask(projectPath, label));
 ipcMain.handle('stop-all-tasks', (_event, projectPath) => taskManager.stopAllTasks(projectPath));
 // Exported for a renderer that wants to show the command before the first run.
-ipcMain.on('task-input', (_event, projectPath, label, data) => taskManager.sendInput(projectPath, label, data));
+const taskReplies = require('./task-replies').createTaskReplies();
+ipcMain.on('task-input', (event, projectPath, label, data) => { if (taskReplies(registry.windowIdOf(event), projectPath, label, data)) taskManager.sendInput(projectPath, label, data); });
 ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManager.resize(projectPath, label, cols, rows));
 
 // --- IPC: message all sessions ---

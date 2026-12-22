@@ -92,8 +92,9 @@ contextBridge.exposeInMainWorld('api', {
   setKeepCopy: (id, on) => ipcRenderer.invoke('set-keep-copy', id, on),
   putSessionBack: (id) => ipcRenderer.invoke('put-session-back', id),
   deleteSessionCopy: (id) => ipcRenderer.invoke('delete-session-copy', id),
-  setSessionLabels: (id, labels) => ipcRenderer.invoke('set-session-labels', id, labels),
+  setSessionLabels: (id, labels, before) => ipcRenderer.invoke('set-session-labels', id, labels, before),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
+  setSessionColor: (id, color) => ipcRenderer.invoke('set-session-color', id, color),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived, ownRows) => ipcRenderer.invoke('archive-session', id, archived, ownRows),
   setOneRow: (on) => ipcRenderer.invoke('set-one-row', on),
@@ -149,6 +150,11 @@ contextBridge.exposeInMainWorld('api', {
   moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
   getProjectStars: () => ipcRenderer.invoke('get-project-stars'),
   setProjectStar: (folder, on) => ipcRenderer.invoke('set-project-star', folder, on),
+  getFolderColors: () => ipcRenderer.invoke('get-folder-colors'),
+  setFolderColor: (folder, color) => ipcRenderer.invoke('set-folder-color', folder, color),
+  onFolderColors: (callback) => {
+    ipcRenderer.on('folder-colors', (_event, folders) => callback(folders));
+  },
   onProjectStars: (callback) => {
     ipcRenderer.on('project-stars', (_event, folders) => callback(folders));
   },
@@ -460,6 +466,8 @@ contextBridge.exposeInMainWorld('api', {
   changedByView: (state) => ipcRenderer.invoke('changed-by-view', state),
   onChangedByTouched: (callback) => ipcRenderer.on('changed-by-touched', (_event, more) => callback(more)),
   sessionBranch: (sessionId) => ipcRenderer.invoke('session-branch', sessionId),
+  sessionFolderNow: (sessionId) => ipcRenderer.invoke('session-folder-now', sessionId),
+  sessionMemoryOf: (sessionId) => ipcRenderer.invoke('session-memory-of', sessionId),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
@@ -641,6 +649,8 @@ contextBridge.exposeInMainWorld('api', {
   // `value` is what the action needs besides the path.
   manageProjectEntry: (projectPath, relativePath, action, value) =>
     ipcRenderer.invoke('manage-project-entry', projectPath, relativePath, action, value),
+  // Another window changed something in a folder: { path, wide } (folder-told.js).
+  onFolderChangedElsewhere: (callback) => ipcRenderer.on('folder-changed-elsewhere', (_event, place) => callback(place)),
   // Another window renamed something: the same object manageProjectEntry answers there.
   onProjectEntryRenamed: (callback) => ipcRenderer.on('project-entry-renamed', (_event, change) => callback(change)),
 

@@ -39,6 +39,7 @@ const { checkTasks, tasksStill, tasksHidden } = require('./tasks');
 const { checkOneThread } = require('./one-thread');
 const { checkListViews } = require('./list-views');
 const { checkFolderGroups } = require('./folder-groups');
+const { checkPinColors } = require('./pin-colors');
 const { checkNextMessages, nextOverQuit, nextStill } = require('./next-messages');
 const { checkSettingsCarry } = require('./settings-carry');
 const { checkScheduleRuns } = require('./schedules');
@@ -1096,6 +1097,10 @@ async function runChecks(run, out, results) {
     page, second, open, picture, headerOf, folders: [run.spaced, run.dashed], asks: SESSIONS.dashed, quiet: SESSIONS.spaced,
   }));
 
+  await check('a pinned session and a folder have a color in every window, and the card says where a session works and its memory', () => checkPinColors({
+    run, out, page, second, open, picture, headerOf, session: SESSIONS.spaced, folder: run.spaced,
+  }));
+
   await check('next messages go one after the other, each after a turn, and stop at a usage limit', () => checkNextMessages({
     page, second, open, picture, session: SESSIONS.dashed,
   }));
@@ -1389,10 +1394,13 @@ async function runChecks(run, out, results) {
     // Out of the data of the list: what does not run may be behind "show all".
     const title = (session) => `((s) => s?.name || s?.summary)(cachedAllProjects.flatMap((p) => p.sessions).find((s) => s.sessionId === ${JSON.stringify(session.id)}))`;
     await open(SESSIONS.read);
+    await page.eval(`window.api.toggleStar(${JSON.stringify(id)}).then(() => window.api.setSessionColor(${JSON.stringify(id)}, 'purple'))`);
+    await page.waitFor('its color', `sessionMap.get(${JSON.stringify(id)})?.color === 'purple'`);
     await page.typeLine('/clear');
     await page.waitFor('the terminal to have the new id', `activeSessionId !== ${JSON.stringify(id)} && !openSessions.has(${JSON.stringify(id)})`);
     const next = { id: await page.eval('activeSessionId') };
     await page.waitFor('its row', `(${inView(next)}) && (${title(next)}) === ${JSON.stringify(SESSIONS.read.title + ' 2')}`);
+    await page.waitFor('its pin with the color', `PinColors.ofSession(sessionMap.get(${JSON.stringify(next.id)})) === 'purple' && !!document.querySelector('#terminal-header > .pin-color')`);
     await page.waitFor('the cleared one in the list', `(${title(SESSIONS.read)}) === ${JSON.stringify(SESSIONS.read.title)}`);
     await picture();
     await talk(page, next.id, 'high tide');

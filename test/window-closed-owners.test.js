@@ -17,7 +17,7 @@ test('main: closing a window tells the others of each session it showed, then of
     file: 'main.js',
     globals: {
       win: { id: 2, on: (_event, fn) => { closed = fn; } },
-      releaseFileWatchers() {},
+      releaseFileWatchers() {}, messageAll: { pageGone() {} },
       sessionHandover: { windowGone: (id) => { gone.push(id); } },
       sessionRestore: { windowGone: (id) => { gone.push(id); }, activeIn: () => 'b' },
       windowReturn: { closed: (id, record) => { kept.push([id, { ...record, sessions: [...record.sessions] }]); }, last: () => 2 },
