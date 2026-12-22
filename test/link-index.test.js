@@ -178,7 +178,7 @@ test('no piece of a note keeps its whole text in memory', () => {
       links.set('kb', '/k/' + i + '.md', { text, title: noteTitle(text), where: 'k' });
     }
     gc();
-    console.log(process.memoryUsage().heapUsed + process.memoryUsage().external);`;
+    console.log(String(process.memoryUsage().heapUsed + process.memoryUsage().external));`;
   const used = Number(execFileSync(process.execPath, ['--expose-gc', '-e', code], { encoding: 'utf8' }));
   assert.ok(used < 25 * 2 ** 20, `${Math.round(used / 2 ** 20)} MB are held of 40`);
 });
