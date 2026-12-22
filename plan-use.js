@@ -243,7 +243,7 @@ function createPlanUse({
         if (isWatched && atMs >= sinceMs) watched.add(session); // not one from before that was only opened again
         setLimit(session, lookedAt, { which, atMs, textMs: textMsOf(session, { which, atMs, untilMs }) });
         tickByItself(session);
-        if (isWatched && session.sig?.limit) queue.limited(session.sig.limit);
+        if (isWatched && session.sig?.limit && !end.limit.isOfModel) queue.limited(session.sig.limit);
         keep();
         arm();
         changed();

@@ -98,3 +98,11 @@ test('what it was at before the limit: the last words of Claude, or the question
   assert.equal(await done(claude(text('Before.')), user('Fix the gate'), ...tool, user('<command-name>/usage</command-name>'), limit), 'Fix the gate');
   assert.equal(await done(limit), '');
 });
+
+test('a limit of one model is marked as such', () => {
+  const hit = (text) => limitOf(line(text));
+  assert.equal(hit("You've hit your Opus limit · resets 3pm (UTC)").isOfModel, true);
+  assert.equal(hit('Opus weekly limit reached ∙ resets Dec 25, 3pm (UTC)').isOfModel, true);
+  for (const text of ["You've hit your session limit · resets 3pm (UTC)", "You've hit your weekly limit · resets Dec 25, 3pm (UTC)", 'Claude AI usage limit reached|1766412000',
+    "You've hit your limit · resets 3pm (UTC). Use /model to switch to Sonnet."]) assert.equal(hit(text).isOfModel, undefined, text);
+});

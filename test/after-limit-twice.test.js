@@ -66,3 +66,17 @@ test('what happens while the transcript is read counts: set aside, or at work', 
     assert.deepEqual(h.typed(), []);
   }
 });
+
+test('a limit of one model says nothing about the others: they get theirs', async () => {
+  const h = await stopped(['a', 'b'], { auto: true });
+  await h.goTo(OVER);
+  await sent(h);
+  h.busy('a', true);
+  h.T += 1000;
+  h.ends.a = { limit: { which: 'other', isOfModel: true, atMs: h.T, untilMs: T0 + 100 * HOUR }, atMs: h.T };
+  h.busy('a', false);
+  await h.goTo(h.T + 70000); // the first one is no proof, so the next one waits its minute
+  assert.deepEqual(ids(h), ['a', 'b']);
+  assert.equal(noticeOf(h), null);
+  assert.equal(h.row('a').untilMs, T0 + 100 * HOUR);
+});
