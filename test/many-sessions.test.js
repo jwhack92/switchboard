@@ -171,6 +171,15 @@ test('a window is called by its session, in its title and in the menu that moves
   assert.equal(windowLabel({ id: 3, title: 'Switchboard' }), 'Window 3');
 });
 
+test('whatever takes the page of a project off the screen gives the window its title again', () => {
+  // The session is made the active one first, while the page is still there: the title was the project's from then on.
+  for (const name of ['projects-view.js', 'jsonl-viewer.js']) {
+    const at = read(name).split('projectViewer.style.display = \'none\';').slice(1);
+    assert.ok(at.length, name);
+    for (const rest of at) assert.match(rest.slice(0, 120), /showWindowTitle\?\.\(\)/, `${name}: ${rest.slice(0, 80)}`);
+  }
+});
+
 test('the line about a closed window counts its sessions', () => {
   const { noteText } = require('../public/closed-window');
   assert.equal(noteText(1), 'Window closed. Its session keeps running.');

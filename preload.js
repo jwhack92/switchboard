@@ -245,6 +245,8 @@ contextBridge.exposeInMainWorld('api', {
   // One task for several sessions (session-attempts.js has the actions): { ok, … } or { ok: false, error }.
   sessionAttempts: (action, ...args) => ipcRenderer.invoke('session-attempts', action, ...args),
   onSessionAttempts: (callback) => { ipcRenderer.on('session-attempts', (_event, tasks) => callback(tasks)); },
+  // "Merge into…": git-land-ipc.js has the actions, and says what a place is.
+  gitLand: (action, place, ...args) => ipcRenderer.invoke('git-land', action, place, ...args),
   // The worktrees of an attached folder's repository: git-worktrees-ipc.js has the actions.
   gitWorktrees: (action, projectId, folderPath, ...args) => ipcRenderer.invoke('git-worktrees', action, projectId, folderPath, ...args),
   // { ok, files, defaults } — the .env files a folder has, and the ones the
@@ -603,6 +605,12 @@ contextBridge.exposeInMainWorld('api', {
   // What fits what is typed after "@": { root, words, more } → { items: [{ path, folder, marks }], error }.
   completePaths: (request) => ipcRenderer.invoke('complete-paths', request),
   onFindInFiles: (callback) => ipcRenderer.on('find-in-files', (_event, message) => callback(message)),
+  // Replace what was found there (replace-in-files.js), and take it back by the number in the answer.
+  replaceInFiles: (request) => ipcRenderer.invoke('replace-in-files', request),
+  undoReplaceInFiles: (undo) => ipcRenderer.invoke('replace-in-files-undo', undo),
+  stopReplaceInFiles: (id) => ipcRenderer.send('replace-in-files-stop', id),
+  onReplaceInEditors: (callback) => ipcRenderer.on('replace-in-editors', (_event, what, token, data) => callback(what, token, data)),
+  answerReplaceInEditors: (token, answer) => ipcRenderer.send('replace-in-editors-answer', token, answer),
   // open-folder and reveal (file-management.js), and what file-by-hand.js does;
   // `value` is what the action needs besides the path.
   manageProjectEntry: (projectPath, relativePath, action, value) =>

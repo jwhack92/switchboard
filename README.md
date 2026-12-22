@@ -105,7 +105,7 @@ The grid stays on when a window reloads, but not after a restart of the app.
 
 ## Files beside the terminal, and IDE emulation
 
-**Files** in the terminal header browses the folder of a session in a panel next to the terminal. The field above the list finds files by a few letters of their name and words in the files of the whole folder; ignored files are left out in a Git repository. File links and full file paths in the terminal output open there too.
+**Files** in the terminal header browses the folder of a session in a panel next to the terminal. The field above the list finds files by a few letters of their name and words in the files of the whole folder; ignored files are left out in a Git repository. The arrows beside it (`Ctrl+H`) open a second field that replaces what was found: one match, all of a file, or all, each shown with the new text beside the old one. A file that changed since the search is left as it is and named, text that is not saved is changed in its editor, and **Undo** takes a replace back. In an open file, `Ctrl+J` lists its functions, classes and headings to go to. File links and full file paths in the terminal output open there too.
 
 The **Files** tab of a project shows the project folder with an editor beside it, and is the place to change files by hand:
 
@@ -127,7 +127,7 @@ This is off by default: turn on **IDE emulation** in **Global settings**. It app
 - **Changes** — On the Git tab of a project: the branch, the changed files and their diffs, and which session changed each file. A file can be staged, taken back, and marked as reviewed, and what is staged can be committed. [More about it](docs/reviewing-changes.md)
 - **History** — Another view of the Git tab, and a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
 - **Several attempts** — For a hard task, two to four sessions try the same text, each in a worktree with a branch of its own, with the model and effort you choose for each. They stand together under the name of the task. **Compare** shows them beside each other, and **Keep this one** stops the others. Nothing is merged or pushed. [More about it](docs/reviewing-changes.md#several-attempts-at-one-task)
-- **Worktrees** — The third view of the Git tab. It lists the worktrees of the repository with their sessions and what is not committed or pushed in each, makes new ones, and removes those that nothing is lost with. [More about it](docs/reviewing-changes.md)
+- **Worktrees** — The third view of the Git tab. It lists the worktrees of the repository with their sessions and what is not committed or pushed in each, makes new ones, and removes those that nothing is lost with. **Merge into…** brings the branch of one into another branch, after it has shown the commits, the files and whether they fit. [More about it](docs/reviewing-changes.md)
 - **In the browser** — A right-click on a project, or on a folder in the Sessions tab, opens the repository in the browser when its origin is on GitHub, GitLab or Bitbucket.
 - **Not merged yet** — A card on the Overview of a project: the branches with commits that are not in the main branch, newest first, and the session that made the last commit where that is known.
 
@@ -228,6 +228,8 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Up`, `Down`, `PageUp`, `PageDown` | same | Choose a file or line that was found | Find field of a list of files |
 | `Enter` | same | Open it. The keyboard stays in the list | Find field of a list of files |
 | `F5` | same | Search again | Find field of a list of files |
+| `Ctrl+H` | `Option+Cmd+F` | Replace in the files of the folder | A list of files, and its find field |
+| `Enter` | same | Replace the chosen match and go to the next. `Shift+Enter`: all in this file. `Ctrl+Enter`: all | Replace field of a list of files |
 | `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
 | `F2` | same | Rename the file or folder | Files tab of a project |
 | `Delete` | `Delete`, `Cmd+Backspace` | Move it to the recycle bin, after a question | Files tab of a project |
@@ -239,7 +241,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Right`, `Left` | same | Open, close a folder; `Left` on a session goes to its folder | Sessions list |
 | `Menu`, `Shift+F10` | same | Open the menu of the session or folder | Sessions list |
 | `Esc` | same | Back to the session on screen | Sessions list |
-| `Ctrl+S` | | Save | Editors, not diffs |
+| `Ctrl+S` | | Save | Editors, not the diffs of a session |
 | `Ctrl+G` | | Go to line | Editors, inline diff |
 | `Tab`, `Shift+Tab` | same | Indent more, less | Editors |
 | `Ctrl+M` | `Shift+Option+M` | `Tab` goes to the next button; press it again and `Tab` indents. For once: `Esc`, then `Tab` | Editors |
@@ -253,9 +255,12 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Alt+[`, `Ctrl+Alt+]` | `Ctrl+Option+[`, `Ctrl+Option+]` | Fold all, unfold all | Editors, diffs |
 | `Ctrl+Z`, `Ctrl+Y` | `Cmd+Z`, `Cmd+Shift+Z` | Undo, redo | Editors, text fields |
 | `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
+| `Ctrl+J` | | Go to symbol: a function, class or heading of the file. `Esc` goes back | Editors, previews |
 | `N`, `P` | same | Next, previous change | Changes, on the Git tab of a project |
 | `F7`, `Shift+F7` | same | Next, previous change | A diff that a session shows next to its terminal |
 | `O` | same | Open the file at this change | Changes, on the Git tab of a project |
+| `E` | same | Edit the file in its diff, at this line. `Esc` goes back | Changes, on the Git tab of a project |
+| `T` | same | Take back this change: the file gets the lines from before | Changes, on the Git tab of a project |
 | `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
 | `S` | same | Stage the file; take it out of the index again | Changes, on the Git tab of a project |
 | `Ctrl+Enter` | | Commit what is staged | Commit message in Changes |
@@ -264,11 +269,11 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Right`, `Left` | same | Open, close a folder; `Left` on a file goes to its folder | List of files in Changes, by folder |
 | `Up`, `Down` | same | Choose a commit | Git history |
 | `Home`, `End` | same | First, last loaded commit | Git history |
-| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside, files of Compare |
+| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside, files of Compare, Go to symbol |
 | `Home`, `End` | same | First, last row | Menus, My messages, Bookmarks |
 | `Right`, `Left` | same | Open, close a submenu | Menus |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus |
-| `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; dialogs; name fields |
+| `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; dialogs; name fields, Quick switcher; recent files; Go to symbol; dialogs; name fields |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Start the sessions | Several attempts… |
 | `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
 | `Enter` | same | Start the session and go there. In the folder field: take the folder | New session field |
@@ -290,7 +295,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Backspace` | same | Search all sessions again, not one folder or project | The empty search box over the Sessions list |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, Agents, Next messages, list of files or commands in a text for Claude, Export and Import of the settings |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, Agents, Next messages, list of files or commands in a text for Claude, Export and Import of the settings, Replace, Go to symbol |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
 

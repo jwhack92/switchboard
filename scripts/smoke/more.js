@@ -40,13 +40,16 @@ const { checkSettingsCarry } = require('./settings-carry');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { writeFolded, checkFolded } = require('./folded');
+const { checkReplace } = require('./replace');
 const { checkByHand } = require('./by-hand');
 const { checkStartBox } = require('./start-box');
 const { checkCompletePaths } = require('./complete-paths');
 const { checkEase } = require('./ease');
 const smallGets = require('./small-gets');
 const { checkEditorChanges } = require('./editor-changes');
+const { checkGitEdit } = require('./git-edit');
 const { checkWorktrees } = require('./worktrees');
+const { checkLand } = require('./land');
 const { checkMenus } = require('./menus');
 const { checkGitCommit } = require('./git-commit');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
@@ -437,6 +440,10 @@ async function runChecks(run, out, results) {
     page, harbor: run.harbor, session: SESSIONS.main, open, tab, picture,
   }));
 
+  await check('a word is replaced in the files of a folder and in text that is not saved, and Undo takes it back', () => checkReplace({
+    page, tab, picture,
+  }));
+
   await check('files are renamed, made, moved, copied in and binned by hand, and a move is taken back', () => checkByHand({
     page, outsideFolder: run.home, tab, picture,
     hold: (on) => { const file = path.join(outsideDir, 'hold'); if (on) fs.writeFileSync(file, ''); else fs.rmSync(file, { force: true }); },
@@ -550,11 +557,14 @@ async function runChecks(run, out, results) {
     page, run, out, tab, picture, sleep, git: (...args) => inHarbor(run, ...args),
   }));
 
+  await check('branches are looked at, merged and taken back, and a session is asked about one that does not fit', () => checkLand({ page, run, out, tab, picture }));
+
   for (const [name, body] of smallThings({ run, out, SESSIONS, tab, open, sleep, page: () => page, git: (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: run.dashed, env: run.env, stdio: 'pipe' }) })) await check(name, () => body(picture));
 
   await check('changes are staged from a tree of folders, and the editor, its preview and a diff keep the place', () => checkEditorChanges({
     page, run, out, session: SESSIONS.special, open, tab, picture,
   }));
+  await check('a line is corrected in its diff, a session that writes meanwhile loses nothing, and a change goes and comes back', () => checkGitEdit({ page, run, out, tab, picture }));
 
   for (const [name, body] of gaps({ run, SESSIONS, tab, open, sleep, page: () => page })) await check(name, () => body(picture));
   for (const [name, body] of smallGets3({ run, out, outsideDir, outside, SESSIONS, tab, open, page: () => page, git: (...args) => inHarbor(run, ...args) })) await check(name, () => body(picture));
@@ -928,6 +938,41 @@ async function runChecks(run, out, results) {
     for (const id of ids) await page.waitFor(`the end of the run in ${id.slice(0, 4)}`, `${screenOf(id)}.trimEnd().endsWith(' lines')`);
     const left = await page.eval(`${JSON.stringify(ids)}.map((id) => window._openSessions.get(id).terminal.buffer.active).filter((b) => b.viewportY < b.baseY).length`);
     if (left) throw new Error(`${left} of ${ids.length} stand somewhere above their last line`);
+  });
+
+  await check('a terminal nobody sees is not drawn, and what is shown is what was printed', async () => {
+    const [shownId, behindId] = [SESSIONS.read.id, SESSIONS.special.id];
+    const entry = (id) => `window._openSessions.get(${JSON.stringify(id)})`;
+    // With a graphics card there are no rows to look at.
+    const drawn = (id) => `(() => { const e = ${entry(id)}; return webglPool.has(e) ? null : [...e.element.querySelectorAll('.xterm-rows > *')].map((el) => el.textContent.replaceAll('\u00a0', ' ').trimEnd()).join('\n'); })()`;
+    const there = (id) => `(() => { const { buffer: { active: b }, rows } = ${entry(id)}.terminal; return Array.from({ length: rows }, (_, y) => b.getLine(b.viewportY + y)?.translateToString(true).trimEnd() ?? '').join('\n'); })()`;
+    const isRight = (id) => `(() => { const seen = ${drawn(id)}; return seen === null || seen === ${there(id)}; })()`;
+    const type = (id, text) => page.eval(`window.api.sendInput(${JSON.stringify(id)}, ${JSON.stringify(text + '\r')})`);
+    const ended = (id) => page.waitFor('the end of the run', `${screenOf(id)}.trimEnd().endsWith(' lines')`);
+    await page.eval(`showSession(${JSON.stringify(shownId)})`);
+    await sleep(500);
+    await page.eval(`(() => {
+      window.smokeDrawn = 0;
+      window.smokeRows = new MutationObserver((list) => { smokeDrawn += list.length; });
+      const rows = ${entry(behindId)}.element.querySelector('.xterm-rows');
+      if (rows) smokeRows.observe(rows, { childList: true, subtree: true });
+    })()`);
+    await type(behindId, 'run');
+    await sleep(800);
+    await type(behindId, 'halt');
+    await ended(behindId);
+    await sleep(300);
+    const times = await page.eval('smokeRows.disconnect(), smokeDrawn');
+    if (times) throw new Error(`the rows of the terminal behind were changed ${times} times`);
+    await page.eval(`showSession(${JSON.stringify(behindId)})`);
+    await page.waitFor('its last screen to be drawn', isRight(behindId));
+    await page.eval('toggleGridView()');
+    for (const id of [shownId, behindId]) await type(id, 'run');
+    await sleep(800);
+    for (const id of [shownId, behindId]) await type(id, 'halt');
+    for (const id of [shownId, behindId]) { await ended(id); await page.waitFor('the last lines on its card', isRight(id)); }
+    await picture();
+    await page.eval('toggleGridView()');
   });
 
   await check('what has scrolled out of view is kept packed, and reads as before', async () => {
@@ -1530,4 +1575,4 @@ async function runChecks(run, out, results) {
 }
 
 // Its time allows for the minute a late schedule takes more.
-module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 300000 };
+module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 480000 };

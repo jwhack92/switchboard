@@ -35,6 +35,7 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
   return [
     ['an archived session is deleted for good: asked for, and into the recycle bin', async (picture) => {
       const page = now();
+      const earlier = outside().length;
       await tab('sessions');
       const file = path.join(projects, encodeProjectPath(run.harbor), `${DOOMED.id}.jsonl`);
       fs.writeFileSync(file, makeTranscript({ sessionId: DOOMED.id, cwd: run.harbor, title: DOOMED.title, startMs: Date.now() - 60000 }));
@@ -63,10 +64,11 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
       await sleep(200);
       if (!fs.existsSync(file)) throw new Error('it was deleted without a yes');
       await ask();
+      const before = outside().length; // other checks have binned something too
       await page.enter();
       await page.waitFor('it to leave the list', `!document.querySelector(${JSON.stringify(row(DOOMED))}) && !sessionMap.has(${JSON.stringify(DOOMED.id)})`);
       await page.waitFor('the line that says so', `document.querySelector('#status-bar-note')?.textContent.startsWith('Deleted “${DOOMED.title}”')`);
-      const binned = outside().filter((entry) => entry.what === 'binned').map((entry) => path.basename(path.dirname(entry.file)));
+      const binned = outside().filter((entry) => entry.what === 'binned' && path.basename(entry.file).startsWith(DOOMED.id)).map((entry) => path.basename(path.dirname(entry.file)));
       if (binned.join() !== `${encodeProjectPath(run.harbor)},file-history`) throw new Error(`in the bin: ${binned.join()}`);
       await toggleFilter(page, 'Archived');
     }],
@@ -81,7 +83,7 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
       };
       await stop();
       await rowMenu(page, read, 'Resume with options');
-      await page.click('.permission-option[data-permission="plan"]', 'Plan Mode');
+      await page.click('.permission-option[data-permission="plan"]', 'Plan mode');
       await page.click('.session-config-more-toggle', 'More options');
       await page.fill('[data-config-field="model"] input', 'opus', 'the model');
       await page.click('.new-session-dialog .new-session-start-btn', 'Resume');
@@ -96,8 +98,10 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
       await open(read);
       await chosen('from its row');
       await stop();
+      // The lists are read again a moment later, and a menu that is open stays as it was made.
+      await page.waitFor('the row to know what was chosen', `sessionMap.get(${JSON.stringify(read.id)}).startOptions?.model === 'opus'`);
       await page.click(`${row(read)} .session-more-btn`, 'its menu');
-      await page.waitFor('the menu to say it', `(${menuItem('Started with:')})?.textContent === 'Started with: Plan Mode, opus'`);
+      await page.waitFor('the menu to say it', `(${menuItem('Started with:')})?.textContent === 'Started with: Plan mode, opus'`);
       await narrow('options', '.ctx-menu, .ctx-menu *');
       await picture();
       await page.eval(`(${menuItem('Started with:')}).click()`);

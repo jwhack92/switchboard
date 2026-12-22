@@ -154,4 +154,4 @@ function describeQuit(work, { what = 'quit', restore = 'ask' } = {}) {
   };
 }
 
-module.exports = { createQuitWork, describeQuit, programIn, MOST_NAMES };
+module.exports = { createQuitWork, describeQuit, doingOf, programIn, MOST_NAMES };

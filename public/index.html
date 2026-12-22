@@ -72,17 +72,20 @@
   <link rel="stylesheet" href="viewer-more.css">
   <link rel="stylesheet" href="git-graph.css">
   <link rel="stylesheet" href="git-worktrees.css">
+  <link rel="stylesheet" href="git-land.css">
   <link rel="stylesheet" href="notify-settings.css">
   <link rel="stylesheet" href="from-anywhere.css">
   <link rel="stylesheet" href="session-files.css">
   <link rel="stylesheet" href="work-page.css">
   <link rel="stylesheet" href="saved-prompts.css">
   <link rel="stylesheet" href="git-changes.css">
+  <link rel="stylesheet" href="git-edit.css">
   <link rel="stylesheet" href="git-commit.css">
   <link rel="stylesheet" href="git-pictures.css">
   <link rel="stylesheet" href="changed-by.css">
   <link rel="stylesheet" href="project-branches.css">
   <link rel="stylesheet" href="git-file-tree.css">
+  <link rel="stylesheet" href="git-worktrees.css">
   <link rel="stylesheet" href="front-matter.css">
   <link rel="stylesheet" href="history-read.css">
   <link rel="stylesheet" href="markdown-diagrams.css">
@@ -111,6 +114,8 @@
   <link rel="stylesheet" href="tidy-sessions.css">
   <link rel="stylesheet" href="start-sets.css">
   <link rel="stylesheet" href="find-in-files.css">
+  <link rel="stylesheet" href="replace-in-files.css">
+  <link rel="stylesheet" href="symbol-picker.css">
   <link rel="stylesheet" href="file-by-hand.css">
   <link rel="stylesheet" href="while-away.css">
   <link rel="stylesheet" href="attempts.css">
@@ -321,6 +326,7 @@
   <script defer src="viewer-follow.js"></script>
   <script defer src="find-matches.js"></script>
   <script defer src="find-in-view.js"></script>
+  <script defer src="symbol-picker.js"></script>
   <script defer src="preview-place.js"></script>
   <script defer src="viewer-panel.js"></script>
   <!-- The shared file context menu for the project Files tab and the session
@@ -340,6 +346,8 @@
   <script defer src="file-by-hand.js"></script>
   <script defer src="panel-tabs.js"></script>
   <script defer src="file-browser.js"></script>
+  <script defer src="replace-text.js"></script>
+  <script defer src="replace-in-files.js"></script>
   <script defer src="find-in-files.js"></script>
   <script defer src="file-menu.js"></script>
   <script defer src="recent-files.js"></script>
@@ -384,6 +392,7 @@
        goes for webgl-pool.js and terminal-font.js: terminal-manager.js creates
        its pool and its font at load. -->
   <script defer src="scrollback-pack.js"></script>
+  <script defer src="terminal-draw.js"></script>
   <script defer src="webgl-pool.js"></script>
   <script defer src="terminal-font.js"></script>
   <script defer src="terminal-diagnostics.js"></script>
@@ -415,6 +424,7 @@
   <script defer src="closed-window.js"></script>
   <script defer src="view-turn.js"></script>
   <script defer src="unsaved-reload.js"></script>
+  <script defer src="replace-in-editors.js"></script>
   <script defer src="open-failure.js"></script>
   <script defer src="folder-moved.js"></script>
   <script defer src="archive-undo.js"></script>
@@ -512,6 +522,7 @@
   <script defer src="project-branches.js"></script>
   <script defer src="project-git-view.js"></script>
   <script defer src="git-diff-model.js"></script>
+  <script defer src="git-diff-apply.js"></script>
   <script defer src="changed-by.js"></script>
   <script defer src="git-pictures.js"></script>
   <script defer src="git-file-tree.js"></script>
@@ -522,6 +533,7 @@
   <script defer src="git-diff-wrap.js"></script>
   <script defer src="git-changes-view.js"></script>
   <script defer src="git-file-viewer.js"></script>
+  <script defer src="git-edit.js"></script>
   <!-- The History view, in this order; after dialogs.js and the terminal header. -->
   <script defer src="git-graph-layout.js"></script>
   <script defer src="git-graph-render.js"></script>
@@ -529,6 +541,7 @@
   <script defer src="git-graph-panel.js"></script>
   <script defer src="branch-name.js"></script>
   <script defer src="git-worktrees-dialogs.js"></script>
+  <script defer src="git-land.js"></script>
   <script defer src="git-worktrees-view.js"></script>
   <script defer src="attempts.js"></script>
   <script defer src="attempts-start.js"></script>

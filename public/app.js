@@ -1702,6 +1702,7 @@ async function loadProjectsNow({ resort, reason }) {
   refreshSidebar({ resort, reason });
   window.SearchIn?.refresh();
   if (!projectsLoadedOnce && typeof ListPlace !== 'undefined') ListPlace.restore();
+  if (!projectsLoadedOnce && typeof listReleasedSessions === 'function') listReleasedSessions();
   projectsLoadedOnce = true;
   window.FirstStart?.show();
   renderDefaultStatus();

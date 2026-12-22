@@ -759,6 +759,7 @@ let historySessionId = null; // the session whose messages the view holds
 
 /** at: { uuid, find } of a search result, to open the history there. */
 async function showJsonlViewer(session, at = null) {
+  globalThis.takeViewTurn?.(); // a session that opens late stays behind this
   const mine = ++historyRequest, before = historyScreen();
   const read = (end) => window.api.readSessionJsonl(session.sessionId, end);
   const [result, agents, useMarks] = await Promise.all([
@@ -783,6 +784,7 @@ function enterHistory(session, agents, useMarks) {
   hideAllViewers();
   // The page of a project is none of those. Its strip and its pane stay beside the messages.
   if (typeof projectViewer !== 'undefined' && projectViewer) projectViewer.style.display = 'none';
+  globalThis.showWindowTitle?.(); // it had the name of the project
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
   jsonlViewer.style.display = 'flex';

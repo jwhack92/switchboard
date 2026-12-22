@@ -18,17 +18,25 @@ function caseCounts(words, regex) {
   return typed !== typed.toLowerCase();
 }
 
-/** The pattern for a line, with the flag g. Throws for an expression that is none. */
-function linePattern(words, regex) {
-  const flags = caseCounts(words, regex) ? 'g' : 'gi';
+// A letter or digit of any script, as a class that works with and without the flag u.
+const WORD = '[\\w\\u00AA\\u00B5\\u00BA\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u1FFF\\u2C00-\\u2DFF\\u3040-\\uD7FF\\uF900-\\uFDFF]';
+
+/**
+ * The pattern for a line, with the flag g. Throws for an expression that is none.
+ * matchCase: upper and lower case count, whatever was typed. whole: only whole words.
+ */
+function linePattern(words, regex, { matchCase = false, whole = false } = {}) {
+  const flags = matchCase || caseCounts(words, regex) ? 'g' : 'gi';
+  const around = (source) => (whole ? `(?<!${WORD})(?:${source})(?!${WORD})` : source);
   if (regex) {
-    try { return new RegExp(words, flags); } catch (err) {
+    // By itself first: "a)(b" is none, also where brackets around it would make it one.
+    try { return whole ? (new RegExp(words, flags), new RegExp(around(words), flags)) : new RegExp(words, flags); } catch (err) {
       // Without the expression in it, which is in the field.
       throw new SyntaxError(err.message.replace(/: \/[\s\S]*\/\w*: /, ': '));
     }
   }
   // u: 'İ' and other letters whose lower case is longer than they are.
-  return new RegExp(words.replace(SPECIAL, '\\$&'), flags + 'u');
+  return new RegExp(around(words.replace(SPECIAL, '\\$&')), flags + 'u');
 }
 
 /**

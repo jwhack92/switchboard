@@ -930,6 +930,8 @@ function openHeaderMenu(project, { anchor, x, y }) {
     group: () => FolderGroupsView.choose(project.projectPath),
     archiveAll: () => archiveProjectSessions(project),
     star: ProjectStars.item(project.projectPath),
+    // The branch that is checked out there: git-land.js.
+    merge: WORKTREE_PATH.test(project.projectPath) ? () => GitLand.open({ place: { folder: project.projectPath } }) : null,
   });
   showFolderMenu(project.projectPath, items, anchor ? { anchor } : { x, y }); // repo-link.js
 }

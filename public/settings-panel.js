@@ -64,6 +64,7 @@
   }
 
   async function openSettingsViewer(scope, projectPath) {
+    globalThis.takeViewTurn?.(); // a session that opens late stays behind this
     const isProject = scope === 'project';
     const settingsKey = isProject ? 'project:' + projectPath : 'global';
     const current = (await window.api.getSetting(settingsKey)) || {};

@@ -28,6 +28,7 @@ const USERS = {
   'file-panel.js': 'asks: a file, and a diff of the CLI',
   'viewer-panel.js': 'asks for a link; whoever calls open() has asked',
   'viewer-follow.js': 'gets an open editor',
+  'symbol-picker.js': 'gets an open editor',
   'reading-size.js': 'tells the editors that are open',
   'preview-place.js': 'gets an open editor',
 };

@@ -143,6 +143,7 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
     CMEditorView: { lineWrapping: [] },
     createPlanEditor: (parent, doc = '', opts) => fakeEditor(parent, doc, opts),
     createEditableViewer: (parent, doc, _name, opts) => fakeEditor(parent, doc, opts),
+    createDiffEditor: (parent, original, doc, _name, { split, ...opts }) => Object.assign(fakeEditor(parent, doc, opts), { original, split }),
     document: {
       createElement: (tag) => new El(tag),
       createTextNode: (text) => Object.assign(new El(), { own: text }),

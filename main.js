@@ -1156,10 +1156,11 @@ require('./session-bookmarks').registerBookmarks({ ipcMain, log, db: dbModule, c
 
 // --- The worktrees of a repository (git-worktrees.js) ---
 const gitHistory = require('./git-graph-service').createGitGraphService();
+const { doingOf } = require('./quit-work');
 const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   ipcMain, log, projects, allFolders: () => dbModule.listAllProjectFolders(), projectName: (id) => dbModule.getProject(id)?.name || '',
   allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => taskManager.running(),
-  liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath })),
+  liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath, working: !!doingOf(session, sessionSignals.entry(key)) })),
   withoutWatches: (top, act) => fileWatchers.without(top, act),
   gone: (place) => sessionAttempts.removed(place), // made below
 });
@@ -1172,6 +1173,12 @@ const sessionAttempts = require('./session-attempts').registerSessionAttempts({
   sessionsIn: (folder) => require('./session-attempts-in').sessionsIn(folder, getAllCached(), activeSessions),
   readSession: (id) => sessionFiles.attempt(id),
   tokensOf: (ids) => require('./session-links').tokensOfParts(ids, tokenUsage.ofSessions),
+});
+
+// --- A branch is merged into another one (git-land.js) ---
+require('./git-land-ipc').registerGitLandIpc({
+  ipcMain, log, projects, worktrees: gitWorktrees.worktrees,
+  sessionFolders: () => [...getAllCached(), ...activeSessions.values()].map((session) => session.projectPath),
 });
 
 // --- Git history (read only) ---
@@ -1233,7 +1240,8 @@ ipcMain.handle('add-project', async (_event, typedPath) => {
     const projectPath = path.resolve(typedPath);
 
     const wrong = folderAccess.whatIsWrong(projectPath);
-    if (wrong) return { error: wrong };
+    // "No longer exists" is for a folder the app knew. This one was typed.
+    if (wrong) return { error: wrong.startsWith('This folder no longer exists: ') ? 'There is no folder at this path.' : wrong };
 
     // Unhide if previously hidden. Matched on the resolved path, and without
     // regard to case on Windows, where C:\Work and c:\work are one folder: an
@@ -1388,6 +1396,7 @@ ipcMain.handle('delete-track', guarded((id, options = {}) => {
   const result = projects.deleteTrack(id, { archiveSessions });
   if (result.error) return result;
   const affected = new Set(result.sessionIds);
+  if (archiveSessions) for (const sid of affected) sessionAside.takeBack(sid); // as in archive-session
   for (const [sid, session] of activeSessions) {
     if (session.trackId !== id && !affected.has(sid)) continue;
     session.trackId = null;
@@ -1749,9 +1758,12 @@ ipcMain.handle('list-project-directory', async (_event, projectPath, relativePat
 });
 
 // Find in the files of a folder (find-in-files.js).
-const findInFiles = require('./find-in-files').createFindInFiles({ log });
-findInFiles.registerIpc(ipcMain);
-app.on('before-quit', (e) => { if (!e.defaultPrevented) findInFiles.shutdown(); });
+const replaceInFiles = require('./replace-in-files').createReplaceInFiles({ log, windows: registry.allWindows });
+const findInFiles = require('./find-in-files').createFindInFiles({ log, unsavedTexts: replaceInFiles.unsavedTexts });
+for (const part of [findInFiles, replaceInFiles]) {
+  part.registerIpc(ipcMain);
+  app.on('before-quit', (e) => { if (!e.defaultPrevented) part.shutdown(); });
+}
 
 ipcMain.handle('read-project-file', async (_event, projectPath, relativePath, options) => {
   try {
@@ -1860,6 +1872,7 @@ const sessionLinks = require('./session-links').createSessionLinks({
   readNote: (id) => (CTX_ID_RE.test(id) ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value : null),
   isRunning: (id) => { const session = activeSessions.get(id); return !!session && !session.exited; },
   found: () => notifyRendererProjectsChanged('sessions'),
+  pinned: (id) => sessionKeep.choiceChanged(id), // a pinned one has a copy
 });
 ipcMain.handle('set-one-row', (_event, on) => {
   setSetting(ONE_ROW, on !== false);
@@ -2528,6 +2541,7 @@ require('./folder-moved').registerFolderMoved({
     registry.broadcast('project-order', projectOrder.get());
     registry.broadcast('saved-prompts-changed');
     registry.broadcast('start-sets-changed');
+    registry.broadcast('project-stars', projectStars.get());
     registry.broadcast('folder-groups', folderGroups.get());
     notifyRendererProjectsChanged();
   },

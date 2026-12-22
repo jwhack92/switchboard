@@ -26,17 +26,12 @@
     const names = [];
     // One part of the page that fails must not hide the others.
     const add = (read) => { try { names.push(...read()); } catch (err) { console.error('[quit] unsaved text:', err); } };
-    if (typeof ViewerPanel !== 'undefined') {
-      for (const panel of ViewerPanel.all) {
-        add(() => [...panel._drafts.keys(), ...panel._aside.keys(), ...(panel.isDirty() ? [panel.filePath] : [])].map(fileName));
-      }
-      // Kept over a reload (unsaved-reload.js), and in no viewer until its file is opened.
-      add(() => [...ViewerPanel.reloaded.keys()].map(fileName));
-    }
+    // Every file with text that is not saved, one in a tab behind too (unsaved-reload.js).
+    add(() => (window.unsavedTexts?.() ?? []).map((one) => fileName(one.filePath)));
     if (typeof filePanelState !== 'undefined') {
-      add(() => [...filePanelState.values()].map((state) => state.currentTab)
+      add(() => [...filePanelState.values()].flatMap((state) => state.tabs.tabs)
         .filter((tab) => {
-          if (!tab || tab.type !== 'diff' || tab.resolved) return false;
+          if (tab.type !== 'diff' || tab.resolved) return false;
           tab.lookForDraft?.(); // the last keys may not have been looked at yet
           return typeof tab.draft === 'string' && tab.draft !== tab.savedContent;
         })

@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
@@ -19,6 +19,10 @@
 //   npm run smoke -- --page-speed [--out <dir>]
 //
 // The page with 1,100 sessions: how long its parts take, also slowed four times (page-speed.js).
+//
+//   npm run smoke -- --tour [--out <dir>]
+//
+// Every view, menu and dialog opened once, and what the app says to that (tour.js).
 //
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
@@ -49,6 +53,7 @@ const startSets = require('./start-sets');
 const endurance = require('./endurance');
 const day = require('./day');
 const pageSpeed = require('./page-speed');
+const tour = require('./tour');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { checkNarrow, checkLook, checkPressable } = require('./looks');
@@ -663,6 +668,7 @@ async function runChecks(run, out, results) {
 
   await check('a change that the database does not take is said', async () => {
     const held = await holdDatabase();
+    app.expects = /database is locked/;
     try {
       await page.eval(`window.api.setSetting('smoke', 1).then(() => 'saved', () => 'refused')`, 20000);
       await page.waitFor('the notice', 'document.getElementById("main-fault-notice")?.textContent.includes("Another program is using the database")');
@@ -739,6 +745,12 @@ async function runSet(set, out, results, options) {
       for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop); // the folder has to go then too
     });
     await Promise.race([set.runChecks(run, out, results), cutOff]);
+    // What came after the last check, a fault of the quit for one.
+    const late = run.app ? run.app.takeErrors() : [];
+    if (late.length) {
+      results.push({ name: 'the end of the app', outcome: 'FAIL' });
+      console.log(`FAIL the end of the app: ${late.join(' | ').replace(/\s*\n\s*/g, ' ')}`);
+    }
   } finally {
     clearTimeout(timer);
     await cleanUp(run);
@@ -775,6 +787,7 @@ async function main() {
   else if (process.argv.includes('--attempts')) await runSet(SETS.attempts, out, results);
   else if (process.argv.includes('--start-sets')) await runSet(SETS.startSets, out, results);
   else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
+  else if (process.argv.includes('--tour')) await runSet(tour, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
@@ -782,6 +795,7 @@ async function main() {
     await runSet(SETS.attempts, out, results);
     await runSet(SETS.firstStart, out, results);
     await runSet(SETS.startSets, out, results);
+    await runSet(tour, out, results);
     if (process.platform === 'linux' && !process.argv.includes('--program')) results.push(await randomUser(out));
   }
   const count = (outcome) => results.filter((r) => r.outcome === outcome).length;

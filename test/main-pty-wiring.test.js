@@ -1731,6 +1731,7 @@ function trackFakes({ result = trackDeleted() } = {}) {
   const track = { id: 'track-1', projectId: 'proj-1', name: 'Release work' };
   const calls = [];
   const globals = {
+    sessionAside: { takeBack() {} },
     dbModule: {
       getTrack: (id) => (id === track.id ? track : undefined),
       setSessionAssignment: (...args) => { calls.push(['setSessionAssignment', ...args]); },
@@ -1748,6 +1749,16 @@ function killThrows(session) {
   session.pty.kill = () => { note(); throw new Error('the pty is closed'); };
   return session;
 }
+
+test('delete-track with archive takes the sessions it archives out of "set aside", as every other way into the archive does', async () => {
+  for (const [archiveSessions, expected] of [[true, ['s-aside', 's-not-running']], [false, []]]) {
+    const fakes = trackFakes({ result: trackDeleted(['s-aside', 's-not-running']) });
+    const back = [];
+    const h = boot({ blocks: ['guarded', 'deleteTrack'], globals: { ...fakes.globals, sessionAside: { takeBack: (id) => back.push(id) } } });
+    await h.invoke('delete-track', h.window(), 'track-1', { archiveSessions });
+    assert.deepEqual(back, expected);
+  }
+});
 
 test('main pty wiring (pin): delete-track with archive marks and kills each live session once, and a failing kill does not stop the rest', async (t) => {
   await t.test('with archive: every live session of the track is marked as stopped and then killed, once each, and the others are left alone', async () => {

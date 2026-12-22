@@ -11,7 +11,7 @@ const { withoutFolders } = require('./log-detail');
 
 /**
  * allSessions()     [{ sessionId, projectPath, modified }]: where each transcript was written
- * liveSessions()    [{ id, folder }]: every terminal that runs, and where it was started
+ * liveSessions()    [{ id, folder, working }]: every terminal that runs, and where it was started
  * elsewhereIds()    the sessions that run in another program
  * gone(path)        a worktree was removed
  * projects          projects.js; allFolders(): [{ projectId, path }]; projectName(id)
@@ -23,12 +23,14 @@ function registerGitWorktreesIpc({
   function uses() {
     const live = liveSessions();
     const running = new Set([...live.map(({ id }) => id), ...elsewhereIds()]);
+    // What one does in another program is not known here.
+    const working = new Set([...live.filter((one) => one.working).map(({ id }) => id), ...elsewhereIds()]);
     const known = allSessions();
     const written = new Map(known.map(({ sessionId, projectPath }) => [sessionId, projectPath]));
     return [
-      ...known.map(({ sessionId, projectPath, modified }) => ({ folder: projectPath, running: running.has(sessionId), at: Date.parse(modified) || 0 })),
+      ...known.map(({ sessionId, projectPath, modified }) => ({ folder: projectPath, running: running.has(sessionId), working: working.has(sessionId), at: Date.parse(modified) || 0 })),
       // Claude can have gone on into a worktree: then it holds both folders.
-      ...live.filter(({ id, folder }) => written.get(id) !== folder).map(({ folder }) => ({ folder, running: true, at: Date.now() })),
+      ...live.filter(({ id, folder }) => written.get(id) !== folder).map(({ folder, working: works }) => ({ folder, running: true, working: !!works, at: Date.now() })),
     ];
   }
 
@@ -78,7 +80,7 @@ function registerGitWorktreesIpc({
   });
 
   return {
-    worktrees,
+    worktrees, // for git-land-ipc.js too
     /** For session-attempts.js, which knows the folder itself: (folder, windowId, worktree, …). */
     check: actions.check,
     remove: actions.remove,

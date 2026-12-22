@@ -963,6 +963,7 @@ function bindProjectList() {
 }
 
 function selectProject(id, { tab } = {}) {
+  globalThis.takeViewTurn?.(); // a session that opens late stays behind this
   // Moving to another project drops the session that was open: it belongs to
   // the project you left, so it must not stay focused in the one you opened.
   const active = activeSessionId ? sessionMap.get(activeSessionId) : null;
@@ -1072,7 +1073,7 @@ function refreshProjectViews({ reason = 'project' } = {}) {
     } else leaveWorking();
   } else if (projectViewer && projectViewer.style.display !== 'none') {
     const project = selectedProject();
-    if (!project) { projectViewer.style.display = 'none'; placeholder.style.display = ''; }
+    if (!project) { projectViewer.style.display = 'none'; placeholder.style.display = ''; globalThis.showWindowTitle?.(); }
     else if (reason === 'sessions' || editingInPage()) {
       applySessionStatus(project);
       refreshSideData(project);
@@ -1280,6 +1281,7 @@ function enterWorking(project, session) {
   }
   saveProjectsUi();
   if (projectViewer) projectViewer.style.display = 'none';
+  globalThis.showWindowTitle?.(); // it had the name of the project
   const wasWorking = projectsUi.working;
   projectsUi.working = true;
   mainEl.classList.add('project-working');
@@ -2438,6 +2440,7 @@ async function renderFilesTab(project, body) {
   finder.setFolder(project.root);
   finder.mount(list.parentElement, list);
   window.FindInFiles.onFindKey(list, finder.focus);
+  window.FindInFiles.onReplaceKey(list, finder.replace);
   window.FilesByHand?.bind(project, list, body.querySelector('#ws-files-open'));
   body.querySelector('#ws-files-open').onclick = async () => {
     const result = await window.api.openPath(project.root);
