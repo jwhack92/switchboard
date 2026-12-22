@@ -2,7 +2,7 @@
 // test-support/filter-repo.js: real repositories whose files have a filter, and
 // a home folder of its own for the user's config, for the tests of
 // git-filters.js. The user's config is one file for the whole process, so the
-// tests of one file run one after the other, and there are three files.
+// tests of one file run one after the other, and there are four files.
 //
 // Load it before anything else that starts git: git.js looks at HOME once. As
 // source-cut.js it uses neither node:test nor node:assert. Call cleanUp at the end.
