@@ -316,8 +316,10 @@ function resolveEnvFile(envFile, context) {
     if (fallback !== candidates[0]) candidates.push(fallback);
   }
 
+  // The project itself can be opened through a link, a junction on Windows.
+  const realRoots = [...roots, ...roots.map(root => realpath(root))];
   const allowed = candidates.filter(candidate =>
-    insideAnyRoot(roots, candidate) && insideAnyRoot(roots, realpath(candidate)));
+    insideAnyRoot(roots, candidate) && insideAnyRoot(realRoots, realpath(candidate)));
 
   if (!allowed.length) {
     return {
