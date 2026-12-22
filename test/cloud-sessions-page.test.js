@@ -91,3 +91,21 @@ test('one that another window is attached to comes here, and is not attached to 
   await later.press('Attach');
   assert.deepEqual([later.terminals.map(([folder, cloud]) => [folder, cloud.attach]), later.adopted], [[['/p', ID]], []]);
 });
+
+test('a text main would refuse is refused in the dialog, which keeps it', async () => {
+  const h = page();
+  for (const [text, why] of [['x'.repeat(20001), /too long: 20001 characters, and 20000 at most/], ['claude.ai/code/cse_01ABC', /link of a session/], [ID, /link of a session/], ['  ', /^Write what/]]) {
+    h.api.startNew('/p');
+    h.dialog().querySelector('#cs-text').value = text;
+    await h.press('Start in the cloud');
+    assert.match(h.text('.add-project-error'), why);
+    assert.equal(h.dialog().querySelector('#cs-text').value, text);
+    await h.press('Cancel');
+    assert.equal(h.dialog(), null);
+  }
+  assert.deepEqual(h.terminals, []);
+  h.api.startNew('/p');
+  h.dialog().querySelector('#cs-text').value = ' Mend the net\n';
+  await h.press('Start in the cloud');
+  assert.deepEqual(h.terminals.map(([folder, cloud]) => [folder, cloud.start]), [['/p', 'Mend the net']]);
+});

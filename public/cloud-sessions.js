@@ -145,8 +145,8 @@
       confirm: 'Start in the cloud', start: text, leaves: true,
       async submit(close) {
         const start = text.value.trim();
-        if (!start) return 'Write what the cloud session is to do.';
-        if (CloudLink.idTyped(start)) return 'This is the link of a session. Add it on the page Cloud sessions instead.';
+        const problem = CloudLink.whyNotStart(start);
+        if (problem) return problem;
         const projectPath = place.value();
         if (!projectPath) return 'Choose the folder of the repository.';
         close();

@@ -22,7 +22,6 @@ const { nameOf } = CloudLink;
 const KEY = 'cloudSessions';
 const REMOVED_KEPT = 500;
 const LISTED_KEPT = 300;
-const TEXT_MAX = 20000;
 const LOOKED_THROUGH = 64 * 1024; // of what a start prints; later it is the conversation
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -46,10 +45,8 @@ function cleanStored(stored) {
 function planCloud(cloud) {
   if (cloud?.start !== undefined) {
     const text = typeof cloud.start === 'string' ? cloud.start.replace(/\0/g, '').trim() : '';
-    if (!text) return { error: 'Write what the cloud session is to do.' };
-    if (text.length > TEXT_MAX) return { error: `The text is too long: ${TEXT_MAX} characters at most.` };
-    // Claude Code would attach to it, or send it a message.
-    if (/^(?:(?:https?:\/\/)?claude\.ai\/|session_|cse_)\S*$/i.test(text)) return { error: 'This is the link of a session. Add it to the list instead.' };
+    const error = CloudLink.whyNotStart(text);
+    if (error) return { error };
     // One that begins with "-" would be read as an option. A space before it changes nothing for Claude.
     return { args: ['--cloud', text.startsWith('-') ? ` ${text}` : text], plain: true, cloud: { start: text } };
   }

@@ -77,6 +77,17 @@
     } catch { return []; }
   }
 
+  const TEXT_MAX = 20000;
+
+  /** Why a new one cannot be started with this text, or null. The dialog asks it before it closes, and main again. */
+  function whyNotStart(text) {
+    if (!text) return 'Write what the cloud session is to do.';
+    if (text.length > TEXT_MAX) return `The text is too long: ${text.length} characters, and ${TEXT_MAX} at most.`;
+    // Claude Code would attach to it, or send it a message.
+    if (/^(?:(?:https?:\/\/)?claude\.ai\/|session_|cse_)\S*$/i.test(text)) return 'This is the link of a session. Add it on the page Cloud sessions instead.';
+    return null;
+  }
+
   const NAME_MAX = 120;
   const TURNS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g; // the text after it too
 
@@ -93,7 +104,7 @@
     return words ? `Cloud: ${words}` : 'Cloud session';
   };
 
-  const api = { nameOf, titleOf, isId, addressFor, idIn, idTyped, idPrinted, idReported, withLine, idsOf };
+  const api = { whyNotStart, nameOf, titleOf, isId, addressFor, idIn, idTyped, idPrinted, idReported, withLine, idsOf };
   if (typeof window !== 'undefined') window.CloudLink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
