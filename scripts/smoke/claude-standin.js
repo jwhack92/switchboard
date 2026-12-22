@@ -258,7 +258,9 @@ function drawBox(ended) {
   let turns = false;
   let stopped = false; // at a limit
   const draw = () => {
-    const head = [...heard.slice(-6).map((text) => `heard: ${JSON.stringify(text)}`), ...answer];
+    // JSON leaves Backspace and the controls after it as they are.
+    const shown = (text) => JSON.stringify(text).replace(/[\x7f-\x9f]/g, (ch) => `\\u00${ch.charCodeAt(0).toString(16)}`);
+    const head = [...heard.slice(-6).map((text) => `heard: ${shown(text)}`), ...answer];
     if (menu) {
       process.stdout.write(`\x1b[2J\x1b[H${[...head, rule, ' Do you want to proceed?', ' \u276f 1. Yes', '   2. No', '', ' Enter to confirm \u00b7 Esc to cancel'].join('\r\n')}`);
       return;
