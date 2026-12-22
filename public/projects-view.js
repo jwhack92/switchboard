@@ -1394,6 +1394,7 @@ function renderOverview() {
   const running = runningTasksFor(project);
   const sessions = projectSessionsAll(project);
   const state = groupState(sessions);
+  const back = rememberFocus(projectViewer);
 
   projectViewer.innerHTML = `
     <div class="ws-header">
@@ -1442,6 +1443,7 @@ function renderOverview() {
   projectViewer.querySelector('#ws-tasks').onclick = (e) => showTaskPopover(taskPseudoProject(project), e.currentTarget);
   projectViewer.querySelector('#ws-schedules').onclick = (e) => showProjectScheduleMenu(project, e.currentTarget);
   projectViewer.querySelector('#ws-add-folder').onclick = () => attachFolderAsk(project);
+  back();
   loadProjectFiles(project).then(() => { if (selectedProject()?.id === project.id) renderPlanMeta(project); });
   loadProjectGit(project).then(changed => { if (changed && selectedProject()?.id === project.id) applyGitStatus(project); });
 }
@@ -1844,6 +1846,7 @@ function renderPlanBody(project, body, state) {
   const open = todos.filter(t => !t.done);
   const doneTodos = todos.filter(t => t.done);
   const pct = plan.total ? Math.round((plan.done / plan.total) * 100) : 0;
+  const back = rememberFocus(body);
 
   body.innerHTML = `
     <div class="ws-plan">
@@ -1896,6 +1899,7 @@ function renderPlanBody(project, body, state) {
   const added = async () => { await loadProjectPlan(project); renderPlanBody(project, body, state); };
   body.querySelector('#plan-todo-add').onclick = () => openTodoField(project, todosEl, added);
   if (todoDrafts.get(project.id)) openTodoField(project, todosEl, added, { focus: false });
+  back();
 }
 
 function buildPhaseRow(project, state, phase, index) {
@@ -1920,10 +1924,12 @@ function buildPhaseRow(project, state, phase, index) {
   box.setAttribute('aria-label', phase.title);
   box.onclick = (e) => e.stopPropagation();
   box.onchange = async () => {
+    const back = rememberFocus(projectViewer);
     box.disabled = true;
     const result = await window.api.setPlanItem(project.id, 'plan', phase.line, box.checked, phase.key);
     if (result?.error) { alert(result.error); box.disabled = false; box.checked = !box.checked; return; }
     await reloadPlanAndRender(project, state);
+    back();
   };
   const title = document.createElement('span');
   title.className = 'ws-phase-title';
@@ -1972,10 +1978,12 @@ function buildPhaseRow(project, state, phase, index) {
       itemBox.checked = item.done;
       itemBox.setAttribute('aria-label', item.text);
       itemBox.onchange = async () => {
+        const back = rememberFocus(projectViewer);
         itemBox.disabled = true;
         const result = await window.api.setPlanItem(project.id, 'plan', item.line, itemBox.checked, item.key);
         if (result?.error) { alert(result.error); itemBox.disabled = false; itemBox.checked = !itemBox.checked; return; }
         await reloadPlanAndRender(project, state);
+        back();
       };
       const text = document.createElement('span');
       text.className = 'ws-todo-text';
@@ -2016,11 +2024,13 @@ function buildTodoRow(project, state, item) {
   box.title = item.done ? 'Mark open' : 'Mark done';
   box.setAttribute('aria-label', item.text);
   box.onchange = async () => {
+    const back = rememberFocus(projectViewer);
     box.disabled = true;
     const result = await window.api.setPlanItem(project.id, 'todos', item.line, box.checked, item.key);
     if (result?.error) { alert(result.error); box.disabled = false; box.checked = !box.checked; return; }
     await loadProjectFiles(project, { force: true });
     await reloadPlanAndRender(project, state);
+    back();
   };
   const text = document.createElement('span');
   text.className = 'ws-todo-text';
@@ -2265,6 +2275,7 @@ async function renderFileTree(project, list, state) {
     ? [entry.relativePath, entry.type, entry.viewable, depth, entry.type === 'directory' && state.expanded.has(entry.relativePath)] : [note, depth]))]);
   if (list._shown === shown) return;
   list._shown = shown;
+  const back = rememberFocus(list);
   list.replaceChildren();
   const rootError = state.cache.get('')?.error;
   if (rootError) { list.innerHTML = `<div class="ws-card-text muted">${escapeHtml(rootError)}</div>`; return; }
@@ -2300,6 +2311,7 @@ async function renderFileTree(project, list, state) {
     };
     list.appendChild(row);
   }
+  back();
 }
 
 async function renderFilesTab(project, body) {
@@ -2455,6 +2467,7 @@ function renderSideCards(project, side) {
   const pct = plan.phases.length ? Math.round((plan.done / plan.phases.length) * 100) : 0;
   const addedFiles = project.addedFiles || [];
   side._shown = sideCardsKey(project);
+  const back = rememberFocus(side);
 
   side.innerHTML = `
     <div class="ws-card">
@@ -2504,9 +2517,11 @@ function renderSideCards(project, side) {
   side.querySelectorAll('.ws-todo input').forEach(box => {
     const item = open.find(t => t.line === Number(box.dataset.line));
     box.onchange = async () => {
+      const back = rememberFocus(side);
       box.disabled = true;
       if (await toggleFileLine(project, 'todos.md', item, box.checked)) renderSideCards(project, side);
       else { box.disabled = false; box.checked = !box.checked; }
+      back();
     };
   });
   // Double-click the text to edit it in place; a single click does nothing.
@@ -2533,6 +2548,7 @@ function renderSideCards(project, side) {
   const added = () => renderSideCards(project, side);
   side.querySelector('#ws-todo-add').onclick = () => openTodoField(project, todoList, added);
   if (todoDrafts.get(project.id)) openTodoField(project, todoList, added, { focus: false });
+  back();
 }
 
 // --- Settings tab ---
@@ -2737,6 +2753,7 @@ function buildTrackSettingsRow(project, track) {
 function renderStrip(project) {
   const running = runningTasksFor(project);
   const branch = (project.folders || []).find(f => f.mode === 'worktree')?.branch;
+  const back = rememberFocus(projectStrip);
   projectStrip.innerHTML = `
     <button type="button" class="ws-btn ws-btn--sm" id="strip-back">${PICONS.back(13)}<span>Overview</span></button>
     ${markHtml(project, 22, 'proj-mark--sm')}
@@ -2752,6 +2769,7 @@ function renderStrip(project) {
   projectStrip.querySelector('#strip-schedules').onclick = (e) => showProjectScheduleMenu(project, e.currentTarget);
   projectStrip.querySelector('#strip-new').onclick = (e) => showNewSessionMenu(project, null, e.currentTarget);
   projectStrip.querySelector('#strip-more').onclick = (e) => showContextMenu(projectMenuItems(project, { fromPage: true }), { anchor: e.currentTarget });
+  back();
 }
 
 function trackCwdLabel(project, track) {
@@ -2989,6 +3007,7 @@ function renderPanes(project) {
   const open = todos.filter(t => !t.done).length;
   const pct = plan.phases.length ? Math.round((plan.done / plan.phases.length) * 100) : 0;
   const expanded = projectsUi.expandedLists;
+  const back = rememberFocus(projectPanes);
 
   const pane = document.createElement('div');
   pane.className = 'pane';
@@ -3041,6 +3060,7 @@ function renderPanes(project) {
     input.focus({ preventScroll: true });
     input.setSelectionRange(...selection);
   }
+  back();
   projectsUi.lastStateKey = projectSessionsAll(project).map(s => s.sessionId + ':' + sessionState(s)).join('|');
   const active = pane.querySelector('.pane-session.here');
   if (active && !searching) active.scrollIntoView({ block: 'nearest' });

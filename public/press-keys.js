@@ -4,6 +4,9 @@
 //   pressable(el, { label, expanded })   Tab stops at it, a screen reader says
 //                                        that it is a button, and Enter and
 //                                        Space click it
+//   rememberFocus(root)                  for a part of the page that is drawn
+//                                        anew: answers a function that gives
+//                                        the keyboard back to the same place
 //
 // Depends on globals: ignoreHeldKey (quick-switcher.js), at a key.
 
@@ -28,4 +31,25 @@ document.addEventListener('keydown', (e) => {
   e.target.click();
 });
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { pressable };
+const FOCUS_STOPS = 'button, input, select, textarea, a[href], [tabindex]';
+
+function rememberFocus(root) {
+  const at = document.activeElement;
+  if (!at || at === root || !root || !root.contains(at)) return () => {};
+  const kind = (el) => el.id || `${el.tagName} ${String(el.className).split(' ')[0]}`;
+  const name = (el) => el.getAttribute('aria-label') || el.textContent.trim() || el.title;
+  const like = () => [...root.querySelectorAll(FOCUS_STOPS)].filter((el) => kind(el) === was.kind && !el.disabled);
+  const was = { kind: kind(at), name: name(at) };
+  const place = like().indexOf(at);
+  return () => {
+    // Somebody has the keyboard: the field that was just opened, a dialog.
+    if (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected) return;
+    const now = like();
+    // The same thing at the same place, or anywhere, or what has moved up.
+    const same = now.filter((el) => name(el) === was.name);
+    const next = same.includes(now[place]) ? now[place] : same[0] || now[place] || now[now.length - 1];
+    if (next) next.focus({ preventScroll: true });
+  };
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { pressable, rememberFocus };

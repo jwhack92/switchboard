@@ -21,7 +21,7 @@ function filesTab() {
       projectsUi: { files: new Map() },
       PICONS: new Proxy({}, { get: () => () => '' }),
       escapeHtml: String,
-      pressable: (el) => el, // public/press-keys.js, tested in press-keys.test.js
+      pressable: (el) => el, rememberFocus: () => () => {}, // public/press-keys.js, tested in press-keys.test.js
       bindFileEntryMenu() {},
       renderPlanMeta() {},
       fileKey: (p, name) => `${p.id}:${name}`,
