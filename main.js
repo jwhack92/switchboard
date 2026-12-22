@@ -2345,15 +2345,18 @@ const searchStore = require('./search-store').createSearchStore({
 });
 const goneTitles = () => sessionKeep.goneRows().map((row) => (
   { id: row.sessionId, title: [getMeta(row.sessionId)?.name || row.aiTitle, row.summary].filter(Boolean).join(' ') }));
+const { asWritten } = require('./search-rows');
+const searchedRows = asWritten(getWriteCount, () => getAllCached().map(({ sessionId, folder, modified, projectPath }) => ({ sessionId, folder, modified, projectPath })));
+const searchedTitles = asWritten(getWriteCount, () => dbModule.getSearchTitles('session'));
 const conversationSearch = require('./conversation-search').createConversationSearch({
   sessions: () => {
     const isHidden = hiddenTest(visibleHiddenSet((getSetting('global') || {}).hiddenProjects));
-    return [...getAllCached(), ...sessionKeep.goneRows()].map(({ sessionId, folder, modified, projectPath }) => (
+    return [...searchedRows(), ...sessionKeep.goneRows()].map(({ sessionId, folder, modified, projectPath }) => (
       { sessionId, folder, modified, listed: !!projectPath && !isHidden(projectPath) }));
   },
   index: searchStore,
   // Of a session of which only the copy is left, the title is searched and not the conversation.
-  titles: () => [...dbModule.getSearchTitles('session'), ...goneTitles()],
+  titles: () => [...searchedTitles(), ...goneTitles()],
   searchStart: (words, options) => [...searchByType('session', words, options),
     ...goneTitles().filter(({ title }) => words.every((word) => fold(title).includes(word))).map(({ id }) => id)],
   labels: () => new Map([...getAllMeta()].filter(([, meta]) => meta.labels).map(([id, meta]) => [id, readLabels(meta.labels)])),
