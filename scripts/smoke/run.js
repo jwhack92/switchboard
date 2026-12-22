@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), two windows side by side (two-windows.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), a first start (first-start.js), sets that start together (start-sets.js), two windows side by side (two-windows.js), small things (small-gets-5.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
@@ -55,6 +55,7 @@ const attempts = require('./attempts');
 const firstStart = require('./first-start');
 const startSets = require('./start-sets');
 const twoWindows = require('./two-windows');
+const smallGets5 = require('./small-gets-5');
 const endurance = require('./endurance');
 const rounds = require('./rounds');
 const day = require('./day');
@@ -729,6 +730,7 @@ const SETS = {
   firstStart,
   startSets,
   twoWindows,
+  smallGets5,
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
   rounds: (count) => ({ ...rounds, totalMs: (count * 15 + 600) * 1000 }),
@@ -799,6 +801,7 @@ async function main() {
   else if (process.argv.includes('--attempts')) await runSet(SETS.attempts, out, results);
   else if (process.argv.includes('--start-sets')) await runSet(SETS.startSets, out, results);
   else if (process.argv.includes('--two-windows')) await runSet(SETS.twoWindows, out, results);
+  else if (process.argv.includes('--small-gets-5')) await runSet(SETS.smallGets5, out, results);
   else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
   else if (process.argv.includes('--tour')) await runSet(tour, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
@@ -809,6 +812,7 @@ async function main() {
     await runSet(SETS.firstStart, out, results);
     await runSet(SETS.startSets, out, results);
     await runSet(SETS.twoWindows, out, results);
+    await runSet(SETS.smallGets5, out, results);
     await runSet(tour, out, results);
     if (process.platform === 'linux' && !process.argv.includes('--program')) results.push(await randomUser(out));
   }
