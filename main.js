@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
-const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
+const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
 const { fetchAndTransformUsage, transformUsageResponse } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
@@ -1146,9 +1146,15 @@ ipcMain.handle('open-main-log', () => {
 ipcMain.handle('clear-main-fault', (_event, id) => { mainFaults.clear(id); return { ok: true }; });
 
 // --- IPC: MCP bridge ---
-ipcMain.on('mcp-diff-response', (_event, sessionId, diffId, action, editedContent) => {
-  resolvePendingDiff(sessionId, diffId, action, editedContent);
+/** The id the session has now, when the page that sent this shows it. A page that has let it go answers none of its diffs. */
+function idShownBy(event, sessionId) {
+  const id = sessionTransitions.resolveInputSession(sessionId, Date.now())?.id;
+  return id && registry.isOwner(id, registry.windowIdOf(event)) ? id : null;
+}
+ipcMain.on('mcp-diff-response', (event, sessionId, diffId, action, editedContent) => {
+  resolvePendingDiff(idShownBy(event, sessionId), diffId, action, editedContent);
 });
+ipcMain.on('mcp-diff-draft', (event, sessionId, diffId, text) => keepDiffDraft(idShownBy(event, sessionId), diffId, text));
 
 // --- IPC: terminal file links ---
 // fs.stat only. The reference is a path to check, never a string handed to a

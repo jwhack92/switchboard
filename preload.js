@@ -322,6 +322,8 @@ contextBridge.exposeInMainWorld('api', {
   mcpDiffResponse: (sessionId, diffId, action, editedContent) => {
     ipcRenderer.send('mcp-diff-response', sessionId, diffId, action, editedContent);
   },
+  // The text of an open diff the user has changed and not answered yet.
+  mcpDiffDraft: (sessionId, diffId, text) => ipcRenderer.send('mcp-diff-draft', sessionId, diffId, text),
   readFileForPanel: (filePath) => ipcRenderer.invoke('read-file-for-panel', filePath),
   // Main refuses a save to a file it never surfaced (save-containment.js), so
   // this fails with an explanatory error rather than writing an arbitrary path.

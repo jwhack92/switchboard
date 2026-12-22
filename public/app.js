@@ -775,6 +775,8 @@ window.api.onAdoptSession(adoptSession);
 // them.
 window.api.onReleaseSession((sessionId) => {
   forgetActivity(sessionId); // also one this window has not opened again after a reload
+  // Its open diff goes along (mcp-bridge.js setMcpWindow). Closed here without an answer.
+  if (typeof closeAllDiffs === 'function') closeAllDiffs(sessionId);
   if (!openSessions.has(sessionId)) return;
   try { window.TermDiag && window.TermDiag.focusMark('release'); } catch {}
   const wasActive = activeSessionId === sessionId;
