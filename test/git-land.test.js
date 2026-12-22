@@ -270,6 +270,39 @@ test('what is not committed in a submodule stays when a merge fails, also with s
   assert.equal(gitIn(repo, 'stash', 'list'), '');
 });
 
+test('of several, the next one is not merged when the folder has changed during the hooks of the one before', needsGit, async (t) => {
+  for (const [script, reason] of [
+    ['git checkout -q -b other', /^“main” is not checked out in its folder any more/],
+    ['echo mine >> a.txt', /^1 file is not committed in its folder: a\.txt/],
+    ['test -f keys.log || echo mine > keys.log', /^1 file in its folder that Git does not keep would be written over: keys\.log/],
+    ['echo x > x.txt; git add x.txt; test -f .git/once || { touch .git/once; git commit -q -m theirs; }', null],
+  ]) {
+    const { repo, branch, commit, write, hook, head, landAll } = setUp(t);
+    branch('one', { 'one.txt': '1\n' });
+    const place = branch('two', { 'a.txt': '1\n2\n3\n4\n5\n6\n7\nEIGHT\n' });
+    write(place, 'keys.log', 'theirs\n');
+    gitIn(place, 'add', '-f', 'keys.log');
+    commit(place, {});
+    hook('post-merge', script);
+    const { done, failed } = await landAll('main', ['one', 'two']);
+    if (!reason) { assert.deepEqual([done, failed], [['one', 'two'], undefined]); continue; } // a commit on top is not in the way
+    assert.deepEqual([done, failed?.branch], [['one'], 'two'], script);
+    assert.match(failed.why, reason);
+    assert.equal(parentsOf(repo, 'main')[1], head('one'));
+    if (/mine/.test(script)) assert.match(read(repo, /a\.txt/.test(script) ? 'a.txt' : 'keys.log'), /mine\n$/);
+    assert.equal(gitIn(repo, 'stash', 'list'), '');
+  }
+});
+
+test('a merge that went to another branch, because a hook or a session made one, is not said to be done', needsGit, async (t) => {
+  const { repo, branch, hook, head, landAll } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  hook('pre-merge-commit', 'git checkout -q -b other');
+  const was = head('main');
+  const { done, undo, failed } = await landAll('main', ['fix']);
+  assert.deepEqual([done, undo, failed?.branch, head('main')], [[], null, 'fix', was]);
+});
+
 test('not into a folder with something uncommitted, or where a session or a task works', needsGit, async (t) => {
   const state = { uses: [], tasks: [] };
   const { repo, land, branch, write, head } = setUp(t, { uses: () => state.uses, tasks: () => state.tasks });

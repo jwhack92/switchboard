@@ -436,32 +436,54 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     return kept ? `What a hook or another program had changed in the folder meanwhile is in the stash (${kept.slice(0, 10)}).` : '';
   }
 
+  /**
+   * What has come up in the folder since the look, as sentences: the hooks of the merge
+   * before this one can have taken minutes. at: the commit the target has to be at.
+   */
+  async function whyNotAnyMore({ branch, head, entry }, at, changes) {
+    const dir = entry.path;
+    const now = (await entriesOf(dir)).find((one) => one.path === dir);
+    if (now?.branch !== branch) return [`“${branch}” is not checked out in its folder any more.`];
+    if (now.head !== at) return [`“${branch}” has another commit now than a moment ago.`];
+    const why = await whyNotIn(now, { ignoreModules: new Set([...changes].filter(([, { was, is }]) => was === 'module' || is === 'module').map(([name]) => name)) });
+    if (why.length) return why;
+    // Those of the merges before this one are on disk by right.
+    const there = at === head ? new Map() : await changesBetween(dir, git.GIT_ENV, head, at);
+    const blocking = await inTheWay(dir, new Map([...changes].filter(([name]) => there.get(name)?.is !== 'file')));
+    return blocking.length ? [`${count(blocking.length, 'file', 'files')} in its folder that Git does not keep would be written over: ${named(blocking)}.`] : [];
+  }
+
   /** In the folder where the target is checked out, one after the other: { done, failed, hookFailed }. */
   async function mergeInFolder({ target, found, settings }, { off, changes }, options, run) {
     const dir = target.entry.path;
     const done = [];
     const env = configEnv(settings.entries);
+    let at = target.head;
     for (const { branch, head, tree, message, forward } of found) {
-      const before = await headAt(dir, 'HEAD');
+      const before = at;
+      const why = run.stopped ? [] : await whyNotAnyMore(target, before, changes);
+      if (why.length) return { done, failed: { branch, why: why.join('\n'), output: '' } };
       const how = forward ? ['--ff-only'] : ['--no-ff', '--cleanup=whitespace', '-m', message];
       const ran = await runOwn([...off, 'merge', '--commit', '--no-squash', '--no-autostash', '--no-edit', '--no-log', '--no-stat', ...how, head], dir, { env, ...options }, run);
       // Not what git said counts, but what is there: a hook that runs after the merge can fail too.
-      const now = await headAt(dir, 'HEAD');
+      // And there is the branch: with "checkout -b" in a hook the merge goes to another one.
+      const now = await headAt(dir, refOf(target.branch));
       const isMerged = now !== before && !await headAt(dir, 'MERGE_HEAD') && await isIn(dir, git.GIT_ENV, head, now);
       if (isMerged) {
         done.push(branch);
+        at = now;
         if (ran.error) return { done, hookFailed: { why: 'It is merged, but a hook that runs after it did not end well:', output: asText(ran.error.stderr) } };
         continue;
       }
       if (!ran.error) ran.error = Object.assign(new Error('Git made no merge'), { stdout: '', stderr: 'Git made no merge' });
-      const why = await refused(dir, ran);
+      const reason = await refused(dir, ran);
       const output = asText(`${ran.error.stdout}\n${ran.error.stderr}`);
       let kept;
       try { kept = await takeBack(dir, { tree, changes, off }); } catch (err) {
         log.warn(`[merge] not taken back: ${err.message}`);
         kept = `But not all of it could be taken back: ${err.message}\n“git merge --abort” in a terminal in ${dir} does it.`;
       }
-      return { done, failed: { branch, why: [why, kept].filter(Boolean).join('\n'), output } };
+      return { done, failed: { branch, why: [reason, kept].filter(Boolean).join('\n'), output } };
     }
     return { done };
   }
