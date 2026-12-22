@@ -124,8 +124,9 @@ function valueIn(rules, name, row) {
 /** What is written for it: { name in the row: value }. */
 const written = (rules, name, value) => (rules[name].to ? rules[name].to(value) : { [name]: value });
 
-// NAME=value before a command, "set NAME=", "$env:NAME =". --profile=x is none.
-const ENVIRONMENT = /(?:^|[\s;&|("'])(?:\$env:\w+\s*=|[A-Za-z_]\w*=)/i;
+// NAME=value before a command or after "--env=", "$env:NAME =", "${env:NAME} =". --profile=x is none.
+// And those that set one without "=": setx, setenv, "set -x" of fish, Set-Item Env:NAME, SetEnvironmentVariable().
+const ENVIRONMENT = /(?:^|[\s;&|("'=])(?:\$(?:env:\w+|\{env:[^}]*\})\s*=|[A-Za-z_]\w*=|(?:setx|setenv|set\s+-\w*x\w*)\s|env:\w+\s)|SetEnvironmentVariable/i;
 
 /** Why a text stays on this computer, or null. command: it can set variables. */
 function whyKept(text, { command = false } = {}) {

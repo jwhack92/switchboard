@@ -99,8 +99,8 @@ test('what looks like a credential and the value of a variable never go in, and 
   assert.deepEqual(file.schedules, []);
   assert.deepEqual(file.folders, [{ folder: '/w/a', settings: { chrome: true } }]);
   assert.deepEqual(leftOut.map((one) => one.name), ['Pre-launch command', 'One', 'Long', 'Name [hidden]', '/w/a: Pre-launch command', 'T', 'U', 'F']);
-  for (const command of ['aws-vault exec me --', 'run --profile=dev --', 'nice -n 5']) assert.equal(whyKept(command, { command: true }), null, command);
-  for (const command of ['A=1 x', 'env A=1 x', 'set "A=1" && x', 'export A=1; x', '$env:A="1"; x']) assert.ok(whyKept(command, { command: true }), command);
+  for (const command of ['aws-vault exec me --', 'run --profile=dev --', 'nice -n 5', 'env -i', 'set -e; x', 'run --env dev --']) assert.equal(whyKept(command, { command: true }), null, command);
+  for (const command of ['A=1 x', 'env A=1 x', 'set "A=1" && x', 'export A=1; x', '$env:A="1"; x', '${env:A} = "1"; x', 'docker run --env=A=1 x', 'setx A 1 && x', 'setenv A 1; x', 'set -gx A 1; x', 'Set-Item Env:A 1; x', '[Environment]::SetEnvironmentVariable("A", "1"); x']) assert.ok(whyKept(command, { command: true }), command);
 });
 
 test('a file that is broken, newer, something else or made to do harm is refused with a sentence', () => {
