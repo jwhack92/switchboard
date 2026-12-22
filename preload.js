@@ -167,7 +167,8 @@ contextBridge.exposeInMainWorld('api', {
 
   // Listeners (main → renderer)
   onTerminalData: (callback) => {
-    ipcRenderer.on('terminal-data', (_event, sessionId, data) => callback(sessionId, data));
+    // `mark`: the number of the last piece of output in it (session-handover.js).
+    ipcRenderer.on('terminal-data', (_event, sessionId, data, mark) => callback(sessionId, data, mark));
   },
   onSessionDetected: (callback) => {
     ipcRenderer.on('session-detected', (_event, tempId, realId) => callback(tempId, realId));
@@ -226,14 +227,15 @@ contextBridge.exposeInMainWorld('api', {
   onShowSession: (callback) => {
     ipcRenderer.on('show-session', (_event, sessionId) => callback(sessionId));
   },
-  // targetWindowId null → tear off into a new window.
-  moveSession: (sessionId, targetWindowId, serialized) =>
-    ipcRenderer.invoke('move-session', { sessionId, targetWindowId, serialized }),
+  // targetWindowId null → tear off into a new window. Pages use moveSessionTo (session-snapshot.js).
+  moveSession: (sessionId, targetWindowId, snapshot, point) =>
+    ipcRenderer.invoke('move-session', { sessionId, targetWindowId, snapshot, point }),
   // The drag is driven from main (cursor tracking + a floating ghost window),
   // because HTML5 drag-and-drop cannot cross BrowserWindows.
   sessionDragStart: (sessionId, label, subtitle) =>
     ipcRenderer.invoke('session-drag-start', { sessionId, label, subtitle }),
-  sessionDragEnd: (serialized) => ipcRenderer.invoke('session-drag-end', { serialized }),
+  // Answers where it was dropped: { ok, targetWindowId, point }, or noop.
+  sessionDragEnd: () => ipcRenderer.invoke('session-drag-end'),
   sessionDragCancel: () => ipcRenderer.invoke('session-drag-cancel'),
 
   // Take over a session another window (or no window) is holding.

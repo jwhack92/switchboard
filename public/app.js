@@ -378,9 +378,10 @@ function clearNotifications(sessionId) {
 
 // --- IPC listeners from main process ---
 
-window.api.onTerminalData((sessionId, data) => {
+window.api.onTerminalData((sessionId, data, mark) => {
   const entry = openSessions.get(sessionId);
   if (entry) {
+    if (mark) entry.outputMark = mark; // how far a snapshot reaches (session-snapshot.js)
     let buf = terminalWriteBuffers.get(sessionId);
     if (!buf) {
       buf = { chunks: [], syncDepth: 0, syncCarry: '', rafId: 0, timerId: 0 };
@@ -565,7 +566,8 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped) => {
     if (entry) {
       try {
         const reason = signal ? `signal ${signal}` : `code ${exitCode}`;
-        entry.terminal.write(`\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`);
+        entry.exitBanner = `\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
+        entry.terminal.write(entry.exitBanner);
       } catch {}
     }
     // A pending session that died never wrote a .jsonl, so loadProjects keeps
@@ -624,21 +626,21 @@ const ADOPT_EXIT_BANNER = '\r\n\x1b[33m── session exited during move ──\
  * Mount a session that died while it was being dragged between windows.
  *
  * The move is already irreversible by the time we learn this: the source
- * window has been told to release, so its terminal is gone, and the only copy
- * of the scrollback left anywhere is the serialized blob in this payload. So
+ * window has been told to release, so its terminal is gone, and main has given
+ * out the only copy of the scrollback, `history`, in its answer. So
  * this paints that history into a fresh, closed terminal rather than throwing
  * it away - the user dragged a session and must land on its output, not on an
  * empty window. Nothing here attaches: there is no PTY left to attach to, and
  * asking for one would spawn a replacement.
  */
-function showAdoptedCorpse(sessionId, serialized, projectPath, isPlainTerminal) {
+function showAdoptedCorpse(sessionId, { history, projectPath, isPlainTerminal, banner = ADOPT_EXIT_BANNER }) {
   let session = sessionMap.get(sessionId);
   if (!session) {
     session = {
       sessionId,
       projectPath: projectPath || '',
-      // Carried through the move from getSessionMeta, captured while the
-      // session was alive (session-move.js). Without it a dead plain terminal
+      // Carried through the move, captured while the session was alive
+      // (session-handover.js). Without it a dead plain terminal
       // is indistinguishable from a dead Claude session, and clicking the
       // corpse would try to `claude --resume` a bare shell.
       type: isPlainTerminal ? 'terminal' : undefined,
@@ -650,8 +652,8 @@ function showAdoptedCorpse(sessionId, serialized, projectPath, isPlainTerminal) 
   if (openSessions.has(sessionId)) releaseSessionView(sessionId);
   const entry = createTerminalEntry(session);
   try {
-    if (serialized) entry.terminal.write(serialized);
-    entry.terminal.write(ADOPT_EXIT_BANNER);
+    if (history) entry.terminal.write(history);
+    entry.terminal.write(banner);
   } catch (e) {
     console.warn('[tearoff] corpse replay failed', e);
   }
@@ -665,10 +667,10 @@ function showAdoptedCorpse(sessionId, serialized, projectPath, isPlainTerminal) 
 }
 
 // This window is taking over a session. The PTY never moved — only the view. A
-// live xterm cannot cross BrowserWindows, so we build a fresh one and paint it
-// from the serialized buffer the source window handed over, then attach with
-// skipReplay so main does not also replay its 256KB tail on top.
-async function adoptSession({ sessionId, serialized, projectPath, exited, isPlainTerminal }, depth = 0) {
+// live xterm cannot cross BrowserWindows, so we build a fresh one and open the
+// session. Main then sends the text of the terminal it was moved from, all the
+// session printed since, and the live output (session-handover.js).
+async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth = 0) {
   // A marker for the focus watch (focus-watch.js), once per adopt, not per retry.
   if (!depth) { try { window.TermDiag && window.TermDiag.focusMark('adopt'); } catch {} }
   try {
@@ -676,59 +678,38 @@ async function adoptSession({ sessionId, serialized, projectPath, exited, isPlai
     // metadata from main rather than from the local sessionMap.
     let session = sessionMap.get(sessionId);
     if (!session) {
-      const meta = await window.api.getSessionMeta(sessionId);
       // Null means main has already forgotten it — it exited during the move.
-      // Show the history rather than returning: the serialized scrollback is
-      // real output the user just dragged, and dropping it silently leaves an
-      // empty window with no explanation of where their session went.
-      if (!meta) {
-        showAdoptedCorpse(sessionId, serialized, projectPath, isPlainTerminal);
-        return;
-      }
+      // Opening it below gets that answer, with the history.
+      const meta = await window.api.getSessionMeta(sessionId);
       // main answers with the id the session lives under NOW. A fork or
       // plan-accept landing mid-move re-keys it, and everything after this
       // point — the terminal entry, the attach, the ownership — has to use
       // the new id or it binds to a key nothing else uses.
-      if (meta.rekeyedFrom) sessionId = meta.sessionId;
+      if (meta && meta.rekeyedFrom) sessionId = meta.sessionId;
       session = {
         sessionId,
-        projectPath: meta.projectPath || projectPath,
-        type: meta.isPlainTerminal ? 'terminal' : undefined,
+        projectPath: (meta && meta.projectPath) || projectPath || '',
+        type: (meta ? meta.isPlainTerminal : isPlainTerminal) ? 'terminal' : undefined,
         modified: new Date().toISOString(),
         summary: '',
       };
       sessionMap.set(sessionId, session);
     }
 
-    if (openSessions.has(sessionId)) releaseSessionView(sessionId);
-
-    // Main told us it died in the tear-off gap. Show the history behind the
-    // usual banner and do NOT call openTerminal - for a session main has
-    // already dropped, that call is a spawn, not an attach.
-    if (exited) {
-      showAdoptedCorpse(sessionId, serialized, session.projectPath,
-        isPlainTerminal || session.type === 'terminal');
+    // A window that has just reloaded can be opening this one already, as its
+    // active session. Opened a second time, its output would come twice.
+    const here = openSessions.get(sessionId);
+    if (here && !here.closed && !depth) {
+      showSession(sessionId);
       return;
     }
+    if (here) releaseSessionView(sessionId);
 
     const entry = createTerminalEntry(session);
-    if (serialized) {
-      // Written before attaching so the live stream lands after the history.
-      try { entry.terminal.write(serialized); } catch (e) { console.warn('[tearoff] replay failed', e); }
-    }
 
-    // adopt:true is what marks this call an ADOPT, and it is deliberately NOT
-    // derived from `serialized`. skipReplay only says "I brought my own
-    // scrollback, do not replay yours" - and an adopt legitimately brings none
-    // whenever the moving window was not the one displaying the session
-    // (serializeSession returns '' with no local entry,
-    // terminal-manager.js:774; the drag handle is on EVERY row,
-    // sidebar.js:941, and canDrag needs only a live pty, session-drag.js:55).
-    // Gating main's spawn guard on skipReplay therefore left that entire
-    // ordinary path - drag a session from a window that is not showing it -
-    // still able to fall through to pty.spawn.
-    const result = await window.api.openTerminal(
-      sessionId, session.projectPath, false, { skipReplay: !!serialized, adopt: true });
+    // adopt:true: attach to what is running. For a session that has ended
+    // main answers `exited` and never starts a new process.
+    const result = await window.api.openTerminal(sessionId, session.projectPath, false, { adopt: true });
     if (!result || !result.ok) {
       // Alive, but re-keyed between our liveness check and this call (a fork
       // or plan-accept landed in the gap). Adopt the id it actually lives
@@ -736,40 +717,24 @@ async function adoptSession({ sessionId, serialized, projectPath, exited, isPlai
       // because this recurses, and a re-key chain should never be long.
       if (result && result.rekeyedTo && result.rekeyedTo !== sessionId && depth < 3) {
         releaseSessionView(sessionId);
-        await adoptSession({
-          sessionId: result.rekeyedTo, serialized, projectPath, isPlainTerminal,
-        }, depth + 1);
+        await adoptSession({ sessionId: result.rekeyedTo, projectPath, isPlainTerminal }, depth + 1);
         return;
       }
 
-      // result.exited is main's spawn guard firing: the session ended between
-      // the check above and this call. The 'process-exited' broadcast for that
-      // same death was sent BEFORE this reply, so its handler has usually run
-      // already, and what it did depends on how the session ended:
-      //
-      //   intentional exit  -> destroySession disposed the terminal and
-      //                        dropped it from openSessions. Our entry is
-      //                        gone, so rebuild it as a corpse; otherwise the
-      //                        drag lands on a bare placeholder that never
-      //                        says what happened to the session.
-      //   unintentional     -> the entry survives and ALREADY carries its own
-      //                        `session exited (code N)` banner, which is
-      //                        strictly more informative than ours. Adding
-      //                        ADOPT_EXIT_BANNER on top just prints two.
-      //
-      // entry.closed is the signal: onProcessExited sets it on this same
-      // object before writing its banner.
-      const stillMounted = openSessions.has(sessionId);
+      // It ended during the move. The 'process-exited' broadcast for that same
+      // death can have been handled here already: destroySession has then taken
+      // the entry away, or the entry has a banner with the exit code. Either
+      // way the history goes into a new one, with that banner behind it.
       if (result && result.exited) {
-        if (!stillMounted) {
-          showAdoptedCorpse(sessionId, serialized, session.projectPath,
-            isPlainTerminal || session.type === 'terminal');
-          return;
-        }
-        if (!entry.closed) { try { entry.terminal.write(ADOPT_EXIT_BANNER); } catch {} }
-      } else {
-        try { entry.terminal.write(`\r\nError adopting session: ${result && result.error}\r\n`); } catch {}
+        showAdoptedCorpse(sessionId, {
+          history: result.history,
+          projectPath: session.projectPath,
+          isPlainTerminal: isPlainTerminal || session.type === 'terminal',
+          banner: entry.exitBanner,
+        });
+        return;
       }
+      try { entry.terminal.write(`\r\nError adopting session: ${result && result.error}\r\n`); } catch {}
       // Do NOT mark the entry closed when the session is alive and we simply
       // ran out of retries: `closed` is what makes a later click take the
       // destroy-then-reopen path, which for an id main no longer holds is a
@@ -777,7 +742,7 @@ async function adoptSession({ sessionId, serialized, projectPath, exited, isPlai
       // session we actually believe is dead gets closed.
       const stillLive = !!(result && result.rekeyedTo);
       if (!stillLive) entry.closed = true;
-      if (stillMounted) showSession(sessionId);
+      if (openSessions.has(sessionId)) showSession(sessionId);
       loadProjects();
       return;
     }
@@ -1994,8 +1959,7 @@ initGridObservers();
     if (e.key === 'o' && mod && e.shiftKey && !e.altKey) {
       e.preventDefault();
       if (activeSessionId && openSessions.has(activeSessionId)) {
-        const serialized = serializeSession(activeSessionId);
-        window.api.moveSession(activeSessionId, null, serialized);
+        moveSessionTo(activeSessionId, null);
       }
       return;
     }

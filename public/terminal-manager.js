@@ -883,25 +883,6 @@ function releaseSessionView(sessionId) {
   return teardownSessionView(sessionId, { notifyMain: false });
 }
 
-/**
- * The session's full xterm buffer as escape sequences, for replay in another
- * window. Returns '' when there is nothing to hand over, which the destination
- * treats as "fall back to main's replay buffer".
- */
-function serializeSession(sessionId) {
-  const entry = openSessions.get(sessionId);
-  if (!entry || !entry.serializeAddon) return '';
-  try {
-    // Flush anything buffered first, or the last chunk of output is missing
-    // from the snapshot.
-    flushTerminalBuffer(sessionId);
-    return entry.serializeAddon.serialize();
-  } catch (e) {
-    console.warn('[tearoff] serialize failed, falling back to main replay', e);
-    return '';
-  }
-}
-
 // Make a session visible in the current view mode (grid or single).
 // Handles sidebar highlight, notifications, header, fit, and focus.
 function showSession(sessionId) {

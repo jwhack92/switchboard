@@ -1,0 +1,404 @@
+'use strict';
+// A session that moves between windows keeps every piece of its output, once and
+// in order. session-handover.js is main's half, public/session-snapshot.js the
+// page's. The page's own code runs here on the real xterm; the windows and the
+// messages between the processes are fakes.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { Terminal } = require('@xterm/xterm');
+const { SerializeAddon } = require('@xterm/addon-serialize');
+
+const { cut, load, peek, ROOT } = require('../test-support/source-cut');
+const { createSessionHandover, RECENT_MAX, MOVING_MAX } = require('../session-handover');
+
+const plainTerminal = () => ({ outputBuffer: [], isPlainTerminal: true, projectPath: '/proj', rendererAttached: true });
+const texts = (messages) => messages.map(([text]) => text);
+const marks = (messages) => messages.map(([, mark]) => mark);
+
+function print(handover, session, ...pieces) {
+  for (const piece of pieces) { handover.note(session, piece); session.outputBuffer.push(piece); }
+}
+
+// --- main's half ---
+
+test('a window that opens a session gets the snapshot and what came after it, then the snapshot is used up', () => {
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  print(h, s, '1', '2', '3');
+  assert.equal(h.begin(s, { sessionId: 's', windowId: 1, snapshot: { text: 'OLD12', mark: 2 } }), null);
+  assert.equal(s.rendererAttached, false);
+  print(h, s, '4');
+  assert.deepEqual(h.attach(s), [['OLD1234', 4]]);
+  assert.equal(s.rendererAttached, true);
+  assert.deepEqual(h.pageLoaded(1), [], 'the page is not told again');
+  assert.deepEqual(texts(h.attach(s)), ['1', '2', '3', '4'], 'from now on the buffer is replayed as ever');
+});
+
+test('without a snapshot main replays its buffer, and only the last message carries the number', () => {
+  const h = createSessionHandover();
+  const s = { ...plainTerminal(), isPlainTerminal: false, altScreen: true };
+  print(h, s, '1', '2');
+  h.begin(s, { sessionId: 's', windowId: 1, snapshot: null });
+  const sent = h.attach(s);
+  assert.deepEqual(texts(sent), ['\x1b[?1049h', '1', '2', '\x1b[?25l']);
+  assert.deepEqual(marks(sent), [undefined, undefined, undefined, 2]);
+});
+
+test('a snapshot that is not one of this terminal is not used', () => {
+  // The same id started again: the numbers begin at 1 again.
+  for (const snapshot of [{ text: 'X', mark: 9 }, { text: 'X', mark: 0 }, { text: 'X' }, { mark: 1 }, 'X', undefined]) {
+    const h = createSessionHandover();
+    const s = plainTerminal();
+    print(h, s, '1', '2');
+    h.begin(s, { sessionId: 's', windowId: 1, snapshot });
+    assert.deepEqual(texts(h.attach(s)), ['1', '2'], JSON.stringify(snapshot));
+  }
+});
+
+test('the page of the new window is told when it has loaded, and again after a reload, until it opens the session', () => {
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  print(h, s, '1');
+  h.begin(s, { sessionId: 's', windowId: 1, snapshot: { text: 'OLD1', mark: 1 } });
+  h.pageGone(1, [s]); // the first page of a window also begins with a did-navigate
+  const adopt = { sessionId: 's', projectPath: '/proj', isPlainTerminal: true };
+  assert.deepEqual(h.pageLoaded(1), [adopt]);
+  assert.deepEqual(h.pageLoaded(2), []);
+  h.pageGone(1, [s]);
+  s.realSessionId = 's-new'; // re-keyed meanwhile
+  assert.deepEqual(h.pageLoaded(1), [{ ...adopt, sessionId: 's-new' }]);
+  assert.deepEqual(h.attach(s), [['OLD1', 1]]);
+});
+
+test('a loaded page is told at once, one that has crashed when it is back', () => {
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  h.pageLoaded(1);
+  assert.equal(h.begin(s, { sessionId: 's', windowId: 1, snapshot: null }).sessionId, 's');
+  h.pageGone(1);
+  assert.equal(h.begin(s, { sessionId: 's', windowId: 1, snapshot: null }), null);
+  assert.equal(h.pageLoaded(1).length, 1);
+});
+
+test('the new window is closed before it opened the session: whoever opens it next gets the snapshot', () => {
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  print(h, s, '1');
+  h.begin(s, { sessionId: 's', windowId: 1, snapshot: { text: 'OLD1', mark: 1 } });
+  h.windowGone(1);
+  print(h, s, '2');
+  assert.deepEqual(h.attach(s), [['OLD12', 2]]);
+});
+
+test('moved on before the first window opened it: the first snapshot goes along, only the last window is told', () => {
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  print(h, s, '1');
+  h.begin(s, { sessionId: 's', windowId: 1, snapshot: { text: 'OLD1', mark: 1 } });
+  h.begin(s, { sessionId: 's', windowId: 2, snapshot: null });
+  print(h, s, '2');
+  assert.deepEqual(h.pageLoaded(1), []);
+  assert.equal(h.pageLoaded(2).length, 1);
+  assert.deepEqual(h.attach(s), [['OLD12', 2]]);
+});
+
+test('what is kept is bounded, and a move under way keeps more', () => {
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  const piece = 'x'.repeat(64 * 1024);
+  for (let i = 0; i < 40; i++) h.note(s, piece);
+  assert.ok(s.recentSize <= RECENT_MAX && s.recentSize > RECENT_MAX - 2 * piece.length);
+  h.begin(s, { sessionId: 's', windowId: 1, snapshot: { text: '', mark: 40 } });
+  for (let i = 0; i < 30; i++) h.note(s, piece);
+  assert.equal(h.attach(s)[0][0].length, 30 * piece.length, 'all of it, though more than is kept otherwise');
+  h.begin(s, { sessionId: 's', windowId: 1, snapshot: { text: '', mark: 70 } });
+  for (let i = 0; i < 200; i++) h.note(s, piece);
+  assert.ok(s.recentSize <= MOVING_MAX);
+});
+
+// --- The page's half, on the real xterm ---
+
+const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+
+/** A page: app.js's terminal-data listener, the write buffer and the snapshot code. */
+function page({ cols = 150, rows = 30 } = {}) {
+  const sessions = new Map();
+  let onData = null;
+  const context = load(
+    cut('public/terminal-manager.js', '// --- Terminal write buffering ---', '// --- Raw output recorder')
+      + cut('public/terminal-manager.js', 'function scheduleFlush(sessionId, buf) {', '// --- Terminal lifecycle helpers ---')
+      + cut('public/app.js', 'window.api.onTerminalData(', "// A session's id can change under us")
+      + read('public/session-snapshot.js'),
+    { file: 'public/session-snapshot.js', globals: {
+      console, setTimeout, clearTimeout,
+      openSessions: sessions, activeSessionId: null,
+      isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {},
+      requestAnimationFrame: (fn) => setTimeout(fn, 1), cancelAnimationFrame: clearTimeout,
+      window: { api: { onTerminalData: (fn) => { onData = fn; }, moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
+    } },
+  );
+  const p = {
+    context, sessions, asked: [], answer: async () => ({ ok: true }),
+    open(id) {
+      const terminal = new Terminal({ cols, rows, scrollback: 10000, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
+      const serializeAddon = new SerializeAddon();
+      terminal.loadAddon(serializeAddon);
+      const entry = { terminal, serializeAddon, closed: false };
+      sessions.set(id, entry);
+      return entry;
+    },
+    /** What teardownSessionView does: the view goes, and the output not yet written with it. */
+    close(id) {
+      sessions.delete(id);
+      peek(context, 'terminalWriteBuffers').delete(id);
+    },
+    receive: (...args) => onData(...args),
+    async lines(id) {
+      context.flushTerminalBuffer(id);
+      const { terminal } = sessions.get(id);
+      await new Promise((done) => terminal.write('', done));
+      const buffer = terminal.buffer.active;
+      return Array.from({ length: buffer.length }, (_, i) => buffer.getLine(i).translateToString(true)).filter(Boolean);
+    },
+  };
+  return p;
+}
+
+test('a snapshot has everything that has arrived in it, and says how far it reaches', async () => {
+  const p = page();
+  const entry = p.open('s');
+  p.receive('s', 'first\r\n', 1);
+  p.receive('s', 'LAST CHUNK', 2);
+  const taking = p.context.snapshotSession('s');
+  p.receive('s', ' and one that came later', 3);
+  p.context.flushTerminalBuffer('s');
+  const snapshot = await taking;
+  assert.equal(snapshot.mark, 2);
+  assert.match(snapshot.text, /first\r\nLAST CHUNK$/);
+  assert.equal(entry.outputMark, 3);
+});
+
+test('no snapshot of a session this page does not show, of one that has ended, or before the first output', async () => {
+  const p = page();
+  assert.equal(await p.context.snapshotSession('s'), null);
+  const entry = p.open('s');
+  assert.equal(await p.context.snapshotSession('s'), null);
+  p.receive('s', 'x', 1);
+  entry.closed = true;
+  assert.equal(await p.context.snapshotSession('s'), null);
+});
+
+test('the terminal is disposed of while the snapshot is taken: the move goes on without one', async (t) => {
+  const p = page();
+  const entry = p.open('s');
+  p.receive('s', 'x', 1);
+  entry.terminal.write = () => {}; // never calls back
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  p.context.setTimeout = setTimeout; // the mocked one
+  const taking = p.context.snapshotSession('s');
+  t.mock.timers.tick(5000);
+  assert.equal(await taking, null);
+});
+
+test('a move is asked for once at a time, and one that fails leaves the session as it was', async (t) => {
+  const p = page();
+  t.mock.method(console, 'error', () => {});
+  p.open('s');
+  p.receive('s', 'x', 1);
+  await Promise.all([p.context.moveSessionTo('s', null), p.context.moveSessionTo('s', null)]);
+  assert.equal(p.asked.length, 1);
+  assert.deepEqual([p.asked[0][0], p.asked[0][1], p.asked[0][2].mark], ['s', null, 1]);
+  p.answer = async () => { throw new Error('no'); };
+  await p.context.moveSessionTo('s', 2, { x: 1, y: 2 });
+  assert.equal(p.sessions.has('s'), true);
+  p.answer = async () => ({ ok: true });
+  await p.context.moveSessionTo('s', 2);
+  assert.equal(p.asked.length, 3, 'and can be asked for again');
+});
+
+// --- Both halves: a terminal that prints without a pause while it is moved about ---
+
+/** A generator of the same numbers every time. */
+function dice(seed) {
+  let x = seed;
+  return (n) => { x = (x * 1103515245 + 12345) % 2147483648; return Math.floor((x / 2147483648) * n); };
+}
+
+test('every line is there once and in order, however the moves, slow pages, reloads and closed windows fall', async () => {
+  for (let seed = 1; seed <= 25; seed++) {
+    const roll = dice(seed);
+    const h = createSessionHandover();
+    const s = plainTerminal();
+    let printed = 0;
+    let snapshots = 0;
+    let shownIn = null; // the window main sends the output to
+    // One window: its page, and the messages on their way to it.
+    const makeWindow = (id) => ({ id, page: page(), queue: [] });
+    const windows = [makeWindow(1)];
+    const send = (win, message) => win.queue.push(message);
+    const deliver = (win, count) => { for (const [data, mark] of win.queue.splice(0, count)) if (win.page.sessions.has('s')) win.page.receive('s', data, mark); };
+    const attach = (win) => {
+      win.page.close('s');
+      win.page.open('s');
+      shownIn = win;
+      for (const message of h.attach(s)) send(win, message);
+      if (roll(4)) deliver(win, Infinity);
+    };
+    const output = () => {
+      const data = `line ${++printed}\r\n`;
+      const mark = h.note(s, data);
+      s.outputBuffer.push(data);
+      if (s.rendererAttached) send(shownIn, [data, mark]);
+    };
+
+    attach(windows[0]);
+    for (let step = 0; step < 60; step++) {
+      for (let i = roll(4); i > 0; i--) output();
+      if (shownIn) deliver(shownIn, roll(5));
+      const what = roll(8);
+      if (what === 0 && shownIn && s.rendererAttached) {
+        // A move. More is printed while the snapshot is taken and on its way.
+        const from = shownIn;
+        const taking = from.page.context.snapshotSession('s');
+        output();
+        deliver(from, 1);
+        const snapshot = await taking;
+        if (snapshot) snapshots++;
+        output();
+        const to = makeWindow(windows.length + 1);
+        windows.push(to);
+        shownIn = to;
+        h.begin(s, { sessionId: 's', windowId: to.id, snapshot });
+        // 'release-session' comes behind all that was sent before it.
+        deliver(from, Infinity);
+        from.page.close('s');
+        const fate = roll(4);
+        if (fate === 0) { h.windowGone(to.id); attach(from); continue; } // closed while it loads, opened again where it was
+        for (let i = roll(6); i > 0; i--) output(); // it loads
+        if (fate === 1) { h.pageLoaded(to.id); output(); h.pageGone(to.id, [s]); to.page = page(); }
+        assert.equal(h.pageLoaded(to.id).length, 1);
+        attach(to);
+      } else if (what === 1 && s.rendererAttached && seed % 2) { // main replays all here, which would mend a hole
+        // The page reloads. What was on its way to it goes with it.
+        h.pageGone(shownIn.id, [s]);
+        shownIn.queue.length = 0;
+        output();
+        shownIn.page = page();
+        attach(shownIn);
+      }
+    }
+    deliver(shownIn, Infinity);
+    assert.ok(snapshots > 0);
+    const wanted = Array.from({ length: printed }, (_, i) => `line ${i + 1}`);
+    assert.deepEqual(await shownIn.page.lines('s'), wanted, 'seed ' + seed);
+  }
+});
+
+// --- The page takes a session over (app.js) ---
+
+const ADOPT = "/** The banner an adopt shows when the session it was carrying is already gone. */";
+
+/** app.js's adopt code on fakes. `answers`: what main says to each open-terminal, in order. */
+function adopting(answers, { meta = null, known = [] } = {}) {
+  const log = [];
+  const sessions = new Map();
+  const context = load(cut('public/app.js', ADOPT, 'window.api.onAdoptSession(adoptSession);'), { file: 'public/app.js', globals: {
+    console, window: { api: {
+      getSessionMeta: async () => meta,
+      openTerminal: async (id, projectPath, isNew, options) => {
+        log.push(['open', id, projectPath, { ...options }]);
+        const answer = answers.shift();
+        return typeof answer === 'function' ? answer() : answer;
+      },
+    } },
+    openSessions: sessions, sessionMap: new Map(known.map((id) => [id, { sessionId: id, projectPath: '/known' }])),
+    sessionOwners: new Map(), myWindowId: 2,
+    createTerminalEntry: (session) => {
+      const entry = { session, closed: false, cols: 80, terminal: { write: (text) => log.push(['write', text]) } };
+      sessions.set(session.sessionId, entry);
+      return entry;
+    },
+    releaseSessionView: (id) => { log.push(['release', id]); sessions.delete(id); },
+    showSession: (id) => log.push(['show', id]),
+    fitForHistory: (entry) => { entry.cols = 130; log.push(['fit']); },
+    loadProjects() {}, pollActiveSessions() {},
+  } });
+  return { log, sessions, context, adopt: (message) => context.adoptSession(message) };
+}
+const MESSAGE = { sessionId: 's1', projectPath: '/proj', isPlainTerminal: true };
+const wrote = (h) => h.log.filter(([what]) => what === 'write').map(([, text]) => text);
+
+test('adopt: the session is opened as one that must exist, and nothing is written by the page itself', async () => {
+  const h = adopting([{ ok: true }]);
+  await h.adopt(MESSAGE);
+  assert.deepEqual(h.log.filter(([what]) => what === 'open'), [['open', 's1', '/proj', { adopt: true }]]);
+  assert.deepEqual(wrote(h), []);
+  assert.equal(h.sessions.get('s1').session.type, 'terminal');
+});
+
+test('adopt of a session that ended on the way: its history, then the banner; the exit code when it is known', async () => {
+  const h = adopting([{ ok: false, exited: true, history: 'HISTORY' }]);
+  await h.adopt(MESSAGE);
+  assert.equal(wrote(h).length, 2);
+  assert.equal(wrote(h)[0], 'HISTORY');
+  assert.match(wrote(h)[1], /exited during move/);
+  assert.equal(h.sessions.get('s1').closed, true);
+
+  const code = adopting([() => { code.sessions.get('s1').exitBanner = 'exited (code 3)'; return { ok: false, exited: true, history: 'HISTORY' }; }]);
+  await code.adopt(MESSAGE);
+  assert.deepEqual(wrote(code), ['HISTORY', 'exited (code 3)']);
+
+  // A clean exit has taken the view away again before the answer came.
+  const clean = adopting([() => { clean.sessions.delete('s1'); return { ok: false, exited: true, history: 'HISTORY' }; }]);
+  await clean.adopt(MESSAGE);
+  assert.equal(wrote(clean)[0], 'HISTORY');
+});
+
+test('adopt while this page opens the session already, after a reload: it is shown, not opened a second time', async () => {
+  const h = adopting([]);
+  h.sessions.set('s1', { closed: false });
+  h.context.sessionMap.set('s1', { sessionId: 's1' });
+  await h.adopt(MESSAGE);
+  assert.deepEqual(h.log, [['show', 's1']]);
+});
+
+test('adopt of a session that is re-keyed meanwhile: opened under its new id, also when this page heard of it first', async () => {
+  const h = adopting([() => {
+    const entry = h.sessions.get('s1'); // what onSessionForked does
+    h.sessions.delete('s1');
+    h.sessions.set('s2', entry);
+    return { ok: false, rekeyedTo: 's2' };
+  }, { ok: true }]);
+  await h.adopt(MESSAGE);
+  assert.deepEqual(h.log.filter(([what]) => what === 'open').map(([, id]) => id), ['s1', 's2']);
+});
+
+// --- The end of a drag (session-drag.js) ---
+
+test('a drop is reported at once, and the session is moved to where it was dropped, unless that is its own window', async () => {
+  for (const [drop, wanted] of [
+    [{ ok: true, targetWindowId: 2, point: { x: 1, y: 2 } }, [['s1', 2, { x: 1, y: 2 }]]],
+    [{ ok: true, targetWindowId: null, point: { x: 1, y: 2 } }, [['s1', null, { x: 1, y: 2 }]]],
+    [{ ok: true, noop: true }, []],
+    [{ ok: false, error: 'no drag in progress' }, []],
+  ]) {
+    const moves = [];
+    const context = load(cut('public/session-drag.js', 'async function onPointerUp(e) {', 'function onPointerCancel(e) {'), { file: 'public/session-drag.js', globals: {
+      console, pending: null, active: { sessionId: 's1', pointerId: 5 }, finish() {},
+      window: { api: { sessionDragEnd: async () => drop } },
+      moveSessionTo: async (...args) => { moves.push(args); },
+    } });
+    await context.onPointerUp({ pointerId: 5 });
+    assert.deepEqual(moves, wanted);
+  }
+});
+
+test('every way to move a session goes through the snapshot, and the page loads it', () => {
+  for (const file of ['public/app.js', 'public/session-drag.js']) assert.ok(!read(file).includes('api.moveSession('), file);
+  const html = read('public/index.html');
+  assert.ok(html.indexOf('session-snapshot.js') > html.indexOf('terminal-manager.js'));
+  assert.ok(html.indexOf('session-snapshot.js') < html.indexOf('session-drag.js'));
+});
