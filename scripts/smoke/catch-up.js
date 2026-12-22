@@ -94,6 +94,28 @@ async function runChecks(run, out, results) {
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
+  // git merge-tree --write-tree, by which the app sees whether two branches fit, came with Git 2.38.
+  const [, major, minor] = /(\d+)\.(\d+)/.exec(gitIn(run, run.harbor, '--version')).map(Number);
+  if (major < 2 || (major === 2 && minor < 38)) {
+    await check('with a Git before 2.38 the app says which one it takes, and brings nothing in', async () => {
+      const project = await projectOf('Smoke pier', run.pier);
+      commit(run, run.far, 'tide.js', 'Read the tide', 'let tide = 1;\n');
+      gitIn(run, run.far, 'push', '-q', 'origin', 'main');
+      const was = head('pier');
+      await showGit(project);
+      await press('Fetch from origin');
+      await saysIn('how far it is behind', '.bb-text', '1 commit behind origin/main');
+      await press(`Bring origin/main into ${BRANCHES.pier}`);
+      await saysIn('which Git it takes', '.gl-dialog *', `takes Git 2.38 or newer. This computer has: git version ${major}.${minor}`);
+      if (!await page.eval(`[...document.querySelectorAll('.gl-dialog button')].find((one) => one.textContent === 'Bring in')?.matches(':disabled, [aria-disabled="true"]')`)) throw new Error('it can be brought in all the same');
+      await page.escape();
+      await hasGone();
+      if (head('pier') !== was) throw new Error('something was brought in');
+    });
+    console.log(`     the other checks of this set need Git 2.38 or newer, this computer has ${major}.${minor}: not run`);
+    return;
+  }
+
   await check('the Git tab says how far a branch is behind; Fetch gets the rest, and the main branch comes in and goes out again', async () => {
     const project = await projectOf('Smoke pier', run.pier);
     for (const [text, message] of [['1', 'Read the tide'], ['2', 'Read it again']]) commit(run, run.far, 'tide.js', message, `let tide = ${text};\n`);
