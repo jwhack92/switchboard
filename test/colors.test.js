@@ -71,6 +71,24 @@ test('text in light can be read on the ground and on a raised part', () => {
   assert.deepEqual(code, []);
 });
 
+test('code can be read in light on what marks it: a changed word of a diff, the selection, a match', () => {
+  const over = (tint, alpha, ground) => tint.map((v, i) => v * alpha + ground[i] * (1 - alpha)).join(' ');
+  const css = read('git-changes.css');
+  const alphaOf = (rule) => Number(new RegExp(`${rule} \\{ background: rgb\\([^/]+/ ([\\d.]+)`).exec(css)[1]);
+  const tokens = [...new Set([...css.matchAll(/\.tok-[^{]*\{ color: var\((--c-[\w-]+)\)/g)].map((match) => match[1]))];
+  assert.ok(tokens.length > 5);
+  const weak = [];
+  for (const [row, kind] of [['add', 'added'], ['del', 'removed']]) {
+    const line = over(channels(light[`--c-${kind}-tint`]), alphaOf(`\\.gd-half\\.${row}`), channels(light['--c-raised-21']));
+    const word = over(channels(light[`--c-${kind}-tint2`]), alphaOf(`\\.${row} > \\.gd-code \\.gd-word`), channels(line));
+    for (const name of tokens) if (contrast(light[name], word) < 4.5) weak.push(`${name} on a word that was ${kind}`);
+  }
+  for (const part of ['text', 'keyword', 'type', 'string', 'function', 'constant', 'comment']) {
+    for (const mark of ['selection', 'find']) if (contrast(light[`--c-code-${part}`], light[`--c-code-${mark}`]) < 4.5) weak.push(`${part} on ${mark}`);
+  }
+  assert.deepEqual(weak, []);
+});
+
 test('the dots of the states can be seen in light, told apart, and keep their hue', () => {
   const dots = ['--c-running-fill-75', '--c-busy-fill-77', '--c-waiting-fill-77', '--c-failed-fill-69'];
   for (const name of dots) {
