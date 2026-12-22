@@ -500,7 +500,7 @@ async function runChecks(run, out, results) {
     if (!await can('crew.txt') || await can('tide.sh')) throw new Error('main allows the wrong files');
     if ((await page.eval(`window.api.openInDefaultProgram(${JSON.stringify(path.join(run.harbor, 'tide.sh'))})`)).ok) throw new Error('a script was opened');
     await page.click('#file-panel-viewer .viewer-more-btn', 'More actions');
-    await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Open in the default program')`);
+    await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Open in its usual program')`);
     await page.escape();
     await page.key('L', { code: 'KeyL', keyCode: 76, modifiers: 10 });
     await page.waitFor('the file in the recent files', `document.querySelector('.recent-file')?.textContent.includes('crew.txt')`);

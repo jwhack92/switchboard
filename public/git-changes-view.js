@@ -384,12 +384,15 @@ function createGitChangesView(firstProject, firstRepo) {
       reviewed.title = 'Folds the file until it changes again (R)';
       const open = gitButton('gd-btn', 'Open file', 'Open it here in the app, at this change (O)');
       open.onclick = () => openFile(file);
+      const outside = gitButton('gd-btn', 'Open\u2026', 'Open the file outside Switchboard');
+      outside.setAttribute('aria-haspopup', 'menu');
+      outside.onclick = () => window.FileMenu.showOpenMenu(`${repo.root || repo.path}/${file.path}`, outside, lineInView(file));
       const by = gitEl('span', 'gd-head-by');
-      file.parts = { fold, code, path, since, lines, box, open, by };
-      file.head.append(fold, by, since, lines, reviewed, open);
+      file.parts = { fold, code, path, since, lines, box, open, outside, by };
+      file.head.append(fold, by, since, lines, reviewed, open, outside);
       paintBy(file);
     }
-    const { fold, code, path, since, lines, box, open } = file.parts;
+    const { fold, code, path, since, lines, box, open, outside } = file.parts;
     fold.title = name;
     fold.setAttribute('aria-expanded', String(!file.folded));
     code.className = `git-file-code ${change.status}`;
@@ -413,6 +416,8 @@ function createGitChangesView(firstProject, firstRepo) {
     box.setAttribute('aria-label', `Reviewed: ${file.path}`);
     open.hidden = !canOpen(file);
     open.setAttribute('aria-label', `Open ${file.path}`);
+    outside.hidden = open.hidden;
+    outside.setAttribute('aria-label', `Open ${file.path} outside Switchboard`);
     file.el.classList.toggle('folded', file.folded);
   }
 
@@ -1023,6 +1028,21 @@ function createGitChangesView(firstProject, firstRepo) {
     if (!canOpen(file)) return;
     const change = file.changes?.[current?.file === file && current.index >= 0 ? current.index : 0];
     openGitFile(project, repo, file.path, line || change?.line || 1);
+  }
+
+  /** For an editor outside: the change gone to while it is on screen, else the first line of the file that can be seen. */
+  function lineInView(file) {
+    if (!file.rows?.length || file.folded || !file.blocks.length) return file.changes?.[0]?.line || null;
+    const top = topLine() + headPx(file);
+    const bottom = scroller.getBoundingClientRect().bottom;
+    const change = current?.file === file && file.changes[current.index];
+    if (change && rowBox(file, change.from) >= top && rowBox(file, change.from) < bottom) return change.line;
+    for (let i = Math.max(0, firstRowBelow(file, top)); i < file.rows.length; i += 1) {
+      const row = file.rows[i];
+      const at = (row.line || row.right || row.left)?.at;
+      if (at) return at;
+    }
+    return file.changes[0]?.line || null;
   }
 
   /** The file a key is meant for: that of the change gone to, else the one at the top. */

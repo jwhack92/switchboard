@@ -203,6 +203,17 @@ function initFilePanel() {
   diffToggleBtn.addEventListener('click', handleDiffModeToggle);
   diffControls.appendChild(diffToggleBtn);
 
+  const diffOpenBtn = document.createElement('button');
+  diffOpenBtn.className = 'fp-toolbar-btn viewer-open-btn';
+  diffOpenBtn.textContent = 'Open\u2026';
+  diffOpenBtn.title = 'Open the file outside Switchboard';
+  diffOpenBtn.setAttribute('aria-haspopup', 'menu');
+  diffOpenBtn.addEventListener('click', () => {
+    const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
+    if (tab?.filePath) window.FileMenu.showOpenMenu(tab.filePath, diffOpenBtn, window.FileMenu.lineInView(tab.editorView?.b || tab.editorView));
+  });
+  diffControls.appendChild(diffOpenBtn);
+
   const diffSaveBtn = document.createElement('button');
   diffSaveBtn.className = 'fp-toolbar-btn fp-save-btn fp-icon-btn';
   diffSaveBtn.title = 'Save changes';
@@ -262,7 +273,7 @@ function showPanelMenu(anchor, before = []) {
 
 function showTabMenu(tab, position, before = [], after = []) {
   const roots = sessionRoots(currentPanelSessionId);
-  if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, after });
+  if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, after, line: tab === filePanelState.get(currentPanelSessionId).tabs.active ? fpViewerPanel.lineInView() : null });
   const folder = tab.path ? below(tab.root, tab.path) : tab.root;
   return showContextMenu([
     { label: 'Open this folder outside', icon: window.ICONS.outside(14), onClick: () => window.FileMenu.openFolder(folder) },

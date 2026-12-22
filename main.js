@@ -1662,6 +1662,7 @@ function releaseFileWatchers(windowId) {
 
 // A file of the viewer in its default program or the file manager.
 registerOpenOutside(ipcMain, { shell });
+require('./open-in-editor').registerOpenInEditor(ipcMain, { getSetting, setSetting, home: os.homedir() });
 
 // The page of a folder's repository, for its menu.
 require('./repo-web-url').registerRepoWebUrl({ ipcMain, originOf: require('./git').originUrl });

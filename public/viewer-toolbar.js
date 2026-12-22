@@ -201,6 +201,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  * @param {boolean} opts.folder       - Make a button for the file's folder
  * @param {boolean} opts.find         - Show a find button
  * @param {boolean} opts.refresh      - Show a refresh button
+ * @param {boolean} opts.open         - Show "Open…", the ways out of the app
  * @param {boolean} opts.more         - Show a "..." button for a menu
  *
  * @returns {Object} toolbar API:
@@ -219,6 +220,7 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  *   .folderBtn    - Folder button (or null)
  *   .findBtn      - Find button (or null)
  *   .refreshBtn   - Refresh button (or null)
+ *   .openBtn      - "Open…" button (or null)
  *   .moreBtn      - Menu button (or null)
  *   .setNav({ back, forward, folder })
  *   .setTitle(text)
@@ -347,6 +349,16 @@ function createViewerToolbar(opts = {}) {
     endEl.appendChild(saveBtn);
   }
 
+  let openBtn = null;
+  if (opts.open) {
+    openBtn = document.createElement('button');
+    openBtn.className = 'fp-toolbar-btn viewer-open-btn';
+    openBtn.title = 'Open the file outside Switchboard';
+    openBtn.setAttribute('aria-haspopup', 'menu');
+    openBtn.textContent = 'Open\u2026';
+    endEl.appendChild(openBtn);
+  }
+
   let moreBtn = null;
   if (opts.more) {
     moreBtn = document.createElement('button');
@@ -386,6 +398,7 @@ function createViewerToolbar(opts = {}) {
     folderBtn,
     findBtn,
     refreshBtn,
+    openBtn,
     moreBtn,
 
     /** For an owner with a history: what can be done now. */

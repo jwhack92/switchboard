@@ -455,6 +455,9 @@ contextBridge.exposeInMainWorld('api', {
   canOpenInDefaultProgram: (filePath) => ipcRenderer.invoke('can-open-in-default-program', filePath),
   openInDefaultProgram: (filePath) => ipcRenderer.invoke('open-in-default-program', filePath),
   showFileInFolder: (filePath) => ipcRenderer.invoke('show-file-in-folder', filePath),
+  // The editors on this computer, and one of them with a file at a line (open-in-editor.js).
+  listEditors: () => ipcRenderer.invoke('list-editors'),
+  openInEditor: (wanted) => ipcRenderer.invoke('open-in-editor', wanted),
   onFileChanged: (callback) => {
     // change: { gone: true } when the file was deleted.
     ipcRenderer.on('file-changed', (_event, filePath, change) => callback(filePath, change));
