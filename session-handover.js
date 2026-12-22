@@ -18,7 +18,7 @@
 // new window loads slowly, reloads, or is closed before it was ready.
 
 const { unfinishedEscape } = require('./escape-tail');
-const { beginsOnAlternate } = require('./screen-switch');
+const { beginsOnAlternate, inputModes } = require('./screen-switch');
 
 // Output kept while a session is shown: it has to reach back to the last piece
 // the page has got, which is a moment behind.
@@ -135,27 +135,30 @@ function createSessionHandover() {
   function attach(session) {
     const moved = movedText(session);
     let chunks = [];
+    let last = ''; // what the text itself may lack, after it
     if (moved !== null) {
       chunks.push(moved); // it has the switch to the alternate screen in it
     } else {
       chunks.push(...replayed(session));
       // Main keeps the end of the output, and that can begin after the switch.
       if (!session.isPlainTerminal && beginsOnAlternate(chunks.join(''), session.altScreen)) chunks.unshift(ALT_SCREEN);
+      last = inputModes(session);
     }
     // The live output or the resize nudge shows it again at the right place.
+    if (!session.isPlainTerminal) last += HIDE_CURSOR;
     // Before a sequence that is only half there: its other half comes next.
-    if (!session.isPlainTerminal) {
+    if (last) {
       const text = chunks.join('');
       const begun = unfinishedEscape(text);
-      if (begun) chunks = [text.slice(0, -begun.length), HIDE_CURSOR + begun];
-      else chunks.push(HIDE_CURSOR);
+      if (begun) chunks = [text.slice(0, -begun.length), last + begun];
+      else chunks.push(last);
     }
     if (session.move) moves.delete(session.move);
     session.move = null;
     session.heldUntil = 0; // the next piece brings it back to RECENT_MAX
     session.rendererAttached = true;
-    const last = chunks.length - 1;
-    return chunks.map((data, i) => (i === last && session.outputMark ? [data, session.outputMark] : [data]));
+    const end = chunks.length - 1;
+    return chunks.map((data, i) => (i === end && session.outputMark ? [data, session.outputMark] : [data]));
   }
 
   /** All a session printed that ended on its way to this window; '' when there is none. Given once. */
