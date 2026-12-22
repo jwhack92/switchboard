@@ -18,6 +18,7 @@
 // new window loads slowly, reloads, or is closed before it was ready.
 
 const { unfinishedEscape } = require('./escape-tail');
+const { beginsOnAlternate } = require('./screen-switch');
 
 // Output kept while a session is shown: it has to reach back to the last piece
 // the page has got, which is a moment behind.
@@ -89,7 +90,8 @@ function replayed(session) {
   const chunks = session.outputBuffer;
   const from = Math.max(0, chunks.length - (session.move ? session.move.unseen : 0));
   const seen = chunks.slice(0, from).join('');
-  return seen.includes('\x1b]52;') ? [seen.replace(COPY, ''), ...chunks.slice(from)] : chunks;
+  const told = seen.replace(COPY, '').replace(QUESTION, '');
+  return told === seen ? chunks : [told, ...chunks.slice(from)];
 }
 
 function createSessionHandover() {
