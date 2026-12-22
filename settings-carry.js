@@ -202,7 +202,9 @@ function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVe
   /** Every window hears of what was written, as if each had been changed by hand. It is written: a failure here is no failure of the import. */
   function tell(changes) {
     const attempt = (run) => { try { run(); } catch (err) { log.error('[settings-carry] the windows were not told', err); } };
-    const { settings } = store.carryRows();
+    let settings;
+    attempt(() => { ({ settings } = store.carryRows()); });
+    if (!settings) return;
     const wrote = (key) => changes.some((change) => change.key === key);
     const now = Object.fromEntries(changes.filter((change) => change.key === 'global').map(({ name, to }) => [name, to ? to.value : defaults[name]]));
     if (Object.keys(now).length) attempt(() => globalSettingsSaved(now, settings.global || {}));

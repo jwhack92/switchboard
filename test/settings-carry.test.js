@@ -360,6 +360,21 @@ test('a task that Undo turns on again does not run at once for the time it was o
   assert.deepEqual(out, { off: 0, undone: { back: 1, left: 0 }, on: 1, catchUp: 1, prompt: 'old', missed: false });
 });
 
+test('what was written is said to be, also when the windows cannot be told', async (t) => {
+  const out = await inDb(t, `${SEEDED}
+    const seen = await call('open');
+    const { carryWrite, carryRows } = db;
+    // The next read after the write fails.
+    db.carryWrite = (...args) => { const done = carryWrite(...args); db.carryRows = () => { throw new Error('busy'); }; return done; };
+    process.stderr.write = () => true;
+    const result = await importAll(seen);
+    db.carryRows = carryRows;
+    return { result, look: db.getSetting('global').look };`);
+  assert.equal(out.look, 'light');
+  assert.equal(out.result.error, undefined);
+  assert.ok(out.result.imported > 5);
+});
+
 test('nothing is half done: a write that fails, a change here meanwhile, a folder that is not there, a file that is closed', async (t) => {
   const out = await inDb(t, `${SEEDED}
     const Database = require(at('node_modules/better-sqlite3'));
