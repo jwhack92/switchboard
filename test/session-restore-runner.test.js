@@ -364,6 +364,13 @@ test('a restored session that is clicked while it opens stays on screen, and its
   assert.deepEqual(h.calls.slice(1), ['size a 100x40', 'poll']);
 });
 
+test('a session whose launch was refused counts as running again once a click has opened it', async () => {
+  const h = bootOpen({ sessions: [entry('a')], open: { a: { closed: true } } });
+  h.ctx.pendingSessions.set('a', { exited: true });
+  await h.ctx.openSession(entry('a'));
+  assert.equal(h.ctx.pendingSessions.get('a').exited, false);
+});
+
 test('openSession from a click is as it was: it shows the session, in its own directory', async () => {
   const h = bootOpen({ sessions: [entry('a')] });
   await h.ctx.openSession(entry('a'));

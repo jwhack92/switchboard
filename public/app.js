@@ -1572,6 +1572,9 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
     entry.closed = true;
+    const pending = pendingSessions.get(sessionId);
+    if (pending) pending.exited = true;
+    refreshSidebar(); // the row was drawn as a running one
     return null;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);

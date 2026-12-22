@@ -472,6 +472,13 @@ test('launchNewSession: the name is trimmed, and a scheduled launch can carry on
   assert.deepEqual(app.calls.shown, []);
 });
 
+test('launchNewSession: a refused launch leaves a row that does not count as running, and draws it again', async () => {
+  const app = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
+  await app.ctx.launchNewSession(TARGET);
+  assert.equal(app.ctx.pendingSessions.get('new-session-1').exited, true);
+  assert.equal(app.calls.namesAtRefresh.length, 2);
+});
+
 // A limit, because the failure this guards against is a launch that waits
 // for the save: without one the file would hang instead of failing.
 test('launchNewSession: a save that never answers does not hold up the launch', { timeout: 2000 }, async () => {
