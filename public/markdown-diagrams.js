@@ -6,9 +6,10 @@
 //   1. checkDiagramSource() refuses what could load, run or read something. It
 //      comes first, because mermaid draws inside this page: what it puts there
 //      while it works is live before anything can be cleaned.
-//   2. mermaid parses it. checkDiagramWork() counts what it has read and refuses
-//      what would keep the window from answering: nothing can stop mermaid once
-//      it draws.
+//   2. mermaid parses it. checkDiagramStyles() looks for the same in what it has
+//      read, because mermaid takes parts of the text out and joins the rest.
+//      checkDiagramWork() counts and refuses what would keep the window from
+//      answering: nothing can stop mermaid once it draws.
 //   3. mermaid draws with settings that a diagram cannot change.
 //   4. DOMPurify cleans the drawing, filterDiagramFragment() takes out every
 //      link and address but #ids, and the nodes go into a shadow root, where the
@@ -23,9 +24,11 @@
   const MAX_CHARS = 10000, MAX_LINES = 300, MAX_WORD = 300, MAX_EDGES = 150;
   // Measured: about 400 of these units take half a second.
   const MAX_WORK = 400, MAX_WORK_MINDMAP = 240, MAX_ACTORS = 100;
-  const MAX_TICKS = 1000, MAX_EXCLUDE_DAYS = 100000;
+  const MAX_TICKS = 1000, MAX_EXCLUDE_DAYS = 40000;
+  const MAX_WORK_TIMELINE = 2100;
   const MAX_SIDE = 30000; // px, of a drawing
   const MAX_KEPT = 60;    // drawings
+  const MAX_KEPT_ELEMENTS = 30000; // in all of them: a large one has thousands
   const DAY_MS = 24 * 60 * 60 * 1000;
   const TICK_MS = {
     millisecond: 1, second: 1000, minute: 60 * 1000, hour: 60 * 60 * 1000,
@@ -63,13 +66,23 @@
 
   const refuse = (reason = FAILED) => ({ ok: false, reason });
 
+  /** Whether CSS made of this text could load something. A letter may be written as an escape there. */
+  function couldLoad(text) {
+    const plain = text.replace(/\\(?:([0-9a-f]{1,6})\s?|([^\n]))/gi, (_, hex, char) => (hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : char));
+    return [text, plain].some((css) => /@import|(?:url|image-set)\s*\(/i.test(css));
+  }
+
   function checkDiagramSource(source) {
     if (source.length > MAX_CHARS || source.split(/\n|;|\\n|<br\s*\/?>/i).length > MAX_LINES
       || new RegExp(`\\S{${MAX_WORD + 1}}`).test(source)) return refuse(TOO_LARGE);
+    // All of it, <<...>> too: that can stand in a style. mermaid takes a ; out of some lines.
+    if (couldLoad(source) || couldLoad(source.replace(/;/g, ''))) return refuse();
+    // mermaid takes %%{...}%% out wherever it stands, so it could split any word looked for here.
+    if (/[^\s%]%%\{/.test(source)) return refuse();
     // <<interface>> and <br/> are part of the language.
     const text = source.replace(/<<[^<>=]*>>/g, '').replace(/<br\s*\/?>/gi, ' ');
     if (/<[/!?]?[a-z]|<!--/i.test(text)) return refuse();
-    if (/&(?:#|lt;)|\b(?:img|icon)["']?\s*:|@import|(?:url|image-set)\s*\(/im.test(text)) return refuse();
+    if (/&(?:#|lt;)|\b(?:img|icon)["']?\s*:/i.test(text)) return refuse();
     // The same words, spelled with escapes of YAML or CSS.
     if (/\\[xu][0-9a-f]/i.test(text)) return refuse();
     if (/\b(?:style|classDef|linkStyle|todayMarker)\b/i.test(text) && /\\[0-9a-f]/i.test(text)) return refuse();
@@ -82,9 +95,26 @@
     return { ok: true };
   }
 
+  /** The text in a value of mermaid's parser, however it is nested. */
+  function textsIn(value, depth = 5) {
+    if (typeof value === 'string') return [value];
+    if (!value || typeof value !== 'object' || !depth) return [];
+    return [...(value instanceof Map ? value.values() : Object.values(value))].flatMap((part) => textsIn(part, depth - 1));
+  }
+
+  /** Every place a style or a color can come from, as mermaid's parser has read it (db). */
+  function checkDiagramStyles(db) {
+    const { nodes, edges } = (db.getData && db.getData()) || {};
+    const read = [nodes, edges, ...['getClasses', 'getTodayMarker', 'getMessages', 'getBoxes'].map((name) => db[name] && db[name]())];
+    return read.some((part) => textsIn(part).some(couldLoad)) ? refuse() : { ok: true };
+  }
+
+  const wordsIn = (text) => (String(text ?? '').match(/[^\s<]+/g) || []).length;
+
   /** What drawing it would take, by what mermaid's parser has read (db). */
   function checkDiagramWork(kind, db, source) {
     if (kind === 'gantt') return checkGantt(db, source);
+    if (kind === 'timeline') return checkTimeline(source);
     if (db.getActors && db.getActors().size > MAX_ACTORS) return refuse(TOO_LARGE);
     const { nodes = [], edges = [] } = (db.getData && db.getData()) || {};
     let work = 3 * edges.length;
@@ -94,7 +124,19 @@
       const rows = [node.members, node.methods, node.attributes].reduce((sum, list) => sum + (list ? list.length : 0), 0);
       work += 1 + 2 * rows + 2 * (String(node.label ?? '').split(/\n|<br/i).length - 1);
     }
+    // To break a long label into lines, each word is measured. A few are part of the numbers above.
+    for (const { label } of [...nodes, ...edges]) work += Math.max(0, wordsIn(label) - 10) / 6;
     return work > (kind === 'mindmap' ? MAX_WORK_MINDMAP : MAX_WORK) ? refuse(TOO_LARGE) : { ok: true };
+  }
+
+  /** For each word of a label mermaid measures its line again: twice the words take four times as long, 3200 took 48 s. */
+  function checkTimeline(source) {
+    let work = 0;
+    for (const label of source.split(/:\s|\n/)) {
+      const words = wordsIn(label);
+      work += 3 + words + words * words / 50;
+    }
+    return work > MAX_WORK_TIMELINE ? refuse(TOO_LARGE) : { ok: true };
   }
 
   function checkGantt(db, source) {
@@ -182,7 +224,7 @@
   // --- One drawing ---
 
   const kept = new Map(); // source -> { fragment } or { reason }
-  let count = 0;
+  let keptElements = 0, count = 0;
   const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   /** mermaid measures text, so it needs a place in the page. Nobody sees this one. */
@@ -203,6 +245,8 @@
       // Leaving days out can take minutes, and happens while a gantt is read. So it is first read without that.
       const plain = kind === 'gantt' ? source.replace(/excludes(?=\s)/gi, 'includes') : source;
       const { db } = await mermaid.mermaidAPI.getDiagramFromText(plain);
+      const styles = checkDiagramStyles(db);
+      if (!styles.ok) return styles;
       const work = checkDiagramWork(kind, db, source);
       if (!work.ok) return work;
       await pause();
@@ -220,8 +264,16 @@
   }
 
   function keep(source, result) {
-    if (kept.size >= MAX_KEPT) kept.delete(kept.keys().next().value);
+    if (result.fragment) result.fragment = result.fragment.cloneNode(true); // without what the cleaning left on it: four times as much
+    result.size = result.fragment ? result.fragment.querySelectorAll('*').length : 0;
+    keptElements += result.size;
     kept.set(source, result);
+    // The newest one stays, however large it is.
+    while (kept.size > 1 && (kept.size > MAX_KEPT || keptElements > MAX_KEPT_ELEMENTS)) {
+      const [oldest, { size }] = kept.entries().next().value;
+      kept.delete(oldest);
+      keptElements -= size;
+    }
   }
 
   // --- In the page ---
@@ -294,65 +346,70 @@
     return mine;
   }
 
-  const calls = new WeakMap(); // root -> number of the newest call
-
   /**
-   * Draws the mermaid blocks under an element that was just filled.
+   * Draws the mermaid blocks under an element that was just filled, each when it
+   * comes into view. So a long file or history costs what is read of it, and a
+   * preview that was closed or filled again costs nothing more.
    *
-   * whenSeen is for the message history: a block gets a box of a fixed height at
-   * once, and is drawn in it when it comes into view. So nothing the reader looks
-   * at moves, and messages out of sight cost nothing.
+   * fixedHeight is for the message history: a box keeps the height it has before
+   * the drawing is there, so that nothing the reader looks at moves.
+   *
+   * The promise is for those who wait for all of them to be drawn or refused.
    */
-  async function renderDiagrams(rootEl, { load = loadDiagramBundle, whenSeen = false, sight = inSight } = {}) {
-    const call = (calls.get(rootEl) || 0) + 1;
-    calls.set(rootEl, call);
+  async function renderDiagrams(rootEl, { load = loadDiagramBundle, fixedHeight = false, sight = fixedHeight ? inSight : aheadIn(rootEl) } = {}) {
     const doc = rootEl.ownerDocument;
     const waiting = [];
     for (const code of rootEl.querySelectorAll('pre > code.language-mermaid')) {
-      const source = code.textContent.trimEnd(), pre = code.parentElement;
+      const source = code.textContent.trimEnd();
       const checked = checkDiagramSource(source);
       const result = checked.ok ? kept.get(source) : checked;
-      if (whenSeen && checked.ok) {
-        const box = putInBox(pre);
+      const box = putInBox(code.parentElement);
+      if (fixedHeight && checked.ok) {
         // About the height of the drawing. It is a guess that stays.
         box.style.height = `${Math.min(440, Math.max(180, 100 + 30 * source.split('\n').length))}px`;
         box.classList.add('md-diagram-fixed');
-        if (result) show(box, result); else drawWhenSeen(box, source, doc, load, sight);
-      } else if (result) show(putInBox(pre), result);
-      else waiting.push({ pre, source });
-    }
-    const isWanted = () => calls.get(rootEl) === call && rootEl.isConnected;
-    for (const { pre, source } of waiting) {
-      try {
-        await inTurn(source, doc, load, isWanted, (result) => show(putInBox(pre), result));
-      } catch {
-        if (isWanted()) pre.before(make(doc, 'div', 'md-diagram-note', NOT_LOADED));
-        return;
       }
+      if (result) show(box, result); else waiting.push({ box, source });
     }
+    let failed = false;
+    const notLoaded = (box) => {
+      if (!failed) box.prepend(make(doc, 'div', 'md-diagram-note', NOT_LOADED)); // once is enough
+      failed = true;
+    };
+    await Promise.all(waiting.map(({ box, source }) => drawWhenSeen(box, source, doc, load, sight, notLoaded)));
   }
 
-  function drawWhenSeen(box, source, doc, load, sight) {
-    let seen = false, queued = false;
-    sight.observe(box, (inView) => {
-      seen = inView;
-      if (!seen || queued) return;
-      queued = true;
-      inTurn(source, doc, load, () => seen, (result) => { sight.unobserve(box); show(box, result); })
-        .catch(() => { sight.unobserve(box); show(box, { reason: NOT_LOADED }); })
-        .finally(() => { queued = false; });
+  function drawWhenSeen(box, source, doc, load, sight, notLoaded) {
+    return new Promise((done) => {
+      let seen = false, queued = false, ended = false;
+      const end = () => { ended = true; sight.unobserve(box); done(); };
+      // The observer tells late that a box is gone or hidden, the box itself at once.
+      const isWanted = () => seen && box.getClientRects().length > 0;
+      const watch = () => sight.observe(box, (inView) => {
+        seen = inView;
+        if (!seen || queued) return;
+        queued = true;
+        inTurn(source, doc, load, isWanted, (result) => { show(box, result); end(); })
+          .catch(() => { notLoaded(box); end(); })
+          .finally(() => {
+            queued = false;
+            // It was away when its turn came, and may be back by now: a new watch tells where it is.
+            if (!ended) { sight.unobserve(box); watch(); }
+          });
+      });
+      watch();
     });
   }
 
-  /** One observer for all boxes of the window. */
-  const inSight = (() => {
+  /** Tells boxes whether they can be seen. options: of the IntersectionObserver, which is made for the first box. */
+  function makeSight(options) {
     const told = new WeakMap();
     let observer = null;
     return {
       observe(box, seen) {
         observer ||= new IntersectionObserver((entries) => {
           for (const entry of entries) told.get(entry.target)?.(entry.isIntersecting);
-        });
+        }, options);
         told.set(box, seen);
         observer.observe(box);
       },
@@ -361,10 +418,15 @@
         observer.unobserve(box);
       },
     };
-  })();
+  }
+
+  /** One for all messages of the window. */
+  const inSight = makeSight();
+  /** For a preview, which scrolls itself. One view ahead: what is drawn in view moves the text below it. */
+  const aheadIn = (rootEl) => makeSight({ root: rootEl, rootMargin: '100% 0px' });
 
   const api = {
-    mermaidConfig, checkDiagramSource, checkDiagramWork, cleanDiagramSvg, filterDiagramFragment,
+    mermaidConfig, checkDiagramSource, checkDiagramStyles, checkDiagramWork, cleanDiagramSvg, filterDiagramFragment,
     loadDiagramBundle, renderDiagrams, showDiagramSource,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

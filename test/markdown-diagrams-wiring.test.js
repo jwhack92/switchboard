@@ -37,14 +37,14 @@ test('the preview works without markdown-diagrams.js', () => {
   assert.equal(panel.previewEl.innerHTML, 'rendered:one\n');
 });
 
-test('the text of a message draws its diagrams when they are seen', () => {
+test('the text of a message draws its diagrams in boxes of a fixed height', () => {
   const calls = [], parent = { appendChild() {} };
   const block = cut('public/jsonl-viewer.js', "const textEl = document.createElement('div');", 'div.appendChild(textEl);', { includeEnd: true });
   load(block, {
     file: 'public/jsonl-viewer.js',
     globals: {
       document: { createElement: () => ({ querySelectorAll: () => [] }) },
-      window: { renderDiagrams: (el, options) => calls.push([el.innerHTML, options.whenSeen]) },
+      window: { renderDiagrams: (el, options) => calls.push([el.innerHTML, options.fixedHeight]) },
       renderJsonlText: (text) => 'rendered:' + text, block: { text: ' hello ' }, div: parent,
     },
   });
@@ -73,6 +73,14 @@ test('the bundle is built with the CodeMirror one, wherever that is, and is not 
     assert.match(scripts[name], /^npm run bundle:codemirror && /, name);
   }
   assert.ok(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8').split(/\r?\n/).includes('public/diagram-bundle.js'));
+});
+
+test('a copied text has the source of a drawn diagram: it is out of sight, not gone, and the button is not text', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'markdown-diagrams.css'), 'utf8');
+  const rule = (selector) => css.slice(css.indexOf(`${selector} {`)).split('}')[0];
+  assert.match(rule('.md-diagram pre[hidden]'), /display: block;[^]*height: 1px;[^]*overflow: hidden/);
+  assert.doesNotMatch(rule('.md-diagram pre[hidden]'), /position:/, 'the text would jump when something above it is drawn');
+  assert.match(rule('.md-diagram-bar'), /user-select: none/);
 });
 
 test('index.html loads the drawing code before the pages that use it, and never the bundle', () => {

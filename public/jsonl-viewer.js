@@ -593,7 +593,7 @@ function renderJsonlEntry(entry, results, agentsOf) {
       const textEl = document.createElement('div');
       textEl.className = 'jsonl-text';
       textEl.innerHTML = renderJsonlText(block.text.trim());
-      window.renderDiagrams?.(textEl, { whenSeen: true });
+      window.renderDiagrams?.(textEl, { fixedHeight: true });
       // A slice (history-page.js) cuts off what is wider than it, so a wide table scrolls by itself.
       for (const table of textEl.querySelectorAll('table')) {
         const box = document.createElement('div');

@@ -7,8 +7,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  mermaidConfig, checkDiagramSource, checkDiagramWork, cleanDiagramSvg, filterDiagramFragment,
-  loadDiagramBundle, renderDiagrams, showDiagramSource,
+  mermaidConfig, checkDiagramSource, checkDiagramStyles, checkDiagramWork, cleanDiagramSvg, filterDiagramFragment,
+  loadDiagramBundle, renderDiagrams: render, showDiagramSource,
 } = require('../public/markdown-diagrams');
 const { HOSTILE, KINDS } = require('../scripts/smoke/diagrams');
 
@@ -31,8 +31,9 @@ class El {
   setAttribute(name, value) { this.attrs.set(name, String(value)); }
   removeAttribute(name) { this.attrs.delete(name); }
   get textContent() { return this.own + this.children.map((c) => c.textContent).join(''); }
-  set textContent(v) { this.children = []; this.own = String(v); }
+  set textContent(v) { for (const c of this.children) c.parentElement = null; this.children = []; this.own = String(v); }
   set innerHTML(v) { throw new Error('innerHTML must not be used'); }
+  getClientRects() { return this.isConnected ? [1] : []; }
   get isConnected() { return !!this.isRoot || !!this.parentElement?.isConnected; }
   append(...list) { for (const c of list) { c.remove(); c.parentElement = this; this.children.push(c); } }
   appendChild(c) { this.append(c); return c; }
@@ -110,6 +111,9 @@ function bundle({ onRender } = {}) {
   };
   return { mermaid, DOMPurify };
 }
+/** A window in which everything that is in the page can be seen. */
+const everywhere = { observe: (box, seen) => seen(box.isConnected), unobserve() {} };
+const renderDiagrams = (root, options) => render(root, { sight: everywhere, ...options });
 const load = (made) => async () => made;
 /** Every test has its own sources: drawings are kept by their source. */
 let n = 0;
@@ -140,6 +144,7 @@ test('checkDiagramSource: plain diagrams of each kind pass', () => {
     'flowchart LR\nR & D --> S\nA <--> B',
     'classDiagram\nclass Shape {\n<<interface>>\n}\nShape <|-- Box\nBox : List~int~ items',
     'sequenceDiagram\nA->>B: 50% off #59; done\nNote over A: C:\\Users\\x',
+    '%%{init: {"theme": "forest"}}%%\n  %%{wrap}%%\nflowchart TD\nA[tour; list (short)] --> B',
   ]) assert.deepEqual(checkDiagramSource(source), { ok: true }, source);
 });
 
@@ -150,6 +155,10 @@ test('checkDiagramSource: what could load, run or read something is refused', ()
     'A@{ img: "https://example.invalid/x.png" }', 'A@{ "icon" : "fa:x" }', 'A@{ "\\x69mg": "x" }', 'A@{ "\\u0069mg": "x" }',
     'A@{ label: &k img, *k : "x" }',
     '%%{init: {"themeCSS": "@import \'x\'"}}%%', 'style A fill:url(http://example.invalid/x)', 'style A fill:URL (x)',
+    // The letters of url as an escape of CSS that is no number; and in what the check leaves out or mermaid takes out.
+    'classDef a mask-image:u\\rl(file://example.invalid/x)', 'todayMarker mask-image:\\url(x)', 'classDef a fill:red} @im\\port "x"', 'rect -webkit-image\\-set("x" 1x)',
+    'classDef a b:<<c,mask-image:url(file://example.invalid/x),d:e>>', 'rect u%%{wrap}%%rl(file://example.invalid/x)', '%%{wrap}%%u%%{wrap}%%rl(x)',
+    'classDef a fill:#fff,mask-image:u;rl(file://example.invalid/x)',
     'style A background:image-set("x" 1x)', 'classDef a fill:u\\72l(x)', 'A["$$x$$"]',
   ]) assert.equal(checkDiagramSource('flowchart TD\n' + line).ok, false, line);
   assert.equal(checkDiagramSource('sequenceDiagram\nparticipant A\ndetails A: settings').ok, false);
@@ -167,6 +176,38 @@ test('checkDiagramSource: answers quickly whatever the text', () => {
   const from = process.hrtime.bigint();
   for (const piece of ['@{ ', '---\n', '<<a ', '&', ' \\', '<br ', 'style ']) checkDiagramSource('flowchart TD\n' + piece.repeat(Math.floor(9900 / piece.length)));
   assert.ok(Number(process.hrtime.bigint() - from) / 1e6 < 500);
+});
+
+test('checkDiagramStyles: what mermaid has read is looked at again, wherever it puts a style', () => {
+  const bad = 'mask-image:url("file://example.invalid/x")';
+  for (const db of [
+    { getClasses: () => new Map([['a', { styles: ['fill:red', bad] }]]) },
+    { getClasses: () => ({ a: { textStyles: [bad] } }) },
+    { getClasses: () => new Map([['a', { styles: ['mask-image:image-set("x"', 'type("image/png"))'] }]]) },
+    { getData: () => ({ nodes: [{ cssStyles: ['mask-image:u\\rl(x)'] }], edges: [] }) },
+    { getData: () => ({ nodes: [], edges: [{ style: ['fill:none', bad] }] }) },
+    { getTodayMarker: () => bad },
+    { getMessages: () => [{ message: { text: 'url(x)' } }] },
+    { getBoxes: () => [{ fill: 'url(x)' }] },
+  ]) assert.equal(checkDiagramStyles(db).ok, false, JSON.stringify(db));
+  const around = { getData: () => ({ nodes: [{ label: 'x', cssStyles: ['fill:#fff'] }], edges: [{ label: 'curl', id: '(x)' }] }), getClasses: () => new Map(), getTodayMarker: () => '' };
+  around.self = around;
+  assert.deepEqual(checkDiagramStyles(around), { ok: true });
+  assert.deepEqual(checkDiagramStyles({}), { ok: true });
+});
+
+test('checkDiagramWork: long labels count, each word is measured', () => {
+  const words = 'ab '.repeat(3000);
+  assert.equal(checkDiagramWork('flowchart-v2', { getData: () => ({ nodes: [{ label: words }], edges: [] }) }, '').ok, false);
+  assert.equal(checkDiagramWork('er', { getData: () => ({ nodes: [], edges: [{ label: words }] }) }, '').ok, false);
+  assert.equal(checkDiagramWork('flowchart-v2', { getData: () => ({ nodes: [{ label: 'ab '.repeat(300) }], edges: [] }) }, '').ok, true);
+  const timeline = (body) => checkDiagramWork('timeline', {}, `timeline\n${body}`);
+  // Measured: 3 s and 48 s without an answer of the window.
+  assert.match(timeline(`1900 : ${'ab '.repeat(800)}`).reason, /too large/);
+  assert.match(timeline(`1900 : ${words}`).reason, /too large/);
+  assert.match(timeline(`section ${'ab<br>'.repeat(800)}`).reason, /too large/);
+  assert.equal(timeline(`1900 : ${'ab '.repeat(200)}`).ok, true);
+  assert.equal(timeline(Array.from({ length: 100 }, (_, i) => `${i} : event ${i} of many`).join('\n')).ok, true);
 });
 
 test('checkDiagramWork: a graph is counted before it is laid out', () => {
@@ -195,6 +236,7 @@ test('checkDiagramWork: a gantt with endless ticks or endless days to leave out 
   for (const tick of ['1millisecond', '1second', '1minute']) assert.equal(checkDiagramWork('gantt', db(300, tick), '').ok, false, tick);
   assert.equal(checkDiagramWork('gantt', db(3000, '1day'), '').ok, false);
   assert.equal(checkDiagramWork('gantt', db(3000, undefined, 300), 'gantt\nexcludes weekends').ok, false);
+  assert.equal(checkDiagramWork('gantt', db(450, undefined, 200), 'gantt\nexcludes weekends').ok, false, 'measured: a second');
   assert.equal(checkDiagramWork('gantt', db(300, undefined, 20), 'gantt\nexcludes weekends').ok, true);
 });
 
@@ -331,7 +373,8 @@ test('renderDiagrams: what an older call still draws never lands in the newer pr
     fill(root, fresh);
     second = renderDiagrams(root, { load: load(made) });
   } });
-  await renderDiagrams(root, { load: load(made) });
+  renderDiagrams(root, { load: load(made) });
+  await later();
   await second;
   assert.deepEqual(drawings(root), [`drawing of ${fresh}`]);
   assert.deepEqual(made.mermaid.log, [old, fresh]);
@@ -386,11 +429,11 @@ function sight() {
     boxes,
   };
 }
-const later = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
+async function later() { for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 0)); }
 
-test('whenSeen: a box of a fixed height at once, drawn when it is seen, and its height stays', async () => {
+test('fixedHeight: a box of a fixed height at once, drawn when it is seen, and its height stays', async () => {
   const source = src(), root = preview(source), made = bundle(), eyes = sight();
-  renderDiagrams(root, { load: load(made), whenSeen: true, sight: eyes });
+  renderDiagrams(root, { load: load(made), fixedHeight: true, sight: eyes });
   const box = root.children[0], { height } = box.style;
   assert.match(height, /^\d+px$/);
   assert.equal(root.querySelector('pre').hidden, false);
@@ -404,10 +447,10 @@ test('whenSeen: a box of a fixed height at once, drawn when it is seen, and its 
   assert.equal(eyes.boxes.size, 0);
 });
 
-test('whenSeen: a message that has gone out of sight before its turn is not drawn until it comes back', async () => {
+test('in sight: a message that has gone out of sight before its turn is not drawn until it comes back', async () => {
   const [a, b] = [src(), src()], root = preview(a, b), eyes = sight();
   const made = bundle({ onRender: async (source) => { if (source === a) eyes.see(second, false); } });
-  renderDiagrams(root, { load: load(made), whenSeen: true, sight: eyes });
+  renderDiagrams(root, { load: load(made), fixedHeight: true, sight: eyes });
   const [first, second] = root.children;
   eyes.see(first, true);
   eyes.see(second, true);
@@ -418,9 +461,59 @@ test('whenSeen: a message that has gone out of sight before its turn is not draw
   assert.deepEqual(made.mermaid.log, [a, b]);
 });
 
-test('whenSeen: a failure is shown in the same box, with the same height', async () => {
+test('in sight: of a long file only what is seen is drawn, and the rest stays code', async () => {
+  const sources = Array.from({ length: 50 }, () => src()), root = preview(...sources), made = bundle(), eyes = sight();
+  renderDiagrams(root, { load: load(made), sight: eyes });
+  eyes.see(root.children[1], true);
+  eyes.see(root.children[2], true);
+  await later();
+  assert.deepEqual(made.mermaid.log, [sources[1], sources[2]]);
+  assert.equal(root.children[0].style.height, undefined, 'a drawing in a file has its own height');
+  assert.equal(root.children[0].querySelector('pre').hidden, false);
+});
+
+test('in sight: a preview that was closed, hidden or filled again is not drawn on, though the observer has not told yet', async () => {
+  for (const leave of [(root) => root.remove(), (root) => { root.textContent = ''; }, (root) => { root.children[1].getClientRects = () => []; }]) {
+    const first = src('leave'), root = preview(first, src()), eyes = sight();
+    const made = bundle({ onRender: async (source) => { if (source === first) leave(root); } });
+    renderDiagrams(root, { load: load(made), sight: eyes });
+    for (const box of [...root.children]) eyes.see(box, true);
+    await later();
+    assert.deepEqual(made.mermaid.log, [first]);
+  }
+});
+
+test('in sight: what was away for the moment of its turn is watched anew, and drawn when it is back', async () => {
+  const [a, b] = [src(), src()], root = preview(a, b), eyes = sight();
+  const second = () => root.children[1], { getClientRects } = El.prototype;
+  const made = bundle({ onRender: async (source) => { if (source === a) second().getClientRects = () => []; } });
+  renderDiagrams(root, { load: load(made), sight: eyes });
+  for (const box of [...root.children]) eyes.see(box, true);
+  const before = eyes.boxes.get(second());
+  await later();
+  assert.deepEqual(made.mermaid.log, [a]);
+  assert.notEqual(eyes.boxes.get(second()), before, 'the observer tells a new watch at once where the box is');
+  second().getClientRects = getClientRects;
+  eyes.see(second(), true);
+  await later();
+  assert.deepEqual(made.mermaid.log, [a, b]);
+});
+
+test('drawings are kept up to a number of elements, so that large ones do not stay in memory', async () => {
+  const large = [src('large'), src('large')], small = src(), made = bundle();
+  const { sanitize } = made.DOMPurify;
+  made.DOMPurify.sanitize = (text) => {
+    const fragment = sanitize(text);
+    if (text.includes('large')) fragment.append(...Array.from({ length: 20000 }, () => new El('path')));
+    return fragment;
+  };
+  for (const source of [large[0], large[1], small, large[1], large[0]]) await renderDiagrams(preview(source), { load: load(made) });
+  assert.deepEqual(made.mermaid.log, [large[0], large[1], small, large[0]]);
+});
+
+test('fixedHeight: a failure is shown in the same box, with the same height', async () => {
   const root = preview(src('broken')), eyes = sight();
-  renderDiagrams(root, { load: load(bundle()), whenSeen: true, sight: eyes });
+  renderDiagrams(root, { load: load(bundle()), fixedHeight: true, sight: eyes });
   const box = root.children[0], { height } = box.style;
   eyes.see(box, true);
   await later();

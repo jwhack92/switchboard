@@ -6,8 +6,18 @@
 }
 .jsonl-text .md-diagram { margin: 0.5em 0; }
 .md-diagram pre { margin: 0; }
-.md-diagram pre[hidden],
 .md-diagram-view[hidden] { display: none; }
+/* Out of sight, not gone: a copied text has the source where the drawing is.
+   Not by position: when that changes, the browser no longer keeps the view
+   still, and the text jumps when something above it is drawn. */
+.md-diagram pre[hidden] {
+  display: block;
+  height: 1px; /* text without a height is not copied */
+  margin-bottom: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+}
 
 /* A drawing has its own size. A wide one scrolls in here, by keyboard too. */
 .md-diagram-view {
@@ -34,6 +44,7 @@
   top: 6px;
   right: 12px;
   z-index: 1;
+  user-select: none; /* the word on the button is not text of the page */
 }
 .md-diagram-source {
   padding: 2px 8px;

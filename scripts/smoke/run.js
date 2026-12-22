@@ -244,6 +244,23 @@ async function runChecks(run, out, results) {
     const from = Date.now();
     await page.waitFor('the first drawing', `!!document.querySelector('${preview} .md-diagram-view')`);
     console.log(`     the first drawing after about ${Date.now() - from} ms, with the bundle`);
+    await sleep(500);
+    if (await page.eval(`document.querySelectorAll('${preview} .md-diagram-view').length`) > 6) throw new Error('drawings out of sight were made');
+    // From the end up, as a reader does. Each is drawn on the way, and what is read stays where it is.
+    const jumps = await page.eval(`(async () => {
+      const view = document.querySelector('${preview}'), wrong = [], pause = (ms) => new Promise((done) => setTimeout(done, ms));
+      // The end moves away as long as something is drawn there.
+      for (let i = 0; i < 5; i++) { view.scrollTop = view.scrollHeight; await pause(300); }
+      while (view.scrollTop > 0) {
+        view.scrollTop -= 100;
+        await new Promise((done) => requestAnimationFrame(done));
+        const box = view.getBoundingClientRect(), titles = [...view.querySelectorAll('h2')].map((el) => [el, el.getBoundingClientRect().top]);
+        await pause(100);
+        for (const [el, y] of titles) if (y > box.top && y < box.bottom && Math.abs(el.getBoundingClientRect().top - y) > 1) wrong.push(el.textContent + ' by ' + Math.round(el.getBoundingClientRect().top - y));
+      }
+      return wrong;
+    })()`);
+    if (jumps.length) throw new Error(`the text moved at: ${jumps.join(', ')}`);
     await page.waitFor('all drawings', `document.querySelectorAll('${preview} .md-diagram-view').length === ${Object.keys(KINDS).length + 1}`, 15000);
     await page.waitFor('the broken one as text', `document.querySelector('${preview} .md-diagram-error')?.textContent.startsWith('Unable to render')`);
     const unsafe = await page.eval(`[...document.querySelectorAll('${preview} .md-diagram-view')].flatMap((view) => (${UNSAFE})(view.shadowRoot))`);
@@ -251,9 +268,20 @@ async function runChecks(run, out, results) {
     // By keyboard: from the button to the text and back, then into the wide drawing.
     await page.eval(`document.querySelector('${preview} .md-diagram-source').focus()`);
     await page.enter();
-    await page.waitFor('the source', `document.activeElement.getAttribute('aria-pressed') === 'true' && ${shown(`${preview} .md-diagram pre`)}`);
+    await page.waitFor('the source', `document.activeElement.getAttribute('aria-pressed') === 'true' && ${shown(`${preview} .md-diagram pre:not([hidden])`)}`);
     await page.enter();
-    await page.waitFor('the drawing again', `!${shown(`${preview} .md-diagram pre`)}`);
+    await page.waitFor('the drawing again', `document.querySelector('${preview} .md-diagram pre').hidden`);
+    const copied = await page.eval(`(() => {
+      const range = document.createRange(), titles = document.querySelectorAll('${preview} h2');
+      range.setStart(titles[0], 0);
+      range.setEnd(titles[1], 1);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      const text = getSelection().toString();
+      getSelection().removeAllRanges();
+      return text;
+    })()`);
+    if (!copied.includes('A[Harbor gate]') || /Source/.test(copied)) throw new Error(`a copy of the text around a drawing is ${JSON.stringify(copied)}`);
     await page.eval(`(() => { const all = document.querySelectorAll('${preview} .md-diagram-view'); all[${Object.keys(KINDS).length}].parentElement.querySelector('button').focus(); })()`);
     await page.key('Tab', { keyCode: 9 });
     await page.waitFor('the keyboard in the wide drawing', 'document.activeElement.classList.contains("md-diagram-view")');
@@ -340,7 +368,7 @@ async function runChecks(run, out, results) {
     await page.key('f', { code: 'KeyF', keyCode: 70, modifiers: 2 });
     await page.waitFor('the search', '!!document.activeElement.closest("#history-find")');
     await page.typeLine('unloading');
-    await page.waitFor('the source with the match', '[...document.querySelectorAll("#jsonl-viewer-body .md-diagram pre")].some((pre) => pre.offsetHeight && pre.textContent.includes("Unloading"))');
+    await page.waitFor('the source with the match', '[...document.querySelectorAll("#jsonl-viewer-body .md-diagram pre")].some((pre) => !pre.hidden && pre.textContent.includes("Unloading"))');
     await page.escape();
     await backToSession();
   });
