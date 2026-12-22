@@ -38,7 +38,7 @@
 //
 // Upstream runs every git child unbounded and counts untracked lines with
 // synchronous fs calls. In an Electron main process both are ways to hang the
-// app on a huge repo or a repo on a network share, so three things changed:
+// app on a huge repo or a repo on a network share, so four things changed:
 //
 //  1. TIMEOUTS. Every child carries `timeout` + `killSignal: 'SIGKILL'`:
 //     DEFAULT_TIMEOUT_MS for the read-only commands, WORKTREE_TIMEOUT_MS for
@@ -62,7 +62,15 @@
 //     fork's other child processes (speech-ipc.js:163, claude-auth.js:33).
 //     Which file is started for "git" is said in git-program.js.
 //
-//  3. BOUNDED UNTRACKED COUNTING. countUntrackedInsertions is the only part of
+//  3. LOOKING CHANGES NOTHING AND STARTS NOTHING. Every call that only looks
+//     goes through read(): no program, hook or filter that a repository's
+//     config names, no fetch, no signature check, and no lock, so a session's
+//     own git never has to wait for one. Without its filter a file is compared
+//     as it is on disk: a Git LFS file whose time is new counts as changed
+//     until git itself has looked at it again. worktreeAdd and worktreeRemove
+//     are the user's own order and go through run(), where all of that is on.
+//
+//  4. BOUNDED UNTRACKED COUNTING. countUntrackedInsertions is the only part of
 //     this file that touched the disk on the caller's thread: upstream stats
 //     and reads *every* untracked file with fs.statSync/readFileSync, and
 //     `--untracked-files=all` in a repo with an unignored node_modules is tens
@@ -73,8 +81,7 @@
 //     big `stats.insertions` — one number in the Git tab's +/- line —
 //     under-counts instead. snapshot awaits it.
 //
-// runBounded, addToGitignore and the hardened calls fileDiff makes are this
-// fork's own. Nothing else is changed: same signatures, same return shapes.
+// runBounded, read and addToGitignore are this fork's own. Nothing else is changed: same signatures, same return shapes.
 
 const { execFile } = require('child_process');
 const fs = require('fs');
@@ -88,7 +95,7 @@ const MAX_UNTRACKED_STAT_BYTES = 2 * 1024 * 1024;
 // Fork: caps on the untracked-file scan. Measured on this fork's Windows dev
 // machine, stat + read of a one-line file costs ~4ms (100 files 537ms, 2000
 // files 8.7s), so the budget is what bounds a big repo in practice and the
-// file cap is the backstop on a fast disk. See FORK NOTE 3.
+// file cap is the backstop on a fast disk. See FORK NOTE 4.
 const MAX_UNTRACKED_STAT_FILES = 2_000;
 const UNTRACKED_STAT_BUDGET_MS = 1_500;
 // Fork: no git child runs unbounded. See FORK NOTE 1.
@@ -135,6 +142,9 @@ function spawnGit(args, cwd, timeout, done, options) {
   }
 }
 
+/** The command in a git argv, after the options that go before it. */
+const verbOf = (args) => args.find((arg, i) => !arg.startsWith('-') && args[i - 1] !== '-c') || args[0];
+
 /** One Error for a failed child: git's stderr where there is any, else why it died. */
 function childError(args, err, stdout, stderr, timeout) {
   const overflowed = err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
@@ -143,11 +153,11 @@ function childError(args, err, stdout, stderr, timeout) {
   const killed = !overflowed && (err.killed === true || err.signal != null);
 
   let message;
-  if (overflowed) message = `git ${args[0]} produced more than ${MAX_BUFFER} bytes of output`;
-  else if (killed) message = `git ${args[0]} timed out after ${timeout}ms`;
+  if (overflowed) message = `git ${verbOf(args)} produced more than ${MAX_BUFFER} bytes of output`;
+  else if (killed) message = `git ${verbOf(args)} timed out after ${timeout}ms`;
   // The same words whatever file git is, and also for a folder that is gone.
   else if (err.code === 'ENOENT') message = 'spawn git ENOENT';
-  else message = String(stderr || err.message).trim() || `git ${args[0]} failed`;
+  else message = String(stderr || err.message).trim() || `git ${verbOf(args)} failed`;
 
   const error = new Error(message);
   error.code = err.code;
@@ -169,29 +179,16 @@ function run(args, cwd, { timeout = DEFAULT_TIMEOUT_MS } = {}) {
   });
 }
 
-/** Run git without trimming its output. Some machine-readable formats use NULs. */
-function runRaw(args, cwd, { allowExitCodes = [], timeout = DEFAULT_TIMEOUT_MS } = {}) {
-  return new Promise((resolve, reject) => {
-    spawnGit(args, cwd, timeout, (err, stdout, stderr) => {
-      // A killed child is never an allowed exit code: its output is a fragment.
-      if (!err || (!err.killed && err.signal == null && allowExitCodes.includes(err.code))) {
-        resolve(String(stdout));
-        return;
-      }
-      reject(childError(args, err, stdout, stderr, timeout));
-    });
-  });
-}
-
 /**
  * Run git and keep at most maxBytes of its output: { stdout, truncated }. Where
  * run() treats too much output as a failure, this stops git there and hands
- * over what came so far. For git-graph-service.js.
+ * over what came so far. For git-graph-service.js and read().
  */
 function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BUFFER, env, allowExitCodes = [] } = {}) {
   return new Promise((resolve, reject) => {
     spawnGit(args, cwd, timeout, (err, stdout, stderr) => {
       const truncated = !!err && err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+      // A killed child is never an allowed exit code: its output is a fragment.
       const allowed = !!err && !err.killed && err.signal == null && allowExitCodes.includes(err.code);
       if (err && !truncated && !allowed) {
         reject(childError(args, err, stdout, stderr, timeout));
@@ -202,33 +199,46 @@ function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BU
   });
 }
 
-async function runOr(args, cwd, fallback = '') {
-  try { return await runRaw(args, cwd); } catch { return fallback; }
+/** Everything read() gives. Output over the limit is an error here, as in run(). */
+async function readAll(args, cwd) {
+  const { stdout, truncated } = await read(args, cwd);
+  if (truncated) throw childError(args, { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }, stdout);
+  return stdout;
+}
+
+const ask = async (args, cwd) => (await readAll(args, cwd)).trim();
+
+async function readOr(args, cwd, fallback = '') {
+  try { return await readAll(args, cwd); } catch { return fallback; }
 }
 
 async function version() {
-  try { return await run(['--version']); } catch { return null; }
+  try { return await ask(['--version']); } catch { return null; }
 }
 
 async function isGitRepo(dir) {
-  try { return (await run(['rev-parse', '--is-inside-work-tree'], dir)) === 'true'; } catch { return false; }
+  try { return (await ask(['rev-parse', '--is-inside-work-tree'], dir)) === 'true'; } catch { return false; }
 }
 
 /** Top-level directory of the checkout that contains dir. Rejects outside a repo. */
 async function repoRoot(dir) {
-  return run(['rev-parse', '--show-toplevel'], dir);
+  return ask(['rev-parse', '--show-toplevel'], dir);
 }
 
 async function branchExists(repo, name) {
   try {
-    await run(['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], repo);
+    await ask(['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], repo);
     return true;
   } catch {
     return false;
   }
 }
 
-/** Check the branch out at targetPath, creating the branch from HEAD if needed. */
+/**
+ * Check the branch out at targetPath, creating the branch from HEAD if needed.
+ * The user's own order, and so is worktreeRemove: hooks and filters run, and a
+ * partial clone fetches the files it needs.
+ */
 async function worktreeAdd(repo, targetPath, branch) {
   // A first checkout of a large repo is slow on purpose: it gets the long budget.
   const slow = { timeout: WORKTREE_TIMEOUT_MS };
@@ -255,18 +265,18 @@ function isDirtyWorktreeError(err) {
 
 /** The repository's shared .git directory, absolute, from any of its worktrees. */
 async function gitCommonDir(dir) {
-  const out = await run(['rev-parse', '--git-common-dir'], dir);
+  const out = await ask(['rev-parse', '--git-common-dir'], dir);
   return path.resolve(dir, out);
 }
 
 /** Branch, whether anything is modified or untracked, and ahead/behind upstream. */
 async function status(dir) {
-  const branch = await run(['rev-parse', '--abbrev-ref', 'HEAD'], dir);
-  const porcelain = await run(['status', '--porcelain'], dir);
+  const branch = await ask(['rev-parse', '--abbrev-ref', 'HEAD'], dir);
+  const porcelain = await readAll([...await noFilters(read, dir), 'status', '--porcelain'], dir);
   let ahead = null;
   let behind = null;
   try {
-    const counts = await run(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], dir);
+    const counts = await ask(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], dir);
     const [b, a] = counts.split(/\s+/).map(Number);
     if (Number.isFinite(a) && Number.isFinite(b)) { ahead = a; behind = b; }
   } catch {}
@@ -321,7 +331,7 @@ function parseShortStat(output) {
 /**
  * Lines in the untracked files, which no `git diff` counts. Async and capped:
  * a repo with thousands of untracked files gives up a complete count rather
- * than the caller's thread. See FORK NOTE 3.
+ * than the caller's thread. See FORK NOTE 4.
  */
 async function countUntrackedInsertions(dir, changes) {
   let insertions = 0;
@@ -370,14 +380,15 @@ function gitOperation(gitDir) {
 async function snapshot(dir, { commitLimit = 20 } = {}) {
   if (!await isGitRepo(dir)) return { git: false };
 
+  const off = await noFilters(read, dir);
   const [branchName, head, porcelain, counts, logOutput, statOutput, gitDirOutput] = await Promise.all([
-    runOr(['rev-parse', '--abbrev-ref', 'HEAD'], dir),
-    runOr(['rev-parse', '--short', 'HEAD'], dir),
-    runRaw(['status', '--porcelain=v1', '-z', '--untracked-files=all'], dir),
-    runOr(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], dir, ''),
-    runOr(['log', `-${Math.max(1, Math.min(100, Number(commitLimit) || 20))}`, '--date=iso-strict', '--pretty=format:%H%x00%h%x00%an%x00%aI%x00%s%x1e'], dir, ''),
-    runOr(['diff', '--shortstat', 'HEAD', '--'], dir, ''),
-    runOr(['rev-parse', '--git-dir'], dir, ''),
+    readOr(['rev-parse', '--abbrev-ref', 'HEAD'], dir),
+    readOr(['rev-parse', '--short', 'HEAD'], dir),
+    readAll([...off, 'status', '--porcelain=v1', '-z', '--untracked-files=all'], dir),
+    readOr(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], dir, ''),
+    readOr(['log', `-${Math.max(1, Math.min(100, Number(commitLimit) || 20))}`, '--date=iso-strict', '--pretty=format:%H%x00%h%x00%an%x00%aI%x00%s%x1e'], dir, ''),
+    readOr([...off, ...DIFF_ARGS, '--ignore-submodules=none', '--shortstat', 'HEAD', '--'], dir),
+    readOr(['rev-parse', '--git-dir'], dir, ''),
   ]);
 
   const changes = parsePorcelain(porcelain);
@@ -404,13 +415,14 @@ async function snapshot(dir, { commitLimit = 20 } = {}) {
   };
 }
 
-// --- Hardened calls, shared with git-graph-service.js, whose header says why ---
+// --- How every call that only looks is made ---
+// Shared with git-graph-service.js, whose header says why.
 
 // Before the command: nothing in a repository's config may name a program to
 // run or change the shape of what is parsed below.
 const GLOBAL_ARGS = [
   '--no-pager', '--literal-pathspecs',
-  '-c', 'core.fsmonitor=', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.quotepath=false', '-c', 'i18n.logOutputEncoding=UTF-8',
+  '-c', 'core.fsmonitor=', '-c', 'diff.autoRefreshIndex=false', '-c', 'log.showSignature=false', '-c', 'core.quotepath=false', '-c', 'i18n.logOutputEncoding=UTF-8',
 ];
 // LC_ALL: git-graph-service.js recognizes two messages by their text.
 const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', LC_ALL: 'C' };
