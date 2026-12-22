@@ -135,6 +135,24 @@ test('a worktree is still made and removed', needsGit, async (t) => {
   assert.equal(fs.existsSync(target), false);
 });
 
+test('a new worktree with a filter is clean from the start', needsGit, async (t) => {
+  const { base, repo } = makeRepo(t);
+  gitIn(repo, 'config', 'filter.z.clean', 'tr a-z A-Z');
+  gitIn(repo, 'config', 'filter.z.smudge', 'tr A-Z a-z');
+  for (const name of ['a', 'c', 'd']) fs.writeFileSync(path.join(repo, `${name}.txt`), 'one\n');
+  gitIn(repo, 'add', '-A');
+  gitIn(repo, 'commit', '-q', '-m', 'filtered');
+  // More than one: whether the clock moves on in between is chance.
+  for (const name of ['first', 'second', 'third']) {
+    const target = path.join(base, name);
+    await git.worktreeAdd(repo, target, name);
+    assert.equal(fs.readFileSync(path.join(target, 'a.txt'), 'utf8'), 'one\n', 'the filter ran');
+    assert.equal((await git.status(target)).dirty, false, name);
+    const { changes, stats } = await git.snapshot(target);
+    assert.deepEqual({ changes, stats }, { changes: [], stats: { insertions: 0, deletions: 0 } });
+  }
+});
+
 test('looking leaves the repository as it is, so no lock is in the way of a session', needsGit, async (t) => {
   const { repo } = makeRepo(t);
   gitIn(repo, 'checkout', '-q', '--', '.');

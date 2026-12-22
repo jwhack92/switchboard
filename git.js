@@ -67,8 +67,10 @@
 //     config names, no fetch, no signature check, and no lock, so a session's
 //     own git never has to wait for one. Without its filter a file is compared
 //     as it is on disk: a Git LFS file whose time is new counts as changed
-//     until git itself has looked at it again. worktreeAdd and worktreeRemove
-//     are the user's own order and go through run(), where all of that is on.
+//     until git itself has looked at it again. That can also be so right after
+//     a checkout; worktreeAdd sees to it for its own. worktreeAdd and
+//     worktreeRemove are the user's own order and go through run(), where all
+//     of that is on.
 //
 //  4. BOUNDED UNTRACKED COUNTING. countUntrackedInsertions is the only part of
 //     this file that touched the disk on the caller's thread: upstream stats
@@ -249,6 +251,11 @@ async function worktreeAdd(repo, targetPath, branch) {
   } else {
     await run(['worktree', 'add', '-b', branch, targetPath], repo, slow);
   }
+  // A file written in the same second as the index is compared by its text
+  // from then on, and read() does that without the filter: a Git LFS file
+  // would be listed as changed. A plain status in a later second settles it.
+  await new Promise(resolve => setTimeout(resolve, 1020 - Date.now() % 1000));
+  await run(['status', '--porcelain', '--untracked-files=no'], targetPath, slow).catch(() => {}); // the worktree is there either way
 }
 
 /** Remove a worktree. Refuses a dirty one unless force; the branch always stays. */
