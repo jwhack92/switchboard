@@ -46,6 +46,8 @@ async function checkSettings({ page, project, picture }) {
   const at = `document.querySelector('.settings-group-btn[aria-current]')?.textContent`;
   await open();
   await expect('the group at the top', at, 'Claude');
+  await expect('the order of the groups', `[...document.querySelectorAll('.settings-group-btn')].map((el) => el.textContent).join()`,
+    'Claude,Appearance,Sessions,Notifications,Folders and shell,Keys,Voice,From other programs,Another computer,Help and updates');
   await page.eval(`[...document.querySelectorAll('.settings-group-btn')].find((el) => el.textContent === 'Voice').id = 'smoke-group'`);
   await page.click('#smoke-group', 'the group Voice');
   await page.waitFor('the group Voice', `${at} === 'Voice' && document.activeElement.textContent === 'Voice'`);
