@@ -1,0 +1,85 @@
+'use strict';
+// pty-quit.js: no terminal outlives a quit, and none keeps the app from exiting.
+//
+// node-pty 1.1.0 has a thread per terminal that waits for its program, and the
+// exit of the app waits for that thread, on every platform. So one program that
+// nobody ends keeps electron.exe in the background, without a window, for as
+// long as it runs. Two ways into that, both measured on Windows:
+//   - the hidden "claude /stats" run, which the quit did not know;
+//   - a session whose start was still under way (its MCP server is awaited
+//     first) when the quit had already gone through the list of sessions.
+//
+// So every terminal the app starts is started here. createPtyKeeper returns
+//   spawn      pty.spawn; throws once a quit has begun
+//   closeAll   for before-quit: closes what nothing else has closed
+//   endLeft    for quit, the last event: gives the programs QUIT_WAIT_MS from
+//              there to end by themselves, then ends them. It blocks, which the
+//              exit would do in the same place. The windows are gone by then.
+
+/**
+ * What Windows gives a program that ignores the close of its console, too. There
+ * the close itself blocks for that time, one terminal after the other.
+ */
+const QUIT_WAIT_MS = 5000;
+const STEP_MS = 25;
+
+const pauseThread = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+
+function createPtyKeeper({
+  pty, closePty, log,
+  processKill = (pid, signal) => process.kill(pid, signal),
+  now = Date.now, pause = pauseThread,
+}) {
+  const live = new Map(); // terminal -> whether its close was asked for
+  let quitting = false;
+
+  function spawn(file, args, options) {
+    if (quitting) throw new Error('Switchboard is quitting.');
+    const terminal = pty.spawn(file, args, options);
+    live.set(terminal, false);
+    terminal.onExit(() => live.delete(terminal));
+    // Closed twice, node-pty would close the same console handle twice.
+    const kill = terminal.kill;
+    terminal.kill = function (...rest) {
+      if (live.has(terminal)) live.set(terminal, true);
+      return kill.apply(this, rest);
+    };
+    return terminal;
+  }
+
+  function closeAll() {
+    quitting = true;
+    for (const [terminal, closed] of live) {
+      if (closed) continue;
+      try { closePty(terminal); } catch (err) {
+        log.warn(`[quit] could not close the terminal of pid ${terminal.pid}: ${err.message}`);
+      }
+    }
+  }
+
+  function isAlive(pid) {
+    try { processKill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+  }
+
+  function end(terminal) {
+    try { processKill(terminal.pid, 'SIGKILL'); } catch {}
+  }
+
+  function endLeft() {
+    if (!quitting) return;
+    let left = [...live.keys()].filter((terminal) => terminal.pid > 0 && isAlive(terminal.pid));
+    // node-pty puts a close off until the first output, which nobody reads any
+    // more now. Such a program has only just started.
+    for (const terminal of left) if (terminal._isReady === false) end(terminal);
+    const until = now() + QUIT_WAIT_MS;
+    while ((left = left.filter((terminal) => isAlive(terminal.pid))).length && now() < until) pause(STEP_MS);
+    for (const terminal of left) {
+      end(terminal);
+      log.warn(`[quit] pid ${terminal.pid} did not end when its terminal was closed, so it was ended.`);
+    }
+  }
+
+  return { spawn, closeAll, endLeft };
+}
+
+module.exports = { createPtyKeeper, QUIT_WAIT_MS };
