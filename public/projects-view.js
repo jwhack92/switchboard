@@ -1280,6 +1280,7 @@ function enterWorking(project, session) {
   }
   saveProjectsUi();
   if (projectViewer) projectViewer.style.display = 'none';
+  globalThis.showWindowTitle?.(); // it had the name of the project
   const wasWorking = projectsUi.working;
   projectsUi.working = true;
   mainEl.classList.add('project-working');

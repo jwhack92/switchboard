@@ -162,6 +162,10 @@ async function checkTidySessions({ run, out, outside, outsideDir, page, picture 
   await page.eval(`window.api.toggleStar(${JSON.stringify(idOf(PINNED))})`);
   await page.waitFor('its copy to be gone', `window.api.sessionKeepInfo(${JSON.stringify(idOf(PINNED))}).then((info) => !info?.copiedAt)`, 15000);
   for (const n of there) fs.unlinkSync(fileOf(n));
+  // The pinned one had a copy, which stays when the transcript goes (session-keep.js).
+  await page.waitFor('the copy of the pinned one', `sessionMap.get(${JSON.stringify(idOf(PINNED))})?.onlyCopy === true`, 15000);
+  const dropped = await page.eval(`window.api.deleteSessionCopy(${JSON.stringify(idOf(PINNED))})`);
+  if (!dropped.ok) throw new Error(`its copy stays: ${dropped.error}`);
   await page.waitFor('the lists to know', `![...sessionMap.keys()].some((id) => id.startsWith('7e57ab1e'))`, 15000);
 }
 

@@ -109,6 +109,8 @@ async function checkOneThread({ run, page, second, picture, project }) {
   await page.waitFor('both again', rows(FIRST, THIRD));
   await pin(false);
   await page.waitFor('one row again', rows(THIRD));
+  // Else the copy that came with the pin would keep its row (session-keep.js).
+  await page.waitFor('its copy to go with the pin', `window.api.sessionKeepInfo(${JSON.stringify(FIRST.id)}).then((info) => !info.copiedAt)`);
 
   await pointerAway();
   for (const { id } of [FIRST, SECOND, THIRD]) fs.rmSync(path.join(dir, `${id}.jsonl`));

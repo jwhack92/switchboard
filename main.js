@@ -1218,7 +1218,8 @@ ipcMain.handle('add-project', async (_event, typedPath) => {
     const projectPath = path.resolve(typedPath);
 
     const wrong = folderAccess.whatIsWrong(projectPath);
-    if (wrong) return { error: wrong };
+    // "No longer exists" is for a folder the app knew. This one was typed.
+    if (wrong) return { error: wrong.startsWith('This folder no longer exists: ') ? 'There is no folder at this path.' : wrong };
 
     // Unhide if previously hidden. Matched on the resolved path, and without
     // regard to case on Windows, where C:\Work and c:\work are one folder: an
@@ -1373,6 +1374,7 @@ ipcMain.handle('delete-track', guarded((id, options = {}) => {
   const result = projects.deleteTrack(id, { archiveSessions });
   if (result.error) return result;
   const affected = new Set(result.sessionIds);
+  if (archiveSessions) for (const sid of affected) sessionAside.takeBack(sid); // as in archive-session
   for (const [sid, session] of activeSessions) {
     if (session.trackId !== id && !affected.has(sid)) continue;
     session.trackId = null;
@@ -1845,6 +1847,7 @@ const sessionLinks = require('./session-links').createSessionLinks({
   readNote: (id) => (CTX_ID_RE.test(id) ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value : null),
   isRunning: (id) => { const session = activeSessions.get(id); return !!session && !session.exited; },
   found: () => notifyRendererProjectsChanged('sessions'),
+  pinned: (id) => sessionKeep.choiceChanged(id), // a pinned one has a copy
 });
 ipcMain.handle('set-one-row', (_event, on) => {
   setSetting(ONE_ROW, on !== false);
@@ -2507,6 +2510,7 @@ require('./folder-moved').registerFolderMoved({
     await projects.syncAllProjectBriefs(); // they name the folders
     registry.broadcast('project-order', projectOrder.get());
     registry.broadcast('saved-prompts-changed');
+    registry.broadcast('project-stars', projectStars.get());
     registry.broadcast('folder-groups', folderGroups.get());
     notifyRendererProjectsChanged();
   },
