@@ -17,6 +17,16 @@ const { FOLDER, SETTINGS, LOOKS, valueIn, written, taskRisks } = require('./sett
 const { fullDirs, pathsOf } = require('./settings-carry-file');
 
 const ORDER_KEY = 'sidebarProjectOrder';
+/** What is here by its key, each to be taken once: a file can have thousands, and two can have one name. */
+function byKey(rows, keyOf) {
+  const left = Map.groupBy(rows, keyOf);
+  return {
+    take(key, isIt = () => true) {
+      const at = left.get(key)?.findIndex(isIt) ?? -1;
+      return at < 0 ? null : left.get(key).splice(at, 1)[0];
+    },
+  };
+}
 const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 const lower = (text) => text.trim().toLowerCase();
 /** The same whatever order the names stand in. */
@@ -124,8 +134,8 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
   }
 
   if (parts.prompts) {
-    const left = new Set(rows.prompts);
     const keyOf = (one) => JSON.stringify([promptProjectKey(one.projectPath), one.name]);
+    const left = byKey(rows.prompts, keyOf);
     const wanted = parts.prompts.map((prompt, i) => ({ ...prompt, i, projectPath: prompt.folder ? place(prompt.folder) : null }));
     const usable = wanted.filter((prompt) => {
       if (prompt.folder && !prompt.projectPath) aside.push({ part: 'prompts', name: prompt.name, why: noFolder(prompt.folder) });
@@ -133,13 +143,12 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
     });
     // Those that are the same first: two can have one name.
     const rest = usable.filter((prompt) => {
-      const twin = [...left].find((row) => keyOf(row) === keyOf(prompt) && row.text === prompt.text);
-      if (twin) { left.delete(twin); isSame('prompts'); }
+      const twin = left.take(keyOf(prompt), (row) => row.text === prompt.text);
+      if (twin) isSame('prompts');
       return !twin;
     });
     for (const { i, name, text, folder, projectPath } of rest) {
-      const old = [...left].find((row) => keyOf(row) === keyOf({ name, projectPath }));
-      left.delete(old);
+      const old = left.take(keyOf({ name, projectPath }));
       put('prompts', i, {
         name: folder ? `${name} (${nameOf(projectPath)})` : name, state: old ? 'changed' : 'new', here: old ? old.text : '', there: text,
         write: (draft) => draft.prompt(old ? { ...old, text, modified: draft.at } : { id: randomUUID(), projectPath, name, text, created: draft.at, modified: draft.at }),
@@ -195,7 +204,8 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
   }
 
   if (parts.schedules) {
-    const left = new Set(rows.schedules);
+    const keyOf = (row) => JSON.stringify([lower(row.name), row.projectId || null, row.trackId || null, row.projectId ? '' : samePathKey(row.cwd || '')]);
+    const left = byKey(rows.schedules, keyOf);
     for (const [i, task] of parts.schedules.entries()) {
       const root = task.project && place(task.project);
       const project = root && rows.projects.find((one) => samePathKey(one.root) === samePathKey(root));
@@ -216,9 +226,7 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
       const where = { projectId: project ? project.id : null, trackId: track ? track.id : null, cwd: project ? null : folder };
       const next = { name: task.name, ...where, prompt: task.prompt, atHour: null, atMinute: null, weekday: null, cron: null, ...task.timing, cli: task.cli, catchUp: task.catchUp ? 1 : 0 };
       const configOf = (row) => { try { return JSON.parse(row.sessionConfig || '{}'); } catch { return {}; } };
-      const old = [...left].find((row) => lower(row.name) === lower(task.name) && (row.projectId || null) === where.projectId && (row.trackId || null) === where.trackId
-        && (project || samePathKey(row.cwd || '') === samePathKey(folder)));
-      left.delete(old);
+      const old = left.take(keyOf(next));
       if (old && Object.keys(next).every((name) => name === 'name' || name === 'cwd' || (old[name] ?? null) === (next[name] ?? null)) && inOrder(configOf(old)) === inOrder(options)) { isSame('schedules'); continue; }
       if (old?.enabled) notes.push('It is on here, and is switched off.');
       put('schedules', i, {

@@ -165,6 +165,13 @@ test('new, changed and the same; what has no folder here is kept aside', () => {
   assert.deepEqual(aside.map((one) => [one.part, one.name]), [['prompts', 'Lost'], ['groups', 'Apps: z'], ['stars', 'Star: z'], ['folders', 'z'], ['schedules', 'Z']]);
 });
 
+test('two prompts of one name are two, and each is compared once', () => {
+  const rows = { prompts: [prompt('P', 'one'), { ...prompt('P', 'two'), id: 'second' }] };
+  const { items, same } = compare({ prompts: [{ name: 'P', text: 'two' }, { name: 'P', text: 'other' }, { name: 'P', text: 'third' }] }, rows);
+  assert.deepEqual(same, { prompts: 1 });
+  assert.deepEqual(items.map((item) => [item.state, item.here, item.there]), [['changed', 'one', 'other'], ['new', '', 'third']]);
+});
+
 test('a key that another action has here goes to the one of the file, and two that change places both get theirs', () => {
   const change = (keys, appKeys, only) => {
     const rows = { ...empty(), settings: appKeys ? { appKeys } : {} };
