@@ -508,6 +508,7 @@ function recoverFromCrashes(win) {
   // It may only be busy, and a reload would lose what is typed in it.
   win.on('unresponsive', () => log.warn(`[window] window ${id} does not respond`));
   win.on('close', () => { closing = true; });
+  win.webContents.on('will-prevent-unload', () => { closing = false; });
   win.on('closed', () => crashedWindows.delete(id));
 }
 
@@ -540,6 +541,7 @@ function createWindow(opts = {}) {
     },
   });
   registry.register(win);
+  sessionRestore.letGo(); // the others may all be closing, but this one stays
 
   // Set position after creation to prevent macOS from clamping size
   if (hasPosition) {
@@ -639,15 +641,23 @@ function createWindow(opts = {}) {
   win.on('close', () => {
     // Closing the last window quits the app (window-all-closed). The record is
     // made here, because 'closed' below takes this window's sessions from it.
-    if (process.platform !== 'darwin' && registry.windowCount() === 1) {
+    // Several can be closing at once ("Close all windows" of the taskbar), and
+    // then none of them is alone at its 'close': the last one asked makes it.
+    registry.noteClosing(win.id);
+    if (process.platform !== 'darwin' && registry.allClosing()) {
       sessionRestore.flush();
-      sessionRestore.freeze();
+      sessionRestore.hold();
       // The drag ghost is a window too, hidden but alive after the first drag.
       // With it window-all-closed never comes, and the app would live on with
       // no window and a frozen record.
       dragProxy.destroy();
     }
     flushWindowLayout();
+  });
+  // Its page keeps it open after all.
+  win.webContents.on('will-prevent-unload', () => {
+    registry.cancelClosing(win.id);
+    sessionRestore.letGo();
   });
   // Windows is shutting down or logging off: no quit event follows.
   win.on('session-end', () => {
