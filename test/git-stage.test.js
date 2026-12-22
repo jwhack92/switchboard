@@ -10,6 +10,7 @@ const { spawnSync } = require('child_process');
 
 require('../test-support/patient-git'); // before git.js
 const { setStaged } = require('../git-stage');
+const { sameFile, writtenAfter } = require('../git-stamps');
 const git = require('../git');
 const projects = require('../projects');
 const { gitRaw, gitIn, repoWith, configure } = require('../test-support/git-repo');
@@ -150,6 +151,16 @@ test('what is another file than the one in the list is not staged, the others ar
   write(repo, 'a.txt', 'more\n');
   const out = await setStaged(repo, staged, false);
   assert.deepEqual([out.left, codesOf(out)['a.txt']], [[], ' M']);
+});
+
+test('on Windows a file with another ctime only is the same one', () => {
+  const [seen, noted, written] = ['100-100-5-7', '100-900-5-7', '900-900-5-7'];
+  assert.deepEqual([noted, written, 'gone', null].map((now) => sameFile(now, seen, 'win32')), [true, false, false, false]);
+  assert.deepEqual([seen, noted].map((now) => sameFile(now, seen, 'linux')), [true, false]);
+  const at = Date.now() - 1000;
+  const times = [[at - 5, at + 5], [at + 5, at + 5], [at + 9e6, at - 5], [at + 9e6, at + 5]].map(([mtimeMs, ctimeMs]) => ({ mtimeMs, ctimeMs }));
+  assert.deepEqual(times.map((stat) => writtenAfter(stat, at, 'win32')), [false, true, false, false]);
+  assert.deepEqual(times.map((stat) => writtenAfter(stat, at, 'linux')), [true, true, false, true]);
 });
 
 test('a file whose time is in the future can be staged, also without a stamp', needsGit, async (t) => {
