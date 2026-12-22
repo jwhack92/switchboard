@@ -49,14 +49,11 @@ function createSessionTasks({ projectsDir, activeSessions, log, isSeen = () => t
   function tasksOf(key, session) {
     if (!isRead(session)) return null;
     const had = known.get(session);
-    if (!isSeen()) {
-      if (had?.id === (session.realSessionId || key)) return had.lines.current();
-      isMissed = true;
-      return null;
-    }
+    if (had?.id === (session.realSessionId || key)) return had.lines.current();
+    if (!isSeen()) { isMissed = true; return null; }
     const place = placeOf(key, session);
-    if (place && place !== had) look(session, place);
-    return place ? place.lines.current() : null;
+    if (place) look(session, place);
+    return null; // not read yet
   }
 
   async function readPiece(file, at, length) {
