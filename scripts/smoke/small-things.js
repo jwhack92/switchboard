@@ -69,18 +69,24 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
       const page = now();
       git('init', '-q');
       git('remote', 'add', 'origin', 'https://smoke:ghp_invented@github.com/example/harbor.git');
-      const header = await page.eval(`(() => {
+      // Asked anew for each press: the session that the check before this one stopped can still move the list.
+      const header = () => page.eval(`(() => {
         const el = [...document.querySelectorAll('.project-header')].find((h) => h.title === ${JSON.stringify(run.dashed)});
         el.scrollIntoView({ block: 'center' });
         const box = el.querySelector('.project-name').getBoundingClientRect();
         return { x: box.left + 5, y: box.top + box.height / 2 };
       })()`);
-      const press = async () => { for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...header, button: 'right', clickCount: 1 }); };
+      const press = async () => {
+        const at = await header();
+        for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'right', clickCount: 1 });
+      };
       await press();
       await page.waitFor('its menu', '!!document.querySelector(".ctx-menu")');
       if (!(await page.eval(menuLabels)).includes('repository')) { // git took longer than the menu waits: it is there the next time
         await page.escape();
+        await press();
         await page.waitFor('the address', `repoLinks.get(${JSON.stringify(run.dashed)})`);
+        await page.escape();
         await press();
       }
       await page.waitFor('its menu with the repository', `(${menuLabels} || '').endsWith('Archive all sessions…,Open the repository in the browser,Open the folder,Copy the path')`);
