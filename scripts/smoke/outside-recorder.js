@@ -36,11 +36,47 @@ electron.powerSaveBlocker.stop = (id) => { note('asleep'); return stop.call(elec
 // The browser: a run opens none.
 electron.shell.openExternal = async (url) => { note('opened', { url }); };
 
+// The key that works everywhere: a run takes none from the system, and a file `key`
+// is a press of it. One key is another program's.
+let everywhere = null;
+electron.globalShortcut.register = (key, run) => {
+  if (key === 'Ctrl+Alt+F9') return false;
+  everywhere = run;
+  note('key', { key });
+  return true;
+};
+electron.globalShortcut.unregister = (key) => { note('key-gone', { key }); };
+electron.BrowserWindow.prototype.blur = function blur() { note('back'); };
+electron.BrowserWindow.prototype.isFocused = function isFocused() { return this === front; };
+let front = null; // without a desktop no window is reliably in front: the one that was asked to be
+const { focus } = electron.BrowserWindow.prototype;
+electron.BrowserWindow.prototype.focus = function focusIt() { front = this; note('front', { id: this.id }); return focus.call(this); };
+
+// The icon in the notification area: `tray` is a click on it, `tray-menu` one on the
+// line of its menu that begins with the text in the file.
+let tray = null;
+let trayMenu = null;
+const { setToolTip, destroy } = electron.Tray.prototype;
+Object.assign(electron.Tray.prototype, {
+  setToolTip(text) { tray = this; note('tray', { text }); return setToolTip.call(this, text); },
+  setContextMenu(menu) { trayMenu = menu; },
+  popUpContextMenu(menu) { trayMenu = menu; },
+  destroy() { tray = null; note('tray-gone'); return destroy.call(this); },
+});
+
 electron.app.setBadgeCount = (n) => { note('count', { n }); return true; };
 electron.BrowserWindow.prototype.setOverlayIcon = (_image, words) => note('count', { n: parseInt(words, 10) || 0 });
 
 const requests = {
   click: () => newest?.emit('click', {}),
+  key: () => { note('pressed'); everywhere?.(); },
+  away: () => { front = null; },
+  tray: () => tray?.emit('click', {}),
+  'tray-menu': (text) => {
+    tray?.emit('right-click', {});
+    note('menu', { labels: trayMenu.items.map((item) => item.label) });
+    trayMenu.items.find((item) => item.label.startsWith(text))?.click();
+  },
   close: () => electron.BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().endsWith('/index.html'))?.close(),
   copied: (text) => {
     const uris = JSON.parse(text).map((file) => `${pathToFileURL(file)}\r\n`).join('');

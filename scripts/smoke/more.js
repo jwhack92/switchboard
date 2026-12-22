@@ -21,6 +21,7 @@ const { checkRemoteLink } = require('./remote-link');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
+const { checkFromAnywhere } = require('./from-anywhere');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
 const { checkScheduleRuns } = require('./schedules');
@@ -902,6 +903,10 @@ async function runChecks(run, out, results) {
 
   await check('a session set aside is counted in no window until it asks something new', () => checkSetAside({
     page, second, open, picture, asks: SESSIONS.dashed, there: SESSIONS.main,
+  }));
+
+  await check('from another program a key and an icon lead to the session that waits, and back', () => checkFromAnywhere({
+    page, second, open, picture, outside, dir: outsideDir, asks: SESSIONS.dashed, there: SESSIONS.main,
   }));
 
   await check('the open questions of two windows are answered from one list, and only what was read', () => checkAnswers({
