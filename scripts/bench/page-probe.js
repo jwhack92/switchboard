@@ -73,6 +73,8 @@ function pageProbe() {
    * its folders is not pressed, as "+ 12 older" is not in an app from before.
    */
   probe.openOlder = () => { document.querySelector('.older-fold-head.collapsed')?.click(); };
+  /** What of a row a click opens it with: under the pointer other parts give way to its buttons, in an app from before the name. */
+  probe.rowPart = () => (window.SidebarModel ? '.session-summary' : '.session-time');
   /** How long the list takes to be drawn again, with its layout, though nothing has changed. */
   probe.redraws = (times) => Array.from({ length: times }, () => {
     const from = performance.now();
