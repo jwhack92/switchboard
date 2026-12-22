@@ -205,8 +205,25 @@
 
     const refresh = () => { load(); loadUsed(); };
 
+    // While a button of the mouse is down nothing is replaced: the click would be lost with what it was on.
+    let isPressed = false;
+    const waiting = new Map(); // part of the page -> what is to be put there
+    const press = () => { isPressed = true; };
+    function release() {
+      if (!isPressed) return;
+      isPressed = false;
+      setTimeout(() => { // after the click
+        if (isPressed || gone) return;
+        const all = [...waiting];
+        waiting.clear();
+        for (const [place, children] of all) put(place, ...children);
+      }, 0);
+    }
+
     /** Draws a part anew, and the keyboard stays on the thing with the same data-key. */
     function put(place, ...children) {
+      waiting.delete(place);
+      if (isPressed) { waiting.set(place, children); return; }
       const had = place.contains(document.activeElement) ? document.activeElement.dataset.key : null;
       place.replaceChildren(...children.filter(Boolean));
       if (had === null || had === undefined) return;
@@ -399,6 +416,8 @@
         body.append(root);
         body.closest('.gg-panel').classList.add('pu-panel');
         document.addEventListener('visibilitychange', visible);
+        root.addEventListener('pointerdown', press);
+        for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, release);
         drawUsed();
         refresh();
       },
@@ -407,6 +426,7 @@
         gone = true;
         clearTimeout(timer);
         document.removeEventListener('visibilitychange', visible);
+        for (const type of ['pointerup', 'pointercancel', 'blur']) window.removeEventListener(type, release);
       },
       changed: load,
       /** The sessions go on using tokens: a new answer now and then, not with each line. */
