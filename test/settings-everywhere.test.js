@@ -4,9 +4,11 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const vm = require('vm');
 
-const { cut, load } = require('../test-support/source-cut');
+const { ROOT, cut, load } = require('../test-support/source-cut');
 
 const DEFAULTS = cut('main.js', 'const SETTING_DEFAULTS = {', '// The settings panel needs the app') + 'this.defaults = SETTING_DEFAULTS;';
 
@@ -63,4 +65,10 @@ test('a damaged value leaves the default and the other settings alone', () => {
   p.use(null);
   p.use({ uiScale: 0, terminalTheme: 'nord' });
   assert.equal(p.get('currentThemeName'), 'nord');
+});
+
+test('no page writes the whole row of global settings back: what another window saved meanwhile would be gone', () => {
+  const dir = path.join(ROOT, 'public');
+  const files = fs.readdirSync(dir).filter((name) => name.endsWith('.js') && fs.readFileSync(path.join(dir, name), 'utf8').includes("setSetting('global'"));
+  assert.deepEqual(files, []);
 });

@@ -2025,13 +2025,7 @@ initGridObservers();
     }
     // Save sidebar width to settings
     const width = parseInt(sidebar.style.width);
-    if (width) {
-      window.api.getSetting('global').then(g => {
-        const global = g || {};
-        global.sidebarWidth = width;
-        window.api.setSetting('global', global);
-      });
-    }
+    if (width) window.api.mergeSetting('global', { sidebarWidth: width });
   });
 }
 
