@@ -50,6 +50,8 @@ const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
 const planParser = require('./public/plan-parser');
+const { plainText, keepFileFormat } = require('./public/text-base');
+const { NOT_UTF8, readTextFile, refuseTextSave, saveTextFile } = require('./text-file');
 const sessionConfig = require('./public/session-config');
 
 const DEFAULT_ROOT_NAME = 'Switchboard';
@@ -65,12 +67,11 @@ const ENV_SKIP_DIRS = new Set(['.git', 'node_modules', 'vendor', '.venv', 'venv'
 
 const scheduleTime = require('./public/schedule-time');
 
-let db, log, buildProjectsFromCache, notifyRendererProjectsChanged, isHarnessId, plansDir;
+let db, log, notifyRendererProjectsChanged, isHarnessId, plansDir;
 
 function init(ctx) {
   db = ctx.db;
   log = ctx.log || console;
-  buildProjectsFromCache = ctx.buildProjectsFromCache;
   notifyRendererProjectsChanged = ctx.notifyRendererProjectsChanged || (() => {});
   // Which CLI ids a track may name. Main passes the harness registry; tests
   // and callers that do not care accept anything.
@@ -466,13 +467,17 @@ async function addProjectFiles(projectId, sourcePaths) {
  */
 function syncBriefFile(filePath, block) {
   if (!fs.existsSync(filePath)) return false;
-  const text = fs.readFileSync(filePath, 'utf8');
+  const disk = readTextFile(filePath);
+  if (disk.notUtf8) throw new Error(NOT_UTF8);
+  // Compared and cut with "\n" line ends, like the block itself; written back
+  // with the file's own.
+  const text = plainText(disk.content);
   const start = text.indexOf(MANAGED_START);
   const end = text.indexOf(MANAGED_END);
   const next = start !== -1 && end !== -1 && end > start
     ? text.slice(0, start) + block.trimEnd() + '\n' + text.slice(end + MANAGED_END.length).replace(/^\n+/, '')
     : block.trimEnd() + '\n\n' + text.trimStart();
-  if (next !== text) fs.writeFileSync(filePath, next, 'utf8');
+  if (next !== text) fs.writeFileSync(filePath, keepFileFormat(next, disk.content), 'utf8');
   return true;
 }
 
@@ -516,19 +521,34 @@ async function syncAllProjectBriefs() {
  * Save the brief from the project page. CLAUDE.md and AGENTS.md always carry
  * the same text in the project root. The managed folder block is re-synced, which
  * puts it back if the user deleted it. Returns the text as written.
+ *
+ * `file` is the one of the two that was open in the editor, `base` the text it
+ * held then: a newer one is not overwritten (text-file.js).
  */
-async function saveBrief(projectId, content) {
+async function saveBrief(projectId, content, { file = 'CLAUDE.md', base } = {}) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
   if (typeof content !== 'string') return { error: 'Brief must be text' };
+  if (!BRIEF_FILES.includes(file)) return { error: `Unknown file: ${String(file)}` };
   const text = content.endsWith('\n') || content === '' ? content : content + '\n';
   try {
-    for (const file of BRIEF_FILES) fs.writeFileSync(path.join(project.root, file), text, 'utf8');
+    // Asked for both files first, so that a refusal leaves both as they were.
+    // The other file was not open, so it has no base: it gets this text whatever
+    // it holds, as long as it is UTF-8.
+    const saves = BRIEF_FILES.map((name) => {
+      const filePath = path.join(project.root, name);
+      return { name, filePath, base: name === file ? base : readTextOrEmpty(filePath) };
+    });
+    for (const s of saves) {
+      const refused = refuseTextSave(s.filePath, text, s.base);
+      if (refused) return { ...refused, error: `${s.name}: ${refused.error}` };
+    }
+    for (const s of saves) saveTextFile(s.filePath, text, s.base);
   } catch (err) {
     return { error: `Could not write the brief: ${err.message}` };
   }
   await syncProjectBrief(projectId);
-  const saved = fs.readFileSync(path.join(project.root, 'CLAUDE.md'), 'utf8');
+  const saved = fs.readFileSync(path.join(project.root, file), 'utf8');
   return { ok: true, content: saved };
 }
 
@@ -1003,11 +1023,15 @@ function launchContext(projectId, cwd) {
   };
 }
 
-/** addDirs travels as a comma-separated string (see harnesses buildLaunchArgs). */
+/**
+ * The directories typed in the settings (one text, separated by commas) and the
+ * project's own, as a list. Joined into one text again, a folder with a comma
+ * in its name would come apart in buildLaunchArgs (harnesses/claude.js).
+ */
 function mergeAddDirs(existing, extra) {
-  const list = String(existing || '').split(',').map(s => s.trim()).filter(Boolean);
+  const list = Array.isArray(existing) ? [...existing] : String(existing || '').split(',').map(s => s.trim()).filter(Boolean);
   for (const dir of extra || []) if (!list.includes(dir)) list.push(dir);
-  return list.join(',');
+  return list;
 }
 
 // --- Tracks ---
@@ -1645,26 +1669,24 @@ function projectForCwd(cwd, projectRows) {
 }
 
 /**
- * Every project with its folders, tracks and sessions. Sessions come from the
- * same buildProjectsFromCache() the Sessions tab uses, so a row here is the
- * exact object the sidebar already knows how to render.
+ * One tree per given folder list: every project with its folders, tracks and
+ * sessions. The lists are the ones the Sessions tab shows (session-cache.js
+ * buildProjectLists), so a row here is the exact object the sidebar already
+ * knows how to render.
  */
-function buildProjectTree(showArchived) {
+function buildProjectTrees(folderLists) {
   const projectRows = db.listProjects();
-  if (!projectRows.length) return { projects: [] };
+  if (!projectRows.length) return folderLists.map(() => ({ projects: [] }));
 
   const folderRows = db.listAllProjectFolders();
   const trackRows = db.listAllTracks();
   const scheduleRows = db.listSchedules();
-  const byId = new Map();
-  for (const row of projectRows) {
-    byId.set(row.id, projectNode(
-      row,
-      folderRows.filter(f => f.projectId === row.id),
-      trackRows.filter(t => t.projectId === row.id),
-      scheduleRows.filter(t => t.projectId === row.id)
-    ));
-  }
+  const nodesById = () => new Map(projectRows.map(row => [row.id, projectNode(
+    row,
+    folderRows.filter(f => f.projectId === row.id),
+    trackRows.filter(t => t.projectId === row.id),
+    scheduleRows.filter(t => t.projectId === row.id)
+  )]));
   const rootsById = new Map(projectRows.map(r => [r.id, realOrResolved(r.root)]));
   const cwdCache = new Map();
   const projectIdForCwd = (cwd) => {
@@ -1679,7 +1701,10 @@ function buildProjectTree(showArchived) {
     return found;
   };
 
-  const folders = buildProjectsFromCache(showArchived) || [];
+  return folderLists.map(folders => fileSessions(folders, nodesById(), projectIdForCwd));
+}
+
+function fileSessions(folders, byId, projectIdForCwd) {
   for (const folder of folders) {
     for (const session of folder.sessions || []) {
       let pid = session.projectId && byId.has(session.projectId) ? session.projectId : null;
@@ -1775,15 +1800,30 @@ function readProjectSideFile(projectId, name) {
   return { ok: true, content: readTextOrEmpty(path.join(project.root, name)) };
 }
 
-/** Tick or untick one line of the tracker ('plan') or the todos ('todos'). */
-function setPlanItem(projectId, kind, lineNo, done) {
+/**
+ * The checklist and the line of one item in it, for a change by the page. The
+ * page names the line it saw and the item's key (plan-parser.js): a session may
+ * have added lines above it since, and the number alone would hit another item.
+ */
+function findPlanItem(filePath, name, lineNo, key) {
+  const disk = readTextFile(filePath);
+  if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
+  const line = planParser.findLine(disk.content, Number(lineNo), key);
+  if (line === -1) return { error: `${name} has changed, and this item could not be found in it. Nothing was written.` };
+  return { content: disk.content, line };
+}
+
+/** Tick or untick one item of the tracker ('plan') or the todos ('todos'). */
+function setPlanItem(projectId, kind, lineNo, done, key) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
   const name = PLAN_FILE_BY_KIND[kind];
   if (!name) return { error: `Unknown file: ${kind}` };
   const filePath = path.join(project.root, name);
   if (!fs.existsSync(filePath)) return { error: `${name} does not exist yet` };
-  const result = planParser.toggleLine(fs.readFileSync(filePath, 'utf8'), Number(lineNo), !!done);
+  const found = findPlanItem(filePath, name, lineNo, key);
+  if (found.error) return found;
+  const result = planParser.toggleLine(found.content, found.line, !!done);
   if (!result.ok) return { error: 'That line is not a checkbox' };
   fs.writeFileSync(filePath, result.content, 'utf8');
   // The page did this, not a session: the watcher must not link it.
@@ -1792,7 +1832,7 @@ function setPlanItem(projectId, kind, lineNo, done) {
 }
 
 /** Rewrite the text of one checkbox line of the tracker ('plan') or the todos ('todos'). */
-function editPlanItem(projectId, kind, lineNo, text) {
+function editPlanItem(projectId, kind, lineNo, text, key) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'Project not found' };
   const name = PLAN_FILE_BY_KIND[kind];
@@ -1800,11 +1840,13 @@ function editPlanItem(projectId, kind, lineNo, text) {
   const filePath = path.join(project.root, name);
   if (!fs.existsSync(filePath)) return { error: `${name} does not exist yet` };
   if (!String(text || '').trim()) return { error: 'Nothing to save' };
-  const result = planParser.setLineText(fs.readFileSync(filePath, 'utf8'), Number(lineNo), text);
+  const found = findPlanItem(filePath, name, lineNo, key);
+  if (found.error) return found;
+  const result = planParser.setLineText(found.content, found.line, text);
   if (!result.ok) return { error: 'That line is not a checkbox' };
   fs.writeFileSync(filePath, result.content, 'utf8');
   planWatchers.get(projectId)?.snapshots.set(name, result.content);
-  return { ok: true, text: result.text, previous: result.previous };
+  return { ok: true, text: result.text, previous: result.previous, line: found.line, key: `- ${result.text}` };
 }
 
 /** Append "- [ ] text" to the todos (or the tracker), creating the file when missing. */
@@ -1817,7 +1859,9 @@ function appendPlanItem(projectId, kind, text) {
   if (!clean) return { error: 'Nothing to add' };
   const filePath = path.join(project.root, name);
   const heading = `${project.name} ${kind === 'plan' ? 'plan tracker' : 'todos'}`;
-  const content = planParser.appendItem(readTextOrEmpty(filePath), clean, heading);
+  const disk = fs.existsSync(filePath) ? readTextFile(filePath) : { content: '' };
+  if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
+  const content = planParser.appendItem(disk.content, clean, heading);
   fs.writeFileSync(filePath, content, 'utf8');
   planWatchers.get(projectId)?.snapshots.set(name, content);
   return { ok: true };
@@ -2000,11 +2044,17 @@ async function projectGitDiff(projectId, folderPath, filePath) {
   return { ok: true, ...(await git.fileDiff(folder.path, filePath)) };
 }
 
+/** Add one untracked file to .gitignore, under the same restriction. */
+async function projectGitIgnore(projectId, folderPath, filePath) {
+  const folder = attachedFolder(projectId, folderPath);
+  return { ok: true, ...(await git.addToGitignore(folder.path, filePath)) };
+}
+
 module.exports = {
   init,
   projectsRoot, slugify, uniqueSlug, defaultBrief,
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
-  folderGitStatus, folderGitInfo, projectGitInfo, projectGitDiff, attachedFolder,
+  folderGitStatus, folderGitInfo, projectGitInfo, projectGitDiff, projectGitIgnore, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listAddedFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   PROJECT_FILES, ADDED_FILES_DIR,
@@ -2019,5 +2069,5 @@ module.exports = {
   // able to empty it. The rule itself is public/schedule-time.js's.
   resetScheduleFireMemo,
   assignSession, recordLaunchAssignment,
-  projectForCwd, buildProjectTree,
+  projectForCwd, buildProjectTrees,
 };

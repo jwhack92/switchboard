@@ -40,6 +40,12 @@ test('forkFrom wins over both, and forks the source not the new id', () => {
   );
 });
 
+test('a fork in a new worktree is given its id: nothing else tells which folder is its own', () => {
+  const args = (isNew) => claude.buildLaunchArgs({ sessionId: 'new', isNew, options: { forkFrom: 'src', worktree: true } });
+  assert.deepEqual(args(true), ['--worktree', '--resume', 'src', '--fork-session', '--session-id', 'new']);
+  assert.deepEqual(args(false), ['--resume', 'src', '--fork-session']);
+});
+
 test('dangerouslySkipPermissions suppresses permissionMode', () => {
   // Both set is a real state — the dialog can carry a stale mode alongside the
   // skip toggle — and passing both to claude is an error.
@@ -613,7 +619,7 @@ test('a stale head hash still forces a full re-read', () => {
     const first = claude.readSessionFile(p, 'f', '/proj');
     fs.appendFileSync(p, userMsg('second question', '2026-01-01T11:00:00.000Z'));
 
-    const lied = { ...first, headHash: 'v1:' + '0'.repeat(40) };
+    const lied = { ...first, headHash: 'v2:' + '0'.repeat(40) };
     const resumed = claude.readSessionFile(p, 'f', '/proj', lied);
     const full = claude.readSessionFile(p, 'f', '/proj', null);
     assert.deepEqual(meaningful(resumed), meaningful(full));
@@ -623,18 +629,18 @@ test('a stale head hash still forces a full re-read', () => {
   }
 });
 
-test('the head hash keeps this fork\'s v1 tag', () => {
-  // Upstream moved the tag to 'v3:' when it changed what the cached text holds.
-  // Taking that tag here would invalidate every cached row on first launch and
-  // re-index every transcript on this machine into FTS5 for no gain, because
-  // this fork never adopted the change the tag was announcing.
+test('the head hash carries this fork\'s v2 tag', () => {
+  // The tag says what a cached row accumulates: v2 rows know the directory the
+  // session ran in. Changing it makes every transcript be read again, so it
+  // moves only with the row. Upstream's 'v3:' announces a change of the cached
+  // text that this fork never adopted.
   const dir = tmpdir();
   try {
     const p = path.join(dir, 'sess.jsonl');
     fs.writeFileSync(p, userMsg('hello', '2026-01-01T10:00:00.000Z'));
     const s = claude.readSessionFile(p, 'f', '/proj');
     assert.ok(s, 'a one-message transcript still indexes');
-    assert.match(s.headHash, /^v1:[0-9a-f]{40}$/);
+    assert.match(s.headHash, /^v2:[0-9a-f]{40}$/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -699,35 +705,6 @@ test('the cap survives an incremental append', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
-
-// The project-path derivation now exists twice: ./derive-project-path.js
-// (derive-project-path.js:29) and a copy inside the harness. The app keeps
-// calling the standalone module — main.js:379, session-cache.js:5 — so the
-// harness copy is the one nothing calls, which is exactly the kind that drifts.
-// Upstream's harness version is NOT the same code: pin the two local copies to
-// the same answer while both exist. This asserts agreement, not a particular
-// answer; note that resolveWorktreePath is defined in both and called by
-// neither, so a worktree cwd currently comes back unchanged from each.
-let legacyDerive = null;
-try { legacyDerive = require('../derive-project-path').deriveProjectPath; } catch {}
-
-test('both copies of the project-path derivation give the same answer',
-  { skip: (legacyDerive && claude.deriveProjectPath) ? false : 'only one copy exists' }, () => {
-    const dir = tmpdir();
-    try {
-      for (const cwd of ['/proj', '/proj/.claude/worktrees/wt', '/proj/.worktrees/wt']) {
-        const folder = fs.mkdtempSync(path.join(dir, 'folder-'));
-        fs.writeFileSync(path.join(folder, 'sess.jsonl'),
-          line({ type: 'user', cwd, timestamp: '2026-01-01T10:00:00.000Z', message: { content: 'hi' } }));
-        assert.equal(claude.deriveProjectPath(folder), legacyDerive(folder), cwd);
-      }
-      // A folder with nothing to read from answers the same way in both.
-      const empty = fs.mkdtempSync(path.join(dir, 'empty-'));
-      assert.equal(claude.deriveProjectPath(empty), legacyDerive(empty));
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
 
 // read-session-file.js is still what session-cache.js and the scan worker call
 // (session-cache.js:6, workers/scan-projects.js). While both parsers exist they

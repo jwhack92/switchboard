@@ -2,9 +2,10 @@
 // The token store against a real database (design 7.3).
 //
 // better-sqlite3 is built for Electron's ABI, so every scenario runs in a child:
-// this same file, started with the Electron binary as Node and
-// TOKEN_USAGE_SCENARIO naming the scenario. The parent half (plain `node
-// --test`) only spawns children and reads their result.
+// this same file, in a thread of its own inside one Electron process started as
+// Node (test-support/thread-host.js), with TOKEN_USAGE_SCENARIO naming the
+// scenario. The parent half (plain `node --test`) only asks for scenarios and
+// reads their result. The zone scenarios get a process per zone.
 //
 // Contract rule 5: the real ~/.switchboard is never opened. Each child gets an
 // explicit temp dataDir AND SWITCHBOARD_DATA_DIR pointing at the same folder,
@@ -576,7 +577,7 @@ const SCENARIOS = {
 
     // The walk's missing list is checked again here: only ENOENT counts.
     H.apply(H.chunk(G, [H.cand('g1', G)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: [C.rel_path],
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: 1,
       missing: [G.rel_path, C.rel_path, 'proj/never-indexed.jsonl', 42, '../outside.jsonl'] });
     assert.ok(H.file(G.rel_path).missing_since > 0, 'ENOENT: marked');
     assert.equal(H.file(C.rel_path).missing_since, null, 'still on disk: not marked, whatever the worker said');
@@ -947,7 +948,7 @@ const SCENARIOS = {
     const knownRow = (fr, o) => Object.assign({ rel_path: fr.rel_path, size: fr.size, mtime_ms: fr.mtime_ms, head_hash: fr.head_hash,
       indexed_bytes: fr.indexed_bytes, tail_hash: fr.tail_hash }, o);
     const known = () => w.of('walk').pop().known.slice().sort((a, b) => (a.rel_path < b.rel_path ? -1 : 1));
-    const done = (missing) => w.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: [O.rel_path], missing: missing || [] });
+    const done = (missing) => w.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: 1, missing: missing || [] });
 
     ctx.clock.advance(10000);
     assert.equal(w.of('walk').length, 1);
@@ -1300,14 +1301,14 @@ const SCENARIOS = {
     assert.deepEqual(info().slice(1), ['info: [token-usage] backfill started']);
     H.apply(H.chunk(O, [H.cand('m1', O)]));
     ctx.clock.advance(2500);
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     assert.deepEqual(info().slice(2), ['info: [token-usage] backfill done 1 files in 2.5 s']);
     // The routine catch-up walk (every 10 minutes, for as long as the app
     // runs) says the same at DEBUG: at info it was two lines every 10 minutes,
     // about 290 a day, around the few lines the post-relaunch check looks for.
     const debug = () => ctx.logs.filter((l) => l.startsWith('debug: '));
     const loud = () => ctx.logs.filter((l) => !l.startsWith('info: ') && !l.startsWith('debug: '));
-    const doneMsg = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode, seen: [], missing: [] });
+    const doneMsg = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode, seen: 0, missing: [] });
     ctx.clock.advance(600000 - 12500);      // the 10-minute tick
     ctx.clock.advance(300);
     doneMsg('catchup');
@@ -1528,7 +1529,7 @@ const SCENARIOS = {
     // What the terminated worker had already posted is dropped.
     first.emit('message', H.chunk(O, [H.cand('late', O)], { gen: oldGen }));
     first.emit('message', H.chunk(O, [H.cand('late', O)]));      // even with the current gen: wrong worker
-    first.emit('message', { type: 'done', gen: oldGen, mode: 'backfill', seen: [], missing: [] });
+    first.emit('message', { type: 'done', gen: oldGen, mode: 'backfill', seen: 0, missing: [] });
     assert.deepEqual(t.applyChunk(H.chunk(O, [H.cand('late', O)], { gen: oldGen })), { dropped: 'stale gen' });
     assert.equal(H.n('files'), 0, 'no files row with an offset from the old generation');
     assert.equal(H.meta('backfill_done'), '');
@@ -1546,7 +1547,7 @@ const SCENARIOS = {
     workers.last.emit('message', Object.assign(H.chunk(O, [H.cand('m1', O), H.cand('m2', O)])));
     assert.equal(H.n('responses'), 2);
     assert.equal(H.master().filter((r) => r.type === 'index' && r.name.startsWith('idx_')).length, 0);
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
     assert.ok(Date.parse(H.meta('backfill_done')) > 0);
     assert.equal(t.status().backfillDone, H.meta('backfill_done'));
     assert.equal(t.status().phase, 'idle');
@@ -1563,7 +1564,7 @@ const SCENARIOS = {
     assert.equal(next.mode, 'catchup');
     assert.deepEqual(next.known, [{ rel_path: O.rel_path, size: 5000, mtime_ms: O.mtime_ms, head_hash: O.head_hash,
       indexed_bytes: 5000, tail_hash: O.tail_hash }]);
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'catchup', seen: 1, missing: [] });
     // And Rebuild is allowed again.
     assert.deepEqual(t.rescan(), { ok: true });
     assert.equal(workers.made.length, 3);
@@ -1743,7 +1744,7 @@ const SCENARIOS = {
     const { t } = H;
     const { ctx, workers } = H.start({ worker: true });
     const idx = () => H.master().filter((r) => r.type === 'index' && r.name.startsWith('idx_')).map((r) => r.name);
-    const done = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: mode || 'backfill', seen: [], missing: [] });
+    const done = (mode) => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: mode || 'backfill', seen: 0, missing: [] });
     const O = H.mainRow(SID_O);
     H.apply(H.chunk(O, [H.cand('m1', O), H.cand('m2', O)]));
     ctx.clock.advance(10000);
@@ -1818,7 +1819,7 @@ const SCENARIOS = {
     assert.equal(t.status().parseVersion, 1);
     const O = H.mainRow(SID_O);
     H.apply(H.chunk(O, [H.cand('m1', O)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     assert.ok(H.meta('backfill_done'));
     t.close();
 
@@ -1877,7 +1878,7 @@ const SCENARIOS = {
     H.apply(H.chunk(O, [H.cand('m1', O), H.cand('m2', O)]));
     // G's transcript is not on disk any more: its rows are history only the store has.
     H.apply(H.chunk(G, [H.cand('g1', G)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [G.rel_path] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [G.rel_path] });
     assert.equal(t.status().filesMissing, 1);
     assert.deepEqual(kept(), []);
 
@@ -1894,7 +1895,7 @@ const SCENARIOS = {
     // 2. A changed parser version at the worker's hello. Only the latest is kept.
     H.hello(workers.last, 1);
     H.apply(H.chunk(O, [H.cand('n1', O)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
     t.close();
     assert.deepEqual(t.init(ctx), { ok: true, state: 'ok' });
     H.hello(workers.last, 2);
@@ -1908,7 +1909,7 @@ const SCENARIOS = {
     H.hello(workers.last, 2);
     H.apply(H.chunk(O, [H.cand('s1', O), H.cand('s2', O)]));
     // Its backfill is finished: only such a store takes the kept copy's place (scenario rebuildBeforeBackfillDone).
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
     t._handle().prepare("UPDATE meta SET value = '999' WHERE key = 'schema_version'").run();
     t.close();
     assert.deepEqual(t.init(ctx), { ok: true, state: 'ok' });
@@ -1922,7 +1923,7 @@ const SCENARIOS = {
     // (the file is deleted), and one warn line says the store was not kept.
     H.hello(workers.last, 2);
     H.apply(H.chunk(O, [H.cand('f1', O)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [O.rel_path], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
     const realRename = fs.renameSync;
     fs.renameSync = (from, to) => {
       if (String(to).includes('before-rebuild')) throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
@@ -1962,7 +1963,7 @@ const SCENARIOS = {
       }
     };
     const notKept = () => ctx.logs.filter((l) => l === 'info: [token-usage] rebuild: the store being replaced had not finished its first backfill; it is deleted, not kept');
-    const backfillDone = () => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+    const backfillDone = () => workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     const O = H.mainRow(SID_O);
     H.touch(O.rel_path);
 
@@ -2116,7 +2117,7 @@ const SCENARIOS = {
     const { ctx, workers } = H.start({ worker: true });
     const O = H.mainRow(SID_O);
     H.apply(H.chunk(O, [H.cand('m1', O)]));
-    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+    workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
     ctx.clock.advance(0);
     assert.ok(H.meta('backfill_done'));
     assert.equal((await t.summary({})).handle, 1);
@@ -2197,7 +2198,7 @@ const SCENARIOS = {
     if (!second) {
       const O = H.mainRow(SID_O);
       H.apply(H.chunk(O, [H.cand('m1', O), H.cand('m2', O)]));
-      workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: [], missing: [] });
+      workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 0, missing: [] });
       ctx.clock.advance(0);       // the index chain: one statement per timer turn
     }
     const out = {
@@ -2224,7 +2225,7 @@ function childMain() {
     .then(() => fn(H))
     .then((out) => {
       const responses = invariantsAfter(H);
-      fs.writeSync(1, '\nRESULT ' + JSON.stringify({ out: out === undefined ? null : out, responses }) + '\n');
+      process.stdout.write('\nRESULT ' + JSON.stringify({ out: out === undefined ? null : out, responses }) + '\n');
       process.exit(0);
     })
     .catch((err) => {
@@ -2237,13 +2238,25 @@ function childMain() {
 
 function parentMain() {
   const test = require('node:test');
-  const { spawnSync } = require('child_process');
+  const { createThreadHost } = require('../test-support/thread-host');
   // Under plain node, require('electron') is the path to the binary.
   const electronBin = require('electron');
 
+  // One process for the zone the suite runs in, and one for each other zone a
+  // scenario asks for: TZ belongs to the process, not to the thread.
+  const hosts = new Map();
+  function hostFor(tz) {
+    if (!hosts.has(tz)) {
+      const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+      if (tz) env.TZ = tz;
+      hosts.set(tz, createThreadHost({ execPath: electronBin, cwd: APP_DIR, env }));
+    }
+    return hosts.get(tz);
+  }
+
   function freshRoot() { return fs.mkdtempSync(path.join(os.tmpdir(), 'token-usage-db-')); }
 
-  function run(name, opts) {
+  async function run(name, opts) {
     const o = opts || {};
     const root = o.root || freshRoot();
     const dataDir = path.join(root, 'data');
@@ -2253,7 +2266,7 @@ function parentMain() {
     if (o.tz) env.TZ = o.tz;
     if (o.arg) env.TOKEN_USAGE_ARG = o.arg;
     try {
-      const r = spawnSync(electronBin, [__filename], { cwd: APP_DIR, env, encoding: 'utf8' });
+      const r = await hostFor(o.tz).run({ file: __filename, env });
       assert.equal(r.status, 0, 'scenario ' + name + ' failed\n' + r.stderr + '\n' + r.stdout);
       const line = r.stdout.split('\n').filter((l) => l.startsWith('RESULT ')).pop();
       assert.ok(line, 'scenario ' + name + ' printed no result\n' + r.stdout + r.stderr);
@@ -2297,13 +2310,13 @@ function parentMain() {
     writeFailure: 'a write-path failure disables the store without throwing and without the kill-switch file',
   };
   for (const name of Object.keys(simple)) {
-    test(simple[name], () => { run(name); });
+    test(simple[name], async () => { await run(name); });
   }
 
-  test('zone: rows are stamped with the local day, and a changed zone recomputes every row in batches', () => {
+  test('zone: rows are stamped with the local day, and a changed zone recomputes every row in batches', async () => {
     const root = freshRoot();
     try {
-      const seeded = run('zoneSeed', { root, tz: 'Pacific/Auckland', keep: true }).out;
+      const seeded = (await run('zoneSeed', { root, tz: 'Pacific/Auckland', keep: true })).out;
       assert.equal(seeded.tz, 'Pacific/Auckland');
       assert.equal(seeded.r1, '2026-10-04');
       assert.equal(seeded.r2, '2026-10-05');
@@ -2313,7 +2326,7 @@ function parentMain() {
       const rootB = freshRoot();
       fs.cpSync(path.join(root, 'data'), path.join(rootB, 'data'), { recursive: true });
 
-      const re = run('zoneRecompute', { root, tz: 'UTC', keep: true }).out;
+      const re = (await run('zoneRecompute', { root, tz: 'UTC', keep: true })).out;
       assert.equal(re.zone, 'UTC');
       assert.deepEqual(re.steps[0], { tz: 'Pacific/Auckland', n05: 5201 }, 'init does not recompute inline');
       assert.deepEqual(re.steps[1], { tz: 'Pacific/Auckland', n05: 5201 }, 'nor before the deferred start');
@@ -2321,7 +2334,7 @@ function parentMain() {
       assert.deepEqual(re.final, { r1: '2026-10-04', r2: '2026-10-04', total: 5202, distinctDays: ['2026-10-04'] });
       assert.equal(re.late, '2026-10-04');
 
-      const steps = run('zoneBatches', { root: rootB, tz: 'UTC' }).out;
+      const steps = (await run('zoneBatches', { root: rootB, tz: 'UTC' })).out;
       assert.deepEqual(steps, [
         { tz: 'Pacific/Auckland', n05: 5201 },
         { tz: 'Pacific/Auckland', n05: 202 },     // 5,000 rows per batch; meta.tz not yet moved
@@ -2332,15 +2345,15 @@ function parentMain() {
     }
   });
 
-  test('zone: 2026-10-04T03:30Z lands on 2026-10-03 under America/Los_Angeles', () => {
-    assert.deepEqual(run('zoneLA', { tz: 'America/Los_Angeles' }).out, { zone: 'America/Los_Angeles', r1: '2026-10-03' });
+  test('zone: 2026-10-04T03:30Z lands on 2026-10-03 under America/Los_Angeles', async () => {
+    assert.deepEqual((await run('zoneLA', { tz: 'America/Los_Angeles' })).out, { zone: 'America/Los_Angeles', r1: '2026-10-03' });
   });
 
-  test('a second init on the same folder changes nothing', () => {
+  test('a second init on the same folder changes nothing', async () => {
     const root = freshRoot();
     try {
-      const first = run('snapshot', { root, keep: true });
-      const second = run('snapshot', { root, keep: true, arg: 'second' });
+      const first = await run('snapshot', { root, keep: true });
+      const second = await run('snapshot', { root, keep: true, arg: 'second' });
       assert.equal(first.out.indexes, 7);
       assert.deepEqual(second.out, first.out);
       assert.equal(second.responses, 2);

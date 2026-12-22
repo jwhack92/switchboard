@@ -15,7 +15,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { scanLines } = require('../jsonl-scan');
-const { encodeProjectPath } = require('../encode-project-path');
+const { encodeProjectPath, belongsToFolder } = require('../encode-project-path');
+const { deriveProjectPath, resolveWorktreePath } = require('../derive-project-path');
 
 const id = 'claude';
 const label = 'Claude';
@@ -84,69 +85,6 @@ function transcriptPath({ sessionId, folder, sessionFile }) {
   return path.join(folderPath(folder), sessionId + '.jsonl');
 }
 
-// --- Project path derivation ---
-
-function extractCwdFromJsonl(filePath) {
-  try {
-    const lines = fs.readFileSync(filePath, 'utf8').split('\n');
-    for (const line of lines) {
-      if (!line) continue;
-      try {
-        const parsed = JSON.parse(line);
-        if (parsed.cwd) return parsed.cwd;
-      } catch {}
-    }
-  } catch {}
-  return null;
-}
-
-function resolveWorktreePath(cwd) {
-  if (!cwd) return cwd;
-  // Detect worktree paths: <project>/.claude-worktrees/<name>, <project>/.worktrees/<name>, or <project>/.claude/worktrees/<name>
-  const worktreeMatch = cwd.match(/^(.+?)\/\.(?:claude\/worktrees|claude-worktrees|worktrees)\/[^/]+\/?$/);
-  if (worktreeMatch) {
-    const parent = worktreeMatch[1];
-    if (fs.existsSync(parent)) return parent;
-  }
-  return cwd;
-}
-
-/** The project a folder belongs to, read out of any transcript it contains. */
-function deriveProjectPath(folderPath) {
-  try {
-    const entries = fs.readdirSync(folderPath, { withFileTypes: true });
-    // Check direct .jsonl files first
-    for (const e of entries) {
-      if (e.isFile() && e.name.endsWith('.jsonl')) {
-        const cwd = extractCwdFromJsonl(path.join(folderPath, e.name));
-        if (cwd) return cwd;
-      }
-    }
-    // Check session subdirectories (UUID folders with subagent .jsonl files)
-    for (const e of entries) {
-      if (!e.isDirectory()) continue;
-      const subDir = path.join(folderPath, e.name);
-      try {
-        const subFiles = fs.readdirSync(subDir, { withFileTypes: true });
-        for (const sf of subFiles) {
-          let jsonlPath;
-          if (sf.isFile() && sf.name.endsWith('.jsonl')) {
-            jsonlPath = path.join(subDir, sf.name);
-          } else if (sf.isDirectory() && sf.name === 'subagents') {
-            const agentFiles = fs.readdirSync(path.join(subDir, 'subagents')).filter(f => f.endsWith('.jsonl'));
-            if (agentFiles.length > 0) jsonlPath = path.join(subDir, 'subagents', agentFiles[0]);
-          }
-          if (jsonlPath) {
-            const cwd = extractCwdFromJsonl(jsonlPath);
-            if (cwd) return cwd;
-          }
-        }
-      } catch {}
-    }
-  } catch {}
-  return null;
-}
-
 // --- Transcript parsing ---
 
 const HEAD_BYTES = 4096;          // guard window for append-only transcripts
@@ -159,20 +97,20 @@ function hashHead(fd, stat) {
   const buf = Buffer.allocUnsafe(n);
   if (fs.readSync(fd, buf, 0, n, 0) !== n) throw new Error('JSONL head changed during read');
   // Tag the state so a change to WHAT is accumulated invalidates saved offsets.
-  // This fork stays on v1: it keeps the capped textContent that v1 rows hold,
-  // so every cached row's offset stays valid and no re-index is forced.
+  // v2: rows carry the directory the session ran in (cwd), which a row resumed
+  // from a v1 offset would never see.
   // Include file identity so an atomic replacement with the same prefix resets.
-  return 'v1:' + crypto.createHash('sha1')
+  return 'v2:' + crypto.createHash('sha1')
     .update(`${stat.dev}:${stat.ino}:`).update(buf).digest('hex');
 }
 
 /** Accumulator. Every field is either a first-occurrence or a running total,
  *  which is what makes resuming mid-file valid. */
 function emptyState() {
-  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null };
+  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null };
 }
 
-function stateFrom(prev) {
+function stateFrom(prev, folder) {
   return {
     summary: prev.summary || '',
     messageCount: prev.messageCount || 0,
@@ -182,10 +120,12 @@ function stateFrom(prev) {
     aiTitle: prev.aiTitle || null,
     firstTimestamp: prev.firstTimestamp || null,
     lastTimestamp: prev.lastTimestamp || null,
+    // A transcript that was moved here is looked at afresh: see applyLine.
+    cwd: (prev.folder === folder && prev.cwd) || null,
   };
 }
 
-function applyLine(line, st) {
+function applyLine(line, st, folder) {
   let entry;
   try { entry = JSON.parse(line); } catch { return; }
 
@@ -194,6 +134,10 @@ function applyLine(line, st) {
     if (!st.lastTimestamp || entry.timestamp > st.lastTimestamp) st.lastTimestamp = entry.timestamp;
   }
 
+  // The first directory that fits the folder is the one the session runs in. A
+  // later one is only a cd. An earlier one that does not fit is where it was
+  // before a fork or a move into a worktree.
+  if (!st.cwd && typeof entry.cwd === 'string' && belongsToFolder(entry.cwd, folder)) st.cwd = entry.cwd;
   if (entry.slug && !st.slug) st.slug = entry.slug;
   if (entry.type === 'custom-title' && entry.customTitle) st.customTitle = entry.customTitle;
   if (entry.type === 'ai-title' && entry.aiTitle) st.aiTitle = entry.aiTitle;
@@ -205,9 +149,8 @@ function applyLine(line, st) {
 
   // First text block only, and for any record that carries one. Upstream joins
   // every text block and pushes only for conversation records — a different
-  // corpus, which would need a new head-hash tag to force the re-index that
-  // makes old and new rows consistent. This fork stays on v1 (see hashHead),
-  // so what is indexed must stay exactly what v1 rows already hold.
+  // corpus, which would need a new head-hash tag (see hashHead) and another
+  // re-index to make old and new rows consistent.
   const msg = entry.message;
   const text = typeof msg === 'string' ? msg :
     (typeof msg?.content === 'string' ? msg.content :
@@ -247,18 +190,18 @@ function readSessionFile(filePath, folder, projectPath, prev = null) {
       && Number.isSafeInteger(prev.indexedBytes) && prev.indexedBytes > 0
       && prev.indexedBytes <= stat.size
       && (prev.indexedBytes < stat.size || prev.fileMtime === fileMtime);
-    const st = canResume ? stateFrom(prev) : emptyState();
+    const st = canResume ? stateFrom(prev, folder) : emptyState();
     const start = canResume ? prev.indexedBytes : 0;
     // Hash and scan the same descriptor and only the size captured above.
     // Concurrent appends are left for the next pass; read errors return null
     // rather than saving partial metadata under a supposedly up-to-date mtime.
-    const { consumed, read, tail } = scanLines(fd, start, line => applyLine(line, st), stat.size);
-    if (tail) applyLine(tail, st);
+    const { consumed, read, tail } = scanLines(fd, start, line => applyLine(line, st, folder), stat.size);
+    if (tail) applyLine(tail, st, folder);
     const after = fs.fstatSync(fd);
     if (after.size < stat.size || (after.size === stat.size && after.mtimeMs !== stat.mtimeMs)) return null;
     if (!st.summary || st.messageCount < 1) return null;
     return {
-      sessionId, folder, projectPath,
+      sessionId, folder, projectPath, cwd: st.cwd,
       summary: st.summary, firstPrompt: st.summary,
       created: st.firstTimestamp || stat.birthtime.toISOString(),
       modified: st.lastTimestamp || fileMtime,
@@ -409,7 +352,11 @@ function buildLaunchArgs({ sessionId, isNew, startFresh = isNew, options }) {
   // as one more --add-dir value, leaving an empty interactive session.
   if (options?.allowedTools) args.push('--allowedTools', String(options.allowedTools));
   if (options?.addDirs) {
-    const dirs = String(options.addDirs).split(',').map(d => d.trim()).filter(Boolean);
+    // Typed in the settings: one text with commas. A list is taken as it is,
+    // because a folder's name may hold a comma.
+    const dirs = Array.isArray(options.addDirs)
+      ? options.addDirs
+      : String(options.addDirs).split(',').map(d => d.trim()).filter(Boolean);
     for (const dir of dirs) args.push('--add-dir', dir);
   }
   // --worktree belongs up here with the other flags whose value is optional or
@@ -433,6 +380,10 @@ function buildLaunchArgs({ sessionId, isNew, startFresh = isNew, options }) {
   }
   if (options?.forkFrom) {
     args.push('--resume', String(options.forkFrom), '--fork-session');
+    // The fork writes into the worktree's folder, whose name we do not know, and
+    // its transcript does not say what it was forked from. So it gets the id we
+    // know it by. Every claude that has --worktree (2.1.49) takes this (2.0.73).
+    if (isNew && options.worktree) args.push('--session-id', String(sessionId));
   } else if (startFresh) {
     args.push('--session-id', String(sessionId));
   } else {

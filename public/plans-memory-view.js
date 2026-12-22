@@ -88,7 +88,7 @@ async function openPlan(plan) {
   settingsViewer.style.display = 'none';
   planViewer.style.display = 'flex';
 
-  planPanel.open(plan.title, currentPlanFilePath, currentPlanContent);
+  planPanel.open(plan.title, currentPlanFilePath, currentPlanContent, { notUtf8: result.notUtf8 });
 }
 
 function hideAllViewers() {
@@ -268,7 +268,7 @@ async function openMemory(file) {
   const target = memoryContent.querySelector(`.memory-item[data-filepath="${CSS.escape(file.filePath)}"]`);
   if (target) target.classList.add('active');
 
-  const content = await window.api.readMemory(file.filePath);
+  const { content, notUtf8 } = await window.api.readMemory(file.filePath);
   currentMemoryFilePath = file.filePath;
   currentMemoryContent = content;
 
@@ -280,5 +280,5 @@ async function openMemory(file) {
   settingsViewer.style.display = 'none';
   memoryViewer.style.display = 'flex';
 
-  memoryPanel.open(file.filename, file.filePath, content);
+  memoryPanel.open(file.filename, file.filePath, content, { notUtf8 });
 }
