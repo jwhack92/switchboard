@@ -208,6 +208,21 @@ test('a limit that moved while the message waited for its turn: it waits on', as
   assert.deepEqual(h.typed().map(({ id }) => id), ['a', 'b']);
 });
 
+test('the request ends when main gives up on it', async () => {
+  const h = boot();
+  h.add('a');
+  await h.stopAt('a', T0 + HOUR);
+  h.plan.setGoOn('a', true);
+  await h.goTo(T0 + HOUR + AFTER_MS + 300);
+  assert.match(h.plan.setGoOn('a', true).error, /on its way/, 'not a second one next to it');
+  const until = h.sent.find(([, channel]) => channel === 'plan-go-on')[5];
+  await h.goTo(until - 1);
+  assert.equal(h.row('a').said, null);
+  await h.goTo(until);
+  assert.match(h.row('a').said.why, /did not answer/);
+  assert.equal(h.plan.setGoOn('a', true).ok, true);
+});
+
 test('a clock set back or forward: once, and not before the time it shows', async () => {
   const h = boot();
   h.add('a');

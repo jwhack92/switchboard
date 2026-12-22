@@ -268,7 +268,7 @@ contextBridge.exposeInMainWorld('api', {
   planUseWords: (text) => ipcRenderer.invoke('plan-use-words', text),
   planUseHideHint: (kind) => ipcRenderer.invoke('plan-use-hide-hint', kind),
   planWentOn: (request, answer) => ipcRenderer.send('plan-went-on', request, answer),
-  onPlanGoOn: (callback) => ipcRenderer.on('plan-go-on', (_event, request, sessionId, text) => callback(request, sessionId, text)),
+  onPlanGoOn: (callback) => ipcRenderer.on('plan-go-on', (_event, request, sessionId, text, untilMs) => callback(request, sessionId, text, untilMs)),
   onPlanUseChanged: (callback) => ipcRenderer.on('plan-use-changed', () => callback()),
   onPlanUseEarly: (callback) => ipcRenderer.on('plan-use-early', (_event, early) => callback(early)),
   onPlanUseNotSent: (callback) => ipcRenderer.on('plan-use-not-sent', (_event, title, why) => callback(title, why)),

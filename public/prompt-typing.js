@@ -113,12 +113,14 @@
   /**
    * Presses Enter for a text that typeText typed. The session need not be on
    * screen any more: it is this one, whichever the user looks at. False when
-   * the box never showed the text alone.
+   * the box never showed the text alone, or when stop() says so, asked in the
+   * same step.
    */
-  async function send(target, text, { before }) {
+  async function send(target, text, { before, stop = () => '' }) {
     for (const ms of LOOK_MS) {
       await wait(ms);
       if (!await settled(target) || whyNot(target, { onScreen: false })) continue;
+      if (stop()) return false;
       const id = liveIdOf(target);
       const box = boxOf(id);
       if (box === before || !window.PromptScreen.boxHolds(box, window.PromptText.cleanPromptText(text))) continue;
@@ -137,12 +139,15 @@
    */
   const typeCommand = (target, command) => typeAtEmpty(target, command, '!');
 
-  /** The same for a command of Claude Code itself ("/name"): a message like any other, without the "!". */
-  const typeSlashCommand = (target, command) => typeAtEmpty(target, command, '');
+  /**
+   * The same for a command of Claude Code itself ("/name"): a message like any other, without the "!".
+   * stop(): asked last, in the same step as the typing: a sentence why it must not be, or ''.
+   */
+  const typeSlashCommand = (target, command, { stop } = {}) => typeAtEmpty(target, command, '', stop);
 
-  async function typeAtEmpty(target, command, key) {
+  async function typeAtEmpty(target, command, key, stop = () => '') {
     const still = await settled(target);
-    const why = still ? whyNot(target, { onScreen: false, box: (at) => boxOf(at) ?? shellBoxOf(at) }) : 'The screen of the session does not come to rest.';
+    const why = stop() || (still ? whyNot(target, { onScreen: false, box: (at) => boxOf(at) ?? shellBoxOf(at) }) : 'The screen of the session does not come to rest.');
     if (why) return { typed: false, why };
     const id = liveIdOf(target);
     if (boxOf(id) !== '') return { typed: false, why: 'There is text at the prompt already. Send it or delete it first.' };

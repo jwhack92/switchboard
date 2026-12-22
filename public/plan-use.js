@@ -427,19 +427,27 @@
 
   // --- For main ---
 
-  /** Types the message into the session and sends it, or says why not. */
-  async function goOn(sessionId, text) {
+  let isHalted = false; // main asked before it sent word; this is for a stop since then
+
+  /** Types the message into the session and sends it, or says why not. After untilMs main has given up on it. */
+  async function goOn(sessionId, text, untilMs) {
     const entry = openSessions.get(sessionId);
     if (!entry) return { ok: false, why: 'The session is no longer open in its window.' };
     const target = { id: sessionId, entry };
-    const typed = await window.PromptTyping.typeSlashCommand(target, text); // one line, and only at an empty prompt
+    // The terminal is held by its entry, and that can have another id by now.
+    const stop = () => (isHalted ? 'Everything automatic is stopped.'
+      : openSessions.has(sessionId) || ![...openSessions.values()].includes(entry) ? '' : 'There is another conversation in its terminal now.');
+    const tooLate = () => (Date.now() > untilMs ? 'Its window came to it too late.' : '');
+    const typed = await window.PromptTyping.typeSlashCommand(target, text, { stop: () => stop() || tooLate() }); // one line, and only at an empty prompt
     if (!typed.typed) return { ok: false, why: typed.why };
-    if (await window.PromptTyping.send(target, text, { before: '' })) return { ok: true };
+    if (await window.PromptTyping.send(target, text, { before: '', stop })) return { ok: true };
+    if (stop()) return { ok: false, why: `It was typed, but not sent. ${stop()}` };
     return { ok: false, why: 'It was typed, but the prompt does not show just this text. Look at it, then press Enter.' };
   }
 
-  window.api.onPlanGoOn((request, sessionId, text) => {
-    goOn(sessionId, text).catch((err) => ({ ok: false, why: err.message })).then((answer) => window.api.planWentOn(request, answer));
+  window.api.onDriverHalted?.((payload) => { isHalted = payload?.halted?.halted === true; });
+  window.api.onPlanGoOn((request, sessionId, text, untilMs) => {
+    goOn(sessionId, text, untilMs).catch((err) => ({ ok: false, why: err.message })).then((answer) => window.api.planWentOn(request, answer));
   });
   window.api.onPlanUseNotSent((title, why) => {
     showStatusNote({ key: 'plan-go-on', error: true, text: `“${cleanDisplayName(title) || 'A session'}” did not get the message to go on. ${why}`, action: { label: 'Show', run: open } });

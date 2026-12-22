@@ -65,6 +65,7 @@ function createPlanUse({
   const said = new WeakMap();    // record -> { ok, why, atMs } of the last try
   const asked = new Map();       // number -> resolve
   let asks = 0;
+  const sending = new Set();     // the records whose message is on its way
   let timer = null;
 
   function keep() {
@@ -244,6 +245,7 @@ function createPlanUse({
     due.forEach((session, i) => {
       const windowId = goOn.get(session);
       goOn.delete(session); // before the try: never twice
+      sending.add(session);
       if (i) setTimer(() => send(session, windowId), i * BETWEEN_MS);
       else send(session, windowId);
     });
@@ -256,12 +258,16 @@ function createPlanUse({
       const request = ++asks;
       const late = setTimer(() => { asked.delete(request); resolve({ ok: false, why: 'Its window did not answer. Look at the session before you send it again.' }); }, ANSWER_MS);
       asked.set(request, { windowId, done: (answer) => { clearTimer(late); asked.delete(request); resolve(answer); } });
-      if (!registry.sendTo(windowId, 'plan-go-on', request, id, text)) asked.get(request).done({ ok: false, why: 'No window shows it.' });
+      if (!registry.sendTo(windowId, 'plan-go-on', request, id, text, now() + ANSWER_MS)) asked.get(request).done({ ok: false, why: 'No window shows it.' });
     });
   }
 
   /** tickedIn: the window that showed it when the user ticked it. */
   async function send(session, tickedIn) {
+    try { await trySend(session, tickedIn); } finally { sending.delete(session); }
+  }
+
+  async function trySend(session, tickedIn) {
     const id = findId(session);
     const stop = halted();
     const windowId = id ? registry.ownerId(id) : null;
@@ -322,6 +328,7 @@ function createPlanUse({
     const { session } = findSession(id);
     if (!session?.sig?.limit || session.exited) return { ok: false, error: 'It does not wait for a limit any more.' };
     if (on && session.sig.limit.untilMs === null) return { ok: false, error: 'Nobody has said yet when it can go on.' };
+    if (on && sending.has(session)) return { ok: false, error: 'The message is on its way.' };
     if (on) goOn.set(session, registry.ownerId(findId(session)));
     else goOn.delete(session);
     said.delete(session);
