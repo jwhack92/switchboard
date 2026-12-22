@@ -240,6 +240,40 @@ test('a lock file that a power cut left empty is broken, one being written is no
   } finally { cleanup(d); }
 });
 
+test('a cut-off lock from a clock that was ahead is broken too, and a full disk leaves none behind', () => {
+  const d = tmpdir();
+  const file = path.join(d, 'LOCK');
+  try {
+    fs.writeFileSync(file, '');
+    const ahead = new Date(Date.now() + 365 * 24 * 3600 * 1000);
+    fs.utimesSync(file, ahead, ahead);
+    assert.equal(store.acquireLock(() => true).ok, true);
+    assert.equal(store.releaseLock(), true);
+
+    const full = () => { throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }); };
+    store.init({ dir: d, log: {}, fs: { ...fs, writeFileSync: full } });
+    const refused = store.acquireLock(() => true);
+    assert.equal(refused.ok, false);
+    assert.match(refused.reason, /ENOSPC/);
+    assert.equal(fs.existsSync(file), false);
+  } finally { cleanup(d); }
+});
+
+test('a dead pid\'s lock whose file cannot be deleted now is refused once, as stale, and taken when it can', () => {
+  const d = tmpdir();
+  try {
+    const file = path.join(d, 'LOCK');
+    let held = true;
+    const unlinkSync = (p) => { if (p === file && held) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); fs.unlinkSync(p); };
+    store.init({ dir: d, log: { error() {} }, fs: { ...fs, unlinkSync } });
+    fs.writeFileSync(file, JSON.stringify({ pid: 999999, startedAtMs: 1 }));
+    assert.deepEqual(store.acquireLock(() => false), { ok: false, stale: true, reason: 'EPERM' });
+    held = false;
+    assert.equal(store.acquireLock(() => false).ok, true);
+    assert.equal(store.readEvents().length, 1, 'one break, one line');
+  } finally { store.init({ dir: d, log: { error() {} } }); cleanup(d); }
+});
+
 test('releaseLock will not remove a lock owned by another process', () => {
   const d = tmpdir();
   try {

@@ -3696,6 +3696,25 @@ test('main-pty-wiring: a session whose first start failed is started as a new on
   assert.equal(asked[4].isNew || asked[4].startFresh, false);
 });
 
+test('main-pty-wiring: a session that is not indexed yet but has a transcript is resumed, not started under an id that is taken', async (t) => {
+  // The index is empty during the first scan after an update: a session of that time ends, and is clicked again.
+  const [fs, os, path] = [require('fs'), require('os'), require('path')];
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-unindexed-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  fs.mkdirSync(path.join(root, 'C--work'));
+  fs.writeFileSync(path.join(root, 'C--work', 's1.jsonl'), '{}\n');
+  const env = spawnFakes();
+  const asked = [];
+  env.globals.getCachedSession = () => null;
+  env.globals.claudeHarness.buildLaunchArgs = (args) => { asked.push(args); return []; };
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, PROJECTS_DIR: root } });
+  const a = h.window();
+  await start(h, env, a, 's1', { isNew: false });
+  assert.deepEqual([asked[0].isNew, asked[0].startFresh], [false, false]);
+  await start(h, env, a, 's2', { isNew: false });
+  assert.deepEqual([asked[1].isNew, asked[1].startFresh], [false, true], 'one without a transcript has nothing to resume');
+});
+
 test('main-pty-wiring: a fork is filed under the project of its source once, and stays where it was moved to since', async () => {
   const env = spawnFakes();
   const meta = { source: { projectId: 'p', trackId: 't' } };

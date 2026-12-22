@@ -94,7 +94,7 @@ test('foreign higher-version database is reconciled, not crashed', async () => {
 
 // Rows from before cwd was kept may name another project of the same folder. A
 // session that is not written to again would keep its row for good.
-test('a cache without cwd is emptied once, and names, folders and settings stay', async () => {
+test('a cache without cwd is to be read again once, and its rows stay on screen until then', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-db-cwd-'));
   try {
     const seed = await runInElectronNode(`
@@ -120,20 +120,23 @@ test('a cache without cwd is emptied once, and names, folders and settings stay'
       const r = await runInElectronNode(`
         const db = require('./db.js');
         ${then}
-        console.log(JSON.stringify({ rows: db.getAllCached().length, name: db.getMeta('s1').name, meta: [...db.getAllFolderMeta().values()], row: db.getCachedSession('s1') }));
+        console.log(JSON.stringify({ rows: db.getAllCached().length, name: db.getMeta('s1').name, meta: [...db.getAllFolderMeta().values()], row: db.getCachedSession('s1'), wanted: db.getSetting('sessionScanWanted') }));
       `, dir);
       assert.equal(r.status, 0, r.stderr);
       return JSON.parse(r.stdout.trim().split('\n').pop());
     };
     const first = await start('');
-    assert.equal(first.rows, 0);
+    assert.equal(first.rows, 1);
+    assert.equal(first.row.projectPath, '/w/x y');
+    assert.equal(first.wanted, true);
     assert.equal(first.name, 'Mine');
-    assert.deepEqual(first.meta, [{ folder: '-w-x-y', projectPath: '/w/x y', indexMtimeMs: 0, emptyPaths: [] }]);
+    assert.deepEqual(first.meta, [{ folder: '-w-x-y', projectPath: '/w/x y', indexMtimeMs: 123, emptyPaths: [] }]);
 
     await start(`db.upsertCachedSessions([{ sessionId: 's1', folder: '-w-x-y', projectPath: '/w/x-y', cwd: '/w/x-y' }]);
-      db.setFolderMeta('-w-x-y', '/w/x y', 456, ['/w/x.y']);`);
+      db.setFolderMeta('-w-x-y', '/w/x y', 456, ['/w/x.y']); db.setSetting('sessionScanWanted', false);`);
     const again = await start('');
     assert.equal(again.rows, 1);
+    assert.equal(again.wanted, false);
     assert.equal(again.row.cwd, '/w/x-y');
     assert.deepEqual(again.meta, [{ folder: '-w-x-y', projectPath: '/w/x y', indexMtimeMs: 456, emptyPaths: ['/w/x.y'] }]);
   } finally {
