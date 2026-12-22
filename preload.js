@@ -50,6 +50,9 @@ contextBridge.exposeInMainWorld('api', {
   // array of ids (empty on a malformed request), never an { error } object.
   searchSessionIds: (query, sessionIds) => ipcRenderer.invoke('search-session-ids', query, sessionIds),
   readSessionJsonl: (sessionId) => ipcRenderer.invoke('read-session-jsonl', sessionId),
+  // The agents of a session; `key` is one of the list's.
+  listSessionAgents: (sessionId) => ipcRenderer.invoke('list-session-agents', sessionId),
+  readSessionAgent: (sessionId, key) => ipcRenderer.invoke('read-session-agent', sessionId, key),
   // { text, truncated } for the project page's turn preview, or { error }.
   getSessionLastMessage: (sessionId) => ipcRenderer.invoke('get-session-last-message', sessionId),
 
