@@ -2036,13 +2036,16 @@ ipcMain.handle('list-tasks-for-projects', (_event, projectPaths) => listTasksThe
 ipcMain.handle('get-task-run', (_event, projectPath, label) => taskManager.getRun(projectPath, label));
 // `options` carries { confirmed, fingerprint } from the (c) dialog. Dropping it
 // would make every run re-prompt forever, since the grant could never arrive.
-const ifThere = (fn) => async (_event, projectPath, ...rest) => { await folderAccess.mustAnswer(projectPath); return fn(projectPath, ...rest); };
+const ifThere = (fn) => async (_event, projectPath, ...rest) => {
+  const refused = await folderAccess.answers(projectPath) ? folderAccess.whatIsWrong(projectPath) : folderAccess.whyNot(projectPath);
+  return refused ? { refused } : fn(projectPath, ...rest);
+};
 ipcMain.handle('start-task', ifThere(taskManager.startTask));
 ipcMain.handle('restart-task', ifThere(taskManager.restartTask));
 ipcMain.handle('stop-task', (_event, projectPath, label) => taskManager.stopTask(projectPath, label));
 ipcMain.handle('stop-all-tasks', (_event, projectPath) => taskManager.stopAllTasks(projectPath));
 // Exported for a renderer that wants to show the command before the first run.
-ipcMain.handle('get-task-confirmation', ifThere(taskManager.getTaskConfirmation));
+ipcMain.handle('get-task-confirmation', (_event, projectPath, label) => taskManager.getTaskConfirmation(projectPath, label));
 ipcMain.handle('trust-task', (_event, projectPath, label, fingerprint) => taskManager.trustTask(projectPath, label, fingerprint));
 ipcMain.on('task-input', (_event, projectPath, label, data) => taskManager.sendInput(projectPath, label, data));
 ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManager.resize(projectPath, label, cols, rows));
