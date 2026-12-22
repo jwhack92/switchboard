@@ -70,7 +70,7 @@ function signalsStateKey(nowMs = Date.now()) {
   return [...ending.sort(), ...[...sessionSignals.keys()].sort().map((id) => {
     const st = stateForId(id, nowMs);
     const wf = st.workflows;
-    return [id, st.state, st.word, st.longMinutes, st.waiting, wf ? `${wf.count}:${wf.finished}/${wf.started}` : ''].join(',');
+    return [id, st.state, st.word, st.longMinutes, st.waiting, wf ? `${wf.count}:${wf.finished}/${wf.started}` : '', sessionSignals.get(id).remote ? 'remote' : ''].join(',');
   })].join('|');
 }
 
@@ -79,6 +79,7 @@ function redrawIfStateChanged() {
   if (key === signalsDrawnKey) return;
   signalsDrawnKey = key;
   if (typeof updateGridCardDots === 'function') updateGridCardDots();
+  if (typeof activeSessionId !== 'undefined') window.RemoteLink?.showInHeader(activeSessionId);
   if (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce) return;
   // 'sessions': the project page patches itself and keeps what is being typed.
   if (typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' });
@@ -121,7 +122,9 @@ function checkOwnedScreens() {
     try {
       // The screen is behind while output waits. When it can't catch up now, the next check reads it.
       if (typeof catchUpTerminal === 'function' && !catchUpTerminal(id)) continue;
-      state = reader.promptScreen(handoffScreenRead(id)).state;
+      const read = handoffScreenRead(id);
+      try { window.RemoteLink?.look(id, view, read); } catch (err) { console.warn('[remote-link]', err); }
+      state = reader.promptScreen(read).state;
     } catch { continue; }
     if (state === 'unknown') continue;
     const disagrees = signals.needsYou ? state !== 'question' : state === 'question';

@@ -73,6 +73,7 @@
         unreadByHand.has(session.sessionId) && 'Marked as unread',
         didNotOpen(session.sessionId) && 'Failed to start',
         elsewhereTitle(session.sessionId),
+        window.RemoteLink?.titleOf(session.sessionId),
       ].filter(Boolean),
     });
     card.replaceChildren(...lines.flat().map((text) => {
