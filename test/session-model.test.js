@@ -20,7 +20,7 @@ function place(t) {
   const file = path.join(dir, 'p', 'a.jsonl');
   return { dir, file, write: (...lines) => fs.writeFileSync(file, lines.join('\n') + '\n'), add: (...lines) => fs.appendFileSync(file, lines.join('\n') + '\n') };
 }
-const use = async (...args) => { const { upTo, ...rest } = await readUse(...args); return rest; };
+const use = async (...args) => { const { upTo, modelAt, effortAt, ...rest } = await readUse(...args); return rest; };
 
 test('the last answer names the model, not an agent and not a made up one', async (t) => {
   const p = place(t);
@@ -30,11 +30,27 @@ test('the last answer names the model, not an agent and not a made up one', asyn
 
 test('/model counts until the next answer, /effort only since the program was started', async (t) => {
   const p = place(t);
-  p.write(answer(1, 'claude-sonnet-5'), said(2, HIGH), said(3, 'Set model to Opus 5.5'));
+  p.write(answer(1, 'claude-sonnet-5'), said(1, 'Set model to Opus 5.5'), said(2, HIGH));
   assert.deepEqual(await use(p.file, 0), { model: 'claude-sonnet-5', set: 'Opus 5.5', effort: 'high' });
   assert.deepEqual(await use(p.file, 1e12 + 2500), { model: 'claude-sonnet-5', set: 'Opus 5.5', effort: '' });
   p.add(answer(4, 'claude-opus-5-5'));
   assert.equal((await use(p.file, 0)).set, '');
+});
+
+test('each model has an effort of its own: after /model only the one it names is known', async (t) => {
+  const p = place(t);
+  p.write(said(1, HIGH), said(2, 'Set model to Opus 5.5 with max effort'));
+  assert.deepEqual(await use(p.file, 0), { model: null, set: 'Opus 5.5', effort: 'max' });
+  p.add(said(3, 'Kept model as Opus 5.5'));
+  assert.equal((await use(p.file, 0)).effort, 'max');
+  p.add(said(4, 'Set model to Haiku 5.5 and saved as your default for new sessions'));
+  assert.deepEqual(await use(p.file, 0), { model: null, set: 'Haiku 5.5', effort: null });
+});
+
+test('a model whose name cannot be typed is shown, not the one before it', async (t) => {
+  const p = place(t);
+  p.write(answer(1, 'claude-sonnet-5'), answer(2, 'anthropic/claude-opus-5:0'));
+  assert.equal((await use(p.file, 0)).model, 'anthropic/claude-opus-5:0');
 });
 
 test('what a user writes about it is no answer', async (t) => {
@@ -51,8 +67,8 @@ test('only what is new is read the next time', async (t) => {
   const old = fs.readFileSync(p.file, 'utf8');
   fs.writeFileSync(p.file, 'x'.repeat(old.length - 1) + '\n');
   p.add(said(3, 'Set model to Opus 5.5'));
-  assert.deepEqual(await use(p.file, 0, first), { model: 'claude-sonnet-5', set: 'Opus 5.5', effort: 'high' });
-  p.add(answer(4, 'claude-opus-5-5'));
+  assert.deepEqual(await use(p.file, 0, first), { model: 'claude-sonnet-5', set: 'Opus 5.5', effort: null });
+  p.write('x'.repeat(old.length - 1), answer(4, 'claude-opus-5-5'));
   assert.deepEqual(await use(p.file, 0, first), { model: 'claude-opus-5-5', set: '', effort: 'high' });
 });
 
@@ -68,20 +84,21 @@ function rig(t) {
   const handlers = {};
   const session = { projectFolder: 'p', _openedAt: 1e12, startedWith: { model: 'opus', effort: 'max' } };
   const chosen = [];
+  const told = [];
   let asked = 0;
   const model = createSessionModel({
     ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } }, projectsDir: p.dir, log: { warn() {} },
-    findSession: (id) => ({ id, session: id === 'a' ? session : null }), idOf: (one) => one.id || 'a',
+    findSession: (id) => ({ id, session: id === 'a' ? session : null }), idOf: () => session.id || 'a',
     usedModels: async () => { asked++; return ['claude-opus-5-5', 'unknown name', '<synthetic>']; },
-    choose: (...args) => { chosen.push(args); return { ok: true }; }, wait: async () => {},
+    choose: (...args) => { chosen.push(args); return { ok: true }; }, wait: async () => {}, tell: (id) => told.push(id),
   });
-  return { ...p, session, model, chosen, asked: () => asked, call: (channel, ...args) => handlers[channel]({}, ...args) };
+  return { ...p, session, model, chosen, told, asked: () => asked, call: (channel, ...args) => handlers[channel]({}, ...args) };
 }
 
 test('a window asks: the transcript first, else the start options', async (t) => {
   const h = rig(t);
   const startedWith = { model: 'opus', effort: 'max' };
-  assert.deepEqual(await h.call('session-model-use', 'a'), { model: '', set: '', effort: 'max', startedWith });
+  assert.deepEqual(await h.call('session-model-use', 'a'), { model: 'opus', set: '', effort: 'max', startedWith });
   h.write(answer(1, 'claude-opus-5-5'), said(2, 'Set effort level to low'));
   assert.deepEqual(await h.call('session-model-use', 'a'), { model: 'claude-opus-5-5', set: '', effort: 'low', startedWith });
   h.session.startedWith = { model: 'a b', effort: 'x' };
@@ -109,17 +126,62 @@ test('an answer in the transcript is one after the line was sent, and of its kin
   assert.equal(await h.model.answerTo(h.session, 'model', 1e12 + 20500), "Model 'x' not found");
 });
 
-test('after a /clear the program still has what was set before it, until it says something else', async (t) => {
+const shown = async (h) => { const { model, set, effort } = await h.call('session-model-use', 'a'); return [set || model, effort]; };
+
+test('resumed with a model of the start options: that one, not the one of the transcript', async (t) => {
   const h = rig(t);
-  h.write(answer(1, 'claude-opus-5-5'), said(2, 'Set effort level to low'));
-  await h.call('session-model-use', 'a');
-  h.session.id = 'b';
-  const now = async () => { const { model, set, effort } = await h.call('session-model-use', 'a'); return [model, set, effort]; };
-  assert.deepEqual(await now(), ['claude-opus-5-5', '', 'low'], 'nothing is written yet');
-  const next = path.join(h.dir, 'p', 'b.jsonl');
-  fs.writeFileSync(next, said(3, '') + '\n');
-  assert.deepEqual(await now(), ['claude-opus-5-5', '', 'low']);
-  assert.deepEqual(await now(), ['claude-opus-5-5', '', 'low'], 'also when it is read on');
-  fs.appendFileSync(next, said(4, HIGH) + '\n' + answer(5, 'claude-haiku-4-5') + '\n');
-  assert.deepEqual(await now(), ['claude-haiku-4-5', '', 'high']);
+  h.write(answer(-9, 'claude-sonnet-5'), said(-8, 'Set model to Haiku 5.5'));
+  assert.deepEqual(await shown(h), ['opus', 'max']);
+  h.add(answer(5, 'claude-opus-5-5'));
+  assert.deepEqual(await shown(h), ['claude-opus-5-5', 'max']);
+});
+
+test('resumed without one: as the transcript was left', async (t) => {
+  const h = rig(t);
+  h.session.startedWith = {};
+  h.write(answer(-9, 'claude-sonnet-5'));
+  assert.deepEqual(await shown(h), ['claude-sonnet-5', '']);
+});
+
+test('after /clear what was set before it still holds, whether it was read before or not', async (t) => {
+  for (const readBefore of [true, false]) {
+    const h = rig(t);
+    h.write(said(2, 'Set model to Haiku 5.5'), said(3, 'Set effort level to low'));
+    if (readBefore) await shown(h);
+    Object.assign(h.session, { id: 'b', priorIds: ['a'] });
+    assert.deepEqual(await shown(h), ['Haiku 5.5', 'low']);
+    fs.writeFileSync(path.join(h.dir, 'p', 'b.jsonl'), answer(9, 'claude-haiku-5-5') + '\n');
+    assert.deepEqual(await shown(h), ['claude-haiku-5-5', 'low']);
+  }
+});
+
+test('an answer on the screen counts before the transcript has it, until something newer is written', async (t) => {
+  const h = rig(t);
+  h.model.answered(h.session, 'model', 'Set model to Haiku 5.5', 1e12 + 5000);
+  assert.deepEqual(await shown(h), ['Haiku 5.5', '']);
+  h.model.answered(h.session, 'effort', 'Set effort level to low', 1e12 + 6000);
+  h.model.answered(h.session, 'model', "Model 'x' not found", 1e12 + 7000);
+  h.write(answer(1, 'claude-opus-5-5'));
+  assert.deepEqual(await shown(h), ['Haiku 5.5', 'low']);
+  h.add(said(8, 'Set model to Sonnet 5.6 with high effort'));
+  assert.deepEqual(await shown(h), ['Sonnet 5.6', 'high']);
+});
+
+test('/model typed by hand: the window is told, once, and only of what it shows', async (t) => {
+  const h = rig(t);
+  const file = path.join('p', 'a.jsonl');
+  h.write(answer(1, 'claude-opus-5-5'));
+  await h.model.noteTranscript(file);
+  assert.deepEqual(h.told, [], 'no window has asked');
+  await shown(h);
+  h.add(said(2, 'Set model to Haiku 5.5'));
+  h.session._cliBusy = true;
+  await h.model.noteTranscript(file);
+  assert.deepEqual(h.told, [], 'at work: it is read when the turn ends');
+  h.session._cliBusy = false;
+  await Promise.all([h.model.noteTranscript(file), h.model.noteTranscript(file)]);
+  await h.model.noteTranscript(file);
+  await h.model.noteTranscript(path.join('p', 'other.jsonl'));
+  await h.model.noteTranscript(null);
+  assert.deepEqual(h.told, ['a']);
 });

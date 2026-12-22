@@ -354,7 +354,7 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
     tokenUsage: { noteChanged: note('noteChanged'), catchUp: note('catchUp') },
     searchStore: { changed: note('searchChanged'), check: note('searchCheck') },
     sessionFiles: { noteTranscript: note('noteTranscript'), recheck: note('recheck') },
-    sessionWork: { noteTranscript() {}, recheck() {} }, sessionKeep: { noteTranscript() {} }, sessionTasks: { noteTranscript() {}, recheck() {} }, agentsPage: { noteTranscript() {}, recheck() {} },
+    sessionWork: { noteTranscript() {}, recheck() {} }, sessionKeep: { noteTranscript() {} }, sessionTasks: { noteTranscript() {}, recheck() {} }, agentsPage: { noteTranscript() {}, recheck() {} }, sessionModel: { noteTranscript() {} },
     sessionLinks: { changed: (ids) => calls.push(['links', ids]) }, getCachedSession() {},
     detectSessionTransitions: note('detect'), refreshFolder: note('refreshFolder', true),
     notifyRendererProjectsChanged: note('notify'), memoryIndex: { refresh: note('memories') },

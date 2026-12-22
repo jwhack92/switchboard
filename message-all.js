@@ -90,9 +90,10 @@ function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind
  * onEnter(session, id)   an Enter of ours reached the session
  * turns               typing-turns.js: no other part of the app types into the session at the same time
  * answerTo(session, what, sentAtMs)   what its transcript says about a change of the model or effort, or '' (session-model.js)
+ * onAnswer(session, what, said, sentAtMs)   what Claude Code said to such a change
  */
 function createMessageAll({
-  resolve, idOf, ownerOf, stopStateOf, write, onChange, onEnter = () => {}, answerTo = async () => '', turns = ALONE, log,
+  resolve, idOf, ownerOf, stopStateOf, write, onChange, onEnter = () => {}, answerTo = async () => '', onAnswer = () => {}, turns = ALONE, log,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let messages = [];              // oldest first
@@ -275,6 +276,8 @@ function createMessageAll({
     // The turn ended after the text went in: a question may be about to open. Or one
     // is in the output the window had not drawn yet, and this Enter would answer it.
     const { titleBusy, idleMs } = activity(session, !!copy.message.choice);
+    // A turn began by itself after the text went in: a command would wait in it, and come at its end.
+    if (copy.message.choice && titleBusy) return 'later';
     if (asked(session) || (titleBusy === false && idleMs < NOTICE_MS) || isBehind(session, mark)) return 'later';
     if (!write(session, '\r')) return 'later';
     copy.entered = true;
@@ -299,9 +302,13 @@ function createMessageAll({
 
   /** Whether the change took effect, by what Claude Code said: on the screen, else in the transcript. Until then the copy has no result. */
   function tellAnswer(copy, what, onScreen) {
-    const take = (said) => { copy.result = { took: readAnswer(what, said).took, said: said.slice(0, 300) }; };
+    const { session, enteredAtMs } = copy;
+    const take = (said) => {
+      copy.result = { took: readAnswer(what, said).took, said: said.slice(0, 300) };
+      if (said) onAnswer(session, what, said, enteredAtMs);
+    };
     if (onScreen) { take(onScreen); return; }
-    answerTo(copy.session, what, copy.enteredAtMs).catch(() => '').then((said) => { take(said); changed(); });
+    answerTo(session, what, enteredAtMs).catch(() => '').then((said) => { take(said); changed(); });
   }
 
   /** The user, or a button of the app, typed into the session. */

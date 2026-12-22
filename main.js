@@ -563,6 +563,7 @@ const messageAll = require('./message-all').createMessageAll({
     scheduleRuns.typed(session, '\r');
   },
   answerTo: (session, what, sentAtMs) => sessionModel.answerTo(session, what, sentAtMs),
+  onAnswer: (session, ...answer) => sessionModel.answered(session, ...answer),
   turns: typingTurns, log,
 });
 // The model and the effort of a session, shown and changed with a click.
@@ -571,6 +572,7 @@ const sessionModel = require('./session-model').createSessionModel({
   idOf: (session) => sessionTransitions.keyOf(session),
   usedModels: async () => ((await tokenUsage.models({}))?.models || []).map(({ model }) => model),
   choose: (choice, ids) => messageAll.choose(choice, ids),
+  tell: (id) => registry.sendToOwner(id, 'session-model-changed', id),
 });
 // The list of tasks each of them keeps for itself, told of a transcript by the same watch.
 sessionTasks = require('./session-tasks').createSessionTasks({
@@ -3794,6 +3796,7 @@ function startProjectsWatcher() {
       sessionKeep.noteTranscript(filename);
       sessionTasks.noteTranscript(filename);
       agentsPage.noteTranscript(filename);
+      sessionModel.noteTranscript(filename);
     },
     refresh: mainStall.named('watcher flush', (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);
