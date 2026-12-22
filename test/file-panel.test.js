@@ -941,6 +941,18 @@ test('a tab picked or closed from the strip keeps the keyboard in the panel', as
   assert.equal(document.activeElement, page.viewer.editorEl, 'the edit mark does not take the focus');
 });
 
+test('a panel that closes because its session left the window lets go of the keyboard', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.show('A');
+  await page.open('A', A);
+  const { document } = page.context;
+  page.focused = page.viewer.editorEl;
+  page.focused.blur = () => { page.focused = null; };
+  page.show(null);
+  assert.equal(page.visible(), false);
+  assert.equal(document.activeElement, document.body);
+});
+
 test('the wheel scrolls the strip sideways, and a faded end says where more tabs are', async () => {
   const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
   page.show('A');

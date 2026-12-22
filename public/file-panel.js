@@ -1001,6 +1001,8 @@ function showPanel() {
 }
 
 function hidePanel() {
+  // Its session can leave this window while the keyboard is in the panel.
+  if (filePanelEl.contains(document.activeElement)) document.activeElement.blur?.();
   filePanelEl.classList.remove('open');
   filePanelEl.style.width = '0';
   filePanelResizeHandle.style.display = 'none';

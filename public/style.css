@@ -4109,6 +4109,9 @@ body { display: flex; flex-direction: column; }
   position: relative;
 }
 
+/* No width is not hidden: Tab went on into its buttons. */
+#file-panel:not(.open) { visibility: hidden; }
+
 #file-panel.open {
   min-width: 280px;
   border-left: 1px solid rgb(var(--c-veil) / 0.06);
