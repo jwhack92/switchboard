@@ -231,12 +231,12 @@ test('titles only: a folder is found when its name holds every word', async () =
   assert.equal(line(), 'No session matches. 1 folder matches by name.');
 });
 
-test('page: leaving a tab empties the box, and a list that was filtered is drawn whole on the way back', () => {
-  const block = cut('public/app.js', '    // Clear search on tab switch', '    // Hide all sidebar content areas');
+test('page: leaving a tab empties the box and keeps what was in it for the way back; a list that was filtered is drawn whole then', () => {
+  const block = cut('public/app.js', "    // The search belongs to its tab", '    // Hide all sidebar content areas');
   for (const ids of [null, new Set(['1'])]) {
     const calls = [];
-    const page = load(`{${block}}`, { file: 'public/app.js', globals: { searchMatchIds: ids, listWasSearched: false, forgetSearch: () => calls.push('forget'), refreshSidebar: () => calls.push('draw') } });
-    assert.deepEqual([calls, page.listWasSearched], [['forget'], !!ids]);   // drawn now, the terminal would get the focus
+    const page = load(`{${block}}`, { file: 'public/app.js', globals: { ListPlace: { keepQuery: (...args) => calls.push(args.join()) }, leftTab: 'sessions', searchInput: { value: 'pier' }, searchMatchIds: ids, listWasSearched: false, forgetSearch: () => calls.push('forget'), refreshSidebar: () => calls.push('draw') } });
+    assert.deepEqual([calls, page.listWasSearched], [['sessions,pier', 'forget'], !!ids]);   // drawn now, the terminal would get the focus
   }
 });
 

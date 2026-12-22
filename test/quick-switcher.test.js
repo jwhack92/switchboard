@@ -118,6 +118,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   document.body.appendChild(terminal);
   terminal.focus();
   const ctx = {
+    ClosedWindow: { canReopen: () => false },
     document, console, setTimeout: () => 0, clearTimeout() {}, isMac: mac, calls, terminal,
     cachedAllProjects: [{ sessions }], cachedProjectTreeAll: { projects },
     attentionSessions: new Set(), waitingSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),

@@ -102,7 +102,7 @@ function bootHeaderStatus({ active = 'sess1', running = [] } = {}) {
     file: APP,
     globals: {
       activeSessionId: active,
-      activePtyIds: new Set(running),
+      activePtyIds: new Set(running), openSessions: new Map(),
       terminalHeaderStatus: header.status,
       terminalStopBtn: header.stop,
       updatePtyTitle: () => { seen.ptyTitles++; },
@@ -677,6 +677,7 @@ function bootTypedName() {
           getActiveTerminals: async () => [],
           getActiveSessions: async () => [...page.running],
           renameSession: async (id, name) => { page.order.push('rename'); page.renames.push([id, name]); return { name }; },
+          resizeTerminal() {},
           openTerminal: async (id) => { page.order.push('open'); page.running.push(id); return { ok: true }; },
           getEffectiveSettings: async () => ({ shellProfile: 'auto' }),
           getShellProfiles: async () => [],
@@ -892,7 +893,7 @@ test('header-and-status: the header reads "Did not stop" for a live session whos
   const draw = (running, didNotStop) => {
     const header = fakeHeader();
     const ctx = load(HEADER_STATUS, { file: APP, globals: {
-      activeSessionId: 'sess1', activePtyIds: new Set(running), didNotStopIds: new Set(didNotStop),
+      activeSessionId: 'sess1', openSessions: new Map(), activePtyIds: new Set(running), didNotStopIds: new Set(didNotStop),
       terminalHeaderStatus: header.status, terminalStopBtn: header.stop, updatePtyTitle: () => {},
     } });
     header.stop.style.display = 'none';

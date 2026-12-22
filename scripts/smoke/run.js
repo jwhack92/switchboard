@@ -12,6 +12,10 @@
 //
 // Something else: 20 busy sessions for that long, and what grows (endurance.js).
 //
+//   npm run smoke -- --day [--out <dir>]
+//
+// A day with 30 sessions, and how long each click took (day.js).
+//
 // Anything after --electron goes to Electron, for another scaling for example:
 //   npm run smoke -- --electron --force-device-scale-factor=1.5
 // A built app instead of this folder, in a copy without resources/app-update.yml:
@@ -36,6 +40,7 @@ const { row, shown, isAlive, programs, programOf, says, hasKeyboard, talk, creat
 const more = require('./more');
 const firstStart = require('./first-start');
 const endurance = require('./endurance');
+const day = require('./day');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { checkNarrow } = require('./looks');
@@ -143,6 +148,23 @@ async function runChecks(run, out, results) {
     await page.waitFor('the first window to let go of it', `!window._openSessions.has(${JSON.stringify(newId)})`);
     await talk(second, newId, 'still here');
     await picture(second);
+    if (!isAlive(pid)) throw new Error('the program was started again');
+  });
+
+  await check('a window that is reloaded, and one that is closed and opened again, have their sessions back', async () => {
+    const { pid } = await programOf(run, newId);
+    await second.eval('window.beforeReload = true');
+    await second.send('Page.reload');
+    await second.waitFor('the new page', 'typeof openSessions !== "undefined" && !window.beforeReload', 15000);
+    await says(second, newId, 'heard: still here', 15000);
+    const known = app.pages.filter((p) => p !== second);
+    await app.closeWindow(second);
+    await page.waitFor('the line about it', 'document.getElementById("status-bar-note")?.textContent.includes("Its session keeps running")');
+    await picture();
+    await page.click('#status-bar-note button', 'Open the window again');
+    second = (await app.windows(2)).find((p) => !known.includes(p));
+    await second.waitFor('its session', `typeof openSessions !== "undefined" && window._openSessions.has(${JSON.stringify(newId)})`, 15000);
+    await talk(second, newId, 'back again');
     if (!isAlive(pid)) throw new Error('the program was started again');
   });
 
@@ -650,7 +672,8 @@ async function main() {
     const minutes = Number(process.argv[forHowLong + 1]);
     if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
     await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
-  } else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
+  } else if (process.argv.includes('--day')) await runSet(day, out, results);
+  else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
     await runSet(SETS.more, out, results);
     await runSet(SETS.firstStart, out, results);

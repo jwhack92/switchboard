@@ -160,6 +160,7 @@ function switcherActions(here) {
   add(!processView, 'processes', 'Show processes', onPage(openProcessView), { also: 'memory cpu' });
   add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: 'F1' });
   add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: shortcut('H') });
+  add(ClosedWindow.canReopen(), 'reopen-window', 'Open the closed window again', ClosedWindow.reopen, { also: 'restore sessions last' });
   add(true, 'window', 'New window', WINDOW_SHORTCUTS.KeyN, { also: 'open', shortcut: shortcut('N') });
   return list;
 }

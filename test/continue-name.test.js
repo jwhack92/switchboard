@@ -405,6 +405,7 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
   let n = 0;
   const calls = { order: [], renames: [], opens: [], warns: [], shown: [], failed: [], namesAtRefresh: [], namesAtInject: [] };
   const api = {
+    resizeTerminal() {},
     openTerminal: async (...args) => { calls.order.push('open'); calls.opens.push(args); return open; },
   };
   if (rename) api.renameSession = (id, name) => { calls.order.push('rename'); calls.renames.push([id, name]); return rename(id, name); };
@@ -420,7 +421,8 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     injectPendingIntoTree: (session) => { calls.namesAtInject.push(session.name); },
     refreshSidebar: () => { calls.namesAtRefresh.push([...ctx.sessionMap.values()].map((s) => s.name)); },
     createTerminalEntry: () => ({ terminal: { write() {} }, closed: false }),
-    showSession: (id) => { calls.shown.push(id); },
+    activeSessionId: null,
+    showSession: (id) => { calls.shown.push(id); ctx.activeSessionId = id; },
     pollActiveSessions() {},
     askForTerminal: (...args) => api.openTerminal(...args),
     sessionOpenFailed: (entry, error, how) => { calls.failed.push({ error, ...how }); },
