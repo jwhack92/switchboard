@@ -8,6 +8,7 @@
 //
 //   closed(windowId, record)   record: { sessions: [id], activeSessionId, bounds }
 //   last()                     how many sessions the newest closed window would bring back
+//   all()                      those windows, newest last: { bounds, activeSessionId, sessions } (session-restore-plan.js)
 //   reopen(createWindow)       makes that window; false when there is none
 //   take(windowId)             what the page of a reopened window attaches to, once
 //
@@ -39,6 +40,14 @@ function createWindowReturn({ find, isShown }) {
       if (record.sessions.length) closedWindows = [...closedWindows, record].slice(-CLOSED_MAX);
     },
     last: () => { const record = newest(); return record ? waiting(record).length : 0; },
+    all: () => {
+      const named = new Set(); // a session is in one window: the one that was closed last
+      return closedWindows.toReversed().map((record) => {
+        const sessions = waiting(record).filter((id) => !named.has(id));
+        for (const id of sessions) named.add(id);
+        return { bounds: record.bounds, activeSessionId: record.activeSessionId && idNow(record.activeSessionId), sessions };
+      }).filter(({ sessions }) => sessions.length).reverse();
+    },
     reopen(createWindow) {
       const record = newest();
       if (!record) return false;

@@ -717,6 +717,7 @@ const sessionRestore = createRestoreController({
       exited: session.exited,
       stopRequested: session.stopRequested,
     })),
+    closed: windowReturn.all(),
   }),
   setTimeout, clearTimeout,
   nowIso: () => new Date().toISOString(),
