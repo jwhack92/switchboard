@@ -301,7 +301,7 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
   return { handle: (msg) => (last = last.then(() => run(msg))) };
 }
 
-module.exports = { createFilesOfSessions, RECENT_MS, OWN_MS };
+module.exports = { createFilesOfSessions, RECENT_MS };
 
 if (!isMainThread && parentPort) {
   const { handle } = createFilesOfSessions({ post: (msg) => parentPort.postMessage(msg) });

@@ -10,6 +10,7 @@
 // (`dueSince`) and the slot memo (`createFireGate`). Upstream asks "is it due
 // in the minute containing now" once a minute and keeps no memo at all.
 (function (root) {
+  const { clockTime, runTime } = typeof require === 'function' ? require('./schedule-run-text') : root.ScheduleRunText;
   const MINUTE_MS = 60 * 1000;
   // How far `nextDueAt` looks before giving up: far enough for a cron that names
   // February 29. One with an impossible date never fires.
@@ -169,10 +170,7 @@
   // --- Firing once, per kind (the DST rule above, made usable) ---
 
   /**
-   * The local wall-clock minute an instant falls in. Carried over from
-   * schedule-runner.js localSlotKey (2837596), where the fall-back double-fire
-   * was first closed; identical output, so a calendar schedule suppressed
-   * there is suppressed here.
+   * The local wall-clock minute an instant falls in.
    */
   function localSlotKey(d) {
     return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}T${d.getHours()}:${d.getMinutes()}`;
@@ -402,8 +400,7 @@
   }
 
   function timeOfDay(hour, minute) {
-    const d = new Date(2000, 0, 1, hour, minute, 0, 0);
-    return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return clockTime(new Date(2000, 0, 1, hour, minute));
   }
 
   /** The timing in words: "every 15 minutes", "every day at 9:00 AM", "Mondays at 9:00 AM". */
@@ -460,31 +457,20 @@
     return null;
   }
 
-  /** "in 12 min", "in 3 h", "tomorrow 9:00 AM", "Mon 9:00 AM", else "Sep 20, 9:00 AM". */
+  /** "in 12 min", and from an hour on as runTime has it: "today 3:00 PM", "tomorrow 9:00 AM". */
   function describeNextRun(dueMs, nowMs) {
     if (!Number.isFinite(dueMs)) return '';
     const delta = dueMs - nowMs;
     if (delta < 90 * 1000) return 'in a minute';
     if (delta < 60 * MINUTE_MS) return `in ${Math.round(delta / MINUTE_MS)} min`;
-    const due = new Date(dueMs);
-    const time = due.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-    const startOfToday = new Date(nowMs);
-    startOfToday.setHours(0, 0, 0, 0);
-    const startOfDue = new Date(dueMs);
-    startOfDue.setHours(0, 0, 0, 0);
-    // Rounded: a day on which the clock changes has 23 or 25 hours.
-    const dayDelta = Math.round((startOfDue.getTime() - startOfToday.getTime()) / (24 * 60 * MINUTE_MS));
-    if (dayDelta === 0) return `today ${time}`;
-    if (dayDelta === 1) return `tomorrow ${time}`;
-    if (dayDelta > 1 && dayDelta < 7) return `${due.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`;
-    return `${due.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+    return runTime(dueMs, nowMs);
   }
 
   const api = {
     PRESETS, EVERY_VALUES, WEEKDAYS, CALENDAR_KINDS, INTERVAL_KINDS,
     MAX_TICK_CATCHUP_MINUTES, MEMO_RETENTION_MS,
     cronMatches, dueThisMinute, nextDueAt, missedRun, recordedTime, ranAlready, describeTiming, presetFromCron,
-    describeNextRun, timeOfDay,
+    describeNextRun,
     localSlotKey, utcSlotKey, fireSlotKey, dueSince, createFireGate,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

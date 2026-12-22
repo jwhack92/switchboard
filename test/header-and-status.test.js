@@ -1414,7 +1414,7 @@ test('header-and-status: the session-forked listener writes no header title itse
   assert.deepEqual(titles, [], 'the title comes from syncTerminalHeaderName at the end of the reload, not from here');
 });
 
-test('header-and-status: the header title is written only by showTerminalHeader, the task log and syncTerminalHeaderName; the write in the session-detected listener is the one allowed by name', () => {
+test('header-and-status: the header title is written only by showTerminalHeader, the task log and syncTerminalHeaderName', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const { ROOT } = require('../test-support/source-cut');
@@ -1431,15 +1431,12 @@ test('header-and-status: the header title is written only by showTerminalHeader,
     if (writesIn(text)) writers[String(name).split(path.sep).join('/')] = writesIn(text);
     lookups += text.split('terminal-header-name').length - 1;
   }
-  assert.deepEqual(writers, { 'app.js': 3, 'task-runner.js': 1 });
+  assert.deepEqual(writers, { 'app.js': 2, 'task-runner.js': 1 });
   assert.equal(lookups, 1, 'one script looks the element up (app.js), so it is written under no other name');
 
-  // app.js: the first draw, the sync, and the listener nothing sends to.
+  // app.js: the first draw and the sync.
   assert.equal(writesIn(cut(APP, 'async function showTerminalHeader(session) {', 'function syncTerminalHeaderName() {')), 1, 'showTerminalHeader');
   assert.equal(writesIn(cut(APP, 'function syncTerminalHeaderName() {', '// Every call into the task runner from this file and from sidebar.js is')), 1, 'syncTerminalHeaderName');
-  const detected = cut(APP, 'window.api.onSessionDetected(', 'window.api.onSessionForked(');
-  assert.equal(writesIn(detected), 1, 'the session-detected listener');
-  assert.ok(detected.includes("terminalHeaderName.textContent = 'New session';"), 'its line is as it was: nothing sends to this listener');
   assert.equal(writesIn(FORK_LISTENER), 0, 'the session-forked listener');
 
   // The task log: its own label, in showTaskLog.
@@ -1493,17 +1490,16 @@ function bootForkOn(page, rowEl) {
 }
 
 test('header-and-status: a session that gets a new id in the background leaves the header and the highlighted row alone', async () => {
-  const DETECTED = cut(APP, 'window.api.onSessionDetected((tempId, realId) => {', 'window.api.onSessionForked(');
-  for (const [block, active] of [[FORK_LISTENER, 'other'], [DETECTED, 'other'], [FORK_LISTENER, 'old-id'], [DETECTED, 'old-id']]) {
+  for (const active of ['other', 'old-id']) {
     let listener = null;
     const rowEl = { classList: classes() };
     const otherRow = { classList: classes(['active']) };
     const record = { sessionId: 'old-id', name: 'Phase 7' };
-    const ctx = load(block, {
+    const ctx = load(FORK_LISTENER, {
       file: APP,
       globals: {
         console,
-        window: { api: { onSessionForked: (cb) => { listener = cb; }, onSessionDetected: (cb) => { listener = cb; }, renameSession: async () => ({}) } },
+        window: { api: { onSessionForked: (cb) => { listener = cb; }, renameSession: async () => ({}) } },
         openSessions: new Map([['old-id', { session: record }]]),
         pendingSessions: new Map(),
         sessionMap: new Map([['old-id', record]]),

@@ -23,7 +23,6 @@ const isPackaged = packaged({ build, lock });
 // Asked for, but not there in the source either. The code looks first and goes on without.
 const NOWHERE = {
   'public/pptx-preview.html': 'project-files.js asks whether it is there',
-  templates: 'projects.js asks whether it is there',
 };
 // Only for the development.
 const NOT_FOR_USERS = {

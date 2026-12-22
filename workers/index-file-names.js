@@ -150,4 +150,4 @@ if (!isMainThread && parentPort) {
   });
 }
 
-module.exports = { createNameIndex, skipsFolder, walkSkips, LIMITS };
+module.exports = { createNameIndex, walkSkips, LIMITS };

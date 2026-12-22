@@ -148,7 +148,7 @@ function transformUsageResponse(apiUsage) {
 }
 
 module.exports = {
-  getOAuthToken, getConfigDir,
+  getOAuthToken,
   // Exported so usage-source.js's richer verdict can be rendered in the
   // legacy `get-usage` shape without issuing a second request.
   transformUsageResponse, formatResetTime,

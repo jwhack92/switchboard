@@ -1,11 +1,10 @@
 const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerSaveBlocker, protocol, screen, shell } = require('electron');
-const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
-const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow, cleanStaleLockFiles } = require('./mcp-bridge');
+const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow } = require('./mcp-bridge');
 const { transformUsageResponse } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
@@ -134,7 +133,7 @@ const ptyGuard = createPtyGuard({
 
 // Shell profiles → shell-profiles.js
 const { resolveEffectiveSettings } = require('./resolve-effective-settings');
-const { refreshShellProfiles, resolveShell, isWindows, isWslShell, windowsToWslPath, shellArgs, quoteArgvForShell } = require('./shell-profiles');
+const { refreshShellProfiles, resolveShell, isWslShell, windowsToWslPath } = require('./shell-profiles');
 const { planLaunch, planTerminal, markAutoPick, launchLogLine } = require('./launch-plan');
 const { renewLocaleAfterStart } = require('./launch-locale');
 const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && launchFacts.git };
@@ -143,11 +142,9 @@ const LAUNCH_HOST = { platform: process.platform, fs, gitBash: launchFacts && la
 const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node-pty'), log, mode: process.env.SWITCHBOARD_PTY_CONNECT });
 const pty = require('./pty-quit').createPtyKeeper({ pty: ptyLaunches, closePty, releasePty, log });
 const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log });
-// The old file-based cron loop (`startScheduler`) is GONE — projects.js owns
-// scheduling now, and two tickers would each fire every schedule-*.md task.
-// What survives is `scanSchedules`, the reader for those files: it feeds
+// projects.js owns scheduling. `scanSchedules` reads the older schedule-*.md files: it feeds
 // projects.importLegacySchedules once per launch, which turns each file into
-// a folder schedule in the DB. schedule-ipc.js also survives (see its init
+// a folder schedule in the DB. schedule-ipc.js reads them too (see its init
 // below) — it has no timer of its own, only the user-pressed "run now" and
 // the /create-schedule slash command, so it cannot double-fire anything.
 const { scanSchedules } = require('./schedule-runner');
@@ -961,7 +958,6 @@ projects.init({
   // that default is for tests, and here it would let a track name any CLI id
   // and then fail at launch with nothing to run it.
   isHarnessId: (id) => allHarnesses().some(h => h.id === id),
-  plansDir: PLANS_DIR,
   onScheduleSkipped: (id, at) => scheduleRuns.skipped(id, at),
   onScheduleHeldBack: (id, at) => scheduleRuns.heldBack(id, at),
   isScheduleStarting: (id) => scheduleRuns.isStarting(id),
@@ -1292,8 +1288,6 @@ ipcMain.handle('read-project-side-file', guarded((id, name) => projects.readProj
 ipcMain.handle('set-plan-item', guarded((id, kind, line, done, key) => projects.setPlanItem(id, kind, line, done, key)));
 ipcMain.handle('append-plan-item', guarded((id, kind, text) => projects.appendPlanItem(id, kind, text)));
 ipcMain.handle('edit-plan-item', guarded((id, kind, line, text, key) => projects.editPlanItem(id, kind, line, text, key)));
-ipcMain.handle('adopt-plan', guarded((id, filename, opts) => projects.adoptPlan(id, filename, opts || {})));
-ipcMain.handle('list-templates', guarded(() => projects.listTemplates()));
 
 // --- IPC: scheduled tasks ---
 // The rows only; the tick that fires them is startScheduleTicker, further down.
@@ -2145,11 +2139,6 @@ ipcMain.handle('set-setting', (_event, key, value) => {
   return { ok: true };
 });
 
-ipcMain.handle('delete-setting', (_event, key) => {
-  deleteSetting(key);
-  return { ok: true };
-});
-
 // Atomic read-modify-write of one settings row.
 //
 // `set-setting` replaces the whole row, so the renderer's
@@ -2182,7 +2171,6 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
 const projectOrder = require('./project-order').createProjectOrder({ getSetting, setSetting, broadcast: registry.broadcast });
 // The Scratch folder joins the order at the end, not at the top like other new folders.
 const orderLastPaths = [scratchPath()];
-ipcMain.handle('get-project-order', () => projectOrder.get());
 ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
 ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
 
@@ -2356,8 +2344,6 @@ ipcMain.handle('restart-task', (_event, projectPath, label, options) => taskMana
 ipcMain.handle('stop-task', (_event, projectPath, label) => taskManager.stopTask(projectPath, label));
 ipcMain.handle('stop-all-tasks', (_event, projectPath) => taskManager.stopAllTasks(projectPath));
 // Exported for a renderer that wants to show the command before the first run.
-ipcMain.handle('get-task-confirmation', (_event, projectPath, label) => taskManager.getTaskConfirmation(projectPath, label));
-ipcMain.handle('trust-task', (_event, projectPath, label, fingerprint) => taskManager.trustTask(projectPath, label, fingerprint));
 ipcMain.on('task-input', (_event, projectPath, label, data) => taskManager.sendInput(projectPath, label, data));
 ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManager.resize(projectPath, label, cols, rows));
 
@@ -2690,7 +2676,6 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // WSL profiles only work for plain terminals — Claude CLI sessions need the
   // Windows shell because session data lives on the Windows filesystem.
   const requestedProfile = resolveShell(effectiveProfileId);
-  const useWslProfile = isWslShell(requestedProfile.path) && isPlainTerminal;
   const shellProfile = (isWslShell(requestedProfile.path) && !isPlainTerminal)
     ? resolveShell('auto')
     : requestedProfile;
@@ -3470,10 +3455,6 @@ ipcMain.handle('updater-check', () => {
   if (!autoUpdater) return { available: false, dev: true };
   return autoUpdater.checkForUpdates();
 });
-ipcMain.handle('updater-download', () => {
-  if (!autoUpdater) return;
-  return autoUpdater.downloadUpdate();
-});
 ipcMain.handle('updater-install', () => {
   if (!autoUpdater) return;
   // On Windows the installer starts before the quit, so the question comes first.
@@ -3796,7 +3777,7 @@ if (!gotSingleInstanceLock) {
     setTimeout(searchStore.start, 15000);
     scheduleIpc.ensureScheduleCreatorCommand();
 
-    // Shared runCommand for cron scheduler and "run now" — takes argv, not a shell string.
+    // The runCommand of "run now" — takes argv, not a shell string.
     // Returns null when the run has started, else the reason, or a promise of it, for whoever asked for it.
     const { spawn: cpSpawn } = require('child_process');
     function runScheduleCommand(claudeArgv, cwd, name, onDone) {
@@ -3805,8 +3786,7 @@ if (!gotSingleInstanceLock) {
       const profile = resolveShell(profileId);
       const plan = planLaunch({ ...LAUNCH_HOST, binary: 'claude', args: claudeArgv, profile, env: cleanPtyEnv, target: 'child' });
 
-      // THE single gate. Both spawn paths reach this function — the cron loop
-      // in schedule-runner.js and `run-schedule-now` in schedule-ipc.js — so
+      // THE single gate. `run-schedule-now` in schedule-ipc.js spawns through this function, so
       // checking here means there is no second route to a spawn. Checked
       // synchronously, immediately before spawning, because an async check
       // would leave a window open between the check and the spawn.
@@ -3922,17 +3902,13 @@ if (!gotSingleInstanceLock) {
     // becomes a folder schedule and is remembered in the DB's import ledger
     // (including after the schedule is deleted, so a retry cannot resurrect
     // it), while a folder that was missing this time can still be picked up
-    // next time. schedule-runner.js is kept for exactly this: scanSchedules
-    // reads those files. Its `startScheduler` cron loop is NOT started and
-    // no longer imported -- two tickers would each fire every one of them.
+    // next time.
     try {
       const imported = projects.importLegacySchedules(scanSchedules(log));
       if (imported) log.info(`[schedule] Imported ${imported} schedule file(s) as folder schedules`);
     } catch (err) { log.error('[schedule] legacy import failed', err); }
 
-    // The driver lock, honoured rather than merely logged. The old
-    // startScheduler ran whatever `lock.ok` said, which made the warning
-    // above untrue: a second instance did schedule. A scheduled run is a
+    // The driver lock, honoured rather than merely logged. A scheduled run is a
     // Claude session, so two instances ticking is two of every run.
     const waiting = waitForDriverLock({
       store: driverStore, isPidAlive: custody.isPidAlive, createSampler: createProcessSampler, log,

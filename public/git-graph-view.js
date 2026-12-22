@@ -30,12 +30,10 @@
   };
   const CODES = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R', untracked: '?', conflicted: '!' };
 
-  const el = (...args) => gitGraphEl(...args);
-  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const el = makeEl; // utils.js
 
   function button(className, label, title, onClick) {
     const btn = el('button', className, label);
-    btn.type = 'button';
     if (title) btn.title = title;
     btn.addEventListener('click', onClick);
     return btn;
@@ -385,7 +383,7 @@
       if (!data || !data.hasMore) return;
       more = data.commits.length < MAX_ROWS
         ? button('gg-more', 'Load older commits', '', loadMore)
-        : el('div', 'gg-more', `These are the newest ${MAX_ROWS.toLocaleString()} commits. Choose one branch or tag above to see an older part.`);
+        : el('div', 'gg-more', `These are the newest ${MAX_ROWS.toLocaleString('en-US')} commits. Choose one branch or tag above to see an older part.`);
       list.append(more);
     }
 
@@ -591,7 +589,7 @@
     function fileList(result, sides, diff, seq, keep) {
       const box = el('div', 'gg-files');
       const { files, fileCount, filesCut } = result;
-      let heading = files.length ? plural(fileCount, 'file') + (filesCut ? ' and more' : '') : 'No file changed';
+      let heading = files.length ? `${fileCount} file${fileCount === 1 ? '' : 's'}` + (filesCut ? ' and more' : '') : 'No file changed';
       if (fileCount > files.length) heading += `, the first ${files.length} shown`;
       box.append(el('div', 'gg-files-title', heading));
       let current = null;

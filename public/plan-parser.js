@@ -178,7 +178,7 @@
     return out;
   }
 
-  const api = { CHECKBOX_RE, HEADING_RE, parsePlan, parseTodos, lineKey, findLine, toggleLine, setLineText, appendItem, tickedTexts };
+  const api = { parsePlan, parseTodos, findLine, toggleLine, setLineText, appendItem, tickedTexts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -184,4 +184,4 @@ function createSessionNotify({
   };
 }
 
-module.exports = { createSessionNotify, plainLine, wordingOf, GROUP_MS };
+module.exports = { createSessionNotify, plainLine };

@@ -39,4 +39,4 @@ function visibleHiddenSet(hiddenList, homeDir = os.homedir()) {
   return new Set((hiddenList || []).filter((p) => !isScratchPath(p, homeDir)));
 }
 
-module.exports = { SCRATCH_DIR_NAME, SCRATCH_LABEL, scratchPath, isScratchPath, ensureScratchFolder, visibleHiddenSet };
+module.exports = { SCRATCH_LABEL, scratchPath, isScratchPath, ensureScratchFolder, visibleHiddenSet };

@@ -631,8 +631,8 @@ function buildStatsSummary(stats, dailyMap) {
   const models = stats.modelUsage || {};
 
   const cards = [
-    { value: totalSessions === null ? '\u2013' : totalSessions.toLocaleString(), label: 'Total Sessions' },
-    { value: totalMessages.toLocaleString(), label: 'Total Messages' },
+    { value: totalSessions === null ? '\u2013' : totalSessions.toLocaleString('en-US'), label: 'Total Sessions' },
+    { value: totalMessages.toLocaleString('en-US'), label: 'Total Messages' },
     { value: currentStreak === null ? '\u2013' : currentStreak + 'd', label: 'Current Streak' },
     { value: longestStreak + 'd', label: 'Longest Streak' },
   ];
@@ -649,7 +649,7 @@ function buildStatsSummary(stats, dailyMap) {
     if (tokens >= 1e9) valueStr = (tokens / 1e9).toFixed(1) + 'B';
     else if (tokens >= 1e6) valueStr = (tokens / 1e6).toFixed(1) + 'M';
     else if (tokens >= 1e3) valueStr = (tokens / 1e3).toFixed(1) + 'K';
-    else valueStr = tokens.toLocaleString();
+    else valueStr = String(tokens);
     cards.push({ value: valueStr, label: label + ' tokens' });
   }
 

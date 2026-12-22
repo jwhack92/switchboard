@@ -24,21 +24,9 @@
 const fsDefault = require('fs');
 const path = require('path');
 const os = require('os');
+const { writeWhole } = require('./write-whole');
 
-const RENAME_RETRIES = 5;
 const UNREADABLE_LOCK_MS = 60 * 1000;
-const RENAME_BACKOFF_MS = [10, 25, 60, 150, 350];
-
-/**
- * A real synchronous sleep. Deliberately not a spin loop on Date.now(): these
- * calls sit immediately before a spawn, so blocking is correct here, but
- * burning a core for it is not — and a spin keyed off an injectable clock never
- * terminates under a frozen test clock.
- */
-function sleepSync(ms) {
-  if (!(ms > 0)) return;
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
 
 let _fs = fsDefault;
 let _now = () => Date.now();
@@ -145,28 +133,15 @@ function clearHalt() {
  * halt-class: if the counter cannot be persisted, the bound is not real.
  */
 function writeJsonAtomic(file, obj) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  const data = JSON.stringify(obj, null, 2);
-  _fs.writeFileSync(tmp, data, 'utf8');
-
-  let lastErr;
-  for (let attempt = 0; attempt < RENAME_RETRIES; attempt++) {
-    try {
-      _fs.renameSync(tmp, file);
-      return true;
-    } catch (err) {
-      lastErr = err;
-      // EPERM/EBUSY on Windows is a scanner holding the destination open; it
-      // clears on its own within a few hundred ms. Anything else will not.
-      if (err.code !== 'EPERM' && err.code !== 'EBUSY' && err.code !== 'EACCES') break;
-      sleepSync(RENAME_BACKOFF_MS[Math.min(attempt, RENAME_BACKOFF_MS.length - 1)]);
-    }
+  try {
+    writeWhole(file, JSON.stringify(obj, null, 2), _fs);
+    return true;
+  } catch (err) {
+    const e = new Error(`atomic write failed for ${file}: ${err.message}`);
+    e.code = 'ATOMIC_WRITE_FAILED';
+    e.cause = err;
+    throw e;
   }
-  try { _fs.unlinkSync(tmp); } catch {}
-  const e = new Error(`atomic write failed for ${file}: ${lastErr && lastErr.message}`);
-  e.code = 'ATOMIC_WRITE_FAILED';
-  e.cause = lastErr;
-  throw e;
 }
 
 function readJson(file, fallback = null) {

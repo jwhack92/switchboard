@@ -69,7 +69,7 @@ const ENV_SKIP_DIRS = new Set(['.git', 'node_modules', 'vendor', '.venv', 'venv'
 
 const scheduleTime = require('./public/schedule-time');
 
-let db, log, notifyRendererProjectsChanged, isHarnessId, plansDir;
+let db, log, notifyRendererProjectsChanged, isHarnessId;
 let onScheduleSkipped = () => {};
 let onScheduleHeldBack = () => {};
 let isScheduleStarting = () => false;
@@ -87,10 +87,6 @@ function init(ctx) {
   onScheduleHeldBack = ctx.onScheduleHeldBack || (() => {});
   // A start is under way that no session shows yet (schedule-runs.js).
   isScheduleStarting = ctx.isScheduleStarting || (() => false);
-  // Where Claude Code keeps plan-mode plans (~/.claude/plans), for adopting one.
-  plansDir = ctx.plansDir || path.join(os.homedir(), '.claude', 'plans');
-  // Project templates; tests point this at a temp folder or the bundled one.
-  templatesDir = ctx.templatesDir || null;
 }
 
 // --- Root and slugs ---
@@ -173,15 +169,6 @@ ${foldersSection(folderPaths)}${MANAGED_END}
 `;
 }
 
-/**
- * A new brief: the managed block, then whatever the template adds below it as
- * the user's own text. Without a template the managed block is the whole file.
- */
-function defaultBrief(name, root, folderPaths = [], header = null) {
-  const block = managedBlock(name, root, folderPaths);
-  return header ? `${block}\n${header}` : block;
-}
-
 function briefRules(root) {
   const plan = path.join(root, 'plan.md');
   const tracker = path.join(root, 'plan-tracker.md');
@@ -212,114 +199,9 @@ function writeIfMissing(filePath, content) {
 }
 
 /** Only the brief is written up front; plan, tracker, todos and memory are the agent's to create. */
-function writeProjectFiles(root, name, folderPaths, header = null) {
-  const brief = defaultBrief(name, root, folderPaths, header);
+function writeProjectFiles(root, name, folderPaths) {
+  const brief = managedBlock(name, root, folderPaths);
   for (const file of BRIEF_FILES) writeIfMissing(path.join(root, file), brief);
-}
-
-// --- Templates ---
-//
-// A template is a folder under <data dir>/templates/<kind>/ with a
-// template.json ({ name, description, tracks }) and the files a new project
-// starts with. Three are seeded from the app's own templates/ folder the
-// first time the folder is missing; after that they are the user's to edit,
-// and a new folder there is a new template with no code change. A template's
-// CLAUDE.md is the top of the brief; the working rules and the folder block
-// are still appended, so every project keeps the same contract.
-
-const BUNDLED_TEMPLATES_DIR = path.join(__dirname, 'templates');
-const TEMPLATE_META = 'template.json';
-const TEMPLATE_KIND_RE = /^[a-z0-9][a-z0-9-]*$/;
-let templatesDir = null;
-
-function dataDir() {
-  return process.env.SWITCHBOARD_DATA_DIR ? path.resolve(process.env.SWITCHBOARD_DATA_DIR) : path.join(os.homedir(), '.switchboard');
-}
-
-function templatesRoot() {
-  return templatesDir || path.join(dataDir(), 'templates');
-}
-
-/** Copy the bundled templates in when the folder does not exist yet. Never overwrites. */
-function seedTemplates() {
-  const dir = templatesRoot();
-  if (fs.existsSync(dir)) return false;
-  if (!fs.existsSync(BUNDLED_TEMPLATES_DIR)) return false;
-  try {
-    fs.cpSync(BUNDLED_TEMPLATES_DIR, dir, { recursive: true });
-    return true;
-  } catch (err) {
-    log.error?.(`[projects] could not seed templates into ${dir}`, err);
-    return false;
-  }
-}
-
-function readTemplate(kind) {
-  if (typeof kind !== 'string' || !TEMPLATE_KIND_RE.test(kind)) return null;
-  const dir = path.join(templatesRoot(), kind);
-  const metaPath = path.join(dir, TEMPLATE_META);
-  if (!fs.existsSync(metaPath)) return null;
-  let meta;
-  try { meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch { return null; }
-  const tracks = (Array.isArray(meta.tracks) ? meta.tracks : [])
-    .map(t => (typeof t === 'string' ? { name: t } : t))
-    .filter(t => t && typeof t.name === 'string' && t.name.trim())
-    .map(t => ({ name: t.name.trim(), cli: typeof t.cli === 'string' && t.cli ? t.cli : null }));
-  return { kind, dir, name: typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : kind, description: typeof meta.description === 'string' ? meta.description : '', tracks };
-}
-
-function listTemplates() {
-  seedTemplates();
-  const dir = templatesRoot();
-  const templates = [];
-  if (fs.existsSync(dir)) {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const template = readTemplate(entry.name);
-      if (template) templates.push({ kind: template.kind, name: template.name, description: template.description, tracks: template.tracks });
-    }
-  }
-  templates.sort((a, b) => a.name.localeCompare(b.name));
-  return { dir, templates };
-}
-
-function renderTemplateText(text, vars) {
-  return String(text).replace(/\{\{\s*(name|slug|root)\s*\}\}/g, (_m, key) => vars[key] ?? '');
-}
-
-/**
- * Copy a template's files into a new project folder. Markdown files have
- * {{name}}, {{slug}} and {{root}} filled in; template.json and the brief
- * files are skipped (the brief is composed separately). Returns the brief
- * header from the template's CLAUDE.md, or null.
- */
-function applyTemplate(template, root, vars) {
-  let header = null;
-  const walk = (from, rel) => {
-    for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
-      const childRel = rel ? path.join(rel, entry.name) : entry.name;
-      const source = path.join(from, entry.name);
-      if (entry.isDirectory()) {
-        fs.mkdirSync(path.join(root, childRel), { recursive: true });
-        walk(source, childRel);
-        continue;
-      }
-      if (!entry.isFile()) continue;
-      if (!rel && entry.name === TEMPLATE_META) continue;
-      if (!rel && BRIEF_FILES.includes(entry.name)) {
-        if (entry.name === 'CLAUDE.md' || (entry.name === 'AGENTS.md' && !header)) {
-          header = renderTemplateText(fs.readFileSync(source, 'utf8'), vars).trimEnd() + '\n';
-        }
-        continue;
-      }
-      const dest = path.join(root, childRel);
-      if (fs.existsSync(dest)) continue;
-      if (/\.md$/i.test(entry.name)) fs.writeFileSync(dest, renderTemplateText(fs.readFileSync(source, 'utf8'), vars), 'utf8');
-      else fs.copyFileSync(source, dest);
-    }
-  };
-  walk(template.dir, '');
-  return header;
 }
 
 /**
@@ -407,12 +289,6 @@ function listRecentProjectFiles(projectId, limit = 5) {
   }
   found.sort((a, b) => b.addedMs - a.addedMs || a.relativePath.localeCompare(b.relativePath));
   return { ok: true, files: found.slice(0, count).map(({ addedMs, ...file }) => file) };
-}
-
-function listAddedFiles(projectId) {
-  const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
-  return { ok: true, ...addedFilesAtRoot(project.root) };
 }
 
 /** Pick a non-destructive destination such as "brief (2).pdf" on collisions. */
@@ -701,11 +577,6 @@ async function createProject(spec) {
   }
   const branchName = typeof spec.branchName === 'string' && spec.branchName.trim() ? spec.branchName.trim() : null;
   if (branchName && !BRANCH_NAME_RE.test(branchName)) return { error: `Invalid branch name: ${branchName}` };
-  let template = null;
-  if (spec.template) {
-    template = readTemplate(spec.template);
-    if (!template) return { error: `Unknown template: ${spec.template}` };
-  }
 
   const slug = uniqueSlug(name);
   const rootDir = projectsRoot();
@@ -731,8 +602,7 @@ async function createProject(spec) {
     fs.mkdirSync(rootDir, { recursive: true });
     fs.mkdirSync(root);
     made = true;
-    const header = template ? applyTemplate(template, root, { name, slug, root }) : null;
-    writeProjectFiles(root, name, inPlace.map(f => f.path), header);
+    writeProjectFiles(root, name, inPlace.map(f => f.path));
     db.insertProject(row);
   } catch (err) {
     // Half a folder would stay in the way: the next try would only say that it
@@ -741,14 +611,6 @@ async function createProject(spec) {
     return { error: `Could not create ${root}: ${err.message}` };
   }
   inPlace.forEach((f, i) => db.upsertProjectFolder({ projectId: row.id, path: f.path, mode: 'in-place', sortOrder: i }));
-  // A template's tracks start in the project folder and inherit the default CLI
-  // unless the template names one.
-  if (template) {
-    template.tracks.forEach((t, i) => db.insertTrack({
-      id: crypto.randomUUID(), projectId: row.id, name: t.name, cwd: null,
-      cli: t.cli && isHarnessId(t.cli) ? t.cli : null, status: 'active', sortOrder: i, created: now,
-    }));
-  }
 
   const errors = [];
   for (const f of folders.filter(f => f.mode === 'worktree')) {
@@ -1962,24 +1824,6 @@ function recordPlanLink(projectId, kind, itemText, sessionId, linkKind) {
   return true;
 }
 
-/**
- * Copy a plan-mode plan from ~/.claude/plans into the project as plan.md.
- * The tracker is left for a session to derive; the page says so.
- */
-function adoptPlan(projectId, filename, { replace = false } = {}) {
-  const project = db.getProject(projectId);
-  if (!project) return { error: 'Project not found' };
-  const source = path.join(plansDir, path.basename(String(filename || '')));
-  if (!fs.existsSync(source)) return { error: 'That plan file no longer exists' };
-  const target = path.join(project.root, 'plan.md');
-  if (!replace && hasBody(readTextOrEmpty(target))) {
-    return { error: 'plan.md already has content', exists: true };
-  }
-  try { fs.copyFileSync(source, target); } catch (err) { return { error: err.message }; }
-  notifyRendererProjectsChanged();
-  return { ok: true, planPath: target };
-}
-
 // The watcher: one fs.watch per project folder, looking only at the two
 // checklist files. When a tick appears that the page did not make, the most
 // recently started running session of that project gets the credit.
@@ -2219,16 +2063,15 @@ async function projectGitIgnore(projectId, folderPath, filePath) {
 
 module.exports = {
   init,
-  projectsRoot, slugify, uniqueSlug, defaultBrief,
+  projectsRoot, slugify,
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
-  folderGitStatus, folderGitInfo, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, attachedFolder,
-  syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listAddedFiles, listRecentProjectFiles,
+  folderGitStatus, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, attachedFolder,
+  syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
-  PROJECT_FILES, ADDED_FILES_DIR,
-  readProjectPlan, readProjectSideFile, PROJECT_SIDE_FILES, setPlanItem, appendPlanItem, recordPlanLink, adoptPlan,
-  initPlanWatch, refreshPlanWatchers, stopPlanWatchers,
-  listTemplates, templatesRoot, renderTemplateText, editPlanItem,
-  listEnvFiles, defaultEnvSelection, copyEnvFiles,
+  readProjectPlan, readProjectSideFile, PROJECT_SIDE_FILES, setPlanItem, appendPlanItem, recordPlanLink,
+  initPlanWatch, stopPlanWatchers,
+  editPlanItem,
+  listEnvFiles, defaultEnvSelection,
   createTrack, updateTrack, deleteTrack,
   listSchedules, createSchedule, updateSchedule, deleteSchedule, resolveScheduleLaunch, resolveScheduleContext,
   dueSchedules, missedSchedules, recordScheduleRun, importLegacySchedules, schedulePausedReason,
@@ -2236,5 +2079,5 @@ module.exports = {
   // able to empty it. The rule itself is public/schedule-time.js's.
   resetScheduleFireMemo,
   assignSession, recordLaunchAssignment,
-  projectForCwd, buildProjectTrees, sessionProjectFolders,
+  buildProjectTrees, sessionProjectFolders,
 };

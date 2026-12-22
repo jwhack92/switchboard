@@ -83,4 +83,4 @@ function prepareMoved(db) {
   };
 }
 
-module.exports = { prepareMoved, sameFile, MOVE_BATCH };
+module.exports = { prepareMoved, sameFile };

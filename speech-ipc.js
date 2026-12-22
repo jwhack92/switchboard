@@ -423,7 +423,7 @@ function init(ctx) {
 }
 
 module.exports = {
-  init, newTextSince, summarize, buildPrompt, resolveClaudeBin,
-  warm, WarmSummarizer, WARM_ARGS,
-  MAX_TURN_BYTES, SUMMARY_TIMEOUT_MS, RECYCLE_AFTER, IDLE_SHUTDOWN_MS, MAX_CONSECUTIVE_FAILURES, RETRY_AFTER_MS,
+  init, newTextSince, summarize, buildPrompt,
+  warm,
+  MAX_TURN_BYTES, RECYCLE_AFTER, MAX_CONSECUTIVE_FAILURES, RETRY_AFTER_MS,
 };
