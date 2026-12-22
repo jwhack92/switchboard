@@ -197,6 +197,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; dialogs; name fields |
 | `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
 | `Enter` | same | Start the session and go there. In the folder field: take the folder | New session field |
+| `Alt+Enter` | `Option+Enter` | Start the session with the text at its prompt, not sent | New session field |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Start the session and stay here | New session field |
 | `Shift+Enter` | same | New line | New session field |
 | `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |

@@ -46,7 +46,7 @@ test('a start in a worktree counts for its project: the next one is not started 
 const settle = async () => { for (let i = 0; i < 20; i++) await null; };
 
 /** The field over a page with a terminal. exists: whether the folder is there. started: what launchNewSession answers. */
-function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))], exists = async () => true, started = 'new-id', putProblem = '' } = {}) {
+function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))], exists = async () => true, started = 'new-id', putProblem = '', ready = { typed: true, why: '' } } = {}) {
   const page = keyPage();
   const { document, window } = page;
   const proto = Object.getPrototypeOf(page.make('div', { parent: null }));
@@ -61,6 +61,7 @@ function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))]
     PromptText,
     api: { folderExists: (folder) => { calls.push(['exists', folder]); return exists(); } },
     SessionPaste: { readClipboard: () => page.clipboard },
+    PromptTyping: { typeWhenReady: async (target, text) => { calls.push(['at prompt', target.id, target.entry === openSessions.get('new-id'), text]); return ready; } },
     SavedPrompts: {
       addButton: (field) => { const row = page.make('div', { parent: null }); const all = field.parentElement.children; row.parentElement = field.parentElement; all.splice(all.indexOf(field) + 1, 0, row); },
       putFirstMessage: (options, text) => { if (!putProblem) options.initialPrompt = text; return putProblem; },
@@ -306,4 +307,40 @@ test('a pasted picture is a path in the text, and Enter waits for it', async () 
   await settle();
   assert.equal(at.launches()[0][2].initialPrompt.trim().endsWith("'/p.png'"), true);
   assert.deepEqual(at.calls[0], ['picture', '/w/harbor']);
+});
+
+test('Alt+Enter starts it without the text, which goes to its prompt by the way of a saved prompt', async () => {
+  const at = boot();
+  at.box.open();
+  at.type('fix the gate');
+  at.press('Enter', { altKey: true });
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(at.launches()[0][2])), { permissionMode: 'plan', of: '/w/harbor' }, 'no first message');
+  assert.deepEqual(at.calls.at(-1), ['at prompt', 'new-id', true, 'fix the gate']);
+  at.box.open();
+  assert.equal(at.text(), '');
+});
+
+test('a text that could not be put at the prompt is in the field again, below what was typed since', async () => {
+  const no = { typed: false, why: 'The session has ended.' };
+  const at = boot({ ready: no });
+  at.box.open();
+  at.type('fix the gate');
+  at.press('Enter', { altKey: true });
+  await settle();
+  assert.match(at.note(), /was not put at the prompt of the session in harbor\. The session has ended\. It is in the field for a new session again\./);
+  at.box.open();
+  assert.equal(at.text(), 'fix the gate');
+
+  let answer;
+  const later = boot({ ready: new Promise((resolve) => { answer = resolve; }) });
+  later.box.open();
+  later.type('one');
+  later.press('Enter', { altKey: true });
+  await settle();
+  later.box.open();
+  later.type('two');
+  answer(no);
+  await settle();
+  assert.equal(later.text(), 'two\n\none');
 });

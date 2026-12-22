@@ -4,6 +4,9 @@
 // stands on the page before a session is chosen (first-start.js), and
 // Cmd/Ctrl+Shift+B opens it over everything else (grid-view.js WINDOW_SHORTCUTS).
 //
+// Alt+Enter starts the session without it and puts the text at its prompt, unsent,
+// by the way and the rules of a saved prompt (typeWhenReady in prompt-typing.js).
+//
 // It starts what the + of that folder starts: the same target and settings, and
 // launchNewSession. The text goes along as a first message does (saved-prompts.js).
 // What is typed stays in this window until a session has started with it, and is
@@ -102,12 +105,13 @@
     });
     const listEl = el('div', 'start-box-folders', { id: `${id}-folders`, role: 'listbox', 'aria-label': 'Folders', hidden: true });
     const startBtn = el('button', 'new-session-start-btn start-box-start', { type: 'button', textContent: 'Start', onclick: (e) => start(e.ctrlKey || e.metaKey) });
+    const unsentBtn = el('button', 'add-project-cancel-btn start-box-start', { type: 'button', textContent: 'Put at the prompt', title: `Starts the session and puts the text at its prompt. It is not sent (${isMac ? 'Option' : 'Alt'}+Enter)`, onclick: (e) => start(e.ctrlKey || e.metaKey, false) });
     const problem = el('div', 'start-box-problem', { role: 'alert' });
-    const hint = el('div', 'start-box-hint', { id: `${id}-hint`, textContent: `Enter starts it · ${mod}+Enter starts it and stays here · Shift+Enter: new line` });
+    const hint = el('div', 'start-box-hint', { id: `${id}-hint`, textContent: `Enter starts it · ${isMac ? 'Option' : 'Alt'}+Enter puts it at the prompt, not sent · ${mod}+Enter starts it and stays here · Shift+Enter: new line` });
     const foot = el('div', 'start-box-foot', {}, hint);
     const root = el('div', 'start-box', { role: 'group', 'aria-label': 'New session' },
       field,
-      el('div', 'start-box-row', {}, el('span', 'start-box-in', { textContent: 'in' }), el('div', 'start-box-folder', {}, folder, listEl), startBtn),
+      el('div', 'start-box-row', {}, el('span', 'start-box-in', { textContent: 'in' }), el('div', 'start-box-folder', {}, folder, listEl), unsentBtn, startBtn),
       problem, foot);
     window.SavedPrompts.addButton(field, { place: () => ({ folder: chosen?.target.projectPath || '', name: chosen?.target.projectName || '' }) });
     foot.append(field.nextElementSibling);
@@ -200,11 +204,11 @@
       if (e.isComposing || e.keyCode === 229) return;
       if (e.target === folder) {
         if (onFolderKey(e)) { e.preventDefault(); e.stopPropagation(); }
-      } else if (e.target === field && e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+      } else if (e.target === field && e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         if (e.repeat) return;
         ignoreHeldKey(); // held, it would go on to answer the session that opens
-        start(e.ctrlKey || e.metaKey);
+        start(e.ctrlKey || e.metaKey, !e.altKey);
       }
     });
 
@@ -238,18 +242,18 @@
 
     // --- The start ---
 
-    /** What the + of the folder would start it with, and the text. Throws the reason why it cannot start. */
-    async function optionsFor(item, text) {
+    /** What the + of the folder would start it with, and with `send` the text. Throws the reason why it cannot start. */
+    async function optionsFor(item, text, send) {
       const { projectPath } = item.target;
       if (!await window.api.folderExists(projectPath)) throw new Error(`the folder ${projectPath} does not exist any more.`);
       const options = await resolveDefaultSessionOptions(item.target);
       if (item.runtime) options.runtime = item.runtime;
-      const why = window.SavedPrompts.putFirstMessage(options, text);
+      const why = send ? window.SavedPrompts.putFirstMessage(options, text) : '';
       if (why) throw new Error(why);
       return options;
     }
 
-    async function start(background) {
+    async function start(background, send = true) {
       if (busy) return;
       problem.textContent = '';
       busy = true;
@@ -263,7 +267,7 @@
         // The look at the folder can take a while. Who has gone to a session meanwhile stays there.
         const stillWanted = background ? null : takeViewTurn();
         let options;
-        try { options = await optionsFor(item, text); } catch (err) {
+        try { options = await optionsFor(item, text, send); } catch (err) {
           problem.textContent = `Not started: ${err.message}`;
           return;
         }
@@ -273,7 +277,7 @@
         field.value = '';
         rememberPick(localStorage, item.key, Date.now());
         onStart(there);
-        launch(item, options, text, there);
+        launch(item, options, text, there, send);
       } finally {
         busy = false;
         field.readOnly = false;
@@ -293,11 +297,14 @@
     return isFree;
   }
 
-  async function launch(item, options, text, there) {
+  async function launch(item, options, text, there, send) {
     let id = null;
     const run = async () => { id = await launchNewSession(item.target, options, { focus: there }); };
     try { await (there ? launchInView(run) : run()); } catch (err) { console.error('[start-box] the session was not started:', err); }
+    let isOver = false;
     const failed = () => {
+      isOver = true;
+      if (!send) { note(`The session in ${item.name} did not start. Its row in the list shows why. Your text is in the field ${keepUnsent(text, item.key)}.`); return; }
       const kept = keep(text, item.key);
       if (!there) note(`The session in ${item.name} did not start. Its row in the list shows why${kept ? ', and your text is in the field again' : ' and can start it again with your text'}.`);
     };
@@ -305,6 +312,19 @@
     const entry = openSessions.get(id);
     if (entry) entry.onNotStarted = failed; // on Windows it can fail after the answer (open-failure.js)
     if (!there) note(`Started in ${item.name}. It is in the list.`);
+    if (send || !entry) return;
+    const { typed, why } = await window.PromptTyping.typeWhenReady({ id, entry }, text);
+    if (typed || isOver) return;
+    note(`The text was not put at the prompt of the session in ${item.name}. ${why} It is in the field for a new session ${keepUnsent(text, item.key)}.`);
+  }
+
+  /** For a text no session has: it is never dropped. Says where it is now. */
+  function keepUnsent(text, key) {
+    if (keep(text, key)) return 'again';
+    draft.text += `\n\n${text}`;
+    inlineBox?.refresh();
+    layer?.refresh();
+    return 'below your new one';
   }
 
   // --- On the empty page ---

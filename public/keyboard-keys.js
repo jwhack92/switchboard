@@ -108,6 +108,7 @@
       { id: 'open-row', key: '`Enter`', mac: 'same', what: 'Open or run the chosen row; confirm; save a name', where: 'Quick switcher; recent files; dialogs; name fields', from: ['set-aside: Enter', 'quick-switcher: Enter', 'projects-view: Enter', 'sidebar: Enter', 'codemirror-setup: Enter', 'recent-files: Enter'] },
       { id: 'switcher-options', key: '`Ctrl+Enter`', mac: '', what: 'On **New session in …**: set the options first', where: 'Quick switcher', from: ['quick-switcher: Enter'] },
       { id: 'start-now', key: '`Enter`', mac: 'same', what: 'Start the session and go there. In the folder field: take the folder', where: 'New session field', from: ['start-box: Enter'] },
+      { id: 'start-unsent', key: '`Alt+Enter`', mac: '`Option+Enter`', what: 'Start the session with the text at its prompt, not sent', where: 'New session field', from: ['start-box: Enter'] },
       { id: 'start-behind', key: '`Ctrl+Enter`', mac: 'same, or `Cmd+Enter`', what: 'Start the session and stay here', where: 'New session field', from: ['start-box: Enter'] },
       { id: 'start-line', key: '`Shift+Enter`', mac: 'same', what: 'New line', where: 'New session field', from: ['start-box: Enter'] },
       { id: 'prompt-put', key: '`Enter`', mac: 'same', what: 'Put the prompt at the prompt of the session, into the field, or start with it', where: 'Saved prompts', from: ['saved-prompts: Enter'] },
