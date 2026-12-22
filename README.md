@@ -34,7 +34,7 @@ The new window button above the session list opens another window. All windows s
 
 To move a running session, drag the handle at the left of its row, its grid card header or the terminal header. Drop it on another window, or outside all windows to give it a new one. A right-click on the handle lists the windows. A click on a session that another window shows brings it to this one.
 
-Closing one of several windows does not end its sessions. Click them in another window to see them again. On Windows and Linux, closing the last window quits the app and ends all sessions.
+Closing one of several windows does not end its sessions. The status bar of the others offers **Open the window again** for 20 seconds, and later the quick switcher has **Open the closed window again**: the window comes back with all its sessions that still run. Or click a session in another window to see it there. On Windows and Linux, closing the last window quits the app and ends all sessions.
 
 ## Session Grid Overview
 
@@ -149,6 +149,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit |
 | `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
 | `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
+| `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Processes, Git history, Changed files, this list, dragging a session |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.
@@ -182,6 +183,7 @@ npm run smoke      # starts the real app and checks the main things
 ```
 
 - `npm run smoke` works on Windows and Linux. It uses temporary folders, invented sessions and a stand-in for Claude, and leaves screenshots. On Linux without a screen: `xvfb-run -a npm run smoke`.
+- `npm run smoke -- --day` works a day with 30 sessions in 10 projects and 3 windows in about a minute, checks what must not get lost, and says how long each click took. Not part of CI.
 - `npm run smoke -- --endurance 40` keeps 20 busy stand-in sessions in 3 windows for 40 minutes, does what a user does in a loop, and says what grows from round to round. Not part of CI.
 - `npm run smoke -- --program dist/linux-unpacked/switchboard` checks a built app instead of the source folder. Delete `resources/app-update.yml` from that copy first, so that it looks for no update.
 - `npm run electron-dev` keeps its data in `~/.switchboard-dev`, apart from the installed app. It needs a Unix shell. Elsewhere, set `SWITCHBOARD_DATA_DIR` yourself.
