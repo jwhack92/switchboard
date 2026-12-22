@@ -18,7 +18,7 @@ async function checkSetAside({ page, second, open, picture, asks, there }) {
   await open(asks);
   await page.typeLine('permit twice');
   await says(page, asks.id, 'Do you want to proceed?');
-  await page.waitFor('the count', count('1 waiting'));
+  await page.waitFor('the count', count('1 needs you'));
   const before = await place();
 
   await rowMenu(page, asks, 'Set aside…');
@@ -46,7 +46,7 @@ async function checkSetAside({ page, second, open, picture, asks, there }) {
   // Another question brings it back.
   await page.key('1', { code: 'Digit1', keyCode: 49, text: '1' });
   await says(page, asks.id, 'Which color');
-  await page.waitFor('it to be back', `${count('1 waiting')} && ${stateIs(asks.id, 'attention')}`);
+  await page.waitFor('it to be back', `${count('1 needs you')} && ${stateIs(asks.id, 'attention')}`);
 
   // From the quick switcher, with no time; and back by the button of its row.
   await page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
@@ -58,7 +58,7 @@ async function checkSetAside({ page, second, open, picture, asks, there }) {
   await page.eval(`[...document.querySelectorAll('.sa-choice')].find((el) => el.textContent.startsWith('Until it does')).click()`);
   await page.waitFor('no count', `${count('')} && ${stateIs(asks.id, 'aside')}`);
   await page.eval(`document.querySelector(${JSON.stringify(`${row(asks)} .session-back-btn`)}).click()`);
-  await page.waitFor('it to be back', `${count('1 waiting')} && ${stateIs(asks.id, 'attention')}`);
+  await page.waitFor('it to be back', `${count('1 needs you')} && ${stateIs(asks.id, 'attention')}`);
   await hasKeyboard(page, asks.id);
   await page.key('2', { code: 'Digit2', keyCode: 50, text: '2' });
   await page.waitFor('no count', count(''));
