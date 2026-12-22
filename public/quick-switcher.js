@@ -200,6 +200,7 @@ function showFocusedSession(sessionId) {
   window.RecentFiles?.close(); // its files are those of the session before
   window.SavedPrompts?.leaveSession(); // saved-prompts.js
   window.StartBox?.close(); // its text stays (start-box.js)
+  window.AnswerOutside?.close(); // answer-outside.js
   closeOpenMenus();
   // The Enter that chose it may still be down, and now repeats in this window.
   ignoreHeldKey();

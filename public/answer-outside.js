@@ -298,5 +298,5 @@
 
   function say(shown, text) { shown.note.textContent = text || KEYS; }
 
-  window.AnswerOutside = { open, waitingChanged };
+  window.AnswerOutside = { open, waitingChanged, close: (options) => list?.close(options) };
 })();
