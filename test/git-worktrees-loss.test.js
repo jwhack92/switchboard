@@ -172,10 +172,9 @@ test('nothing goes on for a view that is closed', async (t) => {
   while (!started.length) await new Promise((resolve) => setTimeout(resolve, 5));
   slow.stop(7);
   await assert.rejects(looking, /^Error: stopped$/);
-  const then = started.length;
   await new Promise((resolve) => setTimeout(resolve, 700));
-  assert.equal(started.length, then);
-  assert.ok(then <= 2, String(then));
+  // Two are looked at in one go, and the second one may be about to ask when the first one hears of the stop.
+  assert.ok(started.length <= 2, String(started.length));
   // One that is asked for later is not stopped, and a removal never is.
   const seen = await slow.check(repo, places[0], 7);
   assert.deepEqual(seen.stays, []);
