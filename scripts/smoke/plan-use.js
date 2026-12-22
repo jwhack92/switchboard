@@ -8,8 +8,9 @@ const { sleep } = require('./app');
 
 /** goes: gets the message; typing: has text at its prompt when it is due. Both run in `page`. */
 async function checkPlanUse({ page, open, picture, goes, typing }) {
-  const screen = (id) => page.eval(`(() => { const b = openSessions.get(${JSON.stringify(id)}).terminal.buffer.active;
-    return Array.from({ length: b.length }, (_, y) => b.getLine(y).translateToString(true)).join('\\n'); })()`);
+  const screenOf = (id) => `(() => { const b = openSessions.get(${JSON.stringify(id)}).terminal.buffer.active;
+    return Array.from({ length: b.length }, (_, y) => b.getLine(y).translateToString(true)).join('\\n'); })()`;
+  const screen = (id) => page.eval(screenOf(id));
   const pill = (session) => `document.querySelector(${JSON.stringify(`${row(session)} .session-pill.limit .pill-text`)})?.textContent || ''`;
   const line = (session) => `[...document.querySelectorAll('.pu-stop')].find((one) => one.querySelector('.pu-name').textContent === ${JSON.stringify(session.title)})`;
 
@@ -44,6 +45,7 @@ async function checkPlanUse({ page, open, picture, goes, typing }) {
   await picture();
   await page.waitFor('the message to be sent', `(${line(goes)})?.querySelector('.pu-when').textContent.startsWith('The message was sent')`, 30000);
   await page.waitFor('the other one to be left alone', `(${line(typing)})?.querySelector('.pu-when').textContent.includes('There is text at the prompt already')`, 30000);
+  await page.waitFor('the answer to it', `${screenOf(goes.id)}.includes('heard: "continue now"')`); // Enter is sent before it is drawn
   const got = (await screen(goes.id)).match(/heard: "continue now"/g) || [];
   if (got.length !== 1) throw new Error(`the message came ${got.length} times`);
   if (!(await screen(typing.id)).includes('my own words')) throw new Error('the text of the user is gone');
