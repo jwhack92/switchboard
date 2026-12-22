@@ -566,7 +566,15 @@ test('log: the size of a page is capped, and odd numbers do no harm', needsGit, 
   await service.log(repo, { limit: 1e9, skip: -5 });
   await service.log(repo, { limit: 'x; rm', skip: 'y', more: true });
   const counts = calls.flatMap(c => c.args).filter(a => /^--(max-count|skip)/.test(a));
-  assert.deepEqual(counts, [`--max-count=${LIMITS.commitsPerPage + 1}`, '--max-count=50', '--max-count=301']);
+  assert.deepEqual(counts, [`--max-count=${LIMITS.commitsPerPage + 1}`, '--max-count=301']);
+});
+
+test('log: no more than fifty stashes are asked for', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  gitIn(repo, 'update-ref', '--create-reflog', '-m', 'one', 'refs/stash', 'HEAD');
+  const { service, calls } = setup();
+  assert.equal((await service.log(repo)).stashes.length, 1);
+  assert.ok(calls.some(({ args }) => args.includes('refs/stash') && args.includes(`--max-count=${LIMITS.stashes}`)));
 });
 
 // --- One commit, two commits, one file ---
@@ -779,6 +787,9 @@ test('fileDiff: output over the limit is stopped, not refused', needsGit, async 
 test('only a few git processes run at once', async (t) => {
   const dir = tmp();
   t.after(() => rm(dir));
+  // Each its own: for the same folder they share one git.
+  const folders = Array.from({ length: 40 }, (_, i) => path.join(dir, String(i)));
+  for (const one of folders) fs.mkdirSync(one);
   let running = 0;
   let most = 0;
   const { service } = setup({
@@ -790,7 +801,7 @@ test('only a few git processes run at once', async (t) => {
       throw Object.assign(new Error('fatal: not a git repository'), { code: 128 });
     },
   });
-  await Promise.all(Array.from({ length: 40 }, () => service.log(dir)));
+  await Promise.all(folders.map(one => service.log(one)));
   assert.equal(most, LIMITS.processes);
   assert.equal(running, 0);
 });

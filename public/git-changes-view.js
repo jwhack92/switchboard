@@ -149,12 +149,12 @@ function createGitChangesView(firstProject, firstRepo) {
     ask: (files, on) => window.api.projectGitStage(project.id, repo.path, files, on),
     listed: () => listed.map(file => file.change),
     seen: (change) => byPath.get(change.path)?.seenStamp || change.stamp,
-    done: (changes, text) => { spoken.textContent = text; showGitChanges(project, repo.path, changes); },
+    done: (changes, text, now) => { spoken.textContent = text; showGitChanges(project, repo.path, changes, now); },
   });
   const discard = createGitDiscard({
     ask: (files) => window.api.projectGitDiscard(project.id, repo.path, files),
     seen: (change) => byPath.get(change.path)?.seenStamp || change.stamp,
-    done: (changes, text) => { gitCommit.say(repo.root, text); showGitChanges(project, repo.path, changes); },
+    done: (changes, text, now) => { gitCommit.say(repo.root, text); showGitChanges(project, repo.path, changes, now); },
   });
   const picked = createGitPicked({ list, listed: () => listed.map(file => file.change), onDiscard: discard.discard, items: (changes) => menuItems(changes) });
   const commitSlot = gitEl('div', 'gd-commit-slot');

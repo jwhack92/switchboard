@@ -115,6 +115,26 @@ test('words for an amended commit are not lost when it is no longer the last one
   assert.equal(one.found.text.value, 'a message of its own\n\nold, in better words');
 });
 
+test('words for an amended commit, written in another window while a new commit is made, are not lost', async () => {
+  const store = new Map();
+  const commit = held();
+  let asked = 0;
+  const old = { id: '1', short: '1', subject: 'old', message: 'old', shared: false };
+  const one = openWindow(store, { projectGitCommit: () => commit.asked, projectGitLastCommit: async () => { asked += 1; return { commit: old }; } });
+  const other = openWindow(store, { projectGitLastCommit: async () => ({ commit: old }) });
+  await one.place();
+  await other.place();
+  one.type('new');
+  other.storage();
+  one.found.btn.onclick();
+  Object.assign(other.found.amend, { checked: true }).onchange();
+  other.type('old, in better words');
+  commit.answer({ ...made, last: { id: '2', short: '2', subject: 'new', message: 'new', shared: false }, state: { head: '2', ahead: 2 }, changes: [] });
+  await settle();
+  await one.place({ head: '2', ahead: 2, changes: [] });
+  assert.deepEqual([one.found.text.value, one.found.amend.checked, textIn(store), asked], ['old, in better words', false, 'old, in better words', 1]);
+});
+
 test('the keyboard on Stop goes to the message when the commit ends by itself', async () => {
   const commit = held();
   const one = openWindow(new Map(), { projectGitCommit: () => commit.asked });

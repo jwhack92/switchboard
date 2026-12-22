@@ -205,12 +205,38 @@ function readGitChangesAgain(project, back) {
   }
 }
 
-/** The new list that came with an answer: on screen at once, then all is read again. */
-function showGitChanges(project, repoPath, changes) {
-  const back = rememberFocus(document.getElementById('git-workspace-view'));
-  const repo = gitTabState(project.id).repositories?.find(item => item.path === repoPath);
-  if (repo) repo.changes = changes;
-  readGitChangesAgain(project, back);
+/**
+ * The new list that came with an answer. now: the rest of what is known of the repository,
+ * read in the same look: then nothing is read again. Without it, or while an older
+ * question is still open whose answer would come after this one, all is.
+ */
+function showGitChanges(project, repoPath, changes, now = null) {
+  const view = document.getElementById('git-workspace-view');
+  const back = rememberFocus(view);
+  const state = gitTabState(project.id);
+  const at = state.repositories ? state.repositories.findIndex(item => item.path === repoPath) : -1;
+  if (at < 0 || !now || state.reading) {
+    if (at >= 0) state.repositories[at].changes = changes;
+    readGitChangesAgain(project, back);
+    return;
+  }
+  // marksAsked -1: a mark may have been set meanwhile, so those on screen count.
+  state.repositories = state.repositories.with(at, { ...state.repositories[at], ...now, changes, marksAsked: -1 });
+  if (view) paintGitAgain(project, state, view, back);
+}
+
+/** Draws what is known now into the Changes view, if that is what somebody looks at. */
+function paintGitAgain(project, state, body, back) {
+  if (!body.isConnected || selectedProject()?.id !== project.id || projectTab(project) !== 'git' || projectGitView(project) !== 'changes') return;
+  // At every change of a session, while somebody reads. The diffs hold
+  // their own place (git-changes-view.js).
+  const top = body.scrollTop;
+  const same = !!body.querySelector('.git-tab-shell');
+  const place = rememberFocus(body);
+  paintGitRepository(project, state, body);
+  if (same) body.scrollTop = top;
+  place();
+  back();
 }
 
 /** [[status, changes]] in the order they are listed. */
@@ -406,24 +432,17 @@ function renderProjectGitTab(project, body, back = () => {}) {
   const request = ++state.request;
   const marksAsked = gitMarksSet;
   state.error = '';
+  state.reading = true;
   window.api.getProjectGitInfo(project.id).then((result) => {
     if (request !== state.request) return;
+    state.reading = false;
     if (!result?.ok) throw new Error(result?.error || 'Git gave no answer.');
     state.repositories = result.repositories || [];
     for (const repo of state.repositories) repo.marksAsked = marksAsked;
-    if (body.isConnected && selectedProject()?.id === project.id && projectTab(project) === 'git' && projectGitView(project) === 'changes') {
-      // Asked at every change of a session, while somebody reads. The diffs hold
-      // their own place (git-changes-view.js).
-      const top = body.scrollTop;
-      const same = !!body.querySelector('.git-tab-shell');
-      const place = rememberFocus(body);
-      paintGitRepository(project, state, body);
-      if (same) body.scrollTop = top;
-      place();
-      back();
-    }
+    paintGitAgain(project, state, body, back);
   }).catch((err) => {
     if (request !== state.request) return;
+    state.reading = false;
     state.error = err?.message || 'Git gave no answer.';
     if (body.isConnected) body.replaceChildren(gitEmptyState('The changes could not be read', state.error, ['Try again', () => renderProjectGitTab(project, body)]));
   });
