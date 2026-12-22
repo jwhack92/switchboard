@@ -1,11 +1,13 @@
 'use strict';
 
 // F6 through the parts of the window, F11 from a terminal, and the line height of the
-// terminals. Called by more.js, in its app.
+// terminals. All sessions of a folder are stopped, archived and brought back. Called by
+// more.js, in its app.
 
-const { row, shown, talk, hasKeyboard, watchSent } = require('./checks');
+const { row, shown, choose, talk, hasKeyboard, watchSent, toggleFilter, openOlder, running } = require('./checks');
+const { waitFor, sleep } = require('./app');
 
-function smallGets({ SESSIONS, tab, open, page: now }) {
+function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
   const key = (name, modifiers = 0) => now().key(name, { keyCode: 111 + Number(name.slice(1)), modifiers });
   const SHIFT = 8;
 
@@ -101,6 +103,45 @@ function smallGets({ SESSIONS, tab, open, page: now }) {
       await picture();
       await set('');
       await page.waitFor('as many rows as before', `${rows} === ${before}`);
+    }],
+
+    ['all sessions of a folder are stopped after one question, and come back out of the archive together', async (picture) => {
+      const page = now();
+      const { main, ends, dashed } = SESSIONS;
+      const away = () => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1000, y: 650 }); // the list waits while the pointer is on it
+      const both = [main, ends];
+      const menu = async (label) => {
+        await page.click(`${await headerOf(run.harbor)} .project-more-btn`, 'the menu of the folder');
+        await choose(page, label);
+      };
+      await tab('sessions');
+      for (const session of [dashed, ends, main]) await open(session);
+      await away();
+      await menu('Stop all sessions…');
+      const named = `[...document.querySelectorAll('.done-running-list .np-tree-item')].map((el) => el.textContent.split('  ')[0]).sort().join()`;
+      await page.waitFor('the question with both names', `${named} === ${JSON.stringify(both.map((one) => one.title).sort().join())}`);
+      await picture();
+      await page.escape();
+      await sleep(300);
+      if (running(run).filter((one) => both.some(({ id }) => id === one.sessionId)).length !== 2) throw new Error('stopped without a yes');
+      await menu('Stop all sessions…');
+      await page.click('.ws-prompt .add-project-add-btn', 'Stop all');
+      await waitFor('both programs to end', () => !running(run).some((one) => both.some(({ id }) => id === one.sessionId)));
+      if (!running(run).some((one) => one.sessionId === dashed.id)) throw new Error('a session of another folder was stopped');
+      await page.waitFor('the rows to know', both.map(({ id }) => `!isSessionRunning(${JSON.stringify(id)})`).join(' && '));
+
+      const archived = (value) => both.map(({ id }) => `sessionMap.get(${JSON.stringify(id)})?.archived === ${value}`).join(' && ');
+      await page.eval(`Promise.all(${JSON.stringify(both.map(({ id }) => id))}.map((id) => window.api.archiveSession(id, 1))).then(() => loadProjects())`);
+      await toggleFilter(page, 'Archived');
+      await away();
+      await page.waitFor('both in the archive', archived(1));
+      await menu('Unarchive all sessions');
+      await page.waitFor('both back', archived(0));
+      await page.waitFor('the line that says so', `/^Unarchived \\d+ sessions/.test(document.querySelector('#status-bar-note')?.textContent)`);
+      await toggleFilter(page, 'Archived');
+      await away();
+      await openOlder(page);
+      await page.waitFor('their rows', both.map((one) => `(${shown(row(one))})`).join(' && '));
     }],
   ];
 }

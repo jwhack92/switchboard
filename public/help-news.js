@@ -26,6 +26,8 @@ const HELP_NEWS_GROUPS = [
 
 const HELP_NEWS = [
   { title: '22 December 2026, 20:00', entries: [
+    { id: 'folder-stop', group: 'sessions', text: 'Stop all sessions of a folder at once, after one question that names them.', where: 'Stop all sessions, in the menu of a folder' },
+    { id: 'folder-unarchive', group: 'sessions', text: 'Bring all archived sessions of a folder back into the list.', where: 'Unarchive all sessions, in the menu of a folder, with the filter Archived in the View menu' },
     { id: 'model', group: 'sessions', text: 'See the model and the effort of a session, and change them with a click, also while it works.', where: 'The button in the terminal header, and More in the menu of a session' },
     { id: 'pin-colors', group: 'sessions', text: 'Give a pinned session or a folder a color, to find it again in the list, the grid and the quick switcher.', where: 'Color, under More in the menu of a pinned session, and in the menu of a folder' },
     { id: 'line-height', group: 'terminal', text: 'Put more space between the lines of the terminals.', where: 'Terminal line height, in Global settings', show: 'setting:sv-terminal-line-height' },

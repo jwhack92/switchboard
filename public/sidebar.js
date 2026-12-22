@@ -938,6 +938,9 @@ function openHeaderMenu(project, { anchor, x, y }) {
     search: () => window.SearchIn.folder(project.projectPath),
     settings: () => openSettingsViewer('project', project.projectPath),
     group: () => FolderGroupsView.choose(project.projectPath),
+    stopAll: window.FolderStop?.item(project.projectPath),
+    // Where they are in the list: with the filter Archived.
+    unarchiveAll: showArchived && project.sessions.some((s) => s.archived) ? () => unarchiveAll(project.sessions) : null,
     archiveAll: () => archiveProjectSessions(project),
     star: ProjectStars.item(project.projectPath),
     color: window.PinColors?.folderItem(project.projectPath),
