@@ -214,6 +214,10 @@ class WarmSummarizer {
     const child = this.child;
     this.child = null;
     this.buf = '';
+    // Nobody answers it any more.
+    const p = this.pending;
+    this.pending = null;
+    if (p) { clearTimeout(p.timer); p.resolve({ error: 'stopped', detail: reason }); }
     if (!child) return;
     log.info(`[speech] warm summarizer stopping (${reason}), pid ${child.pid}`);
     try { custody.unregister(child.pid); } catch {}

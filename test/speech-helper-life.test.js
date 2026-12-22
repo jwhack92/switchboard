@@ -61,3 +61,11 @@ test('the end of a process that was replaced does not end its replacement', asyn
   assert.equal(h.mod.warm.isRunning(), true, 'it is still the one that is asked');
   assert.equal(h.unregistered.includes(child.pid), false, 'and the stop button still knows it');
 });
+
+test('a stop answers the request that waits', async () => {
+  const h = boot();
+  const { answer } = await ask(h, 'text');
+  h.mod.warm.stop('requested');
+  assert.equal((await Promise.race([answer, tick().then(tick).then(() => ({ error: 'still waits' }))])).error, 'stopped');
+  assert.equal(h.mod.warm.failures, 0, 'the user stopped it: not a failure');
+});
