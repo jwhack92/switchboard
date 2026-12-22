@@ -33,7 +33,7 @@ function rig(t) {
   fs.mkdirSync(path.join(dir, 'P'));
   const h = { changes: [], warnings: [], sessions: new Map([['a', { projectFolder: 'P' }]]) };
   h.start = () => {
-    h.tasks = createSessionTasks({ projectsDir: dir, activeSessions: h.sessions, onChange: (key) => { h.changes.push(key); if (h.breaks) throw new Error('no window'); }, log: { warn: (text) => h.warnings.push(text) } });
+    h.tasks = createSessionTasks({ projectsDir: dir, activeSessions: h.sessions, isSeen: () => !h.isHidden, onChange: (key) => { h.changes.push(key); if (h.breaks) throw new Error('no window'); }, log: { warn: (text) => h.warnings.push(text) } });
   };
   h.start();
   h.file = (id = 'a') => path.join(dir, 'P', `${id}.jsonl`);
@@ -266,6 +266,52 @@ test('a transcript that became shorter is read anew; a terminal and an ended ses
   assert.equal(h.of(), null);
   h.sessions.set('t', { isPlainTerminal: true, projectFolder: 'P' });
   assert.equal(h.of('t'), null);
+});
+
+test('while no window is seen nothing is read, and what came meanwhile is read when one is', async (t) => {
+  const h = rig(t);
+  for (let i = 0; i < 20; i += 1) h.sessions.set(`s${i}`, { projectFolder: 'P' });
+  await h.write(write([todo('Read', 'in_progress')]));
+  const had = h.tasks.bytesRead();
+  h.changes = [];
+  h.isHidden = true;
+  for (let i = 0; i < 20; i += 1) {
+    h.append(`s${i}`, write([todo(`Of ${i}`)]));
+    h.of(`s${i}`); // the taskbar asks for the signals all the time
+    h.tasks.noteTranscript(path.join('P', `s${i}.jsonl`));
+  }
+  await h.write(write([todo('Read', 'completed')]));
+  h.tasks.recheck();
+  await h.tasks.settled();
+  h.tasks.seen(); // a window came that is none of the app's
+  await h.tasks.settled();
+  assert.equal(h.tasks.bytesRead(), had);
+  assert.equal(h.says(), '0/1 Doing: Read');
+  h.isHidden = false;
+  h.tasks.seen();
+  await h.tasks.settled();
+  assert.deepEqual([h.says(), h.of('s7').list[0].text, new Set(h.changes).size], ['1/1 ', 'Of 7', 21]);
+  const all = h.tasks.bytesRead();
+  h.tasks.seen();
+  await h.tasks.settled();
+  assert.equal(h.tasks.bytesRead(), all);
+});
+
+test('a fork made while no window is seen is told of when one is', async (t) => {
+  const h = rig(t);
+  await h.write(write([todo('Read', 'in_progress')]));
+  h.isHidden = true;
+  const session = h.sessions.get('a');
+  h.sessions.clear();
+  h.sessions.set('cleared', session);
+  session.realSessionId = 'cleared';
+  h.append('cleared', typed('/clear'));
+  h.changes = [];
+  assert.equal(h.of('cleared'), null, 'not the list of the old id');
+  h.isHidden = false;
+  h.tasks.seen();
+  await h.tasks.settled();
+  assert.deepEqual([h.of('cleared'), h.changes], [null, ['cleared']]);
 });
 
 test('100 MB: a list near the end is found there, one far back is put together, and none is given up on', async (t) => {
