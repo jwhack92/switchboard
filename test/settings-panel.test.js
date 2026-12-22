@@ -142,6 +142,7 @@ test('a number out of range is refused in words and nothing is saved; an empty o
     ['sv-visible-count', '-5', 'Max Visible Sessions must be a whole number from 1 to 100.'],
     ['sv-max-age', '1.5', 'Session Max Age must be a whole number from 1 to 365.'],
     ['sv-terminal-font-size', '99', 'Terminal Font Size must be a whole number from 8 to 32.'],
+    ['sv-reading-size', '20', 'Text Size in Files and Messages must be a whole number from 60 to 250.'],
     ['sv-speech-rate', '9', 'Speech Rate must be a number from 0.5 to 3.'],
     ['sv-speech-window', '1', 'Spoken Window must be a whole number from 5 to 300.'],
   ]) {
@@ -156,7 +157,7 @@ test('a number out of range is refused in words and nothing is saved; an empty o
     p.set(id, '');
     await p.save();
     assert.equal(p.error(), '');
-    const [key, wanted] = { 'sv-visible-count': ['visibleSessionCount', 10], 'sv-max-age': ['sessionMaxAgeDays', 3], 'sv-terminal-font-size': ['terminalFontSize', 12],
+    const [key, wanted] = { 'sv-visible-count': ['visibleSessionCount', 10], 'sv-max-age': ['sessionMaxAgeDays', 3], 'sv-terminal-font-size': ['terminalFontSize', 12], 'sv-reading-size': ['readingSize', 100],
       'sv-speech-rate': ['speechRate', 1], 'sv-speech-window': ['speechWindowSec', 30] }[id];
     assert.deepEqual(p.patches, [{ [key]: wanted, projectBaseDir: '/work' }]);
   }

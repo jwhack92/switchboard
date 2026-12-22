@@ -150,6 +150,7 @@
     const lookValue = fieldValue('look', 'dark');
     const fontFamilyValue = fieldValue('terminalFontFamily', '');
     const fontSizeValue = fieldValue('terminalFontSize', 12);
+    const readingSizeValue = fieldValue('readingSize', 100);
     const uiScaleValue = fieldValue('uiScale', 1);
     const projectBaseValue = fieldValue('projectBaseDir', '');
     const mcpEmulationValue = fieldValue('mcpEmulation', true);
@@ -330,6 +331,16 @@
                 .map(([v, l]) => `<option value="${v}" ${String(uiScaleValue) === v ? 'selected' : ''}>${l}</option>`)
                 .join('')}
             </select>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Text Size in Files and Messages</span>
+            <div class="settings-description">60 to 250 percent, for the file editor, previews and the message history. Ctrl+mouse wheel over one of them changes it too, in every window.</div>
+          </div>
+          <div class="settings-field-control">
+            <input type="number" class="settings-input settings-input-compact" id="sv-reading-size" min="60" max="250" step="10" value="${escapeHtml(String(readingSizeValue))}">
           </div>
         </div>
 
@@ -564,7 +575,7 @@
       permissionMode: 'sv-perm-mode', worktree: 'sv-worktree', worktreeName: 'sv-worktree-name', chrome: 'sv-chrome',
       preLaunchCmd: 'sv-pre-launch', addDirs: 'sv-add-dirs',
       ...(isProject ? {} : {
-        look: 'sv-look', terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', uiScale: 'sv-ui-scale',
+        look: 'sv-look', terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', uiScale: 'sv-ui-scale', readingSize: 'sv-reading-size',
         projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup',
         askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
         speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
@@ -600,6 +611,7 @@
       ['visibleSessionCount', 'sv-visible-count', 'Max Visible Sessions', 1, 100, appDefaults.visibleSessionCount ?? 10, true],
       ['sessionMaxAgeDays', 'sv-max-age', 'Session Max Age', 1, 365, 3, true],
       ['terminalFontSize', 'sv-terminal-font-size', 'Terminal Font Size', 8, 32, 12, true],
+      ['readingSize', 'sv-reading-size', 'Text Size in Files and Messages', 60, 250, 100, true],
       ['speechRate', 'sv-speech-rate', 'Speech Rate', 0.5, 3, 1, false],
       ['speechWindowSec', 'sv-speech-window', 'Spoken Window', 5, 300, 30, true],
     ];

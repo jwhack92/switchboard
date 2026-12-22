@@ -39,7 +39,8 @@
     { place: 'The app', keys: [
       { id: 'help', key: '`F1`', mac: 'same', what: 'Open or close Help', where: 'Everywhere, but not over a dialog. In a terminal the key goes to the program', global: true, from: ['help-view: F1'] },
       { id: 'help-keys', key: '`Ctrl+Shift+H`', mac: '', what: 'Open Help at the keys; close it again', where: NOT_OVER_A_DIALOG, global: true, from: ['help-view: KeyH'] },
-      { id: 'zoom', key: '`Ctrl++`, `Ctrl+-`, `Ctrl+0`', mac: '', what: 'Zoom in, zoom out, normal size', where: 'Everywhere', from: ['main: zoomIn zoomOut resetZoom'] },
+      { id: 'zoom', key: '`Ctrl++`, `Ctrl+-`, `Ctrl+0`', mac: '', what: 'Zoom in, zoom out, normal size', where: 'Everywhere else', from: ['main: zoomIn zoomOut resetZoom'] },
+      { id: 'reading-size', key: '`Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+mouse wheel`', mac: '`Cmd++`, `Cmd+-`, `Cmd+0`, `Ctrl+mouse wheel`', what: 'Text size of files, previews and the message history', where: 'While the keyboard or the pointer is there', from: ['reading-size: + = - 0'] },
       { id: 'full-screen', key: '`F11`', mac: '`Ctrl+Cmd+F`', what: 'Full screen', where: 'Outside a terminal; Mac: everywhere', from: ['main: togglefullscreen'] },
       { id: 'reload', key: '`Ctrl+R`', mac: '–', what: 'Reload the window. Sessions keep running', where: 'Outside a terminal', from: ['main: reload'] },
       { id: 'quit', key: '`Ctrl+Q` (Linux only)', mac: '`Cmd+Q`', what: 'Quit', where: 'Outside a terminal; Mac: everywhere', from: ['main: quit'] },
@@ -118,6 +119,7 @@
       { id: 'answer-choice', key: '`1` to `9`', mac: 'same', what: 'Go to the choice with that number. `Enter` sends it', where: 'Waiting for you', from: ['answer-outside: 1 2 3 4 5 6 7 8 9'] },
       { id: 'next-field', key: '`Tab`, `Shift+Tab`', mac: 'same', what: 'Next, previous button or field', where: 'Dialogs, pages', from: ['dialogs: Tab', 'dialog-keys: Tab', 'quit-question: Tab', 'quick-switcher: Tab', 'menu-keys: Tab', 'recent-files: Tab', 'start-box: Tab'] },
       { id: 'clear-search', key: '`Esc`', mac: 'same', what: 'Clear the search. In the empty box: go to the terminal', where: 'Search box of the lists', from: ['app: Escape'] },
+      { id: 'search-in', key: '`Backspace`', mac: 'same', what: 'Search all sessions again, not one project', where: 'The empty search box over the Sessions list', from: ['search-in: Backspace'] },
       { id: 'close', key: '`Esc`', mac: 'same', what: 'Close or cancel', where: 'Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Waiting for you, dragging a session, Since you were away, New session field', from: ['codemirror-setup: Escape', 'dialogs: Escape', 'file-refs: Escape', 'find-in-view: Escape', 'git-file-viewer: Escape', 'git-graph-panel: Escape', 'git-graph-view: Escape', 'help-view: Escape', 'history-find: Escape', 'history-jump: Escape', 'jsonl-viewer: Escape', 'view-history: Escape', 'menu-keys: Escape', 'process-view: Escape', 'projects-view: Escape', 'quick-switcher: Escape', 'quit-question: Escape', 'saved-prompts: Escape', 'schedules: Escape', 'session-drag: Escape', 'session-files: Escape', 'sidebar: Escape', 'task-runner: Escape', 'terminal-manager: Escape', 'recent-files: Escape', 'find-in-files: Escape', 'file-panel: Escape', 'answer-outside: Escape', 'settings-find: Escape', 'start-box: Escape', 'set-aside: Escape'] },
     ] },
   ];

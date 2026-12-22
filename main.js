@@ -2255,6 +2255,7 @@ const SETTING_DEFAULTS = {
   terminalTheme: 'switchboardNeutral',
   terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js
   terminalFontSize: 12,
+  readingSize: 100,         // percent, of files and messages: public/reading-size.js
   // Whole-renderer zoom. Reading research puts angular character size among the
   // few parameters with a large, replicated effect — and the optimum is
   // per-person, so it belongs in the user's hands rather than in a stylesheet.

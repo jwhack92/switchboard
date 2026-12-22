@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { encodeProjectPath } = require('../../encode-project-path');
-const { row, shown, rowMenu, choose, openOlder } = require('./checks');
+const { row, shown, rowMenu, choose, openOlder, viewMessages } = require('./checks');
 
 const transcriptOf = (run, session) => path.join(run.home, '.claude', 'projects', encodeProjectPath(run[session.project]), session.id + '.jsonl');
 const pointAt = (page, place) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...place });
@@ -92,4 +92,34 @@ async function checkFoldAll({ page, session, picture }) {
   await page.click('.sidebar-tab[data-tab="sessions"]', 'the tab Sessions');
 }
 
-module.exports = { checkPulls, checkSearchIn, checkFoldAll };
+/** The message history with the wheel, a file with the keys, in this window and another one; and the window stays as large as it is. */
+async function checkReadingSize({ page, session, file, open, openSecond, closeWindow, picture }) {
+  const zoom = await page.eval('window.api.getZoomFactor()');
+  const scale = (what, wanted, where = page) => where.waitFor(what, `(document.documentElement.style.getPropertyValue('--read-scale') || '1') === '${wanted}'`);
+  const heightOf = (selector) => page.eval(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().height`);
+  await viewMessages(page, session);
+  await page.waitFor('the messages', `(${shown('#jsonl-viewer')}) && !!document.querySelector('.jsonl-slice .jsonl-text')`);
+  const before = await heightOf('.jsonl-slice .jsonl-text');
+  const place = await page.eval('(() => { const box = jsonlViewerBody.getBoundingClientRect(); return { x: box.left + 200, y: box.top + 60 }; })()');
+  await pointAt(page, place);
+  for (let i = 0; i < 4; i++) await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...place, deltaX: 0, deltaY: -100, modifiers: 2 });
+  await scale('larger messages', '1.4');
+  if (await heightOf('.jsonl-slice .jsonl-text') < before * 1.3) throw new Error('the text is as small as before');
+  await picture();
+
+  const other = await openSecond();
+  await scale('the same in another window', '1.4', other);
+  await closeWindow(other);
+
+  await open(session);
+  await page.eval(`openFileInPanel(${JSON.stringify(session.id)}, ${JSON.stringify(file)})`);
+  await page.waitFor('the file', shown('#file-panel .cm-editor, #file-panel .markdown-preview'));
+  await pointAt(page, await page.eval(`(() => { const box = document.querySelector('#file-panel .viewer-panel-editor, #file-panel .markdown-preview').getBoundingClientRect(); return { x: box.left + 50, y: box.top + 50 }; })()`));
+  await page.key('-', { code: 'Minus', keyCode: 189, modifiers: 2 });
+  await scale('smaller text', '1.3');
+  await page.key('0', { code: 'Digit0', keyCode: 48, modifiers: 2 });
+  await scale('the normal size', '1');
+  if (await page.eval('window.api.getZoomFactor()') !== zoom) throw new Error('the whole window has another size');
+}
+
+module.exports = { checkPulls, checkSearchIn, checkFoldAll, checkReadingSize };

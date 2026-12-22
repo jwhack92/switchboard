@@ -27,7 +27,7 @@ import { highlightCode } from './code-highlight.js';
 import { editorColors } from './editor-colors-setup.js';
 
 const appThemePatch = EditorView.theme({
-  '&': { height: '100%', fontSize: '12.5px' },
+  '&': { height: '100%', fontSize: 'calc(12.5px * var(--read-scale, 1))' }, // reading-size.js
   '.cm-content': { padding: '10px 8px' },
   '.cm-scroller': {
     scrollbarWidth: 'thin',
