@@ -12,13 +12,14 @@ test('a pin, a name and an archive are told to every window, after they are stor
   const log = [];
   const back = [];
   let asked = null;
+  let recorded = 0;
   const globals = {
     ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } },
     toggleStar: () => { log.push('stored'); return 1; }, sessionKeep: { choiceChanged() {} }, setName: () => log.push('stored'), setArchived: () => log.push('stored'),
     getCachedSession: () => null, updateSearchTitle() {},
     sessionAside: { archived: (id) => back.push(id) },
     isOneRow: () => true, sessionLinks: { pinnedBehind: () => assert.fail('it was pinned, not unpinned'), archiveWith: (...args) => { asked = args; return []; } },
-    notifyRendererProjectsChanged: (reason) => log.push('told ' + reason),
+    notifyRendererProjectsChanged: (reason) => log.push('told ' + reason), sessionRestore: { schedule: () => { recorded += 1; } },
   };
   load(cut('main.js', '// --- IPC: toggle-star ---', '// --- IPC: transcripts, read from the end'), { file: 'main.js', globals });
   load(cut('main.js', '// --- IPC: archive-session ---', "// --- IPC: the conversations of a session's agents"), { file: 'main.js', globals });
@@ -28,4 +29,5 @@ test('a pin, a name and an archive are told to every window, after they are stor
   assert.deepEqual(asked, ['s', true, ['own']]);
   assert.deepEqual(back, ['s'], 'one that is archived is not set aside any more');
   assert.deepEqual(log, Array(3).fill(['stored', 'told sessions']).flat());
+  assert.equal(recorded, 2, 'a terminal that has a name or a pin now is in the record of the open sessions');
 });
