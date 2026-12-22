@@ -10,8 +10,13 @@ const MOST_WORDS = 50;       // a pasted page is not a search; what is left out 
 const SNIPPET_BEFORE = 40;
 const SNIPPET_LENGTH = 120;  // about two lines of the sidebar
 
-/** Text as it is compared: one way to write an accent, no capitals. */
-const fold = (text) => String(text).normalize('NFC').replace(/\0/g, ' ').toLowerCase();
+// Second forms of a letter that SQLite's trigram tokenizer writes as the first one, and toLowerCase
+// does not: the end sigma, the micro sign and the like.
+const SECOND_FORMS = { ſ: 's', ẛ: 'ṡ', ς: 'σ', ϐ: 'β', ϑ: 'θ', ϕ: 'φ', ϖ: 'π', ϰ: 'κ', ϱ: 'ρ', ϵ: 'ε', '\u0345': 'ι', '\u00b5': 'μ' };
+
+/** Text as it is compared, and as the index keeps it: one way to write an accent and a letter, no capitals. Length and places stay. */
+const fold = (text) => String(text).normalize('NFC').replace(/\0/g, ' ').toLowerCase()
+  .replace(/[ſẛςϐϑϕϖϰϱϵ\u0345\u00b5]/g, (c) => SECOND_FORMS[c]);
 
 /** The words of a query, folded, each once. What stands "in quotes" is one word, spaces included. */
 function wordsOf(query) {
@@ -21,7 +26,7 @@ function wordsOf(query) {
   return [...new Set(words)].slice(0, MOST_WORDS);
 }
 
-/** A trigram index finds nothing for one or two characters: such a word is looked for in the text. */
+/** A trigram index cannot be asked for one or two characters: newestShort in search-index.js. */
 const isShort = (word) => [...word].length < 3;
 
 /** A text as an FTS5 string. */

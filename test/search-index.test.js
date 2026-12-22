@@ -199,6 +199,47 @@ test('query: one and two characters, accents, capitals, quotes, signs', () => {
   assert.deepEqual(out, ['0', '01', '1', '0', '0', '1', '1', '1', '', '', '0', '']);
 });
 
+test('query: a short word that is in few messages is found without reading the others', () => {
+  const out = inSearchIndex(`
+    for (let i = 0; i < 300; i++) put('f/a', say('user', 'boat ' + i, 'a' + i));
+    put('f/a', say('user', 'the last two are \\u706f\\u5854', 'end'), say('user', 'boat', 'later'));
+    put('f/b', say('user', 'x7', 'whole'), say('user', '\\u706f\\u5854 first', 'first'), say('user', 'ends in \\u706f', 'one'));
+    put('f/c', say('user', 'nothing'));
+    readAll(index);
+    let read = 0;
+    const real = zlib.inflateRawSync;
+    zlib.inflateRawSync = (...args) => { read++; return real(...args); };
+    const ask = (q) => { read = 0; const { places, passages } = find(index, q, ['f/a', 'f/b', 'f/c'], { passages: 9 }); return [places.join(''), passages.map((p) => p.uuid).join(' '), read < 9]; };
+    return ['\\u706f\\u5854', '\\u706f', 'x7', '7', '%', 'boat \\u5854', '\\u5854 t'].map(ask);`);
+  assert.deepEqual(out, [
+    ['01', 'end first', true], ['01', 'end one', true], ['1', 'whole', true], ['01', 'a297 whole', true], ['', '', true],
+    ['0', 'later', true], ['01', 'end first', true],
+  ]);
+});
+
+test('query: a short word that is nearly everywhere is looked for in the newest messages, the rest where that is cheaper', () => {
+  const out = inSearchIndex(`
+    put('f/common', ...Array.from({ length: 50 }, (_, i) => say('user', 'aa ' + i, 'c' + i)));
+    put('f/deep', say('user', 'an a', 'deep'), ...Array.from({ length: 50 }, () => say('user', 'zz')));
+    put('f/none', ...Array.from({ length: 50 }, () => say('user', 'zz')));
+    readAll(index);
+    const ask = (i) => { const { places, passages } = find(i, 'a', ['f/none', 'f/deep', 'f/common', 'f/unknown'], { passages: 9 }); return places.join('') + ' ' + passages.map((p) => p.uuid).join(' '); };
+    const one = ask(index);
+    index.close();
+    const all = [1, 1e6].map((cost) => { const i = make({ many: 1, textCost: cost }); const said = ask(i); i.close(); return said; });
+    return [one, ...all];`);
+  assert.deepEqual(out, ['12 deep c49', '12 deep c49', '12 deep c49']);
+});
+
+test('query: two forms of one letter are the same, in the text and in the search', () => {
+  const out = inSearchIndex(`
+    put('f/a', say('user', '\\u03c9\\u03c2'), say('user', '5 \\u00b5m'));
+    put('f/b', say('user', '\\u03a9\\u03a3'), say('user', '5 \\u03bcm'));
+    readAll(index);
+    return ['\\u03c9\\u03c2', '\\u03c9\\u03c3', '\\u03a9\\u03a3', '\\u00b5m', '\\u03bcm', '"5 \\u00b5m"'].map((q) => find(index, q, ['f/a', 'f/b']).places.join(''));`);
+  assert.deepEqual(out, ['01', '01', '01', '01', '01', '01']);
+});
+
 test('query: the passage is the newest message with all words, else the newest with the longest', () => {
   const out = inSearchIndex(`
     put('f/s', say('user', 'context handoff meter', 'm1'), say('user', 'context handoff', 'm2'), say('user', 'context', 'm3'));

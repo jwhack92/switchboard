@@ -13,7 +13,7 @@ const own = (file) => JSON.stringify(path.join(ROOT, file));
 
 /**
  * What `body` returns. It may await, and it sees:
- *   index                       open, on an empty file; make() opens another one on the same file
+ *   index                       open, on an empty file; make(more) opens another one on the same file
  *   put(name, ...lines)         appends to the transcript "folder/id"; fileOf(name) is its path
  *   say(role, text, uuid)       one line of a transcript
  *   readAll(index)              brings it up to date, answers the paths that were read
@@ -29,7 +29,7 @@ function inSearchIndex(body) {
       const { wordsOf } = require(${own('search-text.js')});
       const projects = ${JSON.stringify(path.join(dir, 'projects'))}, dbPath = ${JSON.stringify(path.join(dir, 'search.db'))};
       fs.mkdirSync(projects);
-      const make = () => { const i = createSearchIndex({ dbPath, projectsDir: projects }); i.open(); return i; };
+      const make = (more) => { const i = createSearchIndex({ dbPath, projectsDir: projects, ...more }); i.open(); return i; };
       const fileOf = (name) => path.join(projects, name + '.jsonl');
       const put = (name, ...lines) => { fs.mkdirSync(path.dirname(fileOf(name)), { recursive: true }); fs.appendFileSync(fileOf(name), lines.join('')); };
       const say = (role, text, uuid) => JSON.stringify({ type: role, uuid, message: { role, content: role === 'user' ? text : [{ type: 'text', text }] } }) + '\\n';
