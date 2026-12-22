@@ -1,0 +1,7 @@
+# claude/hunt-seams-main: faults between branches that were joined, main process
+Start from origin/integ/features. You have about two hours: push finished steps early, and end with something whole.
+Some sixty branches were joined in one night. Git joins two branches without a conflict although one renames a function, makes it async, changes the shape of an answer or the order of steps, and the other uses the old form. Two such faults left the list of sessions empty; tests that cut out single blocks did not see them. Find the others in the MAIN PROCESS: main.js, the modules beside it, workers/, preload.js, harnesses/.
+- For each IPC channel: preload name, handler, what it answers in each case (error too), and each use in public/. For each function that is exported: is it async, and does each caller await it or handle a rejection? For each module made with `createX({...})`: is each dependency it reads handed in, under that name, and is it the right kind? For each event and broadcast: who sends, who listens, with which arguments. Order at start and quit: what is used before it is ready or after the database is closed.
+- Write small scripts that find whole classes (test/module-members.test.js is an example) and keep the good ones as tests. A script that finds 40 false things is no test.
+- Run the smoke checks and read the app's log for errors that no check fails on; make the smoke run fail on "Error occurred in handler", unhandled rejections and "is not a function" in the log.
+Each fault: a commit of its own with a test that failed before.

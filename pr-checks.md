@@ -1,0 +1,7 @@
+# claude/pr-checks: the pull request of a session says how it stands
+Start from origin/integ/features. You have about two hours: push finished steps early, and end with something whole.
+Rows already show the pull requests of a session (pull-requests.js). Whether checks failed, somebody commented, or it was merged, the user sees only in the browser.
+- State on the mark and in its menu: open, draft, merged, closed; checks running, passed, failed with their names; changes asked for; new comments since it was last opened here.
+- Only through the user's own `gh` program when it is installed and signed in (`gh pr view <number> --repo <owner/name> --json ...`); no token is read by the app, no request of its own. No gh: one line in Settings, nothing else changes. OFF at first, a switch in Settings, because it asks GitHub. Only for rows on screen and pull requests that are open, at most one look at a time, once in five minutes and after a turn of that session that pushed; stops when hidden, when it fails, or when GitHub says too many.
+- **Ask the session**: puts a prepared message into its prompt ("The check <name> failed on pull request #12. Look at why and repair it."), not sent. Text from GitHub is never put into a prompt or shown as HTML: only numbers, and check names as plain text.
+- An alert when checks fail or the pull request is merged, with the notification settings that are there.

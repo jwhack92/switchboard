@@ -1,0 +1,5 @@
+# claude/grid-speed: typing stays quick with all sessions in the grid
+Start from origin/integ/features. You have about two hours: push finished steps early, and end with something whole.
+Performance. `git merge origin/test/bench-grid` if it is not in: `npm run bench -- --only grid --sessions 11 --printing 10` measures typing beside busy sessions, one on screen and all in the grid.
+Measure first (three runs each, say the spread), find by profile what takes the time in the page and in main, and repair the biggest causes, each a commit of its own with before and after. Then the same for: opening and closing the grid with 11 sessions, changing the size of the window, a second window that is hidden, a window behind another one, and memory with 20 sessions of 10,000 lines.
+Ideas to check, not to believe: cards that nobody types into may draw less often; output of hidden terminals is packed already (ScrollbackPack), is it unpacked too early; how many WebGL contexts there are and what happens at 17; layout reads in loops. What is shown must stay right: test/stale-row-repaint.test.js and the smoke checks for the grid are the guard. No change that is not measurable.

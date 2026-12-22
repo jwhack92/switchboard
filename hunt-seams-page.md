@@ -1,0 +1,7 @@
+# claude/hunt-seams-page: faults between branches that were joined, page scripts
+Start from origin/integ/features. You have about two hours: push finished steps early, and end with something whole.
+Some sixty branches were joined in one night. Git joins two branches without a conflict although one renames a function, a class, an id or a message, makes something async, or changes the shape of an answer, and the other uses the old form. Two such faults left the list of sessions empty. Find the others in the PAGE: public/*.js, *.css, index.html, which share one global scope.
+- For each function used across files: does it exist, is the number and kind of arguments right, async or not, what does it answer. Two files that declare the same global name or listen to the same key. Ids and classes: used in scripts or CSS and made nowhere, and the other way round. Icons and names on `window.` that are never set. CSS variables without a definition. Script order. Menu entries that two branches both added, or that lost their place. Words: the same thing named in two ways.
+- Write small scripts that find whole classes and keep the good ones as tests (test/undefined-names.test.js and test/one-word.test.js are examples). A script that finds 40 false things is no test.
+- Open every view, menu and dialog once in the real app under xvfb with the invented data, in two windows, and collect what the console says; keep it as a smoke check if it takes less than a minute.
+Each fault: a commit of its own with a test that failed before.

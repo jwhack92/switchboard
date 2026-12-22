@@ -1,0 +1,5 @@
+# claude/visual-pass: how the new features look, all beside each other
+Start from origin/integ/features. You have about two hours: push finished steps early, and end with something whole.
+Each view was built by somebody else. Put the invented data of the smoke run in, and take a screenshot of each view, menu, dialog and empty state of origin/integ/features: dark, light and one other look, at 100, 150 and 200 percent, at 900 and 1600 pixels. Look at every picture yourself, as a designer who has to put his name to it.
+Repair: things that do the same but look different (buttons, heads, lists, chips, empty texts, distances), cut or overlapping text, contrast below 4.5, icons of different size, a focus ring that is missing or cut, scroll bars that jump, dialogs that are too tall, colors written as numbers instead of the variables. Prefer taking CSS out to adding it: one shared class for a thing that exists three times. No new features, no other words, no new layout of what works.
+Pictures before and after of the ten biggest corrections in the report (as a list of what changed; the pictures do not go into the repository).

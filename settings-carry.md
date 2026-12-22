@@ -1,0 +1,6 @@
+# claude/settings-carry: settings, prompts and groups go along to another computer
+Start from origin/integ/features. You have about two hours: push finished steps early, and end with something whole.
+The user has two computers with this app. Settings, keys, saved prompts, groups and stars have to be made twice.
+- In Settings: **Export…** writes one readable JSON file, with choices of what goes in: settings, keys, saved prompts, looks, folder groups, stars and order, project settings, schedules (without running them). Never in it: anything that looks like a credential, environment values, transcripts, paths of the machine without saying so. The dialog lists what is left out.
+- **Import…**: shows what is different before anything is done, each part with a tick: new, changed, the same. Folders with other paths: a table "this folder is here ..." with a guess (same name below another root); what has no folder here is kept aside and said. Imported schedules are switched off. A setting that takes away a protection (skip permissions, bypass mode, and the like) is not ticked at first and is named.
+- **Undo** puts back what was there. A file from a newer version, a broken one, one of 100 MB, wrong types, prototype keys: a clear message, nothing half done. The file is untrusted.

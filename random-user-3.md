@@ -1,0 +1,5 @@
+# claude/random-user-3: a test robot that uses the new features at random
+Start from origin/integ/features. You have about two hours: push finished steps early, and end with something whole.
+`git merge origin/claude/random-user-2` (the larger robot that clicks and types at random in the real app; if it conflicts, keep both sides). It does not know the features of tonight: groups of folders, files made and moved by hand, tidy up sessions, worktrees, saved prompts, message all, start field, labels, light look, answers in the grid, own keys.
+Teach it those, with rules that must hold after each step: no error in console or log, no window without keyboard, no dialog that cannot be closed, the list the same in both windows, no file of the invented projects lost that is not in the bin, no session running that nobody sees, the page answers within a second. It notes its seed, and shortens a run that fails to the fewest steps.
+Then let it run with many seeds for as long as you can, and repair what it finds, each fault a commit of its own with a small test. Report: seeds, steps, faults found and repaired, faults left.

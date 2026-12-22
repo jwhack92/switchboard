@@ -1,0 +1,8 @@
+# claude/model-buttons: change the model and the effort of a session with a click
+Start from origin/integ/features. You have about two hours: push finished steps early, and end with something whole.
+The user asked for this. Today /model or /effort has to be typed into the terminal.
+- In the header of the terminal: a small button that says the model and effort in use now (the app knows the model of the last answer: token-usage-queries.js; the effort only where the transcript, a status file or the start options really say it, otherwise leave it out). A click opens a menu: the models, the effort levels, and what the session was started with is marked. Also in the menu of the session, in the grid card's menu, and in the quick switcher ("Model: ...").
+- Choosing sends `/model <name>` or `/effort <level>` over the way that is there (public/run-command.js, prompt-typing.js): only into an empty prompt on the screen, never into a question or a line half written. While the session works, the choice waits until the turn has ended, says so, and can be taken back. Afterwards look at the screen or transcript whether it took effect, and say so when it did not.
+- The list of models must not go stale: short names that Claude Code resolves itself (opus, sonnet, haiku, default and so on: see claude-commands.js, the start options form and what `/model` accepts), plus names the user's own transcripts have, plus a field for another one. Validate it: letters, digits, dots, dashes, brackets only.
+- Several sessions: "Message all sessions" may offer the same choice for the chosen ones.
+- One known trap: after /effort the app has shown "working" for good although no turn ran. Test that the state is right afterwards.
