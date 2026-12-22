@@ -10,6 +10,7 @@ const { App, waitFor, sleep } = require('./app');
 const { row, shown, choose, closeMenu, openOlder, running, screenOf, says, hasKeyboard, createChecks } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
+const { checkProjectPage } = require('./project-page');
 
 const SESSIONS = {
   asks: { id: 'e1111111-1111-4111-8111-111111111111', project: 'harbor', title: 'Ask about the buoy' },
@@ -62,6 +63,8 @@ async function runChecks(run, out, results) {
 
   await check('the app starts for the small things', begin);
   if (results.at(-1).outcome !== 'PASS') return;
+
+  await check('the page of a project says at first sight what waits, and nothing jumps', () => checkProjectPage({ run, page, picture, narrow, session: asks }));
 
   await check('one key goes to the session that asks, then to the unread ones, the longest wait first', async () => {
     for (const session of [first, last, asks]) await open(session);

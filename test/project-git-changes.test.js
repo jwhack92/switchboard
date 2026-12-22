@@ -353,6 +353,15 @@ test('a folder "app." does not show the repository of "app" beside it', { skip: 
   assert.match(history.problem, /ends with a dot or a space/);
 });
 
+test('an attached folder that is gone is told apart from one that is no repository', async (t) => {
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-plain-'));
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true }));
+  t.mock.method(git, 'isGitRepo', async () => false);
+  const lost = path.join(plain, 'lost');
+  projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => [{ path: plain }, { path: lost }] }, log: {} });
+  assert.deepEqual((await projects.folderGitStatus('p1')).byPath, { [plain]: { git: false }, [lost]: { git: false, gone: true } });
+});
+
 test('a repository that cannot be read says so, and the others are still shown', needsGit, async (t) => {
   const good = makeRepo(t);
   const bad = makeRepo(t);

@@ -737,7 +737,20 @@ function updateProjectHeaderStatus(project) {
   const dot = titleLine.querySelector('.proj-dot--lg');
   if (!state) dot?.remove();
   else if (dot) applyProjectDotState(dot, state);
-  else titleLine.insertAdjacentHTML('beforeend', stateDot(state, 'proj-dot--lg'));
+  else titleLine.querySelector('.ws-state').insertAdjacentHTML('beforebegin', stateDot(state, 'proj-dot--lg'));
+  const words = titleLine.querySelector('.ws-state');
+  const text = projectStateText(projectSessionsAll(project));
+  if (words.textContent !== text) words.textContent = text;
+}
+
+/** The dot of the header in words: "1 needs you · 2 working · 1 not read yet", or ''. */
+function projectStateText(sessions) {
+  const of = (...states) => sessions.filter((s) => states.includes(sessionActivity(s))).length;
+  const [errors, waiting, working, unread] = [of('error'), of('attention'), of('running', 'long'), of('ready')];
+  return [
+    errors && `${errors} with an error`, waiting && `${waiting} ${waiting === 1 ? 'needs' : 'need'} you`,
+    working && `${working} working`, unread && `${unread} not read yet`,
+  ].filter(Boolean).join(' · ');
 }
 
 /** Roll running / attention up onto every project row, card and session row. */
@@ -1180,6 +1193,7 @@ function refreshSideData(project) {
   if (tab !== 'overview') return;
   const side = projectViewer.querySelector('#ws-side');
   if (!side) return;
+  if (projectFolderTrouble(project)) renderSideCards(project, side); // it may be back
   bindRecentFilesCard(project, side);
   showProjectBranches(project, side);
   loadProjectFiles(project).then(() => {
@@ -1211,7 +1225,6 @@ function applySessionStatus(project) {
 
   // Only the Overview tab shows sessions; the others do not care.
   if (projectTab(project) !== 'overview') return;
-  if (project.sessions.length) projectViewer.querySelector('.ws-hint')?.remove();
   for (const card of projectViewer.querySelectorAll('.tcard[data-track-key]')) {
     const key = card.dataset.trackKey;
     const track = key === 'general' ? null : (project.tracks || []).find(t => t.id === key);
@@ -1371,21 +1384,15 @@ function folderBranch(project, folder) {
 }
 
 function folderChipLabel(project, folder) {
-  const branch = folderBranch(project, folder);
-  return branch ? `${pathBasename(folder.path)} · ${branch}` : pathBasename(folder.path);
-}
-
-/** Folders card: "worktree · main", "in place · main · modified", or "in place". */
-function folderModeText(project, folder) {
   const g = folderGit(project, folder);
-  const dirty = g?.git && g.dirty ? ' · modified' : '';
-  if (folder.mode === 'worktree') return `worktree · ${folder.branch || ''}${dirty}`;
-  return g?.git ? `in place · ${g.branch}${dirty}` : 'in place';
+  const more = g?.gone ? ['folder gone'] : [folderBranch(project, folder), g?.git && g.dirty && 'modified'];
+  return [pathBasename(folder.path), ...more].filter(Boolean).join(' · ');
 }
 
 /** Settings row: branch and dirty marker, then where the folder came from or lives. */
 function folderSettingsText(project, folder) {
   const g = folderGit(project, folder);
+  if (g?.gone) return `folder gone · ${folder.path}`;
   const dirty = g?.git && g.dirty ? ' · modified' : '';
   if (folder.mode === 'worktree') return `on ${folder.branch || ''}${dirty} · from ${folder.sourcePath || ''}`;
   return g?.git ? `on ${g.branch}${dirty} · ${folder.path}` : folder.path;
@@ -1415,7 +1422,6 @@ function applyGitStatus(project) {
   for (const folder of project.folders || []) {
     const sel = `[data-path="${CSS.escape(folder.path)}"]`;
     projectViewer.querySelectorAll(`.ws-chip${sel} .ws-chip-label`).forEach(el => { el.textContent = folderChipLabel(project, folder); });
-    projectViewer.querySelectorAll(`.ws-frow${sel}[data-detail="mode"] .ws-card-meta`).forEach(el => { el.textContent = folderModeText(project, folder); });
     projectViewer.querySelectorAll(`.ws-frow${sel}[data-detail="settings"] .ws-frow-detail`).forEach(el => { el.textContent = folderSettingsText(project, folder); });
   }
 }
@@ -1438,15 +1444,15 @@ function renderOverview() {
           <div class="ws-title-line">
             <span class="ws-title">${escapeHtml(project.name)}</span>
             ${projectStatusChip(project)}
-            ${state ? stateDot(state, 'proj-dot--lg') : ''}
+            ${state ? stateDot(state, 'proj-dot--lg') : ''}<span class="ws-state">${projectStateText(sessions)}</span>
           </div>
           <div class="ws-chips">
             ${(project.folders || []).map(f => folderChipHtml(project, f)).join('')}
-            <button type="button" class="ws-chip ws-chip--add" id="ws-add-folder">${PICONS.plus(10)}<span>folder</span></button>
+            <button type="button" class="ws-chip ws-chip--add" id="ws-add-folder" title="Attach folder…">${PICONS.plus(10)}<span>Attach folder…</span></button>
           </div>
         </div>
         <div class="ws-actions">
-          <button type="button" class="ws-btn project-task-btn" id="ws-tasks" data-project-id="${project.id}" data-project-path="${escapeHtml(project.root)}" data-project-paths="${escapeHtml(taskPseudoProject(project).projectPaths.join('\n'))}">${PICONS.play(12)}<span>Tasks</span><span class="project-task-count ws-badge" ${running ? '' : 'style="display:none"'}>${running || ''}</span></button>
+          <button type="button" class="ws-btn project-task-btn" id="ws-tasks" title="Tasks" data-project-id="${project.id}" data-project-path="${escapeHtml(project.root)}" data-project-paths="${escapeHtml(taskPseudoProject(project).projectPaths.join('\n'))}">${PICONS.play(12)}<span>Tasks</span><span class="project-task-count ws-badge" ${running ? '' : 'style="display:none"'}>${running || ''}</span></button>
           ${scheduleButtonHtml(project, 'ws-schedules')}
           <button type="button" class="ws-btn ws-btn--primary" id="ws-new">${PICONS.plus(12)}<span>New session</span>${PICONS.chevronDown(11)}</button>
           <button type="button" class="ws-btn ws-btn--icon" id="ws-more" title="More">${PICONS.dots(14)}</button>
@@ -1493,7 +1499,7 @@ function renderOverviewBody(project, body) {
   body.innerHTML = `
     <div class="ws-grid">
       <div class="ws-main">
-        <div class="ws-section-head"><span class="ws-section-title">Tracks</span><span class="ws-flex"></span><button type="button" class="ws-ghost" id="ws-new-track">${PICONS.plus(12)}<span>New track</span></button></div>
+        <div class="ws-section-head"><span class="ws-section-title">${tracks.length ? 'Tracks' : 'Sessions'}</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-new-track" title="A track keeps the sessions of one line of work together">${PICONS.plus(11)}<span>New track</span></button></div>
         <div class="ws-cards" id="ws-cards"></div>
       </div>
       <div class="ws-side" id="ws-side"></div>
@@ -1501,19 +1507,16 @@ function renderOverviewBody(project, body) {
   const cards = body.querySelector('#ws-cards');
   cards.appendChild(buildTrackCard(project, null));
   for (const track of tracks) cards.appendChild(buildTrackCard(project, track));
-  if (!tracks.length && !project.sessions.length) {
-    const hint = document.createElement('div');
-    hint.className = 'ws-hint';
-    hint.textContent = 'Add a track for each line of work in this project.';
-    cards.appendChild(hint);
-  }
   body.querySelector('#ws-new-track').onclick = () => promptNewTrack(project);
-  renderSideCards(project, body.querySelector('#ws-side'));
+  const side = body.querySelector('#ws-side');
+  // The first look waits for the files: "No plan yet" for a moment would be wrong, and what comes after it would jump.
+  if (projectsUi.files.has(fileKey(project, 'todos.md'))) renderSideCards(project, side);
+  else loadRecentFiles(project);
   loadProjectFiles(project).then(() => {
     if (selectedProject()?.id !== project.id || projectTab(project) !== 'overview') return;
     if (editingInPage()) return;
-    const side = projectViewer.querySelector('#ws-side');
-    if (side) renderSideCards(project, side);
+    const now = projectViewer.querySelector('#ws-side');
+    if (now && now._shown !== sideCardsKey(project)) renderSideCards(project, now);
   });
 }
 
@@ -1537,25 +1540,28 @@ function buildTrackCard(project, track) {
   // has to be rebuilt at all (applySessionStatus).
   card.dataset.sessionKey = cardSessionKey(sessions);
   const state = groupState(sessions);
-  const cwdLabel = track?.cwd ? (isPathInside(track.cwd, project.root) ? (track.cwd === project.root ? 'project folder' : track.cwd.slice(project.root.length + 1)) : pathBasename(track.cwd)) : (project.defaultCwd ? pathBasename(project.defaultCwd) : 'project folder');
+  // Said only where it is not the folder all of them start in.
+  const cwdLabel = !track?.cwd ? '' : track.cwd === project.root ? 'project folder' : isPathInside(track.cwd, project.root) ? track.cwd.slice(project.root.length + 1) : pathBasename(track.cwd);
   const head = document.createElement('div');
   head.className = 'tcard-h';
   const colors = trackColors(project, track);
   head.innerHTML = stateDot(state) +
     `<span class="tcard-name" style="color:${colors.fg}">${escapeHtml(track ? track.name : 'General')}${track?.status === 'done' ? '<span class="project-done-chip">done</span>' : ''}</span>` +
-    `<span class="tcard-meta${track ? ' mono' : ''}">${track ? escapeHtml(cwdLabel) : 'sessions not in a track'}</span>` +
+    `<span class="tcard-meta${track ? ' mono' : ''}">${track ? escapeHtml(cwdLabel) : 'not in a track'}</span>` +
     `<span class="ws-flex"></span>` +
     (track?.cli ? `<span class="ws-chip ws-chip--cli ${escapeHtml(track.cli)}" title="Claude">${ICONS.claude(12)}</span>` : '') +
     `<button type="button" class="ws-ghost ws-ghost--sm tcard-new">${PICONS.plus(11)}<span>New session</span></button>` +
     (track ? `<button type="button" class="tcard-more" title="Track menu">${PICONS.dots(13)}</button>` : '');
-  card.appendChild(head);
+  // Without tracks there is nothing to tell apart, and the button for a new session is at the top.
+  if (track || project.tracks?.length) card.appendChild(head);
 
-  const shown = sessions.slice(0, visibleSessionCount);
+  // One that waits for the user is never behind "+ 3 more".
+  const shown = sessions.filter((s, i) => i < visibleSessionCount || ['error', 'attention'].includes(sessionActivity(s)));
   for (const s of shown) card.appendChild(buildCardSessionRow(project, s));
   if (!sessions.length) {
     const none = document.createElement('div');
     none.className = 'tcard-empty';
-    none.textContent = track ? 'No sessions yet.' : 'No sessions yet. Those started with the button at the top land here.';
+    none.textContent = track ? 'No sessions yet.' : 'No sessions yet. “New session” at the top starts one.';
     card.appendChild(none);
   }
 
@@ -1588,6 +1594,9 @@ function buildTrackCard(project, track) {
       card.appendChild(list);
     }
   }
+
+  // Beside tracks, one with nothing in it says nothing. It is built again when a session comes.
+  card.hidden = !track && !!project.tracks?.length && !sessions.length && !archived.length;
 
   // Nothing left to show in the foot once New session moved up to the head.
   if (!foot.querySelector('button')) foot.remove();
@@ -2421,7 +2430,7 @@ async function renderFilesTab(project, body) {
       <div class="ws-files-side">
         <div class="ws-files-head"><span class="ws-card-title">Files</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-files-action" id="ws-files-fold"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="fold-in" d="m7 4 5 5 5-5M7 20l5-5 5 5"/><path class="fold-out" d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg></button><button type="button" class="ws-ghost ws-files-action" id="ws-files-open" title="Open folder" aria-label="Open folder">${PICONS.open(14)}</button><button type="button" class="ws-ghost ws-files-action" id="ws-files-refresh" title="Refresh files" aria-label="Refresh files">${PICONS.refresh(14)}</button></div>
         <div class="ws-files-list" id="ws-files-list"></div>
-        <div class="ws-help ws-files-hint">CLAUDE.md is the brief every session reads. The agent creates plan.md, plan-tracker.md, todos.md and memory.md when it needs them. Attached repositories are not listed here.</div>
+        <div class="ws-help ws-files-hint">CLAUDE.md is the brief every session reads. Attached folders are not listed here.</div>
       </div>
       <div class="ws-editor" id="ws-editor"><div class="ws-editor-empty">Pick a file to read or edit it here.</div></div>
     </div>`;
@@ -2453,6 +2462,8 @@ function hasPlanText(content) {
     .filter(line => line.trim() && !/^#\s/.test(line.trim()));
   return stripped.length > 0;
 }
+
+const DROP_FILES = 'Drop files on this card to add them to the project.';
 
 function bindAddedFilesCard(project, side) {
   const dropZone = side.querySelector('#ws-added-files-drop');
@@ -2495,7 +2506,7 @@ function bindAddedFilesCard(project, side) {
     catch (err) { result = { error: err.message }; }
     if (!result?.ok) {
       dropZone.classList.remove('is-busy');
-      if (label) label.textContent = 'Drop files here';
+      if (label) label.textContent = DROP_FILES;
       alert(result?.error || 'The files could not be added. Copy them into the project folder instead.');
       return;
     }
@@ -2503,15 +2514,10 @@ function bindAddedFilesCard(project, side) {
     project.addedFiles = result.files || [];
     project.addedFilesPath = result.dirPath || project.addedFilesPath;
     filesState(project).cache.clear();
+    recentFilesByProject.delete(project.id);
     renderSideCards(project, side);
     if (result.errors?.length) alert(`Some items could not be added:\n\n${result.errors.join('\n')}`);
   });
-
-  const open = side.querySelector('#ws-added-files-open');
-  if (open) open.onclick = async () => {
-    const result = await window.api.openPath(project.addedFilesPath);
-    if (result?.error) alert(result.error);
-  };
 }
 
 // Recent Files on the Overview. The side cards redraw several times while a
@@ -2527,7 +2533,7 @@ function loadRecentFiles(project) {
     .then(result => (result?.ok ? { at: Date.now(), files: result.files, error: null } : { at: 0, files: [], error: result?.error || 'The files could not be listed. The Files tab shows the folder.' }))
     .catch(err => ({ at: 0, files: [], error: err.message }))
     .then(next => { recentFilesByProject.set(project.id, next); return next; });
-  recentFilesByProject.set(project.id, { at: 0, files: entry?.files ?? null, error: null, pending });
+  recentFilesByProject.set(project.id, { at: 0, files: entry?.files ?? null, error: entry?.error ?? null, pending });
   return pending;
 }
 
@@ -2535,7 +2541,7 @@ function recentFilesHtml(project) {
   const entry = recentFilesByProject.get(project.id);
   if (!entry || entry.files === null) return '<div class="ws-card-text muted">Looking for files…</div>';
   if (entry.error) return `<div class="ws-card-text muted">${escapeHtml(entry.error)}</div>`;
-  if (!entry.files.length) return '<div class="ws-card-text muted">Nothing yet besides the brief. Files you or a session add to the project folder show up here.</div>';
+  if (!entry.files.length) return '<div class="ws-card-text muted">Nothing yet besides the brief.</div>';
   return entry.files.map(file => {
     const dir = file.relativePath.slice(0, file.relativePath.length - file.name.length).replace(/[\\/]$/, '');
     return `<button type="button" class="ws-frow ws-recent-file" data-rel="${escapeHtml(file.relativePath)}" title="${escapeHtml(file.relativePath)}">` +
@@ -2560,65 +2566,59 @@ function bindRecentFilesCard(project, side) {
     const html = recentFilesHtml(project);
     if (list._html === html) return;
     list._html = html;
+    if (projectFolderTrouble(project) && !editingInPage()) { renderSideCards(project, side); return; }
     list.innerHTML = html;
     bindRows();
   });
 }
 
+/**
+ * Why the folder of the project cannot be read, when nothing of it is known: then "No plan yet"
+ * would be wrong. On a share that is silent for a while the plan and the todos of before stay.
+ */
+function projectFolderTrouble(project) {
+  const known = ['plan-tracker.md', 'plan.md', 'todos.md'].some(name => fileContent(project, name));
+  return known ? null : recentFilesByProject.get(project.id)?.error || null;
+}
+
 function renderSideCards(project, side) {
+  side._shown = sideCardsKey(project);
+  const gone = projectFolderTrouble(project);
+  if (gone) {
+    side.innerHTML = `<div class="ws-card"><div class="ws-card-h"><span class="ws-card-title">Project folder</span></div><div class="ws-card-text">${escapeHtml(gone)}</div></div>`;
+    loadRecentFiles(project).then((entry) => { if (!entry.error && side.isConnected && !editingInPage()) renderSideCards(project, side); });
+    return;
+  }
   const plan = parsePlan(fileContent(project, 'plan-tracker.md'));
   const planWritten = hasPlanText(fileContent(project, 'plan.md'));
   const todos = parseTodos(fileContent(project, 'todos.md'));
   const open = todos.filter(t => !t.done);
   const doneTodos = todos.length - open.length;
   const pct = plan.phases.length ? Math.round((plan.done / plan.phases.length) * 100) : 0;
-  const addedFiles = project.addedFiles || [];
-  side._shown = sideCardsKey(project);
   const back = rememberFocus(side);
 
   side.innerHTML = `
     <div class="ws-card">
-      <div class="ws-card-h"><span class="ws-card-title">Plan</span><span class="ws-card-meta">${plan.phases.length ? `${plan.done} of ${plan.phases.length} phases` : ''}</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-plan-tracker" title="plan-tracker.md: the phases Switchboard reads">Phases</button><button type="button" class="ws-ghost ws-ghost--sm" id="ws-plan-open" title="plan.md: the plan as written">Open</button></div>
+      <div class="ws-card-h"><span class="ws-card-title">Plan</span><span class="ws-card-meta">${plan.phases.length ? `${plan.done} of ${plan.phases.length} phases` : ''}</span><span class="ws-flex"></span>${plan.phases.length ? '<button type="button" class="ws-ghost ws-ghost--sm" id="ws-plan-open" title="The phases and their items, on the tab Plan">All phases</button>' : ''}</div>
       ${plan.phases.length ? `
         <div class="ws-progress"><div class="ws-progress-fill" style="width:${pct}%"></div></div>
-        <div class="ws-card-row">${plan.next ? `${stateDot('', 'proj-dot--next')}<span class="ws-card-strong">Next: ${escapeHtml(plan.next.title)}</span>` : `${stateDot('', 'proj-dot--done')}<span class="ws-card-strong">Every phase is done</span>`}</div>`
+        <div class="ws-card-row"><span class="ws-card-strong">${plan.next ? `Next: ${escapeHtml(plan.next.title)}` : 'Every phase is done'}</span></div>`
         : `<div class="ws-card-text muted">${planWritten ? 'A plan is written, but plan-tracker.md has no phases yet. Ask a session to keep the tracker up to date.' : 'No plan yet. Ask a session for one: it writes plan.md and keeps the phases in plan-tracker.md.'}</div>`}
     </div>
     <div class="ws-card">
       <div class="ws-card-h"><span class="ws-card-title">Todos</span><span class="ws-card-meta">${open.length ? `${open.length} open` : ''}${doneTodos ? ` · ${doneTodos} done` : ''}</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-todo-add">${PICONS.plus(11)}<span>Add</span></button></div>
-      <div id="ws-todos">${open.length ? open.slice(0, 8).map(t => `<div class="ws-todo" data-line="${t.line}"><input type="checkbox" data-line="${t.line}" title="Mark done" aria-label="${escapeHtml(t.text)}"><span class="ws-todo-text" title="Double-click to edit">${escapeHtml(t.text)}</span><button type="button" class="ws-item-start" data-line="${t.line}" title="Start a session on this todo">${PICONS.play(10)}</button></div>`).join('') : '<div class="ws-card-text muted">Nothing open.</div>'}${open.length > 8 ? `<button type="button" class="ws-ghost ws-ghost--muted" id="ws-todo-more">+ ${open.length - 8} more</button>` : ''}</div>
-      <div class="ws-card-hint">Any session can add here. Try "add a todo: …" in a session of this project.</div>
+      <div id="ws-todos">${open.length ? open.slice(0, 8).map(t => `<div class="ws-todo" data-line="${t.line}"><input type="checkbox" data-line="${t.line}" title="Mark done" aria-label="${escapeHtml(t.text)}"><span class="ws-todo-text" title="Double-click to edit">${escapeHtml(t.text)}</span><button type="button" class="ws-item-start" data-line="${t.line}" title="Start a session on this todo">${PICONS.play(10)}</button></div>`).join('') : '<div class="ws-card-text muted">Nothing open. Add one, or tell a session “add a todo: …”.</div>'}${open.length > 8 ? `<button type="button" class="ws-ghost ws-ghost--muted" id="ws-todo-more">+ ${open.length - 8} more</button>` : ''}</div>
     </div>
-    <div class="ws-card ws-recent-files-card">
+    <div class="ws-card ws-recent-files-card" id="ws-added-files-drop">
       <div class="ws-card-h"><span class="ws-card-title">Recent files</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-recent-files-all" title="Every file in the project folder">All files</button></div>
       <div class="ws-recent-list" id="ws-recent-files">${recentFilesHtml(project)}</div>
+      <div class="ws-card-hint ws-added-drop-label" title="They are copied into added-files/ in the project folder">${DROP_FILES}</div>
     </div>
-    <div class="ws-card pb-card" id="ws-branches" hidden></div>
-    <div class="ws-card">
-      <div class="ws-card-h"><span class="ws-card-title">Attached folders</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-folders-add">${PICONS.plus(11)}<span>Attach</span></button></div>
-      ${(project.folders || []).length ? (project.folders || []).map(f => `
-        <div class="ws-frow" data-path="${escapeHtml(f.path)}" data-detail="mode" title="${escapeHtml(f.path)}">
-          <span class="ws-frow-icon ${f.mode === 'worktree' ? 'is-worktree' : ''}">${f.mode === 'worktree' ? PICONS.branch(13) : PICONS.folder(13)}</span>
-          <span class="ws-frow-name">${escapeHtml(pathBasename(f.path))}</span>
-          <span class="ws-card-meta mono">${escapeHtml(folderModeText(project, f))}</span>
-        </div>`).join('') : '<div class="ws-card-text muted">No folders attached. Sessions run in the project folder.</div>'}
-    </div>
-    <div class="ws-card ws-added-files-card">
-      <div class="ws-card-h"><span class="ws-card-title">Added files</span><span class="ws-card-meta">${addedFiles.length ? `${addedFiles.length} file${addedFiles.length === 1 ? '' : 's'}` : ''}</span><span class="ws-flex"></span>${addedFiles.length ? '<button type="button" class="ws-ghost ws-ghost--sm" id="ws-added-files-open">Open</button>' : ''}</div>
-      <div class="ws-added-drop" id="ws-added-files-drop">
-        <span class="ws-added-drop-icon">${PICONS.plus(14)}</span>
-        <span><span class="ws-added-drop-label">Drop files here</span><span class="ws-added-drop-hint">Copied into added-files/ in the project folder</span></span>
-      </div>
-      ${addedFiles.length ? `<div class="ws-added-list">${addedFiles.map(file => `
-        <div class="ws-added-file" title="${escapeHtml(file.relativePath)}">
-          <span class="ws-frow-icon">${PICONS.file(13)}</span>
-          <span class="ws-added-file-name">${escapeHtml(file.name)}</span>
-        </div>`).join('')}</div>` : ''}
-    </div>`;
+    <div class="ws-card pb-card" id="ws-branches" hidden></div>`;
 
-  side.querySelector('#ws-plan-open').onclick = () => openProjectFileInEditor(project, 'plan.md');
-  side.querySelector('#ws-plan-tracker').onclick = () => openProjectFileInEditor(project, 'plan-tracker.md');
-  side.querySelector('#ws-folders-add').onclick = () => attachFolderAsk(project);
+  const toPlan = () => { setProjectTab(project, 'plan'); renderOverview(); };
+  const phases = side.querySelector('#ws-plan-open');
+  if (phases) phases.onclick = toPlan;
   bindAddedFilesCard(project, side);
   bindRecentFilesCard(project, side);
   showProjectBranches(project, side);
@@ -2653,7 +2653,7 @@ function renderSideCards(project, side) {
   });
   side.querySelectorAll('.ws-todo .ws-todo-text').forEach(addItemEditButton); // after the Start buttons were looked up by their class
   const more = side.querySelector('#ws-todo-more');
-  if (more) more.onclick = () => openProjectFileInEditor(project, 'todos.md');
+  if (more) more.onclick = toPlan;
   const todoList = side.querySelector('#ws-todos');
   const added = () => renderSideCards(project, side);
   side.querySelector('#ws-todo-add').onclick = () => openTodoField(project, todoList, added);
@@ -3927,7 +3927,7 @@ function snoozeMenuItems(project) {
 function projectStatusChip(project) {
   if (project.status === 'done') return '<span class="ws-chip ws-chip--status done">Done</span>';
   if (isProjectSnoozed(project)) return `<span class="ws-chip ws-chip--status snoozed" title="Until ${escapeHtml(snoozeWakeDescription(project.snoozedUntil))}">Set aside</span>`;
-  return '<span class="ws-chip ws-chip--status active">Active</span>';
+  return '';
 }
 
 // The app can come back from a sleep or a throttled background window after

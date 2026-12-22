@@ -166,22 +166,6 @@ test('a track card is built again when something it shows of a session moved', (
   }
 });
 
-test('the hint of an empty project goes with its first session, also when only sessions moved', () => {
-  const page = load(cut('public/projects-view.js', 'function applySessionStatus(project) {', '// --- Session hook: keep the project'), {
-    file: 'public/projects-view.js',
-    globals: {
-      projectViewer: { querySelector: (sel) => (sel === '.ws-hint' ? hint : null), querySelectorAll: () => [] },
-      updateProjectHeaderStatus() {}, runningTasksFor: () => 0, projectTab: () => 'overview',
-    },
-  });
-  let removed = 0;
-  const hint = { remove: () => { removed++; } };
-  page.applySessionStatus({ sessions: [], tracks: [] });
-  assert.equal(removed, 0);
-  page.applySessionStatus({ sessions: [{ sessionId: 's1' }], tracks: [] });
-  assert.equal(removed, 1);
-});
-
 test('the More menu of an open page is made from the project as last loaded', () => {
   const drawn = { id: 'p1', sessions: [] };
   const more = {};
