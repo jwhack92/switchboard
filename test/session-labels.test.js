@@ -54,7 +54,7 @@ function searchOver(titleHits) {
   const asked = [];
   const search = createConversationSearch({
     index: { query: async (request) => { asked.push(request.paths); return null; }, state: () => ({ ready: false, behind: true, failed: false, done: 0, files: 0 }) },
-    sessions: () => [session('a', 1), session('b', 2), session('c', 3)], titles: () => [], searchStart: () => titleHits,
+    sessions: () => [session('a', 1), session('b', 2), session('c', 3)], titles: () => titleHits.map((id) => ({ id, title: 'boats' })), searchStart: () => titleHits,
     labels: () => new Map([['a', ['later']], ['b', ['later']], ['gone', ['later']]]),
   });
   return { search, asked };

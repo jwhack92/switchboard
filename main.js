@@ -2352,7 +2352,8 @@ ipcMain.handle('save-memory', async (_event, filePath, content, base) => {
 });
 
 // --- IPC: search ---
-const { wordsOf, fold } = require('./search-text');
+const { fold } = require('./search-text');
+const { searchSmall } = require('./search-small');
 const { hiddenTest } = require('./public/worktree-groups');
 const { readLabels } = require('./public/session-labels');
 // Whole conversations are read and searched in a worker (search-store.js), in a file beside the database.
@@ -2368,13 +2369,13 @@ const searchStore = require('./search-store').createSearchStore({
 const goneTitles = () => sessionKeep.goneRows().map((row) => (
   { id: row.sessionId, title: [getMeta(row.sessionId)?.name || row.aiTitle, row.summary].filter(Boolean).join(' ') }));
 const { asWritten } = require('./search-rows');
-const searchedRows = asWritten(getWriteCount, () => getAllCached().map(({ sessionId, folder, modified, projectPath }) => ({ sessionId, folder, modified, projectPath })));
+const searchedRows = asWritten(getWriteCount, () => getAllCached().map(({ sessionId, folder, created, modified, projectPath }) => ({ sessionId, folder, created, modified, projectPath })));
 const searchedTitles = asWritten(getWriteCount, () => dbModule.getSearchTitles('session'));
 const conversationSearch = require('./conversation-search').createConversationSearch({
   sessions: () => {
     const isHidden = hiddenTest(visibleHiddenSet((getSetting('global') || {}).hiddenProjects));
-    return [...searchedRows(), ...sessionKeep.goneRows()].map(({ sessionId, folder, modified, projectPath }) => (
-      { sessionId, folder, modified, listed: !!projectPath && !isHidden(projectPath) }));
+    return [...searchedRows(), ...sessionKeep.goneRows()].map(({ sessionId, folder, created, modified, projectPath }) => (
+      { sessionId, folder, created, modified, projectPath, listed: !!projectPath && !isHidden(projectPath) }));
   },
   index: searchStore,
   // Of a session of which only the copy is left, the title is searched and not the conversation.
@@ -2387,9 +2388,7 @@ const conversationSearch = require('./conversation-search').createConversationSe
 ipcMain.handle('search', (event, type, query, titleOnly, only, page = '') => {
   if (typeof query !== 'string') return { ids: [], shown: 0, words: [] };
   if (type === 'session') return conversationSearch.search(query, !!titleOnly, { only: Array.isArray(only) ? only : null, window: event.sender.id, page: String(page) });
-  const words = wordsOf(query);
-  const ids = searchByType(type, words, { titleOnly: !!titleOnly });
-  return { ids, shown: ids.length, words };
+  return searchSmall({ byType: searchByType, texts: dbModule.getSearchTexts }, type, query, !!titleOnly);
 });
 
 // Which of these sessions match, for the page of a project.

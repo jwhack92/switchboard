@@ -710,6 +710,7 @@ const stmts = {
   searchMapLookup: db.prepare('SELECT rowid, folder FROM search_map WHERE id = ? AND type = ?'),
   searchContent: db.prepare('SELECT title, body FROM search_fts WHERE rowid = ?'),
   searchTitles: db.prepare('SELECT search_map.id, search_fts.title FROM search_map CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid WHERE search_map.type = ?'),
+  searchTexts: db.prepare('SELECT search_map.id, search_fts.title, search_fts.body FROM search_map CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid WHERE search_map.type = ?'),
   searchUpdateTitle: db.prepare('UPDATE search_fts SET title = ? WHERE rowid = (SELECT rowid FROM search_map WHERE id = ? AND type = ?)'),
   searchDeleteByRowid: db.prepare('DELETE FROM search_fts WHERE rowid = ?'),
   searchMapDeleteByRowid: db.prepare('DELETE FROM search_map WHERE rowid = ?'),
@@ -1039,6 +1040,14 @@ function searchByType(type, words, { titleOnly = false } = {}) {
 /** The titles of the entries of a type, as they are searched: [{ id, title }]. */
 function getSearchTitles(type) {
   return stmts.searchTitles.all(type);
+}
+
+/** The same with the text, of these ids or of all. For plans and agent files: of sessions it would be a lot. */
+function getSearchTexts(type, ids = null) {
+  const rows = stmts.searchTexts.all(type);
+  if (!ids) return rows;
+  const wanted = new Set(ids);
+  return rows.filter((row) => wanted.has(row.id));
 }
 
 function isSearchIndexPopulated() {
@@ -1394,7 +1403,7 @@ return {
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
-  searchByType, getSearchTitles, isSearchIndexPopulated, searchFtsRecreated,
+  searchByType, getSearchTitles, getSearchTexts, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   listProjects, getProject, getProjectBySlug, insertProject, updateProject, deleteProject,
   listProjectFolders, listAllProjectFolders, upsertProjectFolder, deleteProjectFolder,
@@ -1449,7 +1458,7 @@ function noteDamage(err) {
 const INDEX_CALLS = new Set(['isCachePopulated', 'getAllCached', 'getCachedByFolder', 'getCachedFolder', 'getCachedSession', 'getProjectPathsBySlug',
   'upsertCachedSessions', 'deleteCachedSession', 'deleteCachedFolder', 'getFolderMeta', 'getAllFolderMeta', 'setFolderMeta',
   'upsertSearchEntries', 'updateSearchTitle', 'deleteSearchSession', 'deleteSearchFolder', 'syncSearchType', 'keepSearchEntries',
-  'searchByType', 'getSearchTitles', 'isSearchIndexPopulated']);
+  'searchByType', 'getSearchTitles', 'getSearchTexts', 'isSearchIndexPopulated']);
 let faultListener = null;
 const BUSY_AGAIN_WAIT_MS = 50;
 /** While another program holds the database: the write count at the first refusal. Else null. */

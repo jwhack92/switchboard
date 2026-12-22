@@ -30,7 +30,7 @@ test('newest first, the whole list, only what the sidebar can show', async () =>
   assert.equal(ids.length, 249);
   assert.equal(shown, 200);
   assert.deepEqual(words, ['x']);
-  assert.deepEqual((await search.search('x', true)).ids, ids, 'titles only, the same order');
+  assert.deepEqual((await searchOver(all, { titles: all.map((s) => ({ id: s.sessionId, title: 'x' })) }).search('x', true)).ids, ids, 'titles only, the same order');
 });
 
 test('limited to some sessions, the others are not looked at, and the text comes for those alone', async () => {
@@ -40,7 +40,7 @@ test('limited to some sessions, the others are not looked at, and the text comes
   });
   const { ids, passages } = await search.search('x', false, { only: ['a', 'c', 'hidden', 'gone'] });
   assert.deepEqual([ids, Object.keys(passages).sort(), search.requests[0].paths], [['c', 'a'], ['a', 'c'], ['F/c', 'F/a']]);
-  assert.deepEqual((await searchOver([session('a', 1), session('b', 2)], { start: () => ['a', 'b'] }).search('x', true, { only: ['b'] })).ids, ['b']);
+  assert.deepEqual((await searchOver([session('a', 1), session('b', 2)], { titles: [{ id: 'a', title: 'x' }, { id: 'b', title: 'x' }] }).search('x', true, { only: ['b'] })).ids, ['b']);
   assert.deepEqual((await search.search('x', false, { only: [] })).ids, [], 'a project without a session');
 });
 
@@ -50,12 +50,14 @@ test('an empty query asks nobody', async () => {
   assert.deepEqual(await search.within('', ['a']), []);
 });
 
-test('titles only is asked for as such, and not of the worker', async () => {
-  const asked = [];
-  const search = searchOver([session('a', 1)], { answer: no, start: (...args) => { asked.push(args); return []; } });
-  const answer = await search.search('one two', true);
-  assert.deepEqual(asked, [[['one', 'two'], { titleOnly: true }]]);
-  assert.equal('coverage' in answer, false);
+test('titles only: neither the worker nor the start of the text is asked', async () => {
+  const titles = [{ id: 'a', title: 'Two of one kind' }, { id: 'b', title: 'One' }, { id: 'c', title: 'One, two' }];
+  const search = searchOver([session('a', 1), session('b', 2), session('c', 3)], { answer: no, start: no, titles });
+  const answer = await search.search('two one', true);
+  assert.deepEqual([answer.ids, 'coverage' in answer], [['c', 'a'], false]);
+  assert.deepEqual((await search.search('one two', true)).ids, ['c', 'a']);
+  const wrong = await search.search('knid', true);
+  assert.deepEqual([wrong.ids, wrong.instead], [['a'], ['kind']]);
 });
 
 test('within answers only from the ids it was given, also hidden ones', async () => {
@@ -84,7 +86,7 @@ test('what is read while a search runs is not in its answer: it asks again, or a
   Object.assign(state, { behind: true });
   asked = 0;
   const later = await over(change({ behind: false }, [0]), () => ['b']).search('x');
-  assert.deepEqual([later.ids, later.coverage, asked], [['a', 'b'], 'whole', 1]);
+  assert.deepEqual([later.ids.sort(), later.coverage, asked], [['a', 'b'], 'whole', 1]);
 });
 
 test('while reading, both count, in time order', async () => {
@@ -110,7 +112,9 @@ test('the index is asked with paths and titles', async () => {
   const search = searchOver([session('a', 1), session('b', 2, { folder: 'G' })],
     { answer: { places: [], passages: [] }, state: READ, titles: [{ id: 'a', title: 'Red CAFE\u0301' }, { id: 'b', title: 'a red boat' }, { id: 'gone', title: 'red' }] });
   await search.search('caf\u00e9 red x');
-  assert.deepEqual(search.requests, [{ words: ['caf\u00e9', 'red', 'x'], paths: ['G/b', 'F/a'], inTitle: [[1], [0, 1], []], passages: 200 }]);
+  const { points, ...request } = search.requests[0];
+  assert.deepEqual(request, { words: ['cafe', 'red', 'x'], paths: ['G/b', 'F/a'], inTitle: [[1], [0, 1], []], passages: 200 });
+  assert.ok(points[1] > points[0] && points[0] > 0, 'two of the words in the title before one');
 });
 
 // --- By id, and by the number of a pull request ---
@@ -120,11 +124,11 @@ const ID = 'a1b2c3d4-0000-4000-8000-000000000001', OTHER = 'a1b2c3ff-0000-4000-8
 test('an id finds its session beside what the words find; a whole one finds that session alone', async () => {
   const list = [session(ID, 1), session(OTHER, 2), session('text', 3)];
   const search = searchOver(list, { answer: { places: [0], passages: [null] }, state: READ, start: () => ['text'] });
-  assert.deepEqual((await search.search(' A1B2C3 ')).ids, ['text', OTHER, ID]);
+  assert.deepEqual((await search.search(' A1B2C3 ')).ids, [OTHER, ID, 'text']);
   const whole = await search.search(ID.toUpperCase());
   assert.deepEqual([whole.ids, whole.shown, whole.words, search.requests.length], [[ID], 200, [], 1]);
   assert.deepEqual(await search.within('a1b2c3d4', [ID, OTHER]), [ID]);
-  assert.deepEqual((await search.search('a1b2c3', true)).ids, ['text', OTHER, ID], 'titles only');
+  assert.deepEqual((await search.search('a1b2c3', true)).ids, [OTHER, ID], 'titles only');
   const hidden = searchOver([session(ID, 1, { listed: false })], { answer: { places: [], passages: [] }, state: READ, start: no });
   assert.deepEqual((await hidden.search(ID)).ids, []);
 });
@@ -192,4 +196,45 @@ test('the search for a pull request ends as a whole, and the quick switcher does
   assert.equal(search.requests.length, 2, 'its second way of naming it is not looked for any more');
   resolvers[0]({ places: [0], passages: [null] });
   assert.deepEqual((await words).ids, ['a']);
+});
+
+// --- The order, and what is done when nothing has the words ---
+
+test('the title before the text, what the user wrote before what Claude did, and the newest where all is equal', async () => {
+  const list = ['far', 'claude', 'own', 'title', 'older title'].map((id, i) => session(id, 9 - i));
+  const titles = [{ id: 'title', title: 'Fix login timeout' }, { id: 'older title', title: 'Login timeout again' }];
+  // The worker puts them in order, from what the titles are worth: here it only hands on what it would add.
+  const answer = ({ points }) => {
+    const all = [[0, 3], [1, 10], [2, 30], [3, 0], [4, 0]].map(([place, more]) => [place, points[place] + more]).sort((a, b) => b[1] - a[1]);
+    return { places: all.map(([place]) => place), points: all.map(([, worth]) => worth), passages: [] };
+  };
+  const { ids } = await searchOver(list, { answer, titles, state: READ, start: no }).search('that login timeout');
+  assert.deepEqual(ids, ['title', 'older title', 'own', 'claude', 'far']);
+});
+
+test('a folder or a day answers a word too, and the session says which', async () => {
+  const list = [session('a', 5, { projectPath: '/work/harbor' }), session('b', 9, { projectPath: 'C:\\work\\harbor\\.claude\\worktrees\\tide' }), session('c', 14, { projectPath: '/work/other' })];
+  const answer = ({ inTitle, points }) => { const places = list.map((_, i) => i).filter((i) => inTitle.every((p) => p.includes(i))); return { places, passages: places.map(() => null), points: places.map((p) => points[p]) }; };
+  const search = searchOver(list, { answer, state: READ, start: no });
+  const folder = await search.search('harbor');
+  assert.deepEqual([folder.ids, folder.passages.a], [['b', 'a'], { note: 'In folder harbor' }]);
+  assert.deepEqual((await search.search('C:\\work\\harbor')).ids, ['b']);
+  const day = new Date(list[2].modified);
+  const typed = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+  const one = await search.search(typed);
+  assert.deepEqual([one.ids, one.passages.c], [['c'], { note: `Started ${typed}` }]);
+});
+
+test('nothing has the words: a typing error is put right, else what has most of them; the page of a project gets neither', async () => {
+  const requests = [];
+  const over = (reply) => searchOver([session('a', 2), session('b', 1)], { state: READ, start: no, answer: (request) => { requests.push(request); return reply(request) || { places: [], passages: [], points: [] }; } });
+  const near = over(({ near, words }) => (near ? { places: [], passages: [], instead: ['login', 'timeout'] } : words.includes('timeout') && { places: [1], passages: [null], points: [1] }));
+  const put = await near.search('login timeuot');
+  assert.deepEqual([put.ids, put.words, put.instead], [['b'], ['login', 'timeout'], ['timeout']]);
+  const some = await over(({ some }) => some && { places: [0], passages: [null], points: [1] }).search('login 4711');
+  assert.deepEqual([some.ids, some.some], [['a'], true]);
+  requests.length = 0;
+  assert.deepEqual(await over(() => null).within('login timeuot', ['a']), []);
+  assert.equal(requests.length, 1);
+  assert.deepEqual((await over(() => null).search('login timeuot')).ids, []);
 });
