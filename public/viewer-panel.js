@@ -92,6 +92,7 @@ class ViewerPanel {
     this.previewMode = opts.storageKey ? localStorage.getItem(opts.storageKey) === 'true' : false;
     this.wrapMode = false;
     this._watchedPath = null;
+    this._stale = false;        // it changed while the window was hidden
     this._doc = null;           // { base, failed } of the text on screen, see above
     this._disk = '';            // the file's text the notice is about
     this._drafts = new Map();   // path -> { text, doc }: typed, not saved, not on screen
@@ -187,9 +188,18 @@ class ViewerPanel {
     });
 
     // Listen for file changes from main process
-    this._onFileChanged = (changedPath) => {
-      if (changedPath === this._watchedPath) this._reloadFromDisk();
+    this._onFileChanged = (changedPath, change) => {
+      if (changedPath !== this._watchedPath) return;
+      if (change?.gone) this._fileGone();
+      // Nobody sees it: once, when the window is looked at again.
+      else if (document.hidden) this._stale = true;
+      else this._reloadFromDisk();
     };
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || !this._stale) return;
+      this._stale = false;
+      if (this._watchedPath) this._reloadFromDisk();
+    });
     if (window.api.onFileChanged) {
       window.api.onFileChanged(this._onFileChanged);
     }
@@ -1037,6 +1047,7 @@ class ViewerPanel {
   _watchFile(filePath) {
     if (!filePath || !window.api.watchFile) return;
     this._watchedPath = filePath;
+    this._stale = false;
     window.api.watchFile(filePath);
   }
 
@@ -1045,6 +1056,11 @@ class ViewerPanel {
       window.api.unwatchFile(this._watchedPath);
       this._watchedPath = null;
     }
+  }
+
+  /** The text stays on screen. What the user has to answer is worth more than this. */
+  _fileGone() {
+    if (!this.notice.kind || this.notice.kind === 'saved' || this.notice.kind === 'restored') this.notice.show('gone');
   }
 
   /** `announce`: say so when the file cannot be read. */
@@ -1067,6 +1083,7 @@ class ViewerPanel {
       if (announce) this.notice.say(`Could not read this file again: ${result.error}`);
       return;
     }
+    if (this.notice.kind === 'gone') this.notice.hide();
     if (this._mediaMode) {
       const { ok: _ok, content, filePath: _filePath, ...preview } = result;
       const { readOnly, base64, previewUrl } = this._options;

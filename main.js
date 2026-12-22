@@ -1426,7 +1426,7 @@ ipcMain.handle('save-file-for-panel', async (_event, filePath, content, base) =>
 });
 
 // ── File Watching (for viewer panels) ────────────────────────────────
-const fileWatchers = createFileWatchers({ send: (windowId, filePath) => registry.sendTo(windowId, 'file-changed', filePath) });
+const fileWatchers = createFileWatchers({ send: (windowId, ...change) => registry.sendTo(windowId, 'file-changed', ...change) });
 ipcMain.handle('watch-file', (event, filePath) => fileWatchers.watch(path.resolve(filePath), registry.windowIdOf(event)));
 ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.resolve(filePath), registry.windowIdOf(event)));
 

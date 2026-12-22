@@ -39,6 +39,31 @@ test('nothing typed: the new text is shown, without a notice', async () => {
   assert.equal(notice(panel), null);
 });
 
+test('a deleted file keeps its text on screen and says so, until it is back', async () => {
+  const { page, panel } = opened();
+  await page.gone(A);
+  assert.equal(panel.getContent(), 'one\n');
+  assert.equal(notice(panel), 'gone');
+  await page.write(A, 'back\n');
+  assert.equal(panel.getContent(), 'back\n');
+  assert.equal(notice(panel), null);
+});
+
+test('a hidden window reads a changed file once, when it is looked at again', async () => {
+  const { page, panel } = opened();
+  await page.hide(true);
+  page.reads.length = 0;
+  await page.write(A, 'agent\n');
+  await page.write(A, 'agent 2\n');
+  assert.equal(page.reads.length, 0);
+  await page.hide(false);
+  assert.equal(page.reads.length, 1);
+  assert.equal(panel.getContent(), 'agent 2\n');
+  await page.hide(true);
+  await page.hide(false);
+  assert.equal(page.reads.length, 1, 'nothing changed meanwhile');
+});
+
 test('something typed: the text stays, and the notice says the file changed', async () => {
   const { page, panel } = opened();
   type(panel, 'MINE');

@@ -9,6 +9,7 @@ const VIEWER_NOTICES = {
   changed: { text: 'This file changed on disk. Your unsaved text is still here.', buttons: ['load', 'keep'] },
   refused: { text: 'Not saved: the file on disk is newer than the text you started from. Your text is still here.', buttons: ['load', 'save'] },
   restored: { text: 'Your unsaved text from before is back.', buttons: ['load'] },
+  gone: { text: 'This file was deleted or moved. This is what it held.', buttons: [] },
   readOnly: { text: 'This file is not UTF-8 text. It is shown read only: saving it here would destroy the letters shown as \uFFFD.', buttons: [] },
   failed: { text: 'Not saved: ', buttons: [] },
   saved: { text: 'Saved. ', buttons: [] },

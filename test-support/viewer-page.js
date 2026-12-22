@@ -114,6 +114,7 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
   const body = new El();
   body.root = true;
   const changed = [];
+  const heard = [];   // what the page listens to on the document
   const reads = [];
   const saves = [];
   const plain = (text) => page.window.TextBase.plainText(text);
@@ -145,7 +146,8 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
     document: {
       createElement: (tag) => new El(tag),
       getElementById: (id) => body.querySelector('#' + id),
-      addEventListener() {},
+      addEventListener: (type, fn) => heard.push([type, fn]),
+      hidden: false,
       body,
       activeElement: null,
     },
@@ -173,6 +175,14 @@ function viewerPage({ disk = new Map(), globals = {} } = {}) {
     },
     /** Another program writes the file; main tells the page. */
     write(filePath, text) { disk.set(filePath, text); for (const cb of changed) cb(filePath); return page.settle(); },
+    /** Main tells the page that a file is gone. */
+    gone(filePath) { disk.delete(filePath); for (const cb of changed) cb(filePath, { gone: true }); return page.settle(); },
+    /** The window is minimized, or shown again. */
+    hide(hidden) {
+      window.document.hidden = hidden;
+      for (const [type, fn] of heard) if (type === 'visibilitychange') fn();
+      return page.settle();
+    },
     async settle() { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); },
   };
   page.run('icons.js', 'text-base.js', 'viewer-notice.js', 'viewer-toolbar.js', 'viewer-panel.js');
