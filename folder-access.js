@@ -131,6 +131,9 @@ function createFolderAccess({
     return `This folder does not exist any more: ${folder}`;
   }
 
+  /** The words for an error with something in this folder: "ENOENT" says little when the whole folder is gone. */
+  const explain = (err, folder) => (err.code === 'ENOENT' && whatIsWrong(folder)) || err.message;
+
   /** fs.realpathSync, and for a share that cannot be asked now what it said last. Throws like it. */
   function realPath(p) {
     const entry = entryOf(p);
@@ -144,7 +147,7 @@ function createFolderAccess({
   }
 
   return {
-    mayLook, answers, whyNot, mustAnswer, reachable, whatIsWrong, realPath,
+    mayLook, answers, whyNot, mustAnswer, reachable, whatIsWrong, explain, realPath,
     /** For the end of the app. */
     end: driveLook.end,
     /** fn(root) when a drive or share answers that did not before. */

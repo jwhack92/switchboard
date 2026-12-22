@@ -1336,7 +1336,7 @@ ipcMain.handle('list-project-directory', async (_event, projectPath, relativePat
   try {
     return { ok: true, ...await listProjectDirectoryAsync(projectPath, relativePath) };
   } catch (err) {
-    return { ok: false, error: err.message, code: err.code };
+    return { ok: false, error: folderAccess.explain(err, projectPath), code: err.code };
   }
 });
 
@@ -1350,7 +1350,7 @@ ipcMain.handle('read-project-file', async (_event, projectPath, relativePath) =>
   } catch (err) {
     // err.code carries PREVIEW_UNAVAILABLE, which means "a real file, just not
     // previewable" — the UI shows a placeholder for that, not a failure.
-    return { ok: false, error: err.message, code: err.code };
+    return { ok: false, error: folderAccess.explain(err, projectPath), code: err.code };
   }
 });
 

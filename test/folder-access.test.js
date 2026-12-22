@@ -139,6 +139,14 @@ test('on Windows itself: every folder this module lets through is the one a prog
   }
 });
 
+test('an error of a file in a folder that is gone names the folder; any other stays as it is', () => {
+  const access = createFolderAccess();
+  const enoent = Object.assign(new Error('ENOENT: lstat'), { code: 'ENOENT' });
+  assert.match(access.explain(enoent, __dirname + '-gone'), /^This folder does not exist any more: /);
+  assert.equal(access.explain(enoent, __dirname), 'ENOENT: lstat');
+  assert.equal(access.explain(new Error('too large'), __dirname + '-gone'), 'too large');
+});
+
 test('the real file system: this folder, and one that is gone', () => {
   const access = createFolderAccess();
   assert.equal(access.whatIsWrong(__dirname), null);
