@@ -121,7 +121,7 @@ function everything(folder) {
   }));
 }
 
-test('Git LFS leaves nothing behind when the app only looks: no hook', needsLfs, async (t) => {
+test('Git LFS leaves nothing behind when the app only looks: no hook, no copy of a changed file', needsLfs, async (t) => {
   users([['filter.lfs.clean', 'git-lfs clean -- %f'], ['filter.lfs.smudge', 'git-lfs smudge -- %f'], ['filter.lfs.process', 'git-lfs filter-process'], ['filter.lfs.required', 'true']]);
   // The look has a folder of its own for its temporary files here.
   const temp = path.join(base, 'temp');
@@ -164,7 +164,8 @@ test('Git LFS leaves nothing behind when the app only looks: no hook', needsLfs,
     const before = everything(repo);
     await lookAtAll();
     const after = everything(repo);
-    assert.deepEqual([...after.keys()].filter(name => !before.has(name) && !name.includes('.git/lfs/')), []);
+    assert.deepEqual([...after.keys()].filter(name => !before.has(name)), []);
+    assert.deepEqual(after, before);
   }
   assert.deepEqual(fs.readdirSync(temp), []);
 

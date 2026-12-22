@@ -65,7 +65,8 @@
 //     call that only looks goes through read(): no program, hook or filter
 //     that a repository's config names, no fetch, no signature check, and no
 //     lock, so a session's own git never has to wait for one. A filter the
-//     user has set up for all their repositories does run (git-filters.js).
+//     user has set up for all their repositories does run (git-filters.js),
+//     and what Git LFS writes then goes elsewhere (GLOBAL_ARGS, git-lfs-store.js).
 //     Where one is left off, a file is compared as it is on disk, and
 //     `filtersOff` in snapshot says so. That can also be so right after a
 //     checkout; worktreeAdd sees to it for its own. worktreeAdd and
@@ -93,6 +94,7 @@ const { isUtf8 } = require('buffer');
 const { findGit } = require('./git-program');
 const { runGit } = require('./git-child');
 const { readFilters, planFilters, filtersOf } = require('./git-filters');
+const { withOwnStore } = require('./git-lfs-store');
 
 const MAX_BUFFER = 4 * 1024 * 1024;
 const MAX_DIFF_LENGTH = 256 * 1024;
@@ -541,7 +543,7 @@ async function filtersOff(root, checkout, changes) {
 
 /** One hardened command, bounded in time and output. */
 function read(args, root, options) {
-  return runBounded([...GLOBAL_ARGS, ...args], root, { env: GIT_ENV, ...options });
+  return withOwnStore(args, all => runBounded([...GLOBAL_ARGS, ...all], root, { env: GIT_ENV, ...options }));
 }
 
 /**

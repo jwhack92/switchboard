@@ -9,7 +9,8 @@
 //    (GIT_NO_LAZY_FETCH, and for a git before 2.45, which does not know it, no
 //    protocol is allowed), and runs no program a repository's config names
 //    (core.fsmonitor, diff.external, textconv). Of the filters only those run
-//    that the user has set up for all their repositories (git-filters.js).
+//    that the user has set up for all their repositories (git-filters.js;
+//    what Git LFS writes then goes elsewhere: git-lfs-store.js).
 //    With any other a file is compared as it is on disk, and counts as changed
 //    when only its time is new.
 //  - What the page sends is checked before any git runs: a commit is a full
@@ -28,6 +29,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const { parsePorcelain, safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING } = require('./git');
 const { filterArgs } = require('./git-filters');
+const { withOwnStore } = require('./git-lfs-store');
 
 const LIMITS = {
   commitsPerPage: 5000,
@@ -181,7 +183,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     if (running >= LIMITS.processes) await new Promise(resolve => waiting.push(resolve));
     else running += 1;
     try {
-      return await git.runBounded([...GLOBAL_ARGS, ...args], cwd, { timeout, maxBytes, allowExitCodes, env: GIT_ENV });
+      return await withOwnStore(args, all => git.runBounded([...GLOBAL_ARGS, ...all], cwd, { timeout, maxBytes, allowExitCodes, env: GIT_ENV }));
     } finally {
       const next = waiting.shift();
       if (next) next(); // it takes over this place
