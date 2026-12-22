@@ -205,7 +205,7 @@ function messageText(entry) {
  *
  * Null is also the answer for a transcript without a conversation. onUnread() is
  * called when it means that the file is there and could not be read, because
- * another program holds it for one: then it has to be looked at again.
+ * another program holds it for one or rewrote it meanwhile: then it has to be looked at again.
  */
 function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = () => {}) {
   const sessionId = path.basename(filePath, '.jsonl');
@@ -228,7 +228,10 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
     const { consumed, read, tail } = scanLines(fd, start, line => applyLine(line, st, folder), stat.size);
     if (tail) applyLine(tail, st, folder);
     const after = fs.fstatSync(fd);
-    if (after.size < stat.size || (after.size === stat.size && after.mtimeMs !== stat.mtimeMs)) return null;
+    if (after.size < stat.size || (after.size === stat.size && after.mtimeMs !== stat.mtimeMs)) {
+      onUnread();
+      return null;
+    }
     if (!st.summary || st.messageCount < 1) return null;
     return {
       sessionId, folder, projectPath, cwd: st.cwd,
