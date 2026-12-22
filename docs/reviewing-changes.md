@@ -15,6 +15,7 @@
 The Git tab of a project has two halves, **Changes** and **History**. **Changes** shows the branch, the changed files and their diffs: one file or all of them below each other, unified or side by side, in the colors of the language. A changed picture is shown before and after, with its sizes.
 
 - `N` and `P` go to the next and previous change. `O`, or a click on a line number, opens the file there.
+- **Wrap lines** off keeps each line on one line. `N` and `P` then also move sideways to what changed in it.
 - `R` marks a file as reviewed. The mark goes when the file changes again, and when Switchboard ends.
 - Each file names the session that changed it last since its last commit, and how many more did. A click opens the session. This comes from what the sessions reported, so a file changed by a shell command has no session.
 - **By session** groups the list by session, **By folder** shows it as a tree of folders. When you come from the **Changed files** of a session, only its changes are shown.

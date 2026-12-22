@@ -102,6 +102,7 @@
     ] },
     { place: 'Git', keys: [
       { id: 'next-change', key: '`N`, `P`', mac: 'same', what: 'Next, previous change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: n p'] },
+      { id: 'panel-change', key: '`F7`, `Shift+F7`', mac: 'same', what: 'Next, previous change', where: 'A diff that a session shows next to its terminal', from: ['file-panel: F7'] },
       { id: 'open-change', key: '`O`', mac: 'same', what: 'Open the file at this change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: o'] },
       { id: 'reviewed', key: '`R`', mac: 'same', what: 'Mark the file as reviewed, or take the mark off', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: r'] },
       { id: 'stage', key: '`S`', mac: 'same', what: 'Stage the file; take it out of the index again', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: s'] },

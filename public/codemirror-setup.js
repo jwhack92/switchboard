@@ -6,7 +6,7 @@ import { languages } from '@codemirror/language-data';
 import { LanguageDescription, syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap } from '@codemirror/language';
 import { highlightSelectionMatches } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
-import { MergeView, unifiedMergeView } from '@codemirror/merge';
+import { MergeView, goToNextChunk, goToPreviousChunk, unifiedMergeView } from '@codemirror/merge';
 import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
 import { json } from '@codemirror/lang-json';
@@ -543,6 +543,8 @@ window.CMMergeView = MergeView;
 window.cmOpenGotoLine = openGotoLine;
 window.DiffColors = DiffColors;
 window.cmOpenSearch = openCMSearch;
+// Of a diff: the view of the new side, or the one of an inline diff.
+window.cmGoToChange = (view, way) => (way > 0 ? goToNextChunk : goToPreviousChunk)(view);
 window.cmSetDiskMarks = (view, places) => view.dispatch({ effects: setDiskMarks.of(places) });
 window.highlightCodeBlock = highlightCode;
 

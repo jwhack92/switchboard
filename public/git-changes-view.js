@@ -22,7 +22,8 @@
 // diff-colors-setup.js) knows the languages, git-file-viewer.js opens a file,
 // and the list on the left is project-git-view.js's. Which session changed what
 // is changed-by.js's: `files` are all changes, `listed` those that are shown.
-// The tree of folders is git-file-tree.js's, and staging git-stage.js's.
+// The tree of folders is git-file-tree.js's, staging git-stage.js's, and
+// lines that do not wrap git-diff-wrap.js's.
 
 const GIT_LAYOUT_KEY = 'gitDiffLayout'; // 'unified' | 'split'
 const GIT_SCOPE_KEY = 'gitDiffScope';   // 'one' | 'all'
@@ -117,6 +118,10 @@ function createGitChangesView(firstProject, firstRepo) {
   const scopeSwitch = switchOf('Files shown', [['one', 'One file'], ['all', 'All files']], () => scope, setScope);
   const layoutSwitch = switchOf('Layout of the diff', [['unified', 'Unified'], ['split', 'Side by side']], () => layout, setLayout);
   const groupSwitch = switchOf('Groups of the list', [['kind', 'By kind'], ['session', 'By session'], ['folder', 'By folder']], () => groups, setGroups);
+  const wrapSwitch = gitButton('gd-switch-btn', 'Wrap lines', 'Long lines go on below. Off: each stays on one line, and all move sideways');
+  wrapSwitch.onclick = () => { setGitWraps(!gitWraps()); applyWrap(); };
+  const wrapGroup = gitEl('span', 'gd-switch');
+  wrapGroup.append(wrapSwitch);
   const whose = gitEl('span', 'gd-whose');
   let whoseSwitch = null;
   const narrow = gitEl('span', 'gd-narrow', 'Too narrow for side by side');
@@ -135,7 +140,7 @@ function createGitChangesView(firstProject, firstRepo) {
   spoken.setAttribute('role', 'status');
   const steps = gitEl('span', 'gd-steps');
   steps.append(place, previous, next);
-  bar.append(gitEl('span', 'gd-title', 'Changes'), count, scopeSwitch.el, groupSwitch.el, layoutSwitch.el, whose, narrow, steps, spoken);
+  bar.append(gitEl('span', 'gd-title', 'Changes'), count, scopeSwitch.el, groupSwitch.el, layoutSwitch.el, wrapGroup, whose, narrow, steps, spoken);
   const main = gitEl('div', 'gd-main');
   const list = gitEl('div', 'git-file-list');
   list.id = 'git-file-list';
@@ -151,6 +156,11 @@ function createGitChangesView(firstProject, firstRepo) {
   side.append(stage.el, hint, list);
   main.append(side, pane);
   const who = createChangedBy({ projectId: project.id, folderPath: repo.path, onChange: whoChanged });
+  const paintWrap = () => {
+    wrapSwitch.setAttribute('aria-pressed', String(gitWraps()));
+    el.classList.toggle('nowrap', !gitWraps());
+  };
+  paintWrap();
   const unfolded = new Set(); // paths whose other sessions are shown
   el.append(bar, main);
 
@@ -484,6 +494,7 @@ function createGitChangesView(firstProject, firstRepo) {
       file.blocks.push(block);
       parts.push(block);
     }
+    if (!gitWraps() && rows.length) parts.push(gitSideScroll(file.body, gitDiffColumns(model)));
     file.body.replaceChildren(...parts);
     if (near) for (const block of file.blocks) near.observe(block);
   }
@@ -926,14 +937,22 @@ function createGitChangesView(firstProject, firstRepo) {
     const now = layout === 'split' && fits;
     if (now === split) return;
     const keep = holdPlace();
-    step += 1;
     split = now;
     el.classList.toggle('split', split);
-    for (const file of files) {
-      if (!file.model) continue;
-      file.rows = null;
-      if (file.el) paintBody(file);
-    }
+    for (const file of files) file.rows = null;
+    drawAnew(keep);
+  }
+
+  function applyWrap() {
+    const keep = holdPlace();
+    paintWrap();
+    drawAnew(keep);
+  }
+
+  /** All rows get another height. keep: of holdPlace(), from before. */
+  function drawAnew(keep) {
+    step += 1;
+    for (const file of files) if (file.model && file.el) paintBody(file);
     keep();
   }
 
@@ -1037,6 +1056,7 @@ function createGitChangesView(firstProject, firstRepo) {
       const top = topLine() + headPx(file);
       return rowBox(file, from) - top - (scroller.getBoundingClientRect().bottom - top) / 4;
     }, mine);
+    if (mine === step && hasRow(file, from)) gitSideShow(file.body, file.blocks[Math.floor(from / GIT_BLOCK)].children[from % GIT_BLOCK]);
   }
 
   // --- Opening a file, and the keys ---
