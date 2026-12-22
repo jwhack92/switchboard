@@ -31,6 +31,7 @@ const SID_D = '33333333-3333-4333-8333-333333333333';
 const SID_E = '44444444-4444-4444-8444-444444444444';
 const REL_O = `${SLUG}/${SID_O}.jsonl`;
 const REL_C = `${SLUG}/${SID_C}.jsonl`;
+const REL_D = `${SLUG}/${SID_D}.jsonl`;
 const REL_S = `${SLUG}/${SID_O}/subagents/agent-a1.jsonl`;
 const REL_W = `${SLUG}/${SID_O}/subagents/workflows/wf-001/agent-w1.jsonl`;
 const REL_J = `${SLUG}/${SID_O}/subagents/workflows/wf-001/journal.jsonl`;   // not a transcript
@@ -643,6 +644,11 @@ async function scenarioRename() {
   write(REL_C, fx.continuation);
   write(REL_S, fx.subagent);
   write(REL_W, fx.workflow);
+  // A session just begun, shorter than the window of the head hash: every
+  // append gives it another one. The other files are padded past the window.
+  const small = (id, sec) => usageLine(base, SID_D, id, sec, [3, 4, 0, 100], 'end_turn') + '\n';
+  write(REL_D, small('msg_d1', 60));
+  assert.ok(fs.statSync(abs(REL_D)).size < 1000);
 
   const logs = [];
   const log = {};
@@ -665,12 +671,13 @@ async function scenarioRename() {
     const last = t.status().lastCatchupMs;
     fs.renameSync(abs(from), abs(to));
     append();
+    fs.appendFileSync(abs(REL_D.replace(SLUG, to)), small('msg_d2 ' + to, 400));
     await sleep(5);
     skew += 61 * 1000;
     await t.summary(opening);
     await waitFor('the walk after the rename', () => { const s = walkSettled(t); return s && s.lastCatchupMs !== last ? s : null; });
     // Bounded: what is still wrong then is for the asserts to say.
-    await waitFor('the history to follow', () => { const s = t.status(); return s.filesMissing === 0 && s.files === 4; }, 5000).catch(() => {});
+    await waitFor('the history to follow', () => { const s = t.status(); return s.filesMissing === 0 && s.files === 5; }, 5000).catch(() => {});
     const after = snapshot(t._handle());
     t.rescan();
     await waitFor('the rebuild', () => walkSettled(t));
@@ -1106,8 +1113,8 @@ test('e2e rename: after a transcript folder is renamed, the next walk leaves wha
   const steps = [[f.renamed, 'C--e2e-moved'], [f.recased, 'C--E2E-Moved']];
   steps.forEach(([{ after, rebuilt }, slug], i) => {
     assert.deepEqual(Array.from(new Set(after.rows.map((r) => r.slug))), [slug], 'one project, under its new name');
-    assert.equal(after.rows.length, f.before.rows.length + 1 + i);
-    assert.deepEqual(after.files.map((x) => [x.slug, x.missing_since]), Array(4).fill([slug, null]));
+    assert.equal(after.rows.length, f.before.rows.length + 2 * (1 + i));
+    assert.deepEqual(after.files.map((x) => [x.slug, x.missing_since]), Array(5).fill([slug, null]));
     checkInvariants(after, 'after the rename to ' + slug);
     assert.deepEqual(after, rebuilt);
   });

@@ -35,7 +35,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { isGone } = require('./token-usage-gone');
-const { prepareMoved } = require('./token-usage-moved');   // SQL only: nothing is opened or loaded by it
+const { prepareMoved, sameFile } = require('./token-usage-moved');   // no database is opened or loaded by it
 
 const SCHEMA_VERSION = 1;
 
@@ -1561,8 +1561,10 @@ function startMoves() {
     movedTimer = null;
     if (forGen !== gen || state !== 'ok' || !db || stopped) return;
     const pair = pairs[0];
-    // A path that is on disk again, or is just being read, is not a path that was left.
-    const left = !passes.has(pair.oldRel) && isGone(fs, ctx.projectsDir, pair.oldRel);
+    // A path that is on disk again, or is just being read, is not a path that was
+    // left. Nor is one whose file is not the one at the new path.
+    const left = !passes.has(pair.oldRel) && isGone(fs, ctx.projectsDir, pair.oldRel)
+      && sameFile(pair, path.join(ctx.projectsDir, pair.newRel));
     if (!left || S.moved.step(pair)) {
       pairs.shift();
       if (changedSessions.size < CHANGED_SESSIONS_MAX) changedSessions.add(pair.sessionId);

@@ -5,8 +5,12 @@
 // what came later. The takeover rule cannot join them, because a renamed file
 // keeps its birth time. This moves the rows of the old path to the new one.
 //
-// Only the SQL is here. When it runs, and that it runs one step per timer turn,
-// is token-usage.js's business: it holds the handle and the timers.
+// Only the SQL and the look at a short file are here. When they run, and that it
+// is one step per timer turn, is token-usage.js's business: it holds the handle
+// and the timers.
+
+const fs = require('fs');
+const { HEAD_BYTES, hashHead } = require('./token-usage-head');
 
 // Rows per step, and one step is one transaction on the main thread: the size
 // of a scanner chunk.
@@ -17,12 +21,33 @@ const MOVE_BATCH = 500;
 // head hash, which has the device and inode numbers in it. A copy differs in the
 // last two. A row without a head hash (never read to its end, or reset for a
 // rescan) proves nothing and is left alone.
+// A file shorter than the window of the hash gets another head hash with every
+// append, so such a pair is only a candidate (sameHead 0): sameFile() decides.
 const PAIRS_SQL =
-  'SELECT o.id AS oldId, o.rel_path AS oldRel, n.id AS newId, n.rel_path AS newRel, n.slug AS slug, n.session_id AS sessionId\n' +
+  'SELECT o.id AS oldId, o.rel_path AS oldRel, n.id AS newId, n.rel_path AS newRel, n.slug AS slug, n.session_id AS sessionId,\n' +
+  '  o.size AS oldSize, o.head_hash AS oldHead, n.head_hash = o.head_hash AS sameHead\n' +
   'FROM files o JOIN files n ON n.session_id = o.session_id AND n.kind = o.kind\n' +
   '  AND n.agent_id IS o.agent_id AND n.wf_id IS o.wf_id\n' +
-  '  AND n.birthtime_ms = o.birthtime_ms AND n.head_hash = o.head_hash AND n.rel_path <> o.rel_path\n' +
+  '  AND n.birthtime_ms = o.birthtime_ms AND n.rel_path <> o.rel_path\n' +
+  '  AND (n.head_hash = o.head_hash OR (o.size < ' + HEAD_BYTES + ' AND n.size > o.size\n' +
+  '    AND o.head_hash IS NOT NULL AND n.head_hash IS NOT NULL))\n' +
   'WHERE o.missing_since IS NOT NULL AND n.missing_since IS NULL';
+
+// True when the file at newPath is the one the old row was made from. For a file
+// that has grown, the head hash of as many bytes as it had then must be the old one.
+function sameFile(pair, newPath) {
+  if (pair.sameHead) return true;
+  let fd = null;
+  try {
+    fd = fs.openSync(newPath, 'r');
+    const { dev, ino } = fs.fstatSync(fd);
+    return hashHead(fs, fd, { dev, ino, size: pair.oldSize }) === pair.oldHead;
+  } catch {
+    return false;       // not readable now: the next walk finds the pair again
+  } finally {
+    if (fd !== null) try { fs.closeSync(fd); } catch { /* nothing to do about it */ }
+  }
+}
 
 function prepareMoved(db) {
   const pairs = db.prepare(PAIRS_SQL + '\nORDER BY o.id, n.id');
@@ -58,4 +83,4 @@ function prepareMoved(db) {
   };
 }
 
-module.exports = { prepareMoved, MOVE_BATCH };
+module.exports = { prepareMoved, sameFile, MOVE_BATCH };
