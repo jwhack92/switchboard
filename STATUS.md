@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 00:50
-integ/2026-12-21: df6b9da
-integ/next: 0050ad3
+Last round: 2026-12-22 01:28
+integ/2026-12-21: 9b207a7
+integ/next: dca5f05
 
 ## Rounds, newest first
+- 2026-12-22 01:28 01:30 integ/next dca5f05 (viewer, reliability, main-thread, packaged in), integ/features 0c14c9a; 12 cloud runs, sidebar lane at work
 - 2026-12-22 00:50 00:52 integ/next 0050ad3: the new file viewer, 13 settings/voice/handoff repairs and short pastes are in. integ/features 7757802.
 - 2026-12-22 00:40 00:43 integ/next 1c7a816 (schedules, terminal, keyboard, faster tests in). integ/features 48f41ab. 13 cloud runs. Tested line df6b9da, CI of 1c7a816 is running.
 - 2026-12-22 00:21 00:31 integ/next 114c77e (window-close in), features get paste-picture and ask-before-quit. Tested line df6b9da.
