@@ -986,6 +986,9 @@ function tokRenderDaily(container, data) {
   chart.setAttribute('role', 'group');
   chart.setAttribute('aria-label', 'Tokens per project and per ' + perCol);
   const every = Math.max(1, Math.ceil(cols.length / 15));
+  // In two years of days "Oct 3" is there twice.
+  const years = cols[0].from.slice(0, 4) !== cols[cols.length - 1].to.slice(0, 4);
+  const dayName = (day) => tokDayLabel(day) + (years ? ' ' + day.slice(0, 4) : '');
   cols.forEach((col, i) => {
     const colEl = tokEl('div', 'daily-chart-col token-col');
     const values = series.map(s => {
@@ -1008,7 +1011,7 @@ function tokRenderDaily(container, data) {
     });
     colEl.appendChild(stack);
 
-    const when = col.from === col.to ? tokDayLabel(col.from) : tokDayLabel(col.from) + ' – ' + tokDayLabel(col.to);
+    const when = col.from === col.to ? dayName(col.from) : dayName(col.from) + ' – ' + dayName(col.to);
     const top = series.map((s, si) => ({ label: s.label, v: values[si] })).filter(x => x.v > 0)
       .sort((a, b) => b.v - a.v).slice(0, 4).map(x => x.label + ': ' + formatTokens(x.v));
     const said = [when, 'Total ' + formatTokens(col.total) + (tokMeasure === 'raw' ? ' raw' : ' weighted')].concat(top);
@@ -1019,10 +1022,11 @@ function tokRenderDaily(container, data) {
 
     if (i % every === 0) {
       const day = Number(col.from.slice(8, 10));
-      // The month is named on the first label and wherever it changes.
-      const prev = i >= every ? cols[i - every].from.slice(0, 7) : '';
+      // The month is named on the first label and wherever it changes, and so
+      // is the year in a chart with more than one.
+      const prev = i >= every ? cols[i - every].from : '';
       colEl.appendChild(tokEl('div', 'daily-chart-label token-day-label',
-        prev !== col.from.slice(0, 7) ? tokDayLabel(col.from) : String(day)));
+        prev.slice(0, 7) !== col.from.slice(0, 7) ? (years && prev.slice(0, 4) !== col.from.slice(0, 4) ? dayName : tokDayLabel)(col.from) : String(day)));
     }
     chart.appendChild(colEl);
   });

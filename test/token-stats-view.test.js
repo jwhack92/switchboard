@@ -1597,3 +1597,25 @@ test('R-13: the Rebuild confirm says the old store is kept aside, and what leave
     assert.match(gone.confirms[0], /token-usage\.db\.before-rebuild-<time>/);
   }
 });
+
+test('two years of days: the year is named, one day in one year has none', async () => {
+  const chart = async (from, n) => {
+    const days = Array.from({ length: n }, (_, i) => {
+      const d = new Date(Date.UTC(from, 0, 1 + i)).toISOString().slice(0, 10);
+      return { day: d, total: { ...counters(), weighted: i === 3 ? 100000 : 100 }, bySlug: {} };
+    });
+    const app = boot({ respond: (name) => { const d = okData(); d.daily.days = days; return d[METHODS[name]]; } });
+    await openTokens(app);
+    return { cols: byClass(app.tokensBody, 'token-col'), labels: byClass(app.tokensBody, 'token-day-label').map(l => l.textContent) };
+  };
+  const long = await chart(2025, 730);
+  assert.ok(long.cols.length <= 120);
+  assert.match(long.cols[0].title, /^Jan 1 2025 – Jan 7 2025\n/);
+  assert.match(long.cols[long.cols.length - 1].title, /Dec 31 2026\n/);
+  assert.equal(new Set(long.cols.map(c => c.title.split('\n')[0])).size, long.cols.length);
+  assert.equal(new Set(long.labels).size, long.labels.length, long.labels.join(' '));
+  // A day a thousand times the others: they are small, and still there.
+  const spiky = await chart(2026, 5);
+  assert.deepEqual(byClass(spiky.cols[0], 'token-stack')[0].style.height, '2%');
+  assert.match((await chart(2026, 1)).cols[0].title, /^Jan 1\n/);
+});
