@@ -16,6 +16,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { meaningOf } = require('./db-trouble');
 
 const TABLES = [
   'session_meta', 'settings', 'projects', 'project_folders', 'tracks', 'schedules', 'plan_links', 'legacy_schedule_imports',
@@ -215,15 +216,20 @@ function setAside(dbPath, at) {
  */
 function readDamaged(Database, dbPath, closeOpen) {
   let reader = null;
+  let busy = null;
   let found = { tables: {}, failed: TABLES.slice() };
   try {
     if (sizeOf(dbPath) > 0) {
       reader = new Database(dbPath, { readonly: true, fileMustExist: true });
       found = readTables(reader);
     }
-  } catch {}
+  } catch (err) {
+    // In use is not damaged: what cannot be read now is still there in a moment.
+    if (meaningOf(err) === 'busy') busy = err;
+  }
   closeOpen();
   try { if (reader) reader.close(); } catch {}
+  if (busy) throw busy;
   return found;
 }
 

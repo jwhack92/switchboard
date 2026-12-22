@@ -3,6 +3,7 @@ const path = require('path');
 const os = require('os');
 const { isShort, quoted } = require('./search-text');
 const dbBackup = require('./db-backup');
+const { meaningOf } = require('./db-trouble');
 
 // SWITCHBOARD_DATA_DIR overrides the data dir so a dev/test instance can run
 // alongside the installed app without sharing its DB (main.js also isolates
@@ -38,6 +39,7 @@ const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const REPAIR_MARK = DB_PATH + '.repair-at-start';
 
 let db;
+const BUSY_WAIT_MS = 5000;
 
 /**
  * Tell the user the database is unusable, then throw.
@@ -78,7 +80,7 @@ function openStore() {
 db = new Database(DB_PATH);
 
 db.pragma('journal_mode = WAL');
-db.pragma('busy_timeout = 5000');
+db.pragma(`busy_timeout = ${BUSY_WAIT_MS}`);
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS session_meta (
@@ -712,6 +714,13 @@ const stmts = {
   planLinksRekey: db.prepare('UPDATE plan_links SET sessionId = ? WHERE sessionId = ?'),
 };
 
+/**
+ * A transaction that takes the right to write at its start, and so waits for it
+ * when another program has it. One that reads first and writes then does not
+ * wait: SQLite refuses it at once, and a setting was lost to a lock of a moment.
+ */
+const writing = (fn) => db.transaction(fn).immediate;
+
 function getMeta(sessionId) {
   return stmts.get.get(sessionId) || null;
 }
@@ -747,7 +756,7 @@ function getAllCached() {
   return stmts.cacheGetAll.all();
 }
 
-const upsertCachedSessionsBatch = db.transaction((sessions) => {
+const upsertCachedSessionsBatch = writing((sessions) => {
   for (const s of sessions) {
     stmts.cacheUpsert.run(
       s.sessionId, s.folder, s.projectPath, s.summary,
@@ -818,7 +827,7 @@ function searchContentMatches(existing, e) {
   return !!row && row.title === (e.title || '').toWellFormed() && row.body === (e.body || '').toWellFormed();
 }
 
-const upsertSearchEntriesBatch = db.transaction((entries) => {
+const upsertSearchEntriesBatch = writing((entries) => {
   for (const e of entries) {
     // Delete any existing FTS row for this (id, type) pair before inserting.
     // search_map uses INSERT OR REPLACE which deletes the old row and creates
@@ -847,7 +856,7 @@ function deleteSearchFolder(folder) {
 }
 
 /** Drops the search rows of one type whose id is not in `ids`. */
-const keepSearchEntries = db.transaction((type, ids) => {
+const keepSearchEntries = writing((type, ids) => {
   const keep = new Set(ids);
   for (const { rowid, id } of stmts.searchMapByType.all(type)) {
     if (keep.has(id)) continue;
@@ -857,7 +866,7 @@ const keepSearchEntries = db.transaction((type, ids) => {
 });
 
 /** Makes the search rows of one type exactly `entries`, writing only what differs. Of two entries with one id the last counts. */
-const syncSearchType = db.transaction((type, entries) => {
+const syncSearchType = writing((type, entries) => {
   const byId = new Map(entries.map((e) => [e.id, e]));
   keepSearchEntries(type, byId.keys());
   upsertSearchEntriesBatch([...byId.values()]);
@@ -936,7 +945,7 @@ function setSetting(key, value) {
  * add or change a key, and a key that is not there is what "use the broader
  * scope" means.
  */
-const mergeSettingTxn = db.transaction((key, patch, unset) => {
+const mergeSettingTxn = writing((key, patch, unset) => {
   const row = stmts.settingsGet.get(key);
   let current = {};
   if (row) {
@@ -1012,7 +1021,7 @@ function updateProject(id, patch) {
   return updatePatch('projects', PROJECT_PATCH_KEYS, id, patch);
 }
 
-const deleteProjectTx = db.transaction((id) => {
+const deleteProjectTx = writing((id) => {
   stmts.assignmentClearProject.run(id);
   stmts.tracksDeleteByProject.run(id);
   stmts.schedulesDeleteByProject.run(id);
@@ -1084,7 +1093,7 @@ function updateTrack(id, patch) {
   return updatePatch('tracks', TRACK_PATCH_KEYS, id, patch);
 }
 
-const deleteTrackTx = db.transaction((id, archiveSessions) => {
+const deleteTrackTx = writing((id, archiveSessions) => {
   const track = stmts.trackGet.get(id);
   if (!track) return [];
   const sessionIds = stmts.trackSessionIds.all(id).map(row => row.sessionId);
@@ -1134,7 +1143,7 @@ function getImportedScheduleFiles() {
 
 // Both writes commit together. A failed schedule insert leaves the file
 // eligible for retry; a repeated scan cannot create a second schedule.
-const importLegacySchedule = db.transaction((row) => {
+const importLegacySchedule = writing((row) => {
   if (!row.sourceFile) throw new Error('An imported schedule needs a source file');
   const recorded = stmts.scheduleImportRecord.run(row.sourceFile, row.created);
   if (!recorded.changes) return false;
@@ -1150,7 +1159,7 @@ function updateSchedule(id, patch) {
   return updatePatch('schedules', SCHEDULE_PATCH_KEYS, id, clean);
 }
 
-const deleteScheduleTx = db.transaction((id) => {
+const deleteScheduleTx = writing((id) => {
   const row = stmts.scheduleGet.get(id);
   if (row?.sourceFile) stmts.scheduleImportRecord.run(row.sourceFile, row.created);
   stmts.scheduleLinkClear.run(id);
@@ -1162,7 +1171,7 @@ function deleteSchedule(id) {
 }
 
 /** A session started by a schedule: the row remembers it, and the schedule remembers the run. */
-const recordScheduleRunTx = db.transaction((scheduleId, sessionId, at) => {
+const recordScheduleRunTx = writing((scheduleId, sessionId, at) => {
   stmts.scheduleLinkSet.run(sessionId, scheduleId, at);
   stmts.scheduleRecordRun.run(at, sessionId, scheduleId);
 });
@@ -1174,7 +1183,7 @@ function recordScheduleRun(scheduleId, sessionId, at) {
 // A session that started under a temporary id keeps its schedule link once the
 // real id is known. A session whose id changes while it runs takes that path
 // here (rekey in session-transitions.js).
-const rekeyScheduleSessionTx = db.transaction((fromId, toId) => {
+const rekeyScheduleSessionTx = writing((fromId, toId) => {
   const row = stmts.get.get(fromId);
   if (row?.scheduleId) {
     stmts.scheduleLinkSet.run(toId, row.scheduleId, row.scheduledAt);
@@ -1261,8 +1270,12 @@ try {
     open: openStore, connection: () => db, mayRecover: isFirstInstance,
   });
 } catch (err) {
+  if (err.syscall !== 'rename') {
+    // main.js may load this file again (db-trouble.js). A damaged file is left as it is: closing writes to it.
+    if (!dbBackup.isDamage(err)) { try { db?.close(); } catch {} }
+    throw err;
+  }
   // Moving the damaged file failed: something else has it open.
-  if (err.syscall !== 'rename') throw err;
   fatalSchema(`The database at ${DB_PATH} is damaged and could not be moved aside (${err.code}). ` +
     'Close every other copy of Switchboard and start it again.');
 }
@@ -1277,19 +1290,55 @@ function noteDamage(err) {
   if (damageListener) damageListener(err);
 }
 
+// Most callers can do nothing about a full disk or a database in use, and some
+// swallow the error. So a change that got lost is told in one place. The index
+// is read out of the transcripts again, so nobody has to know about that.
+const INDEX_CALLS = new Set(['isCachePopulated', 'getAllCached', 'getCachedByFolder', 'getCachedFolder', 'getCachedSession', 'getProjectPathsBySlug',
+  'upsertCachedSessions', 'deleteCachedSession', 'deleteCachedFolder', 'getFolderMeta', 'getAllFolderMeta', 'setFolderMeta',
+  'upsertSearchEntries', 'updateSearchTitle', 'deleteSearchSession', 'deleteSearchFolder', 'syncSearchType', 'keepSearchEntries',
+  'searchByType', 'getSearchTitles', 'isSearchIndexPopulated']);
+let faultListener = null;
+const BUSY_AGAIN_WAIT_MS = 50;
+/** While another program holds the database: the write count at the first refusal. Else null. */
+let heldSince = null;
+
+function noteFault(name, err) {
+  if (dbBackup.isDamage(err)) { noteDamage(err); return; }
+  const meaning = meaningOf(err);
+  if (!meaning) return;
+  if (meaning === 'busy' && heldSince === null) {
+    // Every wait stops the whole app. One long wait is enough to know: until a
+    // write goes through again, the next ones only ask.
+    heldSince = store.getWriteCount();
+    db.pragma(`busy_timeout = ${BUSY_AGAIN_WAIT_MS}`);
+  }
+  if (faultListener && !INDEX_CALLS.has(name)) faultListener(meaning, err);
+}
+
+function noteAnswer() {
+  if (heldSince === null || !db.open || store.getWriteCount() === heldSince) return;
+  heldSince = null;
+  db.pragma(`busy_timeout = ${BUSY_WAIT_MS}`);
+}
+
 module.exports = {};
 for (const [name, value] of Object.entries(store)) {
   module.exports[name] = typeof value !== 'function' ? value : (...args) => {
+    let answer;
     try {
-      return value(...args);
+      answer = value(...args);
     } catch (err) {
-      if (dbBackup.isDamage(err)) noteDamage(err);
+      try { noteFault(name, err); } catch {}
       throw err;
     }
+    noteAnswer();
+    return answer;
   };
 }
 Object.assign(module.exports, {
   recovery,
+  /** listener(meaning, err) hears of every call about the user's own data that failed: see meaningOf in db-trouble.js. */
+  onFault(listener) { faultListener = listener; },
   /** The first time a query finds the file damaged, now or already. */
   onDamage(listener) {
     damageListener = listener;
