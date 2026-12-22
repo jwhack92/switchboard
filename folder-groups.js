@@ -14,7 +14,16 @@ const GROUPS_KEY = 'folderGroups';
 const NAME_MAX = 60;
 
 const isPath = (p) => typeof p === 'string' && p !== '';
-const tidyName = (name) => (typeof name === 'string' ? name.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, NAME_MAX).trim() : '');
+// Something in it has to be seen: not only spaces, marks for the direction or for joining.
+const SEEN = /[^\s\p{Cc}\p{Cf}\p{DI}\p{M}]/u;
+function tidyName(given) {
+  const name = typeof given === 'string' ? given.normalize().replace(/[\s\p{Cc}]+/gu, ' ').trim() : '';
+  if (!SEEN.test(name)) return '';
+  if (name.length <= NAME_MAX) return name;
+  // Never through the middle of a character: an emoji can be ten units long.
+  const next = [...new Intl.Segmenter().segment(name.slice(0, NAME_MAX * 2))].find(({ index, segment }) => index + segment.length > NAME_MAX);
+  return name.slice(0, next.index).trim();
+}
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 /** What is stored, whatever it is, as groups: each with a folder, and each folder in one of them. */

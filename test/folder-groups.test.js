@@ -124,6 +124,18 @@ test('what changes nothing is neither saved nor told, and what comes damaged is 
   assert.deepEqual(twice.map((group) => group.folders), [['C:\\w\\a'], ['b']]);
 });
 
+test('a name is cut between two characters and has something to see, and the same letters are the same name', () => {
+  const s = store();
+  const name = (text) => s.put(['a'], { name: text }).groups[0]?.name;
+  const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+  assert.equal(name('x'.repeat(59) + family), 'x'.repeat(59));
+  assert.equal(name(family), family);
+  for (const unseen of ['\u200B', '\u202E \u2069', '\uFEFF', '\u3164']) assert.equal(name(unseen), family);
+  s.put(['b'], { name: 'Caf\u00E9' });
+  s.put(['c'], { name: 'Cafe\u0301' });
+  assert.equal(s.groups.get().at(-1).folders.join(''), 'bc');
+});
+
 test('whatever is done, the folders of a group stand together and each folder is in the order once', () => {
   let seed = 7;
   const pick = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
