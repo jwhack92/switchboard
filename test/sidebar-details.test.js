@@ -60,7 +60,15 @@ test('details: the state in words, with why it is an error and that it waits for
 function bootCard(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const listeners = {};
-  const card = { hidden: true, style: {}, offsetHeight: 200, lines: [], append() {}, replaceChildren(...els) { this.lines = els.map((el) => el.textContent); } };
+  const cardListeners = {};
+  const classes = new Set();
+  const card = {
+    hidden: true, style: {}, offsetHeight: 200, lines: [], cells: [], drawn: 0, append() {},
+    replaceChildren(...els) { this.cells = els; this.lines = els.map((el) => el.textContent); this.drawn++; },
+    classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)), contains: (name) => classes.has(name) },
+    addEventListener: (type, fn) => { cardListeners[type] = fn; },
+  };
+  const cell = (tag) => ({ tag, children: [], append(...els) { this.children.push(...els); }, addEventListener(type, fn) { this[type] = fn; } });
   const rows = { 'si-a': 700, 'si-b': 40 };
   const states = { a: st({}) };
   const window = { innerHeight: 720, SessionState };
@@ -69,7 +77,7 @@ function bootCard(t) {
     globals: {
       window, setTimeout, clearTimeout,
       document: {
-        createElement: (tag) => (tag === 'div' ? card : { tag }),
+        createElement: (tag) => (tag === 'div' ? card : cell(tag)),
         body: card,
         getElementById: (id) => {
           if (id === 'sidebar-content') return { addEventListener: (type, fn) => { listeners[type] = fn; } };
@@ -88,7 +96,8 @@ function bootCard(t) {
   });
   const row = (id) => ({ dataset: { sessionId: id } });
   return {
-    card, rows, states, details: window.SidebarDetails, ctx,
+    card, rows, states, details: window.SidebarDetails, ctx, window,
+    onCard: (type) => cardListeners[type]({}),
     over: (id) => listeners.pointerover({ target: { closest: () => (id ? row(id) : null) } }),
     fire: (type) => listeners[type]({}),
     wait: (ms) => t.mock.timers.tick(ms),
@@ -140,6 +149,35 @@ test('details: a render brings an open card up to date, opens none, and closes t
   delete page.rows['si-a'];
   page.details.refresh();
   assert.equal(page.card.hidden, true);
+});
+
+test('details: with a link in it the card waits for the pointer, is not drawn anew under it, and goes with a click', (t) => {
+  const page = bootCard(t);
+  const opened = [];
+  page.window.PullRequests = { cardLinks: () => [{ text: '#123', title: 'Open it', run: () => opened.push(123) }] };
+  page.over('a');
+  page.wait(500);
+  const at = page.card.lines.indexOf('Pull requests');
+  const link = page.card.cells[at + 1].children[0];
+  assert.deepEqual([link.tag, link.textContent, link.title], ['button', '#123', 'Open it']);
+  page.fire('pointerleave');
+  page.wait(300);
+  page.onCard('pointerenter');
+  page.wait(5000);
+  assert.equal(page.card.hidden, false);
+  page.rows['si-a'] = 40;
+  page.details.refresh();
+  assert.equal(page.card.drawn, 1);
+  assert.equal(page.card.style.top, '512px', 'the row went elsewhere, the card is still under the pointer');
+  link.click();
+  assert.deepEqual([opened, page.card.hidden], [[123], true]);
+
+  page.over(null);
+  page.over('a');
+  page.wait(500);
+  page.fire('pointerleave');
+  page.wait(400);
+  assert.equal(page.card.hidden, true, 'the pointer went elsewhere');
 });
 
 test('details: loaded before the list, which refreshes the card after a render', () => {

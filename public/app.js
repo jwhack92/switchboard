@@ -87,6 +87,7 @@ function setActiveSession(id) {
   if (typeof showSessionFilesNote === 'function') showSessionFilesNote(id);
   if (!id && typeof showElsewhereNote === 'function') showElsewhereNote(null); // for a session: updateTerminalHeader
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(id);
+  if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(id);
   // Main records what each window shows, for the next start.
   window.api.noteActiveSession(id);
 }
@@ -1490,6 +1491,7 @@ function updateTerminalHeader() {
   updatePtyTitle();
   if (typeof showElsewhereNote === 'function') showElsewhereNote(activeSessionId);
   if (typeof RemoteLink !== 'undefined') RemoteLink.showInHeader(activeSessionId);
+  if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId);
 }
 
 const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');
@@ -1827,6 +1829,7 @@ function syncTerminalHeaderName() {
   if (gridViewActive) return;
   const s = sessionMap.get(activeSessionId) || openSessions.get(activeSessionId)?.session;
   if (!s) return;
+  if (typeof PullRequests !== 'undefined') PullRequests.showInHeader(activeSessionId); // the list may tell of a new one
   // It names other sessions, which may be the renamed ones.
   if (typeof showSessionFilesNote === 'function') showSessionFilesNote(activeSessionId);
   const title = cleanDisplayName(s.name || s.aiTitle || s.summary);

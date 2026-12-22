@@ -116,7 +116,7 @@ const holdsGone = (folder) => getCachedByFolder(folder)
   .some(({ sessionId }) => !fs.existsSync(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl')));
 
 /** What the sidebar shows of a cached row. */
-const SHOWN = ['projectPath', 'summary', 'firstPrompt', 'created', 'modified', 'messageCount', 'slug', 'aiTitle', 'scripted'];
+const SHOWN = ['projectPath', 'summary', 'firstPrompt', 'created', 'modified', 'messageCount', 'slug', 'aiTitle', 'scripted', 'pulls'];
 const looksDifferent = (a, b) => SHOWN.some((field) => (a[field] || null) !== (b[field] || null));
 
 /**
@@ -437,6 +437,7 @@ function buildProjectLists() {
       slug: row.slug || null,
       aiTitle: row.aiTitle || null,
       scripted: row.scripted === 1,
+      ...(row.pulls && { pulls: row.pulls }),
       name: meta?.name || null,
       starred: meta?.starred || 0,
       archived: meta?.archived || 0,

@@ -17,6 +17,7 @@ const crypto = require('crypto');
 const { scanLines } = require('../jsonl-scan');
 const { encodeProjectPath, belongsToFolder } = require('../encode-project-path');
 const { deriveProjectPath, resolveWorktreePath } = require('../derive-project-path');
+const { withLine } = require('../public/pull-requests');
 
 const id = 'claude';
 const label = 'Claude';
@@ -100,15 +101,16 @@ function hashHead(fd, stat) {
   // v2: rows carry the directory the session ran in (cwd), which a row resumed
   // from a v1 offset would never see.
   // v3: and whether it is a scripted run (scripted).
+  // v4: and the pull requests it opened (pulls).
   // Include file identity so an atomic replacement with the same prefix resets.
-  return 'v3:' + crypto.createHash('sha1')
+  return 'v4:' + crypto.createHash('sha1')
     .update(`${stat.dev}:${stat.ino}:`).update(buf).digest('hex');
 }
 
 /** Accumulator. Every field is either a first-occurrence or a running total,
  *  which is what makes resuming mid-file valid. */
 function emptyState() {
-  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null, scripted: null };
+  return { summary: '', messageCount: 0, textContent: '', slug: null, customTitle: null, aiTitle: null, firstTimestamp: null, lastTimestamp: null, cwd: null, scripted: null, pulls: null };
 }
 
 function stateFrom(prev, folder) {
@@ -124,6 +126,7 @@ function stateFrom(prev, folder) {
     // A transcript that was moved here is looked at afresh: see applyLine.
     cwd: (prev.folder === folder && prev.cwd) || null,
     scripted: prev.scripted ?? null,
+    pulls: prev.pulls || null,
   };
 }
 
@@ -151,6 +154,7 @@ function applyLine(line, st, folder) {
   if (isText(entry.entrypoint)) {
     st.scripted = entry.entrypoint.startsWith('sdk-') && st.scripted !== 0 ? 1 : 0;
   }
+  st.pulls = withLine(st.pulls, entry);
   if (isText(entry.slug) && !st.slug) st.slug = entry.slug;
   if (entry.type === 'custom-title' && isText(entry.customTitle)) st.customTitle = entry.customTitle;
   if (entry.type === 'ai-title' && isText(entry.aiTitle)) st.aiTitle = entry.aiTitle;
@@ -242,7 +246,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
       messageCount: st.messageCount, textContent: st.textContent,
       slug: st.slug, customTitle: st.customTitle, aiTitle: st.aiTitle,
       firstTimestamp: st.firstTimestamp, lastTimestamp: st.lastTimestamp,
-      scripted: st.scripted,
+      scripted: st.scripted, pulls: st.pulls,
       headHash,
       // A complete JSON value without a newline is displayed but cannot be
       // accumulated safely: re-read it next time instead of double-counting it.

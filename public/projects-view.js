@@ -3483,10 +3483,11 @@ function sessionMoveItems(session) {
  * Offered for a plain id only: it is the name of a file, and the text goes into a shell.
  */
 const resumeCommand = (session) => `claude --resume ${session.sessionId}`;
-/** What both menus of a session have beside the rest: its ids, and its Remote Control (remote-link.js). */
+/** What both menus of a session have beside the rest: its ids, its pull requests (pull-requests.js), and its Remote Control (remote-link.js). */
 const copyIdItems = (session) => [
   { label: 'Copy session ID', onClick: () => copyText(session.sessionId) },
   session.type !== 'terminal' && /^[\w-]+$/.test(session.sessionId) ? { label: 'Copy resume command', onClick: () => copyText(resumeCommand(session)) } : null,
+  ...(window.PullRequests?.menuItems(session.sessionId) || []),
   ...(window.RemoteLink?.menuItems(session.sessionId) || []),
 ].filter(Boolean);
 
