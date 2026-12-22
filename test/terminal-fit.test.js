@@ -158,6 +158,20 @@ test('an unrendered pane falls back to the proposal rather than collapsing', () 
   assert.equal(rowsThatActuallyFit(entry, proposed), proposed);
 });
 
+test('a second fit before xterm has resized the screen element keeps the row count', () => {
+  const { entry } = makeEntry();
+  entry.terminal._core = { _renderService: { dimensions: { css: { cell: { height: CELL } } } } };
+  withRaf(() => safeFit(entry));
+  const rows = entry.terminal.rows;
+  const query = entry.terminal.element.querySelector;
+  const screen = query('.xterm-screen').getBoundingClientRect();
+  // Just shown: the element still has the height it had with 20 rows more.
+  entry.terminal.element.querySelector = sel => (sel === '.xterm-screen'
+    ? { getBoundingClientRect: () => ({ ...screen, height: (rows + 20) * CELL }) } : query(sel));
+  withRaf(() => safeFit(entry));
+  assert.equal(entry.terminal.rows, rows);
+});
+
 test('a hidden pane falls back rather than shrinking to nothing', () => {
   const { entry } = makeEntry();
   // display:none collapses every rect to zero.
@@ -292,4 +306,37 @@ test('a second fit before xterm has redrawn does not take more rows away', () =>
   safeFit(entry);
   safeFit(entry);
   assert.equal(entry.terminal.rows, rows);
+});
+
+// ------------------------------------------- the scroll position after a fit
+
+/** settleScroll against a terminal whose scroll area learns its new height only from queueSync, once drawn. */
+function settle({ toBottom, drawnAtFrame }) {
+  const { cut, load } = require('../test-support/source-cut');
+  const frames = [];
+  const buffer = { viewportY: 146, baseY: 165 };
+  let frame = 0;
+  let reach = 146;
+  const app = load(cut('public/terminal-manager.js', 'const SCROLL_SETTLE_FRAMES', '// Fit a terminal that just became visible'), {
+    file: 'public/terminal-manager.js',
+    globals: { isAtBottom: t => t.buffer.active.viewportY >= t.buffer.active.baseY, requestAnimationFrame: cb => frames.push(cb) },
+  });
+  app.settleScroll({
+    closed: false,
+    terminal: {
+      buffer: { active: buffer },
+      scrollToBottom() { buffer.viewportY = Math.min(reach, buffer.baseY); },
+      _core: { _viewport: { queueSync() { if (frame >= drawnAtFrame) reach = buffer.baseY; } } },
+    },
+  }, toBottom);
+  while (frames.length) { frame++; frames.shift()(); }
+  return { viewportY: buffer.viewportY, frame };
+}
+
+test('a terminal shown with fewer rows ends at the bottom, once xterm has drawn it', () => {
+  assert.equal(settle({ toBottom: true, drawnAtFrame: 3 }).viewportY, 165);
+});
+
+test('one that was scrolled up stays where it was, and the frames end', () => {
+  assert.deepEqual(settle({ toBottom: false, drawnAtFrame: 1 }), { viewportY: 146, frame: 5 });
 });

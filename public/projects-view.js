@@ -3109,6 +3109,9 @@ function showContextMenu(items, position) {
   openCtxMenu = menu;
   placeMenu(menu, position || { x: 20, y: 20 });
   setTimeout(() => {
+    // A menu closed before this ran would leave listeners that nothing takes
+    // off again, and the key one swallows every Escape from then on.
+    if (openCtxMenu !== menu) return;
     document.addEventListener('pointerdown', onCtxPointerDown, true);
     document.addEventListener('keydown', onCtxKey, true);
   }, 0);

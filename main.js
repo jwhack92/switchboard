@@ -1786,7 +1786,7 @@ ipcMain.handle('search-session-ids', (_event, query, sessionIds) => {
 });
 
 ipcMain.handle('search', (_event, type, query, titleOnly) => {
-  return searchByType(type, query, 50, !!titleOnly);
+  return searchByType(type, query, !!titleOnly);
 });
 
 // --- IPC: settings ---
@@ -1814,7 +1814,12 @@ ipcMain.handle('merge-setting', (_event, key, patch) => {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'patch must be an object' };
   }
-  return { ok: true, value: mergeSetting(key, patch) };
+  const value = mergeSetting(key, patch);
+  if (key === 'global' && ('terminalFontSize' in patch || 'terminalFontFamily' in patch)) {
+    const { terminalFontSize, terminalFontFamily } = value;
+    registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
+  }
+  return { ok: true, value };
 });
 
 // --- IPC: project order ---
@@ -1893,6 +1898,8 @@ const SETTING_DEFAULTS = {
   visibleSessionCount: 5,
   sidebarWidth: 340,
   terminalTheme: 'switchboard',
+  terminalFontFamily: '',   // empty: the built-in list, public/terminal-font.js
+  terminalFontSize: 12,
   // Whole-renderer zoom. Reading research puts angular character size among the
   // few parameters with a large, replicated effect — and the optimum is
   // per-person, so it belongs in the user's hands rather than in a stylesheet.

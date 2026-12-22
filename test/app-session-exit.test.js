@@ -56,8 +56,9 @@ const ids = (project) => Array.from(project.sessions, (s) => s.sessionId);
  *   active    the session on screen
  *   grid      grid view is on
  *   writeThrows   the terminal's write throws (a terminal already disposed)
+ *   unwritten     { id: output } that arrived but was not written to the terminal yet
  */
-function bootExit({ rows = [], open = [], pending = [], active = null, grid = false, writeThrows = false } = {}) {
+function bootExit({ rows = [], open = [], pending = [], active = null, grid = false, writeThrows = false, unwritten = {} } = {}) {
   const calls = {
     destroyed: [], activeSet: [], gridCounts: 0, dots: 0, polls: 0, sidebar: 0, loads: 0,
     treesDropped: [], stateForgotten: [],
@@ -90,6 +91,10 @@ function bootExit({ rows = [], open = [], pending = [], active = null, grid = fa
         { projectPath: 'C:\\archived', sessions: [{ sessionId: 'elsewhere' }] },
       ],
       wasIntentionalExit,
+      flushTerminalBuffer: (id) => {
+        if (unwritten[id]) entries.get(id).terminal.write(unwritten[id]);
+        delete unwritten[id];
+      },
       activeSessionId: active,
       gridViewActive: grid,
       terminalHeader,
@@ -160,6 +165,12 @@ test('app exit (pin): a Claude session that died keeps its terminal behind the e
       assert.equal(page.calls.dots, 1, how.name + ': the Projects tab dots are redrawn once');
       assert.equal(page.calls.polls, 1, how.name + ': the running set is asked for once');
     }
+  });
+
+  await t.test('output still waiting for its frame is written before the exit line', () => {
+    const page = bootExit({ rows: [CLAUDE], open: ['c1'], active: 'c1', unwritten: { c1: 'command not found' } });
+    page.exit('c1', DIED[1]);
+    assert.deepEqual(page.entries.get('c1').writes, ['command not found', exitLine('code 127')]);
   });
 
   await t.test('a dead Claude session: grid view, a pending session, a session not open here, a terminal that cannot be written', () => {
