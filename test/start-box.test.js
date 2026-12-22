@@ -14,7 +14,7 @@ const { filterQuickSwitchItems } = require('../public/quick-switcher');
 const { WORKTREE_PATH } = require('../public/worktree-groups');
 const PromptText = require('../public/prompt-text');
 
-const SOURCE = fs.readFileSync(path.join(__dirname, '../public/start-box.js'), 'utf8');
+const SOURCE = ['field-files.js', 'start-box.js'].map((name) => fs.readFileSync(path.join(__dirname, '../public', name), 'utf8')).join('\n');
 const day = (n) => `2026-12-${String(n).padStart(2, '0')}T10:00:00Z`;
 const entry = (projectPath, created, more = {}) => ({
   key: 'folder:' + projectPath, name: projectPath.split('/').pop(), target: { projectPath }, runtime: null,
@@ -60,6 +60,7 @@ function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))]
   Object.assign(window, {
     PromptText,
     api: { folderExists: (folder) => { calls.push(['exists', folder]); return exists(); } },
+    CompletePaths: { attach: (field, { folder }) => { page.completes = folder; } },
     SessionPaste: { readClipboard: () => page.clipboard },
     PromptTyping: { typeWhenReady: async (target, text) => { calls.push(['at prompt', target.id, target.entry === openSessions.get('new-id'), text]); return ready; } },
     SavedPrompts: {
@@ -376,4 +377,14 @@ test('a text that comes back while the next one is about to start is not lost wi
   assert.equal(at.launches().at(-1)[2].initialPrompt, 'paint the boat');
   at.box.open();
   assert.equal(at.text(), 'mend the net');
+});
+
+test('files are offered from the folder that is chosen now', () => {
+  const at = boot();
+  at.box.open();
+  assert.equal(at.page.completes(), '/w/harbor');
+  const folder = at.find('.start-box-folder-name');
+  at.type('pier', folder);
+  at.press('Enter');
+  assert.equal(at.page.completes(), '/w/pier');
 });

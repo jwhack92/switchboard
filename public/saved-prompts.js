@@ -15,7 +15,8 @@
 // cachedProjectTreeAll, launchNewSession (app.js), ignoreHeldKey
 // (quick-switcher.js), holdDialogKeys (dialog-keys.js), confirmDialog,
 // resolveDefaultSessionOptions, showNewSessionDialog (dialogs.js),
-// cleanDisplayName, shortProjectPath (utils.js), pathBasename (projects-view.js).
+// cleanDisplayName, shortProjectPath (utils.js), pathBasename (projects-view.js),
+// CompletePaths (complete-paths.js), FieldFiles (field-files.js).
 
 (function () {
   'use strict';
@@ -428,6 +429,12 @@
     field.after(el('div', 'sp-field-row', {}, open, note));
   }
 
+  /** @files, /commands, and files that are dropped or pasted, in a field whose text goes to Claude. */
+  function takesPaths(field, folder, { why, problem } = {}) {
+    window.CompletePaths.attach(field, { folder, why });
+    return window.FieldFiles.attach(field, { folder, problem });
+  }
+
   /**
    * The field "First message" of the New Session dialog. addTo(options) puts
    * it into them, and answers what is wrong with it, or ''.
@@ -441,8 +448,9 @@
         el('div', 'settings-description', { textContent: 'Sent when the session starts. Leave it empty to start at the prompt.' })),
       el('div', 'settings-field-control', {}, field)));
     addButton(field, { place: () => ({ folder: project.projectPath, name: placeOf(project).name }) });
+    const files = takesPaths(field, () => project.projectPath);
     return {
-      addTo: (options) => putFirstMessage(options, field.value),
+      addTo: (options) => (files.isBusy() ? 'A file is still being put into the first message. Try again.' : putFirstMessage(options, field.value)),
     };
   }
 
@@ -596,6 +604,9 @@
           value: folder, textContent: forLabel(folder), title: folder, selected: !!own && T.promptProjectKey(folder) === T.promptProjectKey(own),
         })));
       const text = el('textarea', 'settings-input sp-text', { rows: 10, value: prompt?.text || '' });
+      const files = takesPaths(text, () => scope.value, {
+        why: () => 'Choose a folder under “For” to have its files listed.', problem: (words) => { problem.textContent = words; },
+      });
       const start = [name.value, scope.value, text.value];
       const saveBtn = button('new-session-start-btn', 'Save', () => editing.save());
       let saving = false;
@@ -618,6 +629,7 @@
           saving = true;
           problem.textContent = '';
           try {
+            if (files.isBusy()) await files.done();
             const { id } = await call('save', { id: prompt?.id, was: prompt?.modified, name: name.value, text: text.value, projectPath: scope.value || null });
             prompts = await call('list');
             if (open) back(id);

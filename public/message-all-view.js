@@ -9,7 +9,7 @@
 //
 // Reads when called: messageAllList (message-all-delivery.js), sessionSignals
 // (signals-client.js), sessionMap, isMac (app.js), cleanDisplayName,
-// shortProjectPath (utils.js), holdDialogKeys (dialog-keys.js).
+// shortProjectPath (utils.js), holdDialogKeys (dialog-keys.js), CompletePaths, FieldFiles.
 
 const MESSAGE_PRESETS = [
   ['Continue without questions', 'Continue without asking me questions: take the recommended option and log what you would have asked.'],
@@ -137,6 +137,15 @@ function openMessageAll() {
   send.addEventListener('click', submit);
   const list = make('div', 'message-all-list', box);
 
+  /** The folder all ticked sessions work in, or ''. */
+  function itsFolder() {
+    const folders = new Set(chosen().map((id) => sessionMap.get(id)?.projectPath || ''));
+    return folders.size === 1 ? [...folders][0] : '';
+  }
+  // No commands: main refuses a message that is one.
+  window.CompletePaths.attach(field, { folder: itsFolder, commands: false, why: () => (chosen().length ? 'The ticked sessions work in different folders, so no files are listed.' : 'Tick a session first.') });
+  const files = window.FieldFiles.attach(field, { folder: itsFolder, problem: (text) => { error.textContent = text; } });
+
   function chosen() { return ticks.filter(({ tick }) => tick.checked).map(({ id }) => id); }
 
   function update() {
@@ -148,6 +157,7 @@ function openMessageAll() {
   }
 
   async function submit() {
+    if (files.isBusy()) { await files.done(); if (!overlay.isConnected) return; }
     const ids = chosen();
     const text = field.value;
     if (messageAllSending || !ids.length || !text.trim()) return;
