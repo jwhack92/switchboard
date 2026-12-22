@@ -766,6 +766,7 @@ async function runSet(set, out, results, options) {
   const run = Object.assign(setUp(set.projects), { endurance: options });
   const totalMs = set.totalMs * PATIENCE;
   let timer;
+  let stop = () => {};
   try {
     run.word = Math.random().toString(36).slice(2, 10);
     run.env = smokeEnv(process.env, { ...run, pathDirs: pathDirs(process.env.PATH, run.bin) });
@@ -774,7 +775,7 @@ async function runSet(set, out, results, options) {
     console.log(`PASS the stand-in is what "claude" starts (${((Date.now() - from) / 1000).toFixed(1)} s)`);
     set.fill(run);
     const cutOff = new Promise((_, reject) => {
-      const stop = (why) => reject(new Error(`${why}, at: ${run.now}`));
+      stop = (why) => reject(new Error(`${why}, at: ${run.now}`));
       timer = setTimeout(stop, totalMs - (Date.now() - from), `not finished after ${totalMs / 1000} s`);
       for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop); // the folder has to go then too
     });
@@ -787,6 +788,7 @@ async function runSet(set, out, results, options) {
     }
   } finally {
     clearTimeout(timer);
+    for (const signal of ['SIGINT', 'SIGTERM']) process.off(signal, stop); // each set has its own
     await cleanUp(run);
   }
 }
