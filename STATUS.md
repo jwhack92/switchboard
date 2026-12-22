@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 06:59
+Last round: 2026-12-22 07:20
 integ/2026-12-21: e6112d5c
 integ/next: e6112d5c
 
 ## Rounds, newest first
+- 2026-12-22 07:20 07:21: main batch has the crash cure, smoke run going; features line joined up to review-real-sessions; 8 cloud runs, 2 local agents
 - 2026-12-22 06:59 06:59: 11 cloud runs, 3 local agents; suite runs on the joined features line
 - 2026-12-22 06:43 06:55: features line joins words-and-order; reviews of editor and task list merged; staging repaired on Windows
 - 2026-12-22 06:07 06:08: list views and four reviews merged into the features line; next words-and-order, start-large, odd-paths, hint-wording. Eight cloud runs start 06:12.
