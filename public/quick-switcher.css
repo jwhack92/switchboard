@@ -33,7 +33,7 @@
   font: inherit;
   font-size: 14px;
 }
-.quick-switch-list { overflow-y: auto; min-height: 0; max-height: 420px; padding: 6px; }
+.quick-switch-list { overflow-y: auto; min-height: 0; max-height: 420px; padding: 6px; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.2) transparent; }
 .quick-switch-row {
   display: flex;
   align-items: center;
@@ -48,6 +48,20 @@
 .is-attention .quick-switch-dot { background: #f0a050; }
 .is-ready .quick-switch-dot { background: #4fc3f7; }
 .is-working .quick-switch-dot { background: transparent; box-shadow: 0 0 0 1.5px #4fc3f7; }
+/* A plus starts something, an arrow does something: neither is a state. */
+.quick-switch-row.starts-group { position: relative; margin-top: 13px; }
+.quick-switch-row.starts-group::before { content: ''; position: absolute; top: -7px; left: 4px; right: 4px; border-top: 1px solid rgba(255,255,255,0.1); }
+.is-project .quick-switch-dot, .is-action .quick-switch-dot {
+  background: none;
+  height: auto;
+  color: #8888a0;
+  font-size: 14px;
+  line-height: 1;
+  display: flex;
+  justify-content: center;
+}
+.is-project .quick-switch-dot::before { content: '+'; }
+.is-action .quick-switch-dot::before { content: '\203a'; }
 .quick-switch-text { flex: 1; min-width: 0; }
 .quick-switch-name, .quick-switch-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quick-switch-name { color: #d0d0e0; font-size: 13px; }

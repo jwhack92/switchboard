@@ -1,0 +1,128 @@
+'use strict';
+// Back and forward through what a window showed: public/view-history.js, its
+// rules. That each view is recognised and shown again only the real app can say:
+// scripts/smoke/more.js.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createViewHistory, viewHistoryStep, VIEW_HISTORY_MAX } = require('../public/view-history');
+
+const at = (kind, id = kind) => ({ kind, id, sessionId: kind === 'session' ? id : undefined });
+
+function harness() {
+  const h = { now: null, gone: new Set(), shown: [], nothing: [], timers: new Map(), slow: null };
+  let ids = 0;
+  h.history = createViewHistory({
+    current: () => h.now,
+    exists: (view) => !h.gone.has(view.id),
+    show: async (view) => { h.shown.push(view.id); if (h.slow) await h.slow; h.now = { ...view }; },
+    nothing: (step) => h.nothing.push(step),
+    setTimer: (fn) => { h.timers.set(++ids, fn); return ids; },
+    clearTimer: (id) => h.timers.delete(id),
+  });
+  h.settle = () => { const due = [...h.timers.values()]; h.timers.clear(); due.forEach((fn) => fn()); };
+  h.visit = (view, stay = true) => { h.now = view; h.history.changed(); if (stay) h.settle(); };
+  h.back = async () => { await h.history.go(-1); return h.now?.id; };
+  h.forward = async () => { await h.history.go(1); return h.now?.id; };
+  return h;
+}
+
+test('back and forward go through sessions and pages; a new place ends the way forward', async () => {
+  const h = harness();
+  for (const view of [at('session', 'a'), at('stats'), at('session', 'b')]) h.visit(view);
+  assert.equal(await h.back(), 'stats');
+  assert.equal(await h.back(), 'a');
+  assert.equal(await h.back(), 'a');
+  assert.deepEqual(h.nothing, [-1]);
+  assert.equal(await h.forward(), 'stats');
+  h.visit(at('session', 'c'));
+  await h.forward();
+  assert.deepEqual(h.nothing, [-1, 1]);
+  assert.equal(await h.back(), 'stats');
+});
+
+test('a view that is only passed through is no place, the one on screen always is', async () => {
+  const h = harness();
+  h.visit(at('session', 'a'));
+  h.visit(at('session', 'passed'), false);
+  h.visit(at('session', 'b'), false); // not settled yet when the user goes back
+  assert.equal(await h.back(), 'a');
+  assert.equal(await h.forward(), 'b');
+});
+
+test('what a slow opening shows on its way is no place', async () => {
+  const h = harness();
+  h.visit(at('stats'));
+  await h.history.during(async () => { h.visit(at('session', 'old')); h.now = at('session', 'new'); });
+  assert.equal(await h.back(), 'stats');
+});
+
+test('a session that is gone is passed over, and is there again when it comes back', async () => {
+  const h = harness();
+  for (const id of ['a', 'b', 'c']) h.visit(at('session', id));
+  h.gone.add('b');
+  assert.equal(await h.back(), 'a');
+  h.gone.delete('b');
+  assert.equal(await h.forward(), 'b');
+});
+
+test('passing one over never lands where the user already is', async () => {
+  const h = harness();
+  for (const id of ['a', 'b', 'a']) h.visit(at('session', id));
+  h.gone.add('b');
+  await h.back();
+  assert.deepEqual([h.shown, h.nothing], [[], [-1]]);
+});
+
+test('after the session on screen has ended, back goes to the one before it', async () => {
+  const h = harness();
+  for (const id of ['a', 'b']) h.visit(at('session', id));
+  h.gone.add('b');
+  h.visit(null);
+  assert.equal(await h.back(), 'a');
+});
+
+test('closing Settings is one step back, and forward opens them again', async () => {
+  const h = harness();
+  h.visit(at('stats'));
+  h.visit(at('session', 'a'));
+  h.visit(at('settings'));
+  h.visit(at('session', 'a')); // closed with their own button
+  assert.equal(await h.forward(), 'settings');
+  assert.equal(await h.back(), 'a');
+  assert.equal(await h.back(), 'stats');
+});
+
+test('two quick presses go two steps, also while the first view is still opening', async () => {
+  const h = harness();
+  for (const id of ['a', 'b', 'c']) h.visit(at('session', id));
+  let open;
+  h.slow = new Promise((resolve) => { open = resolve; });
+  const first = h.history.go(-1), second = h.history.go(-1);
+  open();
+  await Promise.all([first, second]);
+  assert.deepEqual(h.shown, ['b', 'a']);
+  assert.equal(h.now.id, 'a');
+  assert.equal(await h.forward(), 'b');
+});
+
+test('a session that goes on under a new id is found under it', async () => {
+  const h = harness();
+  h.visit(at('session', 'old'));
+  h.visit(at('stats'));
+  h.history.rekey('old', 'new');
+  h.gone.add('old');
+  assert.equal(await h.back(), 'new');
+});
+
+test('the list stays short', async () => {
+  const h = harness();
+  for (let i = 0; i < VIEW_HISTORY_MAX + 5; i++) h.visit(at('session', String(i)));
+  for (let i = 0; i < VIEW_HISTORY_MAX + 5; i++) await h.back();
+  assert.equal(h.now.id, '5');
+});
+
+test('the keys: Alt with an arrow and nothing else', () => {
+  const step = (key, more) => viewHistoryStep({ key, altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, ...more });
+  assert.deepEqual([step('ArrowLeft'), step('ArrowRight'), step('ArrowUp')], [-1, 1, 0]);
+  for (const more of [{ altKey: false }, { ctrlKey: true }, { shiftKey: true }, { metaKey: true }]) assert.equal(step('ArrowLeft', more), 0);
+});

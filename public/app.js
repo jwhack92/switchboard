@@ -82,6 +82,7 @@ function setActiveSession(id) {
   if (typeof switchPanel === 'function') switchPanel(id);
   // Context meter + Hand off button in the terminal header (ctx-handoff.js)
   if (typeof onActiveSessionChanged === 'function') onActiveSessionChanged(id);
+  if (typeof viewHistory !== 'undefined') viewHistory.changed();
   // Main records what each window shows, for the next start.
   window.api.noteActiveSession(id);
 }
@@ -460,6 +461,7 @@ function rekeySessionMaps(oldId, newId) {
   // The tree lists themselves need no fixing: dedupTree() makes them hold the
   // same session objects, whose .sessionId the caller has already rewritten.
   if (typeof rekeyProjectSessionState === 'function') rekeyProjectSessionState(oldId, newId);
+  if (typeof viewHistory !== 'undefined') viewHistory.rekey(oldId, newId);
 }
 
 window.api.onSessionDetected((tempId, realId) => {
@@ -1960,6 +1962,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
 // Grid view → grid-view.js
 // Initialize grid observers now that DOM refs are ready
 initGridObservers();
+startViewHistory();
 
 // JSONL viewer (renderJsonlText, formatDuration, makeCollapsible, renderJsonlEntry, showJsonlViewer) → jsonl-viewer.js
 
@@ -2053,6 +2056,8 @@ initGridObservers();
     if (typeof historyPanel !== 'undefined' && historyPanel) return;
     // Cmd/Ctrl+Shift+G, N, O (grid-view.js)
     if (handleWindowShortcut(e)) return;
+    // Alt+Left and Alt+Right (view-history.js)
+    if (handleViewHistoryKey(e)) return;
     // In a field the arrows move the text cursor, and in the editor the brackets fold code.
     if (arrowBelongsToTarget(e) || e.target.isContentEditable) return;
     // Session navigation: Cmd+Shift+[/], Cmd+Arrow

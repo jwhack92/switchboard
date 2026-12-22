@@ -30,6 +30,7 @@ function boot({ grid = false, mac = false, dialog = false } = {}) {
       focusGridCard: id => log.push(`card ${id}`),
       toggleGridView: () => log.push('grid'),
       handleQuickSwitchKey: () => false,
+      handleViewHistoryKey: () => false,
       modifiedEnterSequence: () => null,
       moveSessionTo: (...args) => log.push(['move', ...args]), // session-snapshot.js
       isDialogOpen: () => dialog,
