@@ -67,6 +67,8 @@ async function reopened(run, app, file, from) {
     'the first picture, ms': since('firstPicture'),
     'the first row of the list, ms': since('firstRow'),
     'every session is in the list, ms': since('wholeList'),
+    'from the window to the first row, ms': marks.firstRow - marks.windowMade,
+    'from the window to the first terminal with text, ms': marks.firstText - marks.windowMade,
     'the first terminal shows text, ms': since('firstText'),
     'all terminals show text, ms': since('lastText'),
     'page: from its beginning until its scripts have run, ms': marks.scriptsRan - marks.pageBegins,
