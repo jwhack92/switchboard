@@ -48,7 +48,8 @@ async function changedSince(root, seen) {
       if (stamp) { if (await stampOf(path.join(root, name)) !== stamp) changed.add(name); return; }
       if (!listedAt) return;
       const stat = await fsp.lstat(path.join(root, name)).catch(() => null);
-      if (stat && !stat.isDirectory() && Math.max(stat.ctimeMs, stat.mtimeMs) > listedAt) changed.add(name);
+      // Not mtime: a program can set that, also to a time that is still to come.
+      if (stat && !stat.isDirectory() && stat.ctimeMs > listedAt) changed.add(name);
     }));
   }
   return changed;

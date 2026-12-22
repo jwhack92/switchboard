@@ -52,7 +52,8 @@ async function lockFile(root) {
   return path.resolve(root, stdout.replace(/\r?\n$/, ''));
 }
 
-const lockedError = (file) => Object.assign(new Error('Another Git command is changing this repository, so nothing was staged or unstaged. Try again when it has finished. '
+const NOTHING = 'nothing was staged or unstaged';
+const lockedError = (file, what = NOTHING) => Object.assign(new Error(`Another Git command is changing this repository, so ${what}. Try again when it has finished. `
   + `If none is running, one was cut off and has left this file behind: ${file}`), { code: 'LOCKED' });
 
 /** Resolves when no git has the index. Rejects when one still has it after the wait. */
@@ -142,6 +143,7 @@ async function apply(dir, files, on, options) {
   await indexFree(lock, options);
   const index = (options, input) => git.runBounded([...git.GLOBAL_ARGS, ...off, 'update-index', '--replace', ...options], root,
     { env: git.GIT_ENV, timeout: STAGE_TIMEOUT_MS, input });
+  let undone = NOTHING;
   try {
     // By stdin: a command line has no room for thousands of names.
     // What is gone from the disk has a call of its own, after the rest: git looks for the others there, and finds
@@ -150,11 +152,15 @@ async function apply(dir, files, on, options) {
       const gone = new Set(wanted.flatMap(change => [change.worktreeStatus === 'D' && change.path, change.worktreeStatus === 'R' && change.oldPath]).filter(Boolean));
       const there = names.filter(name => !gone.has(name));
       if (there.length) await index(['--add', '--remove', '-z', '--stdin'], list(there));
+      if (there.length && gone.size) {
+        undone = 'the deleted files were not staged. The others were';
+        await indexFree(lock, options).catch(() => { throw lockedError(lock, undone); });
+      }
       if (gone.size) await index(['--force-remove', '-z', '--stdin'], list([...gone]));
     } else await unstage(root, names, index);
   } catch (err) {
     // One started between the look and this.
-    if (/index\.lock.*File exists/.test(err.message)) throw lockedError(lock);
+    if (/index\.lock.*File exists/.test(err.message)) throw lockedError(lock, undone);
     throw err;
   }
   const after = (await git.changedFiles(dir)).changes;

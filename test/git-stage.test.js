@@ -152,6 +152,16 @@ test('what is another file than the one in the list is not staged, the others ar
   assert.deepEqual([out.left, codesOf(out)['a.txt']], [[], ' M']);
 });
 
+test('a file whose time is in the future can be staged, also without a stamp', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  write(repo, 'a.txt', 'A\n');
+  const future = new Date(Date.now() + 86400000);
+  fs.utimesSync(path.join(repo, 'a.txt'), future, future);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  const seen = (await setStaged(repo, [], true)).changes.map((change) => ({ ...change, stamp: null, listedAt: Date.now() }));
+  assert.deepEqual(codesOf(await setStaged(repo, seen, true)), { 'a.txt': 'M ' });
+});
+
 test('a name that is not UTF-8 is said, and never taken for the file with the mark in its name', { skip: needsAnyName.skip || (process.platform === 'darwin' && 'not a file name on macOS') }, async (t) => {
   const repo = makeRepo(t);
   fs.writeFileSync(Buffer.concat([Buffer.from(path.join(repo, 'q')), Buffer.from([0xff])]), 'one\n');
@@ -261,6 +271,21 @@ test('a lock that cannot be made is not called another Git command', needsGit, a
   await assert.rejects(setStaged(repo, ['a.txt'], true), /Permission denied/);
   answers.shift();
   await assert.rejects(setStaged(repo, ['a.txt'], true), { code: 'LOCKED' });
+});
+
+test('a git that comes between the two steps of staging: that a part is staged is said', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const lock = path.join(repo, '.git', 'index.lock');
+  write(repo, 'a.txt', 'A\n');
+  fs.rmSync(path.join(repo, 'b.txt'));
+  const { runBounded } = git;
+  t.mock.method(git, 'runBounded', async (args, ...rest) => {
+    const answer = await runBounded(args, ...rest);
+    if (args.includes('--add')) fs.writeFileSync(lock, 'theirs');
+    return answer;
+  });
+  await assert.rejects(setStaged(repo, ['a.txt', 'b.txt'], true, { waitMs: 60, lookMs: 20 }), (err) => err.code === 'LOCKED' && /deleted files were not staged/.test(err.message) && !/nothing was staged/.test(err.message));
+  assert.deepEqual(codes(repo), { 'a.txt': 'M ', 'b.txt': ' D' });
 });
 
 test('only a folder attached to the project, and both ends offer the call', needsGit, async (t) => {
