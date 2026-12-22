@@ -369,6 +369,22 @@ function walkLines(io, fd, start, end, onLine) {
   return { consumed, read, truncated: false };
 }
 
+// A line that is no JSON because Claude Code was stopped in the middle of it:
+// the session, continued, writes its next record right behind the stump. What
+// is left of the first record cannot be read, the whole one behind it can. No
+// part of a record passes for one: its closing braces are still behind it.
+const RE_RECORD_START = /\{"(?:parentUuid|type)":/g;
+const RECORD_TRIES = 1000;
+function recordBehindStump(text) {
+  RE_RECORD_START.lastIndex = 1;
+  for (let i = 0; i < RECORD_TRIES; i++) {
+    const m = RE_RECORD_START.exec(text);
+    if (!m) return null;
+    try { return JSON.parse(text.slice(m.index)); } catch { /* inside a record: the next one */ }
+  }
+  return null;
+}
+
 function decodeUtf8(buf) {
   return buf.toString('utf8');
 }
@@ -450,10 +466,11 @@ function scanTranscript(absPath, prevFileRow, projectsDir, opts) {
     const compactions = new Map();
 
     const walked = walkLines(io, fd, start, size, (buf) => {
+      const text = decode(buf);
       let obj;
       // A complete line that passed the prefilter and is not JSON may have been
       // usage; count it rather than lose it silently.
-      try { obj = JSON.parse(decode(buf)); } catch { stats.skipped++; return; }
+      try { obj = JSON.parse(text); } catch { stats.skipped++; obj = recordBehindStump(text); }
       if (!obj || typeof obj !== 'object') return;
       if (obj.type === 'assistant') {
         const c = parseUsageLine(obj, file, stats);
