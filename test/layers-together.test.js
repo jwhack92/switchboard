@@ -8,8 +8,10 @@ const assert = require('node:assert/strict');
 
 const { cut, load, peek } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
+const { ELEMENTS } = require('../test-support/page-elements');
 
 const SOURCE = [
+  ELEMENTS,
   cut('public/quick-switcher.js', 'const QUICK_SWITCH_DIALOGS =', ".task-confirm-overlay';", { includeEnd: true }),
   cut('public/quick-switcher.js', 'function quickSwitchKey(', '/** Every session the switcher offers'),
   cut('public/quick-switcher.js', 'function handleQuickSwitchKey(', 'function openQuickSwitcher('),

@@ -508,5 +508,5 @@
   window.api.onTokenStatsChanged?.(() => { if (isOpen()) view.tokensChanged(); });
   document.getElementById('status-bar-quota')?.addEventListener('click', open);
 
-  window.PlanUse = { open, isOpen };
+  window.PlanUse = { open, isOpen, nameOf };
 })();
