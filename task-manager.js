@@ -208,7 +208,7 @@ function createTaskManager(options = {}) {
   }
 
   function spawnSpec(task, projectPath) {
-    if (!fs.existsSync(task.cwd)) throw new Error(`Task working directory does not exist: ${task.cwd}`);
+    if (!fs.existsSync(task.cwd)) throw new Error(`The folder in which this task runs does not exist: ${task.cwd}. Correct “cwd” in tasks.json.`);
 
     // Always launch tasks through the selected login shell. Packaged desktop
     // apps inherit a minimal environment from LaunchServices, while the login

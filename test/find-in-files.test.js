@@ -283,7 +283,7 @@ test('main: a thread that fails says so once, and the next search has a new one'
   service.find(page, { id: 1, root: outer, words: 'x' });
   workers[0].emit('error', new Error('broken'));
   workers[0].emit('exit', 1);
-  assert.deepEqual(page.heard.map((m) => [m.type, m.error]), [['done', 'The search ended unexpectedly.']]);
+  assert.deepEqual(page.heard.map((m) => [m.type, m.error]), [['done', 'The search stopped by itself, so more may match. Search again.']]);
   service.find(page, { id: 2, root: outer, words: 'x' });
   assert.equal(workers.length, 2);
   service.shutdown();

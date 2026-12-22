@@ -59,7 +59,7 @@
     input.after(found, list, more, el('div', 'ks-foot', {}, el('div', 'ks-note', { textContent: NOTE }), all), allSay);
 
     async function save(id, key) {
-      const reply = await window.api.setAppKey(id, key).catch((err) => ({ error: `Not saved: ${err.message}` }));
+      const reply = await window.api.setAppKey(id, key).catch((err) => ({ error: `The key was not saved, the old one still counts. ${err.message}` }));
       return reply?.error || '';
     }
 

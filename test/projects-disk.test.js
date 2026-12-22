@@ -58,7 +58,7 @@ test('a folder that was there before is never taken away', async (t) => {
   const file = path.join(dir, 'sw', 'harbor', 'mine.txt');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, 'mine');
-  assert.match((await projects.createProject({ name: 'Harbor' })).error, /already exists/);
+  assert.match((await projects.createProject({ name: 'Harbor' })).error, /There is already a folder “harbor”/);
   assert.equal(fs.readFileSync(file, 'utf8'), 'mine');
 });
 
@@ -237,7 +237,7 @@ test('a project whose folder was moved away says so, and is not given an empty o
   const file = path.join(dir, 'map.png');
   fs.writeFileSync(file, 'x');
   fs.renameSync(root, `${root}-moved`);
-  assert.match(projects.listRecentProjectFiles(id).error, /project folder is not there/);
-  assert.match((await projects.addProjectFiles(id, [file])).error, /project folder is not there/);
+  assert.match(projects.listRecentProjectFiles(id).error, /folder of the project is not there/);
+  assert.match((await projects.addProjectFiles(id, [file])).error, /folder of the project is not there/);
   assert.equal(fs.existsSync(root), false);
 });

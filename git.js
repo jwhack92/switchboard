@@ -558,7 +558,7 @@ async function checkoutArgs(root, place, options) {
           const inside = await placeOf(folder);
           const isTop = [folder, real].some(name => !path.relative(inside.root, name));
           const [filters, below, elsewhere] = await Promise.all([filtersNow(read, folder, inside, options), submodulesOf(folder, inside), isTop ? '' : ask(['rev-parse', '--show-cdup'], folder)]);
-          if (elsewhere) throw new Error('The files of this submodule are not in its folder'); // `below` is not all of them then
+          if (elsewhere) throw new Error('The files of a submodule are not on this computer. “git submodule update --init” in a terminal gets them.'); // `below` is not all of them then
           planFilters([filters]); // throws when one cannot be switched off
           found.push({ folder, filters });
           next.push(...below);
@@ -630,7 +630,7 @@ const changesOf = ({ stdout, inIndex }) => parsePorcelain(stdout)
 async function listChanges(root, checkout, ...names) {
   const answer = await readList(root, checkout, ...names);
   // The last name can be cut short, and would then be another file's.
-  if (answer.truncated) throw new Error('Git lists too many changed files');
+  if (answer.truncated) throw new Error('Too many files are changed to list them here. “git status” in a terminal lists them.');
   return changesOf(answer);
 }
 
@@ -732,7 +732,7 @@ async function fileDiff(dir, filePath) {
   const { root, checkout } = seen || await openCheckout(dir);
   const relative = safeRelative(root, filePath);
   const change = seen?.change || (await listChanges(root, checkout)).find(item => item.path === relative || item.path === filePath);
-  if (!change) throw new Error('File is not currently changed');
+  if (!change) throw new Error('This file has no changes any more. Read the changes again.');
 
   const bounded = { maxBytes: 1024 * 1024 };
   // A submodule with changes inside is in the list, so its diff says so.

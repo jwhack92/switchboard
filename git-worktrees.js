@@ -144,7 +144,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   /** Output that is only right as a whole. */
   async function text(args, cwd, options) {
     const { stdout, truncated } = await read(args, cwd, options);
-    if (truncated) throw new Error('Git had too much to say');
+    if (truncated) throw new Error('Git lists more here than Switchboard can read. “git worktree list” in a terminal lists it.');
     return stdout;
   }
 
@@ -159,7 +159,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       if (err.code !== 129) throw err; // 129: a git before 2.36 does not know -z
       entries = parseList(await ask(), /\r?\n/);
     }
-    if (!entries.length) throw new Error('Git named no worktree');
+    if (!entries.length) throw new Error('Git lists no worktree of this repository. Read the list again.');
     const home = shareOf(entries[0].path);
     const homeIsBehind = !home && isBehindLink(entries[0].path);
     await Promise.all(entries.map(async (entry) => {
@@ -269,7 +269,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       const file = await fsp.readFile(path.join(top, id, 'gitdir'), 'utf8').catch(() => '');
       if (file && path.dirname(path.resolve(top, id, file.replace(/\r?\n$/, ''))) === entry.path) return `worktrees/${id}/HEAD`;
     }
-    throw new Error('Git named a worktree that it keeps nothing of');
+    throw new Error('Git has this worktree on its list, but nothing about its branch any more.');
   }
 
   /**
@@ -336,7 +336,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   async function size(folder, target, by) {
     const entry = entryIn(lists.get(folder) || await entriesOf(folder), target);
-    if (entry.foreign || entry.gone) throw new Error('There is no folder to look at');
+    if (entry.foreign || entry.gone) throw new Error('The folder of this worktree is not on this computer, so it has no size.');
     const { bytes, unread } = await walk(entry.path, { sizes: true, by });
     return { bytes, partly: unread.length > 0 };
   }

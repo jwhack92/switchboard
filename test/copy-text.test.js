@@ -60,12 +60,29 @@ test('the four copy actions go through it, and the page loads it before them', (
   assert.ok(html.indexOf('src="copy-text.js"') < html.indexOf('src="file-actions.js"'));
 });
 
+test('a page that no browser takes is said, with its address', async () => {
+  const said = [];
+  const { document } = (() => ({ document: { querySelector: () => null, createElement: () => ({ setAttribute() {}, remove() {} }), body: { appendChild: (el) => said.push(el.textContent) } } }))();
+  const ctx = vm.createContext({ document, setTimeout: () => 0, clearTimeout() {}, window: { api: { openExternal: async (url) => { if (/bad/.test(url)) throw new Error('no browser'); } } } });
+  vm.runInContext(read('copy-text.js'), ctx);
+  assert.equal(await ctx.openWebPage('https://ok.example/'), true);
+  assert.deepEqual(said, []);
+  assert.equal(await ctx.openWebPage('https://bad.example/'), false);
+  assert.deepEqual(said, ['The browser did not open. The address is https://bad.example/']);
+});
+
+test('a longer note stays longer', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(read('copy-text.js'), ctx);
+  assert.equal(ctx.noteTime('Link copied.'), 4000);
+  assert.ok(ctx.noteTime('Typed but not sent: the input box does not show just this command. Look at it, then press Enter.') > 8000);
+});
+
 test('no other call drops the answer of writeClipboard', () => {
   const calls = fs.readdirSync(PUBLIC).filter(f => f.endsWith('.js') && !f.endsWith('-bundle.js'))
     .flatMap(f => read(f).split('\n').filter(l => /\.writeClipboard\(/.test(l) && !/^\s*(\/\/|\*)/.test(l)).map(l => `${f}: ${l.trim()}`));
   assert.deepEqual(calls.sort(), [
     'copy-text.js: await window.api.writeClipboard(text);',
     'main-fault-notice.js: answer = main.writeClipboard(details);',         // has its own Copied / Not copied
-    'terminal-manager.js: window.api.writeClipboard(text).catch(() => {});', // OSC 52: a program copies, not the user
   ]);
 });

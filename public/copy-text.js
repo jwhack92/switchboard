@@ -17,14 +17,30 @@ async function copyText(text) {
   }
 }
 
+/** Opens an address in the browser of the system. As copyText: a failure is said, with the address to type, and it never rejects. */
+async function openWebPage(url) {
+  try {
+    await window.api.openExternal(url);
+    return true;
+  } catch {
+    showCopyNote(`The browser did not open. The address is ${url}`);
+    return false;
+  }
+}
+
+/** How long a line stays that goes by itself: as long as it takes to notice and read it. */
+function noteTime(text) {
+  return Math.max(4000, 2000 + String(text).length * 70);
+}
+
 /** A note, not a dialog: the terminal keeps the keyboard. */
 function showCopyNote(message) {
   document.querySelector('.copy-note')?.remove();
   const note = document.createElement('div');
   note.className = 'copy-note';
   note.setAttribute('role', 'alert');
-  note.textContent = message;
+  note.textContent = globalThis.plainWords?.(message).text ?? message;
   document.body.appendChild(note);
   clearTimeout(copyNoteTimer);
-  copyNoteTimer = setTimeout(() => note.remove(), 4000);
+  copyNoteTimer = setTimeout(() => note.remove(), noteTime(note.textContent));
 }

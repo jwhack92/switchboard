@@ -16,9 +16,9 @@ let historyNoteTimer = 0;
 /** A short word at the lower edge, which screen readers say too. */
 function historySay(text) {
   const note = document.getElementById('history-note');
-  note.textContent = text;
+  note.textContent = globalThis.plainWords?.(text).text ?? text;
   clearTimeout(historyNoteTimer);
-  historyNoteTimer = setTimeout(() => { note.textContent = ''; }, 4000);
+  historyNoteTimer = setTimeout(() => { note.textContent = ''; }, globalThis.noteTime?.(note.textContent) ?? 4000);
 }
 
 function historyCopyButton(name) {

@@ -73,9 +73,9 @@ function fileEntryMenuItems(root, entry, open) {
       // Main opens an Explorer window: a marker for the focus watch, named by the action.
       try { window.TermDiag && window.TermDiag.focusMark('manage-' + action); } catch {}
       const result = await window.api.manageProjectEntry(root, entry.relativePath, action);
-      if (!result?.ok) throw new Error(result?.error || 'This did not work. Refresh the files and try again.');
+      if (!result?.ok) throw new Error(result?.error || '');
     } catch (err) {
-      alert(err.message || 'This did not work. Refresh the files and try again.');
+      sayFailure(`“${entry.relativePath}” was not ${action === 'reveal' ? 'shown in its folder' : 'opened'}`, err, 'Refresh the files, then try again.');
     }
   };
   // Only offer what this tree can actually do.

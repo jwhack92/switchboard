@@ -192,7 +192,7 @@ async function addGitIgnore(project, repo, change, button) {
   } catch (err) {
     error = err?.message || 'Could not change .gitignore.';
   }
-  if (error) await alertDialog(error, { title: 'Add to .gitignore' });
+  if (error) await alertDialog(error, { title: 'Still in the list of changes' });
   readGitChangesAgain(project, back);
 }
 
@@ -311,7 +311,7 @@ function gitEmptyState(title, text, action) {
   const line = (className, words) => {
     const el = document.createElement('div');
     el.className = className;
-    el.textContent = words;
+    tellIn(el, words);
     box.append(el);
   };
   line('git-empty-title', title);
@@ -338,7 +338,7 @@ function gitFolderProblem(repo) {
   if (repo.error) return gitEmptyState('Git cannot read this folder', repo.error);
   if (repo.missing === 'no-git') {
     return gitEmptyState('Git was not found on this computer', 'Install it, then restart Switchboard.',
-      ['Get Git', () => window.api.openExternal(INSTALL_GIT_URL)]);
+      ['Get Git', () => openWebPage(INSTALL_GIT_URL)]);
   }
   if (repo.missing === 'no-folder') return gitEmptyState('This folder does not exist any more', repo.path);
   return gitEmptyState('This folder is not a Git repository', '“git init” in a terminal makes it one.',

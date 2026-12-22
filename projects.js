@@ -255,7 +255,7 @@ function knownAddedFiles(root) {
   return lastAdded.get(root) || { dirPath: path.join(root, ADDED_FILES_DIR), files: [] };
 }
 /** Moved or deleted outside the app: said, or the page looks like that of an empty project. */
-const folderGone = (project) => folderAccess.noAnswer(project.root) || `The project folder is not there: ${project.root}`;
+const folderGone = (project) => folderAccess.noAnswer(project.root) || `The folder of the project is not there: ${project.root}. Bring it back, or remove the project from the list.`;
 
 // Bounds for the Overview's Recent Files walk, so a project folder that
 // collects something huge cannot stall the page.
@@ -323,7 +323,7 @@ function uniqueAddedFilePath(dirPath, name) {
 async function addProjectFiles(projectId, sourcePaths) {
   const project = db.getProject(projectId);
   if (!project) return { error: 'This project is not there any more. It may have been removed in another window.' };
-  if (!Array.isArray(sourcePaths) || !sourcePaths.length) return { error: 'No files were dropped' };
+  if (!Array.isArray(sourcePaths) || !sourcePaths.length) return { error: 'What you dropped is no file on this computer. Save it first, then drop the file.' };
   // Not made anew for them: it would stand where the real one has to come back to.
   if (!isDirectory(project.root)) return { error: folderGone(project) };
 
@@ -334,7 +334,7 @@ async function addProjectFiles(projectId, sourcePaths) {
   for (const raw of sourcePaths) {
     const source = typeof raw === 'string' && path.isAbsolute(raw) ? path.resolve(raw) : '';
     if (!source) {
-      errors.push(`${path.basename(String(raw || 'File')) || 'File'}: Source path must be absolute`);
+      errors.push(`${path.basename(String(raw || 'File')) || 'File'}: is no file on this computer`);
       continue;
     }
     if (seen.has(source)) continue;
@@ -342,15 +342,15 @@ async function addProjectFiles(projectId, sourcePaths) {
     const label = path.basename(source) || String(raw || 'File');
     try {
       const stat = await fs.promises.lstat(source);
-      if (!stat.isFile()) throw new Error('Only files can be added');
+      if (!stat.isFile()) throw new Error('only files can be added, not folders');
       await fs.promises.mkdir(dirPath, { recursive: true });
       const dirStat = await fs.promises.lstat(dirPath);
-      if (!dirStat.isDirectory()) throw new Error(`${ADDED_FILES_DIR} must be a regular folder`);
+      if (!dirStat.isDirectory()) throw new Error(`“${ADDED_FILES_DIR}” in the project folder is not a folder. Rename it, then add the file again.`);
       const [rootReal, dirReal] = await Promise.all([
         fs.promises.realpath(project.root),
         fs.promises.realpath(dirPath),
       ]);
-      if (path.dirname(dirReal) !== rootReal) throw new Error(`${ADDED_FILES_DIR} must be inside the project folder`);
+      if (path.dirname(dirReal) !== rootReal) throw new Error(`“${ADDED_FILES_DIR}” in the project folder leads to another place, so nothing is put there.`);
       const destination = uniqueAddedFilePath(dirPath, label);
       await fs.promises.copyFile(source, destination, fs.constants.COPYFILE_EXCL);
       added.push(path.basename(destination));
@@ -469,7 +469,7 @@ async function saveBrief(projectId, content, { file = 'CLAUDE.md', base } = {}) 
       else note = `${s.name} has different text and was left as it is.`;
     }
   } catch (err) {
-    return { error: `Could not write the brief: ${err.message}` };
+    return { error: `The brief was not saved. Your text is still in the editor. ${err.message}` };
   }
   await syncProjectBrief(projectId);
   const saved = fs.readFileSync(path.join(project.root, file), 'utf8');
@@ -596,7 +596,7 @@ async function createProject(spec) {
   const slug = uniqueSlug(name);
   const root = path.join(rootDir, slug);
   if (fs.existsSync(root)) {
-    return { error: `A folder named "${slug}" already exists in ${rootDir}` };
+    return { error: `There is already a folder “${slug}” in ${rootDir}. Give the project another name.` };
   }
 
   // In-place folders are listed in the brief right away; worktree folders
@@ -622,7 +622,7 @@ async function createProject(spec) {
     // Half a folder would stay in the way: the next try would only say that it
     // exists. It was made just now, so nothing in it is the user's.
     if (made) { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} }
-    return { error: `Could not create ${root}: ${err.message}` };
+    return { error: `The folder of the project could not be made: ${root}. ${err.message}` };
   }
   inPlace.forEach((f, i) => db.upsertProjectFolder({ projectId: row.id, path: f.path, mode: 'in-place', sortOrder: i }));
 
@@ -694,9 +694,9 @@ function updateProject(id, patch) {
  */
 function normalizeSnooze(row, value, status) {
   if (value === null || value === '') return { snoozedUntil: null, snoozedAt: null };
-  if (typeof value !== 'string') return { error: 'Wake time must be an ISO date' };
+  if (typeof value !== 'string') return { error: 'This is not a date and a time. Pick them again.' };
   const wake = Date.parse(value);
-  if (!Number.isFinite(wake)) return { error: 'Wake time must be an ISO date' };
+  if (!Number.isFinite(wake)) return { error: 'This is not a date and a time. Pick them again.' };
   if (wake <= Date.now()) return { error: 'Pick a time in the future.' };
   if (status === 'done') return { error: 'A project that is done cannot be set aside. Reopen it first.' };
   const iso = new Date(wake).toISOString();
@@ -870,7 +870,7 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
   const source = typeof spec?.path === 'string' ? path.resolve(spec.path.trim()) : '';
   if (!source || !isDirectory(source)) return { error: `This folder does not exist: ${source || spec?.path}. Choose another one.` };
   let top;
-  try { top = await git.repoRoot(source); } catch { return { error: `${source} is not inside a git repository` }; }
+  try { top = await git.repoRoot(source); } catch { return { error: `${source} is not in a Git repository, so there can be no worktree. Attach it “As it is”.` }; }
   if (realOrResolved(top) !== realOrResolved(source)) {
     return { error: `${source} is not the root of a git repository (${top} is)` };
   }
@@ -896,7 +896,7 @@ async function attachWorktree(project, spec, { notify = true } = {}) {
       await git.worktreeAdd(source, target, branch);
     }
   } catch (err) {
-    return { error: `git worktree add failed: ${err.message}` };
+    return { error: `Git could not make the worktree. ${err.message}` };
   }
 
   // The checkout has tracked files only. Bring the .env files the user picked
@@ -931,7 +931,7 @@ async function detachFolder(id, folderPath, opts = {}) {
         await git.worktreeRemove(folder.sourcePath, folder.path, { force: !!opts.force });
         worktreeRemoved = true;
       } catch (err) {
-        return { error: `Could not remove the worktree: ${err.message}`, dirty: git.isDirtyWorktreeError(err) };
+        return { error: `Git did not delete the worktree. ${err.message}`, dirty: git.isDirtyWorktreeError(err) };
       }
     }
   }
@@ -1026,7 +1026,7 @@ function normalizeCwdWithinProject(project, cwd) {
   const real = realOrResolved(resolved);
   const allowed = [project.root, ...db.listProjectFolders(project.id).map(f => f.path)];
   if (!allowed.some(p => isInside(real, realOrResolved(p)))) {
-    return { error: 'Folder must be the project folder, an attached folder, or inside one of them' };
+    return { error: 'Sessions of a project start in its own folder, in an attached one, or in a folder inside these. Choose one of them, or attach this one first.' };
   }
   return { cwd: resolved };
 }
@@ -1034,7 +1034,7 @@ const normalizeTrackCwd = normalizeCwdWithinProject;
 
 function normalizeTrackCli(cli) {
   if (cli === undefined || cli === null || cli === '') return { cli: null };
-  if (typeof cli !== 'string' || !isHarnessId(cli)) return { error: `Unknown CLI: ${cli}` };
+  if (typeof cli !== 'string' || !isHarnessId(cli)) return { error: `Switchboard cannot start this program: ${cli}` };
   return { cli };
 }
 
@@ -1128,7 +1128,7 @@ function normalizeScheduleTiming(spec, existing = null) {
     const raw = spec[key] === undefined ? existing?.[key] : spec[key];
     if (raw === null || raw === undefined || raw === '') return fallback;
     const n = Number(raw);
-    if (!Number.isInteger(n) || n < lo || n > hi) return { error: `The ${name} must be between ${lo} and ${hi}` };
+    if (!Number.isInteger(n) || n < lo || n > hi) return { error: `The ${name} must be a whole number from ${lo} to ${hi}.` };
     return n;
   };
   const timing = { every, atHour: null, atMinute: null, weekday: null, cron: null };
@@ -1136,7 +1136,7 @@ function normalizeScheduleTiming(spec, existing = null) {
     // Only an imported file gets here, and the dialog never edits the cron:
     // picking a preset replaces it. Keep whatever the row already has.
     const cron = spec.cron === undefined ? existing?.cron : spec.cron;
-    if (typeof cron !== 'string' || cron.trim().split(/\s+/).length !== 5) return { error: 'A cron schedule needs five fields' };
+    if (typeof cron !== 'string' || cron.trim().split(/\s+/).length !== 5) return { error: 'The times of this task are not complete: they need five parts, such as 0 9 * * 1. Choose when it runs from the list.' };
     timing.cron = cron.trim();
     return { timing };
   }
@@ -1185,7 +1185,7 @@ function normalizeScheduleConfig(value) {
   try {
     const config = sessionConfig.normalizeByCli(value);
     for (const runtime of Object.keys(config)) {
-      if (!isHarnessId(runtime)) return { error: `Unknown CLI: ${runtime}` };
+      if (!isHarnessId(runtime)) return { error: `Switchboard cannot start this program: ${runtime}` };
     }
     return { config };
   } catch (err) { return { error: err.message }; }
@@ -1239,7 +1239,7 @@ function updateSchedule(id, patch) {
   // A schedule can move between tracks of its project, but never between a
   // project and a folder: that is a different row in a different place.
   if (patch?.trackId !== undefined) {
-    if (!row.projectId) return { error: 'A folder schedule has no track' };
+    if (!row.projectId) return { error: 'This task belongs to a folder and not to a project, so it cannot be in a track.' };
     const trackId = patch.trackId || null;
     if (trackId) {
       const track = db.getTrack(trackId);
@@ -1820,7 +1820,7 @@ function findPlanItem(filePath, name, lineNo, key) {
   const disk = readTextFile(filePath);
   if (disk.notUtf8) return { error: `${name}: ${NOT_UTF8}` };
   const line = planParser.findLine(disk.content, Number(lineNo), key);
-  if (line === -1) return { error: `${name} has changed, and this item could not be found in it. Nothing was written.` };
+  if (line === -1) return { error: `Nothing was changed: ${name} has other text now, and this item is not in it any more. Refresh the page.` };
   return { content: disk.content, line };
 }
 
@@ -1831,11 +1831,11 @@ function setPlanItem(projectId, kind, lineNo, done, key) {
   const name = PLAN_FILE_BY_KIND[kind];
   if (!name) return { error: `Unknown file: ${kind}` };
   const filePath = path.join(project.root, name);
-  if (!fs.existsSync(filePath)) return { error: `${name} does not exist yet` };
+  if (!fs.existsSync(filePath)) return { error: `The file ${name} is not there any more, so nothing was changed. Refresh the page.` };
   const found = findPlanItem(filePath, name, lineNo, key);
   if (found.error) return found;
   const result = planParser.toggleLine(found.content, found.line, !!done);
-  if (!result.ok) return { error: 'This item has changed in the file. Refresh, and try again.' };
+  if (!result.ok) return { error: 'Nothing was changed: this line of the file is another one now. Refresh the page, then try again.' };
   writeTextInPlace(filePath, result.content);
   pageWrote(projectId, name, found.content, result.content);
   return { ok: true, text: result.text };
@@ -1848,12 +1848,12 @@ function editPlanItem(projectId, kind, lineNo, text, key) {
   const name = PLAN_FILE_BY_KIND[kind];
   if (!name) return { error: `Unknown file: ${kind}` };
   const filePath = path.join(project.root, name);
-  if (!fs.existsSync(filePath)) return { error: `${name} does not exist yet` };
-  if (!String(text || '').trim()) return { error: 'Nothing to save' };
+  if (!fs.existsSync(filePath)) return { error: `The file ${name} is not there any more, so nothing was changed. Refresh the page.` };
+  if (!String(text || '').trim()) return { error: 'The text is empty. Type something, or press Escape to keep the old one.' };
   const found = findPlanItem(filePath, name, lineNo, key);
   if (found.error) return found;
   const result = planParser.setLineText(found.content, found.line, text);
-  if (!result.ok) return { error: 'This item has changed in the file. Refresh, and try again.' };
+  if (!result.ok) return { error: 'Nothing was changed: this line of the file is another one now. Refresh the page, then try again.' };
   writeTextInPlace(filePath, result.content);
   pageWrote(projectId, name, found.content, result.content);
   // The links name the item by its text: without this the sessions that worked
@@ -1874,7 +1874,7 @@ function appendPlanItem(projectId, kind, text) {
   const name = PLAN_FILE_BY_KIND[kind];
   if (!name) return { error: `Unknown file: ${kind}` };
   const clean = String(text || '').trim();
-  if (!clean) return { error: 'Nothing to add' };
+  if (!clean) return { error: 'The text is empty. Type something first.' };
   const filePath = path.join(project.root, name);
   const heading = `${project.name} ${kind === 'plan' ? 'plan tracker' : 'todos'}`;
   const disk = fs.existsSync(filePath) ? readTextFile(filePath) : { content: '' };

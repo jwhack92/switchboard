@@ -196,7 +196,7 @@ test('an image comes back from its snapshot, and a file that cannot be read says
   panel.open('A', '/work/a.md', 'a');
   await panel.openLinked({ filePath: '/work/nope.md' });
   assert.equal(panel.filePath, '/work/a.md');
-  assert.equal(panel.notice.el.textContent, 'Could not open /work/nope.md: ENOENT');
+  assert.equal(panel.notice.el.textContent, '/work/nope.md was not opened. ENOENT');
   assert.equal(panel.notice.el.attributes.role, 'status');
   assert.equal(panel.viewingLink(), false);
 
@@ -373,7 +373,7 @@ test('a disk change with edits keeps them; Load takes the new text, and undo sti
 
   await panel.pressSave();
   assert.deepEqual(page.saves, [], 'no save until the question is answered');
-  assert.match(panel.notice.el.textContent, /^Not saved: /);
+  assert.match(panel.notice.el.textContent, /^Not saved/);
 
   actions(panel)[0].click();
   assert.equal(panel.getContent(), 'three');
@@ -423,7 +423,7 @@ test('a file that is gone on return says so and keeps the text', async () => {
   delete page.files['/work/a.md'];
   await panel.restore(snapshot);
   assert.equal(panel.getContent(), 'one');
-  assert.equal(panel.notice.el.textContent, 'Could not read this file again: ENOENT');
+  assert.equal(panel.notice.el.textContent, 'This file could not be read again. What you see is what it held before. ENOENT');
 });
 
 test('a save that fails shows the reason, also when it throws', async () => {
@@ -434,12 +434,12 @@ test('a save that fails shows the reason, also when it throws', async () => {
   panel.open('A', '/work/a.md', 'one');
   panel.type('x');
   await panel.pressSave();
-  assert.equal(panel.notice.el.textContent, 'Not saved: file does not exist');
+  assert.equal(panel.notice.el.textContent, 'Not saved. Your text is still here. file does not exist');
   assert.equal(panel.isDirty(), true);
   assert.notEqual(panel.toolbar.saveBtn.style.color, '#3ecf5a');
   fail = () => { throw new Error('IPC gone'); };
   await panel.pressSave();
-  assert.equal(panel.notice.el.textContent, 'Not saved: IPC gone');
+  assert.equal(panel.notice.el.textContent, 'Not saved. Your text is still here. IPC gone');
   assert.equal(changes.at(-1), true);
 });
 

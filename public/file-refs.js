@@ -302,7 +302,7 @@
       const current = generation;
       const reply = await ask([reference], contextOf(item));
       if (current !== generation || !element.isConnected) return;
-      if (!reply) { notice(`Could not look up: ${reference}`); return; }
+      if (!reply) { notice(`Not looked for, try again: ${reference}`); return; }
       const target = reply[0];
       if (unfinished(target)) { notice(`The search stopped early and did not find: ${reference}`); return; }
       if (!target?.filePath && !target?.choices?.length) { notice(`No longer there: ${reference}`); return; }
