@@ -630,6 +630,35 @@ async function fileDiff(dir, filePath) {
   return { path: relative, diff, truncated };
 }
 
+/** { root, roots }: the top of the checkout a folder is in, and those of every worktree of its repository. */
+async function worktrees(dir) {
+  const [root, { stdout }] = await Promise.all([topOf(dir), read(['worktree', 'list', '--porcelain'], dir)]);
+  const roots = stdout.split(/\r?\n/).filter(line => line.startsWith('worktree ')).map(line => path.resolve(line.slice(9)));
+  return { root, roots: [...new Set([root, ...roots])] };
+}
+
+const NAMED_MAX = 8000;       // characters of names on a command line: Windows allows 32,000 in all
+const COMMITS_LOOKED_AT = 1000;
+
+/**
+ * path → when the last commit with it was written, in ms, for commits after sinceMs. The time it was
+ * written first: an amended or rebased commit keeps it.
+ */
+async function lastCommits(root, names, sinceMs) {
+  const named = names.reduce((sum, name) => sum + name.length + 1, 0) <= NAMED_MAX ? names : [];
+  const { stdout } = await read(['log', '-z', '--name-only', '--no-renames', '--format=%x01%at%x02', `-${COMMITS_LOOKED_AT}`,
+    `--since=${new Date(sinceMs).toISOString()}`, 'HEAD', '--', ...named], root);
+  const wanted = new Set(names);
+  const times = new Map();
+  for (const commit of stdout.split('\x01').slice(1)) {
+    const [at, files = ''] = commit.split('\x02');
+    for (const file of files.split('\0').map(name => name.replace(/^\n/, ''))) {
+      if (wanted.has(file)) times.set(file, Math.max(times.get(file) || 0, Number(at) * 1000));
+    }
+  }
+  return times;
+}
+
 /** The .gitignore line that matches this one path, from the top of the repository. */
 function ignoreLine(name) {
   if (/[\r\n]/.test(name)) throw new Error('A file name with a line break cannot be written in .gitignore');
@@ -697,6 +726,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, status,
-  parsePorcelain, snapshot, fileDiff, addToGitignore,
+  parsePorcelain, snapshot, fileDiff, addToGitignore, worktrees, lastCommits,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING,
 };

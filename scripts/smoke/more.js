@@ -14,7 +14,7 @@ const { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, t
 const { checkLayers } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { checkSuggested } = require('./suggested');
-const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit } = require('./transcripts');
+const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
   harbor: 'harbor', lighthouse: 'lighthouse', special: 'R & D, Inc (x)', spaced: 'my app', dashed: 'my-app', gone: 'gone',
@@ -434,6 +434,52 @@ async function runChecks(run, out, results) {
     await readAgain();
     await page.waitFor('the file to leave the list', `!${rowOf('a-new-file.txt')}`);
     if (!await page.eval('!!document.activeElement.closest(".git-file-list")')) throw new Error('the keyboard went with the file');
+    await tab('sessions');
+  });
+
+  await check('the Changes view says which session changed a file, and the end of a turn leads there', async () => {
+    const readme = path.join(run.harbor, 'README.md');
+    const button = (text) => page.eval(`(() => { const el = [...document.querySelectorAll('.gd-switch-btn')].find((b) => b.textContent === ${JSON.stringify(text)}); el.id = 'smoke-switch'; return !!el; })()`).then(() => page.click('#smoke-switch', text)).then(() => page.eval(`document.getElementById('smoke-switch').id = ''`));
+    const listIs = (what, names) => page.waitFor(what, `[...document.querySelectorAll('.git-file-row')].map((el) => el.title).join() === ${JSON.stringify(names)}`);
+    const by = (name) => `[...document.querySelectorAll('.git-file-line')].find((el) => el.firstChild.title === ${JSON.stringify(name)})?.querySelector('.gd-by')?.textContent`;
+    await tab('projects');
+    // Both changed it in the same moment: either can be the last.
+    await page.waitFor('both sessions at the file', `[${JSON.stringify(SESSIONS.spaced.title)}, ${JSON.stringify(SESSIONS.special.title)}].some((name) => ${by('README.md')} === 'Changed by' + name + '+1')`);
+    await page.waitFor('none at the other', `${by('.gitignore')} === 'No session known'`);
+    await tab('sessions');
+    // A turn of another session, as its program tells of it.
+    const { pid } = await open(SESSIONS.main);
+    const status = path.join(run.home, '.claude', 'sessions', `${pid}.json`);
+    const startedAt = Date.now(); // after its terminal, or the file would belong to another program
+    const tell = (now) => fs.writeFileSync(status, JSON.stringify({ pid, sessionId: SESSIONS.main.id, cwd: run.harbor, startedAt, status: now, statusUpdatedAt: Date.now() }));
+    const running = (is) => page.waitFor(`it to be ${is ? 'busy' : 'idle'}`, `SessionState.turnOf(sessionSignals.get(activeSessionId)).running === ${is}`);
+    const note = '#session-turn-note:not([hidden])';
+    const noteIs = (text) => page.waitFor(`the note "${text}"`, `document.querySelector(${JSON.stringify(note + ' .tf-text')})?.textContent === ${JSON.stringify(text)}`, 10000);
+    tell('busy');
+    await running(true);
+    appendTurn(run.home, run, SESSIONS.main, [readme, path.join(run.home, 'elsewhere.txt')], 'toolu_smoke_turn');
+    if (await page.eval(`!!document.querySelector(${JSON.stringify(note)})`)) throw new Error('the note came before the turn ended');
+    tell('idle');
+    await noteIs('2 files changed in this turn');
+    tell('busy');
+    await page.waitFor('the note to go with the next turn', `!document.querySelector(${JSON.stringify(note)})`);
+    appendTurn(run.home, run, SESSIONS.main, [readme, path.join(run.home, 'elsewhere.txt')], 'toolu_smoke_turn2', 'interrupted');
+    tell('idle');
+    await noteIs('2 files changed, then interrupted');
+    await page.click(note, 'the note');
+    await page.waitFor('the list, and that one file is elsewhere', `document.querySelectorAll('.tf-row').length === 2 && document.querySelectorAll('.tf-outside').length === 1 && !document.querySelector('.tf-review').disabled`);
+    await picture();
+    await page.click('.tf-review', 'Review');
+    await listIs('only the file of the turn', 'README.md');
+    await page.waitFor('its session first', `${by('README.md')} === 'Changed by${SESSIONS.main.title}+2'`);
+    await button('All changes');
+    await listIs('all files', 'README.md,.gitignore');
+    await button('By session');
+    await page.waitFor('the groups', `[...document.querySelectorAll('.git-file-group')].map((el) => el.textContent).join() === '${SESSIONS.main.title},No session known'`);
+    await button('By kind');
+    await page.click('.gd-by .gd-by-name', 'the name of the session');
+    await hasKeyboard(page, SESSIONS.main.id);
+    fs.rmSync(status, { force: true });
     await tab('sessions');
   });
 

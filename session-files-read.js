@@ -48,7 +48,7 @@ const madeTheFile = (entry, result) => entry.toolUseResult?.type === 'create'
  * keyOf(full path) -> what tells one file from another.
  *
  * read({ since }) reads what is new. The first time, with `since`, it begins near the first line of
- * that time: `whole` is then false. Answers whether calls were added to `calls`:
+ * that time: `whole` is then false. With `at` it begins at that byte. Answers whether calls were added to `calls`:
  *   { id, kind, path, key, ms, agent, agentKey }
  */
 function createFileCalls(file, { agentKey = null, keyOf = fileKey } = {}) {
@@ -117,7 +117,7 @@ function createFileCalls(file, { agentKey = null, keyOf = fileKey } = {}) {
     return 0;
   }
 
-  function read({ since = null } = {}) {
+  function read({ since = null, at = null } = {}) {
     const fd = fs.openSync(file, 'r');
     try {
       const stat = fs.fstatSync(fd);
@@ -130,7 +130,7 @@ function createFileCalls(file, { agentKey = null, keyOf = fileKey } = {}) {
         reader.calls = [];
         identity = `${stat.dev}:${stat.ino}`;
         reader.birthMs = stat.birthtimeMs || stat.mtimeMs;
-        offset = since === null ? 0 : stat.mtimeMs < since ? lastLineEnd(fd, stat.size) : startFor(fd, stat.size, since);
+        offset = at !== null ? Math.min(at, stat.size) : since === null ? 0 : stat.mtimeMs < since ? lastLineEnd(fd, stat.size) : startFor(fd, stat.size, since);
         reader.whole = offset === 0;
       }
       const had = reader.calls.length;
