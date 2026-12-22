@@ -136,13 +136,16 @@ function dragStart({ sessionId, sourceWindowId, label, subtitle }) {
   const point = screen.getCursorScreenPoint();
   drag = { sessionId, sourceWindowId, label, subtitle, hoverWindowId: null };
   dragProxy.show(label, subtitle, point);
-  tick();
   pollTimer = setInterval(tick, POLL_MS);
+  tick();
   return { ok: true };
 }
 
 function tick() {
   if (!drag) return;
+  // Only the page the drag came from can end it. Without its window the ghost
+  // would follow the cursor for good.
+  if (!registry.windowById(drag.sourceWindowId)) { dragCancel(); return; }
   const point = screen.getCursorScreenPoint();
   dragProxy.move(point);
 
@@ -182,6 +185,11 @@ function dragCancel() {
   return { ok: true };
 }
 
+/** The page of a window has crashed or was replaced by a reload: a drag it began can't end any more. */
+function cancelFrom(windowId) {
+  if (drag && drag.sourceWindowId === windowId) dragCancel();
+}
+
 /**
  * Pointer released. `serialized` is the source window's xterm buffer, captured
  * at release rather than at drag start so nothing printed mid-drag is lost.
@@ -210,4 +218,4 @@ function isDragging() {
   return !!drag;
 }
 
-module.exports = { init, moveSession, dragStart, dragEnd, dragCancel, isDragging, newWindowBoundsAt };
+module.exports = { init, moveSession, dragStart, dragEnd, dragCancel, cancelFrom, isDragging, newWindowBoundsAt };

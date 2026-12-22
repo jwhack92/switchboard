@@ -474,6 +474,12 @@ function createWindow(opts = {}) {
   });
   // The crash guard needs to know when a window has finished loading, and when Windows ends the session.
   mainFaults.noteWindow(win);
+  // The page this window had is gone: it crashed, or another one took its place
+  // (a reload). did-navigate and not did-start-navigation, which also comes for
+  // a link click that will-navigate above refuses.
+  const pageGone = () => { sessionMove.cancelFrom(win.id); };
+  win.webContents.on('render-process-gone', pageGone);
+  win.webContents.on('did-navigate', pageGone);
   // Override window.open so xterm WebLinksAddon's default handler (which does
   // window.open() then sets location.href) routes through our IPC instead of
   // creating a child BrowserWindow.

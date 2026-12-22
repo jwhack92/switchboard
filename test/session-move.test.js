@@ -11,7 +11,16 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
+const { cut, load } = require('../test-support/source-cut');
 
+// The one thing session-move.js asks Electron for: the cursor and the screens.
+const cursor = { x: 500, y: 300 };
+require.cache[require.resolve('electron')] = { loaded: true, exports: {
+  screen: {
+    getCursorScreenPoint: () => ({ ...cursor }),
+    getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }),
+  },
+} };
 const sessionMove = require(path.join(__dirname, '..', 'session-move'));
 
 function harness({ sessions = { s1: { projectPath: '/proj' } }, windows = [10, 20] } = {}) {
@@ -37,9 +46,10 @@ function harness({ sessions = { s1: { projectPath: '/proj' } }, windows = [10, 2
   };
 
   const created = [];
+  const ghost = { visible: false };
   sessionMove.init({
     registry,
-    dragProxy: { show() {}, move() {}, setMode() {}, hide() {}, destroy() {} },
+    dragProxy: { show() { ghost.visible = true; }, move() {}, setMode() {}, hide() { ghost.visible = false; }, destroy() {} },
     log: { info() {}, warn() {}, error() {} },
     createWindow: (opts) => {
       const id = 99;
@@ -50,7 +60,7 @@ function harness({ sessions = { s1: { projectPath: '/proj' } }, windows = [10, 2
     getSessionMeta: (id) => sessions[id] || null,
   });
 
-  return { calls, owners, created };
+  return { calls, owners, created, windows, ghost };
 }
 
 test('ownership flips BEFORE either renderer is told — the tear-off race', () => {
@@ -221,4 +231,50 @@ test('a cancelled drag moves nothing', () => {
   assert.strictEqual(sessionMove.isDragging(), false);
   const res = sessionMove.dragEnd({ serialized: 'x' });
   assert.ok(!res.ok, 'ending a drag that never started must not move anything');
+});
+
+// --- The window a drag comes from goes away ---
+
+/** A drag from window 10, with the poll timer in the test's hands. */
+function dragging(t) {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const h = harness();
+  sessionMove.dragStart({ sessionId: 's1', sourceWindowId: 10, label: 'One', subtitle: '' });
+  assert.strictEqual(h.ghost.visible, true);
+  h.calls.length = 0;
+  return h;
+}
+
+test('the source window is closed during a drag: the next tick ends the drag and hides the ghost', (t) => {
+  const h = dragging(t);
+  h.windows.splice(h.windows.indexOf(10), 1);
+  t.mock.timers.tick(30);
+  assert.strictEqual(sessionMove.isDragging(), false);
+  assert.strictEqual(h.ghost.visible, false);
+  assert.deepStrictEqual(h.calls, [['broadcast', 'session-drag-hover']], 'the other windows drop their highlight');
+  t.mock.timers.tick(300);
+  assert.strictEqual(h.calls.length, 1, 'and the poll has stopped');
+});
+
+test('the page of the source window is gone: the drag ends; the page of another window does not matter', (t) => {
+  const h = dragging(t);
+  sessionMove.cancelFrom(20);
+  assert.strictEqual(sessionMove.isDragging(), true);
+  sessionMove.cancelFrom(10);
+  assert.strictEqual(sessionMove.isDragging(), false);
+  assert.strictEqual(h.ghost.visible, false);
+  sessionMove.cancelFrom(10); // nothing in flight: nothing to do
+});
+
+test('main.js cancels a drag when the page of its window crashes or is replaced, not when a link click is refused', () => {
+  const heard = {};
+  const from = [];
+  load(cut('main.js', '// The page this window had is gone', "// Override window.open so xterm"), { file: 'main.js', globals: {
+    win: { id: 7, webContents: { on: (name, fn) => { heard[name] = fn; } } },
+    sessionMove: { cancelFrom: (id) => from.push(id) },
+  } });
+  // did-start-navigation also comes for a navigation will-navigate then stops.
+  assert.deepStrictEqual(Object.keys(heard).sort(), ['did-navigate', 'render-process-gone']);
+  for (const fn of Object.values(heard)) fn({});
+  assert.deepStrictEqual(from, [7, 7]);
 });
