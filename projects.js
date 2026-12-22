@@ -49,6 +49,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const git = require('./git');
+const gitReviewed = require('./git-reviewed');
 const planParser = require('./public/plan-parser');
 const { slugify, saysTheName } = require('./public/project-slug');
 const { plainText, keepFileFormat } = require('./public/text-base');
@@ -2055,6 +2056,8 @@ async function folderGitStatus(projectId, { force = false } = {}) {
   return { ok: true, byPath };
 }
 
+const withReviewed = (folderPath) => (info) => (info.git ? { ...info, reviewed: gitReviewed.of(folderPath, info.changes) } : info);
+
 /** Detailed, read-only Git information for the repositories attached to a project. */
 async function projectGitInfo(projectId) {
   if (!db.getProject(projectId)) throw new Error('Project not found');
@@ -2064,7 +2067,7 @@ async function projectGitInfo(projectId) {
     mode: folder.mode || 'in-place',
     sourcePath: folder.sourcePath || null,
     // One that cannot be read keeps its place, with what git says about it.
-    ...(await git.snapshot(folder.path).catch((err) => {
+    ...(await git.snapshot(folder.path).then(withReviewed(folder.path)).catch((err) => {
       log.info?.('[projects] git info failed for', folder.path, err.message);
       return { git: false, error: err.message };
     })),
@@ -2086,6 +2089,13 @@ async function projectGitDiff(projectId, folderPath, filePath) {
   return { ok: true, ...(await git.fileDiff(folder.path, filePath)) };
 }
 
+/** Mark one changed file as reviewed, or with null take the mark off. Same restriction. */
+async function setProjectGitReviewed(projectId, folderPath, filePath, mark) {
+  const folder = attachedFolder(projectId, folderPath);
+  gitReviewed.set(folder.path, filePath, mark);
+  return { ok: true };
+}
+
 /** Add one untracked file to .gitignore, under the same restriction. */
 async function projectGitIgnore(projectId, folderPath, filePath) {
   const folder = attachedFolder(projectId, folderPath);
@@ -2096,7 +2106,7 @@ module.exports = {
   init,
   projectsRoot, slugify, uniqueSlug, defaultBrief,
   createProject, updateProject, deleteProject, attachFolder, detachFolder,
-  folderGitStatus, folderGitInfo, folderGitBranch, projectGitInfo, projectGitDiff, projectGitIgnore, attachedFolder,
+  folderGitStatus, folderGitInfo, folderGitBranch, projectGitInfo, projectGitDiff, setProjectGitReviewed, projectGitIgnore, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listAddedFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   PROJECT_FILES, ADDED_FILES_DIR,
