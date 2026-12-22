@@ -63,7 +63,13 @@ test('keys: by position, with exactly the platform modifier and Shift', () => {
 // --- The list on a fake page ---
 
 function fakePage() {
-  const doc = { activeElement: null };
+  const listeners = [];
+  const doc = {
+    activeElement: null,
+    addEventListener: (type, fn) => listeners.push({ type, fn }),
+    removeEventListener: (type, fn) => { const i = listeners.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) listeners.splice(i, 1); },
+    listeners,
+  };
   class El {
     constructor(tag) { Object.assign(this, { tag, className: '', textContent: '', value: '', children: [], attrs: {}, heard: {}, parent: null }); }
     get classList() {
@@ -77,7 +83,9 @@ function fakePage() {
     replaceChildren(...els) { this.children = []; els.forEach(el => this.appendChild(el)); }
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); this.parent = null; }
     addEventListener(type, fn) { (this.heard[type] ||= []).push(fn); }
-    focus() { doc.activeElement = this; }
+    focus() { doc.activeElement = this; for (const l of [...listeners]) if (l.type === 'focusin') l.fn({ target: this }); }
+    contains(el) { for (; el; el = el.parent) if (el === this) return true; return false; }
+    closest(selector) { for (let el = this; el; el = el.parent) if (selector.split(',').some(s => el.classList.contains(s.trim().slice(1)))) return el; return null; }
     scrollIntoView() {}
     all() { return this.children.flatMap(c => [c, ...c.all()]); }
     /** An event on this element, bubbling until something stops it. Says if it reached the page. */
@@ -95,7 +103,11 @@ function fakePage() {
 
 const session = (id, more = {}) => ({ sessionId: id, summary: id, projectPath: 'C:\\work\\' + id, modified: 1, ...more });
 
-function harness(sessions, { active = null, owned = {}, focusReply = { ok: true }, projects = [], mac = false } = {}) {
+/**
+ * `running`: ids that run. `live`: what main says about an id when it is asked,
+ * by default what the list knew (owned ones are in window 2, this is window 1).
+ */
+function harness(sessions, { active = null, owned = {}, running = [], live = {}, focusReply = { ok: true }, projects = [], mac = false, tab = 'sessions' } = {}) {
   const document = fakePage();
   const calls = [];
   let onShow = null;
@@ -106,17 +118,26 @@ function harness(sessions, { active = null, owned = {}, focusReply = { ok: true 
     document, console, setTimeout: () => 0, clearTimeout() {}, isMac: mac, calls, terminal,
     cachedAllProjects: [{ sessions }], cachedProjectTreeAll: { projects },
     attentionSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
-    activePtyIds: new Set(), openSessions: new Map(), sessionMap: new Map(sessions.map(s => [s.sessionId, s])),
+    activePtyIds: new Set([...running, ...Object.keys(owned)]), myWindowId: 1, activeTab: tab, openSessions: new Map(), sessionMap: new Map(sessions.map(s => [s.sessionId, s])),
     activeSessionId: active,
     sessionEventTime: (s) => s.modified,
     isOwnedElsewhere: (id) => !!owned[id],
     cleanDisplayName: (n) => n, shortProjectPath: (p) => p.split('\\').slice(-2).join('/'), formatDate: () => 'then',
     openSession: async (s) => { calls.push(['open', s.sessionId]); },
-    showSession: (id) => { calls.push(['show', id]); },
+    hideAllViewers: () => { calls.push(['uncover']); }, hideProjectChrome: () => { calls.push(['hide project page']); }, onSessionShown: (id) => { calls.push(['project of', id]); },
     clearNotifications: (id) => { calls.push(['clear', id]); },
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); el.focus(); },
   };
-  ctx.window = { api: {
+  const winHeard = [];
+  const tabButton = { click() { calls.push(['sessions tab']); ctx.activeTab = 'sessions'; } };
+  const query = document.querySelector;
+  document.querySelector = (selector) => (selector.startsWith('.sidebar-tab') ? tabButton : query(selector));
+  ctx.window = { addEventListener: (type, fn) => winHeard.push({ type, fn }), removeEventListener: (type, fn) => { const i = winHeard.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) winHeard.splice(i, 1); }, api: {
+    getSessionMeta: async (id) => {
+      if (id in live) return live[id];
+      if (!ctx.activePtyIds.has(id)) return null;
+      return { sessionId: id, projectPath: 'C:\\work\\' + id, exited: false, ownerWindowId: owned[id] ? 2 : null };
+    },
     onShowSession: (fn) => { onShow = fn; },
     focusSession: async (id) => { calls.push(['focus window of', id]); if (focusReply instanceof Error) throw focusReply; return focusReply; },
   } };
@@ -125,6 +146,9 @@ function harness(sessions, { active = null, owned = {}, focusReply = { ok: true 
   const byClass = (c) => document.body.all().filter(el => el.classList.contains(c));
   return Object.assign(ctx, {
     showFromMain: (id) => onShow(id),
+    /** A key event as the window's capture listeners get it: true when one of them kept it from the page. */
+    windowKey: (type, k, repeat = false) => { const e = { type, key: k, repeat, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } }; for (const l of [...winHeard]) if (l.type === type && !e.stopped) l.fn(e); return !!(e.stopped && e.prevented); },
+    winHeard,
     press: (code, more) => { const e = { ...key(code, more), preventDefault() { this.prevented = true; } }; e.handled = ctx.handleQuickSwitchKey(e); return e; },
     input: () => byClass('quick-switch-input')[0],
     typeKey: (k, more = {}) => byClass('quick-switch-input')[0].fire('keydown', { key: k, code: k, ...more }),
@@ -138,7 +162,7 @@ function harness(sessions, { active = null, owned = {}, focusReply = { ok: true 
 }
 
 test('opening shows the ranked sessions and takes the keyboard; Escape gives it back to the terminal', () => {
-  const h = harness([session('idle', { modified: 9 }), session('busy'), session('done'), session('asks')]);
+  const h = harness([session('idle', { modified: 9 }), session('busy'), session('done'), session('asks')], { running: ['busy', 'done', 'asks'] });
   h.sessionBusyState.set('busy', true); h.responseReadySessions.add('done'); h.attentionSessions.add('asks');
   const e = h.press('KeyP');
   assert.equal(e.handled, true);
@@ -177,7 +201,7 @@ test('arrows go round, Enter opens the chosen session', async () => {
   const e = h.typeKey('Enter');
   assert.equal(e.prevented, true, 'or the terminal that gets the focus also gets the Enter');
   await h.settle();
-  assert.deepEqual(h.calls, [['focus back'], ['open', 'b']]);
+  assert.deepEqual(h.calls, [['focus back'], ['uncover'], ['open', 'b']]);
   assert.equal(h.input(), undefined);
 });
 
@@ -241,13 +265,18 @@ test('a long list is cut and says how much is left out', () => {
   assert.match(h.byClass('quick-switch-footer')[0].textContent, /^7 more/);
 });
 
-test('it does not open over a dialog', () => {
-  const h = harness([session('a')]);
-  const dialog = h.document.createElement('div');
-  dialog.className = 'add-project-overlay app-dialog-overlay';
-  h.document.body.appendChild(dialog);
-  assert.equal(h.press('KeyP').handled, true);
-  assert.equal(h.input(), undefined);
+test('neither shortcut acts over a dialog', () => {
+  for (const name of ['add-project-overlay app-dialog-overlay', 'new-session-overlay', 'task-confirm-overlay']) {
+    const h = harness([session('a')], { running: ['a'] });
+    h.attentionSessions.add('a');
+    const dialog = h.document.createElement('div');
+    dialog.className = name;
+    h.document.body.appendChild(dialog);
+    assert.equal(h.press('KeyP').handled, true);
+    assert.equal(h.input(), undefined, name);
+    h.press('KeyJ');
+    assert.deepEqual(h.calls, [], 'and the other shortcut does not take the keyboard from it');
+  }
 });
 
 test('a click on a row opens it; a click beside the box closes', async () => {
@@ -257,7 +286,7 @@ test('a click on a row opens it; a click beside the box closes', async () => {
   assert.equal(row.fire('mousedown').prevented, true, 'the field keeps the keyboard');
   row.fire('click');
   await h.settle();
-  assert.deepEqual(h.calls, [['focus back'], ['open', 'b']]);
+  assert.deepEqual(h.calls, [['focus back'], ['uncover'], ['open', 'b']]);
   h.press('KeyP');
   h.byClass('quick-switch-overlay')[0].fire('mousedown');
   assert.equal(h.input(), undefined);
@@ -281,16 +310,102 @@ test('when that window has just closed, or main cannot be reached, the session o
     h.press('KeyP');
     h.typeKey('Enter');
     await h.settle();
-    assert.deepEqual(h.calls, [['focus back'], ['focus window of', 'a'], ['open', 'a']]);
+    assert.deepEqual(h.calls, [['focus back'], ['focus window of', 'a'], ['uncover'], ['open', 'a']]);
   }
 });
 
-test('the window that comes forward shows the session, and never restarts one that ended', () => {
+test('the window that comes forward shows the session, and never restarts one that ended', async () => {
   const h = harness([session('open'), session('ended'), session('unseen')]);
   h.openSessions.set('open', { closed: false });
   h.openSessions.set('ended', { closed: true });
   for (const id of ['open', 'ended', 'unseen', 'unknown']) h.showFromMain(id);
-  assert.deepEqual(h.calls, [['show', 'open'], ['open', 'unseen']]);
+  await h.settle();
+  assert.deepEqual(h.calls, [['uncover'], ['open', 'open'], ['uncover'], ['open', 'unseen']]);
+});
+
+// --- Found in review ---
+
+test('a session that no longer runs has no status, whatever mark was left on it', async () => {
+  const h = harness([session('stopped')]);
+  h.attentionSessions.add('stopped'); h.responseReadySessions.add('stopped'); h.sessionBusyState.set('stopped', true);
+  h.press('KeyJ');
+  await h.settle();
+  assert.deepEqual(h.calls, [], 'going to it would start it again');
+  h.press('KeyP');
+  assert.deepEqual(h.states(), ['then']);
+});
+
+test('a session that ended while the list was open is not started again', async () => {
+  const h = harness([session('a')], { running: ['a'], live: { a: null } });
+  h.press('KeyP');
+  h.typeKey('Enter');
+  await h.settle();
+  assert.deepEqual(h.calls, [['focus back']]);
+  assert.equal(h.byClass('quick-switch-note')[0].textContent, 'That session has ended');
+});
+
+test('one that got a new id in another window is found under it, not started under the old one', async () => {
+  const meta = { sessionId: 'new', projectPath: 'C:\\work\\a', exited: false };
+  const there = harness([session('old')], { running: ['old'], live: { old: { ...meta, ownerWindowId: 2 } } });
+  there.press('KeyP'); there.typeKey('Enter');
+  await there.settle();
+  assert.deepEqual(there.calls, [['focus back'], ['focus window of', 'new'], ['clear', 'old']]);
+  const nowhere = harness([session('old')], { running: ['old'], live: { old: { ...meta, ownerWindowId: null } } });
+  nowhere.press('KeyP'); nowhere.typeKey('Enter');
+  await nowhere.settle();
+  assert.deepEqual(nowhere.calls, [['focus back'], ['uncover'], ['open', 'new']]);
+});
+
+test('the key that closed the list does not run on into the terminal', () => {
+  for (const k of ['Enter', 'Escape']) {
+    const h = harness([session('a')]);
+    h.press('KeyP');
+    assert.equal(h.windowKey('keyup', 'p'), false);
+    h.typeKey(k);
+    assert.equal(h.windowKey('keydown', k, true), true, 'a repeat of the held key');
+    assert.equal(h.windowKey('keydown', 'Shift', false), false);
+    assert.equal(h.windowKey('keydown', k, true), true, 'a modifier does not end it');
+    assert.equal(h.windowKey('keyup', k), false);
+    assert.equal(h.windowKey('keydown', k, false), false, 'pressed again, it is meant');
+    assert.equal(h.windowKey('keydown', k, true), false);
+    assert.equal(h.winHeard.length, 0);
+  }
+  const other = harness([session('a')]);
+  other.showFromMain('a');
+  assert.equal(other.windowKey('keydown', 'Enter', true), true, 'nor into the window that came forward');
+  assert.equal(other.windowKey('keydown', 'x', false), false);
+  assert.equal(other.winHeard.length, 0);
+});
+
+test('the list keeps the keyboard while something opens behind it, but not from a dialog', () => {
+  const h = harness([session('a')]);
+  h.press('KeyP');
+  h.terminal.focus();
+  assert.equal(h.document.activeElement, h.input());
+  const dialog = h.document.createElement('div');
+  dialog.className = 'add-project-overlay app-dialog-overlay';
+  h.document.body.appendChild(dialog);
+  const ok = dialog.appendChild(h.document.createElement('button'));
+  ok.focus();
+  assert.equal(h.document.activeElement, ok);
+  dialog.remove();
+  h.typeKey('Escape');
+  assert.equal(h.document.activeElement, h.terminal);
+  assert.equal(h.document.listeners.length, 0);
+});
+
+test('a window that comes forward closes its own list', () => {
+  const h = harness([session('a')]);
+  h.press('KeyP');
+  h.showFromMain('a');
+  assert.equal(h.input(), undefined);
+});
+
+test('whatever covers the terminals is put away first', async () => {
+  const from = async (tab) => { const h = harness([session('a')], { tab }); h.press('KeyP'); h.typeKey('Enter'); await h.settle(); return h.calls.slice(1); };
+  assert.deepEqual(await from('sessions'), [['uncover'], ['open', 'a']], 'Settings and messages open over the Sessions tab');
+  assert.deepEqual(await from('stats'), [['sessions tab'], ['open', 'a']]);
+  assert.deepEqual(await from('projects'), [['uncover'], ['hide project page'], ['open', 'a'], ['project of', 'a']]);
 });
 
 function registryWith(windows) {
@@ -334,17 +449,17 @@ test('focusSession restores and focuses the owner, then tells it which session',
 // --- Next session that needs you ---
 
 test('Ctrl+Shift+J goes to the next session that needs you, never the one on screen', async () => {
-  const h = harness([session('here', { modified: 9 }), session('old', { modified: 1 }), session('new', { modified: 2 })], { active: 'here' });
+  const h = harness([session('here', { modified: 9 }), session('old', { modified: 1 }), session('new', { modified: 2 })], { active: 'here', running: ['here', 'old', 'new'] });
   for (const id of ['here', 'old', 'new']) h.attentionSessions.add(id);
   h.press('KeyJ');
   await h.settle();
-  assert.deepEqual(h.calls, [['open', 'new']]);
+  assert.deepEqual(h.calls, [['uncover'], ['open', 'new']]);
   h.attentionSessions.delete('new');   // showSession clears it
   h.press('KeyJ', { repeat: true });
   h.press('KeyP');
   h.press('KeyJ');
   await h.settle();
-  assert.deepEqual(h.calls.slice(1), [['open', 'old']], 'and from the open list, which it closes');
+  assert.deepEqual(h.calls.slice(2), [['focus back'], ['uncover'], ['open', 'old']], 'and from the open list, which it closes');
   assert.equal(h.input(), undefined);
 });
 
