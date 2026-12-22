@@ -361,12 +361,13 @@ workflowScanner = createWorkflowScanner({
   projectsDir: PROJECTS_DIR,
   activeSessions,
   onChange: (key) => sessionSignals.changed(key),
-  onTick: () => sessionSignals.refreshDueTurns(),
+  onTick: () => (ctxWatch.blind() ? sessionSignals.refreshTurns() : sessionSignals.refreshDueTurns()),
   changesKnown: () => !!projectsWatcher && projectsWatcher.running(),
 });
 workflowScanner.start();
 
-// The files of the context-handoff hook are read when it has written them.
+// The files of the context-handoff hook are read when it has written them, or
+// on a clock while their folder cannot be watched.
 const ctxWatch = require('./ctx-watch').createCtxWatch({
   dir: claudeCtxDir(), log,
   onChange: (change) => {
@@ -2060,7 +2061,7 @@ ipcMain.handle('get-active-sessions', () => {
 
 // --- IPC: get-stop-states ---
 // The ids of live sessions whose Stop stalled or failed. The windows ask it in
-// the same 3 s check that asks get-active-sessions, and show "Did not stop".
+// the same check that asks get-active-sessions, and show "Did not stop".
 ipcMain.handle('get-stop-states', () => {
   const ids = [];
   for (const [sessionId, session] of activeSessions) {

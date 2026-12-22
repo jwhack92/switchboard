@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
+const { cut, load, peek } = require('../test-support/source-cut');
 const { createCtxWatch, SETTLE_MS, STATE_EVERY_MS, METER_EVERY_MS, RETRY_MS } = require('../ctx-watch');
 
 // ctx-watch.js: which sessions the context-handoff hook has written about.
@@ -13,13 +14,13 @@ const A = 'aaaaaaaa-2222-4333-8444-555555555555';
 const B = 'bbbbbbbb-2222-4333-8444-555555555555';
 const DIR = path.join('data', 'claude-ctx');
 
-function setup({ missing = false } = {}) {
+function setup({ missing = false, clock = {} } = {}) {
   const h = { now: 1000000, timers: [], told: [], errors: [], missing, closed: 0 };
   h.watch = createCtxWatch({
-    dir: DIR, log: { error: (...args) => h.errors.push(args) }, now: () => h.now,
+    dir: DIR, log: { error: (...args) => h.errors.push(args) }, now: () => h.now, ...clock,
     onChange: (change) => h.told.push(change),
     fs: { watch: (_dir, fn) => {
-      if (h.missing) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      if (h.missing) throw Object.assign(new Error('no watch'), { code: h.missing === true ? 'ENOENT' : h.missing });
       h.event = (name) => fn('rename', name);
       h.watcher = Object.assign(new EventEmitter(), { close: () => { h.closed += 1; } });
       return h.watcher;
@@ -106,14 +107,46 @@ test('an event without a name can be anything', () => {
   assert.deepEqual(h.told, [change({ all: true })]);
 });
 
-test('no folder yet: one look a minute, and all is told when it is there', () => {
+test('no folder yet: there is nothing to read, and all is told within 5 s after it is there', () => {
   const h = setup({ missing: true });
-  assert.deepEqual([h.first, h.watch.running()], [[], false]);
-  h.advance(RETRY_MS * 3);
-  assert.equal(h.timers.length, 1);
+  assert.deepEqual([h.first, h.watch.blind()], [[], false]);
+  h.advance(60000);
+  assert.deepEqual([h.told, h.timers.length], [[], 1]);
+  h.missing = false;
+  h.advance(5000);
+  assert.deepEqual([h.told, h.watch.running(), h.watch.blind()], [[change({ all: true })], true, false]);
+});
+
+test('a folder that cannot be watched: the readers are told to look every 15 s, until it can', () => {
+  const h = setup({ missing: 'ENOSPC' });
+  assert.deepEqual([h.first, h.watch.blind()], [[change({ all: true })], true]);
+  h.advance(60000);
+  assert.deepEqual(h.told, Array(4).fill(change({ all: true })));
   h.missing = false;
   h.advance(RETRY_MS);
-  assert.deepEqual([h.told, h.watch.running()], [[change({ all: true })], true]);
+  assert.deepEqual([h.told.length, h.watch.blind()], [5, false]);
+  h.advance(60000);
+  assert.equal(h.told.length, 5);
+});
+
+test('the clock of the computer set back holds nothing up', (t) => {
+  let behind = 0;
+  let h = null;
+  const steady = () => (h ? h.now : 1000000);
+  t.mock.method(Date, 'now', () => 5e9 + steady() - behind);
+  t.mock.method(performance, 'now', steady);
+  h = setup({ clock: { now: undefined } });
+  h.event(A + '.state.json');
+  h.advance(SETTLE_MS);
+  assert.equal(h.told.length, 1);
+  h.event(A + '.json'); // waits its 15 s
+  behind = 3600000;
+  h.event(A + '.state.json');
+  h.advance(STATE_EVERY_MS);
+  assert.deepEqual(h.told.at(-1), change({ ids: [A], states: [A] }));
+  h.event(A + '.json');
+  h.advance(METER_EVERY_MS);
+  assert.equal(h.told.length, 3);
 });
 
 test('a folder that goes away, or a watch that fails, is watched again', () => {
@@ -122,9 +155,34 @@ test('a folder that goes away, or a watch that fails, is watched again', () => {
     end(h);
     assert.equal(h.watch.running(), false);
     assert.equal(h.closed, 1);
+    assert.equal(h.watch.blind(), true, 'until it is known whether there is still a folder');
     h.advance(RETRY_MS);
     assert.equal(h.watch.running(), true);
   }
+});
+
+test('main.js: turn markers are read on every tick while their folder cannot be watched, else when they are due', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-ctx-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  let options;
+  const calls = [];
+  const note = (name) => () => calls.push(name);
+  const main = load(cut('main.js', 'workflowScanner = createWorkflowScanner({', '// Window geometry is persisted as a LIST'), {
+    file: 'main.js',
+    modules: { './ctx-watch': undefined },
+    globals: {
+      createWorkflowScanner: (o) => { options = o; return { start() {} }; }, workflowScanner: null,
+      PROJECTS_DIR: '', activeSessions: new Map(), log: console, claudeCtxDir: () => dir,
+      sessionSignals: { refreshTurns: note('every'), refreshDueTurns: note('due'), noteMarkers: note('noted') },
+      registry: { broadcast: note('told') },
+    },
+  });
+  options.onTick();
+  const watch = peek(main, 'ctxWatch');
+  watch.start();
+  t.after(watch.close);
+  options.onTick();
+  assert.deepEqual(calls, ['every', 'noted', 'told', 'due']);
 });
 
 test('after close nothing runs', () => {

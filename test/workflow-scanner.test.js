@@ -349,9 +349,9 @@ const callIn = (src, name) => {
   return src.slice(at, src.indexOf('});', at));
 };
 
-test('main.js: the scanner tick reads the turn markers that are due, and the watch on the hook\'s folder says which', () => {
+test('main.js: the scanner tick reads the turn markers that are due, all of them while nothing is told, and the watch on the hook\'s folder says which', () => {
   const src = mainSource();
-  assert.match(callIn(src, 'createWorkflowScanner'), /onTick: \(\) => sessionSignals\.refreshDueTurns\(\)/);
+  assert.match(callIn(src, 'createWorkflowScanner'), /onTick: \(\) => \(ctxWatch\.blind\(\) \? sessionSignals\.refreshTurns\(\) : sessionSignals\.refreshDueTurns\(\)\)/);
   assert.match(callIn(src, 'createCtxWatch'), /sessionSignals\.noteMarkers\(change\.all \? null : change\.states\)/);
   assert.match(src, /ctxWatch\.start\(\);/);
   assert.match(src, /ctxWatch\.close\(\);/);

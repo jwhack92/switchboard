@@ -15,22 +15,27 @@ const LIMITS = 'limits.json';
 const SETTLE_MS = 500;
 const STATE_EVERY_MS = 2000;
 const METER_EVERY_MS = 15000;
-// Before the hook has run for the first time there is no folder.
-const RETRY_MS = 60000;
+// Before the hook has run for the first time there is no folder. The first
+// reading waits for this look, and a look costs one failed call.
+const RETRY_MS = 5000;
 
 /**
  * onChange({ ids, states, limits })
  *   ids      sessions with a changed file
  *   states   those of them whose state file changed
  *   limits   the limits of the projects changed
- *   all      the watch has just begun: anything can be different
+ *   all      anything can be different: the watch has just begun, or there is
+ *            none and it is time to look
+ * now() must be a clock that is never set back.
  */
-function createCtxWatch({ dir, onChange, log, fs = fsReal, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function createCtxWatch({ dir, onChange, log, fs = fsReal, now = () => performance.now(), setTimer = setTimeout, clearTimer = clearTimeout }) {
   let watcher = null;
   let retryTimer = null;
   let timer = null;
   let timerAt = Infinity;
   let closed = false;
+  let missing = false; // there is no folder, so there is nothing to read
+  let allAt = -Infinity;
   let limits = false;
   const waiting = new Map(); // id -> { at, state }
   const toldAt = new Map();  // id -> when it was told last
@@ -86,11 +91,24 @@ function createCtxWatch({ dir, onChange, log, fs = fsReal, now = Date.now, setTi
     if (!closed) retryTimer = quiet(setTimer(start, RETRY_MS));
   }
 
+  function tellAll() {
+    allAt = now();
+    tell({ all: true });
+  }
+
   function start() {
     if (closed || watcher) return;
-    try { watcher = fs.watch(dir, onEvent); } catch { again(); return; }
+    try {
+      watcher = fs.watch(dir, onEvent);
+      missing = false;
+    } catch (err) {
+      missing = err.code === 'ENOENT';
+      if (!missing && now() - allAt >= METER_EVERY_MS) tellAll();
+      again();
+      return;
+    }
     watcher.on('error', again);
-    tell({ all: true });
+    tellAll();
   }
 
   function close() {
@@ -100,7 +118,12 @@ function createCtxWatch({ dir, onChange, log, fs = fsReal, now = Date.now, setTi
     watcher = null;
   }
 
-  return { start, close, running: () => !!watcher };
+  return {
+    start, close,
+    running: () => !!watcher,
+    /** There can be files, and nobody says when they change: a reader has to look for itself. */
+    blind: () => !watcher && !missing,
+  };
 }
 
 module.exports = { createCtxWatch, SETTLE_MS, STATE_EVERY_MS, METER_EVERY_MS, RETRY_MS };
