@@ -715,6 +715,8 @@ function groupState(sessions) {
   return best;
 }
 
+const callsForUser = (session) => ['error', 'attention'].includes(sessionActivity(session));
+
 /** Whether any of them is in this state, though a stronger one may head the group. */
 function groupHas(sessions, state) {
   return sessions.some((s) => sessionActivity(s) === state);
@@ -777,6 +779,11 @@ function updateProjectStatusDots() {
     const key = el.dataset.trackKey;
     const sessions = key === 'general' ? project.sessions : (project.tracks.find(t => t.id === key)?.sessions || []);
     apply(el, sessions);
+    // One behind "+ 3 more" comes out as soon as it waits for the user.
+    const isListed = (s) => el.querySelector(`.tcard-session[data-session-id="${CSS.escape(s.sessionId)}"]`);
+    if (sessionsOfTrack(project, key).some(s => callsForUser(s) && !isListed(s))) {
+      el.replaceWith(buildTrackCard(project, project.tracks.find(t => t.id === key) || null));
+    }
   });
   document.querySelectorAll('.pane-session[data-session-id], .tcard-session[data-session-id]').forEach(el => {
     const session = sessionMap.get(el.dataset.sessionId);
@@ -1565,7 +1572,7 @@ function buildTrackCard(project, track) {
   if (track || project.tracks?.length) card.appendChild(head);
 
   // One that waits for the user is never behind "+ 3 more".
-  const shown = sessions.filter((s, i) => i < visibleSessionCount || ['error', 'attention'].includes(sessionActivity(s)));
+  const shown = sessions.filter((s, i) => i < visibleSessionCount || callsForUser(s));
   for (const s of shown) card.appendChild(buildCardSessionRow(project, s));
   if (!sessions.length) {
     const none = document.createElement('div');
