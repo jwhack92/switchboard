@@ -1,0 +1,82 @@
+/* What comes when a limit of the plan is over (after-limit.js): the notice, its list, and the mark in a row. */
+#after-limit-notice {
+  position: fixed;
+  right: 12px;
+  bottom: 32px;
+  z-index: 900; /* under every dialog */
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--c-text-87b);
+  background: var(--c-raised-23d);
+  border: 1px solid rgb(var(--c-waiting-tint7) / 0.4);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgb(var(--c-shadow) / 0.4);
+}
+#after-limit-notice[hidden], #after-limit-notice button[hidden] { display: none; }
+#after-limit-notice span { margin-right: 4px; }
+/* Above the notices of an update. */
+#update-toast:not(.hidden) ~ #after-limit-notice { bottom: 92px; }
+body:has(> #program-notice:not(:empty)) #after-limit-notice { bottom: 92px; }
+body:has(> #program-notice:not(:empty)) #update-toast:not(.hidden) ~ #after-limit-notice { bottom: 152px; }
+
+#after-limit-notice button, .al-foot button {
+  padding: 4px 12px;
+  font: inherit;
+  color: var(--c-text-93b);
+  background: var(--c-raised-33b);
+  border: 1px solid rgb(var(--c-veil) / 0.18);
+  border-radius: 4px;
+  cursor: pointer;
+}
+#after-limit-notice button:hover, .al-foot button:hover:not(:disabled) { background: var(--c-raised-37); }
+#after-limit-notice .al-main, .al-foot .al-main { color: var(--c-on-bright-17); background: var(--c-accent-fill-76); border-color: var(--c-accent-76); }
+#after-limit-notice .al-main:hover, .al-foot .al-main:hover:not(:disabled) { background: var(--c-accent-fill-82); }
+.al-foot button:disabled { opacity: 0.5; cursor: default; }
+#after-limit-notice button:focus-visible, .al-box :is(button, input):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 2px; }
+
+.al-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 24px 24px; background: rgb(var(--c-overlay) / 0.6); }
+.al-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 600px;
+  max-width: 100%;
+  max-height: 100%;
+  box-sizing: border-box;
+  padding: 16px 18px;
+  background: var(--c-raised-24);
+  border: 1px solid rgb(var(--c-veil) / 0.1);
+  border-radius: 12px;
+  box-shadow: 0 16px 48px rgb(var(--c-shadow) / 0.4);
+  color: var(--c-text-87);
+  color-scheme: var(--scheme);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.al-title { margin: 0; font-size: 15px; font-weight: 600; }
+.al-text { margin: 0; color: var(--c-quiet-73); }
+.al-list { flex: 0 1 auto; min-height: 60px; overflow-y: auto; overscroll-behavior: contain; }
+.al-row { display: flex; align-items: flex-start; gap: 10px; padding: 7px 4px; cursor: pointer; }
+.al-row + .al-row { border-top: 1px solid rgb(var(--c-veil) / 0.08); }
+.al-row.is-off { cursor: default; }
+.al-row.is-off .al-name { color: var(--c-quiet-73); }
+.al-row input { flex-shrink: 0; margin: 3px 0 0; accent-color: var(--c-accent-fill-76); }
+.al-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.al-head { display: flex; align-items: baseline; gap: 10px; }
+.al-name { min-width: 0; overflow: hidden; color: var(--c-text-93c); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.al-folder { flex-shrink: 0; max-width: 45%; overflow: hidden; color: var(--c-quiet-73); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.al-state { color: var(--c-waiting-77); font-size: 11.5px; }
+.al-doing { display: -webkit-box; overflow: hidden; color: var(--c-quiet-73); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.al-foot { display: flex; flex-shrink: 0; justify-content: flex-end; gap: 8px; }
+
+/* It goes on by itself: a click takes that back. */
+.session-item .session-pill.goes-on { cursor: pointer; }
+.session-item .session-pill.goes-on::after { content: '×' / ''; margin-left: 4px; }
+.session-item .session-pill.goes-on:hover { background: rgb(var(--c-waiting-tint7) / 0.18); }

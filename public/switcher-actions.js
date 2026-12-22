@@ -177,6 +177,7 @@ function switcherActions(here) {
   add(true, 'waiting', 'Needs you: answer the open questions', WINDOW_SHORTCUTS.answers, { also: 'attention permission', shortcut: AppKeys.label('answers') });
   add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: AppKeys.label('away') });
   add(!window.PlanUse.isOpen(), 'plan-use', 'Plan usage: how long it lasts, and who uses it', window.PlanUse.open, { also: 'limit quota tokens five hours week continue' });
+  add(!!window.AfterLimit?.any(), 'after-limit', 'Continue the sessions a limit stopped…', () => window.AfterLimit.choose(), { also: 'usage plan go on resume all' });
   add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS['message-all'], { also: 'broadcast send every', shortcut: AppKeys.label('message-all') });
   add(true, 'start', 'New session with a first message', WINDOW_SHORTCUTS.start, { also: 'start claude field', shortcut: AppKeys.label('start') });
   add(true, 'add-project', 'Add folder…', onPage(() => showAddProjectDialog()), { also: 'new project open' });

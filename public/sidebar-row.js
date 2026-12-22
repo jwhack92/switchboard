@@ -11,6 +11,7 @@ const PILL_TITLES = {
   long: 'Long turn: how long it has been working on one request',
   aside: 'Set aside: it calls for you again then',
   limit: 'Stopped at a limit of your plan. Plan usage has more: click the usage in the status bar',
+  goesOn: 'Goes on by itself when the limit is over. Click to take that back',
   agents: 'Agents that work in the background',
   workflow: 'Agents finished / started in its running workflows',
 };
@@ -37,9 +38,9 @@ function buildSessionPill() {
 function fillSessionPill(pill, st) {
   const shown = SessionState.pillFor(st);
   if (!shown && pill.hidden) return;    // most have none
-  pill.className = 'session-pill' + (shown ? ' ' + shown.kind : '');
+  pill.className = 'session-pill' + (shown ? ' ' + shown.kind : '') + (shown?.goesOn ? ' goes-on' : '');
   pill.hidden = !shown;
-  pill.title = !shown ? '' : shown.kind === 'error' ? 'Error: ' + shown.text : PILL_TITLES[shown.kind] || '';
+  pill.title = !shown ? '' : shown.kind === 'error' ? 'Error: ' + shown.text : shown.goesOn ? PILL_TITLES.goesOn : PILL_TITLES[shown.kind] || '';
   stampHtml(pill.querySelector('.pill-sym'), shown ? SidebarModel.pillSymbol(shown.kind) : '');
   const text = pill.querySelector('.pill-text');
   text.textContent = shown ? shown.text : '';
