@@ -109,10 +109,10 @@ test('refused: a folder that is back, a file, a relative path, a drive that is n
   fs.writeFileSync(file, '');
   const calls = [];
   const handlers = {};
-  let projects = [];
+  let projects = [], fails = false;
   registerFolderMoved({
     ipcMain: { handle: (name, run) => { handlers[name] = run; } }, log: { info() {}, error() {} }, listProjects: () => projects,
-    moveFolderData: (from, to, { countOnly }) => { calls.push([from, to, countOnly]); return { settings: 0 }; }, done: async () => { calls.push('done'); },
+    moveFolderData: (from, to, { countOnly }) => { calls.push([from, to, countOnly]); return { settings: 0 }; }, done: async () => { calls.push('done'); if (fails) throw new Error('a watcher'); },
   });
   const ask = async (from, to) => (await handlers['folder-moved'](null, from, to)).error;
   assert.match(await ask(here, dir), /is there again/);
@@ -127,6 +127,8 @@ test('refused: a folder that is back, a file, a relative path, a drive that is n
   assert.equal((await handlers['count-folder-moved'](null, gone, here)).ok, true);
   assert.equal((await handlers['folder-moved'](null, gone, here)).to, here);
   assert.deepEqual(calls, [[gone, here, true], [gone, here, false], 'done']);
+  fails = true;
+  assert.equal((await handlers['folder-moved'](null, gone, here)).ok, true, 'it has moved, whatever fails after that');
 });
 
 test('the button: for a folder that is gone, not for a worktree that was removed', async () => {

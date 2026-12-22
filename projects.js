@@ -2076,7 +2076,7 @@ module.exports = {
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   readProjectPlan, readProjectSideFile, PROJECT_SIDE_FILES, setPlanItem, appendPlanItem, recordPlanLink,
-  initPlanWatch, stopPlanWatchers,
+  initPlanWatch, refreshPlanWatchers, stopPlanWatchers,
   editPlanItem,
   listEnvFiles, defaultEnvSelection,
   createTrack, updateTrack, deleteTrack,

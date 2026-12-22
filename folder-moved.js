@@ -169,7 +169,8 @@ function registerFolderMoved({ ipcMain, moveFolderData, listProjects, done, log 
       const count = moveFolderData(from, to, { countOnly });
       if (!countOnly) {
         log.info(`[folder-moved] ${JSON.stringify(count)}`);
-        await done(from, to);
+        // It has moved by now: what comes after must not have it said that nothing was changed.
+        try { await done(from, to); } catch (err) { log.error('[folder-moved] moved, but not told to everybody:', err); }
       }
       return { ok: true, to, count };
     } catch (err) {
