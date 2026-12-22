@@ -48,16 +48,19 @@ async function readText(file, fsp = fs.promises) {
   } finally { await handle.close(); }
 }
 
+// On Windows a scanner or a sync program can hold the old file for a moment (write-whole.js).
+const RETRY_AFTER_MS = [10, 25, 60, 150];
+const HELD = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
 /** Whole or not at all: a file that was there stays until the new one is. */
 async function writeText(file, text, fsp = fs.promises) {
   const made = `${file}.${process.pid}.tmp`;
   try {
     await fsp.writeFile(made, text);
-    for (const ms of [10, 25, 60, 150, null]) {
-      // On Windows a scanner or a sync can have the old file open for a moment (write-whole.js).
+    for (let tries = 0; ; tries++) {
       try { await fsp.rename(made, file); break; } catch (err) {
-        if (ms === null || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw err;
-        await new Promise((resolve) => setTimeout(resolve, ms));
+        if (!HELD.has(err.code) || tries === RETRY_AFTER_MS.length) throw err;
+        await new Promise((resolve) => { setTimeout(resolve, RETRY_AFTER_MS[tries]); });
       }
     }
   } catch (err) {
@@ -79,8 +82,11 @@ function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVe
   const build = (parts, rows = store.carryRows()) => buildFile(rows, { defaults, parts, platform, appVersion });
 
   function contents() {
-    const { counts, leftOut } = build(PARTS.map((part) => part.id));
-    return { parts: PARTS.map((part) => ({ ...part, count: counts[part.id], leftOut: leftOut.filter((one) => one.part === part.id) })), never: NEVER };
+    const { file, counts, leftOut } = build(PARTS.map((part) => part.id));
+    // Those of the app have a path only when the user typed one: more folders, or a command by its path.
+    const { addDirs, preLaunchCmd } = file.settings;
+    const paths = !!addDirs || /(?:^|[\s"'=])(?:[a-z]:)?[\\/~]/i.test(preLaunchCmd || '');
+    return { parts: PARTS.map((part) => ({ ...part, paths: part.id === 'settings' ? paths : !!part.paths, count: counts[part.id], leftOut: leftOut.filter((one) => one.part === part.id) })), never: NEVER };
   }
 
   async function exportFile(event, parts) {
@@ -196,7 +202,9 @@ function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVe
   /** Every window hears of what was written, as if each had been changed by hand. It is written: a failure here is no failure of the import. */
   function tell(changes) {
     const attempt = (run) => { try { run(); } catch (err) { log.error('[settings-carry] the windows were not told', err); } };
-    const { settings } = store.carryRows();
+    let settings;
+    attempt(() => { ({ settings } = store.carryRows()); });
+    if (!settings) return;
     const wrote = (key) => changes.some((change) => change.key === key);
     const now = Object.fromEntries(changes.filter((change) => change.key === 'global').map(({ name, to }) => [name, to ? to.value : defaults[name]]));
     if (Object.keys(now).length) attempt(() => globalSettingsSaved(now, settings.global || {}));
