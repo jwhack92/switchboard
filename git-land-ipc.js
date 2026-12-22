@@ -6,6 +6,8 @@
 // sessions. Main looks it up. Every answer is an object: { ok: true, ... } or
 // { ok: false, error, stale }. stale: look again, something has moved.
 
+const fs = require('fs');
+
 /** sessionFolders(): the folders of all sessions the app knows. */
 function registerGitLandIpc({ ipcMain, log, projects, sessionFolders, worktrees, create = require('./git-land').createGitLand }) {
   const land = create({ worktrees, log });
@@ -37,7 +39,9 @@ function registerGitLandIpc({ ipcMain, log, projects, sessionFolders, worktrees,
       return { ok: true, ...await actions[action](folderOf(place), by, ...args) };
     } catch (err) {
       log.warn(`[merge] ${action}: ${err.message}`);
-      return { ok: false, error: err.message, stale: !!err.stale };
+      // git says the same when it is not installed and when the folder is not there.
+      const isGone = err.message === 'spawn git ENOENT' && typeof place?.folder === 'string' && !fs.existsSync(place.folder);
+      return { ok: false, error: isGone ? `This folder is not there any more: ${place.folder}` : err.message, stale: !!err.stale };
     }
   });
   return land;

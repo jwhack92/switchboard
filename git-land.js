@@ -400,14 +400,17 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     return { error, stopped: run.stopped, stdout: input };
   }
 
-  async function refused(dir, { error, stopped }) {
-    if (error.timedOut) return stopped ? 'It was stopped, and nothing was merged.' : 'It took too long and was ended. Nothing was merged.';
-    if (dir && /index\.lock.*File exists/.test(error.message)) return lockedError(await lockFile(dir), 'nothing was merged').message;
-    if (/^CONFLICT /m.test(error.stdout)) return 'It does not fit after all, so nothing was merged:';
-    if (/sign|passphrase|pinentry|secret key|private key/i.test(error.stderr) && /failed to write commit object|gpg failed|failed to sign/i.test(error.stderr)) {
-      return 'Nothing was merged: the signature could not be made. If the key asks for a passphrase, a terminal is needed: merge there.';
+  /** Why git made no merge. dir: '' without a folder. isFirst: false when others were merged before it. */
+  async function refused(dir, { error, stopped }, isFirst = true) {
+    const none = (alone, after) => (isFirst ? alone : after);
+    if (error.timedOut) return stopped ? none('It was stopped, and nothing was merged.', 'It was stopped.') : none('It took too long and was ended. Nothing was merged.', 'It took too long and was ended.');
+    if (dir && /index\.lock.*File exists/.test(error.message)) return lockedError(await lockFile(dir), none('nothing was merged', 'it stopped there')).message;
+    if (/^CONFLICT /m.test(error.stdout)) return none('It does not fit after all, so nothing was merged:', 'It does not fit after all:');
+    // Without a folder no hook runs, and git says less when ssh does not sign.
+    if (/sign|passphrase|pinentry|secret key|private key/i.test(error.stderr) && (!dir || /failed to write commit object|gpg failed|failed to sign/i.test(error.stderr))) {
+      return `${none('Nothing was merged: the', 'The')} signature could not be made. If the key asks for a passphrase, a terminal is needed: merge there.`;
     }
-    return 'Nothing was merged. This is what Git and the hooks said:';
+    return none('Nothing was merged. This is what Git and the hooks said:', 'This is what Git and the hooks said:');
   }
 
   /**
@@ -485,7 +488,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
         continue;
       }
       if (!ran.error) ran.error = Object.assign(new Error('Git made no merge'), { stdout: '', stderr: 'Git made no merge' });
-      const reason = await refused(dir, ran);
+      const reason = await refused(dir, ran, !done.length);
       const output = asText(`${ran.error.stdout}\n${ran.error.stderr}`);
       let kept;
       try { kept = await takeBack(dir, { tree, changes, off }); } catch (err) {

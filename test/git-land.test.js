@@ -189,6 +189,32 @@ test('hooks run in the folder; one that refuses leaves nothing behind, also when
   assert.match(gitIn(repo, 'log', '-1', '--format=%B', 'main'), /checked$/);
 });
 
+test('after others were merged, a refusal does not say that nothing was', needsGit, async (t) => {
+  const { repo, branch, hook, landAll } = setUp(t);
+  for (const name of ['one', 'two', 'three']) branch(name, { [`${name}.txt`]: '1\n' });
+  hook('commit-msg', 'grep -q two "$1" && exit 1; exit 0');
+  const { done, failed } = await landAll('main', ['one', 'two', 'three']);
+  assert.deepEqual([done, failed.branch, failed.why], [['one'], 'two', 'This is what Git and the hooks said:']);
+  assert.equal(gitIn(repo, 'status', '--porcelain'), '');
+});
+
+test('a key that asks for its passphrase is named as the reason, in a folder and without one', needsGit, async (t) => {
+  const { repo, write, branch, head, landAll } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  gitIn(repo, 'branch', 'other');
+  // As ssh-keygen says it when nobody can be asked.
+  write(repo, '.git/sign', '#!/bin/sh\necho "Load key \\"/k\\": incorrect passphrase supplied to decrypt private key" >&2\nexit 255\n');
+  fs.chmodSync(path.join(repo, '.git/sign'), 0o755);
+  const slash = (name) => name.split(path.sep).join('/');
+  configure(repo, { 'commit.gpgSign': 'true', 'gpg.format': 'ssh', 'gpg.ssh.program': slash(path.join(repo, '.git/sign')), 'user.signingKey': slash(path.join(repo, 'a.txt')) });
+  for (const into of ['main', 'other']) {
+    const was = head(into);
+    const { failed } = await landAll(into, ['fix']);
+    assert.match(failed.why, /^Nothing was merged: the signature could not be made/, into);
+    assert.equal(head(into), was);
+  }
+});
+
 test('hooks that run on are stopped, and nothing is left', needsGit, async (t) => {
   const { repo, land, branch, hook } = setUp(t);
   branch('fix', { 'new.txt': 'new\n' });
@@ -561,6 +587,9 @@ test('the channel takes a folder of a project or of a session, and nothing else'
   assert.match((await call('look', { folder: repo }, { branches: ['fix'] })).error, /not known/);
   assert.match((await call('look', { projectId: 'q', folderPath: repo }, {})).error, /not attached/);
   assert.equal((await call('constructor', { folder: place })).error, 'Unknown action');
+  gitIn(repo, 'worktree', 'remove', place);
+  assert.equal((await call('look', { folder: place }, { branches: [] })).error, `This folder is not there any more: ${place}`);
+  gitIn(repo, 'worktree', 'add', '-q', place, 'fix');
   const gone = await call('merge', { folder: place }, { into: 'main', head: 'x', sources: [{ branch: 'fix', head: 'y', message: 'm' }] });
   assert.deepEqual([gone.ok, gone.stale], [false, true]);
 });
