@@ -128,8 +128,15 @@ function* entriesBack(piece, cut) {
   }
 }
 
+/** A link could lead anywhere on the computer, and reading a pipe never ends. Otherwise as if it were not there. */
+function mustBeFile(stat) {
+  if (!stat.isFile()) throw Object.assign(new Error('Not a file'), { code: 'ENOENT' });
+  return stat;
+}
+
 /** What use(file) answers; file is only open for that long. */
 function withFile(name, use) {
+  mustBeFile(fs.lstatSync(name));
   const file = fs.openSync(name, 'r');
   try { return use(file); } finally { fs.closeSync(file); }
 }
@@ -174,7 +181,7 @@ function readFirst(file, size) {
 
 function readMeta(name) {
   try {
-    if (fs.statSync(name).size > META_MOST) return null;
+    if (mustBeFile(fs.lstatSync(name)).size > META_MOST) return null;
     const meta = JSON.parse(fs.readFileSync(name, 'utf8'));
     return isRecord(meta) ? meta : null;
   } catch { return null; }
@@ -184,6 +191,8 @@ function readMeta(name) {
 function readAgent({ key, agentId, run, file: name, metaFile }, before) {
   return withFile(name, (file) => {
     const stat = fs.fstatSync(file);
+    // Another conversation under the same name: nothing of the old one counts.
+    if (before && (stat.size < before.size || stat.ino !== before.ino)) before = undefined;
     if (before && before.size === stat.size && before.named) return before;
     const meta = before?.named ? null : readMeta(metaFile);
     const first = before?.startedMs ? null : readFirst(file, stat.size);
@@ -196,7 +205,7 @@ function readAgent({ key, agentId, run, file: name, metaFile }, before) {
         named: !!meta, name: oneLine(textOf(meta?.description), 100), type: oneLine(textOf(meta?.agentType), 60),
         phase: oneLine(textOf(meta?.workflowPhase), 60), toolUseId: textOf(meta?.toolUseId),
       } : {}),
-      size: stat.size, birthMs: stat.birthtimeMs || stat.mtimeMs,
+      size: stat.size, ino: stat.ino, birthMs: stat.birthtimeMs || stat.mtimeMs,
       lastMs: end?.lastMs || stat.mtimeMs, model: end?.model || before?.model || '', tokens: end?.tokens || before?.tokens || 0,
       did: end?.did || '', answer: (end?.answer || '').slice(0, FOUND_IN_MOST), end: end?.end || '',
     };
@@ -248,7 +257,9 @@ const TELLS = ['"name":"Agent"', '"name":"Task"', '"name":"Workflow"', '"resumed
   .map((text) => Buffer.from(text));
 const STARTS = new Set(['Agent', 'Task', 'Workflow']);
 const GOES_ON = new Set(['running', 'pending', 'async_launched']);
-const ENDS = { completed: 'done', failed: 'failed' }; // any other word: stopped
+// Maps: a transcript can say 'constructor', and a function cannot be sent to main.
+const ENDS = new Map([['completed', 'done'], ['failed', 'failed']]); // any other word: stopped
+const JOURNAL = new Map([['started', 'running'], ['result', 'done'], ['failed', 'failed']]);
 /** An answer of the user, not a fault of the agent. */
 const REFUSED = /^(?:The user doesn't want to|\[Request interrupted)/;
 
@@ -265,9 +276,10 @@ function workflowName(input) {
  *   ends     id of an agent or of a call -> { status: 'done' | 'failed' | 'stopped' | 'running', ms, tokens }
  *   agents   id of an agent -> id of its call
  *   runs     id of a workflow -> its name
+ *   again    id of an agent -> when it was given more to do
  */
 function createStartsReader(name) {
-  const calls = new Map(), ends = new Map(), agents = new Map(), runs = new Map();
+  const calls = new Map(), ends = new Map(), agents = new Map(), runs = new Map(), again = new Map();
   const open = new Set(); // calls without a result
   let offset = 0, held = [];
 
@@ -279,7 +291,11 @@ function createStartsReader(name) {
     try { entry = JSON.parse(line.toString('utf8')); } catch { return; }
     if (!isRecord(entry)) return;
     const ms = Date.parse(entry.timestamp) || 0;
-    const end = (id, status, tokens) => { if (isText(id)) ends.set(id, { status: GOES_ON.has(status) ? 'running' : ENDS[status] || 'stopped', ms, tokens: Number.isFinite(tokens) ? tokens : 0 }); };
+    const end = (id, status, tokens) => {
+      // A notice taken from the queue is written again, with the time of then.
+      if (!isText(id) || (ms && ms < ends.get(id)?.ms)) return;
+      ends.set(id, { status: GOES_ON.has(status) ? 'running' : ENDS.get(status) || 'stopped', ms, tokens: Number.isFinite(tokens) ? tokens : 0 });
+    };
     for (const [task, status] of noticesOf(entry)) end(task, status);
     const said = isRecord(entry.toolUseResult) ? entry.toolUseResult : {};
     for (const block of blocksOf(entry)) {
@@ -288,7 +304,7 @@ function createStartsReader(name) {
         open.add(block.id);
       } else if (entry.type === 'user' && block.type === 'tool_result' && isText(block.tool_use_id)) {
         const id = block.tool_use_id;
-        if (isText(said.resumedAgentId)) end(said.resumedAgentId, 'running');
+        if (isText(said.resumedAgentId)) { end(said.resumedAgentId, 'running'); again.set(said.resumedAgentId, ms); }
         else if (isText(said.task?.task_id)) end(said.task.task_id, said.task.status);
         else if (isText(said.task_id) && /^Successfully stopped/.test(said.message)) end(said.task_id, 'stopped');
         if (!open.delete(id)) continue;
@@ -335,7 +351,7 @@ function createStartsReader(name) {
     }
   }
 
-  return { calls, ends, agents, runs, read };
+  return { calls, ends, agents, runs, again, read };
 }
 
 /** agent id -> 'running' | 'done' | 'failed' in the journal of a workflow. The rest of a line that is being written is left out. */
@@ -347,7 +363,7 @@ function readJournal(text) {
     if (!isRecord(entry) || !isText(entry.key)) continue;
     if (entry.type === 'started' && isText(entry.agentId)) byKey.set(entry.key, entry.agentId);
     const id = isText(entry.agentId) ? entry.agentId : byKey.get(entry.key);
-    const state = { started: 'running', result: 'done', failed: 'failed' }[entry.type];
+    const state = JOURNAL.get(entry.type);
     if (id && state) states.set(id, state);
   }
   return states;
@@ -356,7 +372,8 @@ function readJournal(text) {
 // --- All of a session ---
 
 /**
- * dir: the session's transcript without .jsonl. send({ agents, runs }): what is new or different, once it was opened.
+ * dir: the session's transcript without .jsonl. send({ agents, gone, runs }): what is new or different, once it was opened;
+ * gone: the keys of those whose file is no longer there.
  * An agent goes out as facts: see factsOf(). runs: { id: { name, ended } }.
  */
 function createAgentsOf({ dir, send, now = Date.now }) {
@@ -368,7 +385,26 @@ function createAgentsOf({ dir, send, now = Date.now }) {
   let sentRuns = '';
   let othersRead = 0;
   let busy = Promise.resolve();
-  let closed = false;
+  let opened = false, closed = false;
+
+  /** Where the conversations are, each once: the same agent can lie among those of a workflow and beside them. The one written last counts. */
+  async function placesNow() {
+    const places = await filesOf(dir);
+    const beside = new Map(places.filter(({ run }) => !run).map((place) => [place.agentId, place]));
+    const twice = new Map(); // agent id -> its places
+    for (const place of places) {
+      const other = place.run && beside.get(place.agentId);
+      if (other) twice.set(place.agentId, [...(twice.get(place.agentId) || [other]), place]);
+    }
+    const old = new Set();
+    for (const same of twice.values()) {
+      const written = await Promise.all(same.map(({ file }) => fsp.stat(file).then(({ mtimeMs }) => mtimeMs, () => 0)));
+      const last = written.lastIndexOf(Math.max(...written)); // that of the workflow, if they are the same
+      same.forEach((place, i) => { if (i !== last) old.add(place); });
+    }
+    for (const { key } of old) known.delete(key);
+    return places.filter((place) => !old.has(place));
+  }
 
   function readOne(place) {
     const { key } = place;
@@ -381,12 +417,15 @@ function createAgentsOf({ dir, send, now = Date.now }) {
     const runs = new Set([...known.values()].map(({ place }) => place.run).filter((run) => run && (!only || only.has(run))));
     for (const run of runs) {
       const file = path.join(dir, 'subagents', 'workflows', run, 'journal.jsonl');
+      let states = new Map(), writtenMs = 0;
       try {
-        const states = readJournal(await fsp.readFile(file, 'utf8'));
-        // Written when it completes, fails or is stopped. A resume writes to the journal again.
-        const record = await fsp.stat(path.join(dir, 'workflows', `${run}.json`)).catch(() => null);
-        journals.set(run, { states, ended: !!record && record.mtimeMs >= (await fsp.stat(file)).mtimeMs });
-      } catch { journals.delete(run); }
+        const { mtimeMs } = mustBeFile(await fsp.lstat(file));
+        states = readJournal(await fsp.readFile(file, 'utf8'));
+        writtenMs = mtimeMs;
+      } catch {} // gone, or not to be read: the record can still say that it ended
+      // Written when it completes, fails or is stopped. A resume writes to the journal again.
+      const record = await fsp.stat(path.join(dir, 'workflows', `${run}.json`)).catch(() => null);
+      journals.set(run, { states, ended: !!record && record.mtimeMs >= writtenMs });
     }
   }
 
@@ -431,10 +470,19 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       // Given more to do after its answer, and not begun with it.
       end: ended?.status === 'running' && ended.ms >= lastMs ? 'works' : read.end,
       name: read.name || call?.name || read.task, type: read.type || call?.type || '',
-      startedMs: read.startedMs || read.birthMs, tokens: ended?.tokens || read.tokens,
+      // How long it takes counts from when it was given more to do, not with the pause before.
+      startedMs: Math.max(read.startedMs || read.birthMs, reader.again.get(read.agentId) || 0), tokens: ended?.tokens || read.tokens,
       ended: ended && ended.status !== 'running' ? { status: ended.status, ms: ended.ms } : null,
       parent: parent || null,
     };
+  }
+
+  function runsNow() {
+    const runs = {};
+    for (const run of new Set([...known.values()].map(({ place }) => place.run).filter(Boolean))) {
+      runs[run] = { name: main.runs.get(run) || '', ended: !!journals.get(run)?.ended };
+    }
+    return runs;
   }
 
   /** What is different from what was sent last. */
@@ -446,19 +494,17 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       sent.set(key, text);
       agents.push(facts);
     }
-    const runs = {};
-    for (const run of new Set([...known.values()].map(({ place }) => place.run).filter(Boolean))) {
-      runs[run] = { name: main.runs.get(run) || '', ended: !!journals.get(run)?.ended };
-    }
-    const text = JSON.stringify(runs);
+    const gone = [...sent.keys()].filter((key) => !known.has(key));
+    for (const key of gone) sent.delete(key);
+    const runs = runsNow(), text = JSON.stringify(runs);
     const newRuns = text === sentRuns ? null : runs;
     sentRuns = text;
-    return { agents, runs: newRuns };
+    return { agents, gone, runs: newRuns };
   }
 
   function tell() {
-    const { agents, runs } = news();
-    if (!closed && (agents.length || runs)) send({ agents, runs });
+    const { agents, gone, runs } = news();
+    if (!closed && (agents.length || gone.length || runs)) send({ agents, gone, runs });
   }
 
   /** One after the other. What fails does not stop what comes after it. */
@@ -471,20 +517,20 @@ function createAgentsOf({ dir, send, now = Date.now }) {
   /** Everything as far as `forMs` goes; the rest is sent. Again: from the start of the list. */
   const open = (forMs = 100) => inTurn(async () => {
     const until = now() + forMs;
-    const places = await filesOf(dir);
+    const places = await placesNow();
     const there = new Set(places.map((place) => place.key));
     for (const key of known.keys()) if (!there.has(key)) known.delete(key);
     const [whole] = await Promise.all([main.read(() => now() >= until), readSome(places).then(() => readRuns())]);
     if (whole) await readOthers(true);
-    sent.clear();
-    sentRuns = '';
-    const answer = news();
+    if (opened) tell(); else news(); // another window may show the page already
+    opened = true;
+    const answer = { agents: [...known.values()].map(({ read }) => factsOf(read)), runs: runsNow() };
     inTurn(async () => {
       if (!whole) { await main.read(() => closed); tell(); }
       await readOthers();
       tell();
     }).catch(() => {});
-    return { agents: answer.agents, runs: answer.runs || {} };
+    return answer;
   });
 
   /** names: files below dir that were written, or '' for the session's own transcript. */
@@ -507,7 +553,7 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       // A workflow that is stopped writes nothing more itself.
       for (const [run, { ended }] of journals) if (!ended) runs.add(run);
     }
-    const places = unknown ? await filesOf(dir) : [...known.values()].map(({ place }) => place);
+    const places = unknown ? await placesNow() : [...known.values()].map(({ place }) => place);
     await readSome(places.filter(({ key }) => keys.has(key) || !known.has(key)));
     for (const key of keys) {
       const reader = others.get(key);

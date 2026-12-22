@@ -35,7 +35,7 @@ test('nothing runs or is read while no page is open', async () => {
   h.page.noteTranscript('F/a.jsonl');
   h.page.runningChanged();
   h.page.recheck();
-  assert.deepEqual(await h.call('find', h.window(1), 'x'), { error: 'Reading the agents failed. Close the page and open it again.' });
+  assert.deepEqual(await h.call('find', h.window(1), 'x'), { error: 'the reading failed. Close this page and open it again.' });
   assert.equal(h.workers.length + h.timers.length + h.sent.length, 0);
 });
 
@@ -50,11 +50,11 @@ test('an open page is answered, hears what is new of its session only, and its e
   h.timers[0].fn();
   assert.equal(h.timers.length, 0);
   assert.deepEqual(h.workers[0].posts.at(-1), { type: 'changed', id: 'a', names: ['', 'subagents/agent-x.jsonl'] });
-  h.workers[0].emit('message', { type: 'agents', id: 'a', agents: [2], runs: null });
+  h.workers[0].emit('message', { type: 'agents', id: 'a', agents: [2], gone: ['x'], runs: null });
   h.alive = null;
   h.page.runningChanged();
   h.page.runningChanged();
-  assert.deepEqual(h.sent, [[1, 'agents-page-news', 'a', { agents: [2], runs: null }], [1, 'agents-page-news', 'a', { aliveSince: null }]]);
+  assert.deepEqual(h.sent, [[1, 'agents-page-news', 'a', { agents: [2], gone: ['x'], runs: null }], [1, 'agents-page-news', 'a', { aliveSince: null }]]);
   h.call('leave', one, 'closed');
   assert.equal(h.workers[0].ended, true);
 });
@@ -79,6 +79,7 @@ test('a thread that dies answers what was asked, and the next page has a new one
   const list = h.call('open', one, 'a');
   h.workers[0].emit('error', new Error('boom'));
   assert.match((await list).error, /failed/);
+  assert.deepEqual(h.sent, [[1, 'agents-page-news', 'a', { error: 'the reading failed. Close this page and open it again.' }]], 'the page is told, also when it asked nothing');
   h.call('open', one, 'a');
   assert.equal(h.workers.length, 2);
   h.page.shutdown();

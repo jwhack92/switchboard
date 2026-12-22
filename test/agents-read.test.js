@@ -211,3 +211,136 @@ test('what a call does, in one line without tricks', () => {
 test('a journal of any shape', () => {
   assert.deepEqual([...readJournal('null\n7\n{"type":"started","key":"k","agentId":"a"}\n{"type":"result","key":"k","agentId":"a"}\n{"type":"resu')], [['a', 'done']]);
 });
+
+test('words of a transcript or a journal that every object knows are only words', async (t) => {
+  const h = boot(t);
+  h.put('', lines(user(3, '<task-notification><task-id>a1</task-id><status>constructor</status></task-notification>')));
+  h.agent('a1', null, user(1, 'Go'));
+  h.put('subagents/workflows/wf_1/agent-b1.jsonl', lines(user(1, 'Go')));
+  h.put('subagents/workflows/wf_1/journal.jsonl', lines({ type: 'constructor', key: 'k', agentId: 'b1' }));
+  const { agents } = structuredClone(await h.agents.open()); // so it goes to main: what cannot be cloned ends the thread
+  assert.deepEqual(agents.map((a) => a.ended), [{ status: 'stopped', ms: T0 + 3000 }, null]);
+});
+
+test('an agent whose file is gone is told as gone', async (t) => {
+  const h = boot(t);
+  h.agent('a1', null, user(1, 'Go'));
+  h.agent('a2', null, user(1, 'Go'));
+  await h.open();
+  fs.unlinkSync(path.join(h.dir, 'subagents', 'agent-a1.jsonl'));
+  await h.agents.changed(['subagents/agent-a1.jsonl']);
+  assert.deepEqual(h.news, [{ agents: [], gone: ['agent-a1'], runs: null }]);
+  assert.equal(h.agents.fileOf('agent-a1'), null);
+});
+
+test('what a second window finds when it opens the page is told to the first one too', async (t) => {
+  const h = boot(t);
+  h.agent('a1', { description: 'One' }, user(1, 'Go'));
+  h.agent('a2', null, user(1, 'Go'));
+  await h.open();
+  h.add('subagents/agent-a1.jsonl', lines(says(5, text('Yes'), { stop_reason: 'end_turn' })));
+  fs.unlinkSync(path.join(h.dir, 'subagents', 'agent-a2.jsonl'));
+  const second = await h.agents.open();
+  assert.deepEqual(second.agents.map((a) => [a.key, a.end]), [['agent-a1', 'answered']]);
+  assert.deepEqual(h.news, [{ agents: second.agents, gone: ['agent-a2'], runs: null }]);
+  await h.agents.changed(['subagents/agent-a1.jsonl']);
+  assert.equal(h.news.length, 1);
+});
+
+test('a file that is written anew under the same id is another agent: its task, its name and its times', async (t) => {
+  const h = boot(t);
+  h.agent('a1', { description: 'Old' }, user(1, 'Old task'), says(2, text('x'.repeat(500)), { stop_reason: 'end_turn' }));
+  await h.open();
+  for (const [i, more] of [[1, ''], [2, 'y'.repeat(2000)]]) { // a shorter one, and a longer one in place of it
+    fs.rmSync(path.join(h.dir, 'subagents', 'agent-a1.jsonl'), { force: i === 2 });
+    fs.writeFileSync(path.join(h.dir, `keep-${i}`), ''); // so that the new file is not given the number of the old one
+    h.agent('a1', { description: `New ${i}` }, user(100 * i, `New task${more}`));
+    await h.agents.changed(['subagents/agent-a1.jsonl']);
+    const [{ name, startedMs, model }] = h.news.at(-1).agents;
+    assert.deepEqual([name, startedMs, model], [`New ${i}`, T0 + i * 100000, '']);
+  }
+});
+
+test('nothing is read through a link, also when it takes the place of a file later', { skip: process.platform === 'win32' && 'links need rights there' }, async (t) => {
+  const h = boot(t);
+  const out = path.join(path.dirname(h.dir), 'outside');
+  const link = (name, content) => { fs.writeFileSync(out, content); fs.rmSync(path.join(h.dir, name), { force: true }); fs.symlinkSync(out, path.join(h.dir, name)); };
+  h.agent('a1', null, user(1, 'Go'));
+  h.agent('a2', null, user(1, 'Go'));
+  link('subagents/agent-a1.meta.json', '{"description":"Outside"}');
+  link('subagents/agent-a3.jsonl', lines(user(1, 'Outside')));
+  const { all } = await h.open();
+  assert.deepEqual([...all.values()].map((a) => a.name), ['Go', 'Go']);
+  link('subagents/agent-a2.jsonl', lines(user(1, 'Outside, and longer than it was')));
+  const file = h.agents.fileOf('agent-a2');
+  assert.throws(() => readTexts(file), { code: 'ENOENT' });
+  assert.throws(() => readMore(file, 0), { code: 'ENOENT' });
+  await h.agents.changed(['subagents/agent-a2.jsonl']);
+  assert.deepEqual(h.news.at(-1).gone, ['agent-a2']);
+});
+
+test('the journal of a workflow is not read through a link', { skip: process.platform === 'win32' && 'links need rights there' }, async (t) => {
+  const h = boot(t);
+  h.put('subagents/workflows/wf_1/agent-b1.jsonl', lines(user(1, 'Go')));
+  h.put('outside', lines({ type: 'failed', key: 'k', agentId: 'b1' }));
+  fs.symlinkSync(path.join(h.dir, 'outside'), path.join(h.dir, 'subagents', 'workflows', 'wf_1', 'journal.jsonl'));
+  assert.equal((await h.open()).all.get('wf_1/agent-b1').ended, null);
+});
+
+test('a workflow without a journal that can be read has ended when its record says so', async (t) => {
+  const h = boot(t);
+  h.put('subagents/workflows/wf_1/agent-b1.jsonl', lines(user(1, 'Go')));
+  h.put('subagents/workflows/wf_2/agent-b2.jsonl', lines(user(1, 'Go')));
+  fs.mkdirSync(path.join(h.dir, 'subagents/workflows/wf_2/journal.jsonl'));
+  assert.equal((await h.open()).runs.wf_1.ended, false);
+  h.put('workflows/wf_1.json', {});
+  h.put('workflows/wf_2.json', {});
+  h.add('', lines(user(9, 'x')));
+  await h.agents.changed(['']); // no agent of it writes any more
+  assert.deepEqual(Object.values(h.news.at(-1).runs).map((run) => run.ended), [true, true]);
+});
+
+test('an agent that lies in two places is listed once, where it was written last', async (t) => {
+  const h = boot(t);
+  const inRun = (run) => `subagents/workflows/${run}/agent-a1.jsonl`;
+  const written = (name, s) => fs.utimesSync(path.join(h.dir, name), T0 / 1000 + s, T0 / 1000 + s);
+  h.agent('a1', null, user(1, 'Go'));
+  h.put(inRun('wf_1'), lines(user(1, 'Go')));
+  written('subagents/agent-a1.jsonl', 5);
+  written(inRun('wf_1'), 5);
+  assert.deepEqual([...(await h.open()).all.keys()], ['wf_1/agent-a1']);
+  h.add('subagents/agent-a1.jsonl', lines(says(9, text('Yes'), { stop_reason: 'end_turn' })));
+  await h.agents.changed(['subagents/agent-a1.jsonl']);
+  assert.deepEqual([h.news.at(-1).agents.map((a) => a.key), h.news.at(-1).gone], [['agent-a1'], ['wf_1/agent-a1']]);
+  h.put(inRun('wf_2'), lines(user(1, 'Go')));
+  h.put('subagents/workflows/wf_3/agent-b1.jsonl', lines(user(1, 'Go')));
+  h.put('subagents/workflows/wf_4/agent-b1.jsonl', lines(user(1, 'Go')));
+  written(inRun('wf_2'), 1);
+  assert.deepEqual([...(await h.open()).all.keys()].sort(), ['agent-a1', 'wf_3/agent-b1', 'wf_4/agent-b1'], 'two runs are two');
+});
+
+test('an agent that was given more to do begins again then, and an old notice does not end it', async (t) => {
+  const h = boot(t);
+  const notice = user(9, '<task-notification><task-id>a1</task-id><status>completed</status></task-notification>');
+  h.put('', lines(says(1, call('c1', 'Agent', { description: 'One' })), user(2, result('c1', 'launched'), { toolUseResult: { status: 'async_launched', agentId: 'a1' } }),
+    notice, user(7200, result('y', 'x'), { toolUseResult: { resumedAgentId: 'a1' } }), notice));
+  h.agent('a1', { toolUseId: 'c1' }, user(2, 'Go'), says(8, text('Yes'), { stop_reason: 'end_turn' }));
+  const facts = async () => { const { startedMs, ended, end } = (await h.open()).all.get('agent-a1'); return [(startedMs - T0) / 1000, ended?.status, end]; };
+  assert.deepEqual(await facts(), [7200, undefined, 'works']);
+  h.add('subagents/agent-a1.jsonl', lines(user(7201, 'More'), says(7260, text('Done'), { stop_reason: 'end_turn' })));
+  h.add('', lines({ ...notice, timestamp: at(7261) }));
+  await h.agents.changed(['', 'subagents/agent-a1.jsonl']);
+  assert.deepEqual(await facts(), [7200, 'done', 'answered']);
+});
+
+test('a folder that cannot be listed for a moment empties no list', async (t) => {
+  const h = boot(t);
+  h.agent('a1', null, user(1, 'Go'));
+  await h.open();
+  const fsp = require('fs/promises'), { readdir } = fsp;
+  t.after(() => { fsp.readdir = readdir; });
+  fsp.readdir = async () => { throw Object.assign(new Error('busy'), { code: 'EMFILE' }); };
+  await h.agents.changed(['subagents/agent-a2.jsonl']);
+  assert.deepEqual(h.news, []);
+  assert.notEqual(h.agents.fileOf('agent-a1'), null);
+});

@@ -146,3 +146,15 @@ test('side buttons: a press counts once, whether the page, the window or both ge
   at(1400, 'page', 1);
   assert.deepEqual(steps.slice(4), [1, 1], 'two presses, each its own way');
 });
+
+test('a conversation that is on screen when its session goes on under a new id is left with one step', async () => {
+  for (const kind of ['agents', 'messages']) {
+    const h = harness();
+    h.visit({ kind: 'session', id: 'old', sessionId: 'old' });
+    h.visit({ kind, id: 'old', sessionId: 'old' });
+    h.now = { ...h.now }; // what is on screen does not change with the list
+    h.history.rekey('old', 'new');
+    await h.back();
+    assert.deepEqual([h.now.kind, h.now.id], ['session', 'new']);
+  }
+});

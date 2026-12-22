@@ -29,7 +29,7 @@
   const MARKS = { running: '\u25cf', silent: '\u25d0', done: '\u2713', failed: '\u2715', stopped: '\u25a0' };
 
   let on = null; // what the page shows: { id, agents: Map, runs, aliveSince, key, error }, or null while it is closed
-  let request = 0;
+  let request = 0, opening = false;
   let filter = 'all', query = '', found = null, finding = 0, typing = 0;
   let most = ROWS;
   let tick = 0;
@@ -95,6 +95,7 @@
 
   // --- The list ---
 
+  const NOT_FOUND = { all: 'No agent has', running: 'None of those that run has', failed: 'None of those that failed has' };
   const NOTHING = { all: 'This session has not started any agents.', running: 'No agent runs now.', failed: 'No agent failed.' };
 
   function makeRow(row) {
@@ -132,33 +133,38 @@
       mark: MARKS[state.state], name: Model.nameOf(agent), state: Model.stateText(state), did: agent.did,
       facts: [agent.run ? '' : agent.type /* the same for all of a workflow */, Model.modelText(agent.model), Model.tokensText(agent.tokens)].filter(Boolean).join(' \u00b7 '),
     };
-    const text = JSON.stringify([state.state, said]);
+    // Seen by the indent and the headings above, which the arrow keys pass over.
+    const parent = on.agents.get(agent.parent);
+    const from = parent ? `started by ${Model.nameOf(parent)}` : agent.run ? ['workflow', on.runs[agent.run]?.name, agent.phase].filter(Boolean).join(' ') : '';
+    const text = JSON.stringify([state.state, said, from]);
     if (shown.text === text) return;
     shown.text = text;
     shown.el.dataset.state = state.state;
     for (const [part, el] of Object.entries(shown.parts)) if (el.textContent !== said[part]) el.textContent = said[part];
-    shown.button.setAttribute('aria-label', [said.name, said.state, said.did, said.facts].filter(Boolean).join(', '));
+    shown.button.setAttribute('aria-label', [said.name, said.state, said.did, said.facts, from].filter(Boolean).join(', '));
     shown.button.title = [said.name, said.did, said.facts].filter(Boolean).join('\n');
   }
 
   /** now: the user asked for it. Otherwise no row moves away from under the pointer. */
   function render(now = false) {
     if (!on) return;
-    const { rows: all, counts, shown } = Model.rowsOf([...on.agents.values()], { runs: on.runs, aliveSince: on.aliveSince, now: Date.now(), filter, found });
+    const { rows: all, counts, shown, states } = Model.rowsOf([...on.agents.values()], { runs: on.runs, aliveSince: on.aliveSince, now: Date.now(), filter, found });
     for (const [id, label] of FILTERS) {
       const button = filters.get(id);
       button.textContent = `${label} ${counts[id]}`;
       button.setAttribute('aria-pressed', String(filter === id));
     }
     const seen = all.slice(0, most);
-    const text = on.error ? `The agents cannot be listed: ${on.error}`
-      : shown ? '' : found && counts.all ? 'No agent has these words in its name or answer.' : NOTHING[filter];
+    const text = on.error ? `${on.agents.size ? 'This list is not kept up to date' : 'The agents cannot be listed'}: ${on.error}`
+      : shown ? '' : found && counts.all ? `${NOT_FOUND[filter]} these words in its name or answer.` : NOTHING[filter];
     if (note.textContent !== text) note.textContent = text;
 
     const next = seen.map((row) => row.id).join('\n') + `\n${all.length - seen.length}`;
     waits = next !== order && pointerInside && !now && rows.size > 0;
     if (waits) {
       for (const row of seen) if (rows.has(row.id)) fillRow(rows.get(row.id), row);
+      // One that no longer belongs in the list stays for now too, but says what became of it.
+      for (const [id, one] of rows) if (one.button && states.has(id)) fillRow(one, { kind: 'agent', agent: on.agents.get(id), state: states.get(id) });
     } else {
       const kept = new Map();
       for (const row of seen) {
@@ -198,6 +204,7 @@
 
   /** The chosen one, and the one stop for the Tab key. */
   function mark() {
+    jsonlViewer.classList.toggle('no-agent', !on.key);
     const buttons = [...rows.values()].map(({ button }) => button).filter(Boolean);
     const chosen = rows.get(on.key)?.button;
     const stop = buttons.find((button) => button === document.activeElement) || chosen || buttons[0];
@@ -233,13 +240,13 @@
   });
 
   /** Main looks through the answers: the page has only their first line. */
-  async function find() {
+  async function find(now = true) {
     const mine = ++finding;
-    if (!query) { found = null; render(true); return; }
+    if (!query) { found = null; render(now); return; }
     const keys = await window.api.agentsPageFind(query).catch(() => []);
     if (mine !== finding || !on) return;
     found = new Set(Array.isArray(keys) ? keys : []);
-    render(true);
+    render(now);
   }
 
   // --- The conversation ---
@@ -276,7 +283,7 @@
     });
   }
 
-  const NONE = { task: 'Its task is not in the transcript.', answer: 'It has not answered yet.' };
+  const NONE = { task: 'Its task is not in the transcript.', answer: 'It has given no answer.' };
 
   async function textOf(what) {
     const got = await window.api.agentsPageTexts(on.key).catch((err) => ({ error: err.message }));
@@ -317,11 +324,13 @@
   async function open(id, { task = null } = {}) {
     if (sessionOf(id).type === 'terminal') return;
     const mine = ++request, before = historyScreen();
+    opening = true;
     const [got, useMarks] = await Promise.all([
       window.api.agentsPageOpen(id).catch((err) => ({ error: err.message })),
       HistoryMarks.load(id),
     ]);
     if (mine !== request) return;
+    opening = false;
     if (historyScreen() !== before) { close(); return; } // the user has moved on
     enterHistory({ ...sessionOf(id), sessionId: id }, [], useMarks);
     if (on?.id !== id) { filter = 'all'; search.value = query = ''; found = null; }
@@ -346,6 +355,7 @@
     const first = asked?.key || [...rows].find(([, { button }]) => button)?.[0];
     if (first) choose(first);
     (rows.get(first)?.button || search).focus({ preventScroll: true });
+    if (document.hidden) window.api.agentsPageLeave('hidden').catch(() => {}); // it was hidden meanwhile
   }
 
   /** The page is left; the view may stay, for the history of a session. */
@@ -355,6 +365,7 @@
     finding++;
     on = null;
     jsonlViewer.classList.remove('with-agents');
+    jsonlViewer.classList.remove('no-agent');
     rowsEl.replaceChildren();
     rows = new Map();
     window.api.agentsPageLeave('closed').catch(() => {});
@@ -362,7 +373,8 @@
 
   function leave() {
     request++;
-    if (on) close();
+    if (on || opening) close(); // main reads from the question on
+    opening = false;
   }
 
   const isOpen = () => !!on && jsonlViewer.style.display !== 'none';
@@ -376,15 +388,21 @@
   function onNews(id, news) {
     if (on?.id !== id || document.hidden) return;
     if (news.again) { again(); return; }
+    if (news.error) on.error = news.error;
     if ('aliveSince' in news) on.aliveSince = news.aliveSince;
     if (news.runs) on.runs = news.runs;
     for (const agent of news.agents || []) on.agents.set(agent.key, agent);
-    if (news.agents?.length) {
+    for (const key of news.gone || []) on.agents.delete(key);
+    if (news.agents?.length || news.gone?.length) {
       historyAgents.setList(forHistory());
-      if (query) find();
-      if (news.agents.some((agent) => agent.key === on.key)) { grow(); if (boxOf) fillBox(); }
+      if (query) find(false);
+      if (news.agents?.some((agent) => agent.key === on.key)) { grow(); if (boxOf) fillBox(); }
     }
     render();
+    chooseFirst();
+  }
+
+  function chooseFirst() {
     if (!on.key && on.agents.size) choose([...rows].find(([, { button }]) => button)?.[0]);
   }
 
@@ -394,8 +412,10 @@
     if (on !== mine || document.hidden) return;
     take(got);
     render();
-    if (query) find();
-    if (on.key) grow();
+    historyAgents.setList(forHistory());
+    if (query) find(false);
+    if (on.key) { grow(); if (boxOf) fillBox(); }
+    chooseFirst();
   }
 
   document.addEventListener('visibilitychange', () => {

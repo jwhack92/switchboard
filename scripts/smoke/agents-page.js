@@ -72,6 +72,15 @@ async function checkAgentsPage({ page, run, cwd, session, picture }) {
   if (await page.eval('window.smokeHacked || document.querySelector("#jsonl-viewer img")')) throw new Error('text of a transcript became HTML');
   await picture();
 
+  // Beside the filters while there is room for all of its words, else below them.
+  for (let width = 1100; width <= 1500; width += 25) {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+    try {
+      await page.waitFor(`the words in the search field at a width of ${width}`, `innerWidth === ${width} && (() => { const field = document.querySelector('.ag-search'), style = getComputedStyle(field), pen = document.createElement('canvas').getContext('2d');
+        pen.font = style.font; return pen.measureText(field.placeholder).width <= field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 16; /* the button that empties it */ })()`);
+    } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
+  }
+
   await page.click('.ag-pair:nth-child(2) .ag-copy', 'Copy, of the answer');
   await page.waitFor('the note', `document.getElementById('history-note').textContent === 'Last answer copied'`);
   await page.click('[aria-controls="agents-text"]', 'Task');

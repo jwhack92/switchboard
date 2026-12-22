@@ -27,6 +27,7 @@ const VIEW_HISTORY_MAX = 50;
 /** A view on screen for less than this was only passed through. */
 const VIEW_SETTLE_MS = 400;
 
+const TRANSCRIPTS = new Set(['messages', 'agents']);
 const sameView = (a, b) => !!a && !!b && a.kind === b.kind && a.id === b.id;
 
 /**
@@ -86,7 +87,9 @@ function createViewHistory({ current, exists, show, nothing, setTimer = setTimeo
 
   /** The session goes on under another id. */
   function rekey(oldId, newId) {
-    for (const view of views) if (view.sessionId === oldId) Object.assign(view, { id: newId, sessionId: newId });
+    // Its conversation so far can still be on screen, and is left with one step back.
+    const now = current();
+    for (const view of views) if (view.sessionId === oldId && !(TRANSCRIPTS.has(view.kind) && sameView(view, now))) Object.assign(view, { id: newId, sessionId: newId });
   }
 
   return { changed, during, go, rekey };
