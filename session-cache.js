@@ -339,6 +339,8 @@ function checkFolders() {
     try { times = await folderTimes(); } catch (err) { log.warn(`[projects] the folders are looked at on the main thread: ${err.message}`); }
     const changed = await inSlices(reconcileSteps({ times }), { stopped: () => closed });
     checkedAt = performance.now();
+    // Every folder was read, in place of a first scan that failed: from now on there is a list to show.
+    if (!closed && getSetting(SCAN_WANTED) === 'list') noteStored(true);
     return !!changed;
   })().finally(() => { if (checking === mine) checking = null; });
   return mine;
@@ -598,11 +600,13 @@ function noteStored(left) {
 /**
  * Whether there is a whole list to show, if only an old one. known(): the database holds an index.
  * The search does not count when only its entries are missing.
+ * After a first scan that failed one session is enough: the check before the list reads all the others.
  */
 function indexed(known) {
   if (scanned) return true;
   const wanted = getSetting(SCAN_WANTED);
-  return wanted === 'search' || (wanted !== 'list' && known());
+  if (wanted === 'list') return failures > 0 && !populatingCache && getAllCached().length > 0;
+  return wanted === 'search' || known();
 }
 
 /**
@@ -712,7 +716,10 @@ function later(ms, run) {
 /** The way is open for another scan, and one is made after that time. A window that asks for the list may be quicker. */
 function scanLater(ms) {
   populatingCache = false;
-  later(ms, () => { if (!scanned) populateCacheViaWorker(); });
+  later(ms, async () => {
+    await checking?.catch(() => {}); // it may be reading every folder itself
+    if (!scanned && !closed) populateCacheViaWorker();
+  });
 }
 
 /** Reads every transcript in worker threads. The windows are told as soon as the list is complete; the search entries follow. */

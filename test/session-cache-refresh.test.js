@@ -669,7 +669,54 @@ test('a scan that hangs, dies or throws is said and made again, and the list is 
     await listed;
     assert.deepEqual(h.listed(), ['/p'], what);
     assert.equal(h.statuses.filter((s) => /could not be read/.test(s)).length, 1, what);
+    await sessionCache.checkFolders(); // what follows the list ends here and not in the next run
+    await waitFor(() => h.wanted() === false, 'the search entries');
   }
+});
+
+test('when the first scan keeps failing, the list is whole once a session was written, and is not lost to the next scan', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const AGAIN_MS = 60_003;
+  const minuteIsOver = heldTimers(t, AGAIN_MS);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-scan-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const worker = path.join(dir, 'scan.js');
+  fs.writeFileSync(worker, 'process.exit(1)');
+  const h = boot(t, { scanWorker: worker, scanAgainMs: AGAIN_MS });
+  const lists = bootLists(h);
+  const scans = () => h.statuses.filter((text) => /^Scanning sessions/.test(text)).length;
+  const older = ['/o0', '/o1', '/o2', '/o3', '/o4'];
+  for (const cwd of older) h.append(cwd.slice(1), 'in-' + cwd.slice(1), user(cwd));
+
+  const failed = h.onStatus(/could not be read/);
+  assert.deepEqual(await lists.read(), []);
+  await failed;
+
+  h.append('N', 'n0', user('/new'));
+  h.refresh('N');
+  let early;
+  h.slowRows(() => { early ??= [minuteIsOver(), scans()]; }); // the next scan is due while the folders are being read
+  assert.deepEqual((await lists.read()).sort(), ['/new', ...older]);
+  assert.deepEqual([early, h.search.size], [[1, 1], 6], 'it waits for them');
+  h.slowRows(() => {});
+  await waitFor(() => scans() === 2, 'the scan that was due');
+  assert.equal((await lists.read()).length, 6, 'the list stays while it runs');
+  await waitFor(() => h.statuses.some((text) => /Trying again in 2 minutes/.test(text)), 'its end');
+
+  for (let i = 1; i < 6; i++) {
+    h.append('N', 'n' + i, user('/new'));
+    h.refresh('N');
+    assert.equal((await lists.read()).length, 6);
+  }
+  assert.equal(h.cache.size, 11);
+  assert.equal(scans(), 2, 'a change begins no scan before its time');
+
+  sessionCache.close();
+  h.restart();
+  const failedAgain = h.onStatus(/could not be read/);
+  sessionCache.startIndexing({ empty: false });
+  assert.equal((await lists.read()).length, 6, 'nor is it empty at the next start');
+  await failedAgain;
 });
 
 test('a scan whose result cannot be stored is made again, each time later, and never after the close', async (t) => {
