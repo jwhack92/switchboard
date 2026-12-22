@@ -9,15 +9,9 @@
   color: var(--c-accent-83);
   background: rgb(var(--c-accent-tint7) / 0.14);
 }
-/* The colors of .waiting-chip: it is the same question, only not in a terminal here. */
+/* Amber as the needs-you pill: it is the same question, only not in a terminal here. */
 .elsewhere-chip[data-state="waiting"] { color: var(--c-waiting-77); background: rgb(var(--c-waiting-tint) / 0.14); }
 .elsewhere-chip:empty, #elsewhere-note:empty { display: none; }
-.session-item .session-meta:has(.elsewhere-chip:not(:empty)) .session-time {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 #elsewhere-note {
   min-width: 0;

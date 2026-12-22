@@ -3,8 +3,8 @@
 // data: projects (as get-project-lists replies), active (running ids), order,
 // signals ({ id: Signals }, as get-session-signals will reply), and optionally
 // ready (finished, not read), collapsed (project paths), contexts
-// ({ id: tokens }), owners ({ id: windowId }), schedules, tasks ({ path: reply })
-// and inject() for anything else the page needs after boot.
+// ({ id: tokens }), ultracode ([ids]), owners ({ id: windowId }), schedules,
+// tasks ({ path: reply }) and inject() for anything else the page needs after boot.
 // Check kinds are listed in shoot.js. Every name and path here is invented.
 (function () {
   'use strict';
@@ -80,9 +80,13 @@
     Object.assign(data.signals[id], { busy: true, busySinceMs: nowMs - minutes * MIN }, extra);
   }
 
+  const TWELVE_COUNTED = '1 needs you · 1 workflow · 1 long · 2 working · 8 idle';
+
   function twelve(nowMs) {
     const data = emptyData();
     const ids = running(data, nowMs, [3, 2, 2, 2, 1, 1, 1]);
+    // Two of one plan: they stay rows of their own.
+    for (const s of data.projects[0].sessions.slice(0, 2)) s.slug = 'same-plan';
     busy(data, nowMs, ids[0], 4);
     busy(data, nowMs, ids[3], 41);
     busy(data, nowMs, ids[5], 12, { workflows: workflow(8, 3) });
@@ -92,8 +96,78 @@
   }
 
   const count = (selector, equals) => ({ check: 'count', selector, equals });
+  const text = (selector, equals) => ({ check: 'text', selector, equals });
+  const visible = (selector, bounds) => ({ check: 'visible', selector, ...bounds });
+  const px = (selector, prop, equals) => ({ check: 'px', selector, prop, equals });
+  const css = (selector, prop, equals) => ({ check: 'css', selector, prop, equals });
+  const after = (code, check) => ({ ...check, before: [{ action: 'inject', code }] });
+  // In a lower window and scrolled a little: rows on both sides are out of view.
+  const MIDDLE = [
+    { action: 'inject', code: "document.getElementById('app-container').style.flex = '0 0 500px'; document.getElementById('sidebar-content').scrollTop = 80;" },
+    { action: 'wait', ms: 200 },
+  ];
+  const HOVER = { action: 'hover', selector: '#sidebar' };
+  const REREAD = 'refreshSessionSignals(); pollActiveSessions(); loadProjects();';
+  const CHANGES = { action: 'inject', code: `
+    const d = __standin.data, [first, second] = d.projects[0].sessions;
+    for (let i = 1; i <= 20; i++) {
+      d.projects[0].sessions.push({ ...first, sessionId: 'new' + i });
+      d.signals['new' + i] = { ...d.signals[first.sessionId] };
+      d.active.push('new' + i);
+    }
+    second.archived = 1;
+    d.signals['${sid(3)}'].needsYou = true;
+    ${REREAD}` };
+  const CLEARED = `
+    const d = __standin.data, [first] = d.projects[0].sessions;
+    d.projects[0].sessions.push({ ...first, sessionId: 'cleared' });
+    d.signals.cleared = { ...d.signals[first.sessionId], priorIds: [first.sessionId] };
+    delete d.signals[first.sessionId];
+    d.active[0] = 'cleared';
+    ${REREAD}`;
+  /** Puts what an expression says into the page, for a check no other kind can make. */
+  const say = (code) => `document.body.insertAdjacentHTML('beforeend', '<i id="said"></i>'); document.getElementById('said').textContent = ${code};`;
+  /** The projects from top to bottom, by the last part of their folder. */
+  const ORDER = say("[...document.querySelectorAll('#sidebar-content .project-leaf')].map((el) => el.textContent).join(' ')");
+  const NO_ROW_CUT = after(say("[...document.querySelectorAll('#sidebar-content .session-row')].every((row) => row.scrollWidth <= row.clientWidth)"), text('#said', 'true'));
+  // A mark in front of a name is there whole, or wrapped out of sight.
+  const NO_MARK_CUT = after(say(`[...document.querySelectorAll('#sidebar-content .session-marks > *')].every((mark) => {
+    const [a, b] = [mark, mark.parentElement].map((el) => el.getBoundingClientRect());
+    return a.right <= b.right + 0.5 || a.top >= b.bottom - 0.5; })`), text('#said', 'true'));
+  const rightClick = (n) => `document.querySelector('#si-${sid(n)} .session-summary')
+    .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))`;
+  const hoverRow = (n) => [{ action: 'hover', selector: `#si-${sid(n)} .session-summary` }];
+  const actionsOf = (n) => `#si-${sid(n)} .session-actions button`;
+  const folderKeyOf = (dir) => 'project-' + dir.replace(/[^a-zA-Z0-9-]/g, (c) => '_' + c.charCodeAt(0).toString(16) + '_');    // folderId() of sidebar.js
+  const header = (n) => '#ph-' + folderKeyOf(DIRS[n]);
+  const folderKey = (n) => header(n).slice('#ph-'.length);
+  const SCRATCH_HEADER = '#ph-' + folderKeyOf('C:/work/claude-tmp');
+  // The two ways to the menu of the third project's header.
+  const MENU_WAYS = [
+    [{ action: 'hover', selector: header(2) }, { action: 'inject', code: `document.querySelector('${header(2)} .project-more-btn').click()` }],
+    [{ action: 'inject', code: `document.querySelector('${header(2)} .project-name')
+      .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))` }],
+  ];
+  /** Clicks an item of one of the two menus above the list. */
+  const inMenu = (buttonId, label) => `document.getElementById('${buttonId}').click();
+    [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === '${label}').click();`;
+  const ASKS = `__standin.data.signals['${sid(31)}'] = { ...__standin.data.signals['${sid(1)}'], needsYou: true }; refreshSessionSignals();`;
+  /** In closed-recent: a closed project gets a running session, and the only open one ends. */
+  const runs = (n) => `{ const d = __standin.data; d.active.push('${sid(n)}'); d.signals['${sid(n)}'] = { live: true }; } ${REREAD}`;
+  const START = runs(22);
+  const STOP = `__standin.data.active.length = 0; __standin.data.signals = {}; ${REREAD}`;
+  // A drag of the last closed project, held over the first one, and its end somewhere else.
+  const DRAGGING = `for (const [type, el] of [['dragstart', '${header(3)}'], ['dragover', '${header(1)}']]) {
+    const target = document.querySelector(el);
+    target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, clientY: target.getBoundingClientRect().top + 3, dataTransfer: new DataTransfer() }));
+  }`;
+  const DROPPED = `document.querySelector('${header(3)}').dispatchEvent(new DragEvent('dragend', { bubbles: true }));`;
+  /** Opens the Older fold, or closes it. */
+  const FOLD = "document.querySelector('.older-fold-head').click();";
   const RUNNING_ROWS = '#sidebar-content .session-item.has-running-pty';
   const GROUPS = '#sidebar-content > .project-group';
+  const CLOSED = GROUPS + '.closed';
+  const ROWS = '.project-sessions .session-item';
 
   const scenarios = {
     today: {
@@ -104,19 +178,203 @@
         for (let k = 0; k < 300; k++) {
           const folder = folders[k % folders.length];
           const age = (4 + (k % folders.length) * 2) * DAY + Math.floor(k / folders.length) * DAY;
-          project(data, folder).sessions.push(session(100 + k, folder, nowMs - age));
+          // The last folder has two of one plan.
+          project(data, folder).sessions.push(session(100 + k, folder, nowMs - age, k === 39 || k === 79 ? { slug: 'same-plan' } : {}));
         }
         return data;
       },
       expect: [
-        { check: 'count', selector: '#sidebar-content .session-item', min: 12 },
         count(RUNNING_ROWS, 12),
+        text('#older-fold .fold-label', 'Older · 300 sessions in 40 folders'),
+        count('#sidebar-content > .project-group .sessions-more-toggle', 0),
+        count('#sidebar-content .session-item', 12),
+        ...[count('#older-fold .older-folder', 40), count('#older-fold .session-item', 300), count('#older-fold .slug-group', 1)]
+          .map((check) => after(FOLD, check)),
         count('#__pageErrors li', 0),
       ],
     },
     'fit-12': {
       build: twelve,
-      expect: [count(RUNNING_ROWS, 12), count(GROUPS, 7)],
+      expect: [
+        count(RUNNING_ROWS, 12), count(GROUPS, 7),
+        count('#sidebar-content .project-sessions > .slug-group', 0),
+        px('#sidebar-content .project-header', 'height', 25),
+        { check: 'noScroll' },
+        { check: 'metric', name: 'rowPx', min: 26, max: 32 },
+        text('.session-pill.long .pill-text', 'long turn 41m'),
+        { ...visible('.session-pill.long .pill-word', { equals: 0 }), at: [185] },
+        { ...visible('.session-pill.long .pill-word', { equals: 1 }), at: [340, 444] },
+        // The parent folder makes room for the project's own name.
+        { ...visible('.project-parent', { equals: 0 }), at: [185] },
+        { ...visible('.project-parent', { min: 1 }), at: [340, 444] },
+        { ...visible('.ctx-bar', { equals: 0 }), at: [185] },
+        { ...visible('.ctx-bar', { min: 1 }), at: [340, 444] },
+        px('#sidebar-countline', 'height', 22),
+        // Two lines above the list: the tabs, and the search with the two menus.
+        { check: 'metric', name: 'topBlockPx', max: 72 },
+        { check: 'px', selector: '#sidebar-tabs', prop: 'height', max: 30 },
+        { check: 'px', selector: '#search-input', prop: 'width', min: 80 },
+        after(say("['new-tmp-btn', 'new-menu-btn'].every((id) => document.getElementById(id).getBoundingClientRect().right <= document.getElementById('sidebar').getBoundingClientRect().right)"),
+          text('#said', 'true')),
+        // The checkboxes combine, so the menu stays open for the next one.
+        ...[visible('.ctx-menu', { equals: 1 }), count('#view-menu-btn.active', 1), count('#sidebar-content .session-item', 12)]
+          .map((check) => after(inMenu('view-menu-btn', 'Running'), check)),
+        after(inMenu('view-menu-btn', 'Running') + inMenu('view-menu-btn', 'Today') + inMenu('view-menu-btn', 'Pinned') + say("document.getElementById('view-menu-btn').title"),
+          text('#said', 'View: Pinned, Today')),
+        after("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyG', key: 'G', ctrlKey: true, shiftKey: true }))", visible('#grid-viewer', { equals: 1 })),
+        after(inMenu('new-menu-btn', 'New session in a project…') + "document.querySelector('.ctx-menu .ctx-item').click();", visible('.new-session-popover .popover-option', { equals: 4 })),
+        text('#sidebar-countline', TWELVE_COUNTED),
+        // No session is pinned, so every row goes; the count does not.
+        after('showStarredOnly = true; refreshSidebar();', text('#sidebar-countline', TWELVE_COUNTED)),
+        after('showStarredOnly = true; refreshSidebar();', count('#sidebar-content .session-item:not(.rowless)', 0)),
+        // Marks only for what applies, and the buttons only under the pointer.
+        visible('.session-marks', { equals: 0 }),
+        visible('.session-actions button', { equals: 0 }),
+        // The tabs and the two buttons after them.
+        after(say("document.getElementById('sidebar-collapse-btn').getBoundingClientRect().right <= document.getElementById('sidebar').getBoundingClientRect().right"),
+          text('#said', 'true')),
+        { check: 'px', selector: `#si-${sid(4)} .session-summary`, prop: 'width', min: 32 },
+        // No name pushes an age out of its row.
+        NO_ROW_CUT,
+        // Ended with /exit: main has no signal for it any more, and its id leaves the running ones a moment later.
+        after(`sessionStorage.setItem('olderFoldOpen', '1'); const d = __standin.data; delete d.signals['${sid(3)}'];
+          __standin.listeners.onSessionSignals.forEach((f) => f('${sid(3)}', null));
+          d.active = d.active.filter((id) => id !== '${sid(3)}'); pollActiveSessions();`, count('.sessions-older > #si-' + sid(3) + '[data-state=""]', 1)),
+        { ...visible(actionsOf(1), { equals: 3 }), before: hoverRow(1), at: [340, 444] },
+        { ...visible(actionsOf(1), { equals: 2 }), before: hoverRow(1), at: [185] },
+        { ...visible(`#si-${sid(1)} .session-data`, { equals: 0 }), before: hoverRow(1) },
+        { ...text('.ctx-menu .ctx-item', 'Stop'),
+          before: [...hoverRow(1), { action: 'inject', code: `document.querySelector('#si-${sid(1)} .session-more-btn').click()` }] },
+        { ...visible('#sidebar-details-card', { equals: 1 }), before: [...hoverRow(4), { action: 'wait', ms: 600 }] },
+        { ...visible('#sidebar-details-card', { equals: 0 }), before: [...hoverRow(4), { action: 'wait', ms: 600 }, { action: 'hover', selector: '#search-input' }] },
+        // Only the text box while a name is edited.
+        { ...visible(actionsOf(1), { equals: 0 }),
+          before: [{ action: 'inject', code: `document.querySelector('#si-${sid(1)} .session-summary').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))` },
+            { action: 'hover', selector: `#si-${sid(1)}` }] },
+        // The one that asks is still there to be seen and clicked.
+        after('showStarredOnly = true; refreshSidebar();', count('#rowless-alarms .session-item.rowless[data-state="attention"]', 1)),
+        // Read by hand: the row follows without a render of the list.
+        after("clearUnread('" + sid(2) + "');", count('#si-' + sid(2) + '[data-state="idle"]', 1)),
+      ],
+    },
+    // Three folders with old sessions, two of each of one plan. The first folder has more than are shown at first.
+    'fit-older': {
+      build(nowMs) {
+        const data = emptyData();
+        running(data, nowMs, [5, 5, 5]);
+        for (let i = 0; i < 21; i++) {
+          const dir = DIRS[i < 9 ? i % 3 : 0];
+          project(data, dir).sessions.push(session(30 + i, dir, nowMs - (10 + i) * DAY, i < 6 ? { slug: 'same-plan' } : {}));
+        }
+        return data;
+      },
+      expect: [
+        text('.older-fold-head', '▼ Older · 21 sessions in 3 folders'),
+        count('.older-folder', 0),
+        { check: 'noScroll' },
+        ...[
+          count('.older-folder', 3), count('.sessions-older > .slug-group', 3),
+          text('.older-folder .older-folder-name', 'apps/storefront'),
+          text('.older-folder .sessions-more-label', 'show all 15'),
+          visible('.sessions-more-label', { equals: 1 }),
+          visible('.older-rest', { equals: 0 }),
+        ].map((check) => after(FOLD, check)),
+        // It opens at once, though the pointer is on it, and is in view.
+        { ...count('.older-folder', 3), before: [HOVER, { action: 'inject', code: FOLD }] },
+        after(FOLD + say("document.querySelector('.older-folder').getBoundingClientRect().top < innerHeight - 100"), text('#said', 'true')),
+        after(FOLD + FOLD, count('.older-folder', 0)),
+        after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').click(); refreshSidebar();", visible('.older-rest', { equals: 5 })),
+        after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').click();" + say("document.querySelector('.older-folder .sessions-more-toggle').innerText.trim()"), text('#said', 'apps/storefront show fewer')),
+        // The menu of a folder that has no group of its own.
+        after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 300 }))",
+          text('.ctx-menu', 'Tasks…Create scheduled task…Project settings…Archive all sessions…')),
+        { ...text('.app-dialog-message', 'Archive all 15 older sessions?'), before: [{ action: 'inject', code: FOLD + "document.querySelector('.sessions-older-archive-btn').click()" }] },
+        // With a search or a filter on, what matches is in its group.
+        after(`searchLimit = 200; searchMatchIds = new Set(['${sid(30)}', '${sid(1)}']); refreshSidebar();`, count('#older-fold', 0)),
+        after(`searchLimit = 200; searchMatchIds = new Set(['${sid(30)}', '${sid(1)}']); refreshSidebar();`, count('.project-sessions > .session-item', 2)),
+        after(inMenu('view-menu-btn', 'Running'), count('#older-fold', 0)),
+        after(FOLD + say('new Set([...document.querySelectorAll("#sidebar-content [id]")].map((el) => el.id)).size === document.querySelectorAll("#sidebar-content [id]").length'),
+          text('#said', 'true')),
+        // An old one is pinned: it goes to its group. Unpinned it is old again.
+        after(`${FOLD} __standin.data.projects[0].sessions.at(-1).starred = 1; loadProjects();`, count(`.project-sessions > #si-${sid(50)}`, 1)),
+        // It ended: main has no signal for it, and its id leaves the running ones a moment later.
+        after(`const d = __standin.data; delete d.signals['${sid(3)}'];
+          __standin.listeners.onSessionSignals.forEach((f) => f('${sid(3)}', null));
+          d.active = d.active.filter((id) => id !== '${sid(3)}'); pollActiveSessions();`, text('.fold-label', 'Older · 22 sessions in 3 folders')),
+        // An old one asks something while the pointer holds the list: it is counted, and the count goes to it.
+        ...[[count('.edge-chip', 0), ''], [text('#sidebar-countline', '1 needs you · 15 idle'), ''],
+          [visible(`#si-${sid(31)}.jumped`, { equals: 1 }), "document.querySelector('#sidebar-countline [data-part=attention]').click();"]]
+          .map(([check, then]) => ({ ...check, before: [HOVER, { action: 'inject', code: ASKS }, { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
+        // In the open fold and out of view, its chip draws it and goes there.
+        ...[[count('.edge-chip.attention', 1), ''], [visible(`#si-${sid(31)}.jumped`, { equals: 1 }), "document.querySelector('.edge-chip.attention').click();"]]
+          .map(([check, then]) => ({ ...check, before: [
+            { action: 'inject', code: "document.getElementById('app-container').style.flex = '0 0 400px';" + FOLD }, { action: 'wait', ms: 200 },
+            { action: 'inject', code: "document.getElementById('sidebar-content').scrollTop = 0;" }, HOVER,
+            { action: 'inject', code: ASKS },
+            { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
+      ],
+    },
+    // What comes while the pointer is over the sidebar: the second session was
+    // archived, the third asks something, and the first project has twenty new ones.
+    held: {
+      build(nowMs) {
+        const data = emptyData();
+        running(data, nowMs, [2, 2]);
+        return data;
+      },
+      expect: [
+        ...[
+          count('#si-new1', 0),
+          count(`#si-${sid(2)}.held-gone`, 1),
+          count(`#si-${sid(3)}[data-state="attention"]`, 1),
+          text('#sidebar-countline', '1 needs you · 23 idle'),
+          { check: 'metric', name: 'rowPx', equals: 32 },
+        ].map((check) => ({ ...check, before: [HOVER, CHANGES] })),
+        ...[
+          count('#si-new1', 1),
+          count(`#si-${sid(2)}`, 0),
+          count('.held-gone', 0),
+          { check: 'metric', name: 'rowPx', max: 30 },
+        ].map((check) => ({ ...check, before: [HOVER, CHANGES, { action: 'leave' }] })),
+        // What was asked for from the sidebar itself does not wait.
+        { ...count('#sidebar-content .project-group', 0), before: [HOVER, { action: 'inject', code: inMenu('view-menu-btn', 'Pinned') }] },
+        { ...count('#si-new1', 1), before: [HOVER, CHANGES, { action: 'inject', code: inMenu('view-menu-btn', 'Re-sort now') }] },
+        // A counted alarm whose row still waits can be gone to.
+        { ...count('#si-new1.jumped', 1), before: [HOVER, CHANGES,
+          { action: 'inject', code: "__standin.data.signals.new1.needsYou = true; refreshSessionSignals();" }, { action: 'wait', ms: 200 },
+          { action: 'inject', code: "document.querySelector('#sidebar-countline [data-part=attention]').click()" }] },
+        // A /clear gives the session another id: its row stays where it is.
+        ...[count('.session-item.has-running-pty:first-child[id="si-cleared"]', 1), count(`#si-${sid(1)}`, 0)]
+          .map((check) => ({ ...check, before: [HOVER, { action: 'inject', code: CLEARED }] })),
+      ],
+    },
+    // A turn that has ended while its workflow goes on, though the title still spins.
+    'waiting-wf': {
+      build(nowMs) {
+        const data = emptyData();
+        const turn = (prompt, stop) => ({ promptAtMs: prompt && nowMs - prompt * MIN, stopAtMs: nowMs - stop * MIN, readAtMs: nowMs });
+        const add = (id, extra) => {
+          project(data, DIRS[0]).sessions.push(session(data.active.length + 1, DIRS[0], nowMs - 3 * MIN, { sessionId: id }));
+          data.active.push(id);
+          data.signals[id] = signals(nowMs, extra);
+        };
+        add('w', { busy: true, busySinceMs: nowMs - 50 * MIN, turn: turn(50, 45), workflows: workflow(12, 11) });
+        add('r', { busy: true, busySinceMs: nowMs - MIN, turn: turn(1, 5), workflows: workflow(8, 3) });
+        add('i', { turn: turn(null, 10) });
+        return data;
+      },
+      expect: [
+        text('#sidebar-countline', '2 workflows · 1 working · 1 idle'),
+        count('#si-w[data-state="idle"] .session-pill.workflow', 1),
+        text('#si-w .session-pill.workflow .pill-text', 'wf 11/12'),
+        count('#si-r[data-state="running"]', 1),
+        count('.session-pill.long', 0),
+        // The title event main sends the owner window: the row may take a class
+        // from it, and nothing is drawn from that.
+        ...[css('#si-w .session-summary', 'animation-name', 'none'), css('#si-w .session-state', 'animation-name', 'none'),
+          count('#si-w[data-state="idle"]', 1)]
+          .map((check) => after("window.__standin.listeners.onCliBusyState.forEach((f) => f('w', true))", check)),
+      ],
     },
     'fit-15': {
       build(nowMs) {
@@ -129,7 +387,79 @@
         data.signals[dead.sessionId] = signals(nowMs, { live: false, exit: { code: 1, signal: 0, atMs: nowMs - 25 * MIN } });
         return data;
       },
-      expect: [count(RUNNING_ROWS, 12), count('#sidebar-content .session-pin.pinned', 2)],
+      expect: [
+        count(RUNNING_ROWS, 12), count('#sidebar-content .session-pin', 2),
+        { check: 'metric', name: 'rowPx', min: 26, max: 32 },
+        { check: 'noScroll' },
+        after(rightClick(1), text('.ctx-menu .ctx-item', 'Stop')),
+        after(rightClick(15), text('.ctx-menu .ctx-item', 'Dismiss')),
+        { ...visible(`#si-${sid(15)} .session-dismiss-btn`, { equals: 1 }), before: hoverRow(15) },
+        // Its exit was kept by main, so main is told.
+        { ...text('#told', sid(15)), before: [
+          { action: 'inject', code: `document.body.insertAdjacentHTML('beforeend', '<i id="told"></i>');
+            window.api.dismissSessionExit = (id) => { document.getElementById('told').textContent = id; };
+            document.querySelector('#si-${sid(15)} .session-dismiss-btn').click()` }] },
+      ],
+    },
+    // The second row has every mark, the first none.
+    marks: {
+      build(nowMs) {
+        const data = emptyData();
+        const ids = running(data, nowMs, [2, 1]);
+        Object.assign(data.projects[0].sessions[1], { starred: 1, scheduleId: 1, scheduledAt: new Date(nowMs - 9 * MIN).toISOString() });
+        data.schedules = [{ id: 1, name: 'Nightly audit', cwd: DIRS[0], projectId: null, trackId: null, enabled: true, prompt: 'x' }];
+        data.owners = { [ids[1]]: 2 };
+        data.ultracode = [ids[1]];
+        data.inject = () => { speech.toggleMuted(ids[1]); refreshSidebar(); };
+        return data;
+      },
+      expect: [
+        visible('.session-pin, .session-mute, .handoff-bolt, .session-schedule-chip, .session-elsewhere', { equals: 5 }),
+        NO_MARK_CUT, css('.session-schedule-chip .pane-tag', 'color', 'rgb(181, 204, 224)'),
+        { check: 'px', selector: `#si-${sid(2)} .session-summary`, prop: 'width', min: 32 },
+        // What the narrow row leaves out, the card has.
+        { ...text('#said', 'Pinned, Muted, Ultracode, Open in another window'),
+          before: [...hoverRow(2), { action: 'wait', ms: 700 }, { action: 'inject', code: say("[...document.querySelectorAll('#sidebar-details-card span')].at(-1).textContent") }] },
+        // A mark must not take over the click of the one that was in its place.
+        after(`speech.toggleMuted('${sid(2)}'); __standin.data.projects[0].sessions[1].starred = 0; loadProjects().then(() => {
+          for (const mark of document.querySelectorAll('#si-${sid(2)} .session-marks > *')) mark.onclick?.({ stopPropagation() {} }); });`, visible('.session-pin, .session-mute', { equals: 0 })),
+        visible(`#si-${sid(1)} .session-marks`, { equals: 0 }),
+        { ...visible('.session-schedule-chip .mark-label', { equals: 1 }), at: [340, 444] },
+        { ...visible('.session-schedule-chip .mark-label', { equals: 0 }), at: [185] },
+      ],
+    },
+    // What other features say of a session: runs elsewhere, in the background, unread by hand, did not open.
+    'more-marks': {
+      build(nowMs) {
+        const data = emptyData();
+        const ids = running(data, nowMs, [2, 5]);
+        busy(data, nowMs, ids[0], 4);
+        for (const id of ids.slice(2)) { data.active.splice(data.active.indexOf(id), 1); delete data.signals[id]; }
+        data.elsewhere = {
+          [ids[2]]: { background: false, state: '' }, [ids[3]]: { background: true, state: 'idle' },
+          [ids[4]]: { background: true, state: 'busy' }, [ids[5]]: { background: true, state: 'waiting' },
+        };
+        data.inject = () => {
+          applySessionsElsewhere(data.elsewhere);
+          markUnread(ids[0]);
+          openSessions.set(ids[6], { closed: true, openFailure: {}, session: {}, terminal: {}, element: {} });
+          refreshSidebar();
+        };
+        return data;
+      },
+      expect: [
+        // All of them stand above the fold.
+        count('#sidebar-content > .project-group .session-item', 7),
+        NO_ROW_CUT,
+        visible('.session-outside', { equals: 4 }), visible('.session-unread', { equals: 1 }), visible('.session-unopened', { equals: 1 }),
+        { ...text('#said', 'elsewhere,background,works,asks,failed to start'), at: [340, 444], before: [{ action: 'inject', code: say("[...document.querySelectorAll('#sidebar-content .mark-label')].filter((el) => el.checkVisibility()).map((el) => el.textContent)") }] },
+        { ...visible('#sidebar-content .mark-label', { equals: 0 }), at: [185] },
+        { check: 'px', selector: `#si-${sid(3)} .session-summary`, prop: 'width', min: 32 },
+        { ...text('#said', 'Runs in the background service of Claude Code. It waits for your answer'),
+          before: [...hoverRow(6), { action: 'wait', ms: 700 }, { action: 'inject', code: say("[...document.querySelectorAll('#sidebar-details-card span')].at(-1).textContent") }] },
+        after(rightClick(7), text('.ctx-menu .ctx-item', 'Dismiss')),
+        count('#__pageErrors li', 0),
+      ],
     },
     'chips-18': {
       build(nowMs) {
@@ -140,7 +470,22 @@
         busy(data, nowMs, ids[8], 6, { workflows: workflow(8, 3) });
         return data;
       },
-      expect: [count(RUNNING_ROWS, 18), count(GROUPS, 7)],
+      expect: [
+        count(RUNNING_ROWS, 18), count(GROUPS, 7),
+        NO_ROW_CUT,
+        { check: 'metric', name: 'rowPx', equals: 26 },
+        { ...visible('.session-pill.error .pill-text, .session-pill.attention .pill-text', { equals: 0 }), at: [185] },
+        { ...visible('.session-pill.error .pill-text, .session-pill.attention .pill-text', { equals: 2 }), at: [340, 444] },
+        visible('.session-pill.workflow .pill-text', { equals: 1 }),
+        count('.edge-chips-top .edge-chip', 0),
+        text('.edge-chips-bottom .edge-chip.attention', '1 needs you below'),
+        ...[text('.edge-chips-top .edge-chip.error', '1 error above'), text('.edge-chips-bottom .edge-chip.attention', '1 needs you below'),
+          px('.edge-chips-top', 'height', 0), px('.edge-chips-bottom', 'height', 0)]
+          .map((check) => ({ ...check, at: [185], before: MIDDLE })),
+        // A chip takes the list to its row.
+        { ...count('.edge-chip.error', 0), at: [185], before: [...MIDDLE, { action: 'inject', code: "document.querySelector('.edge-chip.error').click()" }] },
+        after("document.querySelector('.edge-chip.attention').click()", count('.edge-chip.attention', 0)),
+      ],
     },
     'collapsed-alarm': {
       build(nowMs) {
@@ -152,8 +497,18 @@
         data.collapsed = [DIRS[1]];
         return data;
       },
-      expect: [count('#sidebar-content .project-header.collapsed', 1),
-        count('#sidebar-content .session-item.needs-attention', 1)],
+      expect: [
+        count('#sidebar-content .project-header.collapsed', 1),
+        count('#sidebar-content .session-item[data-state="attention"]', 1),
+        text('.project-header.collapsed .project-rollup', '◆ 1'),
+        { check: 'metric', name: 'rowPx', equals: 32 },
+        { check: 'visible', selector: '#sidebar-content .project-rollup', equals: 1 },
+        count('#rowless-alarms .session-item.rowless', 1),
+        // The jump opens the group that hides the row.
+        after("document.querySelector('#sidebar-countline [data-part=attention]').click()", count('#sidebar-content .project-header.collapsed', 0)),
+        after("document.querySelector('#sidebar-countline [data-part=attention]').click()",
+          { check: 'visible', selector: '#sidebar-content .session-item[data-state="attention"].jumped', equals: 1 }),
+      ],
     },
     contexts: {
       build(nowMs) {
@@ -163,16 +518,42 @@
         [120000, 351000, 412000, 609000].forEach((tokens, i) => { data.contexts[ids[i]] = tokens; });
         return data;
       },
-      expect: [count('#sidebar-content .session-item .handoff-chip:not(:empty)', 4)],
+      expect: [
+        count('#sidebar-content .session-item .handoff-chip:not(:empty)', 4),
+        count('#sidebar-content .ctx-bar.over', 2),
+        { ...css('#sidebar-content .session-item .handoff-chip', 'color', 'rgb(164, 164, 180)'), at: [340, 444] },
+        // With no bar at this width the number itself says that it is over.
+        { ...css('.session-data:has(.ctx-bar.over) .handoff-chip', 'color', 'rgb(176, 122, 74)'), at: [185] },
+        { ...css('.session-data:not(:has(.ctx-bar.over)) .handoff-chip', 'color', 'rgb(164, 164, 180)'), at: [185] },
+      ],
     },
     'two-windows': {
       build(nowMs) {
         const data = twelve(nowMs);
         data.owners = {};
         data.active.forEach((id, i) => { data.owners[id] = i % 2 === 0 ? 1 : 2; });
+        // Main's order is not the one get-projects answers in.
+        data.order.reverse();
         return data;
       },
-      expect: [count(RUNNING_ROWS, 12), count('#sidebar-content .session-item.owned-elsewhere', 6)],
+      expect: [
+        count(RUNNING_ROWS, 12), count('#sidebar-content .session-item.owned-elsewhere', 6),
+        NO_MARK_CUT, visible(`#si-${sid(8)} .session-elsewhere`, { equals: 1 }),
+        ...['a', 'b'].flatMap((owner) => [
+          { ...text('#sidebar-countline', TWELVE_COUNTED), owner },
+          { ...after(ORDER, text('#said', 'release-bot sync-worker search ui-kit payments mobile-client storefront')), owner },
+        ]),
+        // Moved in the other window.
+        after('__standin.listeners.onProjectOrder.forEach((f) => f([...__standin.data.order].reverse()));' + ORDER,
+          text('#said', 'storefront mobile-client payments ui-kit search sync-worker release-bot')),
+        // Dropped on the lower half of a project, above another one, and on itself; the pointer stays over the list.
+        ...[[6, 4, 50, 'sync-worker search release-bot ui-kit payments mobile-client storefront'],
+          [0, 5, 5, 'release-bot storefront sync-worker search ui-kit payments mobile-client'],
+          [6, 0, 110, 'sync-worker search ui-kit payments mobile-client storefront release-bot'],
+          [3, 3, 50, 'release-bot sync-worker search ui-kit payments mobile-client storefront'],
+        ].map(([from, to, y, equals]) => ({ ...text('#said', equals),
+          before: [{ action: 'drag', selector: header(from), to: '#' + folderKey(to), y }, { action: 'wait', ms: 400 }, { action: 'inject', code: ORDER }] })),
+      ],
     },
     'closed-recent': {
       build(nowMs) {
@@ -182,23 +563,99 @@
           const dir = DIRS[i + 1];
           project(data, dir).sessions.push(session(20 + i, dir, nowMs - days * DAY));
         });
+        project(data, 'C:/work/never-used');
+        data.projects.push(data.projects.shift());    // the open one is lifted over the closed ones
+        data.order = data.projects.map((p) => p.projectPath);
         return data;
       },
-      expect: [count(GROUPS, 6)],
+      expect: [
+        count(GROUPS, 4), count(CLOSED, 3),
+        count(`${CLOSED} ~ ${GROUPS}:not(.closed)`, 0),
+        px(CLOSED + ' .project-header', 'height', 25), px(CLOSED, 'height', 25),
+        count(CLOSED + ' .session-item', 0),
+        text('.fold-label', 'Older · 5 sessions in 5 folders'),
+        // Its click goes to its folder in the fold, though the pointer is over the list.
+        ...[count('.older-folder', 6), visible(`#older-${folderKey(3)}.jumped`, { equals: 1 }), count(CLOSED, 3), count('.project-header.collapsed', 0)]
+          .map((check) => ({ ...check, before: [{ action: 'click', selector: header(3) }] })),
+        after(FOLD + say("[...document.querySelectorAll('.older-folder')].at(-1).innerText.replace(/\\s+/g, ' ')"), text('#said', 'work/never-used no sessions')),
+        { ...visible(header(3) + ' button', { equals: 2 }), before: [{ action: 'hover', selector: header(3) }] },
+        // Its new session shows, though the group was closed by hand before.
+        { ...visible(`${header(0)} + .project-sessions .session-item`, { equals: 1 }), before: [
+          { action: 'inject', code: `document.querySelector('${header(0)}').click();` + STOP }, { action: 'wait', ms: 300 },
+          { action: 'inject', code: runs(1) }] },
+        // What opens or closes a group waits for the pointer to leave.
+        ...[[START, 2, 3], [STOP, 4, 0]].flatMap(([change, closed, rows]) => {
+          const steps = [HOVER, { action: 'inject', code: change }, { action: 'wait', ms: 200 }];
+          return [[count(CLOSED, 3), steps], [visible(ROWS, { equals: 2 }), steps],
+            [count(CLOSED, closed), [...steps, { action: 'leave' }]], [visible(ROWS, { equals: rows }), [...steps, { action: 'leave' }]]];
+        }).map(([check, before]) => ({ ...check, before })),
+        // A closed project is moved among the closed ones only.
+        ...[[3, 1, 5, 'storefront ui-kit mobile-client payments'], [3, 0, 5, 'storefront mobile-client payments ui-kit']].map(([from, to, y, equals]) => (
+          { ...text('#said', equals), before: [{ action: 'drag', selector: header(from), to: '#' + folderKey(to), y }, { action: 'wait', ms: 400 }, { action: 'inject', code: ORDER }] })),
+        // The list waits for the end of a drag, wherever the pointer is, and shows where the project would go.
+        ...[[count(CLOSED, 3), ''], [count(`#${folderKey(1)}.drop-before`, 1), ''], [count(CLOSED, 2), DROPPED], [count('.drop-before, .project-group.dragging', 0), DROPPED]]
+          .map(([check, then]) => ({ ...check, before: [{ action: 'inject', code: DRAGGING + START }, { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
+        // With a filter on, a group with a hit is open however old it is.
+        after(`searchLimit = 200; searchMatchIds = new Set(['${sid(24)}']); refreshSidebar();`, count(GROUPS + ':not(.closed)', 1)),
+      ],
+    },
+    // A Scratch session is started while one project is closed.
+    scratch: {
+      build(nowMs) {
+        const data = emptyData();
+        running(data, nowMs, [2, 1]);
+        data.collapsed = [DIRS[1]];
+        return data;
+      },
+      expect: [
+        ...[
+          text(`${SCRATCH_HEADER} .project-name`, 'Scratch'),
+          visible(`${SCRATCH_HEADER} + .project-sessions .session-item.active`, { equals: 1 }),
+          visible('.terminal-container', { equals: 1 }),
+          count(`#sidebar-content > .project-group ~ .project-group > ${SCRATCH_HEADER}`, 1),
+          count(`.project-group:has(> ${SCRATCH_HEADER}) ~ .project-group`, 0),
+          count('.sidebar-tab.active[data-tab="sessions"]', 1),
+          count(`${header(1)}.collapsed`, 1),
+        ].map((check) => after('window.api.openTerminal = async () => ({ ok: true }); void startScratchSession();', check)),
+        // The other ways to start something there.
+        ...["document.getElementById('new-tmp-btn').click();",
+          "document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', ctrlKey: true, shiftKey: true }));",
+          inMenu('new-menu-btn', 'New terminal')].map((start) => after('window.api.openTerminal = async () => ({ ok: true }); ' + start,
+          visible(`${SCRATCH_HEADER} + .project-sessions .session-item.active`, { equals: 1 }))),
+        ...[count(SCRATCH_HEADER, 0), visible('.app-dialog', { equals: 1 })]
+          .map((check) => after("window.api.ensureScratchFolder = async () => ({ ok: false, error: 'EEXIST: file already exists' }); void startScratchSession();", check)),
+      ],
     },
     badges: {
       build(nowMs) {
         const data = emptyData();
-        running(data, nowMs, [2, 2, 1]);
+        running(data, nowMs, [2, 2, 1, 1]);
+        const task = (run) => ({ tasks: [{ label: 'watch', run }], error: null, hasTaskFile: true });
         data.tasks = {
-          [DIRS[0]]: { tasks: [{ label: 'watch', run: { running: true, state: 'running' } }], error: null, hasTaskFile: true },
+          [DIRS[0]]: task({ running: true, state: 'running' }),
+          [DIRS[1]]: task({ running: false, state: 'exited', exitCode: 0 }),
+          [DIRS[3]]: task({ running: false, state: 'failed', exitCode: 1 }),
         };
         data.schedules = ['Nightly audit', 'Morning summary'].map((name, i) => (
           { id: i + 1, name, cwd: DIRS[2], projectId: null, trackId: null, enabled: true, prompt: name }));
         return data;
       },
-      expect: [count('#sidebar-content .project-task-btn.running', 1),
-        count('#sidebar-content .project-schedule-btn.has-schedules', 1)],
+      expect: [
+        visible('.project-header button', { equals: 3 }),
+        visible(`${header(0)} .project-task-btn.running`, { equals: 1 }),
+        visible(`${header(3)} .project-task-btn.error`, { equals: 1 }),
+        text(`${header(2)} .project-schedule-btn`, '2'),
+        // Amber is for "needs you" and a long turn only.
+        css('.project-schedule-btn', 'color', 'rgb(181, 204, 224)'),
+        // Under the pointer a header has its badges, "+" and the menu.
+        ...[[1, 2], [2, 3]].map(([n, buttons]) => ({ ...visible(`${header(n)} button`, { equals: buttons }), before: [{ action: 'hover', selector: header(n) }] })),
+        ...[...MENU_WAYS.map((how) => [...how, text('.ctx-menu', 'Tasks…Create scheduled task…Project settings…Archive all sessions…')]),
+          // The button is off the page by the time the task list opens.
+          [...MENU_WAYS[0], { action: 'inject', code: "document.querySelector('.ctx-menu .ctx-item').click()" }, { check: 'px', selector: '.task-popover', prop: 'top', min: 300 }],
+        ].map((steps) => ({ ...steps.at(-1), before: steps.slice(0, -1) })),
+        // Neither the menu nor its button closes the group.
+        { ...count('.project-header.collapsed', 0), before: MENU_WAYS[0] },
+      ],
     },
   };
 

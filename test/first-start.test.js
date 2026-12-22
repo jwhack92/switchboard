@@ -37,6 +37,12 @@ test('with something to choose it says so, and has no title', () => {
   assert.deepEqual(ids('grid', some), ['find']);
 });
 
+test('the field for a new session stands where a session is chosen, once there is a folder', () => {
+  assert.equal(words('sessions', { folder: 'a', sessions: true }).box, true);
+  for (const more of [{ sessions: true }, { folder: 'a' }, {}]) assert.ok(!words('sessions', more).box, JSON.stringify(more));
+  assert.ok(!words('plans', { folder: 'a', sessions: true, plans: true }).box);
+});
+
 test('without claude the first thing to do is to install it', () => {
   assert.deepEqual(ids('sessions', { claude: false }), ['install', 'look']);
   assert.deepEqual(ids('sessions', { claude: false, canLookAgain: false }), ['install']);

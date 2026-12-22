@@ -109,8 +109,9 @@ function createProjectTaskButton(project, worktree = false) {
 
 function updateTaskButton(button, project) {
   const count = runningTaskCount(project);
+  const failed = (project?.tasks || []).filter(task => task.run?.state === 'failed').length;
   button.classList.toggle('running', count > 0);
-  button.classList.toggle('error', !!project?.taskError);
+  button.classList.toggle('error', !!project?.taskError || failed > 0);
   const badge = button.querySelector('.project-task-count');
   if (badge) {
     badge.textContent = count ? String(count) : '';
@@ -120,6 +121,7 @@ function updateTaskButton(button, project) {
     ? project.taskError
     : (count
       ? `${count} task${count === 1 ? '' : 's'} running`
+      : failed ? `${failed} task${failed === 1 ? '' : 's'} failed`
       : (project?.hasTaskFile ? 'Run project task' : 'Set up project tasks'));
 }
 

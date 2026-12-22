@@ -68,7 +68,7 @@
 // updateProjectStatusDots, onSessionShown, onMessagesShown, onTaskLogShown,
 // rekeyProjectSessionState, forgetProjectSessionState, dedupTree,
 // injectPendingIntoTree, removeSessionFromTrees, treeTaskPaths,
-// renderProjectList, selectProject, showMovePopover, projectRootLabel,
+// renderProjectList, selectProject, sessionMoveItems, projectRootLabel,
 // projectFolderMode, updateProjectTaskIndicators, taskPseudoProject,
 // findTreeProject, showContextMenu, showPromptDialog, showNewProjectDialog,
 // applyProjectFileAction
@@ -596,6 +596,8 @@ async function toggleArchiveSession(session) {
     stopped = true;
   }
   await window.api.archiveSession(id, newVal);
+  // Else its error would come back at once under "Not listed here".
+  if (newVal && typeof dismissAlarm === 'function') dismissAlarm(id);
   if (session.sessionId === id) session.archived = newVal;
   loadProjects();
   if (newVal) noteArchived([asked], { stopped: stopped ? [asked] : [], shown: stopped && onScreen ? asked : null });
@@ -636,10 +638,13 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   parts.push(`<span>${escapeHtml(formatDate(new Date(session.modified || sessionEventTime(session))))}</span>`);
   if (session.messageCount) parts.push(`<span class="pane-sep">·</span><span>${session.messageCount} msgs</span>`);
   row.innerHTML = `<span class="pane-title">${escapeHtml(sessionTitle(session))}</span><span class="pane-meta">${parts.join('')}</span>`;
-  row.querySelector('.pane-meta').append(buildWaitingChip(id), buildElsewhereChip(id));
+  row.querySelector('.pane-meta').append(buildElsewhereChip(id));
   // The title and not the row: the row holds a button of its own.
   pressable(row.querySelector('.pane-title'));
   if (id === activeSessionId) row.querySelector('.pane-title').setAttribute('aria-current', 'true');
+  const pill = buildSessionPill();
+  fillAlarmPill(pill, stateForSession(session));
+  row.querySelector('.pane-meta').append(pill);
   // A floating button, shown on hover: dismiss a session that never started
   // (nothing to archive), otherwise archive or unarchive.
   const dismissible = typeof isDismissibleSession === 'function' && isDismissibleSession(id);
@@ -762,6 +767,8 @@ function updateProjectStatusDots() {
     dot.classList.toggle('running', state === 'running');
     dot.classList.toggle('needs-attention', state === 'attention');
     dot.classList.toggle('error', state === 'error');
+    const pill = el.querySelector('.session-pill');
+    if (pill) fillAlarmPill(pill, stateForSession(session));
   });
   // The Time and State groupings move a session between sections when it
   // starts or stops, so a change in the set re-renders the pane.
@@ -3441,10 +3448,8 @@ function sessionMoveItems(session) {
         ? { label: p.name, submenu: [{ label: 'General', onClick: () => move(p.id, null) }, ...tracks.map(t => ({ label: t.name, onClick: () => move(p.id, t.id) }))] }
         : { label: p.name, onClick: () => move(p.id, null) };
     });
-    // Inside a project the other projects sit behind one row, so the menu
-    // reads as an action. From the Sessions tab they are the whole menu.
-    if (project) moveItems.push({ sep: true }, { label: 'Move to another project', icon: PICONS.folder(14), submenu: projectRows });
-    else moveItems.push({ sep: true }, { head: 'Move to project' }, ...projectRows);
+    // Behind one row, so the menu reads as an action.
+    moveItems.push({ sep: true }, { label: project ? 'Move to another project' : 'Move to project', icon: PICONS.folder(14), submenu: projectRows });
   }
   if (session.projectId) moveItems.push({ sep: true }, {
     label: `Remove from ${project ? project.name : 'project'}…`,
@@ -3946,14 +3951,6 @@ function dismissProjectPopover(event) {
   if (!openProjectPopover) return;
   if (openProjectPopover.element.contains(event.target) || openProjectPopover.anchor.contains(event.target)) return;
   closeProjectPopover();
-}
-
-/** The menu of a row in the Sessions tab: its files, its id, and the same Move entries as in the Projects tab. */
-function showMovePopover(session, anchor) {
-  const items = sessionMoveItems(session);
-  if (!items.length) items.push({ label: 'No projects yet. Create one from the Projects tab.', disabled: true });
-  items.unshift({ label: 'Changed files', icon: PICONS.list(14), onClick: () => openSessionFiles(session.sessionId) }, ...copyIdItems(session), { sep: true });
-  showContextMenu(items, { anchor });
 }
 
 // --- New project dialog ---

@@ -73,6 +73,9 @@ contextBridge.exposeInMainWorld('api', {
   getProjectOrder: () => ipcRenderer.invoke('get-project-order'),
   syncProjectOrder: (folders) => ipcRenderer.invoke('sync-project-order', folders),
   moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
+  getScratchPath: () => ipcRenderer.invoke('get-scratch-path'),
+  // { ok: true, path } or { ok: false, error }
+  ensureScratchFolder: () => ipcRenderer.invoke('ensure-scratch-folder'),
   onProjectOrder: (callback) => {
     ipcRenderer.on('project-order', (_event, order) => callback(order));
   },
@@ -80,6 +83,11 @@ contextBridge.exposeInMainWorld('api', {
   // concurrent save from another window silently reverts your keys.
   // `unset`: keys to remove in the same write.
   mergeSetting: (key, patch, unset) => ipcRenderer.invoke('merge-setting', key, patch, unset),
+  // The same paste as with the keyboard: it goes to what has the focus, with files and pictures (session-paste.js).
+  pasteHere: () => ipcRenderer.send('paste-here'),
+  // The computer is kept awake because a session works (keep-awake.js).
+  getKeepAwake: () => ipcRenderer.invoke('get-keep-awake'),
+  onKeepAwake: (cb) => ipcRenderer.on('keep-awake', (_e, on) => cb(on)),
   onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop
@@ -101,6 +109,7 @@ contextBridge.exposeInMainWorld('api', {
   notifyAllowed: () => ipcRenderer.invoke('notify-allowed'),
   notifyExample: () => ipcRenderer.invoke('notify-example'),
   getSettingDefaults: () => ipcRenderer.invoke('get-setting-defaults'),
+  folderExists: (folder) => ipcRenderer.invoke('folder-exists', folder),
   getEffectiveSettings: (projectPath) => ipcRenderer.invoke('get-effective-settings', projectPath),
   getScheduleCreatorCommand: () => ipcRenderer.invoke('get-schedule-creator-command'),
   createScheduleSession: (projectPath) => ipcRenderer.invoke('create-schedule-session', projectPath),
@@ -224,17 +233,12 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-detected', (_event, tempId, realId) => callback(tempId, realId));
   },
   onProcessExited: (callback) => {
-    // `startError`: only when Windows refused to start the program.
+    // `startError`: only when the program could not start: Windows refused it, or Git Bash had no console left.
     ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped, startError) =>
       callback(sessionId, exitCode, signal, userStopped, startError));
   },
   onTerminalNotification: (callback) => {
     ipcRenderer.on('terminal-notification', (_event, sessionId, message, notice) => callback(sessionId, message, notice));
-  },
-  // The ids of the sessions that wait for an answer, whichever window shows them.
-  getWaitingSessions: () => ipcRenderer.invoke('get-waiting-sessions'),
-  onWaitingSessions: (callback) => {
-    ipcRenderer.on('waiting-sessions', (_event, ids) => callback(ids));
   },
   // "Waiting for you" (session-answer.js). readQuestion: main asks the window that shows a session what is on its screen.
   getWaitingQuestions: () => ipcRenderer.invoke('waiting-questions'),
@@ -245,6 +249,16 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.send('question-read', request, await Promise.resolve(read(sessionId)).catch(() => null));
     });
   },
+  // "Since you were away" (while-away.js). seen: these were on screen at that time, with the user there; mark: all
+  // of these are seen, in every window; back: the user is in this window again, and gets what no window has told of
+  // yet; read: { text, files } of one session.
+  awaySeen: (ids, at) => ipcRenderer.send('away-seen', ids, at),
+  awayMark: (ids, at) => ipcRenderer.send('away-mark', ids, at),
+  awayBack: () => ipcRenderer.invoke('away-back'),
+  awayList: () => ipcRenderer.invoke('away-list'),
+  awayRead: (sessionId, since) => ipcRenderer.invoke('away-read', sessionId, since),
+  onAwayMarked: (callback) => ipcRenderer.on('away-marked', (_event, ids) => callback(ids)),
+  onAwayNoteOver: (callback) => ipcRenderer.on('away-note-over', () => callback()),
   onCliBusyState: (callback) => {
     ipcRenderer.on('cli-busy-state', (_event, sessionId, busy, sinceMs) => callback(sessionId, busy, sinceMs));
   },

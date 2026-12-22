@@ -1,6 +1,6 @@
 # Keeping sessions over a quit or an update
 
-Today a quit of Switchboard ends every session. The next start offers to resume them: the conversation comes back, the turn under way does not. Three ways to deal with that.
+Today a quit of Switchboard ends every session that runs in it. The next start offers to resume them: the conversation comes back, the turn under way does not. Three ways to deal with that.
 
 What is said about Claude Code comes from `claude --help` of 2.1.355 on Linux, its changelog and its [agent view page](https://code.claude.com/docs/en/agent-view). Agent view is a research preview. Lines marked *(to try)* have not been seen running.
 
@@ -65,4 +65,4 @@ The order I would build it in:
 - A click asks `claude agents --json` for the short id and offers **Attach**. A version that does not know this gives no id, and then only the messages are offered.
 - A session sent to the background from a terminal in Switchboard keeps its mark when that terminal has ended.
 - Not marked: a background session whose process the service has ended to save memory. A click resumes it as usual.
-- Not right yet: the question before a quit also names a session that is only attached. The quit closes its view, and the session goes on. Changing that belongs to step 3.
+- The question before a quit does not name a session that is only attached. The quit closes its view, and the session goes on.

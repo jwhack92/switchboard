@@ -111,7 +111,7 @@ test('main tells every window when the font was saved, and only then', async () 
     globals: {
       ipcMain: { handle: (name, cb) => handlers.set(name, cb) },
       mergeSetting: (key, patch) => ({ terminalFontFamily: 'Consolas', other: 1, ...patch }),
-      registry: { broadcast: (...args) => { if (args[0] === 'terminal-font-changed') sent.push(args); } }, sessionOutside: { settingsSaved() {} }, appLook: { settingsSaved() {} },
+      registry: { broadcast: (...args) => { if (args[0] === 'terminal-font-changed') sent.push(args); } }, sessionOutside: { settingsSaved() {} }, keepAwake: { settingsSaved() {} }, appLook: { settingsSaved() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} },
     },
   });
   const merge = handlers.get('merge-setting');
@@ -206,7 +206,7 @@ test('a change of the terminal theme reaches every window, and the task logs too
   let merge = null;
   load(cut('main.js', "ipcMain.handle('merge-setting'", '// --- IPC: project order ---'), { file: 'main.js', globals: {
     ipcMain: { handle: (_name, cb) => { merge = cb; } },
-    mergeSetting: (_key, patch) => patch, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} }, appLook: { settingsSaved() {} },
+    mergeSetting: (_key, patch) => patch, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} }, keepAwake: { settingsSaved() {} }, appLook: { settingsSaved() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} },
   } });
   merge(null, 'global', { terminalTheme: 'nord' });
   assert.deepEqual(sent, [['settings-changed', { terminalTheme: 'nord' }]]);

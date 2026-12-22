@@ -9,6 +9,7 @@
 //                   { type: 'list', ask, id, dir }
 //                   { type: 'changed-by', ask, root, roots, files, paths, sessions, again }  see changedBy()
 //                   { type: 'turn', ask, id, dir }  see turnOf()
+//                   { type: 'away', ask, id, dir, since }  see awayOf()
 //                   { type: 'keep', ids }           of the sessions read for 'changed-by', those still wanted
 //   worker -> main  { type: 'list', ask, list | error }  the answer to whatever has an ask
 //                   { type: 'touched', ids }       sessions with more calls than before
@@ -26,6 +27,7 @@ const { filesOf } = require('../session-agents');
 const { classifyPath } = require('../token-usage-parse');
 const { sessionsNear, changedByOf, listedOf } = require('../session-changed-by');
 const { lastTurn } = require('../session-turn-read');
+const { lastWords } = require('../session-away-read');
 
 /** Another session's change counts for this long. */
 const RECENT_MS = 60 * 60 * 1000;
@@ -232,13 +234,18 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     if (!turn) return null;
     const own = createFileCalls(file, { keyOf });
     own.read({ at: turn.at });
-    const calls = [...own.calls];
+    return { state: turn.state, startMs: turn.startMs, endMs: turn.endMs, files: await filesSince(dir, own.calls, turn.startMs) };
+  }
+
+  /** The files changed by these calls of a session and by those of its agents from then on, the last one first. */
+  async function filesSince(dir, own, sinceMs) {
+    const calls = [...own];
     for (const { file: agentFile, key } of await filesOf(dir)) {
       try {
-        if (fs.statSync(agentFile).mtimeMs < turn.startMs) continue;
+        if (fs.statSync(agentFile).mtimeMs < sinceMs) continue;
         const reader = createFileCalls(agentFile, { agentKey: key, keyOf });
-        reader.read({ since: turn.startMs });
-        calls.push(...reader.calls.filter((call) => call.ms >= turn.startMs));
+        reader.read({ since: sinceMs });
+        calls.push(...reader.calls.filter((call) => call.ms >= sinceMs));
       } catch {} // it was taken away just now
     }
     const files = new Map();
@@ -250,7 +257,21 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
       one.ms = Math.max(one.ms, call.ms);
       if (call.agent) one.agent = true;
     }
-    return { state: turn.state, startMs: turn.startMs, endMs: turn.endMs, files: [...files.values()].sort((a, b) => b.ms - a.ms) };
+    return [...files.values()].sort((a, b) => b.ms - a.ms);
+  }
+
+  /**
+   * What a session did while the user was away: { text, files }, or null without a transcript. Its last
+   * words, and the files changed since then. A turn that began before counts whole.
+   */
+  async function awayOf(id, dir, since) {
+    const file = dir + '.jsonl';
+    if (!fs.existsSync(file)) return null;
+    const turn = lastTurn(file);
+    const from = Math.min(since, turn ? turn.startMs || since : since);
+    const own = createFileCalls(file, { keyOf });
+    own.read({ since: from });
+    return { text: await lastWords(file), files: await filesSince(dir, own.calls.filter((call) => call.ms >= from), from) };
   }
 
   function keep(ids) {
@@ -261,7 +282,8 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     }
   }
 
-  const answers = { list: (msg) => listOf(msg.id, msg.dir), 'changed-by': changedBy, turn: (msg) => turnOf(msg.id, msg.dir) };
+  const answers = { list: (msg) => listOf(msg.id, msg.dir), 'changed-by': changedBy, turn: (msg) => turnOf(msg.id, msg.dir),
+    away: (msg) => awayOf(msg.id, msg.dir, msg.since) };
 
   async function run(msg) {
     keys = new Map();

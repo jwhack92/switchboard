@@ -21,10 +21,57 @@ const screenOf = (id) => `(() => {
   return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
 })()`;
 
+/** Chooses an entry of the menu that is open (showContextMenu), by how it begins. */
+async function choose(page, label) {
+  await page.waitFor(`"${label}" in the menu`, `(() => {
+    const item = [...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.trim().startsWith(${JSON.stringify(label)}));
+    item?.setAttribute('data-smoke', 'chosen');
+    return !!item;
+  })()`);
+  await page.click('.ctx-item[data-smoke="chosen"]', `"${label}" in the menu`);
+}
+
+/** The menu of a session's row, by its button. */
+async function rowMenu(page, session, label) {
+  await page.click(`${row(session)} .session-more-btn`, 'the menu of the row');
+  await choose(page, label);
+}
+const viewMessages = (page, session) => rowMenu(page, session, 'View messages');
+
+async function newWindow(page) {
+  await page.click('#view-menu-btn', 'the View menu');
+  await choose(page, 'New window');
+}
+
+/** Running, Pinned, Today, Archived, Scripted runs. The menu stays open for the next one, so it is closed here. */
+async function toggleFilter(page, label) {
+  await page.click('#view-menu-btn', 'the View menu');
+  await choose(page, label);
+  await page.waitFor('the menu again', '!!document.querySelector(".ctx-menu") && !document.querySelector(\'.ctx-item[data-smoke="chosen"]\')');
+  await page.escape();
+  await page.waitFor('the menu to close', '!document.querySelector(".ctx-menu")');
+}
+
+/** What does not run is behind one line at the end of the list, and past some per folder behind "show all". */
+async function openOlder(page) {
+  await page.waitFor('the list', 'typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && !!document.querySelector("#sidebar-content :is(.project-group, #older-fold)")', 20000);
+  await page.eval(`(() => {
+    document.querySelector('.older-fold-head.collapsed')?.click();
+    document.querySelectorAll('.sessions-more-toggle:not(.expanded):has(.sessions-more-label)').forEach((el) => el.click());
+  })()`);
+}
+
 const programOf = (run, sessionId) => waitFor(`the program of session ${sessionId.slice(0, 8)}`,
   () => programs(run).find((p) => p.sessionId === sessionId && isAlive(p.pid)));
 
 const says = (where, id, text, ms) => where.waitFor(`"${text}" in the terminal`, `${screenOf(id)}.includes(${JSON.stringify(text)})`, ms);
+
+/**
+ * Collects in window.smokeSent what the terminal on screen sends to its program. Not the
+ * reports of the keyboard coming and going: the console of Windows 11 asks for them.
+ */
+const watchSent = (where) => where.eval(`window.smokeSent = [];
+  window._openSessions.get(activeSessionId).terminal.onData((data) => { if (!['\\x1b[I', '\\x1b[O'].includes(data)) window.smokeSent.push(data); }); 0`);
 
 /** The terminal itself, not its search bar. */
 const hasKeyboard = (where, id, when = '') => where.waitFor(`the terminal to have the keyboard ${when}`.trim(),
@@ -78,4 +125,4 @@ function createChecks({ run, out, results, on }) {
   return { check, picture: (where) => take(where) };
 }
 
-module.exports = { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks };
+module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, toggleFilter, openOlder, screenOf, isAlive, programs, programOf, says, hasKeyboard, watchSent, talk, createChecks };

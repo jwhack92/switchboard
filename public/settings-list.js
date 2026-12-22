@@ -38,6 +38,7 @@
     { id: 'sv-max-age', group: 'Sessions', label: 'Session Max Age (days)', words: 'maximum old hide list sidebar time', only: 'global' },
     { id: 'sv-restore-startup', group: 'Sessions', label: 'Reopen last sessions at startup', words: 'restore restart resume launch start', only: 'global' },
     { id: 'sv-ask-quit', group: 'Sessions', label: 'Ask before quitting', words: 'close exit confirm confirmation warn', only: 'global' },
+    { id: 'sv-keep-awake', group: 'Sessions', label: 'Keep the computer awake while a session works', words: 'sleep standby suspend battery power energy caffeine', only: 'global' },
     { id: 'sv-project-base', group: 'Folders and shell', label: 'New project folder', words: 'directory path default location browse', only: 'global' },
     { id: 'sv-shell-profile', group: 'Folders and shell', label: 'Shell Profile', words: 'bash zsh powershell pwsh cmd wsl', only: 'global' },
     { id: 'sv-keys-btn', group: 'Help and updates', label: 'Keyboard Shortcuts', words: 'keys hotkeys bindings', only: 'global' },

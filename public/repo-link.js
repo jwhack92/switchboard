@@ -48,15 +48,13 @@ async function showMenuWithRepo(folders, itemsOf, position) {
   showContextMenu(itemsOf(repoLinkItems(all)), position);
 }
 
-/** The right-click on a folder in the Sessions tab. The menu key on one of its buttons does the same. */
-function bindFolderMenu(header, folder) {
-  header.oncontextmenu = (e) => {
-    if (e.defaultPrevented) return;
-    e.preventDefault();
-    showMenuWithRepo([folder], (repo) => [
-      ...repo,
-      { label: 'Open the folder', icon: PICONS.folder(14), onClick: () => window.api.openPath(folder) },
-      { label: 'Copy the path', onClick: () => copyText(folder) },
-    ], { x: e.clientX, y: e.clientY });
-  };
+/** The menu of a folder in the Sessions tab: these items, and what leads to the folder itself. */
+function showFolderMenu(folder, items, position) {
+  return showMenuWithRepo([folder], (repo) => [
+    ...items,
+    { sep: true },
+    ...repo,
+    { label: 'Open the folder', icon: PICONS.folder(14), onClick: () => window.api.openPath(folder) },
+    { label: 'Copy the path', onClick: () => copyText(folder) },
+  ], position);
 }

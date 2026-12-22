@@ -15,7 +15,7 @@ async function checkScheduleRuns({ page, header, sessionId, item, picture }) {
     await page.click(`${header} .project-schedule-btn`, 'the clock of the folder');
     await page.waitFor('its menu', '!!document.querySelector(".ctx-menu")');
     await page.eval(`[...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.trim() === 'All scheduled tasks').click()`);
-    await says('works still');
+    await says('Started'); // works still, or on a slow computer finished by now
     await type('ask');
     await says('waits for you');
     await type('rest');

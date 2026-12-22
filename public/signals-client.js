@@ -1,11 +1,13 @@
-// This window's copy of main's signals (session-signals.js), and the one question
-// its surfaces ask about a session. public/session-state.js answers it.
+// This window's copy of what main keeps for all windows: the signals
+// (session-signals.js), with the one question its surfaces ask about a session,
+// which public/session-state.js answers; and the order of the projects.
 //
 // Loaded before sidebar.js and app.js, and main can send a signal between two
 // script tags, so their globals are looked up only when something is asked.
 
 const sessionSignals = new Map();
 let signalsDrawnKey = '';
+let needsYouKey = '';
 const reportedScreens = new Map();    // sessionId -> the screen state last sent to main
 
 async function refreshSessionSignals() {
@@ -16,12 +18,14 @@ async function refreshSessionSignals() {
   sessionSignals.clear();
   for (const [id, entry] of Object.entries(snapshot)) sessionSignals.set(id, entry);
   checkOwnedScreens();
+  tellWhoNeedsYou();
   redrawIfStateChanged();
 }
 
 function applySessionSignal(sessionId, entry) {
   if (entry) sessionSignals.set(sessionId, entry);
   else sessionSignals.delete(sessionId);
+  tellWhoNeedsYou();
   redrawIfStateChanged();
 }
 
@@ -36,17 +40,38 @@ function stateForId(sessionId, nowMs = Date.now()) {
   });
 }
 
+/** The session asked something and has no answer yet, whichever window shows it. */
+function sessionNeedsYou(sessionId) {
+  return !!sessionSignals.get(sessionId)?.needsYou;
+}
+
+/** All of them, in every window: for the count in the status bar and the list behind it (answer-outside.js). */
+const idsNeedingYou = () => [...sessionSignals].filter(([, signals]) => signals.needsYou).map(([id]) => id);
+
+function tellWhoNeedsYou() {
+  const ids = idsNeedingYou();
+  const key = ids.join();
+  if (key === needsYouKey) return;
+  needsYouKey = key;
+  window.AnswerOutside?.waitingChanged(ids);    // it loads later, and asks once itself
+}
+
 function stateForSession(session, nowMs = Date.now()) {
   return stateForId(session.sessionId, nowMs);
 }
 
-/** Everything a surface shows from the signals, so a change in it means a redraw. */
+/**
+ * Everything a surface shows from the signals, so a change in it means a redraw.
+ * With the ids that still run here and have no signal any more: one that leaves
+ * them goes below the fold of the Sessions list.
+ */
 function signalsStateKey(nowMs = Date.now()) {
-  return [...sessionSignals.keys()].sort().map((id) => {
+  const ending = typeof activePtyIds === 'undefined' ? [] : [...activePtyIds].filter((id) => !sessionSignals.has(id));
+  return [...ending.sort(), ...[...sessionSignals.keys()].sort().map((id) => {
     const st = stateForId(id, nowMs);
     const wf = st.workflows;
     return [id, st.state, st.word, st.longMinutes, st.waiting, wf ? `${wf.count}:${wf.finished}/${wf.started}` : ''].join(',');
-  }).join('|');
+  })].join('|');
 }
 
 function redrawIfStateChanged() {
@@ -108,7 +133,27 @@ function checkOwnedScreens() {
   }
 }
 
+let projectOrder = [];    // the folder of every project, in the order the user gave them
+
+/** Answers whether the order changed. */
+function takeProjectOrder(order) {
+  if (!Array.isArray(order)) return false;
+  const changed = order.join('\n') !== projectOrder.join('\n');
+  projectOrder = order;
+  return changed;
+}
+
+/** Tells main which projects there are, so that it finds a place for the new ones. */
+async function syncProjects(projects) {
+  try { takeProjectOrder(await window.api.syncProjectOrder(projects.map((p) => p.projectPath))); }
+  catch (err) { console.error('[order] not synced:', err); }
+}
+
 if (window.api) {
+  window.api.onProjectOrder?.((order) => {
+    if (!takeProjectOrder(order) || (typeof projectsLoadedOnce !== 'undefined' && !projectsLoadedOnce)) return;
+    if (typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' });
+  });
   window.api.onSessionSignals?.(applySessionSignal);
   // Main sends nothing for the id a session left, so it is dropped here.
   window.api.onSessionForked?.((oldId) => {

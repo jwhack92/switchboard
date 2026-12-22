@@ -265,9 +265,6 @@ function showGridView() {
   gridViewer.style.display = 'block';
   updateGridCount();
 
-  const btn = document.getElementById('grid-toggle-btn');
-  if (btn) btn.classList.add('active');
-
   // Fit all terminals after layout resolves
   for (const sid of sessionIds) {
     const entry = openSessions.get(sid);
@@ -330,8 +327,6 @@ function hideGridView() {
   terminalsEl.classList.remove('grid-layout');
   terminalsEl.style.gridTemplateColumns = '';
   gridViewer.style.display = 'none';
-  const btn = document.getElementById('grid-toggle-btn');
-  if (btn) btn.classList.remove('active');
 }
 
 function toggleGridView() {
@@ -455,7 +450,7 @@ function arrowBelongsToTarget(e) {
   return isTextEditingTarget(e.target);
 }
 
-// --- Window shortcuts: Ctrl+Shift+A, E, G, L, N and O (Cmd on the Mac) ---
+// --- Window shortcuts: Ctrl+Shift+A, B, E, G, L, M, N, O and S (Cmd on the Mac) ---
 // A new one belongs into keyboard-keys.js too.
 // By `code`, because with Shift held `key` is 'G' and not 'g'.
 const WINDOW_SHORTCUTS = {
@@ -469,6 +464,9 @@ const WINDOW_SHORTCUTS = {
     if (!activeSessionId || !openSessions.has(activeSessionId)) return;
     moveSessionTo(activeSessionId, null);
   },
+  KeyS: () => { ignoreHeldKey(); window.WhileAway.open(); },
+  KeyB: () => window.StartBox.open(),
+  KeyM: () => { ignoreHeldKey(); startSessionHere(); },
 };
 
 /** Runs the shortcut on its first keydown. True for every event of the chord, so that nothing else acts on it. */

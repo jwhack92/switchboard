@@ -54,7 +54,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
-const { createSessionWaiting } = require('../session-waiting');
 const { createSessionHandover } = require('../session-handover');
 const { peek } = require('../test-support/source-cut');
 
@@ -221,13 +220,13 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     scheduleRuns,
     sessionTransitions,
     sessionSignals,
-    sessionWaiting: createSessionWaiting({ activeSessions, broadcast: registry.broadcast }),
     cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
     sessionElsewhere: { check: async () => null, attachId: () => null, changed() {} }, // test/session-elsewhere.test.js
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
     sessionRestore: { schedule() {}, flush() {}, freeze() {}, isFrozen: () => false, noteOpened: () => () => {} },
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },
     sessionPaste: require('../session-paste'),
+    consoleLimitReason: require('../console-limit').consoleLimitReason,
     ...globals,
   };
   // The open-terminal block asks for one module by name: a Claude terminal's
@@ -243,7 +242,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     contexts.resolve = load(block('resolve'), { file: BLOCKS.resolve.file, globals: shared, modules });
     shared.resolveLiveSession = contexts.resolve.resolveLiveSession;
   }
-  contexts.guard = load(block('guard'), { file: BLOCKS.guard.file, globals: shared, modules: { './pty-guard': null, './pty-close': null, './paste-lines': null, ...modules } });
+  contexts.guard = load(block('guard'), { file: BLOCKS.guard.file, globals: shared, modules: { './pty-guard': null, './pty-close': null, './paste-lines': null, './console-limit': null, ...modules } });
   shared.ptyGuard = peek(contexts.guard, 'ptyGuard');
   for (const name of blocks) {
     assert.notEqual(name, 'registry', 'the registry is always loaded; name only blocks of main.js');
@@ -508,20 +507,6 @@ test('main pty wiring (pin): terminal-input writes once for the owner or an unow
     h.emit('terminal-input', a, 's1', '\x03');
     assert.deepEqual(writes(s), ['ls -la\r', '\x1b[A', '\x03']);
     assert.equal(s.pty.calls.length, 3, 'nothing but the three writes reached the pty');
-  });
-
-  await t.test('the key that answers a question ends the waiting mark in every window; a window that is not the owner changes nothing', () => {
-    const h = boot({ blocks: ['input'] });
-    const a = h.window();
-    const b = h.window();
-    const s = h.session('s1', { owner: a, _waiting: true });
-    const told = () => b.sent.filter(([channel]) => channel === 'waiting-sessions').map(([, ids]) => [...ids]);
-    h.emit('terminal-input', b, 's1', '\r');
-    h.emit('terminal-input', a, 's1', '\x1b[A');
-    assert.deepEqual(told(), []);
-    h.emit('terminal-input', a, 's1', '\r');
-    assert.deepEqual(told(), [[]]);
-    assert.equal(s._waiting, false);
   });
 
   await t.test('a session no window owns: any window may type into it, one write', () => {
@@ -1349,6 +1334,7 @@ function spawnFakes() {
     resolveShell: () => ({ id: 'auto', path: 'fake-shell', args: [] }),
     isWslShell: () => false,
     sessionRelaunch: require('../session-relaunch'),
+    canHaveWorktree: () => true,
     windowsToWslPath: (p) => p,
     encodeProjectPath: (p) => String(p).replace(/[^A-Za-z0-9]/g, '-'),
     shellArgs: (shell, command, extra) => [...extra, ...(command ? ['-c', command] : [])],
@@ -1374,7 +1360,7 @@ async function start(h, env, win, id, { isNew = true, options } = {}) {
   const session = h.activeSessions.get(id);
   const proc = env.spawned[before];
   assert.equal(session.pty, proc);
-  return { session, proc };
+  return { session, proc, answer };
 }
 
 /**
@@ -3702,6 +3688,27 @@ test('main-pty-wiring: open-terminal notes a launch with --worktree on the recor
   // A fork has its own id from the start and does not wait for another.
   assert.equal((await start(h, env, a, 's4', { options: { worktree: true, forkFrom: 's0' } })).session.forkFrom, undefined);
   assert.equal((await start(h, env, a, 's5', { options: { forkFrom: 's0' } })).session.forkFrom, undefined);
+});
+
+test('main-pty-wiring: a new session in no repository starts without the worktree, and the answer says so', async () => {
+  const env = spawnFakes();
+  const asked = [];
+  const launched = [];
+  env.globals.claudeHarness.buildLaunchArgs = (args) => { launched.push(args.options); return []; };
+  const canHaveWorktree = (...args) => { asked.push(args); return false; };
+  const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, canHaveWorktree, worktreeTranscripts: () => { throw new Error('there is none'); } } });
+  const a = h.window();
+  const given = { worktree: true, worktreeName: 'w', chrome: true };
+  const { session, answer } = await start(h, env, a, 's1', { options: given });
+  assert.equal(answer.ok && answer.noWorktree, true);
+  assert.equal(session.worktreeLaunch, false);
+  assert.equal(launched[0].worktree, false);
+  assert.equal(launched[0].chrome, true);
+  assert.deepEqual(asked, [[PROJECT, require('path').dirname('C:\\nowhere\\projects')]]);
+  // Nobody asked for one, or it is a resume, which makes none.
+  assert.equal((await start(h, env, a, 's2')).answer.noWorktree, undefined);
+  assert.equal((await start(h, env, a, 's3', { isNew: false, options: given })).answer.noWorktree, undefined);
+  assert.equal(asked.length, 1);
 });
 
 test('main-pty-wiring: a session whose first start failed is started as a new one again, and only resumed once it has a transcript', async () => {

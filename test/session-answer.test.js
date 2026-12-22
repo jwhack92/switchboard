@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createSessionAnswer, READ_MS, QUIET_MS } = require('../session-answer');
-const { createSessionWaiting } = require('../session-waiting');
+const { createSessionSignals } = require('../session-signals');
 
 const ASKED = { kind: 'attention', text: 'Claude needs your permission' };
 const BOX = { text: 'rm tide.txt', more: 0, choices: [{ n: 1, label: 'Yes' }, { n: 2, label: 'No' }], rest: false, key: 'rm tide.txt' };
@@ -15,7 +15,7 @@ function boot() {
   const h = { clock: 1000, sent: [], typed: [], screens: { a: BOX, b: BOX }, onRead: null, timers: [], handlers: {}, owners: new Map([['a', 1], ['b', 2]]) };
   h.sessions = new Map(['a', 'b'].map((id) => [id, { rendererAttached: true, outputMark: 5, projectPath: `/work/${id}` }]));
   h.a = h.sessions.get('a');
-  h.waiting = createSessionWaiting({ activeSessions: h.sessions, broadcast() {}, now: () => h.clock });
+  h.signals = createSessionSignals({ activeSessions: h.sessions, stopStateOf: () => 'none', faults: () => [], now: () => h.clock, setTimer() {}, clearTimer() {} });
   const later = (fn, ms) => { const timer = { fn, at: h.clock + ms }; h.timers.push(timer); return timer; };
   h.advance = async (ms) => {
     const end = h.clock + ms;
@@ -45,12 +45,12 @@ function boot() {
       },
     },
     findSession: (id) => ({ id, session: h.sessions.get(id) || null }),
-    waiting: h.waiting,
+    signals: h.signals,
     write(session, data) { if (h.refuse) return false; h.typed.push([[...h.sessions].find(([, s]) => s === session)[0], data]); return true; },
     log: { info() {} },
     now: () => h.clock, setTimeout: later, clearTimeout: (timer) => { h.timers = h.timers.filter((t) => t !== timer); },
   });
-  h.ask = (id) => h.waiting.noticed(h.sessions.get(id), ASKED);
+  h.ask = (id) => h.signals.noteNeedsYou(h.sessions.get(id), id, ASKED.text);
   h.list = () => h.handlers['waiting-questions']({ windowId: 1 });
   h.answer = (wanted) => h.handlers['answer-question']({}, { sessionId: 'a', key: BOX.key, n: 1, ...wanted });
   return h;
@@ -133,7 +133,7 @@ test('the race: somebody answers in the terminal at the same moment', async () =
   await h.advance(1000);
   assert.deepEqual(await answer, { ok: false, why: 'The question has changed.' });
   // The key comes while the screen is read.
-  h.onRead = (request, id, windowId) => { h.a._typedAt = h.clock; h.waiting.typed(h.a, '1'); h.tell(windowId, request, BOX); };
+  h.onRead = (request, id, windowId) => { h.a._typedAt = h.clock; h.signals.noteInput(h.a, 'a', '1'); h.tell(windowId, request, BOX); };
   assert.deepEqual(await h.answer(), { ok: false, why: 'The session no longer waits for an answer.' });
   assert.deepEqual(h.typed, []);
 });
@@ -189,7 +189,7 @@ test('two presses at once, or from two windows, are one answer', async () => {
   assert.deepEqual(h.typed, [['a', '1']]);
 
   // It worked, and asks the very same thing again: that is a new question.
-  h.waiting.working(h.a);
+  h.signals.noteAnswered(h.a, 'a');
   h.clock += 10;
   h.ask('a');
   assert.deepEqual(await h.answer(), { ok: false, why: 'This question has an answer already.' }, 'nothing was printed yet: the old box');

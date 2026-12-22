@@ -18,7 +18,7 @@ const sig = (fields = {}) => ({
   spawnedAtMs: null, isTerminal: false, priorIds: [], workflows: null, turn: null, ...fields,
 });
 
-function boot({ running = [], ready = [], loaded } = {}) {
+function boot({ running = [], ready = [], loaded, activePtyIds } = {}) {
   const page = { redraws: [] };
   const api = {
     snapshot: null, asks: 0, listeners: {},
@@ -26,6 +26,7 @@ function boot({ running = [], ready = [], loaded } = {}) {
     onSessionSignals: (cb) => { api.listeners.signals = cb; },
     onSessionForked: (cb) => { api.listeners.forked = cb; },
     onMainFault: (cb) => { api.listeners.fault = cb; },
+    onProjectOrder: (cb) => { api.listeners.order = cb; },
   };
   class FakeDate extends Date {
     static now() { return NOW; }
@@ -40,6 +41,7 @@ function boot({ running = [], ready = [], loaded } = {}) {
     refreshSidebar: (how) => { page.redraws.push({ ...how }); },
   };
   if (loaded !== undefined) globals.projectsLoadedOnce = loaded;
+  if (activePtyIds) globals.activePtyIds = activePtyIds;
   const ctx = load(SOURCE, { file: FILE, globals });
   return { ctx, api, page, signals: peek(ctx, 'sessionSignals') };
 }
@@ -154,6 +156,13 @@ test('needs you from main shows on the session in front too', () => {
   assert.equal(ctx.stateForSession({ sessionId: 'a' }).state, 'attention');
 });
 
+test('sessionNeedsYou is main\'s needs-you and nothing else', () => {
+  const { ctx } = boot({ ready: ['b'] });
+  ctx.applySessionSignal('a', sig({ live: true, needsYou: true }));
+  ctx.applySessionSignal('b', sig({ live: true }));
+  assert.deepEqual(['a', 'b', 'unknown'].map((id) => ctx.sessionNeedsYou(id)), [true, false, false]);
+});
+
 test('a session shown in another window is working here from main\'s busy, though this window never got cli-busy-state', () => {
   const { ctx } = boot();
   ctx.applySessionSignal('b', sig({ live: true, busy: true, busySinceMs: NOW - 1000 }));
@@ -197,6 +206,15 @@ test('a session waiting on its workflow is not working here though main still re
   assert.deepEqual([...ctx.countedStates(NOW)].map((x) => [x.id, x.st.state, x.st.waiting]), [['w', 'idle', true]]);
 });
 
+test('signalsStateKey changes when an ended session leaves the running ones after its signals did: it goes below the fold then', () => {
+  const activePtyIds = new Set(['a', 'gone']);
+  const { ctx } = boot({ activePtyIds });
+  ctx.applySessionSignal('a', sig({ live: true }));
+  const before = ctx.signalsStateKey(NOW);
+  activePtyIds.delete('gone');
+  assert.notEqual(ctx.signalsStateKey(NOW), before);
+});
+
 test('signalsStateKey changes when a session stops waiting while its state word stays idle', () => {
   const { ctx } = boot();
   const workflows = { count: 1, started: 12, finished: 11, list: [] };
@@ -212,6 +230,23 @@ test('signalsStateKey changes when a session stops waiting while its state word 
 // --- wiring in the page ---
 
 const read = (...parts) => fs.readFileSync(path.join(__dirname, '..', ...parts), 'utf8');
+
+test('the project order of main redraws the list when it changed, and an answer that is none leaves it as it is', async () => {
+  const { ctx, api, page } = boot();
+  api.listeners.order(['a', 'b']);
+  api.listeners.order(['a', 'b']);
+  assert.equal(page.redraws.length, 1);
+  assert.deepEqual(peek(ctx, 'projectOrder'), ['a', 'b']);
+  const asked = [];
+  api.syncProjectOrder = async (paths) => { asked.push([...paths]); return ['c', 'a', 'b']; };
+  await ctx.syncProjects([{ projectPath: 'a' }, { projectPath: 'c' }]);
+  assert.deepEqual(asked, [['a', 'c']]);
+  assert.deepEqual(peek(ctx, 'projectOrder'), ['c', 'a', 'b']);
+  api.syncProjectOrder = async () => { throw new Error('no such handler'); };
+  await ctx.syncProjects([]);
+  assert.deepEqual(peek(ctx, 'projectOrder'), ['c', 'a', 'b']);
+  assert.equal(page.redraws.length, 1, 'the caller of syncProjects draws the list itself');
+});
 
 test('index.html loads session-state.js and then signals-client.js, directly after utils.js', () => {
   assert.match(read('public', 'index.html'),

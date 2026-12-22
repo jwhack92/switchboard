@@ -128,6 +128,9 @@ async function runAll(run, options, data, numbers) {
     });
     await pauses(`during the start ${as}`, app.startedAt, Date.now());
     await memory(`after the start ${as}`);
+    numbers.add('drawing the list again, as it starts', 'ms', ...await page.value('__bench.redraws(10)'));
+    await page.value('__bench.openOlder()');
+    numbers.add('drawing the list again, the older sessions open', 'ms', ...await page.value('__bench.redraws(10)'));
     await profiler.end(which.replace(/\W+/g, '-'));
   }
 
@@ -137,7 +140,7 @@ async function runAll(run, options, data, numbers) {
     await page.click(selector);
     return page.eval('__bench.waiting', ms + 1000);
   }
-  const show = (session) => clickUntil(`${row(session)} .session-time`, `__bench.showsText(${quoted(session.id)})`);
+  const show = (session) => clickUntil(`${row(session)} .session-summary`, `__bench.showsText(${quoted(session.id)})`);
 
   /** From the write to the new title in the row. */
   async function change(transcript) {
@@ -243,7 +246,13 @@ async function runAll(run, options, data, numbers) {
     phase(run, 'the histories');
     for (const transcript of byRole('big')) {
       const from = Date.now();
-      await numbers.measure(`click to the message history of ${options.bigMb} MB`, 'ms', () => clickUntil(`${row(transcript)} .session-jsonl-btn`,
+      let button = `${row(transcript)} .session-jsonl-btn`; // of an app without a menu in the row
+      if (!await page.value(`!!document.querySelector(${quoted(button)})`)) {
+        await page.click(`${row(transcript)} .session-more-btn`);
+        await page.value(`[...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.includes('View messages')).id = 'bench-messages'`);
+        button = '#bench-messages';
+      }
+      await numbers.measure(`click to the message history of ${options.bigMb} MB`, 'ms', () => clickUntil(button,
         `jsonlViewerTitle.textContent === ${quoted(transcript.title)} && jsonlViewer.offsetParent && jsonlViewerBody.scrollHeight > jsonlViewerBody.clientHeight`, ANSWER_MS));
       await sleep(SETTLE_MS);
       await pauses('while a history opens', from, Date.now());

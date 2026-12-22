@@ -55,8 +55,8 @@
     countButton.title = `${count === 1 ? 'A session waits' : `${count} sessions wait`} for your answer: show the question${count === 1 ? '' : 's'} (${isMac ? 'Cmd' : 'Ctrl'}+Shift+A)`;
   }
   countButton.addEventListener('click', () => open());
-  window.api.onWaitingSessions((ids) => { showCount(ids); refresh(); });
-  window.api.getWaitingSessions().then(showCount).catch(() => {});
+  showCount(idsNeedingYou()); // signals-client.js, which tells of every change from here on
+  const waitingChanged = (ids) => { showCount(ids); refresh(); };
 
   // --- The list ---
 
@@ -298,5 +298,5 @@
 
   function say(shown, text) { shown.note.textContent = text || KEYS; }
 
-  window.AnswerOutside = { open };
+  window.AnswerOutside = { open, waitingChanged };
 })();

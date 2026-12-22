@@ -161,3 +161,16 @@ test('over SSH it is said that the file is not there', async () => {
   assert.equal(made.text, "'C:\\x' ");
   assert.match(made.note, /another one/);
 });
+
+test('for a session that is about to start, the settings of its folder say where the paths are read', async (t) => {
+  const dir = tempDir(t);
+  const map = {};
+  registerSessionPasteIpc({
+    ipcMain: { handle: (name, fn) => { map[name] = (...args) => fn({}, ...args); } }, log: { error() {} }, dir, platform: 'win32',
+    findSession: () => null, settingsOf: (folder) => ({ preLaunchCmd: folder === 'C:\\wsl' ? 'wsl -d Ubuntu --' : '' }),
+  });
+  const paths = (projectPath) => map['session-paste-paths']({ projectPath }, ['C:\\a b\\c.txt']).text;
+  assert.equal(paths('C:\\plain'), '"C:\\a b\\c.txt" ');
+  assert.match(paths('C:\\wsl'), /\/mnt\/c\/a b\/c\.txt/);
+  assert.match((await map['session-paste-picture']({ projectPath: 'C:\\plain' }, toArrayBuffer(PNG))).text, /picture-.*\.png" $/);
+});

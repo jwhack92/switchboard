@@ -13,7 +13,7 @@ For a Switchboard that runs from a source folder. It was tried from `b5bfedf` to
    npm run bundle:codemirror
    ```
 
-   The second line builds the editor for the pages, which git does not keep. For `integ/features`, which has more packages, run `npm ci` between the two.
+   The second line builds the editor for the pages, which git does not keep. `integ/next` and `integ/features` also do that by themselves at the start; `b5bfedf` does not. For `integ/features`, which has more packages, run `npm ci` between the two.
 4. Start it as always.
 
 Use the same source folder as before. A second folder made with `git worktree` gets an empty data folder of its own, and looks as if everything were gone. `b5bfedf` did not do that.
@@ -42,4 +42,4 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 | kept by the pages (muted sessions, panel sizes) | new keys, the old ones as they were | ignores the new ones |
 | handoff limits, and sessions without handoffs | nothing | uses them |
 
-`integ/features` adds the table `saved_prompts` and the folder `pasted-pictures` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts are there again when you return to it.
+`integ/features` adds the tables `saved_prompts`, `schedule_runs` and `schedule_watch`, and the folder `pasted-pictures` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it.

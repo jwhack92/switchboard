@@ -23,11 +23,11 @@ const CHANGED_MS = 300;    // output comes in many pieces: one word to the windo
 
 /**
  * findSession(id)   { id, session } under the id it has now; session is null when it has ended
- * waiting           session-waiting.js
+ * signals           session-signals.js: which sessions wait for an answer, and since when
  * write(session, data)   types into the terminal as the user would. False when it did not get there.
  */
 function createSessionAnswer({
-  ipcMain, registry, findSession, waiting, write, log,
+  ipcMain, registry, findSession, signals, write, log,
   now = Date.now, setTimeout: later = setTimeout, clearTimeout: cancel = clearTimeout,
 }) {
   let lastRequest = 0;
@@ -61,25 +61,27 @@ function createSessionAnswer({
     asked.done(isQuestion(question) ? question : null);
   }
 
+  const waitsSince = (session) => session.sig?.needsYouSinceMs ?? null;
+
   // The status can tell of the next question before anything of it is printed: then the box on the screen is the old one still.
   const isAnswered = (session, key) => session._answered?.key === key
-    && (session._answered.since === session._waitingSince || session._answered.mark === session.outputMark);
+    && (session._answered.since === waitsSince(session) || session._answered.mark === session.outputMark);
 
   /** [{ sessionId, since, windowId, projectPath, text, more, choices, rest, key, answered }], the one that waits longest first. */
   async function list(event) {
     const windowId = registry.windowIdOf(event);
     if (windowId != null) listening.add(windowId); // first: what changes while the screens are read counts
-    const rows = await Promise.all(waiting.ids().map(async (sessionId) => {
+    const rows = await Promise.all(signals.waitingIds().map(async (sessionId) => {
       const { session } = findSession(sessionId);
       if (!session) return null;
       const question = await read(sessionId, session);
       return {
-        sessionId, since: session._waitingSince ?? 0, windowId: registry.ownerId(sessionId), projectPath: session.projectPath,
+        sessionId, since: waitsSince(session) ?? 0, windowId: registry.ownerId(sessionId), projectPath: session.projectPath,
         text: '', more: 0, choices: null, rest: false, key: null, ...question,
         answered: !!question?.key && isAnswered(session, question.key),
       };
     }));
-    const still = new Set(waiting.ids());
+    const still = new Set(signals.waitingIds());
     return rows.filter((row) => row && still.has(row.sessionId)).sort((a, b) => a.since - b.since);
   }
 
@@ -103,13 +105,13 @@ function createSessionAnswer({
         // From here to write() nothing is awaited.
         const found = findSession(sessionId);
         if (found.session !== session || session.exited) return no('The session has ended.');
-        if (!waiting.ids().includes(found.id)) return no('The session no longer waits for an answer.');
+        if (!signals.waitingIds().includes(found.id)) return no('The session no longer waits for an answer.');
         if (!question) return no('Its screen cannot be read. Open the session.');
         if (found.id !== id || registry.ownerId(id) !== windowId || !session.rendererAttached
           || session.outputMark !== mark || session._typedAt !== typedAt) { await wait(BETWEEN_MS); continue; }
         if (question.key !== key || !question.choices.some((choice) => choice.n === n)) return no('The question has changed.');
         if (isAnswered(session, key)) return no('This question has an answer already.');
-        const since = session._waitingSince;
+        const since = waitsSince(session);
         if (!write(session, String(n))) return no('The session takes no input now.');
         session._answered = { key, since, mark };
         session._typedAt = now();
@@ -141,7 +143,7 @@ function createSessionAnswer({
   return {
     changed,
     /** A session printed something. */
-    output(session) { if (listening.size && session._waiting) changed(); },
+    output(session) { if (listening.size && session.sig?.needsYou) changed(); },
   };
 }
 

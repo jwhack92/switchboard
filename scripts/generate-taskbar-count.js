@@ -1,5 +1,5 @@
 // Generate public/taskbar-count/1.png to 9.png and 9plus.png: the count that
-// taskbar-count.js puts over the app's taskbar icon on Windows.
+// taskbar.js puts over the app's taskbar icon on Windows.
 //
 // One size: Windows draws it at 16 to 32 pixels, by the scaling, and makes a
 // larger picture smaller but a smaller one blurred.

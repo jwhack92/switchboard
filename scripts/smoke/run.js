@@ -36,7 +36,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { App, Page, PATIENCE, waitFor, sleep } = require('./app');
-const { row, shown, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
+const { row, shown, rowMenu, viewMessages, newWindow, openOlder, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const more = require('./more');
 const firstStart = require('./first-start');
 const endurance = require('./endurance');
@@ -91,6 +91,7 @@ async function runChecks(run, out, results) {
   if (!page) return; // nothing to look at
 
   await check('the list shows the invented sessions', async () => {
+    await openOlder(page);
     for (const session of Object.values(SESSIONS)) {
       await page.waitFor(`"${session.title}" in the list`,
         `(${shown(row(session))}) && document.querySelector(${JSON.stringify(row(session) + ' .session-summary')}).textContent === ${JSON.stringify(session.title)}`, 15000);
@@ -104,7 +105,7 @@ async function runChecks(run, out, results) {
 
   const { short } = SESSIONS;
   await check('a click opens a session and its output appears', async () => {
-    await page.click(`${row(short)} .session-time`, 'the row of the session');
+    await page.click(`${row(short)} .session-summary`, 'the row of the session');
     const program = await programOf(run, short.id);
     if (!program.args.includes('--resume')) throw new Error(`not resumed: ${program.args.join(' ')}`);
     await says(page, short.id, `stand-in ready ${run.word}`);
@@ -134,8 +135,9 @@ async function runChecks(run, out, results) {
 
   await check('a second window opens', async () => {
     const first = page;
-    await page.click('#new-window-btn', 'the button for a new window');
+    await newWindow(page);
     second = (await app.windows(2)).find((p) => p !== first);
+    await openOlder(second);
     await second.waitFor('the list in the second window', shown(row(short)), 15000);
   });
 
@@ -153,8 +155,8 @@ async function runChecks(run, out, results) {
 
   await check('a pin set in one window is there in the other, and goes from there', async () => {
     const pin = `${row(SESSIONS.long)} .session-pin`;
-    const isPinned = `!!document.querySelector(${JSON.stringify(pin + '.pinned')})`;
-    await page.click(pin, 'the pin');
+    const isPinned = `!!document.querySelector(${JSON.stringify(pin)})`;
+    await rowMenu(page, SESSIONS.long, 'Pin');
     await second.waitFor('the pin in the other window', isPinned);
     await second.click(pin, 'the pin in the other window');
     await page.waitFor('the pin to go here', `!(${isPinned})`);
@@ -228,12 +230,12 @@ async function runChecks(run, out, results) {
 
   // Also first in the checks of the terminal's own buttons: one before them may have failed half way.
   const backToSession = async () => {
-    await page.click(`${row(short)} .session-time`, 'the row of the open session');
+    await page.click(`${row(short)} .session-summary`, 'the row of the open session');
     await page.waitFor('its terminal', shown('#terminal-area'));
   };
 
   await check('the message history of the long transcript opens and closes', async () => {
-    await page.click(`${row(SESSIONS.long)} .session-jsonl-btn`, 'View messages');
+    await viewMessages(page, SESSIONS.long);
     await page.waitFor('the newest messages', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-slice > *').length > 5`);
     // Main reads it in pages from the end: the earlier ones come when they are wanted.
     // The button moves while they are written, so a click can miss it.
@@ -277,7 +279,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('the conversation of an agent opens from the history', async () => {
-    await page.click(`${row(SESSIONS.agents)} .session-jsonl-btn`, 'View messages');
+    await viewMessages(page, SESSIONS.agents);
     await page.waitFor('the link to the agent', `document.querySelector('.jsonl-agent-link')?.title.includes(${JSON.stringify(AGENT.description)})`);
     await page.click('.jsonl-agent-link', 'the link to the agent');
     await page.waitFor('its conversation', '!document.getElementById("history-back-btn").hidden && document.getElementById("jsonl-viewer-body").textContent.includes("When is high tide?")');
@@ -387,6 +389,7 @@ async function runChecks(run, out, results) {
     await page.click('#file-panel-viewer .viewer-folder-btn', 'the folder of the file');
     await page.waitFor('the list', shown('#file-panel-browser'));
     await page.click('.fp-files-btn', 'Files, to close');
+    await page.waitFor('it to close', '!document.getElementById("file-panel").classList.contains("open")');
   });
 
   await check('hostile diagrams load nothing, run nothing and leave the window usable', async () => {
@@ -427,7 +430,7 @@ async function runChecks(run, out, results) {
     for (const { name, source, refused } of HOSTILE) {
       const got = await page.eval(`smokeDiagram(${JSON.stringify(source)})`);
       console.log(`     ${got.drawn ? 'drawn ' : 'source'} ${String(got.ms).padStart(5)} ms, longest pause ${String(got.gap).padStart(4)} ms  ${name}${got.note && ` (${got.note})`}`);
-      const why = [got.unsafe.length && `unsafe: ${got.unsafe}`, got.gap > 1000 && `no answer for ${got.gap} ms`, !got.text && 'neither a drawing nor its source',
+      const why = [got.unsafe.length && `unsafe: ${got.unsafe}`, got.gap > 1000 * PATIENCE && `no answer for ${got.gap} ms`, !got.text && 'neither a drawing nor its source',
         refused && got.drawn && 'drawn', got.covers && 'covers the window', got.left && 'left something in the page', got.body === 'none' && 'hid the page'].filter(Boolean);
       if (why.length) wrong.push(`${name}: ${why.join(', ')}`);
     }
@@ -438,7 +441,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('diagrams in the message history are drawn when they are seen, and move nothing', async () => {
-    await page.click(`${row(SESSIONS.diagrams)} .session-jsonl-btn`, 'View messages');
+    await viewMessages(page, SESSIONS.diagrams);
     const drawn = 'document.querySelectorAll("#jsonl-viewer-body .md-diagram-view").length', all = Object.keys(KINDS).length;
     await page.waitFor('the boxes', `document.querySelectorAll("#jsonl-viewer-body .md-diagram").length === ${all}`);
     await page.eval('jsonlViewerBody.scrollTop += document.querySelectorAll("#jsonl-viewer-body .md-diagram")[8].getBoundingClientRect().top - 300');
@@ -663,7 +666,8 @@ async function runChecks(run, out, results) {
     if (app.exit.code !== 0) throw new Error(`the start that waited ended with code ${app.exit.code}, signal ${app.exit.signal}`);
     const other = await new Page(next, () => {}).open();
     try {
-      await other.waitFor('the list', `!!document.querySelector(${JSON.stringify(row(short))})`, 15000);
+      await openOlder(other);
+      await other.waitFor('its session in the list', `!!document.querySelector(${JSON.stringify(row(short))})`, 15000);
     } finally {
       other.send('Page.close').catch(() => {});
       await waitFor('it to end', () => fetch(next.webSocketDebuggerUrl.replace(/^ws(:\/\/[^/]+).*/, 'http$1/json/version')).then(() => false, () => true), 15000);

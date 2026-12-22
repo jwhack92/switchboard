@@ -1,0 +1,107 @@
+# Development, building and releasing
+
+## Setup
+
+What has to be installed is in the [README](../README.md#download).
+
+```bash
+npm install        # also builds the native modules for Electron
+npm start          # bundles CodeMirror and Mermaid and starts the app
+npm test           # unit tests
+npm run smoke      # starts the real app and checks the main things
+```
+
+- `npm run smoke` works on Windows and Linux. It uses temporary folders, invented sessions and a stand-in for Claude, and leaves screenshots. On Linux without a screen: `xvfb-run -a npm run smoke`.
+- `npm run smoke -- --day` works a day with 30 sessions in 10 projects and 3 windows in about a minute, checks what must not get lost, and says how long each click took. Not part of CI.
+- `npm run smoke -- --endurance 40` keeps 20 busy stand-in sessions in 3 windows for 40 minutes, does what a user does in a loop, and says what grows from round to round. Not part of CI.
+- `npm run smoke -- --program dist/linux-unpacked/switchboard` checks a built app instead of the source folder. Delete `resources/app-update.yml` from that copy first, so that it looks for no update.
+- `npm run bench` measures the real app with invented data of a heavy user. Its options are at the top of `scripts/bench/run.js`.
+- `npm run electron-dev` keeps its data in `~/.switchboard-dev`, apart from the installed app. It needs a Unix shell. Elsewhere, set `SWITCHBOARD_DATA_DIR` yourself.
+- `SWITCHBOARD_HOT_RELOAD=1` reloads the app when a file changes. A change to `main.js` restarts the app and ends its sessions.
+
+The table of keys in the README is made from `public/keyboard-keys.js` by `node scripts/readme-keys.js`.
+
+## Project Structure
+
+```
+main.js            Electron main process
+preload.js         Context bridge (IPC bindings)
+db.js              SQLite session cache & metadata
+*.js               Other main process modules: sessions, windows, Git, schedules, tasks, tokens
+harnesses/         What is specific to the Claude CLI: launch flags, transcripts, notifications
+workers/           Worker threads that read transcripts and count tokens
+public/            Renderer (HTML/CSS/JS)
+scripts/           Build & postinstall scripts, smoke check, development tools
+test/              Unit tests
+test-support/      Helpers for the tests
+docs/              Guides and examples
+build/             Icons, entitlements, screenshots
+.github/workflows/ Tests, builds and releases
+```
+
+## Building
+
+All build commands bundle CodeMirror and Mermaid first, then invoke electron-builder.
+
+```bash
+# Current platform
+npm run build
+
+# Platform-specific
+npm run build:mac         # DMG + zip (arm64 + x64)
+npm run build:mac:arm64   # the same, arm64 only
+npm run build:win         # NSIS installer (x64 + arm64)
+npm run build:linux       # AppImage + deb + pacman (architecture of this computer)
+```
+
+Output goes to `dist/`.
+
+The app gets the files that `build.files` in `package.json` names, and no others. `test/package-files.test.js` fails when the code loads a file that is not among them.
+
+### Building on Arch / Manjaro
+
+The `deb` and `pacman` targets are built via the `fpm` binary bundled by
+electron-builder, which links against `libcrypt.so.1`. Arch ships `libxcrypt`
+without that legacy ABI, so install the compat shim once:
+
+```bash
+sudo pacman -S libxcrypt-compat
+```
+
+`AppImage` builds without it.
+
+The pacman package is published as **`switchboard-doctly`** rather than
+`switchboard` because the Arch `extra` repo already ships a package named
+`switchboard` (elementary OS's Pantheon Control Center). Renaming avoids the
+file-conflict that would block installation alongside it. The app itself is
+still called Switchboard everywhere users see it — only the package identity
+changes. Uninstall later with `sudo pacman -R switchboard-doctly`.
+
+## Releasing
+
+Releases are driven by git tags:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The GitHub Actions workflow builds for all platforms and creates a draft release on GitHub. Publish the draft by hand. You can also release from your computer:
+
+```bash
+npm run release   # builds + uploads to GitHub Releases
+```
+
+Set `GH_TOKEN` in your environment (a GitHub personal access token with `repo` scope).
+
+The installed app looks for updates in the GitHub Releases of the repository named under `build.publish` in `package.json`.
+
+## Code Signing
+
+For distribution, set these environment variables:
+
+- **macOS**: `CSC_LINK` (p12 certificate) and `CSC_KEY_PASSWORD`, or sign via Keychain. For notarization: `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`
+- **Windows**: `CSC_LINK` and `CSC_KEY_PASSWORD` for EV/OV code signing
+- Set `CSC_IDENTITY_AUTO_DISCOVERY=false` to skip signing (CI artifact builds)
+
+The macOS build uses custom entitlements (`build/entitlements.mac.plist`) to allow JIT and unsigned memory execution, required by native modules (node-pty, better-sqlite3).

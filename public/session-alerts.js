@@ -40,6 +40,7 @@
 
   window.sessionAlerts = {
     staysQuiet,
+    isSeen,
     question: (sessionId, text) => tell(sessionId, 'question', text || 'Claude has a question for you'),
     finished: (sessionId) => tell(sessionId, 'finished', 'Finished its turn'),
     /** The user has it on screen now. */

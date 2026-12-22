@@ -22,6 +22,7 @@
 //   responseReadySessions, sessionBusyState, sessionEventTime, activeSessionId,
 //   activePtyIds, openSessions, sessionMap, openSession, clearNotifications,
 //   isOwnedElsewhere, runsElsewhere (session-elsewhere.js), myWindowId, activeTab, isTerminalShown, setActiveSession
+// signals-client.js (sessionNeedsYou),
 // view-history.js (viewHistory), switcher-actions.js (switcherProjects,
 // switcherActions, findSwitcherExtras, readPicks, rememberPick)
 // and utils.js (cleanDisplayName, shortProjectPath, formatDate), dialogs.js
@@ -52,15 +53,15 @@ function isQuickSwitchRunning(sessionId) {
  * What a session is doing: 'attention', 'ready' (finished, not looked at),
  * 'working', or '' for anything else.
  *
- * The only place this file asks. These sets hold what THIS window was told,
- * and main tells only the window that shows a session, so a session in another
- * window has no status here. A mark can outlive its session (the sidebar
- * clears it only on rows it shows), so one that does not run has none.
+ * The only place this file asks. Needs you is main's word, the one the pill
+ * shows, for a session in any window and until the question is answered. The two
+ * others hold what THIS window was told, and main tells only the window that
+ * shows a session. Their marks can outlive a session (the sidebar clears them
+ * only on rows it shows), so one that does not run has no status.
  */
 function quickSwitchStatus(sessionId) {
   if (!isQuickSwitchRunning(sessionId)) return '';
-  // waitingSessions covers every window and lasts until the question is answered.
-  if (attentionSessions.has(sessionId) || waitingSessions.has(sessionId)) return 'attention';
+  if (sessionNeedsYou(sessionId)) return 'attention';
   // Before 'ready': a session can be marked unread by hand while it works.
   if (sessionBusyState.get(sessionId) === true) return 'working';
   if (responseReadySessions.has(sessionId)) return 'ready';
@@ -198,6 +199,7 @@ function showFocusedSession(sessionId) {
   if (quickSwitcher) quickSwitcher.close();
   window.RecentFiles?.close(); // its files are those of the session before
   window.SavedPrompts?.leaveSession(); // saved-prompts.js
+  window.StartBox?.close(); // its text stays (start-box.js)
   closeOpenMenus();
   // The Enter that chose it may still be down, and now repeats in this window.
   ignoreHeldKey();

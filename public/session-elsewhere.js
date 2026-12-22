@@ -41,6 +41,24 @@ function buildElsewhereChip(sessionId) {
   return fillElsewhereChip(chip, sessionId);
 }
 
+/**
+ * The mark in a row of the Sessions tab, or null: a sign and one word, which goes
+ * where the sidebar is narrow. The sign is another one for a question.
+ */
+const ELSEWHERE_SIGN = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
+const ELSEWHERE_ASKS = '<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 .5 11.5 6 6 11.5.5 6z" fill="currentColor"/></svg>';
+function buildElsewhereMark(sessionId) {
+  if (!runsElsewhere(sessionId)) return null;
+  const state = elsewhereState(sessionId);
+  const word = state === 'waiting' ? 'asks' : state === 'busy' ? 'works' : sessionsElsewhere[sessionId].background ? 'background' : 'elsewhere';
+  const mark = document.createElement('span');
+  mark.className = 'session-outside';
+  mark.dataset.state = state;
+  mark.title = elsewhereTitle(sessionId);
+  mark.innerHTML = `${state === 'waiting' ? ELSEWHERE_ASKS : ELSEWHERE_SIGN}<span class="mark-label">${word}</span>`;
+  return mark;
+}
+
 let elsewhereNote = null;
 
 /** The header's note. app.js calls it when the header changes. */
@@ -63,11 +81,15 @@ function showElsewhereNote(sessionId) {
 }
 
 function applySessionsElsewhere(list) {
+  const before = JSON.stringify(sessionsElsewhere);
   sessionsElsewhere = list || {};
   document.querySelectorAll('.elsewhere-chip').forEach((chip) => {
     fillElsewhereChip(chip, chip.closest('[data-session-id]')?.dataset.sessionId);
   });
   showElsewhereNote(activeSessionId);
+  // One that runs stands above the fold of the Sessions list, so the place of a row changes too.
+  if (before !== JSON.stringify(sessionsElsewhere) && typeof refreshSidebar === 'function'
+    && typeof projectsLoadedOnce !== 'undefined' && projectsLoadedOnce) refreshSidebar({ reason: 'sessions' });
 }
 
 const ELSEWHERE_ATTACH = 'Claude Code runs it in its background service. Attach shows it here. Stop then only closes the view: the session goes on.';

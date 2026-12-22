@@ -217,10 +217,11 @@ test("stop answer (pin): after a yes the id leaves the running set, the pane cle
 
 // --- Pin 16: the five Archive paths -----------------------------------------
 //
-// Four of them are click handlers that rebindSidebarEvents puts on buttons of
-// the sidebar, so the whole function is cut (with archiveQuestion above it,
-// which two of the handlers call) and run against a page that answers only the
-// selectors this test put in it. The fifth is a function of the Projects tab.
+// Three of them are click handlers that rebindSidebarEvents puts on buttons of
+// the sidebar, so the whole function is cut (with archiveQuestion above it)
+// and run against a page that answers only the selectors this test put in it.
+// The folder's is archiveProjectSessions, which the header's menu calls. The
+// fifth is a function of the Projects tab.
 const SIDEBAR_ARCHIVE = cut('public/sidebar.js', 'function archiveQuestion(sessions, lead) {', 'function buildSessionItem(session) {');
 const PROJECTS_ARCHIVE = cut('public/projects-view.js', 'async function toggleArchiveSession(session) {', '/** The J row:');
 
@@ -255,13 +256,16 @@ function fiveSessions() {
  *   'poll', 'reload'      pollActiveSessions, loadProjects
  * stop(id) is what main answers; it may throw, which rejects the call.
  * archive(id, value) is what main answers the archive call; it may throw too.
+ * dismissed: the ids whose alarm was dismissed (dismissAlarm).
  */
 function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }), archive = () => undefined, yes = true, whileAsked = () => {} } = {}) {
   const log = [];
   const stopCalls = [];
   const notes = [];
+  const dismissed = [];
   const activePtyIds = new Set(running);
   const globals = {
+    dismissAlarm: (id) => { dismissed.push(id); },
     activePtyIds,
     confirmDialog: async () => { log.push('ask'); whileAsked(); return yes; },
     window: {
@@ -288,7 +292,7 @@ function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }),
   globals.stopSessionForArchive = load(STOP_FLOW, { file: 'public/app.js', globals: { window: globals.window } }).stopSessionForArchive;
   // The one function both tabs' rows call.
   globals.toggleArchiveSession = load(PROJECTS_ARCHIVE, { file: 'public/projects-view.js', globals }).toggleArchiveSession;
-  return { log, notes, stopCalls, activePtyIds, globals };
+  return { log, notes, stopCalls, dismissed, activePtyIds, globals };
 }
 
 /** An element that answers only the selectors a test put in it. */
@@ -340,9 +344,9 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
   const folderRows = held.folder.map((session) => row(session.sessionId));
   const groupRows = rowsOf('group');
   const olderRows = rowsOf('older');
-  const buttons = { folder: {}, group: {}, older: {} };
+  const buttons = { group: {}, older: {} };
 
-  const folderHeader = element({ '.project-archive-btn': buttons.folder });
+  const folderHeader = element();
   const groupHeader = element({ '.slug-group-archive-btn': buttons.group }, {}, {
     parentElement: element({}, { '.session-item': groupRows }),
   });
@@ -375,7 +379,8 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
     assert.equal(typeof button.onclick, 'function', `${what} got no click handler`);
     return button.onclick({ stopPropagation() {} });
   };
-  return { ...world, sessionMap, session: (id) => sessionMap.get(id), buttons, rowButtons, click };
+  const archiveAll = () => ctx.archiveProjectSessions({ projectPath: 'C:/work/tools', sessions: held.folder });
+  return { ...world, sessionMap, session: (id) => sessionMap.get(id), buttons, rowButtons, click, archiveAll };
 }
 
 /** The Projects tab's archive function with the five sessions. */
@@ -390,7 +395,7 @@ function bootProjectsArchive(options) {
  * list: which of the three lists holds the five sessions, the one clicked.
  */
 const LIST_PATHS = [
-  { name: "the folder's 'Archive all'", asks: true, list: 'folder', run: (page) => page.click(page.buttons.folder, 'the folder archive button') },
+  { name: "the folder's 'Archive all'", asks: true, list: 'folder', run: (page) => page.archiveAll() },
   { name: "a group's archive button", asks: true, list: 'group', run: (page) => page.click(page.buttons.group, 'the group archive button') },
   { name: "'Archive all older'", asks: true, list: 'older', run: (page) => page.click(page.buttons.older, 'the older-sessions archive button') },
 ];
@@ -996,8 +1001,35 @@ test("stop answer: a group with nothing running is archived without a question, 
 
 test('stop answer: a list Archive names in its note only what was archived', async () => {
   const page = bootSidebar({ stop: (id) => ({ ok: true, ended: id === 'run1' }), archive: (id) => { if (id === 'idle1') throw new Error('locked'); } });
-  await page.click(page.buttons.folder, 'the folder archive button');
+  await page.archiveAll();
   assert.deepEqual(page.notes, [{ archived: ['run1', 'idle2'], stopped: ['run1'] }]);
+});
+
+// Else its error would come back under "Not listed here", to be dismissed there.
+test('stop answer: an archived session leaves no alarm behind; one that was not archived, or was taken back out of the archive, keeps its own', async () => {
+  for (const path of LIST_PATHS) {
+    const page = bootSidebar({ list: path.list, stop: (id) => ({ ok: id === 'run1' }), archive: (id) => { if (id === 'idle2') throw new Error('not saved'); } });
+    await path.run(page);
+    assert.deepEqual(page.dismissed, ['run1', 'idle1'], path.name);
+  }
+  for (const path of ONE_PATHS) {
+    const page = path.boot({ stop: () => ({ ok: false }) });
+    for (const id of ['idle1', 'done1', 'run1']) await path.run(page, id);
+    assert.deepEqual(page.dismissed, ['idle1'], path.name);
+  }
+});
+
+test('a mark does not keep the click of the pin or mute that was in its place before', () => {
+  const [bolt, other] = [{ onclick: () => {} }, { onclick: () => {} }];
+  const pin = { onclick: () => {} };
+  const stale = pin.onclick;
+  const row = element({ '.session-pin': pin }, { '.session-marks > *': [pin, bolt, other] }, { dataset: { sessionId: 's1' } });
+  load(SIDEBAR_ARCHIVE, {
+    file: 'public/sidebar.js',
+    globals: { sessionMap: new Map([['s1', { sessionId: 's1' }]]), sidebarContent: element({}, { '.session-item': [row] }), activeSessionId: null },
+  }).rebindSidebarEvents([]);
+  assert.deepEqual([bolt.onclick, other.onclick], [null, null]);
+  assert.ok(pin.onclick && pin.onclick !== stale, 'the pin has its own');
 });
 
 // An empty list: every row of the group is archived already or unknown to the page.

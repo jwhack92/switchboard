@@ -1,24 +1,21 @@
 'use strict';
 // What the app says outside its own windows: the notifications
-// (session-notify.js) and the count on the taskbar button (taskbar-count.js),
-// tied to the sessions, the windows, the settings and the pages.
+// (session-notify.js), tied to the sessions, the windows, the settings and the
+// pages. The taskbar button is taskbar.js.
 
 const { createSessionNotify } = require('./session-notify');
-const { createTaskbarCount } = require('./taskbar-count');
-const { snapshotAlarms } = require('./public/session-state');
 
 const SETTING_OF = { question: 'notifyNeedsYou', finished: 'notifyFinished' };
 const SETTINGS = [...Object.values(SETTING_OF), 'taskbarCount'];
 
 /**
  * findSession(id)   { id, session } under the id it has now; session is null when it has ended
- * waitingIds()      the sessions that wait for an answer (session-waiting.js)
- * signals()         session-signals.js snapshot()
+ * waitingIds()      the sessions that wait for an answer (session-signals.js)
  * settings()        the global settings with the defaults filled in
  */
 function createSessionOutside({
-  electron: { app, ipcMain, nativeImage, Notification }, registry, findSession, waitingIds, signals, settings, log,
-  platform = process.platform, now = Date.now, ...timers
+  electron: { app, ipcMain, Notification }, registry, findSession, waitingIds, settings, log,
+  platform = process.platform, ...timers
 }) {
   // Asked at every change of a session, so it is not read from the database each time.
   let current = null;
@@ -50,17 +47,10 @@ function createSessionOutside({
     holds(kind, id) {
       const { session } = findSession(id);
       if (!session || session.exited) return false;
-      return kind === 'question' ? !!session._waiting : !session._waiting && !session._cliBusy;
+      const asks = !!session.sig?.needsYou;
+      return kind === 'question' ? asks : !asks && !session._cliBusy;
     },
     enabled: (kind) => setting(SETTING_OF[kind]),
-  });
-
-  const taskbar = createTaskbarCount({
-    app, nativeImage, log, platform,
-    windows: () => registry.allWindows(),
-    // By the rule of the rows, so the button and the list say the same.
-    count: () => snapshotAlarms(signals(), now()).filter((alarm) => alarm.state === 'attention').length,
-    enabled: () => setting('taskbarCount'),
   });
 
   // Main sends a question to the window that shows the session. With no such
@@ -105,18 +95,16 @@ function createSessionOutside({
   return {
     /** Brings the session on screen, in its window or in the one in front. */
     open,
-    /** A session's signals changed. */
-    changed() { notify.changed(); taskbar.update(); },
-    /** The list of the sessions that wait for an answer changed. */
-    waitingChanged() { tellUnshown(); notify.changed(); },
+    /** A session's signals changed: that it waits for an answer is one of them. */
+    changed() { tellUnshown(); notify.changed(); },
     /** Some global settings were saved; patch has the ones that were. */
     settingsSaved(patch) {
       if (!SETTINGS.some((key) => key in patch)) return;
       current = null;
       notify.changed();
-      taskbar.update();
     },
-    windowLoaded: taskbar.windowLoaded,
+    /** One of these settings, without a read of the database each time. */
+    isOn: setting,
   };
 }
 

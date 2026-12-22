@@ -9,8 +9,6 @@ const plansContent = document.getElementById('plans-content');
 // further down shouts instead of letting the tab fail quietly.
 const projectsContent = document.getElementById('projects-content');
 const placeholder = document.getElementById('placeholder');
-const archiveToggle = document.getElementById('archive-toggle');
-const starToggle = document.getElementById('star-toggle');
 const searchInput = document.getElementById('search-input');
 const terminalHeader = document.getElementById('terminal-header');
 const terminalHeaderName = document.getElementById('terminal-header-name');
@@ -18,8 +16,6 @@ const terminalHeaderId = document.getElementById('terminal-header-id');
 const terminalHeaderStatus = document.getElementById('terminal-header-status');
 const terminalHeaderShell = document.getElementById('terminal-header-shell');
 const terminalStopBtn = document.getElementById('terminal-stop-btn');
-const runningToggle = document.getElementById('running-toggle');
-const todayToggle = document.getElementById('today-toggle');
 const planViewer = document.getElementById('plan-viewer');
 const planPanel = new ViewerPanel(planViewer, {
   copyPath: true, copyContent: true,
@@ -44,8 +40,6 @@ const memoryPanel = new ViewerPanel(memoryViewer, {
 const terminalArea = document.getElementById('terminal-area');
 const settingsViewer = document.getElementById('settings-viewer');
 const globalSettingsBtn = document.getElementById('global-settings-btn');
-const addProjectBtn = document.getElementById('add-project-btn');
-const resortBtn = document.getElementById('resort-btn');
 const jsonlViewer = document.getElementById('jsonl-viewer');
 const jsonlViewerTitle = document.getElementById('jsonl-viewer-title');
 const jsonlViewerSessionId = document.getElementById('jsonl-viewer-session-id');
@@ -101,6 +95,7 @@ function saveExpandedSlugs() {
   document.querySelectorAll('.slug-group:not(.collapsed)').forEach(g => { if (g.id) expanded.push(g.id); });
   sessionStorage.setItem('expandedSlugs', JSON.stringify(expanded));
 }
+// What the list shows: set by the View menu (view-menu.js).
 let showArchived = false;
 let showStarredOnly = false;
 let showRunningOnly = false;
@@ -115,7 +110,7 @@ let cachedProjectTreeAll = { projects: [] }; // everything
 let activePtyIds = new Set();
 // Live sessions whose Stop stalled or failed, replaced by the running check; another file reads it behind typeof.
 let didNotStopIds = new Set();
-let sortedOrder = []; // [{ projectPath, itemIds: [itemId, ...] }, ...] — single source of truth for sidebar order
+let sortedOrder = []; // [{ projectPath, itemIds: [itemId, ...] }, ...] as last drawn: keeps the rows of a project in place (the projects' own order is main's)
 let activeTab = 'sessions';
 let cachedPlans = [];
 let visibleSessionCount = 10;
@@ -351,6 +346,7 @@ function setActivity(sessionId, active) {
   if (row) row.classList.toggle('cli-busy', active);
   // The Projects tab rolls working / finished / needs-you up onto its rows.
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+  if (typeof paintSessionRow === 'function') paintSessionRow(sessionId);
 }
 
 // The session is blocked on the user. The idle title that goes with a question has
@@ -367,6 +363,7 @@ function markAttention(sessionId) {
     item.classList.add('needs-attention');
   }
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+  if (typeof paintSessionRow === 'function') paintSessionRow(sessionId);
 }
 
 function clearAttention(sessionId) {
@@ -388,6 +385,7 @@ function clearUnread(sessionId) {
     item.classList.remove('response-ready');
   }
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+  if (typeof paintSessionRow === 'function') paintSessionRow(sessionId);
 }
 
 // User-initiated: put a session back into the response-ready state, as if
@@ -401,6 +399,7 @@ function markUnread(sessionId) {
   const item = document.querySelector(`.session-item[data-session-id="${sessionId}"]`);
   if (item) item.classList.add('response-ready');
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
+  if (typeof paintSessionRow === 'function') paintSessionRow(sessionId);
 }
 
 function clearNotifications(sessionId) {
@@ -1015,8 +1014,8 @@ window.api.onTerminalNotification((sessionId, message, notice) => {
 });
 
 // The user has the session on screen in front of him now. That it still waits for
-// an answer is the chip's to say (waiting-mark.js). A row marked unread by hand
-// keeps that mark.
+// an answer is the pill's to say (needsYou, session-signals.js). A row marked
+// unread by hand keeps that mark.
 function sessionOnScreenSeen() {
   if (!activeSessionId || !isTerminalShown(activeSessionId)) return;
   clearAttention(activeSessionId);
@@ -1033,7 +1032,7 @@ window.api.onCliBusyState((sessionId, busy) => {
 });
 
 // --- Single entry point for all sidebar renders ---
-// resort=true: re-sort items by priority+time (use for user-initiated actions)
+// resort=true: re-sort the rows of each project by priority+time (use for user-initiated actions)
 // resort=false (default): preserve existing DOM order, new items go to top
 //
 // `reason` is passed straight through to the Projects tab. 'sessions' means
@@ -1071,61 +1070,20 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
 // --- The filters this window had before a reload (list-place.js) ---
 if (typeof ListPlace !== 'undefined') {
   ({ showStarredOnly = false, showRunningOnly = false, showTodayOnly = false, showArchived = false } = ListPlace.filters());
-  for (const [button, on] of [[starToggle, showStarredOnly], [runningToggle, showRunningOnly], [todayToggle, showTodayOnly], [archiveToggle, showArchived]]) button.classList.toggle('active', on);
 }
 
-// --- Archive toggle ---
-archiveToggle.innerHTML = ICONS.archive(18);
-archiveToggle.addEventListener('click', () => {
-  showArchived = !showArchived;
-  archiveToggle.classList.toggle('active', showArchived);
-  refreshSidebar({ resort: true });
-});
-
-// --- Scripted runs toggle ---
+// --- Runs of claude -p are listed only on request (View menu) ---
 const scriptedRuns = createScriptedRuns({
-  button: document.getElementById('scripted-toggle'),
   isOpen: (id) => openSessions.has(id) || activePtyIds.has(id) || pendingSessions.has(id) || id === activeSessionId,
   reload: () => loadProjects({ resort: true }),
+  onChange: () => window.ViewMenu?.paint(),
 });
-
-// --- Star filter toggle ---
-starToggle.addEventListener('click', () => {
-  showStarredOnly = !showStarredOnly;
-  if (showStarredOnly) { showRunningOnly = false; runningToggle.classList.remove('active'); }
-  starToggle.classList.toggle('active', showStarredOnly);
-  refreshSidebar({ resort: true });
-});
-
-// --- Running filter toggle ---
-runningToggle.addEventListener('click', () => {
-  showRunningOnly = !showRunningOnly;
-  if (showRunningOnly) { showStarredOnly = false; starToggle.classList.remove('active'); }
-  runningToggle.classList.toggle('active', showRunningOnly);
-  refreshSidebar({ resort: true });
-});
-
-// --- Today filter toggle ---
-todayToggle.addEventListener('click', () => {
-  showTodayOnly = !showTodayOnly;
-  todayToggle.classList.toggle('active', showTodayOnly);
-  refreshSidebar({ resort: true });
-});
-
-// --- Re-sort button ---
-resortBtn.addEventListener('click', () => {
-  loadProjects({ resort: true });
-});
+window.ViewMenu?.paint();
 
 // --- Global settings gear button ---
 globalSettingsBtn.innerHTML = ICONS.gear(18);
 globalSettingsBtn.addEventListener('click', () => {
   openSettingsViewer('global');
-});
-
-// --- Add project button ---
-addProjectBtn.addEventListener('click', () => {
-  showAddProjectDialog();
 });
 
 // --- Search (debounced, per-tab FTS) ---
@@ -1483,14 +1441,16 @@ function updateRunningIndicators() {
   document.querySelectorAll('.session-item').forEach(item => {
     const id = item.dataset.sessionId;
     const running = activePtyIds.has(id);
+    let changed = item.classList.contains('has-running-pty') !== running;
     item.classList.toggle('has-running-pty', running);
     if (!running) {
       item.classList.toggle('needs-attention', attentionSessions.has(id));
+      if (item.classList.contains('response-ready') !== responseReadySessions.has(id)) changed = true;
       item.classList.toggle('response-ready', responseReadySessions.has(id));
       item.classList.toggle('cli-busy', sessionBusyState.get(id) === true);
     }
-    const dot = item.querySelector('.session-status-dot');
-    if (dot) dot.classList.toggle('running', running);
+    // A clean exit leaves no signal, so nothing else draws the row again.
+    if (changed && typeof paintSessionRow === 'function') paintSessionRow(id);
   });
   // Update slug group running dots
   document.querySelectorAll('.slug-group').forEach(group => {
@@ -1535,7 +1495,7 @@ function updatePtyTitle() {
 
 scheduleActiveSessionsPoll();
 
-// Refresh sidebar timeago labels every 30s so "just now" ticks forward
+// Refresh sidebar timeago labels every 30s so "now" ticks forward
 setInterval(() => {
   for (const [sessionId, session] of sessionMap) {
     if (!session.modified) continue;
@@ -1543,8 +1503,7 @@ setInterval(() => {
     if (!item) continue;
     const timeEl = item.querySelector('.session-time');
     if (!timeEl) continue;
-    const msgSuffix = session.messageCount ? ' \u00b7 ' + session.messageCount + ' msgs' : '';
-    timeEl.textContent = formatDate(new Date(session.modified)) + msgSuffix;
+    timeEl.textContent = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
   }
 }, 30000);
 
@@ -1696,6 +1655,7 @@ async function loadProjectsNow({ resort, reason }) {
     const extraPaths = typeof treeTaskPaths === 'function' ? treeTaskPaths(cachedProjectTreeAll) : [];
     await hydrateProjectTasks([cachedProjects, cachedAllProjects], extraPaths);
   }
+  if (typeof syncProjects === 'function') await syncProjects(cachedAllProjects);
   refreshSidebar({ resort, reason });
   if (!projectsLoadedOnce && typeof ListPlace !== 'undefined') ListPlace.restore();
   projectsLoadedOnce = true;
@@ -1779,6 +1739,7 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
     proj.sessions.unshift(session);
   }
   if (typeof injectPendingIntoTree === 'function') injectPendingIntoTree(session);
+  if (focus) window.SidebarMotion?.letGo();    // asked for just now: its row does not wait for the pointer to leave
   refreshSidebar();
 
   const entry = createTerminalEntry(session);
@@ -1891,7 +1852,7 @@ for (const entryPoint of ['createProjectTaskButton', 'showTaskPopover', 'hydrate
     'updateProjectStatusDots', 'dedupTree', 'injectPendingIntoTree', 'removeSessionFromTrees',
     'treeTaskPaths', 'rekeyProjectSessionState', 'forgetProjectSessionState',
     'selectedProject', 'enterWorking', 'onSessionShown', 'onMessagesShown',
-    'hideProjectChrome', 'showContextMenu', 'sessionMenuItems', 'showMovePopover',
+    'hideProjectChrome', 'showContextMenu', 'sessionMenuItems', 'sessionMoveItems',
     'projectRootLabel', 'projectFolderMode', 'findTreeProject', 'taskPseudoProject',
     'updateProjectTaskIndicators',
     // schedules.js
@@ -2236,6 +2197,8 @@ startViewHistory();
 {
   const sidebar = document.getElementById('sidebar');
   const handle = document.getElementById('sidebar-resize-handle');
+  // The same as #sidebar's min-width in style.css: 250 px on screen at a UI scale of 135%.
+  const SIDEBAR_MIN_WIDTH = 185;
   let dragging = false;
 
   handle.addEventListener('mousedown', (e) => {
@@ -2248,7 +2211,7 @@ startViewHistory();
 
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
-    const width = Math.min(600, Math.max(200, e.clientX));
+    const width = Math.min(600, Math.max(SIDEBAR_MIN_WIDTH, e.clientX));
     sidebar.style.width = width + 'px';
   });
 
@@ -2269,23 +2232,7 @@ startViewHistory();
   });
 }
 
-// --- Grid view toggle button (next to resort button in sidebar filters) ---
 {
-  const gridToggleBtn = document.createElement('button');
-  gridToggleBtn.id = 'grid-toggle-btn';
-  gridToggleBtn.title = 'Show or leave the grid (Ctrl/Cmd+Shift+G)';
-  gridToggleBtn.innerHTML = '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>';
-  gridToggleBtn.addEventListener('click', toggleGridView);
-  // Insert next to the resort button
-  resortBtn.parentElement.insertBefore(gridToggleBtn, resortBtn);
-
-  const newWindowBtn = document.createElement('button');
-  newWindowBtn.id = 'new-window-btn';
-  newWindowBtn.title = 'New window (Ctrl/Cmd+Shift+N)';
-  newWindowBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2V9"></path></svg>';
-  newWindowBtn.addEventListener('click', () => window.api.newWindow());
-  resortBtn.parentElement.insertBefore(newWindowBtn, gridToggleBtn);
-
   // Global keyboard shortcuts (covers non-terminal focus)
   // When a terminal is focused, xterm's customKeyEventHandler fires first and sets
   // e._handled to prevent the document listener from double-firing the same action.
@@ -2295,6 +2242,8 @@ startViewHistory();
     if (handleQuickSwitchKey(e)) return;
     // History lies over the page, also while the focus is on neither. Its Escape has a listener of its own.
     if (typeof historyPanel !== 'undefined' && historyPanel) return;
+    // Cmd/Ctrl+Shift+T (view-menu.js)
+    if (window.ViewMenu?.handleScratchKey(e)) return;
     // Cmd/Ctrl+Shift+G, N, O (grid-view.js)
     if (handleWindowShortcut(e)) return;
     // Alt+Left and Alt+Right (view-history.js)

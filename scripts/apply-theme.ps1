@@ -67,7 +67,8 @@ $resources = Join-Path $InstallDir 'resources'
 $asar      = Join-Path $resources 'app.asar'
 $bak       = Join-Path $resources 'app.asar.bak'
 $appsrc    = Join-Path $resources 'app_src'
-$cssPath   = Join-Path $appsrc   'public\style.css'
+$cssPath   = Join-Path $appsrc   'public\colors.css'   # toutes les couleurs
+$stylePath = Join-Path $appsrc   'public\style.css'    # les regles
 $exe       = Join-Path $InstallDir 'Switchboard.exe'
 
 Write-Host "Installation : $InstallDir"  -ForegroundColor Cyan
@@ -105,6 +106,10 @@ if (Test-Path $appsrc) { Remove-Item $appsrc -Recurse -Force }
 npx @electron/asar extract $asar $appsrc
 
 $css = Get-Content -Raw $cssPath
+# Les valeurs du mode clair viennent apres celles du mode sombre et restent telles quelles.
+$coupure = $css.IndexOf('@media (prefers-color-scheme: light)')
+$clair   = $css.Substring($coupure)
+$css     = $css.Substring(0, $coupure)
 
 # ---------------------------------------------------------------------
 # 5. Transformation des couleurs selon le mode
@@ -139,9 +144,9 @@ elseif ($Mode -eq 'Cowork') {
   }
 
   # Voiles translucides : blanc -> fonce ; accent bleu -> corail.
-  $css = $css -replace 'rgba\(\s*255\s*,\s*255\s*,\s*255\s*,', 'rgba(20,20,19,'
-  $css = $css -replace 'rgba\(\s*128\s*,\s*136\s*,\s*255\s*,', 'rgba(217,119,87,'
-  $css = $css -replace 'rgba\(\s*120\s*,\s*130\s*,\s*255\s*,', 'rgba(217,119,87,'
+  $css = $css -replace ': 255 255 255;', ': 20 20 19;'
+  $css = $css -replace ': 128 136 255;', ': 217 119 87;'
+  $css = $css -replace ': 120 130 255;', ': 217 119 87;'
 
   # Correctifs de la zone conversation (corps fonce, code clair sur fond
   # sombre conserve, liens lisibles). Ajoutes en fin de fichier -> priorite.
@@ -164,12 +169,12 @@ elseif ($Mode -eq 'Cowork') {
 .jsonl-meta-entry code { color:#6b4a86; }
 .jsonl-tool-call .jsonl-toggle { color:#9a3fb8; }
 '@
-  $css = $css + "`r`n" + $override
+  [System.IO.File]::WriteAllText($stylePath, (Get-Content -Raw $stylePath) + "`r`n" + $override)
   Write-Host "Theme clair Cowork applique." -ForegroundColor Green
 }
 
 # Ecriture UTF-8 sans BOM (chemin absolu requis pour .NET)
-[System.IO.File]::WriteAllText($cssPath, $css)
+[System.IO.File]::WriteAllText($cssPath, $css + $clair)
 
 # ---------------------------------------------------------------------
 # 6. Re-empaqueter en gardant les modules natifs dehors

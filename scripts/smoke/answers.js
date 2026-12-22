@@ -4,7 +4,7 @@
 // answer is refused is tested in test/session-answer.test.js; here once more, whole.
 
 const { sleep } = require('./app');
-const { screenOf, says, hasKeyboard, talk } = require('./checks');
+const { screenOf, says, hasKeyboard, talk, watchSent } = require('./checks');
 
 const KEY = ['A', { code: 'KeyA', keyCode: 65, modifiers: 10 }];
 const SETTLE_MS = 700; // SETTLE_MS of answer-outside.js, and a bit
@@ -36,7 +36,8 @@ async function checkAnswers({ page, second, open, picture, mine, theirs }) {
   await open(long);
   await page.typeLine('permit long');
   await page.waitFor('three in the count', `document.getElementById('waiting-count-btn').textContent === '3 waiting' && !!document.getElementById('waiting-count-btn').offsetParent`);
-  await page.eval('getSelection().removeAllRanges(); window.smokeSent = []; window._openSessions.get(activeSessionId).terminal.onData((data) => window.smokeSent.push(data)); 0');
+  await page.eval('getSelection().removeAllRanges()');
+  await watchSent(page);
 
   await page.key(...KEY);
   let now = await until('three questions', (all) => all.length === 3 && all.every((card) => card.text));

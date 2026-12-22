@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, screen, shell } = require('electron');
+const { app, BrowserWindow, clipboard: electronClipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerSaveBlocker, protocol, screen, shell } = require('electron');
 const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
@@ -118,6 +118,7 @@ if (launchFacts) {
 // after the electron-reloader line: a change in pty-guard.js needs an app restart.
 const { createPtyGuard } = require('./pty-guard');
 const { closePty, releasePty } = require('./pty-close');
+const { consoleLimitReason } = require('./console-limit');
 const ptyGuard = createPtyGuard({
   log,
   setTimer: setTimeout,
@@ -167,8 +168,6 @@ const { encodeProjectPath } = require('./encode-project-path');
 // makes for every other module of its kind.
 const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDue } = require('./harnesses');
 const claudeHarness = getHarness(DEFAULT_HARNESS);
-const { flashUntilFocused } = require('./window-flash');
-const { createSessionWaiting } = require('./session-waiting');
 const { isOsc9Command, takeOscText } = require('./osc-text');
 const { noteScreen } = require('./screen-switch');
 const { keepOutput } = require('./output-tail');
@@ -330,11 +329,6 @@ const MAX_BUFFER_SIZE = 256 * 1024;
 
 // Active PTY sessions
 const activeSessions = new Map();
-const sessionWaiting = createSessionWaiting({
-  activeSessions,
-  broadcast: (...args) => { registry.broadcast(...args); sessionOutside.waitingChanged(); }, // made further down
-});
-ipcMain.handle('get-waiting-sessions', () => sessionWaiting.ids());
 // Busy, waiting and idle from Claude Code's own files; the terminal's output is the second source.
 const { createCliStatus, createStatusEffects } = require('./cli-status');
 const cliStatus = createCliStatus({
@@ -342,14 +336,12 @@ const cliStatus = createCliStatus({
   idOf: (session) => sessionTransitions.keyOf(session),
   onOutsiders: () => sessionElsewhere.changed(), // made further down
   onStatus: createStatusEffects({
-    waiting: sessionWaiting,
     signals: { // made further down
       noteBusy: (...args) => sessionSignals.noteBusy(...args),
       noteNeedsYou: (...args) => sessionSignals.noteNeedsYou(...args),
       noteAnswered: (...args) => sessionSignals.noteAnswered(...args),
     },
     send: (id, ...args) => registry.sendToOwner(id, ...args),
-    flash: (id) => flashUntilFocused(registry.ownerWindow(id)),
   }),
 });
 
@@ -397,17 +389,22 @@ const { createWorkflowScanner } = require('./workflow-scanner');
 let workflowScanner = null;
 let sessionFiles = null;
 let scheduleRuns = null; // made further down
+let whileAway = null;    // too
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
   faults: () => mainFaults.list(),
   readTurnMarker: (id) => readTurnMarkerFile(claudeCtxDir(), id, { idRe: CTX_ID_RE }),
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
+  statusFile: cliStatus,
   onChange: (id, entry) => {
     registry.broadcast('session-signals', id, entry);
+    taskbar.update(sessionSignals.snapshot());
     sessionOutside.changed();
+    keepAwake.changed();
     if (sessionFiles) sessionFiles.runningChanged();
     if (scheduleRuns) scheduleRuns.changed(id, entry);
+    if (whileAway) whileAway.changed(id, entry);
   },
 });
 // --- The question before a quit that would stop work (quit-question.js) ---
@@ -427,20 +424,25 @@ const quitQuestion = require('./quit-wiring').askBeforeQuit({
 });
 // Dark, light, or as the system is.
 const appLook = require('./app-look').createAppLook({ nativeTheme, settings: () => getSetting('global'), windows: registry.allWindows });
-// Notifications of the system, and the count on the taskbar button.
+// Notifications of the system.
 const sessionOutside = require('./session-outside').createSessionOutside({
-  electron: { app, ipcMain, nativeImage, Notification }, registry, log,
+  electron: { app, ipcMain, Notification }, registry, log,
   findSession: resolveLiveSession,
-  waitingIds: () => sessionWaiting.ids(),
-  signals: () => sessionSignals.snapshot(),
+  waitingIds: () => sessionSignals.waitingIds(),
   settings: () => resolveEffectiveSettings(SETTING_DEFAULTS, getSetting('global') || {}),
+});
+// The computer stays awake while a session works, if the user wants that.
+const keepAwake = require('./keep-awake').createKeepAwake({
+  electron: { app, ipcMain, powerSaveBlocker }, registry, log,
+  signals: () => sessionSignals.snapshot(),
+  settings: () => ({ ...SETTING_DEFAULTS, ...getSetting('global') }),
 });
 // "Waiting for you": the open questions, and an answer from any window.
 const sessionAnswer = require('./session-answer').createSessionAnswer({
-  ipcMain, registry, log, findSession: resolveLiveSession, waiting: sessionWaiting,
+  ipcMain, registry, log, findSession: resolveLiveSession, signals: sessionSignals,
   write(session, data) {
     if (!ptyGuard.write(session, data)) return false;
-    if (!cliStatus.knows(session)) sessionWaiting.typed(session, data); // as for a key in the terminal
+    sessionSignals.noteInput(session, sessionTransitions.keyOf(session), data); // as for a key in the terminal
     return true;
   },
 });
@@ -459,12 +461,21 @@ ipcMain.handle('get-sessions-elsewhere', () => {
   cliStatus.watch(); // the files are read once then, and after that when one changes
   return sessionElsewhere.snapshot();
 });
-// Its tick is also where main reads the hook's turn markers.
+const { createTaskbar, overlayBitmap, pictureOf } = require('./taskbar');
+const taskbar = createTaskbar({
+  allWindows: () => registry.allWindows(),
+  ownerWindow: (id) => registry.ownerWindow(id),
+  counts: () => sessionOutside.isOn('taskbarCount'),
+  setBadge: (count) => app.setBadgeCount(count),
+  makeImage: (mark) => (mark === 'error' ? nativeImage.createFromBitmap(overlayBitmap(), { width: 16, height: 16 }) : nativeImage.createFromPath(pictureOf(mark))),
+});
+// Its tick is also where main reads the hook's turn markers, and where a fault
+// or a stop that hangs reaches the taskbar: neither is a change of the signals.
 workflowScanner = createWorkflowScanner({
   projectsDir: PROJECTS_DIR,
   activeSessions,
   onChange: (key) => sessionSignals.changed(key),
-  onTick: () => sessionSignals.refreshTurns(),
+  onTick: () => { sessionSignals.refreshTurns(); taskbar.update(sessionSignals.snapshot()); },
 });
 workflowScanner.start();
 
@@ -476,6 +487,13 @@ sessionFiles = require('./session-files').createSessionFiles({
 });
 sessionFiles.registerIpc(ipcMain);
 app.on('before-quit', (e) => { if (!e.defaultPrevented) sessionFiles.shutdown(); });
+
+// --- "Since you were away": what each session did since the user last looked at it ---
+whileAway = require('./while-away').createWhileAway({
+  activeSessions, registry, findSession: resolveLiveSession, waitingIds: () => sessionSignals.waitingIds(),
+  readAway: (id, since) => sessionFiles.away(id, since),
+});
+whileAway.registerIpc(ipcMain);
 
 // Window geometry is persisted as a LIST, written by one debounced snapshotter
 // for all windows at once. Per-window writes to the shared `global` settings row
@@ -725,7 +743,6 @@ function createWindow(opts = {}) {
     // been re-keyed since. The page takes it over with `adopt`, and
     // open-terminal answers that, so it never becomes a new process.
     for (const adopt of sessionHandover.pageLoaded(win.id)) win.webContents.send('adopt-session', adopt);
-    sessionOutside.windowLoaded(win);
   });
 
   // Surface renderer errors in the main log. Renderer console output otherwise
@@ -769,6 +786,7 @@ function createWindow(opts = {}) {
   win.on('move', saveWindowLayout);
   win.on('resize', sessionRestore.schedule);
   win.on('move', sessionRestore.schedule);
+  taskbar.noteWindow(win);
   let lastPlace = null; // can't be asked any more once it is closed
   win.on('close', (event) => {
     if (event?.defaultPrevented) return; // the question before a quit (quit-question.js)
@@ -879,6 +897,8 @@ const { deriveProjectPath } = require('./derive-project-path');
 const { folderHasProject } = require('./folder-projects');
 const { worktreeTranscripts } = require('./worktree-folder');
 const sessionRelaunch = require('./session-relaunch');
+const { scratchPath, ensureScratchFolder, visibleHiddenSet } = require('./scratch-folder');
+const { canHaveWorktree } = require('./worktree-possible');
 
 // Session cache → session-cache.js
 const sessionCache = require('./session-cache');
@@ -951,7 +971,7 @@ require('./saved-prompts').registerSavedPromptsIpc({
 // --- Pictures and files pasted into a session ---
 const sessionPaste = require('./session-paste');
 const pastedPictures = sessionPaste.registerSessionPasteIpc({
-  ipcMain, log, dir: path.join(app.getPath('userData'), 'pasted-pictures'), findSession: (id) => resolveLiveSession(id).session,
+  ipcMain, log, dir: path.join(app.getPath('userData'), 'pasted-pictures'), findSession: (id) => resolveLiveSession(id).session, settingsOf: (folder) => effectiveSettings(folder),
 });
 app.whenReady().then(pastedPictures.clean).then((n) => { if (n) log.info(`[paste] removed ${n} old pictures`); });
 
@@ -1290,6 +1310,9 @@ ipcMain.handle('open-external', (_event, url) => {
   log.info('[open-external IPC]', url);
   if (/^https?:\/\//i.test(url)) return shell.openExternal(url);
 });
+
+// Paste from the menu of a terminal: the same event as Ctrl+V makes, files and pictures too.
+ipcMain.on('paste-here', (event) => event.sender.paste());
 
 // --- IPC: clipboard write ---
 // The renderer's navigator.clipboard.writeText is gated on focus/user-activation and
@@ -2007,7 +2030,7 @@ const inMemoryIndex = (fn) => mainStall.named('memory index', fn);
 const memoryIndex = require('./memory-index').createMemoryIndex({
   claudeDir: CLAUDE_DIR,
   projectsDir: PROJECTS_DIR,
-  hiddenProjects: () => new Set((getSetting('global') || {}).hiddenProjects || []),
+  hiddenProjects: () => visibleHiddenSet((getSetting('global') || {}).hiddenProjects),
   folderMeta: inMemoryIndex(getAllFolderMeta),
   deriveProjectPath: inMemoryIndex(deriveProjectPath),
   surface: inMemoryIndex((filePath) => memoryPaths.surface(filePath)),
@@ -2060,7 +2083,7 @@ const searchStore = require('./search-store').createSearchStore({
 });
 const conversationSearch = require('./conversation-search').createConversationSearch({
   sessions: () => {
-    const isHidden = hiddenTest((getSetting('global') || {}).hiddenProjects);
+    const isHidden = hiddenTest(visibleHiddenSet((getSetting('global') || {}).hiddenProjects));
     return getAllCached().map(({ sessionId, folder, modified, projectPath }) => (
       { sessionId, folder, modified, listed: !!projectPath && !isHidden(projectPath) }));
   },
@@ -2116,7 +2139,11 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
     const { terminalFontSize, terminalFontFamily } = value;
     registry.broadcast('terminal-font-changed', { terminalFontSize, terminalFontFamily });
   }
-  if (key === 'global') sessionOutside.settingsSaved(now);
+  if (key === 'global') {
+    sessionOutside.settingsSaved(now);
+    taskbar.update(sessionSignals.snapshot());
+  }
+  if (key === 'global') keepAwake.settingsSaved(now);
   if (key === 'global') appLook.settingsSaved(now);
   if (key === 'global' && Object.keys(now).length) registry.broadcast('settings-changed', now);
   return { ok: true, value };
@@ -2125,10 +2152,14 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
 // --- IPC: project order ---
 const projectOrder = require('./project-order').createProjectOrder({ getSetting, setSetting, broadcast: registry.broadcast });
 // The Scratch folder joins the order at the end, not at the top like other new folders.
-const orderLastPaths = [path.join(os.homedir(), 'claude-tmp')];
+const orderLastPaths = [scratchPath()];
 ipcMain.handle('get-project-order', () => projectOrder.get());
 ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
 ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
+
+// --- IPC: Scratch folder ---
+ipcMain.handle('get-scratch-path', () => scratchPath());
+ipcMain.handle('ensure-scratch-folder', () => ensureScratchFolder());
 
 // --- IPC: global stop -------------------------------------------------
 // A file-backed kill switch. Reachable when the UI is responsive (these
@@ -2221,6 +2252,8 @@ const SETTING_DEFAULTS = {
   restoreOnStartup: 'ask',
   // One question before a quit that would stop work (quit-question.js).
   askBeforeQuit: true,
+  // The computer does not go to sleep while a session works (keep-awake.js).
+  keepAwake: false,
 };
 
 // The settings panel needs the app's real defaults so it never renders — and
@@ -2229,11 +2262,15 @@ ipcMain.handle('get-setting-defaults', () => ({ ...SETTING_DEFAULTS }));
 
 ipcMain.handle('get-shell-profiles', async () => markAutoPick(await refreshShellProfiles(), process.platform, process.env));
 
-ipcMain.handle('get-effective-settings', (_event, projectPath) => {
+function effectiveSettings(projectPath) {
   const global = getSetting('global') || {};
   const project = projectPath ? (getSetting('project:' + projectPath) || {}) : {};
   return resolveEffectiveSettings(SETTING_DEFAULTS, global, project);
-});
+}
+ipcMain.handle('get-effective-settings', (_event, projectPath) => effectiveSettings(projectPath));
+
+// Asked before a session is started there (public/start-box.js). Not existsSync: a drive that does not answer would hold up every window.
+ipcMain.handle('folder-exists', (_event, folder) => fs.promises.stat(String(folder || '')).then((stat) => stat.isDirectory(), () => false));
 
 /**
  * Which shell profile a process launched for `projectPath` should use.
@@ -2587,6 +2624,10 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     }
   }
 
+  // --worktree outside a repository ends the program. The page says that it was left out (open-failure.js).
+  const noWorktree = !!(isNew && !isPlainTerminal && sessionOptions?.worktree) && !canHaveWorktree(projectPath, path.dirname(PROJECTS_DIR));
+  if (noWorktree) sessionOptions = { ...sessionOptions, worktree: false };
+
   // A session that never wrote a transcript cannot be resumed — the CLI has no
   // record of the id, and asking it to resume one produces an error the user
   // can do nothing about ("No saved session found with ID ..."). Start it
@@ -2921,7 +2962,6 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
             session._busySince = Date.now();
             session._oscIdle = false;
             log.debug(`[OSC 0] session=${currentId} → BUSY`);
-            sessionWaiting.working(session);
             registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
             sessionSignals.noteBusy(session, currentId, true);
           } else if (isIdle && session._cliBusy) {
@@ -2962,7 +3002,6 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
               session._busySince = Date.now();
               session._oscIdle = false;
               log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
-              sessionWaiting.working(session);
               registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
               sessionSignals.noteBusy(session, currentId, true);
             }
@@ -2978,11 +3017,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
           }));
           log.info(`[OSC 9] session=${currentId} message="${payload}" kind=${notice.kind || 'none'}`);
           registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
-          sessionWaiting.noticed(session, notice);
-          if (notice.kind === 'attention') {
-            if (!session.isPlainTerminal) sessionSignals.noteNeedsYou(session, currentId);
-            flashUntilFocused(registry.ownerWindow(currentId));
-          }
+          if (notice.kind === 'attention') sessionSignals.noteNeedsYou(session, currentId, notice.text);
         }
       }
     }
@@ -3020,7 +3055,6 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   ptyProcess.onExit(({ exitCode, signal }) => {
     ptyGuard.noteExit(session);
     session.exited = true;
-    sessionWaiting.ended(session);
     scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
     cliStatus.ended(session);
     sessionRestore.schedule();
@@ -3041,6 +3075,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // The owning window needs to render the exit banner. Every OTHER window
     // needs it too, because they all show this session as "running" in their
     // sidebar (activePtyIds is app-wide by design), so they must stop.
+    session.startError ||= consoleLimitReason(session, exitCode);
     registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : []));
     // If a fork/plan-accept transition re-keyed this session under realId
     // but the PTY exited before transition detection ran, also notify the
@@ -3064,7 +3099,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     log.info(`[fork-spawn] session=${sessionId} forkFrom=${sessionOptions.forkFrom} folder=${projectFolder} knownFiles=${knownJsonlFiles.size}`);
   }
 
-  return { ok: true, reattached: false, mcpActive: !!mcpServer };
+  return { ok: true, reattached: false, mcpActive: !!mcpServer, ...(noWorktree && { noWorktree }) };
 }
 
 // ── Multi-window + session tear-off ──────────────────────────────────
@@ -3232,8 +3267,6 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   scheduleRuns.typed(session, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   ptyGuard.write(session, data);
-  // The file says at once what a key did. One that answers the first of two questions ends nothing.
-  if (!cliStatus.knows(session)) sessionWaiting.typed(session, data);
 });
 
 // --- IPC: terminal-resize (fire-and-forget) ---
@@ -3325,7 +3358,9 @@ sessionTransitions.init({
   // So does the session a window shows: its page may be down, and never say so.
   waitingRekeyed: (session) => {
     sessionRestore.noteRekeyed(session.priorIds.at(-1), session.realSessionId);
-    sessionWaiting.rekeyed(session);
+    // Every window has the signals by id, and only the one that shows the session hears of the new one otherwise.
+    sessionSignals.changed(session.priorIds.at(-1));
+    sessionSignals.changed(session.realSessionId);
   },
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value
