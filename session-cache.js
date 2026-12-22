@@ -69,6 +69,9 @@ function init(ctx) {
   getMeta = ctx.db.getMeta;
   setName = ctx.db.setName;
   getWriteCount = ctx.db.getWriteCount;
+  ({ scanWorker = path.join(__dirname, 'workers', 'scan-projects.js'), scanSilentMs = SCAN_SILENT_MS, scanAgainMs = SCAN_AGAIN_MS } = ctx);
+  clearTimeout(scanAgain);
+  scansFailed = 0;
 }
 
 // readSessionFile comes from the Claude harness, which owns the transcript
@@ -497,12 +500,20 @@ function notifyRendererProjectsChanged(reason = 'project') {
 }
 
 function sendStatus(text, type) {
-  if (text) log.info(`[status] (${type || 'info'}) ${text}`);
+  if (text) log[type === 'error' ? 'warn' : 'info'](`[status] (${type || 'info'}) ${text}`);
   broadcast('status-update', text, type || 'info');
 }
 
 // --- Worker-based cache population (non-blocking) ---
 let populatingCache = false;
+// The scan says something for every folder. A minute would be enough for a slow
+// disk; five are for a folder with gigabytes on one.
+const SCAN_SILENT_MS = 5 * 60 * 1000;
+const SCAN_AGAIN_MS = 60 * 1000;
+const SCAN_AGAIN_MOST = 30; // times that: a scan reads every transcript, so one that keeps failing is made less often
+let scanWorker, scanSilentMs, scanAgainMs;
+let scanAgain = null;
+let scansFailed = 0;
 /** Whether a full scan came to its end in this run: an index without sessions is then an answer, not a gap. */
 let scanned = false;
 
@@ -554,30 +565,61 @@ function* writeScan(results) {
   return sessionCount;
 }
 
+/** Says why, and scans again later: nothing else fills the list of a first start. Answers when to. */
+function sayScanFailed(why) {
+  const times = Math.min(2 ** scansFailed++, SCAN_AGAIN_MOST);
+  sendStatus(`The projects could not be read (${why}). Trying again in ${times === 1 ? 'a minute' : times + ' minutes'}.`, 'error');
+  return times * scanAgainMs;
+}
+
+/** The way is open for another scan, and one is made after that time. A window that asks for the list may be quicker. */
+function scanLater(ms) {
+  populatingCache = false;
+  clearTimeout(scanAgain);
+  scanAgain = setTimeout(() => { if (!scanned && !closed) populateCacheViaWorker(); }, ms);
+  scanAgain.unref?.();
+}
+
 function populateCacheViaWorker() {
   if (populatingCache) return;
   populatingCache = true;
   let answered = false; // the worker is done, and ends while its result is still being written
   sendStatus('Scanning projects\u2026', 'active');
 
-  const worker = new Worker(path.join(__dirname, 'workers', 'scan-projects.js'), {
+  const worker = new Worker(scanWorker, {
     workerData: { projectsDir: PROJECTS_DIR },
   });
 
+  let againMs = null; // set once this scan has failed
+  const fail = (why) => { if (againMs === null && !closed) againMs = sayScanFailed(why); };
+  let silent = null;
+  const heard = () => {
+    clearTimeout(silent);
+    silent = setTimeout(() => {
+      fail('the disk does not answer');
+      worker.terminate(); // takes until the read that hangs is over; until then no other thread is sent after it
+    }, scanSilentMs);
+    silent.unref?.();
+  };
+  heard();
+
   worker.on('message', async (msg) => {
+    if (againMs !== null) return;
+    heard();
+    if (msg.type === 'alive') return;
     // Progress updates from worker
     if (msg.type === 'progress') {
       sendStatus(msg.text, 'active');
       return;
     }
 
-    answered = true;
+    clearTimeout(silent);
     if (!msg.ok) {
       console.error('Worker scan error:', msg.error);
-      sendStatus('Scan failed: ' + msg.error, 'error');
-      populatingCache = false;
+      fail(msg.error);
       return;
     }
+    answered = true;
 
     sendStatus(`Indexing ${msg.results.length} projects\u2026`, 'active');
 
@@ -589,12 +631,12 @@ function populateCacheViaWorker() {
       if (closed) return;
       populatingCache = false;
       scanned = true;
+      scansFailed = 0;
       await inSlices(reconcileSteps(), { stopped: () => closed }); // what changed during the scan
       if (closed) return;
     } catch (err) {
-      populatingCache = false;
       console.error('Scan could not be stored:', err);
-      sendStatus('Scan failed: ' + err.message, 'error');
+      if (!closed) scanLater(sayScanFailed(err.message));
       return;
     }
     sendStatus(`Indexed ${sessionCount} sessions across ${msg.results.length} projects`, 'done');
@@ -605,21 +647,17 @@ function populateCacheViaWorker() {
 
   worker.on('error', (err) => {
     console.error('Worker error:', err);
-    sendStatus('Worker error: ' + err.message, 'error');
-    populatingCache = false;
+    fail(err.message);
   });
 
-  // If the worker exits abnormally (SIGSEGV, OOM, uncaught exception) without
-  // sending a message, neither the 'message' nor 'error' handler will fire.
-  // Reset the flag here to prevent a permanent lockout where the session list
-  // stays empty because populateCacheViaWorker() returns immediately.
-  worker.on('exit', (code) => {
-    if (populatingCache && !answered) {
-      populatingCache = false;
-      if (code !== 0) {
-        sendStatus('Scan worker exited unexpectedly', 'error');
-      }
-    }
+  // Every scan that failed ends here, also one whose worker went without a word
+  // (SIGSEGV, out of memory): neither 'message' nor 'error' comes then. Without
+  // the reset the list would stay empty, for populateCacheViaWorker() returns at once.
+  worker.on('exit', () => {
+    clearTimeout(silent);
+    if (answered || closed) return;
+    fail('the scan ended early');
+    scanLater(againMs);
   });
 }
 
