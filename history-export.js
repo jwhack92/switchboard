@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const fsp = require('fs/promises');
 const path = require('path');
 const { withoutFolders } = require('./log-detail');
+const { begin } = require('./unfinished');
 const {
   historyBlocks, historyMarkdownOf, historyRole, historyTyped, historyWithoutTags,
 } = require('./public/history-text');
@@ -151,8 +152,9 @@ function createHistoryExport({ tools, only = null }) {
 async function writeHistoryExport(source, target, { title, sessionId, tools, only }) {
   const making = path.join(path.dirname(target), `.${crypto.randomBytes(6).toString('hex')}.part`);
   const output = createHistoryExport({ tools, only });
-  const file = await fsp.open(making, 'wx');
+  const end = begin([path.resolve(making)]);
   try {
+    const file = await fsp.open(making, 'wx');
     let some = `# ${oneLine(title) || 'Conversation'}\n\nSession \`${sessionId}\`\n`;
     try {
       for (const one of [source].flat()) {
@@ -172,7 +174,7 @@ async function writeHistoryExport(source, target, { title, sessionId, tools, onl
   } catch (err) {
     await fsp.rm(making, { force: true }).catch(() => {});
     throw err;
-  }
+  } finally { end(); }
   return output.stats;
 }
 

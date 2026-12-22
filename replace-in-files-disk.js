@@ -92,9 +92,12 @@ function isSame(full, { ino, size, mtimeNs }) {
   } catch { return false; }
 }
 
+/** Where the new text of a file stands until it takes the name. mark: another one for each job. */
+const madeFor = (full, mark) => path.join(path.dirname(full), `.${path.basename(full).slice(0, 60)}.${mark}.tmp`);
+
 /** `text` in place of the file that was read as `was`, with its rights and its owner. Throws a Problem; the file is then as it was. */
-function writeOver({ full, stat }, text) {
-  const made = path.join(path.dirname(full), `.${path.basename(full).slice(0, 60)}.${process.pid}-${threadId}.tmp`);
+function writeOver({ full, stat }, text, mark = `${process.pid}-${threadId}`) {
+  const made = madeFor(full, mark);
   const mode = Number(stat.mode) & 0o7777;
   let there = false;
   try {
@@ -127,4 +130,4 @@ function writeOver({ full, stat }, text) {
 
 const sumOfText = (text) => `editor:${sumOf(text)}`;
 
-module.exports = { Problem, unsavedBelow, readForReplace, writeOver, sumOf, sumOfText };
+module.exports = { Problem, unsavedBelow, readForReplace, writeOver, madeFor, sumOf, sumOfText };

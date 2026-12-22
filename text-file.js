@@ -15,8 +15,10 @@
 // Plain fs and one shared pure file, no Electron, so node --test can run it.
 
 const fs = require('fs');
+const path = require('path');
 const { isUtf8 } = require('buffer');
 const { plainText, keepFileFormat } = require('./public/text-base');
+const { beginSave } = require('./unfinished');
 
 const NOT_UTF8 = 'This file is not UTF-8 text. Saving it here would destroy letters in it, so it is left as it is.';
 const CONFLICT = 'The file on disk is newer than the text you started from.';
@@ -81,22 +83,25 @@ function writeAll(fd, bytes, from, to) {
  * then finds that the new text does not fit. Here the part by which the file
  * grows is written first, behind the old text: that is what needs new space.
  * Not a second file renamed over this one: that would lose its owner, its
- * rights and its links.
+ * rights and its links. An app that is ended in the middle finishes it at its
+ * next start (unfinished.js): until then the file holds a mix of both texts.
  */
 function writeTextInPlace(filePath, text) {
   const next = Buffer.from(text, 'utf8');
   let fd;
   try { fd = fs.openSync(filePath, 'r+'); } catch (err) {
     if (err.code !== 'ENOENT') throw err;
+    const end = beginSave(path.resolve(filePath), null, next);
     try { fs.writeFileSync(filePath, next, { flag: 'wx' }); } catch (failed) {
       // Half of a new file is no file. One that somebody else just made is theirs.
       if (failed.code !== 'EEXIST') { try { fs.unlinkSync(filePath); } catch {} }
       throw failed;
-    }
+    } finally { end(); }
     return;
   }
   try {
     const old = fs.readFileSync(fd);
+    const end = beginSave(path.resolve(filePath), old, next);
     try {
       writeAll(fd, next, old.length, next.length);
       writeAll(fd, next, 0, Math.min(old.length, next.length));
@@ -107,7 +112,7 @@ function writeTextInPlace(filePath, text) {
         writeAll(fd, old, 0, old.length);
       } catch {}
       throw err;
-    }
+    } finally { end(); }
   } finally {
     fs.closeSync(fd);
   }

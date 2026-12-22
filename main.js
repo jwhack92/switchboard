@@ -4224,6 +4224,7 @@ if (!gotSingleInstanceLock) {
 
     ptyLaunches.prepare();
     lateStart.tidy();
+    require('./after-a-cut').clearUp({ dir: path.join(DB_DIR, 'unfinished'), log, worktrees: gitWorktrees.worktrees });
 
     // Git's name for the locale, for later launches. cleanPtyEnv is filled in
     // place: the task manager holds the same object.
