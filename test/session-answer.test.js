@@ -237,6 +237,20 @@ test('an open list is told once that it is old, and a closed one never', async (
   assert.deepEqual(h.sent, [[1, 'questions-changed']]);
 });
 
+test('a list that no window has, the one of the small window, is told once too, and by its function', async () => {
+  const h = boot();
+  h.ask('a');
+  let told = 0;
+  const tell = () => { told += 1; };
+  assert.equal((await h.answers.list(tell))[0].key, BOX.key);
+  for (let i = 0; i < 5; i += 1) h.answers.output(h.a);
+  await h.advance(5000);
+  h.answers.output(h.a);
+  await h.advance(5000);
+  assert.equal(told, 1);
+  assert.deepEqual(h.sent.filter(([, channel]) => channel === 'questions-changed'), []);
+});
+
 test('a question of an unknown form is one line in the log for each version and part, without a word of the screen', () => {
   const h = boot();
   const tell = (windowId, ...args) => h.handlers['unknown-question']({ windowId }, ...args);
