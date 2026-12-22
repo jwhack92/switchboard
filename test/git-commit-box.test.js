@@ -1,6 +1,6 @@
 'use strict';
 // The box for a commit as it is used (public/git-commit.js): what becomes of the
-// message and of the keyboard.
+// message and of the keyboard. And the files selected in the list (git-picked.js).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -126,4 +126,23 @@ test('the keyboard on Stop goes to the message when the commit ends by itself', 
   await settle();
   assert.equal(one.found.stop.hidden, true);
   assert.ok(one.document.activeElement === one.found.text);
+});
+
+test('Shift+click after the first file has left the screen selects this file, not all above it', () => {
+  const document = { activeElement: null };
+  const list = element(document);
+  for (const name of ['a', 'b', 'c', 'd']) { const row = element(document); row._path = name; list.append(row); }
+  const rows = [...list.children];
+  let picked = [];
+  const context = vm.createContext({ document, gitEl: (_t, name, text) => element(document, name, text), gitButton: (name, text) => element(document, name, text), showContextMenu() {} });
+  vm.runInContext(`${source('git-picked.js')}\nthis.make = createGitPicked;`, context);
+  const { el } = context.make({ list, listed: () => ['a', 'b', 'c', 'd'].map((name) => ({ path: name })), items: () => [], onDiscard: (changes) => { picked = changes.map((one) => one.path); } });
+  const click = (row, keys) => list.listeners.click({ target: row, preventDefault() {}, stopPropagation() {}, ...keys });
+  const chosen = () => { el.children[1].onclick(); return picked; };
+  click(rows[1], { ctrlKey: true });
+  click(rows[3], { shiftKey: true });
+  assert.deepEqual([...chosen()], ['b', 'c', 'd']);
+  list.children = rows.filter((row) => row._path !== 'b'); // its folder was closed
+  click(rows[3], { shiftKey: true });
+  assert.deepEqual([...chosen()], ['d']);
 });

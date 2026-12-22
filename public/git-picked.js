@@ -60,8 +60,9 @@ function createGitPicked({ list, listed, items, onDiscard }) {
 
   function upTo(row, from) {
     const rows = rowsOf();
+    if (!rows.some((one) => one._path === anchor)) anchor = null; // committed, or in a folder that was closed
     anchor ??= from?._path || row._path;
-    const [a, b] = [Math.max(0, rows.findIndex((one) => one._path === anchor)), rows.indexOf(row)];
+    const [a, b] = [rows.findIndex((one) => one._path === anchor), rows.indexOf(row)];
     picked.clear();
     for (const one of rows.slice(Math.min(a, b), Math.max(a, b) + 1)) picked.add(one._path);
     paint();
