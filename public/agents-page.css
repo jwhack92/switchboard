@@ -27,7 +27,7 @@
 .ag-filter:hover, .ag-btn:hover { background: rgb(var(--c-veil) / 0.06); color: var(--c-text-86); }
 .ag-filter[aria-pressed="true"], .ag-btn[aria-expanded="true"] { background: rgb(var(--c-accent-tint) / 0.18); border-color: rgb(var(--c-accent-tint) / 0.4); color: var(--c-text-91); }
 .ag-search {
-  flex: 1 1 150px; min-width: 0; box-sizing: border-box; border: 1px solid rgb(var(--c-veil) / 0.12); border-radius: 5px; padding: 3px 8px;
+  flex: 1 1 190px; min-width: 0; box-sizing: border-box; border: 1px solid rgb(var(--c-veil) / 0.12); border-radius: 5px; padding: 3px 8px;
   background: rgb(var(--c-veil) / 0.035); color: var(--c-text-86); font: inherit;
 }
 .ag-search::placeholder { color: var(--c-quiet-69); }
