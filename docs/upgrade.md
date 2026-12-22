@@ -2,6 +2,10 @@
 
 For a Switchboard that runs from a source folder. It was tried from `b5bfedf` to `integ/next`, to `integ/features`, and back, with one data folder that all of them used in turn.
 
+## A look at it first
+
+`npm run try` in a worktree of the new version starts it beside the Switchboard you use, on a copy of your data in `.switchboard-try` in your home folder. `npm ci` has to be run there once. Its scheduled tasks are off, it reopens nothing, and pinned sessions are not copied. The transcripts are the real ones: a session you go on with there goes on for good. `npm run try -- --new` starts again with a fresh copy. When you are done, delete the folder.
+
 ## To another version
 
 1. Quit Switchboard.
