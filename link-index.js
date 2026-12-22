@@ -139,6 +139,24 @@ function createLinkIndex({ projectsDir, platform = process.platform }) {
     };
   }
 
+  /** [id, name] of the group a note has in the graph: its project, or its knowledge folder and the subfolder there. */
+  function folderOf({ kind, group, where, inProject }) {
+    if (kind === 'plan') return ['plans', 'Plans'];
+    if (kind === 'handoff') return ['handoffs', 'Handoffs'];
+    if (kind === 'memory') return [`memory\0${inProject === null ? '' : group}`, where];
+    const name = where.split('/').slice(0, 2).join('/');
+    return [`kb\0${group}\0${name}`, name];
+  }
+
+  /** [id, name] of what a link without a target asks for. Two links to one missing file ask for the same. */
+  function missingOf(from, key) {
+    if (key.startsWith('f:')) {
+      const file = paths.join(from.dir, key.slice(2));
+      return ['f:' + idOf(file), paths.basename(file) || key.slice(2)];
+    }
+    return [fold(withoutMd(key)), key.slice(2)];
+  }
+
   return {
     set, remove,
     /** Drops the notes of one kind that are not in `files`. */
@@ -186,6 +204,62 @@ function createLinkIndex({ projectsDir, platform = process.platform }) {
         }
       }
       return dead;
+    },
+    /**
+     * All of it at once, for the graph: { folders, notes, missing, links, isCut }.
+     *   notes     { kind, path, title, where, folder }, folder being a place in `folders` (names).
+     *             A plan is among them only when a note links to it.
+     *   missing   the names links ask for and no note has; they count on after the notes
+     *   links     [from, to, from, to, ...], each pair once
+     * A link that several notes match leads to each of them, as in backlinks(), up to `mostChoices`.
+     */
+    async graph({ mostLinks = 50000, mostChoices = 20 } = {}) {
+      const folders = [];
+      const list = [];
+      const missing = [];
+      const links = [];
+      const folderAt = new Map();
+      const noteAt = new Map();
+      const missingAt = new Map();
+      const pause = slices();
+      let isCut = false;
+      const add = (note) => {
+        const [id, name] = folderOf(note);
+        if (!folderAt.has(id)) folderAt.set(id, folders.push(name) - 1);
+        noteAt.set(note, list.push({ ...answer(note), folder: folderAt.get(id) }) - 1);
+      };
+      for (const kind of KINDS) {
+        if (kind === 'plan') continue;
+        for (const note of [...notes.get(kind).values()]) {
+          await pause();
+          if (isShown(note)) add(note);
+        }
+      }
+      const to = remembered();
+      for (const from of [...noteAt.keys()]) {
+        const seen = new Set();
+        const lead = (target) => {
+          if (seen.has(target)) return;
+          seen.add(target);
+          if (links.length >= mostLinks * 2) isCut = true;
+          else links.push(noteAt.get(from), target);
+        };
+        for (const key of [...from.keys.values()].flat()) {
+          await pause();
+          const found = [...to(from, key)];
+          if (found.length > mostChoices) isCut = true;
+          for (const note of found.slice(0, mostChoices)) {
+            if (note.kind === 'plan' && !noteAt.has(note)) add(note);
+            // One that came while this ran is in the next answer.
+            if (note !== from && noteAt.has(note)) lead(noteAt.get(note));
+          }
+          if (found.length) continue;
+          const [id, name] = missingOf(from, key);
+          if (!missingAt.has(id)) missingAt.set(id, missing.push(name) - 1);
+          lead(-1 - missingAt.get(id));
+        }
+      }
+      return { folders, notes: list, missing, links: links.map((at) => (at < 0 ? list.length - 1 - at : at)), isCut };
     },
   };
 }

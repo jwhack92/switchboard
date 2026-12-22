@@ -414,6 +414,7 @@ let noteOpening = Promise.resolve();
  */
 function openNote(note, { heading = '', focus = false, step = null } = {}) {
   const own = ++noteOpenings;
+  if (typeof closeNoteGraph === 'function') closeNoteGraph({ focus: false }); // it is over the place of the note
   if (!step) noteTrail.visit(note, placeInNote());
   updateNoteNav();
   const run = async () => {

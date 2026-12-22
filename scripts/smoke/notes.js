@@ -13,37 +13,13 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
-const { realFolders, refuseFolders, smokeEnv, accountHomes } = require('./folders');
+const { setUp, chooseFolders } = require('./notes-setup');
 const { writeTranscripts } = require('./transcripts');
-const { pathDirs } = require('./standin');
 const { encodeProjectPath } = require('../../encode-project-path');
 
-const repo = path.join(__dirname, '..', '..');
 const EVIL = '<img src=x onerror=alert(1)>';
 const row = (file) => `[data-row=${JSON.stringify('file ' + file)}]`;
-
-function setUp() {
-  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'switchboard-notes-'));
-  const at = (...parts) => path.join(root, ...parts);
-  const folders = { home: at('home'), data: at('data'), userData: at('user-data'), harbor: at('work', 'harbor'), lighthouse: at('work', 'lighthouse'), kb: at('work', 'harbor-book') };
-  const why = refuseFolders(root, folders, realFolders(process.env, accountHomes()));
-  if (why) {
-    fs.rmdirSync(root);
-    throw new Error(`refused: ${why}`);
-  }
-  for (const dir of Object.values(folders)) fs.mkdirSync(dir, { recursive: true });
-  // No claude in this run: nothing here starts a session.
-  return { root, ...folders, env: smokeEnv(process.env, { home: folders.home, data: folders.data, pathDirs: pathDirs(process.env.PATH, at('no-program')) }) };
-}
-
-/** The setting as the folder picker would write it; the picker itself is the system's and cannot be driven. */
-function chooseFolders(run, dirs) {
-  const code = `const db = require(${JSON.stringify(path.join(repo, 'db.js'))}); db.setSetting('knowledgeFolders', ${JSON.stringify(dirs)}); db.closeDb();`;
-  const done = spawnSync(require('electron'), ['-e', code], { cwd: repo, env: { ...run.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' });
-  if (done.status !== 0) throw new Error(`the setting could not be written: ${done.stderr}`);
-}
 
 function fill(run) {
   writeTranscripts(run.home, run, Date.now());

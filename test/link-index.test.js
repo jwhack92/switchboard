@@ -135,3 +135,22 @@ test('many notes of one name: neither question holds the main thread for long', 
   clearInterval(tick);
   assert.ok(longest < 200, `${Math.round(longest)} ms`);
 });
+
+test('graph(): every note and link once; missing ones are named, a plan is there when it is linked', async () => {
+  const { index, put } = setup();
+  put('memory', `${HOME}/-w-app/memory/a.md`, '[[b]] [[b.md]] [[a]] [[ship]] [[Not Yet]]', { where: 'w/app' });
+  put('memory', `${HOME}/-w-app/memory/b.md`, '[[a]] [[not yet]]', { where: 'w/app' });
+  put('kb', '/kb/x/deep/c.md', '[gone](../gone.md)', { group: '/kb', where: 'kb/x/deep' });
+  put('kb', '/kb/x/d.md', '[gone](gone.md) [[a]]', { group: '/kb', where: 'kb/x' });
+  for (const p of ['ship', 'unlinked']) put('plan', `/h/.claude/plans/${p}.md`);
+  const { folders, notes, missing, links, isCut } = await index.graph();
+  const name = (at) => (at < notes.length ? notes[at].path.split('/').pop() : `?${missing[at - notes.length]}`);
+  const pairs = [];
+  for (let l = 0; l < links.length; l += 2) pairs.push(`${name(links[l])}>${name(links[l + 1])}`);
+  assert.deepEqual(pairs.sort(), ['a.md>?Not Yet', 'a.md>b.md', 'a.md>ship.md', 'b.md>?Not Yet', 'b.md>a.md', 'c.md>?gone.md', 'd.md>?gone.md', 'd.md>a.md']);
+  assert.deepEqual(notes.map((n) => [n.path.split('/').pop(), folders[n.folder]]),
+    [['a.md', 'w/app'], ['b.md', 'w/app'], ['c.md', 'kb/x'], ['d.md', 'kb/x'], ['ship.md', 'Plans']]);
+  assert.equal(isCut, false);
+  assert.equal((await index.graph({ mostLinks: 2 })).links.length, 4);
+  assert.equal((await index.graph({ mostLinks: 2 })).isCut, true);
+});

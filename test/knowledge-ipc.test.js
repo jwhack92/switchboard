@@ -83,6 +83,16 @@ test('note-links: targets for the links asked for, and what links here', async (
   assert.equal((await h.ask('read-note', h.at('notes', '..', 'x.md'))).ok, false);
 });
 
+test('notes-graph: the notes and links for the picture, and whether more are being read', async (t) => {
+  const h = setup(t, { stored: [] });
+  h.pick = h.at('notes');
+  await h.ask('add-knowledge-folder');
+  assert.equal((await h.ask('notes-graph')).reading, true);
+  await h.knowledge.settled();
+  const graph = await h.ask('notes-graph');
+  assert.deepEqual([graph.reading, graph.folders, graph.notes.map((n) => n.title), graph.missing, graph.links], [false, ['notes'], ['A', 'B'], ['none'], [0, 1, 0, 2]]);
+});
+
 // --- The parts of main.js ---
 
 test('main.js: the page can neither write the list of folders as a setting nor save one of their files', () => {

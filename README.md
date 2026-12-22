@@ -15,7 +15,7 @@ Switchboard is a desktop app that gives you a unified view of all your Claude Co
 - **Full-Text Search** — Find any session by what was discussed, not just when it happened
 - **IDE Emulation** — Switchboard acts as an IDE for Claude CLI, showing file diffs and opens in a side panel where you can accept, reject, or edit changes before they're applied. Supports both inline and side-by-side diff views. Disable this in Global Settings if you prefer Claude to use your own editor (VS Code, Cursor, etc.)
 - **Plans & Memory** — Browse and edit your plan files and CLAUDE.md memory in one place
-- **Knowledge** — The Memory tab also shows your own folders of `.md` files (Settings > Knowledge folders) and the last handoffs, read only, with search, links between notes and what links back
+- **Knowledge** — The Memory tab also shows your own folders of `.md` files (Settings > Knowledge folders) and the last handoffs, read only, with search, links between notes and what links back. Its Graph button draws the notes and their links as a picture
 - **Activity Stats** — Heatmap of your coding activity across all projects
 - **Session Names** — Picks up session names from Claude Code's `/rename` command automatically
 

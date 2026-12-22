@@ -92,6 +92,7 @@ async function openPlan(plan) {
 }
 
 function hideAllViewers() {
+  if (typeof closeNoteGraph === 'function') closeNoteGraph({ focus: false });
   planViewer.style.display = 'none';
   statsViewer.style.display = 'none';
   memoryViewer.style.display = 'none';
