@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { sleep } = require('./app');
-const { shown, hasKeyboard } = require('./checks');
+const { shown, choose, hasKeyboard } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 
 const HOSTILE = '<img src=x onerror="window.smokeHacked=1">';
@@ -52,7 +52,8 @@ async function checkAgentsPage({ page, run, cwd, session, picture }) {
 
   await hasKeyboard(page, session.id);
   await sleep(600); // a view on screen for less was only passed through (view-history.js)
-  await page.click('#agents-page-btn', 'Agents');
+  await page.click('#header-more-btn', 'More in the header');
+  await choose(page, 'Agents');
   const names = `[...document.querySelectorAll('#agents-list .ag-row')].map((el) => el.querySelector('.ag-name').textContent)`;
   const rowOf = (id) => `document.querySelector('.ag-open[data-key="agent-${id}"]')`;
   await page.waitFor('the list', `${names}.length === 8`);

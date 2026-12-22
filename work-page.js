@@ -14,6 +14,7 @@
 const fsp = require('fs/promises');
 const path = require('path');
 const { workIn } = require('./work-page-git');
+const { withoutFolders } = require('./log-detail');
 
 const FOLDER_MS = 4000;    // a folder that does not answer in this time is on a share that is gone
 const REPOSITORY_MS = 30000;
@@ -142,7 +143,7 @@ function createWorkPage({ projectsDir, sessionFiles, log, folderOf, cachedPath, 
     const handle = (channel, answer) => ipcMain.handle(channel, async (_event, id, root) => {
       if (typeof id !== 'string') return { error: 'No session given' };
       try { return await once(`${channel}\n${id}\n${root || ''}`, () => answer(id, root)); } catch (err) {
-        log.info(`[work-page] ${channel}: ${err.message}`);
+        log.info(`[work-page] ${channel}: ${withoutFolders(err.message)}`);
         return { error: err.message };
       }
     });

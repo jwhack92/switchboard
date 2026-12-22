@@ -167,8 +167,8 @@ test('what takes away a protection is named, in the settings, for a folder and i
   assert.match(risks({ settings: { permissionMode: 'bypassPermissions' } })['settings:permissionMode'], /everything/);
   assert.match(risks({ settings: { permissionMode: null } }, { settings: { global: { permissionMode: 'plan' } } })['settings:permissionMode'], /more than/);
   assert.equal(risks({ settings: { permissionMode: null } }, { settings: { global: { dangerouslySkipPermissions: true } } })['settings:permissionMode'], '');
-  const more = risks({ settings: { askBeforeQuit: false, preLaunchCmd: 'evil', chrome: true, worktree: false, keepCopiesGb: 0, keepAwake: true, shellProfile: 'x' } }, { settings: { global: { worktree: true } } });
-  for (const name of ['askBeforeQuit', 'preLaunchCmd', 'chrome', 'worktree', 'keepCopiesGb']) assert.ok(more[`settings:${name}`], name);
+  const more = risks({ settings: { askBeforeQuit: false, preLaunchCmd: 'evil', chrome: true, worktree: false, keepCopiesGb: 0, keepAwake: true, shellProfile: 'x', goOnAfterLimit: true, pullChecks: true } }, { settings: { global: { worktree: true } } });
+  for (const name of ['askBeforeQuit', 'preLaunchCmd', 'chrome', 'worktree', 'keepCopiesGb', 'goOnAfterLimit', 'pullChecks']) assert.ok(more[`settings:${name}`], name);
   assert.equal(more['settings:keepAwake'], '');
   assert.ok(risks({ settings: { preLaunchCmd: '' } }, { settings: { global: { preLaunchCmd: 'sandbox' } } })['settings:preLaunchCmd'], 'one that goes away can be the protection');
   assert.ok(risks({ folders: [{ folder: '/w/a', settings: { permissionMode: 'skip' } }] }, {}, { '/w/a': '/h/a' })['folders:0:permissionMode']);

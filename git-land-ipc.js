@@ -7,6 +7,7 @@
 // { ok: false, error, stale }. stale: look again, something has moved.
 
 const fs = require('fs');
+const { withoutFolders } = require('./log-detail');
 
 /** sessionFolders(): the folders of all sessions the app knows. */
 function registerGitLandIpc({ ipcMain, log, projects, sessionFolders, worktrees, create = require('./git-land').createGitLand }) {
@@ -38,7 +39,7 @@ function registerGitLandIpc({ ipcMain, log, projects, sessionFolders, worktrees,
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
       return { ok: true, ...await actions[action](folderOf(place), by, ...args) };
     } catch (err) {
-      log.warn(`[merge] ${action}: ${err.message}`);
+      log.warn(`[merge] ${action}: ${withoutFolders(err.message)}`);
       // git says the same when it is not installed and when the folder is not there.
       const isGone = err.message === 'spawn git ENOENT' && typeof place?.folder === 'string' && !fs.existsSync(place.folder);
       return { ok: false, error: isGone ? `This folder is not there any more: ${place.folder}` : err.message, stale: !!err.stale };
