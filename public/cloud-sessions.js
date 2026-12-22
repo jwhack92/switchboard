@@ -14,7 +14,7 @@
 //   switcher-actions.js: launchInView; dialogs.js: launchTerminalSession, resolveDefaultSessionOptions
 //   app.js: launchNewSession, openSession, adoptSession, sessionMap, activeSessionId, activePtyIds, cachedAllProjects
 //   sidebar.js: listedFolderName; copy-text.js: copyText, showCopyNote
-//   utils.js: makeEl, shortProjectPath, formatDate; cloud-link.js: CloudLink
+//   utils.js: makeEl, shortProjectPath; cloud-link.js: CloudLink
 
 (function () {
   'use strict';
@@ -253,6 +253,8 @@
   // --- The page ---
 
   const nameOf = (one) => one.name || `Session ${one.id.slice('session_'.length, 'session_'.length + 10)}…`;
+  // Not "5m ago": nothing draws the page again while it stays open, and after a night that is wrong.
+  const times = new Intl.DateTimeFormat([], { dateStyle: 'medium', timeStyle: 'short' });
   const FROM = { started: 'Started from here', attached: 'Attached from here', linked: 'Named in a session', added: 'Added by its link' };
 
   function createView() {
@@ -301,7 +303,7 @@
       const where = el('span', 'cs-where', one.folder ? shortProjectPath(one.folder) : 'Folder not known');
       if (one.folder) where.title = one.folder;
       title.append(el('h3', 'cs-name', name), where);
-      const seen = one.lookedAt ? `Last looked at here: ${formatDate(new Date(one.lookedAt))}` : 'Not looked at here yet';
+      const seen = one.lookedAt ? `Last looked at here: ${times.format(one.lookedAt)}` : 'Not looked at here yet';
       const actions = el('div', 'cs-actions');
       actions.append(
         button('Attach', name, () => attach(one)),

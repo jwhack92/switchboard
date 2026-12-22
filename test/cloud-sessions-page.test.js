@@ -138,3 +138,11 @@ test('an Undo that did not work says so', async () => {
     assert.equal(h.text('.cs-note'), 'It could not be put back. Add it by its link.');
   }
 });
+
+test('when one was looked at is a time that is still true when the page stays open', async () => {
+  const at = Date.now();
+  const h = page({ list: [{ ...ONE, lookedAt: at }] });
+  h.api.open();
+  await settle();
+  assert.equal(h.text('.cs-seen'), `Added by its link \u00b7 Last looked at here: ${new Intl.DateTimeFormat([], { dateStyle: 'medium', timeStyle: 'short' }).format(at)}`);
+});
