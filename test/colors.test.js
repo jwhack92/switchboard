@@ -89,6 +89,18 @@ test('code can be read in light on what marks it: a changed word of a diff, the 
   assert.deepEqual(weak, []);
 });
 
+test('the time of a message can be read on the ground of a question, in both looks', () => {
+  const css = read('style.css');
+  const rule = (selector) => css.slice(css.indexOf(`\n${selector} {`)).split('}')[0];
+  const alpha = (text) => Number(/(?:opacity:|\/) ([\d.]+)/.exec(text)[1]);
+  const over = (color, k, ground) => channels(color).map((v, i) => v * k + channels(ground)[i] * (1 - k)).join(' ');
+  for (const look of [dark, light]) {
+    const ground = over(look['--c-veil'], alpha(rule('.jsonl-user')), look['--c-ground']);
+    const time = look[/var\((--c-[\w-]+)\)/.exec(rule('.jsonl-ts'))[1]];
+    assert.ok(contrast(over(time, alpha(rule('.jsonl-ts-msg')), ground), ground) >= 4.5);
+  }
+});
+
 test('the dots of the states can be seen in light, told apart, and keep their hue', () => {
   const dots = ['--c-running-fill-75', '--c-busy-fill-77', '--c-waiting-fill-77', '--c-failed-fill-69'];
   for (const name of dots) {

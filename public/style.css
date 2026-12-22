@@ -3047,7 +3047,7 @@ body { display: flex; flex-direction: column; }
   right: 12px;
   float: none;
   margin-top: 0;
-  opacity: 0.8;
+  opacity: 0.86;
   font-variant-numeric: tabular-nums;
   pointer-events: auto;
 }
