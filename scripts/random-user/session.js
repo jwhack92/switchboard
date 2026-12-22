@@ -87,6 +87,9 @@ function fillProject(root) {
   }
 }
 
+// Said to the user as well: a session that ends while it is on its way to another window.
+const REFUSED = /^console: \[tearoff\] the session was not moved Error: session is not running/;
+
 /** An error in a few words that are the same each time it happens. */
 const nameOfError = (text) => text.split('\n')[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/g, '<id>').replace(/file:\/\/\S*\//g, '').replace(/\d+/g, 'n').slice(0, 120);
 
@@ -209,7 +212,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     }
 
     async function errors() {
-      const found = app.takeErrors().map((text) => ({ rule: `error: ${nameOfError(text)}`, text }));
+      const found = app.takeErrors().filter((text) => !REFUSED.test(text)).map((text) => ({ rule: `error: ${nameOfError(text)}`, text }));
       const faults = await app.pages.find((page) => !page.leaving).eval(`window.api.getMainFaults().then((list) => list.map((f) => { window.api.clearMainFault(f.id); return f.kind + ' ' + f.firstLine; }))`);
       // That a program does not end (the word "stay") is for the app to say.
       found.push(...faults.filter((text) => !text.startsWith('stop-stalled')).map((text) => ({ rule: `main: ${nameOfError(text)}`, text })));

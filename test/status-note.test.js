@@ -38,3 +38,16 @@ test('without the keyboard on it, it goes when its time is up', () => {
   timeIsUp();
   assert.equal(button(), null);
 });
+
+test('a press of its button gives the keyboard back to what had it: the button goes', () => {
+  const { page, notes, button } = boot();
+  const terminal = page.make('textarea');
+  terminal.focus();
+  let ran = null;
+  notes.showStatusNote({ text: 'Window closed', action: { label: 'Open the window again', run: () => { ran = page.document.activeElement; } } });
+  const pressed = button();
+  pressed.focus();
+  pressed.click();
+  assert.equal(ran, terminal, 'and before the action, which can want it elsewhere');
+  assert.equal(page.document.activeElement, terminal);
+});
