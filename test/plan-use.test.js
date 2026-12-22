@@ -88,6 +88,23 @@ test('the user went on by hand, or took the tick off: no message', async () => {
   assert.equal(h.plan.setGoOn('a', true).ok, false);
 });
 
+test('one whose work goes on in a new session is not told to go on as well, until it meets another limit', async () => {
+  const h = boot({ auto: true });
+  h.add('a');
+  await h.stopAt('a', T0 + HOUR);
+  assert.equal(h.row('a').goOn, true, 'by the setting');
+  h.plan.handedOn('a');
+  h.plan.handedOn('nobody');
+  assert.equal(h.row('a').goOn, false);
+  h.read([100, T0 + HOUR]); // the setting looks again with each reading
+  assert.equal(h.row('a').goOn, false);
+  await h.goTo(T0 + 2 * HOUR);
+  assert.deepEqual(h.typed(), []);
+  assert.equal(h.heard.get('after-limit')(), null, 'and the notice does not offer it');
+  await h.stopAt('a', T0 + 4 * HOUR); // used again since
+  assert.equal(h.row('a').goOn, true);
+});
+
 test('another conversation in the same terminal gets nothing, and has stopped at no limit', async () => {
   const h = boot();
   h.add('a');

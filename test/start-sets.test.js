@@ -106,6 +106,16 @@ test('a session that went on under another id is followed, over parts that are g
   assert.throws(() => store.addSession(id, session('d'), null), /already/);
 });
 
+test('a session that got another id without a link, taken over from the cloud, stays in its set', () => {
+  const { store, ids, told } = makeStore();
+  const { id } = store.save(two());
+  const before = told.length;
+  store.rekey('nobody', 'x');
+  assert.equal(told.length, before, 'nothing is written for one that is in no set');
+  store.rekey('b', 'real');
+  assert.deepEqual(ids(id), ['a', 'real', 'c']);
+});
+
 test('one that is added goes to the window that stands nearest; a new one has a folder and can have a prompt', () => {
   const { store } = makeStore();
   const { id } = store.save(two());

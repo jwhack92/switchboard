@@ -24,6 +24,19 @@ test('an attempt says how it was started, and nothing when it is as the settings
   assert.deepEqual(task.attempts.map(Attempts.labelOf), ['Attempt 1 · opus, extra high effort', 'Attempt 2']);
 });
 
+test('after a /clear or a handoff a session is still called an attempt; one the user named is not', () => {
+  const { continuedName } = require('../public/continue-name');
+  const long = 'Make the list of sessions draw only what can be seen';
+  for (const name of ['Fix the login', long]) {
+    const first = continuedName(Attempts.sessionName(name, 1));
+    assert.ok(Attempts.hasOwnName(first, name, 1, () => true), first);
+    assert.ok(Attempts.hasOwnName(continuedName(first, { ours: true }), name, 1, () => true));
+    assert.equal(Attempts.hasOwnName(first, name, 1, () => false), false, 'typed by the user');
+  }
+  assert.ok(Attempts.hasOwnName('Fix the login (attempt 1)', 'Fix the login', 1));
+  for (const name of ['My own 2', 'Fix the login (attempt 2) 2', 'Fix the login', '', null]) assert.equal(Attempts.hasOwnName(name, 'Fix the login', 1, () => true), false, String(name));
+});
+
 test('the session that stands for an attempt runs, or was used last; no terminal and none that is archived', () => {
   const session = (sessionId, day, more) => ({ sessionId, modified: `2026-12-0${day}T00:00:00Z`, ...more });
   const all = [session('a', 1), session('b', 3), session('t', 9, { type: 'terminal' }), session('x', 9, { archived: 1 })];

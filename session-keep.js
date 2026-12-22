@@ -54,8 +54,8 @@ function createKeepTable(db, { ensureColumns }) {
     deleteKept: (id) => { remove.run(id); },
     setKeepCopy: (id, on) => { choose.run(id, on ? 1 : 0); },
     keepIds: () => wanted.all(),
-    /** A /clear: the session goes on under another id. */
-    copyKeepCopy: (fromId, toId) => { if (chosen.get(fromId)) choose.run(toId, 1); },
+    /** The work goes on under another id. Answers whether there was anything to take along. */
+    copyKeepCopy: (fromId, toId) => { const has = !!chosen.get(fromId); if (has) choose.run(toId, 1); return has; },
   };
 }
 

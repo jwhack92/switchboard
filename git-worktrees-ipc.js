@@ -18,7 +18,7 @@ const { withoutFolders } = require('./log-detail');
  * projects          projects.js; allFolders(): [{ projectId, path }]; projectName(id)
  */
 function registerGitWorktreesIpc({
-  ipcMain, log, projects, allFolders, projectName, allSessions, liveSessions, elsewhereIds, tasks, withoutWatches, gone = () => {}, told = () => {},
+  ipcMain, log, projects, allFolders, projectName, allSessions, liveSessions, elsewhereIds, tasks, schedules, withoutWatches, gone = () => {}, told = () => {},
   create = require('./git-worktrees').createGitWorktrees,
 }) {
   function uses() {
@@ -44,7 +44,7 @@ function registerGitWorktreesIpc({
 
   const attached = new Map(); // worktree → attachedIn(), from before it went: afterwards a link in its path leads nowhere
   const worktrees = create({
-    log, uses, tasks, withoutWatches,
+    log, uses, tasks, schedules, withoutWatches,
     async onRemoved(place) {
       for (const { projectId, path } of attached.get(place) || []) await projects.detachFolder(projectId, path);
       gone(place);

@@ -254,7 +254,7 @@ test('an accepted plan is told as one when slow hooks ran in between, wherever i
       if (first === 'status') s.detect(); else s.moved(700, C, { sessionSince });
       await s.on(a, C);
       assert.deepEqual(s.kinds(), ['1>3 same']);
-      assert.deepEqual(s.calls, ['mcp', 'project', 'plan', 'schedule', 'labels', 'aside', 'start', 'off', 'link plan-accept'].map((name) => name + ' 1>3'));
+      assert.deepEqual(s.calls, ['mcp', 'project', 'plan', 'schedule', 'keep', 'labels', 'aside', 'start', 'off', 'link plan-accept'].map((name) => name + ' 1>3'));
     });
   }
 });

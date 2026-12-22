@@ -69,9 +69,10 @@ function reasonsToStay(entry, facts = {}) {
   if (entry.gone) return ['Its folder is gone already.'];
   if (entry.foreign) return ['It is on another network folder, where Switchboard does not look.'];
   const why = [];
-  const { running = 0, tasks = [] } = entry.sessions || {};
+  const { running = 0, tasks = [], schedules = [] } = entry.sessions || {};
   if (running) why.push(running === 1 ? 'A session is running in it.' : `${running} sessions are running in it.`);
   if (tasks.length) why.push(`${tasks.length === 1 ? 'A task is' : 'Tasks are'} running in it: ${named(tasks)}.`);
+  if (schedules.length) why.push(`${schedules.length === 1 ? 'A scheduled task starts' : 'Scheduled tasks start'} in it: ${named(schedules)}. Turn ${schedules.length === 1 ? 'it' : 'them'} off first.`);
   if (entry.locked !== null) why.push(`It is locked${entry.locked ? `: “${entry.locked.slice(0, 200)}”` : ''}. “git worktree unlock” in a terminal opens it.`);
   if (facts.error) why.push(`Git could not read it: ${facts.error}`);
   if (facts.changed) why.push(`${count(facts.changed, 'file is', 'files are')} not committed: ${named(facts.changedNames, facts.changed)}.`);
@@ -122,10 +123,11 @@ async function some(items, atOnce, work) {
  * git                    git.js
  * uses()                 [{ folder, running, working, at }] of every session the app knows; at: when it was used last, in ms
  * tasks()                [{ label, projectPath }] of the tasks that run
+ * schedules()            the same of the scheduled tasks that are turned on and have a folder of their own
  * withoutWatches(top, act)   runs act() while the app watches nothing below `top` (file-watch.js)
  * onRemoved(path)        a worktree is gone
  */
-function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = () => [], withoutWatches = (_top, act) => act(), onRemoved = async () => {}, log }) {
+function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = () => [], schedules = () => [], withoutWatches = (_top, act) => act(), onRemoved = async () => {}, log }) {
   let running = 0;
   const waiting = [];
   async function read(args, cwd, options) {
@@ -193,6 +195,10 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       sessions.at = Math.max(sessions.at, at || 0);
     }
     for (const { label, projectPath } of tasks()) placeOf(projectPath)?.tasks.push(label);
+    for (const { label, projectPath } of schedules()) {
+      const place = placeOf(projectPath);
+      if (place) (place.schedules ||= []).push(label);
+    }
   }
 
   /** hash → { at, subject } of the last commits. One git for all. */

@@ -2111,7 +2111,7 @@ function boot(opts = {}) {
       const sessionMap = new Map([['${SID}', { sessionId: '${SID}', projectPath: 'C:\\\\proj', type: 'claude' }]]);
       window._isOwnedElsewhere = () => false;
       window._openSessions = new Map([['${SID}', { terminal: __knobs.terminal }]]);
-      async function resolveDefaultSessionOptions(target) { return __knobs.resolveOptions(target); }
+      async function resolveDefaultSessionOptions(target, sessionId) { return __knobs.resolveOptions(target, sessionId); }
       async function launchNewSession(target, options, extra) {
         __launches.push(JSON.stringify({ target, options }));
         __launchExtras.push(extra);
@@ -3124,6 +3124,14 @@ async function bootNamed(fields, { localStorage = fakeLocalStorage(), ids = [NEW
   await h.refresh();
   return { h, localStorage };
 }
+
+test('browser: Continue starts the sibling with what was chosen for the old session', async () => {
+  const { h } = await bootNamed({ name: 'Relaunch work' });
+  const asked = [];
+  h.knobs.resolveOptions = async (target, sessionId) => { asked.push(sessionId); return { permissionMode: 'plan' }; };
+  await h.click('primary');
+  assert.deepEqual(asked, [SID], 'the options of that session are asked for, not only those of the folder');
+});
 
 test('browser: Continue names the sibling after the old session, numbered 2, and remembers it', async () => {
   const { h, localStorage } = await bootNamed({ name: 'Relaunch work' });

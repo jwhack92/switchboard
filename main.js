@@ -409,6 +409,7 @@ let planUse = null;      // too
 let pullChecks = null;   // too
 let sessionAside = null; // too
 let nextMessages = null; // too
+let startSets = null;    // too
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
@@ -1205,7 +1206,8 @@ const gitHistory = require('./git-graph-service').createGitGraphService();
 const { doingOf } = require('./quit-work');
 const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   ipcMain, log, projects, allFolders: () => dbModule.listAllProjectFolders(), projectName: (id) => dbModule.getProject(id)?.name || '',
-  allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => taskManager.running(),
+  allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => [...taskManager.running(), ...custody.running()],
+  schedules: () => dbModule.listSchedules().filter((one) => one.enabled && one.cwd).map(({ name, cwd }) => ({ label: name, projectPath: cwd })),
   liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath, working: !!doingOf(session, sessionSignals.entry(key)) })),
   withoutWatches: (top, act) => fileWatchers.without(top, act),
   gone: (place) => sessionAttempts.removed(place), // made below
@@ -2852,6 +2854,7 @@ ipcMain.handle('archive-session', (_event, sessionId, archived, ownRows) => {
   for (const id of [sessionId, ...(isOneRow() ? sessionLinks.archiveWith(sessionId, !!val, ownRows) : [])]) {
     setArchived(id, val);
     if (val) sessionAside.archived(id); // it is put away for good, and would come back unread
+    else sessionAside.unarchived(id);
   }
   notifyRendererProjectsChanged('sessions');
   return { archived: val };
@@ -3232,6 +3235,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // It goes on from another one, or is a fork: in the list the first is one row with it.
   if (startFresh && !isPlainTerminal) {
     try { sessionLinks.started(sessionId, sessionOptions); } catch (err) { log.error('[links] not written', err); }
+    if (sessionOptions?.goesOnFrom && !sessionOptions.forkFrom) planUse.handedOn(sessionOptions.goesOnFrom);
   }
 
   // A session launched from a project is filed there. `session.projectId` is
@@ -3778,6 +3782,7 @@ sessionTransitions.init({
   // After a /resume it stays with the session that was left, whose work it is, and pauses there.
   rekeyNext: (oldId, newId) => nextMessages.rekey(oldId, newId),
   linkParts: (oldId, newId, kind) => sessionLinks.moved(oldId, newId, kind),
+  rekeySets: (oldId, newId) => startSets.rekey(oldId, newId),
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.
   waitingRekeyed: (session) => {
@@ -3880,11 +3885,11 @@ registerCloudSessions({ ipcMain, cloudSessions });
 // --- The page "Tidy up sessions" ---
 require('./tidy-sessions').registerTidySessions({
   ipcMain, app, log, db: dbModule, claudeDir: CLAUDE_DIR, projectsDir: PROJECTS_DIR, runsHere: runsInTerminal,
-  elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id) => sessionAside.archived(id), changed: () => notifyRendererProjectsChanged('sessions'),
+  elsewhere: () => sessionElsewhere.snapshot(), archivedNow: (id, is) => (is ? sessionAside.archived(id) : sessionAside.unarchived(id)), changed: () => notifyRendererProjectsChanged('sessions'),
 });
 
 // --- Sets of sessions that start together (start-sets.js, start-sets-run.js) ---
-require('./start-sets-run').registerStartSets({
+startSets = require('./start-sets-run').registerStartSets({
   app, ipcMain, registry, log, getSetting, setSetting,
   links: dbModule.listSessionLinks,
   madeAt: (id) => {
