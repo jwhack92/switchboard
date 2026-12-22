@@ -27,6 +27,7 @@ const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
 const { checkEase } = require('./ease');
+const { checkWorktrees } = require('./worktrees');
 const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
@@ -513,6 +514,10 @@ async function runChecks(run, out, results) {
     fs.rmSync(status, { force: true });
     await tab('sessions');
   });
+
+  await check('worktrees: why one stays, the way out of one, a new one with a session', () => checkWorktrees({
+    page, run, out, tab, picture, sleep, git: (...args) => inHarbor(run, ...args),
+  }));
 
   for (const [name, body] of smallThings({ run, out, SESSIONS, tab, open, sleep, page: () => page, git: (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: run.dashed, env: run.env, stdio: 'pipe' }) })) await check(name, () => body(picture));
 
