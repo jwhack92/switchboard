@@ -5,7 +5,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { nestWorktrees, worktreeName } = require('../public/worktree-groups');
+const { nestWorktrees, worktreeName, hiddenTest } = require('../public/worktree-groups');
+const { projectsFolder } = require('../test-support/projects-folder');
 const { cut, load } = require('../test-support/source-cut');
 
 const project = (projectPath, ...ids) => ({
@@ -35,6 +36,26 @@ test('worktreeName', () => {
   assert.equal(worktreeName('C:\\w\\shop\\.claude\\worktrees\\fix-1'), 'fix-1');
   assert.equal(worktreeName('/w/shop/.claude/worktrees/fix-1/'), 'fix-1');
   assert.equal(worktreeName('C:\\w\\shop'), 'shop');
+});
+
+test('hiddenTest: a hidden project takes its worktrees with it', () => {
+  const isHidden = hiddenTest(['C:\\w\\shop', '/w/a', '/w/b/.claude/worktrees/x']);
+  for (const p of ['C:\\w\\shop', 'c:/w/Shop/.claude/worktrees/fix-1', '/w/a/.claude/worktrees/x',
+    '/w/a/.claude/worktrees/x/.claude/worktrees/y', '/w/b/.claude/worktrees/x']) assert.equal(isHidden(p), true, p);
+  // A project is hidden by its exact path, as ever; a folder inside one is a project of its own.
+  for (const p of ['c:\\w\\shop', '/w/a/src', '/w/b', '/w/b/.claude/worktrees/z', '/w/A/.claude/worktrees/x']) assert.equal(isHidden(p), false, p);
+  assert.equal(hiddenTest(undefined)('/w/a'), false);
+});
+
+test('the project list: the worktrees of a hidden project do not come up as projects', (t) => {
+  const p = projectsFolder(t);
+  p.session('-w-shop', 's1', '/w/shop');
+  p.session('-w-shop--claude-worktrees-fix-1', 's2', '/w/shop/.claude/worktrees/fix-1');
+  p.append('-w-shop--claude-worktrees-new', 's3', { type: 'project-seed', cwd: '/w/shop/.claude/worktrees/new' });
+  p.session('-w-other--claude-worktrees-x', 's4', '/w/other/.claude/worktrees/x');
+  assert.equal(Object.keys(p.list()).length, 4);
+  p.db.settings.global = { hiddenProjects: ['/w/shop'] };
+  assert.deepEqual(p.list(), { '/w/other/.claude/worktrees/x': ['s4'] });
 });
 
 // --- renderProjects itself, on a page that only remembers its elements ---

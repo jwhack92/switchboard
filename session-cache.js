@@ -8,6 +8,7 @@ const { readSessionFile } = getHarness(DEFAULT_HARNESS);
 const { encodeProjectPath } = require('./encode-project-path');
 const { readFolder, projectPathPicker, emptyProjectPath } = require('./folder-projects');
 const { titleToStore } = require('./session-title');
+const { hiddenTest } = require('./public/worktree-groups');
 
 /**
  * Session cache module.
@@ -239,7 +240,7 @@ function buildProjectsFromCache(showArchived) {
   const metaMap = getAllMeta();
   const cachedRows = getAllCached();
   const global = getSetting('global') || {};
-  const hiddenProjects = new Set(global.hiddenProjects || []);
+  const isHidden = hiddenTest(global.hiddenProjects);
 
   // Group by projectPath, not on-disk folder name. Multiple ~/.claude/projects/<folder>/
   // directories can resolve to the same projectPath (Claude Code's folder-name encoding
@@ -255,7 +256,7 @@ function buildProjectsFromCache(showArchived) {
   const archiveFiltered = new Set();
   for (const row of cachedRows) {
     if (!row.projectPath) continue;
-    if (hiddenProjects.has(row.projectPath)) continue;
+    if (isHidden(row.projectPath)) continue;
     const meta = metaMap.get(row.sessionId);
     const s = {
       sessionId: row.sessionId,
@@ -305,7 +306,7 @@ function buildProjectsFromCache(showArchived) {
       const paths = new Set(folderMeta.get(d.name)?.emptyPaths);
       if (projectPath && !foldersWithSessions.has(d.name)) paths.add(projectPath);
       for (const emptyPath of paths) {
-        if (hiddenProjects.has(emptyPath)) continue;
+        if (isHidden(emptyPath)) continue;
         // Archiving the last session in a project must make the project go away.
         // The directory outlives the archive (the .jsonl is still on disk), so
         // without this the loop re-adds the very entry the archive filter above
@@ -324,7 +325,7 @@ function buildProjectsFromCache(showArchived) {
   for (const [sessionId, session] of activeSessions) {
     if (session.exited || !session.isPlainTerminal) continue;
     if (!session.projectPath) continue;
-    if (hiddenProjects.has(session.projectPath)) continue;
+    if (isHidden(session.projectPath)) continue;
     if (!projectMap.has(session.projectPath)) {
       projectMap.set(session.projectPath, {
         folder: encodeProjectPath(session.projectPath),
