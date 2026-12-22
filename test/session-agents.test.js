@@ -13,7 +13,7 @@ const { cut, load } = require('../test-support/source-cut');
 
 function session(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-agents-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const dir = path.join(root, 'session');
   const put = (name, text) => { const file = path.join(dir, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof text === 'string' ? text : JSON.stringify(text)); };
   return { root, dir, put };

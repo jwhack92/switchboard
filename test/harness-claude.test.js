@@ -180,11 +180,12 @@ test('initialPrompt is the last positional argument for a fresh session only', (
   assert.ok(!forked.includes('x'), 'a fork carries its parent prompt');
 });
 
-test('a first prompt that starts with a dash is a prompt, not an option', () => {
-  const prompt = '- check the build\n- write the notes';
-  const args = claude.buildLaunchArgs({ sessionId: 'abc', isNew: true, options: { initialPrompt: prompt } });
-  assert.ok(!args.at(-1).startsWith('-'), 'claude ends with "unknown option" over it');
-  assert.equal(args.at(-1).trim(), prompt);
+test("a first prompt that starts with '-' comes after a '--', and no other prompt does", () => {
+  const argsFor = (initialPrompt) => claude.buildLaunchArgs({ sessionId: 'abc', isNew: true, options: { model: 'opus', initialPrompt } });
+  for (const prompt of ['- fix the tests\n- then the docs', '--help', '-']) {
+    assert.deepEqual(argsFor(prompt), ['--session-id', 'abc', '--model', 'opus', '--', prompt]);
+  }
+  assert.deepEqual(argsFor('fix it - now'), ['--session-id', 'abc', '--model', 'opus', 'fix it - now']);
 });
 
 // ------------------------------------------------------------------ worktree
@@ -604,7 +605,7 @@ test("readSessionFile's resume gate survives a row with no runtime or sessionFil
     assert.deepEqual(meaningful(resumed), meaningful(full),
       'resumed state must equal a full re-read');
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -626,7 +627,7 @@ test('a stale head hash still forces a full re-read', () => {
     assert.deepEqual(meaningful(resumed), meaningful(full));
     assert.equal(resumed.bytesRead, full.bytesRead, 'a mismatched head must re-read everything');
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -643,7 +644,7 @@ test('the head hash carries this fork\'s v2 tag', () => {
     assert.ok(s, 'a one-message transcript still indexes');
     assert.match(s.headHash, /^v2:[0-9a-f]{40}$/);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -679,7 +680,7 @@ test('textContent is capped per line and in total', () => {
     // The cap is on the indexed text only: the session itself is fully parsed.
     assert.equal(s.messageCount, 40, 'every message is still counted');
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -703,7 +704,7 @@ test('the cap survives an incremental append', () => {
     assert.ok(resumed.textContent.length <= 8000 + 500 + 1,
       `still capped after an append, got ${resumed.textContent.length}`);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -738,7 +739,7 @@ test('the harness parser and the one the cache still uses agree',
         assert.deepEqual(a, b, `${key} differs between the two parsers`);
       }
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
 

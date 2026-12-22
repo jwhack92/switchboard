@@ -219,3 +219,41 @@ test('the box is read over several rows, and only where the cursor is in it', ()
   assert.equal(promptBox(null), null);
   assert.equal(promptBox({ rows: [1, 2, 3], cursorY: 1 }), null);
 });
+
+// --- A command for the shell ---
+
+const SHELL_BOX = (text) => ({ rows: ['\u25cf done', '', RULE, '! ' + text, RULE, '  status'], cursorY: 3 });
+
+test('a command: "!" as a key, then the paste, and no Enter with it', async () => {
+  const page = setup();
+  assert.equal((await page.typing.typeCommand(page.target, 'npm test')).typed, true);
+  assert.deepEqual(page.sent, [['one', '!' + paste('npm test')]]);
+});
+
+test('a command goes only to an empty prompt, and never into a question or a session that works', async () => {
+  for (const [screen, why] of [[BOX('my own words'), /text at the prompt already/], [SHELL_BOX('ls'), /text at the prompt already/], [SHELL_BOX(''), /text at the prompt already/], [QUESTION, /asking you something/], [WORKING, /does not show its prompt/]]) {
+    const page = setup({ screen });
+    const result = await page.typing.typeCommand(page.target, 'npm test');
+    assert.equal(result.typed, false);
+    assert.match(result.why, why);
+    assert.deepEqual(page.sent, []);
+  }
+});
+
+test('a command with more than one plain line in it is not typed, whoever asks', async () => {
+  for (const command of ['a\nb', 'a\rb', 'a\x1b[201~\rb', '', ' ']) {
+    const page = setup();
+    assert.equal((await page.typing.typeCommand(page.target, command)).typed, false, JSON.stringify(command));
+    assert.deepEqual(page.sent, []);
+  }
+});
+
+test('a command is sent once the shell box shows it whole, and only then', async () => {
+  const run = async (after) => {
+    const page = setup({ onInput: (p, id, data) => { if (data !== '\r') p.openSessions.get(id).screen = after; } });
+    await page.typing.typeCommand(page.target, 'npm test');
+    return [await page.typing.sendCommand(page.target, 'npm test'), enters(page).length];
+  };
+  assert.deepEqual(await run(SHELL_BOX('npm test')), [true, 1]);
+  for (const screen of [SHELL_BOX('npm test x'), SHELL_BOX('[Pasted text #1]'), BOX('! npm test'), BOX(''), QUESTION]) assert.deepEqual(await run(screen), [false, 0], screen.rows[3]);
+});

@@ -13,6 +13,7 @@ const { SerializeAddon } = require('@xterm/addon-serialize');
 
 const { cut, load, peek, ROOT } = require('../test-support/source-cut');
 const { createSessionHandover, RECENT_MAX, MOVING_MAX } = require('../session-handover');
+const { noteScreen } = require('../screen-switch');
 
 const plainTerminal = () => ({ outputBuffer: [], isPlainTerminal: true, projectPath: '/proj', rendererAttached: true });
 const texts = (messages) => messages.map(([text]) => text);
@@ -104,6 +105,32 @@ test('what was printed before a full-screen program is replayed onto the normal 
   const terminal = new Terminal({ cols: 40, rows: 5, allowProposedApi: true });
   await new Promise((done) => terminal.write(texts(h.attach(s)).join('') + '\x1b[?1049l', done));
   assert.equal(terminal.buffer.active.getLine(0).translateToString(true), 'early');
+});
+
+test('a replay that begins after a program switched the mouse and the paste marks on has both, and neither once they are off', async () => {
+  const drawn = async (s, h) => {
+    const terminal = new Terminal({ cols: 40, rows: 5, allowProposedApi: true });
+    await new Promise((done) => terminal.write(texts(h.attach(s)).join(''), done));
+    const { mouseTrackingMode, bracketedPasteMode, applicationCursorKeysMode } = terminal.modes;
+    return [mouseTrackingMode, terminal._core.coreMouseService.activeEncoding, bracketedPasteMode, applicationCursorKeysMode];
+  };
+  const printed = (s, h, text) => { print(h, s, text); noteScreen(s, text); };
+  for (const isPlainTerminal of [false, true]) {
+    const h = createSessionHandover();
+    const s = { ...plainTerminal(), isPlainTerminal };
+    printed(s, h, '\x1b[?1h\x1b[?1000;1006h\x1b[?2004');
+    printed(s, h, 'h\x1b[?1002h');
+    s.outputBuffer.length = 0; // more was printed than main keeps
+    printed(s, h, 'text \x1b[3');
+    assert.deepEqual(await drawn(s, h), ['drag', 'SGR', true, true]);
+    assert.ok(texts(h.attach(s)).join('').endsWith('\x1b[3'), 'the half sequence stays the last');
+    printed(s, h, '1m\x1b[?1l\x1b[?1000l\x1b[?1006l\x1b[?2004l');
+    s.outputBuffer.length = 0;
+    assert.deepEqual(await drawn(s, h), ['none', 'DEFAULT', false, false]);
+    printed(s, h, '\x1b[?1003h\x1bc');
+    s.outputBuffer.length = 0;
+    assert.deepEqual(await drawn(s, h), ['none', 'DEFAULT', false, false], 'a full reset ends them too');
+  }
 });
 
 test('a move takes along how the mouse is reported, the shape of the cursor and the title', async () => {

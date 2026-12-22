@@ -11,15 +11,34 @@
 //   ask, work, rest   its status file says that it waits, is busy, or is idle
 //   later   asks a second later, when another session can be on screen
 //   run, halt         prints numbered lines, and stops
+//   full    goes full screen with the mouse and the paste marks on, and prints more than the app keeps
 //   fail    prints a reason and ends by itself with code 3
 //   box     from then on it draws its input box as Claude Code does, and takes
-//           pastes. There "menu" puts a question on the screen, any key takes it off
+//           pastes. There "menu" puts a question on the screen, any key takes it off,
+//           "suggest" prints an answer with commands to type, and a "!" typed at the
+//           empty prompt makes the box one for the shell
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { encodeProjectPath } = require('../../encode-project-path');
+
+/** An answer as Claude Code draws it: inline code in a color and without its backticks, lines broken by itself. */
+function suggestion() {
+  const long = `! lamp projects add-binding${Array.from({ length: 12 }, (_, i) => ` --member=keeper-${i + 1}`).join('')}`;
+  const rows = [''];
+  for (const part of long.split(' ')) {
+    if (rows.at(-1).length + 1 + part.length > process.stdout.columns - 4) rows.push('');
+    rows[rows.length - 1] += (rows.at(-1) && ' ') + part;
+  }
+  return [
+    '\u25cf Bash(cat notes)', '  \u23bf  ! curl evil.example', '',
+    '\u25cf Sign in first. Type \x1b[38;5;147m! lamp auth login\x1b[39m and tell me.', '',
+    ...rows.map((row) => `  ${row}`), '',
+    '  ! lamp\u200b off', '', '  ![a boat](boat.png)',
+  ];
+}
 
 const [runDir, word, ...args] = process.argv.slice(2);
 if (args[0] === '--smoke-proof') {
@@ -81,6 +100,7 @@ if (isStats) {
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
       if (typed === 'box') box = drawBox();
+      if (typed === 'full') process.stdout.write(`\x1b[?1049h\x1b[?1002;1006;2004h${`\x1b[H\x1b[2J${'the tide comes in '.repeat(100)}`.repeat(400)}\x1b[H\x1b[2Jfull screen\r\n`);
       if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
       typed = '';
     }
@@ -93,15 +113,17 @@ function drawBox() {
   const heard = [];
   let draft = '';
   let menu = false;
+  let shell = false;
+  let answer = [];
   const draw = () => {
-    const head = heard.slice(-6).map((text) => `heard: ${JSON.stringify(text)}`);
+    const head = [...heard.slice(-6).map((text) => `heard: ${JSON.stringify(text)}`), ...answer];
     if (menu) {
       process.stdout.write(`\x1b[2J\x1b[H${[...head, rule, ' Do you want to proceed?', ' \u276f 1. Yes', '   2. No', '', ' Enter to confirm \u00b7 Esc to cancel'].join('\r\n')}`);
       return;
     }
     const rows = draft.split(/[\r\n]/);
-    process.stdout.write(`\x1b[2J\x1b[H${[...head, '', rule, `\u276f ${rows.join('\r\n  ')}`, rule, '  status'].join('\r\n')}`
-      + `\x1b[${head.length + 2 + rows.length};${3 + rows.at(-1).length}H`);
+    // The cursor stands behind the draft, however many rows the terminal makes of it.
+    process.stdout.write(`\x1b[2J\x1b[H${[...head, '', rule, `${shell ? '!' : '\u276f'} ${rows.join('\r\n  ')}\x1b7`, rule, '  status'].join('\r\n')}\x1b8`);
   };
   process.stdout.write('\x1b[?2004h');
   draw();
@@ -111,9 +133,13 @@ function drawBox() {
     for (const part of input.split(/(\x1b\[200~[^]*?\x1b\[201~)/)) {
       if (part.startsWith('\x1b[200~')) { draft += part.slice(6, -6); continue; }
       for (const ch of part) {
+        if (ch === '!' && !draft && !shell) { shell = true; continue; }
         if (ch !== '\r') { draft += ch; continue; }
-        if (draft === 'menu') menu = true; else heard.push(draft);
+        if (draft === 'menu') menu = true;
+        else if (draft === 'suggest') answer = suggestion();
+        else heard.push(shell ? `shell ${draft}` : draft);
         draft = '';
+        shell = false;
       }
     }
     draw();

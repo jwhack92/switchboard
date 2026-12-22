@@ -248,7 +248,7 @@ test('weightsFor reads the table passed in: a JSON edit changes the result with 
     // 100 + 50 + 100 + 40 + 500
     near(weightedTokens(row, w2), 790, 'after the edit');
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -308,7 +308,7 @@ test('loadPriceTable never throws: missing, broken and wrong-shaped files give v
     // A directory in place of the file.
     assert.strictEqual(loadPriceTable(dir).version, 'unavailable');
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
@@ -337,7 +337,7 @@ test('loadPriceTable: a broken file recovers when it is fixed, a bad row is drop
     fs.rmSync(file);
     assert.strictEqual(loadPriceTable(file).version, 'unavailable');
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 

@@ -21,7 +21,7 @@ const HISTORY_ENTRY_PX = 80; // about the height of one, for slices not laid out
 /**
  * render(i) gives the element of entry i, or null, or [the element, the line of a new day after it]. beforeAdd() runs before
  * something is added above, and what it returns runs after that; isTall()
- * says whether the view is full.
+ * says whether the view is full. dress(slice) sees each slice before it is added.
  *
  * earlier() reads the page in front and answers { total, more }: from then on
  * render(i) is about its entries. It is only called while near() or all()
@@ -30,7 +30,7 @@ const HISTORY_ENTRY_PX = 80; // about the height of one, for slices not laid out
  * each time a page has been.
  */
 function createHistoryPage({
-  total, render, beforeAdd, isTall,
+  total, render, beforeAdd, isTall, dress = () => {},
   earlier = null, near = () => false, all = () => false, head = null, written = () => {},
   make = () => document.createElement('div'), now = () => performance.now(), later = (fn) => setTimeout(fn, 0),
   // The browser corrects the scroll offset with the next frame.
@@ -72,6 +72,7 @@ function createHistoryPage({
       slice.style.containIntrinsicHeight = `auto ${count * HISTORY_ENTRY_PX}px`;
       if (laidOut) slice.style.contentVisibility = 'visible';
       slice.append(...some);
+      dress(slice);
       const after = beforeAdd();
       if (head) head.after(slice); else page.el.prepend(slice);
       page.count += count;

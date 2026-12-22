@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
+const { dialogKeys } = require('../test-support/dialog-page');
+
 // The page's half of the process view (public/process-view.js), run whole in a
 // vm context against a small fake page. What that cannot show, and the app has
 // to: how it looks, that Chromium reports the focus and a minimized window as
@@ -102,6 +104,7 @@ function setup({ answer = null, names = {} } = {}) {
       onProcessView: (fn) => { push = fn; },
     } },
   });
+  vm.runInContext(dialogKeys(document), ctx, { filename: 'dialog-keys.js' });
   vm.runInContext(read('public/process-view.js'), ctx, { filename: 'process-view.js' });
   const byClass = (c) => document.body.all().filter((el) => el.classList.contains(c));
   return {
@@ -276,7 +279,7 @@ for (const [how, act] of [
     act(t);
     assert.equal(t.overlay(), null);
     // A held Escape would go on into the terminal and interrupt the session, a held Enter answer it.
-    assert.deepEqual(t.calls, [['watch', 'visible'], ['ignore held key'], ['watch', 'closed'], ['focus back'], ['seen', null]]);
+    assert.deepEqual(t.calls, [['watch', 'visible'], ['watch', 'closed'], ['ignore held key'], ['focus back'], ['seen', null]]);
     assert.equal(t.document.activeElement, t.terminal);
     assert.deepEqual([t.document.heard.focusin, t.document.heard.visibilitychange], [[], []]);
     t.push(list([item('a', 30)]));
@@ -292,7 +295,7 @@ test('closed for a jump to a session it leaves the focus and the marks alone', (
   t.open();
   vm.runInContext('processView.close({ focus: false })', t.ctx);
   assert.equal(t.overlay(), null);
-  assert.deepEqual(t.calls, [['watch', 'visible'], ['watch', 'closed']]);
+  assert.deepEqual(t.calls, [['watch', 'visible'], ['watch', 'closed'], ['ignore held key']]);
 });
 
 test('keys pressed in it do not reach the shortcuts of the page', () => {

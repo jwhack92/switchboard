@@ -1,0 +1,41 @@
+/* Where the keyboard is, for what style.css shows under the pointer only.
+   Loaded after style.css. */
+
+/* Rows and signs that are pressed like a button (press-keys.js). */
+[data-press]:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; border-radius: 5px; }
+
+/* The title or name of a row is what is pressed: the ring goes round the row. */
+.pane-session:has(.pane-title:focus-visible),
+.memory-item:has(.session-summary:focus-visible) { outline: 2px solid #8ccbff; outline-offset: -2px; }
+.pane-session .pane-title:focus-visible,
+.memory-item .session-summary:focus-visible { outline: none; }
+
+/* The menus of the + buttons and of moving a session, and the buttons of a panel. */
+.popover-option:focus-visible, .session-move-menu-item:focus-visible, .gg-btn:focus-visible { outline: 2px solid #8ccbff; outline-offset: -2px; }
+
+/* The page itself, not something to press. */
+#settings-viewer-body:focus { outline: none; }
+
+/* Buttons that wait for the pointer: seen as soon as the keyboard is on them. */
+.session-actions:has(:focus-visible),
+.worktree-new-btn:focus-visible,
+.worktree-hide-btn:focus-visible,
+.worktree-task-btn:focus-visible,
+.slug-group-archive-btn:focus-visible,
+.grid-card-stop-btn:focus-visible,
+.schedule-play-btn:focus-visible,
+.ws-frow .ws-ghost:focus-visible,
+.pane-sec-plus:focus-visible,
+.ws-phase-start:focus-visible,
+.ws-item-start:focus-visible,
+.ws-item .ws-item-open:focus-visible,
+.ws-item .ws-item-x:focus-visible,
+.pane-row-archive:focus-visible { opacity: 1; }
+
+#file-panel-actions:has(:focus-visible) { opacity: 1; pointer-events: auto; }
+
+/* The box of a switch has no size: its slider shows the focus. */
+.settings-toggle input:focus-visible + .settings-toggle-slider { outline: 2px solid #8ccbff; outline-offset: 2px; }
+
+/* A list to choose from has no text cursor, and its border turned from one dark blue into another. */
+select:focus-visible, .gg-list:focus-visible { outline: 2px solid #8ccbff; outline-offset: 1px; }

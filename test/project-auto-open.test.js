@@ -111,6 +111,7 @@ function boot({ addReply, afterLoad = [], settings = {} } = {}) {
     launchNewSession: async (project, options) => { calls.order.push('launch'); calls.launches.push({ project, options }); },
   };
   vm.createContext(ctx);
+  ctx.holdDialogKeys = () => ({ release() {} }); // public/dialog-keys.js, tested in dialog-keys.test.js
   vm.runInContext(fs.readFileSync(DIALOGS, 'utf8'), ctx, { filename: DIALOGS });
   const app = {
     ctx, calls,
@@ -252,7 +253,7 @@ test('Add project: a call that rejects, or answers nothing, is an error and not 
   assert.equal(dialog.querySelector('#add-project-error').textContent, 'ipc is gone');
   assert.equal(addBtn.disabled, false);
   await addBtn.onclick();
-  assert.equal(dialog.querySelector('#add-project-error').textContent, 'Could not add the project.');
+  assert.equal(dialog.querySelector('#add-project-error').textContent, 'The folder could not be added.');
   assert.equal(addBtn.disabled, false);
   assert.equal(app.calls.launches.length, 0);
   await addBtn.onclick();
@@ -265,7 +266,7 @@ test('Add project with an empty path asks for one and does not use up the one at
   const dialog = app.open('   ');
   const addBtn = dialog.querySelector('.add-project-add-btn');
   await addBtn.onclick();
-  assert.equal(dialog.querySelector('#add-project-error').textContent, 'Please enter a folder path.');
+  assert.equal(dialog.querySelector('#add-project-error').textContent, 'Enter the full path of the folder, or choose it with Browse.');
   assert.equal(app.calls.addProject.length, 0);
   assert.equal(app.calls.launches.length, 0);
   assert.equal(addBtn.disabled, false);
@@ -394,7 +395,7 @@ const MAIN_HANDLERS = cut(fs.readFileSync(MAIN, 'utf8'), '// --- IPC: add-projec
  */
 function bootMain(t, { hidden, platform = process.platform } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-add-project-'));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const projectsDir = path.join(base, 'claude-projects');
   const work = path.join(base, 'work');
   fs.mkdirSync(projectsDir);
@@ -604,8 +605,8 @@ test('add-project refuses what is not a folder, and writes nothing', (t) => {
   const main = bootMain(t);
   const file = path.join(main.work, 'notes.txt');
   fs.writeFileSync(file, 'x');
-  assert.deepEqual(main.add(file), { error: 'Path is not a directory' });
-  assert.match(main.add(path.join(main.work, 'missing')).error, /ENOENT/);
+  assert.deepEqual(main.add(file), { error: 'This is a file, not a folder.' });
+  assert.match(main.add(path.join(main.work, 'missing')).error, /no folder at this path/);
   // path.resolve('') is the app's own folder: nothing typed must not add it.
   for (const nothing of ['', '   ', undefined, null, 5]) {
     const reply = main.add(nothing);

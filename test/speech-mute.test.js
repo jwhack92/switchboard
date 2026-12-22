@@ -24,8 +24,9 @@ function windows(count) {
       },
     };
     page.stored = (key) => listeners.forEach((fn) => fn({ key }));
-    vm.runInNewContext(SPEECH, { window, refreshSidebar: () => { page.drawn++; } }, { filename: 'public/speech.js' });
+    vm.runInNewContext(SPEECH, { window }, { filename: 'public/speech.js' });
     page.speech = window.speech;
+    page.speech.onChanged(() => { page.drawn++; });
     return page;
   });
   return all;
@@ -43,9 +44,10 @@ test('a mute set or taken back in one window holds in the others, and their rows
   assert.equal(a.drawn, 1);
 });
 
-test('whether speech is on stays the choice of each window', () => {
+test('the voice switch counts in every window: they share one stored value', () => {
   const [a, b] = windows(2);
   a.speech.setEnabled(true);
-  assert.equal(b.speech.isEnabled(), false);
-  assert.equal(b.drawn, 0);
+  assert.deepEqual([b.speech.isEnabled(), b.drawn], [true, 1]);
+  b.speech.setEnabled(false);
+  assert.deepEqual([a.speech.isEnabled(), a.drawn], [false, 1]);
 });

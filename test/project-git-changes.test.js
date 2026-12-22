@@ -39,6 +39,9 @@ const changed = (diff) => diff.split('\n').filter(line => /^[+-](?!\+\+ |-- )/.t
 const untracked = (repo) => gitIn(repo, 'ls-files', '-z', '--others', '--exclude-standard').split('\0').filter(Boolean);
 const ignoreFile = (repo) => fs.readFileSync(path.join(repo, '.gitignore'), 'utf8');
 
+// Each test has a repository of its own, so some run at the same time. (The body is not indented: it is the larger part of the file.)
+test.describe('the repositories', { concurrency: 4 }, () => {
+
 // --- The diff of a renamed file ---
 
 test('a renamed file without edits shows the rename and no changed line', needsGit, async (t) => {
@@ -306,6 +309,10 @@ test('a .gitignore that is a link is not written through', needsAnyName, async (
   assert.equal(fs.readFileSync(target, 'utf8'), 'a\n');
 });
 
+});
+
+// projects.js has one database for the whole process: these run one after the other.
+
 test('only a folder attached to the project is written to', needsGit, async (t) => {
   const repo = makeRepo(t);
   write(repo, 'x.log', 'x\n');
@@ -335,7 +342,7 @@ test('a repository that git refuses to open says why; a folder that is none does
   const unknown = makeRepo(t);
   gitIn(unknown, 'config', 'core.repositoryformatversion', '99');
   const plain = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-no-repo-')));
-  t.after(() => fs.rmSync(plain, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const folders = [damaged, unknown, plain, path.join(plain, 'gone')];
   projects.init({ db: { getProject: (id) => ({ id }), listProjectFolders: () => folders.map(folder => ({ path: folder })) }, log: {} });
   const { repositories } = await projects.projectGitInfo('p1');
@@ -343,6 +350,7 @@ test('a repository that git refuses to open says why; a folder that is none does
   assert.match(String(repositories[0].error), /bad config/);
   assert.match(String(repositories[1].error), /version/);
   assert.deepEqual(repositories.slice(2).map(repo => repo.error), [undefined, undefined]);
+  assert.deepEqual(repositories.slice(2).map(repo => repo.missing), [undefined, 'no-folder']);
   assert.equal(await git.isGitRepo(damaged), false);
 });
 
@@ -359,6 +367,7 @@ function page(changes, ignore) {
   const calls = [];
   class El {
     constructor(tag) { Object.assign(this, { tag, className: '', textContent: '', innerHTML: '', dataset: {}, children: [], isConnected: true }); }
+    setAttribute() {}
     get classList() { return { toggle() {} }; }
     appendChild(el) { this.children.push(el); return el; }
     append(...els) { this.children.push(...els); }
@@ -371,6 +380,7 @@ function page(changes, ignore) {
   const ctx = {
     document: { createElement: (tag) => new El(tag), getElementById: (id) => (id === 'git-workspace-view' ? ctx.live : null) },
     live: body,
+    rememberFocus: () => () => {}, // public/press-keys.js, tested in press-keys.test.js
     escapeHtml: String, formatDate: String, pathBasename: String, PICONS: { branch: () => '' },
     gitMarksSet: 0, attachGitFile() {}, mountGitChanges() {}, // git-changes-view.js, git-file-viewer.js
     selectedProject: () => ({ id: 'p1' }), projectTab: () => 'git',
@@ -398,10 +408,19 @@ test('the page shows the message of the one that cannot be read, and opens with 
     { path: '/work/plain', git: false },
     { path: '/work/good', git: true, changes: [], commits: [], stats: {}, ahead: null, behind: null, branch: 'main' },
   ];
-  const paint = (selectedRepo) => { ctx.paintGitRepository({ id: 'p1' }, { repositories, selectedRepo }, body); return body.innerHTML; };
+  const shell = body.querySelector('.git-tab-shell');
+  const paint = (selectedRepo) => {
+    shell.children = [];
+    ctx.paintGitRepository({ id: 'p1' }, { repositories, selectedRepo }, body);
+    return body.innerHTML + shell.all().map((el) => el.textContent).join(' | ');
+  };
   assert.match(paint(null), /Working tree clean/);
-  assert.match(paint('/work/bad'), /Git information unavailable[^]*fatal: index file corrupt/);
-  assert.match(paint('/work/plain'), /Not a Git repository/);
+  assert.match(paint('/work/bad'), /Git cannot read this folder[^]*fatal: index file corrupt/);
+  assert.match(paint('/work/plain'), /not a Git repository[^]*Open a terminal here/);
+  repositories[1].missing = 'no-git';
+  assert.match(paint('/work/plain'), /Git was not found on this computer[^]*Get Git/);
+  repositories[1].missing = 'no-folder';
+  assert.match(paint('/work/plain'), /does not exist any more[^]*\/work\/plain/);
 });
 
 test('the page says in one line which filter was left off', () => {

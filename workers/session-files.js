@@ -7,8 +7,12 @@
 //                                                       again: changes were missed
 //                   { type: 'changed', transcripts: [{ id, dir, file, relative }] }
 //                   { type: 'list', ask, id, dir }
-//   worker -> main  { type: 'list', ask, list | error }
+//                   { type: 'changed-by', ask, root, roots, files, paths, sessions, again }  see changedBy()
+//                   { type: 'turn', ask, id, dir }  see turnOf()
+//                   { type: 'keep', ids }           of the sessions read for 'changed-by', those still wanted
+//   worker -> main  { type: 'list', ask, list | error }  the answer to whatever has an ask
 //                   { type: 'touched', ids }       sessions with more calls than before
+//                   { type: 'changed', ids }       those of them that changed a file, and new ones that did
 //                   { type: 'overlaps', overlaps } see overlapsNow(); only when it is another answer
 //
 // dir is the transcript's path without .jsonl: the folder of the session's agents.
@@ -20,6 +24,8 @@ const { createFileCalls } = require('../session-files-read');
 const { fileKey } = require('../file-identity');
 const { filesOf } = require('../session-agents');
 const { classifyPath } = require('../token-usage-parse');
+const { sessionsNear, changedByOf, listedOf } = require('../session-changed-by');
+const { lastTurn } = require('../session-turn-read');
 
 /** Another session's change counts for this long. */
 const RECENT_MS = 60 * 60 * 1000;
@@ -27,8 +33,8 @@ const RECENT_MS = 60 * 60 * 1000;
 const OWN_MS = 24 * 60 * 60 * 1000;
 const EVENTS_PER_FILE = 50;
 
-function createFilesOfSessions({ post, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
-  const sessions = new Map(); // id -> { id, dir, readers: Map(transcript -> reader) }
+function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  const sessions = new Map(); // id -> { id, dir, readers: Map(transcript -> reader), looked: read whole for changedBy() }
   let running = new Set();
   let sent = '{}';
   let timer = null;
@@ -36,7 +42,7 @@ function createFilesOfSessions({ post, now = Date.now, setTimer = setTimeout, cl
   // Asking the disk where a path leads is kept for one message: a link can be changed.
   let keys = new Map();
   const keyOf = (path) => {
-    if (!keys.has(path)) keys.set(path, fileKey(path));
+    if (!keys.has(path)) keys.set(path, keyFor(path));
     return keys.get(path);
   };
 
@@ -69,12 +75,12 @@ function createFilesOfSessions({ post, now = Date.now, setTimer = setTimeout, cl
   const birthOf = (session) => session.readers.get(session.dir + '.jsonl')?.birthMs ?? Infinity;
 
   /**
-   * key -> Map(session id -> time of its last change), of the running sessions and `more`.
+   * key -> Map(session id -> time of its last change), of the sessions in `list`.
    * A fork begins with a copy of the conversation it comes from, calls and all: a call belongs to
    * the session that is older.
    */
-  function changesByFile(more) {
-    const all = [...sessions.values()].filter((s) => running.has(s.id) || s === more).sort((a, b) => birthOf(a) - birthOf(b));
+  function changesByFile(list) {
+    const all = [...list].sort((a, b) => birthOf(a) - birthOf(b));
     const taken = new Set();
     const files = new Map();
     for (const session of all) {
@@ -91,6 +97,8 @@ function createFilesOfSessions({ post, now = Date.now, setTimer = setTimeout, cl
     return files;
   }
 
+  const runningOnes = (more) => [...sessions.values()].filter((s) => running.has(s.id) || s === more);
+
   /** The other running sessions that changed the file in the last hour, the latest first. */
   const othersAt = (last, id) => [...last || []]
     .filter(([other, ms]) => other !== id && running.has(other) && ms > now() - RECENT_MS)
@@ -100,7 +108,7 @@ function createFilesOfSessions({ post, now = Date.now, setTimer = setTimeout, cl
   function overlapsNow() {
     const overlaps = {};
     let next = Infinity; // the time of the change that stops counting first
-    const files = changesByFile();
+    const files = changesByFile(runningOnes());
     const shared = new Set();
     for (const [key, last] of files) if (last.size > 1) shared.add(key);
     if (shared.size) {
@@ -132,28 +140,40 @@ function createFilesOfSessions({ post, now = Date.now, setTimer = setTimeout, cl
 
   async function setRunning(list, again) {
     const ids = new Set(list.map((s) => s.id));
+    const more = [];
     for (const { id, dir } of list) {
       if (!again && running.has(id) && sessions.get(id)?.dir === dir) continue;
-      await readAll(sessionOf(id, dir), false);
+      const session = sessionOf(id, dir);
+      const had = callsOf(session).length;
+      await readAll(session, false);
+      // What a new session did first is read here, and not told of by 'changed'.
+      if (callsOf(session).slice(had).some((call) => call.kind !== 'read')) more.push(id);
     }
     // One that has ended keeps nothing here. Its panel, if one is open, reads it again.
-    for (const id of running) if (!ids.has(id)) sessions.delete(id);
+    for (const id of running) if (!ids.has(id) && !sessions.get(id)?.looked) sessions.delete(id);
     running = ids;
+    if (more.length) post({ type: 'changed', ids: more });
     tellOverlaps();
   }
 
   function changed(transcripts) {
     const touched = new Set();
+    const more = new Set();
     for (const { id, dir, file, relative } of transcripts) {
       const is = classifyPath(relative);
       if (!is) continue;
       const agentKey = is.agentId && (is.wfId ? `${is.wfId}/${is.agentId}` : is.agentId);
       const session = sessionOf(id, dir);
       const main = session.readers.get(dir + '.jsonl');
-      if (readOne(session, file, agentKey, !!main?.whole)) touched.add(id);
+      const had = session.readers.get(file)?.calls.length || 0;
+      if (!readOne(session, file, agentKey, !!main?.whole)) continue;
+      touched.add(id);
+      const { calls } = session.readers.get(file);
+      if (calls.length < had || calls.slice(had).some((call) => call.kind !== 'read')) more.add(id);
     }
     if (!touched.size) return;
     post({ type: 'touched', ids: [...touched] });
+    if (more.size) post({ type: 'changed', ids: [...more] });
     tellOverlaps();
   }
 
@@ -161,7 +181,7 @@ function createFilesOfSessions({ post, now = Date.now, setTimer = setTimeout, cl
     if (!fs.existsSync(dir + '.jsonl')) return { files: [] };
     const session = sessionOf(id, dir);
     await readAll(session, true);
-    const others = changesByFile(session);
+    const others = changesByFile(runningOnes(session));
     const files = new Map();
     for (const call of callsOf(session)) {
       let file = files.get(call.key);
@@ -182,12 +202,74 @@ function createFilesOfSessions({ post, now = Date.now, setTimer = setTimeout, cl
     return { files: list };
   }
 
+  /**
+   * Which sessions changed the files git lists (session-changed-by.js): { by, listed, left, ids }.
+   *   listed  which of the files are among `paths`
+   *   ids     the sessions that were looked at; left: how many were not
+   * A session is read whole once, and from then on what 'changed' tells of; with `again` whatever is new.
+   */
+  async function changedBy({ root, roots, files, paths, sessions: known, again }) {
+    const { used, left } = sessionsNear(known, roots, keyOf);
+    const looked = [];
+    for (const { id, dir } of used) {
+      const session = sessionOf(id, dir);
+      looked.push(session);
+      if (session.looked && !again) continue;
+      await readAll(session, true);
+      session.looked = true;
+    }
+    return {
+      by: changedByOf({ root, files, changes: changesByFile(looked), keyOf }),
+      listed: listedOf({ root, files, paths, keyOf }), left, ids: used.map(({ id }) => id),
+    };
+  }
+
+  /** The files the last turn of a session changed: { state, startMs, endMs, files }, or null without a turn. */
+  async function turnOf(id, dir) {
+    const file = dir + '.jsonl';
+    if (!fs.existsSync(file)) return null;
+    const turn = lastTurn(file);
+    if (!turn) return null;
+    const own = createFileCalls(file, { keyOf });
+    own.read({ at: turn.at });
+    const calls = [...own.calls];
+    for (const { file: agentFile, key } of await filesOf(dir)) {
+      try {
+        if (fs.statSync(agentFile).mtimeMs < turn.startMs) continue;
+        const reader = createFileCalls(agentFile, { agentKey: key, keyOf });
+        reader.read({ since: turn.startMs });
+        calls.push(...reader.calls.filter((call) => call.ms >= turn.startMs));
+      } catch {} // it was taken away just now
+    }
+    const files = new Map();
+    for (const call of calls) {
+      if (call.kind === 'read') continue;
+      if (!files.has(call.key)) files.set(call.key, { path: call.path, ms: 0, counts: {}, agent: false });
+      const one = files.get(call.key);
+      one.counts[call.kind] = (one.counts[call.kind] || 0) + 1;
+      one.ms = Math.max(one.ms, call.ms);
+      if (call.agent) one.agent = true;
+    }
+    return { state: turn.state, startMs: turn.startMs, endMs: turn.endMs, files: [...files.values()].sort((a, b) => b.ms - a.ms) };
+  }
+
+  function keep(ids) {
+    for (const [id, session] of sessions) {
+      if (!session.looked || ids.includes(id)) continue;
+      session.looked = false;
+      if (!running.has(id)) sessions.delete(id);
+    }
+  }
+
+  const answers = { list: (msg) => listOf(msg.id, msg.dir), 'changed-by': changedBy, turn: (msg) => turnOf(msg.id, msg.dir) };
+
   async function run(msg) {
     keys = new Map();
     if (msg.type === 'running') await setRunning(msg.sessions, msg.again);
     else if (msg.type === 'changed') changed(msg.transcripts);
-    else if (msg.type === 'list') {
-      try { post({ type: 'list', ask: msg.ask, list: await listOf(msg.id, msg.dir) }); }
+    else if (msg.type === 'keep') keep(msg.ids);
+    else if (Object.hasOwn(answers, msg.type)) {
+      try { post({ type: 'list', ask: msg.ask, list: await answers[msg.type](msg) }); }
       catch (err) { post({ type: 'list', ask: msg.ask, error: err.message }); }
     }
   }

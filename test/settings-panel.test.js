@@ -1,0 +1,189 @@
+'use strict';
+// What the Settings page writes and what it refuses: the real
+// public/settings-panel.js against a small page made from its own HTML, and a
+// store that merges as db.js mergeSetting does.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const { ROOT } = require('../test-support/source-cut');
+
+const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+const DEFAULTS = {
+  permissionMode: null, dangerouslySkipPermissions: false, worktree: false, worktreeName: '', chrome: false, preLaunchCmd: '', addDirs: '',
+  visibleSessionCount: 10, terminalTheme: 'neutral', terminalFontFamily: '', terminalFontSize: 12, uiScale: 1, projectBaseDir: '',
+  mcpEmulation: false, shellProfile: 'auto', restoreOnStartup: 'ask', speakReplies: 'focused', speakAlerts: true, speechVoice: '', speechRate: 1, speechWindowSec: 30,
+};
+
+function control(attrs, value) {
+  const listeners = {};
+  return {
+    attrs, value, checked: / checked/.test(attrs), disabled: / disabled/.test(attrs), style: {}, dataset: {}, textContent: '', isConnected: true, validity: {},
+    addEventListener: (type, fn) => { listeners[type] = fn; }, fire: (type) => listeners[type]?.(), remove() {}, insertBefore() {},
+  };
+}
+
+/** The controls in the HTML by id, with the values a browser would show, and the "Use global default" boxes. */
+function parse(html) {
+  const byId = new Map();
+  for (const [, attrs] of html.matchAll(/<(?:input|button|span|div)\b([^>]*\bid="[^"]+"[^>]*)>/g)) {
+    byId.set(/\bid="([^"]+)"/.exec(attrs)[1], control(attrs, /value="([^"]*)"/.exec(attrs)?.[1] ?? ''));
+  }
+  for (const [, attrs, inner] of html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)) {
+    const options = [...inner.matchAll(/<option value="([^"]*)"([^>]*)>/g)];
+    byId.set(/\bid="([^"]+)"/.exec(attrs)[1], control(attrs, (options.find((o) => /selected/.test(o[2])) || options[0])?.[1] ?? ''));
+  }
+  const boxes = [...html.matchAll(/<input type="checkbox" data-field="(\w+)"([^>]*)>/g)].map(([, field, attrs]) => {
+    const box = control(attrs, '');
+    box.dataset.field = field;
+    return box;
+  });
+  return { byId, boxes };
+}
+
+/** `store`: key -> settings, shared by every page opened on it. */
+async function openPanel(store, { project = null, voices = [], api = {} } = {}) {
+  const patches = [];
+  const body = {
+    set innerHTML(html) { this.html = html; Object.assign(this, parse(html)); }, get innerHTML() { return this.html; },
+    querySelector(selector) {
+      const box = /data-field="(\w+)"/.exec(selector);
+      return (box ? this.boxes.find((b) => b.dataset.field === box[1]) : this.byId.get(selector.slice(1))) || null;
+    },
+    querySelectorAll() { return this.boxes; }, contains: () => true, focus() {},
+  };
+  const elements = { 'settings-viewer-body': body };
+  const timers = [];
+  const window = {
+    tts: { loadVoices: async () => voices.map((name) => ({ name })) },
+    api: {
+      getSetting: async (key) => (store[key] ? structuredClone(store[key]) : null),
+      getSettingDefaults: async () => ({ ...DEFAULTS }), getShellProfiles: async () => [], getAppVersion: async () => '0', notifyAllowed: async () => true, onUpdaterEvent() {},
+      mergeSetting: async (key, patch, unset = []) => {
+        patches.push({ ...patch });
+        store[key] = JSON.parse(JSON.stringify({ ...store[key], ...patch }));
+        for (const name of unset) delete store[key][name];
+        return { ok: true, value: store[key] };
+      },
+      ...api,
+    },
+  };
+  const context = vm.createContext({
+    window, console, setTimeout: (fn) => timers.push(fn), sessionStorage: { getItem: () => null }, nameFields() {}, escapeHtml: (s) => String(s ?? ''), shortProjectPath: String,
+    document: { getElementById: (id) => (elements[id] ||= { style: { display: '' }, contains: () => true }), createElement: () => control('', '') },
+    restoreFocusAfterAppDialog() {}, PERMISSION_MODES: [{ value: null }, { value: 'plan', label: 'Plan' }],
+    TERMINAL_THEMES: { switchboard: { label: 'A' }, neutral: { label: 'B' } },
+    parseLimitK: require('../public/ctx-handoff').parseLimitK,
+  });
+  for (const file of ['public/view-return.js', 'public/notify-settings.js', 'public/settings-panel.js']) vm.runInContext(read(file), context, { filename: file });
+  await window.openSettingsViewer(project ? 'project' : 'global', project);
+  const el = (id) => body.byId.get(id);
+  return {
+    el, patches, box: (field) => body.boxes.find((b) => b.dataset.field === field),
+    set: (id, value) => { el(id)[typeof value === 'boolean' ? 'checked' : 'value'] = value; },
+    save: () => el('sv-save-btn').fire('click'), saved: () => /Saved/.test(el('sv-save-btn').textContent), error: () => el('sv-save-error')?.textContent || '',
+  };
+}
+
+test('a project setting goes back to the global one', async () => {
+  const store = { global: { worktree: false }, 'project:/p': { worktree: true, permissionMode: null, dangerouslySkipPermissions: true, chrome: true } };
+  const p = await openPanel(store, { project: '/p' });
+  assert.equal(p.box('worktree').checked, false);
+  p.box('worktree').checked = true;
+  p.box('permissionMode').checked = true;
+  await p.save();
+  assert.deepEqual(store['project:/p'], { chrome: true });
+});
+
+test('a project that asks for no permission mode keeps that choice over the global one', async () => {
+  const store = { global: { permissionMode: 'plan' } };
+  const first = await openPanel(store, { project: '/p' });
+  first.box('permissionMode').checked = false;
+  first.set('sv-perm-mode', '');
+  await first.save();
+  assert.deepEqual(store['project:/p'], { dangerouslySkipPermissions: false, permissionMode: null });
+  const again = await openPanel(store, { project: '/p' });
+  assert.equal(again.box('permissionMode').checked, false, 'it is not the global default');
+  assert.equal(again.el('sv-perm-mode').value, '');
+  await again.save();
+  assert.equal(store['project:/p'].permissionMode, null);
+});
+
+test('Save writes what was edited here, and nothing else', async () => {
+  const store = { global: { speechVoice: 'Zira', shellProfile: 'gone', terminalTheme: 'switchboard', uiScale: 1.25, speakAlerts: true } };
+  const p = await openPanel(store); // no voices yet, and a shell that is no longer installed
+  assert.equal(p.el('sv-speech-voice').value, '');
+  store.global = { ...store.global, terminalTheme: 'neutral', speakAlerts: false }; // another window saves meanwhile
+  p.set('sv-project-base', '/work');
+  await p.save();
+  assert.deepEqual(p.patches, [{ projectBaseDir: '/work' }]);
+  assert.deepEqual(store.global, { speechVoice: 'Zira', shellProfile: 'gone', terminalTheme: 'neutral', uiScale: 1.25, speakAlerts: false, projectBaseDir: '/work' });
+
+  const untouched = await openPanel(store);
+  await untouched.save();
+  assert.equal(untouched.saved(), true);
+  assert.deepEqual(untouched.patches.filter((patch) => Object.keys(patch).length), []);
+});
+
+test('a number out of range is refused in words and nothing is saved; an empty one is the default', async () => {
+  for (const [id, value, says] of [
+    ['sv-visible-count', '-5', 'Max Visible Sessions must be a whole number from 1 to 100.'],
+    ['sv-max-age', '1.5', 'Session Max Age must be a whole number from 1 to 365.'],
+    ['sv-terminal-font-size', '99', 'Terminal Font Size must be a whole number from 8 to 32.'],
+    ['sv-speech-rate', '9', 'Speech Rate must be a number from 0.5 to 3.'],
+    ['sv-speech-window', '1', 'Spoken Window must be a whole number from 5 to 300.'],
+  ]) {
+    const store = { global: { visibleSessionCount: 7, sessionMaxAgeDays: 7, terminalFontSize: 14, speechRate: 2, speechWindowSec: 60 } };
+    const p = await openPanel(store);
+    p.set(id, value);
+    p.set('sv-project-base', '/work');
+    await p.save();
+    assert.equal(p.error(), says);
+    assert.equal(p.saved(), false);
+    assert.deepEqual(p.patches, []);
+    p.set(id, '');
+    await p.save();
+    assert.equal(p.error(), '');
+    const [key, wanted] = { 'sv-visible-count': ['visibleSessionCount', 10], 'sv-max-age': ['sessionMaxAgeDays', 3], 'sv-terminal-font-size': ['terminalFontSize', 12],
+      'sv-speech-rate': ['speechRate', 1], 'sv-speech-window': ['speechWindowSec', 30] }[id];
+    assert.deepEqual(p.patches, [{ [key]: wanted, projectBaseDir: '/work' }]);
+  }
+  const typo = await openPanel({});
+  typo.set('sv-speech-rate', '');
+  typo.el('sv-speech-rate').validity.badInput = true; // "1e": the browser gives no value for it
+  await typo.save();
+  assert.match(typo.error(), /Speech Rate/);
+});
+
+test('a save that fails says so and leaves the page open', async () => {
+  for (const mergeSetting of [async () => { throw new Error('disk full'); }, async () => ({ ok: false, error: 'disk full' })]) {
+    const p = await openPanel({}, { api: { mergeSetting } });
+    p.set('sv-chrome', true);
+    await p.save();
+    assert.equal(p.error(), 'Not saved: disk full');
+    assert.equal(p.saved(), false);
+  }
+});
+
+test('Save Settings takes the handoff limits along when they were edited, and stays open when they are refused', async () => {
+  const reply = (own) => ({ ok: true, own, effective: { limit: 400000, rearm: 150000 }, defaults: { limit: 400000, rearm: 150000 }, code: null });
+  const written = [];
+  const api = {
+    readCtxLimits: async () => reply({ limit: 500000, rearm: null }),
+    writeCtxLimits: async (...args) => { written.push(args); return args[1] > 950000 ? { ok: false, error: 'Too much.' } : reply({ limit: args[1], rearm: args[2] }); },
+  };
+  const p = await openPanel({}, { project: '/p', api });
+  await p.save();
+  assert.deepEqual(written, [], 'not edited, not written');
+  p.set('sv-ctx-limit', '2000');
+  await p.save();
+  assert.equal(p.el('sv-ctx-limits-note').textContent, 'Not saved: Too much.');
+  assert.equal(p.error(), 'The handoff limits were not saved, see above.');
+  p.set('sv-ctx-limit', '600');
+  await p.save();
+  assert.deepEqual(written.at(-1), ['/p', 600000, null]);
+  assert.equal(p.saved(), true);
+});

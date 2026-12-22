@@ -52,12 +52,12 @@ function frontMatterValue({ first, more }) {
   return [first, ...lines].filter((l, i) => i || l).join('\n');
 }
 
-/** A Markdown file -> HTML that is safe for innerHTML, its front matter as a table. */
-function renderMarkdownDocument(source) {
+/** A Markdown file -> HTML that is safe for innerHTML, its front matter as a table. parse: as of renderMarkdownSafe. */
+function renderMarkdownDocument(source, parse) {
   const found = splitFrontMatter(source);
-  if (!found) return renderMarkdownSafe(source);
+  if (!found) return renderMarkdownSafe(source, parse);
   const rows = found.rows.map(([name, value]) => `<tr><th scope="row">${escapeHtml(name)}</th><td>${escapeHtml(value)}</td></tr>`);
-  return `<table class="front-matter" aria-label="Properties of this file"><tbody>${rows.join('')}</tbody></table>${renderMarkdownSafe(found.body)}`;
+  return `<table class="front-matter" aria-label="Properties of this file"><tbody>${rows.join('')}</tbody></table>${renderMarkdownSafe(found.body, parse)}`;
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { splitFrontMatter };

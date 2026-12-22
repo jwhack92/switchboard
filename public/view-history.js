@@ -177,7 +177,7 @@ async function showGrid(sessionId) {
   if (activeTab === 'projects') onSessionShown(sessionId);
 }
 
-async function showView(view) {
+async function showPastView(view) {
   closeCoveringViews({ focus: false });
   switch (view.kind) {
     case 'session':
@@ -213,7 +213,7 @@ async function showView(view) {
 const viewHistory = createViewHistory({
   current: () => viewOnScreen(),
   exists: canShowView,
-  show: showView,
+  show: showPastView,
   nothing: (step) => showQuickSwitchNote(step < 0 ? 'Nothing to go back to' : 'Nothing to go forward to'),
 });
 

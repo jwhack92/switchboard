@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   // file holds something else by now (text-file.js).
   savePlan: (filePath, content, base) => ipcRenderer.invoke('save-plan', filePath, content, base),
   getStats: () => ipcRenderer.invoke('get-stats'),
-  refreshStats: () => ipcRenderer.invoke('refresh-stats'),
+  refreshStats: (options) => ipcRenderer.invoke('refresh-stats', options),
   getUsage: () => ipcRenderer.invoke('get-usage'),
   // Token analytics (Stats > Tokens). Each resolves to its result or to
   // { error }; with an OLD main process (no handler yet) the invoke rejects,
@@ -78,8 +78,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   // Atomic merge — use this, not setSetting, for any partial update, or a
   // concurrent save from another window silently reverts your keys.
-  mergeSetting: (key, patch) => ipcRenderer.invoke('merge-setting', key, patch),
-  onTerminalThemeChanged: (cb) => ipcRenderer.on('terminal-theme-changed', (_e, name) => cb(name)),
+  // `unset`: keys to remove in the same write.
+  mergeSetting: (key, patch, unset) => ipcRenderer.invoke('merge-setting', key, patch, unset),
+  onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop
   getDriverStatus: () => ipcRenderer.invoke('driver-status'),
@@ -186,6 +187,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   reportScheduleNotStarted: (name, error) => ipcRenderer.send('schedule-not-started', name, error),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
+  findClaude: () => ipcRenderer.invoke('find-claude'),
   // Reveal a FOLDER in the OS file manager. Main refuses anything that is
   // not an existing directory, so this can never launch a file.
   openPath: (target) => ipcRenderer.invoke('open-path', target),
@@ -254,6 +256,13 @@ contextBridge.exposeInMainWorld('api', {
   sessionFilesWatch: (sessionId, visible) => ipcRenderer.invoke('session-files-watch', sessionId, visible),
   sessionFilesOverlaps: () => ipcRenderer.invoke('session-files-overlaps'),
   onSessionFilesTouched: (callback) => ipcRenderer.on('session-files-touched', (_event, sessionId) => callback(sessionId)),
+  // Which session changed what (changed-by.js). ask: { head, files, paths, again } of a list of changes; the
+  // view says when it is 'hidden' or 'closed'. The files of a session's last turn, and where they can be reviewed.
+  changedBy: (projectId, folderPath, ask) => ipcRenderer.invoke('changed-by', projectId, folderPath, ask),
+  changedByView: (state) => ipcRenderer.invoke('changed-by-view', state),
+  onChangedByTouched: (callback) => ipcRenderer.on('changed-by-touched', (_event, more) => callback(more)),
+  sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
+  sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
 
   // The question before a quit (quit-question.js). step 'look': which files have text that is not
@@ -378,7 +387,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   // The text of an open diff the user has changed and not answered yet.
   mcpDiffDraft: (sessionId, diffId, text) => ipcRenderer.send('mcp-diff-draft', sessionId, diffId, text),
-  readFileForPanel: (filePath) => ipcRenderer.invoke('read-file-for-panel', filePath),
+  readFileForPanel: (filePath, options) => ipcRenderer.invoke('read-file-for-panel', filePath, options),
   // Main refuses a save to a file it never surfaced (save-containment.js), so
   // this fails with an explanatory error rather than writing an arbitrary path.
   saveFileForPanel: (filePath, content, base) => ipcRenderer.invoke('save-file-for-panel', filePath, content, base),
@@ -411,7 +420,8 @@ contextBridge.exposeInMainWorld('api', {
   // ── Terminal file links ──────────────────────────────────────────────
   // Batch-validates references scraped from terminal output. Main stats them;
   // nothing here reaches a shell.
-  resolveTerminalFiles: (references) => ipcRenderer.invoke('resolve-terminal-files', references),
+  resolveTerminalFiles: (references, context) => ipcRenderer.invoke('resolve-terminal-files', references, context),
+  getSessionFileRoots: (sessionId) => ipcRenderer.invoke('session-file-roots', sessionId),
 
   // ── Project tasks (.vscode/tasks.json) ───────────────────────────────
   listTasksForProjects: (projectPaths) => ipcRenderer.invoke('list-tasks-for-projects', projectPaths),

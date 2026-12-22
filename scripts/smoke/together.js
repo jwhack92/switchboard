@@ -54,10 +54,11 @@ async function checkTogether({ page, run, SESSIONS, open, waitFor, sleep, outsid
   }
 
   const plus = `${await headerOf(run.harbor)} .project-new-btn`;
-  const menu = async () => { await page.click(plus, 'the + of the folder'); await page.waitFor('its menu with the keyboard', 'document.activeElement.classList.contains("popover-option")'); };
+  const menu = async () => { await page.click(plus, 'the + of the folder'); await page.waitFor('its menu with the keyboard', '!!document.activeElement.closest(".new-session-popover")'); };
   await menu();
   await page.escape();
-  await page.waitFor('the menu to close', `!${has('.new-session-popover')} && document.activeElement.matches('.project-new-btn')`);
+  await page.waitFor('the menu to close', `!${has('.new-session-popover')}`);
+  await hasKeyboard(page, special.id, 'after a menu that the mouse opened');
   await menu();
   await chord('E');
   await page.waitFor('the prompts and no menu over them', `${has('.sp-list')} && !${has('.new-session-popover')}`);

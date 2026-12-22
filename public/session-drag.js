@@ -22,7 +22,7 @@
 //
 // Depends on globals: openSessions, sessionMap, activeSessionId, activePtyIds
 // Depends on: moveSessionTo (session-snapshot.js), cleanDisplayName,
-//             shortProjectPath (utils.js / sidebar.js)
+//             shortProjectPath (utils.js / sidebar.js), holdMenuKeys (menu-keys.js)
 
 const DRAG_THRESHOLD_PX = 6;
 // How long after a drag a click on the same row is swallowed. The row's
@@ -146,17 +146,17 @@ function finish({ cancelled }) {
 // --- "Move to window…" menu (right-click the handle) ----------------------
 
 let menuEl = null;
+let menuKeys = null; // its keyboard while it is open
 
 function closeMoveMenu() {
-  if (menuEl) { menuEl.remove(); menuEl = null; }
   document.removeEventListener('mousedown', onMenuOutside, true);
-  document.removeEventListener('keydown', onMenuKey, true);
+  if (!menuEl) return;
+  menuEl.remove();
+  menuEl = null;
+  menuKeys.release();
 }
 function onMenuOutside(e) {
   if (menuEl && !menuEl.contains(e.target)) closeMoveMenu();
-}
-function onMenuKey(e) {
-  if (e.key === 'Escape') { e.preventDefault(); closeMoveMenu(); }
 }
 
 async function openMoveMenu(sessionId, x, y) {
@@ -202,7 +202,7 @@ async function openMoveMenu(sessionId, x, y) {
   menuEl.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
 
   document.addEventListener('mousedown', onMenuOutside, true);
-  document.addEventListener('keydown', onMenuKey, true);
+  menuKeys = holdMenuKeys(menuEl, { items: '.session-move-menu-item', close: closeMoveMenu }); // menu-keys.js
 }
 
 // --- wiring --------------------------------------------------------------

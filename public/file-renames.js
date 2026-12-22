@@ -7,31 +7,19 @@
 // the other windows, and there it is the listener below that does.
 //
 // Uses, when it runs: remapFileActionPath (file-actions.js), ViewerPanel,
-// filePanelState and basename (file-panel.js).
+// moveTabs and renderPanel (file-panel.js).
 
 async function applyBrowserFileAction(change) {
   if (!change.newFilePath) return;
   const newPath = (filePath) => remapFileActionPath(filePath, change);
   await Promise.all([...ViewerPanel.all].map((panel) => panel.saveDone()));
 
-  // From here to the last panel without a pause: a tab and the viewer that
-  // keeps its text must never have two different paths.
-  const pages = [];
-  for (const state of filePanelState.values()) {
-    for (const tab of [state.currentTab, ...state.covered]) {
-      if (!tab?.filePath || newPath(tab.filePath) === tab.filePath) continue;
-      tab.filePath = newPath(tab.filePath);
-      if (tab.type === 'file') tab.label = basename(tab.filePath);   // a diff has the name Claude gave it
-      if (tab.previewUrl) pages.push(tab);
-    }
-  }
+  // Without a pause in between: a tab and the viewer that shows it must never
+  // have two different paths. The tabs first: the text of one that gives way
+  // to a renamed file is then in the viewer when that learns the new names.
+  moveTabs(newPath);
   for (const panel of ViewerPanel.all) panel.relocate(newPath);
-
-  // The address of an HTML page has the old path in it.
-  for (const tab of pages) {
-    const result = await window.api.readFileForPanel(tab.filePath).catch(() => null);
-    tab.previewUrl = result?.previewUrl;
-  }
+  renderPanel();
 }
 
 window.api.onProjectEntryRenamed?.((change) => Promise.all([applyProjectFileAction(change), applyBrowserFileAction(change)]));

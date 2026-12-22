@@ -153,6 +153,15 @@ window._applyTerminalTheme = (themeName) => {
     entry.element.style.backgroundColor = TERMINAL_THEME.background;
   }
 };
+
+/** Global settings at startup, and what any window has just saved. A damaged value is left out: this window keeps what it has. */
+function useSettings(settings) {
+  const { uiScale, visibleSessionCount: count, sessionMaxAgeDays: days, terminalTheme } = settings || {};
+  if (count >= 1) visibleSessionCount = Number(count);
+  if (days >= 1) sessionMaxAgeDays = Number(days);
+  if (uiScale >= 0.5 && uiScale <= 3 && typeof window.api.setZoomFactor === 'function') window.api.setZoomFactor(Number(uiScale));
+  if (Object.hasOwn(TERMINAL_THEMES, terminalTheme)) window._applyTerminalTheme(terminalTheme);
+}
 let searchMatchIds = null; // null = no search active; Set<string> = matched session IDs
 let searchMatchProjectPaths = null; // Set<string> of project paths matched by name
 let searchLimit = null; // how many of searchMatchIds the sidebar draws at once
@@ -618,6 +627,8 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped) => {
         // First the mouse, which a program that dies does not give back: without it
         // the error it left can't be selected. Also in ADOPT_EXIT_BANNER below.
         entry.exitBanner = `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m── session exited (${reason}) ──\x1b[0m\r\n`;
+        // What a shell answers when there is no such program: Claude Code itself, or one of the pre-launch command.
+        if (exitCode === 127) entry.exitBanner += '\x1b[33mA program was not found. If it is claude: install Claude Code, then click the session again.\x1b[0m\r\n';
         entry.terminal.write(entry.exitBanner);
       } catch {}
     }
@@ -919,7 +930,7 @@ function renderSpeechControl() {
   btn.title = available
     ? (on ? 'Speaking alerts for background sessions. Click to silence.'
           : 'Click to speak alerts for background sessions.')
-    : 'Speech synthesis is unavailable in this build';
+    : 'No voice was found on this computer';
   btn.disabled = !available;
   btn.addEventListener('click', () => {
     if (!window.speech) return;
@@ -934,6 +945,7 @@ function renderSpeechControl() {
 // on them, so render once now and again once the list settles.
 if (window.tts) {
   renderSpeechControl();
+  if (window.speech) window.speech.onChanged(() => { renderSpeechControl(); refreshSidebar(); });
   window.tts.loadVoices().then(renderSpeechControl).catch(() => {});
 }
 
@@ -1606,6 +1618,7 @@ async function loadProjectsNow({ resort, reason }) {
   }
   refreshSidebar({ resort, reason });
   projectsLoadedOnce = true;
+  window.FirstStart?.show();
   renderDefaultStatus();
   syncTerminalHeaderName();
   // The corner notice names a session by the title of its row: one drawn before the rows were loaded gets its title now.
@@ -1699,15 +1712,9 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
 
   // Open terminal in main process with session options. `null` rather than an
   // empty object: main treats a present options object as an explicit config.
-  const result = await window.api.openTerminal(
-    sessionId, projectPath, true, Object.keys(options).length ? options : null);
+  const result = await askForTerminal(sessionId, projectPath, true, Object.keys(options).length ? options : null);
   if (!result.ok) {
-    entry.terminal.write(`\r\nError: ${result.error}\r\n`);
-    entry.closed = true;
-    const pending = pendingSessions.get(sessionId);
-    if (pending) pending.exited = true;
-    refreshSidebar(); // the row was drawn as a running one
-    if (focus) showSession(sessionId); // the reason is in its terminal
+    sessionOpenFailed(entry, result.error, { focus });
     return null;
   }
   RelaunchOptions.started(launch);
@@ -1854,6 +1861,8 @@ function onTaskLogShown() {
 /**
  * focus: false opens it behind whatever is on screen. projectPath: start it
  * there and not in the session's own directory.
+ * restored: only for a session of the last run, what Retry tells main on top of
+ * the settings of that moment (open-failure.js).
  * Resolves to main's refusal when the terminal could not be opened.
  */
 /** Takes away the terminal of a session main did not open. A second click may have shown it by now. */
@@ -1866,12 +1875,13 @@ function dropUnopened(sessionId) {
   placeholder.style.display = '';
 }
 
-async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath } = {}) {
+async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath, restored = null } = {}) {
   const { sessionId } = session;
 
   // If already open, handle closed-session cleanup or just show it
   if (openSessions.has(sessionId)) {
     const entry = openSessions.get(sessionId);
+    if (entry.openFailure) return focus ? showOpenFailure(entry, customOptions) : retryOpen(entry, customOptions);
     if (entry.closed) {
       destroySession(sessionId);
       if (session.type === 'terminal') {
@@ -1888,19 +1898,16 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   const entry = createTerminalEntry(session);
 
   // Open terminal in main process
-  const defaults = customOptions || await resolveDefaultSessionOptions({ projectPath });
-  const resumeOptions = await RelaunchOptions.again(pendingSessions.get(sessionId)?.launch, defaults, customOptions);
-  const result = await window.api.openTerminal(sessionId, projectPath, false, resumeOptions);
+  const options = await sessionStartOptions(sessionId, projectPath, customOptions);
+  const result = await askForTerminal(sessionId, projectPath, false, options);
   if (result.elsewhere) {
     dropUnopened(sessionId);
     // Opened by the app and not by a click: nobody is asked, it just stays closed.
     if (!focus) return result;
-    return settleElsewhere(session, result.elsewhere, (elsewhere) => openSession(session, { ...resumeOptions, elsewhere }, { focus, projectPath }));
+    return settleElsewhere(session, result.elsewhere, (elsewhere) => openSession(session, { ...options, elsewhere }, { focus, projectPath }));
   }
   if (!result.ok) {
-    entry.terminal.write(`\r\nError: ${result.error}\r\n`);
-    entry.closed = true;
-    if (focus) showSession(sessionId); // the reason is in its terminal
+    sessionOpenFailed(entry, result.error, { projectPath, focus, ...(restored ? { known: restored } : { options: customOptions }) });
     return result;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
@@ -1951,13 +1958,8 @@ async function openRestoredSession({ sessionId, projectPath, type, running }) {
   }
   // The recorded directory, not the row's: the row follows a session into a
   // worktree, which may be gone by now.
-  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath });
-  if (refused) {
-    // It has just ended: its row must not go on saying that it runs.
-    const pending = pendingSessions.get(sessionId);
-    if (pending) pending.exited = true;
-    throw new Error(refused.error);
-  }
+  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : { hasTranscript: true } });
+  if (refused) throw new Error(refused.error);
 }
 
 /** After a crash of this window's page: attaches to the sessions it showed, which kept running. */
@@ -2073,6 +2075,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       memoryContent.style.display = '';
       loadMemories();
     }
+    window.FirstStart?.show();
   });
 });
 
@@ -2101,8 +2104,9 @@ startViewHistory();
   const collapseBtn = document.getElementById('sidebar-collapse-btn');
   const expandBtn = document.getElementById('sidebar-expand-btn');
 
-  collapseBtn.addEventListener('click', () => sidebar.classList.add('collapsed'));
-  expandBtn.addEventListener('click', () => sidebar.classList.remove('collapsed'));
+  // The button that was pressed is gone afterwards: the other one takes the keyboard.
+  collapseBtn.addEventListener('click', () => { sidebar.classList.add('collapsed'); expandBtn.focus(); });
+  expandBtn.addEventListener('click', () => { sidebar.classList.remove('collapsed'); collapseBtn.focus(); });
 }
 
 // --- Sidebar resize ---
@@ -2138,13 +2142,7 @@ startViewHistory();
     }
     // Save sidebar width to settings
     const width = parseInt(sidebar.style.width);
-    if (width) {
-      window.api.getSetting('global').then(g => {
-        const global = g || {};
-        global.sidebarWidth = width;
-        window.api.setSetting('global', global);
-      });
-    }
+    if (width) window.api.mergeSetting('global', { sidebarWidth: width });
   });
 }
 
@@ -2152,7 +2150,7 @@ startViewHistory();
 {
   const gridToggleBtn = document.createElement('button');
   gridToggleBtn.id = 'grid-toggle-btn';
-  gridToggleBtn.title = 'Session overview (Ctrl/Cmd+Shift+G)';
+  gridToggleBtn.title = 'Show or leave the grid (Ctrl/Cmd+Shift+G)';
   gridToggleBtn.innerHTML = '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>';
   gridToggleBtn.addEventListener('click', toggleGridView);
   // Insert next to the resort button
@@ -2190,8 +2188,12 @@ startViewHistory();
 terminalsEl.addEventListener('wheel', (e) => {
   if (terminalFont.onWheel(e)) { e.preventDefault(); e.stopPropagation(); }
 }, { capture: true, passive: false });
+window.api.onSettingsChanged?.(patch => {
+  useSettings(patch);
+  if (window.speech) window.speech.settingsChanged();
+  refreshSidebar();
+});
 window.api.onTerminalFontChanged?.(settings => terminalFont.apply(settings));
-window.api.onTerminalThemeChanged?.(name => window._applyTerminalTheme(name));
 
 // Warm up xterm.js renderer so first terminal open is fast
 setTimeout(() => {
@@ -2217,19 +2219,7 @@ setTimeout(() => {
     if (global.sidebarWidth) {
       document.getElementById('sidebar').style.width = global.sidebarWidth + 'px';
     }
-    if (global.visibleSessionCount) {
-      visibleSessionCount = global.visibleSessionCount;
-    }
-    if (global.sessionMaxAgeDays) {
-      sessionMaxAgeDays = global.sessionMaxAgeDays;
-    }
-    if (global.uiScale && typeof window.api.setZoomFactor === 'function') {
-      window.api.setZoomFactor(global.uiScale);
-    }
-    if (global.terminalTheme && TERMINAL_THEMES[global.terminalTheme]) {
-      currentThemeName = global.terminalTheme;
-      TERMINAL_THEME = getTerminalTheme();
-    }
+    useSettings(global);
     terminalFont.apply(global);
   }
 })();
@@ -2306,11 +2296,11 @@ function renderDefaultStatus() {
   const running = activePtyIds.size;
   const parts = [];
   if (running > 0) parts.push(`${running} running`);
-  parts.push(`${totalSessions} sessions`);
+  parts.push(`${totalSessions} session${totalSessions === 1 ? '' : 's'}`);
   // `cachedAllProjects` counts FOLDERS; a project is a tree node that may span
   // several of them, so the two are listed separately rather than one being
   // relabelled as the other.
-  parts.push(`${totalProjects} folders`);
+  parts.push(`${totalProjects} folder${totalProjects === 1 ? '' : 's'}`);
   const projectCount = (cachedProjectTreeAll?.projects || []).filter(p => p.status === 'active').length;
   if (projectCount > 0) parts.push(`${projectCount} project${projectCount === 1 ? '' : 's'}`);
   statusBarInfo.textContent = parts.join(' \u00b7 ');
@@ -2435,9 +2425,8 @@ function billingChips(usage) {
 
   if (usage && usage._verdict === 'unknown') {
     chips.push(buildStateChip({
-      text: usage._reason === 'http_429' ? 'usage: rate limited' : 'usage: unknown',
-      title: `Usage could not be read (${usage._reason || 'unknown'}). `
-        + 'Treated as unknown, never as 0% used.',
+      text: usage._reason === 'http_429' ? 'usage: asked too often' : 'usage: not known',
+      title: 'Your usage could not be read. That does not mean that nothing was used.',
       tone: 'warn',
     }));
   }
@@ -2449,10 +2438,10 @@ function billingChips(usage) {
       text: b.capVisible ? 'overage: capped' : 'overage: uncapped',
       title: b.capVisible
         ? `Extra usage is on, with a visible limit (${b.caps.join(', ')}).`
-        : 'Extra usage is ON and no spend limit is visible on this account, so '
-          + 'crossing the plan limit bills rather than blocking. '
-          + (b.canToggle ? '' : 'This member cannot turn it off. ')
-          + (b.dashboardAvailable ? '' : 'This member cannot see what was billed.'),
+        : 'Extra usage is on, and no spending limit can be seen: past the limit of the plan, '
+          + 'Claude goes on and it costs money. '
+          + (b.canToggle ? '' : 'You cannot turn it off with this account. ')
+          + (b.dashboardAvailable ? '' : 'You cannot see with this account what it cost.'),
       tone: b.capVisible ? 'ok' : 'bad',
     }));
   }
@@ -2461,11 +2450,10 @@ function billingChips(usage) {
     const leftMs = usage.tokenExpiresAtMs - Date.now();
     if (leftMs < 45 * 60 * 1000) {
       chips.push(buildStateChip({
-        text: leftMs <= 0 ? 'token expired' : `token ${Math.max(1, Math.round(leftMs / 60000))}m`,
+        text: leftMs <= 0 ? 'sign-in expired' : `sign-in: ${Math.max(1, Math.round(leftMs / 60000))} min left`,
         title: leftMs <= 0
-          ? 'The Claude credentials on this machine have expired; usage cannot be read '
-            + 'until the CLI refreshes them.'
-          : 'Time left on the current access token. Usage reads stop working when it expires.',
+          ? 'The sign-in to Claude has expired, so your usage cannot be read. The next session you use renews it.'
+          : 'After that your usage cannot be read until a session renews the sign-in to Claude.',
         tone: leftMs <= 0 ? 'bad' : 'warn',
       }));
     }
@@ -2473,9 +2461,8 @@ function billingChips(usage) {
 
   if (usage && usage.schemaChanged) {
     chips.push(buildStateChip({
-      text: 'usage schema changed',
-      title: 'The usage response changed shape. Percentages may refer to different '
-        + 'limits than before — worth a look before trusting them.',
+      text: 'usage may be wrong',
+      title: 'Anthropic changed how it reports usage. The percentages may belong to other limits than before.',
       tone: 'warn',
     }));
   }
@@ -2483,9 +2470,19 @@ function billingChips(usage) {
   return chips;
 }
 
+// A sign-in that is missing or was refused usually clears within a minute, when
+// the CLI has written a new token, so it is looked at again before the next poll.
+const USAGE_SIGN_IN_RECHECK_MS = 45 * 1000;
+let usageRecheckTimer = null;
+
+const isUsageSignInReason = (reason) => reason === 'http_401' || reason === 'no_token';
+
 async function refreshQuotaGauge() {
+  clearTimeout(usageRecheckTimer);
   try {
     const usage = await window.api.getUsage();
+    clearTimeout(usageRecheckTimer);
+    if (isUsageSignInReason(usage?._reason)) usageRecheckTimer = setTimeout(refreshQuotaGauge, USAGE_SIGN_IN_RECHECK_MS);
     // Prefer the API's self-describing rows; fall back to the flat 5-hour keys.
     const rows = Array.isArray(usage?.limits) && usage.limits.length
       ? usage.limits
@@ -2516,11 +2513,11 @@ async function refreshQuotaGauge() {
 // Why the numbers are missing, in the few words a status bar has room for.
 function quotaUnavailableText(usage) {
   switch (usage && usage._reason) {
-    case 'http_429': return 'usage rate limited';
-    case 'http_401': return 'usage sign-in expired';
-    case 'no_token': return 'usage no credentials';
-    case 'network':  return 'usage offline';
-    default:         return 'usage unavailable';
+    case 'http_429': return 'usage: asked too often';
+    case 'http_401': return 'usage: sign-in expired';
+    case 'no_token': return 'usage: not signed in';
+    case 'network':  return 'usage: offline';
+    default:         return 'usage: not known';
   }
 }
 
@@ -2528,10 +2525,12 @@ function showQuotaUnavailable(usage) {
   if (!quotaGaugeEl) return;
   const retry = usage && usage.retryAfterSeconds;
   const title = [
-    'Usage could not be read, so no number is shown rather than a stale one.',
-    usage && usage._reason ? 'Reason: ' + usage._reason + '.' : '',
+    'Your usage could not be read, so no number is shown.',
+    usage && usage._reason === 'no_token' ? 'It belongs to a Claude subscription: type /login in a session to sign in.' : '',
     usage && usage._detail ? usage._detail + '.' : '',
-    retry ? 'Retrying in about ' + retry + 's.' : 'Retries every 5 minutes.',
+    retry ? 'Switchboard tries again in about ' + retry + ' s.'
+      : isUsageSignInReason(usage && usage._reason) ? 'Switchboard looks for a new sign-in every 45 seconds.'
+      : 'Switchboard tries again every 5 minutes.',
   ].filter(Boolean).join(' ');
 
   quotaGaugeEl.replaceChildren(buildStateChip({
@@ -2581,8 +2580,8 @@ function renderStopControl() {
     btn.id = 'stop-tasks-btn';
     btn.className = 'stop-btn';
     btn.textContent = 'Stop tasks';
-    btn.title = 'Stop all scheduled Claude tasks and kill any that are running.\n'
-      + 'Survives a restart until you resume it.';
+    btn.title = 'Stop every scheduled task, also the ones that run now.\n'
+      + 'They stay stopped, after a restart too, until you press Resume.';
     btn.addEventListener('click', engageStop);
     stopEl.appendChild(btn);
     if (outcome) stopEl.appendChild(buildStopOutcome(outcome));
@@ -2599,7 +2598,7 @@ function renderStopControl() {
   }
   label.title = stopState.halted.reason
     ? `Reason: ${stopState.halted.reason}`
-    : 'A global stop is in force.';
+    : 'No scheduled task starts until you press Resume.';
   stopEl.appendChild(label);
 
   // A process we could not kill is the one case that has to be loud — the
@@ -2607,8 +2606,8 @@ function renderStopControl() {
   if (stopState.degraded && (stopState.survivors || []).length) {
     const warn = document.createElement('span');
     warn.className = 'stop-banner stop-banner-degraded';
-    warn.textContent = `${stopState.survivors.length} survived`;
-    warn.title = 'These processes did not die and are still running:\n'
+    warn.textContent = `${stopState.survivors.length} still running`;
+    warn.title = 'These processes did not stop:\n'
       + stopState.survivors.map(s => `pid ${s.pid}${s.commandLine ? ' — ' + s.commandLine : ''}`).join('\n');
     stopEl.appendChild(warn);
   }
@@ -2654,7 +2653,7 @@ async function engageStop() {
     }
   } catch (err) {
     console.error('[stop] halt failed:', err);
-    setStopOutcome('stop failed \u2014 see console', 'bad');
+    setStopOutcome('the tasks could not be stopped', 'bad');
     if (btn) { btn.disabled = false; btn.textContent = 'Stop tasks'; }
     renderStopControl();
     return;
@@ -2662,14 +2661,14 @@ async function engageStop() {
 
   const survivors = (res && res.survivors ? res.survivors : []).length;
   if (survivors) {
-    setStopOutcome(`${survivors} process(es) would not die`, 'bad');
+    setStopOutcome(`${survivors} process${survivors === 1 ? '' : 'es'} did not stop`, 'bad');
   } else if (wasRunning < 0) {
     setStopOutcome('stopped', 'ok');
   } else if (wasRunning === 0) {
     // The common case, and the one that previously looked like a no-op.
     setStopOutcome('stopped \u2014 nothing was running', 'ok');
   } else {
-    setStopOutcome(`stopped \u2014 ${wasRunning} killed`, 'ok');
+    setStopOutcome(`stopped \u2014 ${wasRunning} ${wasRunning === 1 ? 'was' : 'were'} running`, 'ok');
   }
 
   await refreshStopState();
@@ -2680,9 +2679,9 @@ async function clearStop() {
   // lifting one is not, so it should not be a single stray click.
   const reason = stopState.halted && stopState.halted.reason;
   const msg = 'Let scheduled tasks run again?'
-    + (reason ? `\n\nCurrent stop reason:\n${reason}` : '')
+    + (reason ? `\n\nThey were stopped because:\n${reason}` : '')
     + ((stopState.survivors || []).length
-      ? `\n\n${stopState.survivors.length} process(es) from the last stop were never confirmed dead.`
+      ? `\n\n${stopState.survivors.length} of the processes stopped last time may still be running.`
       : '');
   if (!await confirmDialog(msg, { confirm: 'Resume' })) return;
   try {
@@ -2690,7 +2689,7 @@ async function clearStop() {
     setStopOutcome('scheduled tasks may run again', 'ok');
   } catch (err) {
     console.error('[stop] clear failed:', err);
-    setStopOutcome('resume failed \u2014 see console', 'bad');
+    setStopOutcome('the tasks could not be resumed', 'bad');
   }
   await refreshStopState();
 }
@@ -2735,6 +2734,7 @@ refreshStopState();
 // Catches a HALT file written by something other than this UI. Slower than the
 // broadcast on purpose — this is a fallback, not the primary path.
 setInterval(refreshStopState, 60 * 1000);
+pressable(quotaGaugeEl);
 quotaGaugeEl.addEventListener('click', () => {
   document.querySelector('.sidebar-tab[data-tab="stats"]')?.click();
 });

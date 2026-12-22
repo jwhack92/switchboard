@@ -65,11 +65,17 @@ function bootPage() {
       browseFolder: async () => null,
     } },
     escapeHtml: String, shortProjectPath: String,
+    // public/dialog-keys.js, tested in dialog-keys.test.js: here only where the keyboard goes back to.
+    holdDialogKeys: () => {
+      const previous = page.active;
+      return { release({ focus = true } = {}) { if (focus) ctx.restoreFocusAfterAppDialog(previous); } };
+    },
     SessionConfigForm: { mount: () => ({ getOptions: () => ({}) }) },
     launchNewSession: (project) => { page.calls.push('start ' + project.projectPath); },
     openSession: (session) => { page.calls.push('resume ' + session.sessionId); },
     loadProjects: async () => {},
     rebindSidebarEvents() {}, projects: [], ignoreHeldKey() {},
+    focusSessionView: (entry) => entry.terminal.focus(),
     activeSessionId: 'a',
     openSessions: new Map([['a', { terminal: { focus: () => page.calls.push('terminal focus') } }]]),
   });
@@ -200,6 +206,7 @@ test('a box or view that closes gives the keyboard to the terminal on screen, no
     file: 'public/dialogs.js',
     globals: {
       document: { body: {} }, activeSessionId: 'moved here',
+      focusSessionView: (entry) => entry.terminal.focus(),
       openSessions: new Map([['moved here', { element: { offsetParent: {} }, terminal: { focus: () => focused.push('moved here') } }]]),
     },
   });

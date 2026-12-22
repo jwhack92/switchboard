@@ -211,7 +211,6 @@ function pad2(n) { return String(n).padStart(2, '0'); }
  * is the tree node, for the track picker and the pause label.
  */
 function showScheduleDialog({ schedule = null, projectId = null, trackId = null, cwd = null, project = null } = {}) {
-  const previous = document.activeElement;
   const editing = !!schedule;
   const isProject = editing ? !!schedule.projectId : !!projectId;
   const tracks = (project?.tracks || []).filter(t => t.status !== 'done' || t.id === schedule?.trackId);
@@ -286,7 +285,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     </div>
     <div class="session-config-fields" id="sd-config-fields" hidden></div>
     <div class="settings-field">
-      <div class="settings-field-info"><span class="settings-label">On</span><div class="settings-description">Off keeps it here without firing</div></div>
+      <div class="settings-field-info"><span class="settings-label">On</span><div class="settings-description">Off keeps it here, but it does not run</div></div>
       <div class="settings-field-control"><label class="settings-toggle"><input type="checkbox" id="sd-enabled" aria-label="On" ${schedule ? (schedule.enabled ? 'checked' : '') : 'checked'}><span class="settings-toggle-slider"></span></label></div>
     </div>
     <div class="settings-field">
@@ -304,6 +303,8 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
 
   overlay.appendChild(dialog);
   document.body.appendChild(overlay);
+  const keys = holdDialogKeys(overlay);
+  nameFields(dialog);
 
   const presetsEl = dialog.querySelector('#sd-presets');
   const whenDesc = dialog.querySelector('#sd-when-desc');
@@ -429,6 +430,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   }
 
   function renderPresets() {
+    const back = rememberFocus(presetsEl);
     presetsEl.innerHTML = PRESETS.map(p =>
       `<button type="button" class="permission-option sd-preset${state.every === p.every ? ' selected' : ''}" data-every="${p.every}" aria-pressed="${state.every === p.every}"><span class="perm-name">${escapeHtml(p.label)}</span></button>`
     ).join('') + (state.every === 'cron'
@@ -446,6 +448,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     dialog.querySelector('#sd-time-wrap').hidden = !['day', 'weekdays', 'week'].includes(state.every);
     dialog.querySelector('#sd-minute-wrap').hidden = state.every !== 'hour';
     updateWhenDesc();
+    back();
   }
 
   function updateWhenDesc() {
@@ -463,13 +466,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   weekdaySel.onchange = updateWhenDesc;
   renderPresets();
 
-  function close() {
-    configVersion++;
-    overlay.remove();
-    document.removeEventListener('keydown', onKey);
-    ignoreHeldKey(); // quick-switcher.js
-    restoreFocusAfterAppDialog(previous); // dialogs.js
-  }
+  function close() { configVersion++; overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); }
   function showError(msg) { errorEl.textContent = msg; errorEl.hidden = false; }
 
   let saving = false;

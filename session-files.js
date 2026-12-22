@@ -1,10 +1,12 @@
 'use strict';
 // session-files.js: main's half of "Files of a session": which files a session
 // read and changed, and whether another running session changed the same ones.
+// changed-by.js asks the same thread whose the changes of a repository are.
 //
 // All reading is done by a thread (workers/session-files.js). It runs while two
-// sessions run, or while a panel is open, and is told of a transcript when the
-// watch on the projects folder reports it. Nothing here asks again by itself.
+// sessions run, while a panel or a Changes view is open, or for one answer, and
+// is told of a transcript when the watch on the projects folder reports it.
+// Nothing here asks again by itself.
 //
 // Pure Node: the ipc is wired by registerIpc().
 
@@ -33,6 +35,7 @@ function createSessionFiles({
   let told = '[]';             // the running sessions the thread knows of
   let overlaps = {};
   const views = new Map();     // window id -> { sessionId, visible }
+  const repoViews = new Map(); // window id -> { visible, ids, outside, tell }: see setRepoView()
   const heard = new WeakSet(); // the pages whose end we hear of
   const pending = new Map();   // file -> what the thread is told of it
   const asked = new Map();     // number of a question -> its resolve
@@ -58,11 +61,18 @@ function createSessionFiles({
       const resolve = asked.get(msg.ask);
       asked.delete(msg.ask);
       if (resolve) resolve(msg.error ? { error: msg.error } : msg.list);
+      if (!asked.size) update(); // it may have run for this answer alone
     } else if (msg.type === 'overlaps') {
       setOverlaps(msg.overlaps);
     } else if (msg.type === 'touched') {
       for (const [windowId, view] of views) {
         if (view.visible && msg.ids.includes(view.sessionId)) registry.sendTo(windowId, 'session-files-touched', view.sessionId);
+      }
+    } else if (msg.type === 'changed') {
+      // A session that was not known yet may belong to the repository.
+      for (const view of repoViews.values()) {
+        const ids = msg.ids.filter((id) => !view.outside.has(id));
+        if (view.visible && ids.length) view.tell({ ids });
       }
     }
   }
@@ -101,8 +111,9 @@ function createSessionFiles({
   function update() {
     if (closed) return;
     const list = running();
-    if (list.length < 2 && !views.size) { if (worker) stop(); return; }
-    if (!start()) return;
+    const needed = list.length >= 2 || views.size > 0 || repoViews.size > 0;
+    if (!needed && !asked.size) { if (worker) stop(); return; }
+    if (!needed || !start()) return;
     const text = JSON.stringify(list);
     if (text === told) return;
     told = text;
@@ -126,7 +137,8 @@ function createSessionFiles({
     if (!name || !relative.endsWith('.jsonl')) return;
     const id = path.basename(name, '.jsonl'); // of an agent's too: its session's folder has the name
     const wanted = [...views.values()].some((view) => view.sessionId === id)
-      || runningSessions().some((session) => session.id === id);
+      || runningSessions().some((session) => session.id === id)
+      || [...repoViews.values()].some((view) => view.visible && view.ids.has(id));
     if (!wanted || (!worker && running().length < 2)) return;
     const file = path.join(projectsDir, relative);
     pending.set(file, { id, file, relative, dir: path.join(projectsDir, folder, id) });
@@ -138,6 +150,7 @@ function createSessionFiles({
   /** The watch missed something: the thread reads what is new everywhere. */
   function recheck() {
     if (!worker) return;
+    for (const view of repoViews.values()) if (view.visible) view.tell({ ids: [], again: true });
     const sessions = running();
     told = JSON.stringify(sessions);
     worker.postMessage({ type: 'running', sessions, again: true });
@@ -154,6 +167,37 @@ function createSessionFiles({
       asked.set(++asks, resolve);
       worker.postMessage({ type: 'list', ask: asks, id: sessionId, dir: path.join(projectsDir, folder, sessionId) });
     });
+  }
+
+  /** One question to the thread, which runs for it if nothing else needs it. */
+  function ask(question) {
+    if (!start()) return Promise.resolve({ error: 'Reading the transcripts failed. Restart Switchboard to try again.' });
+    return new Promise((resolve) => {
+      asked.set(++asks, resolve);
+      worker.postMessage({ ...question, ask: asks });
+    });
+  }
+
+  const dirOf = (id) => {
+    const folder = folderOf(id) || runningSessions().find((session) => session.id === id)?.folder;
+    return folder ? path.join(projectsDir, folder, id) : null;
+  };
+
+  /** The files the last turn of a session changed, or null. */
+  function turn(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'turn', id: sessionId, dir }) : Promise.resolve(null);
+  }
+
+  /**
+   * The Changes view of a window, or null when it is closed.
+   *   ids, outside  the sessions its answer came from, and those known to belong elsewhere
+   *   tell({ ids, again })  these of its sessions, or new ones, changed files; again: changes were missed
+   */
+  function setRepoView(windowId, view) {
+    if (view) repoViews.set(windowId, view); else if (!repoViews.delete(windowId)) return;
+    if (worker) worker.postMessage({ type: 'keep', ids: [...new Set([...repoViews.values()].flatMap((one) => [...one.ids]))] });
+    update();
   }
 
   function setView(windowId, view) {
@@ -181,7 +225,7 @@ function createSessionFiles({
   }
 
   return {
-    noteTranscript, recheck, list, watch, registerIpc,
+    noteTranscript, recheck, list, watch, registerIpc, ask, turn, setRepoView,
     runningChanged: update,
     shutdown() { closed = true; stop(); },
   };

@@ -1,0 +1,50 @@
+/* Contrast themes of Windows. The system takes every background and shadow
+   away, and what the app said with a background only was gone: whether a switch
+   is on, which row, tab or choice is the chosen one, the charts, the dots.
+   Loaded after style.css. */
+@media (forced-colors: active) {
+  /* Switches: a frame, and a filled knob on the side it is on. */
+  .settings-toggle-slider, .ws-switch { border: 1px solid ButtonText; forced-color-adjust: none; background: Canvas; }
+  .settings-toggle-slider::before, .ws-switch::after { background: ButtonText; }
+  .settings-toggle input:checked + .settings-toggle-slider, .ws-switch-input:checked + .ws-switch { background: Highlight; }
+  .settings-toggle input:checked + .settings-toggle-slider::before, .ws-switch-input:checked + .ws-switch::after { background: HighlightText; }
+  .settings-toggle input:disabled + .settings-toggle-slider { border-color: GrayText; }
+
+  /* What is chosen. The ring of the focus is an outline too, so this is a frame inside. */
+  .permission-option.selected, .pane-seg-btn.on, .token-chip.active, .git-workspace-nav-btn.active, .stats-subtab.active,
+  .proj-row.selected, .pane-session.here, .ws-file-row.selected, .git-file-row.selected, .quick-switch-row.selected,
+  .session-item.active, .gg-row[aria-selected="true"], .ctx-item:focus,
+  .sp-row.selected, .gd-switch-btn[aria-pressed="true"], .history-mine-list button:focus {
+    forced-color-adjust: none; background: Highlight; color: HighlightText;
+  }
+  :is(.permission-option.selected, .proj-row.selected, .pane-session.here, .git-file-row.selected, .quick-switch-row.selected, .session-item.active, .gg-row[aria-selected="true"], .ctx-item:focus, .sp-row.selected) :not(svg, svg *, button, button *, [class*="dot"]) {
+    color: HighlightText !important;
+  }
+  /* These are buttons themselves, which the rule above leaves out. */
+  :is(.permission-option.selected, .git-file-row.selected, .history-mine-list button:focus) * { color: HighlightText !important; }
+  .ws-tab:not(.active), .sidebar-tab:not(.active) { border-bottom-color: Canvas; }
+
+  /* Charts, bars and dots keep their colors: they are the numbers. */
+  .heatmap-cell, .heatmap-legend-cell, .daily-chart-bar, .daily-chart-bar-msgs, .daily-chart-legend-dot, .token-seg,
+  .usage-fill, .ws-progress-fill, .token-progress-fill, .quota-fill, [class*="-dot"], .header-icon-btn::before { forced-color-adjust: none; }
+  .heatmap-cell, .heatmap-legend-cell, .usage-track, .ws-progress, .quota-track { outline: 1px solid GrayText; }
+  .header-icon-btn::before { background: ButtonText; }
+
+  /* Diffs: added, removed, the changed words and the change gone to were backgrounds.
+     The signs + and - stay in front of the lines. */
+  .gd-row.add, .gd-half.add { border-left: 2px solid Highlight; }
+  .gd-row.del, .gd-half.del { border-left: 2px dotted CanvasText; }
+  .gd-word { text-decoration: underline; }
+  .gd-row.current { outline: 2px solid Highlight; outline-offset: -2px; }
+
+  /* An arrow made of borders was a black square. */
+  .process-view-toggle::before { forced-color-adjust: none; border-left-color: ButtonText; }
+
+  /* A sign cut out of a background, and a mark that was one. */
+  .jsonl-copy::before { forced-color-adjust: none; background: ButtonText; }
+  .elsewhere-chip:not(:empty), #elsewhere-note:not(:empty), .sf-note { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .sf-note:focus-visible { outline: 2px solid Highlight; }
+
+  /* The ring of these was a shadow. */
+  input:focus-visible, select:focus-visible, textarea:focus-visible, .gg-list:focus-visible { outline: 2px solid Highlight; }
+}

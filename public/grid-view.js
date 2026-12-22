@@ -429,11 +429,13 @@ function arrowBelongsToTarget(e) {
   return isTextEditingTarget(e.target);
 }
 
-// --- Window shortcuts: Ctrl+Shift+G, N and O (Cmd on the Mac) ---
+// --- Window shortcuts: Ctrl+Shift+E, G, H, N and O (Cmd on the Mac) ---
+// A new one belongs into keyboard-keys.js too.
 // By `code`, because with Shift held `key` is 'G' and not 'g'.
 const WINDOW_SHORTCUTS = {
   KeyE: () => { ignoreHeldKey(); window.SavedPrompts.openForSession(); },
   KeyG: () => toggleGridView(),
+  KeyH: () => { ignoreHeldKey(); window.KeyboardHelp.open(); },
   KeyN: () => window.api.newWindow(),
   // Tear the active session off into its own window.
   KeyO: () => {
@@ -467,6 +469,8 @@ function isSessionNavKey(e) {
 function handleSessionNavKey(e) {
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (!mod || e.altKey) return false;
+  // An open dialog keeps the keyboard, as above.
+  if (isDialogOpen()) return false;
 
   // Cmd+Shift+[ or Cmd+Shift+] — prev/next session
   // On macOS, Shift changes e.key to { / }, so check code for reliable matching

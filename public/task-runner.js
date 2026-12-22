@@ -273,7 +273,7 @@ function confirmTaskRun(projectPath, confirmation) {
     if (!steps.length) {
       const empty = document.createElement('div');
       empty.className = 'task-confirm-step';
-      empty.textContent = 'This task spawns no commands of its own.';
+      empty.textContent = 'This task runs no command of its own.';
       list.appendChild(empty);
     }
     for (const step of steps) {
@@ -314,6 +314,7 @@ function confirmTaskRun(projectPath, confirmation) {
     function close(result) {
       overlay.remove();
       document.removeEventListener('keydown', onKey, true);
+      keys.release();
       resolve(result);
     }
     function onKey(event) {
@@ -324,6 +325,7 @@ function confirmTaskRun(projectPath, confirmation) {
     overlay.addEventListener('pointerdown', event => { if (event.target === overlay) close(false); });
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(overlay);
+    const keys = holdDialogKeys(overlay);
     // Cancel is focused, not Run: a stray Enter must not authorize a command.
     cancel.focus();
   });
@@ -340,6 +342,7 @@ function renderTaskPopover(project, popover) {
   // The popover scrolls, and every task state change rebuilds it. Keep the
   // offset so starting a task near the bottom does not jump to the top.
   const scrollTop = popover.scrollTop;
+  const back = rememberFocus(popover);
   popover.replaceChildren();
   const header = document.createElement('div');
   header.className = 'task-popover-header';
@@ -508,6 +511,7 @@ function renderTaskPopover(project, popover) {
     popover.appendChild(row);
   }
   popover.scrollTop = scrollTop;
+  back();
 }
 
 function showTaskPopover(project, anchor) {
@@ -532,6 +536,12 @@ function showTaskPopover(project, anchor) {
     projectPaths: project.projectPaths || null, projectId: project.id || null,
   };
   document.addEventListener('keydown', onTaskPopoverKey, true);
+  // Opened with a key: the menu stands at the end of the page, a whole sidebar
+  // of Tab away. The key may still be down, and would start the first task.
+  if (anchor.matches(':focus-visible')) {
+    ignoreHeldKey();
+    popover.querySelector('button, [tabindex="0"]')?.focus();
+  }
   setTimeout(() => document.addEventListener('pointerdown', dismissTaskPopover, { once: true }), 0);
 }
 

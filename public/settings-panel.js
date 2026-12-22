@@ -96,15 +96,25 @@
     window._settingsOf = { scope, projectPath };
     if (typeof viewHistory !== 'undefined') viewHistory.changed();
 
+    // The permission picker is one control over two keys, and "Default (none)"
+    // is saved as permissionMode null, so for it the project's own choice is
+    // "either key is stored", whatever the value.
+    function usesGlobal(fieldName) {
+      if (fieldName === 'permissionMode') {
+        return current.permissionMode === undefined && current.dangerouslySkipPermissions === undefined;
+      }
+      return current[fieldName] === undefined || current[fieldName] === null;
+    }
+
     function useGlobalCheckbox(fieldName) {
       if (!isProject) return '';
-      const useGlobal = current[fieldName] === undefined || current[fieldName] === null;
+      const useGlobal = usesGlobal(fieldName);
       return `<label class="settings-use-global"><input type="checkbox" data-field="${fieldName}" class="use-global-cb" ${useGlobal ? 'checked' : ''}> Use global default</label>`;
     }
 
     function fieldValue(fieldName, fallback) {
       const base = appDefaults[fieldName] !== undefined ? appDefaults[fieldName] : fallback;
-      if (isProject && (current[fieldName] === undefined || current[fieldName] === null)) {
+      if (isProject && (fieldName === 'permissionMode' ? current[fieldName] === undefined : usesGlobal(fieldName))) {
         return globalSettings[fieldName] !== undefined ? globalSettings[fieldName] : base;
       }
       return current[fieldName] !== undefined ? current[fieldName] : base;
@@ -112,7 +122,7 @@
 
     function fieldDisabled(fieldName) {
       if (!isProject) return '';
-      return (current[fieldName] === undefined || current[fieldName] === null) ? 'disabled' : '';
+      return usesGlobal(fieldName) ? 'disabled' : '';
     }
 
     // Sentinel for the --dangerously-skip-permissions option in the Permission
@@ -150,43 +160,6 @@
     const speechWindowValue = fieldValue('speechWindowSec', 30);
     const notifyValues = notifySettings.values(fieldValue);
 
-    // What the form is about to be rendered with. Compared against the form's
-    // contents on save so an untouched field is not written out as an explicit
-    // override. permissionMode is paired with dangerouslySkipPermissions here
-    // because the two are one control in the UI.
-    const renderedValues = {
-      dangerouslySkipPermissions: dangerSkipValue,
-      permissionMode: dangerSkipValue ? null : (permModeValue || null),
-      worktree: worktreeValue,
-      worktreeName: worktreeNameValue,
-      chrome: chromeValue,
-      preLaunchCmd: preLaunchValue,
-      addDirs: addDirsValue,
-      visibleSessionCount: visCountValue,
-      sessionMaxAgeDays: maxAgeValue,
-      terminalTheme: themeValue,
-      terminalFontFamily: fontFamilyValue,
-      terminalFontSize: fontSizeValue,
-      uiScale: uiScaleValue,
-      projectBaseDir: projectBaseValue,
-      mcpEmulation: mcpEmulationValue,
-      shellProfile: shellProfileValue,
-      restoreOnStartup: restoreValue,
-      askBeforeQuit: askBeforeQuitValue,
-      speakReplies: speakRepliesValue,
-      speakAlerts: speakAlertsValue,
-      speechVoice: speechVoiceValue,
-      speechRate: speechRateValue,
-      speechWindowSec: speechWindowValue,
-      ...notifyValues,
-    };
-    // min/max on a number input is advisory only, and the other read-backs in
-    // this file do no clamping, so an out-of-range value would be stored.
-    const clampNum = (n, lo, hi, fallback) =>
-      (Number.isFinite(n) ? Math.min(Math.max(n, lo), hi) : fallback);
-    const unchanged = (a, b) =>
-      a === b || (a == null && b == null) || String(a) === String(b);
-
     // Discover available shell profiles
     let shellProfiles = [];
     try { shellProfiles = await window.api.getShellProfiles(); } catch {};
@@ -208,7 +181,7 @@
               <span class="settings-label">Permission Mode</span>
               ${useGlobalCheckbox('permissionMode')}
             </div>
-            <div class="settings-description">Permission mode passed to the <code>claude</code> command</div>
+            <div class="settings-description">What Claude may do without asking you first</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-perm-mode" ${fieldDisabled('permissionMode')}>
@@ -227,7 +200,7 @@
               <span class="settings-label">Worktree</span>
               ${useGlobalCheckbox('worktree')}
             </div>
-            <div class="settings-description">Enable worktree for new sessions</div>
+            <div class="settings-description">Run each new session in an isolated git worktree</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-worktree" ${worktreeValue ? 'checked' : ''} ${fieldDisabled('worktree')}><span class="settings-toggle-slider"></span></label>
@@ -240,7 +213,7 @@
               <span class="settings-label">Worktree Name</span>
               ${useGlobalCheckbox('worktreeName')}
             </div>
-            <div class="settings-description">Custom name for worktree branches</div>
+            <div class="settings-description">Name for the worktree and its branch. Leave empty to let Claude choose one.</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-worktree-name" placeholder="auto" value="${escapeHtml(worktreeNameValue)}" ${fieldDisabled('worktreeName')} style="width:140px">
@@ -253,7 +226,7 @@
               <span class="settings-label">Chrome</span>
               ${useGlobalCheckbox('chrome')}
             </div>
-            <div class="settings-description">Enable Chrome browser automation</div>
+            <div class="settings-description">Let Claude use the Chrome browser</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-chrome" ${chromeValue ? 'checked' : ''} ${fieldDisabled('chrome')}><span class="settings-toggle-slider"></span></label>
@@ -266,7 +239,7 @@
               <span class="settings-label">Additional Directories</span>
               ${useGlobalCheckbox('addDirs')}
             </div>
-            <div class="settings-description">Extra directories to include in Claude sessions</div>
+            <div class="settings-description">More folders that Claude may work in, separated by commas</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-add-dirs" placeholder="/path/to/dir1, /path/to/dir2" value="${escapeHtml(addDirsValue)}" ${fieldDisabled('addDirs')}>
@@ -283,7 +256,7 @@
               <span class="settings-label">Pre-launch Command</span>
               ${useGlobalCheckbox('preLaunchCmd')}
             </div>
-            <div class="settings-description">Prepended to the claude command (e.g. "aws-vault exec profile --"). On Windows it runs in Git Bash unless the project picks another shell.</div>
+            <div class="settings-description">Stands before the claude command. On Windows it runs in Git Bash unless the project picks another shell.</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-pre-launch" placeholder="e.g. aws-vault exec profile --" value="${escapeHtml(preLaunchValue)}" ${fieldDisabled('preLaunchCmd')}>
@@ -297,7 +270,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Handoff Limit (K tokens)</span>
-            <div class="settings-description">The ctx-handoff hook asks a session in this project for a handoff when its context passes this. 100 to 950; blank = the default (<span id="sv-ctx-limit-default">400</span>K).</div>
+            <div class="settings-description">A session in this project is asked for a handoff when its context passes this. 100 to 950. Leave empty for the default (<span id="sv-ctx-limit-default">400</span>K).</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-ctx-limit" min="100" max="950" step="1" placeholder="400">
@@ -306,8 +279,8 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Re-arm Step (K tokens)</span>
-            <div class="settings-description">After a handoff the hook asks again this far past it. 25 to 500; blank = the default (<span id="sv-ctx-rearm-default">150</span>K). Saved at once to the hook's limits.json, by its own button; running sessions take it at their next event.</div>
+            <span class="settings-label">Ask Again After (K tokens)</span>
+            <div class="settings-description">After a handoff the session is asked again this far past it. 25 to 500. Leave empty for the default (<span id="sv-ctx-rearm-default">150</span>K). Both have their own Save button. Running sessions use them from their next step on.</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-ctx-rearm" min="25" max="500" step="1" placeholder="150">
@@ -330,13 +303,12 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">New project folder</span>
-            <div class="settings-description">Where "Add project" opens. You can create a new
-              folder from inside the picker. Leave empty to reopen wherever you last added
-              a project from.</div>
+            <div class="settings-description">Where "Add project folder" starts to look. Leave empty for the place
+              where you added the last one.</div>
           </div>
           <div class="settings-field-control">
             <input type="text" class="settings-input" id="sv-project-base"
-                   placeholder="remember last used"
+                   placeholder="the last one used"
                    value="${escapeHtml(String(projectBaseValue || ''))}">
           </div>
         </div>
@@ -344,9 +316,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Text size</span>
-            <div class="settings-description">Scales the whole interface. Bigger text is
-              measurably easier to read, and the best size differs enough between people
-              that it is worth trying a step up from whatever looks normal.</div>
+            <div class="settings-description">Makes everything in the window larger or smaller.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-ui-scale">
@@ -361,7 +331,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Terminal Theme</span>
-            <div class="settings-description">Color theme for terminal sessions</div>
+            <div class="settings-description">Colors of the terminals</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-terminal-theme">
@@ -435,7 +405,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Speak Replies</span>
-            <div class="settings-description">Read the focused session's reply aloud when it finishes a turn. Long replies are summarised to fit the window below.</div>
+            <div class="settings-description">Read the focused session's reply aloud when it finishes a turn. Long replies are summarized to fit the time below.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-speak-replies">
@@ -458,7 +428,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Voice</span>
-            <div class="settings-description">${speechVoices.length ? 'Windows voices available to this build' : 'No voices detected — speech will be unavailable'}</div>
+            <div class="settings-description">${speechVoices.length ? 'The voices of this computer' : 'No voice was found on this computer, so nothing can be spoken'}</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-speech-voice">
@@ -471,7 +441,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Speech Rate</span>
-            <div class="settings-description">1 is normal. Higher is faster; 0.5 to 3 allowed.</div>
+            <div class="settings-description">1 is normal, 3 the fastest, 0.5 the slowest.</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-speech-rate" min="0.5" max="3" step="0.1" value="${speechRateValue}">
@@ -480,8 +450,8 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
-            <span class="settings-label">Spoken Window (seconds)</span>
-            <div class="settings-description">How long a spoken reply may run before it is summarised instead. A typical reply is about 90 seconds read in full.</div>
+            <span class="settings-label">Longest Spoken Reply (seconds)</span>
+            <div class="settings-description">A reply that takes longer is summarized. A typical reply is about 90 seconds read in full.</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-speech-window" min="5" max="300" value="${speechWindowValue}">
@@ -492,7 +462,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Max Visible Sessions</span>
-            <div class="settings-description">Show up to this many sessions before collapsing the rest behind "+N older"</div>
+            <div class="settings-description">How many sessions a folder shows. The rest is behind "+N older".</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-visible-count" min="1" max="100" value="${visCountValue}">
@@ -502,7 +472,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Session Max Age (days)</span>
-            <div class="settings-description">Sessions older than this are hidden behind "+N older" even if under the count limit</div>
+            <div class="settings-description">Older sessions are behind "+N older", however few there are</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-max-age" min="1" max="365" value="${maxAgeValue}">
@@ -512,7 +482,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">IDE Emulation</span>
-            <div class="settings-description">Emulate an IDE so Claude can open files and diffs in a side panel. Disable to use your own IDE instead. Changes take effect for new sessions only.</div>
+            <div class="settings-description">Claude shows files and diffs in a panel beside the terminal. Turn it off to use your own editor. Only new sessions follow a change.</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-mcp-emulation" ${mcpEmulationValue ? 'checked' : ''}><span class="settings-toggle-slider"></span></label>
@@ -521,6 +491,18 @@
       </div>` : ''}
 
       ${!isProject ? `<div class="settings-section">
+        <div class="settings-section-title">Help</div>
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label">Keyboard Shortcuts</span>
+            <div class="settings-description">Every key of the app, by place, with a filter</div>
+          </div>
+          <div class="settings-field-control">
+            <button type="button" class="settings-check-updates-btn" id="sv-keys-btn">Keyboard shortcuts</button>
+          </div>
+        </div>
+      </div>
+      <div class="settings-section">
         <div class="settings-section-title">Updates</div>
         <div class="settings-field">
           <div class="settings-field-info">
@@ -533,6 +515,7 @@
         </div>
       </div>` : ''}
 
+      <div class="session-config-error" id="sv-save-error" role="alert"></div>
       <div class="settings-btn-row">
         <button class="settings-cancel-btn" id="sv-cancel-btn">Cancel</button>
         <button class="settings-save-btn" id="sv-save-btn">Save Settings</button>
@@ -540,6 +523,11 @@
       </div>
     </div>
   `;
+
+    nameFields(settingsViewerBody);
+    // Or the first field is a whole sidebar of Tab away, and typing goes to what is covered.
+    settingsViewerBody.tabIndex = -1;
+    settingsViewerBody.focus();
 
     // Use-global checkboxes toggle field disabled state
     settingsViewerBody.querySelectorAll('.use-global-cb').forEach(cb => {
@@ -560,92 +548,107 @@
 
     notifySettings.wire(settingsViewerBody);
 
+    const field = (id) => settingsViewerBody.querySelector('#' + id);
+    const saveError = field('sv-save-error');
+
+    // min and max on a number input are advisory only: [key, id, label, min, max, default, whole]
+    const NUMBERS = isProject ? [] : [
+      ['visibleSessionCount', 'sv-visible-count', 'Max Visible Sessions', 1, 100, appDefaults.visibleSessionCount ?? 10, true],
+      ['sessionMaxAgeDays', 'sv-max-age', 'Session Max Age', 1, 365, 3, true],
+      ['terminalFontSize', 'sv-terminal-font-size', 'Terminal Font Size', 8, 32, 12, true],
+      ['speechRate', 'sv-speech-rate', 'Speech Rate', 0.5, 3, 1, false],
+      ['speechWindowSec', 'sv-speech-window', 'Spoken Window', 5, 300, 30, true],
+    ];
+
+    /** Every setting as the form has it; undefined: the project uses the global one. */
+    function readForm() {
+      const form = {
+        worktree: field('sv-worktree').checked,
+        worktreeName: field('sv-worktree-name').value.trim(),
+        chrome: field('sv-chrome').checked,
+        preLaunchCmd: field('sv-pre-launch').value.trim(),
+        addDirs: field('sv-add-dirs').value.trim(),
+      };
+      // permissionMode and dangerouslySkipPermissions are one choice in the UI
+      // and mutually exclusive in main.js.
+      const pm = field('sv-perm-mode').value;
+      form.dangerouslySkipPermissions = pm === DANGEROUS_SKIP;
+      form.permissionMode = pm === DANGEROUS_SKIP ? null : (pm || null);
+      if (isProject) {
+        settingsViewerBody.querySelectorAll('.use-global-cb').forEach(cb => {
+          if (!cb.checked) return;
+          form[cb.dataset.field] = undefined;
+          if (cb.dataset.field === 'permissionMode') form.dangerouslySkipPermissions = undefined;
+        });
+        return form;
+      }
+      form.terminalTheme = field('sv-terminal-theme').value;
+      form.terminalFontFamily = field('sv-terminal-font').value.trim();
+      form.uiScale = parseFloat(field('sv-ui-scale').value) || 1;
+      form.projectBaseDir = field('sv-project-base').value.trim();
+      form.mcpEmulation = field('sv-mcp-emulation').checked;
+      form.shellProfile = field('sv-shell-profile').value || 'auto';
+      form.restoreOnStartup = field('sv-restore-startup').value || 'ask';
+      form.askBeforeQuit = field('sv-ask-quit').checked;
+      form.speakReplies = field('sv-speak-replies').value || 'off';
+      form.speakAlerts = field('sv-speak-alerts').checked;
+      form.speechVoice = field('sv-speech-voice').value || '';
+      for (const [key, id] of NUMBERS) form[key] = field(id).validity?.badInput ? 'not a number' : field(id).value.trim();
+      Object.assign(form, notifySettings.read(settingsViewerBody));
+      return form;
+    }
+
+    // Only what is edited here is written. An absent setting means "use the app
+    // default", and must not become an explicit one. And the form can be behind:
+    // another window may have saved since, or a list has no entry for what is
+    // stored (a voice Windows has not reported yet, a shell that is gone).
+    const rendered = readForm();
+
+    /** { settings } to write, or { error } for the user. */
+    function editedSettings() {
+      const settings = {};
+      const form = readForm();
+      for (const key of Object.keys(form)) if (form[key] !== rendered[key]) settings[key] = form[key];
+      if ('permissionMode' in settings || 'dangerouslySkipPermissions' in settings) {
+        settings.permissionMode = form.permissionMode;
+        settings.dangerouslySkipPermissions = form.dangerouslySkipPermissions;
+      }
+      for (const [key, , label, min, max, normal, whole] of NUMBERS) {
+        if (!(key in settings)) continue;
+        const n = settings[key] === '' ? normal : Number(settings[key]);
+        if (!(n >= min && n <= max) || (whole && !Number.isInteger(n))) {
+          return { error: `${label} must be a ${whole ? 'whole ' : ''}number from ${min} to ${max}.` };
+        }
+        settings[key] = n;
+      }
+      return { settings };
+    }
+
+    let saveCtxLimits = null; // set below, when the project has them
+
     // Save button
     settingsViewerBody.querySelector('#sv-save-btn').addEventListener('click', async () => {
-      let settings = {};
-
-      if (isProject) {
-        // Only save fields where "use global" is unchecked
-        settingsViewerBody.querySelectorAll('.use-global-cb').forEach(cb => {
-          if (!cb.checked) {
-            const field = cb.dataset.field;
-            const fieldMap = {
-              permissionMode: () => settingsViewerBody.querySelector('#sv-perm-mode').value || null,
-              worktree: () => settingsViewerBody.querySelector('#sv-worktree').checked,
-              worktreeName: () => settingsViewerBody.querySelector('#sv-worktree-name').value.trim(),
-              chrome: () => settingsViewerBody.querySelector('#sv-chrome').checked,
-              preLaunchCmd: () => settingsViewerBody.querySelector('#sv-pre-launch').value.trim(),
-              addDirs: () => settingsViewerBody.querySelector('#sv-add-dirs').value.trim(),
-            };
-            if (fieldMap[field]) settings[field] = fieldMap[field]();
-          }
-        });
-        // permissionMode and dangerouslySkipPermissions are one choice in the
-        // UI and mutually exclusive in main.js, so write them together.
-        const pmCb = settingsViewerBody.querySelector('.use-global-cb[data-field="permissionMode"]');
-        if (pmCb && !pmCb.checked) {
-          const pm = settingsViewerBody.querySelector('#sv-perm-mode').value;
-          settings.dangerouslySkipPermissions = pm === DANGEROUS_SKIP;
-          settings.permissionMode = pm === DANGEROUS_SKIP ? null : (pm || null);
-        }
-      } else {
-        const pm = settingsViewerBody.querySelector('#sv-perm-mode').value;
-        settings.dangerouslySkipPermissions = pm === DANGEROUS_SKIP;
-        settings.permissionMode = pm === DANGEROUS_SKIP ? null : (pm || null);
-        settings.worktree = settingsViewerBody.querySelector('#sv-worktree').checked;
-        settings.worktreeName = settingsViewerBody.querySelector('#sv-worktree-name').value.trim();
-        settings.chrome = settingsViewerBody.querySelector('#sv-chrome').checked;
-        settings.preLaunchCmd = settingsViewerBody.querySelector('#sv-pre-launch').value.trim();
-        settings.addDirs = settingsViewerBody.querySelector('#sv-add-dirs').value.trim();
-        settings.visibleSessionCount = parseInt(settingsViewerBody.querySelector('#sv-visible-count').value) || 10;
-        settings.sessionMaxAgeDays = parseInt(settingsViewerBody.querySelector('#sv-max-age').value) || 3;
-        settings.terminalTheme = settingsViewerBody.querySelector('#sv-terminal-theme').value || 'switchboard';
-        settings.terminalFontFamily = settingsViewerBody.querySelector('#sv-terminal-font').value.trim();
-        settings.terminalFontSize = clampNum(parseInt(settingsViewerBody.querySelector('#sv-terminal-font-size').value), 8, 32, 12);
-        settings.uiScale = parseFloat(settingsViewerBody.querySelector('#sv-ui-scale').value) || 1;
-        settings.projectBaseDir = settingsViewerBody.querySelector('#sv-project-base').value.trim();
-        settings.mcpEmulation = settingsViewerBody.querySelector('#sv-mcp-emulation').checked;
-        settings.shellProfile = settingsViewerBody.querySelector('#sv-shell-profile').value || 'auto';
-        settings.restoreOnStartup = settingsViewerBody.querySelector('#sv-restore-startup').value || 'ask';
-        settings.askBeforeQuit = settingsViewerBody.querySelector('#sv-ask-quit').checked;
-        settings.speakReplies = settingsViewerBody.querySelector('#sv-speak-replies').value || 'off';
-        settings.speakAlerts = settingsViewerBody.querySelector('#sv-speak-alerts').checked;
-        settings.speechVoice = settingsViewerBody.querySelector('#sv-speech-voice').value || '';
-        settings.speechRate = clampNum(parseFloat(settingsViewerBody.querySelector('#sv-speech-rate').value), 0.5, 3, 1);
-        settings.speechWindowSec = clampNum(parseInt(settingsViewerBody.querySelector('#sv-speech-window').value), 5, 300, 30);
-        Object.assign(settings, notifySettings.read(settingsViewerBody));
-      }
-
-      // An absent setting means "use the app default". Writing every field on
-      // every Save turned that into a permanent explicit override for settings
-      // the user never chose — which is how dangerouslySkipPermissions ended up
-      // pinned to false. Keep only fields that were already stored or actually
-      // edited, so a Save with no changes is a real no-op.
-      if (!isProject) {
-        for (const key of Object.keys(settings)) {
-          if (current[key] === undefined && unchanged(settings[key], renderedValues[key])) {
-            delete settings[key];
-          }
-        }
-        // Ctrl+wheel saves the size while this panel is open somewhere, so an
-        // unedited field here can be out of date and must not be written back.
-        for (const key of ['terminalFontFamily', 'terminalFontSize']) {
-          if (unchanged(settings[key], renderedValues[key])) delete settings[key];
-        }
+      const { settings, error } = editedSettings();
+      saveError.textContent = error || '';
+      if (error) return;
+      if (saveCtxLimits && !await saveCtxLimits()) {
+        saveError.textContent = 'The handoff limits were not saved, see above.';
+        return;
       }
 
       // Merge inside a transaction rather than read-modify-write out here.
       // The old sequence (getSetting -> spread -> setSetting) drops any key a
       // second window wrote in between, which is how a tightened setting could
       // silently revert to its default.
-      if (typeof window.api.mergeSetting === 'function') {
-        await window.api.mergeSetting(settingsKey, settings);
-      } else {
-        if (!isProject) {
-          const existing = (await window.api.getSetting('global')) || {};
-          settings = { ...existing, ...settings };
-        }
-        await window.api.setSetting(settingsKey, settings);
+      try {
+        // "Use global default": the project's own value goes away in the same write.
+        const unset = Object.keys(settings).filter((key) => settings[key] === undefined);
+        for (const key of unset) delete settings[key];
+        const reply = await window.api.mergeSetting(settingsKey, settings, unset);
+        if (reply && reply.ok === false) throw new Error(reply.error);
+      } catch (err) {
+        saveError.textContent = 'Not saved: ' + err.message;
+        return;
       }
 
       // Apply immediately — a size control whose effect you cannot see is
@@ -673,7 +676,7 @@
           && settings.mcpEmulation !== mcpEmulationValue) {
         const notice = document.createElement('div');
         notice.className = 'settings-notice';
-        notice.textContent = 'IDE Emulation setting changed. New sessions will use the updated setting \u2014 running sessions are not affected.';
+        notice.textContent = 'IDE Emulation was changed. Only new sessions follow it.';
         const saveBtn = settingsViewerBody.querySelector('#sv-save-btn');
         saveBtn.parentElement.insertBefore(notice, saveBtn);
         setTimeout(() => notice.remove(), 8000);
@@ -683,13 +686,13 @@
       saveBtn.textContent = '✓ Saved';
       saveBtn.style.background = '#2ea043';
       saveBtn.style.color = '#fff';
-      setTimeout(() => closeSettingsViewer(), 600);
+      // Not a page opened since, of another project.
+      setTimeout(() => { if (field('sv-save-btn') === saveBtn) closeSettingsViewer(); }, 600);
     });
 
     // Context handoff limits: the hook's <ctx folder>/limits.json, through main
-    // (read-ctx-limits / write-ctx-limits, ctx-limits.js). Not part of Save
-    // Settings: it is another file, and main may refuse a value, which is said
-    // here. The inputs are in K tokens; blank = the default's.
+    // (read-ctx-limits / write-ctx-limits, ctx-limits.js). It is another file,
+    // with a button of its own, and main may refuse a value, which is said here. The inputs are in K tokens; blank = the default's.
     const ctxSection = settingsViewerBody.querySelector('#sv-ctx-limits-section');
     if (ctxSection) {
       const limitIn = settingsViewerBody.querySelector('#sv-ctx-limit');
@@ -697,10 +700,13 @@
       const note = settingsViewerBody.querySelector('#sv-ctx-limits-note');
       const saveCtx = settingsViewerBody.querySelector('#sv-ctx-limits-save');
       const k = (tokens) => String(tokens / 1000);
+      const typed = (input) => (input.validity?.badInput ? 'not a number' : input.value);
+      let shown = null;
       const show = (reply) => {
         if (!reply || reply.error) { note.textContent = 'Could not read the limits' + (reply && reply.error ? ' (' + reply.error + ').' : '.'); return; }
         limitIn.value = reply.own.limit == null ? '' : k(reply.own.limit);
         rearmIn.value = reply.own.rearm == null ? '' : k(reply.own.rearm);
+        shown = [typed(limitIn), typed(rearmIn)];
         settingsViewerBody.querySelector('#sv-ctx-limit-default').textContent = k(reply.defaults.limit);
         settingsViewerBody.querySelector('#sv-ctx-rearm-default').textContent = k(reply.defaults.rearm);
         limitIn.placeholder = k(reply.defaults.limit);
@@ -716,17 +722,22 @@
         ctxSection.style.display = 'none';
       } else {
         window.api.readCtxLimits(projectPath).then(show, () => show(null));
-        saveCtx.addEventListener('click', async () => {
-          const limit = parseLimitK(limitIn, 'The limit');
-          const rearm = parseLimitK(rearmIn, 'The re-arm step');
-          if (limit.error || rearm.error) { note.textContent = limit.error || rearm.error; return; }
+        const writeLimits = async () => {
+          const limit = parseLimitK(limitIn, 'The handoff limit');
+          const rearm = parseLimitK(rearmIn, '“Ask Again After”');
+          if (limit.error || rearm.error) { note.textContent = limit.error || rearm.error; return false; }
           let reply;
           try { reply = await window.api.writeCtxLimits(projectPath, limit.value, rearm.value); }
           catch (err) { reply = { ok: false, error: String(err && err.message || err) }; }
-          if (!reply || !reply.ok) { note.textContent = 'Not saved: ' + ((reply && reply.error) || 'no answer from Switchboard'); return; }
+          if (!reply || !reply.ok) { note.textContent = 'Not saved: ' + ((reply && reply.error) || 'no answer from Switchboard'); return false; }
           show(reply);
           note.textContent = 'Saved. ' + note.textContent;
-        });
+          return true;
+        };
+        saveCtx.addEventListener('click', writeLimits);
+        // Limits typed and not saved by their own button: Save Settings closes
+        // the page, and they would be gone.
+        saveCtxLimits = async () => !shown || (shown[0] === typed(limitIn) && shown[1] === typed(rearmIn)) || writeLimits();
       }
     }
 
@@ -734,6 +745,8 @@
     settingsViewerBody.querySelector('#sv-cancel-btn').addEventListener('click', () => {
       closeSettingsViewer();
     });
+
+    settingsViewerBody.querySelector('#sv-keys-btn')?.addEventListener('click', () => window.KeyboardHelp.open());
 
     // Check for updates button + current version + inline status
     const checkUpdatesBtn = settingsViewerBody.querySelector('#sv-check-updates-btn');
@@ -752,7 +765,7 @@
     const removeBtn = settingsViewerBody.querySelector('#sv-remove-btn');
     if (removeBtn) {
       removeBtn.addEventListener('click', async () => {
-        if (!await confirmDialog(`Hide project "${shortName}" from Switchboard?\n\nThis hides the project from the sidebar. Your session files are not deleted.`, { confirm: 'Hide' })) return;
+        if (!await confirmDialog(`Hide "${shortName}" from the list?\n\nNothing is deleted. "Add project folder" shows it again.`, { confirm: 'Hide' })) return;
         await window.api.removeProject(projectPath);
         settingsViewer.style.display = 'none';
         document.getElementById('placeholder').style.display = 'flex';

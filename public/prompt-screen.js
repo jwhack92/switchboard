@@ -23,6 +23,7 @@
   const PROMPT_MARKS = Object.freeze({
     readOn: '2.1.289',
     POINTER: '❯',
+    SHELL_POINTER: '!',                    // in its place once the line is a command for the shell
     RULE: /^─{10,}/,                       // a row that starts at column 0 with at least 10 line characters
     FULL_RULE: /^─{20,}\s*$/,              // a row of line characters only
     QUESTION: Object.freeze([/^\s*❯\s*\d+\.\s/, /Enter to confirm/, /Esc to cancel/]),
@@ -189,13 +190,22 @@
     }
   }
 
+  /** The same for a box that takes a command for the shell ("!" typed first), without the "!". Null for any other box. */
+  function shellBox(read) {
+    const { POINTER, SHELL_POINTER, RULE } = PROMPT_MARKS;
+    if (!read || !Array.isArray(read.rows) || read.rows.some((row) => typeof row !== 'string')) return null;
+    const tops = read.rows.flatMap((row, y) => (y && row.startsWith(SHELL_POINTER) && RULE.test(read.rows[y - 1]) ? [y] : []));
+    if (tops.length !== 1) return null;
+    return promptBox({ ...read, rows: read.rows.map((row, y) => (y === tops[0] ? POINTER + row.slice(SHELL_POINTER.length) : row)) });
+  }
+
   /** Whether the box holds exactly this text, or the mark that stands for one paste. */
   function boxHolds(box, text) {
     if (typeof box !== 'string' || box === '') return false;
     return box === String(text).replace(/\s/g, '') || PASTE_MARK.test(box);
   }
 
-  const api = { PROMPT_MARKS, promptScreen, echoSeen, promptBox, boxHolds, boxWidth };
+  const api = { PROMPT_MARKS, promptScreen, echoSeen, promptBox, shellBox, boxHolds, boxWidth };
 
   // Expose globally. Guarded, and mirrored onto module.exports, so this file
   // can be required under Node, where `window` does not exist.

@@ -44,7 +44,6 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   let planned = [];       // the windows of the last run, by window index
   let pending = [];       // its sessions not reopened yet: [{ windowIndex, sessionId, projectPath, projectFolder }]
   const windowIds = new Map();      // window index -> the window of this launch that stands for it
-  const starting = new Map();       // session id whose terminal is being started right now -> a promise of the end of that
   const activeByWindow = new Map(); // window id -> the session it shows
   let savedWhileWaiting = false;
 
@@ -148,26 +147,6 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   }
 
   /**
-   * Its terminal is being started, which main has to wait for. Until the
-   * returned function is called take() leaves it out: a window that reloads in
-   * between would start it a second time.
-   */
-  function noteStarting(sessionId) {
-    let tell;
-    starting.set(sessionId, new Promise((resolve) => { tell = resolve; }));
-    return () => {
-      starting.delete(sessionId);
-      // A turn later: whoever asked for this start has its answer by then.
-      setImmediate(tell);
-    };
-  }
-
-  /** null, or a promise of the moment when the start of this session that is under way is over. */
-  function whenStarted(sessionId) {
-    return starting.get(sessionId) || null;
-  }
-
-  /**
    * A session runs again, whoever opened it: it is no longer waiting. The
    * returned function takes that back, for a program that did not start.
    */
@@ -225,12 +204,13 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
 
   /**
    * The sessions this window has yet to reopen: { sessions, activeSessionId },
-   * or null. A window that reloads partway gets the rest, and none twice.
+   * or null. A window that reloads partway gets the rest. One that is being
+   * started right then is among them: main attaches to it (launch-gate.js).
    */
   function take(windowId) {
     const index = planned.findIndex((_w, i) => windowIds.get(i) === windowId);
     if (index === -1) return null;
-    const sessions = pending.filter((e) => e.windowIndex === index && !starting.has(e.sessionId))
+    const sessions = pending.filter((e) => e.windowIndex === index)
       .map(({ sessionId, projectPath, projectFolder }) => ({ sessionId, projectPath, projectFolder }));
     if (!sessions.length) return null;
     const { activeSessionId } = planned[index];
@@ -251,7 +231,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   }
 
   return {
-    schedule, flush, freeze, hold, letGo, isFrozen: () => frozen || held, noteActive, windowGone, noteRekeyed, activeIn, noteStarting, whenStarted, noteOpened,
+    schedule, flush, freeze, hold, letGo, isFrozen: () => frozen || held, noteActive, windowGone, noteRekeyed, activeIn, noteOpened,
     startup, status, accept, assign, take, forget, dismiss,
   };
 }

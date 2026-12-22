@@ -12,8 +12,10 @@ const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
 const { row, shown, screenOf, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
+const { checkLayers } = require('./keyboard');
 const { checkTogether } = require('./together');
-const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit } = require('./transcripts');
+const { checkSuggested } = require('./suggested');
+const { MORE_SESSIONS: SESSIONS, RARE_WORD, writeMoreTranscripts, appendEdit, appendTurn } = require('./transcripts');
 
 const PROJECTS = {
   harbor: 'harbor', lighthouse: 'lighthouse', special: 'R & D, Inc (x)', spaced: 'my app', dashed: 'my-app', gone: 'gone',
@@ -421,6 +423,66 @@ async function runChecks(run, out, results) {
     await readAgain();
     await countIs('0 of 2 reviewed');
     await page.waitFor('its new text', `${readme}.textContent.includes('The gate is blue.') && !${readme}.querySelector('.gd-since').hidden`);
+    // The list is drawn again when a file comes or goes: the keyboard stays at its row, or goes to what is next.
+    const rowOf = (name) => `[...document.querySelectorAll('.git-file-row')].find((el) => el.title === '${name}')`;
+    const extra = path.join(run.harbor, 'a-new-file.txt');
+    await page.eval(`${rowOf('README.md')}.focus()`);
+    fs.writeFileSync(extra, 'new');
+    await readAgain();
+    await page.waitFor('the new file in the list', `!!${rowOf('a-new-file.txt')}`);
+    if (!await page.eval(`document.activeElement === ${rowOf('README.md')}`)) throw new Error('the keyboard lost its row');
+    await page.eval(`${rowOf('a-new-file.txt')}.click(); ${rowOf('a-new-file.txt')}.focus()`);
+    if (await page.eval(`${rowOf('a-new-file.txt')}.getAttribute('aria-pressed') + ${rowOf('README.md')}.getAttribute('aria-pressed')`) !== 'truefalse') throw new Error('the chosen file is not said');
+    fs.rmSync(extra);
+    await readAgain();
+    await page.waitFor('the file to leave the list', `!${rowOf('a-new-file.txt')}`);
+    if (!await page.eval('!!document.activeElement.closest(".git-file-list")')) throw new Error('the keyboard went with the file');
+    await tab('sessions');
+  });
+
+  await check('the Changes view says which session changed a file, and the end of a turn leads there', async () => {
+    const readme = path.join(run.harbor, 'README.md');
+    const button = (text) => page.eval(`(() => { const el = [...document.querySelectorAll('.gd-switch-btn')].find((b) => b.textContent === ${JSON.stringify(text)}); el.id = 'smoke-switch'; return !!el; })()`).then(() => page.click('#smoke-switch', text)).then(() => page.eval(`document.getElementById('smoke-switch').id = ''`));
+    const listIs = (what, names) => page.waitFor(what, `[...document.querySelectorAll('.git-file-row')].map((el) => el.title).join() === ${JSON.stringify(names)}`);
+    const by = (name) => `[...document.querySelectorAll('.git-file-line')].find((el) => el.firstChild.title === ${JSON.stringify(name)})?.querySelector('.gd-by')?.textContent`;
+    await tab('projects');
+    // Both changed it in the same moment: either can be the last.
+    await page.waitFor('both sessions at the file', `[${JSON.stringify(SESSIONS.spaced.title)}, ${JSON.stringify(SESSIONS.special.title)}].some((name) => ${by('README.md')} === 'Changed by' + name + '+1')`);
+    await page.waitFor('none at the other', `${by('.gitignore')} === 'No session known'`);
+    await tab('sessions');
+    // A turn of another session, as its program tells of it.
+    const { pid } = await open(SESSIONS.main);
+    const status = path.join(run.home, '.claude', 'sessions', `${pid}.json`);
+    const startedAt = Date.now(); // after its terminal, or the file would belong to another program
+    const tell = (now) => fs.writeFileSync(status, JSON.stringify({ pid, sessionId: SESSIONS.main.id, cwd: run.harbor, startedAt, status: now, statusUpdatedAt: Date.now() }));
+    const running = (is) => page.waitFor(`it to be ${is ? 'busy' : 'idle'}`, `SessionState.turnOf(sessionSignals.get(activeSessionId)).running === ${is}`);
+    const note = '#session-turn-note:not([hidden])';
+    const noteIs = (text) => page.waitFor(`the note "${text}"`, `document.querySelector(${JSON.stringify(note + ' .tf-text')})?.textContent === ${JSON.stringify(text)}`, 10000);
+    tell('busy');
+    await running(true);
+    appendTurn(run.home, run, SESSIONS.main, [readme, path.join(run.home, 'elsewhere.txt')], 'toolu_smoke_turn');
+    if (await page.eval(`!!document.querySelector(${JSON.stringify(note)})`)) throw new Error('the note came before the turn ended');
+    tell('idle');
+    await noteIs('2 files changed in this turn');
+    tell('busy');
+    await page.waitFor('the note to go with the next turn', `!document.querySelector(${JSON.stringify(note)})`);
+    appendTurn(run.home, run, SESSIONS.main, [readme, path.join(run.home, 'elsewhere.txt')], 'toolu_smoke_turn2', 'interrupted');
+    tell('idle');
+    await noteIs('2 files changed, then interrupted');
+    await page.click(note, 'the note');
+    await page.waitFor('the list, and that one file is elsewhere', `document.querySelectorAll('.tf-row').length === 2 && document.querySelectorAll('.tf-outside').length === 1 && !document.querySelector('.tf-review').disabled`);
+    await picture();
+    await page.click('.tf-review', 'Review');
+    await listIs('only the file of the turn', 'README.md');
+    await page.waitFor('its session first', `${by('README.md')} === 'Changed by${SESSIONS.main.title}+2'`);
+    await button('All changes');
+    await listIs('all files', 'README.md,.gitignore');
+    await button('By session');
+    await page.waitFor('the groups', `[...document.querySelectorAll('.git-file-group')].map((el) => el.textContent).join() === '${SESSIONS.main.title},No session known'`);
+    await button('By kind');
+    await page.click('.gd-by .gd-by-name', 'the name of the session');
+    await hasKeyboard(page, SESSIONS.main.id);
+    fs.rmSync(status, { force: true });
     await tab('sessions');
   });
 
@@ -550,6 +612,9 @@ async function runChecks(run, out, results) {
     await onScreen('the box again', 'menu got y');
   });
 
+  await check('a command Claude suggests goes to the prompt with a click, and is not sent', () =>
+    checkSuggested({ page, session: SESSIONS.words, sleep, picture }));
+
   await check('a picture and files go into a session, and into no question', async () => {
     const { id } = SESSIONS.words; // it has its input box since the check before
     const waitText = (what, text, on = id) => page.waitFor(what, `${screenOf(on)}.replace(/\\n/g, '').includes(${JSON.stringify(text)})`);
@@ -648,7 +713,7 @@ async function runChecks(run, out, results) {
 
   await check('a session that cannot start says why', async () => {
     await page.click(`${row(SESSIONS.gone)} .session-time`, 'the row of the session');
-    await page.waitFor('the reason on screen', `document.body.innerText.includes('no longer exists') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('no longer exists'))`, 3000);
+    await page.waitFor('the reason on screen', `document.body.innerText.includes('does not exist any more') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('does not exist any more'))`, 3000);
   });
 
   await check('a session behind another one is read and shown with all it has printed', async () => {
@@ -684,7 +749,8 @@ async function runChecks(run, out, results) {
   });
 
   await check('sessions that print while the grid opens and closes still follow their output', async () => {
-    const ids = [SESSIONS.words.id, SESSIONS.special.id, SESSIONS.dashed.id, SESSIONS.spaced.id];
+    // Not SESSIONS.words: the check of pictures and files leaves text in its input box.
+    const ids = [SESSIONS.read.id, SESSIONS.special.id, SESSIONS.dashed.id, SESSIONS.spaced.id];
     const type = (text) => page.eval(`${JSON.stringify(ids)}.forEach((id) => window.api.sendInput(id, ${JSON.stringify(text + '\r')}))`);
     await type('run');
     await sleep(500);
@@ -694,7 +760,7 @@ async function runChecks(run, out, results) {
     await page.eval('toggleGridView()');
     await sleep(500);
     await type('halt');
-    for (const id of ids) await page.waitFor('the end of the run', `${screenOf(id)}.trimEnd().endsWith(' lines')`);
+    for (const id of ids) await page.waitFor(`the end of the run in ${id.slice(0, 4)}`, `${screenOf(id)}.trimEnd().endsWith(' lines')`);
     const left = await page.eval(`${JSON.stringify(ids)}.map((id) => window._openSessions.get(id).terminal.buffer.active).filter((b) => b.viewportY < b.baseY).length`);
     if (left) throw new Error(`${left} of ${ids.length} stand somewhere above their last line`);
   });
@@ -842,6 +908,87 @@ async function runChecks(run, out, results) {
     await page.eval('goInViewHistory(-1)');
     await hasKeyboard(page, id, 'after the side button');
   });
+
+  await check('menus and dialogs keep the keyboard, and give it back', async () => {
+    const { id } = SESSIONS.special;
+    const focused = (what, selector) => page.waitFor(what, `document.activeElement.matches(${JSON.stringify(selector)})`);
+    const down = () => page.key('ArrowDown', { keyCode: 40 });
+    await hasKeyboard(page, id);
+    const plus = `${await headerOf(run.lighthouse)} .project-new-btn`;
+    // The next repaint of the list gives the keyboard to the terminal, so the button gets it right before the key.
+    await page.eval(`document.querySelector(${JSON.stringify(plus)}).focus()`);
+    await page.enter();
+    await focused('the first item of the menu', '.new-session-popover .popover-option:first-child');
+    await down();
+    await page.enter();
+    await focused('Start in the dialog', '.new-session-dialog .new-session-start-btn');
+    await picture();
+    await page.key('Tab', { keyCode: 9 });
+    await focused('Tab to stay in the dialog', '.new-session-dialog *');
+    await page.key('}', { code: 'BracketRight', keyCode: 221, modifiers: 10 }); // the next session
+    await focused('the shortcut to leave the dialog alone', '.new-session-dialog *');
+    await page.escape();
+    await page.waitFor('the dialog to close', '!document.querySelector(".new-session-overlay")');
+    await hasKeyboard(page, id, 'after the dialog');
+
+    await page.eval(`showContextMenu([{ label: 'One', submenu: [{ label: 'Two', onClick: () => { window.smokeChose = true; } }] }])`);
+    await down();
+    await page.key('ArrowRight', { keyCode: 39 });
+    await focused('the submenu', '.ctx-submenu .ctx-item');
+    await page.enter();
+    await page.waitFor('the item to be chosen', 'window.smokeChose && !document.querySelector(".ctx-menu")');
+    await hasKeyboard(page, id, 'after the menu');
+
+    // The switcher opens over the history and over a menu, and its keys are its own.
+    const switcher = () => page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
+    await page.click('#terminal-history-btn', 'History');
+    await focused('the history', '.gg-panel *');
+    await switcher();
+    await focused('the switcher over the history', '.quick-switch-input');
+    await page.escape();
+    await focused('the history again', '.gg-panel *');
+    await page.escape();
+    await hasKeyboard(page, id, 'after the history');
+    await page.eval(`showContextMenu([{ label: 'One', onClick: () => {} }])`);
+    await switcher();
+    await focused('the switcher in place of the menu', '.quick-switch-input');
+    await page.send('Input.insertText', { text: SESSIONS.special.title });
+    await page.enter();
+    await page.waitFor('both to be gone', '!document.querySelector(".quick-switch, .ctx-menu")');
+    await hasKeyboard(page, id, 'after the switcher');
+
+    // Held, the Escape that closes the search would interrupt the session.
+    await page.key('f', { code: 'KeyF', keyCode: 70, modifiers: 2 });
+    await focused('the search bar', '.terminal-search-input');
+    await page.eval('window.smokeSent = []; window._openSessions.get(activeSessionId).terminal.onData((data) => window.smokeSent.push(data)); 0');
+    const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+    for (const autoRepeat of [false, true, true]) await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', autoRepeat, ...escape });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...escape });
+    await hasKeyboard(page, id, 'after the search');
+    const sent = await page.eval('window.smokeSent');
+    if (sent.length) throw new Error(`the session got ${JSON.stringify(sent)}`);
+  });
+
+  await check('a full-screen program that has printed a lot keeps the mouse and the paste marks over a reload', async () => {
+    const { id } = SESSIONS.dashed;
+    await page.click(`${row(SESSIONS.dashed)} .session-time`, 'an open session');
+    await hasKeyboard(page, id);
+    await page.typeLine('full');
+    await says(page, id, 'full screen');
+    await page.eval('window.smokeOldPage = true');
+    await page.send('Page.reload');
+    await page.waitFor('the new page', `!window.smokeOldPage && (${shown(row(SESSIONS.dashed))})`, 15000);
+    await says(page, id, 'full screen', 15000);
+    const modes = await page.eval(`(() => {
+      const { modes, buffer, _core } = window._openSessions.get(${JSON.stringify(id)}).terminal;
+      return [buffer.active.type, modes.mouseTrackingMode, _core.coreMouseService.activeEncoding, modes.bracketedPasteMode].join();
+    })()`);
+    if (modes !== 'alternate,drag,SGR,true') throw new Error(`the terminal is now ${modes}`);
+  });
+
+  await check('Tab stays in whatever lies over a session, and a held Escape ends there', () => checkLayers({
+    page, hasKeyboard, folder: run.harbor, id: SESSIONS.special.id, session: `${row(SESSIONS.special)} .session-time`, history: SESSIONS.words.id,
+  }));
 
   /** Closes every window, the last one ends the app. The sessions that came through the crash have to end too. */
   const quit = async () => {

@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set too (more.js), in folders and an app of its own.
+// --all: afterwards the second set (more.js) and a first start (first-start.js), each in folders and an app of its own.
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
 //
@@ -29,8 +29,9 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
-const { row, shown, isAlive, programs, programOf, says, talk, createChecks } = require('./checks');
+const { row, shown, isAlive, programs, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const more = require('./more');
+const firstStart = require('./first-start');
 const endurance = require('./endurance');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
@@ -154,6 +155,32 @@ async function runChecks(run, out, results) {
     await programOf(run, short.id);
   });
 
+  await check('the list of keys opens from a terminal and from the switcher, finds a key and gives the keyboard back', async () => {
+    const open = () => page.key('H', { code: 'KeyH', keyCode: 72, modifiers: 10 });
+    const heard = () => page.eval(`(() => { const got = window.smokeTyped || []; if (!window.smokeTyped) { window.smokeTyped = got; window._openSessions.get(${JSON.stringify(short.id)}).terminal.onData((data) => got.push(data)); } return got.join(''); })()`);
+    await hasKeyboard(page, short.id);
+    await heard();
+    await open();
+    await page.waitFor('the list', shown('.keys-box'));
+    await picture();
+    await page.send('Input.insertText', { text: 'new window' });
+    await page.waitFor('the key', 'document.querySelectorAll(".keys-group tr").length === 2 && document.querySelector(".keys-list").textContent.includes("Ctrl+Shift+N")');
+    await page.escape();
+    await page.waitFor('it to close', '!document.querySelector(".keys-box")');
+    await hasKeyboard(page, short.id, 'after Escape');
+    await open();
+    await page.waitFor('the list again', shown('.keys-box'));
+    await open();
+    await page.waitFor('the same key to close it', '!document.querySelector(".keys-box")');
+    await page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
+    await page.waitFor('the quick switcher', shown('.quick-switch'));
+    await page.typeLine('keyboard');
+    await page.waitFor('the list from the switcher', shown('.keys-box'));
+    await page.escape();
+    await hasKeyboard(page, short.id, 'after the list from the switcher');
+    if (await heard()) throw new Error(`the program got ${JSON.stringify(await heard())}`);
+  });
+
   // Also first in the checks of the terminal's own buttons: one before them may have failed half way.
   const backToSession = async () => {
     await page.click(`${row(short)} .session-time`, 'the row of the open session');
@@ -244,7 +271,7 @@ async function runChecks(run, out, results) {
     await page.click('#smoke-readme', 'README.md');
     await page.waitFor('its text', `(${shown('#file-panel-viewer')}) && document.getElementById('file-panel-viewer').textContent.includes('An invented project.')`);
     await picture();
-    await page.click('.fp-files-btn', 'Files, back to the list');
+    await page.click('#file-panel-viewer .viewer-folder-btn', 'the folder of the file');
     await page.waitFor('the list', shown('#file-panel-browser'));
     await page.click('.fp-files-btn', 'Files, to close');
     await page.waitFor('it to close', '!document.getElementById("file-panel").classList.contains("open")');
@@ -401,6 +428,10 @@ async function runChecks(run, out, results) {
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));
     await picture();
+    await page.click('#sv-keys-btn', 'Keyboard shortcuts');
+    await page.waitFor('the list of keys', shown('.keys-box'));
+    await page.escape();
+    await page.waitFor('the button to have the keyboard again', '!document.querySelector(".keys-box") && document.activeElement.id === "sv-keys-btn"');
     await page.click('#sv-cancel-btn', 'Cancel');
     await page.waitFor('them to close', `!(${shown('#settings-viewer')})`);
   });
@@ -469,6 +500,7 @@ async function runChecks(run, out, results) {
 const SETS = {
   first: { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 100000 },
   more,
+  firstStart,
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
 };
@@ -512,7 +544,10 @@ async function main() {
     if (!(minutes > 0)) throw new Error('--endurance needs a number of minutes');
     await runSet(SETS.endurance(minutes), out, results, { minutes, snapshots: process.argv.includes('--snapshots') });
   } else await runSet(SETS.first, out, results);
-  if (process.argv.includes('--all')) await runSet(SETS.more, out, results);
+  if (process.argv.includes('--all')) {
+    await runSet(SETS.more, out, results);
+    await runSet(SETS.firstStart, out, results);
+  }
   const count = (outcome) => results.filter((r) => r.outcome === outcome).length;
   const known = count('NOTE') ? `, ${count('NOTE')} known to fail` : '';
   console.log(`${count('PASS')} of ${results.length} checks passed${known} in ${Math.round((Date.now() - from) / 1000)} s. Screenshots: ${out}`);

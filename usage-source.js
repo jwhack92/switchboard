@@ -40,6 +40,10 @@ const REQUEST_TIMEOUT_MS = 10_000;
 // 429 backoff ladder. Index by consecutive 429 count, clamped to the last entry.
 const RATE_LIMIT_LADDER_MS = [30_000, 60_000, 120_000, 300_000, 600_000];
 
+// A token that was refused is not sent again before this has passed. A new token
+// in the credentials file is used at once.
+const REFUSED_TOKEN_WAIT_MS = 300_000;
+
 // `disabled_reason` values that mean overage genuinely cannot bill. Anything
 // else — including an unrecognised string — is treated as "can bill".
 const BENIGN_DISABLED_REASONS = new Set([
@@ -83,6 +87,7 @@ function reset() {
   _blockedUntilMs = 0;
   _blockedForMs = 0;
   _schemaFingerprint = null;
+  _refused = null;
 }
 
 let _cache = null;          // { verdict, fetchedAtMs }
@@ -91,6 +96,7 @@ let _consecutive429 = 0;
 let _blockedUntilMs = 0;    // do not attempt a request before this instant
 let _blockedForMs = 0;      // how long that wait was when it began
 let _schemaFingerprint = null;
+let _refused = null;        // { token, status, atMs } of the last 401 or 403, until a read succeeds
 
 function credentials() {
   if (_getCredentials) return _getCredentials();
@@ -263,6 +269,10 @@ async function fetchOnce() {
 
   const tokenExpiresAtMs = typeof creds.expiresAt === 'number' ? creds.expiresAt : null;
 
+  if (_refused && _refused.token === creds.accessToken && _now() - _refused.atMs < REFUSED_TOKEN_WAIT_MS) {
+    return unknown('http_401', { status: _refused.status, tokenExpiresAtMs });
+  }
+
   let res;
   try {
     res = await _fetch(USAGE_URL, {
@@ -311,6 +321,7 @@ async function fetchOnce() {
       `[usage] credentials rejected (${res.status}) — usage is unreadable until the CLI `
       + `refreshes its token` + (requestId ? ` request-id=${requestId}` : '')
     );
+    _refused = { token: creds.accessToken, status: res.status, atMs: _now() };
     return unknown('http_401', { status: res.status, requestId, tokenExpiresAtMs });
   }
 
@@ -323,6 +334,8 @@ async function fetchOnce() {
   if (_consecutive429 > 0) {
     _log?.info?.(`[usage] readable again after ${_consecutive429} rate-limited attempt(s)`);
   }
+  if (_refused) _log?.info?.('[usage] readable again: the credentials are accepted');
+  _refused = null;
   _consecutive429 = 0;
   _blockedUntilMs = 0;
 

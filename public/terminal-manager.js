@@ -54,6 +54,37 @@ function decodeOsc52Payload(payload) {
   return new TextDecoder().decode(bytes);
 }
 
+// The folder in an OSC 7 report (a file: URL with a host and a folder), or null. The host is
+// ignored; on Windows only a path with a drive letter is a folder here.
+function osc7Folder(value, windows) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'file:') return null;
+    const folder = decodeURIComponent(url.pathname);
+    if (/[\x00-\x1f\x7f]/.test(folder)) return null;
+    if (windows) return /^\/[a-z]:\//i.test(folder) ? folder.slice(1) : null;
+    return folder.startsWith('/') && !folder.startsWith('//') ? folder : null;
+  } catch {
+    return null;
+  }
+}
+
+// A plain terminal's shell says where it is. A Claude session is not listened
+// to: main reads its folder from the transcript.
+function watchTerminalFolder(terminal, entry, windows) {
+  if (entry.session.type !== 'terminal') return null;
+  return terminal.parser.registerOscHandler(7, value => {
+    const folder = osc7Folder(value, windows);
+    if (folder) entry.cwd = folder;
+    return true;
+  });
+}
+
+// What main needs to work out the folders a relative name is looked up in.
+function linkContext(entry) {
+  return { sessionId: entry.session.sessionId, ...(entry.cwd ? { cwd: entry.cwd } : {}) };
+}
+
 // What Enter with a modifier types, or null when it is not ours to take.
 // Shift+Enter is a newline to Claude Code (kitty CSI 13;2u), Ctrl+Enter its
 // "send now" (CSI 13;5u). A plain terminal has no "send now", so there
@@ -834,7 +865,9 @@ function createTerminalEntry(session) {
   // never opened. See public/terminal-links.js.
   const linkTooltip = TerminalFileLinks.createTooltip(container);
   const linkActions = {
-    resolve: references => window.api.resolveTerminalFiles(references),
+    getContext: () => linkContext(entry),
+    resolve: (references, context) => window.api.resolveTerminalFiles(references, context),
+    chooseFile: (event, answer, open) => window.FileRefs?.chooseFile(event, answer, open),
     showTooltip: linkTooltip.show,
     hideTooltip: linkTooltip.hide,
     // Guarded the way the handler it replaces was: file-panel.js is loaded
@@ -943,6 +976,10 @@ function createTerminalEntry(session) {
 
   const fitAddon = new FitAddon.FitAddon();
   terminal.loadAddon(fitAddon);
+  // Before the addresses and the paths: xterm drops a link that touches one of
+  // an earlier provider, and a command can have both in it.
+  const commandLinks = window.RunCommand?.createProvider(terminal, { getEntry: () => entry, tooltip: linkTooltip });
+  const commandLinkRegistration = commandLinks && terminal.registerLinkProvider(commandLinks);
   // Same handler as the OSC 8 path above, so a web link and a hyperlink the
   // program marked up itself are validated and opened identically, and both
   // get the destination tooltip.
@@ -967,11 +1004,11 @@ function createTerminalEntry(session) {
   searchBar.className = 'terminal-search-bar';
   searchBar.style.display = 'none';
   searchBar.innerHTML = `
-    <input type="text" class="terminal-search-input" placeholder="Find..." />
+    <input type="text" class="terminal-search-input" aria-label="Find in the terminal" placeholder="Find..." />
     <span class="terminal-search-count" role="status"></span>
-    <button class="terminal-search-prev" title="Previous (Shift+Enter)">&#x25B2;</button>
-    <button class="terminal-search-next" title="Next (Enter)">&#x25BC;</button>
-    <button class="terminal-search-close" title="Close (Escape)">&times;</button>
+    <button class="terminal-search-prev" aria-label="Previous" title="Previous (Shift+Enter)">&#x25B2;</button>
+    <button class="terminal-search-next" aria-label="Next" title="Next (Enter)">&#x25BC;</button>
+    <button class="terminal-search-close" aria-label="Close" title="Close (Escape)">&times;</button>
   `;
   container.appendChild(searchBar);
   const searchInput = searchBar.querySelector('.terminal-search-input');
@@ -1005,7 +1042,8 @@ function createTerminalEntry(session) {
     if (q) { searchAddon.findNext(q, searchOpts); } else { unmarkMatch(); searchAddon.clearDecorations(); searchCount.textContent = ''; }
   });
   searchInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeSearchBar(); e.preventDefault(); }
+    // Held, it would go on into the session and interrupt it.
+    if (e.key === 'Escape') { ignoreHeldKey(); closeSearchBar(); e.preventDefault(); }
     else if (e.key === 'Enter' && e.shiftKey) { searchAddon.findPrevious(searchInput.value, searchOpts); e.preventDefault(); }
     else if (e.key === 'Enter') { searchAddon.findNext(searchInput.value, searchOpts); e.preventDefault(); }
   });
@@ -1027,6 +1065,7 @@ function createTerminalEntry(session) {
     getSession: () => entry.session, ...linkActions,
   });
   const fileLinkRegistration = terminal.registerLinkProvider(fileLinks);
+  const folderReports = watchTerminalFolder(terminal, entry, window.api.platform === 'win32');
   // A tooltip is positioned in viewport coordinates, so anything that moves
   // the text out from under the pointer without a mouseout has to dismiss it.
   const linkScroll = terminal.onScroll(linkHandler.leave);
@@ -1041,7 +1080,7 @@ function createTerminalEntry(session) {
   terminal.loadAddon({
     activate() {},
     dispose() {
-      fileLinks.dispose(); fileLinkRegistration.dispose();
+      fileLinks.dispose(); fileLinkRegistration.dispose(); folderReports?.dispose(); commandLinkRegistration?.dispose();
       linkScroll.dispose(); linkResize.dispose();
       container.removeEventListener('mouseleave', linkHandler.leave);
       container.removeEventListener('wheel', linkHandler.leave);
@@ -1100,6 +1139,7 @@ function updateGridCount() {
   if (typeof gridViewerCount === 'undefined' || !gridViewerCount) return;
   const n = gridCards.size;
   gridViewerCount.textContent = n + ' session' + (n !== 1 ? 's' : '');
+  if (typeof window !== 'undefined') window.FirstStart?.gridCount(n);
 }
 
 // Drop this window's view of a session without touching the session itself.
@@ -1155,6 +1195,7 @@ function teardownSessionView(sessionId, { notifyMain }) {
   // leaving them would not run away, but a window open all day would still
   // carry a tail for every session it ever showed.
   try { window.TermDiag && window.TermDiag.forgetSession(sessionId); } catch {}
+  if (typeof releaseFilePanel === 'function') releaseFilePanel(sessionId);
   updateGridCount();
   return true;
 }
@@ -1272,7 +1313,7 @@ function setupDragAndDrop(container, entry) {
 // Expose pure key-handling predicates to Node for unit testing. No-op in the
 // browser, where this file is loaded as a plain <script> and `module` is undefined.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { wasIntentionalExit,
+  module.exports = { wasIntentionalExit, osc7Folder, watchTerminalFolder, linkContext,
     isImeComposing, shouldSendSpaceDirectly, modifiedEnterSequence, setupTerminalKeyBindings, decodeOsc52Payload,
     safeFit, rowsThatActuallyFit, fitWhenSettled, RESIZE_SETTLE_MS, visibleEscapes,
     forceRepaint, scheduleSettledRepaint, SETTLE_REPAINT_MS, MAX_REPAINT_WAIT_MS,

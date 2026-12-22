@@ -74,5 +74,7 @@ async function closeGitFile() {
   host.remove();
   panel.destroy();
   gitFile.view = null;
-  if (back?.isConnected) back.focus({ preventScroll: true });
+  // The list may have been drawn again meanwhile, and the row it was opened from is another one.
+  const next = back?.isConnected ? back : document.querySelector('#git-workspace-view .git-file-row.selected');
+  next?.focus({ preventScroll: true });
 }

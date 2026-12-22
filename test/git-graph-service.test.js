@@ -90,6 +90,9 @@ function setup(git = {}) {
   return { service, calls };
 }
 
+// Each test has a repository of its own, so some run at the same time. (The body is not indented: it is the rest of the file.)
+test.describe('git-graph-service', { concurrency: 4 }, () => {
+
 // --- What the page may send ---
 
 test('a hash is a full hash and nothing else', () => {
@@ -772,4 +775,6 @@ test('only a few git processes run at once', async (t) => {
   await Promise.all(Array.from({ length: 40 }, () => service.log(dir)));
   assert.equal(most, LIMITS.processes);
   assert.equal(running, 0);
+});
+
 });

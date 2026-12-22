@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const os = require('node:os');
 
 const {
@@ -178,16 +178,22 @@ function findPwsh() {
 // Runs `pwsh -NoLogo -NoProfile -Command <text>`: the pwsh path as a quoted
 // argv0, the rest as ONE windowsCommandLine element.
 function runPwsh(pwsh, text) {
-  return spawnSync(pwsh, [windowsCommandLine(['-NoLogo', '-NoProfile', '-Command', text])], {
+  const child = spawn(pwsh, [windowsCommandLine(['-NoLogo', '-NoProfile', '-Command', text])], {
     windowsVerbatimArguments: true,
     argv0: '"' + pwsh + '"',
     cwd: os.tmpdir(),
-    encoding: 'utf8',
+    stdio: ['ignore', 'ignore', 'pipe'],
     timeout: 120000,
+  });
+  return new Promise((resolve) => {
+    let stderr = '';
+    child.stderr.setEncoding('utf8').on('data', (more) => { stderr += more; });
+    child.on('error', (error) => resolve({ status: null, stderr, error }));
+    child.on('close', (status) => resolve({ status, stderr }));
   });
 }
 
-test('launch-plan: the exit suffix in a real pwsh: a child\'s code passes on, a missing program or a failed statement never exits 0', (t) => {
+test('launch-plan: the exit suffix in a real pwsh: a child\'s code passes on, a missing program or a failed statement never exits 0', async (t) => {
   const pwsh = findPwsh();
   if (!pwsh) {
     t.skip('pwsh 7 not found');
@@ -195,20 +201,23 @@ test('launch-plan: the exit suffix in a real pwsh: a child\'s code passes on, a 
   }
   const node = shellProfiles.quoteArgForShell(pwsh, process.execPath);
 
-  const child3 = runPwsh(pwsh, withExitSuffix(`& ${node} -e 'process.exit(3)'`));
+  // Each start of pwsh takes a second or more: all five at the same time.
+  const [child3, missing, failed, ok, raw] = await Promise.all([
+    withExitSuffix(`& ${node} -e 'process.exit(3)'`),
+    withExitSuffix('cmd /c exit 0; switchboard-no-such-program-x7'),
+    withExitSuffix('Get-Item nope'),
+    withExitSuffix('cmd /c exit 0'),
+    withExitSuffix(`& ${node} -e 'process.exit(4)' # note`, { raw: true }),
+  ].map((text) => runPwsh(pwsh, text)));
   assert.equal(child3.status, 3, `child exiting 3: ${child3.stderr}`);
 
-  const missing = runPwsh(pwsh, withExitSuffix('cmd /c exit 0; switchboard-no-such-program-x7'));
   assert.notEqual(missing.status, 0, 'a missing program after a successful native command');
   assert.notEqual(missing.status, null, `pwsh did not end: ${missing.error}`);
 
-  const failed = runPwsh(pwsh, withExitSuffix('Get-Item nope'));
   assert.equal(failed.status, 1, `a failing statement: ${failed.stderr}`);
 
-  const ok = runPwsh(pwsh, withExitSuffix('cmd /c exit 0'));
   assert.equal(ok.status, 0, `success: ${ok.stderr}`);
 
-  const raw = runPwsh(pwsh, withExitSuffix(`& ${node} -e 'process.exit(4)' # note`, { raw: true }));
   assert.equal(raw.status, 4, `raw text ending in a comment: ${raw.stderr}`);
 });
 
@@ -354,7 +363,7 @@ const FLAGS = ['--ide'];
 const PRE = 'aws-vault exec p --';
 const AUTO_PWSH = { id: 'auto', name: 'Auto', path: PWSH7, args: [], picked: 'pwsh' };
 const AUTO_PS51 = { id: 'auto', name: 'Auto', path: PS51, args: [], picked: 'powershell' };
-const NOT_FOUND = "claude was not found on PATH (searched the app's PATH; a PATH set only in a shell profile is not read)";
+const NOT_FOUND = "the program claude was not found. Install Claude Code, then restart Switchboard. (It is looked for in the PATH of the app, not in one that only a shell profile sets.)";
 const EXE_FS = fakeFs(['C:\\bin\\claude.exe']);
 const COM_FS = fakeFs(['C:\\bin\\claude.com']);
 const CMD_FS = fakeFs(['C:\\bin\\claude.cmd']);
@@ -622,4 +631,19 @@ test('launch-plan: only a launch through an MSYS shell on Windows gets an enviro
   for (const row of [{}, { preLaunchCmd: PRE, profile: P_PWSH }, { preLaunchCmd: PRE, profile: P_CMD }, { platform: 'linux', profile: { path: '/bin/bash' } }]) {
     assert.equal('env' in win({ ...asked, ...row }), false, JSON.stringify(row));
   }
+});
+
+test("launch-plan: planLaunch puts the flags ahead of a '--' that ends the arguments, on every way to start", () => {
+  const args = ['--session-id', 'id-1', '--', '- fix it'];
+  const quoted = "claude '--session-id' 'id-1' '--ide' '--' '- fix it'";
+  assert.equal(win({ args }).args, windowsCommandLine(['--session-id', 'id-1', '--ide', '--', '- fix it']), 'direct');
+  assert.equal(win({ args, flags: [] }).args, windowsCommandLine(args), 'no flags: nothing moves');
+  const text = (plan) => { assert.equal(plan.how, 'shell'); return Array.isArray(plan.args) ? plan.args.join(' ') : plan.args; };
+  assert.ok(text(win({ args, preLaunchCmd: PRE })).includes('aws-vault exec p -- ' + quoted), 'pre-launch in Git Bash');
+  assert.ok(text(win({ args, preLaunchCmd: PRE, profile: { id: 'pwsh', name: 'PowerShell 7', path: PWSH7, args: [] } }))
+    .includes('aws-vault exec p -- ' + quoted), 'pre-launch in pwsh');
+  assert.ok(text(win({ args, fs: CMD_FS })).includes(quoted), 'claude.cmd');
+  assert.ok(text(planLaunch({ platform: 'linux', fs: null, gitBash: null, binary: 'claude', args, flags: FLAGS,
+    profile: { id: 'auto', name: 'Auto', path: '/bin/bash', args: [] }, env: {} })).includes(quoted), 'linux');
+  assert.deepEqual(args, ['--session-id', 'id-1', '--', '- fix it'], "the caller's list is left as it was");
 });

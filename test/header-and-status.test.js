@@ -272,14 +272,14 @@ test('header-and-status (pin): the status bar wording for 0 and 2 running and fo
 
   await t.test('only a project whose status is active is counted', () => {
     assert.equal(statusText({ all: folders(1), projectTree: tree('active', 'archived', 'active', 'done', 'active', undefined) }).text,
-      '1 sessions' + DOT + '1 folders' + DOT + '3 projects');
+      '1 session' + DOT + '1 folder' + DOT + '3 projects');
     assert.equal(statusText({ all: folders(1), projectTree: tree('archived', 'archived') }).text,
-      '1 sessions' + DOT + '1 folders', 'no active project: no projects part');
+      '1 session' + DOT + '1 folder', 'no active project: no projects part');
   });
 
-  await t.test('sessions and folders are always there, and their words never change with the number', () => {
+  await t.test('sessions and folders are always there, one of them in the singular', () => {
     assert.equal(statusText({ all: [] }).text, '0 sessions' + DOT + '0 folders');
-    assert.equal(statusText({ all: folders(1) }).text, '1 sessions' + DOT + '1 folders');
+    assert.equal(statusText({ all: folders(1) }).text, '1 session' + DOT + '1 folder');
     assert.equal(statusText({ all: folders(0, 0, 4) }).text, '4 sessions' + DOT + '3 folders', 'an empty folder is still a folder');
   });
 
@@ -290,7 +290,7 @@ test('header-and-status (pin): the status bar wording for 0 and 2 running and fo
 
   await t.test('a page with no project tree still gets its text', () => {
     for (const noTree of [null, undefined, {}, { projects: null }]) {
-      assert.equal(statusText({ all: folders(2), projectTree: noTree }).text, '2 sessions' + DOT + '1 folders', JSON.stringify(noTree));
+      assert.equal(statusText({ all: folders(2), projectTree: noTree }).text, '2 sessions' + DOT + '1 folder', JSON.stringify(noTree));
     }
   });
 
@@ -713,6 +713,7 @@ function bootTypedName() {
       terminalHeaderStatus: header.status,
       terminalStopBtn: header.stop,
       // The rest of the page.
+      askForTerminal: (...args) => app.window.api.openTerminal(...args),
       encodeProjectPath: helpers.encodeProjectPath,
       cleanDisplayName: helpers.cleanDisplayName,
       updatePtyTitle: () => {},
@@ -1095,15 +1096,15 @@ function bootStatusCheck({ loaded = true, running = [], all = [], info } = {}) {
 
 test('header-and-status: the status bar loses \'running\' after the check sees no sessions', async () => {
   const page = bootStatusCheck({ running: ['f0-s0'], all: folders(2) });
-  page.bar.textContent = '1 running' + DOT + '2 sessions' + DOT + '1 folders';
+  page.bar.textContent = '1 running' + DOT + '2 sessions' + DOT + '1 folder';
   page.answer = async () => [];
   await page.ctx.pollActiveSessions();
-  assert.equal(page.bar.textContent, '2 sessions' + DOT + '1 folders');
+  assert.equal(page.bar.textContent, '2 sessions' + DOT + '1 folder');
 
   // And it comes back with the next check that sees sessions.
   page.answer = async () => ['f0-s0', 'f0-s1'];
   await page.ctx.pollActiveSessions();
-  assert.equal(page.bar.textContent, '2 running' + DOT + '2 sessions' + DOT + '1 folders');
+  assert.equal(page.bar.textContent, '2 running' + DOT + '2 sessions' + DOT + '1 folder');
 });
 
 test('header-and-status: a check before the first sidebar load leaves the status bar alone', async () => {

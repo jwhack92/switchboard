@@ -9,7 +9,7 @@
 //   view-history.js: viewOnScreen, showStats, showGrid
 //   dialogs.js: openFirstSession, showNewSessionDialog, launchNewSession (app.js)
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
-//   saved-prompts.js: SavedPrompts
+//   saved-prompts.js: SavedPrompts; run-command.js: RunCommand
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
 //   copy-text.js: copyText
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
@@ -101,10 +101,7 @@ function switcherProjects() {
 async function askSessionName(session) {
   // As the text field shows it: without line breaks.
   const now = String(session.name || session.aiTitle || session.summary || '').replace(/[\r\n]/g, '').trim();
-  const previous = document.activeElement;
   const typed = await showPromptDialog({ title: 'Rename session', label: 'Name', value: now, confirm: 'Rename' });
-  ignoreHeldKey(); // it would go on into the session that gets the keyboard back
-  restoreFocusAfterAppDialog(previous);
   if (!typed || typed === now) return;
   await saveSessionName(session, typed);
   refreshSidebar();
@@ -136,7 +133,7 @@ function switcherActions(here) {
     add(handoff && handoff.style.display !== 'none' && handoff.getAttribute('aria-disabled') !== 'true',
       'handoff', handoff?.textContent, () => handoff.click(), { also: 'handoff' });
     add(true, 'rename', 'Rename this session', () => askSessionName(sessionNow()), { also: 'name title' });
-    add(true, 'star', session.starred ? 'Remove the star of this session' : 'Star this session', () => toggleSessionStar(sessionNow()), { also: 'pin unpin unstar' });
+    add(true, 'star', session.starred ? 'Unpin this session' : 'Pin this session', () => toggleSessionStar(sessionNow()), { also: 'star unstar' });
     add(canSpeak, 'mute', muted ? 'Let this session speak' : 'Mute this session', () => toggleSessionMute(sessionNow()), { also: 'voice unmute' });
     add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
     add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
@@ -147,14 +144,17 @@ function switcherActions(here) {
   }
   const typesInto = session && session.type !== 'terminal' && !!entry && !entry.closed;
   if (typesInto) add(true, 'prompts', 'Put a saved prompt into this session', WINDOW_SHORTCUTS.KeyE, { also: 'text snippet template', shortcut: shortcut('E') });
+  const suggested = typesInto && window.RunCommand?.lastOf(entry);
+  if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
   if (view === 'grid' && !covered) add(true, 'grid', 'Leave the grid', toggleGridView, { also: 'overview hide', shortcut: shortcut('G') });
   // The key only switches the grid itself: behind a page it would not be seen.
   else add([...openSessions.values()].some((e) => !e.closed), 'grid', 'Show the grid', onPage(() => showGrid(openSessions.has(activeSessionId) ? activeSessionId : null)),
     { also: 'overview', shortcut: view === 'session' && !covered ? shortcut('G') : '' });
-  add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
+  add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global Settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
   add(!processView, 'processes', 'Show processes', onPage(openProcessView), { also: 'memory cpu' });
+  add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.KeyboardHelp.open()), { also: 'keys help hotkeys', shortcut: shortcut('H') });
   add(true, 'window', 'New window', WINDOW_SHORTCUTS.KeyN, { also: 'open', shortcut: shortcut('N') });
   return list;
 }

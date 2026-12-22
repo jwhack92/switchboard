@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
+const { dialogKeys } = require('../test-support/dialog-page');
+
 const { computeGitGraphLayout } = require('../public/git-graph-layout');
 const { gitGraphDate, gitGraphRows, gitGraphEdge, gitGraphLines, gitGraphFind, gitGraphDiffLines } = require('../public/git-graph-render');
 
@@ -178,7 +180,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
     cleanDisplayName: (n) => n, pathBasename: (p) => p.split('/').pop(),
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); if (el) el.focus(); },
     alertDialog: async (text) => { calls.push(['alert', text]); },
-    ignoreHeldKey: () => { calls.push(['ignore held key', !!ctx.document.body.all().find(el => el.classList.contains('gg-overlay'))]); },
+    ignoreHeldKey: () => { calls.push(['ignore held key']); },
     handleQuickSwitchKey: (e) => e.code === 'KeyP', handleViewHistoryKey: (e) => { if (e.altKey) calls.push(['back', e.key]); },
     sessionOnScreenSeen: () => { calls.push(['seen', vm.runInContext('historyPanel', ctx)]); },
     api: {
@@ -197,6 +199,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
+  vm.runInContext(dialogKeys(document), ctx, { filename: 'dialog-keys.js' });
   for (const file of ['copy-text.js', 'git-graph-layout.js', 'git-graph-render.js', 'git-graph-view.js', 'git-graph-panel.js', 'project-git-view.js']) {
     vm.runInContext(read(file), ctx, { filename: file });
   }
@@ -276,7 +279,7 @@ test('a folder without history says why, and can be tried again', async () => {
     const page = harness({ log: () => now });
     await page.open();
     assert.match(page.byClass('gg-message')[0].text(), words);
-    assert.match(page.byClass('gg-message')[0].text(), /\/work\/plain/);
+    assert.match(page.byClass('gg-message')[0].text(), state === 'no-git' ? /Install it/ : /\/work\/plain/);
     assert.equal(page.byClass('gg-split')[0].style.display, 'none');
     now = baseLog();
     page.byClass('gg-message')[0].all().find(el => el.tag === 'button').fire('click');
@@ -970,16 +973,16 @@ test('the key that closes the panel is held back from the session, which counts 
   const page = harness();
   page.ctx.openSessionHistory('sess');
   page.document.activeElement.fire('keydown', { key: 'Escape' });
-  assert.deepEqual(page.named('ignore held key'), [[true]], 'before the panel goes');
+  assert.deepEqual(page.calls.map(c => c[0]).slice(-3), ['ignore held key', 'focus back', 'seen'], 'before the session has the keyboard');
   assert.deepEqual(page.named('seen'), [[null]]);
   page.ctx.openSessionHistory('sess');
   vm.runInContext('historyPanel.close({ focus: false })', page.ctx);
   assert.equal(page.named('seen').length, 1, 'not when the user goes on to another session');
-  assert.equal(page.named('ignore held key').length, 1);
+  assert.equal(page.named('focus back').length, 1);
+  assert.equal(page.named('ignore held key').length, 2, 'the key that went there is still down');
   page.ctx.openSessionHistory('sess');
   page.byClass('gg-panel-top')[0].all().find((el) => el.tag === 'button').fire('click');
-  assert.deepEqual(page.named('ignore held key').at(-1), [true], 'also a held Enter on Close');
-  assert.equal(page.named('ignore held key').length, 2);
+  assert.equal(page.named('ignore held key').length, 3, 'also a held Enter on Close');
   assert.equal(page.named('seen').length, 2);
   page.document.hasFocus = () => false;
   page.ctx.openSessionHistory('sess');

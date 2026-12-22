@@ -19,7 +19,7 @@ const projects = require('../projects');
 const { cut } = require('../test-support/source-cut');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-text-file-'));
-test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 let count = 0;
 function file(content, name = `f${++count}.txt`) {

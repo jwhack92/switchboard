@@ -17,7 +17,7 @@ const DiffDraft = require('../public/diff-draft');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-pending-diffs-'));
 process.env.HOME = process.env.USERPROFILE = TMP; // before the bridge asks for the home folder
 const bridge = require('../mcp-bridge');
-test.after(() => { bridge.shutdownAll(); fs.rmSync(TMP, { recursive: true, force: true }); });
+test.after(() => { bridge.shutdownAll(); fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
 const log = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -193,13 +193,16 @@ function page() {
   const ctx = load(
     'let filePanelEl = null, currentPanelSessionId = "s", mcpIndicatorEl = null, filesToggleEl = null, diffMode = "inline";'
       + ' const filePanelState = new Map(), DEFAULT_PANEL_WIDTH = 1;'
-      + cut('public/file-panel.js', 'function getSessionState(sessionId) {', 'function openFileTab(sessionId, data) {')
-      + cut('public/file-panel.js', 'function destroyCurrentTab(state) {', '/**\n * Open an absolute path in the panel.')
-      + cut('public/file-panel.js', 'function closeAllDiffs(sessionId) {', '// ── Panel Show/Hide')
-      + cut('public/file-panel.js', 'function renderDiffContent(sessionId, tab) {', '// ── IDE Emulation Indicator')
-      + 'function basename(file) { return file; } function showPanel() {} function hidePanel() {}'
-      + ' function renderPanel(id) { renderDiffContent(id, getSessionState(id).currentTab); }',
-    { file: 'public/file-panel.js', globals: {
+      + ' let shownTab = null;'
+      + cut('public/file-panel.js', 'function answerDiff(tab, action, content = null) {', 'function handleClose() {')
+      + cut('public/file-panel.js', 'function sendDraft(tab, draft) {', 'async function handleDiffSave() {')
+      + cut('public/file-panel.js', 'function getSessionState(sessionId) {', '// The pushed `content` is not used')
+      + cut('public/file-panel.js', 'function closeDiffs(sessionId, wanted) {', '// ── Panel Show/Hide')
+      + cut('public/file-panel.js', 'function renderDiffContent(tab) {', '// ── IDE Emulation Indicator')
+      + 'function basename(file) { return file; }'
+      + ' function renderPanel() { const { active } = getSessionState("s").tabs; if (active) renderDiffContent(active); }',
+    { file: 'public/file-panel.js', globals: { switchPanel() {},
+      createPanelTabs: require('../public/panel-tabs').createPanelTabs,
       DiffDraft: { ...DiffDraft, watchDiffDraft: (tab, send) => DiffDraft.watchDiffDraft(tab, send, (fn) => timers.push(fn)) },
       document: { createElement: element },
       diffBodyEl: element(), diffToolbarEl: element(), diffActionsEl: actions,
@@ -257,7 +260,7 @@ test('a page that lets a session go closes its diff without an answer', () => {
     forgetActivity() {}, openSessions: new Map([['s', {}]]), sessionOwners: new Map(), activeSessionId: null,
     releaseSessionView() {}, refreshSidebar() {}, updateRunningIndicators() {}, closeAllDiffs: p.ctx.closeAllDiffs,
   } });
-  assert.equal(p.ctx.getSessionState('s').currentTab, null);
+  assert.deepEqual([...p.ctx.getSessionState('s').tabs.tabs], []);
   assert.equal(p.editors[0].destroyed, true);
   assert.deepEqual(p.sent, []);
 });

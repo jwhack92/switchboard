@@ -65,11 +65,11 @@
 .quick-switch-text { flex: 1; min-width: 0; }
 .quick-switch-name, .quick-switch-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quick-switch-name { color: #d0d0e0; font-size: 13px; }
-.quick-switch-where { color: #8888a0; font-size: 11px; }
-.quick-switch-state { flex-shrink: 0; color: #8888a0; font-size: 11px; }
+.quick-switch-where { color: #a4a4b8; font-size: 11px; }
+.quick-switch-state { flex-shrink: 0; color: #a4a4b8; font-size: 11px; }
 .is-attention .quick-switch-state { color: #f0a050; }
 .is-ready .quick-switch-state { color: #91dafa; }
-.quick-switch-footer { flex-shrink: 0; padding: 8px 16px; border-top: 1px solid rgba(255,255,255,0.06); color: #8888a0; font-size: 11px; }
+.quick-switch-footer { flex-shrink: 0; padding: 8px 16px; border-top: 1px solid rgba(255,255,255,0.06); color: #a4a4b8; font-size: 11px; }
 .quick-switch-note {
   position: fixed;
   left: 50%;

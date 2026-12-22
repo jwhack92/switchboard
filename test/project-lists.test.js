@@ -102,7 +102,7 @@ test('a tree that fails leaves the lists, a list build that fails leaves the las
 /** session-cache.js on given rows. counts: how often each table was read. */
 function cacheOf(t, { rows = [], metas = [], folders = [], hidden = [], terminals = [] }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-lists-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   for (const [name] of folders) fs.mkdirSync(path.join(root, name));
   const counts = {}, sent = [];
   const h = { counts, sent, writes: 0, activeSessions: new Map(terminals) };
@@ -169,7 +169,7 @@ test('the stamp moves with a database write, an announced change and a plain ter
 
 test('both trees come from one read of the project tables and share no node', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-trees-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const counts = {};
   const table = (name, rows) => () => { counts[name] = (counts[name] || 0) + 1; return rows; };
   projects.init({ db: {

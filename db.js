@@ -2,6 +2,7 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const os = require('os');
 const { isShort, quoted } = require('./search-text');
+const dbBackup = require('./db-backup');
 
 // SWITCHBOARD_DATA_DIR overrides the data dir so a dev/test instance can run
 // alongside the installed app without sharing its DB (main.js also isolates
@@ -31,7 +32,50 @@ if (!fs.existsSync(DB_PATH)) {
     }
   }
 }
-const db = new Database(DB_PATH);
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+// Left when a query finds damage: the next start then repairs the file although
+// it opens. Written at once, since not every end is a proper quit.
+const REPAIR_MARK = DB_PATH + '.repair-at-start';
+
+let db;
+
+/**
+ * Tell the user the database is unusable, then throw.
+ *
+ * This is not a developer-only diagnostic. db.js is required at main.js top
+ * level, so a bare throw here is an uncaught error during main-process module
+ * load. main-faults.js, installed right after main.js's reloader line, takes
+ * it: it logs the stack and, this early in a start, shows at most its one
+ * start-up box, titled "A JavaScript error occurred in the main process",
+ * with the raw stack, and then closes the app (the comment above main.js's
+ * stdout guard describes the same path). That tells a user nothing about
+ * which table is wrong or where the file is. Refusing to start is right — a
+ * database this process cannot use must not be written to — but it has to
+ * say why.
+ *
+ * dialog.showErrorBox is documented as callable before the app `ready` event
+ * (node_modules/electron/electron.d.ts:7600-7607) and is the only API that can
+ * speak this early, so the named message lands first and the start-up box with the stack, if one is shown,
+ * follows it. It is resolved lazily and defensively: under
+ * ELECTRON_RUN_AS_NODE — how the tests load this module — require('electron')
+ * yields the binary's path, a string with no `dialog`, and on Linux before
+ * ready the text goes to stderr rather than to a window.
+ */
+function fatalSchema(message) {
+  try {
+    const electron = require('electron');
+    if (electron && typeof electron === 'object' && electron.dialog) {
+      electron.dialog.showErrorBox('Switchboard cannot open its database', message);
+    }
+  } catch {}
+  throw new Error(message);
+}
+
+// Opening the file, its schema and every prepared statement, as one function:
+// damage can show up in any of them, and then all of it is done again on a new
+// file (the end of this file, and db-backup.js). The body is not indented.
+function openStore() {
+db = new Database(DB_PATH);
 
 db.pragma('journal_mode = WAL');
 db.pragma('busy_timeout = 5000');
@@ -127,6 +171,7 @@ const currentDbVersion = (() => {
   } catch { return 0; }
 })();
 
+if (currentDbVersion < migrations.length) dbBackup.backupBeforeMigration(db, BACKUP_DIR);
 for (let i = currentDbVersion; i < migrations.length; i++) {
   migrations[i](db);
 }
@@ -219,38 +264,6 @@ function ensureColumns(table, specs) {
   for (const spec of specs) {
     if (!cols.has(spec.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${spec}`);
   }
-}
-
-/**
- * Tell the user the database is unusable, then throw.
- *
- * This is not a developer-only diagnostic. db.js is required at main.js top
- * level, so a bare throw here is an uncaught error during main-process module
- * load. main-faults.js, installed right after main.js's reloader line, takes
- * it: it logs the stack and, this early in a start, shows at most its one
- * start-up box, titled "A JavaScript error occurred in the main process",
- * with the raw stack, and then closes the app (the comment above main.js's
- * stdout guard describes the same path). That tells a user nothing about
- * which table is wrong or where the file is. Refusing to start is right — a
- * database this process cannot use must not be written to — but it has to
- * say why.
- *
- * dialog.showErrorBox is documented as callable before the app `ready` event
- * (node_modules/electron/electron.d.ts:7600-7607) and is the only API that can
- * speak this early, so the named message lands first and the start-up box with the stack, if one is shown,
- * follows it. It is resolved lazily and defensively: under
- * ELECTRON_RUN_AS_NODE — how the tests load this module — require('electron')
- * yields the binary's path, a string with no `dialog`, and on Linux before
- * ready the text goes to stderr rather than to a window.
- */
-function fatalSchema(message) {
-  try {
-    const electron = require('electron');
-    if (electron && typeof electron === 'object' && electron.dialog) {
-      electron.dialog.showErrorBox('Switchboard cannot open its database', message);
-    }
-  } catch {}
-  throw new Error(message);
 }
 
 /** True when `a` and `b` name the same columns, in any order. */
@@ -612,6 +625,7 @@ const stmts = {
   cacheGetByFolder: db.prepare('SELECT sessionId, fileMtime, projectPath FROM session_cache WHERE folder = ?'),
   cacheGetFolder: db.prepare('SELECT folder FROM session_cache WHERE sessionId = ?'),
   cacheGetSession: db.prepare('SELECT * FROM session_cache WHERE sessionId = ?'),
+  cachePathsBySlug: db.prepare('SELECT DISTINCT projectPath FROM session_cache WHERE slug = ?'),
   cacheDeleteSession: db.prepare('DELETE FROM session_cache WHERE sessionId = ?'),
   cacheDeleteFolder: db.prepare('DELETE FROM session_cache WHERE folder = ?'),
   // Cache meta statements
@@ -789,6 +803,10 @@ function getCachedSession(sessionId) {
   return stmts.cacheGetSession.get(sessionId) || null;
 }
 
+function getProjectPathsBySlug(slug) {
+  return stmts.cachePathsBySlug.all(slug).map(row => row.projectPath).filter(Boolean);
+}
+
 function deleteCachedSession(sessionId) {
   stmts.cacheDeleteSession.run(sessionId);
 }
@@ -940,8 +958,12 @@ function setSetting(key, value) {
  * lost-update data loss, because two windows can interleave read/read/write/write
  * on the shared `global` row. Doing it inside one better-sqlite3 transaction
  * makes read-modify-write indivisible.
+ *
+ * `unset` lists keys to take out of the row, in the same write: a patch can only
+ * add or change a key, and a key that is not there is what "use the broader
+ * scope" means.
  */
-const mergeSettingTxn = db.transaction((key, patch) => {
+const mergeSettingTxn = db.transaction((key, patch, unset) => {
   const row = stmts.settingsGet.get(key);
   let current = {};
   if (row) {
@@ -951,13 +973,14 @@ const mergeSettingTxn = db.transaction((key, patch) => {
     } catch {}
   }
   const merged = { ...current, ...patch };
+  for (const name of unset) delete merged[name];
   stmts.settingsUpsert.run(key, JSON.stringify(merged));
   return merged;
 });
 
-function mergeSetting(key, patch) {
+function mergeSetting(key, patch, unset = []) {
   if (!patch || typeof patch !== 'object') return getSetting(key);
-  return mergeSettingTxn(key, patch);
+  return mergeSettingTxn(key, patch, unset);
 }
 
 function deleteSetting(key) {
@@ -1247,9 +1270,9 @@ function closeDb() {
   try { db.close(); } catch {}
 }
 
-module.exports = {
+return {
   getMeta, getAllMeta, setName, toggleStar, setArchived,
-  isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, upsertCachedSessions,
+  isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
@@ -1266,3 +1289,62 @@ module.exports = {
   listSavedPrompts, putSavedPrompts, deleteSavedPrompt,
   closeDb,
 };
+}
+
+/** A second instance of the app loads this file too, before it finds out and quits. */
+function isFirstInstance() {
+  const { app } = require('electron');
+  return !app || app.requestSingleInstanceLock();
+}
+
+let opened;
+try {
+  opened = dbBackup.openWithRecovery({
+    Database, dbPath: DB_PATH, dir: BACKUP_DIR, repairMark: REPAIR_MARK,
+    open: openStore, connection: () => db, mayRecover: isFirstInstance,
+  });
+} catch (err) {
+  // Moving the damaged file failed: something else has it open.
+  if (err.syscall !== 'rename') throw err;
+  fatalSchema(`The database at ${DB_PATH} is damaged and could not be moved aside (${err.code}). ` +
+    'Close every other copy of Switchboard and start it again.');
+}
+const { store, recovery } = opened;
+
+let damage = null;
+let damageListener = null;
+function noteDamage(err) {
+  if (damage) return;
+  damage = err;
+  try { fs.writeFileSync(REPAIR_MARK, String(err.message)); } catch {}
+  if (damageListener) damageListener(err);
+}
+
+module.exports = {};
+for (const [name, value] of Object.entries(store)) {
+  module.exports[name] = typeof value !== 'function' ? value : (...args) => {
+    try {
+      return value(...args);
+    } catch (err) {
+      if (dbBackup.isDamage(err)) noteDamage(err);
+      throw err;
+    }
+  };
+}
+Object.assign(module.exports, {
+  recovery,
+  /** The first time a query finds the file damaged, now or already. */
+  onDamage(listener) {
+    damageListener = listener;
+    if (damage) listener(damage);
+  },
+  backupIfDue() {
+    if (!db.open) return null;
+    try {
+      return dbBackup.backupIfDue(db, BACKUP_DIR);
+    } catch (err) {
+      if (dbBackup.isDamage(err)) noteDamage(err);
+      throw err;
+    }
+  },
+});

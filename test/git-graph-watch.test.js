@@ -177,7 +177,7 @@ test('a look that fails is not a change and does not end the watch', async () =>
 
 test('the stamp changes with a commit, a branch, a checkout and a stash, and not by itself', { skip: !haveGit && 'git not installed' }, async (t) => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-gw-'));
-  t.after(() => fs.rmSync(repo, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const git = (...args) => {
     const r = spawnSync('git', ['-c', 'user.email=test@example.com', '-c', 'user.name=Test', ...args], { cwd: repo, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
@@ -205,7 +205,7 @@ test('the stamp changes with a commit, a branch, a checkout and a stash, and not
 
 test('a shallow clone that gets more history has another stamp', { skip: !haveGit && 'git not installed' }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-gw-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const git = (...args) => {
     const r = spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgSign=false', '-c', 'maintenance.auto=false', ...args], { cwd: dir, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
