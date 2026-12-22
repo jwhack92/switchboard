@@ -376,6 +376,42 @@
           .map((check) => after("window.__standin.listeners.onCliBusyState.forEach((f) => f('w', true))", check)),
       ],
     },
+    // Turns that have ended while the agents they started go on; the last one has only a shell.
+    agents: {
+      build(nowMs) {
+        const data = emptyData();
+        const ids = running(data, nowMs, [4]);
+        const task = (kind, name, minutes, more) => ({ id: name, kind, name, front: false, startedMs: nowMs - minutes * MIN, endMs: null, status: 'running', ...more });
+        const ended = (minutes, status = 'done') => ({ endMs: nowMs - minutes * MIN, status });
+        const shell = task('shell', 'npm run dev', 190);
+        data.signals[ids[0]].work = { agents: 2, more: 0, list: [
+          task('agent', 'Read how the totals are rounded and where the tax is added', 12), task('agent', 'Look for other callers', 3), shell,
+          task('agent', 'Find the failing test', 14, ended(11)), task('agent', 'Try <b>it</b>', 9, ended(8, 'failed'))] };
+        busy(data, nowMs, ids[1], 4, { work: { agents: 12, more: 4, list: [task('agent', 'Check the layout', 2)] } });
+        data.signals[ids[2]].work = { agents: 1, more: 0, list: [task('agent', 'Wait', 1)] };
+        data.signals[ids[2]].needsYou = true;
+        data.signals[ids[3]].work = { agents: 0, more: 0, list: [shell] };
+        data.places = { [ids[0]]: { branch: 'fix/checkout-total', detached: false, worktree: true } };
+        data.turns = { [ids[0]]: { state: 'done', files: [{}, {}, {}] } };
+        data.inject = () => { document.querySelector('#si-' + ids[0]).dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); };
+        return data;
+      },
+      expect: [
+        text('#sidebar-countline', '1 needs you · 2 working · 1 idle'),
+        ...[['running', 1], ['running', 2], ['attention', 3], ['idle', 4]].map(([state, n]) => count(`#si-${sid(n)}[data-state="${state}"]`, 1)),
+        text(`#si-${sid(1)} .session-pill.agents .pill-text`, '2 agents'),
+        // One sign in a row, and a shell is none.
+        visible('.session-pill', { equals: 3 }), visible('.session-pill.agents', { equals: 2 }),
+        { ...visible('.session-pill.agents .pill-word', { equals: 0 }), at: [185] },
+        { ...visible('.session-pill.agents .pill-word', { equals: 2 }), at: [340, 444] },
+        NO_ROW_CUT,
+        { check: 'px', selector: `#si-${sid(1)} .session-summary`, prop: 'width', min: 32 },
+        { ...text('#said', 'fix/checkout-total · in a worktree|3 files in the last turn'), before: [...hoverRow(1), { action: 'wait', ms: 700 },
+          { action: 'inject', code: say("['Branch', 'Changed'].map((label) => [...document.querySelectorAll('#sidebar-details-card span')].find((el) => el.textContent === label).nextSibling.textContent).join('|')") }] },
+        count('#sidebar-details-card b', 0),
+        count('#__pageErrors li', 0),
+      ],
+    },
     'fit-15': {
       build(nowMs) {
         const data = twelve(nowMs);

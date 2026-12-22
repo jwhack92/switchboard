@@ -19,6 +19,7 @@ const { smallThings } = require('./small-things');
 const { checkTerminalMenu, checkKeepAwake } = require('./terminal-menu');
 const { checkAnswers } = require('./answers');
 const { checkWhileAway } = require('./while-away');
+const { checkAgents } = require('./agents');
 const { checkScheduleRuns } = require('./schedules');
 const { checkFind } = require('./find');
 const { checkStartBox } = require('./start-box');
@@ -891,6 +892,10 @@ async function runChecks(run, out, results) {
   await check('back after a while, one line says what happened, and its panel what each session did', () => checkWhileAway({
     run, page, second, open, picture, here: SESSIONS.spaced, done: SESSIONS.special, asks: SESSIONS.main,
     changedFile: path.join(run.special, 'gate.js'),
+  }));
+
+  await check('an agent that goes on after the turn counts as work, and the card names it', () => checkAgents({
+    run, page, second, picture, session: SESSIONS.main, there: SESSIONS.spaced,
   }));
 
   await check('a page that crashes comes back with its sessions', async () => {

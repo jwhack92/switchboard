@@ -62,6 +62,8 @@
       projects: projectList(false), allProjects: projectList(true), tree: { projects: [] }, treeAll: { projects: [] },
     }),
     getEffectiveSettings: () => ({}),
+    sessionBranch: (id) => (data.places || {})[id] || null,
+    sessionTurnFiles: (id) => (data.turns || {})[id] || null,
     getActiveSessions: () => data.active,
     getActiveTerminals: () => [],
     getStopStates: () => Object.keys(data.signals).filter(id => data.signals[id].stop),
