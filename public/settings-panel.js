@@ -680,6 +680,7 @@
     </div>
   `;
 
+    window.SettingsFind?.arrange?.();
     nameFields(settingsViewerBody);
     // Or the first field is a whole sidebar of Tab away, and typing goes to what is covered.
     settingsViewerBody.tabIndex = -1;
