@@ -1,5 +1,7 @@
 # Job: the earlier text of a terminal is gone after some minutes
 
+**NEWEST, read this first: a cause has been found by reading.** The word "unbox" of the stand-in cleared the screen and left only the prompt (after-limit.js and plan-use.js sent it to "Count the spaces" and to the session in my-app). It is replaced in the newest `origin/integ/features-next` ("a stand-in that leaves its box says again that it is ready"): start from that. What is left for you: prove in one full run of the second set that this was all of it, and then the second half of this job, which is the part that counts now: the test that shows that the app itself never loses a line, through every way below, in random order.
+
 Start from `origin/integ/features-next`. Your branch: claude/text-gone.
 
 **What was seen, on Windows, in a full smoke run (scripts/smoke, `--all`).** Three checks look for the text "stand-in ready", which the stand-in for claude prints first, in a terminal that has been open for some minutes. It is not in the terminal any more. Run alone, soon after the start, two of the checks pass. So either the text above is lost while the app runs (a real fault: a user would lose what a session said), or the stand-in or the checks do something that removes it. Nobody knows yet which.
