@@ -662,6 +662,7 @@ const VIEW_SRC = fs.readFileSync(PROJECTS_VIEW, 'utf8');
 // in the dialog around it is a fake below.
 const CREATE_BLOCK = [
   cut(VIEW_SRC, 'function findTreeProject(id) {', 'function selectedProject() {', 'projects-view.js'),
+  cut(VIEW_SRC, 'function pathBasename(p) {', 'function isPathInside(', 'projects-view.js'),
   cut(VIEW_SRC, 'function launchTargetFor(project, track = null) {', '/**', 'projects-view.js'),
   cut(VIEW_SRC, '  let creating = false;', "  q('#np-add-folder').onclick", 'projects-view.js'),
 ].join('\n');
@@ -827,4 +828,18 @@ test('New project on the Projects tab: confirmed twice while the first is out, o
   assert.equal(app.calls.create.length, 1);
   assert.equal(app.calls.closed, 1);
   assert.equal(app.calls.opened.length, 1);
+});
+
+test('New project on the Projects tab: Enter does not skip the question what to do with a repository', async () => {
+  const app = bootProjectsTab({ reply: { ok: true, project: PROJECT, errors: [] }, tree: [PROJECT] });
+  const repo = { path: 'C:\\src\\repo', mode: null, git: null, branch: '', envFiles: [], copyEnv: new Set() };
+  app.ctx.folders.push(repo);
+  await app.ctx.create();                      // nobody knows yet that it is one
+  repo.git = { git: true, branch: 'main' };
+  await app.ctx.create();
+  assert.equal(app.calls.create.length, 0);
+  assert.deepEqual(app.calls.errors, ['Still looking at repo. Try again in a moment.', 'Choose how to work in repo first.']);
+  repo.mode = 'worktree';
+  await app.ctx.create();
+  assert.equal(app.calls.create[0].folders[0].mode, 'worktree');
 });

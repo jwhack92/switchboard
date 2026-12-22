@@ -4096,6 +4096,13 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     if (creating) return;
     const name = nameInput.value.trim();
     if (!name) { showError('Give the project a name.'); nameInput.focus(); return; }
+    // Enter does not ask the button. A repository without an answer would be
+    // worked in as it is, and until it is looked at nobody knows it is one.
+    const open = folders.find(f => f.mode === null);
+    if (open) {
+      showError(open.git === null ? `Still looking at ${pathBasename(open.path)}. Try again in a moment.` : `Choose how to work in ${pathBasename(open.path)} first.`);
+      return;
+    }
     showError('');
     creating = true;
     createBtn.disabled = true;
