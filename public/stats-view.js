@@ -9,6 +9,24 @@ let cachedUsage = null;
 let statsSubtab = 'activity';
 let statsSubtabsWired = false;
 
+// The days of the stats cache are 'YYYY-MM-DD'. A calendar day is written that
+// way from its own year, month and date, never with toISOString: that is the
+// day in UTC, and east of Greenwich midnight still belongs to the day before.
+function statsDayKey(date) {
+  const two = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+// Noon, for stepping by days: where the clocks change at midnight, midnight is missing once a year.
+function statsToday() {
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  return today;
+}
+
+const STATS_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const statsDayNumber = (key) => Date.parse(key + 'T00:00:00Z') / 86400000;
+
 function statsTokensBody() {
   return document.getElementById('stats-tokens-body');
 }
@@ -267,13 +285,16 @@ function buildDailyBarChart(stats) {
 
   // Generate last 30 days
   const days = [];
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const dates = [];
+  const today = statsToday();
   for (let i = 29; i >= 0; i--) {
     const d = new Date(today);
     d.setDate(d.getDate() - i);
-    days.push(d.toISOString().slice(0, 10));
+    dates.push(d);
+    days.push(statsDayKey(d));
   }
+  // Claude's cache ends with the last day it has counted. What comes after it is not known, which is not 0.
+  const counted = STATS_DAY_RE.test(stats.lastComputedDate) ? stats.lastComputedDate : null;
 
   const tokenValues = days.map(d => tokenMap[d] || 0);
   const msgValues = days.map(d => activityMap[d]?.messageCount || 0);
@@ -306,13 +327,15 @@ function buildDailyBarChart(stats) {
     msgBar.className = 'daily-chart-bar-msgs';
     msgBar.style.height = Math.max(msgPct, msgValues[i] > 0 ? 3 : 0) + '%';
 
-    const d = new Date(days[i]);
+    const d = dates[i];
     const dayLabel = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     let tokStr;
     if (tokenValues[i] >= 1e6) tokStr = (tokenValues[i] / 1e6).toFixed(1) + 'M';
     else if (tokenValues[i] >= 1e3) tokStr = (tokenValues[i] / 1e3).toFixed(1) + 'K';
     else tokStr = tokenValues[i].toString();
-    col.title = `${dayLabel}\n${tokStr} tokens\n${msgValues[i]} messages\n${toolValues[i]} tool calls`;
+    const unknown = counted && days[i] > counted && !(days[i] in tokenMap) && !(days[i] in activityMap);
+    col.title = unknown ? `${dayLabel}\nNot counted yet`
+      : `${dayLabel}\n${tokStr} tokens\n${msgValues[i]} messages\n${toolValues[i]} tool calls`;
 
     const label = document.createElement('div');
     label.className = 'daily-chart-label';
@@ -340,8 +363,7 @@ function buildHeatmap(counts) {
   container.className = 'heatmap-container';
 
   // Generate 52 weeks of dates ending today
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = statsToday();
   const dayOfWeek = today.getDay(); // 0=Sun
   const endDate = new Date(today);
   const startDate = new Date(today);
@@ -407,7 +429,7 @@ function buildHeatmap(counts) {
 
   const cursor = new Date(startDate);
   while (cursor <= endDate) {
-    const dateStr = cursor.toISOString().slice(0, 10);
+    const dateStr = statsDayKey(cursor);
     const count = counts[dateStr] || 0;
     let level = 0;
     if (count > 0) {
@@ -450,43 +472,33 @@ function buildHeatmap(counts) {
   statsViewerBody.appendChild(container);
 }
 
-function calculateStreak(counts) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  let current = 0;
+/**
+ * The streak that is still going on and the longest one, in days. `counted` is
+ * the last day the cache holds: the days after it are not known, so they do not
+ * end a streak. When it is long ago nothing is known about now: current is null.
+ */
+function calculateStreak(counts, counted) {
+  const active = Object.keys(counts).filter(day => counts[day] > 0 && STATS_DAY_RE.test(day)).sort().map(statsDayNumber);
   let longest = 0;
   let streak = 0;
-
-  const d = new Date(today);
-  let started = false;
-  for (let i = 0; i < 365; i++) {
-    const dateStr = d.toISOString().slice(0, 10);
-    const count = counts[dateStr] || 0;
-    if (count > 0) {
-      streak++;
-      started = true;
-    } else {
-      if (started) {
-        if (!current) current = streak;
-        if (streak > longest) longest = streak;
-        streak = 0;
-        if (current) started = false;
-      }
-    }
-    d.setDate(d.getDate() - 1);
-  }
-  if (streak > longest) longest = streak;
-  if (!current && streak > 0) current = streak;
-
-  return { current, longest };
+  active.forEach((day, i) => {
+    streak = i > 0 && active[i - 1] === day - 1 ? streak + 1 : 1;
+    if (streak > longest) longest = streak;
+  });
+  const today = statsDayNumber(statsDayKey(statsToday()));
+  const last = active.length ? active[active.length - 1] : -Infinity;
+  const known = STATS_DAY_RE.test(counted) ? statsDayNumber(counted) : today - 1;
+  // Today can still bring something. The cache is behind by one more day where
+  // the local day is ahead of the one in UTC.
+  if (known < today - 2 && last < today - 1) return { current: null, longest };
+  return { current: last >= Math.min(today - 1, known) ? streak : 0, longest };
 }
 
 function buildStatsSummary(stats, dailyMap) {
   const summaryEl = document.createElement('div');
   summaryEl.className = 'stats-summary';
 
-  const { current: currentStreak, longest: longestStreak } = calculateStreak(dailyMap);
+  const { current: currentStreak, longest: longestStreak } = calculateStreak(dailyMap, stats.lastComputedDate);
 
   // Total messages from map
   let totalMessages = 0;
@@ -498,22 +510,28 @@ function buildStatsSummary(stats, dailyMap) {
     totalMessages = stats.totalMessages;
   }
 
-  const totalSessions = stats.totalSessions || Object.keys(dailyMap).length;
+  // Without a total: the sessions of each day, or nothing. The number of days is not a number of sessions.
+  const perDay = (Array.isArray(stats.dailyActivity) ? stats.dailyActivity : []).filter(day => Number.isFinite(day?.sessionCount));
+  const totalSessions = Number.isFinite(stats.totalSessions) ? stats.totalSessions
+    : perDay.length ? perDay.reduce((sum, day) => sum + day.sessionCount, 0) : null;
 
   // Model usage — values are objects with token counts, show as cards
   const models = stats.modelUsage || {};
 
   const cards = [
-    { value: totalSessions.toLocaleString(), label: 'Total Sessions' },
+    { value: totalSessions === null ? '\u2013' : totalSessions.toLocaleString(), label: 'Total Sessions' },
     { value: totalMessages.toLocaleString(), label: 'Total Messages' },
-    { value: currentStreak + 'd', label: 'Current Streak' },
+    { value: currentStreak === null ? '\u2013' : currentStreak + 'd', label: 'Current Streak' },
     { value: longestStreak + 'd', label: 'Longest Streak' },
   ];
 
+  // The cache lists a model under its alias and under its dated name: one card, with both.
+  const byName = new Map();
   for (const [model, usage] of Object.entries(models)) {
     const shortName = model.replace(/^claude-/, '').replace(/-\d{8}$/, '');
-    const tokens = (usage?.inputTokens || 0) + (usage?.outputTokens || 0);
-    const label = shortName;
+    byName.set(shortName, (byName.get(shortName) || 0) + (usage?.inputTokens || 0) + (usage?.outputTokens || 0));
+  }
+  for (const [label, tokens] of byName) {
     // Format token count in millions/thousands
     let valueStr;
     if (tokens >= 1e9) valueStr = (tokens / 1e9).toFixed(1) + 'B';
