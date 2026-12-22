@@ -552,7 +552,7 @@ function renderProjects(projects, resort) {
   // text, the focus is on the page, and Escape would stop the turn behind it.
   if (typeof isDialogOpen === 'function' && isDialogOpen()) return;
   const ae = document.activeElement;
-  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open')
+  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open, #task-list-panel')
     // A button reached with the Tab key: its Enter would send what stands in the prompt.
     || ae.matches?.(':focus-visible')
     // Text selected to copy it would no longer be, and Ctrl+C would interrupt the session.

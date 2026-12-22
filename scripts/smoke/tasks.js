@@ -123,6 +123,9 @@ async function checkKeyboard({ page, session, call, count }) {
 
   await page.click('#task-list-btn', 'the count');
   await page.waitFor('the panel', isOpen);
+  await page.eval('refreshSidebar(); 0'); // any session that writes has the list drawn again
+  await page.waitFor('the panel to stay, and keep the keyboard', `document.activeElement.matches('#task-list-panel .tl-list')`, 1000).catch((err) => wrong.push(err.message));
+  if (!await page.eval(isOpen)) await page.click('#task-list-btn', 'the count');
   await page.click('#task-list-btn', 'the count again');
   await page.waitFor('the panel to close', `!${isOpen}`);
   await terminalHas('after a second click on the count');
