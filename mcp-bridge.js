@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const net = require('net');
+const { readTextFile } = require('./text-file');
 
 const IDE_DIR = path.join(os.homedir(), '.claude', 'ide');
 
@@ -249,9 +250,9 @@ async function handleOpenDiff(entry, rpcId, args, log) {
 async function handleOpenFile(entry, rpcId, args, log) {
   const { filePath, preview, startText, endText } = args;
 
-  let content = '';
+  let text = { content: '' };
   try {
-    content = fs.readFileSync(filePath, 'utf8');
+    text = readTextFile(filePath);
   } catch (err) {
     log.debug(`[mcp] Could not read ${filePath}: ${err.message}`);
   }
@@ -259,7 +260,7 @@ async function handleOpenFile(entry, rpcId, args, log) {
   if (entry.mainWindow && !entry.mainWindow.isDestroyed()) {
     entry.mainWindow.webContents.send('mcp-open-file', entry.sessionId, {
       filePath,
-      content,
+      ...text,
       preview: preview ?? false,
       startText: startText || '',
       endText: endText || '',

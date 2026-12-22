@@ -623,6 +623,60 @@ async function scenarioWalk() {
   return facts;
 }
 
+// The real watcher in front of the real store: it fails, transcripts are written
+// while there is none, and it comes back.
+async function scenarioWatcherDown() {
+  const dirs = childDirs();
+  const fx = fixture(Number(process.env.TU_E2E_BASE_MS));
+  const abs = (rel) => path.join(dirs.projectsDir, ...rel.split('/'));
+  const write = (rel, text) => {
+    fs.mkdirSync(path.dirname(abs(rel)), { recursive: true });
+    fs.appendFileSync(abs(rel), text);
+  };
+  write(REL_O, fx.original);
+  write(REL_S, fx.subagent);
+
+  const logs = [];
+  const log = {};
+  for (const level of ['info', 'warn', 'error', 'debug']) log[level] = (m) => logs.push(level + ': ' + m);
+  const t = require(STORE);
+  const reported = [];
+  const handles = [];
+  const watcher = require('../projects-watcher').watchProjects({
+    dir: dirs.projectsDir, log, report() {}, hasProjectPath: () => true, notify() {}, reindexMemory() {},
+    refresh: () => false,
+    noteTranscript: (filename) => { reported.push(filename.replace(/\\/g, '/')); t.noteChanged(filename); },
+    recover: () => { t.catchUp(); return false; },
+    watch: (...args) => { const h = fs.watch(...args); handles.push(h); return h; },
+  });
+  let skew = 0;
+  assert.deepEqual(t.init({
+    log, projectsDir: dirs.projectsDir, dataDir: dirs.dataDir, workerPath: WORKER,
+    ctxDir: dirs.ctxDir, handoffsDir: dirs.handoffsDir, watching: watcher.running,
+    clock: { now: () => Date.now() + skew, setTimeout: (fn, ms) => setTimeout(fn, ms === 10000 ? 0 : ms) },   // the startup walk at once
+  }), { ok: true, state: 'ok' });
+  await waitFor('the backfill', () => walkSettled(t));
+  await sleep(300);           // the events of the files written above
+  skew += 61 * 1000;
+
+  const facts = {};
+  const ids = () => t._handle().prepare('SELECT message_id FROM responses ORDER BY 1').all().map((r) => r.message_id);
+  facts.before = ids();
+  reported.length = 0;
+  handles[0].emit('error', Object.assign(new Error('gone'), { code: 'EPERM' }));
+  facts.running = [watcher.running()];
+  write(REL_C, fx.continuation);
+  write(REL_S, fx.appendSubagent);
+  await waitFor('the watcher to run again', () => watcher.running());
+  await waitFor('the walk', () => ids().includes('msg_s3') && ids().includes('msg_c1') && walkSettled(t));
+  facts.reported = reported.slice();
+  facts.after = ids();
+  watcher.close();
+  t.shutdown();
+  t.close();
+  return facts;
+}
+
 async function scenarioAgreement() {
   const dirs = childDirs();
   fs.mkdirSync(dirs.projectsDir, { recursive: true });
@@ -694,7 +748,7 @@ async function scenarioAgreement() {
 }
 
 if (process.env.TU_E2E_SCENARIO) {
-  const scenarios = { pipeline: scenarioPipeline, walk: scenarioWalk, agreement: scenarioAgreement };
+  const scenarios = { pipeline: scenarioPipeline, walk: scenarioWalk, watcherDown: scenarioWatcherDown, agreement: scenarioAgreement };
   const run = scenarios[process.env.TU_E2E_SCENARIO];
   Promise.resolve()
     .then(() => { assert.ok(run, 'unknown scenario ' + process.env.TU_E2E_SCENARIO); return run(); })
@@ -1036,6 +1090,14 @@ test('e2e catch-up walk across a cascade: a pass resumed from a row the cascade 
   assert.deepEqual(f.rescan, { ok: true });
   assert.deepEqual(f.settled, f.rebuilt, 'walk + flush must leave what a rebuild from nothing gives');
   assert.deepEqual(f.logs, []);
+});
+
+test('e2e: transcripts written while the watcher was down are counted once it is back', () => {
+  const f = runScenario('watcherDown', { TU_E2E_BASE_MS: String(BASE) });
+  assert.deepEqual(f.running, [false]);
+  assert.deepEqual(f.reported, [], 'no event told the store about them');
+  assert.deepEqual(f.before, ['msg_o1', 'msg_o2', 'msg_o3', 'msg_s1', 'msg_s2']);
+  assert.deepEqual(f.after, ['msg_c1', 'msg_c2', 'msg_o1', 'msg_o2', 'msg_o3', 'msg_s1', 'msg_s2', 'msg_s3']);
 });
 
 test('agreement: decideUpsert and the SQL upsert hold the same rows after every order of the same sightings', () => {

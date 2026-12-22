@@ -24,7 +24,7 @@ const planViewer = document.getElementById('plan-viewer');
 const planPanel = new ViewerPanel(planViewer, {
   copyPath: true, copyContent: true,
   language: 'markdown', storageKey: 'markdownPreviewMode',
-  onSave: (filePath, content) => window.api.savePlan(filePath, content),
+  onSave: (filePath, content, base) => window.api.savePlan(filePath, content, base),
 });
 
 // currentPlanContent, currentPlanFilePath, currentPlanFilename → plans-memory-view.js
@@ -39,7 +39,7 @@ const memoryViewer = document.getElementById('memory-viewer');
 const memoryPanel = new ViewerPanel(memoryViewer, {
   copyPath: true, copyContent: true,
   language: 'markdown', storageKey: 'markdownPreviewMode',
-  onSave: (filePath, content) => window.api.saveMemory(filePath, content),
+  onSave: (filePath, content, base) => window.api.saveMemory(filePath, content, base),
 });
 const terminalArea = document.getElementById('terminal-area');
 const settingsViewer = document.getElementById('settings-viewer');
@@ -101,7 +101,7 @@ let showTodayOnly = false;
 let cachedProjects = [];
 let cachedAllProjects = [];
 // Projects tab (projects-view.js): project → tracks → sessions, from
-// get-project-tree. dedupTree() makes these hold the SAME session objects as
+// get-project-lists. dedupTree() makes these hold the SAME session objects as
 // the two folder caches above, so a rename, pin or exit changes every view.
 let cachedProjectTree = { projects: [] };    // archived excluded
 let cachedProjectTreeAll = { projects: [] }; // everything
@@ -1343,37 +1343,33 @@ function dedup(projects) {
   }
 }
 
-// The project tree and the schedule list are optional riders on loadProjects:
-// both come from channels the Projects slice adds, and a fork running without
-// them must still load its Sessions tab. A missing channel is not an undefined
-// function call that throws inside Promise.all's argument list; it is an empty
-// tree. But it IS shouted about once at load (see the entry-point check), so
-// it cannot go quietly inert the way a silently-swallowed failure would.
-function fetchProjectTree(showArchived) {
-  if (typeof window.api.getProjectTree !== 'function') return Promise.resolve({ projects: [] });
-  return window.api.getProjectTree(showArchived).catch(() => ({ projects: [] }));
+// Every reload goes through here, so two of them never run into each other (project-reload.js).
+const projectReload = ProjectReload.create({
+  load: loadProjectsNow,
+  // Nothing is redrawn that nobody sees: the change waits for the tab or the window.
+  onScreen: () => !document.hidden && (activeTab === 'sessions' || activeTab === 'projects'),
+});
+function loadProjects(options) {
+  return projectReload.load(options);
 }
 
-async function loadProjects({ resort = false, reason = 'project' } = {}) {
+async function loadProjectsNow({ resort, reason }) {
   const wasEmpty = cachedProjects.length === 0;
   if (wasEmpty) {
     loadingStatus.textContent = 'Loading\u2026';
     loadingStatus.className = 'active';
     loadingStatus.style.display = '';
   }
-  const [defaultProjects, allProjects, tree, treeAll] = await Promise.all([
-    window.api.getProjects(false),
-    window.api.getProjects(true),
-    fetchProjectTree(false),
-    fetchProjectTree(true),
+  const [{ projects: defaultProjects, allProjects, tree, treeAll }] = await Promise.all([
+    window.api.getProjectLists(),
     // Scheduled tasks ride along: the folder clocks and the session chips read
     // the cache it fills, and both are rebuilt by the refreshSidebar below.
     typeof loadSchedules === 'function' ? loadSchedules().catch(() => null) : null,
   ]);
   cachedProjects = defaultProjects;
   cachedAllProjects = allProjects;
-  cachedProjectTree = tree || { projects: [] };
-  cachedProjectTreeAll = treeAll || { projects: [] };
+  cachedProjectTree = tree;
+  cachedProjectTreeAll = treeAll;
   loadingStatus.style.display = 'none';
   loadingStatus.className = '';
   dedup(cachedProjects);
@@ -1443,7 +1439,7 @@ async function loadProjects({ resort = false, reason = 'project' } = {}) {
   // has to run BEFORE the render, not after: renderProjects reads those fields
   // synchronously while building the header, and a later hydration would leave
   // the badge stale until the next unrelated refresh. Both lists are passed
-  // because getProjects(false) and getProjects(true) return distinct project
+  // because main answers the two lists with distinct project
   // objects (dedup() shares sessions between them, not the projects).
   // It swallows its own IPC failure, so a missing handler costs the task
   // buttons their data and never the sidebar.
@@ -1649,7 +1645,6 @@ for (const entryPoint of ['createProjectTaskButton', 'showTaskPopover', 'hydrate
   }
   if (!projectsContent) missing.push('#projects-content');
   if (!document.querySelector('.sidebar-tab[data-tab="projects"]')) missing.push('.sidebar-tab[data-tab="projects"]');
-  if (typeof window.api.getProjectTree !== 'function') missing.push('window.api.getProjectTree');
   if (missing.length) {
     console.error('[projects] the Projects tab is not fully wired up — missing: ' + missing.join(', '));
   }
@@ -1753,22 +1748,41 @@ async function openSession(session, customOptions, { focus = true, projectPath =
 
 // --- The sessions of the last run ---
 
-/** Opens one of them behind whatever is on screen. Throws when it does not open. */
-async function openRestoredSession({ sessionId, projectPath }) {
+/**
+ * Opens one of them behind whatever is on screen. Throws when it does not open.
+ * running: it never stopped, only this window's page did (after a crash).
+ */
+async function openRestoredSession({ sessionId, projectPath, type, running }) {
   // hasTranscript: main has seen the file. Without it a session that is not in
   // the cache yet would be started new under an id that is taken.
-  const options = { ...(await resolveDefaultSessionOptions({ projectPath })), hasTranscript: true };
+  // adopt: main attaches to a running session, and starts nothing if it has just ended.
+  const options = running ? { adopt: true }
+    : { ...(await resolveDefaultSessionOptions({ projectPath })), hasTranscript: true };
   // Opened by hand in the meantime. Opening it here would take it away from
   // the other window.
   const entry = openSessions.get(sessionId);
   if ((entry && !entry.closed) || isOwnedElsewhere(sessionId)) return;
   if (!sessionMap.has(sessionId)) {
-    sessionMap.set(sessionId, { sessionId, projectPath, modified: new Date().toISOString(), summary: '' });
+    const session = { sessionId, projectPath, type, modified: new Date().toISOString(), summary: '' };
+    sessionMap.set(sessionId, session);
+    // Without a transcript yet, only the page that crashed knew of it: without
+    // this it would run without a row to reach it by.
+    if (running && type !== 'terminal') pendingSessions.set(sessionId, { session, projectPath, folder: encodeProjectPath(projectPath) });
   }
   // The recorded directory, not the row's: the row follows a session into a
   // worktree, which may be gone by now.
   const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath });
   if (refused) throw new Error(refused.error);
+}
+
+/** After a crash of this window's page: attaches to the sessions it showed, which kept running. */
+async function reattachAfterCrash(list) {
+  // The remembered id is not opened by itself, as after a reload: if that
+  // session ended while the page was down, it would be started again.
+  activeSessionId = null;
+  await runRestore(list, { openOne: openRestoredSession, showActive: showRestoredSession, wait: async () => {}, gapMs: 0 });
+  if (list.sessions.some((s) => pendingSessions.has(s.sessionId))) loadProjects();
+  if (!activeSessionId) setActiveSession(null);
 }
 
 /** Shows the session this window showed last time, unless the user is on something else by now. */
@@ -1842,18 +1856,14 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         placeholder.style.display = '';
       }
       // Catch up on changes that happened while on another tab
-      if (projectsChangedWhileAway) {
-        projectsChangedWhileAway = false;
-        loadProjects();
-      }
+      if (projectReload.pending()) loadProjects();
     } else if (tabName === 'projects') {
       // The Projects tab shares the main area with Sessions: the same grid,
       // the same active terminal, wrapped in the project strip and pane.
       searchBar.style.display = '';
       searchInput.placeholder = 'Search projects...';
       if (projectsContent) projectsContent.style.display = '';
-      if (projectsChangedWhileAway) {
-        projectsChangedWhileAway = false;
+      if (projectReload.pending()) {
         loadProjects().then(() => { if (typeof showProjectHome === 'function') showProjectHome(); });
       } else {
         if (typeof renderProjectList === 'function') renderProjectList();
@@ -2061,7 +2071,8 @@ const windowIdentityReady = (async () => {
 
 initSessionDrag();
 
-const initialViewReady = Promise.all([loadProjects(), windowIdentityReady]).then(() => {
+const crashedView = window.api.restoreAfterCrash().catch(() => null);
+const initialViewReady = Promise.all([crashedView, loadProjects(), windowIdentityReady]).then(([crashed]) => {
   let opening;
   updateRunningIndicators();
   // Restore grid view preference before opening sessions so they enter grid mode
@@ -2070,7 +2081,9 @@ const initialViewReady = Promise.all([loadProjects(), windowIdentityReady]).then
   }
   // Restore active session after reload — but never one another window is
   // currently displaying, or a reload here would silently steal it from there.
-  if (activeSessionId && !openSessions.has(activeSessionId)) {
+  if (crashed) {
+    opening = reattachAfterCrash(crashed);
+  } else if (activeSessionId && !openSessions.has(activeSessionId)) {
     if (isOwnedElsewhere(activeSessionId)) {
       setActiveSession(null);
     } else {
@@ -2101,31 +2114,8 @@ const sessionRestore = startSessionRestore({
 });
 
 // Live-reload sidebar when filesystem changes are detected
-let projectsChangedTimer = null;
-// The strongest reason seen while the debounce window is open. 'sessions'
-// means only transcripts moved, which lets the project page patch itself
-// instead of rebuilding; anything else forces the full re-render.
-let projectsChangedReason = 'sessions';
-let projectsChangedWhileAway = false;
-window.api.onProjectsChanged((reason) => {
-  // Debounce to avoid rapid re-renders during bulk changes
-  if (projectsChangedTimer) clearTimeout(projectsChangedTimer);
-  if (activeTab !== 'sessions' && activeTab !== 'projects') {
-    projectsChangedWhileAway = true;
-    return;
-  }
-  // A batch that mixes both is a project change: the wider refresh covers
-  // both. `reason` is undefined until preload forwards main's argument (see
-  // needsWiring), and undefined !== 'sessions', so today every change takes
-  // the safe full-rebuild path.
-  if (reason !== 'sessions') projectsChangedReason = 'project';
-  projectsChangedTimer = setTimeout(() => {
-    projectsChangedTimer = null;
-    const only = projectsChangedReason;
-    projectsChangedReason = 'sessions';
-    loadProjects({ reason: only });
-  }, 300);
-});
+window.api.onProjectsChanged(projectReload.changed);
+document.addEventListener('visibilitychange', projectReload.resume);
 
 // Status bar
 let activityTimer = null;

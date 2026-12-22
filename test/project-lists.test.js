@@ -1,0 +1,196 @@
+'use strict';
+// The one read behind the sidebar: how often the projects folder is checked and the lists are
+// built when windows ask (project-lists.js), what one build reads and answers (session-cache.js
+// buildProjectLists, projects.js buildProjectTrees), and what makes a new build necessary (listStamp).
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const vm = require('vm');
+
+const { createProjectLists } = require('../project-lists');
+const sessionCache = require('../session-cache');
+const projects = require('../projects');
+
+function boot(over = {}) {
+  const h = { ms: 0, stamp: 'a', watching: true, indexed: true, calls: [], errors: [], fail: null };
+  const note = (name, answer) => (...args) => {
+    h.calls.push(name);
+    if (h.fail === name) throw new Error(name);
+    return answer?.(...args);
+  };
+  const lists = createProjectLists({
+    now: () => h.ms, indexed: () => h.indexed, watching: () => h.watching, stamp: () => h.stamp,
+    populate: note('populate'), reconcile: note('reconcile'),
+    buildLists: note('lists', () => ({ projects: [h.stamp], allProjects: [h.stamp, 'archived'] })),
+    buildTrees: note('trees', (all) => all.map((list) => ({ projects: list }))),
+    log: { error: (...args) => h.errors.push(args) },
+    ...over,
+  });
+  h.read = () => { h.calls.length = 0; return lists.read(); };
+  return h;
+}
+
+test('windows that ask after the same change share one check and one build', () => {
+  const h = boot();
+  const first = h.read();
+  assert.deepEqual(h.calls, ['reconcile', 'lists', 'trees']);
+  assert.deepEqual(first, { projects: ['a'], allProjects: ['a', 'archived'], tree: { projects: ['a'] }, treeAll: { projects: ['a', 'archived'] } });
+  h.ms = 300;
+  assert.equal(h.read(), first);
+  assert.deepEqual(h.calls, []);
+});
+
+test('after a change the lists are built again, and the folder is not checked again: the watcher did that', () => {
+  const h = boot();
+  h.read();
+  h.stamp = 'b';
+  assert.deepEqual(h.read().projects, ['b']);
+  assert.deepEqual(h.calls, ['lists', 'trees']);
+});
+
+test('an old answer is not used again, and the folder is checked every 30 s', () => {
+  const h = boot();
+  h.read();
+  h.ms = 2000;
+  h.read();
+  assert.deepEqual(h.calls, ['lists', 'trees']);
+  h.ms = 30000;
+  h.read();
+  assert.deepEqual(h.calls, ['reconcile', 'lists', 'trees']);
+});
+
+test('while the watcher does not run every read checks the folder, windows together once', () => {
+  const h = boot();
+  h.watching = false;
+  h.read();
+  h.ms = 500;
+  h.read();
+  assert.deepEqual(h.calls, []);
+  h.ms = 2500;
+  h.read();
+  assert.deepEqual(h.calls, ['reconcile', 'lists', 'trees']);
+});
+
+test('what a build or a check writes itself does not make the next read build again', () => {
+  const h = boot({ buildLists: () => { h.calls.push('lists'); h.stamp += '+'; return { projects: [], allProjects: [] }; } });
+  h.read();
+  h.read();
+  assert.deepEqual(h.calls, []);
+});
+
+test('nothing indexed yet: the index is filled and the lists are empty', () => {
+  const h = boot();
+  h.indexed = false;
+  assert.deepEqual(h.read(), { projects: [], allProjects: [], tree: { projects: [] }, treeAll: { projects: [] } });
+  assert.deepEqual(h.calls, ['populate']);
+});
+
+test('a tree that fails leaves the lists, a list build that fails leaves the last answer', () => {
+  const h = boot();
+  h.fail = 'trees';
+  const first = h.read();
+  assert.deepEqual([first.projects, first.tree, first.treeAll], [['a'], { projects: [] }, { projects: [] }]);
+  h.fail = 'lists';
+  h.stamp = 'b';
+  assert.equal(h.read(), first);
+  assert.equal(h.errors.length, 2);
+});
+
+/** session-cache.js on given rows. counts: how often each table was read. */
+function cacheOf(t, { rows = [], metas = [], folders = [], hidden = [], terminals = [] }) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-lists-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [name] of folders) fs.mkdirSync(path.join(root, name));
+  const counts = {}, sent = [];
+  const h = { counts, sent, writes: 0, activeSessions: new Map(terminals) };
+  const count = (name, answer) => () => { counts[name] = (counts[name] || 0) + 1; return answer(); };
+  sessionCache.init({
+    PROJECTS_DIR: root, activeSessions: h.activeSessions, log: { info() {} },
+    broadcast: (...args) => sent.push(args),
+    db: {
+      getAllMeta: count('meta', () => new Map(metas.map((m) => [m.sessionId, m]))),
+      getAllCached: count('cache', () => rows),
+      getAllFolderMeta: count('folders', () => new Map(folders.map(([folder, projectPath]) => [folder, { folder, projectPath }]))),
+      getSetting: count('settings', () => ({ hiddenProjects: hidden })),
+      getWriteCount: () => h.writes,
+    },
+  });
+  return h;
+}
+const row = (sessionId, projectPath, minute) => ({ sessionId, projectPath, modified: `2026-01-01T00:${minute}:00.000Z`, summary: sessionId });
+const shape = (list) => list.map((p) => [p.projectPath, p.sessions.map((s) => s.sessionId)]);
+
+test('both lists come from one read of each table, in the order the sidebar shows', (t) => {
+  const h = cacheOf(t, {
+    rows: [row('old', '/a', 10), row('new', '/a', 30), row('gone', '/b', 40), row('b1', '/c', 20), row('x', '/hidden', 50)],
+    metas: [{ sessionId: 'gone', archived: 1 }, { sessionId: 'new', name: 'Named', starred: 1 }],
+    folders: [['E', '/empty'], ['B', '/b'], ['H', '/hidden'], ['N', null]],
+    hidden: ['/hidden'],
+    terminals: [['t1', { isPlainTerminal: true, projectPath: '/c', _openedAt: Date.parse('2026-01-01T00:35:00Z') }],
+      ['t2', { isPlainTerminal: true, exited: true, projectPath: '/c', _openedAt: 0 }], ['b1', { projectPath: '/c' }]],
+  });
+  const { projects: shown, allProjects: all } = sessionCache.buildProjectLists();
+  assert.deepEqual(h.counts, { meta: 1, cache: 1, folders: 1, settings: 1 });
+  assert.deepEqual(shape(shown), [['/c', ['t1', 'b1']], ['/a', ['new', 'old']], ['/empty', []]]);
+  assert.deepEqual(shape(all), [['/b', ['gone']], ['/c', ['t1', 'b1']], ['/a', ['new', 'old']], ['/empty', []]]);
+  assert.deepEqual([shown[1].sessions[0].name, shown[1].sessions[0].starred], ['Named', 1]);
+  assert.equal(shown[1].sessions[0], all[2].sessions[0], 'a session is one object, which is sent once');
+  assert.notEqual(shown[1], all[2]);
+  assert.notEqual(shown[1].sessions, all[2].sessions);
+});
+
+test('the stamp moves with a database write, an announced change and a plain terminal, and with nothing else', (t) => {
+  const h = cacheOf(t, {});
+  const stamps = [sessionCache.listStamp()];
+  h.activeSessions.set('s1', { projectPath: '/a' });
+  assert.equal(sessionCache.listStamp(), stamps[0], 'a Claude session is listed from its transcript');
+  const next = (change) => { change(); stamps.push(sessionCache.listStamp()); };
+  next(() => h.writes++);
+  next(() => sessionCache.notifyRendererProjectsChanged());
+  next(() => h.activeSessions.set('t1', { isPlainTerminal: true, projectPath: '/a', _openedAt: 1 }));
+  next(() => { h.activeSessions.get('t1').exited = true; h.writes++; });
+  assert.equal(new Set(stamps).size, stamps.length);
+  sessionCache.notifyRendererProjectsChanged('sessions');
+  assert.deepEqual(h.sent, [['projects-changed', 'project'], ['projects-changed', 'sessions']]);
+});
+
+test('both trees come from one read of the project tables and share no node', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-trees-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const counts = {};
+  const table = (name, rows) => () => { counts[name] = (counts[name] || 0) + 1; return rows; };
+  projects.init({ db: {
+    listProjects: table('projects', [{ id: 'p1', name: 'P', root, created: '2026-01-01', modified: '2026-01-01' }]),
+    listAllProjectFolders: table('folders', []), listSchedules: table('schedules', []),
+    listAllTracks: table('tracks', [{ id: 't1', projectId: 'p1', name: 'T', status: 'active' }]),
+  } });
+  const inRoot = { ...row('s1', root, 10), projectId: 'p1', trackId: 't1' };
+  const archived = row('s2', root, 20);
+  const outside = row('s3', os.homedir(), 30);
+  const trees = projects.buildProjectTrees([
+    [{ sessions: [inRoot] }, { sessions: [outside] }],
+    [{ sessions: [inRoot, archived] }, { sessions: [outside] }],
+  ]);
+  assert.deepEqual(counts, { projects: 1, folders: 1, tracks: 1, schedules: 1 });
+  assert.deepEqual(trees.map(({ projects: [p] }) => [p.sessionCount, p.sessions.length, p.tracks[0].sessions.length]), [[1, 0, 1], [2, 1, 1]]);
+  assert.equal(trees[0].projects[0].tracks[0].sessions[0], inRoot);
+  assert.notEqual(trees[0].projects[0], trees[1].projects[0]);
+});
+
+test('preload hands the reason of a change on to the page', () => {
+  let api = null;
+  const listeners = new Map();
+  const electron = {
+    contextBridge: { exposeInMainWorld: (_name, value) => { api = api || value; } },
+    ipcRenderer: { on: (channel, fn) => listeners.set(channel, fn), invoke: async (...args) => args, send() {} },
+    webFrame: {}, webUtils: {},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8'), { require: () => electron, process, console, window: {} });
+  const got = [];
+  api.onProjectsChanged((...args) => got.push(args));
+  listeners.get('projects-changed')({}, 'sessions');
+  assert.deepEqual(got, [['sessions']]);
+});

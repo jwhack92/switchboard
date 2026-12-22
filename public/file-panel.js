@@ -25,8 +25,10 @@ let filePanelResizeHandle = null;
 let terminalSplitEl = null;
 let currentPanelSessionId = null;
 
-// ViewerPanel instance for file-type tabs
+// ViewerPanel instance for file-type tabs, shared by all sessions, and the tab
+// whose file is in it. It stays there while another session shows no file.
 let fpViewerPanel = null;
+let fpShownTab = null;
 
 // Diff-specific DOM
 let diffToolbarEl = null;
@@ -82,7 +84,7 @@ function initFilePanel() {
 
   fpViewerPanel = new ViewerPanel(vpContainer, {
     language: 'auto',
-    onSave: (filePath, content) => window.api.saveFileForPanel(filePath, content),
+    onSave: (filePath, content, base) => window.api.saveFileForPanel(filePath, content, base),
     onClose: handleClose,
   });
 
@@ -164,10 +166,16 @@ function initFilePanel() {
 
 // ── Handlers ────────────────────────────────────────────────────────
 
-function handleClose() {
+async function handleClose() {
   if (!currentPanelSessionId) return;
   const state = getSessionState(currentPanelSessionId);
   const tab = state.currentTab;
+
+  if (tab?.type === 'file' && fpViewerPanel.holdsUnsaved(tab.filePath)) {
+    const question = `${tab.label} has unsaved text. Close it? The text comes back when you open the file here again, but only until this window is closed.`;
+    if (!await confirmDialog(question, { title: 'Unsaved text', confirm: 'Close the file' })) return;
+    if (state.currentTab !== tab) return;   // Claude opened something else meanwhile
+  }
 
   if (tab) {
     if (tab.type === 'diff' && !tab.resolved) {
@@ -177,14 +185,10 @@ function handleClose() {
       tab.editorView.destroy();
       tab.editorView = null;
     }
-    if (tab.type === 'file') {
-      fpViewerPanel.destroy();
-    }
-    state.currentTab = null;
+    if (tab.type === 'file') closeFileTab(tab);
   }
 
-  state.panelVisible = false;
-  hidePanel();
+  showNextTab(state);
 }
 
 async function handleDiffSave() {
@@ -195,11 +199,20 @@ async function handleDiffSave() {
   const content = DiffDraft.diffText(tab);
   if (content == null) return;
 
-  const result = await window.api.saveFileForPanel(tab.filePath, content);
-  if (result.ok) {
-    const btn = diffToolbarEl.querySelector('.fp-save-btn');
-    if (btn) flashButtonText(btn, 'Saved!');
+  // The left side of the diff is the file as it was when the diff came in.
+  let result = await window.api.saveFileForPanel(tab.filePath, content, tab.savedContent ?? tab.oldContent);
+  if (result.code === 'CONFLICT') {
+    const question = 'This file changed on disk after the diff was opened. Replace it with the text of the diff?';
+    if (!await confirmDialog(question, { title: 'File changed', confirm: 'Replace the file', danger: true })) return;
+    result = await window.api.saveFileForPanel(tab.filePath, content, result.disk);
   }
+  if (!result.ok) {
+    alert('Not saved: ' + (result.error || 'the file could not be written.'));
+    return;
+  }
+  tab.savedContent = content;
+  const btn = diffToolbarEl.querySelector('.fp-save-btn');
+  if (btn) flashButtonText(btn, 'Saved!');
 }
 
 function handleDiffModeToggle() {
@@ -245,6 +258,7 @@ function getSessionState(sessionId) {
   if (!filePanelState.has(sessionId)) {
     filePanelState.set(sessionId, {
       currentTab: null,
+      covered: [],   // file tabs with unsaved text that something was opened over
       panelVisible: false,
       panelWidth: DEFAULT_PANEL_WIDTH,
       mcpActive: false,
@@ -301,6 +315,7 @@ function openFileTab(sessionId, data) {
 
   // Destroy previous
   destroyCurrentTab(state);
+  state.covered = state.covered.filter((tab) => tab.filePath !== data.filePath);
 
   state.currentTab = {
     type: 'file',
@@ -314,8 +329,11 @@ function openFileTab(sessionId, data) {
     base64: data.base64,
     previewUrl: data.previewUrl,
     unavailable: data.unavailable,
+    notUtf8: data.notUtf8,
     // Where to land: { line, column } from a terminal link or the file tree.
     target: data.target,
+    // Nobody sees it yet, and nothing watches it: read it when it is shown.
+    reread: currentPanelSessionId !== sessionId,
     // The folder to reopen the browser at, when this file came from it.
     browserPath: data.browserPath,
   };
@@ -328,6 +346,7 @@ function openFileTab(sessionId, data) {
   }
 }
 
+/** Make room for another tab. A file with unsaved text waits under it. */
 function destroyCurrentTab(state) {
   const tab = state.currentTab;
   if (!tab) return;
@@ -341,8 +360,32 @@ function destroyCurrentTab(state) {
     }
   }
   if (tab.type === 'file') {
-    fpViewerPanel.destroy();
+    if (fpViewerPanel.holdsUnsaved(tab.filePath)) state.covered.push(tab);
+    closeFileTab(tab);
   }
+}
+
+/**
+ * The current tab was closed: show the file with unsaved text it was opened
+ * over, or close the panel. Claude opens a diff at any time, also while the user
+ * types in a file here, and without this the text was off the screen for good.
+ */
+function showNextTab(state) {
+  state.currentTab = state.covered.pop() || null;
+  state.panelVisible = !!state.currentTab;
+  if (filePanelState.get(currentPanelSessionId) !== state) return;
+  if (!state.currentTab) { hidePanel(); return; }
+  showPanel(state);
+  renderPanel(currentPanelSessionId);
+}
+
+/** Empty the viewer, but only when this tab's file is in it: a file opened in a
+ *  session in the background must not take the one on screen away. */
+function closeFileTab(tab) {
+  if (fpShownTab !== tab) return;
+  if (typeof tab.content === 'string') tab.content = fpViewerPanel.fileText();
+  fpViewerPanel.destroy();
+  fpShownTab = null;
 }
 
 /**
@@ -548,9 +591,7 @@ function closeAllDiffs(sessionId) {
 
   if (state.currentTab?.type === 'diff') {
     destroyCurrentTab(state);
-    state.currentTab = null;
-    state.panelVisible = false;
-    if (currentPanelSessionId === sessionId) hidePanel();
+    showNextTab(state);
   }
 }
 
@@ -561,9 +602,7 @@ function closeDiffByDiffId(sessionId, diffId) {
 
   state.currentTab.resolved = true;
   destroyCurrentTab(state);
-  state.currentTab = null;
-  state.panelVisible = false;
-  if (currentPanelSessionId === sessionId) hidePanel();
+  showNextTab(state);
 }
 
 // ── Panel Show/Hide ─────────────────────────────────────────────────
@@ -652,26 +691,59 @@ function renderTabContent(sessionId, tab) {
   browserContainer.style.display = 'none';
 
   if (tab.type === 'file') {
-    // Use ViewerPanel
     diffContainer.style.display = 'none';
-    vpContainer.style.display = 'flex';
-    fpViewerPanel.open(tab.label, tab.filePath, tab.content || '', {
-      previewType: tab.previewType,
-      mimeType: tab.mimeType,
-      base64: tab.base64,
-      previewUrl: tab.previewUrl,
-      unavailable: tab.unavailable,
-      target: tab.target,
-    });
-    // One-shot: re-rendering the same tab (a resize, a session switch back)
-    // must not yank the cursor back to where the link pointed.
-    tab.target = null;
+    showFileTab(tab, vpContainer);
   } else {
     // Diff mode
     vpContainer.style.display = 'none';
     diffContainer.style.display = 'flex';
     renderDiffContent(sessionId, tab);
   }
+}
+
+/**
+ * Show a file tab in the viewer. This runs on every session switch, and on a
+ * click on the session that is already open.
+ *
+ * tab.content is the file as it was when the tab was opened. Showing that again
+ * hid what was saved or written since, and the next save put it back on disk.
+ * So a tab that is still in the viewer is left alone, and one that comes back,
+ * or was opened while another session was on screen, is read from disk. What was
+ * typed in it, the viewer has kept.
+ */
+async function showFileTab(tab, vpContainer) {
+  if (fpShownTab !== tab && tab.reread && !tab.unavailable) {
+    vpContainer.style.display = 'none';   // it holds another session's file
+    const result = await window.api.readFileForPanel(tab.filePath).catch(() => null);
+    if (filePanelState.get(currentPanelSessionId)?.currentTab !== tab) return;
+    // Deleted, or too large to be read here: what this tab last had. The tab
+    // stays what it was, a picture or text: Claude opens an HTML page as text,
+    // the file list opens it as a page.
+    if (result?.ok && typeof tab.base64 === 'string') {
+      tab.base64 = result.base64;
+    } else if (result?.ok && typeof result.content === 'string') {
+      tab.content = result.content;
+      tab.notUtf8 = result.notUtf8;
+    }
+  }
+  vpContainer.style.display = 'flex';
+  if (fpShownTab === tab) return;
+  if (typeof fpShownTab?.content === 'string') fpShownTab.content = fpViewerPanel.fileText();
+  fpShownTab = tab;
+  fpViewerPanel.open(tab.label, tab.filePath, tab.content || '', {
+    previewType: tab.previewType,
+    mimeType: tab.mimeType,
+    base64: tab.base64,
+    previewUrl: tab.previewUrl,
+    unavailable: tab.unavailable,
+    notUtf8: tab.notUtf8,
+    returning: tab.shown,
+    target: tab.target,
+  });
+  tab.shown = tab.reread = true;
+  // One-shot: a session switch back must not yank the cursor to where the
+  // link pointed.
+  tab.target = null;
 }
 
 function renderDiffContent(sessionId, tab) {
@@ -731,7 +803,10 @@ function handleDiffAction(sessionId, tab, action) {
   tab.resolved = true;
 
   if (action === 'accept') {
-    const editedContent = DiffDraft.diffText(tab);
+    // The editor gives "\n" line ends only. Without this an accepted CRLF file
+    // always counted as edited, and went back to the CLI with "\n".
+    let editedContent = DiffDraft.diffText(tab);
+    if (editedContent) editedContent = window.TextBase.keepFileFormat(editedContent, tab.newContent);
     if (editedContent && editedContent !== tab.newContent) {
       window.api.mcpDiffResponse(sessionId, tab.diffId, 'accept-edited', editedContent);
     } else {
