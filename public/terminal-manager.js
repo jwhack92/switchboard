@@ -556,6 +556,10 @@ const terminalWriteBuffers = new Map(); // sessionId → { chunks, size, syncDep
 // for as long as the window stayed hidden, was parsed in one go when it came
 // back, and the hand-off, which reads the terminal's buffer, read an old screen.
 const HIDDEN_FLUSH_MS = 250;
+// In the grid the card with the keyboard is written to on every frame, and the
+// others together, ten times a second. Each on a frame of its own kept the page
+// and the graphics card drawing without a pause, and a typed key waited for them.
+const CARD_FLUSH_MS = 100;
 // And no more than this waits for a terminal nobody sees (characters), because
 // all of it is parsed at once when the terminal is shown or its screen is read.
 // xterm parses one write without a pause, so no write is larger either. The
@@ -797,13 +801,18 @@ function cancelScheduledFlush(buf) {
 
 function scheduleFlush(sessionId, buf) {
   const seen = isOutputSeen(sessionId);
-  if (!seen && buf.hiddenTimerId && !buf.asks) return; // it is due then already
-  cancelScheduledFlush(buf);
-  if (seen) {
+  if (seen && sessionId === activeSessionId) {
+    cancelScheduledFlush(buf);
     buf.rafId = requestAnimationFrame(() => flushTerminalBuffer(sessionId));
     return;
   }
+  if (buf.hiddenTimerId && !buf.asks) return; // it is due then already
+  cancelScheduledFlush(buf);
   if (buf.asks) { flushTerminalBuffer(sessionId); return; }
+  if (seen) { // a card of the grid, at the same moments as the others
+    buf.hiddenTimerId = setTimeout(() => flushTerminalBuffer(sessionId), CARD_FLUSH_MS - Date.now() % CARD_FLUSH_MS);
+    return;
+  }
   // Due from the first unflushed chunk, not from the latest one: output that
   // never pauses must not push the flush ahead of itself.
   if (!buf.hiddenDue) buf.hiddenDue = Date.now() + HIDDEN_FLUSH_MS;
