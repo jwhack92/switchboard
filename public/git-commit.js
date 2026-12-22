@@ -217,9 +217,9 @@ const gitCommit = (() => {
     state.last = answer?.commit || null;
     if (!state.last) state.asked = ''; // before the first commit, or no answer: the next look asks again
     const { draft } = state;
-    if (draft.amend && draft.amend.id !== state.last?.id) {
+    if (answer && !answer.error && draft.amend && draft.amend.id !== state.last?.id) {
       // That commit is not the last one any more. What was written for it is not lost.
-      if (draft.amend.on && !draft.text.trim() && draft.amend.text !== draft.amend.was) draft.text = draft.amend.text;
+      if (draft.amend.on && draft.amend.text !== draft.amend.was) draft.text = [draft.text.trimEnd(), draft.amend.text].filter(Boolean).join('\n\n');
       draft.amend = null;
       keep(state);
     }

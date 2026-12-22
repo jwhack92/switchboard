@@ -94,3 +94,23 @@ test('a message is taken away once its commit is made, also when nothing could b
     assert.deepEqual([one.found.text.value, store.has(KEY)], ['', false]);
   }
 });
+
+test('words for an amended commit are not lost when it is no longer the last one, nor when git gives no answer', async () => {
+  const store = new Map();
+  let last = async () => ({ commit: { id: '1', short: '1', subject: 'old', message: 'old', shared: false } });
+  const one = openWindow(store, { projectGitLastCommit: () => last() });
+  await one.place();
+  one.type('a message of its own');
+  Object.assign(one.found.amend, { checked: true }).onchange();
+  one.type('old, in better words');
+  const answers = last;
+  last = async () => { throw new Error('timed out'); };
+  await one.place({ head: 'h2' });
+  last = answers;
+  await one.place({ head: 'h2' });
+  assert.deepEqual([one.found.text.value, one.found.amend.checked], ['old, in better words', true]);
+  last = async () => ({ commit: { id: '2', short: '2', subject: 'theirs', message: 'theirs', shared: false } });
+  await one.place({ head: 'h3' });
+  assert.equal(one.found.amend.checked, false);
+  assert.equal(one.found.text.value, 'a message of its own\n\nold, in better words');
+});
