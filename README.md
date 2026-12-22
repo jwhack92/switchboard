@@ -72,7 +72,7 @@ Grab the latest release for your platform:
 ## Prerequisites
 
 - **Node.js** 22.12+ (CI uses 24)
-- **npm** 10+
+- **npm** 11.16+ (comes with Node.js 24.18+). An older npm compiles better-sqlite3, which needs the build tools below
 - Platform build tools for native modules:
   - **macOS**: Xcode Command Line Tools (`xcode-select --install`)
   - **Linux**: `build-essential`, `python3` (`sudo apt install build-essential python3`)
