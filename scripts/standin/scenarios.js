@@ -757,6 +757,8 @@
         ...[count('.project-header.collapsed', 1), visible('#list-calls .project-rollup', { equals: 1 })]
           .map((check) => after(BY('state') + "document.getElementById('ph-list-calls').click();" + BY('none') + BY('state'), check)),
         after(BY('state') + "document.getElementById('ph-list-calls').click(); document.querySelector('#sidebar-countline [data-part=attention]').click();", count('.project-header.collapsed', 0)),
+        // Also when it goes right after the click, and comes back.
+        after(BY('state') + "document.getElementById('ph-list-aside').click(); { const s = sessionSignals.get('" + sid(5) + "'), { aside } = s; s.aside = null; refreshSidebar(); s.aside = aside; refreshSidebar(); }", count('#ph-list-aside.collapsed', 1)),
         // A question that comes: at once, but not while the pointer is on the list, and not for the one on screen.
         after(BY('state') + ASKS_NOW(4), count(`#list-calls #si-${sid(4)}`, 1)),
         ...[[[], 'quiet'], [[{ action: 'leave' }], 'calls']].map(([then, group]) => (

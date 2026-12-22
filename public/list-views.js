@@ -185,9 +185,7 @@
     head.title = about;
     // Kept by the head on the page over every render: it needs nothing of this one.
     head.onclick = () => head.classList.toggle('collapsed');
-    const live = document.getElementById(head.id);
-    if (live) noteFolded(live);
-    else head.classList.toggle('collapsed', folded.has(head.id));
+    head.classList.toggle('collapsed', folded.has(head.id));
     stampHtml(head, '<span class="arrow">&#9660;</span> <span class="project-name"></span> <span class="state-count"></span>');
     head.querySelector('.project-name').textContent = title;
     head.querySelector('.state-count').textContent = rows.length;
@@ -205,6 +203,8 @@
    * A session whose state changes while it is on screen stays in its group until another one is.
    */
   function build(folders, { resort }) {
+    // All of them: one that goes now comes back as it was.
+    for (const head of heads(sidebarContent)) noteFolded(head);
     const labels = new Map(folders.filter(({ visible }) => visible.length).map(({ project }) => [project.projectPath, listedFolderName(project.projectPath)]));
     const short = shortLabels(labels);
     const pathOf = new Map();
