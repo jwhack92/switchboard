@@ -91,7 +91,8 @@ function createFromAnywhere({
   // --- The windows ---
 
   app.on('browser-window-focus', (_event, win) => {
-    if (registry.isAppWindow(win)) order = [...order.filter((id) => id !== win.id && registry.windowById(id)), win.id];
+    // A new window can be in front before it is registered. lastUsed() skips what is no window of the app.
+    order = [...order.filter((id) => id !== win.id && registry.windowById(id)), win.id];
     keyAgain();
   });
 

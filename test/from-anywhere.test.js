@@ -113,6 +113,15 @@ test('with none waiting the window used last comes, minimized or not, with the s
   assert.deepEqual(h.sent.at(-1), [1, 'from-anywhere', 'switcher']);
 });
 
+test('a new window that has the front before it is registered counts as the one used last', () => {
+  const h = boot({ windows: 1 });
+  const made = { ...h.windows[0], id: 2 };
+  h.events['browser-window-focus']({}, made); // from inside its constructor
+  h.windows.push(made);
+  h.press();
+  assert.deepEqual(h.sent, [[2, 'from-anywhere', 'switcher']]);
+});
+
 test('a key held down counts once', () => {
   const h = boot();
   h.press();
@@ -279,12 +288,6 @@ test('an icon the system refuses stops nothing', () => {
 });
 
 // --- The field in the settings ---
-
-const { everywhereKeyOf } = require('../public/from-anywhere');
-const press = (keyCode, mods = '', extra = {}) => ({
-  keyCode, key: String.fromCharCode(keyCode), ctrlKey: mods.includes('c'), altKey: mods.includes('a'), shiftKey: mods.includes('s'), metaKey: mods.includes('m'),
-  getModifierState: () => false, ...extra,
-});
 
 test('the field takes a key with two of Ctrl, Alt and Shift, and names it as Electron does', () => {
   const key = (e, platform = 'win32') => everywhereKeyOf(e, platform).key;
