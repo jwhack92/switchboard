@@ -74,9 +74,6 @@ async function launchScheduleCreator(project) {
   if (!openResult.ok) {
     entry.terminal.write(`\r\nError: ${openResult.error}\r\n`);
     entry.closed = true;
-    const pending = pendingSessions.get(result.sessionId);
-    if (pending) pending.exited = true;
-    showSession(result.sessionId); // the reason is in its terminal
     return;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(result.sessionId, !!openResult.mcpActive);
@@ -170,9 +167,6 @@ async function launchTerminalSession(project) {
   if (!result.ok) {
     entry.terminal.write(`\r\nError: ${result.error}\r\n`);
     entry.closed = true;
-    const pending = pendingSessions.get(sessionId);
-    if (pending) pending.exited = true;
-    showSession(sessionId); // the reason is in its terminal
     return;
   }
 

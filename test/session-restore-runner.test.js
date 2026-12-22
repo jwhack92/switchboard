@@ -372,16 +372,6 @@ test('openSession from a click is as it was: it shows the session, in its own di
   assert.equal(h.calls.at(-1), 'show a');
 });
 
-test('openSession from a click shows why the session could not be opened, and the next click tries again', async () => {
-  const h = bootOpen({ sessions: [entry('a')], reply: { ok: false, error: 'project directory no longer exists: /work/a' } });
-  const once = [['open', 'a', '/work/a', false, { from: '/work/a' }], 'write Error: project directory no longer exists: /work/a', 'show a'];
-  await h.ctx.openSession(entry('a'));
-  assert.deepEqual(h.calls, once);
-  assert.equal(h.openSessions.get('a').closed, true);
-  await h.ctx.openSession(entry('a'));
-  assert.deepEqual(h.calls, [...once, 'destroy a', ...once]);
-});
-
 test('showRestoredSession shows the saved session, unless the user is on something else by now', () => {
   const shows = ({ open, ...options }) => {
     const h = bootOpen({ ...options, open: { a: { closed: false }, ...open } });

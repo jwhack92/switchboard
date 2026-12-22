@@ -501,16 +501,12 @@ test('launchNewSession: a save that fails is a warning, never a failed launch', 
   }
 });
 
-test('launchNewSession: a terminal that cannot be opened answers null and is shown with the reason, a scheduled one is not shown', async () => {
+test('launchNewSession: a terminal that cannot be opened answers null', async () => {
   const app = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
   assert.equal(await app.ctx.launchNewSession(TARGET, null, { name: 'Relaunch work 2' }), null);
-  assert.deepEqual(app.calls.shown, ['new-session-1']);
-  assert.equal(app.ctx.pendingSessions.get('new-session-1').exited, true, 'its row does not count as running');
+  assert.deepEqual(app.calls.shown, []);
   const plain = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
   assert.equal(await plain.ctx.launchNewSession(TARGET), null);
-  const scheduled = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
-  assert.equal(await scheduled.ctx.launchNewSession(TARGET, null, { focus: false }), null);
-  assert.deepEqual(scheduled.calls.shown, []);
 });
 
 // --- A session whose id changes (public/app.js, the session-forked listener) ---
