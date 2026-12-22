@@ -563,6 +563,8 @@ function createWindow(opts = {}) {
   // a link click that will-navigate above refuses.
   const pageGone = () => {
     sessionMove.cancelFrom(win.id);
+    // The next page counts its viewers from the start, and would never end these watches.
+    releaseFileWatchers(win.id);
     sessionHandover.pageGone(win.id, registry.sessionsOwnedBy(win.id).map(id => activeSessions.get(id)));
   };
   win.webContents.on('render-process-gone', pageGone);
