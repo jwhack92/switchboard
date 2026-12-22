@@ -267,7 +267,7 @@ const {
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType,
-  searchByType, searchSessionIds, isSearchIndexPopulated, searchFtsRecreated,
+  searchByType, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   // A session whose id changes (fork, plan-accept, /clear) has to take its filing
   // with it. Upstream also destructures `moveSessionAssignment`, for the
@@ -1769,18 +1769,29 @@ ipcMain.handle('save-memory', (_event, filePath, content, base) => {
 });
 
 // --- IPC: search ---
-// Project-scoped search: which of THESE session ids match. A separate
-// channel rather than a 5th parameter on `search`, deliberately -- upstream
-// grew `searchByType(type, query, limit, titleOnly, sessionIds)` but no
-// caller on either side passes the 5th argument, so the unscoped path below
-// stays byte-for-byte what it was.
-ipcMain.handle('search-session-ids', (_event, query, sessionIds) => {
-  if (typeof query !== 'string' || !Array.isArray(sessionIds) || sessionIds.some(id => typeof id !== 'string')) return [];
-  return searchSessionIds(query, sessionIds);
+const { wordsOf } = require('./search-text');
+const { hiddenTest } = require('./public/worktree-groups');
+const conversationSearch = require('./conversation-search').createConversationSearch({
+  sessions: () => {
+    const isHidden = hiddenTest((getSetting('global') || {}).hiddenProjects);
+    return getAllCached().map(({ sessionId, folder, modified, projectPath }) => (
+      { sessionId, folder, modified, listed: !!projectPath && !isHidden(projectPath) }));
+  },
+  searchStart: (words, options) => searchByType('session', words, options),
 });
 
 ipcMain.handle('search', (_event, type, query, titleOnly) => {
-  return searchByType(type, query, !!titleOnly);
+  if (typeof query !== 'string') return { ids: [], shown: 0, words: [] };
+  if (type === 'session') return conversationSearch.search(query, !!titleOnly);
+  const words = wordsOf(query);
+  const ids = searchByType(type, words, { titleOnly: !!titleOnly });
+  return { ids, shown: ids.length, words };
+});
+
+// Which of these sessions match, for the page of a project.
+ipcMain.handle('search-session-ids', (_event, query, sessionIds) => {
+  if (typeof query !== 'string' || !Array.isArray(sessionIds) || sessionIds.some(id => typeof id !== 'string')) return [];
+  return conversationSearch.within(query, sessionIds);
 });
 
 // --- IPC: settings ---

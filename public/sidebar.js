@@ -123,9 +123,8 @@ function buildSlugGroup(slug, sessions) {
   return group;
 }
 
-function renderProjects(projects, resort, searchNote = '') {
+function renderProjects(projects, resort) {
   const newSidebar = document.createElement('div');
-  if (searchNote) newSidebar.appendChild(window.SearchHits.noteRow(searchNote));
 
   // Sort project groups using sortedOrder as source of truth
   if (!resort && sortedOrder.length > 0) {

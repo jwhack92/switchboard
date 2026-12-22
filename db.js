@@ -1,7 +1,7 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 const os = require('os');
-const { tooShortForIndex, matchText, likePattern } = require('./search-query');
+const { isShort, quoted } = require('./search-text');
 
 // SWITCHBOARD_DATA_DIR overrides the data dir so a dev/test instance can run
 // alongside the installed app without sharing its DB (main.js also isolates
@@ -622,44 +622,6 @@ const stmts = {
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `),
   settingsDelete: db.prepare('DELETE FROM settings WHERE key = ?'),
-  // Every hit, in no order: the lists use the ids as a filter and sort by
-  // themselves. ORDER BY rank would score each hit first, which for a common
-  // word takes many times as long as finding them.
-  searchQuery: db.prepare(`
-    SELECT search_map.id
-    FROM search_fts
-    JOIN search_map ON search_fts.rowid = search_map.rowid
-    WHERE search_map.type = ? AND search_fts MATCH ?
-  `),
-  // Scope a session search to a known id set. Kept separate from searchQuery
-  // rather than bolted onto it, so the existing unscoped path is byte-for-byte
-  // what it was.
-  searchSessionIds: db.prepare(`
-    SELECT search_map.id
-    FROM search_map
-    CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid
-    WHERE search_map.type = 'session'
-      AND search_map.id IN (SELECT value FROM json_each(?))
-      AND search_fts MATCH ?
-  `),
-  // The same two questions for a text the index cannot answer (search-query.js).
-  // A null @body leaves the body out. search_map comes first, so only rows of
-  // the wanted type are read.
-  searchShort: db.prepare(`
-    SELECT search_map.id
-    FROM search_map
-    CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid
-    WHERE search_map.type = @type
-      AND (search_fts.title LIKE @title ESCAPE '\\' OR search_fts.body LIKE @body ESCAPE '\\')
-  `),
-  searchShortSessionIds: db.prepare(`
-    SELECT search_map.id
-    FROM search_map
-    CROSS JOIN search_fts ON search_fts.rowid = search_map.rowid
-    WHERE search_map.type = 'session'
-      AND search_map.id IN (SELECT value FROM json_each(@ids))
-      AND (search_fts.title LIKE @text ESCAPE '\\' OR search_fts.body LIKE @text ESCAPE '\\')
-  `),
   // Project statements
   projectList: db.prepare('SELECT * FROM projects ORDER BY created'),
   projectGet: db.prepare('SELECT * FROM projects WHERE id = ?'),
@@ -889,18 +851,31 @@ function updateSearchTitle(id, type, title) {
   } catch {}
 }
 
-/** { id } of every entry of this type that contains `query`. */
-function searchByType(type, query, titleOnly = false) {
-  if (!query) return [];
-  try {
-    if (tooShortForIndex(query)) {
-      const text = likePattern(query);
-      return stmts.searchShort.all({ type, title: text, body: titleOnly ? null : text });
-    }
-    return stmts.searchQuery.all(type, matchText(query, titleOnly));
-  } catch {
-    return [];
-  }
+/**
+ * The entries of a type that hold every one of the words (wordsOf in search-text.js), each word in
+ * the title or the body: their ids. A word may be part of a longer one. Plans and files come with
+ * the best match first. Sessions come in no order: their lists sort by time, and scoring every hit
+ * of a common word takes many times as long as finding them.
+ */
+function searchByType(type, words, { titleOnly = false } = {}) {
+  if (!words.length) return [];
+  const match = words.filter((w) => !isShort(w)).map(quoted).join(' AND ');
+  // The index cannot answer for one or two characters. These are looked for in every text of the
+  // type, which is affordable because a session's text is capped (TEXT_CONTENT_CAP in harnesses/claude.js).
+  const short = words.filter(isShort);
+  const text = titleOnly ? 'search_fts.title' : "search_fts.title || ' ' || search_fts.body";
+  const where = [
+    'search_map.type = ?',
+    ...(match ? ['search_fts MATCH ?'] : []),
+    ...short.map(() => `instr(lower(${text}), ?) > 0`),
+  ];
+  // Without a match search_map has to come first, so that only rows of the wanted type are read.
+  return db.prepare(`
+    SELECT search_map.id
+    FROM ${match ? 'search_fts JOIN search_map' : 'search_map CROSS JOIN search_fts'} ON search_fts.rowid = search_map.rowid
+    WHERE ${where.join(' AND ')}
+    ${match && type !== 'session' ? 'ORDER BY rank' : ''}
+  `).pluck().all(type, ...(match ? [titleOnly ? `title : (${match})` : match] : []), ...short);
 }
 
 function isSearchIndexPopulated() {
@@ -950,25 +925,6 @@ function mergeSetting(key, patch) {
 
 function deleteSetting(key) {
   stmts.settingsDelete.run(key);
-}
-
-/**
- * Session ids, out of `sessionIds`, whose indexed text matches `query`.
- *
- * Used to narrow a list that is already known (a project's sessions) rather
- * than to rank the whole corpus, so it returns ids only and takes no limit.
- */
-function searchSessionIds(query, sessionIds) {
-  if (!query || !query.trim() || !sessionIds || !sessionIds.length) return [];
-  try {
-    const ids = JSON.stringify(sessionIds);
-    const rows = tooShortForIndex(query)
-      ? stmts.searchShortSessionIds.all({ ids, text: likePattern(query) })
-      : stmts.searchSessionIds.all(ids, matchText(query, false));
-    return rows.map(row => row.id);
-  } catch {
-    return [];
-  }
 }
 
 // --- Project functions ---
@@ -1245,7 +1201,7 @@ module.exports = {
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
-  searchByType, searchSessionIds, isSearchIndexPopulated, searchFtsRecreated,
+  searchByType, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   listProjects, getProject, getProjectBySlug, insertProject, updateProject, deleteProject,
   listProjectFolders, listAllProjectFolders, upsertProjectFolder, deleteProjectFolder,
