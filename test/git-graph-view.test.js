@@ -5,6 +5,7 @@ const path = require('path');
 const vm = require('vm');
 
 const { dialogKeys } = require('../test-support/dialog-page');
+const { cut } = require('../test-support/source-cut');
 
 const { computeGitGraphLayout } = require('../public/git-graph-layout');
 const { gitGraphDate, gitGraphRows, gitGraphEdge, gitGraphLines, gitGraphFind, gitGraphDiffLines } = require('../public/git-graph-render');
@@ -200,6 +201,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(dialogKeys(document), ctx, { filename: 'dialog-keys.js' });
+  vm.runInContext(cut('public/utils.js', 'function makeEl('), ctx, { filename: 'utils.js' });
   for (const file of ['copy-text.js', 'git-graph-layout.js', 'git-graph-render.js', 'git-pictures.js', 'git-graph-view.js', 'git-graph-panel.js', 'project-git-view.js']) {
     vm.runInContext(read(file), ctx, { filename: file });
   }

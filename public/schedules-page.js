@@ -24,16 +24,10 @@
 
   const isOpen = () => !!panel && historyPanel === panel;
 
-  function el(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text) node.textContent = text;
-    return node;
-  }
+  const el = makeEl; // utils.js
 
   function button(label, key, name, onClick, className = 'gg-btn') {
     const node = el('button', className, label);
-    node.type = 'button';
     node.dataset.key = key; // the keyboard finds it again by this
     if (name) node.setAttribute('aria-label', `${label}: ${name}`);
     node.addEventListener('click', onClick);

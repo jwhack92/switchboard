@@ -147,14 +147,6 @@
 
   // --- Text ---
 
-  /** An element with a class, and text that is only ever text. */
-  function gitGraphEl(tag, className, text) {
-    const el = document.createElement(tag);
-    if (className) el.className = className;
-    if (text !== undefined && text !== null) el.textContent = String(text);
-    return el;
-  }
-
   /** Which rows a search finds: a part of the subject, the author, the hash or a ref's name. */
   function gitGraphFind(rows, refsByHash, query) {
     const wanted = query.trim().toLowerCase();
@@ -178,7 +170,7 @@
     });
   }
 
-  const api = { gitGraphDate, gitGraphRows, gitGraphNotes, gitGraphEdge, gitGraphLines, gitGraphSvg, gitGraphEl, gitGraphFind, gitGraphDiffLines, GG_ROW_HEIGHT: ROW };
+  const api = { gitGraphDate, gitGraphRows, gitGraphNotes, gitGraphEdge, gitGraphLines, gitGraphSvg, gitGraphFind, gitGraphDiffLines, GG_ROW_HEIGHT: ROW };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

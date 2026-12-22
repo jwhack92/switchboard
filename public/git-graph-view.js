@@ -30,12 +30,11 @@
   };
   const CODES = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R', untracked: '?', conflicted: '!' };
 
-  const el = (...args) => gitGraphEl(...args);
+  const el = makeEl; // utils.js
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   function button(className, label, title, onClick) {
     const btn = el('button', className, label);
-    btn.type = 'button';
     if (title) btn.title = title;
     btn.addEventListener('click', onClick);
     return btn;
