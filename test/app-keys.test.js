@@ -221,7 +221,7 @@ function table(platform = 'win32', layout = null) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/keys-settings.js'), 'utf8'), ctx);
   window.KeysSettings.attach(input);
   const row = (name) => [...page.document.querySelectorAll('.ks-row')].find((one) => one.querySelector('.ks-name').textContent === name);
-  return { page, m, AppKeys, input, row, settle: async () => { for (let i = 0; i < 10; i++) await null; } };
+  return { page, m, AppKeys, input, row, settle: async () => { for (let i = 0; i < 30; i++) await null; } };
 }
 
 test('a row takes the next key; one that is taken is refused by name, and one with a warning asks', async () => {
@@ -256,6 +256,37 @@ test('a row takes the next key; one that is taken is refused by name, and one wi
   usual.click();
   await settle();
   assert.deepEqual(m.stored(), {});
+  assert.match(grid.querySelector('.ks-say').textContent, /Ctrl\+Shift\+G works now/);
+});
+
+test('what was done and what was refused stands at its row, one at a time, also when the search no longer finds it', async () => {
+  const { page, m, input, row, settle } = table();
+  const shown = [];
+  page.window.SettingsSay = { show: (el) => shown.push(el) };
+  const [help, grid] = [row('Help'), row('Show or leave the session grid')];
+  const say = (one) => one.querySelector('.ks-say');
+  input.value = 'ctrl+shift+g';
+  page.dispatch(input, { type: 'input' });
+  grid.querySelector('.ks-main').click();
+  page.press('p', { code: 'KeyP', ctrlKey: true, shiftKey: true });
+  assert.equal(say(grid).getAttribute('role'), 'alert');
+  assert.equal(shown.at(-1), say(grid));
+  page.press('U', { code: 'KeyU', ctrlKey: true, shiftKey: true });
+  await settle();
+  assert.equal(say(grid).textContent, 'Ctrl+Shift+U works now, in every window.');
+  assert.equal(say(grid).getAttribute('role'), 'status');
+  assert.equal(grid.hidden, false);
+  help.querySelector('.ks-none').click();
+  await settle();
+  assert.equal(say(help).textContent, 'It has no key now, in every window.');
+  assert.equal(say(grid).textContent, '');
+  // The button below the table answers there, not above the table.
+  page.document.querySelector('.ks-all').click();
+  await settle();
+  assert.deepEqual(m.stored(), {});
+  const below = page.document.querySelector('.ks-all-say');
+  assert.match(below.textContent, /Every key has its default/);
+  assert.equal(shown.at(-1), below);
 });
 
 test('a new key that is still held does not act, and a held Esc goes no further', async () => {

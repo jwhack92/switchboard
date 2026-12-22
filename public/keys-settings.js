@@ -6,7 +6,7 @@
 //
 // While a key is asked for, AppKeys answers "none" to every handler, so nothing else acts on
 // it. Reads when called: AppKeys (app-keys.js), TakenKeys (taken-keys.js), confirmDialog (dialogs.js),
-// ignoreHeldKey (quick-switcher.js).
+// ignoreHeldKey (quick-switcher.js), SettingsSay (settings-say.js).
 
 /** Every word of the query is in the text; "ctrl+shift+g" is one word. */
 function keyRowMatches(text, query) {
@@ -43,11 +43,24 @@ function keyRowMatches(text, query) {
   function attach(input) {
     const rows = [];
     let asking = null; // { stop } while a row waits for its key
+    let told = null;   // the line that says something, of a row or of the button below them
+    let kept = null;   // the row just changed: its answer stays, also when the search does not find it any more
+    /** An answer where the eyes are. A refusal is an alert, what was done is only told. */
+    function tell(line, text, isDone = false, ...more) {
+      if (told && told !== line) told.textContent = '';
+      told = line;
+      line.setAttribute('role', isDone ? 'status' : 'alert');
+      line.classList.toggle('is-done', isDone);
+      line.textContent = text;
+      line.append(...more);
+      window.SettingsSay?.show(line);
+    }
     const found = el('div', 'ks-found', { role: 'status' });
     const list = el('div', 'ks-list', { role: 'group', 'aria-label': 'Keys of the app' });
     const all = el('button', 'ks-btn ks-all', { type: 'button', textContent: 'Set all to default' });
+    const allSay = el('div', 'ks-say ks-all-say', { role: 'status', tabIndex: -1 });
     input.setAttribute('aria-label', input.placeholder);
-    input.after(found, list, el('div', 'ks-foot', {}, el('div', 'ks-note', { textContent: NOTE }), all));
+    input.after(found, list, el('div', 'ks-foot', {}, el('div', 'ks-note', { textContent: NOTE }), all), allSay);
 
     async function save(id, key) {
       const reply = await window.api.setAppKey(id, key).catch((err) => ({ error: `Not saved: ${err.message}` }));
@@ -82,7 +95,9 @@ function keyRowMatches(text, query) {
       async function set(key) {
         say.replaceChildren();
         const problem = await save(id, key);
-        if (problem) say.textContent = problem;
+        const label = AppKeys.keyLabel(key ?? AppKeys.defaultOf(id), AppKeys.mac);
+        if (!problem) { kept = row; filter(); }
+        tell(say, problem || (label ? `${label} works now, in every window.` : 'It has no key now, in every window.'), !problem);
         return !problem;
       }
 
@@ -122,14 +137,14 @@ function keyRowMatches(text, query) {
           } else if (down !== (e.code || e.key) && /Ctrl|Alt|Meta/.test(key)) {
             // Only its release came: main or the system kept the press.
             down = null;
-            say.textContent = `${AppKeys.keyLabel(key, AppKeys.mac)} does not get to the app: something else has it. Press another key.`;
+            tell(say, `${AppKeys.keyLabel(key, AppKeys.mac)} does not get to the app: something else has it. Press another key.`);
           }
         }
 
         async function take(key, typed) {
           const label = AppKeys.keyLabel(key, AppKeys.mac);
           const taken = window.TakenKeys.takenKey(key, { id, keyOf: AppKeys.keyOf, platform: window.api.platform, typed });
-          if (taken?.refuse) { say.textContent = `${label} cannot be set. ${taken.text} Press another key, or Esc.`; return; }
+          if (taken?.refuse) { tell(say, `${label} cannot be set. ${taken.text} Press another key, or Esc.`); return; }
           ignoreHeldKey(); // still down, it would do at once what it is for now
           stop();
           if (!taken) { await set(key); return; }
@@ -137,8 +152,8 @@ function keyRowMatches(text, query) {
           const no = el('button', 'ks-btn', { type: 'button', textContent: 'Keep the old key' });
           yes.addEventListener('click', async () => { if (await set(key)) main.focus(); });
           no.addEventListener('click', () => { say.replaceChildren(); main.focus(); });
-          say.replaceChildren(el('span', '', { textContent: `${label}: ${taken.text}` }), el('div', 'ks-tools', {}, yes, no));
-          no.focus();
+          tell(say, `${label}: ${taken.text}`, false, el('div', 'ks-tools', {}, yes, no));
+          no.focus({ preventScroll: true });
         }
 
         asking = { stop };
@@ -158,15 +173,16 @@ function keyRowMatches(text, query) {
       const query = input.value.trim();
       let count = 0;
       for (const { row, text } of rows) {
-        row.hidden = !keyRowMatches(text(), query);
-        if (!row.hidden) count++;
+        const matches = keyRowMatches(text(), query);
+        row.hidden = !matches && row !== kept;
+        if (matches) count++;
       }
       found.textContent = !query ? '' : count ? `${count} found` : 'Nothing matches.';
     }
 
     for (const action of AppKeys.actions) rows.push(makeRow(action));
     list.append(...rows.map(({ row }) => row));
-    input.addEventListener('input', filter);
+    input.addEventListener('input', () => { kept = null; filter(); });
     input.addEventListener('keydown', (e) => {
       // The first Escape clears the search, the next one is that of the page.
       if (e.key !== 'Escape' || !input.value) return;
@@ -177,7 +193,9 @@ function keyRowMatches(text, query) {
     });
     all.addEventListener('click', async () => {
       if (!await confirmDialog('Set every key of the app to its default?', { confirm: 'Set all' })) return;
-      found.textContent = await save(null, null);
+      const problem = await save(null, null);
+      tell(allSay, problem || 'Every key has its default now, in every window.', !problem);
+      if (all.hidden) allSay.focus({ preventScroll: true }); // the button is gone, and had the keyboard
     });
 
     table?.leave();

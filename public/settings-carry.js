@@ -358,7 +358,9 @@
     if (!line || !back) return;
     const say = (text) => {
       const now = document.getElementById('sv-carry-says');
-      if (now) now.textContent = text;
+      if (!now) return;
+      now.textContent = text;
+      if (text) window.SettingsSay?.show(now);
     };
     line.textContent = last;
     if (last) {

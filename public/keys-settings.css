@@ -44,6 +44,9 @@
 .ks-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .ks-main:focus-visible, .ks-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 .ks-say { flex: 1 0 100%; color: var(--c-waiting-77); font-size: 12px; line-height: 1.5; }
+.ks-say.is-done { color: var(--c-quiet-79); }
+.ks-all-say { text-align: right; }
+.ks-all-say:focus { outline: none; }
 .ks-say:not(:empty) { padding: 4px 8px 8px; }
 .ks-tools { display: flex; flex-shrink: 0; gap: 6px; }
 .ks-say .ks-tools { padding-top: 6px; }

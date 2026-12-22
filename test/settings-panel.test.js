@@ -47,6 +47,7 @@ function parse(html) {
 /** `store`: key -> settings, shared by every page opened on it. */
 async function openPanel(store, { project = null, voices = [], api = {} } = {}) {
   const patches = [];
+  const notes = [];
   const body = {
     set innerHTML(html) { this.html = html; Object.assign(this, parse(html)); }, get innerHTML() { return this.html; },
     querySelector(selector) {
@@ -76,6 +77,7 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
     document: { getElementById: (id) => (elements[id] ||= { style: { display: '' }, contains: () => true }), createElement: () => control('', '') },
     isMac: false, restoreFocusAfterAppDialog() {}, PERMISSION_MODES: [{ value: null }, { value: 'plan', label: 'Plan' }],
     TERMINAL_THEMES: { switchboard: { label: 'A' }, neutral: { label: 'B' } },
+    showStatusNote: (note) => notes.push(note.text),
     parseLimitK: require('../public/ctx-handoff').parseLimitK,
   });
   for (const file of ['public/view-return.js', 'public/notify-settings.js', 'public/from-anywhere.js', 'public/settings-panel.js']) vm.runInContext(read(file), context, { filename: file });
@@ -83,13 +85,15 @@ async function openPanel(store, { project = null, voices = [], api = {} } = {}) 
   let marks = [];
   let leave = null;
   const asked = [];
+  const wrong = [];
+  window.SettingsSay = { show() {}, wrong: (at, text) => wrong.push([[...body.byId].find(([, one]) => one === at)?.[0], text]) };
   window.SettingsMarks = { attach: (_form, list) => { marks = list; return { update() {} }; } };
   window.SettingsFind = { attach: (told) => { leave = told.leave; }, clear() {} };
   context.confirmDialog = async (text) => { asked.push(text); return false; };
   await window.openSettingsViewer(project ? 'project' : 'global', project);
   const el = (id) => body.byId.get(id);
   return {
-    el, patches, box: (field) => body.boxes.find((b) => b.dataset.field === field),
+    el, patches, notes, wrong, box: (field) => body.boxes.find((b) => b.dataset.field === field),
     set: (id, value) => { el(id)[typeof value === 'boolean' ? 'checked' : 'value'] = value; },
     mark: (id) => marks.find((one) => one.id === id), marks: () => marks, leave: () => leave(), asked,
     isShown: () => elements['settings-viewer'].style.display !== 'none',
@@ -153,6 +157,7 @@ test('a number out of range is refused in words and nothing is saved; an empty o
     p.set('sv-project-base', '/work');
     await p.save();
     assert.equal(p.error(), says);
+    assert.deepEqual(p.wrong, [[id, says]], 'at the setting too, wherever the page stands');
     assert.equal(p.saved(), false);
     assert.deepEqual(p.patches, []);
     p.set(id, '');
@@ -167,6 +172,24 @@ test('a number out of range is refused in words and nothing is saved; an empty o
   typo.el('sv-speech-rate').validity.badInput = true; // "1e": the browser gives no value for it
   await typo.save();
   assert.match(typo.error(), /Speech speed/);
+});
+
+test('the page closes after Save, so the status bar says that it was done, and what counts only from now on', async () => {
+  const said = async (options, ...sets) => {
+    const p = await openPanel({}, options);
+    for (const [id, value] of sets) p.set(id, value);
+    await p.save();
+    return p.notes;
+  };
+  const later = 'Settings saved. What is new for Claude or the shell counts for sessions started from now on.';
+  assert.deepEqual(await said({}), [], 'nothing was changed');
+  assert.deepEqual(await said({}, ['sv-project-base', '/work']), ['Settings saved.']);
+  assert.deepEqual(await said({}, ['sv-mcp-emulation', true]), [later]);
+  assert.deepEqual(await said({}, ['sv-perm-mode', 'plan']), [later]);
+  const p = await openPanel({ 'project:/p': { chrome: true } }, { project: '/p' });
+  p.box('chrome').checked = true;
+  await p.save();
+  assert.deepEqual(p.notes, [later], 'the value of the folder was taken away');
 });
 
 test('a save that fails says so and leaves the page open', async () => {
@@ -193,9 +216,15 @@ test('Save takes the handoff limits along when they were edited, and stays open 
   await p.save();
   assert.equal(p.el('sv-ctx-limits-note').textContent, 'Not saved: Too much.');
   assert.equal(p.error(), 'The handoff limits were not saved, see above.');
+  p.set('sv-ctx-limit', '1e');
+  p.el('sv-ctx-limit').validity.badInput = true;
+  await p.save();
+  assert.deepEqual(p.wrong, [['sv-ctx-limit', 'The handoff limit is not a number of K tokens.']]);
+  p.el('sv-ctx-limit').validity.badInput = false;
   p.set('sv-ctx-limit', '600');
   await p.save();
   assert.deepEqual(written.at(-1), ['/p', 600000, null]);
+  assert.deepEqual(p.notes, ['Settings saved.']);
   assert.equal(p.saved(), true);
 });
 
