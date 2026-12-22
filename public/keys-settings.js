@@ -33,7 +33,11 @@ function keyRowMatches(text, query) {
   function onThisKeyboard(key) {
     const code = key.split('+').at(-1);
     const sign = layout?.get(code);
-    return sign && sign.toUpperCase() !== AppKeys.keyLabel(code, AppKeys.mac).toUpperCase() ? `on your keyboard: ${sign.toUpperCase()}` : '';
+    if (!sign) return '';
+    // As on the key: a capital, but not SS for the German sharp s, nor I for the Turkish i without a dot.
+    const capital = sign.toUpperCase();
+    const shown = capital.toLowerCase() === sign ? capital : sign;
+    return shown !== AppKeys.keyLabel(code, AppKeys.mac) ? `on your keyboard: ${shown}` : '';
   }
 
   function attach(input) {

@@ -277,6 +277,18 @@ test('a new key that is still held does not act, and a held Esc goes no further'
   assert.deepEqual(acted, ['session-next']);
 });
 
+test('the words for another layout say what is on the key', async () => {
+  const { page, AppKeys, row, settle } = table('win32', [['KeyI', 'ı'], ['Minus', 'ß'], ['KeyP', 'з'], ['KeyG', 'g']]);
+  AppKeys.use({ help: 'Ctrl+Shift+Minus', scratch: 'Ctrl+Shift+KeyI' });
+  await settle();
+  const place = (name) => row(name).querySelector('.ks-place').textContent;
+  assert.equal(place('Help'), 'on your keyboard: ß');
+  assert.equal(place('New Scratch session'), 'on your keyboard: ı');
+  assert.equal(place('Quick switcher'), 'on your keyboard: З');
+  assert.equal(place('Show or leave the grid'), '');
+  assert.ok(page);
+});
+
 test('a row that lost the keyboard without a blur lets every key go again', () => {
   const { page, AppKeys, row } = table();
   row('Help').querySelector('.ks-main').click();
