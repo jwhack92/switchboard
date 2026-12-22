@@ -403,7 +403,7 @@ const LAUNCH = cut(fs.readFileSync(APP, 'utf8'), 'async function launchNewSessio
  */
 function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
   let n = 0;
-  const calls = { order: [], renames: [], opens: [], warns: [], shown: [], namesAtRefresh: [], namesAtInject: [] };
+  const calls = { order: [], renames: [], opens: [], warns: [], shown: [], failed: [], namesAtRefresh: [], namesAtInject: [] };
   const api = {
     openTerminal: async (...args) => { calls.order.push('open'); calls.opens.push(args); return open; },
   };
@@ -422,6 +422,8 @@ function bootLaunch({ rename = async () => ({}), open = { ok: true } } = {}) {
     createTerminalEntry: () => ({ terminal: { write() {} }, closed: false }),
     showSession: (id) => { calls.shown.push(id); },
     pollActiveSessions() {},
+    askForTerminal: (...args) => api.openTerminal(...args),
+    sessionOpenFailed: (entry, error, how) => { calls.failed.push({ error, ...how }); },
     window: { api },
   };
   vm.createContext(ctx);
@@ -473,13 +475,6 @@ test('launchNewSession: the name is trimmed, and a scheduled launch can carry on
   assert.deepEqual(app.calls.shown, []);
 });
 
-test('launchNewSession: a refused launch leaves a row that does not count as running, and draws it again', async () => {
-  const app = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
-  await app.ctx.launchNewSession(TARGET);
-  assert.equal(app.ctx.pendingSessions.get('new-session-1').exited, true);
-  assert.equal(app.calls.namesAtRefresh.length, 2);
-});
-
 // A limit, because the failure this guards against is a launch that waits
 // for the save: without one the file would hang instead of failing.
 test('launchNewSession: a save that never answers does not hold up the launch', { timeout: 2000 }, async () => {
@@ -509,15 +504,19 @@ test('launchNewSession: a save that fails is a warning, never a failed launch', 
   }
 });
 
-test('launchNewSession: a terminal that cannot be opened answers null', async () => {
+const plainCopy = (value) => JSON.parse(JSON.stringify(value));
+
+test('launchNewSession: a terminal that cannot be opened answers null and hands the launch to the failure panel', async () => {
   const app = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
   assert.equal(await app.ctx.launchNewSession(TARGET, null, { name: 'Relaunch work 2' }), null);
-  assert.equal(app.calls.shown.length, 1, 'its terminal has the reason, so it is on screen');
-  const behind = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
-  assert.equal(await behind.ctx.launchNewSession(TARGET, null, { focus: false }), null);
-  assert.deepEqual(behind.calls.shown, [], 'not for one that starts by itself, as a scheduled one');
   const plain = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
   assert.equal(await plain.ctx.launchNewSession(TARGET), null);
+  assert.deepEqual(plain.calls.failed, [{ error: 'folder is gone', focus: true }]);
+  const scheduled = bootLaunch({ open: { ok: false, error: 'folder is gone' } });
+  await scheduled.ctx.launchNewSession(TARGET, { scheduleId: 'n1', initialPrompt: 'go' }, { focus: false });
+  assert.deepEqual(scheduled.calls.failed, [{ error: 'folder is gone', focus: false }]);
+  const { launch } = scheduled.ctx.pendingSessions.get('new-session-1');
+  assert.deepEqual(plainCopy(launch.options), { scheduleId: 'n1', initialPrompt: 'go' }, 'where Retry finds it');
 });
 
 // --- A session whose id changes (public/app.js, the session-forked listener) ---

@@ -11,6 +11,7 @@
 //   ask, work, rest   its status file says that it waits, is busy, or is idle
 //   later   asks a second later, when another session can be on screen
 //   run, halt         prints numbered lines, and stops
+//   full    goes full screen with the mouse and the paste marks on, and prints more than the app keeps
 //   fail    prints a reason and ends by itself with code 3
 //   box     from then on it draws its input box as Claude Code does, and takes
 //           pastes. There "menu" puts a question on the screen, any key takes it off
@@ -81,6 +82,7 @@ if (isStats) {
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
       if (typed === 'box') box = drawBox();
+      if (typed === 'full') process.stdout.write(`\x1b[?1049h\x1b[?1002;1006;2004h${`\x1b[H\x1b[2J${'the tide comes in '.repeat(100)}`.repeat(400)}\x1b[H\x1b[2Jfull screen\r\n`);
       if (typed === 'fail') { process.stdout.write('the harbor is closed\r\n', () => process.exit(3)); }
       typed = '';
     }

@@ -116,3 +116,34 @@ test('a code-only turn needs no summary and says nothing', () => {
   assert.equal(r.needsSummary, false);
   assert.equal(r.speak, '');
 });
+
+test('a key or a password is not read aloud', () => {
+  const key = 'x7Qp'.repeat(8);
+  for (const secret of [
+    `sk-ant-api03-${key}`, `ghp_${key}`, `github_pat_${key}`, `xoxb-1234-${key}`, 'AKIAABCDEFGHIJKLMNOP', `eyJhbGciOi.${key}.${key}`,
+    `Bearer ${key}`, 'API_KEY=hunter22x', 'password: hunter22x', '"client_secret": "hunter22x"',
+    'postgres://admin:hunter22x@db.example.invalid/main', 'https://example.invalid/reset?token=hunter22x',
+    `-----BEGIN RSA PRIVATE KEY-----\n${key}\n${key}\n-----END RSA PRIVATE KEY-----`,
+  ]) {
+    for (const text of [`I found ${secret} in the file. It works.`, `I found \`${secret}\` in the file. It works.`]) {
+      const out = stripForSpeech(text);
+      assert.doesNotMatch(out, /hunter22x|x7Qp|AKIA|admin/, `${text} -> ${out}`);
+      assert.match(out, /^I found .* in the file\. It works\.$/, out);
+    }
+  }
+  const prose = 'The token: a short word. The secret is that 128 tests pass in 2026, password reset included. See session-restore-runner.';
+  assert.equal(stripForSpeech(prose), prose);
+});
+
+test('a link is not read character by character', () => {
+  assert.equal(stripForSpeech('See https://example.invalid/a/b?c=1. Then go on (http://localhost:3000/).'), 'See that link . Then go on ( that link ).');
+});
+
+test('code between tildes, in a longer fence or in a quote is not read aloud', () => {
+  for (const code of ['~~~js\nconst x = 1;\n~~~', '````md\n```js\nconst x = 1;\n```\nconst y;\n````', '> ```js\n> const x = 1;\n> ```', '```js\r\nconst x = 1;\r\n```\r', '~~~\nconst x = 1;']) {
+    const out = stripForSpeech(`Before.\n\n${code}\n${code.startsWith('~~~\n') ? '' : '\nAfter.'}`);
+    assert.doesNotMatch(out, /const/, code);
+    assert.match(out, /^Before\./);
+    if (!code.startsWith('~~~\n')) assert.match(out, /After\.$/, `${code} -> ${out}`);
+  }
+});

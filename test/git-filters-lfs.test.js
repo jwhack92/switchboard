@@ -32,7 +32,8 @@ test('Git LFS: a file with a new time is not a changed file', needsLfs, async ()
   // Its extensions are programs too, and here the repository names one.
   configure(repo, { 'lfs.extension.x.clean': `sh ${marker('extension.sh')}`, 'lfs.extension.x.smudge': 'cat', 'lfs.extension.x.priority': '0' });
   fs.writeFileSync(marker('extension.sh'), leaves('extension'));
-  assert.deepEqual((await look(repo)).off, ['lfs']);
+  const [{ filtersOff }] = await Promise.all([git.snapshot(repo), service.log(repo)]);
+  assert.deepEqual(filtersOff, ['lfs']);
   assert.equal(ran('extension'), false);
   gitIn(repo, 'diff', '--stat');
   assert.equal(ran('extension'), true, 'the check itself sees it run');
@@ -89,7 +90,8 @@ test('Git LFS leaves nothing behind when the app only looks: no hook, no copy of
   for (const hooks of [null, '.husky']) {
     if (hooks) for (const folder of [repo, inner]) configure(folder, { 'core.hooksPath': hooks });
     const before = everything(repo);
-    await lookAtAll();
+    // Every look once; with the hooks elsewhere one command of each kind, in both places that look.
+    if (!hooks) await lookAtAll(); else await Promise.all([git.snapshot(repo), git.fileDiff(repo, 'a.bin'), service.log(repo)]);
     const after = everything(repo);
     assert.deepEqual([...after.keys()].filter(name => !before.has(name)), []);
     assert.deepEqual(after, before);

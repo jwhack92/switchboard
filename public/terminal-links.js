@@ -11,11 +11,24 @@
 // also means detection can afford to be generous: a false positive costs one
 // stat, not a wrong file.
 (function (root) {
+  const ABSOLUTE = /^(?:\/(?![/\\])|~[/\\]|[a-z]:[/\\]|(?:file|vscode|vscode-insiders|cursor|windsurf):\/\/)/i;
+  // `:12`, `:12:3`, `:300-320` or `#L10-L20` after a name.
+  const LOCATION = /(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)$/i;
+  // A tool line such as `Update(src/app.js)`, or one cut at its first space.
+  const CALL = /^[A-Za-z][\w-]*\(((?:[^()]|\([^()]*\))*)\)?$/;
+
+  // A shape worth asking main about. Main decides where a relative name may
+  // point and whether there is a file there, so this can afford to be generous.
   function looksLikeFile(value) {
     if (typeof value !== 'string' || !value || value.length > 4096) return false;
-    // No session-directory inference: only absolute paths, home paths and
-    // explicit local/editor URIs. The main process validates the target.
-    return /^(?:\/(?![/\\])|~[/\\]|[a-z]:[/\\]|(?:file|vscode|vscode-insiders|cursor|windsurf):\/\/)/i.test(value);
+    if (ABSOLUTE.test(value)) return true;
+    const name = value.replace(LOCATION, '');
+    if (/^[-~\\/]|[*?"<>|\x00-\x1f\x7f]/.test(name) || /^[a-z][a-z\d+.-]*:/i.test(name)) return false;
+    if (/[\\/]/.test(name)) return /\p{L}/u.test(name);
+    // `user@host.com` is an address; a leading `@` is a mention of a file.
+    if (name.indexOf('@') > 0) return false;
+    return /[^.]\.[a-z][\w-]{0,15}$/i.test(name) || /^\.[a-z_][\w.-]*$/i.test(name)
+      || /^(?:README|LICENSE|Makefile|Dockerfile|CHANGELOG)$/.test(name);
   }
 
   function findFileReferences(text) {
@@ -29,6 +42,8 @@
         for (const [open, close] of [['(', ')'], ['[', ']'], ['{', '}']]) {
           while (value.endsWith(close) && value.split(close).length > value.split(open).length) value = value.slice(0, -1);
         }
+        const inner = value.match(CALL)?.[1].replace(/[.,;:!?*]+$/, '');
+        if (inner && looksLikeFile(inner)) { start += value.indexOf('(') + 1; value = inner; }
       }
       if (looksLikeFile(value)) references.push({ reference: value, start, end: start + value.length });
     };
@@ -47,7 +62,7 @@
       const quoted = match.slice(1).find(value => value !== undefined);
       add(quoted ?? match[0], match.index + (quoted !== undefined ? 1 : 0), quoted !== undefined);
     }
-    return references.sort((a, b) => a.start - b.start).slice(0, 32);
+    return references.sort((a, b) => a.start - b.start);
   }
 
   // Rebuild the logical (pre-wrap) line that row `y` belongs to, plus the cell
@@ -82,98 +97,150 @@
     return { text, positions, first, cols: terminal.cols, buffer };
   }
 
+  // Open the file an answer names, or ask which one when it names several.
+  // The session is read at click time, not at creation: a session's id is
+  // replaced once the real one is detected and again on a fork (public/app.js
+  // rekeying). The third argument carries line, column and endLine; an opener
+  // that ignores it just opens the file at the top.
+  function follow(event, target, { getSession, openFile, chooseFile }) {
+    const open = picked => openFile(getSession().sessionId, picked.filePath, picked);
+    return target.choices ? chooseFile(event, target, open) : open(target);
+  }
+
+  // How long a line's absolute paths wait for its relative names.
+  const SLOW_MS = 80;
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
   // An xterm link provider for paths in the buffer. `resolve` is async, so the
   // line is re-read once it answers: output that has already been replaced must
-  // not get a link pointing at what used to be there.
-  function createFileLinkProvider(terminal, { getSession, resolve, openFile, showTooltip = () => {}, hideTooltip = () => {} }) {
+  // not get a link pointing at what used to be there. `getContext` says what a
+  // relative name is resolved for; it is part of the cache key.
+  function createFileLinkProvider(terminal, { getSession, resolve, openFile, getContext = () => null, chooseFile = () => {},
+    showTooltip = () => {}, hideTooltip = () => {} }) {
     const cache = new Map();
     let disposed = false;
+    let latest = 0;
     return {
       dispose() { disposed = true; cache.clear(); hideTooltip(); },
       async provideLinks(y, callback) {
         if (disposed) { callback([]); return; }
         const context = logicalLine(terminal, y);
         if (!context || disposed) { callback([]); return; }
+        // 32 is what main takes in one call.
         const matches = findFileReferences(context.text).filter(match =>
-          context.positions[match.start]?.start.y <= y && context.positions[match.end - 1]?.end.y >= y);
-        const key = JSON.stringify(matches.map(match => match.reference));
-        let cached = cache.get(key);
-        if (!cached || cached.until < Date.now()) {
-          const promise = matches.length ? Promise.resolve().then(() => resolve(matches.map(match => match.reference))).catch(() => []) : Promise.resolve([]);
-          cached = { promise, until: Date.now() + 1500 };
-          cache.set(key, cached);
-          if (cache.size > 128) cache.delete(cache.keys().next().value);
-        }
-        const targets = await cached.promise;
-        if (disposed) { callback([]); return; }
-        const current = logicalLine(terminal, y);
-        if (disposed || !current || current.text !== context.text ||
-            current.first !== context.first || current.cols !== context.cols || current.buffer !== context.buffer) { callback([]); return; }
-        callback(matches.flatMap((match, index) => {
-          const target = targets?.[index];
-          if (!target?.filePath) return [];
+          context.positions[match.start]?.start.y <= y && context.positions[match.end - 1]?.end.y >= y).slice(0, 32);
+        const scope = getContext();
+        const scopeKey = JSON.stringify(scope);
+        const ask = references => {
+          if (!references.length) return Promise.resolve([]);
+          const key = JSON.stringify([scopeKey, references]);
+          let cached = cache.get(key);
+          if (!cached || cached.until < Date.now()) {
+            const promise = Promise.resolve().then(() => resolve(references, scope)).catch(() => []);
+            cached = { promise, until: Date.now() + 1500 };
+            cache.set(key, cached);
+            if (cache.size > 128) cache.delete(cache.keys().next().value);
+          }
+          return cached.promise;
+        };
+        const unchanged = () => {
+          if (disposed || JSON.stringify(getContext()) !== scopeKey) return false;
+          const current = logicalLine(terminal, y);
+          return !!current && current.text === context.text &&
+            current.first === context.first && current.cols === context.cols && current.buffer === context.buffer;
+        };
+        const linksFor = targets => matches.flatMap(match => {
+          const target = targets.get(match.reference);
+          if (!target?.filePath && !target?.choices?.length) return [];
           return [{ text: match.reference,
             range: { start: context.positions[match.start].start, end: context.positions[match.end - 1].end },
-            // The session is read at click time, not at creation: a session's
-            // id is replaced once the real one is detected and again on a fork
-            // (public/app.js rekeying). The third argument carries line/column;
-            // an opener that ignores it just opens the file at the top.
             // Dragging over a part of it selects that part: no click on the link.
-            activate: () => { hideTooltip(); if (terminal.hasSelection()) return; return openFile(getSession().sessionId, target.filePath, target); },
+            activate: event => { hideTooltip(); if (terminal.hasSelection()) return; return follow(event, target, { getSession, openFile, chooseFile }); },
             hover: event => showTooltip(event, formatTarget(target)),
             leave: hideTooltip,
             dispose: hideTooltip,
           }];
-        }));
+        });
+
+        // Relative names may wait for an index; absolute paths do not wait for
+        // them. xterm replaces a provider's reply when it is called back again
+        // (Linkifier._askForLink), and keeps the replies of the last line only.
+        const request = ++latest;
+        const groups = [true, false].map(absolute => [...new Set(matches.map(match => match.reference))]
+          .filter(reference => ABSOLUTE.test(reference) === absolute));
+        const targets = new Map();
+        const asked = groups.map(references => ask(references).then(answers =>
+          references.forEach((reference, index) => targets.set(reference, answers?.[index]))));
+        const all = Promise.all(asked);
+        let replied = false;
+        await asked[0];
+        if (groups[0].length && groups[1].length && !await Promise.race([all.then(() => true), pause(SLOW_MS)])) {
+          callback(unchanged() ? linksFor(targets) : []);
+          replied = true;
+        }
+        await all;
+        if (replied && request !== latest) return;
+        callback(unchanged() ? linksFor(targets) : []);
       },
     };
   }
 
   function formatTarget(target) {
-    return target.filePath + (target.line ? `:${target.line}${target.column ? ':' + target.column : ''}` : '');
+    if (target.choices) return target.choices.map(formatTarget).join('\n');
+    if (!target.line) return target.filePath;
+    const range = target.endLine > target.line;
+    // A range without a column of its own reads `:300-320`.
+    const column = target.column && !(range && target.column === 1) ? `:${target.column}` : '';
+    return `${target.filePath}:${target.line}${column}${range ? `-${target.endLine}` : ''}`;
   }
 
   // The counterpart for links the program marks up itself (OSC 8) and for web
   // links: xterm hands over a URI, and the same validation decides whether it
   // opens a local file, opens externally, or does nothing at all.
-  function createLinkHandler({ getSession, resolve, openFile, openExternal, showTooltip, hideTooltip }) {
+  function createLinkHandler({ getSession, resolve, openFile, openExternal, showTooltip, hideTooltip,
+    getContext = () => null, chooseFile = () => {} }) {
     let generation = 0;
     let disposed = false;
     let hovered = null;
     const cache = new Map();
-    const targetFor = uri => {
+    const keyFor = uri => JSON.stringify([getContext(), uri]);
+    const targetFor = (uri, key) => {
       if (/^https?:\/\//i.test(uri)) return Promise.resolve({ url: uri });
       if (!looksLikeFile(uri)) return Promise.resolve(null);
-      let cached = cache.get(uri);
+      let cached = cache.get(key);
       if (!cached || cached.until < Date.now()) {
+        const context = getContext();
         cached = { until: Date.now() + 1500,
-          promise: Promise.resolve().then(() => resolve([uri])).then(targets => targets?.[0] || null).catch(() => null) };
-        cache.set(uri, cached);
+          promise: Promise.resolve().then(() => resolve([uri], context)).then(targets => targets?.[0] || null).catch(() => null) };
+        cache.set(key, cached);
         if (cache.size > 64) cache.delete(cache.keys().next().value);
       }
       return cached.promise;
     };
     const leave = () => { generation++; hovered = null; hideTooltip(); };
     return {
-      async activate(_event, uri) {
+      async activate(event, uri) {
         if (disposed) return;
+        const key = keyFor(uri);
         // Use the same target that was shown on hover, including its location.
-        const targetPromise = hovered?.uri === uri ? hovered.promise : targetFor(uri);
+        const targetPromise = hovered?.key === key ? hovered.promise : targetFor(uri, key);
         leave();
         const target = await targetPromise;
-        if (disposed || !target) return;
+        if (disposed || !target || keyFor(uri) !== key) return;
         if (target.url) await openExternal(target.url);
-        else if (target.filePath) await openFile(getSession().sessionId, target.filePath, target);
+        else if (target.filePath || target.choices?.length) await follow(event, target, { getSession, openFile, chooseFile });
       },
       async hover(event, uri) {
         leave();
         if (disposed) return;
         const version = generation;
-        const promise = targetFor(uri);
-        hovered = { uri, promise };
+        const key = keyFor(uri);
+        const promise = targetFor(uri, key);
+        hovered = { key, promise };
         const target = await promise;
-        if (disposed || version !== generation) return;
-        if (target) showTooltip(event, target.url || formatTarget(target));
+        if (disposed || version !== generation || keyFor(uri) !== key) return;
+        if (target?.choices && !target.choices.length) showTooltip(event, `Not found before the search stopped: ${uri}`);
+        else if (target) showTooltip(event, target.url || formatTarget(target));
         else if (looksLikeFile(uri)) showTooltip(event, `File unavailable: ${uri}`);
       },
       leave,

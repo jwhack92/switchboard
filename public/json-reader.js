@@ -43,8 +43,8 @@
     InvalidEscapeCharacter: 'Invalid escape',
     InvalidCharacter: 'Unescaped control character in a string',
   };
-  const DEGRADED_NOTE = 'jsonc-parser is not installed, so this is JSON.parse: '
-    + 'duplicate keys and exact number text are not shown.';
+  const DEGRADED_NOTE = 'A key that occurs twice shows its last value, and very long numbers are rounded. '
+    + 'The editor has the exact text.';
 
   // ── Parser resolution ─────────────────────────────────────────────
 
@@ -225,7 +225,7 @@
       // JSON.parse rejects comments and trailing commas, which is the whole
       // point of .jsonc. Do not let its message blame the file alone.
       return fail(comments
-        ? `${message} — comments and trailing commas need jsonc-parser, which is not installed`
+        ? `${message}. This view cannot read comments or trailing commas; the editor shows the file as it is.`
         : message, offset);
     }
   }
@@ -289,6 +289,12 @@
     details.appendChild(summary);
     const body = el('div', 'json-reader-children');
     details.appendChild(body);
+    // For a search, which has to see into branches that are not built yet.
+    details.jsonBranch = { node, open: () => {
+      state.open.add(path);
+      buildChildren();
+      details.open = true;
+    } };
 
     let built = false;
     const buildChildren = () => {
@@ -345,7 +351,48 @@
     container.appendChild(buildNode(tree, null, '', 0, state, firstRender, 1));
   }
 
-  const api = { parseJsonForReader, renderTree, lineColumn, isJsoncAvailable };
+  // ── Search ────────────────────────────────────────────────────────
+
+  const isContainer = node => node.type === 'object' || node.type === 'array';
+
+  /** The rows under a container, each written as the tree writes it, without the count. */
+  function rowsUnder(node) {
+    const children = node.type === 'object' ? node.entries.map(entry => [JSON.stringify(entry.key), entry.value])
+      : node.type === 'array' ? node.items.map((item, index) => [String(index), item]) : [];
+    return children.map(([label, value]) => [`${label}: ${isContainer(value) ? '' : scalarText(value)}`, value]);
+  }
+
+  /**
+   * Build and open every branch with a match somewhere inside it; `found(text)`
+   * says whether one row's text is a match. True when `limit` branches were
+   * opened and there were more.
+   */
+  function openMatches(container, found, limit = 500) {
+    const known = new Map();
+    const holds = node => {
+      if (!known.has(node)) known.set(node, rowsUnder(node).some(([text, value]) => found(text) || holds(value)));
+      return known.get(node);
+    };
+    let left = limit;
+    let stopped = false;
+    const walk = element => {
+      for (const child of element.children) {
+        const branch = child.jsonBranch;
+        if (!branch) { walk(child); continue; }
+        if (!holds(branch.node)) continue;
+        if (!child.open) {
+          if (!left) { stopped = true; continue; }
+          left--;
+        }
+        branch.open();
+        walk(child);
+      }
+    };
+    walk(container);
+    return stopped;
+  }
+
+  const api = { parseJsonForReader, renderTree, openMatches, lineColumn, isJsoncAvailable };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.JsonReader = api;
 })(typeof window !== 'undefined' ? window : globalThis);

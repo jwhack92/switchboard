@@ -131,12 +131,24 @@ function launchLogLine({ kind, id, name, plan }, fs) {
 }
 
 /**
+ * The harness ends its arguments with '--', prompt when the prompt starts with
+ * '-'. A flag added after that '--' would be read as text, so the flags go in
+ * front of it; every other argument list is left alone.
+ */
+function placeFlags(args, flags) {
+  const at = args.length - 2;
+  if (!flags.length || at < 0 || args[at] !== '--') return { args, flags };
+  return { args: [...args.slice(0, at), ...flags, ...args.slice(at)], flags: [] };
+}
+
+/**
  * texts: what the user wrote (first prompt, system prompt), when args may hold
  * it. A plan that needs a changed environment to pass it on whole carries that
  * as env; without one, env is as given.
  * cwd: the folder it will run in, where cmd finds a pre-launch program too.
  */
-function planLaunch({ platform, fs, gitBash, binary, args, flags = [], preLaunchCmd = '', profile, env, target = 'pty', shellCommand, texts = [], cwd }) {
+function planLaunch({ platform, fs, gitBash, binary, args: givenArgs, flags: givenFlags = [], preLaunchCmd = '', profile, env, target = 'pty', shellCommand, texts = [], cwd }) {
+  const { args, flags } = placeFlags(givenArgs, givenFlags);
   const flagText = flags.map((f) => ' ' + f).join('');
   const todayCommand = (shellPath, { batch = false } = {}) => shellCommand
     || (preLaunchCmd ? preLaunchCmd + ' ' : '') + binary + ' ' + quoteArgvForShell(shellPath, args, { batch }) + flagText;

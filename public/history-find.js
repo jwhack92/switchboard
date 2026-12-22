@@ -87,14 +87,30 @@ function historyNodesOf(index, start, end) {
   };
 }
 
+/** `count` nodes of the index from `from` on were replaced by `nodes`, which have the same text: a code block that was colored. */
+function historyReplaceNodes(index, from, count, nodes) {
+  let at = index.starts[from];
+  const starts = nodes.map((node) => {
+    const start = at;
+    at += node.data.length;
+    return start;
+  });
+  index.nodes.splice(from, count, ...nodes);
+  index.starts.splice(from, count, ...starts);
+}
+
 // --- The page ---
 
 const HISTORY_INLINE = new Set(['A', 'B', 'CODE', 'DEL', 'EM', 'I', 'S', 'SPAN', 'STRONG', 'SUB', 'SUP']);
 
+// What is put on text later: a file name that opens (file-refs.js), the colors of
+// code (viewer-toolbar.js). A code block has its language as a class.
+const HISTORY_DRESS = /^(?:\s*(?:file-ref|file-ref-missing|code-[a-z]+|language-\S+))*\s*$/;
+
 /** The element whose text reads on as one: past bold and code, up to a paragraph, a line of a tool, a cell. */
 function historyBlockOf(node) {
   let el = node.parentElement;
-  while (HISTORY_INLINE.has(el.tagName) && !el.className) el = el.parentElement;
+  while (HISTORY_INLINE.has(el.tagName) && HISTORY_DRESS.test(el.className)) el = el.parentElement;
   return el;
 }
 
@@ -157,6 +173,15 @@ const historyFind = (() => {
     }
     input.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(search, HISTORY_TYPING_MS); });
     jsonlViewer.appendChild(bar);
+    // A code block that comes into view is colored, and has new text nodes then.
+    jsonlViewerBody.addEventListener('code-colored', (e) => {
+      const old = index ? index.nodes.findIndex((node) => !node.isConnected) : -1;
+      if (old < 0) return;
+      let end = old + 1;   // a very long text has more than one node
+      while (end < index.nodes.length && !index.nodes[end].isConnected) end++;
+      historyReplaceNodes(index, old, end - old, [...e.target.children].map((span) => span.firstChild).filter(Boolean));
+      if (matches.starts.length) mark(now >= 0 ? matches.starts[now] : offsetInView());
+    });
     jsonlViewerBody.addEventListener('scroll', () => {
       if (!isOpen() || scrolling || !matches.starts.length) return;
       scrolling = setTimeout(() => { scrolling = null; if (isOpen()) mark(offsetInView()); }, 100);
@@ -347,5 +372,5 @@ const historyFind = (() => {
 })();
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { historyTextIndex, historyMatches, historyMatchAt, historyNodesOf, historySpan };
+  module.exports = { historyTextIndex, historyMatches, historyMatchAt, historyNodesOf, historySpan, historyReplaceNodes, historyBlockOf };
 }

@@ -72,10 +72,9 @@ async function launchScheduleCreator(project) {
   options.hasTranscript = true;
   options.appendSystemPrompt = result.systemPrompt;
   pendingSessions.get(result.sessionId).launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
-  const openResult = await window.api.openTerminal(result.sessionId, project.projectPath, false, options);
+  const openResult = await askForTerminal(result.sessionId, project.projectPath, false, options);
   if (!openResult.ok) {
-    entry.terminal.write(`\r\nError: ${openResult.error}\r\n`);
-    entry.closed = true;
+    sessionOpenFailed(entry, openResult.error);
     return;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(result.sessionId, !!openResult.mcpActive);
@@ -176,10 +175,9 @@ async function launchTerminalSession(project) {
 
   const entry = createTerminalEntry(session);
 
-  const result = await window.api.openTerminal(sessionId, projectPath, true, { type: 'terminal' });
+  const result = await askForTerminal(sessionId, projectPath, true, { type: 'terminal' });
   if (!result.ok) {
-    entry.terminal.write(`\r\nError: ${result.error}\r\n`);
-    entry.closed = true;
+    sessionOpenFailed(entry, result.error);
     return;
   }
 
@@ -636,7 +634,7 @@ function restoreFocusAfterAppDialog(previous) {
       // app.js globals; absent or not yet set up, this falls through.
       const entry = activeSessionId ? openSessions.get(activeSessionId) : null;
       if (entry && entry.terminal && entry.element && entry.element.offsetParent !== null) {
-        entry.terminal.focus();
+        focusSessionView(entry);
         return;
       }
     } catch {}

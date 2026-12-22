@@ -46,8 +46,19 @@ function transcriptPath(sessionId) {
   return path.join(PROJECTS_DIR, folder, sessionId + '.jsonl');
 }
 
+/** Something the user (or a finished task) said, which begins a turn: not the result of a tool, not a hook's note. */
+function beginsTurn(entry) {
+  if (!entry || entry.type !== 'user' || entry.isMeta || entry.isSidechain) return false;
+  const content = entry.message && entry.message.content;
+  return typeof content === 'string'
+    || (Array.isArray(content) && content.length > 0 && !content.some((block) => block && block.type === 'tool_result'));
+}
+
 /**
- * The assistant text appended since `sinceBytes`.
+ * The assistant text of the last turn, as far as it was appended since `sinceBytes`.
+ *
+ * Only the last turn: the offset stands still while a session is muted, in the
+ * background or the voice is off, and what it said then is old by now.
  *
  * The baseline case matters more than it looks: called with no offset, this
  * returns the CURRENT size and no text, rather than everything from byte zero.
@@ -65,17 +76,18 @@ function newTextSince(sessionId, sinceBytes) {
   if (!resumable) return { text: '', bytes: size, baseline: true };
   if (sinceBytes === size) return { text: '', bytes: size };
 
-  const entries = [];
+  let entries = [];
   let consumed = sinceBytes;
   try {
     const r = scanLines(file, sinceBytes, (line) => {
       let entry;
       try { entry = JSON.parse(line); } catch { return; }
-      entries.push(entry);
+      if (beginsTurn(entry)) entries = [];
+      else if (entry && !entry.isSidechain) entries.push(entry);
     }, size);
-    // A trailing partial line is a write caught mid-flush. Do not bank it, or
-    // the completed line is skipped on the next pass.
-    consumed = r.tail ? sinceBytes : r.consumed;
+    // Up to the last whole line. A partial one behind it is a write caught
+    // mid-flush, and is read on the next pass.
+    consumed = r.consumed;
   } catch (err) {
     return { error: String(err && err.message || err), text: '', bytes: sinceBytes };
   }
@@ -193,15 +205,18 @@ class WarmSummarizer {
     this.buf = '';
     log.info(`[speech] warm summarizer started, pid ${child.pid}`);
 
-    child.stdout.on('data', (d) => this._consume(d.toString()));
+    // A process that was stopped says its last words, and ends, after the next
+    // one was started: only the present one may answer or end a turn.
+    child.stdout.on('data', (d) => { if (this.child === child) this._consume(d.toString()); });
     child.stderr.on('data', (d) => {
       const t = d.toString().trim();
       if (t) log.warn(`[speech] warm stderr: ${t.slice(0, 200)}`);
     });
-    child.on('error', (err) => this._died('process-error: ' + (err && err.message)));
-    // A write to a program that has just ended fails here, not in write(). Unheard it would end the app.
-    child.stdin.on('error', (err) => log.warn('[speech] warm summarizer takes no input:', err.message));
-    child.on('exit', (code) => this._died('exited with code ' + code));
+    // Written to after it had gone. The exit says so too; an 'error' event
+    // nobody hears would end the app.
+    child.stdin.on('error', (err) => log.warn('[speech] warm summarizer takes no more input:', err.message));
+    child.on('error', (err) => { if (this.child === child) this._died('process-error: ' + (err && err.message)); });
+    child.on('exit', (code) => { if (this.child === child) this._died('exited with code ' + code); });
 
     this._touchIdle();
     return { ok: true };
@@ -218,6 +233,7 @@ class WarmSummarizer {
     log.info(`[speech] warm summarizer stopping (${reason}), pid ${child.pid}`);
     try { custody.unregister(child.pid); } catch {}
     try { custody.killTree(child.pid); } catch {}
+    this._failTurn('stopped: ' + reason);
   }
 
   /** The child went away on its own: fail the turn in flight. The next request
@@ -226,6 +242,10 @@ class WarmSummarizer {
     const child = this.child;
     this.child = null;
     if (child) { try { custody.unregister(child.pid); } catch {} }
+    this._failTurn(why);
+  }
+
+  _failTurn(why) {
     const p = this.pending;
     this.pending = null;
     if (p) {

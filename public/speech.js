@@ -43,12 +43,6 @@
   let enabled = readStore(STORE_ENABLED, false) === true;
   const muted = new Set();
   readMuted();
-  // Comes when another window has written it: a muted session can move here.
-  window.addEventListener?.('storage', (e) => {
-    if (e.key !== STORE_MUTED) return;
-    readMuted();
-    if (typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' }); // the button in its row
-  });
 
   const spokenBytes = new Map();   // sessionId -> byte offset already spoken
   const turnToken = new Map();     // sessionId -> generation, to drop stale summaries
@@ -58,6 +52,23 @@
   // an IPC, so the last known settings are kept here and refreshed on the async
   // reply path and at load.
   let cachedSettings = {};
+
+  // The switch and the mutes are the same in every window: the browser tells the
+  // others what one has written (never the one that wrote it).
+  let changed = () => {};
+  window.addEventListener?.('storage', (e) => {
+    if (e.key === STORE_ENABLED) {
+      enabled = readStore(STORE_ENABLED, false) === true;
+      if (!enabled) cancel();
+    } else if (e.key === STORE_MUTED) {
+      readMuted();
+      if (muted.has(replyOf)) cancel();
+    } else return;
+    changed();
+  });
+
+  /** To draw the button and the rows again after a change in another window. */
+  function onChanged(draw) { changed = draw; }
 
   function isEnabled() { return enabled; }
 
@@ -138,16 +149,19 @@
     return shouldSpeakFor(sessionId) && !window.sessionAlerts?.staysQuiet(sessionId);
   }
 
+  /** Speak Alerts, as far as it is known: the alert path cannot wait for the settings. */
+  function alertsWanted() { return cachedSettings.speakAlerts !== false; }
+
   /** A background session wants something. */
   function announceAttention(sessionId, name, message) {
-    if (!shouldAlertFor(sessionId)) return false;
+    if (!alertsWanted() || !shouldAlertFor(sessionId)) return false;
     const who = (name || 'a session').trim();
     return say(who + ' ' + stateFromMessage(message) + '.');
   }
 
   /** A background session finished its turn. */
   function announceFinished(sessionId, name) {
-    if (!shouldAlertFor(sessionId)) return false;
+    if (!alertsWanted() || !shouldAlertFor(sessionId)) return false;
     const who = (name || 'a session').trim();
     return say(who + ' finished.');
   }
@@ -201,12 +215,13 @@
   async function speakReply(sessionId, whenOff) {
     if (!shouldSpeakFor(sessionId)) return;
 
-    const settings = await currentSettings();
-    if (settings.speakReplies !== 'focused') { if (whenOff) whenOff(); return; }
-
+    // Before the first wait: cancel() can only drop what is counted here.
     const token = (turnToken.get(sessionId) || 0) + 1;
     turnToken.set(sessionId, token);
     const stale = () => turnToken.get(sessionId) !== token || !shouldSpeakFor(sessionId);
+
+    const settings = await currentSettings();
+    if (settings.speakReplies !== 'focused') { if (whenOff) whenOff(); return; }
 
     let res;
     try {
@@ -282,6 +297,8 @@
     warmUp,
     forget,
     rekey,
+    settingsChanged: currentSettings,
+    onChanged,
     isEnabled,
     setEnabled,
     isMuted,

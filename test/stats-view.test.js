@@ -31,6 +31,9 @@ class El {
     this.children.splice(at < 0 ? this.children.length : at, 0, child);
     return child;
   }
+  append(...nodes) { for (const node of nodes) this.appendChild(node); }
+  replaceChildren() { this.children = []; this.own = ''; }
+  get firstChild() { return this.children[0] || null; }
   get parentNode() { return this.parent || null; }
   remove() { this.parent.children = this.parent.children.filter(c => c !== this); this.parent = null; }
   set textContent(v) { this.children = []; this.own = String(v); }
@@ -41,7 +44,7 @@ class El {
   querySelector(sel) { return this.all(sel.slice(1))[0] || null; }
 }
 
-function boot({ now, refreshStats, getUsage = async () => ({}), getStats = async () => null }) {
+function boot({ now, refreshStats, getUsage = async () => (await refreshStats()).usage, getStats = async () => null }) {
   const body = new El('div');
   const RealDate = Date;
   class FixedDate extends RealDate {
@@ -49,7 +52,7 @@ function boot({ now, refreshStats, getUsage = async () => ({}), getStats = async
     static now() { return RealDate.parse(now); }
   }
   const context = vm.createContext({
-    Date: FixedDate,
+    Date: FixedDate, setTimeout,
     document: { createElement: (tag) => new El(tag), getElementById: () => null, querySelectorAll: () => [] },
     statsViewerBody: body,
     escapeHtml: String,
@@ -60,7 +63,7 @@ function boot({ now, refreshStats, getUsage = async () => ({}), getStats = async
     const [, value, label] = /value">(.*?)<.*label">(.*?)</.exec(c.html);
     return [label, value];
   }));
-  return { body, cards, load: () => vm.runInContext('loadStats()', context), run: (js) => vm.runInContext(js, context) };
+  return { body, cards, load: async () => { await vm.runInContext('loadStats()', context); await new Promise(setImmediate); }, run: (js) => vm.runInContext(js, context) };
 }
 
 const stats = (days, more) => ({
@@ -166,7 +169,7 @@ if (process.env.STATS_VIEW_SCENARIO) {
   test('limits: the values, and when they were read', async () => {
     const app = boot({ now: NOON, refreshStats: async () => ({ usage: limits, stats: null }), getUsage: async () => ({ ...limits, ageMs: 90 * 1000 }) });
     await app.load();
-    assert.deepEqual(usageOf(app), { text: 'Usage Limits \u00b7 as of 12:00Current session12%Resets 3pm (UTC)Week (all models)85%', pcts: ['12%', '85%'] });
+    assert.deepEqual(usageOf(app), { text: 'Usage Limits \u00b7 as of 11:58Current session12%Resets 3pm (UTC)Week (all models)85%', pcts: ['12%', '85%'] });
     assert.match((await refreshed(app)).text, /^Usage Limits \u00b7 as of 11:58/);
     assert.equal(app.body.all('usage-container').length, 1);
   });

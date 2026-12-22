@@ -19,6 +19,7 @@ async function renderPanel(profiles) {
     style: {},
     textContent: '',
     innerHTML: '',
+    value: '',
     addEventListener() {},
     focus() {},
     querySelector() { return fakeEl(); },

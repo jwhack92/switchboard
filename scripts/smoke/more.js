@@ -869,6 +869,24 @@ async function runChecks(run, out, results) {
     await page.waitFor('the item to be chosen', 'window.smokeChose && !document.querySelector(".ctx-menu")');
     await hasKeyboard(page, id, 'after the menu');
 
+    // The switcher opens over the history and over a menu, and its keys are its own.
+    const switcher = () => page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
+    await page.click('#terminal-history-btn', 'History');
+    await focused('the history', '.gg-panel *');
+    await switcher();
+    await focused('the switcher over the history', '.quick-switch-input');
+    await page.escape();
+    await focused('the history again', '.gg-panel *');
+    await page.escape();
+    await hasKeyboard(page, id, 'after the history');
+    await page.eval(`showContextMenu([{ label: 'One', onClick: () => {} }])`);
+    await switcher();
+    await focused('the switcher in place of the menu', '.quick-switch-input');
+    await page.send('Input.insertText', { text: SESSIONS.special.title });
+    await page.enter();
+    await page.waitFor('both to be gone', '!document.querySelector(".quick-switch, .ctx-menu")');
+    await hasKeyboard(page, id, 'after the switcher');
+
     // Held, the Escape that closes the search would interrupt the session.
     await page.key('f', { code: 'KeyF', keyCode: 70, modifiers: 2 });
     await focused('the search bar', '.terminal-search-input');
@@ -879,6 +897,23 @@ async function runChecks(run, out, results) {
     await hasKeyboard(page, id, 'after the search');
     const sent = await page.eval('window.smokeSent');
     if (sent.length) throw new Error(`the session got ${JSON.stringify(sent)}`);
+  });
+
+  await check('a full-screen program that has printed a lot keeps the mouse and the paste marks over a reload', async () => {
+    const { id } = SESSIONS.dashed;
+    await page.click(`${row(SESSIONS.dashed)} .session-time`, 'an open session');
+    await hasKeyboard(page, id);
+    await page.typeLine('full');
+    await says(page, id, 'full screen');
+    await page.eval('window.smokeOldPage = true');
+    await page.send('Page.reload');
+    await page.waitFor('the new page', `!window.smokeOldPage && (${shown(row(SESSIONS.dashed))})`, 15000);
+    await says(page, id, 'full screen', 15000);
+    const modes = await page.eval(`(() => {
+      const { modes, buffer, _core } = window._openSessions.get(${JSON.stringify(id)}).terminal;
+      return [buffer.active.type, modes.mouseTrackingMode, _core.coreMouseService.activeEncoding, modes.bracketedPasteMode].join();
+    })()`);
+    if (modes !== 'alternate,drag,SGR,true') throw new Error(`the terminal is now ${modes}`);
   });
 
   /** Closes every window, the last one ends the app. The sessions that came through the crash have to end too. */

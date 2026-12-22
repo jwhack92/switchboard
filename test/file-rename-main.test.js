@@ -20,7 +20,7 @@ test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, 
 const HANDLER = cut('main.js', "ipcMain.handle('manage-project-entry'", "ipcMain.handle('add-project-files'");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(condition, what) {
-  for (const end = Date.now() + 30_000; Date.now() < end;) { if (condition()) return; await wait(25); }
+  for (const end = Date.now() + 10_000; Date.now() < end;) { if (condition()) return; await wait(25); }
   assert.fail(`never happened: ${what}`);
 }
 

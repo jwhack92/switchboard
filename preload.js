@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   // file holds something else by now (text-file.js).
   savePlan: (filePath, content, base) => ipcRenderer.invoke('save-plan', filePath, content, base),
   getStats: () => ipcRenderer.invoke('get-stats'),
-  refreshStats: () => ipcRenderer.invoke('refresh-stats'),
+  refreshStats: (options) => ipcRenderer.invoke('refresh-stats', options),
   getUsage: () => ipcRenderer.invoke('get-usage'),
   // Token analytics (Stats > Tokens). Each resolves to its result or to
   // { error }; with an OLD main process (no handler yet) the invoke rejects,
@@ -78,8 +78,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   // Atomic merge — use this, not setSetting, for any partial update, or a
   // concurrent save from another window silently reverts your keys.
-  mergeSetting: (key, patch) => ipcRenderer.invoke('merge-setting', key, patch),
-  onTerminalThemeChanged: (cb) => ipcRenderer.on('terminal-theme-changed', (_e, name) => cb(name)),
+  // `unset`: keys to remove in the same write.
+  mergeSetting: (key, patch, unset) => ipcRenderer.invoke('merge-setting', key, patch, unset),
+  onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop
   getDriverStatus: () => ipcRenderer.invoke('driver-status'),
@@ -379,7 +380,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   // The text of an open diff the user has changed and not answered yet.
   mcpDiffDraft: (sessionId, diffId, text) => ipcRenderer.send('mcp-diff-draft', sessionId, diffId, text),
-  readFileForPanel: (filePath) => ipcRenderer.invoke('read-file-for-panel', filePath),
+  readFileForPanel: (filePath, options) => ipcRenderer.invoke('read-file-for-panel', filePath, options),
   // Main refuses a save to a file it never surfaced (save-containment.js), so
   // this fails with an explanatory error rather than writing an arbitrary path.
   saveFileForPanel: (filePath, content, base) => ipcRenderer.invoke('save-file-for-panel', filePath, content, base),
@@ -412,7 +413,8 @@ contextBridge.exposeInMainWorld('api', {
   // ── Terminal file links ──────────────────────────────────────────────
   // Batch-validates references scraped from terminal output. Main stats them;
   // nothing here reaches a shell.
-  resolveTerminalFiles: (references) => ipcRenderer.invoke('resolve-terminal-files', references),
+  resolveTerminalFiles: (references, context) => ipcRenderer.invoke('resolve-terminal-files', references, context),
+  getSessionFileRoots: (sessionId) => ipcRenderer.invoke('session-file-roots', sessionId),
 
   // ── Project tasks (.vscode/tasks.json) ───────────────────────────────
   listTasksForProjects: (projectPaths) => ipcRenderer.invoke('list-tasks-for-projects', projectPaths),

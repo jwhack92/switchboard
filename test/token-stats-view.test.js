@@ -212,6 +212,8 @@ function makeDom() {
       this.bump();
       return child;
     }
+    append(...children) { for (const c of children) this.appendChild(c); }
+    replaceChildren(...children) { this.children = []; this.own = ''; this.bump(); this.append(...children); }
     remove() { if (this.parent) { this.parent.children = this.parent.children.filter(c => c !== this); this.parent.bump(); this.parent = null; } }
     get firstChild() { return this.children[0] || null; }
     set textContent(v) { this.children = []; this.own = String(v); this.bump(); }
@@ -319,9 +321,9 @@ function boot(opts = {}) {
   const listeners = [];
   const knobs = { confirm: true, respond: opts.respond || ((name) => okData()[METHODS[name]]) };
   const api = {
-    refreshStats: () => { calls.push(['refreshStats']); return opts.refreshStats ? opts.refreshStats() : Promise.resolve({ stats: null, usage: {} }); },
-    getStats: () => Promise.resolve(null),
-    getUsage: () => Promise.resolve({}),
+    refreshStats: (arg) => { calls.push(['refreshStats', arg]); return opts.refreshStats ? opts.refreshStats(arg) : Promise.resolve({ stats: null, usage: {} }); },
+    getStats: () => Promise.resolve(opts.cached || null),
+    getUsage: () => (opts.getUsage ? opts.getUsage() : Promise.resolve({})),
     onTokenStatsChanged: (cb) => { listeners.push(cb); },
   };
   for (const name of [...Object.keys(METHODS), 'rescanTokenStats', 'disableTokenStats', 'enableTokenStats']) {
@@ -444,6 +446,81 @@ test('an Activity refresh still pending when Tokens is clicked lands in its own 
   assert.equal(app.tokensBody.mutations, tokenWrites);
   assert.equal(app.tokensBody.textContent, tokenText);
   assert.equal(app.activityBody.style.display, 'none');
+});
+
+const cachedStats = (date, messages) => ({ lastComputedDate: date, dailyActivity: [{ date, messageCount: messages, sessionCount: 1, toolCallCount: 2 }],
+  dailyModelTokens: [], totalSessions: 3, totalMessages: messages, modelUsage: {} });
+const updating = (app) => byClass(app.activityBody, 'stats-spinner').map(n => n.textContent).join('');
+const shownDate = (app) => byClass(app.activityBody, 'stats-notice').map(n => (/up to ([\d-]+)/.exec(n.textContent) || [])[1]).join();
+
+test('Activity: the cached numbers show at once with a note, the finished refresh replaces them, and the scroll position stays', async () => {
+  let release;
+  const app = boot({ cached: cachedStats('2026-12-06', 5), refreshStats: () => new Promise(resolve => { release = resolve; }),
+    getUsage: () => Promise.resolve({ limits: [{ label: 'Current session', percent: 41 }] }) });
+  app.run('loadStats()');
+  await flush();
+  assert.equal(shownDate(app), '2026-12-06');
+  assert.match(app.activityBody.textContent, /Current session41%/, 'the limits do not wait for the refresh');
+  assert.equal(updating(app), '', 'no note yet: a refresh with nothing to do answers at once');
+  await app.tick(300);
+  assert.match(updating(app), /^Updating stats… The numbers below go up to 2026-12-06\./);
+  assert.ok(app.activityBody.children[0].classList.contains('stats-spinner'), 'the note is on top');
+  app.activityBody.scrollTop = 70;
+  release({ stats: cachedStats('2026-12-20', 9), statsError: null });
+  await flush();
+  assert.equal(shownDate(app), '2026-12-20');
+  assert.equal(updating(app), '');
+  assert.equal(byClass(app.activityBody, 'usage-container').length, 1);
+  assert.equal(app.activityBody.scrollTop, 70);
+});
+
+test('Activity: a refresh that answers at once shows no note, a failed one keeps the cached numbers and says why', async () => {
+  const quick = boot({ cached: cachedStats('2026-12-20', 5), refreshStats: () => Promise.resolve({ stats: cachedStats('2026-12-20', 5), statsError: null }) });
+  quick.run('loadStats()');
+  await flush();
+  await quick.tick(1000);
+  assert.equal(updating(quick), '');
+  assert.equal(shownDate(quick), '2026-12-20');
+
+  const failed = boot({ cached: cachedStats('2026-12-06', 5), refreshStats: () => Promise.reject(new Error('gone')) });
+  failed.run('loadStats()');
+  await flush();
+  assert.match(failed.activityBody.textContent, /Your activity could not be updated\. Switchboard could not ask Claude for them\. These are the numbers from last time\./);
+  assert.equal(shownDate(failed), '2026-12-06');
+});
+
+test('Activity: opened again while a refresh runs, the page is drawn once by the latest opening', async () => {
+  const waiting = [];
+  const app = boot({ cached: cachedStats('2026-12-06', 5), refreshStats: () => new Promise(resolve => { waiting.push(resolve); }) });
+  app.run('loadStats()');
+  await flush();
+  await app.tick(300);
+  app.run('loadStats()');
+  await flush();
+  await app.tick(300);
+  assert.equal(byClass(app.activityBody, 'stats-spinner').length, 1);
+  waiting[0]({ stats: cachedStats('2026-12-19', 5) });
+  await flush();
+  assert.equal(shownDate(app), '2026-12-06', 'the first opening no longer writes');
+  waiting[1]({ stats: cachedStats('2026-12-20', 5) });
+  await flush();
+  assert.equal(shownDate(app), '2026-12-20');
+});
+
+test('Activity: when a minute was not enough the page says so and its button starts the long run', async () => {
+  const app = boot({ cached: cachedStats('2026-12-06', 5),
+    refreshStats: ({ long }) => (long ? new Promise(() => {}) : Promise.resolve({ stats: cachedStats('2026-12-06', 5), statsError: null, tooLong: true })) });
+  app.run('loadStats()');
+  await flush();
+  const note = app.activityBody.children[0];
+  assert.match(note.textContent, /^These numbers go up to 2026-12-06, and a minute was not enough to update them\./);
+  assert.equal(shownDate(app), '2026-12-06');
+  button(app.activityBody, 'Update anyway').onclick();
+  await flush();
+  await app.tick(300);
+  assert.match(updating(app), /The numbers below go up to 2026-12-06\. This can take an hour or more\./);
+  assert.deepEqual(app.args('refreshStats'), [{ long: false }, { long: true }]);
+  assert.equal(button(app.activityBody, 'Update anyway'), undefined);
 });
 
 test('without token-stats-view.js the Tokens click falls back to Activity (typeof guard)', async () => {

@@ -153,6 +153,15 @@ window._applyTerminalTheme = (themeName) => {
     entry.element.style.backgroundColor = TERMINAL_THEME.background;
   }
 };
+
+/** Global settings at startup, and what any window has just saved. A damaged value is left out: this window keeps what it has. */
+function useSettings(settings) {
+  const { uiScale, visibleSessionCount: count, sessionMaxAgeDays: days, terminalTheme } = settings || {};
+  if (count >= 1) visibleSessionCount = Number(count);
+  if (days >= 1) sessionMaxAgeDays = Number(days);
+  if (uiScale >= 0.5 && uiScale <= 3 && typeof window.api.setZoomFactor === 'function') window.api.setZoomFactor(Number(uiScale));
+  if (Object.hasOwn(TERMINAL_THEMES, terminalTheme)) window._applyTerminalTheme(terminalTheme);
+}
 let searchMatchIds = null; // null = no search active; Set<string> = matched session IDs
 let searchMatchProjectPaths = null; // Set<string> of project paths matched by name
 let searchLimit = null; // how many of searchMatchIds the sidebar draws at once
@@ -936,6 +945,7 @@ function renderSpeechControl() {
 // on them, so render once now and again once the list settles.
 if (window.tts) {
   renderSpeechControl();
+  if (window.speech) window.speech.onChanged(() => { renderSpeechControl(); refreshSidebar(); });
   window.tts.loadVoices().then(renderSpeechControl).catch(() => {});
 }
 
@@ -1702,15 +1712,9 @@ async function launchNewSession(project, sessionOptions, { focus = true, name = 
 
   // Open terminal in main process with session options. `null` rather than an
   // empty object: main treats a present options object as an explicit config.
-  const result = await window.api.openTerminal(
-    sessionId, projectPath, true, Object.keys(options).length ? options : null);
+  const result = await askForTerminal(sessionId, projectPath, true, Object.keys(options).length ? options : null);
   if (!result.ok) {
-    entry.terminal.write(`\r\nError: ${result.error}\r\n`);
-    entry.closed = true;
-    const pending = pendingSessions.get(sessionId);
-    if (pending) pending.exited = true;
-    refreshSidebar(); // the row was drawn as a running one
-    if (focus) showSession(sessionId); // the reason is in its terminal
+    sessionOpenFailed(entry, result.error, { focus });
     return null;
   }
   RelaunchOptions.started(launch);
@@ -1857,6 +1861,8 @@ function onTaskLogShown() {
 /**
  * focus: false opens it behind whatever is on screen. projectPath: start it
  * there and not in the session's own directory.
+ * restored: only for a session of the last run, what Retry tells main on top of
+ * the settings of that moment (open-failure.js).
  * Resolves to main's refusal when the terminal could not be opened.
  */
 /** Takes away the terminal of a session main did not open. A second click may have shown it by now. */
@@ -1869,12 +1875,13 @@ function dropUnopened(sessionId) {
   placeholder.style.display = '';
 }
 
-async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath } = {}) {
+async function openSession(session, customOptions, { focus = true, projectPath = session.projectPath, restored = null } = {}) {
   const { sessionId } = session;
 
   // If already open, handle closed-session cleanup or just show it
   if (openSessions.has(sessionId)) {
     const entry = openSessions.get(sessionId);
+    if (entry.openFailure) return focus ? showOpenFailure(entry, customOptions) : retryOpen(entry, customOptions);
     if (entry.closed) {
       destroySession(sessionId);
       if (session.type === 'terminal') {
@@ -1891,19 +1898,16 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   const entry = createTerminalEntry(session);
 
   // Open terminal in main process
-  const defaults = customOptions || await resolveDefaultSessionOptions({ projectPath });
-  const resumeOptions = await RelaunchOptions.again(pendingSessions.get(sessionId)?.launch, defaults, customOptions);
-  const result = await window.api.openTerminal(sessionId, projectPath, false, resumeOptions);
+  const options = await sessionStartOptions(sessionId, projectPath, customOptions);
+  const result = await askForTerminal(sessionId, projectPath, false, options);
   if (result.elsewhere) {
     dropUnopened(sessionId);
     // Opened by the app and not by a click: nobody is asked, it just stays closed.
     if (!focus) return result;
-    return settleElsewhere(session, result.elsewhere, (elsewhere) => openSession(session, { ...resumeOptions, elsewhere }, { focus, projectPath }));
+    return settleElsewhere(session, result.elsewhere, (elsewhere) => openSession(session, { ...options, elsewhere }, { focus, projectPath }));
   }
   if (!result.ok) {
-    entry.terminal.write(`\r\nError: ${result.error}\r\n`);
-    entry.closed = true;
-    if (focus) showSession(sessionId); // the reason is in its terminal
+    sessionOpenFailed(entry, result.error, { projectPath, focus, ...(restored ? { known: restored } : { options: customOptions }) });
     return result;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
@@ -1954,13 +1958,8 @@ async function openRestoredSession({ sessionId, projectPath, type, running }) {
   }
   // The recorded directory, not the row's: the row follows a session into a
   // worktree, which may be gone by now.
-  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath });
-  if (refused) {
-    // It has just ended: its row must not go on saying that it runs.
-    const pending = pendingSessions.get(sessionId);
-    if (pending) pending.exited = true;
-    throw new Error(refused.error);
-  }
+  const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : { hasTranscript: true } });
+  if (refused) throw new Error(refused.error);
 }
 
 /** After a crash of this window's page: attaches to the sessions it showed, which kept running. */
@@ -2143,13 +2142,7 @@ startViewHistory();
     }
     // Save sidebar width to settings
     const width = parseInt(sidebar.style.width);
-    if (width) {
-      window.api.getSetting('global').then(g => {
-        const global = g || {};
-        global.sidebarWidth = width;
-        window.api.setSetting('global', global);
-      });
-    }
+    if (width) window.api.mergeSetting('global', { sidebarWidth: width });
   });
 }
 
@@ -2195,8 +2188,12 @@ startViewHistory();
 terminalsEl.addEventListener('wheel', (e) => {
   if (terminalFont.onWheel(e)) { e.preventDefault(); e.stopPropagation(); }
 }, { capture: true, passive: false });
+window.api.onSettingsChanged?.(patch => {
+  useSettings(patch);
+  if (window.speech) window.speech.settingsChanged();
+  refreshSidebar();
+});
 window.api.onTerminalFontChanged?.(settings => terminalFont.apply(settings));
-window.api.onTerminalThemeChanged?.(name => window._applyTerminalTheme(name));
 
 // Warm up xterm.js renderer so first terminal open is fast
 setTimeout(() => {
@@ -2222,19 +2219,7 @@ setTimeout(() => {
     if (global.sidebarWidth) {
       document.getElementById('sidebar').style.width = global.sidebarWidth + 'px';
     }
-    if (global.visibleSessionCount) {
-      visibleSessionCount = global.visibleSessionCount;
-    }
-    if (global.sessionMaxAgeDays) {
-      sessionMaxAgeDays = global.sessionMaxAgeDays;
-    }
-    if (global.uiScale && typeof window.api.setZoomFactor === 'function') {
-      window.api.setZoomFactor(global.uiScale);
-    }
-    if (global.terminalTheme && TERMINAL_THEMES[global.terminalTheme]) {
-      currentThemeName = global.terminalTheme;
-      TERMINAL_THEME = getTerminalTheme();
-    }
+    useSettings(global);
     terminalFont.apply(global);
   }
 })();
@@ -2485,9 +2470,19 @@ function billingChips(usage) {
   return chips;
 }
 
+// A sign-in that is missing or was refused usually clears within a minute, when
+// the CLI has written a new token, so it is looked at again before the next poll.
+const USAGE_SIGN_IN_RECHECK_MS = 45 * 1000;
+let usageRecheckTimer = null;
+
+const isUsageSignInReason = (reason) => reason === 'http_401' || reason === 'no_token';
+
 async function refreshQuotaGauge() {
+  clearTimeout(usageRecheckTimer);
   try {
     const usage = await window.api.getUsage();
+    clearTimeout(usageRecheckTimer);
+    if (isUsageSignInReason(usage?._reason)) usageRecheckTimer = setTimeout(refreshQuotaGauge, USAGE_SIGN_IN_RECHECK_MS);
     // Prefer the API's self-describing rows; fall back to the flat 5-hour keys.
     const rows = Array.isArray(usage?.limits) && usage.limits.length
       ? usage.limits
@@ -2533,7 +2528,9 @@ function showQuotaUnavailable(usage) {
     'Your usage could not be read, so no number is shown.',
     usage && usage._reason === 'no_token' ? 'It belongs to a Claude subscription: type /login in a session to sign in.' : '',
     usage && usage._detail ? usage._detail + '.' : '',
-    retry ? 'Switchboard tries again in about ' + retry + ' s.' : 'Switchboard tries again every 5 minutes.',
+    retry ? 'Switchboard tries again in about ' + retry + ' s.'
+      : isUsageSignInReason(usage && usage._reason) ? 'Switchboard looks for a new sign-in every 45 seconds.'
+      : 'Switchboard tries again every 5 minutes.',
   ].filter(Boolean).join(' ');
 
   quotaGaugeEl.replaceChildren(buildStateChip({

@@ -1,4 +1,18 @@
 const fs = require('node:fs');
+const os = require('node:os');
+
+// Claude Code reads every transcript there is before it writes the cache, and a
+// run that is cut short keeps nothing. Measured 2026-12-21 with 37,000
+// transcripts (40 GB): 7 to 15 s to the folder-trust question, 53 minutes to the
+// new cache. With that new cache a second run was still reading after 170 s.
+// So opening the page tries for a minute, which does for a short history, and
+// only the button on the page starts a run that may take hours.
+const SHORT_RUN_MS = 60 * 1000;
+const LONG_RUN_MS = 3 * 60 * 60 * 1000;
+const REFRESHED_EVERY_MS = 2000;
+// Looked through again before each new piece of output: what is searched for can
+// come in pieces, with drawing codes in between.
+const TAIL_CHARS = 4096;
 
 function stripTerminal(output) {
   return output
@@ -16,12 +30,21 @@ function selectedTrustOption(output) {
   return matches.at(-1)?.[1].toLowerCase();
 }
 
+/** The words last on the screen, for the log; the spinner redraws itself in between. */
+function screenWords(output) {
+  return stripTerminal(output).replace(/[^\w\s.,:;'"()?/\\-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(-300);
+}
+
 // Keep navigation and confirmation in separate writes. Wait for Claude to
 // render the selected Yes before pressing Enter, including on older CLIs that
 // already select Yes. Never confirm an unknown selection.
-function runStatsCommand({ spawn, shell, args, options, timeoutMs = 10000 }) {
+//
+// isRefreshed: asked every REFRESHED_EVERY_MS; true ends the run, since the
+// numbers are then in the cache whatever the screen says.
+// onStarted(p, tell): tells when the program is there, and with it its pid (pty-spawn.js).
+function runStatsCommand({ spawn, shell, args, options, timeoutMs = SHORT_RUN_MS, isRefreshed = () => false, onStarted = (_p, tell) => tell(true) }) {
   return new Promise((resolve) => {
-    let p, timeout, inputTimer;
+    let p, timeout, inputTimer, refreshedTimer;
     let output = '';
     let settled = false;
     let trustPrompt = false;
@@ -29,14 +52,22 @@ function runStatsCommand({ spawn, shell, args, options, timeoutMs = 10000 }) {
     let confirmed = false;
     const subscriptions = [];
 
-    function finish(error = null, code = undefined) {
+    function finish(error = null, { timedOut = false, code } = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
       clearTimeout(inputTimer);
+      clearTimeout(refreshedTimer);
       for (const subscription of subscriptions) subscription?.dispose();
-      try { p?.kill(); } catch {}
-      resolve(code ? { error, code } : { error });
+      try { if (p) p.kill(); } catch {}
+      resolve(error ? { error, timedOut, screen: screenWords(output), ...(code ? { code } : {}) } : { error });
+    }
+
+    function lookForRefresh() {
+      refreshedTimer = setTimeout(() => {
+        if (isRefreshed()) finish();
+        else lookForRefresh();
+      }, REFRESHED_EVERY_MS);
     }
 
     function sendAfterRender(key, delay) {
@@ -56,15 +87,21 @@ function runStatsCommand({ spawn, shell, args, options, timeoutMs = 10000 }) {
 
     try {
       p = spawn(shell, args, options);
-      timeout = setTimeout(() => finish('Claude took too long to answer (timed out).'), timeoutMs);
+      timeout = setTimeout(() => finish('Claude took too long to answer (timed out).', { timedOut: true }), timeoutMs);
+      lookForRefresh();
+      // It reads for a long time beside the sessions, so they go first.
+      onStarted(p, (started) => {
+        try { if (started && p.pid) os.setPriority(p.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
+      });
       subscriptions.push(p.onData((data) => {
         if (settled) return;
         output = (output + data).slice(-65536);
-        const text = stripTerminal(output);
+        // Not all of it: a long run redraws its spinner for an hour.
+        const recent = stripTerminal(output.slice(-(data.length + TAIL_CHARS)));
         if (!confirmed) {
-          if (/trust[^\r\n]*folder/i.test(text)) trustPrompt = true;
+          if (/trust[^\r\n]*folder/i.test(recent)) trustPrompt = true;
           if (trustPrompt) {
-            const selected = selectedTrustOption(text);
+            const selected = selectedTrustOption(stripTerminal(output));
             if (!inputTimer) {
               if (selected === 'no' && !moved) sendAfterRender('\x1b[B', 1000);
               else if (selected === 'yes') sendAfterRender('\r', moved ? 100 : 1000);
@@ -72,11 +109,11 @@ function runStatsCommand({ spawn, shell, args, options, timeoutMs = 10000 }) {
             return;
           }
         }
-        if (/streak/i.test(text)) finish();
-        else if (SIGN_IN.test(text)) finish('Claude is not signed in on this computer.', 'signed-out');
+        if (/streak/i.test(recent)) finish();
+        else if (SIGN_IN.test(recent)) finish('Claude is not signed in on this computer.', { code: 'signed-out' });
       }));
       subscriptions.push(p.onExit(({ exitCode } = {}) => (exitCode === 127 // a shell that found no such program
-        ? finish('Claude Code was not found on this computer.', 'no-claude')
+        ? finish('Claude Code was not found on this computer.', { code: 'no-claude' })
         : finish('Claude ended before it had counted them.'))));
     } catch {
       finish('Claude could not be started.');
@@ -94,10 +131,31 @@ function readStatsCache(cachePath) {
   }
 }
 
+/** Claude caches completed UTC days; today's activity is computed in its UI. */
+function coversYesterday(cache, now) {
+  const yesterday = new Date(now());
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  const lastDate = cache?.stats.lastComputedDate;
+  return typeof lastDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(lastDate)
+    && lastDate >= yesterday.toISOString().slice(0, 10);
+}
+
+/** A cache with a later last day than the one before the run: written whole, at the end of a run. */
+function hasLaterDay(cache, before) {
+  const lastDate = cache?.stats.lastComputedDate;
+  return typeof lastDate === 'string' && (!before || lastDate > before.stats.lastComputedDate);
+}
+
+/** run({ isRefreshed }) is not called when the cache already covers yesterday: a run could add nothing to it. */
 async function refreshStatsCache(cachePath, run, now = () => new Date()) {
   const before = readStatsCache(cachePath);
+  if (coversYesterday(before, now)) return { stats: before.stats, statsError: null };
   let error, code;
-  try { ({ error, code } = await run()); }
+  const isRefreshed = () => {
+    const cache = readStatsCache(cachePath);
+    return coversYesterday(cache, now) || hasLaterDay(cache, before);
+  };
+  try { ({ error, code } = await run({ isRefreshed })); }
   catch { error = 'Claude could not be asked for them.'; }
   const after = readStatsCache(cachePath);
 
@@ -105,20 +163,12 @@ async function refreshStatsCache(cachePath, run, now = () => new Date()) {
     if (!after) {
       error = 'Claude left no numbers that can be read.';
     } else {
-      // Claude caches completed UTC days; today's activity is computed in its
-      // UI. An unchanged cache through yesterday is normal on repeat refreshes.
-      const yesterday = new Date(now());
-      yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-      const lastDate = after.stats.lastComputedDate;
-      const current = typeof lastDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(lastDate)
-        && lastDate >= yesterday.toISOString().slice(0, 10);
-      const advanced = !before || after.mtimeMs > before.mtimeMs
-        || (typeof lastDate === 'string' && lastDate > before.stats.lastComputedDate);
-      if (!current && !advanced) error = 'Claude counted nothing newer.';
+      const advanced = !before || after.mtimeMs > before.mtimeMs || hasLaterDay(after, before);
+      if (!coversYesterday(after, now) && !advanced) error = 'Claude counted nothing newer.';
     }
   }
 
   return { stats: after?.stats || before?.stats || null, statsError: error || null, ...(error && code ? { statsCode: code } : {}) };
 }
 
-module.exports = { runStatsCommand, refreshStatsCache };
+module.exports = { runStatsCommand, refreshStatsCache, SHORT_RUN_MS, LONG_RUN_MS };

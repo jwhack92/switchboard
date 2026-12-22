@@ -157,49 +157,8 @@ function transformUsageResponse(apiUsage) {
   return usage;
 }
 
-async function fetchUsage() {
-  const oauth = getOAuthToken();
-  if (!oauth?.accessToken) return null;
-
-  const res = await fetch('https://api.anthropic.com/api/oauth/usage', {
-    headers: {
-      'Authorization': `Bearer ${oauth.accessToken}`,
-      'Content-Type': 'application/json',
-      'User-Agent': 'claude-code/2.1.74',
-      'anthropic-beta': 'oauth-2025-04-20',
-    },
-    signal: AbortSignal.timeout(10000),
-  });
-
-  if (res.status === 429) {
-    const retryAfter = parseInt(res.headers.get('retry-after') || '0', 10);
-    return { _rateLimited: true, retryAfterSeconds: retryAfter };
-  }
-
-  if (!res.ok) {
-    console.error('[claude-auth] Usage API error:', res.status, res.statusText);
-    return null;
-  }
-  return await res.json();
-}
-
-async function fetchAndTransformUsage() {
-  try {
-    const raw = await fetchUsage();
-    if (raw === null) {
-      return getOAuthToken()?.accessToken ? { _error: true } : { _error: true, _reason: 'no_token' };
-    }
-    if (raw?._rateLimited) {
-      return { _rateLimited: true, retryAfterSeconds: raw.retryAfterSeconds };
-    }
-    return transformUsageResponse(raw);
-  } catch (err) {
-    return { _error: true, _reason: 'network' };
-  }
-}
-
 module.exports = {
-  getOAuthToken, fetchUsage, fetchAndTransformUsage, getConfigDir,
+  getOAuthToken, getConfigDir,
   // Exported so usage-source.js's richer verdict can be rendered in the
   // legacy `get-usage` shape without issuing a second request.
   transformUsageResponse, formatResetTime,

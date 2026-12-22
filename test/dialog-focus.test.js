@@ -75,6 +75,7 @@ function bootPage() {
     openSession: (session) => { page.calls.push('resume ' + session.sessionId); },
     loadProjects: async () => {},
     rebindSidebarEvents() {}, projects: [], ignoreHeldKey() {},
+    focusSessionView: (entry) => entry.terminal.focus(),
     activeSessionId: 'a',
     openSessions: new Map([['a', { terminal: { focus: () => page.calls.push('terminal focus') } }]]),
   });
@@ -205,6 +206,7 @@ test('a box or view that closes gives the keyboard to the terminal on screen, no
     file: 'public/dialogs.js',
     globals: {
       document: { body: {} }, activeSessionId: 'moved here',
+      focusSessionView: (entry) => entry.terminal.focus(),
       openSessions: new Map([['moved here', { element: { offsetParent: {} }, terminal: { focus: () => focused.push('moved here') } }]]),
     },
   });

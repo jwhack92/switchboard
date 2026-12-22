@@ -3,9 +3,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runStatsCommand, refreshStatsCache } = require('../stats-refresh');
+const { runStatsCommand, refreshStatsCache, SHORT_RUN_MS, LONG_RUN_MS } = require('../stats-refresh');
 
-function ptyFixture(t, { writeError = false, timeoutMs = 10000 } = {}) {
+function ptyFixture(t, { writeError = false, timeoutMs = 10000, ...more } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let onData, onExit, killed = 0;
   const writes = [];
@@ -19,7 +19,7 @@ function ptyFixture(t, { writeError = false, timeoutMs = 10000 } = {}) {
       onData(fn) { onData = fn; return { dispose() {} }; },
       onExit(fn) { onExit = fn; return { dispose() {} }; },
     }),
-    shell: '/bin/sh', args: ['-c', 'claude "/stats"'], options: {}, timeoutMs,
+    shell: '/bin/sh', args: ['-c', 'claude "/stats"'], options: {}, timeoutMs, ...more,
   });
   return { result, writes, data: value => onData(value), exit: code => onExit({ exitCode: code }), kills: () => killed };
 }
@@ -82,6 +82,48 @@ test('times out instead of confirming when Down never produces a Yes selection',
   t.mock.timers.tick(9000);
   assert.match((await p.result).error, /timed out/);
   assert.deepEqual(p.writes, ['\x1b[B']);
+});
+
+test('ends when the cache is refreshed, whatever the screen shows', async t => {
+  let refreshed = false;
+  const p = ptyFixture(t, { timeoutMs: LONG_RUN_MS, isRefreshed: () => refreshed });
+  p.data('Loading your Claude Code stats…');
+  t.mock.timers.tick(LONG_RUN_MS - 5000);
+  assert.equal(p.kills(), 0, 'a long run is left to finish');
+  refreshed = true;
+  t.mock.timers.tick(2000);
+  assert.equal(p.kills(), 1, 'ended by the cache');   // before the await, which would wait for ever
+  assert.deepEqual(await p.result, { error: null });
+});
+
+test('finds the finished screen after much other output, in pieces and with drawing codes inside', async t => {
+  const p = ptyFixture(t);
+  for (let i = 0; i < 40; i++) p.data('\x1b[2G\x1b[38;2;1;2;3m✢\x1b[39m Loading your stats…\r'.repeat(60));
+  for (const piece of ['Current\x1b[43Gst', 're', '\x1b[1m', 'ak: 2 days']) p.data(piece);
+  assert.equal(p.kills(), 1);
+  assert.equal((await p.result).error, null);
+});
+
+test('a failed run gives the last words of the screen, without its drawing characters', async t => {
+  const p = ptyFixture(t);
+  p.data('\x1b[2J▔▔▔\x1b[2G Settings  Stats\r\n ✢ Loading your Claude Code stats…\r\n' + '✶\b✻\b'.repeat(500));
+  t.mock.timers.tick(10000);
+  assert.deepEqual(await p.result, { error: 'Claude took too long to answer (timed out).', timedOut: true, screen: 'Settings Stats Loading your Claude Code stats' });
+});
+
+test('the run goes behind the sessions once its program is there, not before it has a process id', async t => {
+  const set = [];
+  t.mock.method(os, 'setPriority', (...args) => { set.push(args); });
+  let tell;
+  let pid = 0;
+  const p = ptyFixture(t, { onStarted: (proc, fn) => { Object.defineProperty(proc, 'pid', { get: () => pid }); tell = fn; } });
+  assert.deepEqual(set, []);
+  tell(false);
+  pid = 4711;
+  tell(true);
+  assert.deepEqual(set, [[4711, os.constants.priority.PRIORITY_BELOW_NORMAL]]);
+  p.exit(1);
+  await p.result;
 });
 
 for (const exitCode of [0, 1, 127]) {
@@ -154,17 +196,38 @@ test('accepts a cache date advancing even when the filesystem timestamp is uncha
   assert.equal(result.stats.lastComputedDate, '2026-09-06');
 });
 
-test('an unchanged cache through yesterday is normal on a repeat refresh', async t => {
+test('a cache through yesterday is answered without a run', async t => {
   const c = cacheFixture(t, '2026-09-06');
-  const result = await refreshStatsCache(c.file, async () => ({ error: null }), c.now);
-  assert.equal(result.statsError, null);
+  const result = await refreshStatsCache(c.file, () => assert.fail('no run'), c.now);
+  assert.deepEqual(result, { stats: { lastComputedDate: '2026-09-06', totalSessions: 1 }, statsError: null });
 });
 
-test('a current cache does not hide a failed command', async t => {
-  const c = cacheFixture(t, '2026-09-06');
-  const result = await refreshStatsCache(c.file, async () => ({ error: 'Stats refresh timed out.' }), c.now);
-  assert.match(result.statsError, /timed out/);
-  assert.equal(result.stats.lastComputedDate, '2026-09-06');
+test('the run is told when the cache moves on, also when that is not as far as yesterday', async t => {
+  const seen = [];
+  const look = async (c, write) => {
+    await refreshStatsCache(c.file, async ({ isRefreshed }) => { write(); seen.push(isRefreshed()); return { error: null }; }, c.now);
+  };
+  const c = cacheFixture(t);
+  await look(c, () => c.write('2026-08-20'));
+  await look(c, () => c.write('2026-09-05'));
+  const none = cacheFixture(t, null);
+  await look(none, () => {});
+  await look(none, () => none.write('2026-09-05'));
+  assert.deepEqual(seen, [false, true, false, true]);
+});
+
+test('the run is told when the cache covers yesterday, and not for a half-written file', async t => {
+  const c = cacheFixture(t);
+  const seen = [];
+  await refreshStatsCache(c.file, async ({ isRefreshed }) => {
+    seen.push(isRefreshed());
+    fs.writeFileSync(c.file, '{"lastComputedDate":"2026-09-06"');
+    seen.push(isRefreshed());
+    c.write('2026-09-06');
+    seen.push(isRefreshed());
+    return { error: null };
+  }, c.now);
+  assert.deepEqual(seen, [false, false, true]);
 });
 
 test('keeps the last readable cache when the refreshed file is invalid', async t => {
@@ -221,11 +284,11 @@ const SIX_TERMINAL_VALUES = {
  * Loads the refresh-stats block and returns its handler with everything the
  * fakes saw. The hidden command "runs" until the test settles it: runs[i].finish(outcome).
  */
-function bootRefreshStats({ base = { PATH: 'C:\\fake\\bin' }, settings = { shellProfile: 'bash-profile' }, profile = BASH_PROFILE, usage = async () => ({ fiveHour: 12 }) } = {}) {
+function bootRefreshStats({ base = { PATH: 'C:\\fake\\bin' }, settings = { shellProfile: 'bash-profile' }, profile = BASH_PROFILE } = {}) {
   const block = sourceCut.cut('main.js', '// --- IPC: refresh-stats', '// --- IPC: get-usage');
   const realShellArgs = sourceCut.realOrStandIn('./shell-profiles').shellArgs;
   const handlers = new Map();
-  const seen = { cacheFiles: [], runs: [], settingKeys: [], profileIds: [], shellArgs: [], spawned: [], warns: [], usageCalls: 0, failNextCache: null };
+  const seen = { cacheFiles: [], runs: [], settingKeys: [], profileIds: [], shellArgs: [], spawned: [], warns: [], infos: [], failNextCache: null };
   sourceCut.load(block, {
     file: 'main.js',
     globals: {
@@ -234,11 +297,12 @@ function bootRefreshStats({ base = { PATH: 'C:\\fake\\bin' }, settings = { shell
       // there (statsPtyEnv) is the real one here and not a missing global.
       ...sourceCut.realOrStandIn('./pty-env', {}),
       ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
-      fetchAndTransformUsage: () => { seen.usageCalls++; return usage(); },
+      ptyLaunches: { onStarted: 'onStarted' },
+      require: () => ({ LONG_RUN_MS }),
       refreshStatsCache: async (file, run) => {
         seen.cacheFiles.push(file);
         if (seen.failNextCache) { const error = seen.failNextCache; seen.failNextCache = null; throw error; }
-        const outcome = await run();
+        const outcome = await run({ isRefreshed: 'isRefreshed' });
         return { stats: { lastComputedDate: '2026-09-06' }, statsError: outcome.error };
       },
       runStatsCommand: (opts) => new Promise((resolve) => { seen.runs.push({ opts, finish: resolve }); }),
@@ -252,12 +316,12 @@ function bootRefreshStats({ base = { PATH: 'C:\\fake\\bin' }, settings = { shell
       cleanPtyEnv: base,
       ...sourceCut.realOrStandIn('./launch-plan', {}),
       LAUNCH_HOST: { platform: 'linux', fs: null, gitBash: null },
-      log: { warn: (...args) => seen.warns.push(args), info() {}, error() {}, debug() {} },
+      log: { warn: (...args) => seen.warns.push(args), info: (line) => seen.infos.push(line), error() {}, debug() {} },
     },
   });
   const handler = handlers.get('refresh-stats');
   assert.equal(typeof handler, 'function', 'the block registers the refresh-stats handler');
-  return { refresh: () => handler({}), seen, realShellArgs };
+  return { refresh: (options) => handler({}, options), seen, realShellArgs };
 }
 
 test('stats refresh wiring (pin): one run at a time; the home folder; the command; an environment holding the base plus the six terminal values', async t => {
@@ -268,7 +332,6 @@ test('stats refresh wiring (pin): one run at a time; the home folder; the comman
     const third = refresh();
     assert.equal(seen.runs.length, 1, 'the command was started once');
     assert.equal(seen.cacheFiles.length, 1);
-    assert.equal(seen.usageCalls, 1, 'the usage numbers were asked for once');
 
     seen.runs[0].finish({ error: null });
     const answers = await Promise.all([first, second, third]);
@@ -282,7 +345,6 @@ test('stats refresh wiring (pin): one run at a time; the home folder; the comman
     assert.equal(seen.runs.length, 2, 'a request after the run starts the command again');
     seen.runs[1].finish({ error: null });
     assert.notEqual(await next, answers[0]);
-    assert.equal(seen.usageCalls, 2);
   });
 
   await t.test('one run at a time: a run that fails does not block the next one', async () => {
@@ -306,6 +368,8 @@ test('stats refresh wiring (pin): one run at a time; the home folder; the comman
     assert.equal(options.cols, 120);
     assert.equal(options.rows, 40);
     assert.deepEqual(seen.cacheFiles, [STATS_CACHE_FILE], 'the cache that is checked is STATS_CACHE_PATH');
+    assert.equal(seen.runs[0].opts.isRefreshed, 'isRefreshed', 'the run looks at the cache');
+    assert.equal(seen.runs[0].opts.onStarted, 'onStarted', 'and hears when its program is there');
     seen.runs[0].finish({ error: null });
     await pending;
   });
@@ -377,25 +441,38 @@ test('stats refresh wiring (pin): one run at a time; the home folder; the comman
     await pending;
   });
 
-  await t.test('the answer: what the cache check gave, plus the usage numbers; a failed usage read gives an empty object', async () => {
-    const usage = { fiveHour: 12 };
-    const ok = bootRefreshStats({ usage: async () => usage });
-    const pending = ok.refresh();
-    ok.seen.runs[0].finish({ error: 'Stats refresh timed out.' });
+  await t.test('the answer is what the cache check gave; a failed run is logged with the screen it left', async () => {
+    const { refresh, seen } = bootRefreshStats();
+    const pending = refresh();
+    seen.runs[0].finish({ error: 'Claude took too long to answer (timed out).', screen: 'Loading your stats' });
     const answer = await pending;
-    assert.equal(answer.statsError, 'Stats refresh timed out.');
-    assert.equal(answer.stats.lastComputedDate, '2026-09-06');
-    assert.equal(answer.usage, usage);
-    assert.equal(ok.seen.warns.length, 1, 'a stats error is logged once as a warning');
-
-    const noUsage = bootRefreshStats({ usage: async () => { throw new Error('offline'); } });
-    const pendingNoUsage = noUsage.refresh();
-    noUsage.seen.runs[0].finish({ error: null });
-    const answerNoUsage = await pendingNoUsage;
-    assert.equal(answerNoUsage.statsError, null);
-    assert.deepEqual(Object.keys(answerNoUsage.usage), []);
-    assert.equal(noUsage.seen.warns.length, 0);
+    assert.deepEqual({ ...answer }, { stats: { lastComputedDate: '2026-09-06' }, statsError: 'Claude took too long to answer (timed out).' });
+    assert.equal(seen.warns.length, 1, 'a stats error is logged once as a warning');
+    assert.equal(seen.infos.at(-1), '[stats] last on the screen: Loading your stats');
   });
+});
+
+test('refresh-stats: after a minute that was not enough no other short run starts; the long run gets hours, and one that finishes opens the short way again', async () => {
+  const { refresh, seen } = bootRefreshStats();
+  const first = refresh();
+  assert.equal(seen.runs[0].opts.timeoutMs, undefined, 'the short limit of stats-refresh.js');
+  seen.runs[0].finish({ error: 'Claude took too long to answer (timed out).', timedOut: true, screen: 'Loading' });
+  const tooLong = { stats: { lastComputedDate: '2026-09-06' }, statsError: null, tooLong: true };
+  assert.deepEqual({ ...await first }, tooLong);
+  assert.deepEqual({ ...await refresh() }, tooLong);
+  assert.equal(seen.runs.length, 1);
+  assert.equal(seen.warns.length, 0, 'a long history is not an error');
+
+  const long = refresh({ long: true });
+  assert.equal(seen.runs[1].opts.timeoutMs, LONG_RUN_MS);
+  assert.equal(await Promise.race([refresh(), 'waits']), 'waits', 'the page opened meanwhile waits for the same run');
+  seen.runs[1].finish({ error: null });
+  assert.equal((await long).statsError, null);
+  const next = refresh();
+  assert.equal(seen.runs.length, 3);
+  seen.runs[2].finish({ error: 'Claude exited before stats finished.', timedOut: false });
+  assert.match((await next).statsError, /exited/, 'another failure is told as it is');
+  assert.ok(SHORT_RUN_MS >= 45000);
 });
 
 test('stats-refresh: the refresh-stats handler uses statsPtyEnv (wiring only)', async () => {
@@ -444,8 +521,8 @@ test('stats-refresh: on Windows the Stats run starts claude.exe directly with "/
           gitBash: null,
         },
         ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
-        fetchAndTransformUsage: async () => ({}),
-        refreshStatsCache: async (file, run) => ({ stats: null, statsError: (await run()).error }),
+        ptyLaunches: { onStarted() {} },
+        refreshStatsCache: async (file, run) => ({ stats: null, statsError: (await run({})).error }),
         runStatsCommand: (opts) => { runs.push(opts); return Promise.resolve({ error: null }); },
         STATS_CACHE_PATH: STATS_CACHE_FILE,
         getSetting: () => ({ shellProfile: 'auto' }),

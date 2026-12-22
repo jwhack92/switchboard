@@ -324,6 +324,7 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
   let options = null;
   const context = vm.createContext({
     require: () => ({ watchProjects: (o) => { options = o; return { close() {} }; } }),
+    mainStall: { named: (_name, fn) => fn },
     PROJECTS_DIR: '/projects', log: {}, mainFaults: { report: note('report') },
     getFolderMeta: (folder) => ({ F: { projectPath: '/p' }, N: { projectPath: null } })[folder] || null,
     tokenUsage: { noteChanged: note('noteChanged'), catchUp: note('catchUp') },

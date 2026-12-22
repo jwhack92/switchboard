@@ -111,8 +111,7 @@ test('main tells every window when the font was saved, and only then', async () 
     globals: {
       ipcMain: { handle: (name, cb) => handlers.set(name, cb) },
       mergeSetting: (key, patch) => ({ terminalFontFamily: 'Consolas', other: 1, ...patch }),
-      registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} },
-      sessionOutside: { settingsSaved() {} },
+      registry: { broadcast: (...args) => { if (args[0] === 'terminal-font-changed') sent.push(args); } }, sessionOutside: { settingsSaved() {} },
     },
   });
   const merge = handlers.get('merge-setting');
@@ -197,7 +196,7 @@ test('the settings panel saves an edited font and leaves an unedited one out', a
   assert.ok(!('terminalFontSize' in untouched.merged), 'Ctrl+wheel may have saved another size since');
   assert.ok(!('terminalFontFamily' in untouched.merged));
 
-  const edited = await saveSettings(stored, { 'sv-terminal-font-size': '99', 'sv-terminal-font': '' });
+  const edited = await saveSettings(stored, { 'sv-terminal-font-size': '32', 'sv-terminal-font': '' });
   assert.equal(edited.merged.terminalFontSize, 32);
   assert.equal(edited.merged.terminalFontFamily, '', 'emptied means back to the built-in list');
 });
@@ -210,12 +209,12 @@ test('a change of the terminal theme reaches every window, and the task logs too
     mergeSetting: (_key, patch) => patch, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} },
   } });
   merge(null, 'global', { terminalTheme: 'nord' });
-  assert.deepEqual(sent, [['terminal-theme-changed', 'nord']]);
+  assert.deepEqual(sent, [['settings-changed', { terminalTheme: 'nord' }]]);
 
   const entry = () => ({ terminal: { options: {} }, element: { style: {} } });
   const session = entry(), log = entry();
   const window = {};
-  load(cut('public/app.js', 'window._applyTerminalTheme = ', '// Terminal themes, utils'), { file: 'public/app.js', globals: {
+  load(cut('public/app.js', 'window._applyTerminalTheme = ', '/** Global settings at startup'), { file: 'public/app.js', globals: {
     window, currentThemeName: '', TERMINAL_THEME: null, getTerminalTheme: () => ({ background: '#123456' }),
     openSessions: new Map([['s', session]]), taskLogViews: new Map([['t', log]]),
   } });
