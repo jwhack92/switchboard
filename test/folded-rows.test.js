@@ -31,7 +31,7 @@ function listOf(projects, globals = {}) {
   let page = new El();
   const state = {
     openSessions: new Map(), activeSessionId: null, isSessionRunning: () => false,
-    refreshSidebar: () => { state.redraws += 1; state.draw(); }, redraws: 0, ...globals,
+    refreshSidebar: ({ views }) => { assert.equal(views, false); state.redraws += 1; state.draw(); }, redraws: 0, ...globals,
   };
   state.sidebarContent = { querySelectorAll: () => state.unfilled || [] };
   const folded = load(SOURCE, { file: 'public/folded-rows.js', globals: { ...state, module: { exports: {} } } });

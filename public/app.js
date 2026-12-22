@@ -1040,7 +1040,8 @@ window.api.onCliBusyState((sessionId, busy) => {
 // only the session list moved, so the project page patches itself in place
 // instead of rebuilding — a rebuild several times a minute would throw away
 // the Plan tab's expansion state, an open Add-todo field and any inline edit.
-function refreshSidebar({ resort = false, reason = 'project' } = {}) {
+// views=false: only the list. For rows it did not have yet, when nothing else changed.
+function refreshSidebar({ resort = false, reason = 'project', views = true } = {}) {
   // When searching, always use all projects (search ignores archive filter)
   let projects = (searchMatchIds !== null)
     ? cachedAllProjects
@@ -1065,7 +1066,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
 
   renderProjects(projects, resort);
   showSessionsFound(); // a filter button draws the list again and changes what the line has to say
-  if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
+  if (views && typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
 }
 
 // --- The filters this window had before a reload (list-place.js) ---

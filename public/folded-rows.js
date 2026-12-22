@@ -42,14 +42,14 @@ const FoldedRows = (() => {
   /** After something was opened: fills what is open now and has rows missing. */
   function drawOpened() {
     const isOpen = (list) => list.style.display !== 'none' && !list.closest('.project-header.collapsed + *, .worktree-header.collapsed + *');
-    if ([...sidebarContent.querySelectorAll('[data-unfilled]')].some(isOpen)) refreshSidebar({ reason: 'sessions' });
+    if ([...sidebarContent.querySelectorAll('[data-unfilled]')].some(isOpen)) refreshSidebar({ views: false });
   }
 
-  /** A session was opened or began to run: it gets its row. */
+  /** A session was opened or began to run: it gets its row. In the middle of a switch, so no other view is touched. */
   function drawNeeded() {
     for (const id of without) {
       if (!needsRow(id)) continue;
-      refreshSidebar({ reason: 'sessions' });
+      refreshSidebar({ views: false });
       return;
     }
   }
