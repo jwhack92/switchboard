@@ -170,10 +170,20 @@ test('what takes away a protection is named, in the settings, for a folder and i
   const more = risks({ settings: { askBeforeQuit: false, preLaunchCmd: 'evil', chrome: true, worktree: false, keepCopiesGb: 0, keepAwake: true, shellProfile: 'x', goOnAfterLimit: true, pullChecks: true } }, { settings: { global: { worktree: true } } });
   for (const name of ['askBeforeQuit', 'preLaunchCmd', 'chrome', 'worktree', 'keepCopiesGb', 'goOnAfterLimit', 'pullChecks']) assert.ok(more[`settings:${name}`], name);
   assert.equal(more['settings:keepAwake'], '');
+  const space = (gb) => compare({ settings: { keepCopiesGb: gb } }, { settings: { global: { keepCopiesGb: 2 } } }).items.map(({ risk }) => risk).join();
+  assert.match(space(0.5), /the oldest are deleted/);
+  assert.match(space(0), /No new copies/);
+  assert.equal(space(50), '');
   assert.ok(risks({ settings: { preLaunchCmd: '' } }, { settings: { global: { preLaunchCmd: 'sandbox' } } })['settings:preLaunchCmd'], 'one that goes away can be the protection');
   assert.ok(risks({ folders: [{ folder: '/w/a', settings: { permissionMode: 'skip' } }] }, {}, { '/w/a': '/h/a' })['folders:0:permissionMode']);
   assert.equal(taskRisks({ claude: { dangerouslySkipPermissions: true, allowedTools: 'Bash', preLaunchCmd: 'x', addDirs: '/y', chrome: true } }).length, 5);
   assert.deepEqual(taskRisks({ claude: { model: 'opus', permissionMode: 'plan' } }), []);
+});
+
+test('the space for copies is 0, or 500 MB to 50 GB', () => {
+  const taken = (gb) => read({ ...head, settings: { keepCopiesGb: gb } }).parts.settings?.keepCopiesGb;
+  assert.deepEqual([0, 0.5, 2, 50].map(taken), [0, 0.5, 2, 50]);
+  assert.deepEqual([-1, 0.4, 51, '2', null].map(taken), Array(5).fill(undefined));
 });
 
 test('new, changed and the same; what has no folder here is kept aside', () => {

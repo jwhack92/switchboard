@@ -40,6 +40,7 @@ const HELP_NEWS = [
     { id: 'line-height', group: 'terminal', text: 'Put more space between the lines of the terminals.', where: 'Terminal line height, in Global settings', show: 'setting:sv-terminal-line-height', also: 'spacing font' },
     { id: 'parts', group: 'keyboard', text: 'Go from the terminal to the list of sessions and back with one key.', where: 'It goes through the file panel too, when that is open. None under Keys in Global settings leaves F6 to the program', key: 'parts', also: 'focus sidebar' },
     { id: 'full-screen', group: 'keyboard', text: 'Switch to full screen while the keyboard is in a terminal too.', where: 'Under Keys in Global settings, None leaves F11 to the program', key: 'full-screen', also: 'fullscreen maximize' },
+    { id: 'keep-limit', group: 'safety', text: 'Limit the space for copies of sessions: over it the oldest go, but none that is pinned, open or the last one.', where: 'Space for copies of sessions, in Global settings', show: 'setting:sv-keep-copies', also: 'kept copy disk size full delete 2 GB' },
     { id: 'at-rest', group: 'safety', text: 'Keep several windows open for less processor time: one unused for a minute, or covered, stands still.', where: 'By itself, for the signs that move, such as the ring of a working session', also: 'performance cpu battery slow idle' },
   ] },
   { title: '22 December 2026', entries: [

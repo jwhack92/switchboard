@@ -1154,6 +1154,8 @@ const sessionKeep = require('./session-keep').createSessionKeep({
   limitGb: () => getSetting('global')?.keepCopiesGb ?? SETTING_DEFAULTS.keepCopiesGb,
   changed: () => sessionCache.notifyRendererProjectsChanged('sessions'),
   indexed: (folder, id) => { searchStore.changed(folder, [id]); sessionCache.refreshFolder(folder, [id]); },
+  isOpen: (id) => runsInTerminal(id), openAnywhere: () => sessionElsewhere.maybeOpen(),
+  tell: () => registry.sendToOne('kept-copies-note'),
 });
 sessionKeep.registerIpc(ipcMain);
 app.on('will-quit', sessionKeep.close);
@@ -2691,7 +2693,7 @@ const SETTING_DEFAULTS = {
   keepSessionsRunning: false,
   // The computer does not go to sleep while a session works (keep-awake.js).
   keepAwake: false,
-  // How much the copies of sessions may use, in GB; 0: no copies (session-keep.js).
+  // How much the copies of sessions may use, in GB: over it the oldest go; 0: no new ones (session-keep.js).
   keepCopiesGb: 2,
 };
 
@@ -4071,7 +4073,7 @@ require('./session-delete').registerSessionDelete({
   deleted: (id, folders) => {
     for (const folder of folders) { searchStore.changed(folder, [id]); refreshFolder(folder, [id]); }
     // Its copy (session-keep.js) would bring its row back. It is in the bin, so this is not the last one.
-    sessionKeep.deleteCopy(id).catch((err) => mainFaults.report('session', `The copy of the deleted session is still there: ${err.message}`, err));
+    sessionKeep.sessionDeleted(id).catch((err) => mainFaults.report('session', `The copy of the deleted session is still there: ${err.message}`, err));
     diskLow.forget();
     notifyRendererProjectsChanged('sessions');
   },
