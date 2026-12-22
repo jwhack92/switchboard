@@ -138,6 +138,7 @@
   document.addEventListener('visibilitychange', () => { if (now.on) say(); });
 
   function take(news) {
+    if (JSON.stringify(news) === JSON.stringify(now)) return; // most looks find nothing new
     const wasOn = now.on;
     now = news;
     refreshSidebar();
@@ -214,6 +215,8 @@
 
   window.PullChecks = {
     of, wordsOf, shown, buildMark, menuItems, inSettings,
+    /** Whether the menu has more under it than the way to the browser. */
+    hasMore: (pull) => kindOf(pull) === 'failed',
     iconOf: (pull) => ICONS_OF[kindOf(pull)], kindOf,
     opened: (url) => { if (now.on) window.api.pullChecksOpened(url); },
   };

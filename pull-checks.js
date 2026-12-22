@@ -74,8 +74,8 @@ function createPullChecks({
     if (!isActive()) return { on: false, trouble: null, pulls: {} };
     return {
       on: true, trouble: trouble?.kind || null,
-      pulls: Object.fromEntries([...all().values()].map(({ url, state, checks, failed, more, changes, said, seenMs, atMs }) => [url, {
-        state, checks, failed, more, changes, atMs, comments: said.filter((ms) => ms > seenMs).length,
+      pulls: Object.fromEntries([...all().values()].map(({ url, state, checks, failed, more, changes, said, seenMs }) => [url, {
+        state, checks, failed, more, changes, comments: said.filter((ms) => ms > seenMs).length,
       }])),
     };
   }

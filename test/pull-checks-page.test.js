@@ -11,7 +11,7 @@ const C = require('../public/pull-checks');
 
 const ONE = 'https://github.com/acme/boats/pull/12';
 const TWO = 'https://github.com/acme/boats/pull/13';
-const pull = (more) => ({ state: 'open', checks: '', failed: [], more: 0, changes: false, comments: 0, atMs: 1, ...more });
+const pull = (more) => ({ state: 'open', checks: '', failed: [], more: 0, changes: false, comments: 0, ...more });
 const failing = pull({ checks: 'failed', failed: ['lint', 'test (22)'] });
 
 test('the words say all of it, the sign what calls for the user most', () => {

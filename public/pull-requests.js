@@ -96,6 +96,9 @@
   /** For the details card. */
   api.cardLinks = (id) => of(id).map((link) => ({ text: `#${link.number}${standOf(link) ? ` ${window.PullChecks.wordsOf(standOf(link))}` : ''}`, title: titleOf(link), run: () => open(link.url) }));
 
+  /** One click opens the only one, unless there is something to do about it. */
+  const hasMenu = (links) => links.length > 1 || (!!links.length && !!standOf(links[0]) && window.PullChecks.hasMore(standOf(links[0])));
+
   let button = null;
 
   /** The newest one in the terminal header, with a menu when there are more. id null: no session is on screen. */
@@ -110,7 +113,7 @@
       button.type = 'button';
       button.addEventListener('click', () => {
         const now = of(button.dataset.sessionId);
-        if (menuItems(button.dataset.sessionId).length > 1) showContextMenu(menuItems(button.dataset.sessionId), { anchor: button });
+        if (hasMenu(now)) api.openMenu(button.dataset.sessionId, button);
         else if (now.length) open(now[0].url);
       });
       controls.prepend(button);
@@ -130,7 +133,7 @@
     }
     button.title = more ? `${links.length} pull requests of this session${pull ? `. #${links[0].number}: ${window.PullChecks.wordsOf(pull)}` : ''}` : titleOf(links[0]);
     button.setAttribute('aria-label', button.title);
-    if (menuItems(id).length > 1) button.setAttribute('aria-haspopup', 'menu');
+    if (hasMenu(links)) button.setAttribute('aria-haspopup', 'menu');
     else button.removeAttribute('aria-haspopup');
   };
 })();

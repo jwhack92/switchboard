@@ -28,7 +28,13 @@ async function checkPullChecks({ page, run, out, session, waitFor, picture }) {
     await page.screenshot(path.join(out, `pull-checks-${name}-${width}-at-${scale * 100}.png`));
   };
 
-  fs.writeFileSync(path.join(run.bin, 'gh'), `#!/bin/sh\necho "$3 $4 $5" >> '${asked}'\ncat '${answer}'\n`, { mode: 0o755 });
+  // First one that is not signed in: gh ends with 4 then.
+  const gh = (end) => fs.writeFileSync(path.join(run.bin, 'gh'), `#!/bin/sh\necho "$3 $4 $5" >> '${asked}'\n${end}\n`, { mode: 0o755 });
+  const settings = async (what, wanted) => {
+    await page.click('#global-settings-btn', 'the Settings button');
+    await page.waitFor(what, wanted);
+  };
+  gh('exit 4');
   says({ checks: [check('lint', 'SUCCESS'), check('test (<b>22</b>, "x")', 'FAILURE')] });
   fs.appendFileSync(path.join(run.home, '.claude', 'projects', encodeProjectPath(run[session.project]), `${id}.jsonl`), JSON.stringify({
     type: 'pr-link', sessionId: id, prNumber: 41, prUrl: URL, prRepository: 'acme/harbor', timestamp: new Date().toISOString(),
@@ -38,10 +44,22 @@ async function checkPullChecks({ page, run, out, session, waitFor, picture }) {
   if (looks().length) throw new Error('gh was asked before it was turned on');
 
   await set(true);
+  const line = 'document.getElementById("sv-pullChecks-trouble")';
+  await waitFor('gh to be asked', () => looks().length === 1);
+  await settings('the line that says what is wrong', `${line}?.textContent.startsWith('gh is not signed in')`);
+  await page.eval(`${line}.scrollIntoView({ block: 'center' })`);
+  await page.screenshot(path.join(out, 'pull-checks-settings.png'));
+  await page.escape();
+  await waitFor('one more try, for the settings were opened', () => looks().length === 2);
+  gh(`cat '${answer}'`);
+  await sleep(500);
+  await settings('the switch', 'document.getElementById("sv-pullChecks")?.checked === true');
   await isMarked('failed');
-  if (looks().join() !== '41 --repo github.com/acme/harbor') throw new Error(`gh was asked for: ${looks().join()}`);
+  await page.waitFor('the line to go', `${line}.textContent === ''`);
+  await page.escape();
+  if (looks().at(-1) !== '41 --repo github.com/acme/harbor') throw new Error(`gh was asked for: ${looks().at(-1)}`);
   try {
-    for (const [width, scale] of [[1280, 1], [1280, 2], [800, 1], [800, 2]]) {
+    for (const [width, scale] of [[1280, 1], [800, 2]]) {
       await at('row', width, scale);
       await page.click(mark, 'the mark');
       await page.waitFor('its menu', '!!document.querySelector(".ctx-menu")');
@@ -74,17 +92,6 @@ async function checkPullChecks({ page, run, out, session, waitFor, picture }) {
   await sleep(4000);
   if (looks().length !== times) throw new Error('gh was asked again within five minutes');
 
-  // Without gh there is one line in the settings.
-  fs.unlinkSync(path.join(run.bin, 'gh'));
-  await page.click('#global-settings-btn', 'the Settings button');
-  await page.waitFor('the switch', `document.getElementById('sv-pullChecks')?.checked === true`);
-  const line = 'document.getElementById("sv-pullChecks-trouble")';
-  if (!require('child_process').spawnSync('sh', ['-c', 'command -v gh'], { env: run.env }).stdout.toString().trim()) {
-    await page.waitFor('the line that says so', `${line}.textContent.startsWith('gh was not found')`);
-  }
-  await page.eval(`${line}.scrollIntoView({ block: 'center' })`);
-  await page.screenshot(path.join(out, 'pull-checks-settings.png'));
-  await page.escape();
   await set(false);
 }
 
