@@ -15,6 +15,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { scanLines } = require('../jsonl-scan');
+const { ROW_TAG } = require('../session-row-version');
 const { encodeProjectPath, belongsToFolder } = require('../encode-project-path');
 const { deriveProjectPath, resolveWorktreePath } = require('../derive-project-path');
 
@@ -96,11 +97,10 @@ function hashHead(fd, stat) {
   if (n === 0) return '';
   const buf = Buffer.allocUnsafe(n);
   if (fs.readSync(fd, buf, 0, n, 0) !== n) throw new Error('JSONL head changed during read');
-  // Tag the state so a change to WHAT is accumulated invalidates saved offsets.
-  // v2: rows carry the directory the session ran in (cwd), which a row resumed
-  // from a v1 offset would never see.
+  // Tag the state so a change to WHAT is accumulated invalidates saved offsets:
+  // a row resumed from an older offset would never see what is new.
   // Include file identity so an atomic replacement with the same prefix resets.
-  return 'v2:' + crypto.createHash('sha1')
+  return ROW_TAG + crypto.createHash('sha1')
     .update(`${stat.dev}:${stat.ino}:`).update(buf).digest('hex');
 }
 

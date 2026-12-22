@@ -4,6 +4,7 @@ const os = require('os');
 const { isShort, quoted } = require('./search-text');
 const dbBackup = require('./db-backup');
 const { meaningOf } = require('./db-trouble');
+const { ROW_VERSION, WRITTEN_BY_OLDER } = require('./session-row-version');
 
 // SWITCHBOARD_DATA_DIR overrides the data dir so a dev/test instance can run
 // alongside the installed app without sharing its DB (main.js also isolates
@@ -238,17 +239,16 @@ if (migrations.length > currentDbVersion) {
       db.prepare(wantScan).run();
     })();
   }
-  // The same for rows of a version from before cwd that ran on this database
-  // since: it gives a session the path of its folder, and the head hash says
-  // 'v1:' (hashHead in harnesses/claude.js). They are marked as seen, so that one
-  // the scan does not come to is no reason for a scan at every start. The index
-  // holds only such rows; an older version keeps it up to date too.
-  const olderRow = "headHash >= 'v1:' AND headHash < 'v1;'";
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_session_cache_older ON session_cache(headHash) WHERE ${olderRow}`);
+  // The same for rows of an older version that ran on this database since: they
+  // lack what it does not know (session-row-version.js), and b5bfedf gives a
+  // session the path of its folder. They are marked as seen, so that one the scan
+  // does not come to is no reason for a scan at every start. The index holds only
+  // such rows; an older version keeps it up to date too.
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_session_cache_before_v${ROW_VERSION} ON session_cache(headHash) WHERE ${WRITTEN_BY_OLDER}`);
   const scanWanted = db.prepare("SELECT value FROM settings WHERE key = 'sessionScanWanted'").get()?.value === 'true';
-  if (!scanWanted && db.prepare(`SELECT 1 FROM session_cache WHERE ${olderRow} LIMIT 1`).get()) {
+  if (!scanWanted && db.prepare(`SELECT 1 FROM session_cache WHERE ${WRITTEN_BY_OLDER} LIMIT 1`).get()) {
     db.transaction(() => {
-      db.exec(`UPDATE session_cache SET headHash = 'older ' || headHash WHERE ${olderRow}`);
+      db.exec(`UPDATE session_cache SET headHash = 'older ' || headHash WHERE ${WRITTEN_BY_OLDER}`);
       db.prepare(wantScan).run();
     })();
   }
