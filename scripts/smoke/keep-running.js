@@ -161,10 +161,13 @@ async function runChecks(run, out, results) {
     if (Object.keys(back).length !== 4 || !Object.entries(back).every(([port, pid]) => ports.includes(port) && pid === app.child.pid)) throw new Error(`the servers: ${JSON.stringify(back)}, before: ${ports}`);
     await second.waitFor('word of the one that ended', `document.getElementById('status-bar-note')?.textContent.includes(${JSON.stringify(ends.title)})`);
     await picture(second);
-    // It finished while the app was away: that is news, and not a session that still works.
+    // It finished while the app was away: that is news, and not a session that still works. Its window gets the
+    // keyboard as it opens: when that is after the end of the turn was read, somebody has seen it, and it is no news any more.
     const news = await third.eval('window.api.awayList()');
     console.log(`     finished without the app: ${JSON.stringify(news.map(({ sessionId, state, windowId }) => [sessionId.slice(0, 8), state, windowId]))}, its row says ${JSON.stringify(await third.eval(`stateForId(${JSON.stringify(dusk.id)})`))}`);
-    if (news.find(({ sessionId }) => sessionId === dusk.id)?.state !== 'done') throw new Error('the one that finished meanwhile is not told as finished');
+    const told = news.find(({ sessionId }) => sessionId === dusk.id)?.state;
+    const isSeen = !told && await third.eval(`document.hasFocus() && activeSessionId === ${JSON.stringify(dusk.id)} && stateForId(activeSessionId).state === 'idle'`);
+    if (told !== 'done' && !isSeen) throw new Error('the one that finished meanwhile is not told as finished');
     await picture(third);
   });
 
