@@ -137,7 +137,7 @@ async function runChecks(run, out, results) {
       await page.eval(`getSelection().selectAllChildren(document.querySelector('.gd-count'))`);
       const place = await lineAt('const tide31 = 31;');
       await rightClick(place)();
-      await page.waitFor('that line in the menu, and nothing to copy', `(() => { const all = [...document.querySelectorAll('.ctx-item')].map((el) => el.textContent); return all.some((text) => text.includes('line 31')) && !all.some((text) => text.startsWith('Copy')); })()`);
+      await page.waitFor('that line in the menu, and nothing to copy', `(() => { const all = [...document.querySelectorAll('.ctx-item')].map((el) => el.textContent); return all.some((text) => text.includes('line 31')) && !all.includes('Copy'); })()`);
       await page.escape();
       await page.waitFor('the menu to close', `!(${menuOpen})`);
       // N goes to the change, the menu of the file has its lines.

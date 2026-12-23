@@ -5,7 +5,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { shown } = require('./checks');
+const { shown, choose } = require('./checks');
 const { waitFor, sleep } = require('./app');
 
 const CTRL = 2;
