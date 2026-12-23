@@ -474,10 +474,9 @@ function renderProjects(projects, resort) {
     const groupStates = visible.map((s) => stateForSession(s).state);    // an alarm never goes below the fold
 
     // Render nested worktree sub-groups
-    for (const { project: wt, visible: wtVisible, older: wtOlder, closed: isWtClosed, hasTaskBadge } of placeGroups(worktrees, here)) {
+    for (const { project: wt, visible: wtVisible, older: wtOlder, closed: wtClosed, hasTaskBadge } of placeGroups(worktrees, here)) {
       // Its sessions are behind the line at the end.
-      if (here && isWtClosed && !hasTaskBadge && !ProjectStars.has(wt.projectPath)) continue;
-      const wtClosed = isWtClosed && !here;
+      if (here && wtClosed && !hasTaskBadge && !ProjectStars.has(wt.projectPath)) continue;
       const wtHere = here ? null : takeHere({ project: wt, older: wtOlder });    // opened by itself
       const wtName = worktreeName(wt.projectPath);
       const wtFId = folderId(wt.projectPath);
@@ -576,7 +575,11 @@ function renderProjects(projects, resort) {
   if (hold) {
     // A session has one row, so the fold does not hold the ones that were just opened in place.
     for (const path of takenHere) document.getElementById('older-folder-' + folderId(path))?.remove();
+    // Nor does the fold itself stay without any, or stay away: it is the last thing in the list, so it moves nothing.
+    const oldFold = document.getElementById('older-fold');
+    if (askedId && !fold && !oldFold?.querySelector('.session-item')) oldFold?.remove();
     SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals), askedId);
+    if (askedId && fold && !fold.parentElement) newSidebar.lastElementChild.before(fold);
   }
   // Most redraws move nothing, and to ask 200 rows where they are takes long.
   const before = sameView && !SidebarMotion.sameBlocks(sidebarContent, newSidebar) ? SidebarMotion.places(sidebarContent) : new Map();
@@ -709,7 +712,17 @@ function bindHeader(header, project) {
   header.onclick = (e) => {
     if (e.target.closest('button')) return;
     const group = header.parentElement;
-    if (group.matches('.closed')) { openHere(project, group.matches('.in-place') ? null : 'newest'); return; }
+    if (group.matches('.closed')) {
+      const around = group.parentElement.closest('.in-place');
+      // A worktree in a project opened in place: its sessions are behind the line at the end of the project.
+      if (around) { around.querySelector('.here-more')?.click(); return; }
+      const wasOpen = group.matches('.in-place');
+      openHere(project, wasOpen ? null : 'newest');
+      // One of its sessions was started while the pointer held the list: it is an open project now, to be folded.
+      const now = document.getElementById(header.id);
+      if (wasOpen && now && !now.parentElement.matches('.closed')) now.classList.add('collapsed');
+      return;
+    }
     // With no rows under it nothing would be seen of it until they are back.
     if (!header.nextElementSibling?.childElementCount) return;
     header.classList.toggle('collapsed');

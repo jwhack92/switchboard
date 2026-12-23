@@ -108,7 +108,11 @@ function listPage({ projects, storage = {}, ...globals }) {
   Object.assign(context, {
     addHeaderButtons: (header) => header.append(Object.assign(document.createElement('button'), { className: 'project-new-btn' })),
     bindHeaderButtons: nothing,
-    buildSessionItem: (session) => Object.assign(document.createElement('div'), { id: 'si-' + session.sessionId, className: 'session-item', text: session.sessionId }),
+    buildSessionItem: ({ sessionId }) => {
+      const row = Object.assign(document.createElement('div'), { id: 'si-' + sessionId, className: 'session-item', text: sessionId });
+      row.dataset.sessionId = sessionId;
+      return row;
+    },
     refreshSidebar: () => {
       const found = context.searchMatchIds;
       const left = found && state.projects.map((p) => ({ ...p, sessions: p.sessions.filter((s) => found.has(s.sessionId)) })).filter((p) => p.sessions.length);

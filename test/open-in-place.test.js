@@ -5,7 +5,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { listPage } = require('../test-support/list-page');
-const { openHere } = require('../public/sidebar-model');
+const { cut, load } = require('../test-support/source-cut');
+const SidebarModel = require('../public/sidebar-model');
+const { openHere } = SidebarModel;
 
 const HOUR = 3600000;
 const now = Date.now();
@@ -74,6 +76,81 @@ test('with the Older fold open no session has two rows, and the fold goes when i
   page.click(head('/w/shop'));
   assert.deepEqual(inFold(), ['si-a', 'si-b', 'si-c']);
   page.sound();
+});
+
+test('under the pointer too the fold goes with its last session, and is back when the project is closed', () => {
+  for (const olderFoldOpen of ['0', '1']) {
+    const page = boot({ projects: [SHOP], storage: { olderFoldOpen } });
+    page.over(true);
+    page.click(head('/w/shop'));
+    assert.deepEqual(page.lines(), ['shop', '  a', '  b', '  c', '  2 more']);
+    page.click(head('/w/shop'));
+    assert.deepEqual(page.lines().slice(0, 2), ['shop', 'Older · 5 sessions in 1 folder']);
+    page.sound();
+    const shown = page.lines();
+    page.over(false);
+    assert.deepEqual(page.lines(), shown);
+  }
+});
+
+test('a session that runs since a moment keeps its row in the fold under the pointer', () => {
+  const page = boot({ projects: [SHOP, DOCS], storage: { olderFoldOpen: '1' } });
+  page.over(true);
+  page.context.activePtyIds.add('x');
+  page.click(head('/w/shop'));
+  assert.ok(page.lines().some((line) => line.trim() === 'x'));
+  page.sound();
+});
+
+test('a worktree with a star whose sessions are behind the line is closed, and a click on it shows them', () => {
+  const page = boot({ projects: [SHOP, project(TREE, ['t1', 't2'], { from: 90 })], ProjectStars: { has: (path) => path === TREE, first: (paths) => paths } });
+  page.click(head('/w/shop'));
+  assert.deepEqual(page.lines(), ['shop', '  a', '  b', '  c', '  fix', '  4 more']);
+  assert.equal(page.byId(head(TREE)).getAttribute('aria-expanded'), 'false');
+  page.click(head(TREE));
+  assert.deepEqual(page.lines(), ['shop', '  a', '  b', '  c', '  d', '  e', '  fix', '    t1', '    t2']);
+  assert.equal(page.byId(head(TREE)).getAttribute('aria-expanded'), 'true');
+  page.sound();
+});
+
+test('what is opened in place lowers no row of the list', () => {
+  const runs = project('/w/live', ['r1', 'r2', 'r3', 'r4'], { from: 0 });
+  // With a star it stands over the rows that count.
+  const page = boot({
+    projects: [runs, SHOP, project(TREE, ['t1'], { from: 5 })], activePtyIds: new Set(['r1', 'r2', 'r3', 'r4']),
+    ProjectStars: { has: (path) => path === '/w/shop', first: (paths) => paths },
+  });
+  const heightNow = () => {
+    let px = null;
+    const fold = page.list.querySelector('.older-fold-head');
+    if (fold) fold.offsetHeight = 0;
+    Object.assign(page.list, { clientHeight: 22 + 2 * 25 + 4 * 30, style: { getPropertyValue: () => '', setProperty: (_name, value) => { px = value; } } });
+    load(cut('public/sidebar-layout.js', 'function fitRows(', '/**\n * After every render'), {
+      file: 'public/sidebar-layout.js', globals: { sidebarList: page.list, SidebarModel, SidebarMotion: page.context.SidebarMotion },
+    }).fitRows();
+    return px;
+  };
+  assert.equal(heightNow(), '30px');
+  page.click(head('/w/shop'));
+  assert.deepEqual(page.lines().slice(0, 6), ['shop', '  a', '  b', '  fix', '    t1', '  3 more']);
+  assert.equal(heightNow(), '30px');
+});
+
+test('the order by hand has no place for a session that is opened in place', () => {
+  const page = boot();
+  page.click(head('/w/shop'));
+  const stored = {};
+  const { ListHand } = load(cut('public/list-hand.js', '(function () {'), {
+    file: 'public/list-hand.js',
+    globals: {
+      document: page.page.document, sessionSignals: new Map(), sessionMap: new Map(),
+      localStorage: { getItem: () => null, setItem: (key, value) => { stored[key] = value; } },
+      window: { addEventListener() {}, ListViews: { now: () => ({ order: 'hand' }) }, SessionChains: { partsOf: () => [] } },
+    },
+  }).window;
+  ListHand.begin();
+  assert.deepEqual(JSON.parse(stored.sessionHandOrder), ['run']);
+  assert.deepEqual(['si-run', 'si-a'].map((id) => ListHand.canPlace(page.byId(id))), [true, false]);
 });
 
 test('it is open after a redraw and after a reload of the window, and stored for this window only', () => {
@@ -153,6 +230,20 @@ test('one of its sessions starts: the project goes to the open ones, the others 
   page.click(head('/w/shop'));
   assert.deepEqual(page.lines().slice(0, 3), ['shop', '  b', 'live']);
   assert.equal(page.lines().at(-1), 'Older · 7 sessions in 3 folders');
+});
+
+test('a session was started from it and the pointer is still there: the next click folds it, the one after opens it', () => {
+  const page = boot();
+  page.over(true);
+  page.click(head('/w/docs'));
+  page.context.activePtyIds.add('x');
+  page.draw();
+  const isOpen = () => [page.lines().includes('  x'), page.byId(head('/w/docs')).getAttribute('aria-expanded')];
+  assert.deepEqual(isOpen(), [true, 'true']);
+  page.click(head('/w/docs'));
+  assert.deepEqual(isOpen(), [false, 'false']);
+  page.click(head('/w/docs'));
+  assert.deepEqual(isOpen(), [true, 'true']);
 });
 
 test('under the pointer what was clicked shows at once, and every other project keeps its place until it leaves', () => {
