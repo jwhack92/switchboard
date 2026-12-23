@@ -156,11 +156,12 @@ function createGitHands({ run, repo, promised, tools }) {
       const left = await message(page);
       return left === null || left === text ? true : fault('what was typed is gone', `the message was "${text}", and after Escape it is "${left}"`);
     }
+    if (await page.value('document.getElementById("git-commit-amend")?.checked') !== amend) return false; // it went off by itself as it was clicked: there is a newer commit
     const [before, wanted] = [head(), stagedNames()];
     if (await page.value('document.getElementById("git-commit-btn").getAttribute("aria-disabled") === "true"')) return true; // a merge, a conflict: the page says why
     if (amend) repo.amends();
     if (n % 2) await click(page, '#git-commit-btn'); else await page.key('Enter', { keyCode: 13, modifiers: 2 });
-    const refused = () => page.value('document.querySelector(".gd-commit-failed")?.getClientRects().length ? document.querySelector(".gd-commit-failed-why").textContent : ""').catch(() => 'the page is gone');
+    const refused = () => page.value('document.querySelector(".gd-commit-failed")?.getClientRects().length ? document.querySelector(".gd-commit-failed-why").textContent : /^(Commit|Amend)$/.test(document.getElementById("git-commit-btn")?.textContent) && document.getElementById("git-commit-btn").getAttribute("aria-disabled") === "true" ? document.getElementById("git-commit-why").textContent : ""').catch(() => 'the page is gone');
     if (!await until(async () => head() !== before || await refused())) return fault('a commit was not made', `"${text}" was sent, and nothing says why there is no commit`);
     if (head() === before) return (await message(page)) === text ? true : fault('what was typed is gone', `the commit was refused, and the message is "${await message(page)}"`);
     const subject = repo.git('log', '-1', '--format=%s').trim();

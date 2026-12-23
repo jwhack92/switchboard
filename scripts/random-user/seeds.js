@@ -30,6 +30,12 @@ const FOUND = [
   [{ w: 0, kind: 'setting', set: 'uiScale', n: 1, p: null, end: 'Enter' }, { w: 2, kind: 'scale', scale: 2, width: 1600, height: 1200 }, { w: 2, kind: 'projectRow', n: 0 }, { w: 0, kind: 'setting', set: 'uiScale', n: 1, p: null, end: 'Enter' }],
   // Typed, and gone with the page: the name of a new set, those of a project after a crash, and a search.
   [{ w: 1, kind: 'typed', field: 'set name', by: 'reload', keep: false }, { w: 1, kind: 'typed', field: 'branch', by: 'crash', keep: false }, { w: 2, kind: 'typed', field: 'search', by: 'reload', keep: false }],
+  // The button in the bar of a changed file went away with the keyboard.
+  [{ w: 1, kind: 'file', act: 'type', where: 'panel', n: 0, end: 'save' }, { w: 1, kind: 'file', act: 'under', where: 'panel', n: 0, end: 'save' }, { w: 1, kind: 'file', act: 'notice', where: 'panel', n: 1, end: 'save' }],
+  // The words for an amended commit went away when that one was pushed meanwhile. It hangs on the timing; scripts/smoke/git-commit.js shows it each time.
+  [{ w: 0, kind: 'pullMake', act: 'make', end: 'Escape', hurry: true }, { w: 0, kind: 'gitTab', act: 'amend', n: 1, answer: 'yes', end: 'Enter' }],
+  // The app was aborted at the end of a quit, now and then: here one session ignores that it shall end.
+  [{ w: 0, kind: 'quit', answer: 'stop', restore: 'off' }],
 ];
 
 /** The lists for so many copies of the app. from: which of them a step belongs to, for the message about a failure. */
