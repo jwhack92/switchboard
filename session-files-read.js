@@ -18,6 +18,7 @@ const CALL = Buffer.from('"tool_use"');
 const RESULT = Buffer.from('"tool_use_id":"');
 const FAILED = Buffer.from('"is_error":true');
 const TIME = Buffer.from('"timestamp":"');
+const PATHS = ['"file_path":"', '"notebook_path":"'].map((name) => Buffer.from(name));
 const QUOTE = 0x22;
 
 const TAIL_BYTES = 64;                 // what lies before the place it goes on from must be what it was
@@ -27,6 +28,18 @@ const timeOf = (text) => { const ms = typeof text === 'string' ? Date.parse(text
 
 /** The text between `from` and the next quote. */
 const upToQuote = (line, from) => line.toString('utf8', from, Math.max(from, line.indexOf(QUOTE, from)));
+
+/** Whether a line may name a file that `isWanted` knows, told without reading all of it as JSON. One that cannot be told may. */
+function mayName(line, isWanted) {
+  for (const name of PATHS) {
+    for (let at = line.indexOf(name); at !== -1; at = line.indexOf(name, at + 1)) {
+      let full = null;
+      try { full = fullPath(JSON.parse(`"${upToQuote(line, at + name.length)}"`)); } catch { /* a quote in the name */ }
+      if (!full || isWanted(full)) return true;
+    }
+  }
+  return false;
+}
 
 function idsOfResults(line) {
   const ids = [];
@@ -46,7 +59,7 @@ const madeTheFile = (entry, result) => entry.toolUseResult?.type === 'create'
 /**
  * agentKey: the agent (session-agents.js) whose transcript it is, or null for the session's own.
  * keyOf(full path) -> what tells one file from another.
- * only: bytes a call has to hold, the name of a file, when no other is wanted.
+ * only(full path): whether a file is wanted, when not all are.
  *
  * read({ since }) reads what is new. The first time, with `since`, it begins near the first line of
  * that time: `whole` is then false. With `at` it begins at that byte. Answers whether calls were added to `calls`:
@@ -136,7 +149,7 @@ function createFileCalls(file, { agentKey = null, keyOf = fileKey, only = null }
       }
       const had = reader.calls.length;
       const { consumed, read: bytes } = scanLineBytes(fd, offset, (line) => {
-        if (line.includes(CALL) && (!only || line.includes(only))) onCall(line);
+        if (line.includes(CALL) && (!only || mayName(line, only))) onCall(line);
         if (waiting.size && line.includes(RESULT)) onResult(line);
       }, stat.size);
       offset = consumed;

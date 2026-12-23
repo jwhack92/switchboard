@@ -362,7 +362,7 @@
       close(back) {
         layer = null;
         box.leave();
-        if (isGiven()) Object.assign(draft, { text: '', key: given.key });
+        if (given && (isGiven() || !draft.text.trim())) Object.assign(draft, { text: '', key: given.key }); // emptied: its folder goes too
         given = null;
         overlay.remove();
         keys.release(back);

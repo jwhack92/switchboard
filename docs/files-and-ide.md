@@ -7,7 +7,7 @@
 - **Find** — The field above the list finds files by a few letters of their name, and words in the files of the whole folder. Ignored files are left out in a Git repository.
 - **Replace** — The arrows beside it (`Ctrl+H`) open a second field that replaces what was found: one match, all of a file, or all, each shown with the new text beside the old one. A file that changed since the search is left as it is and named, text that is not saved is changed in its editor, and **Undo** takes a replace back.
 - **Go to symbol** — In an open file, `Ctrl+J` lists its functions, classes and headings to go to. It is also behind **…**, with **Go to line**, **Wrap lines** and **Copy path**.
-- **Sessions that changed it…** — In the menu of a file, also in the **Files** tab of a project: the sessions that changed it, the last one first, also long ago and in another worktree. A click shows the change in the message history. Only sessions that ran in that repository or run now are looked at, and what a shell command changed is not known.
+- **Sessions that changed it…** — In the menu of a file, also in the **Files** tab of a project: the sessions that changed it, the last one first, also long ago and in another worktree. A click shows the change in the message history. Only sessions that ran in that repository or run now are looked at. What a shell command changed, or what the file was called before, is not known; the menu says so, and how many sessions it left out.
 - **Files you had open** — `Ctrl+Shift+L` lists the files you last opened in the session.
 
 ## Change files by hand

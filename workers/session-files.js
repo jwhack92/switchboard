@@ -19,7 +19,7 @@
 //                   { type: 'asked', ask, id, dir }   what the user asked last, and what it does now (session-asked-read.js), and its last tests
 //                   { type: 'first-asked', ask, dir }   the message it began with (session-first-read.js)
 //                   { type: 'committed-by', ask, commits, roots, sessions }  see session-commits-read.js
-//                   { type: 'file-changes', ask, file, roots, sessions }  see session-file-changes.js
+//                   { type: 'file-changes', ask, page, file, roots, sessions }  see session-file-changes.js; the next one of a page ends it
 //                   { type: 'work', ask, id, dir, own }, { type: 'work-changes', ask, id, dir, root, files }  see work-page-facts.js
 //                   { type: 'keep', ids }           of the sessions read for 'changed-by', those still wanted
 //   worker -> main  { type: 'list', ask, list | error }  the answer to whatever has an ask
@@ -353,7 +353,7 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     'context-end': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? contextAtEnd(msg.dir + '.jsonl') : null),
     asked: (msg) => askedOf(msg.dir),
     'first-asked': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? firstAsked(msg.dir + '.jsonl') : null),
-    'file-changes': (msg) => changesOfFile({ ...msg, keyOf }),
+    'file-changes': (msg) => changesOfFile({ ...msg, keyOf, isWanted: () => newestOf.get(msg.page) === msg.ask }),
     'committed-by': (msg) => committedBy(msg.commits, sessionsNear(msg.sessions, msg.roots, keyOf).used) };
 
   async function run(msg) {
@@ -368,9 +368,14 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     letGo();
   }
 
+  const newestOf = new Map(); // page -> its last question about a file: nobody waits for the one before
   // One after the other: a message must not meet a session that is half read.
   let last = Promise.resolve();
-  return { handle: (msg) => (last = last.then(() => run(msg))), known: () => [...sessions.keys()] };
+  function handle(msg) {
+    if (msg.type === 'file-changes') newestOf.set(msg.page, msg.ask);
+    return (last = last.then(() => run(msg)));
+  }
+  return { handle, known: () => [...sessions.keys()] };
 }
 
 module.exports = { createFilesOfSessions, RECENT_MS, ASKED_KEPT };

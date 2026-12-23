@@ -6,6 +6,9 @@
 // changes it, and Enter starts it: nothing starts from here. It takes the settings of the +, as
 // everything from that field does.
 //
+// The row of work that went on in new sessions stands for all of them, and has the name of the whole. Its first
+// message is that of the first part: a later one begins with "read the handoff", or with nothing typed.
+//
 // Reads when called: StartBox, takeViewTurn (view-turn.js), showCopyNote (copy-text.js),
 // SessionChains (session-chains.js).
 
@@ -16,11 +19,12 @@
 
   async function open(session) {
     const stillWanted = takeViewTurn();
-    const got = await window.api.sessionFirstAsked(session.sessionId).catch((err) => ({ error: err.message }));
+    const [first] = SessionChains.isOn() ? SessionChains.partsOf(session) : [session];
+    const got = await window.api.sessionFirstAsked(first.sessionId).catch((err) => ({ error: err.message }));
     if (!stillWanted()) return;    // the user has gone on
     if (!got || got.error || got.isTooLong) {
       showCopyNote(got?.isTooLong ? 'Its first message is too long for the field. It is in the message history.'
-        : got ? `Its first message cannot be read. ${got.error}` : 'It has no first message that somebody typed.');
+        : got ? `Its first message cannot be read. ${got.error}` : 'No first message that somebody typed was found.');
       return;
     }
     const full = SessionChains.nameOf(session) || '';    // without a name it is the message itself, which stands above

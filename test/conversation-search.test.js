@@ -60,6 +60,22 @@ test('titles only: neither the worker nor the start of the text is asked', async
   assert.deepEqual([wrong.ids, wrong.instead], [['a'], ['kind']]);
 });
 
+test('a day of the week with a typing error is that day, in titles and in whole conversations; one in quotes is a word', async () => {
+  const last = new Date(); // some Tuesday before today
+  do last.setDate(last.getDate() - 1); while (last.getDay() !== 2);
+  const on = { ...session('on', 1), created: last.toISOString(), modified: last.toISOString() };
+  const titles = [{ id: 'on', title: 'Oil the hinge' }, { id: 'off', title: 'Oil the lamp' }];
+  const inTitles = (request) => ({ places: request.near ? [] : [0, 1].filter((place) => request.inTitle.every((all) => all.includes(place))), passages: [] });
+  const search = searchOver([on, session('off', 2)], { answer: inTitles, state: READ, titles });
+  for (const titleOnly of [true, false]) {
+    const answer = await search.search('oil tuseday', titleOnly);
+    assert.deepEqual([answer.ids, answer.instead], [['on'], ['tuesday']]);
+    assert.deepEqual((await search.search('"tuesday" hinje', titleOnly)).ids, []);
+  }
+  const inText = (request) => (request.near ? { places: [], passages: [], instead: request.near } : { places: request.words[0] === 'sunday' ? [0] : [], passages: [] });
+  assert.equal((await searchOver([on], { answer: inText, state: READ, titles }).search('sundry oil')).instead, undefined, 'a word that some text has is no error');
+});
+
 test('within answers only from the ids it was given, also hidden ones', async () => {
   const list = [session('a', 1), session('b', 2, { listed: false }), session('c', 3)];
   assert.deepEqual((await searchOver(list, { start: () => ['a', 'b', 'c', 'gone'] }).within('x', ['b', 'a', 'gone'])).sort(), ['a', 'b']);

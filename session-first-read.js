@@ -15,7 +15,7 @@ const TEXT_MAX = 100000;                // letters; nobody reads through more be
 const BYTES_MAX = 32 * 1024 * 1024;     // a first message is near the start; behind so many pictures it is not looked for
 
 const TASK = /^<scheduled-task\b[^>]*>\s*|\s*<\/scheduled-task>\s*$/g;   // what Claude Code puts around the text of a scheduled one
-const HIDDEN = /[^\P{C}\n\t]/gu;        // what cannot be seen in the field is not sent from it
+const HIDDEN = /[^\P{C}\n\t\u200c\u200d]/gu;   // what cannot be seen in the field is not sent from it. The two join letters and emoji
 
 /**
  * { text, hasPicture, isTooLong } or null. Not a command of the shell (!) and none of Claude Code

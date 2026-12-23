@@ -45,6 +45,8 @@ test('nothing typed is null, and a picture alone too; one beside words is said',
 
 test('what cannot be seen does not go along, and one that is too long says so', (t) => {
   assert.equal(text(t, user('paint\u202e the\u200b gate\u0007\r\nred')), 'paint the gate\nred');
+  const joined = '\u{1f469}\u200d\u{1f527} \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645';
+  assert.equal(text(t, user(joined)), joined, 'what joins an emoji or parts a word is of the text');
   assert.equal(firstAsked(of(t, [user('x'.repeat(TEXT_MAX + 1))])).isTooLong, true);
 });
 

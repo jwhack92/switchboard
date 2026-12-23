@@ -1,6 +1,6 @@
 'use strict';
 const { fold, foldPlain, wordsOf, numberedAt } = require('./search-text');
-const { tellingWords, canBeWrong, titlePoints, textPoints, nearestWord, daysIn, stem, stemsOf, folderNames, dayFact, folderFact } = require('./public/search-rank');
+const { tellingWords, canBeWrong, titlePoints, textPoints, nearestWord, nearWeekday, daysIn, stem, stemsOf, folderNames, dayFact, folderFact } = require('./public/search-rank');
 const { idQuery, isWholeId, pullRequestQuery } = require('./public/session-lookup');
 const { newestFirst } = require('./newest-first');
 const { labelQuery, sessionsWithLabels } = require('./public/session-labels');
@@ -48,6 +48,9 @@ function createConversationSearch({ index, sessions, titles, searchStart, labels
     }
   }
 
+  /** The days of a query, and those of the words in `next` that stand for one with a typing error. */
+  const withDays = (days, words, next) => new Map([...days, ...next.filter((word) => !words.includes(word)).flatMap((word) => [...daysIn(word, now()).days])]);
+
   const plainWords = (query) => tellingWords([...new Set(wordsOf(query).map(foldPlain))]);
 
   /** The titles alone. What a folder or a day says counts beside them. */
@@ -55,7 +58,7 @@ function createConversationSearch({ index, sessions, titles, searchStart, labels
     const { query, days } = daysIn(typed, now());
     const words = plainWords(query);
     const byWorth = (wanted) => {
-      const { points, inTitle } = standing(list, wanted, days);
+      const { points, inTitle } = standing(list, wanted, withDays(days, words, wanted));
       const all = inTitle.map((places) => new Set(places));
       return list.map((_, place) => place).filter((place) => all.every((places) => places.has(place)))
         .sort((a, b) => points[b] - points[a] || a - b).map((place) => list[place].sessionId);
@@ -63,7 +66,7 @@ function createConversationSearch({ index, sessions, titles, searchStart, labels
     const ids = byWorth(words);
     if (ids.length) return { ids, words };
     const texts = [...plainTitles().values()].map((one) => one.plain);
-    const next = words.map((word) => (texts.some((text) => text.includes(word)) ? word : nearestWord(word, texts) ?? word));
+    const next = words.map((word) => (days.has(word) || texts.some((text) => text.includes(word)) ? word : nearWeekday(word) ?? nearestWord(word, texts) ?? word));
     const instead = next.filter((word) => !words.includes(word));
     const others = instead.length ? byWorth(next) : [];
     return others.length ? { ids: others, words: next, instead } : { ids, words };
@@ -124,13 +127,13 @@ function createConversationSearch({ index, sessions, titles, searchStart, labels
   }
 
   /** What words with a typing error were meant to be, or null: nothing is near. */
-  async function corrected(signal, list, words) {
+  async function corrected(signal, list, words, days) {
     const texts = [...[...plainTitles().values()].map((one) => one.plain), ...new Set(list.map((s) => folderOf(s.projectPath)?.names.join(' ') || ''))];
-    const isThere = words.map((word) => texts.some((text) => text.includes(word)));
+    const isThere = words.map((word) => days.has(word) || texts.some((text) => text.includes(word)));
     if (isThere.every(Boolean)) return null;
     if (!words.some((word, i) => !isThere[i] && canBeWrong(word))) return null;
     const answer = await index.query({ near: words }, signal);
-    const next = words.map((word, i) => (isThere[i] ? word : answer?.instead?.[i] ?? nearestWord(word, texts) ?? word));
+    const next = words.map((word, i) => (isThere[i] || answer?.instead?.[i] === word ? word : nearWeekday(word) ?? answer?.instead?.[i] ?? nearestWord(word, texts) ?? word));
     return next.some((word, i) => word !== words[i]) ? next : null;
   }
 
@@ -183,9 +186,10 @@ function createConversationSearch({ index, sessions, titles, searchStart, labels
     const answer = await find(signal, list, words, options);
     // While conversations are still being read, one of those can have the words: it asks again when all are there.
     if (!answer || answer.ids.length || !isLoose || answer.coverage === 'reading') return answer && { ...answer, words };
-    const next = await corrected(signal, list, words);
+    const next = await corrected(signal, list, words, options.days);
     if (signal.aborted) return null;
     if (next) {
+      options = { ...options, days: withDays(options.days, words, next) };
       const other = await find(signal, list, next, options);
       if (!other) return null;
       if (other.ids.length) return { ...other, words: next, instead: next.filter((word) => !words.includes(word)) };

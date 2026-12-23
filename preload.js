@@ -549,7 +549,7 @@ contextBridge.exposeInMainWorld('api', {
   // view says when it is 'hidden' or 'closed'. The files of a session's last turn, and where they can be reviewed.
   changedBy: (projectId, folderPath, ask) => ipcRenderer.invoke('changed-by', projectId, folderPath, ask),
   changedByView: (state) => ipcRenderer.invoke('changed-by-view', state),
-  // The sessions that changed a file, whenever that was: { ok, sessions: [{ sessionId, ms, event, tree }], left } or { error }.
+  // The sessions that changed a file, whenever that was: { ok, sessions: [{ sessionId, ms, event, tree }], left, elsewhere, unread } or { error }.
   fileSessions: (filePath) => ipcRenderer.invoke('file-sessions', filePath),
   onChangedByTouched: (callback) => ipcRenderer.on('changed-by-touched', (_event, more) => callback(more)),
   sessionBranch: (sessionId) => ipcRenderer.invoke('session-branch', sessionId),
