@@ -108,7 +108,7 @@ async function checkEditorChanges({ page, run, out, session, open, tab, picture 
     if (staged()) throw new Error(`still staged: ${staged()}`);
 
     // The changed word is at the end of a long line: N goes there sideways.
-    await page.click('.gd-steps [aria-label="How the changes are shown"]', 'How the changes are shown');
+    await page.click('.gd-steps [aria-label="More for the changes"]', 'How the changes are shown');
     await choose(page, 'Wrap lines');
     await letter('n');
     await page.waitFor('the changed word on screen', `(() => {

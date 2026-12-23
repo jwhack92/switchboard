@@ -146,7 +146,7 @@ function createFeatures({ run, inMain, typing, promised, tools }) {
     async worktree(page, { act: what, n, answer, at }) {
       if (what === 'session' && await countOpen() >= MOST_OPEN) return false;
       if (!await onWorktrees(page)) return false;
-      if (what === 'look') return button(page, '.wt', 'Read again');
+      if (what === 'look') return await button(page, '.wt', 'More for the worktrees') && pick(page, 'Refresh');
       if (what === 'size') return await button(page, '.wt', 'More of', n) && pick(page, 'Size on disk');
       if (what === 'session') return button(page, '.wt', 'Start a session in', n);
       if (what === 'remove') {
@@ -156,7 +156,7 @@ function createFeatures({ run, inMain, typing, promised, tools }) {
         return true;
       }
       if (what === 'clean') {
-        if (!await button(page, '.wt', 'Clean up')) return false;
+        if (!await button(page, '.wt', 'More for the worktrees') || !await pick(page, 'Clean up')) return false;
         if (answer === 'later') return true;
         if (await comes(page, '.wt-clean-row input', 60) && answer === 'yes') {
           await click(page, '.wt-clean-row input');

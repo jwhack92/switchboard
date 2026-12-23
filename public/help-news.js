@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '23 December 2026, 18:00', entries: [
+    { id: 'calm-panel', group: 'git', text: 'See less at once in the Git tab and in files: what is rare is in the menu … of each page.', where: 'Git tab of a project, and a file or a diff beside the terminal: …', key: 'git-refresh', show: 'git-changes', also: 'refresh reload clean up open outside' },
+  ] },
   { title: '23 December 2026, 15:00', entries: [
     { id: 'tell-line', group: 'git', text: 'Tell a session which line of its changes is wrong: the file and the line go to its prompt, and you write the rest.', where: 'Git tab of a project, Changes: right click on the line, or on what you selected. Also in the menu … of the file', show: 'git-changes', also: 'comment feedback review fix correct mention' },
     { id: 'ended-files', group: 'sessions', text: 'See which sessions that have ended left files that are not committed.', where: 'Processes in the status bar: Files not committed of ended sessions', show: 'action:processes', also: 'morning yesterday forgotten uncommitted' },
@@ -128,7 +131,7 @@ const HELP_NEWS = [
     { id: 'files-by-hand', group: 'files', text: 'Make, rename and move files and folders, copy some in, put one in the recycle bin, and undo a move.', where: 'Files tab of a project: keys, menu, or drag', key: 'file-rename', also: 'create delete trash explorer' },
     { id: 'symbols', group: 'files', text: 'Go to a function, class or heading of an open file by typing a part of its name.', where: 'Behind … over an open file', key: 'go-to-symbol', also: 'outline jump definition line wrap lines copy path' },
     { id: 'replace-files', group: 'files', text: 'Replace a word in all files of a folder, or in one, with the new text shown beside the old one, and undo it.', where: 'The arrows beside the find field over a list of files', key: 'replace-open', show: 'folder', also: 'refactor rename' },
-    { id: 'open-outside', group: 'files', text: 'Go on with a file in your editor, at the line in view.', where: 'Open… beside a file, and in the menu of one in the changes of the Git tab', also: 'vscode cursor external ide' },
+    { id: 'open-outside', group: 'files', text: 'Go on with a file in your editor, at the line in view.', where: 'The menu … beside a file, and in the menu of one in the changes of the Git tab', also: 'vscode cursor external ide' },
     { id: 'diagrams', group: 'files', text: 'See Mermaid diagrams as drawings.', where: 'Preview of a Markdown file, and the message history', also: 'chart graph' },
 
     { id: 'changes', group: 'git', text: 'Read all changes of a repository below each other or side by side, with the changed words marked.', where: 'Git tab of a project, Changes. One file or all, Inline or Side by side, and Wrap lines are behind the dots above them', key: 'next-change', show: 'git-changes', also: 'diff review modified' },

@@ -219,7 +219,7 @@ async function runChecks(run, out, results) {
       await goHere();
       await page.eval(`openFileInPanel(${js(here.id)}, ${js(path.join(run.harbor, 'plain.txt'))})`);
       await page.waitFor('the file', `fpViewerPanel.getContent().includes('plain')`);
-      await page.eval(`document.querySelector('#file-panel-viewer .viewer-open-btn, #file-panel-viewer button').focus()`);
+      await page.eval(`document.querySelector('#file-panel-viewer button').focus()`);
       if (!await page.tabTo('#file-panel-viewer .viewer-more-btn')) throw new Error('the terminal has the keyboard');
       await page.enter();
       await page.waitFor('the menu', `document.activeElement.matches('.ctx-item')`);
