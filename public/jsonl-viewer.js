@@ -907,11 +907,11 @@ function writeHistory(result, agents, read, part = null) {
   // Not for an agent, nor once the messages of an earlier session stand above: start is about that one then.
   page.isFar = () => !!part && part === whole && (page.behind || start > HISTORY_FAR_BYTES);
   if (part) page.goFar = async (place) => {
-    const mine = ++historyFarRequest;
+    const request = ++historyFarRequest;
     let got;
     try { got = await (place ? window.api.readSessionPlace(whole.sessionId, place) : window.api.readSessionJsonl(whole.sessionId)); } catch (err) { got = { error: err.message }; }
     // Of two that are looked for at once the later one is wanted.
-    if (historyPage !== page || mine !== historyFarRequest || (got.error && place)) return false; // reading on says what is wrong
+    if (historyPage !== page || request !== historyFarRequest || (got.error && place)) return false; // reading on says what is wrong
     if (place && got.end === undefined && (got.missing || !page.behind)) return false;
     page.stop();
     closeHistoryPanels();

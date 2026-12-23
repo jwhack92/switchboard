@@ -831,7 +831,8 @@ function keepView(terminal) {
   if (isAtBottom(terminal)) {
     // Takes xterm's mark "scrolled up by the user" away. Not scrollToBottom(): in a page that moves the
     // scrollbar, which stands there already, and the mark stayed.
-    if (place?.isUserScrolling !== false) moveView(terminal, 0);
+    if (!place) terminal.scrollToBottom();
+    else if (place.isUserScrolling) place.scrollLines(0);
     return (shown) => {
       if (shown && !place?.isUserScrolling && !(place && isAtBottom(terminal))) terminal.scrollToBottom();
     };
