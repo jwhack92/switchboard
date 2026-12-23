@@ -232,6 +232,16 @@ test('the console draws for a size that is not the last, narrower and with fewer
   assert.deepEqual(textOf(terminal).map((row) => row.trimEnd()), [...lines(1, 32), long, ...lines(34, 60)]);
 });
 
+test('a drawing for a wider size than the last: a line that fills the screen here and moves it up while it is printed stays whole', async (t) => {
+  const terminal = open(t, { cols: 100 });
+  const long = `line 31 ${'of crates on the quay '.repeat(4)}`.trimEnd();
+  await write(terminal, lines(1, 30).join('\r\n'));
+  terminal.resize(100, 12);
+  terminal.resize(40, 8);
+  await write(terminal, drawing([...lines(25, 30), long, ...lines(32, 33)], 12)); // the console has printed three more
+  assert.equal(textOf(terminal).join('').replace(/\s/g, ''), [...lines(1, 30), long, ...lines(32, 33)].join('').replace(/\s/g, ''));
+});
+
 test('a program that goes to a row by its number itself: that stays as it is', async (t) => {
   const bothOf = async (then, size = [60, 14], first = '') => {
     const both = [open(t), new Terminal({ cols: 60, rows: 8, scrollback: 400, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } })];

@@ -122,6 +122,27 @@ test('a gap nobody wrote in, at the edge of a terminal that is narrower now, cos
   }
 });
 
+test('a line the terminal has become too narrow for is whole again after a reload, in two rows', async (t) => {
+  const { SerializeAddon } = require('@xterm/addon-serialize');
+  const { load } = require('../test-support/source-cut');
+  const { textToHandOver } = load(require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/session-snapshot.js'), 'utf8'),
+    { file: 'public/session-snapshot.js', globals: { console, window: { api: {} } } });
+  const from = open(t);
+  from.resize(40, 8);
+  await write(from, 'the crates are on the quay\r\nsecond');
+  from.resize(15, 8);
+  const seen = (terminal) => textOf(terminal).map((row) => row.slice(0, 15).trimEnd()).filter(Boolean);
+  assert.deepEqual(seen(from), ['the crates are', 'second']);
+  const serializeAddon = new SerializeAddon();
+  from.loadAddon(serializeAddon);
+  assert.equal(require('../public/terminal-text').attach(serializeAddon), true);
+  const to = open(t);
+  to.resize(15, 8);
+  await write(to, textToHandOver({ terminal: from, serializeAddon }));
+  assert.deepEqual(seen(to), ['the crates are', 'on the quay', 'second']);
+  assert.equal(to.buffer.normal.getLine(1).isWrapped, true, 'one line, also in a copy');
+});
+
 test('what is erased up to the edge does not come back with a wider window', async (t) => {
   const terminal = open(t);
   await write(terminal, `${LONG}\r\n${LONG}\r\n${LONG}`);
