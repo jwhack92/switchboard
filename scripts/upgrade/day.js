@@ -268,7 +268,8 @@ async function killed(run) {
   const at = await fill(run);
   // The last things before a power cut, more or less.
   await day.call(at.page, `await ok('name', api.renameSession('${data.id(101)}', 'Named at the last moment')); await ok('message', api.nextMessages('add', '${day.PAUSED}', 'the fourth'));`);
-  await at.app.kill();
+  // On Windows the app alone, as in a crash: with all that is below it the consoles would be killed too, and what runs in them would not hear of it and go on.
+  if (process.platform === 'win32') { process.kill(at.app.child.pid); await waitFor('the end', () => at.app.exit); } else await at.app.kill();
   await waitFor('every program to end', () => !running(run).some((p) => day.OPEN.includes(p.sessionId)), 15000).catch(() => {});
   const before = held(run);
   const one = await firstStart(run, 'after a kill', null, { reopen: true });
@@ -315,9 +316,10 @@ async function goon(run) {
 async function killWhen(at, when, ms = 60000, alone = false) {
   const until = Date.now() + ms;
   while (!at.app.exit && Date.now() < until) {
-    if (when()) { try { process.kill(alone ? at.app.child.pid : -at.app.child.pid, 'SIGKILL'); } catch {} await waitFor('the end', () => at.app.exit); return true; }
+    if (when()) { try { process.kill(alone || process.platform === 'win32' ? at.app.child.pid : -at.app.child.pid, 'SIGKILL'); } catch {} await waitFor('the end', () => at.app.exit); return true; }
     await new Promise((done) => { setImmediate(done); });
   }
+  await at.app.kill(); // else the next start would find it
   return false;
 }
 
@@ -325,6 +327,7 @@ async function kills(run) {
   await quitAll(await fill(run));
   keep(run, 'old');
   const before = held(run);
+  if (before.rows.settings.dataTidied?.value.tokens) { note('kills: the older version has made the databases smaller itself, so there is no such moment. run.js --only kills has others.'); return; }
   const files = (name) => [path.join(run.data, name), path.join(run.data, `${name}-wal`)];
   const [tokens, tokensWal] = files('token-usage.db'), [, listsWal] = files('switchboard.db');
   const some = option('--moments', '0-10').split('-').map(Number);
