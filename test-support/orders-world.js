@@ -267,6 +267,7 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
   const metaOf = (id) => { if (!meta.has(id)) meta.set(id, { name: null, starred: 0, archived: 0 }); return meta.get(id); };
   const changed = (reason) => registry.broadcast('projects-changed', reason);
   const handover = require('../session-handover').createSessionHandover({ platform: 'linux' });
+  const endedUnheard = require('../ended-unheard').createEndedUnheard(handover);
   const move = asModule(runMove);
   const ptyGuard = require('../pty-guard').createPtyGuard({ log, setTimer: (...args) => setTimeout(...args), clearTimer: (timer) => clearTimeout(timer), onStall: nothing });
   const cliStatus = { watch: nothing, ended: nothing, titleSaid: nothing, knows: () => false, look: nothing, weigh: (_session, notice) => notice, statusNow: () => null, wordNow: () => soon(null) };
@@ -280,7 +281,7 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
     notifyRendererProjectsChanged: changed, isOneRow: () => false, sessionKeep: { choiceChanged: nothing, isKept: () => false }, sessionLinks: { pinnedBehind: () => [], archiveWith: () => [], moved: nothing, started: nothing },
     sessionRestore: { schedule: nothing, isFrozen: () => false, noteOpened: () => nothing, noteLost: nothing, waits: () => false, noteRekeyed: nothing, activeIn: (id) => world.windows.find((win) => win.id === id)?.active ?? null, noteActive: nothing },
     keptSessions: { isUnsure: () => false, goesOn: () => false, saveNote: nothing, touch: nothing, isOn: () => false, onStarted: (_pty, then) => then(true) },
-    sessionHandover: handover, sessionMove: move, scheduleRuns: { typed: nothing, ended: nothing, claim: () => null, notStarted: nothing, started: nothing }, startSizes: require('../start-size').createStartSizes(),
+    sessionHandover: handover, endedUnheard, sessionMove: move, scheduleRuns: { typed: nothing, ended: nothing, claim: () => null, notStarted: nothing, started: nothing }, startSizes: require('../start-size').createStartSizes(),
     mainFaults: { report: (kind, err) => world.errors.push(err instanceof Error ? err : new Error(`${kind} ${err}`)), list: () => [] }, sessionAnswer: { output: nothing }, remoteLink: { registerRemoteLink: nothing }, shell: {}, cloudSessions: {}, windowReturn: { placeOf: () => null }, inRecord: () => ({}),
     folderAccess: { answers: () => soon(true), mayLook: () => true, whatIsWrong: () => null, whyNot: () => '' }, sessionElsewhere: { check: () => soon(null), attachId: () => null },
     panelPaths: { watchWindow: (win) => win }, setMcpWindow: nothing, rekeyMcpServer: nothing, shutdownMcpServer: nothing, startMcpServer: () => soon(null), consoleLimitReason: () => null, keepFirstOutput: nothing,
@@ -317,11 +318,13 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
   handlers.set('get-project-lists', async () => { const lists = world.lists(); await soon(null, 10); return lists; });
   handlers.set('restore-after-crash', (event) => {
     const win = world.windows.find((one) => one.id === registry.windowIdOf(event));
-    if (!win.isReloaded) return null;
+    if (!win.isReloaded && !endedUnheard.has(win.id)) return null;
     win.isReloaded = false;
     const mine = registry.sessionsOwnedBy(win.id).filter((id) => activeSessions.has(id) && !activeSessions.get(id).exited);
     return { sessions: mine.map((sessionId) => ({ sessionId, projectPath: PROJECT, running: true })), activeSessionId: win.active };
   });
+  handlers.set('ended-unheard', (event) => endedUnheard.take(registry.windowIdOf(event)));
+  ipcMain.on('end-heard', (event, id) => endedUnheard.heard(registry.windowIdOf(event), id));
   if (!folders) handlers.set('sync-project-order', (_event, all) => all);
   ipcMain.on('restore-note-active', (event, id) => { const win = world.windows.find((one) => one.id === registry.windowIdOf(event)); if (win) win.active = id || null; });
   ipcMain.on('text-wanted', (event) => { event.returnValue = registry.sessionsOwnedBy(registry.windowIdOf(event)).filter((id) => activeSessions.has(id) && handover.isShown(activeSessions.get(id))); });
