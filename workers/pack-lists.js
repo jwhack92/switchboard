@@ -11,7 +11,10 @@ const db = new Database(file, { fileMustExist: true });
 try {
   db.pragma('synchronous = NORMAL');
   db.pragma('busy_timeout = 200'); // another program that has the file: next month
-  parentPort.postMessage(packIfDue(db, { file, nowMs, ...noteOf(db) }));
+  parentPort.postMessage({ done: packIfDue(db, { file, nowMs, ...noteOf(db) }) });
+} catch (err) {
+  // Thrown out of here it would lose its words on the way: a SqliteError arrives without a message.
+  parentPort.postMessage({ error: `${err.message} (${err.code || err.name})` });
 } finally {
   db.close();
 }

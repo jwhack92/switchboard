@@ -1370,10 +1370,10 @@ async function confirmAndStopSession(sessionId) {
   // Named, for the row under the pointer may have moved just before the click.
   const name = stopQuestionName(sessionMap.get(sessionId) || held?.session, sessionId);
   if (globalThis.StopTurn?.works(currentId())) {
-    const what = await StopTurn.ask(name); // stop-turn.js
+    const what = await StopTurn.ask(name, currentId()); // stop-turn.js
     if (what === 'other') StopTurn.stop(currentId());
     if (what !== true) return;
-  } else if (!await confirmDialog([`Stop ${name}?`, StopWords.stays([sessionMap.get(sessionId) || held?.session])].filter(Boolean).join('\n\n'), { confirm: 'Stop', danger: true })) return;
+  } else if (!await confirmDialog([`Stop ${name}?`, ...StopWords.ofOne(sessionMap.get(sessionId) || held?.session, currentId())].join('\n\n'), { confirm: 'Stop', danger: true })) return;
   const stopping = currentId();
   noteStopping(stopping, true);
   const stopped = await stopSessionPlain(stopping);
@@ -1409,7 +1409,7 @@ function noteStopping(id, on) {
 function stopQuestionName(session, sessionId) {
   const name = session && SessionChains.nameOf(session);
   if (!name) return 'session ' + sessionId.slice(0, 8);
-  return name.length > 80 ? `“${name.slice(0, 80).trim()}…”` : `“${name}”`;
+  return `“${name.length > 80 ? `${name.slice(0, 80).trim()}…` : name}${SessionChains.partText(session)}”`;
 }
 
 // The two functions below are the only code under public/ that makes the stop

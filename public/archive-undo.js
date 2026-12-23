@@ -14,7 +14,8 @@ const ARCHIVE_NEXT = 'Look at its terminal, press Stop, and archive it when it h
 
 function archivedName(session) {
   const title = typeof SessionChains === 'undefined' ? session.name || session.aiTitle || session.summary : SessionChains.titleOf(session);
-  return cleanDisplayName(title) || 'New session';
+  const part = typeof SessionChains === 'undefined' ? '' : SessionChains.partText(session);
+  return (cleanDisplayName(title) || 'New session') + part;
 }
 
 /**
@@ -30,8 +31,8 @@ function archiveAsks({ sessionId }) {
 }
 
 function archiveRunningQuestion(session) {
-  const working = sessionBusyState.get(session.sessionId) === true;
-  return `Archive “${archivedName(session)}”?\n\nIt is running and is stopped first.${working ? ` ${StopWords.working}` : ''}\n\n${StopWords.stays([session])}`.trim();
+  const [doing, ...stays] = StopWords.ofOne(session, session.sessionId, { always: true });
+  return [`Archive “${archivedName(session)}”?`, `It is running and is stopped first. ${doing}`.trim(), ...stays].join('\n\n');
 }
 
 /**

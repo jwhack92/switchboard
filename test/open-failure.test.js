@@ -353,9 +353,12 @@ test('archive undo: a stopped session with no transcript has lost its row and is
 
 test('archive undo: the question for one running session says that a turn under way ends', () => {
   const page = boot();
+  require('../test-support/stop-words-in')(page.ctx);
   assert.equal(page.ctx.archiveRunningQuestion(S1), 'Archive “Alpha”?\n\nIt is running and is stopped first.\n\nIts conversation stays. The files of your project stay as they are.');
   page.ctx.sessionBusyState.set('s1', true);
   assert.match(page.ctx.archiveRunningQuestion(S1), /stopped first\. It is working right now\. What it is doing ends unfinished\.\n\nIts conversation stays\./);
+  page.ctx.SessionChains = { titleOf: (session) => session.name, partText: () => ' (part 1 of 3)' };
+  assert.match(page.ctx.archiveRunningQuestion(S1), /^Archive “.+ \(part 1 of 3\)”\?/, 'another part can have the same name');
 });
 
 test('only a session that was running already waits for its history, in every way out', async () => {

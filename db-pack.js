@@ -101,10 +101,10 @@ function isDue(db, nowMs) {
 function packInThread(file, nowMs) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(path.join(__dirname, 'workers', 'pack-lists.js'), { workerData: { file, nowMs } });
-    let done = null;
-    worker.on('message', (answer) => { done = answer; });
+    let said = null;
+    worker.on('message', (answer) => { said = answer; });
     worker.on('error', reject);
-    worker.on('exit', (code) => (code ? reject(new Error(`it ended with ${code}`)) : resolve(done)));
+    worker.on('exit', (code) => (said && !said.error ? resolve(said.done) : reject(new Error(said?.error || `it ended with ${code}`))));
   });
 }
 

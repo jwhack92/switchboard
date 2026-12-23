@@ -686,8 +686,9 @@ function renderProjects(projects, resort) {
 function archiveQuestion(sessions, lead) {
   const stopped = sessions.filter(s => activePtyIds.has(s.sessionId));
   const running = stopped.length;
-  const working = typeof sessionBusyState === 'undefined' ? 0 : stopped.filter(s => sessionBusyState.get(s.sessionId) === true).length;
-  const stops = !running ? '' : `\n\n${[`${running} running session${running > 1 ? 's are' : ' is'} stopped first.`, StopWords.unfinished(working)].filter(Boolean).join(' ')}\n\n${StopWords.stays(stopped)}`.trimEnd();
+  const doing = stopped.map(s => StopWords.doing(s, s.sessionId));
+  const [working, asking] = ['working', 'asking'].map(what => doing.filter(one => one === what).length);
+  const stops = !running ? '' : `\n\n${[`${running} running session${running > 1 ? 's are' : ' is'} stopped first.`, StopWords.unfinished(working, asking)].filter(Boolean).join(' ')}\n\n${StopWords.stays(stopped)}`.trimEnd();
   return { message: lead + stops, confirm: running ? 'Stop and archive' : 'Archive', danger: running > 0, asked: sessions.map((session) => ({ ...session })) };
 }
 

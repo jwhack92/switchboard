@@ -484,9 +484,10 @@ sessionAside = require('./session-aside').createSessionAside({
 const settingsNow = () => ({ ...SETTING_DEFAULTS, ...getSetting('global') });
 const isAside = (id) => isSetAside({ aside: sessionAside.of(id) });
 const runningIds = () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key);
-const workNames = require('./work-names').createWorkNames({ ipcMain });
+const workNames = require('./work-names').createWorkNames({ ipcMain, givenOf: (id) => getMeta(id)?.name || getCachedSession(id)?.customTitle || '' });
 const titleOf = (id) => {
-  if (workNames.of(id)) return workNames.of(id);
+  const work = workNames.of(id);
+  if (work) return work;
   const cached = getCachedSession(id);
   return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
 };
@@ -4855,6 +4856,8 @@ app.on('before-quit', (event) => {
 
 // The exit after this event waits for every terminal's program.
 app.on('quit', () => pty.endLeft());
+// It would wait for a thread that is still at the database too, which is whole after this (db-pack.js).
+app.on('quit', () => { if (quitWait.isLeft()) process.kill(process.pid, 'SIGKILL'); });
 process.on('exit', () => pty.letGo());
 
 // Close SQLite after all windows are closed to avoid "connection is not open" errors

@@ -85,6 +85,17 @@ test('who packs goes on meanwhile: it is done in a thread, which has let go of t
   assert.deepEqual(out, { turns: [['index', true], ['file', true]], mine: 1, third: null });
 });
 
+test('a step that fails in the thread says why', async () => {
+  const out = await inDb(`
+    for (let n = 0; n < 30; n++) session(n);
+    const own = new (require('better-sqlite3'))(file);
+    own.exec('BEGIN IMMEDIATE'); // another program has the file
+    const why = await db.packIfDue(NOW).catch((err) => err.message);
+    own.close();
+    return why;`);
+  assert.equal(out, 'database is locked (SQLITE_BUSY)');
+});
+
 test('an older version that wrote texts again: once a month, not at every quit; and a file that is too large is left alone', async () => {
   const out = await inDb(`
     for (let n = 0; n < 30; n++) session(n);

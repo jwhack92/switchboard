@@ -70,3 +70,12 @@ test('one that rests, asks, is a plain terminal or in another window gets the qu
     assert.deepEqual(did, ['plain question']);
   }
 });
+
+test('the stop question names an earlier part as one: the row of the whole work can have the same name', async () => {
+  const context = load(cut('public/app.js', 'function stopQuestionName(session, sessionId) {', '// The two functions below'), {
+    file: 'public/app.js', globals: { SessionChains: { nameOf: (session) => session.name, partText: ({ sessionId }) => (sessionId === 'a' ? ' (part 1 of 3)' : '') } },
+  });
+  assert.equal(context.stopQuestionName({ sessionId: 'a', name: 'Lamp' }, 'a'), '“Lamp (part 1 of 3)”');
+  assert.equal(context.stopQuestionName({ sessionId: 'c', name: 'Lamp' }, 'c'), '“Lamp”');
+  assert.match(context.stopQuestionName({ sessionId: 'a', name: 'x'.repeat(300) }, 'a'), /^“x{80}… \(part 1 of 3\)”$/);
+});

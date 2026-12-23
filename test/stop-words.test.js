@@ -21,6 +21,29 @@ test('what stays, and a terminal has no conversation', () => {
   assert.equal(words.stays([undefined, {}]), 'Their conversations stay. The files of your project stay as they are.');
 });
 
+/** What the page knows of the sessions, and the paragraphs for each. */
+function inPage(globals) {
+  const context = require('vm').createContext({ activePtyIds: new Set(['a']), pendingSessions: new Map(), sessionBusyState: new Map(), sessionSignals: new Map(), sessionsElsewhere: {}, ...globals });
+  const page = require('../test-support/stop-words-in')(context);
+  return (session = {}) => [...page.ofOne({ sessionId: 'a', ...session }, 'a')];
+}
+const STAYS = 'Its conversation stays. The files of your project stay as they are.';
+
+test('one session: what is said is true for one that works, asks, rests, has said nothing, and for a terminal', () => {
+  assert.deepEqual(inPage({})(), [STAYS]);
+  assert.deepEqual(inPage({ sessionBusyState: new Map([['a', true]]) })(), ['It is working right now. What it is doing ends unfinished.', STAYS]);
+  assert.deepEqual(inPage({ sessionSignals: new Map([['a', { needsYou: true }]]) })(), ['It waits for your answer. What it was doing ends unfinished.', STAYS]);
+  assert.deepEqual(inPage({ pendingSessions: new Map([['a', {}]]) })(), ['What was said in it stays. If that is nothing yet, it leaves the list. The files of your project stay as they are.']);
+  assert.deepEqual(inPage({ sessionBusyState: new Map([['a', true]]) })({ type: 'terminal' }), ['What runs in it ends.']);
+});
+
+test('a session of the background service and one in the cloud go on: nothing of them ends unfinished', () => {
+  const works = { sessionBusyState: new Map([['a', true]]) };
+  assert.deepEqual(inPage({ ...works, sessionsElsewhere: { a: { background: true } } })(), ['Only this view is closed. The session goes on in the background.']);
+  assert.deepEqual(inPage({ ...works, sessionsElsewhere: { a: { background: false } } })().length, 2, 'in another program: the one here is stopped');
+  assert.deepEqual(inPage(works)({ type: 'terminal', cloud: { attach: 'x' } }), ['Only this terminal ends. The cloud session goes on.']);
+});
+
 test('no page has these sentences in words of its own, or another word for what is done', () => {
   const dir = path.join(__dirname, '..', 'public');
   const own = /ends unfinished|stays unfinished|will be stopped first|[Dd]elete (?:it anyway|(?:the )?worktree)|(?:confirm|label): '(?:End|Stop it|Stop them and|Delete worktree)|[Tt]ook out of the archive/;
