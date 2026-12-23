@@ -128,7 +128,7 @@ async function runChecks(run, out, results) {
     await press(await page.pointAt('#terminal-header-name'), { count: 2 });
     if (!await page.eval('String(getSelection())')) throw new Error('a word of the name cannot be marked');
     await go(gate);
-    for (const button of ['#help-btn', '#terminal-history-btn', '#session-files-btn', '#status-bar-quota']) {
+    for (const button of ['#help-btn', '#session-files-btn', '#status-bar-quota']) {
       await page.click(button);
       await page.waitFor('the panel', `!!document.querySelector('.gg-overlay')`);
       await press({ x: 3, y: 300 });

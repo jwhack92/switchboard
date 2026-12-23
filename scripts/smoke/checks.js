@@ -44,6 +44,12 @@ async function rowMenu(page, session, label) {
 }
 const viewMessages = (page, session) => rowMenu(page, session, 'Message history');
 
+/** The Git history of the session on screen, behind "…" in its header. */
+async function openGitHistory(page) {
+  await page.click('#header-more-btn', 'More in the header');
+  await choose(page, 'Git history');
+}
+
 async function newWindow(page) {
   await page.click('#view-menu-btn', 'the View menu');
   await choose(page, 'New window');
@@ -150,4 +156,4 @@ function createChecks({ run, out, results, on }) {
   return { check, picture: (where) => take(where) };
 }
 
-module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, closeMenu, toggleFilter, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, watchSent, talk, createChecks };
+module.exports = { row, shown, choose, rowMenu, viewMessages, openGitHistory, newWindow, closeMenu, toggleFilter, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, watchSent, talk, createChecks };
