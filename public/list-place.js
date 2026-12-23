@@ -7,17 +7,19 @@
 //                    searched before: what is found then begins at its top.
 //                    searchEnded() goes back to the place, or to the session
 //                    that was opened meanwhile
+//   filter(...)      the same for the filters of the View menu
 //   keepQuery(tab)   what was typed there, for when the tab is back: queryOf(tab)
 //   restore()        after a reload of the page (Ctrl+R, a crash is not one):
 //                    the filters, the folded folders and the place
 //
 // Depends on globals: sidebarContent, activeSessionId, showStarredOnly,
-// showRunningOnly, showTodayOnly, showScheduledOnly, showArchived and their buttons (app.js)
+// showRunningOnly, showTodayOnly, showScheduledOnly, showArchived (app.js), ListStays (list-stays.js)
 
 const ListPlace = (() => {
   const KEY = 'listPlace';
   const MARGIN = 8;
   let before = null; // { top, activeId, text } while a search is on
+  let unfiltered = null; // the same while a filter is on
   let followed = null;
   const queries = new Map(); // tab -> text
 
@@ -42,8 +44,38 @@ const ListPlace = (() => {
     if (by) sidebarContent.scrollTop += by;
   }
 
+  /** The session that came on screen because the one there went (session-recent.js): nobody asked for it, so the list stays. */
+  const stay = (id) => { followed = id; };
+
+  const UNDER_PX = 160;
+  /** What a line in the list has opened under it begins in view. No more than that: the line itself stays near the pointer. */
+  function showUnder(line) {
+    const room = sidebarContent.getBoundingClientRect().bottom - line.getBoundingClientRect().bottom;
+    const wanted = Math.min(UNDER_PX, line.nextElementSibling?.offsetHeight || 0);
+    if (room < wanted) sidebarContent.scrollTop += wanted - room;
+  }
+
+  const placeNow = () => ({ top: sidebarContent.scrollTop, activeId: activeSessionId, text: null });
+
+  /** Around a change of the filters. filtered: whether one is on afterwards. With the last one off the list is where it was. */
+  function filter(wasFiltered, filtered, change) {
+    if (filtered && !wasFiltered) unfiltered = before ? { ...before } : placeNow();
+    change();
+    if (filtered && !wasFiltered) sidebarContent.scrollTop = 0;
+    if (filtered || !wasFiltered || !unfiltered) return;
+    const was = unfiltered;
+    unfiltered = null;
+    if (before) Object.assign(before, { top: was.top, activeId: was.activeId });    // for when the search ends
+    else goBack(was);
+  }
+
+  function goBack(was) {
+    sidebarContent.scrollTop = was.top;
+    if (activeSessionId !== was.activeId) follow(activeSessionId, true);
+  }
+
   function searchBegins(text) {
-    before ||= { top: sidebarContent.scrollTop, activeId: activeSessionId, text: null };
+    before ||= placeNow();
     const isOther = before.text !== text;
     before.text = text;
     return isOther;
@@ -52,23 +84,19 @@ const ListPlace = (() => {
   function searchEnded() {
     const was = before;
     before = null;
-    if (!was) return;
-    sidebarContent.scrollTop = was.top;
-    if (activeSessionId !== was.activeId) follow(activeSessionId, true);
+    if (was) goBack(was);
   }
 
   function keepQuery(tab, text) {
     if (text.trim()) queries.set(tab, text); else queries.delete(tab);
   }
 
-  const headers = () => [...sidebarContent.querySelectorAll('.project-header[id], .worktree-header[id]')];
-
   function save() {
     // Empty until the first list was drawn: what was kept stays.
     if (!sidebarContent.firstElementChild) return;
     sessionStorage.setItem(KEY, JSON.stringify({
       filters: { showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, showArchived },
-      folded: headers().map((h) => [h.id, h.classList.contains('collapsed')]),
+      folded: ListStays.folded(),
       top: before ? before.top : sidebarContent.scrollTop,
     }));
   }
@@ -81,12 +109,11 @@ const ListPlace = (() => {
   function restore() {
     const { folded = [], top = 0 } = kept();
     sessionStorage.removeItem(KEY); // or a crash would bring back what an earlier reload kept
-    const states = new Map(folded);
-    for (const header of headers()) if (states.has(header.id)) header.classList.toggle('collapsed', states.get(header.id));
+    ListStays.refold(folded);
     if (top) sidebarContent.scrollTop = top;
   }
 
-  return { shift, follow, searchBegins, searchEnded, keepQuery, queryOf: (tab) => queries.get(tab) || '', save, restore, filters: () => kept().filters || {} };
+  return { shift, follow, stay, showUnder, filter, searchBegins, searchEnded, keepQuery, queryOf: (tab) => queries.get(tab) || '', save, restore, filters: () => kept().filters || {} };
 })();
 
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', () => ListPlace.save());

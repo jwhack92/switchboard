@@ -1,6 +1,6 @@
 'use strict';
 // The Sessions list on a page without a browser: public/sidebar.js with the real
-// sidebar-model.js, sidebar-motion.js, sidebar-keys.js and fold-all.js, and what is around them
+// sidebar-model.js, list-stays.js, sidebar-motion.js, sidebar-keys.js and fold-all.js, and what is around them
 // faked. morphdom is a plain exchange of the elements, so what it does to rows that
 // move is not tested here (scripts/standin does that in a browser).
 //
@@ -8,12 +8,13 @@
 //   page.lines()          what one sees from top to bottom, two spaces for each level
 //   page.click('ph-…')    the element with that id
 //   page.scrolls          how often anything asked to be scrolled to
+//   page.show('id')       another session comes on screen; the list is drawn when that asks for it
 
 const fs = require('fs');
 const path = require('path');
 const { ROOT, load } = require('./source-cut');
 const { keyPage } = require('./key-page');
-const { nestWorktrees, worktreeName, WORKTREE_PATH } = require('../public/worktree-groups');
+const { nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH } = require('../public/worktree-groups');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, 'public', file), 'utf8');
 const kebab = (name) => 'data-' + name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
@@ -80,7 +81,7 @@ function listPage({ projects, storage = {}, ...globals }) {
 
   const nothing = () => {};
   const block = () => document.createElement('div');
-  const context = load(['var window = globalThis;', ...['sidebar-model.js', 'sidebar-motion.js', 'sidebar-keys.js', 'sidebar.js', 'fold-all.js'].map(read)].join('\n'), {
+  const context = load(['var window = globalThis;', ...['sidebar-model.js', 'list-stays.js', 'sidebar-motion.js', 'sidebar-keys.js', 'sidebar.js', 'fold-all.js'].map(read)].join('\n'), {
     file: 'public/sidebar.js',
     globals: {
       document, setTimeout, clearTimeout, performance, addEventListener: nothing, SessionState: require('../public/session-state'),
@@ -91,7 +92,8 @@ function listPage({ projects, storage = {}, ...globals }) {
       visibleSessionCount: 3, sessionMaxAgeDays: 3, responseReadySessions: new Set(), projectOrder: projects.map((p) => p.projectPath),
       ICONS: { archive: () => '' }, runsElsewhere: () => false, isSessionSetAside: () => false, stateForSession: () => ({ state: '' }), stateForId: () => ({ state: '' }), showSessionState: nothing,
       escapeHtml: (s) => s, stampHtml: nothing, folderDisplayName: (p) => p.split('/').pop(), shortProjectPath: (p) => p.split('/').pop(), isScratchFolder: () => false,
-      nestWorktrees, worktreeName, WORKTREE_PATH, ProjectStars: { has: () => false, first: (paths) => paths },
+      ListPlace: { showUnder: () => { state.scrolls += 1; } }, projectsLoadedOnce: true,
+      nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH, ProjectStars: { has: () => false, first: (paths) => paths },
       ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [] },
       FolderGroupsView: { folderBlocks: (placed, draw) => placed.map(draw), seat: nothing, foldAll: nothing },
       buildCountLine: block, buildRollup: block, buildRowlessGroup: () => null, layoutSidebar: nothing, SidebarDetails: { refresh: nothing },
@@ -131,8 +133,14 @@ function listPage({ projects, storage = {}, ...globals }) {
     if (!el) throw new Error(`nothing with the id ${id}`);
     el.click();
   };
+  /** As setActiveSession() of app.js does it. Answers when what that asked for is done. */
+  const show = async (id) => {
+    context.activeSessionId = id;
+    context.window.ListStays.screenChanged();
+    await new Promise((resolve) => setTimeout(resolve));
+  };
   context.refreshSidebar();
-  return Object.assign(state, { page, context, list, storage, lines, click, draw: () => context.refreshSidebar(), byId: document.getElementById,
+  return Object.assign(state, { page, context, list, storage, lines, click, show, draw: () => context.refreshSidebar(), byId: document.getElementById,
     ids: () => list.querySelectorAll('div').map((el) => el.id).filter(Boolean),
     over: (yes) => page.dispatch(document.getElementById('sidebar'), { type: yes ? 'pointerenter' : 'pointerleave' }) });
 }

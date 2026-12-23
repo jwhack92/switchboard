@@ -162,7 +162,7 @@
   function partOf(el) {
     const folders = isGroup(el) ? [...el.querySelectorAll('.project-group')] : [el];
     if (folders.some((folder) => ProjectStars.has(folder.dataset.projectPath))) return 'starred';
-    return folders.every((folder) => folder.classList.contains('closed')) ? 'closed' : 'open';
+    return folders.every((folder) => folder.classList.contains('low')) ? 'low' : 'open';
   }
 
   // Not grouped by folder, the list shows no groups of folders: then no move may change one.

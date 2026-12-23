@@ -29,8 +29,9 @@ function buildRollup(states) {
  * The alarms that have no row in this render: the session's project is hidden,
  * a filter leaves it out, or it died in another window before anything was
  * saved. Without a row they would stay in the count line with nothing to click.
+ * found: 'search' or 'filter' while one is on.
  */
-function buildRowlessGroup(rowIds) {
+function buildRowlessGroup(rowIds, { found = null } = {}) {
   const alarms = new Map(countedStates().filter(({ st }) => st.alarm).map(({ id, st }) => [id, st]));
   const ids = SidebarModel.rowlessAlarms([...alarms.keys()], rowIds);
   if (!ids.length) return null;
@@ -38,7 +39,7 @@ function buildRowlessGroup(rowIds) {
   group.id = 'rowless-alarms';
   const header = document.createElement('div');
   header.className = 'rowless-header';
-  header.textContent = 'Not listed here';
+  header.textContent = found === 'search' ? 'Not found by the search' : found ? 'Left out by the filter' : 'Not listed here';
   group.append(header, ...ids.map((id) => buildRowlessItem(id, alarms.get(id))));
   return group;
 }
@@ -220,6 +221,18 @@ function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.p
   fitRows({ hold });
   updateEdgeChips();
   SidebarMotion.slide(sidebarList, before, updateEdgeChips);
+}
+
+// The second click of a double click is for what the first one was on. What the first one
+// opened can lie under the pointer by then, and a click on a session would start it.
+let clickedOn = null;
+const partAt = (el) => { const part = el.closest('.session-item, .project-header, .worktree-header, .folder-group-header, .slug-group-header, .sessions-more-toggle, .older-fold-head'); return part && (part.id || part.parentElement.id + ' ' + part.classList[0]); };
+for (const type of ['click', 'dblclick']) {
+  sidebarList.addEventListener(type, (e) => {
+    const part = partAt(e.target);
+    if (type === 'click' && e.detail < 2) clickedOn = part;
+    else if (part !== clickedOn) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
 }
 
 // Bound once on the list: its content is patched on every render.

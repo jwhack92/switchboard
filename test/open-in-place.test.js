@@ -217,18 +217,18 @@ test('a search shows what it finds, and after it the project is open as before',
   assert.deepEqual(page.lines(), open);
 });
 
-test('one of its sessions starts: the project goes to the open ones, the others stay under it until it is folded', () => {
+test('one of its sessions starts: the project stays where it was opened, the others under it until it is folded', () => {
   const page = boot({ projects: [SHOP, LIVE, DOCS] });
   assert.deepEqual(headers(page), ['live', 'shop', 'docs'], 'the one with a running session is first');
   page.click(head('/w/shop'));
   page.context.activePtyIds.add('b');
   page.draw();
-  assert.deepEqual(page.lines(), ['shop', '  b', '  a', '  c', '  d', '  1 more', 'live', '  run', 'docs', 'Older · 3 sessions in 2 folders']);
+  assert.deepEqual(page.lines(), ['live', '  run', 'shop', '  b', '  a', '  c', '  d', '  1 more', 'docs', 'Older · 3 sessions in 2 folders']);
   page.sound();
   page.click(head('/w/shop'));
-  assert.deepEqual(page.lines().slice(0, 2), ['shop', 'live']);
+  assert.deepEqual(page.lines().slice(0, 4), ['live', '  run', 'shop', 'docs'], 'folded it does not go away either');
   page.click(head('/w/shop'));
-  assert.deepEqual(page.lines().slice(0, 3), ['shop', '  b', 'live']);
+  assert.deepEqual(page.lines().slice(0, 5), ['live', '  run', 'shop', '  b', 'docs']);
   assert.equal(page.lines().at(-1), 'Older · 7 sessions in 3 folders');
 });
 
@@ -263,7 +263,7 @@ test('under the pointer what was clicked shows at once, and every other project 
   page.click(head('/w/shop'));
   page.sound();
   page.over(false);
-  assert.deepEqual(headers(page).slice(0, 3), ['live', 'shop', 'docs']);
+  assert.deepEqual(headers(page).slice(0, 3), ['live', 'docs', 'shop'], 'shop stays where it was opened');
   page.sound();
 });
 
