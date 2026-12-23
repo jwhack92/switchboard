@@ -57,3 +57,12 @@ test('text that was selected in a box and let go beside it is no click on the gr
   assert.deepEqual(press(el(ground), 1, ground), [false, true]);
   assert.equal(send('click', ground, 0), false, 'a program or a key that clicks is meant');
 });
+
+test('a box that got smaller with the first click is not closed by the second one, which meets its ground', () => {
+  const { press } = boot();
+  const ground = el(null, true);
+  press(el(ground));
+  assert.deepEqual(press(ground, 2), [true, true]);
+  assert.deepEqual(press(ground), [false, false], 'a click of its own closes it');
+  assert.deepEqual(press(ground, 2), [false, false], 'and so does a double click beside it');
+});
