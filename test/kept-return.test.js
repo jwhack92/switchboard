@@ -162,6 +162,19 @@ test('killed twice, and the size changed just before the first time: the one it 
   assert.equal(again.put('two ', 8, 'one ') + again.put('three', 13, 'two '), `${sizeMark(100, 30)}two three`);
 });
 
+test('coming back after a new size in a long copy: the size comes after it, and it is read at once', () => {
+  const begun = 'text \x1b]52;c;';
+  for (const end of ['\x07', '\x1b\\']) {
+    const letters = 'A'.repeat(100_000);
+    const sizes = notedSizes([[0, 80, 24], [begun.length + 10, 100, 30]], 0);
+    const all = begun.length + letters.length + end.length + 4;
+    const began = performance.now();
+    const text = sizes.put(begun, begun.length) + sizes.put(`${letters}${end}\u6e2fx`, all, begun);
+    assert.ok(performance.now() - began < 1000, 'main stands still meanwhile');
+    assert.equal(text, `${begun}${letters}${end}${sizeMark(100, 30)}\u6e2fx`);
+  }
+});
+
 test('coming back: a terminal that printed nothing meanwhile is there without a word of it', async () => {
   const p = parts();
   p.leave('s', { before: 'done', screen: { at: 4, data: 'done' } });
