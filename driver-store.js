@@ -24,6 +24,7 @@
 const fsDefault = require('fs');
 const path = require('path');
 const os = require('os');
+const { REASON: PASSING_REASON } = require('./halt-lift');
 const { writeWhole, pauseThread, HELD, RETRY_AFTER_MS } = require('./write-whole');
 
 const UNREADABLE_LOCK_MS = 60 * 1000;
@@ -110,7 +111,8 @@ function isHalted() {
 function halt(reason, { overwrite = false } = {}) {
   const p = paths().halt;
   const existing = isHalted();
-  if (existing.halted && !overwrite) return existing;
+  // One that is lifted by itself (halt-lift.js) gives way: the stop of the user would be lifted with it.
+  if (existing.halted && !overwrite && existing.reason !== PASSING_REASON) return existing;
   const body = `${String(reason || 'halted').split('\n')[0]}\n${new Date(_now()).toISOString()}\n`;
   _fs.writeFileSync(p, body, 'utf8');
   appendEvent('HALT', { reason });

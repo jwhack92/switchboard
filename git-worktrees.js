@@ -684,7 +684,11 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       isElsewhere = entries.length > (entry ? 1 : 0);
       if (!entry || entry.locked === null) return { entry, isWhole: !!entry && !entry.gone };
       // No answer in time does not say that it is half made: then it stays, and the next start looks again.
-      const gitDir = await text(['rev-parse', '--absolute-git-dir'], made.place).catch((err) => { if (err.timedOut) throw err; return ''; });
+      const gitDir = await text(['rev-parse', '--absolute-git-dir'], made.place).catch((err) => {
+        // Nor does a git that could not be started: a full computer, a scanner. ENOENT: the folder is not there.
+        if (err.timedOut || (typeof err.code === 'string' && err.code !== 'ENOENT')) throw err;
+        return '';
+      });
       return { entry, isWhole: !!gitDir && !(await isMissing(path.join(gitDir.replace(/\r?\n$/, ''), 'index'))) };
     };
     let { entry, isWhole } = await find();

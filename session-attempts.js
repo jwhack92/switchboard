@@ -198,11 +198,11 @@ function createSessionAttempts({
 
   /** Everything that is another than at its beginning, committed or not. */
   async function filesOf({ tree, base }) {
-    const { files, fileCount, filesCut } = await history.compare(tree, base, null);
+    const { files, fileCount, filesCut, newUnknown } = await history.compare(tree, base, null);
     // git counts no lines of a file it does not know.
     for (const file of files.filter(({ status }) => status === 'untracked').slice(0, COUNTED)) file.insertions = (await git.countUntrackedInsertions(tree, [file])).insertions;
     return {
-      files, fileCount, filesCut,
+      files, fileCount, filesCut, ...(newUnknown ? { newUnknown } : {}),
       insertions: files.reduce((sum, file) => sum + file.insertions, 0), deletions: files.reduce((sum, file) => sum + file.deletions, 0),
     };
   }

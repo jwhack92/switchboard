@@ -4689,13 +4689,11 @@ if (!gotSingleInstanceLock) {
       // A process we could not kill is the one case that must be loud: the app
       // would otherwise present a clean slate while something still runs.
       log.error('[custody] SURVIVORS after reap:', JSON.stringify(reaped.survivors));
-      const { liftWhenGone, REASON } = require('./halt-lift');
-      driverStore.halt(REASON);
-      liftWhenGone({
-        survivors: reaped.survivors, store: driverStore, isPidAlive: custody.isPidAlive, log,
-        onLifted: () => registry.broadcast('driver-halted', { halted: driverStore.isHalted(), degraded: false, survivors: [] }),
-      });
     }
+    require('./halt-lift').haltForThoseLeft(reaped, {
+      store: driverStore, isPidAlive: custody.isPidAlive, log,
+      onLifted: () => registry.broadcast('driver-halted', { halted: driverStore.isHalted(), degraded: false, survivors: [] }),
+    });
 
     const startupHalt = driverStore.isHalted();
     if (startupHalt.halted) {

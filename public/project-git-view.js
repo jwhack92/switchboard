@@ -484,6 +484,7 @@ function renderProjectGitTab(project, body, back = () => {}) {
     if (request !== state.request) return;
     state.reading = false;
     state.error = err?.message || 'Git gave no answer.';
-    if (body.isConnected && !state.repositories) body.replaceChildren(gitEmptyState('The changes could not be read', state.error, ['Try again', () => renderProjectGitTab(project, body)]));
+    // Not one that is late: that is said for each folder, and its list stays (gitKeepKnown).
+    if (body.isConnected) body.replaceChildren(gitEmptyState('The changes could not be read', state.error, ['Try again', () => renderProjectGitTab(project, body)]));
   });
 }

@@ -24,8 +24,9 @@ const starter = require('../git-off-main');
 const { runGit } = starter;
 let late = () => false;
 starter.runGit = (file, args, options, done, ...rest) => {
-  if (!late(args)) return runGit(file, args, options, done, ...rest);
-  setImmediate(done, Object.assign(new Error(''), { code: null, killed: true }), '', '');
+  const why = late(args); // true, or the error that starting it gives
+  if (!why) return runGit(file, args, options, done, ...rest);
+  setImmediate(done, why === true ? Object.assign(new Error(''), { code: null, killed: true }) : why, '', '');
   return () => {};
 };
 const gitJs = require('../git');
@@ -136,6 +137,7 @@ function gitPage() {
   class El {
     constructor() { Object.assign(this, { innerHTML: '', textContent: '', dataset: {}, children: [], isConnected: true, classList: { toggle() {} } }); }
     setAttribute() {}
+    addEventListener() {}
     append(...els) { this.children.push(...els); }
     replaceChildren(...els) { this.children = els; }
     querySelector(selector) { return selector === '#git-late-again' || selector === '#git-changes' ? null : (this.found ||= {})[selector] ||= new El(); }
@@ -288,4 +290,124 @@ test('a folder that git is slow about is asked again by the New project dialog, 
   vm.runInNewContext(text.slice(from, text.indexOf('\n}\n', from) + 2), ctx);
   assert.equal((await ctx.folderGitWhenKnown('/r', () => true)).branch, 'main');
   assert.equal(await ctx.folderGitWhenKnown('/r', () => true), null, 'still not known, and said so');
+});
+
+test('the global stop of the user is not lifted with the one of a start', (t) => {
+  const store = require('../driver-store');
+  const { REASON } = require('../halt-lift');
+  store.init({ dir: tmpDir(t), log: { error() {} } });
+  store.halt(REASON);
+  store.halt('stopped from the status bar');
+  assert.equal(store.isHalted().reason, 'stopped from the status bar');
+  store.halt(REASON);
+  assert.equal(store.isHalted().reason, 'stopped from the status bar', 'the first one stays otherwise');
+});
+
+test('two that ask for the state of a folder while git is at work both get one from after their question', async () => {
+  const from = fs.readFileSync(path.join(__dirname, '..', 'projects.js'), 'utf8');
+  const at = from.indexOf('const gitStatusAsked');
+  const ctx = { gitStatusCache: new Map(), GIT_STATUS_TTL_MS: 30000, Date, Map, Promise, asked: [] };
+  ctx.readFolderGit = (folder) => new Promise((resolve) => { ctx.asked.push((status) => { ctx.gitStatusCache.set(folder, { at: Date.now(), status }); resolve(status); }); });
+  vm.runInNewContext(`${from.slice(at, from.indexOf('async function readFolderGit', at))}\nask = folderGitInfo;`, ctx);
+  const first = ctx.ask('/r', { force: true });
+  const two = [ctx.ask('/r', { force: true }), ctx.ask('/r', { force: true })];
+  ctx.asked[0]('old');
+  assert.equal(await first, 'old');
+  await new Promise(setImmediate);
+  assert.equal(ctx.asked.length, 2, 'one look for both');
+  ctx.asked[1]('new');
+  assert.deepEqual(await Promise.all(two), ['new', 'new']);
+});
+
+test('an attempt whose new files git could not list says so', needsGit, async (t) => {
+  const dir = repository(t);
+  fs.writeFileSync(path.join(dir, 'new.txt'), 'new\n');
+  const { createSessionAttempts } = require('../session-attempts');
+  const base = git(dir, 'rev-parse', 'HEAD').trim();
+  const attempts = createSessionAttempts({
+    load: () => ({ v: 1, tasks: [{ id: 't1', name: 'T', folder: dir, at: 1, attempts: [{ n: 1, tree: dir, folder: dir, branch: 'main', base, model: '', effort: '' }] }] }),
+    save() {}, changed() {}, worktrees: { details: async () => null }, git: gitJs, history: require('../git-graph-service').createGitGraphService(),
+    sessionsIn: () => [], readSession: async () => null, tokensOf: async () => null, log: { info() {}, warn() {} }, newId: () => 'x',
+  });
+  assert.deepEqual([(await attempts.look('t1', 1)).fileCount, (await attempts.look('t1', 1)).newUnknown], [1, undefined]);
+  late = isVerb('status');
+  assert.deepEqual([(await attempts.look('t1', 1)).fileCount, (await attempts.look('t1', 1)).newUnknown], [0, true]);
+});
+
+test('a whole worktree is not taken back at a start because git could not be started', needsGit, async (t) => {
+  const dir = repository(t);
+  const { createGitWorktrees } = require('../git-worktrees');
+  const trees = createGitWorktrees({ git: gitJs, log: { info() {}, warn() {} } });
+  const { path: place } = await trees.add(dir, { name: 'mine', from: 'refs/heads/main', target: path.join(tmpDir(t), 'mine') });
+  git(dir, 'worktree', 'lock', '--reason', 'initializing', place);
+  const start = git(dir, 'rev-parse', 'HEAD').trim();
+  const made = { main: dir, place, key: require('../git-worktrees').folderKey(place), name: 'mine', start, folders: [] };
+  late = (args) => args.includes('--absolute-git-dir') && Object.assign(new Error('spawn EAGAIN'), { code: 'EAGAIN' });
+  await assert.rejects(trees.finishAdd(made), { code: 'EAGAIN' });
+  late = () => false;
+  assert.ok(fs.existsSync(path.join(place, 'a.txt')));
+  await trees.finishAdd(made);
+  assert.ok(fs.existsSync(path.join(place, 'a.txt')), 'the next start finds it whole');
+});
+
+test('the Git tab: a fault of the whole answer is said, though a list is known', async () => {
+  const { ctx, body, asked } = gitPage();
+  ctx.renderProjectGitTab({ id: 'p1' }, body);
+  await asked[0]({ ok: true, repositories: [{ path: '/r', git: true, head: '1', oid: '1', branch: 'main', stats: {}, commits: [], changes: [] }] });
+  ctx.renderProjectGitTab({ id: 'p1' }, body);
+  await asked[1]({ ok: false, error: 'This project is not there any more' });
+  const texts = (el) => [el.textContent, ...(el.children || []).flatMap(texts)];
+  assert.match(texts(body).join('|'), /The changes could not be read/);
+});
+
+test('how far a branch is behind: what was said of another branch goes at once, also when no answer comes', async () => {
+  class El {
+    constructor(_tag, _className, text = '') { Object.assign(this, { textContent: text, dataset: {}, classList: { toggle() {}, contains: () => false }, hidden: false }); }
+    setAttribute() {}
+    append() {}
+    after(next) { this.nextElementSibling = next; }
+  }
+  const answers = [];
+  const ctx = { makeEl: (...args) => new El(...args), document: { activeElement: null }, formatDate: String, PICONS: {}, module: { exports: {} } };
+  ctx.window = { api: { gitLand: () => new Promise((resolve) => { answers.push(async (answer) => { resolve(answer); await new Promise(setImmediate); }); }) } };
+  ctx.globalThis = ctx.window;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'branch-behind.js'), 'utf8'), ctx);
+  const { place } = ctx.window.BranchBehind || ctx.BranchBehind || ctx.module.exports;
+  const overview = new El();
+  const body = { querySelector: () => overview };
+  const draw = (branch) => place(body, { id: 'p1' }, { selectedRepo: '/r', repositories: [{ path: '/r', git: true, branch, commits: [{ hash: branch }] }] });
+  const main = { name: 'main', branch: 'main', remote: false };
+  draw('one');
+  await answers[0]({ ok: true, branch: 'one', main, counts: { one: 3 } });
+  const line = overview.nextElementSibling;
+  assert.equal(line.hidden, false);
+  draw('two');
+  assert.equal(line.hidden, true, 'it was of the branch "one"');
+  await answers[1]({ ok: true, branch: 'one', main, counts: { one: 3 } });
+  assert.equal(line.hidden, true, 'an answer from before the change');
+  draw('three');
+  await answers[2]({ ok: false, error: 'timed out' });
+  assert.equal(line.hidden, true);
+  draw('one');
+  await answers[3]({ ok: true, branch: 'one', main, counts: { one: 4 } });
+  assert.equal(line.hidden, false);
+});
+
+test('the stop that a start wrote is lifted by the next start too, when the app was closed before the program ended', (t) => {
+  const store = require('../driver-store');
+  const { haltForThoseLeft } = require('../halt-lift');
+  store.init({ dir: tmpDir(t), log: { error() {} } });
+  const alive = new Set([7, 8]);
+  const start = (reaped) => {
+    const timers = [];
+    haltForThoseLeft(reaped, { store, isPidAlive: (pid) => alive.has(pid), log: { info() {} }, setTimer: (fn) => { timers.push(fn); return 1; } });
+    timers.shift()?.();
+    return store.isHalted().halted;
+  };
+  assert.equal(start({ survivors: [{ pid: 7 }], kept: [] }), true);
+  assert.equal(start({ survivors: [], kept: [{ pid: 8 }] }), true, 'nobody could say what that one is, and it runs');
+  alive.clear();
+  assert.equal(start({ survivors: [], kept: [] }), false);
+  store.halt('stopped from the status bar');
+  assert.equal(start({ survivors: [], kept: [] }), true);
 });

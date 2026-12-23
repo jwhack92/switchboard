@@ -106,7 +106,16 @@
     const { button, said } = fetcher({ place, done: () => { load(); done(); } });
     button.dataset.key = 'fetch';
     line.append(text, bring, button, said);
+    let wanted = null; // the branch the page shows, when it says so
+    let painted = null;
+    /** What is said of another branch goes at once: the answer for this one can take long, or not come. */
+    function showsBranch(branch) {
+      wanted = branch;
+      if (painted !== null && painted !== branch) line.hidden = true;
+    }
     function paint({ branch, main, counts, canFetch, at }) {
+      if (wanted !== null && branch !== wanted) return; // from before or after the list that is on screen: that one asks for itself
+      painted = branch;
       const n = counts[branch];
       line.hidden = n === undefined;
       if (line.hidden) return;
@@ -135,7 +144,7 @@
       // Without an answer what it said before stays.
       if (answer.ok) { if (answer.main) paint(answer); else line.hidden = true; }
     }
-    return { root: line, load };
+    return { root: line, load, showsBranch };
   }
 
   // --- The Git tab ---
@@ -151,6 +160,7 @@
     if (shown?.key !== key) shown = { key, at: 0, line: strip({ place: { projectId: project.id, folderPath: repo.path } }) };
     const before = overview.nextElementSibling?.classList.contains('pm-slot') ? overview.nextElementSibling : overview;
     if (before.nextElementSibling !== shown.line.root) before.after(shown.line.root);
+    shown.line.showsBranch(repo.branch);
     const state = JSON.stringify([repo.branch, repo.commits[0]?.hash]);
     if (state === shown.state && Date.now() - shown.at < FRESH_MS) return;
     const mine = shown;

@@ -2126,7 +2126,7 @@ function folderGitInfo(folderPath, { force = false } = {}) {
   const cached = gitStatusCache.get(folderPath);
   if (!force && cached && Date.now() - cached.at < GIT_STATUS_TTL_MS) return Promise.resolve(cached.status);
   // Every change of a session asks. On a slow computer the one before is not answered yet.
-  if (force && gitStatusAsked.has(folderPath)) return gitStatusAsked.get(folderPath).then(() => folderGitInfo(folderPath, { force: !gitStatusAsked.has(folderPath) }));
+  if (force && gitStatusAsked.has(folderPath)) return gitStatusAsked.get(folderPath).then(() => gitStatusAsked.get(folderPath) || folderGitInfo(folderPath, { force: true })); // the first of those that wait asks, for all
   if (!gitStatusAsked.has(folderPath)) gitStatusAsked.set(folderPath, readFolderGit(folderPath).finally(() => gitStatusAsked.delete(folderPath)));
   return gitStatusAsked.get(folderPath);
 }
