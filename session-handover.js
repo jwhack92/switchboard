@@ -374,6 +374,14 @@ function createSessionHandover({ platform = process.platform } = {}) {
   /** The lines of the snapshot that attach() has just given out, for before its messages: { …, moved }. Null when it has none. */
   const rowsOf = (snapshot) => (snapshot?.rows ? { ...snapshot.rows, moved: !!snapshot.moved } : null);
 
+  /** The text of a session that has ended, for a page that did not hear of it: { history, rows }, as from lastOutput(). */
+  function lastOf(session) {
+    takeBack(session);
+    useCopy(session);
+    const rows = rowsOf(session.move?.snapshot);
+    return { history: textOf(session), ...(rows && { rows }) };
+  }
+
   /** All a session printed that ended on its way to this window: { history, rows }, rows as in rowsOf(). Given once. */
   function lastOutput(sessionId, windowId) {
     for (const move of moves) {
@@ -412,7 +420,7 @@ function createSessionHandover({ platform = process.platform } = {}) {
     for (const move of moves) if (move.windowId === windowId) moves.delete(move);
   }
 
-  return { sizeKey: SIZE_KEY, note, hold, isShown, isIn, starts, copied, hasAll, rowsOf, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+  return { sizeKey: SIZE_KEY, note, hold, isShown, isIn, starts, copied, hasAll, rowsOf, leave, screenOf, resume, textOf, lastOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
 }
 
 module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };

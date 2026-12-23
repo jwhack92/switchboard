@@ -1559,3 +1559,18 @@ test('one that went on without the app: text cut at the front gets the switches 
   handover.resume(session, { older: 'whole', isWhole: true });
   assert.equal(handover.textOf(session), 'whole');
 });
+
+test('a session that ended while its page was down, or before that hung page did, has the lines the page had told of and all since', () => {
+  for (const isGone of [true, false]) {
+    const h = createSessionHandover();
+    const s = { ...plainTerminal(), rendererAttached: true };
+    h.starts(s);
+    h.note(s, 'one ');
+    s.copy = { base: { text: 'one ', mark: 1, begun: '', isHalf: false }, mark: 1, sizes: [] };
+    h.note(s, 'two ');
+    if (isGone) h.pageGone(1, [s]);
+    h.note(s, 'three');
+    s.exited = true;
+    assert.deepEqual(h.lastOf(s), { history: 'one two three' });
+  }
+});

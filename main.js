@@ -33,6 +33,7 @@ const sessionMove = require('./session-move');
 const windowPlace = require('./window-place');
 const { createSessionHandover, MOVING_MAX } = require('./session-handover');
 const sessionHandover = createSessionHandover();
+const endedUnheard = require('./ended-unheard').createEndedUnheard(sessionHandover);
 require('./typed-owners').createTypedOwners({ ipcMain, registry }); // what was typed and not sent (public/typed-drafts.js)
 
 // Each part of the app listens for the quit and for the end of a page by itself, and by now
@@ -878,6 +879,7 @@ function nextWindowBounds() {
 const CRASH_LIMIT = 3;
 const CRASH_SPAN_MS = 2 * 60 * 1000;
 const crashedWindows = new Set(); // ids of windows whose new page, after a crash or a reload, has not asked for its sessions yet
+const crashUntold = new Set();    // those whose user has not been told of the crash yet
 
 function recoverFromCrashes(win) {
   const id = win.id; // cannot be read any more once the window is destroyed
@@ -906,6 +908,7 @@ function recoverFromCrashes(win) {
     log.error(`[window] the page of window ${id} crashed: reason=${reason} exitCode=${exitCode}, ${next}`);
     if (leave) return;
     crashedWindows.add(id);
+    if (gaveUp) crashUntold.delete(id); else crashUntold.add(id); // window-down.html says it itself
     // Not from inside the event: Electron is still clearing the old page away.
     setImmediate(() => { if (!isEnding()) show(gaveUp ? 'window-down.html' : 'index.html'); });
   });
@@ -921,6 +924,7 @@ function recoverFromCrashes(win) {
   win.on('close', (event) => { closing = !event?.defaultPrevented; });
   win.webContents.on('will-prevent-unload', () => { closing = false; });
   win.on('closed', () => crashedWindows.delete(id));
+  win.on('closed', () => crashUntold.delete(id));
 }
 
 /**
@@ -1108,6 +1112,7 @@ function createWindow(opts = {}) {
     if (process.platform !== 'darwin' && !registry.windowCount()) answerBox.destroy();
     windowReturn.closed(win.id, { sessions: released, activeSessionId: sessionRestore.activeIn(win.id), bounds: lastPlace });
     sessionHandover.windowGone(win.id, released.map((id) => activeSessions.get(id)));
+    endedUnheard.windowGone(win.id);
     sessionRestore.windowGone(win.id, lastPlace);
     startSizes.windowGone(win.id);
     releaseFileWatchers(win.id);
@@ -3316,6 +3321,7 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
     // The owning window needs to render the exit banner. Every OTHER window
     // needs it too, because they all show this session as "running" in their
     // sidebar (activePtyIds is app-wide by design), so they must stop.
+    if (!stopRequested && !session.startError) endedUnheard.note(registry.ownerId(realId), [realId, sessionId], session, { exitCode, signal });
     registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : lost ? [null, lostWith] : []));
     // If a fork/plan-accept transition re-keyed this session under realId
     // but the PTY exited before transition detection ran, also notify the
@@ -3357,10 +3363,9 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   if (sessionOptions && sessionOptions.adopt) {
     const { id: liveId, session: adoptTarget } = resolveLiveSession(sessionId);
     if (!adoptTarget || adoptTarget.exited) {
-      return {
-        ok: false, error: 'session ended before it could be adopted', exited: true,
-        ...sessionHandover.lastOutput(sessionId, win.id),
-      };
+      const last = sessionHandover.lastOutput(sessionId, win.id);
+      if (last.history || last.rows) endedUnheard.heard(win.id, sessionId); // its end is shown with that
+      return { ok: false, error: 'session ended before it could be adopted', exited: true, ...last };
     }
     // Alive, but re-keyed since the adopt payload was built. Attaching under
     // the id the caller asked for would bind buffers and ownership to a key
@@ -3891,15 +3896,20 @@ ipcMain.handle('restore-after-crash', (event) => {
   const windowId = registry.windowIdOf(event);
   const reopened = windowReturn.take(windowId);
   const kept = keptReturn.take(windowId);
-  if (!crashedWindows.delete(windowId) && !reopened && !kept) return null;
+  if (kept) endedUnheard.windowGone(windowId); // it names those itself
+  if (!crashedWindows.delete(windowId) && !reopened && !kept && !endedUnheard.has(windowId)) return null;
   const sessions = [...registry.sessionsOwnedBy(windowId), ...(reopened?.sessions || [])].flatMap((sessionId) => {
     const session = activeSessions.get(sessionId);
     if (!session || session.exited) return [];
     return [{ sessionId, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined, running: true,
       ...(kept && { cols: session.pty.cols, rows: session.pty.rows }) }]; // its text has lines of that width
   });
-  return { sessions, activeSessionId: reopened ? reopened.activeSessionId : keptReturn.idNow(sessionRestore.activeIn(windowId)), ...(kept?.ended.length && { ended: kept.ended }) };
+  return { sessions, activeSessionId: reopened ? reopened.activeSessionId : keptReturn.idNow(sessionRestore.activeIn(windowId)), ...(kept?.ended.length && { ended: kept.ended }), ...(crashUntold.delete(windowId) && { crashed: true }) };
 });
+
+// Those of its window that ended while no page was there to hear it, once. Asked when the others are back.
+ipcMain.handle('ended-unheard', (event) => endedUnheard.take(registry.windowIdOf(event)));
+ipcMain.on('end-heard', (event, sessionId) => endedUnheard.heard(registry.windowIdOf(event), sessionId));
 
 ipcMain.on('restore-note-active', (event, sessionId) => {
   const windowId = registry.windowIdOf(event);

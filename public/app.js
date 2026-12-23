@@ -636,7 +636,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
 window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError, endReason) => {
   const entry = openSessions.get(sessionId);
   const session = sessionMap.get(sessionId);
-  if (entry) entry.closed = true;
+  if (entry) { entry.closed = true; window.api.endHeard?.(sessionId); }
 
   if (entry && startError) {
     sessionNotStarted(entry, startError);
@@ -2242,21 +2242,32 @@ async function reattachAfterCrash(list) {
   }
   if (list.sessions.some((s) => pendingSessions.has(s.sessionId))) loadProjects();
   if (list.ended) showEndedAway(list.ended, list.activeSessionId);
+  else {
+    const ended = await window.api.endedUnheard();
+    if (ended.length || list.crashed) showEndedAway(ended, list.activeSessionId, list.crashed ? 'crashed' : 'loaded');
+  }
   if (!activeSessionId) setActiveSession(null);
 }
 
+// Why nobody saw them end: what the terminal says, and the one line in the status bar.
+const AWAY = {
+  closed: { while: 'while Switchboard was closed', line: (names) => `Ended while Switchboard was closed: ${names}` },
+  loaded: { while: 'while this window was loading', line: (names) => `Ended while this window was loading: ${names}` },
+  crashed: { while: 'while this window was down', line: (names) => `This window crashed and was loaded again.${names ? ` Ended meanwhile: ${names}` : openSessions.size ? ' Its sessions went on.' : ''}` },
+};
+
 /**
- * Sessions of this window that ended while Switchboard was closed. The one that was
+ * Sessions of this window that ended while no page could show it. The one that was
  * on screen is there again with its last output; the others are named in the status bar.
  */
-function showEndedAway(ended, activeId) {
+function showEndedAway(ended, activeId, why = 'closed') {
   const shown = ended.find((s) => s.sessionId === activeId);
   if (shown && !openSessions.has(activeSessionId) && terminalArea.style.display !== 'none') {
     const { exitCode, signal, cols, rows } = shown;
     const how = signal ? `signal ${signal}` : `code ${exitCode ?? 0}`;
     showAdoptedCorpse(shown.sessionId, {
-      history: shown.history, projectPath: shown.projectPath, isPlainTerminal: shown.type === 'terminal', size: { cols, rows },
-      banner: `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m\u2500\u2500 ended while Switchboard was closed (${how}) \u2500\u2500\x1b[0m\r\n`,
+      history: shown.history, rows: shown.lines, projectPath: shown.projectPath, isPlainTerminal: shown.type === 'terminal', size: cols ? { cols, rows } : null,
+      banner: `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m\u2500\u2500 ended ${AWAY[why].while} (${how}) \u2500\u2500\x1b[0m\r\n`,
     });
   }
   for (const { sessionId, type } of ended) if (type !== 'terminal' && sessionId !== shown?.sessionId) markUnread(sessionId);
@@ -2266,7 +2277,7 @@ function showEndedAway(ended, activeId) {
     return (session && SessionChains.nameOf(session)) || 'New session';
   });
   const listed = names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
-  showStatusNote({ key: 'ended-away', text: `Ended while Switchboard was closed: ${listed}` });
+  showStatusNote({ key: 'ended-away', text: AWAY[why].line(listed) });
 }
 
 /** Shows the session this window showed last time, unless the user is on something else by now. */
