@@ -195,6 +195,20 @@ test('text that moves the screen up asks for all of it', async () => {
   assert.deepEqual(rowsOf(t.asked), [0, 23]);
 });
 
+test('for a reader who has scrolled up a line that is changed and then leaves the screen is drawn too', async () => {
+  const t = reading();
+  attach(t.terminal);
+  await t.write(Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\r\n'));
+  t.terminal.scrollLines(-3);
+  t.asked.length = 0;
+  await t.write(`${BEGIN}\x1b[1;1Hchanged\x1b[24;1H\r\n\x1b[24;1Hnew${END}`);
+  const { active } = t.terminal.buffer;
+  const row = Array.from({ length: 24 }, (_, y) => active.getLine(active.viewportY + y).translateToString(true)).findIndex((text) => text.startsWith('changed'));
+  assert.equal(row, 3);
+  const [first, last] = rowsOf(t.asked);
+  assert.ok(first <= row && last >= row, `asked for ${first} to ${last}`);
+});
+
 test('it still counts after a reset, and other modes and several in one are left to xterm', async () => {
   const t = reading();
   attach(t.terminal);
