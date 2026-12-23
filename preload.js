@@ -185,6 +185,9 @@ contextBridge.exposeInMainWorld('api', {
   onSearchState: (cb) => ipcRenderer.on('search-state', (_e, state) => cb(state)),
   // One page, { entries, start }: the last one, or the one in front of it with `before` = its start.
   readSessionJsonl: (sessionId, before) => ipcRenderer.invoke('read-session-jsonl', sessionId, before),
+  // place: { uuid }, { call } or { first: true }, far from the end; readSessionOn goes on from the `end` of the answer.
+  readSessionPlace: (sessionId, place) => ipcRenderer.invoke('read-session-place', sessionId, place),
+  readSessionOn: (sessionId, from, upTo) => ipcRenderer.invoke('read-session-on', sessionId, from, upTo),
   // The agents of a session; `key` is one of the list's. Pages as above.
   listSessionAgents: (sessionId) => ipcRenderer.invoke('list-session-agents', sessionId),
   readSessionAgent: (sessionId, key, before) => ipcRenderer.invoke('read-session-agent', sessionId, key, before),

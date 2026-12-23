@@ -3022,7 +3022,7 @@ ipcMain.handle('rename-session', (_event, sessionId, typed) => {
 });
 
 // --- IPC: transcripts, read from the end (transcript-tail.js) ---
-const { readTranscriptPage } = require('./transcript-tail');
+const { readTranscriptPage, readTranscriptOn, readTranscriptPlace } = require('./transcript-tail');
 
 /** Its transcript without ".jsonl", which is also the folder of its agents. When Claude Code has deleted it, that of the copy. Or null. */
 function placeOfSession(sessionId) {
@@ -3045,6 +3045,10 @@ async function readTranscript(sessionId, read) {
 const pageEnd = (before) => (Number.isSafeInteger(before) && before >= 0 ? before : undefined);
 ipcMain.handle('read-session-jsonl', (_event, sessionId, before) => (
   readTranscript(sessionId, (file) => readTranscriptPage(file, { before: pageEnd(before) }))));
+// The page around a message far up, and the ones that follow it: nothing between it and the end is read.
+ipcMain.handle('read-session-place', (_event, sessionId, place) => readTranscript(sessionId, (file) => readTranscriptPlace(file, place)));
+ipcMain.handle('read-session-on', (_event, sessionId, from, upTo) => (
+  readTranscript(sessionId, (file) => readTranscriptOn(file, pageEnd(from) ?? 0, { upTo: pageEnd(upTo) }))));
 
 // --- IPC: archive-session ---
 ipcMain.handle('archive-session', (_event, sessionId, archived, ownRows) => {
