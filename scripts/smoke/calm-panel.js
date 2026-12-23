@@ -142,6 +142,7 @@ async function runChecks(run, out, results) {
     await page.send('Page.reload');
     await page.waitFor('the page again', 'document.readyState === "complete" && typeof cachedProjectTreeAll !== "undefined" && !!cachedProjectTreeAll', 20000);
     await page.eval(`document.querySelector('.sidebar-tab[data-tab="projects"]').click(); 1`);
+    await page.waitFor('the project in the list', `!!document.querySelector('.proj-row')`, 20000);
     await watch('.wt-row');
     await page.eval(`setProjectGitView(${js(project)}, 'worktrees'); selectProject(${js(project)}, { tab: 'git' }); 1`);
     await page.waitFor('what each holds', `document.querySelectorAll('.wt-row').length === 13 && !document.querySelector('.wt').textContent.includes('Reading its files')`, 25000);

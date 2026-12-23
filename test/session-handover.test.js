@@ -683,7 +683,29 @@ test('a page that goes before it had all of it in its terminal: the next one get
   h.isIn(s, s.given.round);
   h.pageGone(2, [s]);
   assert.equal(texts(h.attach(s)).join(''), 'one two three four ', 'once it is in, nothing is kept');
+  assert.ok(!s.given.snapshot.rows);
+  h.isIn(s, s.given.round);
   assert.equal(s.given, null);
+});
+
+test('a page that goes before it had what main alone has: the next one gets that, although main keeps less since', () => {
+  const h = createSessionHandover();
+  const s = { ...plainTerminal(), outputBufferSize: 0 };
+  const out = (text) => { keepOutput(s, text, s.rendererAttached ? RECENT_MAX : MOVING_MAX); h.note(s, text); };
+  h.attach(s);
+  h.pageGone(1, [s]); // it crashed, and the session printed on
+  const lines = Array.from({ length: 40000 }, (_, i) => `line ${i} of the harbor\r\n`);
+  for (const line of lines) out(line);
+  assert.equal(texts(h.attach(s)).join(''), lines.join(''));
+  const { round } = s.given;
+  out('one more\r\n');
+  h.pageGone(1, [s]); // loaded again before that was in its terminal
+  assert.ok(texts(h.attach(s)).join('') === `${lines.join('')}one more\r\n`, 'nothing is missing');
+  h.isIn(s, round);
+  assert.ok(s.given, 'the word of the page before');
+  h.isIn(s, s.given.round);
+  assert.equal(s.given, null);
+  assert.ok(s.recentSize <= RECENT_MAX, `${s.recentSize} characters are kept for nobody`);
 });
 
 test('a session that ends on its way leaves its lines too', () => {

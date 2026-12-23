@@ -27,7 +27,7 @@ function keepOutput(session, data, max) {
   session.outputBufferSize += data.length;
   while (session.outputBufferSize > max && outputBuffer.length > 1) {
     const gone = outputBuffer.shift();
-    session.outputDropped = true; // a page that shows it has more than main (session-handover.js leave())
+    session.outputDropped = (session.outputDropped || 0) + 1; // so many: a page that shows it has more than main (session-handover.js leave())
     if (IS_SIZE.test(gone)) session.sizeBefore = gone;
     // It can end in the middle of a colour, and the other half would show up as text.
     // Not before a size, which comes after a title without its last character: that would no longer be one.

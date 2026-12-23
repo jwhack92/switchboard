@@ -34,7 +34,7 @@ async function checkWhileAway({ run, page, second, open, picture, here, done, as
   await page.key(...KEY);
   await page.waitFor('the panel', `!!document.querySelector('.wa-view')`);
   await page.waitFor('its list', `!document.querySelector('.wa-count').textContent.startsWith('Looking')`);
-  if ((await blocks()).length) await page.eval(`document.querySelector('.wa-bar button').click()`);
+  if ((await blocks()).length) await page.eval(`document.querySelector('.wa-bar button:last-child').click()`);
   await page.key(...KEY);
   await hasKeyboard(page, here.id, 'after the key closed the panel');
 
@@ -81,7 +81,7 @@ async function checkWhileAway({ run, page, second, open, picture, here, done, as
   await hasKeyboard(page, done.id);
   await page.key(...KEY);
   await page.waitFor('one block', `document.querySelectorAll('.wa-item').length === 1`);
-  await page.eval(`document.querySelector('.wa-bar button').click()`);
+  await page.eval(`document.querySelector('.wa-bar button:last-child').click()`);
   await page.waitFor('nothing to be left', `!document.querySelector('.wa-item') && document.querySelector('.wa-count').textContent.includes('marked as seen')`);
   await page.key('Escape', { keyCode: 27 });
   await hasKeyboard(page, done.id, 'after Escape');
