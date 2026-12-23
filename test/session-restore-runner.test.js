@@ -285,7 +285,7 @@ test('a session that opened and whose program then did not start is counted too,
 
 // --- app.js: opening one session behind whatever is on screen ---
 
-function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok: true }, grid = false, active = null, focus = 'BODY', area = '', task = null, clicked = false } = {}) {
+function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok: true }, grid = false, active = null, focus = 'BODY', area = '', task = null, clicked = false, hasSize = false } = {}) {
   const calls = [];
   const openSessions = new Map(Object.entries(open));
   const sessionMap = new Map(sessions.map((s) => [s.sessionId, s]));
@@ -316,7 +316,8 @@ function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok:
         updateGridCount: () => calls.push('count'),
         fitAndScroll: (made) => calls.push('fit ' + made.session.sessionId),
         fitUnseen: (made) => calls.push('fit unseen ' + made.session.sessionId),
-        endHistory: (_made, done) => done(),
+        keepSizeUnseen: (made) => calls.push('keeps its size ' + made.session.sessionId),
+        endHistory: (_made, done) => done(hasSize),
         askForRedraw: (made) => calls.push('redraw ' + made.session.sessionId),
         pollActiveSessions: () => calls.push('poll'),
         activePtyIds: new Set(), refreshSidebar() {}, flushTerminalBuffer() {},
@@ -346,6 +347,8 @@ test('one that ran on is asked for a new drawing when it opens behind another or
   for (const [boot, wanted] of [
     [{ reply: running }, ['fit unseen a', 'redraw a']],
     [{ reply: running, grid: true }, ['card a', 'count', 'fit a', 'redraw a']],
+    [{ reply: running, hasSize: true }, ['keeps its size a', 'redraw a']], // not measured: no header is there yet
+    [{ reply: running, hasSize: true, grid: true }, ['card a', 'count', 'fit a', 'redraw a']],
     [{ reply: running, clicked: true }, ['size a 100x40']],
     [{ grid: true }, ['card a', 'count', 'fit a']], // it has just started, and draws itself
   ]) {
