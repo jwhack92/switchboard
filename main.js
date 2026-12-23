@@ -128,7 +128,7 @@ if (launchFacts) {
 // after the electron-reloader line: a change in pty-guard.js needs an app restart.
 const { createPtyGuard } = require('./pty-guard');
 const { closePty, releasePty } = require('./pty-close');
-const { consoleLimitReason } = require('./console-limit');
+const { consoleLimitReason, keepFirstOutput } = require('./console-limit');
 const ptyGuard = createPtyGuard({
   log,
   setTimer: setTimeout,
@@ -3075,7 +3075,7 @@ function terminalRecord(ptyProcess, fields) {
 }
 
 /** From here on the output and the end of a terminal reach its record and its window. sessionId: the id it is listed under now. */
-function listenTo(sessionId, session, ptyProcess) {
+function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}) {
   ptyProcess.onData(data => {
     const currentId = session.realSessionId || sessionId;
     // The first output lets the guard apply a size it was holding (pty-guard.js).
@@ -3204,6 +3204,7 @@ function listenTo(sessionId, session, ptyProcess) {
 
     // Buffer output, for a plain terminal without the redraw after a new size (resize-redraw.js)
     if (session.cloud) cloudSessions.printed(session, data);
+    keepFirstOutput(session, data);
     keepPiece(session, data, MAX_BUFFER_SIZE, MOVING_MAX);
 
     // Only the window displaying this session receives its output, and only once
@@ -3226,7 +3227,13 @@ function listenTo(sessionId, session, ptyProcess) {
     session.exited = true;
     messageAll.ended(session);
     if (session.cloud) cloudSessions.ended(session);
-    scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
+    // Git Bash that got no console: the program came, but it is a start that failed like those in openTerminal.
+    const noConsole = !session.startError && consoleLimitReason(session, exitCode);
+    if (noConsole) {
+      session.startError = noConsole;
+      if (!session.stopRequested) undoOpened();
+    }
+    scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested, notStarted: noConsole || null });
     cliStatus.ended(session);
     if (lost) sessionRestore.noteLost(inRecord(session.realSessionId || sessionId, session), windowReturn.placeOf(session.realSessionId || sessionId)); // before its window lets go of it
     sessionRestore.schedule();
@@ -3247,7 +3254,6 @@ function listenTo(sessionId, session, ptyProcess) {
     // The owning window needs to render the exit banner. Every OTHER window
     // needs it too, because they all show this session as "running" in their
     // sidebar (activePtyIds is app-wide by design), so they must stop.
-    session.startError ||= consoleLimitReason(session, exitCode);
     registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : lost ? [null, lostWith] : []));
     // If a fork/plan-accept transition re-keyed this session under realId
     // but the PTY exited before transition detection ran, also notify the
@@ -3480,6 +3486,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   let startupLine = null;
   let mcpServer = null;
   let hostToken = null;
+  let startedBy = null; // for console-limit.js
   // With the setting off this waits for nothing and names nothing new.
   const terminals = keptSessions.isOn() ? await keptSessions.starter() : pty;
   try {
@@ -3488,6 +3495,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       // Inject a shell function to override `claude` with a helpful message
       const claudeShim = 'claude() { printf "\\033[33mTo start a Claude session, use the + button in the sidebar.\\033[0m\\n"; return 1; }; export -f claude 2>/dev/null;';
       const tplan = planTerminal({ platform: LAUNCH_HOST.platform, profile: { path: shell, args: shellExtraArgs } });
+      startedBy = { file: tplan.file, reason: 'terminal' };
       ptyProcess = terminals.spawn(tplan.file, tplan.args, {
         name: 'xterm-256color',
         cols: 120,
@@ -3564,6 +3572,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
         return { ok: false, error: plan.error };
       }
 
+      startedBy = { file: plan.file, reason: plan.reason };
+
       ptyProcess = terminals.spawn(plan.file, plan.args, {
         name: 'xterm-256color',
         cols: 120,
@@ -3593,7 +3603,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     terminalKind: sessionPaste.describeTerminal({ isPlainTerminal: isShell, shell, args: shellExtraArgs, preLaunchCmd: sessionOptions?.preLaunchCmd }),
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
-    hostToken,
+    hostToken, startedBy,
     startedWith: cloud ? {} : { model: sessionOptions?.model, effort: sessionOptions?.effort }, // session-model.js. A cloud session gets no options.
   });
   // A terminal starts under this id: from now on the id means this terminal.
@@ -3690,7 +3700,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   });
   registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 
-  listenTo(sessionId, session, ptyProcess);
+  listenTo(sessionId, session, ptyProcess, { undoOpened });
   keptSessions.saveNote(session);
 
   // Windows can take seconds to create the program; until then the pid is 0
