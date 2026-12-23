@@ -76,8 +76,8 @@ function textToHandOver(entry) {
 
 /**
  * Is a frame half drawn that goes on with what the text does not have: a scroll region,
- * a saved cursor, line drawing? The program then has to draw itself again. Also when the lines
- * go as they are: they have some of it, but not the alternate screen, nor a narrower window.
+ * a saved cursor, line drawing? The program then has to draw itself again. xterm keeps a cursor
+ * that was saved for good, so this stays true for one that has ever done it.
  */
 function isHalfDrawn({ rows, _core }) {
   const { buffer } = _core?._bufferService || {};
@@ -94,7 +94,12 @@ function toHandOver(entry) {
   let carried = null;
   try { carried = typeof TerminalCarry === 'undefined' ? null : TerminalCarry.take(entry); } catch (e) { console.warn('[tearoff] the terminal goes as text', e); }
   const redraw = typeof ConsoleRedraw === 'undefined' ? null : ConsoleRedraw.stateOf(entry.terminal);
-  if (carried) return { rows: { ...carried.rows, redraw }, text: carried.text + unserialized(entry), isHalf: isHalfDrawn(entry.terminal) };
+  if (carried) {
+    // Its lines have the region and the saved cursor with them. In a narrower window it gets a new size, and draws for that.
+    const { buffer, _core } = entry.terminal;
+    const isHalf = buffer.active.type === 'alternate' ? isHalfDrawn(entry.terminal) : !!_core?._charsetService?.charset;
+    return { rows: { ...carried.rows, redraw }, text: carried.text + unserialized(entry), isHalf };
+  }
   return asText(entry);
 }
 
@@ -153,6 +158,12 @@ function takeRowsIn(entry, rows) {
 window.api.onHistoryRows?.((sessionId, rows) => {
   const entry = openSessions.get(sessionId);
   if (entry) takeRowsIn(entry, rows);
+});
+
+// Main makes a program draw itself again: its console gets a size that the terminal here does not get.
+window.api.onConsoleSize?.((sessionId, cols, rows) => {
+  const entry = openSessions.get(sessionId);
+  if (entry && typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.expect(entry.terminal, cols, rows);
 });
 
 // The app ends and its sessions go on: main keeps their screens for the next start (kept-screens.js).

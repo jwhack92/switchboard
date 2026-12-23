@@ -259,6 +259,7 @@ function page({ cols = 150, rows = 30, carry = false, redraw = false } = {}) {
   let onBegins = null;
   let onSent = null;
   let onRows = null;
+  let onSize = null;
   const context = load(
     cut('public/terminal-manager.js', '// --- Terminal write buffering ---', '// --- Raw output recorder')
       + cut('public/terminal-manager.js', 'function windowIsHidden() {', '// --- Terminal lifecycle helpers ---')
@@ -272,7 +273,7 @@ function page({ cols = 150, rows = 30, carry = false, redraw = false } = {}) {
       document: { visibilityState: 'visible', hidden: false, addEventListener() {} },
       isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {}, noteOutputForCheck() {},
       requestAnimationFrame: (fn) => setTimeout(fn, 1), cancelAnimationFrame: clearTimeout,
-      window: { api: { onTerminalData: (fn) => { onData = fn; }, onHistoryBegins: (fn) => { onBegins = fn; }, onHistorySent: (fn) => { onSent = fn; }, onHistoryRows: (fn) => { onRows = fn; }, resizeTerminal: (...args) => p.told.push(args), historyIn: (id, round) => p.isIn(round), holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
+      window: { api: { onTerminalData: (fn) => { onData = fn; }, onHistoryBegins: (fn) => { onBegins = fn; }, onHistorySent: (fn) => { onSent = fn; }, onHistoryRows: (fn) => { onRows = fn; }, onConsoleSize: (fn) => { onSize = fn; }, resizeTerminal: (...args) => p.told.push(args), historyIn: (id, round) => p.isIn(round), holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
     } },
   );
   const p = {
@@ -298,6 +299,7 @@ function page({ cols = 150, rows = 30, carry = false, redraw = false } = {}) {
     begins: (id) => onBegins(id, SIZE_KEY),
     allSent: (id, round) => onSent(id, round),
     rows: (id, rows) => onRows(id, rows),
+    consoleSize: (id, cols, rows) => onSize(id, cols, rows),
     async lines(id) {
       context.flushTerminalBuffer(id);
       const { terminal } = sessions.get(id);
@@ -850,7 +852,7 @@ test('what a page can not put in as it is comes as text', async () => {
 });
 
 test('a frame that is half drawn is one when the lines go as they are, too, and also for the page after the next', async () => {
-  for (const [printed, isHalf] of [['whole', false], ['\x1b[1;7r\x1b[7;1Hone', true], ['\x1b[4;9H\x1b7\x1b[1;1Hone', true], ['\x1b(0lqqk', true], ['\x1b[?1049h\x1b[2;5rone', true]]) {
+  for (const [printed, isHalf] of [['whole', false], ['\x1b[1;7r\x1b[7;1Hone', false], ['\x1b[4;9H\x1b7\x1b[1;1Hone', false], ['one\r\n\x1b[?1049htwo\x1b[?1049l', false], ['\x1b(0lqqk', true], ['\x1b[?1049h\x1b[2;5rone', true]]) {
     const h = createSessionHandover();
     const s = { ...plainTerminal(), isPlainTerminal: false };
     const from = page({ carry: true });
@@ -932,6 +934,22 @@ test('Windows: main hears of a size only when the lines of a terminal are in, an
     if (isShown) to.receive('s', consoleDraws(lines, 38), 2);
     assert.deepEqual(await to.lines('s'), lines);
   }
+});
+
+test('Windows: a program that main makes draw itself again, one column wider and back, has each line once', async () => {
+  // As recorded (seed 9 of --text-kept): the console draws for a size it is told again, for one column more, and for the first one.
+  const full = (n, cols) => `line ${n} ${'of crates on the quay '.repeat(9)}`.slice(0, cols - 1) + '~';
+  const before = Array.from({ length: 60 }, (_, i) => (i % 4 ? `line ${i + 1} is one of the shorter ones` : full(i + 1, 60)));
+  const p = page({ cols: 60, rows: 12, redraw: true });
+  p.open('s');
+  p.receive('s', `${before.join('\r\n')}\r\n`, 1);
+  await p.lines('s');
+  const drawing = (cols) => `\x1b[?25l\x1b[H${[...before.slice(-11).map((line) => line.padEnd(line.length === 60 ? cols : 0)), ''].map((line) => `${line}${line.length < cols ? '\x1b[K' : ''}`).join('\r\n')}\x1b[?25h`;
+  for (const cols of [60, 61, 60]) p.consoleSize('s', cols, 12);
+  for (const cols of [60, 61, 60]) p.receive('s', drawing(cols), 2);
+  assert.deepEqual((await p.lines('s')).map((line) => line.trimEnd()), before);
+  p.receive('s', 'after it\r\n', 3);
+  assert.deepEqual((await p.lines('s')).at(-1), 'after it');
 });
 
 test('Windows: what is printed at the width of before while a session goes to a narrower window is all there, once', async () => {

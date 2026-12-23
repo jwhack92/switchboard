@@ -758,6 +758,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     assert.deepEqual(resizes(s), [[120, 30, 0], [121, 30, 50], [120, 30, 100]], 'back at 100 ms');
     h.timers.advance(1000);
     assert.equal(s.pty.calls.length, 3, 'three resizes and nothing else');
+    assert.deepEqual(a.sent.filter(([channel]) => channel === 'console-size'), [['console-size', 's1', 121, 30], ['console-size', 's1', 120, 30]], 'its page hears of those it did not ask for');
     // The nudge is used up: the next resize is the size alone.
     h.emit('terminal-resize', a, 's1', 100, 25);
     h.timers.advance(1000);
@@ -779,6 +780,11 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     h.emit('terminal-resize', a, 's2', 120, 30);
     h.timers.advance(1000);
     assert.deepEqual(resizes(again).map(([cols, rows]) => [cols, rows]), [[120, 30], [121, 30], [120, 30]]);
+    // The size it has already: the console draws for it once more, and the page does not know that.
+    again.firstResize = true;
+    a.sent.length = 0;
+    h.emit('terminal-resize', a, 's2', 120, 30);
+    assert.deepEqual(a.sent, [['console-size', 's2', 120, 30]]);
   });
 
   await t.test('a pty that throws in either nudge step throws nothing out of the timer', () => {

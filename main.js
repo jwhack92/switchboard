@@ -3996,9 +3996,13 @@ ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
   const asked = `${cols}x${rows}`;
   // It has that one, mostly from its start. Told again, the console of Windows draws its whole screen once more.
   if (asked === session.askedSize && !session.firstResize) return;
+  // Its page does not have a size of this kind from itself, and has to know that the console draws for it.
+  const alsoFor = (width) => { if (ptyGuard.resize(session, width, rows)) registry.sendToOwner(liveId, 'console-size', liveId, width, rows); };
+  const isAgain = asked === session.askedSize;
   if (session.isPlainTerminal) session._suppressBuffer = true;
   session.askedSize = asked;
-  if (ptyGuard.resize(session, cols, rows)) noteSize(session, cols, rows);
+  if (isAgain) alsoFor(cols);
+  else if (ptyGuard.resize(session, cols, rows)) noteSize(session, cols, rows);
   if (session.isPlainTerminal) {
     setTimeout(() => { session._suppressBuffer = false; }, 200);
   }
@@ -4007,7 +4011,7 @@ ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
   if (session.firstResize && !session.isPlainTerminal) {
     session.firstResize = false;
     // Not over a size that came meanwhile: that one makes it draw as well, and has to stay.
-    const nudge = (width) => { if (session.askedSize === asked) ptyGuard.resize(session, width, rows); };
+    const nudge = (width) => { if (session.askedSize === asked) alsoFor(width); };
     setTimeout(() => {
       nudge(cols + 1);
       setTimeout(() => nudge(cols), 50);

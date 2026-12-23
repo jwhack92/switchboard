@@ -436,6 +436,10 @@ contextBridge.exposeInMainWorld('api', {
   onHistoryRows: (callback) => {
     ipcRenderer.on('history-rows', (_event, sessionId, rows) => callback(sessionId, rows));
   },
+  /** The console of a session has got a size that its terminal here does not get. */
+  onConsoleSize: (callback) => {
+    ipcRenderer.on('console-size', (_event, sessionId, cols, rows) => callback(sessionId, cols, rows));
+  },
   historyIn: (sessionId, round) => ipcRenderer.send('history-in', sessionId, round),
   onTerminalData: (callback) => {
     // `mark`: the number of the last piece of output in it (session-handover.js).

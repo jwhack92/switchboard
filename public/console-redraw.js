@@ -215,10 +215,10 @@
       return at >= 0;
     }
 
-    const { resize } = buffers;
-    buffers.resize = function (cols, rows) {
+    /** The console gets another size next. From here on it is followed. */
+    function begin() {
       settle();
-      const { normal } = this;
+      const { normal } = buffers;
       if (sizes.length === 1) {
         Object.assign(sizes[0], { row: normal.y, isSure: true });
         saw();
@@ -229,10 +229,20 @@
         const isFull = (y) => normal.x === 0 && y >= 0 && charAt(y, x - 1) !== '';
         filled = isFull(normal.y) || isFull(normal.y - 1) ? { x, count: x, isOver: !isFull(normal.y) } : null;
       } else follow();
-      const x = behind || normal.x;
-      last = x >= cols && sizes.some((one) => one.cols === x + 1) ? charAt(normal.y, x) : '';
+    }
+
+    const due = (cols, rows) => {
       if (sizes.length > MOST_SIZES) sizes.shift();
       sizes.push({ cols, rows, row: 0, isSure: false, isKnown: false });
+    };
+
+    const { resize } = buffers;
+    buffers.resize = function (cols, rows) {
+      begin();
+      const { normal } = this;
+      const x = behind || normal.x;
+      last = x >= cols && sizes.some((one) => one.cols === x + 1) ? charAt(normal.y, x) : '';
+      due(cols, rows);
       const result = resize.call(this, cols, rows);
       if (behind) normal.x = Math.min(x, cols);
       behind = x > cols ? x : 0;
@@ -333,6 +343,13 @@
     terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => { if (params.includes(25)) settle(); return false; });
 
     followed.set(terminal, {
+      expect(cols, rows) {
+        const next = sizes.length > 1 && sizes.at(-1);
+        if (next && next.cols === cols && next.rows === rows) return; // that drawing is waited for already
+        begin();
+        last = '';
+        due(cols, rows);
+      },
       stateOf: () => ({ sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, goesBack }),
       resume(state) {
         before = null;
@@ -359,5 +376,8 @@
     resume(terminal, { ...state, sizes: [...state.sizes, due], seen: { x, y }, filled: null, behind: 0, last: '' });
   };
 
-  return { attach, stateOf, resume, resumeElsewhere };
+  /** Main gives the console a size that this terminal does not get: it draws for that one too. */
+  const expect = (terminal, cols, rows) => { followed.get(terminal)?.expect(cols, rows); };
+
+  return { attach, stateOf, resume, resumeElsewhere, expect };
 });
