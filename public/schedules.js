@@ -14,7 +14,8 @@
 //
 // Depends on globals: launchNewSession, openSessions, showContextMenu, loadProjects,
 // escapeHtml, formatDate, shortProjectPath, PICONS, SessionConfig,
-// SessionConfigForm, WEEKDAYS/PRESETS/describeTiming/nextDueAt/describeNextRun
+// SessionConfigForm, leaveFields (dialogs.js), showStatusNote, clearStatusNote (status-note.js),
+// goToSession (quick-switcher.js), sessionMap (app.js), WEEKDAYS/PRESETS/describeTiming/nextDueAt/describeNextRun
 // (public/schedule-time.js).
 
 let cachedSchedules = [];
@@ -76,7 +77,7 @@ function scheduleLastRunLabel(schedule) {
 
 // --- Launching ---
 
-/** Start the session for a schedule main says is due. Never steals focus. Throws when it did not start. */
+/** Start the session for a schedule main says is due, and answer its id. Never steals focus. Throws when it did not start. */
 async function launchScheduledSession(launch) {
   if (!launch || launch.error || !launch.schedule || !launch.target) return;
   const { schedule, target, runtime } = launch;
@@ -91,14 +92,30 @@ async function launchScheduledSession(launch) {
   const notOpened = 'Its terminal could not be opened. The new row in the session list shows why.';
   if (!sessionId) throw new Error(notOpened);
   const entry = openSessions.get(sessionId);
-  if (entry) entry.onNotStarted = () => window.api.reportScheduleNotStarted(schedule.name, notOpened, launch.runId);
+  if (entry) entry.onNotStarted = () => {
+    clearStatusNote(runNoteKey(schedule.id));
+    window.api.reportScheduleNotStarted(schedule.name, notOpened, launch.runId);
+  };
+  return sessionId;
+}
+
+const runNoteKey = (scheduleId) => `schedule-run ${scheduleId}`;
+
+/** Its session starts behind what is on screen, and its row can be far down the list: without a word the click seemed to do nothing. */
+function sayRunStarted(schedule, sessionId) {
+  if (window.SchedulesPage?.isOpen()) return; // the page says it itself
+  showStatusNote({ key: runNoteKey(schedule.id), text: `“${schedule.name}” started.`, ms: 10000,
+    action: { label: 'Show', run: () => goToSession({ session: sessionMap.get(sessionId) || { sessionId }, running: true }) } });
 }
 
 /** makesUp: the missed run this one makes up for, if it does. */
 async function runScheduleNow(schedule, makesUp) {
   const launch = await window.api.startScheduleRun(schedule.id, makesUp);
   if (launch?.error) { sayFailure(`“${schedule.name}” was not started`, launch.error, ''); return; }
-  try { await launchScheduledSession(launch); } catch (err) {
+  try {
+    const sessionId = await launchScheduledSession(launch);
+    if (sessionId) sayRunStarted(schedule, sessionId);
+  } catch (err) {
     window.api.reportScheduleNotStarted(schedule.name, err.message, launch.runId, true);
     sayFailure(`“${schedule.name}” was not started`, err, '');
   }
@@ -245,6 +262,8 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     cron: schedule?.cron || null,
   };
 
+  let configTouched = false; // the settings of its sessions, by hand
+
   const overlay = document.createElement('div');
   overlay.className = 'new-session-overlay';
   const dialog = document.createElement('div');
@@ -387,7 +406,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     if (!SessionConfig.own(configs, runtime)) configs[runtime] = {};
     configForm = SessionConfigForm.mount(configFields, {
       runtime, defaults: effectiveDefaults, overrides: configs[runtime], inherit: true,
-      onChange: values => { configs[runtime] = values; },
+      onChange: values => { configs[runtime] = values; configTouched = true; },
     });
   }
 
@@ -432,6 +451,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   const trackSelect = dialog.querySelector('#sd-track');
   if (trackSelect) trackSelect.onchange = reloadConfiguration;
   configMode.onchange = () => {
+    configTouched = true;
     if (configMode.value === 'defaults') delete configs[configRuntime];
     renderConfiguration();
   };
@@ -490,6 +510,12 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   function close() { configVersion++; overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); }
   function showError(msg) { tellIn(errorEl, msg); errorEl.hidden = false; }
 
+  /** What stands in the fields, as text to compare. */
+  const shown = () => JSON.stringify([currentTiming(), ...['name', 'prompt', 'cli', 'track'].map(id => dialog.querySelector('#sd-' + id)?.value),
+    ...['enabled', 'catchup'].map(id => dialog.querySelector('#sd-' + id).checked)]);
+  const atStart = shown();
+  const leave = () => leaveFields(() => configTouched || shown() !== atStart, close); // dialogs.js
+
   let saving = false;
   async function save() {
     // Ctrl+Enter repeats while it is held, and each one would create a schedule.
@@ -521,14 +547,14 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     await refreshSchedules();
   }
 
-  dialog.querySelector('.new-session-cancel-btn').onclick = close;
+  dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = save;
   const del = dialog.querySelector('.sd-delete-btn');
   if (del) del.onclick = async () => { if (await deleteScheduleFlow(schedule)) close(); }; // what was typed stays until then
 
   function onKey(e) {
     if (!isTopLayer(overlay)) return;
-    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    if (e.key === 'Escape') { e.stopPropagation(); leave(); }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save();
   }
   document.addEventListener('keydown', onKey);
