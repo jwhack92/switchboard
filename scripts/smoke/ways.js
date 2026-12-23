@@ -333,6 +333,7 @@ async function runChecks(run, out, results) {
     hands.look();
     await hands.click(page, '#process-view-btn', 'Processes', `document.querySelectorAll('.process-view-item').length === 18`);
     await sleep(1500);
+    await page.waitFor('what is left of each to be known', `![...document.querySelectorAll('.process-view-left')].some((el) => el.textContent.startsWith('Looking'))`, 30000); // a slow Git
     await shoot('6-processes');
     if (await page.eval(`!!document.querySelector('.process-view-item .process-view-left')`)) {
       const open = await page.eval(`Object.fromEntries([...document.querySelectorAll('.process-view-item')].map((el) => [el.querySelector('.process-view-name').textContent, el.querySelector('.process-view-left').textContent]))`);

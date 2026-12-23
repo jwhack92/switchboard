@@ -125,6 +125,22 @@ async function runChecks(run, out, results) {
     await size(1280);
   });
 
+  await check('Stop and the buttons behind it stay under the pointer when the name of the model comes, also in a narrow window', async () => {
+    const places = `['terminal-stop-btn', 'header-more-btn'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().left))`;
+    const model = `document.querySelector('#model-btn')`;
+    const was = await page.eval(`(() => { const el = ${model}, was = [el.innerHTML, el.hidden]; el.hidden = false; return was; })()`);
+    try {
+      for (const width of [1280, 1024, 900]) {
+        await size(width);
+        await sleep(300);
+        const at = {};
+        for (const name of ['Model', 'a longer model']) at[name] = await page.eval(`(() => { ${model}.textContent = ${JSON.stringify(name)}; return [${places}, ${shown('#model-btn')}]; })()`);
+        same(`the model is in the header at ${width}`, at.Model[1], true);
+        same(`Stop and the dots at ${width}`, at['a longer model'][0], at.Model[0]);
+      }
+    } finally { await page.eval(`void ([${model}.innerHTML, ${model}.hidden] = ${JSON.stringify(was)})`); }
+  });
+
   await check('what is not in the header is behind its dots, and works from there', async () => {
     await context(249000);
     await page.click('#header-more-btn', 'More in the header');
