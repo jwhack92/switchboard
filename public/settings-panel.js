@@ -231,7 +231,7 @@
     const lists = (key, found) => {
       Object.assign(facts, found);
       const entry = entries.find((one) => one.key === key);
-      if (!isHere()) return;
+      if (!isHere() || !field(entry.id)) return; // the form goes, and its open list loses the keyboard by it
       // Its list can be open under the pointer: it is full once that is closed.
       if (document.activeElement === field(entry.id)) { field(entry.id).addEventListener('blur', () => lists(key, found), { once: true }); return; }
       const html = window.SettingsRows.optionsHtml(entry, { ...facts, valueOf: () => save.valueOf(key) });

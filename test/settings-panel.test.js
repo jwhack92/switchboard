@@ -340,6 +340,21 @@ test('settings that come after the user has gone on stay behind', async () => {
   assert.equal(late.el('sv-chrome'), undefined, 'nothing is drawn');
 });
 
+test('a list that is open while its values come is filled when it is closed, and not when the page goes', async () => {
+  for (const goes of [false, true]) {
+    let come;
+    const p = await openPanel({}, { api: { getShellProfiles: () => new Promise((resolve) => { come = resolve; }) } });
+    const list = p.document.activeElement = p.el('sv-shell-profile');
+    come([{ id: 'pwsh', name: 'PowerShell 7' }]);
+    await settle();
+    assert.doesNotMatch(String(list.innerHTML), /PowerShell 7/, 'not under the pointer');
+    p.document.activeElement = null;
+    if (goes) p.body.byId.delete('sv-shell-profile');
+    await list.fire('blur');
+    assert.equal(/PowerShell 7/.test(list.innerHTML), !goes);
+  }
+});
+
 test('a quit is told of what could not be saved only', async () => {
   const p = await openPanel({});
   p.type('sv-project-base', '/work');
