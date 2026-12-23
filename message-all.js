@@ -96,6 +96,8 @@ function createMessageAll({
 
   const live = (session) => !!session && !session.exited && !session.isPlainTerminal;
   const underWay = (copy) => copy.state === 'waiting' || copy.state === 'sending';
+  /** It was for a failure that is over. */
+  const hasGoneOn = ({ failedAtMs, session }) => failedAtMs !== undefined && (!session.sig?.failed || session.sig.failedAtMs !== failedAtMs);
   const copiesOf = (session) => messages.flatMap((m) => m.copies).filter((c) => c.session === session);
   // Two sources, and either one holds: the status file of Claude Code itself
   // (cli-status.js), and needs-you (session-signals.js) from its notices and its
@@ -180,7 +182,25 @@ function createMessageAll({
     return add(line, sessionIds, { what: choice.what, value: choice.value });
   }
 
-  function add(text, sessionIds, choice = null) {
+  /** Its last turn failed, and nothing speaks for it or to it: no question, no limit, no text at its prompt, no message that waits. */
+  function canGoOn(session) {
+    const { failed, failedAtMs, limit, unsent, needsYou, busy } = session.sig || {};
+    return !!failed && !limit && !unsent && !needsYou && !busy && !asked(session)
+      && !copiesOf(session).some((c) => underWay(c) || (c.failedAtMs === failedAtMs && c.state === 'sent')); // sent, and its turn has not begun yet
+  }
+
+  /** For those whose turn failed (public/away-go-on.js). A copy is good for that failure only: who went on by hand meanwhile gets none. → { ok, ids } */
+  function goOn(text, sessionIds) {
+    const error = checkText(text);
+    if (error) return { ok: false, error };
+    const ids = (Array.isArray(sessionIds) ? sessionIds : []).filter((id) => {
+      const session = resolve(id);
+      return live(session) && canGoOn(session);
+    });
+    return ids.length ? { ...add(text, ids, null, true), ids } : { ok: true, ids };
+  }
+
+  function add(text, sessionIds, choice = null, isGoOn = false) {
     const sessions = new Set((Array.isArray(sessionIds) ? sessionIds : []).map(resolve).filter(live));
     if (!sessions.size) return { ok: false, error: 'None of the chosen sessions is running.' };
     if (choice) {
@@ -190,7 +210,7 @@ function createMessageAll({
     const message = { id: nextId++, text, atMs: now(), choice };
     message.copies = [...sessions].map((session) => ({
       copyId: nextId++, message, session, sessionId: idOf(session), state: 'waiting', reason: null,
-      typedAtMs: null, windowId: null, entered: false, timer: null,
+      typedAtMs: null, windowId: null, entered: false, timer: null, ...(isGoOn && { failedAtMs: session.sig.failedAtMs }),
     }));
     messages.push(message);
     while (messages.length > KEPT) {
@@ -221,6 +241,9 @@ function createMessageAll({
     const wasSilent = isSilent(session);
     missedLooks.delete(session);
     const copies = copiesOf(session);
+    const over = copies.filter((c) => c.state === 'waiting' && hasGoneOn(c));
+    for (const copy of over) finish(copy, 'canceled');
+    if (over.length) changed();
     const waiting = copies.filter((c) => c.state === 'waiting');
     if (!waiting.length || copies.some((c) => c.state === 'sending')) return { typed: false };
     const keyAt = lastKeyAt.get(session);
@@ -338,7 +361,7 @@ function createMessageAll({
     if (all.length) changed();
   }
 
-  return { create, choose, cancel, offer, enter, done, pageGone, typed, ended, left, snapshot };
+  return { create, goOn, choose, cancel, offer, enter, done, pageGone, typed, ended, left, snapshot };
 }
 
 module.exports = { createMessageAll, holdReason, checkText, keysFor, NOTICE_MS, ODD_IDLE_MS, LOOK_EVERY_MS, MISSED_LOOKS, SENDING_MS, KEPT };

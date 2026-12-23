@@ -8,17 +8,17 @@ const path = require('path');
 const { load } = require('../test-support/source-cut');
 
 function boot({ answer = { ok: true } } = {}) {
-  const h = { sent: [], notes: [], drawn: 0, rested: 0 };
+  const h = { messages: [], sent: [], notes: [], drawn: 0, rested: 0 };
   const signals = new Map(['a', 'b', 'c', 'gone'].map((id) => [id, { live: true, failed: 'API Error: Connection error.' }]));
   const item = (id, state = 'failed', exit = null) => ({ row: { sessionId: id, state, exit }, toldWith: '' });
   const items = [item('a'), item('b'), item('done', 'done'), item('waits', 'waits'), item('gone', 'failed', { code: 1 })];
   const window = { api: {
     planUse: async () => ({ words: 'go on' }),
-    messageAllCreate: async (text, ids) => { h.sent.push([text, Array.from(ids)]); if (answer instanceof Error) throw answer; return answer; },
+    messageAllGoOn: async (text, ids) => { h.sent.push([text, Array.from(ids)]); if (answer instanceof Error) throw answer; return answer.ok ? { ids, ...answer } : answer; },
   } };
   const document = { activeElement: null };
   load(fs.readFileSync(path.join(__dirname, '../public/away-go-on.js'), 'utf8'), { file: 'public/away-go-on.js', globals: {
-    window, document, sessionSignals: signals, showStatusNote: ({ text }) => h.notes.push(text),
+    window, document, messageAllList: h.messages, sessionSignals: signals, showStatusNote: ({ text }) => h.notes.push(text),
     makeEl: () => ({ hidden: false, textContent: '', listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn; } }),
   } });
   const view = window.AwayGoOn.create({ items: () => items, sent: () => { h.drawn++; view.paint(); }, rest: () => { h.rested++; } });
@@ -53,4 +53,23 @@ test('when it cannot be sent that is said, and the button stays', async () => {
     await h.press();
     assert.deepEqual([h.notes, h.button.hidden, h.items[0].toldWith], [['Nothing was sent. Too long.'], false, '']);
   }
+});
+
+test('one with a question, a limit, text at its prompt or a message that waits is left alone', async () => {
+  for (const more of [{ needsYou: true }, { limit: { untilMs: null } }, { unsent: true }]) {
+    const h = boot();
+    h.signals.set('a', { live: true, failed: 'x', ...more });
+    await h.press();
+    assert.deepEqual(h.sent, [['go on', ['b']]]);
+  }
+  const h = boot();
+  h.messages.push({ copies: [{ sessionId: 'a', state: 'waiting' }, { sessionId: 'b', state: 'sent' }] });
+  await h.press();
+  assert.deepEqual(h.sent, [['go on', ['b']]]);
+});
+
+test('only what main has told is said to be told', async () => {
+  const h = boot({ answer: { ok: true, ids: ['b'] } });
+  await h.press();
+  assert.deepEqual(h.items.filter(({ toldWith }) => toldWith).map(({ row }) => row.sessionId), ['b']);
 });

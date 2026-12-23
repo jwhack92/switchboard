@@ -18,7 +18,7 @@ function setUp({ session = {}, signals = {}, owner = 1, status = 'busy' } = {}) 
     findSession: (id) => ({ id, session: state.record }), signalsOf: () => state.signals, statusNow: () => state.status(),
     type: (id, _session, data) => { state.typed.push([id, data]); return state.takes !== false; },
   });
-  return Object.assign(state, { turns, ask: (window = 1, id = 'a') => handler({ window }, id) });
+  return Object.assign(state, { turns, ask: (window = 1, id = 'a', sinceMs) => handler({ window }, id, sinceMs) });
 }
 
 test('a turn that runs gets one Esc, and a second press gets none until it had time to end', async () => {
@@ -78,4 +78,13 @@ test('without a status file the last known state counts, and nothing goes in bet
   const refused = setUp();
   refused.takes = false;
   assert.deepEqual(await refused.ask(), { ok: false, why: 'typing' });
+});
+
+test('a window that names the turn stops no other one, also when the next began while the file was read', async () => {
+  const one = setUp();
+  assert.deepEqual(await one.ask(1, 'a', 4), { ok: false, why: 'over' });
+  one.status = async () => { one.signals.busySinceMs = 9; return 'busy'; };
+  assert.deepEqual(await one.ask(1, 'a', 5), { ok: false, why: 'over' });
+  assert.deepEqual(one.typed, []);
+  assert.deepEqual(await one.ask(1, 'a', 9), { ok: true });
 });

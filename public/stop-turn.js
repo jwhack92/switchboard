@@ -41,14 +41,19 @@
     return await confirmDialog(text, { title: `Stop ${name}?`, confirm: 'Stop', other: 'Only this turn', danger: !isView });
   }
 
+  /** Why the Esc was not sent, or ''. sinceMs: only the turn that began then. */
+  async function send(id, sinceMs) {
+    let answer;
+    try { answer = isAsked(id) ? { ok: false, why: 'asks' } : await window.api.stopTurn(id, sinceMs); } catch (err) { answer = { ok: false, error: err.message }; }
+    return answer.ok ? '' : WHY[answer.why] || answer.error;
+  }
+
   async function stop(id) {
     if (activeSessionId === id && openSessions.has(id)) focusSessionView(openSessions.get(id));
-    let answer;
-    try { answer = isAsked(id) ? { ok: false, why: 'asks' } : await window.api.stopTurn(id); } catch (err) { answer = { ok: false, error: err.message }; }
-    const text = answer.ok ? 'Esc was sent to stop the turn. If it goes on, press Esc in the session.'
-      : `Nothing was sent: ${WHY[answer.why] || answer.error}`;
+    const why = await send(id);
+    const text = why ? `Nothing was sent: ${why}` : 'Esc was sent to stop the turn. If it goes on, press Esc in the session.';
     showStatusNote({ key: 'stop-turn', ms: 12000, text });
   }
 
-  window.StopTurn = { works, ask, stop };
+  window.StopTurn = { works, ask, stop, send };
 })();

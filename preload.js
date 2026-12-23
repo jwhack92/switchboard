@@ -119,6 +119,7 @@ contextBridge.exposeInMainWorld('api', {
   dismissSessionExit: (id) => ipcRenderer.invoke('dismiss-session-exit', id),
   // "Message all sessions": message-all.js decides and types; the window that shows a session reads its screen.
   messageAllCreate: (text, sessionIds) => ipcRenderer.invoke('message-all-create', text, sessionIds),
+  messageAllGoOn: (text, sessionIds) => ipcRenderer.invoke('message-all-go-on', text, sessionIds),
   messageAllCancel: (messageId, copyId) => ipcRenderer.invoke('message-all-cancel', messageId, copyId),
   messageAllList: () => ipcRenderer.invoke('message-all-list'),
   // mark: the last piece of output on the screen that was read (terminal-data)
@@ -420,7 +421,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // Send (fire-and-forget)
   sendInput: (id, data) => ipcRenderer.send('terminal-input', id, data),
-  stopTurn: (id) => ipcRenderer.invoke('stop-turn', id),
+  stopTurn: (id, sinceMs) => ipcRenderer.invoke('stop-turn', id, sinceMs),
   // Before a window types by itself, and after it (typing-turns-page.js): one part of the app at a time.
   takeTypingTurn: (id) => ipcRenderer.invoke('typing-turn-take', id),
   giveTypingTurn: (token, typed) => ipcRenderer.send('typing-turn-give', token, typed),
@@ -569,9 +570,11 @@ contextBridge.exposeInMainWorld('api', {
   sessionFirstAsked: (sessionId) => ipcRenderer.invoke('session-first-asked', sessionId),
   // The message sent last: { text, hasPicture, isTooLong, atMs, how } of session-last-read.js, or null.
   sessionLastTyped: (sessionId) => ipcRenderer.invoke('session-last-typed', sessionId),
-  // It goes to the prompt of a session that another window shows (take-back.js): false when none does.
-  passMessage: (sessionId, text, about) => ipcRenderer.invoke('pass-message', sessionId, text, about),
-  onMessagePassed: (callback) => ipcRenderer.on('message-passed', (_event, sessionId, text, about) => callback(sessionId, text, about)),
+  // It goes to the prompt of a session that another window shows (message-pass.js): how that went, or null when none does.
+  passMessage: (sessionId, text) => ipcRenderer.invoke('pass-message', sessionId, text),
+  onMessagePassed: (callback) => ipcRenderer.on('message-passed', async (_event, number, sessionId, text) => ipcRenderer.send('message-arrived', number, await callback(sessionId, text))),
+  passNote: (sessionId, text) => ipcRenderer.invoke('pass-note', sessionId, text),
+  onNotePassed: (callback) => ipcRenderer.on('note-passed', (_event, text) => callback(text)),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   sessionReviewRepo: (paths) => ipcRenderer.invoke('session-review-repo', paths),
