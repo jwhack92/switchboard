@@ -810,6 +810,7 @@ class ViewerPanel {
 
   _dirtyChanged() {
     this.opts.onDirtyChange?.(this.isDirty());
+    window.unsavedTextChanged?.(); // unsaved-reload.js
   }
 
   /** The unsaved text of a snapshot that is not put back waits for the file instead. */
@@ -913,6 +914,7 @@ class ViewerPanel {
     // It is no longer unsaved when a save ended after the file was left.
     if (own && own.text !== own.doc.base) return own;
     if (again) return undefined;
+    window.takeKeptText?.(filePath); // unsaved-reload.js
     const reloaded = ViewerPanel.reloaded.get(filePath);
     if (reloaded?.length === 1) ViewerPanel.reloaded.delete(filePath);
     if (reloaded) return reloaded.pop();
