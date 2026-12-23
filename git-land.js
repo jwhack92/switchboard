@@ -34,6 +34,8 @@ const { withoutFolders } = require('./log-detail');
 const { fileKey } = require('./file-identity');
 const { makeOwnTemp } = require('./own-temp');
 const { mainFrom } = require('./branch-behind');
+const { indexStamp } = require('./git-place');
+const { branchesOf } = require('./git-refs');
 
 const NOTE_MS = 2000; // git writes a line of its own in less
 const MERGE_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
@@ -381,6 +383,24 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     return [];
   }
 
+  /**
+   * whyMoved(), after a look at which files git does not watch, that is asked again when the index was written since
+   * then: that is how somebody hides a file. stamp: of the index before that first look.
+   */
+  async function whyMovedOrHidden(dir, branch, at, filters, changes, stamp) {
+    const place = await git.placeOf(dir);
+    for (let tries = 3; tries; tries -= 1) {
+      const moved = await whyMoved(dir, branch, at, filters);
+      if (moved.length) return moved;
+      const now = await indexStamp(place);
+      if (now === stamp) return [];
+      stamp = now;
+      const hidden = await whyUnwatched(changes, worktrees.unwatchedFiles(dir));
+      if (hidden.length) return hidden;
+    }
+    return ['Other Git commands are changing this repository.'];
+  }
+
   // --- The look ---
 
   function wanted(branches) {
@@ -586,11 +606,12 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const why = await whyNotIn(now, entries, { ignoreModules: new Set([...changes].filter(([, { was, is }]) => was === 'module' || is === 'module').map(([name]) => name)) });
     if (why.length) return why;
     // Not beside the look at the files: one that somebody hides in between would be in neither. Those of the merges before this one are on disk by right.
+    const stamp = await indexStamp(await git.placeOf(dir));
     const [unwatched, there] = await Promise.all([worktrees.unwatchedFiles(dir), at === head ? new Map() : changesBetween(dir, git.GIT_ENV, head, at)]);
     why.push(...await whyUnwatched(changes, unwatched));
     if (why.length) return why;
     // By itself and last: beside a git that takes longer, a branch that is checked out meanwhile would get the merge.
-    const moved = await whyMoved(dir, branch, at, { mustNameNoOther });
+    const moved = await whyMovedOrHidden(dir, branch, at, { mustNameNoOther }, changes, stamp);
     return moved.length ? moved : whyBlocked(dir, new Map([...changes].filter(([name]) => there.get(name)?.is !== 'file')));
   }
 
@@ -796,6 +817,9 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     }
   }
 
+  /** One text for the remote branches, out of the files: after the last git there is no other one. The same always when they do not say it. */
+  const remotesNow = async (folder) => JSON.stringify([...(await branchesOf(await git.placeOf(folder)))?.ids || []].filter(([ref]) => ref.startsWith('refs/remotes/')).sort());
+  const PUSHED = 'Something was pushed or fetched just now. Nothing was undone. Try again.';
   const sharedText = (into) => `A remote branch has the last commit of “${into}”, so this merge is not undone.`;
   async function whyNotUndo(cwd, one) {
     const { into, is } = one;
@@ -812,8 +836,9 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
    */
   async function putOnTop(dir, { into, was, is }, off) {
     const [from, tip, now] = await Promise.all(['ORIG_HEAD', refOf(into), 'HEAD'].map((ref) => headAt(dir, ref)));
-    if (now !== was || !from || from === was || (from === is && tip !== is)) return;
-    await own([...off, 'reset', '--keep', '--quiet', from], dir, { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) });
+    if (now !== was || !from || ((from === was || from === is) && tip !== is)) return;
+    // Another branch that was at this commit already: it is as it was, and the merge is still there.
+    if (from !== was) await own([...off, 'reset', '--keep', '--quiet', from], dir, { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) });
     throw new Error(`Another program changed the branch in the folder of “${into}” at the same moment. The folder is as it was before, and nothing was undone. Try again.`);
   }
 
@@ -854,20 +879,24 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const against = [...whyTwice(entries, into), ...await whyNotIn(entry, entries, { ignoreModules: modules })];
       if (against.length) throw new Error(against.join('\n'));
       // A push can have come while the files were looked at.
+      const [stamp, remotes] = await Promise.all([indexStamp(await git.placeOf(entry.path)), remotesNow(folder)]);
       const [{ why: these, off, mustNameNoOther }, isPushed] = await Promise.all([whyNotThese(entry, git.GIT_ENV, is, was, { known: changes }), isMergeShared(folder, one)]);
       if (isPushed) throw new Error(sharedText(into));
       if (these.length) throw new Error(these.join('\n'));
-      const moved = await whyMoved(entry.path, into, is, { mustNameNoOther });
+      const moved = await whyMovedOrHidden(entry.path, into, is, { mustNameNoOther }, changes, stamp);
       if (!moved.length) moved.push(...await whyBlocked(entry.path, changes));
       if (moved.length) throw new Error(`${moved.join('\n')} Nothing was undone.`);
+      if (await remotesNow(folder) !== remotes) throw new Error(PUSHED);
       await own([...off, 'reset', '--keep', '--quiet', was], entry.path, { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) });
       await putOnTop(entry.path, one, off);
     } else {
+      const remotes = await remotesNow(folder);
       if (await isMergeShared(folder, one)) throw new Error(sharedText(into));
       // By itself and last, as whyMoved(): the first list is from before the other questions.
       const now = await whoHas(folder, into);
       if (now.inFolder) throw new Error(`“${into}” was checked out in a folder meanwhile. Nothing was undone. Try again.`);
       if (now.held) throw new Error(`“${into}”: ${heldText(now.held)} Nothing was undone.`);
+      if (await remotesNow(folder) !== remotes) throw new Error(PUSHED);
       await own(['update-ref', '--no-deref', '-m', 'undo a merge: made by Switchboard', refOf(into), was, is], entries[0].path);
     }
     made.delete(id);
