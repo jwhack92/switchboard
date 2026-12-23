@@ -6,7 +6,7 @@
 // (session-handover.js).
 //
 // Depends on globals: openSessions (app.js), flushTerminalBuffer, writeInPieces, takeOldSize (terminal-manager.js),
-// TerminalCarry (terminal-carry.js), UnsentText (unsent-text.js)
+// TerminalCarry (terminal-carry.js), ConsoleRedraw (console-redraw.js), UnsentText (unsent-text.js)
 
 // xterm calls back within milliseconds. Not at all when the terminal is
 // disposed of meanwhile; the move then goes on without a snapshot.
@@ -78,7 +78,8 @@ function asText(entry) {
 function toHandOver(entry) {
   let carried = null;
   try { carried = typeof TerminalCarry === 'undefined' ? null : TerminalCarry.take(entry); } catch (e) { console.warn('[tearoff] the terminal goes as text', e); }
-  if (carried) return { rows: carried.rows, text: carried.text + unserialized(entry), isHalf: isHalfDrawn(entry.terminal) };
+  const redraw = typeof ConsoleRedraw === 'undefined' ? null : ConsoleRedraw.stateOf(entry.terminal);
+  if (carried) return { rows: { ...carried.rows, redraw }, text: carried.text + unserialized(entry), isHalf: isHalfDrawn(entry.terminal) };
   return asText(entry);
 }
 
@@ -121,6 +122,7 @@ function takeRowsIn(entry, rows) {
       console.warn('[terminal] its lines come as text', e);
       entry.terminal.reset(); // half of them may be in it
     }
+    if (typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.resume(entry.terminal, isIn ? rows.redraw : null);
     if (isIn) {
       if (rows.ydisp < rows.ybase) entry.placed = {}; // a fit that began before does not go to the end
       return;

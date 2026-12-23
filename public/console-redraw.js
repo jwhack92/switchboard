@@ -80,6 +80,8 @@
     return upTo(line, x, nullCell);
   }
 
+  const followed = new WeakMap(); // terminal → { stateOf, resume }
+
   /** False when the xterm of this terminal is another one than expected. */
   function attach(terminal) {
     const core = terminal._core;
@@ -316,8 +318,26 @@
       return result;
     };
     terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => { if (params.includes(25)) settle(); return false; });
+
+    followed.set(terminal, {
+      stateOf: () => ({ sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, goesBack }),
+      resume(state) {
+        before = null;
+        const { x, y } = buffers.normal;
+        const atRest = { sizes: [{ cols: service.cols, rows: service.rows, row: y, isSure: true, isKnown: false }], seen: { x, y }, col: x, filled: null, behind: 0, last: '', empty: NaN, goesBack: false };
+        ({ sizes, seen, col, filled, behind, last, empty, goesBack } = state || atRest);
+      },
+    });
     return true;
   }
 
-  return { attach };
+  // For a terminal whose lines go to another page as they are (terminal-carry.js), past all that
+  // is followed here. The console knows nothing of it: it can still have the size of before,
+  // so the page to come goes on where this one was. Only a drawing that is half done is not taken
+  // along. It ends there as xterm makes it, as it does when the terminal goes as text.
+  const stateOf = (terminal) => followed.get(terminal)?.stateOf() || null;
+  /** After the lines are in. state: from stateOf(), or null: the console has this size and draws nothing. */
+  const resume = (terminal, state) => { followed.get(terminal)?.resume(state); };
+
+  return { attach, stateOf, resume };
 });

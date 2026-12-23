@@ -17,6 +17,7 @@ const { noteScreen } = require('../screen-switch');
 const ScrollbackPack = require('../public/scrollback-pack');
 const TerminalText = require('../public/terminal-text');
 const TerminalCarry = require('../public/terminal-carry');
+const ConsoleRedraw = require('../public/console-redraw');
 const { keepOutput, keepSize, sizeMark, SIZE_KEY } = require('../output-tail');
 
 const plainTerminal = () => ({ outputBuffer: [], isPlainTerminal: true, projectPath: '/proj', rendererAttached: true });
@@ -251,7 +252,8 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 /** A page: app.js's terminal-data listener, the write buffer and the snapshot code. */
 /** carry: its terminals are handed over as they are (terminal-carry.js), and not as text. */
-function page({ cols = 150, rows = 30, carry = false } = {}) {
+/** redraw: as on Windows (console-redraw.js). */
+function page({ cols = 150, rows = 30, carry = false, redraw = false } = {}) {
   const sessions = new Map();
   let onData = null;
   let onBegins = null;
@@ -265,7 +267,7 @@ function page({ cols = 150, rows = 30, carry = false } = {}) {
       + read('public/session-snapshot.js'),
     { file: 'public/session-snapshot.js', globals: {
       console, setTimeout, clearTimeout,
-      ...(carry && { TerminalCarry }), isPaneShown: () => false,
+      ...(carry && { TerminalCarry }), ...(redraw && { ConsoleRedraw }), isPaneShown: () => false,
       openSessions: sessions, activeSessionId: null, gridViewActive: false,
       document: { visibilityState: 'visible', hidden: false, addEventListener() {} },
       isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {}, noteOutputForCheck() {},
@@ -280,6 +282,7 @@ function page({ cols = 150, rows = 30, carry = false } = {}) {
       const serializeAddon = new SerializeAddon();
       terminal.loadAddon(serializeAddon);
       if (carry) { ScrollbackPack.attach(terminal); TerminalText.attach(serializeAddon); }
+      if (redraw) assert.equal(ConsoleRedraw.attach(terminal), true);
       const entry = { session: { sessionId: id }, terminal, serializeAddon, closed: false };
       sessions.set(id, entry);
       context.takeHistorySizes(entry);
@@ -855,6 +858,54 @@ test('a frame that is half drawn is one when the lines go as they are, too, and 
   h.leave(s, { text: 'all of it', mark: 1 });
   h.attach(s);
   assert.equal(h.hasAll(s), true, 'the next page gets all as well, though main has dropped some');
+});
+
+test('Windows: a page that goes between a new size and the drawing of the console for it changes nothing', async () => {
+  const lines = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `line ${from + i} of the talk`);
+  const full = (n) => `line ${n} ${'of crates on the quay '.repeat(9)}`.slice(0, 59) + '>';
+  const long = (n, rows) => [full(n), '\r', '\n', `\x1b[${rows - 1};60H`, '>', `the end of line ${n}`, '\r\n'];
+  const drawing = (rows, height) => `\x1b[?25l\x1b[H${[...rows, ...Array(height - rows.length).fill('')].map((row) => `${row}\x1b[K`).join('\r\n')}\x1b[${rows.length};${rows.at(-1).length + 1}H\x1b[?25h`;
+  const SCENES = {
+    'taller, with more printed before it draws': [lines(1, 30).join('\r\n'), [60, 11], '\r\n', lines(31, 33).join('\r\n'), drawing(lines(26, 33), 11), '\r\n', lines(34, 50).join('\r\n')],
+    'long lines at the size of before': [`${lines(1, 30).join('\r\n')}\r\n`, ...long(31, 8), [60, 14], ...long(32, 8), ...long(33, 8), ...long(34, 8), 'line 35'],
+    'two sizes': [`${lines(1, 30).join('\r\n')}\r\n`, [60, 10], [60, 16], ...long(31, 8), drawing([...lines(26, 30), full(31), 'the end of line 31', ''], 10), ...long(32, 10), ...long(33, 10)],
+    'no new size': [`${lines(1, 30).join('\r\n')}\r\n`, ...long(31, 8), drawing(['another program', 'draws its own screen'], 8), 'more\r\n'],
+  };
+  const start = (options) => { const p = page({ carry: true, redraw: true, ...options }); p.open('s').history = {}; return p; };
+  const step = async (p, what) => { if (Array.isArray(what)) p.sessions.get('s').terminal.resize(...what); else { p.receive('s', what, 1); await p.lines('s'); } };
+  const stateOf = async (p) => { const all = await p.lines('s'); const { cursorX, cursorY, length } = p.sessions.get('s').terminal.buffer.active; return { all, cursorX, cursorY, length }; };
+  for (const [name, steps] of Object.entries(SCENES)) {
+    const stayed = start({ cols: 60, rows: 8 });
+    for (const what of steps) await step(stayed, what);
+    const wanted = await stateOf(stayed);
+    for (let at = 1; at < steps.length; at++) {
+      let p = start({ cols: 60, rows: 8 });
+      for (const what of steps.slice(0, at)) await step(p, what);
+      const { rows, text } = structuredClone(p.context.toHandOver(p.sessions.get('s')));
+      p = start({ cols: 80, rows: 24 });
+      p.rows('s', rows);
+      p.receive('s', text, 1);
+      for (const what of steps.slice(at)) await step(p, what);
+      assert.deepEqual(await stateOf(p), wanted, `${name}, after step ${at}`);
+    }
+  }
+});
+
+test('Windows: a terminal that comes as text has nothing under way, however it came to its size', async () => {
+  const from = page({ cols: 60, rows: 8, carry: true, redraw: true });
+  from.open('s');
+  const talk = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`);
+  from.receive('s', talk.join('\r\n'), 1);
+  await from.lines('s');
+  const { rows, text } = structuredClone(from.context.toHandOver(from.sessions.get('s')));
+  const to = page({ cols: 80, rows: 24, carry: true, redraw: true });
+  to.context.console = { warn() {} };
+  const { terminal } = Object.assign(to.open('s'), { history: {} });
+  to.context.TerminalCarry = { ...TerminalCarry, give: () => { throw new Error('another xterm'); } };
+  to.rows('s', rows);
+  to.receive('s', text, 1);
+  assert.deepEqual(await to.lines('s'), talk);
+  assert.deepEqual(ConsoleRedraw.stateOf(terminal).sizes.map(({ cols, rows: height }) => [cols, height]), [[60, 8]]);
 });
 
 // --- The page takes a session over (app.js) ---
