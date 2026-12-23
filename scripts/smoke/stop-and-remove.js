@@ -88,10 +88,7 @@ async function runChecks(run, out, results) {
     if (box) {
       await send(session.id, 'box\r');
       await send(session.id, 'idle\r');
-      const atRest = () => page.waitFor('its empty prompt', `!archiveAsks({ sessionId: ${JSON.stringify(session.id)} })`, 15000);
-      await atRest();
-      await sleep(150); // the prompt was empty before "idle" came to it too, and is not at rest while that is drawn
-      await atRest();
+      await page.waitFor('its empty prompt', `!archiveAsks({ sessionId: ${JSON.stringify(session.id)} })`, 15000);
     }
     const { pid } = await programOf(run, session.id);
     heard(session.id);

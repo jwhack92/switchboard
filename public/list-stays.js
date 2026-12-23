@@ -68,10 +68,9 @@
   /** Which heads are folded, with a search or a filter on and without. heads: [{ id, isFolded, fold(yes) }] */
   function createFolds() {
     let before = null;    // head id -> folded, as it was without a search or a filter
-    const isDrawn = (filtered) => filtered === !!before;
     /** At each draw, before the page changes. live: the heads on the page; next: those about to be drawn. */
     function draw(filtered, live, next) {
-      if (isDrawn(filtered)) return;
+      if (filtered === !!before) return;
       if (filtered) {
         before = new Map(live.map((head) => [head.id, head.isFolded]));
         for (const head of [...live, ...next]) head.fold(false);
@@ -82,8 +81,6 @@
     }
     return {
       draw,
-      /** Whether draw() would change nothing. */
-      isDrawn,
       /** ids: heads that were folded before they left the list. One the search or filter did not find there is folded again at its end. */
       remember(ids) { if (before) for (const id of ids) if (!before.has(id)) before.set(id, true); },
       /** For a reload: the heads as they are without a search or a filter. */
@@ -127,10 +124,7 @@
 
   window.ListStays = {
     ...stays, screenChanged,
-    fold(filtered, next) {
-      if (folds.isDrawn(filtered)) return;    // nearly always, and then the heads need not be looked for
-      folds.draw(filtered, headsIn(sidebarContent), headsIn(next));
-    },
+    fold: (filtered, next) => folds.draw(filtered, headsIn(sidebarContent), headsIn(next)),
     folded: () => folds.state(headsIn(sidebarContent)),
     remember: folds.remember,
     refold: (states) => folds.restore(states, headsIn(sidebarContent)),

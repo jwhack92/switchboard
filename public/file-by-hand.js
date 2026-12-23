@@ -277,11 +277,7 @@
 
   // --- Moving, and taking it back --------------------------------------------
 
-  /** Called right after remember(). takeBack() goes from the last one to the first, so later (undo-list.js) this Undo is offered only while its own is the last. */
-  function sayMoved(project, text) {
-    const mine = undo.get(project.id)?.at(-1);
-    say(text, { label: 'Undo', run: () => takeBack(project), still: () => undo.get(project.id)?.at(-1) === mine });
-  }
+  const sayMoved = (project, text) => say(text, { label: 'Undo', run: () => takeBack(project) });
 
   const canMove = (rel, folder) => folderOf(rel) !== folder && !isAtOrBelow(folder, rel);
 

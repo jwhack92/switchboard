@@ -2,8 +2,7 @@
 
 // Whether everything that can be pressed is in reach in a small window: scrolled to, as the
 // Tab key does, it is whole in the window and nothing lies over it. For the tour (tour.js),
-// whose windows are small. What a dialog or a menu covers is not looked at while it is open, nor what is
-// inert behind the graph of the notes.
+// whose windows are small. What a dialog or a menu covers is not looked at while it is open.
 
 /** Laptops with a taskbar, and the smallest window the app allows is 800 wide. */
 const SIZES = [{ width: 1024, height: 700 }, { width: 800, height: 600 }];
@@ -13,7 +12,7 @@ function outOfReach(layersNow) {
   const layer = layersNow.at(-1);
   const named = (el) => `<${el.tagName.toLowerCase()}${el.id ? ` #${el.id}` : ''}${el.classList.length ? ` .${[...el.classList].slice(0, 2).join('.')}` : ''}> ${(el.getAttribute('aria-label') || el.textContent || el.title || el.placeholder || '').trim().replace(/\s+/g, ' ').slice(0, 40)}`;
   const all = [...(layer || document.body).querySelectorAll('button, a[href], input, select, textarea, summary, [role="button"], [role="option"], [role="menuitem"], [role="treeitem"], [tabindex="0"]')]
-    .filter((el) => !el.matches(':disabled, [inert] *, .xterm *, .cm-editor *, [aria-hidden="true"] *') && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+    .filter((el) => !el.matches(':disabled, .xterm *, .cm-editor *, [aria-hidden="true"] *') && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
   const FLOATS = '.task-popover, .symbol-picker, .edge-chips'; // opened over the page, and closed again
   const found = [];
   const seen = new Set();

@@ -92,7 +92,7 @@ function listPage({ projects, storage = {}, ...globals }) {
       searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
       visibleSessionCount: 3, sessionMaxAgeDays: 3, responseReadySessions: new Set(), projectOrder: projects.map((p) => p.projectPath),
       ICONS: { archive: () => '' }, runsElsewhere: () => false, isSessionSetAside: () => false, stateForSession: () => ({ state: '' }), stateForId: () => ({ state: '' }), showSessionState: nothing,
-      escapeHtml: (s) => s, stampHtml: (el, html) => fill(el, html || ''), folderDisplayName: (p) => p.split('/').pop(), shortProjectPath: (p) => p.split('/').pop(), isScratchFolder: () => false,
+      escapeHtml: (s) => s, stampHtml: nothing, folderDisplayName: (p) => p.split('/').pop(), shortProjectPath: (p) => p.split('/').pop(), isScratchFolder: () => false,
       ListPlace: { showUnder: (line, enough) => { if (enough) state.shownUnder.push(line.id); else state.scrolls += 1; }, keepAt: (_id, change) => change() }, projectsLoadedOnce: true,
       nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH, ProjectStars: { has: () => false, first: (paths) => paths },
       ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [] },

@@ -30,8 +30,6 @@
     if (answer.isCut) box.append(makeEl('p', 'wa-cut', 'The answer goes on. All of it is in the message history.'));
   }
 
-  const SLIDES_MS = 400;
-
   /**
    *   short     the element with the first lines, which the whole answer takes the place of
    *   read()    main's answer: { text, isCut }, { error } or null
@@ -58,10 +56,7 @@
       if (button.hasAttribute('aria-busy')) { button.removeAttribute('aria-busy'); return; }
       if (!whole.hidden) {
         show(false);
-        const intoView = () => { if (document.activeElement === button) button.scrollIntoView({ block: 'nearest' }); };
         button.scrollIntoView({ block: 'nearest' });    // with the keyboard one can be far below it
-        // A Page Down from just before still slides on, past the button.
-        document.addEventListener('scrollend', intoView, { capture: true, signal: AbortSignal.timeout(SLIDES_MS) });
         if (next) offer(...next);
         return;
       }

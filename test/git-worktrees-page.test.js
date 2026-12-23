@@ -51,7 +51,7 @@ function openView({ entries, details, gitLand = async () => ({ ok: true, merges:
   const { GitWorktrees } = context.window;
   return {
     asked, shown, tell: (visible) => tells.at(-1)(visible), answer: (what) => answer(what),
-    body, draw: (id) => GitWorktrees.render({ id }, body, '/r'),
+    draw: (id) => GitWorktrees.render({ id }, body, '/r'),
     changed: () => GitWorktrees.pullsChanged(), all: () => body.children.at(-1).all(),
     /** The menu of the last one. */
     more: () => { body.children.at(-1).querySelectorAll('.wt-more').at(-1).onclick(); return menu; },
@@ -85,32 +85,6 @@ test('it ends as well when another project takes its place, and goes on when the
   assert.equal(view.asked.at(-1), 'check');
   view.draw('q');
   assert.equal(view.asked.at(-1), 'stop');
-});
-
-test('between the press on a button and the letting go nothing is drawn anew: the button would go, and the click with it', async () => {
-  const heard = new Map();
-  const timers = [];
-  const pulls = {};
-  const view = openView({ pulls, globals: {
-    addEventListener: (type, fn) => heard.set(type, fn), removeEventListener: (type) => heard.delete(type), setTimeout: (fn) => timers.push(fn),
-  } });
-  view.draw('p');
-  view.tell(true);
-  for (let i = 0; i < 5; i += 1) await nextTurn();
-  timers.splice(0);
-  const host = view.body.children.at(-1);
-  const top = () => host.querySelectorAll('.wt-row').at(-1).children[0]; // has the buttons
-  const before = top();
-  for (const fn of host.listeners.pointerdown || []) fn();
-  pulls['/w/fix'] = { url: 'u' };
-  view.changed();
-  for (let i = 0; i < 5; i += 1) await nextTurn();
-  assert.equal(top(), before, 'the same buttons');
-  heard.get('pointerup')?.();
-  assert.equal(top(), before, 'also until the click has come');
-  timers.forEach((fn) => fn());
-  assert.notEqual(top(), before, 'then what changed');
-  assert.equal(heard.size, 0);
 });
 
 /** Three worktrees, of which only the first is behind. */

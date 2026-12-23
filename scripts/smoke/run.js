@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), what somebody typed and did not send (text-typed.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), what the page of a project says and what is behind its menus (calm-projects.js), what comes late and takes the place of a button (late-comers.js), twenty sessions of all kinds in the list (calm-list.js), twelve in the grid (calm-grid.js), a claim and a shared file (three-wishes-2.js), whole answers and what is kept from them (three-wishes-3.js), the order of the menus and what stands where (calm-menus.js), and twenty seeds of the random user (random-user/seeds.js), who changed a file and a day of the week (three-wishes-4.js), the settings (calm-settings.js), the messages of a very long conversation (huge-messages.js), the end of work (three-wishes-5.js), a stop without a question (stop-at-rest.js), slips of the hand and their Undo (undo-everywhere.js), Undo after the work went on (undo-newer.js), an hour in the grid and three windows with slips and a crash (one-hour.js), the Git tab and the files beside the terminal (calm-panel.js), the pages one reads (calm-pages.js), being pulled away and coming back (three-wishes-6.js), several sessions on one thing (three-wishes-7.js), the first minute after a start (start-and-return.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), what somebody typed and did not send (text-typed.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), what the page of a project says and what is behind its menus (calm-projects.js), what comes late and takes the place of a button (late-comers.js), twenty sessions of all kinds in the list (calm-list.js), a claim and a shared file (three-wishes-2.js), whole answers and what is kept from them (three-wishes-3.js), the order of the menus and what stands where (calm-menus.js), and twenty seeds of the random user (random-user/seeds.js), who changed a file and a day of the week (three-wishes-4.js), the settings (calm-settings.js), the messages of a very long conversation (huge-messages.js), the end of work (three-wishes-5.js), a stop without a question (stop-at-rest.js), the Git tab and the files beside the terminal (calm-panel.js), being pulled away and coming back (three-wishes-6.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 // --second --part 2/6: a part of those, for several computers at the same time.
 // --more, --first-start, --random: one of those alone. The others go by their names in main() below.
@@ -65,29 +65,9 @@
 //
 // Whether a session is stopped without a question when it has something to lose (stop-at-rest.js).
 //
-//   npm run smoke -- --undo-everywhere [--out <dir>]
-//
-// Slips of the hand with real clicks, and whether Undo brings all of it back (undo-everywhere.js).
-//
-//   npm run smoke -- --undo-newer [--out <dir>]
-//
-// Whether Undo leaves alone what is newer, and says so (undo-newer.js).
-//
-//   npm run smoke -- --one-hour [--out <dir>]
-//
-// Twelve sessions in the grid and in three windows, with slips of the hand and pages that crash (one-hour.js).
-//
 //   npm run smoke -- --three-wishes-6 [--app <dir>] [--out <dir>]
 //
 // A message sent to the wrong session, turns that failed while nobody was there, and the last line one had read (three-wishes-6.js).
-//
-//   npm run smoke -- --three-wishes-7 [--app <dir>] [--out <dir>]
-//
-// Several sessions on one thing: an answer, the files to review and lines of a file, each taken to another session (three-wishes-7.js).
-//
-//   npm run smoke -- --start-and-return [--say] [--out <dir>]
-//
-// Twelve sessions that went on without the app: what the first look says after a quit, a sleep and a kill (start-and-return.js).
 //
 //   npm run smoke -- --page-speed [--out <dir>]
 //
@@ -138,12 +118,9 @@ const hugeMessages = require('./huge-messages');
 const calmScreen = require('./calm');
 const calmProjects = require('./calm-projects');
 const calmList = require('./calm-list');
-const calmGrid = require('./calm-grid');
 const calmMenus = require('./calm-menus');
-const movedThings = require('./moved-things');
 const calmSettings = require('./calm-settings');
 const calmPanel = require('./calm-panel');
-const calmPages = require('./calm-pages');
 const smallGets5 = require('./small-gets-5');
 const asExpected = require('./as-expected');
 const textKept = require('./text-kept');
@@ -171,13 +148,8 @@ const threeWishes3 = require('./three-wishes-3');
 const threeWishes4 = require('./three-wishes-4');
 const threeWishes5 = require('./three-wishes-5');
 const stopAtRest = require('./stop-at-rest');
-const undoEverywhere = require('./undo-everywhere');
-const undoNewer = require('./undo-newer');
-const oneHour = require('./one-hour');
 const threeWishes6 = require('./three-wishes-6');
-const threeWishes7 = require('./three-wishes-7');
 const keepRunning = require('./keep-running');
-const startAndReturn = require('./start-and-return');
 const pageSpeed = require('./page-speed');
 const tour = require('./tour');
 const { partOf } = require('./parts');
@@ -913,9 +885,7 @@ const SETS = {
   calmScreen,
   calmProjects,
   calmList,
-  calmGrid,
   calmMenus,
-  movedThings,
   calmSettings,
   smallGets5,
   asExpected,
@@ -1028,12 +998,7 @@ async function main() {
   else if (process.argv.includes('--three-wishes-4')) await runSet(threeWishes4, out, results);
   else if (process.argv.includes('--three-wishes-5')) await runSet(threeWishes5, out, results);
   else if (process.argv.includes('--stop-at-rest')) await runSet(stopAtRest, out, results);
-  else if (process.argv.includes('--undo-everywhere')) await runSet(undoEverywhere, out, results);
-  else if (process.argv.includes('--undo-newer')) await runSet(undoNewer, out, results);
-  else if (process.argv.includes('--one-hour')) await runSet(oneHour, out, results);
   else if (process.argv.includes('--three-wishes-6')) await runSet(threeWishes6, out, results);
-  else if (process.argv.includes('--three-wishes-7')) await runSet(threeWishes7, out, results);
-  else if (process.argv.includes('--start-and-return')) await runSet(startAndReturn, out, results);
   else if (process.argv.includes('--keep')) await runSet(keepRunning, out, results);
   else if (process.argv.includes('--more')) await runSet(SETS.more, out, results);
   else if (process.argv.includes('--first-start')) await runSet(SETS.firstStart, out, results);
@@ -1051,12 +1016,9 @@ async function main() {
   else if (process.argv.includes('--calm-screen')) await runSet(SETS.calmScreen, out, results);
   else if (process.argv.includes('--calm-projects')) await runSet(SETS.calmProjects, out, results);
   else if (process.argv.includes('--calm-list')) await runSet(SETS.calmList, out, results);
-  else if (process.argv.includes('--calm-grid')) await runSet(SETS.calmGrid, out, results);
-  else if (process.argv.includes('--moved-things')) await runSet(SETS.movedThings, out, results);
   else if (process.argv.includes('--calm-menus')) await runSet(SETS.calmMenus, out, results);
   else if (process.argv.includes('--calm-settings')) await runSet(SETS.calmSettings, out, results);
   else if (process.argv.includes('--calm-panel')) await runSet(calmPanel, out, results);
-  else if (process.argv.includes('--calm-pages')) await runSet(calmPages, out, results);
   else if (process.argv.includes('--small-gets-5')) await runSet(SETS.smallGets5, out, results);
   else if (process.argv.includes('--as-expected')) await runSet(SETS.asExpected, out, results);
   else if (process.argv.includes('--text-kept')) await runSet(SETS.textKept, out, results);
@@ -1093,12 +1055,9 @@ async function main() {
     await part(SETS.calmScreen);
     await part(SETS.calmProjects);
     await part(SETS.calmList);
-    await part(SETS.calmGrid);
     await part(SETS.calmMenus);
-    await part(SETS.movedThings);
     await part(SETS.calmSettings);
     await part(calmPanel);
-    await part(calmPages);
     await part(SETS.smallGets5);
     await part(SETS.asExpected);
     await part(ways);
@@ -1109,12 +1068,7 @@ async function main() {
     await part(threeWishes4);
     await part(threeWishes5);
     await part(stopAtRest);
-    await part(undoEverywhere);
-    await part(undoNewer);
-    await part(oneHour);
     await part(threeWishes6);
-    await part(threeWishes7);
-    await part(startAndReturn);
     await part(SETS.textKept);
     await part(SETS.fullScreens);
     await part(SETS.textTyped);

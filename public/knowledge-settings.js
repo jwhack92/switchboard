@@ -4,7 +4,7 @@
 // itself (knowledge-ipc.js), so a change is there at once and Cancel does not
 // take it back. The field says so.
 //
-// Depends on, when called: NoteList (note-list.js), showStatusNote (status-note.js), sayFailure (failure-note.js)
+// Depends on, when called: NoteList (note-list.js)
 
 let knowledgeField = null; // the field on screen, or one that has left it
 
@@ -33,7 +33,7 @@ function drawKnowledgeFolders(field, folders, said = '') {
     remove.type = 'button';
     remove.title = 'Take this folder out of the Agent files tab. Its files stay as they are.';
     remove.setAttribute('aria-label', `Remove ${folder.path}`);
-    remove.addEventListener('click', () => removeKnowledgeFolder(field, folder.path));
+    remove.addEventListener('click', () => changeKnowledgeFolders(field, () => window.api.removeKnowledgeFolder(folder.path)));
     row.append(text, remove);
     list.append(row);
   }
@@ -45,24 +45,12 @@ function drawKnowledgeFolders(field, folders, said = '') {
   field.replaceChildren(list, add, note);
 }
 
-/** Its files stay, so nothing is asked. The picker would have to find it again, so there is Undo. */
-async function removeKnowledgeFolder(field, dir) {
-  if (!await changeKnowledgeFolders(field, () => window.api.removeKnowledgeFolder(dir))) return;
-  showStatusNote({ text: `Removed the folder ${dir}. Its files stay`, ms: 10000, action: { label: 'Undo', run: async () => {
-    const answer = await window.api.putBackKnowledgeFolder(dir).catch((err) => ({ ok: false, error: err.message }));
-    if (!answer.ok) sayFailure('The folder was not put back', answer.error, '');
-    if (knowledgeField?.isConnected) refreshKnowledgeFolders(knowledgeField);
-  } } });
-}
-
-/** Answers whether it was changed. */
 async function changeKnowledgeFolders(field, change) {
   let answer;
   try { answer = await change(); } catch (err) { answer = { ok: false, error: err.message }; }
   const folders = answer.folders || (await window.api.getKnowledgeFolders().catch(() => ({ folders: [] }))).folders;
   drawKnowledgeFolders(field, folders, answer.ok ? '' : answer.error);
   field.querySelector('.knowledge-add').focus(); // the button that was pressed is gone
-  return answer.ok;
 }
 
 async function refreshKnowledgeFolders(field) {

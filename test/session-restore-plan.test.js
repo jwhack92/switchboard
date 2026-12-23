@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { buildSnapshot, planRestore, isKeptTerminal, frontOf } = require('../session-restore-plan');
+const { buildSnapshot, planRestore, isKeptTerminal } = require('../session-restore-plan');
 
 const NOW = '2026-01-02T03:04:05.000Z';
 const BOUNDS = { x: 10, y: 20, width: 1000, height: 700 };
@@ -219,13 +219,4 @@ test('a window that was closed while its sessions go on without the app comes ba
   const { windows, total } = planRestore(snapshot, { ...ALL, running: ['a', 'b', 'term', 'free'] });
   assert.deepEqual(windows.map((w) => [w.bounds, w.activeSessionId, w.kept, ids(w.sessions)]), [[OTHER, 'b', ['a', 'b'], []], [BOUNDS, 'term', ['term'], []]]);
   assert.equal(total, 0);
-});
-
-test('the window the user was in last is in the record, and gets the keyboard at the next start when it is made', () => {
-  const saved = build({ windows: [win(1), win(2, { isFront: true }), win(3)], sessions: [live('a', 1), live('b', 2), live('c', 3)] });
-  assert.deepEqual(saved.windows.map((w) => w.isFront), [undefined, true, undefined]);
-  const { windows } = planRestore(saved, { transcriptExists: () => true });
-  assert.equal(frontOf(windows), 1);
-  assert.equal(frontOf(windows, () => false), 0, 'it has nothing to show, and is not made');
-  assert.equal(frontOf(planRestore({ ...saved, windows: saved.windows.map((w) => ({ ...w, isFront: 'yes' })) }, { transcriptExists: () => true }).windows), 0, 'damaged, or of an older version: the first');
 });

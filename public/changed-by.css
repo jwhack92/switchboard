@@ -64,8 +64,7 @@ span.gd-by-name, span.gd-by-group { color: var(--c-quiet-72); }
   .tf-note .tf-shorter { display: block; }
 }
 .sf-review { margin-left: auto; }
-.sf-bar .gg-btn[hidden] { display: none; }
-.sf-review + .gg-btn { margin-left: -6px; }
+.sf-review[hidden] { display: none; }
 .tf-panel { flex: 0 1 640px; align-self: flex-start; max-height: 100%; margin: 0 auto; }
 .tf-status { color: var(--c-text-84b); }
 .tf-status.ended { color: var(--c-waiting-78); }

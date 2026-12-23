@@ -19,6 +19,7 @@
 /* Buttons that wait for the pointer: seen as soon as the keyboard is on them. */
 .worktree-task-btn:focus-visible,
 .slug-group-archive-btn:focus-visible,
+.grid-card-stop-btn:focus-visible,
 .schedule-play-btn:focus-visible,
 .ws-frow .ws-ghost:focus-visible,
 .pane-sec-plus:focus-visible,

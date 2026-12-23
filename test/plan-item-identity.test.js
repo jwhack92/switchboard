@@ -88,8 +88,8 @@ test('the same words twice: the one on its old line is meant', () => {
 test('the page sends the key with every tick and edit', async () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'projects-view.js'), 'utf8');
   const calls = src.match(/window\.api\.(?:set|edit)PlanItem\(.*;/g);
-  assert.equal(calls.length, 5); // the Undo of an edit sends the one it got: undo-list.test.js
-  for (const call of calls) assert.match(call, /, (?:item|phase|result)\.key\)\)?;$/, call);
+  assert.equal(calls.length, 5);
+  for (const call of calls) assert.match(call, /, (?:item|phase)\.key\);$/, call);
 });
 
 test('an edit that was refused leaves the typed text in the field', async () => {
@@ -98,14 +98,11 @@ test('an edit that was refused leaves the typed text in the field', async () => 
   const textEl = parent.appendChild(new El('span'));
   const made = [];
   let answer = { error: 'todos.md has changed' };
-  const sent = [];
-  let undo = null;
   const page = load(cut('public/projects-view.js', 'function editItemInline(', 'async function toggleFileLine('), {
     file: 'public/projects-view.js',
     globals: {
       document: { createElement: (tag) => { const el = Object.assign(new El(tag), { select() {} }); made.push(el); return el; } },
-      window: { api: { editPlanItem: async (...args) => { sent.push(args); return answer; } } },
-      noteLineChanged: (...args) => { undo = args; },
+      window: { api: { editPlanItem: async () => answer } },
       alertDialog: async (message) => { said.push(message); },
     },
   });
@@ -123,6 +120,4 @@ test('an edit that was refused leaves the typed text in the field', async () => 
   await enter();
   assert.deepEqual(item, { line: 3, key: '- better', text: 'better' });
   assert.equal(textEl.parentElement, parent);
-  // What stood there is nowhere else.
-  assert.deepEqual(undo, ['p', 'todos', 'a', 'better', answer]);
 });

@@ -118,38 +118,8 @@ test('coming back: a page that opens it later is told the size its text was made
   noteSize(session, 100, 30); // the page has the same size: no other one
   noteSize(session, 140, 50);
   keepOutput(session, 'three', 1000);
-  p.handover.note(session, 'three');
   assert.equal(sent(), `${then}SCREEN two ${sizeMark(140, 50)}three\x1b[?25l`, 'a page that is loaded again');
   assert.equal(session.outputBufferSize, session.outputBuffer.join('').length);
-});
-
-test('coming back after the app was killed: each part of the text comes with the size it was printed at', async () => {
-  const p = parts();
-  const [one, two, three] = ['\u6e2f one ', '\x1b[3', '1mtwo '];
-  const at = Buffer.byteLength(one);
-  // The second came in the middle of a color that two pieces have, the last where nothing was printed since.
-  const sizesAt = [[0, 90, 20], [at, 70, 25], [at + 4, 120, 40], [at + 8, 80, 30], [99, 100, 30], ['x', 1, 1], [3, 0, 0]];
-  const terminal = p.leave('s', { before: one, after: two + three, session: { sizesAt } });
-  terminal.play = () => { terminal.say(one); terminal.say(two); terminal.say(three); };
-  await come(p);
-  const session = p.sessions.get('s');
-  const text = p.handover.attach(session).map(([data]) => data).join('');
-  assert.equal(text, `${sizeMark(90, 20)}\u6e2f one ${sizeMark(70, 25)}\x1b[31m${sizeMark(120, 40)}two${sizeMark(80, 30)} \x1b[?25l`);
-});
-
-test('the sizes of a terminal that outlives the app are in its note, with where they came', () => {
-  const session = { outputBuffer: [], outputBufferSize: 0, pty: { position: 0 } };
-  noteSize(session, 80, 24);
-  noteSize(session, 90, 24); // nothing was printed at the one before
-  session.pty.position = 500;
-  noteSize(session, 90, 24);
-  noteSize(session, 100, 30);
-  assert.deepEqual(noteOf('s', session).sizesAt, [[0, 90, 24], [500, 100, 30]]);
-  for (let i = 0; i < 80; i++) { session.pty.position++; noteSize(session, 100 + i, 40); }
-  assert.equal(session.sizesAt.length, 50);
-  const other = { outputBuffer: [], outputBufferSize: 0, pty: {} };
-  noteSize(other, 80, 24);
-  assert.equal(other.sizesAt, undefined, 'one that ends with the app has no note');
 });
 
 test('coming back: a terminal that printed nothing meanwhile is there without a word of it', async () => {
@@ -268,35 +238,6 @@ test('coming back: a turn that ended meanwhile ended then and not now; one that 
   await settle();
   assert.deepEqual(p.read, [['done']]);
   assert.deepEqual(p.sessions.get('done').away, { doneAt: 4000, stoppedAt: 4000, workedMs: 500 });
-});
-
-test('coming back: a question that was asked meanwhile was asked then, and one from before the quit keeps its time', async () => {
-  const p = parts();
-  p.leave('new');
-  p.leave('old');
-  p.cli = () => {
-    Object.assign(p.sessions.get('new'), { away: { doneAt: 5000, stoppedAt: 5000, workedMs: 1500, waitAt: 5000 }, sig: { needsYou: true, needsYouSinceMs: 5000 }, _cli: { at: 4000 } });
-    Object.assign(p.sessions.get('old'), { away: { doneAt: 900, workedMs: 0, waitAt: 1000 }, sig: { needsYou: true, needsYouSinceMs: 1000 }, _cli: { at: 990 } });
-  };
-  await come(p);
-  await settle();
-  const [fresh, old] = ['new', 'old'].map((id) => p.sessions.get(id));
-  assert.deepEqual(fresh.away, { doneAt: 4000, stoppedAt: 4000, workedMs: 500, waitAt: 4000 });
-  assert.equal(fresh.sig.needsYouSinceMs, 4000);
-  assert.deepEqual([old.away.waitAt, old.sig.needsYouSinceMs], [1000, 1000]);
-  assert.deepEqual(p.read, [[]]);
-});
-
-test('coming back: a session that ended meanwhile says when', async () => {
-  const p = parts();
-  p.leave('s', { exit: { exitCode: 3, signal: 0, endedAt: 4200 } });
-  let session;
-  p.cli = () => {};
-  const { set } = p.sessions;
-  p.sessions.set = function (id, one) { session = one; return set.call(this, id, one); };
-  await come(p);
-  assert.equal(session.endedAtMs, 4200);
-  assert.equal(p.ends.length, 1);
 });
 
 test('coming back: a turn that ended before the quit and that nobody had looked at is still not looked at', async () => {

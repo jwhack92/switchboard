@@ -39,7 +39,7 @@
   function stopped(id, wasShown) {
     const name = sessionNameOf(id) || 'New session';
     list = [...list.filter((one) => one.id !== id), { id, wasShown, after: activeSessionId }].slice(-KEPT);
-    showStatusNote({ key: 'stopped', text: `Stopped “${name}”`, ms: NOTE_MS, action: { label: 'Undo', run: () => undo(id), still: () => has(id) } });
+    showStatusNote({ key: 'stopped', text: `Stopped “${name}”`, ms: NOTE_MS, action: { label: 'Undo', run: () => undo(id) } });
   }
 
   /** Starts it again with what was chosen for it. It comes on screen when it was there, and the user has not gone on to another one since. */

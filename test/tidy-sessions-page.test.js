@@ -36,7 +36,7 @@ async function openPage(names, { archived = true, ...more } = {}) {
   };
   const doc = Object.assign(new Node('document'), { hidden: false, activeElement: null, createElement: (tag) => new Node(tag) });
   const context = vm.createContext({
-    window: { api }, sessionMap: { has: (id) => sessions.has(id), get: (id) => sessions.get(id) }, document: doc, console, Intl, historyPanel: null, isMac: false, KeyTitles: require('../test-support/key-titles').keyTitles(), openSessions: new Map(),
+    window: { api }, document: doc, console, Intl, historyPanel: null, isMac: false, KeyTitles: require('../test-support/key-titles').keyTitles(), openSessions: new Map(),
     makeEl(tag, className, text) { const el = new Node(tag); el.className = className || ''; if (text || text === 0) el.textContent = text; return el; },
     ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: (run) => setTimeout(run, 0),
     FileBrowser: { formatBytes: (n) => `${n} B` }, formatDate: String, shortProjectPath: (folder) => folder, cleanDisplayName: (name) => name,
@@ -115,11 +115,8 @@ test('an Undo that is stopped, or closed over, can be gone on with', async () =>
   await page.press('Undo');
   assert.equal(inTheArchive(), 20);
   page.api.archiveSessions = archiveSessions;
-  const { action } = page.seen.notes.at(-1);
-  assert.equal(action.still(), true);
-  await action.run();
+  await page.seen.notes.at(-1).action.run();
   assert.equal(inTheArchive(), 0);
-  assert.equal(action.still(), false, 'offered only while there is something left');
 });
 
 test('a click counts for the session the button went down on, and Shift starts at the session that was chosen', async () => {

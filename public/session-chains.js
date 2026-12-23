@@ -247,7 +247,7 @@
     const parts = [...(shown.behind.get(session.sessionId) || []), session].reverse();
     const all = api.partsOf(session);
     return parts.flatMap((part) => {
-      const line = buildSearchPassage(part.sessionId, part === session ? api.nameOf(session) : '');
+      const line = buildSearchPassage(part.sessionId);
       if (line && part !== session) {
         const which = document.createElement('span');
         which.className = 'session-passage-part';

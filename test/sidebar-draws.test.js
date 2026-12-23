@@ -65,43 +65,6 @@ test('an alarm is drawn at once, with what waited, and that is not drawn again',
   assert.deepEqual(page.draws, [0, 200]);
 });
 
-test('alarms that come together are drawn together: the first at once, the others a tenth of a second later', () => {
-  const { motion, page, at, timers } = boot();
-  motion.drawSoon();
-  for (const ms of [500, 510, 520, 590]) { at(ms); motion.drawSoon({ atOnce: true }); }
-  at(5000);
-  assert.deepEqual(page.draws, [0, 500, 600]);
-  motion.drawSoon({ atOnce: true });
-  assert.deepEqual(page.draws, [0, 500, 600, 5000], 'one that comes later waits for nothing');
-  assert.equal(timers(), 0);
-});
-
-test('an alarm does not wait for the second that other changes wait for', () => {
-  const { motion, page, at } = boot();
-  motion.drawSoon({ atOnce: true });
-  at(10);
-  motion.drawSoon();
-  at(20);
-  motion.drawSoon({ atOnce: true });
-  at(90);
-  motion.drawSoon();
-  at(5000);
-  assert.deepEqual(page.draws, [0, 100], 'and the others are drawn with it');
-});
-
-test('an alarm that waits for others is not drawn while nobody sees the list, and is there when the list is', () => {
-  const { motion, page, at, tell } = boot();
-  motion.drawSoon({ atOnce: true });
-  at(10);
-  motion.drawSoon({ atOnce: true });
-  page.onScreen = false;
-  at(5000);
-  assert.deepEqual(page.draws, [0]);
-  page.onScreen = true;
-  tell('document visibilitychange');
-  assert.deepEqual(page.draws, [0, 5000]);
-});
-
 test('a draw that somebody else asked for shows what waited too', () => {
   const { motion, page, at } = boot();
   motion.drawSoon();

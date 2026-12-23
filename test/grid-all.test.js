@@ -36,12 +36,10 @@ test('"Mark all as read" takes the mark from the cards of the grid alone, and Un
   g.press('grid-read-btn');
   assert.deepEqual(g.unread(), ['elsewhere']);
   assert.equal(g.notes[0].text, 'Marked 2 sessions as read');
-  assert.equal(g.notes[0].action.still(), true);
   assert.ok(g.notes[0].ms > 0);
   g.notes[0].action.run();
   assert.deepEqual(g.unread(), ['done', 'elsewhere', 'mine']);
   assert.deepEqual([...g.unreadByHand], ['mine'], 'the finish of a turn is no mark by hand');
-  assert.equal(g.notes[0].action.still(), false, 'offered only while there is something to give back');
 });
 
 test('Undo leaves out a session that has gone on since, and follows one that has a new id', () => {

@@ -310,9 +310,11 @@ function bootRunningCheck({ running = [], active = 'row-a', api = true } = {}) {
   };
   const card = {
     dot: { className: 'grid-card-dot' },
+    footer: { children: [{ textContent: '' }] },
+    stop: { style: { display: '' } },
   };
   card.querySelector = (selector) => ({
-    '.grid-card-dot': card.dot,
+    '.grid-card-dot': card.dot, '.grid-card-footer': card.footer, '.grid-card-stop-btn': card.stop,
   })[selector] || null;
 
   const page = { clock, header, seen, rows, groupDot, card, answer: async () => [] };
@@ -351,13 +353,13 @@ function dots(page) {
   return {
     rows: Object.fromEntries(page.rows.map((r) => [r.id, r.classList.contains('has-running-pty')])),
     group: page.groupDot.classList.contains('running'),
-    card: page.card.dot.className,
+    card: { dot: page.card.dot.className, text: page.card.footer.children[0].textContent, stop: page.card.stop.style.display },
   };
 }
 const NOTHING_DRAWN = {
   rows: { 'row-a': false, 'row-b': false, 'row-c': false },
   group: false,
-  card: 'grid-card-dot',
+  card: { dot: 'grid-card-dot', text: '', stop: '' },
 };
 
 /** The timers that are still to fire. */
@@ -401,7 +403,7 @@ test('header-and-status (pin): the running check replaces the set with a new Set
     assert.deepEqual(dots(page), {
       rows: { 'row-a': true, 'row-b': false, 'row-c': true },
       group: true,
-      card: 'grid-card-dot running',
+      card: { dot: 'grid-card-dot running', text: 'Running', stop: '' },
     });
     assert.equal(page.seen.projectDots, 1, 'the project rows are rolled up once');
 
@@ -411,7 +413,7 @@ test('header-and-status (pin): the running check replaces the set with a new Set
     assert.deepEqual(dots(page), {
       rows: { 'row-a': false, 'row-b': false, 'row-c': false },
       group: false,
-      card: 'grid-card-dot stopped',
+      card: { dot: 'grid-card-dot stopped', text: 'Stopped', stop: 'none' },
     });
     assert.equal(page.seen.projectDots, 2);
   });
@@ -439,6 +441,7 @@ test('header-and-status (pin): the running check replaces the set with a new Set
     assert.deepEqual(kept(), [['row-a'], ['row-a'], ['row-a']], 'and the page forgot the stopped row in all three collections');
     assert.equal(page.ctx.sessionBusyState.get('row-a'), true, 'the running row\'s busy state has its value still');
     assert.equal(page.card.dot.className, 'grid-card-dot busy', 'a running card that is busy shows busy, not running');
+    assert.equal(page.card.footer.children[0].textContent, 'Running', 'its text still says Running');
 
     // Now row-a stops too: its marks go, and its card shows stopped, not busy.
     page.answer = async () => [];

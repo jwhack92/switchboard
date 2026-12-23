@@ -236,7 +236,7 @@ async function runChecks(run, out, results) {
     await sleep(500);
     const lines = await said();
     if (lines.length !== 1 || !/^Deleted 1 old copy of a session \(\d+ KB\)/.test(lines[0])) throw new Error(`said: ${JSON.stringify(lines)}`);
-    const teller = await page.eval(`/copies|copy/.test(document.getElementById('status-bar-note').textContent)`) ? page : second; // the other can still say that a bookmark was removed
+    const teller = await page.eval(`!!document.getElementById('status-bar-note').textContent`) ? page : second;
     for (const [width, scale, name] of [[800, 2, 'keep-limit-200'], [1200, 1, 'keep-limit-100']]) {
       await teller.send('Emulation.setDeviceMetricsOverride', { width, height: 600, deviceScaleFactor: scale, mobile: false });
       await teller.screenshot(path.join(out, `${name}.png`));

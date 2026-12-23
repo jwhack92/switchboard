@@ -8,8 +8,6 @@ const assert = require('node:assert/strict');
 
 const { cut, load, peek } = require('../test-support/source-cut');
 
-const { layoutOf } = require('../public/grid-cards');
-
 const CARDS = cut('public/grid-view.js', 'let gridCards = new Map();', 'function updateGridColumns() {')
   + '\nfunction gridCardIds() { return gridCards.keys(); }\n';
 
@@ -45,7 +43,7 @@ function boot({ tab = 'sessions' } = {}) {
       hideAllViewers: () => log.push('viewers away'), hideProjectChrome: () => log.push('project page away'),
       setActiveSession: (id) => log.push('active ' + id), clearNotifications: (id) => log.push('marks away ' + id),
       confirmAndStopSession: (id) => log.push('stop ' + id),
-      updateRunningIndicators: () => log.push('marks of all cards'), updateGridCount() {}, offerGrid() {}, showCardAlone: (id) => log.push('alone ' + id), gridRoom: () => ({ width: 1000 }), setGridColumns: ({ width }) => log.push('columns for ' + width), fitAllAndScroll: (entries) => entries.forEach((entry) => log.push('fit ' + entry.session.sessionId)), focusSessionView: (entry) => log.push('keyboard to the terminal of ' + entry.session.sessionId),
+      updateRunningIndicators: () => log.push('marks of all cards'), updateGridCount() {}, gridWidth: () => 1000, setGridColumns: (width) => log.push('columns for ' + width), fitAllAndScroll: (entries) => entries.forEach((entry) => log.push('fit ' + entry.session.sessionId)), focusSessionView: (entry) => log.push('keyboard to the terminal of ' + entry.session.sessionId),
       takeViewTurn: () => () => true,
     },
   });
@@ -70,25 +68,29 @@ test('a card says which session it is: it can have the keyboard itself, and its 
   assert.deepEqual([attrs.role, attrs['aria-label']], ['group', 'Paint the gate']);
 });
 
-test('a card whose session got a new id selects that one and shows it alone, not the id it was made with', () => {
+test('a card whose session got a new id selects and stops that one, not the id it was made with', () => {
   const { page, log, openSessions } = boot();
   page.wrapInGridCard('a');
   const { element: terminal } = openSessions.get('a');
   const card = page.terminalsEl.children.find((el) => el.children.includes(terminal));
   card.dataset.sessionId = 'a-new'; // rekeySessionMaps in app.js
-  const [header] = card.children;
+  const [header, , footer] = card.children;
   header.fire('mousedown');
+  footer.fire('mousedown');
   header.children.at(-1).onclick({ stopPropagation() {} });
-  assert.deepEqual(log.filter((line) => /^(active|alone)/.test(line)), ['active a-new', 'alone a-new']);
+  assert.deepEqual(log.filter((line) => /^(active|stop)/.test(line)), ['active a-new', 'active a-new', 'stop a-new']);
 });
 
-test('a click on the header of a card leaves the keyboard in its terminal', () => {
+test('a click on the header or the footer of a card leaves the keyboard in its terminal', () => {
   const { page, log } = boot();
   page.wrapInGridCard('a');
-  const [header] = page.terminalsEl.children.find((el) => el.className === 'grid-card').children;
-  // Without this the browser gives the keyboard to what was pressed, after the handler, and that is the page.
-  assert.equal(header.fire('mousedown').defaultPrevented, true);
-  assert.equal(log.at(-1), 'keyboard to the terminal of a');
+  const card = page.terminalsEl.children.find((el) => el.children.length === 3);
+  const [header, , footer] = card.children;
+  for (const bar of [header, footer]) {
+    // Without this the browser gives the keyboard to what was pressed, after the handler, and that is the page.
+    assert.equal(bar.fire('mousedown').defaultPrevented, true);
+    assert.equal(log.at(-1), 'keyboard to the terminal of a');
+  }
 });
 
 test('a card is up to date when it is made: what waited for the slow timer is written, half a synchronized update is not', () => {
@@ -111,9 +113,9 @@ test('the grid shows every open session, also one that a search or a filter leav
 
 test('a grid that opens is laid out and marked once, and not for each card', () => {
   const { page, log } = boot();
-  const cards = () => page.terminalsEl.children.filter((el) => el.className === 'grid-card').length;
+  const cards = () => page.terminalsEl.children.filter((el) => el.children.length === 3).length;
   let there = null;
-  page.gridRoom = () => { there = cards(); return { width: 1000 }; };
+  page.gridWidth = () => { there = cards(); return 1000; };
   page.showGridView();
   assert.equal(there, 0, 'the width is asked before the cards are in, or all their terminals are laid out for it');
   assert.equal(cards(), 2);
@@ -149,51 +151,35 @@ test('the grid that opens on the Projects tab takes the page of the project away
   assert.deepEqual(log.filter((line) => / away$/.test(line)), ['viewers away', 'project page away']);
 });
 
-const fits = (sizes, cols) => sizes.every((n) => n % cols === 0);
-const layout = (width, height, ...sizes) => { const { cols, height: each, headings } = layoutOf({ width, height, sizes, headingsFit: fits }); return [cols, each, headings]; };
-
-test('cards that scroll have as many columns as have room for 60 characters, and so many whole rows as fit', () => {
-  // 1104 by 777 px is what a window of 1536 by 864 has left beside the sidebar.
-  assert.deepEqual([400, 973, 974, 1104, 1467, 1468].map((width) => layout(width, 600, 40)[0]), [1, 1, 2, 2, 2, 3]);
-  assert.deepEqual(layout(1104, 777, 9), [2, 381, false]);
-  assert.equal(2 * 381 + 14 <= 777, true, 'two rows, and none is cut');
-  assert.deepEqual(layout(914, 612, 9), [1, 450, false], 'with room for one only, the next one is seen to follow');
-});
-
-test('few cards fill the window: the columns are those that give them the best size', () => {
-  assert.deepEqual(layout(2248, 1212, 1), [1, 1212, false], 'no heading over a single project');
-  assert.deepEqual(layout(2248, 1212, 4).slice(0, 2), [2, 599], 'two by two, not four in a row over an empty half');
-  assert.deepEqual(layout(1104, 776, 2).slice(0, 2), [2, 776]);
-  for (const cards of [2, 3, 4, 6, 9]) {
-    const [cols, height] = layout(2248, 1212, cards);
-    assert.ok(Math.ceil(cards / cols) * (height + 14) - 14 <= 1212, `${cards} cards are all in view`);
-  }
-});
-
-test('the headings of the projects are taken off the height', () => {
-  const [cols, height, headings] = layout(2248, 1212, 2, 2);
-  assert.deepEqual([cols, headings], [2, true]);
-  assert.ok(2 * height + 14 + 2 * 69 <= 1212);
+test('the columns of the overview: as many as have room for a card, never more than there are cards', () => {
+  const columns = (width, cards) => {
+    const terminalsEl = { clientWidth: width, style: {}, children: [], classList: { toggle() {} }, querySelectorAll: () => ({ length: cards }) };
+    load(cut('public/grid-view.js', 'function updateGridColumns() {', '// initGridObservers is called'), {
+      file: 'public/grid-view.js',
+      globals: { gridViewActive: true, gridCards: new Map(), gridFocusedSessionId: null, activeSessionId: null, terminalsEl, getComputedStyle: () => ({ paddingLeft: '14px', paddingRight: '20px' }) },
+    }).updateGridColumns();
+    return Number(/repeat\((\d+),/.exec(terminalsEl.style.gridTemplateColumns)[1]);
+  };
+  // 1043 px is what a 1400 px window has left at 125 % beside the sidebar.
+  assert.deepEqual([400, 1007, 1008, 1043, 1501, 1502].map((width) => columns(width, 7)), [1, 1, 2, 2, 2, 3]);
+  assert.deepEqual([0, 1, 2].map((cards) => columns(2600, cards)), [1, 1, 2]);
 });
 
 test('when the columns change the card with the keyboard stays in view, but only if it was', () => {
-  const change = (top, { from = 'repeat(3, minmax(0, 1fr))', width = 700 } = {}) => {
-    const moves = [], height = 450;
+  const change = (top, { from = 'repeat(3, 1fr)', width = 700 } = {}) => {
+    const moves = [];
     const card = { getBoundingClientRect: () => ({ top, bottom: top + 450 }), scrollIntoView: (how) => moves.push(how) };
-    const terminalsEl = { clientWidth: width, style: { gridTemplateColumns: from, setProperty() {} }, children: [], classList: { toggle() {} }, querySelectorAll: () => ({ length: 7 }), getBoundingClientRect: () => ({ top: 100, bottom: 900 }) };
-    const page = load(cut('public/grid-view.js', 'function updateGridColumns() {', '// initGridObservers is called'), {
+    const terminalsEl = { clientWidth: width, style: { gridTemplateColumns: from }, children: [], classList: { toggle() {} }, querySelectorAll: () => ({ length: 7 }), getBoundingClientRect: () => ({ top: 100, bottom: 900 }) };
+    load(cut('public/grid-view.js', 'function updateGridColumns() {', '// initGridObservers is called'), {
       file: 'public/grid-view.js',
-      globals: { gridViewActive: true, gridCards: new Map([['a', card]]), gridFocusedSessionId: 'a', activeSessionId: null, terminalsEl, GridCards: { layoutOf: () => ({ cols: 1, height, headings: true }) }, getComputedStyle: () => ({ paddingLeft: '14px', paddingRight: '20px', paddingTop: '14px', paddingBottom: '14px' }) },
-    });
-    page.updateGridColumns();
-    const first = moves.length;
-    page.updateGridColumns(); // nothing has changed since
-    return { moves: moves.length === first ? first : 'again', columns: terminalsEl.style.gridTemplateColumns };
+      globals: { gridViewActive: true, gridCards: new Map([['a', card]]), gridFocusedSessionId: 'a', activeSessionId: null, terminalsEl, getComputedStyle: () => ({ paddingLeft: '14px', paddingRight: '20px' }) },
+    }).updateGridColumns();
+    return { moves: moves.length, columns: terminalsEl.style.gridTemplateColumns };
   };
-  const one = 'repeat(1, minmax(0, 1fr))';
-  assert.deepEqual(change(300), { moves: 1, columns: one });
-  assert.deepEqual(change(2000), { moves: 0, columns: one }, 'the user has scrolled away from it');
-  assert.deepEqual(change(300, { width: 0 }), { moves: 0, columns: 'repeat(3, minmax(0, 1fr))' }, 'another page is in front');
+  assert.deepEqual(change(300), { moves: 1, columns: 'repeat(1, 1fr)' });
+  assert.deepEqual(change(300, { from: 'repeat(1, 1fr)' }), { moves: 0, columns: 'repeat(1, 1fr)' });
+  assert.deepEqual(change(2000), { moves: 0, columns: 'repeat(1, 1fr)' }, 'the user has scrolled away from it');
+  assert.deepEqual(change(300, { width: 0 }), { moves: 0, columns: 'repeat(3, 1fr)' }, 'another page is in front');
 });
 
 test('the headings of the projects are shown unless they cost a row of cards', () => {

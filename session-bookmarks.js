@@ -48,10 +48,8 @@ function registerBookmarks({ ipcMain, db, log, changed = () => {} }) {
     }
   };
   ipcMain.handle('get-bookmarks', safely(() => ({ marks: db.listBookmarks() })));
-  ipcMain.handle('put-bookmark', safely((mark, { onlyNew = false } = {}) => {
+  ipcMain.handle('put-bookmark', safely((mark) => {
     if (!isId(mark?.messageId) || !isId(mark.sessionId)) throw new Error('This message has no id.');
-    // Undo: another window can have set it again, with another note.
-    if (onlyNew && db.listBookmarks().some(({ messageId }) => messageId === mark.messageId)) throw new Error('The message has a bookmark again. It stays as it is.');
     db.putBookmark({
       messageId: mark.messageId, sessionId: mark.sessionId, note: oneLine(mark.note, NOTE_MOST), text: oneLine(mark.text, TEXT_MOST),
       at: Number.isFinite(Date.parse(mark.at)) ? mark.at : null,

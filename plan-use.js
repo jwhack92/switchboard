@@ -31,7 +31,6 @@ const { createLimitWhy } = require('./limit-why');
 const EARLY_MS = 45 * 60 * 1000;       // a limit met only shortly before it begins anew is no news
 const LOOK_AGAIN_MS = [400, 2000, 5000, 15000, 40000]; // the state of the program can come before its last line, on a busy computer long before
 const ONE_LOOK_MS = [2000];            // at one that rests already
-const BACK_LOOK_MS = [0, 2000];        // at one that went on without the app: before the first window counts what happened
 const AFTER_MS = 60 * 1000;            // the service's clock and this one are not the same
 const AWAKE_MS = 15 * 1000;            // the network needs a moment after sleep
 const LATE_MS = 30 * 1000;             // a timer that comes so late: the computer slept
@@ -283,7 +282,7 @@ function createPlanUse({
     tellRow(session);
   }
 
-  async function look(session, sinceMs, { tries = LOOK_AGAIN_MS, onlyOpen = false, isWatched = false, isBack = false } = {}) {
+  async function look(session, sinceMs, { tries = LOOK_AGAIN_MS, onlyOpen = false, isWatched = false } = {}) {
     const lookedAt = findId(session);
     const isRest = () => findId(session) === lookedAt && !session.exited && !session.sig?.busy;
     if (lookedAt === null) return;
@@ -298,7 +297,6 @@ function createPlanUse({
       if (end.isOpen && i < tries.length - 1) continue; // its last line is not written yet
       if (end.limit && end.limit.atMs < sinceMs && !i) continue; // or it is the one before this turn
       if (end.limit) {
-        if (isBack) return; // signals() sees to those
         const { which, atMs, untilMs } = end.limit;
         if (onlyOpen && !(untilMs > now())) return;
         log.info(`[plan] session=${lookedAt} stopped at a limit (${which})`);
@@ -314,20 +312,12 @@ function createPlanUse({
         return;
       }
       if (end.atMs >= sinceMs) { // the end of this turn is written, and is no limit
-        if ((isWatched || isBack) && end.failed) noteFailed(session, lookedAt, end.failed);
+        if (isWatched && end.failed) noteFailed(session, lookedAt, end.failed);
         hasGuessed = false;
         heldTicks.delete(session);
         queue.worked(session);
         return;
       }
-    }
-  }
-
-  /** They went on without the app (kept-return.js): a turn that failed then says so, and one that had before does again. */
-  function cameBack(ids) {
-    for (const id of ids) {
-      const session = activeSessions.get(id);
-      if (session && !session.exited && !session.isPlainTerminal && !session.sig?.busy) look(session, 0, { tries: BACK_LOOK_MS, isBack: true });
     }
   }
 
@@ -736,7 +726,7 @@ function createPlanUse({
   return {
     noteUsage: safely(noteUsage), signals: safely(signals), state, used: limitWhy.used,
     ahead: () => { try { return ahead(); } catch (err) { log.error('[plan]', err); return null; } }, setGoOn, setWords, hideHint, registerIpc,
-    wake: safely(wake), settingsSaved: safely(settingsSaved), handedOn: safely(handedOn), cameBack: safely(cameBack), pageGone: safely(pageGone),
+    wake: safely(wake), settingsSaved: safely(settingsSaved), handedOn: safely(handedOn), pageGone: safely(pageGone),
     /** How many sessions wait to go on by themselves. */
     waiting: () => goOn.size,
     shutdown() { keep(); isClosed = true; clearTimer(timer); timer = null; goOn.clear(); queue.clear(); },

@@ -17,8 +17,6 @@
 //   tide    prints a line once the file "tide" is in the folder of the run, and takes the file away
 //   dusk    works until the file "dusk" is there, says so, and its turn is over
 //   leave   ends by itself, with code 4, once the file "leave" is there
-//   away <how>   works until the file "away" is there, which stays, and then: rest, ask, end, fail (code 4),
-//           or error, a turn that the service ended
 //   run, halt         prints numbered lines, and stops
 //   lines <count> <ms>   prints so many lines that are known again (numbered.js), a piece every so many ms
 //   aside, back       goes to the alternate screen and prints there, and comes back
@@ -186,7 +184,6 @@ if (isStats) {
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
       if (typed === 'tide') whenThere('tide', () => process.stdout.write('the tide is high\r\n'));
       if (typed === 'dusk') { tellStatus('busy'); whenThere('dusk', () => { process.stdout.write('the lamps are lit\r\n'); tellStatus('idle'); }); }
-      if (typed.startsWith('away ')) goesOnAlone(typed.slice(5));
       if (typed === 'leave') whenThere('leave', () => process.stdout.write('the boats have left\r\n', () => process.exit(4)));
       const counted = /^lines (\d+) (\d+)$/.exec(typed);
       if (counted) { require('./numbered').print(numbered + 1, Number(counted[1]), Number(counted[2])); numbered += Number(counted[1]); }
@@ -224,26 +221,13 @@ function goOn(id) {
   }, 300);
 }
 
-/** What many sessions do at the same time while no app is there: each says it, and ends its turn in its own way. */
-function goesOnAlone(how) {
-  tellStatus('busy');
-  whenThere('away', () => {
-    remember(`the end of ${how}`);
-    if (how === 'error') transcribe(sessionId, lineOf(sessionId, 'assistant', [{ type: 'text', text: 'API Error: Overloaded' }], {}, { isApiErrorMessage: true, error: 'overloaded' }));
-    process.stdout.write(`went on alone: ${how}\r\n> `, () => {
-      if (how === 'end' || how === 'fail') { tellStatus(null); process.exit(how === 'end' ? 0 : 4); }
-      tellStatus(how === 'ask' ? 'waiting' : 'idle', how === 'ask' ? 'permission prompt' : undefined);
-    });
-  }, true);
-}
-
 /** For what is to happen while no app is there to type it. */
-function whenThere(name, act, stays = false) {
+function whenThere(name, act) {
   const file = path.join(runDir, '..', name);
   const look = setInterval(() => {
     if (!fs.existsSync(file)) return;
     clearInterval(look);
-    if (!stays) fs.rmSync(file);
+    fs.rmSync(file);
     act();
   }, 100);
 }

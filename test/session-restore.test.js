@@ -193,7 +193,7 @@ test('only the oldest open window is asked, and only until there is an answer', 
 
 test('accept returns one extra window per planned window after the first, with saved bounds', () => {
   const h = make({ record: recordOf(['p'], ['q'], ['r']), mode: 'ask' });
-  assert.deepEqual(h.controller.accept(1), [{ windowIndex: 1, bounds: at(100), isBehind: true }, { windowIndex: 2, bounds: at(200), isBehind: true }]);
+  assert.deepEqual(h.controller.accept(1), [{ windowIndex: 1, bounds: at(100) }, { windowIndex: 2, bounds: at(200) }]);
   assert.deepEqual(h.controller.accept(1), [], 'a second click makes no more windows');
 });
 

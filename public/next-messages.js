@@ -73,15 +73,12 @@
     }];
   }
 
-  const deletedOf = []; // the sessions whose deleted messages Undo has
-
   function changed({ id, was, ...info }) {
     if (was) {
       waiting.delete(was);
       window.TypedDrafts?.move(draftOf(was), draftOf(id));
       for (const place of window.TypedDrafts?.adopt(editOf(was, '')) || []) window.TypedDrafts.move(place, editOf(id, place.slice(editOf(was, '').length)));
       if (shown?.id === was) shown.id = id;
-      for (const one of deletedOf) if (one.id === was) one.id = id;
     }
     waiting.set(id, info);
     if (header && [id, was].includes(header.dataset.sessionId)) showInHeader(activeSessionId);
@@ -219,13 +216,7 @@
     function remove(itemId) {
       const { text } = view.items.find((one) => one.id === itemId) || {};
       act(() => call('remove', shown.id, itemId), ({ at }) => {
-        // Its text is nowhere else, so it can be brought back when this box is closed too.
-        const of = { id: shown.id };
-        deletedOf.push(of);
-        if (deletedOf.length > 20) deletedOf.shift(); // as many as the list of Undos has
-        const kept = window.UndoList?.add({ text: `Deleted the next message “${text.replace(/\s+/g, ' ').slice(0, 60)}”`, run: () => call('add', of.id, text, at)
-          .catch((err) => sayFailure('The message was not brought back', err, `Its text: ${text}`)) });
-        const undo = button('nm-btn', 'Undo', () => act(() => call('add', shown.id, text, at), (made) => { window.UndoList?.drop(kept); focusOn(made.itemId, 'delete'); }));
+        const undo = button('nm-btn', 'Undo', () => act(() => call('add', shown.id, text, at), (made) => focusOn(made.itemId, 'delete')));
         notice.replaceChildren('The message was deleted. ', undo);
         undo.focus();
       });

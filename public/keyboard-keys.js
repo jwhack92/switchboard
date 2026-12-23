@@ -69,7 +69,6 @@
       { id: 'find-next', key: '`Enter`, `Shift+Enter`', mac: 'same', what: 'Next, previous match', where: 'Find fields', from: ['terminal-manager: Enter', 'history-find: Enter', 'codemirror-setup: Enter', 'git-graph-view: Enter', 'find-in-view: Enter'] },
     ] },
     { place: 'Message history', keys: [
-      { id: 'page-refresh', key: '`F5`', mac: 'same', what: 'Read the page again. Your place in it stays', where: 'Message history, Stats, Plans, Agent files', from: ['page-refresh: F5'] },
       { id: 'my-messages', key: '`Alt+Up`, `Alt+Down`', mac: '`Option+Up`, `Option+Down`', what: 'Previous, next message you wrote. With `Shift`: select up to there', where: 'Message history', from: ['history-jump: ArrowUp ArrowDown'] },
       { id: 'bookmark', key: '`B`', mac: 'same', what: 'Bookmark the message, or take the bookmark off', where: 'Message history', from: ['history-marks: b'] },
       { id: 'next-bookmark', key: '`N`, `P`', mac: 'same', what: 'Next, previous bookmark', where: 'Message history', from: ['history-marks: n p'] },

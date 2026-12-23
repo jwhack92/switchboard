@@ -50,7 +50,7 @@
 /* A plus starts something, an arrow does something: neither is a state. */
 .quick-switch-row.starts-group { position: relative; margin-top: 13px; }
 .quick-switch-row.starts-group::before { content: ''; position: absolute; top: -7px; left: 4px; right: 4px; border-top: 1px solid rgb(var(--c-veil) / 0.1); }
-.is-project .quick-switch-dot, .is-action .quick-switch-dot, .is-setting .quick-switch-dot, .is-moved .quick-switch-dot {
+.is-project .quick-switch-dot, .is-action .quick-switch-dot, .is-setting .quick-switch-dot {
   background: none;
   height: auto;
   color: var(--c-quiet-64d);
@@ -61,9 +61,6 @@
 }
 .is-project .quick-switch-dot::before { content: '+'; }
 .is-action .quick-switch-dot::before, .is-setting .quick-switch-dot::before { content: '\203a'; }
-.is-moved .quick-switch-dot::before { content: '?'; }
-/* What it says is where to go: never cut off. */
-.is-moved .quick-switch-where { white-space: normal; }
 .quick-switch-text { flex: 1; min-width: 0; }
 .quick-switch-name, .quick-switch-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quick-switch-name { color: var(--c-text-86b); font-size: 13px; }

@@ -58,15 +58,6 @@ test('a name is needed, and one that is taken is only replaced when that was sai
   assert.equal(store.list().length, 1);
 });
 
-test('Undo of a replaced set leaves it alone when it was changed since', () => {
-  const { store, ids } = makeStore();
-  const { id } = store.save(two());
-  const reply = store.save({ name: 'morning', windows: [{ bounds: at(0), sessions: [session('y'), session('z')] }], replace: true });
-  store.removeEntry(id, store.list()[0].entries[0].id);
-  assert.throws(() => store.undo(reply.undo), /changed again/);
-  assert.deepEqual(ids(id), ['z']);
-});
-
 test('rename, delete and take out, with Undo in the same place', () => {
   const { store, ids } = makeStore();
   const first = store.save(two('One')).id;

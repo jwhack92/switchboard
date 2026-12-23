@@ -492,8 +492,7 @@ function tokBuildSkeleton(body) {
   ui.status.setAttribute('role', 'status');
   bar.appendChild(ui.status);
 
-  ui.more = tokEl('button', 'token-btn token-menu-btn');
-  if (globalThis.ICONS) ui.more.innerHTML = ICONS.more(14); // the same sign as on every other page
+  ui.more = tokEl('button', 'token-btn token-menu-btn', '\u2026');
   ui.more.title = 'More about the counting';
   ui.more.setAttribute('aria-label', ui.more.title);
   ui.more.setAttribute('aria-haspopup', 'menu');
@@ -522,7 +521,6 @@ function tokBuildSkeleton(body) {
 
 function tokMoreItems() {
   return [
-    ...(globalThis.PageRefresh ? [PageRefresh.entry()].filter(Boolean) : []),
     { label: 'Count again\u2026', title: 'Read every conversation again and count from the start', disabled: tokIsScanning(), onClick: tokRebuild },
     { label: 'Turn off\u2026', title: 'Stop counting tokens. What was counted is kept.', onClick: tokDisable },
   ];

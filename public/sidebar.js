@@ -469,11 +469,9 @@ function renderProjects(projects, resort) {
     const branchMark = folderMode === 'worktree'
       ? '<span class="worktree-branch-icon project-worktree-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8c0-2.76-2.46-5-5.5-5S2 5.24 2 8h2l1-1 1 1h4"/><path d="M13 7.14A5.82 5.82 0 0 1 16.5 6c3.04 0 5.5 2.24 5.5 5h-3l-1-1-1 1h-3"/><path d="M5.89 9.71c-2.15 2.15-2.3 5.47-.35 7.43l4.24-4.25.7-.7.71-.71 2.12-2.12c-1.95-1.96-5.27-1.8-7.42.35"/><path d="M11 15.5c.5 2.5-.17 4.5-1 6.5h4c2-5.5-.5-12-1-14"/></svg></span> '
       : '';
-    // The names go in as text: that of a project is typed by the user. And so the html is one of four, parsed once.
-    stampHtml(header, `<span class="arrow">&#9660;</span> ${branchMark}<span class="project-name">${parent ? '<span class="project-parent"></span>' : ''}<span class="project-leaf"></span></span>`);
-    const nameEl = header.lastElementChild;
-    if (parent) nameEl.firstElementChild.textContent = parent;
-    nameEl.lastElementChild.textContent = leaf;
+    // escapeHtml: shortProjectPath was already trusted here, but a project NAME
+    // is user-typed and reaches this line through folderDisplayName.
+    header.innerHTML = `<span class="arrow">&#9660;</span> ${branchMark}<span class="project-name">${parent ? `<span class="project-parent">${escapeHtml(parent)}</span>` : ''}<span class="project-leaf">${escapeHtml(leaf)}</span></span>`;
 
     addHeaderButtons(header, project);
 
@@ -672,14 +670,14 @@ function renderProjects(projects, resort) {
   // that took it away left "click Stop, press Enter" typing into the terminal.
   // Nor while any dialog is open: right after it opens, or after a click on its
   // text, the focus is on the page, and Escape would stop the turn behind it.
-  // Asked last: for it the whole page is looked through, and nearly always the terminal has the keyboard already.
+  if (typeof isDialogOpen === 'function' && isDialogOpen()) return;
   const ae = document.activeElement;
   const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open, #task-list-panel, #sidebar-details-card')
     // A button reached with the Tab key: its Enter would send what stands in the prompt.
     || ae.matches?.(':focus-visible')
     // Text selected to copy it would no longer be, and Ctrl+C would interrupt the session.
     || (ae === document.body && document.getSelection().isCollapsed === false));
-  if (activeSessionId && openSessions.has(activeSessionId) && !isUserTyping && !(typeof isDialogOpen === 'function' && isDialogOpen())) {
+  if (activeSessionId && openSessions.has(activeSessionId) && !isUserTyping) {
     focusSessionView(openSessions.get(activeSessionId));
   }
 }
@@ -1095,13 +1093,12 @@ async function archiveSessionList(sessions) {
   if (kept.length) globalThis.sayFailure?.(`${kept.length === 1 ? `“${archivedName(kept[0])}” was` : `${kept.length} sessions were`} not archived, because ${kept.length === 1 ? 'it' : 'they'} did not stop`, '', ARCHIVE_NEXT);
 }
 
-/** isFixed: the html is one out of the source, and the same for every row. */
-function buildMark(className, title, html, { isFixed = false } = {}) {
+function buildMark(className, title, html) {
   const mark = document.createElement('span');
   mark.className = className;
   mark.title = title;
   if (title) { mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', title); }
-  if (isFixed) stampHtml(mark, html); else mark.innerHTML = html;
+  mark.innerHTML = html;
   return mark;
 }
 
@@ -1192,14 +1189,14 @@ function buildSessionItem(session) {
 
   // What applies to the session, as small marks behind its name. Asked of
   // speech here and not kept, because every render builds the row again.
-  if (session.starred) marksEl.append(buildMark('session-pin', `${window.PinColors?.pinText(session) || 'Pinned'}: click to unpin`, ICONS.pin(12), { isFixed: true }));
+  if (session.starred) marksEl.append(buildMark('session-pin', `${window.PinColors?.pinText(session) || 'Pinned'}: click to unpin`, ICONS.pin(12)));
   window.PinColors?.dressRow(item, session);
   if (window.speech && window.speech.isMuted(session.sessionId)) {
-    marksEl.append(buildMark('session-mute', 'Muted: no voice, no notifications. Click to undo', ICONS.speakerMuted(12), { isFixed: true }));
+    marksEl.append(buildMark('session-mute', 'Muted: no voice, no notifications. Click to undo', ICONS.speakerMuted(12)));
   }
 
   // A reminder set by hand. The ring of the state says it as well, but not while the session works or asks.
-  if (unreadByHand.has(session.sessionId)) marksEl.append(buildMark('session-unread', 'Marked as unread', UNREAD_MARK, { isFixed: true }));
+  if (unreadByHand.has(session.sessionId)) marksEl.append(buildMark('session-unread', 'Marked as unread', UNREAD_MARK));
   if (didNotOpen(session.sessionId)) {
     marksEl.append(buildMark('session-unopened', 'It did not open: click to see why', `${UNOPENED_MARK}<span class="mark-label">failed to start</span>`));
   }
@@ -1273,7 +1270,7 @@ function buildSessionItem(session) {
   if (typeof window._isOwnedElsewhere === 'function' && window._isOwnedElsewhere(session.sessionId)) {
     item.classList.add('owned-elsewhere');
     marksEl.append(buildMark('session-elsewhere', 'Open in another window — click to bring it here',
-      '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2V9"></path></svg>', { isFixed: true }));
+      '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2V9"></path></svg>'));
   }
 
   // While a search is on: a second line with the place where it matches, and one for an earlier part.
@@ -1293,10 +1290,8 @@ async function saveSessionName(session, typed) {
     globalThis.sayFailure?.('The new name was not saved. The session keeps the old one', err, `What you typed: ${newName || '(nothing)'}`);
     return session.name || fallback;
   }
-  const had = session.name || null;
   session.name = nameToSave;
   if (typeof syncTerminalHeaderName === 'function') syncTerminalHeaderName();
-  if (had !== nameToSave) globalThis.noteRenamed?.(session, had); // change-undo.js
   return nameToSave || fallback;
 }
 

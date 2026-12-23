@@ -24,8 +24,8 @@ function boot({ waiting = ['a'], rows = [question('a')], reply = { ok: true } } 
   const at = { page, grid, asked: 0, sent: [], notes: [], rows, waiting: new Set(waiting), now: 10000, timers: [] };
   const cards = new Map(['a', 'b'].map((id) => {
     const card = page.make('div');
-    const menu = page.make('button', { parent: page.make('div', { parent: card }) });
-    menu.className = 'grid-card-menu-btn';
+    const footer = page.make('div', { parent: card });
+    footer.className = 'grid-card-footer';
     return [id, card];
   }));
   window.api = {

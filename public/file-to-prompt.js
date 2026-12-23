@@ -5,7 +5,7 @@
 // The path goes the way of a file that is dropped on the terminal (session-paste.js): quoted for
 // whoever reads it there, never into a question, and nothing is sent.
 //
-// Reads when called: openSessions (app.js), SessionPaste, ToAnother (to-another.js: the same for another session).
+// Reads when called: openSessions (app.js), SessionPaste.
 (function () {
   'use strict';
 
@@ -34,7 +34,7 @@
         entry.terminal.focus();    // to go on writing there
         return window.SessionPaste.pastePaths(entry, [path], said && `${said} `, { isApart: true });
       },
-    }, window.ToAnother?.fileItem(sessionId, path, said)].filter(Boolean);
+    }];
   }
 
   const api = { items, selectedLines };

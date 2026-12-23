@@ -127,9 +127,6 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   await ctrl('v');
   await waitFor('the file in the other folder', () => is('docs', 'sub', 'two words.md') && !is('two words.md'));
   await said('Moved “two words.md” to “sub”');
-  // The drag was taken back with the keyboard: its line would take back this move instead.
-  const kept = await page.eval(`UndoList.actions().map(({ name }) => name).filter((name) => name.includes('two words.md')).join(' | ')`);
-  if (!/^Undo: Moved [^|]*“sub”/.test(kept) || kept.includes('|')) throw new Error(`the list of Undos has: ${kept}`);
 
   // Files from outside: one whose name is taken gets a number, when that is chosen.
   const files = ['a.md', 'photo 1.txt'].map((one) => path.join(outsideFolder, one));

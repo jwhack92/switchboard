@@ -100,6 +100,21 @@ test('the header writes its status and title when they differ', () => {
   assert.equal(status.className, 'stopped');
 });
 
+test('a grid card writes Running or Stopped when it differs', () => {
+  const text = element();
+  const running = new Set(['a']);
+  const card = { querySelector: (selector) => (selector === '.grid-card-footer' ? { children: [text] } : null) };
+  const page = load(cut(FILE, 'function updateRunningIndicators() {', 'function updateTerminalHeader() {'), {
+    file: FILE,
+    globals: {
+      activePtyIds: running, openSessions: new Map(), dropEndedMarks() {}, attentionSessions: new Set(), sessionBusyState: new Map(),
+      finishedAway: new Set(), responseReadySessions: new Set(), unreadByHand: new Set(),
+      document: { querySelectorAll: () => [] }, updateGridCardDots() {}, gridCards: new Map([['a', card]]),
+    },
+  });
+  drawnOnlyWhenDifferent(text, page.updateRunningIndicators, () => running.clear(), ['Running', 'Stopped']);
+});
+
 test('usage: at the start, and every 5 minutes while the window can be seen, or a session uses the plan or waits for it', () => {
   const page = clocks();
   let asks = 0;

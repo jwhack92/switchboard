@@ -12,10 +12,10 @@
 //   - the numbered lines follow each other without a gap, each as it was printed;
 //   - all that stood there before the step still does, in one piece.
 //
-// Only this may take text away: the program or the user clears it, and a full terminal
-// (10,000 lines) lets go of its oldest. A crash of the page takes none (terminal-copy.js).
-// And the console of Windows loses a letter at the edge at times (numbered.js): that is let
-// through, with a NOTE.
+// Only this may take text away: the program or the user clears it, a full terminal
+// (10,000 lines) lets go of its oldest, and after a crash of the page there is what main
+// has kept, the last 256 KB. And the console of Windows loses a letter at the edge at
+// times (numbered.js): that is let through, with a NOTE.
 //
 // It stops at the first fault. With --go-on it writes each one down and goes on, and what
 // that terminal had until then is not looked at again; it fails at the end all the same.
@@ -39,6 +39,7 @@ const ROWS_ON_SCREEN = 100; // at most: with fewer of them a full terminal has r
 // what scrolls out of it stands between the lines from then on, also in the middle of a long one.
 const ASIDE = process.platform === 'win32' ? /the tide comes in|on the other screen/g : /(?!)/g;
 const ROWS_MOST = 12; // of a numbered line, in the narrowest terminal here
+const MAIN_KEEPS = 256 * 1024; // of the output, for a page that has to draw a terminal anew (main.js)
 const option = (name, otherwise) => { const at = process.argv.indexOf(`--${name}`); return at > 0 ? Number(process.argv[at + 1]) : otherwise; };
 
 function fill(run) {
@@ -98,7 +99,7 @@ async function runChecks(run, out, results) {
 
   const says = (id, text) => `!!${READ(id)}?.text.includes(${JSON.stringify(text)})`;
 
-  async function verify(one, { cleared = false, rebuilt = false } = {}) {
+  async function verify(one, { cleared = false, crashed = false, rebuilt = false } = {}) {
     const { text: printed, length, full: isFull, widths } = await read(one);
     for (const cols of widths) one.widths.add(cols).add(cols + 1); // main gives the console a column more at times
     const whole = printed.replace(ASIDE, '');
@@ -110,11 +111,13 @@ async function runChecks(run, out, results) {
     const now = look(text, { wiped: one.wipes, atMost: ROWS_ON_SCREEN, widths: [...one.widths] });
     for (const [n, note] of now.notes) if (!one.noted.has(n)) { one.noted.add(n); console.log(`NOTE ${one.name}: ${note}`); }
     if (now.wrong) throw new Error(`${one.name}: ${now.wrong}`);
-    if (!cleared && one.first !== null && !full && now.first > one.first) throw new Error(`${one.name}: its lines began at ${one.first} and now at ${now.first}, of ${one.to}`);
+    // The colours are in what main keeps, and not in this text.
+    if (crashed && now.first > one.first && text.length < MAIN_KEEPS * 0.6) throw new Error(`${one.name}: after a crash its lines began at ${now.first} and not at ${one.first}, with ${text.length} characters`);
+    if (!cleared && !crashed && one.first !== null && !full && now.first > one.first) throw new Error(`${one.name}: its lines began at ${one.first} and now at ${now.first}, of ${one.to}`);
     const all = bare(text);
-    if (!cleared && !rebuilt && one.first !== null && one.length >= SCROLLBACK && now.first > one.first + came + ROWS_ON_SCREEN) throw new Error(`${one.name}: its lines began at ${one.first} and now at ${now.first}, and only ${one.to - one.seen} came`);
+    if (!cleared && !crashed && !rebuilt && one.first !== null && one.length >= SCROLLBACK && now.first > one.first + came + ROWS_ON_SCREEN) throw new Error(`${one.name}: its lines began at ${one.first} and now at ${now.first}, and only ${one.to - one.seen} came`);
     // The prompt of a shell is drawn again at each new size, so of a plain terminal only the numbered lines count.
-    if (!cleared && !one.isPlain && one.before) {
+    if (!cleared && !crashed && !one.isPlain && one.before) {
       const from = full ? Math.max(0, one.before.indexOf(`#${now.first}:`)) : 0;
       const other = parted(one.before.slice(from), all);
       if (other) throw new Error(`${one.name}: the lines are there, but not all of the text around them: ${other}`);
@@ -124,8 +127,7 @@ async function runChecks(run, out, results) {
   }
 
   // --- The steps. Each gets a terminal, and answers false when it cannot be done now. ---
-  const CRASH_SPAN_MS = 125000;
-  let crashes = []; // when
+  let crashes = 0;
   const windowsOf = () => app.pages;
   const back = async (where) => { for (const one of all) if (one.page === where) await show(one); };
   const STEPS = {
@@ -177,9 +179,8 @@ async function runChecks(run, out, results) {
       return STEPS.reload(one);
     },
     async crash(one) {
-      crashes = crashes.filter((at) => Date.now() - at < CRASH_SPAN_MS);
-      if (crashes.length === 2) return false; // after the third in two minutes the app leaves the page as it is (main.js)
-      crashes.push(Date.now());
+      if (crashes === 2) return false; // after the third in two minutes the app leaves the page as it is (main.js)
+      crashes++;
       const old = one.page;
       await old.eval('window.oldPage = true');
       const next = await app.crash(old);
@@ -287,18 +288,6 @@ async function runChecks(run, out, results) {
     for (const each of all) await verify(each, { rebuilt: true });
   });
 
-  await check('after a crash of the page every line of a long session and of a plain terminal is there, also what came just before and while it was gone', async () => {
-    const long = [all[0], all[2]];
-    for (const one of long) { await print(one, 5000, 1); await verify(one); }
-    await sleep(2000); // main is told of it
-    for (const one of long) await print(one, 300, 8);
-    await sleep(400);
-    await STEPS.crash(all[0]);
-    for (const each of all) await verify(each, { rebuilt: true });
-    const [first] = long;
-    if (first.first !== 1) throw new Error(`the first line is ${first.first}`);
-  });
-
   await check(`nothing is lost in ${count} steps in the order of seed ${seed}`, async () => {
     const done = [], faults = [];
     try {
@@ -316,11 +305,11 @@ async function runChecks(run, out, results) {
         for (const other of all) {
           // The console of Windows 10 draws the other screen over the normal one: there is nothing to compare until it is back.
           // Then it is looked at as after what happened meanwhile.
-          other.rebuilt ||= REBUILDS.includes(kind);
+          other.crashed ||= kind === 'crash' && other.page === one.page;
           if (other.aside && process.platform === 'win32') continue;
-          const { rebuilt } = other;
-          other.rebuilt = false;
-          await verify(other, { cleared: other === one && CLEARS.includes(kind), rebuilt }).catch((err) => {
+          const { crashed } = other;
+          other.crashed = false;
+          await verify(other, { cleared: other === one && CLEARS.includes(kind), crashed, rebuilt: REBUILDS.includes(kind) }).catch((err) => {
             if (!process.argv.includes('--go-on')) throw err;
             faults.push(done.at(-1));
             console.log(`  fault ${faults.length}, after ${done.at(-1)}: ${err.message.slice(0, 500)}`);

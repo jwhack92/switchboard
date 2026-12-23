@@ -1070,12 +1070,7 @@ async function runChecks(run, out, results) {
     for (const id of [shownId, behindId]) await type(id, 'run');
     await sleep(800);
     for (const id of [shownId, behindId]) await type(id, 'halt');
-    for (const id of [shownId, behindId]) {
-      await ended(id);
-      // One that is out of view is drawn once it is seen.
-      await page.eval(`gridCards.get(${JSON.stringify(id)}).scrollIntoView({ block: 'nearest', behavior: 'instant' })`);
-      await page.waitFor('the last lines on its card', isRight(id), 8000).catch(async (err) => { throw new Error(`${err.message}, ${await page.eval(`JSON.stringify([GridCards.isOut(${JSON.stringify(id)}), isCardSeen(gridCards.get(${JSON.stringify(id)}))])`)}`); });
-    }
+    for (const id of [shownId, behindId]) { await ended(id); await page.waitFor('the last lines on its card', isRight(id)); }
     await picture();
     await page.eval('toggleGridView()');
   });
@@ -1294,30 +1289,6 @@ async function runChecks(run, out, results) {
     await page.typeLine(words);
   };
   const settled = () => sleep(600); // a view on screen for less was only passed through (view-history.js)
-
-  await check('the quick switcher has all its rows a moment after the first ones, the arrows reach the last one at once, and typing goes back to the top', async () => {
-    const rows = 'document.querySelectorAll(".quick-switch-row").length';
-    const chosen = (side) => `(() => {
-      const list = document.querySelector('.quick-switch-list').getBoundingClientRect(), row = document.querySelector('.quick-switch-row.selected');
-      const box = row?.getBoundingClientRect();
-      return !!row && !row.${side} && box.height > 20 && box.top >= list.top && box.bottom <= list.bottom + 1;
-    })()`;
-    await page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
-    await page.waitFor('the quick switcher', shown('.quick-switch'));
-    // In one go: by the time a second question is asked the rest can be there.
-    const first = await page.eval(`(() => { const input = document.querySelector('.quick-switch-input'); input.value = 'e'; input.dispatchEvent(new Event('input')); return ${rows}; })()`);
-    if (first !== 16) throw new Error(`${first} rows were drawn at once`);
-    await page.waitFor('the rest', `${rows} > 16`);
-    await page.send('Input.insertText', { text: 'n' });
-    await page.key('Backspace', { code: 'Backspace', keyCode: 8 });
-    await page.key('ArrowUp', { keyCode: 38 });
-    await page.waitFor('the last row in view', chosen('nextElementSibling'));
-    await page.key('Backspace', { code: 'Backspace', keyCode: 8 });
-    await page.send('Input.insertText', { text: 'a' });
-    await page.waitFor('the first row in view', chosen('previousElementSibling'));
-    await page.escape();
-    await page.waitFor('it to close', '!document.querySelector(".quick-switch")');
-  });
 
   await check('the quick switcher starts a session in a folder, and stops it', async () => {
     const before = await page.eval('activeSessionId');

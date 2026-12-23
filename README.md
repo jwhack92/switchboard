@@ -113,7 +113,6 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+F` | | Find. In a list of files: in all files of the folder | Terminal, editors, diffs, files, message history |
 | `Ctrl+F`, `/` | `Cmd+F`, `/` | Find a setting. `Enter` goes to the first one found, and saves what is typed into a field | Settings |
 | `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
-| `F5` | same | Read the page again. Your place in it stays | Message history, Stats, Plans, Agent files |
 | `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Previous, next message you wrote. With `Shift`: select up to there | Message history |
 | `B` | same | Bookmark the message, or take the bookmark off | Message history |
 | `N`, `P` | same | Next, previous bookmark | Message history |

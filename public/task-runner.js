@@ -95,9 +95,9 @@ function createProjectTaskButton(project, worktree = false) {
   // one of them refreshes the badge (updateProjectTaskButtons).
   if (Array.isArray(project.projectPaths)) button.dataset.projectPaths = project.projectPaths.join('\n');
   button.title = project.taskError ? 'tasks.json has an error. Click to read it.' : 'Run a task';
-  stampHtml(button, `
+  button.innerHTML = `
     <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.8a1 1 0 0 1 1.52-.85l8 5.2a1 1 0 0 1 0 1.7l-8 5.2A1 1 0 0 1 4 13.2V2.8Z"/></svg>
-    <span class="project-task-count"></span>`);
+    <span class="project-task-count"></span>`;
   updateTaskButton(button, project);
   return button;
 }

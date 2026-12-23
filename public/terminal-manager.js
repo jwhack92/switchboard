@@ -403,24 +403,10 @@ function rowsThatActuallyFit(entry, proposedRows) {
 // because a shrinking pane clips its bottom rows until the fit.
 const RESIZE_SETTLE_MS = 100;
 
-/**
- * Main holds the output of the sessions that are not the active one for a moment (session-output.js).
- * What it holds when a terminal gets its new size would come after that, and be read wrong. Once in a
- * while is enough: main goes on without holding for longer than SIZES_SAID_MS and a settled size take.
- */
-const SIZES_SAID_MS = 100;
-let sizesSaidAt = -Infinity;
-function sizesSoon() {
-  if (Date.now() - sizesSaidAt < SIZES_SAID_MS) return;
-  sizesSaidAt = Date.now();
-  globalThis.window?.api?.sizesSoon?.();
-}
-
 // Also for a closed entry: a session that died stays on screen behind its exit
 // banner, and its last lines must not be clipped. teardownSessionView() clears
 // the timer.
 function fitWhenSettled(entry, fit = safeFit) {
-  sizesSoon();
   clearTimeout(entry._fitTimer);
   entry._fitTimer = setTimeout(() => {
     entry._fitTimer = 0;
@@ -490,7 +476,6 @@ function fitAndScroll(entry) {
 // the next one: where a terminal was measured after the one before had got its size, the
 // browser laid out the whole grid again for every card, twice.
 function fitAllAndScroll(all) {
-  sizesSoon();
   const wereAtBottom = new Map(all.map((entry) => [entry, isAtBottom(entry.terminal)]));
   const places = new Map(all.map((entry) => [entry, entry.placed]));
   requestAnimationFrame(() => {
@@ -785,9 +770,7 @@ function isPaneShown(sessionId) {
 
 /** Somebody can see this terminal now, or would if nothing covered it. */
 function isOutputSeen(sessionId) {
-  if (windowIsHidden() || !isPaneShown(sessionId)) return false;
-  // A card that is scrolled out of view is written to as rarely as a terminal behind another one.
-  return sessionId === activeSessionId || typeof GridCards === 'undefined' || !GridCards.isOut(sessionId);
+  return !windowIsHidden() && isPaneShown(sessionId);
 }
 
 /** How much may wait. Half a synchronized update is worth waiting for longer. */
@@ -1383,7 +1366,6 @@ function createTerminalEntry(session) {
     entry.ptyTitle = title;
     if (activeSessionId === entry.session.sessionId) updatePtyTitle();
   });
-  window.CrashCopy?.attach(entry);
   return entry;
 }
 

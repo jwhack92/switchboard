@@ -119,7 +119,7 @@ function searchPage(globals = {}) {
         search: (...args) => new Promise((resolve, reject) => asked.push({ args, resolve: (ids, more) => resolve({ ids, shown: 200, words: [], ...more }), reject })),
       } },
       console: { error() {} },
-      searchAlso: (tab, query, titlesOnly) => also.push([tab, query, titlesOnly]), searchAlsoWithList: async () => {}, hideSearchAlso: () => also.push(null),
+      searchAlso: (...args) => also.push(args), hideSearchAlso: () => also.push(null),
       searchStatusText, looseText: view.looseText, bestFirst: view.bestFirst, setSearchPassages: (...args) => passages.push(args),
       searchMatchIds: null, searchLimit: null, searchShown: null, searchMatchProjectPaths: null,
       showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false,

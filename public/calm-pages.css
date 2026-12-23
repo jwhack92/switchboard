@@ -15,9 +15,3 @@
 .stats-notice.stats-source { margin-top: 12px; padding: 0; border: 0; background: none; }
 .usage-place > .usage-container { margin-top: 0; padding-top: 0; }
 .token-card-share { font-size: 11px; color: var(--tok-muted); }
-
-/* A plan or a note is one line, the name and its age, as a session is. A second one only where it says more. */
-:is(.plan-item, .memory-item) .session-row { align-items: baseline; padding: 7px 10px; }
-.note-time { flex: none; font-size: 11px; color: var(--c-quiet-79b); }
-.memory-item .session-meta:empty { display: none; }
-.memory-item :is(.memory-schedule-icon, .schedule-play-btn) { align-self: center; margin-block: -4px; }

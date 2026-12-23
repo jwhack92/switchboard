@@ -591,11 +591,7 @@
         tool('down', '↓', 'Move down', move(1, 'down'), !canDown),
         tool('delete', 'Delete', 'Delete', () => act(() => call('remove', id), (gone) => {
           if (gone.gone) return;
-          // For when this box is closed.
-          const kept = window.UndoList?.add({ text: `Deleted the saved prompt “${gone.name}”`, run: () => call('restore', id)
-            .catch((err) => sayFailure(`“${gone.name}” was not brought back`, err, '')) });
           notice.replaceChildren(`“${gone.name}” was deleted. `, button('sp-btn sp-undo', 'Undo', () => act(() => call('restore', id), () => {
-            window.UndoList?.drop(kept);
             notice.replaceChildren();
             focusOn(id, 'delete');
           })));

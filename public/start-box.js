@@ -372,7 +372,6 @@
     box.refresh();
     box.field.focus();
     box.field.setSelectionRange(box.field.value.length, box.field.value.length);
-    box.field.scrollTop = box.field.scrollHeight;    // a long text that was put there: one writes below it
   }
 
   /**

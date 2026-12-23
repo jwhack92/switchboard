@@ -58,12 +58,9 @@ function parse(argv) {
     options[name] = typeof options[name] === 'number' ? Number(argv[i + 1]) : ['switches', 'spread'].includes(name) ? argv[i + 1] : path.resolve(argv[i + 1]);
     if (Number.isNaN(options[name])) throw new Error(`${argv[i]} needs a number`);
   }
-  spreadOver(options.spread);
-  return options;
-}
-function spreadOver(text) {
-  spread = text.split(',').map(Number);
+  spread = options.spread.split(',').map(Number);
   if (spread.length !== 3 || !spread.every((n) => n > 0) || spread[0] + spread[1] + spread[2] !== SESSIONS) throw new Error(`--spread needs three numbers that make ${SESSIONS}`);
+  return options;
 }
 
 /** Seconds of processor time and bytes written so far. Programs that have ended below a process count with it. */
@@ -88,7 +85,7 @@ function usedByThreads(pid) {
   return out;
 }
 const ownMb = (pid) => { try { return [...fs.readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8').matchAll(/^Private_(?:Clean|Dirty):\s+(\d+)/gm)].reduce((sum, m) => sum + Number(m[1]), 0) / 1024; } catch { return 0; } };
-const atPart = (list, part) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * part))];
+const at95 = (list) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * 0.95))];
 
 /** Main counts the programs it starts, and answers for its threads: put there through the debugging port. */
 function mainPart() {
@@ -104,7 +101,7 @@ function mainPart() {
   };
 }
 
-async function openAll(run, options, profiler, onPage = async () => {}) {
+async function openAll(run, options, profiler) {
   const app = await BenchApp.start({ env: run.env, userData: run.userData, logFile: path.join(run.root, 'app.log'), appDir: options.app,
     switches: options.switches ? options.switches.split(' ') : undefined, onStart: (it) => { run.app = it; } }, profiler);
   await app.main.value(`(${mainPart})()`);
@@ -118,7 +115,7 @@ async function openAll(run, options, profiler, onPage = async () => {}) {
     await page.waitFor('the page', 'window._getMyWindowId() != null', 20000);
     await page.value(pageProbeText);
   }
-  for (const page of app.pages) { await page.send('Performance.enable'); await onPage(page); }
+  for (const page of app.pages) await page.send('Performance.enable');
   for (let i = 0; i < SESSIONS; i++) await openOne(app.pages[windowOf(i)], run.sessions[i].id);
   for (const page of app.pages) await page.value(`document.querySelector('.older-fold-head:not(.collapsed)')?.click()`);
   return app;
@@ -318,46 +315,36 @@ async function main() {
   const numbers = new Map();
   const add = (name, unit, value) => { if (!numbers.has(name)) numbers.set(name, { unit, samples: [] }); numbers.get(name).samples.push(value); };
   for (let n = 1; n <= (options.cycles ? 1 : options.runs); n++) {
-    await inFolder(options, options.cycles ? 'hour-printer.js' : 'many-printer.js', (run) => (options.cycles ? cycles(run, options) : scene(run, options, n, add)));
+    const run = makeRunFolder('switchboard-many-', (at) => ({
+      home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'bench-bin'), runDir: at('programs'), work: at('work'),
+    }));
+    run.from = Date.now();
+    try {
+      run.word = Math.random().toString(36).slice(2, 10);
+      run.env = smokeEnv(process.env, { ...run, pathDirs: pathDirs(process.env.PATH, run.bin) });
+      writeStandin({ ...run, program: path.join(__dirname, options.cycles ? 'hour-printer.js' : 'many-printer.js') });
+      proveStandin(run);
+      const data = writeData({ ...DEFAULTS, projects: options.projects, transcripts: options.transcripts, sessions: SESSIONS, big: 0 }, run, Date.now());
+      fs.mkdirSync(path.join(run.home, '.claude', 'sessions'), { recursive: true });
+      run.sessions = data.transcripts.filter((t) => t.role === 'session');
+      for (const cwd of new Set(run.sessions.map((s) => s.cwd))) {
+        const git = (...args) => execFileSync('git', ['-c', 'user.name=Bench', '-c', 'user.email=bench@example.invalid', ...args], { cwd, env: run.env, stdio: 'pipe' });
+        git('init', '-q');
+        for (let i = 0; i < 7; i++) fs.writeFileSync(path.join(cwd, `work-${i}.md`), 'The first line\n');
+        git('add', '.');
+        git('commit', '-q', '-m', 'Open the harbor');
+      }
+      // Git says itself how often it ran, whoever started it; the stand-in takes this away from its own.
+      fs.mkdirSync(path.join(run.root, 'git-trace'));
+      run.env.GIT_TRACE2_EVENT = path.join(run.root, 'git-trace');
+      if (options.cycles) await cycles(run, options); else await scene(run, options, n, add);
+    } finally { await cleanUp(run); }
   }
-  showTable(numbers);
+  const width = Math.max(10, ...[...numbers.keys()].map((n) => n.length));
+  const show = (v) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)).padStart(9);
+  console.log(`\n${''.padEnd(width)}   median  95 of 100    worst  samples`);
+  for (const [name, { unit, samples }] of numbers) console.log(`${name.padEnd(width)}${show(summarize(samples).median)}${show(at95(samples)).padStart(11)}${show(Math.max(...samples))}${String(samples.length).padStart(9)}  ${unit}`);
   if (options.json) fs.writeFileSync(options.json, JSON.stringify(Object.fromEntries(numbers), null, 1) + '\n');
 }
 
-/** The invented data and the twenty folders with their repositories, for as long as body(run) needs them. */
-async function inFolder(options, program, body) {
-  const run = makeRunFolder('switchboard-many-', (at) => ({
-    home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'bench-bin'), runDir: at('programs'), work: at('work'),
-  }));
-  run.from = Date.now();
-  try {
-    run.word = Math.random().toString(36).slice(2, 10);
-    run.env = smokeEnv(process.env, { ...run, pathDirs: pathDirs(process.env.PATH, run.bin) });
-    writeStandin({ ...run, program: path.join(__dirname, program) });
-    proveStandin(run);
-    const data = writeData({ ...DEFAULTS, projects: options.projects, transcripts: options.transcripts, sessions: SESSIONS, big: 0 }, run, Date.now());
-    fs.mkdirSync(path.join(run.home, '.claude', 'sessions'), { recursive: true });
-    run.sessions = data.transcripts.filter((t) => t.role === 'session');
-    for (const cwd of new Set(run.sessions.map((s) => s.cwd))) {
-      const git = (...args) => execFileSync('git', ['-c', 'user.name=Bench', '-c', 'user.email=bench@example.invalid', ...args], { cwd, env: run.env, stdio: 'pipe' });
-      git('init', '-q');
-      for (let i = 0; i < 7; i++) fs.writeFileSync(path.join(cwd, `work-${i}.md`), 'The first line\n');
-      git('add', '.');
-      git('commit', '-q', '-m', 'Open the harbor');
-    }
-    // Git says itself how often it ran, whoever started it; the stand-in takes this away from its own.
-    fs.mkdirSync(path.join(run.root, 'git-trace'));
-    run.env.GIT_TRACE2_EVENT = path.join(run.root, 'git-trace');
-    await body(run);
-  } finally { await cleanUp(run); }
-}
-
-function showTable(numbers) {
-  const width = Math.max(10, ...[...numbers.keys()].map((n) => n.length));
-  const show = (v) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)).padStart(9);
-  console.log(`\n${''.padEnd(width)}   median  95 of 100  99 of 100    worst  samples`);
-  for (const [name, { unit, samples }] of numbers) console.log(`${name.padEnd(width)}${show(summarize(samples).median)}${show(atPart(samples, 0.95)).padStart(11)}${show(atPart(samples, 0.99)).padStart(11)}${show(Math.max(...samples))}${String(samples.length).padStart(9)}  ${unit}`);
-}
-
-if (require.main === module) main().then(() => process.exit(0), (err) => { console.log(`FAIL ${err.message}`); process.exit(2); });
-else module.exports = { SESSIONS, spreadOver, windowOf, working, inFolder, openAll, openOne, usedBy, ownMb, showTable };
+main().then(() => process.exit(0), (err) => { console.log(`FAIL ${err.message}`); process.exit(2); });

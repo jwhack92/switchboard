@@ -38,6 +38,7 @@
   cursor: pointer;
   opacity: 0;
 }
+.grid-card-menu-btn + .grid-card-stop-btn { margin-left: 0; }
 .grid-card:hover .grid-card-menu-btn, .grid-card-menu-btn:focus-visible { opacity: 1; }
 .grid-card-menu-btn:hover { background: rgb(var(--c-veil) / 0.12); }
 .grid-card-menu-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }

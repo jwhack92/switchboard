@@ -261,13 +261,7 @@ test('an expression without end runs in the thread only, and is stopped', async 
   let ticks = 0;
   const beat = setInterval(() => { ticks += 1; }, 10);
   const running = app.replace(root, 'old|^(a+)+$', 'new', files, { regex: true });
-  // By its time, and not by its text: Windows renames nothing over a file that is being read.
-  const first = path.join(root, 'a.txt');
-  const was = fs.statSync(first).mtimeMs;
-  let ended = null;
-  running.then((answer) => { ended = answer; }, (err) => { ended = err; });
-  while (fs.statSync(first, { throwIfNoEntry: false })?.mtimeMs === was && !ended) await new Promise((resolve) => setTimeout(resolve, 50));
-  if (ended) { clearInterval(beat); assert.fail(`it ended before it was stopped: ${ended.message || JSON.stringify(ended)}`); }
+  await new Promise((resolve) => { const look = setInterval(() => { if (read(root, 'a.txt') === 'new') { clearInterval(look); resolve(); } }, 10); });
   const before = ticks;
   // However busy the computer is: with the expression in this thread there would be no tick at all.
   while (ticks - before <= 3) await new Promise((resolve) => setTimeout(resolve, 10));

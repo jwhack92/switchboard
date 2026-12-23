@@ -220,7 +220,6 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     setMcpWindow: (id, win) => { mcpWindows.push([id, win]); },
     panelPaths: { watchWindow: (win) => win },
     sessionHandover: createSessionHandover(),
-    sessionOutput: { printed: (session, id, data, mark) => { if (session.rendererAttached) registry.sendToOwner(id, 'terminal-data', id, data, mark); }, flush() {}, flushAll() {}, drop() {} }, // test/session-output.test.js
     sessionAnswer: { output() {} }, // test/session-answer.test.js
     TERMINAL_REPLY: require('../public/prompt-text').TERMINAL_REPLY,
     mainFaults,
@@ -2440,7 +2439,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.deepEqual(got(a, 'terminal-data', from), []);
     await reattach(h, a, 't1');
     proc.emitData('three');
-    assert.deepEqual(got(a, 'terminal-data', from).map((m) => m[2]).filter((text) => !IS_SIZE.test(text)), ['one two ', 'three']);
+    assert.deepEqual(got(a, 'terminal-data', from).map((m) => m[2]).filter((text) => !IS_SIZE.test(text)), ['one ', 'two ', 'three']);
     assert.equal(session.rendererAttached, true);
   });
 

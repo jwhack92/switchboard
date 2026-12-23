@@ -141,9 +141,8 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     document.removeEventListener('focusin', onFocusIn, true);
     if (!focus || (document.activeElement && document.activeElement !== document.body)) return;
     ignoreHeldKey();
-    // Back to the button, also beside a terminal: another item may be next. The header of a
-    // terminal hides its button when another window takes the session.
-    if (withKey && previous.isConnected && previous.getClientRects().length) previous.focus({ preventScroll: true });
+    // Back to the button, also beside a terminal: another item may be next.
+    if (withKey && previous.isConnected) previous.focus({ preventScroll: true });
     else restoreFocusAfterAppDialog(previous);
   }
 

@@ -259,15 +259,3 @@ test('odd words from a page do nothing', async () => {
   assert.deepEqual(h.read, []);
   assert.deepEqual(h.states(), { a: 'done' });
 });
-
-test('one that ended while the app was closed did so then: its time, and how long it worked', () => {
-  const h = setUp();
-  h.begin('a');
-  h.busy('a', true);
-  const began = h.now;
-  h.now += 8 * 60 * MIN;
-  h.sessions.get('a').endedAtMs = began + 5 * MIN; // kept-return.js
-  h.exit('a', { exitCode: 3 });
-  const [row] = h.away.rows();
-  assert.deepEqual([row.state, row.at, row.workedMs, row.exit.atMs], ['failed', began + 5 * MIN, 5 * MIN, began + 5 * MIN]);
-});

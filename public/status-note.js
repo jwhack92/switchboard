@@ -14,9 +14,7 @@ const statusNoteUi = { el: null, hover: false, before: null }; // before: what h
  *   text     what happened (text, never markup)
  *   error    draws it in the error color
  *   ms       how long it stays; 0 or absent: until it is clicked away
- *   action   { label, run }: the button; pressing it also removes the note. An "Undo" stays in the quick
- *            switcher after the note is gone (undo-list.js, which also says what still, one and main are),
- *            unless it has later: false. what: how it is called there, when the text does not say what was done
+ *   action   { label, run }: the button; pressing it also removes the note
  *   waits    a later note stops its time, which begins anew when it is in front again
  *   behind   it goes in under a note with a button and a time, and its own time runs only while it is in front
  * What Node, SQLite or Git said comes in plain words (plain-words.js), and
@@ -26,10 +24,6 @@ function showStatusNote({ key = null, text, error = false, ms = 0, action = null
   if (key) clearStatusNote(key);
   const said = globalThis.plainWords?.(text) || { text: String(text), raw: '' };
   const note = { key, text: said.text, error, ms, behind: behind || waits, action: action || (said.raw ? { label: 'Details', run: () => showRaw(said.raw, said.text) } : null), timer: 0 };
-  if (action?.label === 'Undo' && action.later !== false) {
-    note.undo = globalThis.UndoList?.add({ ...action, text: action.what || said.text });
-    if (note.undo) note.undo.taken = () => dropStatusNote(note);
-  }
   const under = behind ? statusNotes.findIndex((n) => n.ms && n.action) : -1;
   statusNotes.splice(under < 0 ? statusNotes.length : under, 0, note);
   armStatusNote(note);
@@ -110,7 +104,7 @@ function drawStatusNote() {
     });
     kids.push(btn);
   };
-  if (note.action) button(note.action.label, '', () => { dropStatusNote(note); if (note.undo) UndoList.drop(note.undo); note.action.run(); });
+  if (note.action) button(note.action.label, '', () => { dropStatusNote(note); note.action.run(); });
   if (!note.ms) button('\u00d7', 'Dismiss', () => dropStatusNote(note));
   el.replaceChildren(...kids);
 }

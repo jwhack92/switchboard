@@ -43,18 +43,6 @@ test('a turn that the service ended for another reason is told too, once, and on
   assert.equal(h.row('a'), undefined, 'it is at no limit');
 });
 
-test('a turn that failed while the app was closed is told at the return, and at once', async () => {
-  const h = boot();
-  for (const id of ['failed', 'fine', 'works', 'limit']) h.add(id);
-  h.ends = { failed: { limit: null, atMs: h.T - HOUR, failed: 'API Error: 500' }, fine: { limit: null, atMs: h.T - HOUR }, works: { limit: null, atMs: h.T - HOUR, failed: 'API Error: 500' },
-    limit: { limit: { which: 'five', atMs: h.T - 9 * HOUR, untilMs: h.T - 6 * HOUR }, atMs: h.T - 9 * HOUR } };
-  h.busy('works', true);
-  h.plan.cameBack(['failed', 'fine', 'works', 'limit', 'gone']);
-  await h.goTo(h.T + 1);
-  assert.deepEqual(h.failed, [['failed', 'API Error: 500']]);
-  assert.deepEqual(h.limits, [], 'a limit is seen to elsewhere');
-});
-
 test('one tick stands for all sessions that can have one, from three on', () => {
   const stopped = [{ sessionId: 'a', untilMs: 1, goOn: true }, { sessionId: 'b', untilMs: 1, goOn: false }, { sessionId: 'c', untilMs: 1, goOn: false }, { sessionId: 'd', untilMs: null, goOn: false }];
   assert.equal(allTick(stopped.slice(1)), null, 'two of these can have a tick');

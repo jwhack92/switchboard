@@ -127,15 +127,12 @@ async function toggleScheduleEnabled(schedule) {
   else await refreshSchedules();
 }
 
-/** Asked, though it has Undo: its prompt is nowhere else, and Undo ends with this window. isChanged: something is typed in its box. Answers whether it is gone. */
-async function deleteScheduleFlow(schedule, { isChanged = false } = {}) {
-  if (!await confirmDialog(`${isChanged ? 'What you changed here is lost. ' : ''}Undo brings the task back as it was saved, until this window closes.`, { title: `Delete the scheduled task “${schedule.name}”?`, confirm: 'Delete', danger: true })) return false;
+/** Answers whether it is gone. */
+async function deleteScheduleFlow(schedule) {
+  if (!await confirmDialog('Its prompt and its times are lost.', { title: `Delete the scheduled task “${schedule.name}”?`, confirm: 'Delete', danger: true })) return false;
   const result = await window.api.deleteSchedule(schedule.id);
   if (result?.error) sayFailure(`The scheduled task “${schedule.name}” is still there`, result.error, TRY_AGAIN);
-  else {
-    await refreshSchedules();
-    noteRemoved(`Deleted the scheduled task “${schedule.name}”`, result.undo);
-  }
+  else await refreshSchedules();
   return !result?.error;
 }
 
@@ -557,7 +554,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = save;
   const del = dialog.querySelector('.sd-delete-btn');
-  if (del) del.onclick = async () => { if (await deleteScheduleFlow(schedule, { isChanged: shown() !== atStart })) { draft.drop(); close(); } }; // what was typed stays until then
+  if (del) del.onclick = async () => { if (await deleteScheduleFlow(schedule)) { draft.drop(); close(); } }; // what was typed stays until then
 
   function onKey(e) {
     if (!isTopLayer(overlay)) return;

@@ -15,12 +15,7 @@
 
 const ALSO_SHOWN = 3;
 
-const ALSO_WAIT_MS = 150; // so long the list waits for it: both come in one frame then, and nothing jumps
-
 let alsoAsked = 0;
-let alsoReady = Promise.resolve(); // the answer that is under way
-let alsoHeld = null;               // shows it, while the list is not there yet
-let isAlsoHeld = false;
 
 /** The same words in another tab. A tab switch empties the box. */
 function searchInTab(name) {
@@ -35,9 +30,6 @@ function searchInTab(name) {
 
 function hideSearchAlso() {
   alsoAsked++;
-  alsoReady = Promise.resolve();
-  isAlsoHeld = false;
-  alsoHeld = null;
   const box = document.getElementById('search-also');
   box.hidden = true;
   box.replaceChildren();
@@ -94,47 +86,15 @@ async function findSessionsToo(query, titlesOnly) {
   };
 }
 
-/** Later than the list, the box would push the rows away from under the pointer: it waits until that has gone. */
-function whenAlsoFits(own, show) {
-  const list = document.querySelector('#sidebar-content:hover, #memory-content:hover');
-  if (!list || !document.getElementById('search-also').hidden) { show(); return; }
-  list.addEventListener('pointerleave', () => { if (own === alsoAsked) show(); }, { once: true });
-}
-
-/**
- * Asks for what the list of this tab does not show. Never rejects.
- * isHeld: it is shown together with the list, which says so with searchAlsoWithList().
- */
-function searchAlso(tab, query, titlesOnly, { isHeld = false } = {}) {
-  isAlsoHeld = isHeld;
-  alsoHeld = null;
-  alsoReady = askAlso(tab, query, titlesOnly);
-  return alsoReady;
-}
-
-/** The list has its answer. Resolves when it can be drawn: what else was found is there then, or late. */
-async function searchAlsoWithList() {
-  const own = alsoAsked;
-  let timer;
-  await Promise.race([alsoReady, new Promise((resolve) => { timer = setTimeout(resolve, ALSO_WAIT_MS); })]);
-  clearTimeout(timer);
-  if (own !== alsoAsked) return;
-  isAlsoHeld = false;
-  alsoHeld?.();
-  alsoHeld = null;
-}
-
-async function askAlso(tab, query, titlesOnly) {
+/** Asks for what the list of this tab does not show. Never rejects. */
+async function searchAlso(tab, query, titlesOnly) {
   const own = ++alsoAsked;
   const find = { sessions: findNotesToo, memory: findSessionsToo }[tab];
   if (!find) return;
   let found = null;
   try { found = await find(query, titlesOnly); } catch (err) { console.warn('[search] the other kind could not be searched:', err.message); }
   if (own !== alsoAsked) return;
-  const show = () => { if (found) drawSearchAlso(found); else hideSearchAlso(); };
-  if (isAlsoHeld) alsoHeld = show;
-  else if (found?.count) whenAlsoFits(own, show);
-  else show();
+  if (found) drawSearchAlso(found); else hideSearchAlso();
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { searchAlso, searchAlsoWithList, hideSearchAlso, searchInTab };
+if (typeof module !== 'undefined' && module.exports) module.exports = { searchAlso, hideSearchAlso, searchInTab };

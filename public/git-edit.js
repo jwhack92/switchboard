@@ -112,7 +112,7 @@ async function gitWrite(filePath, content, base) {
 /** Until it is clicked away: git has no other copy of what was taken back. */
 function sayGitTaken() {
   const last = gitTaken.at(-1);
-  if (last) showStatusNote({ key: 'git-taken', text: `Took back a change in ${last.name}`, action: { label: 'Undo', run: undoGitTaken, one: 'git-taken' } });
+  if (last) showStatusNote({ key: 'git-taken', text: `Took back a change in ${last.name}`, action: { label: 'Undo', run: undoGitTaken } });
 }
 
 async function undoGitTaken() {

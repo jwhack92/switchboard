@@ -56,10 +56,6 @@ Did a message go to the wrong session? Right-click there: **Take my last message
 
 If one session is too loud, choose **Mute** under **More** in the menu of its row: no voice and no notifications from it.
 
-## Let one go on with the work of another
-
-Right-click in the terminal of the one that planned: **Take its last answer to** gives the plan to the one that builds, or to a new session. **Have it reviewed by…**, in **Changed files**, gives what one changed to another for a review. Nothing is sent until you press `Enter`. [More about it](writing-to-sessions.md#give-an-answer-to-another-session)
-
 ## Tell all of them something
 
 Before a break or a restart, `Ctrl+Shift+Y` opens **Message all sessions**: write once, untick the sessions it is not for, and send. **All sessions** unticks or ticks all of them at once. **Hand off and stop** and **Continue without questions** are ready to use. A session that asks something, or has a line half written, gets the message when that is over; **✉ 2 waiting** over the list says how many still wait. One that is set aside gets it like the others.

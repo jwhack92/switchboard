@@ -55,12 +55,12 @@ test('the grounds are those of the page', () => {
   assert.deepEqual(GROUND, { dark: dark['--c-ground'], light: light['--c-ground'] });
 });
 
-function hidden(options) {
+function hidden() {
   const win = Object.assign(new EventEmitter(), {
     shows: 0, gone: false, webContents: Object.assign(new EventEmitter(), { ipc: new EventEmitter() }),
-    isDestroyed() { return this.gone; }, isVisible() { return this.shows > 0; }, show() { this.shows++; }, showInactive() { this.behind = true; },
+    isDestroyed() { return this.gone; }, isVisible() { return this.shows > 0; }, show() { this.shows++; },
   });
-  showWhenDrawn(win, options);
+  showWhenDrawn(win);
   return win;
 }
 
@@ -73,17 +73,6 @@ test('a new window is shown when its page has drawn, and once', (t) => {
   t.mock.timers.tick(10000);
   win.webContents.emit('render-process-gone');
   assert.equal(win.shows, 1);
-});
-
-test('at a start with several windows one behind takes no keyboard, and does not lie over the one in front', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  let raised = 0;
-  const win = hidden({ isBehind: true, focused: () => ({ moveTop: () => { raised++; } }) });
-  win.webContents.ipc.emit('page-drawn');
-  assert.deepEqual([win.shows, win.behind, raised], [0, true, 1]);
-  const alone = hidden({ isBehind: true }); // the user is in another program
-  alone.webContents.ipc.emit('page-drawn');
-  assert.equal(alone.behind, true);
 });
 
 test('a window whose page crashes or never draws is shown all the same, one that is closed is not', (t) => {
@@ -100,7 +89,7 @@ test('main makes its windows hidden and gives them to showWhenDrawn', () => {
   const main = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
   const made = main.slice(main.indexOf('const win = new BrowserWindow({'), main.indexOf('registry.register(win);'));
   assert.match(made, /show: false,/);
-  assert.match(made, /showWhenDrawn\(win, /);
+  assert.match(made, /showWhenDrawn\(win\);/);
   const preload = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'preload.js'), 'utf8');
   assert.match(preload, /nextFrame\(\(\) => ipcRenderer\.send\('page-drawn'\)\)/, 'the page says so');
 });

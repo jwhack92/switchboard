@@ -160,7 +160,6 @@
       const { ok, error } = await window.api.setSessionLabels(id, cleanLabels(input.value), before).catch((err) => ({ ok: false, error: err.message }));
       if (!ok) { await alertDialog(error, { title: 'The labels were not saved' }); return; }
       if (labelQuery(searchInput.value).labels.length) runSearch();
-      noteLabels(session, before, cleanLabels(input.value)); // change-undo.js
     }
 
     function close() {

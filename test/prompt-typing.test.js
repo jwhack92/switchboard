@@ -155,15 +155,6 @@ test('Esc while the values are fetched: nothing is typed and nothing is said', a
   assert.deepEqual(page.sent, []);
 });
 
-test('what goes in front of a text goes there only when something stands at the prompt', async () => {
-  for (const [there, sent] of [['', 'fix it'], ['look at', '\r\rfix it']]) {
-    const page = setup();
-    page.openSessions.get('one').screen = BOX(there);
-    await page.typing.typeText(page.target, 'fix it', { apart: '\n\n' });
-    assert.deepEqual(page.sent.map(([, data]) => data), [`\x1b[200~${sent}\x1b[201~`]);
-  }
-});
-
 // --- Send ---
 
 /** A program that puts a paste into its box, after what is there. */

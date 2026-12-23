@@ -136,13 +136,7 @@ function isLastOpen(windowId) {
 
 // --- routing -------------------------------------------------------------
 
-// Told before a message goes to a window: output that is held goes out first (session-output.js).
-// Also before a session gets another window or another id: it is meant for the ones of before.
-let beforeSend = () => {};
-function onBeforeSend(listener) { beforeSend = listener; }
-
 function broadcast(channel, ...args) {
-  beforeSend();
   for (const w of allWindows()) {
     try { w.webContents.send(channel, ...args); } catch {}
   }
@@ -151,7 +145,6 @@ function broadcast(channel, ...args) {
 function sendTo(windowId, channel, ...args) {
   const w = windowById(windowId);
   if (!w) return false;
-  if (channel !== 'terminal-data') beforeSend(); // the output of one says nothing about the others
   try { w.webContents.send(channel, ...args); return true; } catch { return false; }
 }
 
@@ -188,7 +181,6 @@ function ownerWindow(sessionId) {
  * loser to release its view.
  */
 function setOwner(sessionId, windowId) {
-  beforeSend();
   const previous = owners.get(sessionId);
   owners.set(sessionId, windowId);
   if (previous !== windowId) ownersChanged();
@@ -218,7 +210,6 @@ function isOwner(sessionId, windowId) {
 /** Follow a session whose id changed (fork / plan-accept). */
 function rekeyOwner(oldId, newId) {
   if (oldId === newId) return;
-  beforeSend();
   if (owners.has(oldId)) {
     owners.set(newId, owners.get(oldId));
     owners.delete(oldId);
@@ -301,7 +292,7 @@ module.exports = {
   register, unregister, isAppWindow,
   allWindows, windowById, windowOf, windowIdOf, windowCount, lastUsed,
   noteClosing, cancelClosing, allClosing, isLastOpen,
-  broadcast, sendTo, sendToOne, sendToOwner, onBeforeSend,
+  broadcast, sendTo, sendToOne, sendToOwner,
   ownerId, ownerWindow, setOwner, clearOwner, isOwner, rekeyOwner,
   sessionsOwnedBy, releaseWindow, onOwnersChanged, focusSession,
   describeWindows, windowAtPoint,

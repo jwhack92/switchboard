@@ -155,20 +155,6 @@ test('an Undo that did not work says so', async () => {
   }
 });
 
-test('an Undo from the quick switcher says when it did not work, and when there is nothing to take back', async () => {
-  for (const [putBackCloudSession, says] of [[async () => true, null], [async () => false, /^Nothing to take back: .* again$/], [async () => { throw new Error('disk full'); }, /could not be put back/]]) {
-    const h = page({ list: [ONE], api: { putBackCloudSession } });
-    const [kept, notes] = [[], []];
-    h.ctx.window.UndoList = { add: (entry) => { kept.push(entry); return entry; } };
-    h.ctx.showStatusNote = ({ text }) => notes.push(text);
-    h.api.open();
-    await settle();
-    await h.press('Remove from this list');
-    await kept[0].run();
-    if (says) assert.match(notes[0], says); else assert.deepEqual(notes, []);
-  }
-});
-
 test('when one was looked at is a time that is still true when the page stays open', async () => {
   const at = Date.now();
   const h = page({ list: [{ ...ONE, lookedAt: at }] });

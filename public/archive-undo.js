@@ -71,22 +71,19 @@ function noteArchived(sessions, { stopped = [], shown = null } = {}) {
     text: what + how,
     ms: ARCHIVE_UNDO_MS,
     waits: !one,
-    action: { label: 'Undo', run: () => undoArchive(sessions, shown), still: () => sessions.some(({ sessionId }) => sessionMap.get(sessionId)?.archived) },
+    action: { label: 'Undo', run: () => undoArchive(sessions, shown) },
   });
 }
 let manyArchived = 0;
 
 async function undoArchive(sessions, shown) {
-  const done = [];
   const left = [];
   let why = null;
-  for (const session of sessions) {
-    const { sessionId } = session;
+  for (const { sessionId } of sessions) {
     try {
       await window.api.archiveSession(sessionId, 0);
       const row = sessionMap.get(sessionId);
       if (row) row.archived = 0;
-      done.push({ ...session, archived: 0 });
     } catch (err) {
       console.error('[archive] not unarchived:', sessionId, err);
       left.push(sessionId);
@@ -95,7 +92,6 @@ async function undoArchive(sessions, shown) {
   }
   loadProjects();
   if (left.length) globalThis.sayFailure?.(left.length === 1 ? 'One session is still in the archive' : `${left.length} sessions are still in the archive`, why, 'Choose “Unarchive all sessions” in the menu of the folder.');
-  if (sessions.length > 1) noteUnarchived(done); // nobody finds the same ones again after an Undo by mistake
   // Not one whose row is gone: a session with no transcript leaves the lists when it is stopped.
   const row = shown && sessionMap.get(shown.sessionId);
   if (row) await openSession(row);
@@ -123,17 +119,12 @@ async function unarchiveAll(sessions) {
     globalThis.sayFailure?.(left.length === 1 ? `“${archivedName(left[0])}” is still in the archive` : `${left.length} sessions are still in the archive`,
       why, 'Choose “Unarchive all sessions” again.');
   }
-  noteUnarchived(done);
-}
-
-function noteUnarchived(done) {
   if (!done.length) return;
-  const again = () => done.filter(({ sessionId }) => !activePtyIds.has(sessionId) && sessionMap.has(sessionId) && !sessionMap.get(sessionId).archived);
   showStatusNote({
     key: 'archived',
     text: done.length === 1 ? `Unarchived “${archivedName(done[0])}”` : `Unarchived ${done.length} sessions`,
     ms: ARCHIVE_UNDO_MS,
     // One that was opened since then would be stopped for it.
-    action: { label: 'Undo', run: () => archiveSessionList(again().map((session) => ({ ...session, agreed: 'ended' }))), still: () => again().length > 0 },
+    action: { label: 'Undo', run: () => archiveSessionList(done.filter(({ sessionId }) => !activePtyIds.has(sessionId)).map((session) => ({ ...session, agreed: 'ended' }))) },
   });
 }
