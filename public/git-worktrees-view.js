@@ -23,7 +23,7 @@
   const LOOKS_AT_ONCE = 2;
   const LOOKING = 'Looking…';
   const MERGES_SHOWN = 3;
-  const ABOVE_MS = 700; // so long at most does the first list wait for what stands above it
+  const ABOVE_MS = 1200; // so long at most does the first list wait for what stands above it
   const FRESH_MS = 10_000; // the page is drawn anew at each change of a session
 
   const el = makeEl;
