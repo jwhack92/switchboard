@@ -10,6 +10,9 @@
 (function () {
   'use strict';
 
+  // A head of the list takes it, for the keys: folded with the mouse it is not where one types next.
+  const HEAD = '#sidebar-content [role=treeitem]:not(.session-item)';
+
   let had = null; // the terminal's own field, when it had the keyboard as the button went down
 
   window.addEventListener('mousedown', (e) => {
@@ -21,7 +24,8 @@
   window.addEventListener('click', () => {
     const field = had;
     had = null;
-    if (!field?.isConnected || document.activeElement !== document.body) return;
+    const at = document.activeElement;
+    if (!field?.isConnected || !(at === document.body || at?.matches(HEAD))) return;
     if (!field.closest('.terminal-container')?.getClientRects().length) return;
     if (!document.getSelection().isCollapsed) return;
     field.focus({ preventScroll: true });
