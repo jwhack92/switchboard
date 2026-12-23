@@ -317,11 +317,11 @@
       drawn.ended = 0;
       if (drawn.counts.length > MOST_ROWS) drawn = null; // no drawing: a program prints on
     }
-    /** So many characters since the row began, where the console has the size of this terminal. */
+    /** So many characters since the row began, where the console has the size of this terminal. Above the screen is none of the drawing: its first row can go on from there. */
     function countHere() {
       const { lines, ybase, x, y } = buffers.normal;
       let from = ybase + y;
-      while (from > 0 && lines.get(from).isWrapped) from--;
+      while (from > ybase && lines.get(from).isWrapped) from--;
       return (ybase + y - from) * service.cols + x;
     }
     /** It is complete. The console draws once for sizes that come close together: its rows say for which of them. */
@@ -335,12 +335,12 @@
       const isFor = (one) => all.reduce((sum, count) => sum + Math.max(1, Math.ceil(count / one.cols)), 0) === one.rows;
       const at = sizes.findIndex(isFor);
       // For the size of before, when a program has cleared the screen or comes back to it: the new one is waited for still.
-      if (at < 0 && isFor(dropped)) sizes.unshift({ ...dropped, row: Math.min(sizes[0].row, dropped.rows - 1), isSure: sizes[0].isSure, isKnown: true, isProven: true });
+      if (at < 0 && dropped && isFor(dropped)) sizes.unshift({ ...dropped, row: Math.min(sizes[0].row, dropped.rows - 1), isSure: sizes[0].isSure, isKnown: true, isProven: true });
       if (at < 0) return;
       if (at > 0) { sizes.splice(0, at); sizes[0].isKnown = true; }
       // A program that clears the screen makes it draw as well, for the size it has had all along.
       const [{ cols, rows }] = sizes;
-      sizes[0].isProven = [dropped, ...sizes].every((one) => !isFor(one) || (one.cols === cols && one.rows === rows));
+      sizes[0].isProven = [dropped || sizes[0], ...sizes].every((one) => !isFor(one) || (one.cols === cols && one.rows === rows));
     }
 
     const { resize } = buffers;
@@ -403,6 +403,7 @@
           // The first of all, not the one for the size. But one that drew as many empty rows as a size has was for that.
           const at = sizes.findIndex((one, i) => i > 0 && one.rows === emptyRows);
           if (at > 0) sizes.splice(0, at);
+          drawn = isHidden ? { counts: [], dropped: null } : null; // its rows say it here too
           return false;
         }
         const dropped = sizes.shift();
