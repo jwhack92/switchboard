@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 11:44
+Last round: 2026-12-23 12:26
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 12:26 Next version: all checks here are through; the second computer finishes its part. The version after it is checked on GitHub now.
 - 2026-12-23 11:44 Six of eight parts of the last round are clean, one has a small old fault that is repaired in the version after, one still runs. The version after draws the list faster when many sessions work.
 - 2026-12-23 11:36 The frozen update passed 488 of 490 checks on Windows at GitHub; one failure is the known fault of Electron at a quit, one was a mistake of the check. One more small repair went in, and the last round runs.
 - 2026-12-23 11:13 The next update is frozen and in its final checks: on the same 3,000 random terminal sequences 4 go wrong now, 37 did this morning.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 19:19 main has the live version. Three cloud runs look for clicks that surprise.
 - 2026-12-22 19:15 Full push again. First: a project opens its sessions in place instead of jumping.
 - 2026-12-22 19:11 The new version runs since 19:10. Waiting for the user on how to go on.
-- 2026-12-22 19:08 Paused for the restart. Nothing new is started.
