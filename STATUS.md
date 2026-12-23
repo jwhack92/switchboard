@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 00:32
+Last round: 2026-12-23 00:59
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 00:59 Upgrade test done: nothing is lost on the way to the next update and back. The last sets of the real-app check run again alone. Found and repaired for the version after: a Stop button that jumped in narrow windows.
 - 2026-12-23 00:32 Final version of the next update: 8,200 tests done, the real-app check runs on both computers. The version after it now has the calmer list, project page and pages, and what used a limit.
 - 2026-12-23 00:09 Final version of the next update: only the check of the narrow header is missing. For the one after: one name per session everywhere, one wording for all questions before stopping something.
 - 2026-12-22 23:28 Four reviews found 15 faults in today's changes before you got them, one serious. They are being repaired now; then comes the final check.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 12:55 terminal fault A is old; the go for the switch stands
 - 2026-12-22 12:41 preview c26bdcf4; 4 cloud runs; switch released, not done yet
 - 2026-12-22 12:28 switch released: rehearsal there and back good on Windows
-- 2026-12-22 12:22 12:23 real Claude Code trial good; preview 3f9cfc96
