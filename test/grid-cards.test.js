@@ -105,6 +105,16 @@ test('a press on a button of a card slides nothing away from under the pointer; 
   assert.equal(slides, 1);
 });
 
+test('a double click on the header shows the card alone; one that began on an answer, which is gone by the second press, does not', () => {
+  const { page, log } = boot();
+  page.wrapInGridCard('a');
+  const [header] = page.terminalsEl.children.find((el) => el.className === 'grid-card').children;
+  const plain = { closest: () => null }, answer = { closest: (selector) => (/button/.test(selector) ? answer : null) };
+  const twice = (first, then) => { header.fire('mousedown', first, 1); header.fire('mousedown', then, 2); header.fire('dblclick', then); return log.filter((line) => line === 'alone a').length; };
+  assert.equal(twice(answer, plain), 0);
+  assert.equal(twice(plain, plain), 1);
+});
+
 test('a card is up to date when it is made: what waited for the slow timer is written, half a synchronized update is not', () => {
   const { page } = boot();
   const written = [];

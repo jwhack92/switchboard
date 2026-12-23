@@ -195,6 +195,23 @@ async function runChecks(run, out, results) {
     await settle();
   });
 
+  await check('a double click on an answer sends it, and the grid stays', async () => {
+    const id = order[1];
+    await page.click(`${card(order[0])} .grid-card-name`, 'the first card');
+    await settle();
+    await type(id, 'permit');
+    await page.waitFor('the answers', `document.querySelectorAll(${q(`${card(id)} .ao-choice`)}).length === 3`);
+    await sleep(700);
+    const at = await page.pointAt(`${card(id)} .ao-choice[data-n="1"]`, 'Yes');
+    for (const clickCount of [1, 2]) {
+      for (const kind of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type: kind, x: at.x, y: at.y, button: 'left', clickCount });
+      await sleep(120);
+    }
+    await says(page, id, 'answered: 1');
+    if (!await page.eval('gridViewActive')) throw new Error('the card is shown alone');
+    await page.waitFor('the card to be as the others', `!document.querySelector('.grid-answers')`);
+  });
+
   // Chromium takes contexts away when there are too many of them, or when the driver starts again.
   await check('cards of one width have the same columns, drawn with the graphics card or without', async () => {
     const drawn = `[...gridCards.keys()].map((id) => [...openSessions.get(id).terminal.element.querySelectorAll('canvas')].map((el) => el.getContext('webgl2')).find((gl) => gl && !gl.isContextLost()) || null)`;

@@ -151,9 +151,11 @@ function wrapInGridCard(sessionId, { together = false } = {}) {
     focusGridCard(currentId(), { scroll: !e.target?.closest?.('button') });
   });
   // Double-click header to switch to full terminal view
+  let pressed = null; // what the first of the two presses was on: the answers go with it, and the second is on the header
+  header.addEventListener('mousedown', (e) => { if (e.detail < 2) pressed = e.target; }, true);
   header.addEventListener('dblclick', (e) => {
     e.stopPropagation();
-    if (e.target.closest?.('button')) return; // two quick presses on one of its buttons
+    if ([pressed, e.target].some((el) => el?.closest?.('button, .grid-answers'))) return; // two quick presses on one of its buttons
     showCardAlone(currentId());
   });
 
