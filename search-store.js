@@ -11,6 +11,8 @@ const { READING_THREAD } = require('./reading-thread');
 const RESTART_AFTER_MS = [1000, 10000, 60000];   // more ends than this within an hour: it is left alone
 const RESTARTS_WITHIN_MS = 60 * 60 * 1000;
 const ANSWER_WITHIN_MS = 10000;
+const KEPT_MS = 60000;         // what came late is there for who asks the same again: begun anew it would be late again
+const KEPT_ANSWERS = 4;
 const PASSES = /^(SQLITE_(BUSY|LOCKED|CANTOPEN|IOERR)|EBUSY|EPERM|EACCES)/;
 
 /**
@@ -32,7 +34,8 @@ function createSearchStore({
   let ends = [];
   let nextId = 1;
   const waiting = new Map();   // id → { resolve, timer }
-  const late = new Set();      // ids nobody waits for any more, but whose answer says that the worker is quick again
+  const late = new Map();      // ids nobody waits for any more → what was asked; their answer says that the worker is quick again
+  let kept = [];               // { asked, answer, at }, the newest first
 
   function settle(id, answer) {
     const asked = waiting.get(id);
@@ -40,6 +43,17 @@ function createSearchStore({
     waiting.delete(id);
     clearTimer(asked.timer);
     asked.resolve(answer);
+  }
+  /** Without the points: they change with the clock. */
+  const sameAs = (request) => JSON.stringify({ ...request, points: !!request?.points });
+  function keep(asked, answer) {
+    kept = [{ asked, answer, at: now() }, ...kept.filter((one) => one.asked !== asked)].slice(0, KEPT_ANSWERS);
+  }
+  function keptFor(request) {
+    kept = kept.filter((one) => now() - one.at < KEPT_MS);
+    if (!kept.length) return null;
+    const asked = sameAs(request);
+    return kept.find((one) => one.asked === asked)?.answer || null;
   }
   const settleAll = () => { for (const id of [...waiting.keys()]) settle(id, null); late.clear(); };
   /** The worker has ended it, or nobody wants it. */
@@ -86,9 +100,11 @@ function createSearchStore({
       ended(msg.error);
     }
     else if (msg.type === 'answer') {
-      noLonger(msg.id);
       if (msg.error) log.warn('[search] a search failed: ' + msg.error);
-      settle(msg.id, msg.error ? null : { places: msg.places, passages: msg.passages, ...(msg.points && { points: msg.points }), ...(msg.instead && { instead: msg.instead }) });
+      const answer = msg.error ? null : { places: msg.places, passages: msg.passages, ...(msg.points && { points: msg.points }), ...(msg.instead && { instead: msg.instead }) };
+      if (answer && late.has(msg.id)) keep(late.get(msg.id), answer);
+      noLonger(msg.id); // the page asks again now
+      settle(msg.id, answer);
     }
   }
 
@@ -115,6 +131,8 @@ function createSearchStore({
     query(request, signal) {
       start();
       if (!worker) return Promise.resolve(null);
+      const known = keptFor(request);
+      if (known) return Promise.resolve(known);
       return new Promise((resolve) => {
         const id = nextId++;
         const stop = () => {
@@ -127,8 +145,8 @@ function createSearchStore({
         waiting.set(id, { resolve, timer: setTimer(() => {
           // Not ended: begun anew it would take as long again. When it answers, the page asks once more.
           log.warn('[search] no answer within ' + ANSWER_WITHIN_MS / 1000 + ' s, it goes on');
-          for (const other of [...late]) { worker?.postMessage({ type: 'cancel', id: other }); late.delete(other); }
-          late.add(id);
+          for (const other of [...late.keys()]) { worker?.postMessage({ type: 'cancel', id: other }); late.delete(other); }
+          late.set(id, sameAs(request));
           settle(id, null);
           setState({ late: true });
         }, ANSWER_WITHIN_MS) });

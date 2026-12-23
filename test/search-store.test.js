@@ -106,7 +106,7 @@ test('no answer in 10 s is null, the search goes on, and its answer says that a 
   assert.deepEqual([store.state().late, states.map(({ late }) => late), workers[0].ended], [false, [true, false], 0]);
   // Only the last one that is late goes on, and one whose words are given up does not.
   const left = new AbortController();
-  const two = store.query({}), three = store.query({}, left.signal);
+  const two = store.query({ n: 2 }), three = store.query({ n: 3 }, left.signal);
   run(10000);
   assert.deepEqual([await two, await three], [null, null]);
   assert.deepEqual(workers[0].sent.at(-1), { type: 'cancel', id: 2 });
@@ -170,4 +170,23 @@ test('after close nothing starts, also not from a timer that was set', async () 
   other.store.close();
   assert.equal(await asked, null);
   assert.equal(other.workers[0].ended, 1);
+});
+
+test('an answer that came late is there for the same question again: begun anew it would be late each time, for ever', async () => {
+  const { store, workers, run } = boot();
+  const request = { words: ['a'], paths: ['f/s1'], points: [1] };
+  const one = store.query(request);
+  run(10000);
+  assert.equal(await one, null);
+  const [worker] = workers;
+  worker.emit('message', { type: 'answer', id: worker.sent[0].id, places: [0], passages: [] });
+  assert.equal(store.state().late, false);
+  assert.deepEqual((await store.query({ ...request, points: [2] })).places, [0], 'the points change with the clock');
+  assert.equal(worker.sent.filter((m) => m.type === 'query').length, 1);
+  store.query({ ...request, words: ['b'] });
+  assert.equal(worker.sent.filter((m) => m.type === 'query').length, 2, 'another question is asked');
+  run(10000);
+  for (let i = 0; i < 6; i++) { store.query({ ...request, words: [`c${i}`] }); run(10000); }
+  store.query(request);
+  assert.equal(worker.sent.filter((m) => m.type === 'query').at(-1).request, request, 'after a minute it is asked anew');
 });
