@@ -259,7 +259,8 @@ test('how far the branches are behind, and whether there is a pull request to ma
   await git.placeOf(places[1]);
   assert.deepEqual([(await during(() => behind(places[1]))).count, (await behind(places[1])).branch], [0, 'one']);
   const pulls = createPullMake({ log });
-  const facts = await during(() => pulls.facts(places[1]));
+  const facts = await during(async () => (await Promise.all([pulls.facts(places[1]), pulls.facts(places[1])]))[1]);
+  assert.equal(facts.count, 2, 'both wait for the same');
   assert.deepEqual([facts.answer.applies, facts.answer.commitCount, facts.answer.repo, facts.steps], [true, 4, 'acme/harbor', 1]);
   assert.equal((await during(() => pulls.facts(places[1]))).count, 0);
   gitIn(repo, 'update-ref', 'refs/remotes/origin/main', 'refs/heads/three');

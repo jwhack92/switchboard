@@ -431,11 +431,12 @@ function createGitGraphService({ git = require('./git'), now = () => performance
   }
 
   /**
-   * One commit: its message and its files against its first parent. parents: those the list has of it. Its
+   * One commit: its message and its files against its first parent. known: { parents }, those the list has of it. Its
    * files are looked for with them while git says which it has, and count when they are right.
    */
-  async function commit(folder, hash, { parents: likely = null } = {}) {
+  async function commit(folder, hash, known) {
     assertHash(hash);
+    const likely = Array.isArray(known?.parents) ? known.parents : null;
     if (likely) likely.forEach(assertHash);
     const { root } = await repository(folder);
     const early = likely && filesOf(root, hash, likely);

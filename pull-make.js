@@ -134,6 +134,7 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
   const mainWhy = (branch) => `“${branch}” is the main branch of the repository. A pull request needs a branch of its own.`;
 
   const origins = new Map(); // git folder → { stamp, at, repository }
+  const asking = new Map();  // git folder and stamp → repositoryOf() on its way
   /** repositoryOf(), but not again while the config is the same. For facts() only: look() and make() read it anew. */
   async function originSeen(folder, place) {
     const from = Date.now();
@@ -142,7 +143,9 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
     const known = origins.get(place.gitDir);
     // Not for good: a file that the config includes can change too.
     if (known?.stamp === stamp && at - known.at < ORIGIN_KEPT_MS) return known.repository;
-    const repository = await repositoryOf(folder);
+    const key = `${place.gitDir}\n${stamp}`;
+    if (!asking.has(key)) asking.set(key, repositoryOf(folder).finally(() => asking.delete(key))); // two that ask at the same time wait for one git
+    const repository = await asking.get(key);
     if (!await configWritten(place, from)) {
       if (origins.size >= ORIGINS_KEPT) origins.clear();
       origins.set(place.gitDir, { stamp, at, repository });
