@@ -14,7 +14,7 @@ const TIMEOUT_MS = 8000;
  * plan(shellCommand): the launch plan of a session (launch-plan.js), for a child process.
  * Resolves true or false, or null when nobody could say. A null must not be shown as "not installed".
  */
-function findClaude({ plan, env, platform = process.platform, execFile = require('child_process').execFile }) {
+function findClaude({ plan, env, platform = process.platform, execFile = require('./spawn-off-main').execFile }) {
   return new Promise((resolve) => {
     let found;
     try { found = plan(ASK); } catch { resolve(null); return; }

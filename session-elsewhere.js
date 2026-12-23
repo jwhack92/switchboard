@@ -195,13 +195,12 @@ function describe(pid, data) {
 }
 
 /** What a claude command prints. plan: from planLaunch, target 'child'. It never gets a terminal, so it cannot ask. */
-function askClaude(plan, { env, cwd, execFile = require('child_process').execFile }) {
+function askClaude(plan, { env, cwd, execFile = require('./spawn-off-main').execFile }) {
   return new Promise((resolve, reject) => {
     if (plan.how === 'none') { reject(new Error(plan.error)); return; }
-    const child = execFile(plan.file, plan.args, {
+    execFile(plan.file, plan.args, {
       cwd, env, timeout: ANSWER_WITHIN_MS, windowsHide: true, windowsVerbatimArguments: !!plan.verbatim, maxBuffer: 4 * 1024 * 1024,
     }, (err, stdout) => { if (err) reject(err); else resolve(String(stdout)); });
-    child.stdin?.end();
   });
 }
 
