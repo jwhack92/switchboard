@@ -131,17 +131,23 @@ function hasAll(session) {
  * since the move began reached no page and stays as it is, and so does a
  * sequence that is only half there: what comes next completes it.
  */
-function replayed(session) {
+function replayed(session, platform) {
   settleRedraw(session);
   const chunks = session.outputBuffer;
   const from = Math.max(0, chunks.length - (session.move ? session.move.unseen : 0));
   const seen = chunks.slice(0, from).join('');
   const told = seen.replace(COPY, '').replace(QUESTION, '');
   const all = told === seen ? chunks : [told, ...chunks.slice(from)];
-  return session.sizeBefore ? [session.sizeBefore, ...all] : all;
+  return session.sizeBefore ? [session.sizeBefore, ...(platform === 'win32' ? lastRow(session.sizeBefore) : []), ...all] : all;
 }
 
-function createSessionHandover() {
+/**
+ * The beginning of the output is gone, and its console was in the last row by then. That of Windows
+ * goes to rows by their number: from the first row on, a long line was written over the ones after it.
+ */
+const lastRow = (sizeMark) => [`\x1b[${/\d+/.exec(sizeMark)[0]};1H`];
+
+function createSessionHandover({ platform = process.platform } = {}) {
   const readyPages = new Set(); // ids of the windows whose page listens
   const moves = new Set();      // the moves a window has yet to answer
   let rounds = 0;
@@ -217,7 +223,7 @@ function createSessionHandover() {
       if (session.move.snapshot.size) chunks.push(session.move.snapshot.size);
       chunks.push(moved); // it has the switch to the alternate screen in it
     } else {
-      chunks.push(...replayed(session));
+      chunks.push(...replayed(session, platform));
       // Main keeps the end of the output, and that can begin after the switch.
       if (!session.isPlainTerminal && beginsOnAlternate(chunks.join(''), session.altScreen)) chunks.unshift(ALT_SCREEN);
       last = inputModes(session);
@@ -260,7 +266,7 @@ function createSessionHandover() {
   }
 
   /** What a window would show of a session now. */
-  const textOf = (session) => movedText(session) ?? replayed(session).join('');
+  const textOf = (session) => movedText(session) ?? replayed(session, platform).join('');
 
   /** The lines of the snapshot that attach() has just given out, for before its messages: { …, moved }. Null when it has none. */
   const rowsOf = (snapshot) => (snapshot?.rows ? { ...snapshot.rows, moved: !!snapshot.moved } : null);

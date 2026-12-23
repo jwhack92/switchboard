@@ -513,6 +513,31 @@ test('a page gets less than all when main has dropped output, or when nobody kno
   assert.equal(h.hasAll(back), false, 'nor has a page that is loaded again');
 });
 
+test('Windows: after a crash the long lines in the first rows of what main still has are whole', async () => {
+  const wide = `the first row of a long line, ${'on and '.repeat(20)}`.slice(0, 59) + '>';
+  const long = (n) => `${n} ${wide.slice(0, 57 - `${n}`.length)}~>\r\n\x1b[11;60H> and the end of ${n}\r\n`; // as the console of Windows prints it in its last row
+  const whole = (n) => `${n} ${wide.slice(0, 57 - `${n}`.length)}~> and the end of ${n}`;
+  for (const platform of ['win32', 'linux']) {
+    const h = createSessionHandover({ platform });
+    const s = { ...plainTerminal(), isPlainTerminal: false, outputBufferSize: 0 };
+    keepSize(s, 60, 12);
+    for (let n = 1; n <= 40; n++) { h.note(s, long(n)); keepOutput(s, long(n), 1000); }
+    assert.ok(s.outputDropped && s.sizeBefore);
+    const p = page({ cols: 60, rows: 12, redraw: true });
+    p.open('s');
+    for (const [data, mark] of h.attach(s)) p.receive('s', data, mark);
+    await p.lines('s');
+    const { active } = p.sessions.get('s').terminal.buffer;
+    let text = '';
+    for (let y = 0; y < active.length; y++) { const line = active.getLine(y); text += `${line.isWrapped ? '' : '\n'}${line.translateToString(true)}`; }
+    const got = text.split('\n').map((line) => line.trim()).filter(Boolean);
+    const first = Number(/^\d+/.exec(got[0])?.[0]);
+    const all = Array.from({ length: 41 - first }, (_, i) => whole(first + i));
+    if (platform === 'win32') assert.deepEqual(got, all);
+    else assert.notDeepEqual(got, all, 'no other console goes there by the number of the row');
+  }
+});
+
 test('a Claude session opened while a sequence is half printed: the hidden cursor does not cut it in two', async () => {
   for (const moved of [true, false]) {
     const h = createSessionHandover();
