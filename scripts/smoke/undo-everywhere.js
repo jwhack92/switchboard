@@ -171,7 +171,9 @@ async function runChecks(run, out, results) {
     const head = (name) => `#sidebar-content .project-group[data-project-path=${js(run[name])}] > .project-header`;
     // Folders without a running session are lines of their own: they are dragged by those.
     const placeOf = (name, part) => page.eval(`(() => { const el = document.querySelector(${js(head(name))}); el.scrollIntoView({ block: 'nearest' }); const box = el.getBoundingClientRect(); return { x: box.left + 60, y: box.top + box.height * ${part} }; })()`);
+    const standsStill = () => page.waitFor('the list to stand still', '!document.getAnimations().some((a) => a.effect?.target?.closest?.("#sidebar-content"))');
     const drag = async (from, to, part) => {
+      await standsStill();
       let data = null;
       page.onEvent = (method, params) => { if (method === 'Input.dragIntercepted') ({ data } = params); };
       await page.send('Input.setInterceptDrags', { enabled: true });
@@ -199,12 +201,13 @@ async function runChecks(run, out, results) {
     if (await order() === before) throw new Error('nothing was moved');
     const firstShown = (name) => page.waitFor(`${name} to be the first in the list`, `document.querySelector('#sidebar-content .project-group[data-project-path]').dataset.projectPath === ${js(run[name])}`);
     await firstShown(last);
-    await page.waitFor('it to stand still', '!document.getAnimations().some((a) => a.effect?.target?.closest?.("#sidebar-content"))');
+    await standsStill();
     await picture();
     await undoInBar();
     await page.waitFor('the order from before', `JSON.stringify([projectOrder, FolderGroups.all().map(({ name, folders }) => [name, folders])]) === ${js(before)}`);
     await firstShown(first);
     await page.eval(`FolderGroups.put([${js(run[first])}], { name: 'Boats' })`);
+    await page.waitFor('the group in the list', `!!document.querySelector('#sidebar-content .folder-group .project-group')`);
     before = await order();
     await drag(last, first, 0.5);
     await noteSays('Moved “');
