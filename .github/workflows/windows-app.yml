@@ -1,0 +1,86 @@
+name: App on Windows
+
+# All checks of the real app on the console of Windows 11, which differs from that of
+# Windows 10: Windows Server 2025 is of the same generation. In parts, each on a computer
+# of its own, where no other app takes the clipboard or the keyboard.
+# Push a commit to the branch check/windows to have it checked.
+on:
+  push:
+    branches: [check/windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [first, 1/7, 2/7, 3/7, 4/7, 5/7, 6/7, 7/7]
+
+    runs-on: windows-2025
+    timeout-minutes: 50
+
+    env:
+      SMOKE_PATIENCE: 3 # a slow computer: a limit that is reached says nothing about the app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Those that test.yml kept on main.
+      - name: Installed packages of an earlier run
+        id: packages
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: packages-1-windows-2022-node24-${{ hashFiles('package-lock.json', 'package.json', 'scripts/postinstall.js') }}
+
+      - uses: actions/setup-python@v5
+        if: steps.packages.outputs.cache-hit != 'true'
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        if: steps.packages.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          JOBS: max
+        run: python -m pip install setuptools && npm ci
+
+      - name: Checks
+        shell: bash
+        run: |
+          npm run bundle:codemirror
+          if [ "${{ matrix.part }}" = first ]; then set --; else set -- --second --part "${{ matrix.part }}"; fi
+          node scripts/smoke/run.js "$@" --out smoke-output > smoke.log 2>&1 && ok=0 || ok=$?
+          cat smoke.log
+          exit $ok
+
+      # Notices can be read without a login. What failed comes first: GitHub cuts one after 4096 characters.
+      - name: Results
+        if: always()
+        shell: bash
+        run: |
+          c=$({ cmd //c ver; grep -hE '^(FAIL|NOTE) |checks passed' smoke.log; grep -hE '^PASS ' smoke.log | cut -c1-90; } | sed 's/%/%25/g; s/\r//' | awk '{ printf "%s%%0A", $0 }')
+          echo "::notice title=Part ${{ matrix.part }}::${c:-no result lines found}"
+
+      - name: Name of the pictures
+        if: failure()
+        id: name
+        shell: bash
+        run: echo "part=$(echo '${{ matrix.part }}' | tr / -)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the pictures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ steps.name.outputs.part }}
+          path: |
+            smoke.log
+            smoke-output
+          retention-days: 5
