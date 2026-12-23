@@ -193,11 +193,11 @@ async function runChecks(run, out, results) {
     await page.waitFor('what is set', `document.getElementById('sv-keep-text')?.textContent.includes('30 days after its last change') && document.getElementById('sv-keep-text').textContent.includes('1 copy uses')`);
     for (const [width, scale, name] of [[800, 2, 'keep-settings-200'], [1200, 1, 'keep-settings-100']]) {
       await page.send('Emulation.setDeviceMetricsOverride', { width, height: 600, deviceScaleFactor: scale, mobile: false });
-      await page.eval(`document.getElementById('sv-keep-copies').scrollIntoView({ block: 'center' })`);
+      await page.eval(`SettingsFind.reveal('sv-keep-copies'); 0`);
       await page.screenshot(path.join(out, `${name}.png`));
     }
     await page.send('Emulation.clearDeviceMetricsOverride');
-    await page.click('#sv-cancel-btn', 'Cancel');
+    await page.click('#settings-close', 'Close');
 
     fs.rmSync(file);
     fs.rmSync(dir, { recursive: true });
@@ -244,7 +244,7 @@ async function runChecks(run, out, results) {
     await teller.send('Emulation.clearDeviceMetricsOverride');
     await teller.eval(`document.querySelector('#status-bar-note button').click()`);
     await teller.waitFor('the setting', `document.activeElement?.id === 'sv-keep-copies'`);
-    await teller.click('#sv-cancel-btn', 'Cancel');
+    await teller.click('#settings-close', 'Close');
     await limitTo(1);
     await waitFor('the next one to go', () => there() === '100');
     await sleep(500);

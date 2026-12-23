@@ -49,7 +49,7 @@ const FIELDS = [
   { name: 'Commit message', open: ({ project }) => `selectProject(${js(project)}, { tab: 'git' })`, at: '#git-commit-text' },
   { name: 'Merge message', open: ({ harbor, project }) => `window.GitLand.open({ place: { projectId: ${js(project)}, folderPath: ${js(harbor)} }, branches: ['pier'], into: 'main' })`, at: '.gl-message textarea' },
   { name: 'New project', open: () => 'showNewProjectDialog()', at: '#np-name' },
-  { name: 'Settings', open: () => `(document.getElementById('settings-viewer').style.display === 'none' && document.getElementById('global-settings-btn').click())`, at: '#sv-add-dirs' },
+  { name: 'Settings', open: () => `(document.getElementById('settings-viewer').style.display === 'none' && document.getElementById('global-settings-btn').click(), setTimeout(() => window.SettingsFind.reveal('sv-add-dirs'), 100))`, at: '#sv-add-dirs' },
   { name: 'File', open: ({ harbor }) => `(showSession('${gate.id}'), openFileInPanel('${gate.id}', ${js(path.join(harbor, 'README.md'))}))`, at: '#file-panel-viewer .cm-content', isEditor: true },
   { name: 'Search', open: () => '0', at: '#search-input' },
 ];
@@ -201,10 +201,10 @@ async function table(run, out, results, wanted) {
   }
 }
 
-/** Of these the text is there again after everything. Search and Settings are not among them. */
+/** Of these the text is there again after everything. Search is not among them. */
 // Without git merge-tree --write-tree (Git 2.38) the app cannot say whether two branches fit, and offers no message for them.
 const [gitMajor, gitMinor] = /(\d+)\.(\d+)/.exec(execFileSync('git', ['--version'], { encoding: 'utf8' })).slice(1).map(Number);
-const HAS_NO_FIELD = ['Search', 'Settings', 'New project', ...(gitMajor === 2 && gitMinor < 38 ? ['Merge message'] : [])];
+const HAS_NO_FIELD = ['Search', 'New project', ...(gitMajor === 2 && gitMinor < 38 ? ['Merge message'] : [])];
 const KEPT = FIELDS.filter(({ name }) => !HAS_NO_FIELD.includes(name));
 
 async function runChecks(run, out, results) {

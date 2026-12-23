@@ -267,7 +267,7 @@ async function back(run, old) {
   // It lists "my-app" in its own way again, or still in ours.
   say('back: the older version starts, and shows what it showed', [...differences(old.seen, seen).filter((line) => !/^folders|> listedUnder/.test(line)), ...errors]);
   // A day's work in it: a form saved, a name, a session that went on, a new one.
-  await at.page.eval(`(async () => { await openSettingsViewer('global'); document.getElementById('sv-visible-count').value = '9'; document.getElementById('sv-save-btn').click(); })()`);
+  await at.page.eval(`(async () => { await openSettingsViewer('global'); document.getElementById('sv-visible-count').value = '9'; document.getElementById('sv-visible-count').dispatchEvent(new Event('change', { bubbles: true })); (document.getElementById('sv-save-btn') || document.getElementById('settings-close')).click(); })()`);
   await at.page.eval(`window.api.renameSession(${JSON.stringify(SESSIONS.dashed.id)}, 'Named in the older one').then(() => 0)`);
   writeSession(run, { ...SESSIONS.dashed, hoursAgo: 1 }, { turns: 5 });
   writeSession(run, { id: '00000077-0000-4000-8000-000000000000', project: 'dashed', title: 'Begun in the older one', hoursAgo: 0.5 });

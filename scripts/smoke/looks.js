@@ -17,11 +17,11 @@ async function checkNarrow({ page, session, file, picture }) {
       .filter((el) => { const box = el.getBoundingClientRect(); return box.bottom > innerHeight || box.right > innerWidth; }).map((el) => el.id))`);
     if (cut !== '[]') throw new Error(`buttons of the status bar out of the window: ${cut}`);
     await page.click('#global-settings-btn', 'the Settings button');
-    await page.waitFor('the settings', '!!document.getElementById("sv-save-btn")');
+    await page.waitFor('the settings', '!!document.getElementById("sv-perm-mode")');
     const fields = await outside(page, '#settings-viewer-body :is(input:not([type="checkbox"]), select, button)');
     if (fields.length) throw new Error(`settings out of the window: ${fields}`);
     await picture();
-    await page.eval('document.getElementById("sv-cancel-btn").click()');
+    await page.eval('document.getElementById("settings-close").click()');
 
     await page.eval(`showSession(${JSON.stringify(session.id)}); void openFileInPanel(${JSON.stringify(session.id)}, ${JSON.stringify(file)})`);
     await page.waitFor('the file', '!!document.querySelector("#file-panel-viewer .cm-content")?.offsetParent');
@@ -43,7 +43,7 @@ async function checkLook({ pages, picture }) {
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the settings', '!!document.getElementById("sv-look")');
     await page.eval(`(() => { const el = document.getElementById('sv-look'); el.value = ${JSON.stringify(look)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await page.click('#sv-save-btn', 'Save');
+    await page.click('#settings-close', 'Close');
     await page.waitFor('the settings to close', 'document.getElementById("settings-viewer").style.display === "none"');
   };
   const isLook = async (ground, terminal) => {

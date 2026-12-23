@@ -162,7 +162,7 @@ async function runChecks(run, out, results) {
         await where.click('#global-settings-btn', 'Settings');
         await where.waitFor('the settings', shown('#sv-look'));
         await where.eval(`(() => { const el = document.getElementById('sv-look'); el.value = 'light'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-        await where.click('#sv-save-btn', 'Save');
+        await where.eval(`(document.getElementById('sv-save-btn') || document.getElementById('settings-close')).click()`); // also with --app, an older one
         await where.waitFor('them to close', `!(${shown('#settings-viewer')})`);
       }
       await where.eval(`document.querySelector('.older-fold-head.collapsed')?.click(); document.querySelectorAll('.sessions-more-toggle:not(.expanded)').forEach((el) => el.click())`);

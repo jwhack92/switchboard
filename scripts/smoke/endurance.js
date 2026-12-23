@@ -190,8 +190,8 @@ function steps({ run, app, windows }) {
     ['settings', async () => {
       const { page } = first;
       await page.click('#global-settings-btn', 'the Settings button');
-      await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'), WAIT_MS);
-      await page.click('#sv-cancel-btn', 'Cancel');
+      await page.waitFor('the form', shown('#settings-viewer #sv-perm-mode'), WAIT_MS);
+      await page.click('#settings-close', 'Close');
       await gone(page, 'Settings', '#settings-viewer');
     }],
     ['stats', async () => {

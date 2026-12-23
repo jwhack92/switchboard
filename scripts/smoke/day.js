@@ -191,9 +191,9 @@ async function runChecks(run, out, results) {
   });
 
   await check('settings, tabs, filters, the switcher and an archive', async () => {
-    await timed(page, 'settings', shown('#settings-viewer #sv-save-btn'), () => page.click('#global-settings-btn', 'Settings'));
+    await timed(page, 'settings', shown('#settings-viewer #sv-perm-mode'), () => page.click('#global-settings-btn', 'Settings'));
     await sleep(300);
-    await timed(page, 'settings: Cancel', `!(${shown('#settings-viewer')})`, () => page.click('#sv-cancel-btn', 'Cancel'));
+    await timed(page, 'settings: Cancel', `!(${shown('#settings-viewer')})`, () => page.click('#settings-close', 'Close'));
     for (const [name, sign] of [['stats', '#stats-viewer-body'], ['projects', '#projects-content'], ['plans', '#plans-content > *'], ['memory', '#memory-content > *']]) {
       await timed(page, `the tab ${name}`, shown(sign), () => tab(name));
       await sleep(300);

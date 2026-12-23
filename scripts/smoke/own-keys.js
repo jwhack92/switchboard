@@ -50,7 +50,7 @@ async function checkOwnKeys({ pages, session, picture }) {
   await page.click(`${ROW('new-window')} .ks-none`, 'None');
   for (const one of pages) await keyIs(one, 'new-window', '');
   await page.fill('#sv-keys', '', 'the search of the table');
-  await page.click('#sv-cancel-btn', 'Cancel');
+  await page.click('#settings-close', 'Close');
 
   // From a terminal, with nothing for the program.
   await page.eval(`showSession(${JSON.stringify(session.id)}); openSessions.get(${JSON.stringify(session.id)}).terminal.focus()`);
@@ -76,7 +76,7 @@ async function checkOwnKeys({ pages, session, picture }) {
   await page.eval('new Promise((resolve) => setTimeout(resolve, 700))'); // a click sooner is taken for a slip (dialogs.js)
   await page.sayYes();
   for (const one of pages) await keyIs(one, 'switcher', 'Ctrl+Shift+P');
-  await page.click('#sv-cancel-btn', 'Cancel');
+  await page.click('#settings-close', 'Close');
   await hasKeyboard(page, session.id);
 }
 
@@ -136,14 +136,14 @@ async function checkLogDetail({ page, session, sleep, waitFor, picture }) {
   const turn = async (on) => {
     await page.eval(`openSettingsViewer('global')`);
     await page.waitFor('the size of the log', `/^Now /.test(document.getElementById('sv-log-size')?.textContent)`);
-    await page.eval(`document.getElementById('sv-log-detail').focus()`);
+    await page.eval(`SettingsFind.reveal('sv-log-detail'); 0`);
     await page.key(' ', { code: 'Space', keyCode: 32, text: ' ' });
     await waitFor(`more detail to be ${on}`, async () => (await state()).on === on);
   };
   await turn(true);
   await page.eval(`document.getElementById('sv-log-detail').scrollIntoView({ block: 'center' })`);
   await picture();
-  await page.click('#sv-cancel-btn', 'Cancel');
+  await page.click('#settings-close', 'Close');
 
   // Typed, answered by the program, searched for, put into a prompt of the app and named in a notification.
   await page.eval(`showSession(${JSON.stringify(id)}); openSessions.get(${JSON.stringify(id)}).terminal.focus()`);
@@ -159,7 +159,7 @@ async function checkLogDetail({ page, session, sleep, waitFor, picture }) {
   await sleep(300);
   if (text().includes(word)) throw new Error(`the log has what was typed: ${text().split('\n').find((line) => line.includes(word)).slice(0, 200).replaceAll(word, '<the word>')}`);
   await turn(false);
-  await page.click('#sv-cancel-btn', 'Cancel');
+  await page.click('#settings-close', 'Close');
   const lines = text().length;
   await page.eval(`window.api.savedPrompts('list')`);
   await sleep(300);

@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), what somebody typed and did not send (text-typed.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), what the page of a project says and what is behind its menus (calm-projects.js), what comes late and takes the place of a button (late-comers.js), twenty sessions of all kinds in the list (calm-list.js), a claim and a shared file (three-wishes-2.js), whole answers and what is kept from them (three-wishes-3.js), the order of the menus and what stands where (calm-menus.js), and twenty seeds of the random user (random-user/seeds.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), what somebody typed and did not send (text-typed.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), what the page of a project says and what is behind its menus (calm-projects.js), what comes late and takes the place of a button (late-comers.js), twenty sessions of all kinds in the list (calm-list.js), a claim and a shared file (three-wishes-2.js), whole answers and what is kept from them (three-wishes-3.js), the order of the menus and what stands where (calm-menus.js), the settings (calm-settings.js), and twenty seeds of the random user (random-user/seeds.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 // --more, --first-start, --random: one of those alone. The others go by their names in main() below.
 // --quits <n> [--boxes]: not part of --all. Starts and closes the app n times with sessions running, and counts how it ended (quits.js).
@@ -101,6 +101,7 @@ const calmScreen = require('./calm');
 const calmProjects = require('./calm-projects');
 const calmList = require('./calm-list');
 const calmMenus = require('./calm-menus');
+const calmSettings = require('./calm-settings');
 const smallGets5 = require('./small-gets-5');
 const asExpected = require('./as-expected');
 const textKept = require('./text-kept');
@@ -659,14 +660,14 @@ async function runChecks(run, out, results) {
 
   await check('Settings open and close', async () => {
     await page.click('#global-settings-btn', 'the Settings button');
-    await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));
+    await page.waitFor('the form', shown('#settings-viewer #sv-perm-mode'));
     await page.waitFor('which copy of Switchboard this is', `/^(Runs from source|Installed) in ./.test(document.getElementById('sv-program').textContent)`);
     await picture();
     await page.click('#sv-keys-btn', 'the list of all keys');
     await page.waitFor('Help at the keys', `document.querySelector('.help-page')?.scrollTop > 0`);
     await page.escape();
     await page.waitFor('the button to have the keyboard again', '!document.querySelector(".help") && document.activeElement.id === "sv-keys-btn"');
-    await page.click('#sv-cancel-btn', 'Cancel');
+    await page.click('#settings-close', 'Close');
     await page.waitFor('them to close', `!(${shown('#settings-viewer')})`);
   });
 
@@ -860,6 +861,7 @@ const SETS = {
   calmProjects,
   calmList,
   calmMenus,
+  calmSettings,
   smallGets5,
   asExpected,
   textKept,
@@ -985,6 +987,7 @@ async function main() {
   else if (process.argv.includes('--calm-projects')) await runSet(SETS.calmProjects, out, results);
   else if (process.argv.includes('--calm-list')) await runSet(SETS.calmList, out, results);
   else if (process.argv.includes('--calm-menus')) await runSet(SETS.calmMenus, out, results);
+  else if (process.argv.includes('--calm-settings')) await runSet(SETS.calmSettings, out, results);
   else if (process.argv.includes('--small-gets-5')) await runSet(SETS.smallGets5, out, results);
   else if (process.argv.includes('--as-expected')) await runSet(SETS.asExpected, out, results);
   else if (process.argv.includes('--text-kept')) await runSet(SETS.textKept, out, results);
@@ -1019,6 +1022,7 @@ async function main() {
     await runSet(SETS.calmProjects, out, results);
     await runSet(SETS.calmList, out, results);
     await runSet(SETS.calmMenus, out, results);
+    await runSet(SETS.calmSettings, out, results);
     await runSet(SETS.smallGets5, out, results);
     await runSet(SETS.asExpected, out, results);
     await runSet(ways, out, results);

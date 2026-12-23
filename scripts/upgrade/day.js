@@ -226,7 +226,7 @@ async function starts(run) {
   say('back: the search finds as many as before', finds === old.finds ? [] : [`${old.finds} is now ${finds}`]);
   note(`back: the list has ${first} sessions as it appears; ${sizes(run)}`);
   await day.call(back.page, `await ok('name', api.renameSession('${data.id(101)}', 'Named on the way back')); await ok('prompt', api.savedPrompts('save', { name: 'Made on the way back', text: 'x' }));
-    await openSettingsViewer('global'); document.getElementById('sv-save-btn').click(); await new Promise((done) => setTimeout(done, 1200));`);
+    await openSettingsViewer('global'); (document.getElementById('sv-save-btn') || document.getElementById('settings-close')).click(); await new Promise((done) => setTimeout(done, 1200));`);
   data.writeOne(run, 101, { turns: 9, ageMs: 60000 });
   const answers = () => back.page.eval('window.api.getTokenStatsSummary({})', 30000).then((sums) => sums.totals.responses);
   const counted = await answers();

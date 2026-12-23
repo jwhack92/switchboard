@@ -254,8 +254,8 @@ async function runChecks(run, out, results) {
       }
     });
     await profiled('settings', async () => {
-      await timed('settings open', shown('#settings-viewer #sv-save-btn'), () => page.click('#global-settings-btn', 'Settings'));
-      await page.click('#sv-cancel-btn', 'Cancel');
+      await timed('settings open', shown('#settings-viewer #sv-perm-mode'), () => page.click('#global-settings-btn', 'Settings'));
+      await page.click('#settings-close', 'Close');
     });
     await profiled('stats', async () => {
       await timed('stats open', shown('#stats-viewer-body'), () => tab('stats'));

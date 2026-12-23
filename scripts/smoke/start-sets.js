@@ -197,9 +197,10 @@ async function runChecks(run, out, results) {
     await page.waitFor('the setting', `document.querySelectorAll('#sv-start-set option').length === 2`);
     const chosen = await page.eval(`document.getElementById('sv-start-set').value`);
     if (chosen) throw new Error('it is on at first');
+    await page.eval(`SettingsFind.reveal('sv-start-set'); 0`);
     await page.eval(`(() => { const el = document.getElementById('sv-start-set'); el.selectedIndex = 1; el.dispatchEvent(new Event('change', { bubbles: true })); el.scrollIntoView({ block: 'center' }); })()`);
     await picture();
-    await page.click('#sv-save-btn', 'Save');
+    await page.click('#settings-close', 'Close');
     await waitFor('it to be kept', () => page.eval(`window.api.getSetting('global').then((all) => !!all.startSetOnStartup)`));
     // All of them open or not, the next start has them: here none is on the list of the last run.
     await page.eval(`window.api.getSetting('global').then((all) => window.api.setSetting('global', { ...all, restoreOnStartup: 'off' }))`);
