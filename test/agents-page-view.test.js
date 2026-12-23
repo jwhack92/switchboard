@@ -98,6 +98,25 @@ test('a page whose window is hidden while it opens is told no news', async () =>
   assert.deepEqual(h.told, ['hidden']);
 });
 
+test('there is a choice of agents only while some run or have failed, and the chosen one stays', async () => {
+  const shown = (h) => h.list.querySelectorAll('.ag-filter').filter((button) => !button.hidden).map((button) => button.textContent);
+  const done = { end: 'answered', ended: NOW };
+  const h = boot([agent('a', done), agent('b', done)]);
+  await h.page.open('s');
+  assert.deepEqual([shown(h), h.list.querySelector('.ag-title').textContent], [[], '2 agents']);
+  h.news({ agents: [agent('c')], runs: null });
+  assert.deepEqual(shown(h), ['All 3', 'Running 1']);
+  h.list.querySelectorAll('.ag-filter')[1].fire('click');
+  h.news({ agents: [agent('c', done)], runs: null });
+  assert.deepEqual(shown(h), ['All 3', 'Running 0'], 'the way back to all is there');
+  const all = h.list.querySelector('.ag-filter');
+  const search = h.list.querySelector('.ag-search');
+  h.document.activeElement = all;
+  search.focused = false;
+  all.fire('click');
+  assert.deepEqual([shown(h), search.focused], [[], true], 'the keyboard is not left on a button that has gone');
+});
+
 test('no row moves from under the pointer because of news, but each says what is true', async () => {
   const h = boot([agent('a'), agent('b', { startedMs: NOW - 90000 })]);
   await h.page.open('s');

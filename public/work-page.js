@@ -128,13 +128,14 @@ function createSessionWorkView(sessionId) {
     const shown = T.withoutTwice(answers);
     const folder = facts.folder ? facts.folder : 'Its folder is not known';
     const worked = T.workedText(facts.spans);
-    fill(where, JSON.stringify([folder, place, facts.folderState, worked]), () => {
+    const branch = facts.repos.includes(facts.ownRoot) ? null : place; // else it stands beside the name of the repository
+    fill(where, JSON.stringify([folder, branch, facts.folderState, worked]), () => {
       const name = el('span', 'wp-folder', folder);
       name.title = folder;
       const said = { gone: 'This folder is not there any more', silent: 'This folder does not answer', share: 'On a network share, not looked at' }[facts.folderState];
       const time = worked && el('span', 'wp-time', worked);
       if (time) time.title = 'The time in which it or an agent of it worked. Time spent on your answer does not count, nor half an hour without a line in the transcript.';
-      return [name, said && el('span', 'wp-bad', said), !said && place && el('span', 'wp-branch', T.placeText(place) + (place.worktree ? ', in a worktree' : '')), time].filter(Boolean);
+      return [name, said && el('span', 'wp-bad', said), !said && branch && el('span', 'wp-branch', T.placeText(branch) + (branch.worktree ? ', in a worktree' : '')), time].filter(Boolean);
     });
     const { state, text, unmerged } = T.onlyHere(facts, shown);
     const whole = unmerged ? `${text}. ${unmerged}` : text;
@@ -278,14 +279,15 @@ function createSessionWorkView(sessionId) {
     return box;
   }
 
+  /** Only what there is: a session without a pull request has no box that says so. */
   function drawRight() {
     if (!facts.transcript) return [];
     const { pulls, tasks, agents, said } = facts;
     const parts = [];
-    parts.push(section('Tasks still open', tasks.total ? `${tasks.open.length} of ${tasks.total}` : '',
+    if (tasks.total) parts.push(section('Tasks still open', `${tasks.open.length} of ${tasks.total}`,
       tasks.open.length ? list('tasks', tasks.open, (task) => [el('span', 'wp-task', task.text), task.state === 'in_progress' && el('span', 'wp-note', 'in work')], 10)
-        : hint(tasks.total ? 'All are done.' : 'It keeps no list of tasks.')));
-    parts.push(section('Pull requests', '', ...(pulls.length ? [
+        : hint('All are done.')));
+    if (pulls.length) parts.push(section('Pull requests', '',
       list('pulls', pulls, (pull) => {
         const link = button(`#${pull.number}`, 'wp-link', `pull ${pull.url}`, () => {
           Promise.resolve(window.api.openExternal(pull.url)).catch(() => showCopyNote('Not opened: there is no browser to open it.'));
@@ -293,10 +295,9 @@ function createSessionWorkView(sessionId) {
         link.title = `Open ${pull.url} in the browser`;
         link.setAttribute('aria-label', `Open pull request ${pull.number} of ${pull.repo} in the browser`);
         return [link, el('span', 'wp-in', pull.repo)];
-      }, 10), hint('Whether one is merged is not known here.')] : [hint('It opened none that Claude Code wrote down.')])));
-    const failed = agents.failed ? el('div', 'wp-hint wp-bad', `${agents.failed} failed`) : null;
-    parts.push(section('Agents', String(agents.total), failed || hint(agents.total ? 'None is known to have failed.' : 'It started none.')));
-    parts.push(section('Said last', '', said ? el('p', 'wp-said', said) : hint('Nothing yet.')));
+      }, 10), hint('Whether one is merged is not known here.')));
+    if (agents.failed) parts.push(section('Agents', String(agents.total), hint(`${agents.failed} failed`, 'wp-hint wp-bad')));
+    if (said) parts.push(section('Said last', '', el('p', 'wp-said', said)));
     return parts;
   }
 
