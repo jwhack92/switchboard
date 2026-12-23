@@ -123,7 +123,7 @@ async function checkUsualDay2({ page, run, check, picture, session, kept, open }
     await page.waitFor('the question', `document.querySelector('.app-dialog')?.textContent.includes('is stopped first')`, 15000);
     await picture();
     await sleep(700);
-    await page.enter();
+    await page.sayYes();
     await note('Removed the worktree');
     if (fs.existsSync(kept.cwd)) throw new Error('its folder is still there');
     if (isAlive(kept.pid)) throw new Error('its session still runs');

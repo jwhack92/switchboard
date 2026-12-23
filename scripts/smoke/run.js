@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), what somebody typed and did not send (text-typed.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), what the page of a project says and what is behind its menus (calm-projects.js), what comes late and takes the place of a button (late-comers.js), twenty sessions of all kinds in the list (calm-list.js), a claim and a shared file (three-wishes-2.js), whole answers and what is kept from them (three-wishes-3.js), the order of the menus and what stands where (calm-menus.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), what somebody typed and did not send (text-typed.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), what the page of a project says and what is behind its menus (calm-projects.js), what comes late and takes the place of a button (late-comers.js), twenty sessions of all kinds in the list (calm-list.js), a claim and a shared file (three-wishes-2.js), whole answers and what is kept from them (three-wishes-3.js), the order of the menus and what stands where (calm-menus.js), and twenty seeds of the random user (random-user/seeds.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 // --more, --first-start, --random: one of those alone. The others go by their names in main() below.
 // --quits <n> [--boxes]: not part of --all. Starts and closes the app n times with sessions running, and counts how it ended (quits.js).
@@ -138,12 +138,11 @@ const { checkAgentsPage } = require('./agents-page');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 const { KINDS, WIDE, HOSTILE } = require('./diagrams');
-const { makeSteps } = require('../random-user/steps');
+const { lists: randomLists } = require('../random-user/seeds');
 const { runSteps } = require('../random-user/session');
 const { encodeProjectPath } = require('../../encode-project-path');
 
 const QUIT_MS = 15000;
-const SHORT_RUN = { seed: 500, steps: 150 };
 
 /** Everything of one run in one temporary folder. projects: { key: the name of its folder }. */
 const setUp = (projects) => makeRunFolder('switchboard-smoke-', (at) => ({
@@ -218,7 +217,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the question before a stop', shown('.app-dialog'));
     await picture();
     await sleep(700); // a click sooner than this is taken for a slip (dialogs.js)
-    await page.enter();
+    await page.sayYes();
     await waitFor('the program to end', () => !isAlive(pid));
     await page.waitFor('the row to be shown as ended', `!document.querySelector(${JSON.stringify(row(short))}).classList.contains('has-running-pty')`);
   });
@@ -914,15 +913,21 @@ async function runSet(set, out, results, options) {
   }
 }
 
-/** A few seconds of the random user (scripts/random-user.js), always the same steps. Not on Windows, where nobody has tried it yet. */
+/** The random user (scripts/random-user/seeds.js), always the same steps, in several copies of the app at the same time. Not on Windows, where nobody has tried it yet. */
 async function randomUser(out) {
   const name = 'a user who clicks and types at random finds nothing wrong';
   const from = Date.now();
-  const { done, failure } = await runSteps(makeSteps(SHORT_RUN.seed, SHORT_RUN.steps), { out, shoot: out, logName: 'random-user.log' });
+  const lists = randomLists(Math.min(4, Math.max(2, os.availableParallelism())));
+  const ran = await Promise.all(lists.map(async (steps, i) => {
+    const file = path.join(out, `random-user-${i + 1}.jsonl`);
+    fs.writeFileSync(file, steps.map((step) => JSON.stringify(step)).join('\n') + '\n');
+    return { file, ...await runSteps(steps, { out, shoot: out, logName: `random-user-${i + 1}.log`, windows: 3, begin: 14, desk: true, beside: lists.length }) };
+  }));
   const seconds = ((Date.now() - from) / 1000).toFixed(1);
-  if (!failure) console.log(`PASS ${name} (${seconds} s)`);
-  else console.log(`FAIL ${name} (${seconds} s): ${failure.rule}, at step ${done}: ${failure.text.split('\n')[0]}. To repeat it: npm run random-user -- --seed ${SHORT_RUN.seed} --steps ${SHORT_RUN.steps}`);
-  return { name, outcome: failure ? 'FAIL' : 'PASS' };
+  const failed = ran.filter(({ failure }) => failure);
+  if (!failed.length) console.log(`PASS ${name} (${ran.reduce((sum, { done }) => sum + done, 0)} steps, ${seconds} s)`);
+  for (const { file, done, failure } of failed) console.log(`FAIL ${name} (${seconds} s): ${failure.rule}, at step ${done} (${failure.step?.from}): ${failure.text.split('\n')[0]}. To repeat it: npm run random-user -- --day --replay ${file}`);
+  return { name, outcome: failed.length ? 'FAIL' : 'PASS' };
 }
 
 async function main() {

@@ -86,7 +86,7 @@ test('tasks, schedules and unsaved text have a line each, and what comes back is
   assert.deepEqual(question.lines, [
     '4 tasks running: one (harbor), two (harbor), three (harbor) and 1 more', 'Schedule running: Nightly', 'Text not saved: plan.md',
   ]);
-  assert.equal(question.back, 'The next start offers to reopen the Claude sessions with their conversations. Tasks and unsaved text do not come back.');
+  assert.equal(question.back, 'The next start offers to reopen the Claude sessions. Tasks and unsaved text do not come back.');
   assert.match((await h.ask({ restore: 'auto' })).back, /^The next start reopens /);
   assert.match((await h.ask({ restore: 'off' })).back, /do not reopen by themselves/);
 });
@@ -102,7 +102,7 @@ test('sessions that can go on come first, with the choice; what stops in any cas
   assert.deepEqual(question.goesOn.sessions, [{ id: 'a', name: 'Paint the pier', does: 'works' }]);
   assert.deepEqual([question.intro, question.sessions.map((s) => s.id), question.lines], ['This stops in any case:', ['c'], ['Task running: one (harbor)']]);
   assert.deepEqual([question.keep, question.confirm], ['Close, sessions go on', 'Close and stop them']);
-  assert.match(question.back, /shows the sessions again.*keep their conversations.*Tasks do not come back\.$/);
+  assert.match(question.back, /^The next start shows the sessions again\. Tasks do not come back\.$/);
 
   const alone = await make({ goesOn, sessions: { a: { kept: true } }, signals: { a: sig({ needsYou: true }) } }).ask();
   assert.deepEqual([alone.intro, alone.sessions, alone.lines], ['', [], []]);
@@ -156,6 +156,6 @@ test('text that was not sent is said beside what the session does, and of those 
   const both = make({ sessions: { a: {}, b: {} }, signals: { a: sig({ unsent: true, needsYou: true }), b: sig({ busy: true }) } });
   assert.deepEqual((await both.ask()).sessions.map((s) => s.id), ['b', 'a'], 'what waits comes last');
   const kept = (unsent) => make({ sessions: { a: { claude: 1 }, b: {} }, signals: { a: sig({ busy: true }), b: sig({ unsent }) }, goesOn: () => true }).ask();
-  assert.match((await kept(true)).back, /keep their conversations, but not text at a prompt that was not sent\.$/);
-  assert.match((await kept(false)).back, /keep their conversations\.$/);
+  assert.match((await kept(true)).back, /Those that you stop lose text at a prompt that was not sent\.$/);
+  assert.equal((await kept(false)).back, 'The next start shows the sessions again.');
 });

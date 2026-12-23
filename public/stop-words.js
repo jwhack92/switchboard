@@ -1,9 +1,11 @@
 // stop-words.js: the sentences of every question before sessions are stopped, so that each says the same
-// in the same words and the same order: what is stopped, what ends unfinished, and in a paragraph of its own
-// what stays. The button is named after what it does: "Stop", "Stop and archive", "Stop and remove".
+// in the same words: only what ends unfinished or is lost, and nothing where nothing is. That conversations
+// and files stay is so of every stop, and is not said. The button is named after what it does: "Stop",
+// "Stop and archive", "Stop and remove".
 //
-// Reads when called, where they are there: pendingSessions, sessionBusyState, activePtyIds (app.js),
-// sessionSignals (signals-client.js), SessionState (session-state.js), sessionsElsewhere (session-elsewhere.js).
+// Reads when called, where they are there: sessionBusyState, activePtyIds (app.js), sessionSignals
+// (signals-client.js), SessionState (session-state.js), sessionsElsewhere (session-elsewhere.js), archiveAsks
+// (archive-undo.js).
 //
 // The question before a quit has a list and sentences of its own (quit-work.js).
 (function (root) {
@@ -18,11 +20,11 @@
     cutOff,
 
     /** The one session the question names. */
-    working: `It is working right now. ${cutOff(1)}`,
+    working: 'It is working, and that ends unfinished.',
 
-    asking: `It waits for your answer. What it was doing ends unfinished.`,
+    asking: 'It waits for your answer, and what it was doing ends unfinished.',
 
-    behind: 'What it started still works in the background, and ends unfinished.',
+    behind: 'What it started in the background ends unfinished.',
 
     /** Claude Code runs it in its background service, and here is a view of it. */
     isOnlyView: (id) => typeof sessionsElsewhere !== 'undefined' && !!sessionsElsewhere[id]?.background && activePtyIds.has(id),
@@ -41,22 +43,31 @@
       return signals?.workflows?.count > 0 || signals?.work?.agents > 0 ? 'behind' : '';
     },
 
-    /** The paragraphs for one session: what ends unfinished, and what stays. always: the first also when it is empty. */
-    ofOne(session, id, { always = false } = {}) {
-      const paragraphs = api.isOnlyView(id) ? ['', 'Only this view is closed. The session goes on in the background.']
-        : session?.cloud?.attach ? ['', 'Only this terminal ends. The cloud session goes on.']
-          : session?.type === 'terminal' ? ['What runs in it ends.', '']
-            : [api[api.doing(session, id)] || '', api.stays([session])];
-      return paragraphs.filter((text, i) => text || (always && i === 0));
+    /** What the one session that the question names loses, or that nothing of it ends; or ''. */
+    ofOne(session, id) {
+      if (api.isOnlyView(id)) return 'Only this view closes. The session goes on in the background.';
+      if (session?.cloud?.attach) return 'Only this terminal ends. The cloud session goes on.';
+      if (session?.type === 'terminal') return 'What runs in it ends.';
+      return [api[api.doing(session, id)], api.lost([session])].filter(Boolean).join(' ');
+    },
+
+    /** Whether a stop takes anything. Only one seen to rest at an empty prompt, and what is only a view, lose nothing. */
+    loses(session, id) {
+      if (api.isOnlyView(id) || session?.cloud?.attach) return false;
+      return typeof archiveAsks !== 'function' || archiveAsks({ ...session, sessionId: id });
     },
 
     /** So many of several are in the middle of a turn, for they work or wait for an answer; or what they started goes on. */
     unfinished(working, asking = 0, behind = 0) {
-      return [
-        working && `${sessions(working)} ${working === 1 ? 'is' : 'are'} working right now. ${cutOff(working)}`,
-        asking && `${sessions(asking)} ${asking === 1 ? 'waits' : 'wait'} for your answer. What ${asking === 1 ? 'it was' : 'they were'} doing ends unfinished.`,
-        behind && `What ${sessions(behind)} started still works in the background, and ends unfinished.`,
-      ].filter(Boolean).join(' ');
+      const all = working + asking + behind;
+      if (!all) return '';
+      const parts = [
+        working && `${working === 1 ? 'is' : 'are'} working`,
+        asking && `${asking === 1 ? 'waits' : 'wait'} for your answer`,
+        behind && `${behind === 1 ? 'works' : 'work'} in the background`,
+      ];
+      const counts = [working, asking, behind].flatMap((n, i) => (n ? [[n, parts[i]]] : []));
+      return `${counts.map(([n, does], i) => `${i ? n : sessions(n)} ${does}`).join(', ')}. ${cutOff(all)}`;
     },
 
     /** The same for these sessions, as they are now. */
@@ -65,21 +76,16 @@
       return api.unfinished(...['working', 'asking', 'behind'].map((what) => doing.filter((one) => one === what).length));
     },
 
-    /** What a stop leaves. stopped: the sessions; a terminal has no conversation. */
-    stays(stopped) {
+    /** Text at a prompt that goes with the stop, and which of them go on without their view. stopped: the sessions. */
+    lost(stopped) {
       const talks = stopped.filter((session) => session?.type !== 'terminal');
       const n = talks.length;
-      if (!n) return '';
       const views = talks.filter((session) => api.isOnlyView(session?.sessionId)).length;
-      const goOn = !views ? '' : n === 1 ? ' It goes on in the background: only its view is closed.'
-        : ` ${views === n ? 'They' : `${views} of them`} ${views === 1 ? 'goes' : 'go'} on in the background: only ${views === 1 ? 'its view is' : 'their views are'} closed.`;
       const unsent = stopped.filter((session) => session?.sessionId && root.UnsentText?.holds?.(session.sessionId)).length;
-      const lost = !unsent ? '' : n === 1 ? 'The text at its prompt was not sent, and is lost. ' : `The text at the prompt of ${unsent === 1 ? 'one of them' : `${unsent} of them`} was not sent, and is lost. `;
-      // Not in the list that was read last: nothing was said in it, or only just now.
-      if (typeof pendingSessions !== 'undefined' && talks.every((session) => pendingSessions.has(session?.sessionId))) {
-        return `${lost}${n === 1 ? 'What was said in it stays. If that is nothing yet, it leaves the list.' : 'What was said in them stays. One in which nothing was said yet leaves the list.'} The files of your project stay as they are.${goOn}`;
-      }
-      return `${lost}${n === 1 ? 'Its conversation stays.' : 'Their conversations stay.'} The files of your project stay as they are.${goOn}`;
+      return [
+        unsent && (n === 1 ? 'The text at its prompt is lost.' : `The text at the prompt of ${unsent === 1 ? 'one' : unsent} of them is lost.`),
+        views && (n === 1 ? 'Only its view closes: it goes on in the background.' : `${views} of them ${views === 1 ? 'goes' : 'go'} on in the background.`),
+      ].filter(Boolean).join(' ');
     },
   };
 

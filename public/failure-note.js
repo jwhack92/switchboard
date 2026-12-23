@@ -11,10 +11,10 @@ function failureReason(error) {
   return text && !/[.!?:]$/.test(text) ? `${text}.` : text;
 }
 
-/** what: a sentence without its point. next: whole sentences. */
+/** what: a sentence without its point, the title. next: whole sentences. */
 async function sayFailure(what, error, next) {
   const { text, raw } = globalThis.plainWords?.(failureReason(error)) || { text: failureReason(error), raw: '' };
-  await alertDialog([`${what}.${text ? ` ${text[0].toUpperCase()}${text.slice(1)}` : ''}`, next].filter(Boolean).join('\n\n'), { title: 'This did not work', ...(raw && { raw }) });
+  await alertDialog([text && text[0].toUpperCase() + text.slice(1), next].filter(Boolean).join('\n\n'), { title: what, ...(raw && { raw }) });
 }
 
 const TRY_AGAIN = 'Try it again. If it fails again, restart Switchboard.';

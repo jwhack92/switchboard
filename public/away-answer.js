@@ -56,6 +56,7 @@
       if (button.hasAttribute('aria-busy')) { button.removeAttribute('aria-busy'); return; }
       if (!whole.hidden) {
         show(false);
+        button.scrollIntoView({ block: 'nearest' });    // with the keyboard one can be far below it
         if (next) offer(...next);
         return;
       }

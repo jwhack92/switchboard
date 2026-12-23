@@ -39,7 +39,7 @@ function wire({ root, folder }) {
     cleanEnv: {},
     PROJECTS_DIR: root,
     getCachedFolder: (id) => (id === 'missing' ? null : folder),
-    driverStore: { isHalted: () => ({ halted: false }), appendEvent() {} },
+    driverStore: { isHalted: () => ({ halted: false }), appendEvent() {}, paths: () => ({ dir: 'none' }) },
     custody: { register() {}, unregister() {}, killTree() {}, endChild() {} },
   });
   if (originalElectron) require.cache[electronPath] = originalElectron;

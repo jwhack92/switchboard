@@ -416,8 +416,8 @@ function tokCall(name, arg) {
 // The app's in-page confirm (dialogs.js confirmDialog), which answers through
 // a Promise: this is awaited at every call, or the answer would always read
 // as yes. A missing or failing dialog is a no.
-async function tokConfirm(message, confirm) {
-  try { return typeof confirmDialog === 'function' ? (await confirmDialog(message, { confirm })) === true : false; } catch { return false; }
+async function tokConfirm(title, message, confirm, danger = false) {
+  try { return typeof confirmDialog === 'function' ? (await confirmDialog(message, { title, confirm, danger })) === true : false; } catch { return false; }
 }
 
 function tokClearTimers() {
@@ -842,22 +842,20 @@ async function tokRebuild() {
   // instead of deleting it, and this text says both things before the click.
   const missing = Number(tokScan && tokScan.filesMissing) || 0;
   const gone = missing > 0
-    ? '\n\nThe history of ' + tokNum(missing) + (missing === 1 ? ' conversation that is' : ' conversations that are') +
-      ' no longer on disk goes: only what is on disk now is counted.'
+    ? ' So are the numbers of ' + tokNum(missing) + (missing === 1 ? ' conversation that is' : ' conversations that are') + ' no longer on disk.'
     : '';
-  if (!await tokConfirm('Count all tokens again?\n\nEvery conversation is read again from the start, and none is changed. ' +
-    'The numbers are not complete until all are read, and the history of your limits in Plan usage begins anew.\n\n' +
-    'The old numbers are kept in the file token-usage.db.before-rebuild-<time>, the latest ones only.' + gone, 'Count again')) return;
+  if (!await tokConfirm('Count all tokens again?', 'The history of your limits in Plan usage is lost.' + gone +
+    ' The old numbers are kept in the file token-usage.db.before-rebuild-<time>.', 'Count again', true)) return;
   return tokAction('rescanTokenStats', () => { tokLimit = TOK_PAGE; }, 'Counting again');
 }
 
 async function tokDisable() {
-  if (!await tokConfirm('Turn token counting off?\n\nThe Tokens page shows nothing until you turn it on again. What was counted is kept.', 'Turn off')) return;
+  if (!await tokConfirm('Turn token counting off?', 'What was counted is kept.', 'Turn off')) return;
   return tokAction('disableTokenStats', null, 'Turning it off');
 }
 
 async function tokEnable() {
-  if (!await tokConfirm('Turn token counting on?\n\nSwitchboard reads the conversations again, in the background.', 'Turn on')) return;
+  if (!await tokConfirm('Turn token counting on?', 'The conversations are read again in the background.', 'Turn on')) return;
   return tokAction('enableTokenStats', null, 'Turning it on');
 }
 

@@ -12,7 +12,7 @@ const PromptScreen = require('../public/prompt-screen');
 const FILE = 'public/unsent-text.js';
 const RULE = '\u2500'.repeat(40);
 
-function boot(t) {
+function boot(t, { isLoading = false } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const heard = {}, on = {}, reports = [], boxes = {}, typed = {}, seen = { id: null }, focus = { is: true };
   const signals = new Map();
@@ -32,7 +32,7 @@ function boot(t) {
   load(fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8'), {
     file: FILE,
     globals: {
-      window, document: { hasFocus: () => focus.is }, setTimeout, openSessions, sessionSignals: signals, isOwnedElsewhere: () => false,
+      window, document: { hasFocus: () => focus.is }, setTimeout, ...(isLoading ? {} : { openSessions }), sessionSignals: signals, isOwnedElsewhere: () => false,
       handoffScreenRead: (id) => (boxes[id] === undefined ? null : { rows: ['', RULE, `${boxes.pointer || '\u276f'} ${boxes[id]}`, RULE, ''], cursorY: 2, cursorX: boxes.cursorX ?? 2 + boxes[id].length }),
     },
   });
@@ -53,6 +53,17 @@ test('text that stands at the prompt of a session one leaves is not sent, and it
   assert.deepEqual(page.reports, [['a', true]]);
   page.show('a');
   assert.deepEqual(page.reports, [['a', true], ['a', false]]);
+});
+
+test('while the page is still loading a window can get and lose the focus, and hear of sessions', (t) => {
+  const page = boot(t, { isLoading: true });
+  page.heard.focus();
+  page.focus.is = false;
+  page.heard.blur();
+  page.signal('a', { busy: true });
+  page.heard.pagehide();
+  page.wait();
+  assert.deepEqual(page.reports, []);
 });
 
 test('another program in front counts as leaving, a look back within the moment does not', (t) => {

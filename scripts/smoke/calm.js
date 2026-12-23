@@ -106,8 +106,11 @@ async function runChecks(run, out, results) {
   });
 
   await check('whatever comes and goes in the header, the terminal keeps its lines', async () => {
-    for (const [width, scale] of [[800, 1], [1280, 1], [1280, 1.5], [1920, 1], [1920, 1.5], [2560, 1.5]]) {
+    const isClosed = () => page.eval(`document.getElementById('sidebar').classList.contains('collapsed')`);
+    // closed: the list is a strip, and the header has between 660 and 760 pixels.
+    for (const [width, scale, closed = false] of [[800, 1], [800, 1, true], [1280, 1], [1280, 1.5], [1920, 1], [1920, 1.5], [2560, 1.5]]) {
       await size(width, scale);
+      if (await isClosed() !== closed) await page.eval(`document.getElementById('${closed ? 'sidebar-collapse-btn' : 'sidebar-expand-btn'}').click()`);
       await crowd(false);
       await context(100000);
       await sleep(300); // the terminal takes its new size

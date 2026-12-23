@@ -349,7 +349,7 @@ function boot(opts = {}) {
     showContextMenu: (items) => menus.push(items),
     // dialogs.js's in-page confirm: it answers through a Promise, where the
     // native box this stood for returned a boolean.
-    confirmDialog: async (m, options) => { confirms.push(m); confirmOptions.push(options); return knobs.confirm; },
+    confirmDialog: async (m, { title, ...options }) => { confirms.push(`${title}\n${m}`); confirmOptions.push(options); return knobs.confirm; },
     document: dom.document,
     console: { error: (...a) => errors.push(a.map(String).join(' ')), log() {} },
     statsViewerBody: dom.activityBody,
@@ -682,7 +682,7 @@ test('disabled: the whole tab is one notice; Enable only for the kill switch, wi
   button(app.tokensBody, 'Turn on').fire('click');
   await flush();
   assert.equal(app.confirms.length, 1);
-  assert.deepEqual({ ...app.confirmOptions[0] }, { confirm: 'Turn on' });
+  assert.deepEqual({ ...app.confirmOptions[0] }, { confirm: 'Turn on', danger: false });
   assert.equal(app.count('enableTokenStats'), 0, 'a declined confirm must not enable');
 
   app.knobs.confirm = true;
@@ -909,7 +909,7 @@ test('Disable and Rebuild ask first; Rebuild is disabled while a scan runs', asy
   await flush();
   assert.equal(app.confirms.length, 2);
   // Each button of the question is the action's own verb.
-  assert.deepEqual(app.confirmOptions.map((o) => ({ ...o })), [{ confirm: 'Count again' }, { confirm: 'Turn off' }]);
+  assert.deepEqual(app.confirmOptions.map((o) => ({ ...o })), [{ confirm: 'Count again', danger: true }, { confirm: 'Turn off', danger: false }]);
   assert.equal(app.count('rescanTokenStats') + app.count('disableTokenStats'), 0);
   // The in-page confirm answers through a Promise, and a Promise is truthy:
   // only an awaited `true` may go ahead.
@@ -1719,14 +1719,14 @@ test('R-13: the Rebuild confirm says the old store is kept aside, and what leave
   assert.equal(app.confirms.length, 1);
   assert.match(app.confirms[0], /^Count all tokens again\?/);
   assert.match(app.confirms[0], /The old numbers are kept in the file token-usage\.db\.before-rebuild-<time>/);
-  assert.match(app.confirms[0], /and none is changed\./);
+  assert.match(app.confirms[0], /The history of your limits in Plan usage is lost\./);
   assert.equal(/no longer on disk/.test(app.confirms[0]), false, 'nothing is missing, so nothing is said about it');
   assert.equal(app.count('rescanTokenStats'), 0);
   assert.equal(/throw away/i.test(inMenu(app, 'Count again').title), false, 'the button no longer says the store is thrown away');
 
-  for (const [n, want] of [[7, /The history of 7 conversations that are no longer on disk goes\b/],
-    [1, /The history of 1 conversation that is no longer on disk goes\b/],
-    [1234, /The history of 1,234 conversations that are no longer on disk goes\b/]]) {
+  for (const [n, want] of [[7, /So are the numbers of 7 conversations that are no longer on disk\./],
+    [1, /So are the numbers of 1 conversation that is no longer on disk\./],
+    [1234, /So are the numbers of 1,234 conversations that are no longer on disk\./]]) {
     const gone = boot({ respond: (name) => (METHODS[name] ? okData({ scan: { filesMissing: n } })[METHODS[name]] : { ok: true }) });
     await openTokens(gone);
     gone.knobs.confirm = false;

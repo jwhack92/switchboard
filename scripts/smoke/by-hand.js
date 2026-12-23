@@ -36,7 +36,7 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   const box = (text) => page.waitFor(`a question with "${text}"`, `document.querySelector('.app-dialog-message')?.textContent.includes(${JSON.stringify(text)})`);
   const answer = async () => {
     await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
-    await page.enter();
+    await page.sayYes();
     await page.waitFor('the question to close', '!document.querySelector(".app-dialog")');
   };
   const f2 = () => page.key('F2', { keyCode: 113 });
@@ -132,7 +132,7 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   const files = ['a.md', 'photo 1.txt'].map((one) => path.join(outsideFolder, one));
   for (const file of files) fs.writeFileSync(file, 'from outside');
   await dropOn(rowOf('docs'), { items: [], files, dragOperationsMask: 1 });
-  await box('Already in “docs”, and not copied: “a.md”');
+  await box('Already in “docs”: “a.md”');
   if (!is('docs', 'photo 1.txt')) throw new Error('the free one was not copied');
   await answer();
   await waitFor('the copy with a number', () => is('docs', 'a (2).md'));
@@ -157,7 +157,7 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   await focus('docs');
   await page.key('Delete', { keyCode: 46 });
   await box('It has 6 files and 2 folders in it.');
-  await box('Text in “photo 1.txt” is not saved.');
+  await box('Text in “photo 1.txt” is not saved, and is lost.');
   await picture();
   if (!is('docs')) throw new Error('it went before the answer');
   // A session makes a file while the question waits: the list is drawn anew, and the row of the folder is another one.

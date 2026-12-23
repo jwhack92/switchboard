@@ -749,7 +749,7 @@ test('closing a tab with edits asks first; the close button and the middle click
   await tick();
   assert.equal(page.tabs('A').length, 2);
   assert.equal(page.questions[0].confirm, 'Close the file');
-  assert.match(page.questions[0].message, /a\.md/);
+  assert.match(page.questions[0].title, /a\.md/);
 
   page.answer = true;
   page.stripTabs()[0].emit('auxclick', { button: 1 });

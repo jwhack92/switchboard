@@ -59,7 +59,7 @@ async function checkReplace({ page, tab, picture }) {
     await said('Replaced 1 match in 1 file.');
     // All the others, after the question.
     await enter(MOD);
-    await page.waitFor('the question', `document.querySelector('.app-dialog-message')?.textContent.startsWith('Replace 4 matches in 3 files?')`);
+    await page.waitFor('the question', `document.querySelector('.app-dialog h3')?.textContent.startsWith('Replace 4 matches in 3 files?')`);
     await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
     await page.enter();
     await said('Replaced 4 matches in 3 files.');

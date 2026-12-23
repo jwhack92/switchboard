@@ -45,6 +45,7 @@
 // yet, and one with -p goes on.
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
+// With SMOKE_SAID set all it prints is also in <run folder>/<pid>.said (scripts/random-user/terminals.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
 // With SMOKE_FULL set, a number, it begins with so many lines in many colors (full-text.js).
 
@@ -90,6 +91,12 @@ let sessionId = startId;
 const record = path.join(runDir, `${process.pid}.json`);
 fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));
 fs.renameSync(record + '.part', record);
+
+if (process.env.SMOKE_SAID) {
+  const write = process.stdout.write.bind(process.stdout);
+  const said = fs.openSync(path.join(runDir, `${process.pid}.said`), 'a'); // open once: it does not make the file anew when the run cleans up
+  process.stdout.write = (text, ...more) => { fs.writeSync(said, text); return write(text, ...more); };
+}
 
 if (args[0] === '--cloud') {
   const id = /^session_\w+$/.test(args[1]) ? args[1] : null;
@@ -194,6 +201,7 @@ function goOn(id) {
   tellStatus('idle'); // the app knows it by the session it is on
   const from = sessionId;
   sessionId = id || randomUUID();
+  note('', { from });
   setTimeout(() => {
     tellStatus('idle');
     if (!id) {

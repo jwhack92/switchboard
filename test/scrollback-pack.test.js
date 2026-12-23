@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const { Terminal } = require('@xterm/xterm');
 const { SerializeAddon } = require('@xterm/addon-serialize');
 const { SearchAddon } = require('@xterm/addon-search');
-const { UnicodeGraphemesAddon } = require('@xterm/addon-unicode-graphemes');
+const { UnicodeGraphemesAddon } = require('../test-support/graphemes');
 
 const { seededRandom } = require('../scripts/bench/data');
 const pack = require('../public/scrollback-pack');

@@ -109,7 +109,7 @@ async function runChecks(run, out, results) {
     await page.escape();
     await isOpen('.app-dialog');
     await sleep(400);
-    await page.enter();
+    await page.sayYes();
     await isOpen('.new-session-dialog', false);
     await options();
     await isOpen('.new-session-dialog');
@@ -120,7 +120,7 @@ async function runChecks(run, out, results) {
     await page.escape();
     await isOpen('.app-dialog');
     await sleep(400);
-    await page.enter();
+    await page.sayYes();
     await isOpen('.schedule-dialog', false);
     await page.eval(`showScheduleDialog({ cwd: ${JSON.stringify(run.harbor)} })`);
     await page.waitFor('the defaults of the folder', `document.querySelector('#sd-config-mode').disabled === false`);
@@ -192,7 +192,7 @@ async function runChecks(run, out, results) {
     await page.click('.new-session-dialog .new-session-cancel-btn', 'Cancel');
     await isOpen('.app-dialog');
     await sleep(400);
-    await page.enter();
+    await page.sayYes();
     await isOpen('.new-session-dialog', false);
   });
 
@@ -309,7 +309,7 @@ async function runChecks(run, out, results) {
     await page.escape();
     await isOpen('.app-dialog');
     await sleep(400);
-    await page.enter();
+    await page.sayYes();
     await isOpen('.new-session-dialog', false);
   });
 }

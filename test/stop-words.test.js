@@ -9,48 +9,45 @@ const words = require('../public/stop-words');
 
 test('what ends unfinished, for one and for several, and nothing when all rest', () => {
   assert.equal(words.unfinished(0), '');
-  assert.equal(words.unfinished(1), '1 session is working right now. What it is doing ends unfinished.');
-  assert.equal(words.unfinished(2, 1), '2 sessions are working right now. What they are doing ends unfinished. 1 session waits for your answer. What it was doing ends unfinished.');
-  assert.equal(words.unfinished(0, 3), '3 sessions wait for your answer. What they were doing ends unfinished.');
+  assert.equal(words.unfinished(1), '1 session is working. What it is doing ends unfinished.');
+  assert.equal(words.unfinished(2, 1), '2 sessions are working, 1 waits for your answer. What they are doing ends unfinished.');
+  assert.equal(words.unfinished(0, 3), '3 sessions wait for your answer. What they are doing ends unfinished.');
 });
 
-test('what stays, and a terminal has no conversation', () => {
-  assert.equal(words.stays([]), '');
-  assert.equal(words.stays([{ type: 'terminal' }]), '');
-  assert.equal(words.stays([{}, { type: 'terminal' }]), 'Its conversation stays. The files of your project stay as they are.');
-  assert.equal(words.stays([undefined, {}]), 'Their conversations stay. The files of your project stay as they are.');
+test('nothing is said where nothing is lost: that conversations and files stay is so of every stop', () => {
+  for (const stopped of [[], [{ type: 'terminal' }], [{}, { type: 'terminal' }], [undefined, {}]]) assert.equal(words.lost(stopped), '');
 });
 
-/** What the page knows of the sessions, and the paragraphs for each. */
+/** What the page knows of the sessions, and what is said of one. */
 function inPage(globals) {
-  const context = require('vm').createContext({ activePtyIds: new Set(['a']), pendingSessions: new Map(), sessionBusyState: new Map(), sessionSignals: new Map(), sessionsElsewhere: {}, ...globals });
+  const context = require('vm').createContext({ activePtyIds: new Set(['a']), sessionBusyState: new Map(), sessionSignals: new Map(), sessionsElsewhere: {}, ...globals });
   const page = require('../test-support/stop-words-in')(context);
-  return (session = {}) => [...page.ofOne({ sessionId: 'a', ...session }, 'a')];
+  return (session = {}) => page.ofOne({ sessionId: 'a', ...session }, 'a');
 }
-const STAYS = 'Its conversation stays. The files of your project stay as they are.';
+const WORKS = 'It is working, and that ends unfinished.';
+const ASKS = 'It waits for your answer, and what it was doing ends unfinished.';
 
-test('one session: what is said is true for one that works, asks, rests, has said nothing, and for a terminal', () => {
-  assert.deepEqual(inPage({})(), [STAYS]);
-  assert.deepEqual(inPage({ sessionBusyState: new Map([['a', true]]) })(), ['It is working right now. What it is doing ends unfinished.', STAYS]);
-  assert.deepEqual(inPage({ sessionSignals: new Map([['a', { needsYou: true }]]) })(), ['It waits for your answer. What it was doing ends unfinished.', STAYS]);
-  assert.deepEqual(inPage({ pendingSessions: new Map([['a', {}]]) })(), ['What was said in it stays. If that is nothing yet, it leaves the list. The files of your project stay as they are.']);
-  assert.deepEqual(inPage({ sessionBusyState: new Map([['a', true]]) })({ type: 'terminal' }), ['What runs in it ends.']);
+test('one session: what is said is true for one that works, asks, rests, and for a terminal', () => {
+  assert.equal(inPage({})(), '');
+  assert.equal(inPage({ sessionBusyState: new Map([['a', true]]) })(), WORKS);
+  assert.equal(inPage({ sessionSignals: new Map([['a', { needsYou: true }]]) })(), ASKS);
+  assert.deepEqual(inPage({ sessionBusyState: new Map([['a', true]]) })({ type: 'terminal' }), 'What runs in it ends.');
 });
 
 test('a session of the background service and one in the cloud go on: nothing of them ends unfinished', () => {
   const works = { sessionBusyState: new Map([['a', true]]) };
-  assert.deepEqual(inPage({ ...works, sessionsElsewhere: { a: { background: true } } })(), ['Only this view is closed. The session goes on in the background.']);
-  assert.deepEqual(inPage({ ...works, sessionsElsewhere: { a: { background: false } } })().length, 2, 'in another program: the one here is stopped');
-  assert.deepEqual(inPage(works)({ type: 'terminal', cloud: { attach: 'x' } }), ['Only this terminal ends. The cloud session goes on.']);
+  assert.deepEqual(inPage({ ...works, sessionsElsewhere: { a: { background: true } } })(), 'Only this view closes. The session goes on in the background.');
+  assert.deepEqual(inPage({ ...works, sessionsElsewhere: { a: { background: false } } })(), WORKS, 'in another program: the one here is stopped');
+  assert.deepEqual(inPage(works)({ type: 'terminal', cloud: { attach: 'x' } }), 'Only this terminal ends. The cloud session goes on.');
 });
 
 test('a session that works in another window, and one whose agents go on after its turn, end unfinished too', () => {
   const SessionState = require('../public/session-state');
   const page = (signals) => inPage({ SessionState, sessionSignals: new Map([['a', signals]]) })();
-  assert.equal(page({ busy: true, busySinceMs: 5 })[0], 'It is working right now. What it is doing ends unfinished.');
-  assert.equal(page({ busy: true, busySinceMs: 5, needsYou: true })[0], 'It waits for your answer. What it was doing ends unfinished.');
-  for (const one of [{ work: { agents: 2, list: [] } }, { workflows: { count: 1 } }]) assert.deepEqual(page(one), ['What it started still works in the background, and ends unfinished.', STAYS]);
-  assert.deepEqual(page({ work: { agents: 0, list: [] }, workflows: { count: 0 } }), [STAYS]);
+  assert.equal(page({ busy: true, busySinceMs: 5 }), WORKS);
+  assert.equal(page({ busy: true, busySinceMs: 5, needsYou: true }), ASKS);
+  for (const one of [{ work: { agents: 2, list: [] } }, { workflows: { count: 1 } }]) assert.equal(page(one), 'What it started in the background ends unfinished.');
+  assert.deepEqual(page({ work: { agents: 0, list: [] }, workflows: { count: 0 } }), '');
 });
 
 test('of several: each kind is counted, and one that is only shown here goes on', () => {
@@ -60,10 +57,22 @@ test('of several: each kind is counted, and one that is only shown here goes on'
   });
   const page = require('../test-support/stop-words-in')(context);
   const all = ['works', 'asks', 'agents', 'view'].map((sessionId) => ({ sessionId }));
-  assert.equal(page.unfinishedOf(all), '1 session is working right now. What it is doing ends unfinished. 1 session waits for your answer. What it was doing ends unfinished. What 1 session started still works in the background, and ends unfinished.');
-  assert.equal(page.stays(all), 'Their conversations stay. The files of your project stay as they are. 1 of them goes on in the background: only its view is closed.');
-  assert.equal(page.stays([all[3]]), 'Its conversation stays. The files of your project stay as they are. It goes on in the background: only its view is closed.');
+  assert.equal(page.unfinishedOf(all), '1 session is working, 1 waits for your answer, 1 works in the background. What they are doing ends unfinished.');
+  assert.equal(page.lost(all), '1 of them goes on in the background.');
+  assert.equal(page.lost([all[3]]), 'Only its view closes: it goes on in the background.');
   assert.equal(page.unfinishedOf([all[3]]), '');
+});
+
+test('a stop loses nothing only where that was seen: at an empty prompt at rest, or where nothing but a view closes', () => {
+  const loses = (globals, session = {}) => {
+    const context = require('vm').createContext({ activePtyIds: new Set(['a']), sessionsElsewhere: {}, ...globals });
+    return require('../test-support/stop-words-in')(context).loses({ sessionId: 'a', ...session }, 'a');
+  };
+  assert.equal(loses({}), true, 'nobody can say it');
+  assert.equal(loses({ archiveAsks: ({ sessionId }) => sessionId !== 'a' }), false);
+  assert.equal(loses({ archiveAsks: () => true }), true);
+  assert.equal(loses({ archiveAsks: () => true, sessionsElsewhere: { a: { background: true } } }), false);
+  assert.equal(loses({ archiveAsks: () => true }, { type: 'terminal', cloud: { attach: 'x' } }), false);
 });
 
 test('no page has these sentences in words of its own, or another word for what is done', () => {
@@ -77,9 +86,9 @@ test('no page has these sentences in words of its own, or another word for what 
 test('text at a prompt that was not sent is lost with a stop, and that is said', () => {
   globalThis.UnsentText = { holds: (id) => id === 'a' || id === 'b' };
   try {
-    assert.match(words.stays([{ sessionId: 'a' }]), /^The text at its prompt was not sent, and is lost\. Its conversation stays\./);
-    assert.match(words.stays([{ sessionId: 'a' }, { sessionId: 'c' }]), /^The text at the prompt of one of them was not sent, and is lost\. Their/);
-    assert.match(words.stays([{ sessionId: 'a' }, { sessionId: 'b' }]), /^The text at the prompt of 2 of them/);
-    assert.doesNotMatch(words.stays([{ sessionId: 'c' }]), /lost/);
+    assert.equal(words.lost([{ sessionId: 'a' }]), 'The text at its prompt is lost.');
+    assert.equal(words.lost([{ sessionId: 'a' }, { sessionId: 'c' }]), 'The text at the prompt of one of them is lost.');
+    assert.equal(words.lost([{ sessionId: 'a' }, { sessionId: 'b' }]), 'The text at the prompt of 2 of them is lost.');
+    assert.equal(words.lost([{ sessionId: 'c' }]), '');
   } finally { delete globalThis.UnsentText; }
 });

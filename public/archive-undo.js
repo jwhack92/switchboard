@@ -30,11 +30,16 @@ function archiveAsks({ sessionId }) {
   try { return window.PromptScreen.promptScreen(handoffScreenRead(sessionId)).state !== 'empty'; } catch { return true; }
 }
 
+/** { message, title, confirm, danger } for confirmDialog. */
 function archiveRunningQuestion(session) {
-  const [doing, ...stays] = StopWords.ofOne(session, session.sessionId, { always: true });
-  // Of one that is only shown here, or in the cloud, nothing is stopped: what stays says so.
-  const goesOn = StopWords.isOnlyView(session.sessionId) || session.cloud?.attach;
-  return [`Archive “${archivedName(session)}”?`, goesOn ? '' : `It is running and is stopped first. ${doing}`.trim(), ...stays].filter(Boolean).join('\n\n');
+  // Of one that is only shown here, or in the cloud, nothing is stopped: the text says so.
+  const stops = !StopWords.isOnlyView(session.sessionId) && !session.cloud?.attach;
+  return {
+    message: StopWords.ofOne(session, session.sessionId),
+    title: `${stops ? 'Stop and archive' : 'Archive'} “${archivedName(session)}”?`,
+    confirm: stops ? 'Stop and archive' : 'Archive',
+    danger: stops,
+  };
 }
 
 /**

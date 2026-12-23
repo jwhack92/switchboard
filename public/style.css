@@ -1551,17 +1551,19 @@ body { display: flex; flex-direction: column; }
 @container terminal-header (max-width: 1000px) {
   .header-btn-label { display: none; }
 }
+/* All of them at once, a pull request, two notes and a handoff that is due, were 15 px too many
+   for a window 800 wide with its list closed, and lay over the name. */
 @container terminal-header (max-width: 760px) {
   .handoff-meter-word { display: none; }
+  #terminal-header-controls > :is(#model-btn, #elsewhere-note, #handoff-note, #handoff-primary-btn, .sf-note, .mcp-toggle) { min-width: 30px; }
+  #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) .handoff-meter-track { display: none; }
 }
 @container terminal-header (max-width: 1120px) {
   #terminal-header-controls:has(> :is(.sf-note, #header-pull):not([hidden])) :is(.header-btn-label, .handoff-meter-word, .remote-word) { display: none; }
 }
 /* Two lines: what the row in the list says too goes first. */
 @container terminal-header (max-width: 660px) {
-  #terminal-header-controls > :is(#model-btn, #elsewhere-note, #handoff-note, #handoff-primary-btn, .sf-note, .mcp-toggle) { min-width: 30px; }
   #terminal-header-controls > .sf-note:not(.tf-note) { display: none; }
-  #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) .handoff-meter-track { display: none; }
   .of-session #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) #terminal-header-status.running { font-size: 0; gap: 0; }
 }
 /* A long note gives way first, its title has the whole text: the button beside it keeps its word. */
@@ -3315,7 +3317,7 @@ body { display: flex; flex-direction: column; }
    it stayed below it in this file. */
 .add-project-overlay.app-dialog-overlay { z-index: 99000; }
 
-.app-dialog h3 { margin-bottom: 10px; }
+.app-dialog h3 { margin-bottom: 10px; line-height: 1.4; overflow-wrap: anywhere; }
 
 /* pre-wrap: the messages are written with \n\n between the question and its
    detail, and list paths one to a line. A path has nowhere to break, hence
@@ -6440,9 +6442,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 
 .ws-prompt { width: 420px; }
-/* The running-work list in "mark as done": long titles stay inside the dialog. */
-.done-running-list { max-height: 150px; overflow-y: auto; }
-.done-running-list .np-tree-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-prompt .folder-input-row input { width: 100%; }
 
 /* Thin scrollbars on the project pages, matching the sidebar. */

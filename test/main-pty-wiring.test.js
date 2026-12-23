@@ -2137,7 +2137,7 @@ function quitFakes({ failing = [] } = {}) {
     projects: { stopPlanWatchers: step('projects.stopPlanWatchers') },
     fileNames: { stop: step('fileNames.stop') },
     scheduleTickerStop: step('scheduleTickerStop'),
-    finishStarts: step('finishStarts'),
+    runsAreOver: false, finishStarts: step('finishStarts', true),
     custody: { reap: step('custody.reap', { degraded: false, survivors: [] }) },
     driverStore: { releaseLock: step('driverStore.releaseLock') },
   };

@@ -122,7 +122,7 @@ async function page({ folders = [], ok = true } = {}) {
       setSessionColor: async (...args) => { calls.push(args); return ok ? { ok } : { ok, error: 'disk full' }; }, setFolderColor: async (...args) => { calls.push(args); return { ok: true }; },
     } },
     document: { createElement: element }, terminalHeader, samePathKey, sessionMap: sessions, gridCards: new Map(), projectsLoadedOnce: true,
-    refreshSidebar: () => calls.push('drawn'), alertDialog: async (text) => { calls.push(text); },
+    refreshSidebar: () => calls.push('drawn'), alertDialog: async (text, { title }) => { calls.push(`${title}. ${text}`); },
   } });
   await new Promise(setImmediate);
   calls.length = 0;

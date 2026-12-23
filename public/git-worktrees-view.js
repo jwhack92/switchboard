@@ -14,7 +14,7 @@
 // Depends on globals: makeEl, formatDate (utils.js), confirmDialog, alertDialog,
 // resolveDefaultSessionOptions, launchTerminalSession (dialogs.js),
 // launchNewSession, pathBasename (app.js), launchInView (switcher-actions.js),
-// launchTargetFor, PICONS (projects-view.js), rememberFocus (press-keys.js),
+// launchTargetFor, PICONS, firstNames (projects-view.js), rememberFocus (press-keys.js),
 // createGitGraphView, watchOnScreen (git-graph-view.js), openPanelOver
 // (git-graph-panel.js), showContextMenu (projects-view.js), gitEmptyState (project-git-view.js), GitLand (git-land.js), BranchBehind (branch-behind.js), FileBrowser
 // (file-browser.js), WorktreePulls (worktree-pulls.js), WorktreeDialogs (git-worktrees-dialogs.js), window.api.
@@ -216,13 +216,12 @@
   function questionFor(check) {
     const only = check.only ? `, with ${check.only} commit${check.only === 1 ? '' : 's'} that ${check.only === 1 ? 'is' : 'are'} nowhere else` : '';
     return [
-      `This folder is deleted, and does not go to the recycle bin: ${check.path}`,
-      check.branch ? `The branch “${check.branch}” stays${only}.` : 'It is on no branch, and a branch or a tag has all of its commits.',
+      `Its folder is deleted for good: ${check.path}`,
+      check.branch && check.only ? `The branch “${check.branch}” stays${only}.` : '',
       WorktreeDialogs.lostText(check),
       WorktreeDialogs.ignoredText(check),
-      check.sessions ? `${count(check.sessions, 'session')} worked in it. You can still read ${check.sessions === 1 ? 'its conversation' : 'their conversations'}, but ${check.sessions === 1 ? 'it' : 'they'} can go on only when there is a folder at this path again.` : '',
-      check.attached.length ? `It is also detached from ${check.attached.join(', ')}.` : '',
-    ].filter(Boolean).join('\n\n');
+      check.sessions ? `${count(check.sessions, 'session')} that worked in it can be read, but not go on.` : '',
+    ].filter(Boolean).join('\n');
   }
 
   async function removeOne(state, entry) {
@@ -262,9 +261,8 @@
       return lost ? ` (${count(lost, 'commit')} that no branch has ${lost === 1 ? 'goes' : 'go'} with it)` : '';
     };
     const lines = gone.map((entry) => entry.path + goes(entry));
-    const more = lines.length - 10;
-    const text = `Git still has ${gone.length === 1 ? 'this worktree' : 'these worktrees'} on its list, but the folder is gone:\n\n${lines.slice(0, 10).join('\n')}${more > 0 ? `\nand ${more} more` : ''}\n\nBranches stay. If a folder is on a drive that is not connected now, connect it first.`;
-    const title = gone.length === 1 ? 'Take it off the list?' : `Take ${gone.length} off the list?`;
+    const text = `${firstNames(lines)}\n\n${gone.length === 1 ? 'The folder is' : 'The folders are'} gone. Is only the drive not connected? Then connect it first.`;
+    const title = gone.length === 1 ? `Take the worktree “${pathBasename(gone[0].path)}” off the list?` : `Take ${gone.length} worktrees off the list?`;
     if (!await confirmDialog(text, { title, confirm: 'Take off the list', danger: true })) return;
     const result = await ask(state, 'prune', gone.map((entry) => entry.path));
     if (!result.ok) await alertDialog(result.error, { title: 'Still on the list' });

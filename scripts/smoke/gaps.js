@@ -89,7 +89,7 @@ function gaps({ run, SESSIONS, tab, open, sleep, page: now }) {
       await page.click('#ws-set-remove', 'Remove project');
       await page.waitFor('what is lost', `document.querySelector('.app-dialog')?.textContent.includes('Its track is deleted')`);
       await sleep(700); // a click sooner than this is taken for a slip (dialogs.js)
-      await page.enter();
+      await page.sayYes();
       await page.waitFor('it to be gone', `!(${ids}).includes(${JSON.stringify(id)})`);
       await picture();
       await undo(page, 'Removed');

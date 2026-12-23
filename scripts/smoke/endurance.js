@@ -114,7 +114,7 @@ function steps({ run, app, windows }) {
     await page.eval(`void confirmAndStopSession(${JSON.stringify(id)})`);
     await page.waitFor('the question before a stop', shown('.app-dialog'));
     await sleep(700); // a click sooner than this is taken for a slip (dialogs.js)
-    await page.enter();
+    await page.sayYes();
     await waitFor('the program to end', () => !isAlive(pid));
     await page.waitFor('its terminal to go', `!openSessions.has(${JSON.stringify(id)})`, WAIT_MS);
   };
@@ -249,7 +249,7 @@ function steps({ run, app, windows }) {
       await page.click('#terminal-stop-btn', 'the Stop button');
       await page.waitFor('the question before a stop', shown('.app-dialog'));
       await sleep(700);
-      await page.enter();
+      await page.sayYes();
       await waitFor('the program to end', () => !isAlive(pid));
       for (const old of [id, newId]) {
         fs.rmSync(path.join(run.home, '.claude', 'projects', encodeProjectPath(cwd), `${old}.jsonl`), { force: true });

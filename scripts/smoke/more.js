@@ -1272,7 +1272,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the question before a stop', shown('.app-dialog'));
     await picture();
     await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
-    await page.enter();
+    await page.sayYes();
     await waitFor('the program to end', () => !isAlive(program.pid));
   });
 

@@ -20,7 +20,7 @@
   /** Main answers { ok, error }; a call that failed is told in the same way. */
   async function ask(call) {
     const { ok, error } = await call().catch((err) => ({ ok: false, error: err.message }));
-    if (!ok) await alertDialog(`The session was not changed. ${error}`);
+    if (!ok) await alertDialog(error, { title: 'The session was not changed' });
   }
 
   const setAside = (id, wish) => ask(() => window.api.setSessionAside(id, wish));

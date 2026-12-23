@@ -188,7 +188,7 @@ test('Add Project: Enter on Cancel or Browse adds nothing, in the path or on Add
 });
 
 test('the one-line question of the Projects tab: Enter on Cancel cancels', async () => {
-  const code = cut('public/projects-view.js', 'function showPromptDialog({', 'async function promptNewTrack(project) {');
+  const code = cut('public/projects-view.js', 'const promptLeft = new Map();', 'async function promptNewTrack(project) {');
   for (const [target, answer] of [['.add-project-cancel-btn', null], ['#ws-prompt-input', 'Build'], ['.add-project-add-btn', 'Build']]) {
     const page = bootPage();
     vm.runInContext(code, page.ctx, { filename: 'public/projects-view.js' });
@@ -198,6 +198,26 @@ test('the one-line question of the Projects tab: Enter on Cancel cancels', async
     page.enter(dialog.querySelector(target));
     assert.equal(await asked, answer, target);
   }
+});
+
+test('a new name that was typed is there after Escape or Cancel; a used one and that of something that has a name are not', async () => {
+  const page = bootPage();
+  vm.runInContext(cut('public/projects-view.js', 'const promptLeft = new Map();', 'async function promptNewTrack(project) {'), page.ctx, { filename: 'public/projects-view.js' });
+  const ask = async (options, typed, target) => {
+    const asked = page.ctx.showPromptDialog(options);
+    const input = page.dialog().querySelector('#ws-prompt-input');
+    const shown = /value="([^"]*)"/.exec(page.dialog().innerHTML)?.[1] ?? input.value;
+    input.value = typed;
+    page.enter(page.dialog().querySelector(target));
+    await asked;
+    return shown;
+  };
+  const [no, yes] = ['.add-project-cancel-btn', '.add-project-add-btn'];
+  assert.equal(await ask({ title: 'New track' }, 'Build', no), '');
+  assert.equal(await ask({ title: 'New track' }, 'Build', yes), 'Build');
+  assert.equal(await ask({ title: 'New track' }, '', no), '');
+  await ask({ title: 'Rename track', value: 'Old' }, 'New', no);
+  assert.equal(await ask({ title: 'Rename track', value: 'Old' }, 'New', no), 'Old');
 });
 
 // A session can be moved into this window, and is shown, while a view or a box is open.
@@ -215,4 +235,18 @@ test('a box or view that closes gives the keyboard to the terminal on screen, no
   restoreFocusAfterAppDialog(textarea('hidden', []));
   restoreFocusAfterAppDialog(textarea('a field on screen', [{}]));
   assert.deepEqual(focused, ['moved here', 'a field on screen']);
+});
+
+test('a box that closes over the graph of the notes gives the keyboard back to the graph, not to the terminal behind it', () => {
+  const focused = [];
+  const { restoreFocusAfterAppDialog } = load(cut('public/dialogs.js', 'function restoreFocusAfterAppDialog(previous) {', 'function openAppDialog(request, done) {'), {
+    file: 'public/dialogs.js',
+    globals: {
+      ...layerKeys(), document: { body: {}, activeElement: { isConnected: true, getClientRects: () => [1] } }, activeSessionId: 'behind',
+      focusSessionView: () => focused.push('behind'),
+      openSessions: new Map([['behind', { element: { offsetParent: {}, closest: (selector) => (selector === '[inert]' ? {} : null) }, terminal: {} }]]),
+    },
+  });
+  restoreFocusAfterAppDialog({ tagName: 'BUTTON', isConnected: true, getClientRects: () => [1], focus: () => focused.push('a button of the graph') });
+  assert.deepEqual(focused, ['a button of the graph']);
 });

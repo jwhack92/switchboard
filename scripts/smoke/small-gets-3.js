@@ -54,7 +54,7 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
       await page.waitFor('it among the archived', `(${shown(row(DOOMED))}) && sessionMap.get(${JSON.stringify(DOOMED.id)}).archived === 1`);
       const ask = async () => {
         await rowMenu(page, DOOMED, 'Delete for good');
-        await page.waitFor('the question', `document.querySelector('.app-dialog-message')?.textContent.startsWith('Delete “${DOOMED.title}”?')`);
+        await page.waitFor('the question', `document.querySelector('.app-dialog h3')?.textContent.startsWith('Delete “${DOOMED.title}”?')`);
         await sleep(400); // a key sooner than this is no answer (dialogs.js)
       };
       await ask();
@@ -64,7 +64,7 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
       await sleep(200);
       if (!fs.existsSync(file)) throw new Error('it was deleted without a yes');
       await ask();
-      await page.enter();
+      await page.sayYes();
       await page.waitFor('it to leave the list', `!document.querySelector(${JSON.stringify(row(DOOMED))}) && !sessionMap.has(${JSON.stringify(DOOMED.id)})`);
       await page.waitFor('the line that says so', `document.querySelector('#status-bar-note')?.textContent.startsWith('Deleted “${DOOMED.title}”')`);
       const binned = outside().filter((entry) => entry.what === 'binned' && path.basename(entry.file).startsWith(DOOMED.id)).map((entry) => path.basename(path.dirname(entry.file)));
@@ -127,7 +127,7 @@ function smallGets({ run, out, outsideDir, outside, SESSIONS, tab, open, page: n
       await narrow('diff', `${bar}, ${bar} *`);
       await picture();
       await page.click('.file-panel-accept-btn', 'Accept');
-      await page.waitFor('the question', `document.querySelector('.app-dialog h3')?.textContent === 'File changed'`);
+      await page.waitFor('the question', `document.querySelector('.app-dialog h3')?.textContent.startsWith('Replace “')`);
       await sleep(400);
       await page.escape();
       await page.click(`${bar} .viewer-notice-action`, 'Compare with the file now');

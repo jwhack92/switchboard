@@ -503,7 +503,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-forked', (_event, oldId, newId, reason, info) => callback(oldId, newId, reason, info));
   },
   onProjectsChanged: (callback) => {
-    ipcRenderer.on('projects-changed', (_event, reason) => callback(reason));
+    ipcRenderer.on('projects-changed', (_event, reason, sessions) => callback(reason, sessions));
   },
   onStatusUpdate: (callback) => {
     ipcRenderer.on('status-update', (_event, text, type) => callback(text, type));

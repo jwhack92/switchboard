@@ -214,7 +214,7 @@ async function runChecks(run, out, results) {
     const { pid } = await programOf(run, OPEN[2].id);
     await timed(page, 'stop: the question', shown('.app-dialog'), () => page.click('#terminal-stop-btn', 'Stop'));
     await sleep(700); // a click sooner than this is taken for a slip (dialogs.js)
-    await timed(page, 'stop: another session on screen', onScreen(OPEN[1]), () => page.enter());
+    await timed(page, 'stop: another session on screen', onScreen(OPEN[1]), () => page.sayYes());
     await page.waitFor('its end', `!openSessions.has('${OPEN[2].id}')`, WAIT_MS);
     if (isAlive(pid)) throw new Error('the program is still there');
     await go(page, OPEN[2], 'resume a session');

@@ -170,7 +170,7 @@ async function checkFolderMoved({ page, run, session, outsideDir, sleep, picture
   await page.waitFor('the question', `document.querySelector('.app-dialog')?.textContent.includes('its settings')`);
   await picture();
   await sleep(700); // a click sooner than this is taken for a slip (dialogs.js)
-  await page.enter();
+  await page.sayYes();
   await page.waitFor('the new folder in the list', `cachedAllProjects.some((p) => p.projectPath === ${JSON.stringify(to)})`);
   const [kept, left] = await page.eval(`Promise.all([${JSON.stringify('project:' + to)}, ${JSON.stringify('project:' + from)}].map((key) => window.api.getSetting(key)))`);
   if (!kept?.chrome || left) throw new Error(`the settings did not go along: ${JSON.stringify([kept, left])}`);

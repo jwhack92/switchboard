@@ -46,7 +46,7 @@
       editors ? `${count(editors, 'file has', 'files have')} text that is not saved: there it is changed in the editor.` : '',
       late ? 'The search was stopped after 20 seconds, so only what it found is replaced.' : '',
     ].filter(Boolean);
-    return `Replace ${matchesIn(matches, files)}?\n\n${more.join('\n')}`;
+    return { title: `Replace ${matchesIn(matches, files)}?`, message: more.join('\n') };
   }
 
   /** What became of it: { text, all }, all with the name of every file that was left alone. */
@@ -217,8 +217,8 @@
       const { words } = asked;
       const chosen = paths.map((path) => ({ path, ...files.get(path) }));
       const sum = (field) => chosen.reduce((total, file) => total + file[field], 0);
-      const text = question({ words, by: by.value, files: chosen.length, matches: sum('matches'), listed: sum('listed'), editors: chosen.filter(({ editor }) => editor).length, late });
-      if (!await confirmDialog(text, { title: 'Replace in files', confirm: 'Replace' })) return;
+      const { title, message } = question({ words, by: by.value, files: chosen.length, matches: sum('matches'), listed: sum('listed'), editors: chosen.filter(({ editor }) => editor).length, late });
+      if (!await confirmDialog(message, { title, confirm: 'Replace' })) return;
       // Another session can be on screen by now, with the same files in another folder.
       const now = finder.request();
       if (working || !finder.isSettled() || Object.keys(asked).some((name) => asked[name] !== now[name])) return;

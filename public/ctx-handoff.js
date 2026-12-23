@@ -496,15 +496,14 @@ function gateText(gate, use, opts) {
     const lines = [];
     if (reason) lines.push(reason + '.');
     if (g.draft === true) lines.push("There is also text in this session's input box.");
-    lines.push('Type "' + o.line + '" into this session anyway?');
     if (g.draft === true || reason === "There is text in this session's input box") {
       lines.push(o.hold === true
-        ? 'If your own text is there, the line is typed after it and is not sent.'
-        : 'If your own text is there, it is sent together with this line.');
+        ? 'The line is typed after it, and is not sent.'
+        : 'It is sent together with the line.');
     } else {
-      lines.push('If the terminal is asking you something, cancel: the typed line could answer it.');
+      lines.push('If the terminal asks you something, the line could answer it.');
     }
-    return lines.join('\n\n');
+    return lines.join(' ');
   }
   if (use === 'note') return 'Not typed. ' + reason + '.' + (advice ? ' ' + advice : '');
   return '';
@@ -2299,7 +2298,7 @@ async function handoffConfirmTyping(gate, line) {
   try {
     const text = gateText(gate, 'box', { line, hold: ENTER_HOLD });
     return typeof confirmDialog === 'function'
-      && (await confirmDialog(text, { confirm: 'Type it anyway' })) === true;
+      && (await confirmDialog(text, { title: 'Type “' + line + '” anyway?', confirm: 'Type it anyway', danger: true })) === true;
   } catch { return false; }
 }
 

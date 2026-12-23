@@ -183,7 +183,7 @@ function page(answers, found = null) {
         calls.push(['start', options.elsewhere || '']);
         return found && !options.elsewhere ? { ok: false, error: 'it runs in another program', elsewhere: found } : { ok: true };
       } } },
-      confirmDialog: async (message, options) => { calls.push(['ask', message.split('\n')[0], options.confirm, options.other || '']); return answers.shift(); },
+      confirmDialog: async (message, options) => { calls.push(['ask', options.title, options.confirm, options.other || '']); return answers.shift(); },
       showJsonlViewer: async (s) => { calls.push(['messages', s.sessionId]); },
       SessionChains: require('../test-support/no-session-chains'), openSessions: new Map(), sessionMap: new Map(), gridCards: new Map(), pendingSessions: new Map(), gridViewActive: false,
       activeSessionId: null, activePtyIds: new Set(), setActiveSession: (id) => { ctx.activeSessionId = id; }, terminalHeader: { style: {} }, placeholder: { style: {} },
@@ -198,7 +198,7 @@ function page(answers, found = null) {
 
 test('a click on one that runs elsewhere: open it anyway, look at its messages, or nothing', async () => {
   const other = { background: false, canAttach: false };
-  const ask = ['ask', 'Pier', 'Message history', 'Open here anyway'];
+  const ask = ['ask', 'Open “Pier” here too?', 'Message history', 'Open here anyway'];
   for (const [answer, ...then] of [['other', ['show', 'S'], ['start', 'open']], [true, ['messages', 'S']], [false]]) {
     const { calls, ctx, open } = page([answer], other);
     await open();
@@ -212,16 +212,15 @@ test('a click on one that went on and may still run: the same question in other 
     const { calls, ctx, open } = page(['other'], { kept });
     const asked = [];
     const { confirmDialog } = ctx;
-    ctx.confirmDialog = (message, options) => { asked.push(message, options.title); return confirmDialog(message, options); };
+    ctx.confirmDialog = (message, options) => { asked.push(message); return confirmDialog(message, options); };
     await open();
-    assert.deepEqual(calls.slice(3), [['ask', 'Pier', 'Message history', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
-    assert.match(asked[0], /It went on when Switchboard closed[^]*two programs write into one conversation/);
-    assert.equal(asked[1], 'This session may still run');
+    assert.deepEqual(calls.slice(3), [['ask', 'Open “Pier” here too?', 'Message history', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
+    assert.match(asked[0], /(?:has it now|may still run)[^]*Two programs would write into one conversation/);
   }
 });
 
 test('a click on a background session: attach, messages, or nothing', async () => {
-  const ask = ['ask', 'Pier', 'Attach', 'Message history'];
+  const ask = ['ask', 'Attach “Pier”?', 'Attach', 'Message history'];
   for (const [answer, ...then] of [[true, ['show', 'S'], ['start', 'attach']], ['other', ['messages', 'S']], [false]]) {
     const { calls, open } = page([answer], { background: true, canAttach: true });
     await open();
@@ -229,7 +228,7 @@ test('a click on a background session: attach, messages, or nothing', async () =
   }
   const lost = page([true], { background: true, canAttach: false });
   await lost.open();
-  assert.deepEqual(lost.calls.slice(3), [['ask', 'Pier', 'Message history', ''], ['messages', 'S']], 'no way to open it is offered');
+  assert.deepEqual(lost.calls.slice(3), [['ask', '“Pier” cannot be opened here', 'Message history', ''], ['messages', 'S']], 'no way to open it is offered');
 });
 
 test('the question does not come over a session that was clicked in the meantime', async () => {
@@ -243,7 +242,7 @@ test('the question does not come over a session that was clicked in the meantime
   assert.equal(ctx.activeSessionId, 'another');
   assert.equal(notes[0].text, 'Pier was not opened: it runs in another program.');
   await notes[0].action.run();
-  assert.deepEqual(calls.slice(3), [['ask', 'Pier', 'Message history', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
+  assert.deepEqual(calls.slice(3), [['ask', 'Open “Pier” here too?', 'Message history', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
 });
 
 test('the sessions of the last run are not asked about, and stay closed', async () => {

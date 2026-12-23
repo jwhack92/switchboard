@@ -73,7 +73,7 @@ async function checkWorktrees({ page, run, out, tab, picture, sleep, git }) {
   await press('Take worktrees without a folder off the list');
   await says('its path', '.app-dialog-message', 'berth-gone');
   await sleep(700);
-  await page.enter();
+  await page.sayYes();
   await page.waitFor('it to leave the list', `!${rowOf(gone)} && document.querySelectorAll('.wt-row').length === 4`, 15000);
 
   // Clean up: nothing is chosen, and nothing goes before it is.
@@ -120,13 +120,13 @@ async function checkWorktrees({ page, run, out, tab, picture, sleep, git }) {
   fs.writeFileSync(path.join(made, 'chart.tmp'), 'invented\n');
   await page.eval(`GitWorktrees.changed(); selectProject(${JSON.stringify(project)}, { tab: 'git' })`);
   await more('berth-new', 'Remove');
-  await says('the question', '.app-dialog-message', 'The branch “berth/new” stays');
+  await says('the question', '.app-dialog h3', 'Remove the worktree “berth-new”?');
   await says('the commit that goes', '.app-dialog-message', '1 older commit that no branch has goes with it: ');
   await says('its text', '.app-dialog-message', 'Lose the anchor');
   await says('the ignored file', '.app-dialog-message', 'chart.tmp');
   await page.screenshot(path.join(out, 'worktrees-remove.png'));
   await sleep(700);
-  await page.enter();
+  await page.sayYes();
   await page.waitFor('it to leave the list', `!${rowOf(made)} && document.querySelectorAll('.wt-row').length === 3`, 15000);
   if (fs.existsSync(made)) throw new Error('its folder is still there');
   await page.click('#git-workspace-changes-tab', 'Changes');

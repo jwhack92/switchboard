@@ -160,11 +160,7 @@ window._setSessionMaxAge = (v) => { sessionMaxAgeDays = v; };
 window._applyTerminalTheme = (themeName) => {
   currentThemeName = themeName;
   TERMINAL_THEME = getTerminalTheme();
-  for (const entry of [...openSessions.values(), ...taskLogViews.values()]) {
-    entry.terminal.options.theme = TERMINAL_THEME;
-    entry.terminal.options.minimumContrastRatio = TERMINAL_THEME.contrast || 1;
-    entry.element.style.backgroundColor = TERMINAL_THEME.background;
-  }
+  recolorTerminals(() => [...openSessions.values(), ...taskLogViews.values()], TERMINAL_THEME, openSessions.get(activeSessionId)); // look-change.js
 };
 
 /** Global settings at startup, and what any window has just saved. A damaged value is left out: this window keeps what it has. */
@@ -1377,7 +1373,10 @@ async function confirmAndStopSession(sessionId) {
     const what = await StopTurn.ask(name, currentId()); // stop-turn.js
     if (what === 'other') StopTurn.stop(currentId());
     if (what !== true) return;
-  } else if (!await confirmDialog([`Stop ${name}?`, ...StopWords.ofOne(sessionMap.get(sessionId) || held?.session, currentId())].join('\n\n'), { confirm: 'Stop', danger: true })) return;
+  } else {
+    const session = sessionMap.get(sessionId) || held?.session;
+    if (!await confirmDialog(StopWords.ofOne(session, currentId()), { title: `Stop ${name}?`, confirm: 'Stop', danger: StopWords.loses(session, currentId()) })) return;
+  }
   const stopping = currentId();
   noteStopping(stopping, true);
   const stopped = await stopSessionPlain(stopping);
@@ -1680,20 +1679,13 @@ const projectReload = ProjectReload.create({
 function loadProjects(options) {
   return projectReload.load(options);
 }
+const activityPatch = SessionActivity.create({
+  sessions: sessionMap,
+  lists: () => ({ folders: [cachedProjects, cachedAllProjects], trees: [cachedProjectTree, cachedProjectTreeAll] }),
+});
 
-async function loadProjectsNow({ resort, reason }) {
-  const wasEmpty = cachedProjects.length === 0;
-  if (wasEmpty) {
-    loadingStatus.textContent = 'Loading\u2026';
-    loadingStatus.className = 'active';
-    loadingStatus.style.display = '';
-  }
-  const [answer] = await Promise.all([
-    window.api.getProjectLists(),
-    // Scheduled tasks ride along: the folder clocks and the session chips read
-    // the cache it fills, and both are rebuilt by the refreshSidebar below.
-    typeof loadSchedules === 'function' ? loadSchedules().catch(() => null) : null,
-  ]);
+/** The lists as main sent them become those of this window. */
+function takeProjectLists(answer) {
   const { projects: defaultProjects, allProjects, tree, treeAll, oneRow } = typeof answer === 'string' ? JSON.parse(answer) : answer;
   cachedProjects = defaultProjects;
   cachedAllProjects = allProjects;
@@ -1738,6 +1730,29 @@ async function loadProjectsNow({ resort, reason }) {
       // vanishes from that project's pane on the very next refresh.
       if (typeof injectPendingIntoTree === 'function') injectPendingIntoTree(pending.session);
     }
+  }
+}
+
+async function loadProjectsNow({ resort, reason }) {
+  const wasEmpty = cachedProjects.length === 0;
+  if (wasEmpty) {
+    loadingStatus.textContent = 'Loading\u2026';
+    loadingStatus.className = 'active';
+    loadingStatus.style.display = '';
+  }
+  // When sessions were only used, the lists that are here are right but for that.
+  const isPatched = reason === 'activity' && activityPatch.apply();
+  if (!isPatched) activityPatch.reading();
+  if (reason === 'activity') reason = 'sessions'; // what is drawn knows no other word for it
+  const [answer] = await Promise.all([
+    isPatched ? null : window.api.getProjectLists(),
+    // Scheduled tasks ride along: the folder clocks and the session chips read
+    // the cache it fills, and both are rebuilt by the refreshSidebar below.
+    typeof loadSchedules === 'function' ? loadSchedules().catch(() => null) : null,
+  ]);
+  if (!isPatched) {
+    takeProjectLists(answer);
+    activityPatch.read();
   }
 
   // Track active plain terminals in pendingSessions/sessionMap (data now comes from backend)
@@ -2544,7 +2559,10 @@ const sessionRestore = startSessionRestore({
 });
 
 // Live-reload sidebar when filesystem changes are detected
-window.api.onProjectsChanged(projectReload.changed);
+window.api.onProjectsChanged((reason, sessions) => {
+  activityPatch.note(sessions);
+  projectReload.changed(reason);
+});
 document.addEventListener('visibilitychange', projectReload.resume);
 
 // Status bar
@@ -2972,12 +2990,9 @@ async function clearStop() {
   // Confirmation belongs on the way OUT. Engaging a stop is the safe direction;
   // lifting one is not, so it should not be a single stray click.
   const reason = stopState.halted && stopState.halted.reason;
-  const msg = 'Let scheduled tasks run again?'
-    + (reason ? `\n\nThey were stopped because:\n${reason}` : '')
-    + ((stopState.survivors || []).length
-      ? `\n\n${stopState.survivors.length} of the processes stopped last time may still be running.`
-      : '');
-  if (!await confirmDialog(msg, { confirm: 'Resume' })) return;
+  const alive = (stopState.survivors || []).length;
+  const msg = [reason && `Why they were stopped: ${reason}`, alive && `${alive} of the processes stopped last time may still run.`].filter(Boolean).join('\n');
+  if (!await confirmDialog(msg, { title: 'Let scheduled tasks run again?', confirm: 'Resume' })) return;
   try {
     await window.api.clearDriverHalt();
     setStopOutcome('scheduled tasks may run again', 'ok');

@@ -12,6 +12,7 @@ const { encodeProjectPath } = require('../../encode-project-path');
 const { sleep } = require('../smoke/app');
 const { parseKey, word, SESSIONS, PROJECTS } = require('./steps');
 const { createFeatures } = require('./features');
+const { createDay } = require('./day');
 
 const MOST_OPEN = 9; // sessions that run at the same time: each is a program of its own
 const DIALOG_GUARD_MS = 650; // an answer sooner than this is taken for a slip (dialogs.js)
@@ -28,7 +29,7 @@ const PLACE = `(selector, block = 'nearest') => {
 }`;
 
 /** run: { harbor, ..., home }. inMain(expression): runs it in the main process. */
-function createHands({ run, inMain, typing, promised, isStarted, noteStopped, windows, mostWindows = 3 }) {
+function createHands({ run, inMain, typing, promised, isStarted, noteStopped, isAlive = () => false, isDeaf = () => false, windows, mostWindows = 3, mostOpen = MOST_OPEN, quit, startAgain, slow }) {
   const mouse = (page, type, at, more) => page.send('Input.dispatchMouseEvent', { type, ...at, ...more });
 
   /** Opens the Older fold, and the folders in it, until the row is on screen. A new window has them closed. */
@@ -149,7 +150,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
   /** Session number s, or one that runs when one more program would be too many. */
   async function wanted(page, s) {
     const { id } = SESSIONS[s];
-    if (isStarted(id) || await countOpen() < MOST_OPEN) return id;
+    if (isStarted(id) || await countOpen() < mostOpen) return id;
     const running = SESSIONS.map((one) => one.id).filter(isStarted);
     return running.length ? running[s % running.length] : id;
   }
@@ -165,7 +166,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     for (let i = 0; i < 20 && !await page.value('!!document.querySelector(".app-dialog")'); i++) await sleep(25);
     if (!await page.value('!!document.querySelector(".app-dialog")')) return;
     await sleep(DIALOG_GUARD_MS);
-    if (answer === 'yes') await page.enter(); else await page.escape();
+    if (answer === 'yes') await page.sayYes(); else await page.escape();
   }
 
   /** It was told to end just now, and what comes after that can be lost. */
@@ -386,7 +387,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
       return true;
     },
     async newSession(page, { p, plain }) {
-      if (await countOpen() >= MOST_OPEN) return false;
+      if (await countOpen() >= mostOpen) return false;
       const n = await page.value(`[...document.querySelectorAll('#sidebar-content .project-header')].findIndex((h) => h.textContent.includes(${JSON.stringify(PROJECTS[p])}))`);
       if (n < 0) return false;
       const id = await page.value(`[...document.querySelectorAll('#sidebar-content .project-header')][${n}].id`);
@@ -398,7 +399,11 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     async pause(page, { ms }) { await sleep(ms); return true; },
   };
 
-  Object.assign(STEPS, createFeatures({ run, inMain, typing, promised, tools: { click, clickNth, choose, pick, press, letters, inRowMenu, mouse, answerQuestion, onProject, countOpen, noteChoice, sayTo, runningOne, place: PLACE, VIEW_MENU, MOST_OPEN } }));
+  Object.assign(STEPS, createFeatures({ run, inMain, typing, promised, tools: { click, clickNth, choose, pick, press, letters, inRowMenu, mouse, answerQuestion, onProject, countOpen, noteChoice, sayTo, runningOne, place: PLACE, VIEW_MENU, MOST_OPEN: mostOpen } }));
+  const { comes, isThere, insert, all, button } = STEPS.tools;
+  delete STEPS.tools;
+  Object.assign(STEPS, createDay({ run, inMain, typing, promised, quit, startAgain, slow,
+    tools: { click, clickNth, choose, pick, press, letters, inRowMenu, answerQuestion, sayTo, runningOne, isThere, comes, insert, all, button, VIEW_MENU, windows, noteStopped, isAlive, isDeaf } }));
 
   /** What lies over the page keeps the mouse from it: who wanted something behind it closes it and tries again. */
   async function act(page, step) {
@@ -413,7 +418,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     return STEPS[step.kind](page, step);
   }
 
-  return { do: act, click, keyboard };
+  return { do: act, click, keyboard, sayTo };
 }
 
 module.exports = { createHands, MOST_OPEN };

@@ -47,7 +47,7 @@ const windowsFs = (...files) => ({
 const fakeChild = (pid) => Object.assign(new EventEmitter(), { pid, stderr: new EventEmitter() });
 
 /** The scheduler's function, loaded with exactly the names it is handed. */
-function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe', args: [] }, halted = false, stays = false, spawn = null, child = null, cleanPtyEnv = { Path: 'C:\\bin;C:\\Windows\\System32' } }) {
+function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe', args: [] }, halted = false, closing = false, stays = false, spawn = null, child = null, cleanPtyEnv = { Path: 'C:\\bin;C:\\Windows\\System32' } }) {
   once(SCHEDULE_START);
   once(SCHEDULE_END);
   const log = fakeLog();
@@ -56,6 +56,7 @@ function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe
   const registered = [];
   const reports = [];
   const ended = [];
+  let stops = 0;
   let last = null;
   const context = load(cut('main.js', SCHEDULE_START, SCHEDULE_END), {
     file: 'main.js',
@@ -65,16 +66,19 @@ function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe
       resolveShell: () => profile,
       driverStore: {
         isHalted: () => (halted ? { halted: true, reason: 'stop in force' } : { halted: false }),
-        appendEvent: (...args) => events.push(args),
+        appendEvent: (...args) => events.push(args), paths: () => ({ dir: 'the registry' }),
       },
+      runsAreOver: closing,
       log,
       cpSpawn: (file, args, options) => {
         spawns.push({ file, args, options });
         last = child || (spawn && spawn()) || fakeChild(7000 + spawns.length);
+        // As workers/spawn.js: it is in the registry before anybody hears that it runs.
+        if (options.record?.dir === 'the registry' && last.pid !== undefined) registered.push({ ...options.record, pid: last.pid });
         return last;
       },
       mainFaults: { report: (...args) => reports.push(args) },
-      custody: { register: (entry) => { if (typeof entry.pid !== 'number') throw new Error('no pid'); registered.push(entry); }, unregister() {}, killTree() {}, endChild: (one) => ended.push(one.pid) },
+      custody: { stops: () => stops, unregister() {}, endChild: (one) => ended.push(one.pid) },
       cleanPtyEnv,
       LAUNCH_HOST: host,
       planLaunch: launchPlan.planLaunch,
@@ -88,7 +92,7 @@ function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe
     if (!stays && last?.pid !== undefined) last.emit('spawn');
     return answer;
   };
-  return { run, ended, halt: () => { halted = true; }, log, spawns, events, registered, reports, done: () => done, cleanPtyEnv };
+  return { run, ended, halt: () => { halted = true; stops++; }, lift: () => { halted = false; }, log, spawns, events, registered, reports, done: () => done, cleanPtyEnv };
 }
 
 test('main-launch-wiring: the scheduler asks launch-plan.js; the HALT gate decides first, a missing claude starts nothing, and every child gets an array', async (t) => {
@@ -196,11 +200,36 @@ test('main-launch-wiring: a run that did not start or did not end well is said',
     const child = fakeChild(9);
     const s = bootScheduler({ host, child, stays: true });
     const answer = s.run();
-    assert.equal(s.registered.length, 0);
     s.halt();
     child.emit('spawn');
     assert.match(await answer, /Scheduled tasks are stopped/);
     assert.deepEqual([s.registered.map(({ pid }) => pid), s.ended], [[9], [9]]);
+  });
+
+  await t.test('also when the stop is lifted again before the program runs', async () => {
+    const child = fakeChild(9);
+    const s = bootScheduler({ host, child, stays: true });
+    const answer = s.run();
+    s.halt();
+    s.lift();
+    child.emit('spawn');
+    assert.match(await answer, /Scheduled tasks are stopped: stopped while it was being started/);
+    assert.deepEqual(s.ended, [9]);
+  });
+
+  await t.test('none is started once the quit has ended those that ran', () => {
+    const s = bootScheduler({ host, closing: true });
+    assert.equal(s.run(), 'Switchboard is closing.');
+    assert.deepEqual([s.spawns.length, s.done()], [0, 1]);
+  });
+
+  await t.test('one that could not be recorded was ended, and that is the reason', async () => {
+    const child = fakeChild(undefined);
+    const s = bootScheduler({ host, child });
+    const answer = s.run();
+    child.emit('error', Object.assign(new Error('no space'), { code: 'NOT_RECORDED' }));
+    assert.equal(await answer, 'The run could not be recorded, so it was ended: no space');
+    assert.equal(s.done(), 1);
   });
 
   await t.test('a program that cannot be started is an answer with the reason, not an uncaught error', async () => {

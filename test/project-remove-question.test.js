@@ -12,6 +12,7 @@ async function asked({ schedules = [], tracks = [], folders = [], panel = null, 
   let question = null;
   const page = load([
     cut(VIEW, 'function pathBasename(p) {', '/**\n * Label for a Folder'),
+    cut(VIEW, 'const pausesText = (count)', '/**\n * Asks before a project'),
     cut(VIEW, '/** Files of this project with text typed', '// --- "Sessions start in" select'),
   ].join('\n'), {
     file: VIEW,
@@ -45,6 +46,6 @@ test('nothing is asked when nothing is lost, or it is of another project: it has
 });
 
 test('the folders attached to it are named: that list is nowhere else', async () => {
-  assert.match(await asked({ folders: [{}] }), /Its attached folder is detached, and stays on disk\./);
-  assert.match(await asked({ folders: [{}, {}] }), /Its 2 attached folders are detached, and stay on disk\./);
+  assert.match(await asked({ folders: [{}] }), /Its attached folder is detached\./);
+  assert.match(await asked({ folders: [{}, {}] }), /Its 2 attached folders are detached\./);
 });

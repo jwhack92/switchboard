@@ -182,6 +182,12 @@ class Page {
   enter() { return this.key('Enter', { keyCode: 13, text: '\r' }); }
   escape() { return this.key('Escape', { keyCode: 27 }); }
 
+  /** Yes to the question that is open, with the keyboard. Enter alone is Cancel where something cannot be undone (dialogs.js). */
+  async sayYes() {
+    await this.eval(`document.querySelector('.app-dialog .add-project-actions button:last-child').focus()`);
+    await this.enter();
+  }
+
   async screenshot(file) {
     const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(file, Buffer.from(data, 'base64'));

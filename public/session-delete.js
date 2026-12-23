@@ -9,10 +9,9 @@ const DELETED_NOTE_MS = 12000;
 
 const recycleBin = () => (window.api.platform === 'win32' ? 'Recycle Bin' : 'Trash');
 
-function deleteSessionQuestion(session, { bytes, usedMs }) {
+function deleteSessionQuestion({ bytes, usedMs }) {
   const used = new Date(usedMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  return `Delete “${archivedName(session)}”?\n\n${FileBrowser.formatBytes(bytes)}, last used ${used}.\n\n`
-    + `The conversation, those of its agents and what Claude Code keeps to undo its changes go to the ${recycleBin()}. The files of your project stay as they are.`;
+  return `${FileBrowser.formatBytes(bytes)}, last used ${used}. It goes to the ${recycleBin()}.`;
 }
 
 async function deleteSessionForGood(session) {
@@ -23,7 +22,7 @@ async function deleteSessionForGood(session) {
   try {
     const found = await window.api.lookAtSessionToDelete(id);
     if (found.error) { await failed(found.error); return; }
-    if (!await confirmDialog(deleteSessionQuestion(asked, found), { title: 'Delete for good', confirm: 'Delete', danger: true })) return;
+    if (!await confirmDialog(deleteSessionQuestion(found), { title: `Delete “${archivedName(asked)}”?`, confirm: 'Delete', danger: true })) return;
     const result = await window.api.deleteSession(id, found.usedMs);
     if (result.error) { await failed(result.error); return; }
     // Its terminal has ended, and there is nothing left to open again.

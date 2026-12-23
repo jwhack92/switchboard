@@ -50,21 +50,21 @@
 
   async function ask(call, failed) {
     const answer = await call.catch((err) => ({ ok: false, error: err.message }));
-    if (!answer.ok) await alertDialog(`${failed} ${answer.error}`);
+    if (!answer.ok) await alertDialog(answer.error, { title: failed });
     return answer.ok;
   }
 
-  const toggle = (session) => ask(window.api.setKeepCopy(session.sessionId, !session.keepCopy), 'This was not changed.');
+  const toggle = (session) => ask(window.api.setKeepCopy(session.sessionId, !session.keepCopy), 'Not changed');
 
   async function putBack(session) {
-    if (await ask(window.api.putSessionBack(session.sessionId), 'The session was not put back.')) {
+    if (await ask(window.api.putSessionBack(session.sessionId), 'The session was not put back')) {
       showQuickSwitchNote(`“${nameOf(session)}” is back. Claude Code can go on with it`);
     }
   }
 
   async function deleteCopy(session) {
-    if (!await confirmDialog(`Delete the copy of “${nameOf(session)}”?\n\nClaude Code has deleted this session already. This is the last copy of it.`, { confirm: 'Delete', danger: true })) return;
-    await ask(window.api.deleteSessionCopy(session.sessionId), 'The copy was not deleted.');
+    if (!await confirmDialog('It is the last one: Claude Code has deleted this session already.', { title: `Delete the copy of “${nameOf(session)}”?`, confirm: 'Delete', danger: true })) return;
+    await ask(window.api.deleteSessionCopy(session.sessionId), 'The copy was not deleted');
   }
 
   /** The menu of a session of which only the copy is left: nothing that needs its transcript with Claude Code. details: opens its details. */

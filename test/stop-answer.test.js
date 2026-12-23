@@ -68,8 +68,8 @@ function bootStop({ yes = true, answer = { ok: true }, grid = false, onScreen = 
   const ctx = load(STOP_FLOW, {
     file: 'public/app.js',
     globals: {
-      confirmDialog: async (message) => {
-        seen.asked.push(message);
+      confirmDialog: async (_message, { title }) => {
+        seen.asked.push(title);
         seen.inSetAtAsk = activePtyIds.has('sess1');
         return yes;
       },
@@ -192,17 +192,16 @@ test("stop answer (pin): after a yes the id leaves the running set, the pane cle
   }
 
   await t.test('the question names the session', async () => {
-    const stays = '\n\nIts conversation stays. The files of your project stay as they are.';
     const asks = async (session) => {
       const page = bootStop({ yes: false });
       Object.assign(page.ctx.sessionMap.get('sess1'), session);
       await page.ctx.confirmAndStopSession('sess1');
       return page.seen.asked[0];
     };
-    assert.equal(await asks({ name: 'Fix login', aiTitle: 'no' }), `Stop “Fix login”?${stays}`);
-    assert.equal(await asks({ aiTitle: 'Add tests', summary: 'no' }), `Stop “Add tests”?${stays}`);
-    assert.equal(await asks({ summary: 'word '.repeat(40) }), `Stop “${'word '.repeat(16).trim()}\u2026”?${stays}`);
-    assert.equal(await asks({}), `Stop session sess1?${stays}`);
+    assert.equal(await asks({ name: 'Fix login', aiTitle: 'no' }), `Stop “Fix login”?`);
+    assert.equal(await asks({ aiTitle: 'Add tests', summary: 'no' }), `Stop “Add tests”?`);
+    assert.equal(await asks({ summary: 'word '.repeat(40) }), `Stop “${'word '.repeat(16).trim()}\u2026”?`);
+    assert.equal(await asks({}), `Stop session sess1?`);
   });
 
   await t.test('without a yes nothing is stopped, cleared or redrawn', async () => {
@@ -292,7 +291,7 @@ function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }),
     loadProjects: () => { log.push('reload'); },
     console: { calls: [], error(...args) { this.calls.push(args); } },
     activeSessionId: null,
-    archiveAsks: () => true, archiveRunningQuestion: () => 'Archive it?',
+    archiveAsks: () => true, archiveRunningQuestion: () => ({ message: '', title: 'Archive it?' }),
     noteArchived: (sessions, extra) => { notes.push({ archived: Array.from(sessions, (s) => s.sessionId), stopped: Array.from(extra.stopped, (s) => s.sessionId) }); },
   };
   // The real helper, cut out of public/app.js, on this world's window; undefined until the helper exists.
@@ -590,8 +589,8 @@ test('stop answer: a session whose terminal moves to a new id while the Archive 
 //
 // Two cuts of public/projects-view.js run as one text: what counts as running
 // work and the loop that stops it, then the "Stop all" entry that calls both.
-// The box between them (confirmStopWork) builds its own dialog and is a fake.
-const STOP_WORK = cut('public/projects-view.js', 'function runningWorkInProject(project) {', 'function confirmStopWork(');
+// The box between them (confirmStopWork) is a fake.
+const STOP_WORK = cut('public/projects-view.js', 'function runningWorkInProject(project) {', 'const pausesText = (count)');
 const STOP_ALL = cut('public/projects-view.js', 'async function stopAllInProject(project) {', '// --- Snooze ---');
 
 /**
