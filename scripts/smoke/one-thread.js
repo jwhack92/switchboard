@@ -116,7 +116,7 @@ async function checkOneThread({ run, page, second, picture, project }) {
   await page.eval('toggleGridView(); 0');
   const card = `document.querySelector('.grid-card[data-session-id=${JSON.stringify(THIRD.id)}]')`;
   await page.waitFor('its card under the name of the row', `(() => { const name = ${called}; return !!name && !/^Main session only/.test(name) && ${card}?.querySelector('.grid-card-name').textContent === name && ${card}.getAttribute('aria-label') === name; })()`);
-  await picture('the card of the grid');
+  await picture();
   await page.eval('toggleGridView(); 0');
   await page.eval(`window.api.stopSession(${JSON.stringify(THIRD.id)})`);
   await page.waitFor('it to end', `!activePtyIds.has(${JSON.stringify(THIRD.id)})`);
