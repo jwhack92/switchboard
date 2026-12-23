@@ -589,13 +589,14 @@ function endHistory(entry, done) {
   history.finish = () => {
     clearTimeout(limit);
     flushTerminalBuffer(entry.session.sessionId);
-    entry.terminal.write('', () => {
+    // Behind it can stand what came meanwhile, printed for the size of the history too: that is read before the new one.
+    entry.terminal.write('', () => whenRead(entry.terminal, () => {
       const { sessionId } = entry.session;
       if (history.round) window.api.historyIn(sessionId, history.round); // main has kept it until now
       if (openSessions.get(sessionId) !== entry) { entry.history = null; return; }
       historyOver(entry, isPaneShown(sessionId));
       done(!!(history.sent && history.sized));
-    });
+    }));
   };
   if (history.sent) history.finish();
 }
@@ -623,7 +624,7 @@ function askForRedraw(entry) {
 function fitForHistory(entry, size = null) {
   if (size?.cols && size?.rows) { entry.terminal.resize(size.cols, size.rows); return; }
   safeFit(entry);
-  if (entry.fitted) return;
+  if (entry.fitted || entry.history?.sized) return; // the rest of its history is for the size it has
   // Behind another view it can't be measured. The others here have the size it will get.
   const other = [...openSessions.values()].find((e) => e.fitted);
   if (other) entry.terminal.resize(other.terminal.cols, other.terminal.rows);
@@ -817,12 +818,19 @@ function flushTerminalBuffer(sessionId) {
 
 const READ_MS = 100; // some MB: with more than that waiting, the size does not wait for all of it
 
-/** What came until now was printed for the size of now (terminal-queue.js). */
+/**
+ * What came until now was printed for the size of now (terminal-queue.js). Also half a synchronized
+ * update: xterm draws nothing of it until the other half is there, and read at another size it stays wrong.
+ */
 function readBeforeSize(entry) {
   if (typeof TerminalQueue === 'undefined' || TerminalQueue.isReading(entry.terminal)) return;
-  const sessionId = entry.session?.sessionId;
-  if (!(terminalWriteBuffers.get(sessionId)?.syncDepth > 0)) flushTerminalBuffer(sessionId);
+  flushTerminalBuffer(entry.session?.sessionId);
   TerminalQueue.readAll(entry.terminal, Date.now() + READ_MS);
+}
+
+/** Out of the callback of a write no other part can be read: `does` runs when that is over, and at once anywhere else. */
+function whenRead(terminal, does) {
+  if (typeof TerminalQueue === 'undefined') does(); else TerminalQueue.whenRead(terminal, does);
 }
 
 /**

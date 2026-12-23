@@ -84,3 +84,135 @@ test('also before the console alone gets another size, and what the page still h
   const body = cut('public/terminal-manager.js', 'function readBeforeSize(', '// --- Raw output recorder');
   assert.ok(body.indexOf('flushTerminalBuffer') < body.indexOf('readAll') && body.indexOf('isReading') < body.indexOf('flushTerminalBuffer'));
 });
+
+const pause = (ms) => new Promise((done) => { setTimeout(done, ms); });
+const textOf = ({ buffer: { active } }) => Array.from({ length: active.length }, (_, y) => active.getLine(y).translateToString(true)).join('\n').trimEnd();
+
+test('what is written by who hears that all was read is read too, right after a key', async (t) => {
+  const terminal = open(t);
+  let times = 0;
+  terminal.onWriteParsed(() => {
+    if (times++) return;
+    terminal._core._writeBuffer.handleUserInput(); // as for a key: xterm then reads the next write at once
+    terminal.write('two ');
+  });
+  terminal.write('one ');
+  await pause(20);
+  terminal.write('three');
+  await pause(20);
+  assert.equal(textOf(terminal), 'one two three');
+});
+
+test('a handler that answers with a promise is waited for, and nobody is told that something was read when nothing was', async (t) => {
+  const terminal = open(t);
+  let seen = null;
+  terminal.parser.registerOscHandler(99, () => pause(30).then(() => { seen = textOf(terminal); return true; }));
+  terminal.write('one \x1b]99;x\x07two ');
+  terminal.write('three');
+  assert.equal(TerminalQueue.readAll(terminal, Date.now() + 10), false);
+  await pause(60);
+  assert.equal(seen, 'one', 'nothing was read past it');
+  assert.equal(textOf(terminal), 'one two three');
+  let told = 0;
+  terminal.onWriteParsed(() => { told++; });
+  terminal.write(' four');
+  assert.equal(TerminalQueue.readAll(terminal, Infinity), true);
+  await pause(20); // the timer of the write
+  assert.equal(told, 1);
+});
+
+test('an error in a callback or a handler: the size is given, nothing is read twice, and what follows is read', async (t) => {
+  const { safeFit } = require('../public/terminal-manager');
+  const thrown = [];
+  const listeners = process.listeners('uncaughtException');
+  process.removeAllListeners('uncaughtException');
+  process.on('uncaughtException', (error) => thrown.push(error.message));
+  t.after(() => { process.removeAllListeners('uncaughtException'); for (const one of listeners) process.on('uncaughtException', one); });
+  const terminal = open(t);
+  const entry = entryOf(t, terminal);
+  terminal.parser.registerOscHandler(99, () => { throw new Error('the handler'); });
+  terminal.write('one\r\n', () => { throw new Error('the callback'); });
+  terminal.write('two\x1b]99;x\x07');
+  terminal.write('\x1b[0m\r\nthree\r\n');
+  safeFit(entry);
+  assert.equal(terminal.cols, 76);
+  await pause(20);
+  terminal.write('four');
+  await pause(20);
+  assert.equal(textOf(terminal), 'one\ntwo\nthree\nfour');
+  assert.deepEqual(thrown, ['the callback', 'the handler'], 'and it is said');
+});
+
+test('only a terminal it is attached to is read, and twice is once', (t) => {
+  const terminal = new Terminal({ allowProposedApi: true });
+  t.after(() => terminal.dispose());
+  terminal.write('one');
+  assert.equal(TerminalQueue.readAll(terminal, Infinity), false, 'nobody would know that it is being read');
+  TerminalQueue.attach(terminal);
+  const { _innerWrite } = terminal._core._writeBuffer;
+  assert.equal(TerminalQueue.attach(terminal), true);
+  assert.equal(terminal._core._writeBuffer._innerWrite, _innerWrite);
+  assert.equal(TerminalQueue.readAll(terminal, Infinity), true);
+  assert.match(cut('public/task-runner.js', 'function createTaskLogView(', 'function fitTaskLog('), /TerminalQueue\.attach\(terminal\)/, 'a task has a size too');
+});
+
+/** The parts of the page that a size goes through, for one terminal. */
+function pageOf(entry) {
+  const { load } = require('../test-support/source-cut');
+  const sessions = new Map([['s', entry]]);
+  return load(cut('public/terminal-manager.js', '// What a running session printed before', '// --- Stale-row repaint ---')
+    + cut('public/terminal-manager.js', '// --- Terminal write buffering ---', '// --- Raw output recorder')
+    + cut('public/terminal-manager.js', 'function cancelScheduledFlush(', 'function scheduleFlush('), { file: 'public/terminal-manager.js', globals: {
+    console, setTimeout, clearTimeout, cancelAnimationFrame() {}, TerminalQueue, openSessions: sessions, activeSessionId: 's', gridViewActive: false,
+    isAtBottom: () => true, scheduleSettledRepaint() {}, window: { api: { resizeTerminal() {}, historyIn() {} } },
+  } });
+}
+
+test('half a synchronized update that the page holds back is read before the new size as well', async (t) => {
+  const { peek } = require('../test-support/source-cut');
+  const terminal = open(t);
+  const entry = { terminal, session: { sessionId: 's' } };
+  const page = pageOf(entry);
+  peek(page, 'terminalWriteBuffers').set('s', { chunks: [`\x1b[?2026h${PRINTED}`], syncDepth: 1 });
+  page.readBeforeSize(entry);
+  terminal.resize(76, 27);
+  terminal.write('\x1b[?2026l');
+  await read(terminal);
+  assert.deepEqual(talkOf(terminal), ['#1:~', LONG, '#3:the while~', '#4:~']);
+});
+
+test('what came behind the last of the history is read before the terminal gets its own size', async (t) => {
+  const terminal = open(t);
+  const entry = { terminal, session: { sessionId: 's' }, history: { sized: true, sent: true } };
+  const page = pageOf(entry);
+  page.safeFit = () => { page.readBeforeSize(entry); terminal.resize(76, 27); };
+  const over = new Promise((done) => { page.endHistory(entry, done); });
+  terminal.write(PRINTED); // for the size of the history: the console hears of the other one only now
+  await over;
+  await read(terminal);
+  assert.equal(terminal.cols, 76);
+  assert.deepEqual(talkOf(terminal), ['#1:~', LONG, '#3:the while~', '#4:~']);
+});
+
+test('a session that is shown while its history comes in keeps the size of that, also when another terminal has one', (t) => {
+  const terminal = open(t);
+  const entry = { terminal, session: { sessionId: 's' }, history: { sized: true } };
+  const page = pageOf(entry);
+  page.safeFit = () => {}; // it does nothing then
+  page.openSessions.set('other', { terminal: { cols: 90, rows: 30 }, fitted: true });
+  page.fitForHistory(entry);
+  assert.equal(terminal.cols, 160);
+  entry.history = null;
+  page.fitForHistory(entry);
+  assert.equal(terminal.cols, 90);
+});
+
+test('the repair of a display reads before it takes a column away and gives it back', () => {
+  const log = [];
+  const { load } = require('../test-support/source-cut');
+  const { repair } = load(cut('public/terminal-diagnostics.js', '  function repair(', '  // --- Capture ---'), { file: 'public/terminal-diagnostics.js', globals: {
+    stillCorrupt: () => true, readBeforeSize: () => log.push('read'),
+  } });
+  repair({ terminal: { cols: 90, rows: 30, refresh() {}, resize: (cols) => log.push(cols) } }, { aggressive: true });
+  assert.deepEqual(log, ['read', 89, 90]);
+});
