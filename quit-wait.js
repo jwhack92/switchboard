@@ -37,6 +37,8 @@ const STEP_MS = 1000;
  *              before any handler that asks holding()
  *   launches   pty-spawn.js: liveCount, creatingCount, closingCount, endStarting,
  *              endLeft, whenAllEnded
+ *   last()     what is done when nothing writes any more, asked once: a promise that is
+ *              always kept, or null (data-folder.js)
  *   leaving()  a promise of the hand-over to the process that keeps sessions
  *              running (kept-sessions.js), or null
  *   holding()  the quit is held back now: a will-quit handler does nothing
@@ -46,7 +48,7 @@ const STEP_MS = 1000;
  *              quit is held, and the app starts anew after it; a window made now
  *              would be closed with it. false: nothing was done
  */
-function holdQuitForTerminals({ app, launches, log, leaving = () => null, now = Date.now }) {
+function holdQuitForTerminals({ app, launches, log, leaving = () => null, last = () => null, now = Date.now }) {
   let state = 'none'; // 'none' | 'holding' | 'over'
   let again = false;
 
@@ -67,9 +69,17 @@ function holdQuitForTerminals({ app, launches, log, leaving = () => null, now = 
   }
 
   app.on('will-quit', (event) => {
-    if (state === 'over' || (state === 'none' && launches.liveCount() === 0 && !leaving())) return;
+    if (state === 'over') return;
+    if (state === 'holding') { event.preventDefault(); return; }
+    if (launches.liveCount() === 0 && !leaving()) {
+      const work = last();
+      if (!work) return;
+      event.preventDefault();
+      state = 'holding';
+      work.finally(goOn);
+      return;
+    }
     event.preventDefault();
-    if (state === 'holding') return;
     state = 'holding';
     const count = launches.liveCount();
     const started = now();
@@ -77,13 +87,15 @@ function holdQuitForTerminals({ app, launches, log, leaving = () => null, now = 
     Promise.all([allEnded(started), leaving()]).then(([all]) => {
       if (all) log.info(`[quit] ${count} terminals ended in ${now() - started} ms`);
       else log.warn(`[quit] ${launches.liveCount()} of ${count} terminals have not ended in ${now() - started} ms`);
-    }).catch((error) => log.error('[quit] waiting for the terminals failed:', error)).finally(() => {
-      state = 'over';
-      // Electron does nothing for a quit() in the tick of the will-quit that was held back: with all
-      // programs gone at once the app would stay for good, without a window, and could not be opened again.
-      setImmediate(() => app.quit());
-    });
+    }).catch((error) => log.error('[quit] waiting for the terminals failed:', error)).then(() => last()).finally(goOn);
   });
+
+  function goOn() {
+    state = 'over';
+    // Electron does nothing for a quit() in the tick of the will-quit that was held back: with all
+    // programs gone at once the app would stay for good, without a window, and could not be opened again.
+    setImmediate(() => app.quit());
+  }
 
   function startAgain() {
     if (state === 'none') return false;

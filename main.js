@@ -154,7 +154,7 @@ const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node
 // A login shell that is stopped before it is ready starts nothing any more (late-start.js).
 const lateStart = require('./late-start').createLateStart({ pty: ptyLaunches, closePty, dir: path.join(app.getPath('userData'), 'stopped-starts'), log });
 const pty = require('./pty-quit').createPtyKeeper({ pty: lateStart, closePty: lateStart.closePty, releasePty, log });
-const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving() });
+const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving(), last: () => dataFolder.packLists() });
 /** What a quit waits for besides the terminals: a promise, or null. The second is a process that has the token store open. */
 function leaving() {
   const all = [keptSessions.leaving(), tokenUsage.leaving?.()].filter(Boolean);
@@ -4850,7 +4850,6 @@ process.on('exit', () => pty.letGo());
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {
   if (quitWait.holding()) return;
-  dataFolder.packLists();
   closeDb();
   try { tokenUsage.close(); } catch {}
   folderAccess.end();

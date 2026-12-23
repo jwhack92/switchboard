@@ -4,7 +4,9 @@
 //
 // At the quit and not at a start: whoever writes this file waits while it is packed, and that is the
 // thread every terminal goes through. When this runs the windows are closed and nothing writes any
-// more. Ended in the middle it leaves the file as it was.
+// more. It runs in a thread of its own (workers/pack-lists.js), and the quit waits for it
+// (quit-wait.js): main goes on answering, a second launch for example. Ended in the middle it leaves
+// the file as it was.
 //
 // Two steps, one at a quit, so that none of them takes long:
 //   1. The start of each session's text was in the trigram index too, which was more than half of the
@@ -16,9 +18,11 @@
 // take several times as long on a slow disk. `synchronous` stays as it is: these are the only copies of
 // names and settings, and OFF could lose them in a power cut.
 //
-// db.js hands over the connection, so the tests can use files of their own.
+// The connection is handed over, so the tests can use files of their own.
 
 const fs = require('fs');
+const path = require('path');
+const { Worker } = require('worker_threads');
 const { pack, freeOnDisk } = require('./token-usage-tidy');
 
 const EVERY_MS = 30 * 24 * 60 * 60 * 1000;
@@ -27,6 +31,8 @@ const MOST_TRIES = 3;
 /** What may be written in one quit, and how large the file may be that is read. More is left as it is: a quit must not take long. */
 const MOST_BYTES = 150e6;
 const MOST_FILE_BYTES = 1e9;
+/** So much of the file has to be free. */
+const FREE_SHARE = 0.25;
 
 /**
  * The type of a session's row in search_map. It was 'session' while the row had the text. Under another
@@ -68,16 +74,48 @@ function indexWithoutTexts(db, done) {
   })();
 }
 
+const TIDIED = 'dataTidied';
+/** What was noted last, and how to note more, in the setting with what was done to the two databases: { lists, tokens } (data-folder.js). */
+function noteOf(db) {
+  const all = () => { try { return JSON.parse(db.prepare('SELECT value FROM settings WHERE key = ?').pluck().get(TIDIED)) || {}; } catch { return {}; } };
+  const write = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+  return { last: all().lists, note: (lists) => write.run(TIDIED, JSON.stringify({ ...all(), lists })) };
+}
+
+/** What `last` says at this time: tries is how often a step was begun that did not end, over that nothing is done before a month has passed. */
+function stateOf(last, nowMs) {
+  const recent = last?.at <= nowMs && nowMs - last.at < EVERY_MS;
+  const owed = last?.owed === true;
+  const tries = (recent && last.tries) || 0;
+  return { owed, tries, over: recent && (tries >= MOST_TRIES || !(owed || tries)) };
+}
+const freeShare = (db) => db.pragma('freelist_count', { simple: true }) / db.pragma('page_count', { simple: true });
+
+/** Whether a quit has to wait for a step. Only reads, and little. The thread looks for itself again. */
+function isDue(db, nowMs) {
+  const { owed, tries, over } = stateOf(noteOf(db).last, nowMs);
+  return !over && (owed || tries > 0 || hasTexts(db) || freeShare(db) > FREE_SHARE);
+}
+
+/** packIfDue() in a thread. Resolves when the thread is gone, and has the file no more. */
+function packInThread(file, nowMs) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(path.join(__dirname, 'workers', 'pack-lists.js'), { workerData: { file, nowMs } });
+    let done = null;
+    worker.on('message', (answer) => { done = answer; });
+    worker.on('error', reject);
+    worker.on('exit', (code) => (code ? reject(new Error(`it ended with ${code}`)) : resolve(done)));
+  });
+}
+
 /**
  * One step, or null when there is none to do: { step: 'index' | 'file', before, after } in bytes.
  * last: what was noted last, or nothing. note(what) keeps it, in the same database: { at, before, after }, and
  * { at, before, owed: true } between the two steps. With `tries` while a step runs: found at a quit, it did not end.
  */
 function packIfDue(db, { file, nowMs, last, note, freeBytes = freeOnDisk, mostBytes = MOST_BYTES }) {
-  const recent = last?.at <= nowMs && nowMs - last.at < EVERY_MS;
-  const owed = last?.owed === true;
-  const tries = (recent && last.tries) || 0;
-  if (recent && (tries >= MOST_TRIES || !(owed || tries))) return null;
+  const { owed, tries, over } = stateOf(last, nowMs);
+  if (over) return null;
   const begin = () => note({ at: nowMs, ...(owed && { before: last.before, owed }), tries: tries + 1 });
   const sizeNow = () => { db.pragma('wal_checkpoint(TRUNCATE)'); return fs.statSync(file).size; };
   const pragma = (name) => db.pragma(name, { simple: true });
@@ -94,7 +132,7 @@ function packIfDue(db, { file, nowMs, last, note, freeBytes = freeOnDisk, mostBy
   const pages = pragma('page_count');
   const free = pragma('freelist_count');
   const later = () => { note({ at: nowMs }); return null; };
-  if (!owed && !(free / pages > 0.25)) return tries ? later() : null;
+  if (!owed && !(freeShare(db) > FREE_SHARE)) return tries ? later() : null;
   if ((pages - free) * pragma('page_size') > mostBytes) return later();
   begin();
   const now = sizeNow();
@@ -104,4 +142,4 @@ function packIfDue(db, { file, nowMs, last, note, freeBytes = freeOnDisk, mostBy
   return { step: 'file', ...sizes };
 }
 
-module.exports = { packIfDue, takeOverSessionRows, rowType, SESSION_ROWS, EVERY_MS };
+module.exports = { packIfDue, packInThread, isDue, noteOf, takeOverSessionRows, rowType, SESSION_ROWS, EVERY_MS };

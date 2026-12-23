@@ -5,7 +5,7 @@ const { isShort, quoted } = require('./search-text');
 const dbBackup = require('./db-backup');
 const { meaningOf } = require('./db-trouble');
 const { ROW_VERSION, WRITTEN_BY_OLDER } = require('./session-row-version');
-const { packIfDue, takeOverSessionRows, rowType, SESSION_ROWS } = require('./db-pack');
+const { packInThread, isDue: packIsDue, takeOverSessionRows, rowType, SESSION_ROWS } = require('./db-pack');
 
 // SWITCHBOARD_DATA_DIR overrides the data dir so a dev/test instance can run
 // alongside the installed app without sharing its DB (main.js also isolates
@@ -1483,9 +1483,6 @@ try {
 }
 const { store, recovery } = opened;
 
-/** The setting with what was done to the two databases last: { lists, tokens }, each { at, before, after } (data-folder.js, db-pack.js). */
-const TIDIED = 'dataTidied';
-
 let damage = null;
 let damageListener = null;
 function noteDamage(err) {
@@ -1549,11 +1546,11 @@ Object.assign(module.exports, {
     damageListener = listener;
     if (damage) listener(damage);
   },
-  /** At the quit, when nothing writes any more: what was done, or null when nothing is due (db-pack.js). */
+  /** At the quit, when nothing writes any more: a promise of what was done, or null when nothing is due (db-pack.js). */
   packIfDue(nowMs = Date.now()) {
-    db.pragma('busy_timeout = 200'); // another program that has the file: next month
-    const noted = () => store.getSetting(TIDIED) || {};
-    return packIfDue(db, { file: DB_PATH, nowMs, last: noted().lists, note: (lists) => store.setSetting(TIDIED, { ...noted(), lists }) });
+    if (!packIsDue(db, nowMs)) return null;
+    db.pragma('busy_timeout = 200'); // the thread has the file: a late write must not hold up the quit
+    return packInThread(DB_PATH, nowMs);
   },
   backupIfDue() {
     if (!db.open) return null;
