@@ -102,6 +102,17 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     }));
     return held;
   }
+  /**
+   * The last look before update-ref moves a branch that is checked out nowhere: a folder that has it by now would not
+   * know of it. A rebase takes the branch off its folder and sets it at its end: one that is over when the files say so
+   * was still there before the list. Answers { inFolder, held }.
+   */
+  async function whoHas(folder, branch) {
+    const heldNow = async () => (await heldBranches(await commonOf(folder))).get(branch);
+    const before = await heldNow();
+    const inFolder = (await entriesOf(folder)).some((entry) => entry.branch === branch);
+    return { inFolder, held: before || await heldNow() };
+  }
   const heldText = (what) => `${OPERATIONS[what]} of it is not finished.`;
 
   /**
@@ -575,12 +586,12 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const why = await whyNotIn(now, entries, { ignoreModules: new Set([...changes].filter(([, { was, is }]) => was === 'module' || is === 'module').map(([name]) => name)) });
     if (why.length) return why;
     // Not beside the look at the files: one that somebody hides in between would be in neither. Those of the merges before this one are on disk by right.
-    const [unwatched, moved, there] = await Promise.all([
-      worktrees.unwatchedFiles(dir), whyMoved(dir, branch, at, { mustNameNoOther }), at === head ? new Map() : changesBetween(dir, git.GIT_ENV, head, at),
-    ]);
+    const [unwatched, there] = await Promise.all([worktrees.unwatchedFiles(dir), at === head ? new Map() : changesBetween(dir, git.GIT_ENV, head, at)]);
     why.push(...await whyUnwatched(changes, unwatched));
-    if (why.length || moved.length) return why.length ? why : moved;
-    return whyBlocked(dir, new Map([...changes].filter(([name]) => there.get(name)?.is !== 'file')));
+    if (why.length) return why;
+    // By itself and last: beside a git that takes longer, a branch that is checked out meanwhile would get the merge.
+    const moved = await whyMoved(dir, branch, at, { mustNameNoOther });
+    return moved.length ? moved : whyBlocked(dir, new Map([...changes].filter(([name]) => there.get(name)?.is !== 'file')));
   }
 
   /**
@@ -682,10 +693,9 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       at = line(ran.stdout);
     }
     if (run.stopped) return { done: [], failed: { branch: found[0].branch, why: 'It was stopped, and nothing was merged.', output: '' } };
-    // Somebody can have checked it out meanwhile, and that folder would not know of it.
-    if ((await entriesOf(folder)).some((entry) => entry.branch === target.branch)) throw stale(`“${target.branch}” was checked out in a folder meanwhile. Look at it again.`);
-    // A signature can have taken minutes. A rebase takes the branch off its folder, and sets it at its end.
-    const held = (await heldBranches(await commonOf(cwd))).get(target.branch);
+    // A signature can have taken minutes.
+    const { inFolder, held } = await whoHas(folder, target.branch);
+    if (inFolder) throw stale(`“${target.branch}” was checked out in a folder meanwhile. Look at it again.`);
     if (held) throw stale(`“${target.branch}”: ${heldText(held)} Nothing was merged.`);
     await own(['update-ref', '--no-deref', '-m', `merge ${found.map(({ branch }) => branch).join(', ')}: made by Switchboard`, refOf(target.branch), at, target.head], cwd)
       .catch((err) => { throw /cannot lock ref/.test(err.message) ? stale(`“${target.branch}” has another commit now, or another Git command is changing it. Nothing was merged. Look at it again.`) : err; });
@@ -786,12 +796,13 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     }
   }
 
+  const sharedText = (into) => `A remote branch has the last commit of “${into}”, so this merge is not undone.`;
   async function whyNotUndo(cwd, one) {
     const { into, is } = one;
     const shared = isMergeShared(cwd, one);
     shared.catch(() => {}); // it is awaited below
     if (await headAt(cwd, refOf(into)) !== is) return `“${into}” has other commits now, so this merge cannot be undone here.`;
-    if (await shared) return `A remote branch has the last commit of “${into}”, so this merge is not undone.`;
+    if (await shared) return sharedText(into);
     return '';
   }
 
@@ -842,14 +853,23 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const modules = new Set([...changes].filter(([, change]) => change.is === 'module' || change.was === 'module').map(([name]) => name));
       const against = [...whyTwice(entries, into), ...await whyNotIn(entry, entries, { ignoreModules: modules })];
       if (against.length) throw new Error(against.join('\n'));
-      const { why: these, off, mustNameNoOther } = await whyNotThese(entry, git.GIT_ENV, is, was, { known: changes });
+      // A push can have come while the files were looked at.
+      const [{ why: these, off, mustNameNoOther }, isPushed] = await Promise.all([whyNotThese(entry, git.GIT_ENV, is, was, { known: changes }), isMergeShared(folder, one)]);
+      if (isPushed) throw new Error(sharedText(into));
       if (these.length) throw new Error(these.join('\n'));
       const moved = await whyMoved(entry.path, into, is, { mustNameNoOther });
       if (!moved.length) moved.push(...await whyBlocked(entry.path, changes));
       if (moved.length) throw new Error(`${moved.join('\n')} Nothing was undone.`);
       await own([...off, 'reset', '--keep', '--quiet', was], entry.path, { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) });
       await putOnTop(entry.path, one, off);
-    } else await own(['update-ref', '--no-deref', '-m', 'undo a merge: made by Switchboard', refOf(into), was, is], entries[0].path);
+    } else {
+      // The list is from before the other questions.
+      const [now, isPushed] = await Promise.all([whoHas(folder, into), isMergeShared(folder, one)]);
+      if (now.inFolder) throw new Error(`“${into}” was checked out in a folder meanwhile. Nothing was undone. Try again.`);
+      if (now.held) throw new Error(`“${into}”: ${heldText(now.held)} Nothing was undone.`);
+      if (isPushed) throw new Error(sharedText(into));
+      await own(['update-ref', '--no-deref', '-m', 'undo a merge: made by Switchboard', refOf(into), was, is], entries[0].path);
+    }
     made.delete(id);
     log.info('[merge] undone');
     return { into, branches: one.branches };
