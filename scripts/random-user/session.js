@@ -248,7 +248,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           continue;
         }
         if (told) { stopped.set(sessionId, pid); continue; } // by whatever way: the word "stay" keeps it alive
-        if (data === null) { if (Date.now() < endsSoon.get(sessionId)) mayEnd.set(pid, Infinity); started.set(sessionId, pid); startedAt.set(sessionId, Date.now()); } else got[sessionId] = (got[sessionId] || '') + watch.take(sessionId, data);
+        if (data === null) { watch.startsAnew(sessionId); if (Date.now() < endsSoon.get(sessionId)) mayEnd.set(pid, Infinity); started.set(sessionId, pid); startedAt.set(sessionId, Date.now()); } else got[sessionId] = (got[sessionId] || '') + watch.take(sessionId, data);
       }
       readTo = end;
       return got;

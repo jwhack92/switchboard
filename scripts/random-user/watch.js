@@ -13,7 +13,7 @@ const { running } = require('../smoke/run-folder');
 /** "Ask the session to repair it", and "Ask a session" about branches that do not fit. */
 const DRAFTS = ['The check "', 'Merge the local branch '];
 /** What main says (WHY in next-messages.js) of a message that was typed, and perhaps not sent. */
-const UNSURE = /^(The message stands at the prompt|Enter was pressed while|Nobody knows whether|The window was closed or loaded again while|The session ended or moved while)/;
+const UNSURE = /^(Switchboard ended while it sent|The message stands at the prompt|Enter was pressed while|Nobody knows whether|The window was closed or loaded again while|The session ended or moved while)/;
 const START_MS = 20000; // a program with a first message, beside other copies
 
 /** What the app writes first and then gives the name of the file (write-whole.js, replace-in-files-disk.js). It is there for a moment. */
@@ -134,7 +134,7 @@ function createWatch({ run, repo = null, folders, sessions, isStopped, nowOf = (
     for (const { file, id } of folders.flatMap((dir) => filesBelow(dir))) if (HALF_WRITTEN.test(path.basename(file))) found.push({ rule: 'half a file is left', text: path.relative(run.root, file) });
     else if (!edited.includes(file) && !known.has(id)) known.set(id, file);
     const there = new Set(everyFile().map(({ id }) => id));
-    for (const [id, file] of known) if (!there.has(id)) if (repo?.has(id)) known.delete(id); else found.push({ rule: 'file is lost', text: `${path.relative(run.root, file)} is in no folder and not in the bin` });
+    for (const [id, file] of known) if (!there.has(id)) if (repo?.has(id)) known.delete(id); else found.push({ rule: 'file is lost', text: `${path.relative(run.root, file)} is in no folder and not in the bin: ${JSON.stringify(id.slice(0, 80))}` });
     for (const file of edited) if (!fs.existsSync(file)) found.push({ rule: 'file is lost', text: `${path.relative(run.root, file)} is not there` });
     const names = [...filesBelow(transcripts), ...filesBelow(run.trash)].map(({ file }) => path.basename(file));
     for (const { id } of sessions) if (!names.some((name) => name.endsWith(`${id}.jsonl`))) found.push({ rule: 'session is lost', text: `the transcript of ${id} is in no folder and not in the bin` });
@@ -199,6 +199,11 @@ function createWatch({ run, repo = null, folders, sessions, isStopped, nowOf = (
     },
     /** The sessions whose list has to be asked for. Also for one that was deleted: Undo brings it back. */
     asked: () => [...new Set(nexts.filter(({ added }) => added).map(({ id }) => id))],
+    /** Another program begins there. What stood at the prompt of the one before without an Enter was never sent: it may come again. */
+    startsAnew(id) {
+      if (!due.delete(id)) return;
+      for (const { id: to, text } of nexts) if (to === id && messages.get(text).got.get(id)) messages.get(text).most.set(id, messages.get(text).got.get(id) + 1);
+    },
     /** The texts of the project's own files. */
     projectTexts: () => filesBelow(run.project).map(({ id }) => id),
     look(looks, waiting = null) {

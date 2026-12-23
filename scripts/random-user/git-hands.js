@@ -91,8 +91,8 @@ function createGitHands({ run, repo, promised, tools }) {
   }
 
   async function onChanges(page) {
+    if (await page.value('!!document.querySelector(KEY_LAYERS)')) return false; // a question from before: it is answered first (hands.js)
     if (!await isThere(page, '#git-commit-text')) {
-      if (await page.value('!!document.querySelector(KEY_LAYERS)')) return false;
       await page.value(`(clickTab('projects'), selectProject(${JSON.stringify(run.projectId)}, { tab: 'git' }), 1)`);
       if (!await comes(page, '#git-workspace-changes-tab', 40) || !await click(page, '#git-workspace-changes-tab')) return false;
     }
@@ -188,6 +188,8 @@ function createGitHands({ run, repo, promised, tools }) {
         if (!place) return false;
         for (const kind of ['mousePressed', 'mouseReleased']) await mouse(page, kind, place, { button: 'left', clickCount: 1, modifiers: 2 });
       }
+      // The list can have been drawn anew under the pointer.
+      if (await page.value('document.querySelector(".gd-picked-count")?.textContent') !== `${chosen.length} selected`) return false;
       if (!await button(page, '.gd-picked', 'Discard')) return false;
     }
     if (!await comes(page, '.app-dialog', 10)) return true; // a conflict
