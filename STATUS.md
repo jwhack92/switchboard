@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 23:17
+Last round: 2026-12-22 23:26
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 23:26 The candidate for the next update is being checked on three computers. Nine cloud jobs run: calmer pages, freezes, what used the limit, three wishes, the upgrade itself.
 - 2026-12-22 23:17 Working through the night. Four reviews of tonight's changes are running before the final check; three new jobs for the update after.
 - 2026-12-22 23:05 The freeze repair has passed its checks: no text missing in 40 comparisons. The final check starts as soon as it is merged.
 - 2026-12-22 22:41 The repair for early messages is in. Last one: the freeze when switching among more than 8 sessions (2.3 s on the slow computer, none with the repair).
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 12:07 12:09 integ/features = d502d45d is ready for the switch
 - 2026-12-22 12:01 12:01 suite clean on d502d45d (7434 tests, 0 failed); smoke run open
 - 2026-12-22 11:41 11:44 preview d502d45d; deciding smoke run on the second computer
-- 2026-12-22 11:38 11:40 vanished text explained (test stand-in); preview 1ce950b2
