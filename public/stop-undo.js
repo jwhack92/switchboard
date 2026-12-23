@@ -11,7 +11,8 @@
 // the stop, and can still have the user asked (stop-rest.js in the root).
 //
 // Reads when called: StopWords, sessionSignals (signals-client.js), sessionNameOf, sessionMap, activePtyIds, openSession (app.js),
-// showStatusNote, clearStatusNote (status-note.js).
+// showStatusNote, clearStatusNote (status-note.js),
+// sayFailure (failure-note.js), openFailureReason (open-failure.js), openSessions (app.js).
 (function () {
   'use strict';
 
@@ -47,7 +48,15 @@
     if (!one) { showStatusNote({ key: 'stopped', text: 'Nothing to bring back: it runs again, or nothing was said in it', ms: NOTE_MS }); return; }
     list = list.filter((each) => each !== one);
     clearStatusNote('stopped');    // pressed in Processes
-    await openSession(sessionMap.get(id), undefined, { focus: one.wasShown && activeSessionId === one.after });
+    const focus = one.wasShown && activeSessionId === one.after;
+    // Behind the others nobody sees the reason in its terminal. It can be tried again.
+    const failed = (error) => {
+      list.push(one);
+      if (!focus) sayFailure(`“${sessionNameOf(id) || 'New session'}” did not start again`, openFailureReason(error), 'Its conversation is still there. Click it in the list to see what can be done.');
+    };
+    const answer = await openSession(sessionMap.get(id), undefined, { focus });
+    if (answer?.ok === false) failed(answer.error);
+    else if (openSessions.get(id)) openSessions.get(id).onNotStarted = failed; // on Windows that is known later (open-failure.js)
   }
 
   const api = { mayStop, stopped, has, undo };

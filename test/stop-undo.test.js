@@ -10,15 +10,16 @@ const { load, cut } = require('../test-support/source-cut');
 
 const SOURCE = fs.readFileSync(path.join(__dirname, '../public/stop-undo.js'), 'utf8');
 
-function boot({ loses = () => false, onlyView = () => false, activeSessionId = null, remote = false } = {}) {
+function boot({ loses = () => false, onlyView = () => false, activeSessionId = null, remote = false, answer } = {}) {
   const window = {};
-  const seen = { notes: [], opened: [] };
+  const seen = { notes: [], opened: [], failures: [] };
   const globals = {
     window, StopWords: { loses: (_session, id) => loses(id), isOnlyView: onlyView },
     sessionMap: new Map(['a', 'b', 'c'].map((id) => [id, { sessionId: id }])), activePtyIds: new Set(), activeSessionId,
     sessionSignals: new Map(remote ? [['a', { remote: {} }]] : []),
     sessionNameOf: (id) => `Name ${id}`,
-    openSession: async (session, _options, { focus }) => { seen.opened.push([session.sessionId, focus]); globals.activePtyIds.add(session.sessionId); },
+    openSession: async (session, _options, { focus }) => { seen.opened.push([session.sessionId, focus]); if (answer) return answer; globals.activePtyIds.add(session.sessionId); return undefined; },
+    openSessions: new Map([['a', {}]]), sayFailure: (...words) => { seen.failures.push(words); }, openFailureReason: String,
     showStatusNote: (note) => { seen.notes.push(note); }, clearStatusNote: () => { seen.notes.push(null); },
   };
   const page = load(SOURCE, { file: 'public/stop-undo.js', globals });
@@ -61,6 +62,21 @@ test('one that was on screen comes back there, over the one the app showed after
     await undo('a');
     assert.deepEqual(seen.opened, [['a', isShown]]);
   }
+});
+
+test('one that does not start again is told, unless its terminal on screen says it, and Undo stays', async () => {
+  for (const isShown of [false, true]) {
+    const { stopped, undo, has, seen } = boot({ activeSessionId: 'c', answer: { ok: false, error: 'This folder no longer exists: /gone' } });
+    stopped('a', isShown);
+    await undo('a');
+    assert.deepEqual(seen.failures.map(([what, why]) => [what, why]), isShown ? [] : [['“Name a” did not start again', 'This folder no longer exists: /gone']]);
+    assert.equal(has('a'), true);
+  }
+  const { stopped, undo, seen, globals } = boot();
+  stopped('a', false);
+  await undo('a');
+  globals.openSessions.get('a').onNotStarted('no program');
+  assert.equal(seen.failures.length, 1, 'known only after main has answered');
 });
 
 test('one that runs again, or whose row is gone, has no Undo', async () => {
