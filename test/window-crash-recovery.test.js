@@ -298,7 +298,7 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
       createTerminalEntry: (session) => { const made = { session, closed: false, element: panelElement(), terminal: { write: (text) => calls.texts.push(text) } }; openSessions.set(session.sessionId, made); return made; },
       showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; }, takeViewTurn: () => () => true,
       setActiveSession: (id) => { calls.push('active ' + id); ctx.activeSessionId = id; },
-      fitUnseen() {}, pollActiveSessions() {}, fitForHistory: (entry, size) => { if (size) calls.push(`${entry.session.sessionId} ${size.cols}x${size.rows}`); }, endHistory: (_entry, done) => done(), sessionOwners: new Map(), myWindowId: 1,
+      sizeToStartWith: () => null, takeStartSize() {}, fitUnseen() {}, pollActiveSessions() {}, fitForHistory: (entry, size) => { if (size) calls.push(`${entry.session.sessionId} ${size.cols}x${size.rows}`); }, endHistory: (_entry, done) => done(), sessionOwners: new Map(), myWindowId: 1,
       markUnread: (id) => calls.push('unread ' + id), showStatusNote: ({ text }) => calls.push(text), SessionChains: require('../test-support/no-session-chains'),
       window: { api: {
         resizeTerminal() {},

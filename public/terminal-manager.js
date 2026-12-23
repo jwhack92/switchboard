@@ -500,6 +500,26 @@ function fitUnseen(entry) {
 }
 
 /**
+ * The size for the console of a session that is about to start, or null when nobody here knows
+ * one. On screen it is measured now: with its header, and with the cells it is drawn with. One
+ * behind the others gets what they have.
+ */
+function sizeToStartWith(entry) {
+  const isShown = ({ session }) => isPaneShown(session.sessionId);
+  if (isShown(entry)) safeFit(entry);
+  const others = [...openSessions.values()].filter((e) => e !== entry && e.fitted);
+  const from = entry.fitted && isShown(entry) ? entry : others.find(isShown) || (entry.lastSize ? null : others.at(-1));
+  return from ? { cols: from.terminal.cols, rows: from.terminal.rows } : entry.lastSize || null;
+}
+
+/** Its console has started with this size. A terminal that nobody sees takes it before the first text comes, and keeps it. */
+function takeStartSize(entry, { cols, rows, isKnown }) {
+  if (entry.closed || (entry.fitted && isPaneShown(entry.session.sessionId))) return;
+  entry.terminal.resize(cols, rows);
+  if (isKnown) keepSizeUnseen(entry);
+}
+
+/**
  * One that ran on while its page was loaded again keeps the size its program has until it
  * is shown, as it does when the window gets another size. Measured now it got a wrong one
  * first: two rows more, as no header is there yet, and from about the 13th session on five

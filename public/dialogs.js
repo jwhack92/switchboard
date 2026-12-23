@@ -78,13 +78,16 @@ async function launchScheduleCreator(project) {
   options.hasTranscript = true;
   options.appendSystemPrompt = result.systemPrompt;
   pendingSessions.get(result.sessionId).launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
+  entry.opening = true;
+  if (stillWanted()) showSession(result.sessionId); // at once, as in openSession()
   const openResult = await askForTerminal(result.sessionId, project.projectPath, false, options);
+  entry.opening = false;
   if (!openResult.ok) {
     sessionOpenFailed(entry, openResult.error, { focus: stillWanted() });
     return;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(result.sessionId, !!openResult.mcpActive);
-  placeOpened(entry, stillWanted());
+  placeOpened(entry, false);
   pollActiveSessions();
 }
 
@@ -199,14 +202,17 @@ async function launchTerminalSession(project, { cloud = null } = {}) {
   refreshSidebar();
 
   const entry = createTerminalEntry(session);
+  entry.opening = true;
+  showSession(sessionId); // at once, as in openSession(): its shell starts with the size it has there
 
   const result = await askForTerminal(sessionId, projectPath, true, cloud ? await window.CloudSessions.terminalOptions(session) : { type: 'terminal' });
+  entry.opening = false;
   if (!result.ok) {
     sessionOpenFailed(entry, result.error, { focus: stillWanted() });
     return;
   }
 
-  placeOpened(entry, stillWanted());
+  placeOpened(entry, false);
   pollActiveSessions();
   return sessionId;
 }

@@ -68,7 +68,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
   registry.init({ log: quiet });
 
   const shared = {
-    registry, activeSessions, path, console,
+    registry, activeSessions, path, console, startSizes: { windowGone() {} },
     log: { ...quiet, error: (...args) => { errors.push(args.map(String).join(' ')); } },
     fs: {
       existsSync: (p) => files.has(p),

@@ -2086,7 +2086,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   }
 
   const entry = createTerminalEntry(session);
-  if (size) fitForHistory(entry, size);
+  if (size) { fitForHistory(entry, size); entry.lastSize = size; }
   // On screen at once: main takes up to a second to start it, and until then the
   // click seemed lost and what was typed went to the session before.
   entry.opening = true;
@@ -2154,7 +2154,7 @@ function placeOpened(entry, show, isRunning = false, hasSize = false) {
     if (isRunning) askForRedraw(entry);
   } else {
     if (hasSize) keepSizeUnseen(entry);
-    else fitUnseen(entry);
+    else if (!entry.fitted) fitUnseen(entry);
     if (isRunning) askForRedraw(entry);
   }
 }
