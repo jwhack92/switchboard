@@ -202,6 +202,7 @@ function switcherActions(here) {
   add(true, 'cloud-new', 'New cloud session…', () => window.CloudSessions.startNew(), { also: 'claude.ai web remote start' });
   add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedule cron missed results' });
   add(!stopState.halted?.halted, 'stop-tasks', 'Stop scheduled tasks', () => engageStop(), { also: 'schedule cron halt all kill' });
+  add(!!window.speech && !!window.tts?.isAvailable(), 'voice', window.speech?.isEnabled() ? 'Voice: turn it off' : 'Voice: turn it on', () => switchVoice(), { also: 'read aloud speak speech silence mute' });
   add(!window.TidySessions.isOpen(), 'tidy', 'Tidy up sessions', () => window.TidySessions.open(), { also: 'old archive delete many clean disk size' });
   add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: AppKeys.label('help') });
   add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: AppKeys.label('help-keys') });
