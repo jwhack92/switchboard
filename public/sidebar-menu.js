@@ -96,7 +96,9 @@
     const claude = !isTerminal;
     // One that runs is not to be started a second time, and only one that runs has a terminal to hand over.
     const go = alive ? { label: 'Move to window…', icon: icon.window, onClick: act.moveToWindow }
-      : claude && { label: 'Resume with options…', icon: icon.config, onClick: act.resumeWithOptions };
+      : claude ? { label: 'Resume with options…', icon: icon.config, onClick: act.resumeWithOptions }
+        // Its place is kept: without it "Dismiss" would come up to where "More" was.
+        : { label: 'Move to window…', icon: icon.window, disabled: true, title: 'It does not run' };
     return inGroups([
       [
         afterLimit ? { icon: icon.goOn, ...afterLimit } : go,
