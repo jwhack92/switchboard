@@ -1011,6 +1011,8 @@ async function runChecks(run, out, results) {
     const { cells, size } = await page.eval(`(async () => {
       const e = ${entry(behindId)}, { cols, rows } = e.terminal;
       webglPool.remove(e);
+      // Without WebGL (Linux without a screen) the rows of when it was seen are still there.
+      for (const line of e.element.querySelectorAll('.xterm-rows > div')) line.replaceChildren();
       e.terminal.resize(cols - 7, rows - 2);
       await new Promise((done) => setTimeout(done, 400));
       const cells = e.element.querySelectorAll('.xterm-rows span').length;
