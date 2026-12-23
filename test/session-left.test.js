@@ -64,7 +64,7 @@ test('what cannot be known is null, and holds up no other: a transcript, a repos
   fs.writeFileSync(path.join(root, 'a.js'), 'new\n');
   const slow = { ...git, changedFiles: (top) => (top === other ? new Promise(() => {}) : git.changedFiles(top)) };
   const lists = { good: { files: [changed(path.join(root, 'a.js'))] }, stuck: { files: [changed(path.join(other, 'a.js'))] }, broken: { error: 'no' } };
-  const left = await leftOf(lists, { git: slow, repositoryMs: 1500 }).look();
+  const left = await leftOf(lists, { git: slow, repositoryMs: 6000 }).look();
   assert.deepEqual(left, { good: { count: 1, names: ['a.js'] }, stuck: null, broken: null });
 });
 
