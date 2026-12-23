@@ -2,8 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { stripVTControlCharacters } = require('node:util');
-const { lineOf, look, parted } = require('../scripts/smoke/numbered');
+const { lineOf, look, parted, piecesOf } = require('../scripts/smoke/numbered');
 
 /** As a terminal has them: without the colours. */
 const lines = (from, to) => stripVTControlCharacters(Array.from({ length: to - from + 1 }, (_, i) => lineOf(from + i)).join('\n'));
@@ -20,6 +22,16 @@ test('a line that is another one is shown where it differs, however far back tha
   assert.match(found(long, `${long.slice(0, 200)}gone${long.slice(204)}`), /^line 23 is another one: after \d+ characters it has "\S*gone\S*" and not "\S{40}"$/);
   assert.match(found(long, `${long}, and more`), /^line 23 is another one: after \d+ characters it has "\S{20},andmore" and not "\S{20}"$/);
   assert.match(found(long, long.slice(0, -4)), /^line 23 is another one: after \d+ characters it has "\S{20}" and not "\S{24}"$/);
+});
+
+test('printed without a pause, no piece is so long that Node cuts it at a place of its own', () => {
+  // In a process of its own: the test runner writes to this one's output.
+  const script = `const out = process.stdout, write = out.write.bind(out), all = [];
+    out.write = (text) => all.push(text);
+    require('./scripts/smoke/numbered').print(5565, 400, 0, () => write(JSON.stringify(all)));`;
+  const written = JSON.parse(execFileSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), encoding: 'utf8' }));
+  assert.equal(written.slice(0, -1).join(''), piecesOf(5565, 400).join('')); // its character 8,192 is the ESC of a frame's mark
+  assert.ok(Math.max(...written.map((text) => text.length)) < 8192);
 });
 
 test('one letter that the console of Windows loses at the edge is let through, and nothing else', () => {

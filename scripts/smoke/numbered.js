@@ -58,7 +58,8 @@ function print(from, count, ms, done = () => {}) {
   const pieces = piecesOf(from, count);
   const next = () => {
     if (!pieces.length) { process.stdout.write(`printed to ${from + count - 1}.\r\n`); done(); return; }
-    process.stdout.write(ms ? pieces.shift() : pieces.splice(0).join(''));
+    // Each by itself, also without a pause: Node cuts what is longer than 8,192 characters there, in a mark too.
+    for (const piece of pieces.splice(0, ms ? 1 : pieces.length)) process.stdout.write(piece);
     setTimeout(next, ms);
   };
   next();
