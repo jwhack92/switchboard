@@ -69,10 +69,11 @@ function keepSize(session, cols, rows) {
 const MOST_NOTED = 50; // as many as a window gets that is dragged for a while
 
 function noteWhere(session, cols, rows) {
-  const at = session.pty?.position;
-  if (at === undefined) return;
+  const position = session.pty?.position;
+  if (position === undefined) return;
   const had = session.sizesAt || [];
   const last = had.at(-1);
+  const at = Math.max(position, last?.[0] ?? 0); // while a new start reads the old output again, this is the newest all the same
   if (last && last[1] === cols && last[2] === rows) return;
   session.sizesAt = [...(last?.[0] === at ? had.slice(0, -1) : had), [at, cols, rows]].slice(-MOST_NOTED);
 }
