@@ -170,7 +170,7 @@ contextBridge.exposeInMainWorld('api', {
   archiveSessions: (ids, archived) => ipcRenderer.invoke('tidy-sessions-archive', ids, archived),
   closeTidySessions: () => ipcRenderer.invoke('tidy-sessions-close'),
   // Never rejects: every caller shows a refusal, and none of them an error that was thrown.
-  openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions)
+  openTerminal: (id, projectPath, isNew, sessionOptions, size) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions, size)
     .catch((err) => ({ ok: false, error: err.message })),
   // { ids, shown, words, ... }: every match, and how many of them to show (conversation-search.js).
   // only: the ids of the sessions that may be found, or null for all. page: 'switcher', or nothing for the search box.

@@ -189,7 +189,7 @@ function page(answers, found = null) {
       createTerminalEntry: (s) => { ctx.openSessions.set(s.sessionId, { session: s, terminal: { write() {} } }); return ctx.openSessions.get(s.sessionId); },
       destroySession: (id) => { calls.push(['drop']); ctx.openSessions.delete(id); },
       sessionStartOptions: async (_id, _path, chosen) => chosen || { model: 'm' },
-      showSession: (id) => { calls.push(['show', id]); ctx.activeSessionId = id; }, pollActiveSessions() {}, launchTerminalSession() {}, takeViewTurn: () => () => true, fitUnseen() {},
+      showSession: (id) => { calls.push(['show', id]); ctx.activeSessionId = id; }, sizeToStartWith: () => null, takeStartSize() {}, pollActiveSessions() {}, launchTerminalSession() {}, takeViewTurn: () => () => true, fitUnseen() {},
     },
   });
   return { calls, ctx, open: (...more) => ctx.openSession({ sessionId: 'S', summary: 'Pier', projectPath: '/p' }, ...more) };

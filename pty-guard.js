@@ -181,7 +181,8 @@ function createPtyGuard({ log, setTimer, clearTimer, onStall, killPty = (pty) =>
       gate.hasOutput = true;
       const size = gate.pendingSize;
       gate.pendingSize = null;
-      if (size) resize(session, size.cols, size.rows);
+      // The console of Windows draws its whole screen again, also for the size it has.
+      if (size && (size.cols !== session.pty.cols || size.rows !== session.pty.rows)) resize(session, size.cols, size.rows);
     }, 0);
   }
 

@@ -198,6 +198,7 @@ const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { isOsc9Command, takeOscText } = require('./osc-text');
 const { noteScreen } = require('./screen-switch');
 const { keepPiece, noteSize } = require('./resize-redraw');
+const startSizes = require('./start-size').createStartSizes();
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -789,6 +790,7 @@ const inRecord = (id, session) => ({
   id,
   projectPath: session.projectPath,
   projectFolder: session.projectFolder,
+  cols: session.pty?.cols, rows: session.pty?.rows,
   ownerWindowId: registry.ownerId(id),
   isPlainTerminal: session.isPlainTerminal,
   keptTerminal: session.isPlainTerminal && isKeptTerminal(session, getMeta(id)),
@@ -1089,6 +1091,7 @@ function createWindow(opts = {}) {
     windowReturn.closed(win.id, { sessions: released, activeSessionId: sessionRestore.activeIn(win.id), bounds: lastPlace });
     sessionHandover.windowGone(win.id, released.map((id) => activeSessions.get(id)));
     sessionRestore.windowGone(win.id, lastPlace);
+    startSizes.windowGone(win.id);
     releaseFileWatchers(win.id);
     messageAll.pageGone(win.id);
     pageTurns.pageGone(win.id);
@@ -3087,7 +3090,7 @@ function terminalRecord(ptyProcess, fields) {
   return {
     pty: ptyProcess, exited: false,
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
-    firstResize: true,
+    firstResize: false, // its page gets all from the first character on; true when one comes later that does not
     ...fields,
   };
 }
@@ -3292,7 +3295,7 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
   });
 }
 
-async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions) {
+async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions, askedSize = null) {
   // First, because it can wait: the checks below hold only until the next wait.
   if (!activeSessions.has(sessionId) && !sessionOptions?.adopt && !await folderAccess.answers(projectPath)) {
     return { ok: false, error: folderAccess.whyNot(projectPath) };
@@ -3509,6 +3512,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   let startedBy = null; // for console-limit.js
   // With the setting off this waits for nothing and names nothing new.
   const terminals = keptSessions.isOn() ? await keptSessions.starter() : pty;
+  const startSize = startSizes.sizeFor({ asked: askedSize, windowId, sessionId });
   try {
     if (isShell) {
       // Plain terminal: interactive login shell, no claude command
@@ -3518,8 +3522,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       startedBy = { file: tplan.file, reason: 'terminal' };
       ptyProcess = terminals.spawn(tplan.file, tplan.args, {
         name: 'xterm-256color',
-        cols: 120,
-        rows: 30,
+        cols: startSize.cols,
+        rows: startSize.rows,
         cwd: isWsl ? os.homedir() : projectPath,
         env: {
           ...cleanPtyEnv,
@@ -3596,8 +3600,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
 
       ptyProcess = terminals.spawn(plan.file, plan.args, {
         name: 'xterm-256color',
-        cols: 120,
-        rows: 30,
+        cols: startSize.cols,
+        rows: startSize.rows,
         cwd: isWsl ? os.homedir() : projectPath,
         env: plan.env || ptyEnv,
       });
@@ -3631,6 +3635,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // a /clear) forgets it here, so a late Stop under the id cannot reach it.
   sessionTransitions.forgetPriorId(sessionId);
   activeSessions.set(sessionId, session);
+  session.askedSize = `${startSize.cols}x${startSize.rows}`;
+  noteSize(session, startSize.cols, startSize.rows);
   if (cloud) cloudSessions.began(session, sessionId);
   sessionSignals.noteSpawn(sessionId);
   if (!isPlainTerminal) cliStatus.watch();
@@ -3736,7 +3742,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     log.info(`[fork-spawn] session=${sessionId} forkFrom=${sessionOptions.forkFrom} folder=${projectFolder} knownFiles=${knownJsonlFiles.size}`);
   }
 
-  return { ok: true, reattached: false, mcpActive: !!mcpServer, ...(noWorktree && { noWorktree }) };
+  return { ok: true, reattached: false, size: startSize, mcpActive: !!mcpServer, ...(noWorktree && { noWorktree }) };
 }
 
 // ── Multi-window + session tear-off ──────────────────────────────────
@@ -3975,8 +3981,12 @@ ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
   // 200 ms buffer hold. It is set before the resize and cleared 200 ms later
   // whatever the guard answers, so prompt redraws do not pile up in the
   // reattach replay (resize-redraw.js: anything else is kept).
+  startSizes.note(windowId, liveId, cols, rows);
+  const asked = `${cols}x${rows}`;
+  // It has that one, mostly from its start. Told again, the console of Windows draws its whole screen once more.
+  if (asked === session.askedSize && !session.firstResize) return;
   if (session.isPlainTerminal) session._suppressBuffer = true;
-  const asked = session.askedSize = `${cols}x${rows}`;
+  session.askedSize = asked;
   if (ptyGuard.resize(session, cols, rows)) noteSize(session, cols, rows);
   if (session.isPlainTerminal) {
     setTimeout(() => { session._suppressBuffer = false; }, 200);

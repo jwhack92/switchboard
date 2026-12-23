@@ -51,7 +51,7 @@ function page({ settings = {}, answers = [] } = {}) {
       destroySession: (id) => openSessions.delete(id), flushTerminalBuffer() {},
       document: { createElement: panelElement }, activePtyIds: new Set(),
       wasIntentionalExit: ({ exitCode }) => exitCode === 0,
-      showSession() {}, placeOpened() {}, takeViewTurn: () => () => true, fitUnseen() {}, refreshSidebar() {}, pollActiveSessions() {}, loadProjects() {},
+      sizeToStartWith: () => null, takeStartSize() {}, showSession() {}, placeOpened() {}, takeViewTurn: () => () => true, fitUnseen() {}, refreshSidebar() {}, pollActiveSessions() {}, loadProjects() {},
     } },
   );
   p.click = (options) => p.ctx.openSession(p.ctx.sessionMap.get('new-id'), options);
