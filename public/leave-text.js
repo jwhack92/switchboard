@@ -6,7 +6,7 @@
 // and opened again, brought only that back, though the terminal had 10,000 lines. So a
 // page that goes hands over its terminals, as at a move (session-snapshot.js): also those
 // of which main has all, for the place one had scrolled to. After a crash there is nobody
-// to do that. One that is still being filled is left out: main has kept what it is filled with.
+// to do that: crash-copy.js. One that is still being filled is left out: main has kept what it is filled with.
 //
 // Depends on globals: openSessions, activeSessionId (app.js), flushTerminalBuffer
 // (terminal-manager.js), toHandOver (session-snapshot.js), TerminalQueue (terminal-queue.js)

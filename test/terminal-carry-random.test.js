@@ -25,13 +25,16 @@ async function sameFor(count, options) {
 test('a page that is loaded again has the terminal as it was, and it goes on the same', () => sameFor(rounds(150)));
 test('so it is after 500 more', () => sameFor(rounds(15), { after: 1000 }));
 test('with what the console of Windows draws again, also in the middle of a drawing', () => sameFor(rounds(60), { isWindows: true, steps: 25, after: 25 }));
+test('after a crash it is the same too, whenever the page had told main of it before', () => sameFor(rounds(150), { kind: 'crash' }));
+test('so it is when much was printed, and 500 more after it', () => sameFor(rounds(15), { kind: 'crash', steps: 300, after: 1000 }));
+test('after a crash with what the console of Windows draws again, also in the middle of a drawing', () => sameFor(rounds(80), { kind: 'crash', isWindows: true, steps: 25, after: 25 }));
 test('in a narrower window every line is there with its colors and links, and the cursor at its character', () => sameFor(rounds(200), { isText: true }));
 test('in a narrower window, on Windows', () => sameFor(rounds(40), { isText: true, isWindows: true, steps: 25 }));
 
 test('all is there once, whatever comes in between, and main keeps nothing of it', async () => {
-  for (let seed = 1; seed <= rounds(60); seed++) {
+  for (let seed = 1; seed <= rounds(120); seed++) {
     const steps = [];
-    const found = await differenceInOrder(seed, { tell: (name, id) => steps.push(`${name} ${id}`) });
+    const found = await differenceInOrder(seed, { isWindows: seed % 2 === 0, tell: (name, id) => steps.push(`${name} ${id}`) });
     assert.equal(found, null, `seed ${seed}: ${found && JSON.stringify(found).slice(0, 600)}\nafter ${steps.join(', ')}`);
   }
 });
@@ -50,11 +53,14 @@ for (const [what, before, after] of [
   ['what is on the other screen', ['one', '\x1b[?1049h\x1b[2;4r\x1b[4:3;58;2;9;8;7mwave', LINK, 'link', '\x1b7'], ['\r\n\x1b8x', '\x1b[?1049l', 'two']],
   ['the cursor from before the other screen', ['one\x1b7\r\ntwo', '\x1b[?47h', 'there'], ['\x1b[?47l', '\x1b8', 'x']],
   ['a line that was longer than the terminal is now', ['the crates are on the quay', { size: [10, 5] }], [{ size: [40, 5] }, ' today']],
+  ['a link that was on many lines before', [LINK, '\r\n'.repeat(90), { pack: true }], ['quay']],
   ['the lines above a half drawing of the console', [...Array.from({ length: 12 }, (_, i) => `boat ${i} brings crates to the quay\r\n`), { size: [40, 9] }, '\x1b[?25l\x1b[Hboat 9 brings crates to the quay\x1b[K\r\nboat 10 brings'],
     [' crates to the quay\x1b[K\r\nboat 11 brings crates to the quay\x1b[K\r\n\x1b[K\x1b[?25h']],
 ]) {
   test(`it goes along: ${what}`, async () => {
-    for (const kind of ['reload', 'move']) assert.equal(await differenceOf({ cols: 40, rows: 6, scrollback: 50, isWindows: true, isSlow: true, kind, before, after }), null, kind);
+    const plan = { cols: 40, rows: 6, scrollback: 200, isWindows: true, isSlow: true, after }; // fewer than 64 lines are never packed
+    for (const kind of ['reload', 'move']) assert.equal(await differenceOf({ ...plan, kind, before }), null, kind);
+    for (let at = 0; at <= before.length; at++) assert.equal(await differenceOf({ ...plan, kind: 'crash', before: [...before.slice(0, at), { tell: true }, ...before.slice(at)] }), null, `a crash, told after step ${at}`);
   });
 }
 
