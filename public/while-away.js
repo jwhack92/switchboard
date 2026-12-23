@@ -93,6 +93,7 @@
     let lastHere = -Infinity; // a start is a return: what finished without the app is not seen because its window comes up in front
     let lookedAt = -Infinity;
     let timer = null;     // a key or a click can bring another session on screen: looked at once more after it
+    let starts = true;    // its sessions come on screen by themselves, a moment after the window has the keyboard: no look at them either
     let heldSince = null; // the user came back then, and what was on screen is not seen yet
 
     const tell = (ids, at) => { if (ids.length) seen(ids, at); };
@@ -103,6 +104,10 @@
       lookedAt = at;
       const ids = onScreen();
       if (!release && same(ids)) return;
+      if (starts) {
+        starts = false;
+        if (!release && heldSince !== null) { front = ids; return; }
+      }
       tell(front, stayed(at));
       tell(ids, at);
       front = ids;
