@@ -164,6 +164,8 @@ test('a file with keys, and one that is very long, stay in the window', () => {
   type(panel, 'B=2');
   panel.open('b.md', B, 'b\n');
   type(panel, 'x'.repeat(600000));
+  page.soon();
+  assert.equal(store.kept.size, 0, 'not while the user types');
   page.reload();
   assert.deepEqual(drafts.places('file:'), []);
   assert.equal(page.window.isTextKept(env), false);

@@ -37,7 +37,8 @@
 
   /** windows(): { own, open }: the name of this window, and those of all there are. */
   function createTypedDrafts({ disk, here, windows, flush = () => {}, later = setTimeout, now = Date.now }) {
-    const own = () => windows().own;
+    let name = null;
+    const own = () => name ??= windows().own; // main is asked once, and not at every key
     const keyOf = (owner, place) => `${START}${owner}|${place}`;
     const read = (store, key) => { try { return JSON.parse(store.getItem(key)); } catch { return null; } };
     const remove = (store, key) => { try { store.removeItem(key); } catch { /* there is no store */ } };

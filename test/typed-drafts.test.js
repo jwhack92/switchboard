@@ -94,6 +94,13 @@ test('what looks like a password is never on the disk, stays over a reload, and 
   assert.equal(page.hasLoose(), false, 'the text of a file is in a file');
 });
 
+test('main is not asked at every key', () => {
+  let asked = 0;
+  const page = createTypedDrafts({ disk: pageStore(), here: pageStore(), windows: () => { asked += 1; return { own: 'a', open: ['a'] }; }, later: () => {} });
+  for (const text of ['m', 'me', 'men', 'mend']) page.keep('start', text);
+  assert.equal(asked, 1);
+});
+
 test('a secret, and what only speaks of one', () => {
   for (const text of ['-----BEGIN RSA PRIVATE KEY-----', 'https://me:word@host/x', `use sk-ant-${'a1'.repeat(12)}`, `ghp_${'a1'.repeat(12)}`, 'DB_PASSWORD=s3cretly', 'the password is swordfish']) assert.equal(looksSecret(text), true, text);
   for (const text of ['The token is wrong after a refresh', 'rename password to passphrase', 'const token = readToken();', 'see https://example.com/a@b', 'the api key: ask the user for it']) assert.equal(looksSecret(text), false, text);

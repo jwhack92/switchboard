@@ -1695,6 +1695,8 @@ const todoDrafts = {
   get(id) { if (!this.now.has(id)) this.now.set(id, globalThis.TypedDrafts?.take(todoPlace(id)) || ''); return this.now.get(id); },
   set(id, text) { this.now.set(id, text); globalThis.TypedDrafts?.keep(todoPlace(id), text); },
   delete(id) { this.set(id, ''); },
+  /** A window that was closed since may have left one. */
+  look(id) { if (!this.get(id)) this.now.delete(id); },
   /** The field is drawn by itself. */
   isOpen(id) { return !todosLeft.has(id) && !!this.get(id); },
 };
@@ -1703,6 +1705,7 @@ const todoDrafts = {
 function openTodoField(project, list, onAdded, { focus = true } = {}) {
   if (list.querySelector('.ws-todo-input')) return;
   todosLeft.delete(project.id);
+  if (focus) todoDrafts.look(project.id);
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'ws-input ws-todo-input';

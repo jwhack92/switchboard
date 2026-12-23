@@ -40,7 +40,8 @@
 
   window.unsavedTexts = collect;
 
-  function keep() {
+  /** isLeaving: the page goes. Only then what may not be on the disk is written to the session storage: it can be very long. */
+  function keep({ isLeaving = false } = {}) {
     try {
       const files = new Map();
       for (const { filePath, text, base } of collect()) files.set(filePath, [...(files.get(filePath) || []), { text, base }]);
@@ -52,6 +53,7 @@
         drafts?.drop(PLACE + filePath);
         left.push(...texts.map((one) => ({ filePath, ...one })));
       }
+      if (!isLeaving) return;
       if (left.length) sessionStorage.setItem(KEY, JSON.stringify(left));
       else sessionStorage.removeItem(KEY);
     } catch (err) {
@@ -65,7 +67,7 @@
     isDue = true;
     setTimeout(() => { isDue = false; keep(); }, KEEP_MS);
   };
-  window.keepUnsavedTexts = keep;
+  window.keepUnsavedTexts = () => keep();
   /** It is there after a quit. */
   window.isTextKept = (filePath) => !!window.TypedDrafts?.places(PLACE).includes(PLACE + filePath);
 
@@ -89,6 +91,6 @@
     showStatusNote({ key: 'unsaved', text: `Unsaved text in ${list} was kept. Open the file again to see it.`, ms: NOTE_MS });
   }
 
-  addEventListener('pagehide', keep);
+  addEventListener('pagehide', () => keep({ isLeaving: true }));
   takeBack();
 })();
