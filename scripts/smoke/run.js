@@ -155,6 +155,7 @@ const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { checkNarrow, checkLook, checkPressable } = require('./looks');
 const { checkSettings } = require('./settings');
+const { knownNames, unknownNames } = require('./names');
 const { checkEditor } = require('./editor');
 const { checkOwnKeys } = require('./own-keys');
 const { checkAgentsPage } = require('./agents-page');
@@ -957,6 +958,8 @@ async function randomUser(out) {
 
 async function main() {
   if (!['linux', 'win32'].includes(process.platform)) throw new Error('only Windows and Linux are supported');
+  const unknown = unknownNames(process.argv.slice(2));
+  if (unknown.length) throw new Error(`no such name: ${unknown.join(', ')}. There are: ${[...knownNames()].sort().join(' ')}`);
   const flag = process.argv.indexOf('--out');
   const out = path.resolve(flag > 0 && process.argv[flag + 1] ? process.argv[flag + 1] : path.join(os.tmpdir(), 'smoke-output'));
   fs.mkdirSync(out, { recursive: true });

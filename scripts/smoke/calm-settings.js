@@ -204,23 +204,26 @@ async function runChecks(run, out, results) {
     await page.eval(folder);
     await newWindow(page);
     const other = (await app.windows(2)).find((one) => one !== page);
-    await other.waitFor('the list', 'typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce', 20000);
-    await other.eval(folder);
-    await other.waitFor('the settings of the folder', `document.getElementById('settings-viewer-title').textContent.startsWith('Folder settings')`);
-    await page.click('#sv-chrome + .settings-toggle-slider', 'Chrome');
-    await other.waitFor('the switch', `document.getElementById('sv-chrome').checked`);
-    await page.waitFor('Undo', `document.getElementById('settings-undo').style.visibility === 'visible'`);
-    await other.click('.settings-field:has(#sv-chrome) .settings-reset', 'Reset');
-    await isStored('chrome', null, scope);
-    await page.waitFor('the switch as it was, and no Undo', `!document.getElementById('sv-chrome').checked && document.getElementById('settings-undo').style.visibility === 'hidden'`);
-    // One limit in each window: the file has both.
-    await page.fill('#sv-ctx-limit', '600', 'the handoff limit');
-    await other.fill('#sv-ctx-rearm', '90', 'Ask again after');
-    await page.enter();
-    await other.waitFor('the limit', `document.getElementById('sv-ctx-limit').value === '600' && document.getElementById('sv-ctx-rearm').value === '90'`);
-    await other.enter();
-    await waitFor('both limits in the file', () => page.eval(`window.api.readCtxLimits(${js(run.harbor)}).then(({ own }) => own.limit === 600000 && own.rearm === 90000)`));
-    await app.closeWindow(other);
+    try {
+      await other.waitFor('the list', 'typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce', 20000);
+      await other.eval(folder);
+      await other.waitFor('the settings of the folder', `document.getElementById('settings-viewer-title').textContent.startsWith('Folder settings')`);
+      await page.click('#sv-chrome + .settings-toggle-slider', 'Chrome');
+      await other.waitFor('the switch', `document.getElementById('sv-chrome').checked`);
+      await page.waitFor('Undo', `document.getElementById('settings-undo').style.visibility === 'visible'`);
+      await other.click('.settings-field:has(#sv-chrome) .settings-reset', 'Reset');
+      await isStored('chrome', null, scope);
+      await page.waitFor('the switch as it was, and no Undo', `!document.getElementById('sv-chrome').checked && document.getElementById('settings-undo').style.visibility === 'hidden'`);
+      // One limit in each window: the file has both.
+      await page.fill('#sv-ctx-limit', '600', 'the handoff limit');
+      await other.fill('#sv-ctx-rearm', '90', 'Ask again after');
+      await page.enter();
+      await other.waitFor('the limit', `document.getElementById('sv-ctx-limit').value === '600' && document.getElementById('sv-ctx-rearm').value === '90'`);
+      await other.enter();
+      await waitFor('both limits in the file', () => page.eval(`window.api.readCtxLimits(${js(run.harbor)}).then(({ own }) => own.limit === 600000 && own.rearm === 90000)`));
+    } finally {
+      await app.closeWindow(other); // one that stays is in the way of the check after this
+    }
   });
 
   await check('what is half typed counts for nothing while the user looks something up in another program', async () => {
