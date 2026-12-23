@@ -188,6 +188,22 @@ test('a row the console fills with blanks: the next line begins below it, not fu
   }
 });
 
+test('the end of a row that it filled with blanks is printed again, and is one short: the next line begins below it too', async (t) => {
+  for (const size of [[60, 14], [100, 14], [90, 11]]) {
+    const terminal = open(t);
+    await write(terminal, `${lines(1, 29).join('\r\n')}\r\n${printed(30, [60, 8])}`);
+    terminal.resize(...size);
+    // "line 31 of the" and blanks, back to column 54, five characters more, and to the beginning of the same row.
+    await write(terminal, `${lines(31, 33).join('\r\n')}\r\n\x1b[?25l${'line 34 of the'.padEnd(60)}\x1b[8;54H\x1b[?25h talk\x1b[8;1H\n${printed(35, [60, 8])}${lines(36, 40).join('\r\n')}`);
+    assert.equal(bareOf(textOf(terminal)), bareOf([...lines(1, 29), longLine(30, 60), ...lines(31, 34), longLine(35, 60), ...lines(36, 40)]), `${size}`);
+    // One short from the beginning, as a row with an emoji.
+    const short = 'line 41 of the talk'.padEnd(59, '.');
+    terminal.resize(...size.map((n) => n + 3)); // it has the size of before still
+    await write(terminal, `\r\n${short}\x1b[8;1H\n${lines(42, 50).join('\r\n')}`);
+    assert.deepEqual(textOf(terminal).slice(-10), [short, ...lines(42, 50)]);
+  }
+});
+
 test('the console draws an empty screen for a size it got before anything was printed: the next size is known all the same', async (t) => {
   const terminal = open(t, { rows: 20 });
   terminal.resize(60, 8);

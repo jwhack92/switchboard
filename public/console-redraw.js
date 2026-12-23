@@ -154,6 +154,7 @@
     let last = '';       // the character behind the edge, at the end of a full row, that comes once more
     let empty = NaN;     // rows since the first cell, while nothing is printed in them
     let scrolled = 0;
+    let isBack = false;  // it went back along the row it is in, to print the end of it again
     let goesBack = false; // this console goes back to the end of a full row, as that of Windows 11 does
     const isAhead = () => sizes.length > 1 && service.buffer === buffers.normal;
     const saw = ({ x, y } = buffers.normal) => { seen = { x, y }; };
@@ -168,6 +169,7 @@
       filled = null;
       behind = 0;
       last = '';
+      isBack = false;
       col += y === seen.y ? x - seen.x : NaN;
       if (y !== seen.y) for (const one of sizes) Object.assign(one, { row: 0, isSure: false });
     }
@@ -184,8 +186,12 @@
         if (filled?.isOver) return row === one.row - 1 && to === one.cols - 1 && filled.count > 0 && filled.count % one.cols === 0 && normal.y > 0;
         // Along the row, only for a size it surely has: a program can go to such a place itself.
         const back = one.cols - to;
-        return goesBack && one.isKnown && col > 0 && col % one.cols === 0 && row === Math.min(one.row + col / one.cols - 1, one.rows - 1) && (to === 0 || (!behind && normal.x >= back));
+        if (!goesBack || !one.isKnown) return false;
+        // From there to its beginning, and from the last column but one, in a row with an emoji.
+        if (!to && row === one.row && col <= one.cols && (isBack || col === one.cols - 1)) return true;
+        return col > 0 && col % one.cols === 0 && row === Math.min(one.row + col / one.cols - 1, one.rows - 1) && (to === 0 || (!behind && normal.x >= back));
       });
+      isBack = at >= 0 && to > 0 && !filled?.isOver;
       if (at < 0) {
         last = '';
         for (const one of sizes) {
@@ -224,6 +230,7 @@
       empty = NaN;
       behind = 0;
       last = '';
+      isBack = false;
       // The new size can come between the return or the new line and the way back to the full row.
       const x = sizes[0].cols;
       const isFull = (y) => normal.x === 0 && y >= 0 && charAt(y, x - 1) !== '';
@@ -329,6 +336,7 @@
       filled = { x: behind || buffers.normal.x, count: col, isOver: false };
       behind = 0;
       last = '';
+      isBack = false;
       for (const one of sizes) down(one, 0);
       col = 0;
       const result = carriageReturn.call(this);
@@ -340,6 +348,7 @@
       follow();
       filled = filled && !filled.isOver ? { ...filled, isOver: true } : null;
       for (const one of sizes) down(one, 1);
+      isBack = false;
       empty++;
       const result = lineFeed.call(this);
       saw();
@@ -357,13 +366,13 @@
       },
       stateOf: () => {
         if (sizes.length === 1) lookNow();
-        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, goesBack };
+        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, isBack, goesBack };
       },
       resume(state) {
         before = null;
         const { x, y } = buffers.normal;
-        const atRest = { sizes: [{ cols: service.cols, rows: service.rows, row: y, isSure: true, isKnown: false }], seen: { x, y }, col: x, filled: null, behind: 0, last: '', empty: NaN, goesBack: false };
-        ({ sizes, seen, col, filled, behind, last, empty, goesBack } = state || atRest);
+        const atRest = { sizes: [{ cols: service.cols, rows: service.rows, row: y, isSure: true, isKnown: false }], seen: { x, y }, col: x, filled: null, behind: 0, last: '', empty: NaN, isBack: false, goesBack: false };
+        ({ sizes, seen, col, filled, behind, last, empty, isBack, goesBack } = state || atRest);
       },
     });
     return true;
