@@ -290,6 +290,7 @@ function buildOlderFolder({ path, name, project, sessions, preview, total }) {
 }
 
 const OPEN_HERE_KEY = 'openHere';    // per window, as the fold is
+const A_ROW_PX = 32;
 
 /** The projects and worktrees whose older sessions stand under their own name: path -> 'newest' or 'all' of them. */
 function openedHere() {
@@ -308,17 +309,18 @@ function openHere(project, how) {
   try { SidebarMotion.drawStill(); } finally { askedId = null; }
 }
 
-/** The last line of a folder opened in place. more: how many sessions it still leaves out, 0 when it has none at all. */
-function buildHereLine(fId, more) {
+/** The last line of a folder opened in place. more: how many sessions it still leaves out. With neither it has none at all. */
+function buildHereLine(fId, { more, fewer }) {
   const line = document.createElement('div');
-  line.className = 'sessions-more-toggle';
-  if (more) {
+  line.className = 'sessions-more-toggle here-line';
+  if (more || fewer) {
     line.className += ' here-more';
     line.id = 'here-more-' + fId;
+    line.dataset.shows = more ? 'all' : 'newest'; // what a click on it opens
   }
   const label = document.createElement('span');
   label.className = 'here-label';
-  label.textContent = more ? `${more} more` : 'no sessions';
+  label.textContent = more ? `${more} more` : fewer ? 'Show fewer' : 'no sessions';
   line.append(label);
   return line;
 }
@@ -512,12 +514,12 @@ function renderProjects(projects, resort) {
       if (!wtClosed || wtHere) {
         const wtSessionsList = buildSessionsList(wtFId, wtVisible, (here || wtHere)?.rows.get(wt.projectPath));
         wtSessionsList.className = 'worktree-sessions';
-        if (wtHere?.more) wtSessionsList.append(buildHereLine(wtFId, wtHere.more));
+        if (wtHere?.more || wtHere?.fewer) wtSessionsList.append(buildHereLine(wtFId, wtHere));
         wtGroup.appendChild(wtSessionsList);
       }
       sessionsList.appendChild(wtGroup);
     }
-    if (here?.more || (closed && !here.rows.size)) sessionsList.append(buildHereLine(fId, here.more));
+    if (here?.more || here?.fewer || (closed && !here.rows.size)) sessionsList.append(buildHereLine(fId, here));
 
     header.querySelector('.project-name').after(buildRollup(groupStates));
     return group;
@@ -724,12 +726,14 @@ function bindHeader(header, project) {
     if (group.matches('.closed')) {
       const around = group.parentElement.closest('.in-place');
       // A worktree in a project opened in place: its sessions are behind the line at the end of the project.
-      if (around) { around.querySelector('.here-more')?.click(); return; }
+      if (around) { around.querySelector('.here-more[data-shows="all"]')?.click(); return; }
       const wasOpen = group.matches('.in-place');
       openHere(project, wasOpen ? null : 'newest');
       // One of its sessions was started while the pointer held the list: it is an open project now, to be folded.
       const now = document.getElementById(header.id);
       if (wasOpen && now && !now.parentElement.matches('.closed')) now.classList.add('collapsed');
+      // At the lower edge, where not one row of it would be in view. Else nothing moves.
+      if (!wasOpen && now) ListPlace.showUnder(now, A_ROW_PX);
       return;
     }
     // With no rows under it nothing would be seen of it until they are back.
@@ -748,7 +752,7 @@ function rebindSidebarEvents(projects) {
     const olderLine = document.getElementById('older-' + fId);
     if (olderLine) bindHeaderButtons(olderLine, project);
     const moreHere = document.getElementById('here-more-' + fId);
-    if (moreHere) moreHere.onclick = () => openHere(project, 'all');
+    if (moreHere) moreHere.onclick = () => ListPlace.keepAt(moreHere.id, () => openHere(project, moreHere.dataset.shows));
   }
 
   const foldHead = sidebarContent.querySelector('.older-fold-head');

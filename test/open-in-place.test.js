@@ -50,15 +50,30 @@ test('a click opens the project where it is: nothing scrolls, no project moves, 
   assert.equal(page.scrolls, 0);
 });
 
-test('the line at its end shows the rest in place too', () => {
+test('the line at its end shows the rest in place too, and takes them away again', () => {
   const page = boot();
   page.click(head('/w/shop'));
   page.click(moreOf('/w/shop'));
-  assert.deepEqual(page.lines(), ['live', '  run', 'shop', '  a', '  b', '  c', '  d', '  e', 'docs', 'Older · 3 sessions in 2 folders']);
+  assert.deepEqual(page.lines(), ['live', '  run', 'shop', '  a', '  b', '  c', '  d', '  e', '  Show fewer', 'docs', 'Older · 3 sessions in 2 folders']);
+  page.click(moreOf('/w/shop'));
+  assert.deepEqual(page.lines().slice(2, 8), ['shop', '  a', '  b', '  c', '  2 more', 'docs']);
+  page.click(moreOf('/w/shop'));
   assert.equal(page.scrolls, 0);
   page.click(head('/w/shop'));
   page.click(head('/w/shop'));
   assert.ok(page.lines().includes('  2 more'), 'opened again it begins with the newest');
+});
+
+test('a project that is opened asks for a row of it to be in view, and nothing else does', () => {
+  const page = boot({ projects: [LIVE, SHOP, project('/w/few', ['f1', 'f2', 'f3'], { from: 30 })] });
+  page.click(head('/w/shop'));
+  assert.deepEqual(page.shownUnder, [head('/w/shop')]);
+  page.click(moreOf('/w/shop'));
+  page.click(moreOf('/w/shop'));
+  page.click(head('/w/shop'));
+  assert.deepEqual(page.shownUnder, [head('/w/shop')], 'not the line, nor the click that closes it');
+  page.click(head('/w/few'));
+  assert.equal(page.byId(moreOf('/w/few')), null, 'as many as the setting says: there is nothing to show or to take away');
 });
 
 test('with the Older fold open no session has two rows, and the fold goes when it is empty', () => {
@@ -108,7 +123,7 @@ test('a worktree with a star whose sessions are behind the line is closed, and a
   assert.deepEqual(page.lines(), ['shop', '  a', '  b', '  c', '  fix', '  4 more']);
   assert.equal(page.byId(head(TREE)).getAttribute('aria-expanded'), 'false');
   page.click(head(TREE));
-  assert.deepEqual(page.lines(), ['shop', '  a', '  b', '  c', '  d', '  e', '  fix', '    t1', '    t2']);
+  assert.deepEqual(page.lines(), ['shop', '  a', '  b', '  c', '  d', '  e', '  fix', '    t1', '    t2', '  Show fewer']);
   assert.equal(page.byId(head(TREE)).getAttribute('aria-expanded'), 'true');
   page.sound();
 });
@@ -179,7 +194,7 @@ test('sessions that are only in a worktree stand under its name; all of them tog
   both.click(head('/w/shop'));
   assert.deepEqual(both.lines(), ['shop', '  a', '  b', '  fix', '    t1', '  4 more']);
   both.click(moreOf('/w/shop'));
-  assert.deepEqual(both.lines(), ['shop', '  a', '  b', '  c', '  d', '  e', '  fix', '    t1', '    t2']);
+  assert.deepEqual(both.lines(), ['shop', '  a', '  b', '  c', '  d', '  e', '  fix', '    t1', '    t2', '  Show fewer']);
   both.sound();
   const beyond = boot({ projects: [SHOP, tree(['t1'], 30)] });
   beyond.click(head('/w/shop'));
@@ -316,4 +331,6 @@ test('openHere: the newest over all folders, whatever their age, and how many ar
   assert.deepEqual(shown({ visibleSessionCount: 2 }), [[['/w/shop', 'ab']], 4]);
   assert.deepEqual(shown({ visibleSessionCount: 10 }), [[['/w/shop', 'abcde'], ['/w/docs', 'x']], 0]);
   assert.deepEqual(shown({ visibleSessionCount: 1, all: true })[1], 0);
+  const fewer = (options) => openHere(folders, options).fewer;
+  assert.deepEqual([fewer({ visibleSessionCount: 5 }), fewer({ visibleSessionCount: 5, all: true }), fewer({ visibleSessionCount: 6, all: true })], [false, true, false]);
 });
