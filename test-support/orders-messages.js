@@ -66,12 +66,14 @@ async function remove(world, page, id, item) {
   return answer.error ? null : answer;
 }
 /** A key of the user. After an Enter of theirs, what the app had at the prompt can be sent, though it says that it did not do it. */
-const typed = (data) => (world, [window, n]) => at(world, window, (scope, page, id) => {
+const typed = (...keys) => (world, [window, n]) => at(world, window, (scope, page, id) => {
   const entry = scope.openSessions.get(id(n));
   if (!entry || entry.closed) return;
-  if (data === '\r') world.hasEnter = true;
-  page.names.PromptTyping.noteKey(entry, data);
-  page.api.sendInput(entry.session.sessionId, data);
+  for (const data of keys) {
+    if (data === '\r') world.hasEnter = true;
+    page.names.PromptTyping.noteKey(entry, data);
+    page.api.sendInput(entry.session.sessionId, data);
+  }
 });
 
 const DOES = {
@@ -118,7 +120,7 @@ const DOES = {
   begins: async (world, n) => world.programs[n - 1].works(),
   endsTurn: async (world, [n, end]) => world.programs[n - 1].endTurn(end),
   asks: async (world, n) => world.programs[n - 1].ask(),
-  answers: typed('1'), esc: typed('\x1b'), types: typed('mine '), enter: typed('\r'), clears: typed('/clear\r'),
+  answers: typed('1'), esc: typed('\x1b'), types: typed('mine '), enter: typed('\r'), clears: typed('/clear', '\r'),
 };
 
 // --- What has to hold ---
