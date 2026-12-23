@@ -9,6 +9,7 @@ const { sleep } = require('./app');
 const { shown, createChecks } = require('./checks');
 const { fill, SESSIONS } = require('./late-harbor');
 const { begin, createApp, viewsOf } = require('./late-walk');
+const { checkBarRoom } = require('./bar-room');
 
 /** The width of the window, and its scale. */
 const SIZES = [[800, 1], [1024, 1], [1280, 1.5], [1920, 1], [2560, 2]];
@@ -69,6 +70,8 @@ async function runChecks(run, out, results) {
     }
     none(found);
   });
+
+  await check('in the status bar a name is there whole or not at all, by the room there is', () => checkBarRoom({ page, picture }));
 
   await check('Stop, Changed files and Files stay where they are, whatever comes into the header', async () => {
     const found = [];
