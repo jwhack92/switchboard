@@ -664,6 +664,9 @@ function wireIpcListeners() {
   window.api.onMcpCloseTab((sessionId, diffId) => {
     closeDiffByDiffId(sessionId, diffId);
   });
+
+  // A line in a window nobody sees would run out unread.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) holdClaudeLine(); else sayClaudeFile(); });
 }
 
 // ── Session State Helpers ───────────────────────────────────────────
@@ -807,20 +810,44 @@ function openDiffTab(sessionId, diffId, data) {
 // The user may be typing somewhere else, so the keyboard stays there.
 //
 // Nobody asked for it: the panel does not open over what is read, and another file in it
-// stays. The file has a tab, and the status bar says so for a while.
+// stays. The file has a tab, and the status bar says so for a while: at once, or when the user
+// comes to its session and the window can be seen. The line does not say which session it
+// means, so it goes with its session, and is there again with it.
 const CLAUDE_FILE_MS = 20000;
+let claudeLine = null; // { state, file } of the line that was said last
 function openFileTab(sessionId, data) {
   const target = data.startText ? { text: data.startText, endText: data.endText, focus: false } : undefined;
-  const show = () => openFile(sessionId, data.filePath, { target, asText: true });
   const state = getSessionState(sessionId);
   const tab = state.tabs.addFile(data.filePath, { asText: true });
-  if (state.tabs.visible && state.tabs.active === tab) { show(); return; }
+  if (state.tabs.visible && state.tabs.active === tab) { openFile(sessionId, data.filePath, { target, asText: true }); return; }
+  // The place is on the tab too: a click there or on Files opens the file without the line.
+  if (target) tab.target = target;
+  tab.toSay = true;
+  state.unsaid = { tab, target };
   if (currentPanelSessionId !== sessionId) return;
   if (state.tabs.visible) renderTabStrip(state);
+  sayClaudeFile();
+}
+
+/** Say the file Claude opened last in the session on screen, if nobody has seen it or been told. */
+function sayClaudeFile() {
+  const state = filePanelState.get(currentPanelSessionId);
+  const file = state?.unsaid;
+  if (!file || document.hidden) return;
+  state.unsaid = null;
+  if (file.tab.closed || !file.tab.toSay) return;
+  claudeLine = { state, file };
   showStatusNote({
-    key: 'claude-file', text: `Claude opened ${basename(data.filePath)}`, ms: CLAUDE_FILE_MS,
-    action: { label: 'Show', run: () => { if (filePanelState.get(sessionId) === state) show(); } },
+    key: 'claude-file', text: `Claude opened ${basename(file.tab.filePath)}`, ms: CLAUDE_FILE_MS, behind: true,
+    // The session can have a new id by now.
+    action: { label: 'Show', run: () => { if (filePanelState.get(currentPanelSessionId) === state) openFile(currentPanelSessionId, file.tab.filePath, { target: file.target, asText: true }); } },
   });
+}
+
+/** Take the line away while it is still up, and keep it for when it can be read again. */
+function holdClaudeLine() {
+  if (claudeLine && clearStatusNote('claude-file')) claudeLine.state.unsaid = claudeLine.file;
+  claudeLine = null;
 }
 
 /**
@@ -996,7 +1023,7 @@ function openCurrentFolder() {
 
 /** The file the panel showed last, which the list marks. */
 function lastShownFile() {
-  const files = filePanelState.get(currentPanelSessionId)?.tabs.tabs.filter(tab => tab.type === 'file') || [];
+  const files = filePanelState.get(currentPanelSessionId)?.tabs.tabs.filter(tab => tab.type === 'file' && !tab.unseen) || [];
   return files.sort((a, b) => b.shownAt - a.shownAt)[0]?.filePath || null;
 }
 
@@ -1083,10 +1110,12 @@ function hidePanel() {
 
 function switchPanel(sessionId) {
   markShown();
+  if (claudeLine && claudeLine.state !== filePanelState.get(sessionId)) holdClaudeLine();
   currentPanelSessionId = sessionId;
   updateMcpIndicator();
   renderPanel();
   if (filePanelState.get(sessionId)?.tabs.visible) loadRoots(sessionId);
+  sayClaudeFile();
 }
 
 function updateMcpIndicator() {
@@ -1173,6 +1202,7 @@ function showView(id) {
 
 function renderFileTab(state, tab) {
   tab.released = false;
+  tab.unseen = tab.toSay = false;
   if (shownTab === tab || tab.snapshot) window.RecentFiles.note(currentPanelSessionId, tab.filePath);
   if (shownTab === tab) {
     showView('file-panel-viewer');

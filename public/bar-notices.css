@@ -37,9 +37,22 @@
 #bar-notices:has(> #after-limit-notice:not([hidden])) > :not(#after-limit-notice),
 #bar-notices:has(> #program-notice:not(:empty)) > #update-toast { display: none; }
 
-/* In a narrow window they get the place of the counts, as a line of status-note.js does. */
+/* A line about what just happened (status-note.js, start-sets.js) covers them for its time.
+   Side by side they lay on top of each other, and a click pressed the other one's button. */
+#status-bar:has(> #status-bar-note:not(:empty), > .start-set-line) > #bar-notices { display: none; }
+/* What still has no room is cut off: it never lies under the pointer of another button. The margin is for the focus ring. */
+#bar-notices, #status-bar-note, .start-set-line { overflow: clip; overflow-clip-margin: 3px; }
+
+/* A line or a notice takes the room of the counts first, */
+#status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden])) > #status-bar-info { flex-shrink: 10000000; }
+/* in a narrow window all of it, as a line of status-note.js does, */
 @media (max-width: 1000px) {
   #status-bar:has(#bar-notices > .bar-notice:not(.hidden, :empty, [hidden])) #status-bar-info { display: none; }
+}
+/* and below the width where a full bar has room for both, also that of the buttons that can wait. */
+@media (max-width: 1300px) {
+  #status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden]))
+    > :is(#saved-prompts-btn, #status-bar-speech, #process-view-btn, #session-memory, #help-btn, #keep-awake-btn) { display: none; }
 }
 
 /* In Settings, beside the version (program-notice.js). */

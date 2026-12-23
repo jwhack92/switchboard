@@ -13,12 +13,14 @@ function boot(more = {}) {
   const { document } = page;
   const bar = page.make('div', { attrs: { id: 'status-bar' } });
   document.getElementById = () => ({ insertAdjacentElement: (_where, el) => bar.append(el) });
-  const timers = [];
+  const timers = new Map();
+  let last = 0;
   const notes = load(fs.readFileSync(path.join(ROOT, 'public/status-note.js'), 'utf8'), {
     file: 'public/status-note.js',
-    globals: { ...page.globals, ...more, setTimeout: (fn) => timers.push(fn), clearTimeout() {} },
+    globals: { ...page.globals, ...more, setTimeout: (fn) => { timers.set(++last, fn); return last; }, clearTimeout: (id) => timers.delete(id) },
   });
-  return { page, bar, notes, timeIsUp: () => timers.splice(0).forEach((fn) => fn()), button: () => bar.querySelector('button') };
+  const timeIsUp = () => { const due = [...timers.values()]; timers.clear(); due.forEach((fn) => fn()); };
+  return { page, bar, notes, timeIsUp, button: () => bar.querySelector('button') };
 }
 
 test('a line does not go while the keyboard is on its button, and goes once it has left', () => {
@@ -60,4 +62,39 @@ test('a press of its button gives the keyboard back to what had it: the button g
   pressed.click();
   assert.equal(ran, terminal, 'and before the action, which can want it elsewhere');
   assert.equal(page.document.activeElement, terminal);
+});
+
+test('a line that goes in behind one with a button and a time leaves that one its button and its time, and then has its own', () => {
+  const { notes, timeIsUp, button } = boot();
+  const undo = () => notes.showStatusNote({ text: 'Archived “x”', ms: 6000, action: { label: 'Undo', run() {} } });
+  const file = () => notes.showStatusNote({ key: 'claude-file', text: 'Claude opened a.md', ms: 20000, behind: true, action: { label: 'Show', run() {} } });
+  undo();
+  file();
+  assert.equal(button().textContent, 'Undo', 'the button under the pointer stays the same');
+  timeIsUp(); // the time of Undo: the covered line has none running
+  assert.equal(button()?.textContent, 'Show');
+  timeIsUp();
+  assert.equal(button(), null);
+
+  // Covered later, it waits again with all of its time.
+  file();
+  undo();
+  timeIsUp();
+  assert.equal(button()?.textContent, 'Show');
+});
+
+test('a line that goes behind is in front of one that stays, or has nothing to press', () => {
+  for (const before of [{ text: 'Window closed', action: { label: 'Open the window again', run() {} } }, { text: 'Saved', ms: 3000 }]) {
+    const { notes, button } = boot();
+    notes.showStatusNote(before);
+    notes.showStatusNote({ text: 'Claude opened a.md', ms: 20000, behind: true, action: { label: 'Show', run() {} } });
+    assert.equal(button().textContent, 'Show', before.text);
+  }
+});
+
+test('clearing a line says whether one was there', () => {
+  const { notes } = boot();
+  notes.showStatusNote({ key: 'claude-file', text: 'Claude opened a.md', ms: 20000 });
+  assert.equal(notes.clearStatusNote('claude-file'), true);
+  assert.equal(notes.clearStatusNote('claude-file'), false);
 });

@@ -153,11 +153,11 @@ function createPanelTabs({ maxClean = 8, maxHistory = 50, foldCase = false, onRe
       return tab;
     },
 
-    /** A tab behind the one on screen, or in the closed panel. fields: for a new one. */
+    /** A tab behind the one on screen, or in the closed panel. fields: for a new one, which is `unseen` until the panel draws it. */
     addFile(filePath, fields) {
       let tab = findFile(filePath);
       if (!tab) {
-        tab = { ...fields, type: 'file', filePath, shownAt: ++clock };
+        tab = { ...fields, type: 'file', filePath, shownAt: ++clock, unseen: true };
         tabs.push(tab);
       }
       active ||= tab;
