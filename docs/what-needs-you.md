@@ -6,6 +6,8 @@
 
 - **Needs you** — A session that asks a question or wants a permission says **needs you** in every window until you answer. The taskbar button of its window flashes for some seconds if you are not in that window. The line above the list counts these sessions; click it to find the next one in the list.
 - **Working, finished and broken** — The sign in front of a session shows whether it works, has finished and was not looked at yet, or ended with an error. **turn failed** means that the service ended the turn while the session still runs, as when it is overloaded: rest the pointer on it for the reason, and tell the session to go on.
+- **Not sent** — You typed something into a session, or put it there, and went on without `Enter`: its row says **not sent** in every window. It goes when you look at the session or the session works again. While it works or asks something, that is shown instead.
+- **Is it stuck?** — **Details** in its menu says how long it has been working and at what: `Runs npm test · for 8m`. When no tool runs, it says when it gave the last sign.
 - **Outside this window** — A mark says that another window shows the session, that it runs in another program, or that it works or asks in the background.
 
 ## Answer without opening the session

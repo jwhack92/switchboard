@@ -21,7 +21,7 @@ Do you open the same sessions every morning? Open them once, choose **Start sets
 
 Pin the sessions you come back to all day with **Pin** in the menu of their row. They stay in the list when they do not run, and **View** above the list can show only them. **Color**, under **More** in the menu of a pinned one, tells them apart at a glance.
 
-**Details** in the menu of a row shows more of a session: its branch, its agents and its session ID, which you can select and copy. It also says which folder it works in, when that is not the one it stands under, and how much memory its processes use.
+**Details** in the menu of a row, or behind **…** in the terminal header, says what you asked the session last, what it said, and what it does now and for how long. So you see what it is about and whether it is stuck, without opening it. It also has its branch, its agents and its session ID, which you can select and copy. It also says which folder it works in, when that is not the one it stands under, and how much memory its processes use.
 
 ## Go to a session
 
@@ -47,6 +47,7 @@ You do not have to look through the windows for questions:
 - The status bar shows how many sessions wait, in all windows. A click on the count, or `Ctrl+Shift+A`, opens **Needs you**: each question with its choices as buttons, the longest wait first. With the keyboard, `1` goes to the first choice and `Enter` sends it.
 - `Ctrl+Shift+J` goes to the next session that needs you.
 - A session that waits says **needs you** in its row until you answer.
+- One with text at its prompt that you never sent says **not sent**.
 - To answer without leaving another program, set **Key for a small answer window** in **Global settings**. [More about it](what-needs-you.md#while-you-are-in-another-program)
 
 If a question can wait, choose **Set aside…** in the menu of its row and until when. The session leaves the counts and comes back at that time, or sooner when it asks something new.
