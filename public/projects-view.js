@@ -55,7 +55,7 @@
 //   showScheduleDialog, scheduleChipHtml
 // project-git-view.js: renderProjectGitWorkspace,
 //   renderProjectGitTab, projectGitView
-// file-actions.js: bindFileEntryMenu, openUnsupportedFile,
+// file-actions.js: bindFileEntryMenu,
 //   remapFileActionPath, remapFileActionRelative
 // vendor: morphdom
 // DOM, which must exist before this script runs: #project-viewer,
@@ -2275,15 +2275,15 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false, ta
     }
   }
   if (state.openRequest !== request || !host.isConnected || selectedProject()?.id !== project.id) return;
-  if (result?.code === 'PREVIEW_UNAVAILABLE') {
-    // Restoring the Files tab must never launch another application.
+  // A click on it shows why, with the ways to open it elsewhere, as the panel beside a terminal does.
+  const unavailable = allowExternal && result?.code === 'PREVIEW_UNAVAILABLE' ? result.error : '';
+  if (result?.code === 'PREVIEW_UNAVAILABLE' && !unavailable) {
     state.selected = ed.projectId === project.id ? ed.rel : null;
     projectViewer.querySelectorAll('.ws-file-row').forEach(row => row.classList.toggle('selected', row.dataset.rel === state.selected));
-    if (allowExternal) await openUnsupportedFile(result, filePath, project.root);
-    else if (target) ed.panel.notice.say(result.error);
+    if (target) ed.panel.notice.say(result.error);
     return;
   }
-  if (!result?.ok) {
+  if (!result?.ok && !unavailable) {
     host.innerHTML = `<div class="ws-editor-empty">${escapeHtml(result?.error || 'This file could not be opened. Refresh the files and try again.')}</div>`;
     return;
   }
@@ -2291,7 +2291,7 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false, ta
   ed.rel = rel;
   ed.requestedPath = filePath;
   host.replaceChildren(ed.host);
-  ed.panel.open(`${project.name} · ${rel}`, result.filePath || filePath, result.content, { ...result, target });
+  ed.panel.open(`${project.name} · ${rel}`, result.filePath || filePath, result.content || '', { ...result, unavailable, target });
 }
 
 async function listProjectDir(project, state, rel) {
@@ -2403,7 +2403,7 @@ async function renderFileTree(project, list, state) {
     window.FilesByHand?.markRow(row, project);
     bindFileEntryMenu(row, project.root, entry, () => openFileInProjectEditor(project, entry.relativePath, { allowExternal: true }));
     row.style.paddingLeft = `${10 + depth * 14}px`;
-    row.title = entry.type === 'file' && entry.viewable === false ? entry.relativePath + '\nOpen in the default program' : entry.relativePath;
+    row.title = entry.type === 'file' && entry.viewable === false ? entry.relativePath + '\nCannot be shown here' : entry.relativePath;
     row.innerHTML = `<span class="ws-file-icon">${isDir ? (open ? '&#9662;' : '&#9656;') : ''}</span><span class="ws-file-name">${escapeHtml(entry.name)}</span>`;
     row.onclick = async () => {
       if (isDir) {
