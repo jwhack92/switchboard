@@ -171,6 +171,58 @@ async function runChecks(run, out, results) {
     await page.waitFor('the voice to be off', '!speech.isEnabled()');
     await page.eval(`delete speechSynthesis.speak; document.getElementById('waiting-count-btn').hidden = true; document.getElementById('update-dismiss-btn').click()`);
   });
+
+  await check('the rows in view stand still when others come and go above and below them, and the wheel is not fought', async () => {
+    await wide(264);
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 420, deviceScaleFactor: 1, mobile: false });
+    await pointerAway();
+    await settled(page);
+    const rows = () => page.eval(`(() => { const list = sidebarContent.getBoundingClientRect(); return [...document.querySelectorAll('#sidebar-content .session-item')].filter((el) => el.checkVisibility()).map((el) => { const at = el.getBoundingClientRect(); return { id: el.dataset.sessionId, top: Math.round(at.top), place: at.bottom <= list.top ? 'above' : at.top >= list.bottom ? 'below' : 'in' }; }); })()`);
+    const put = (ids, archived) => page.eval(`for (const id of ${JSON.stringify(ids)}) sessionMap.get(id).archived = ${archived}; refreshSidebar({ resort: true })`);
+    await page.eval('sidebarContent.scrollTop = (sidebarContent.scrollHeight - sidebarContent.clientHeight) / 2');
+    await sleep(300);
+    const before = await rows();
+    const of = (place) => before.filter((one) => one.place === place).map((one) => one.id);
+    if (of('above').length < 4 || of('in').length < 3 || of('below').length < 2) throw new Error(`too few rows: ${before.map((one) => one.place)}`);
+    const above = of('above').slice(1, 3), below = of('below').slice(0, 1);
+    for (const [what, ids] of [['above', above], ['below', below], ['above and below', [...above, ...below]]]) for (const archived of [1, 0]) {
+      await put(ids, archived);
+      await sleep(300); // a slide takes 200 ms
+      const now = new Map((await rows()).map((one) => [one.id, one.top]));
+      const moved = before.filter((one) => one.place === 'in' && Math.abs((now.get(one.id) ?? Infinity) - one.top) > 1);
+      if (moved.length) throw new Error(`${archived ? 'gone' : 'come'} ${what}: ${moved.map((one) => `${one.top} to ${now.get(one.id)}`)}`);
+    }
+    // The hand on the wheel, and draws in between: as far as without them.
+    const top = () => page.eval('sidebarContent.scrollTop');
+    const wheel = async (draws) => {
+      await page.eval('sidebarContent.scrollTop = 0');
+      await sleep(200);
+      for (let n = 0; n < 6; n += 1) {
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 120, y: 250, deltaX: 0, deltaY: 30 });
+        if (draws) await put(above, n % 2 ? 0 : 1);
+        await sleep(40);
+      }
+      await sleep(400);
+      return top();
+    };
+    const [alone, drawn] = [await wheel(false), await wheel(true)];
+    if (!alone || Math.abs(alone - drawn) > 1) throw new Error(`the wheel went ${alone} px, and ${drawn} px with draws in between`);
+    await pointerAway();
+    await put(above, 0);
+  });
+
+  await check('a question about a session without a name, whose first message is very long, has its buttons in view and Enter on Cancel', async () => {
+    for (const [width, height, scale] of [[1000, 900, 1], [800, 600, 2]]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+      await page.eval(`void confirmDialog('The text at its prompt is lost.', { title: 'Stop and archive “' + 'Look at “every” boat, and say \u05E1\u05E4\u05D9\u05E0\u05D4 for each.\\n'.repeat(120) + '”?', confirm: 'Stop and archive', danger: true })`);
+      await sleep(400);
+      const seen = await page.eval(`(() => { const box = document.querySelector('.app-dialog'); return { on: document.activeElement.textContent, scrolls: box.scrollHeight > box.clientHeight + 1, out: [box.querySelector('h3'), ...box.querySelectorAll('button')].filter((el) => { const at = el.getBoundingClientRect(); return at.top < 0 || at.bottom > innerHeight; }).length }; })()`);
+      if (seen.on !== 'Cancel' || seen.scrolls || seen.out) throw new Error(`at ${width}: ${JSON.stringify(seen)}`);
+      await picture();
+      await page.key('Escape');
+      await page.waitFor('the question to go', `!document.querySelector('.app-dialog')`);
+    }
+  });
 }
 
-module.exports = { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 120000 };
+module.exports = { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 150000 };

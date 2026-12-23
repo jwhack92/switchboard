@@ -94,8 +94,8 @@ const ListPlace = (() => {
   const STILL_PX = 1;
   /**
    * After a draw that nobody asked for: when rows above those in view came or went, and all in view went with
-   * them, the list is scrolled along, and they stand where they stood. With one of them still in its place it is
-   * not touched. The browser does this only while the elements stay the same ones (scroll anchoring).
+   * them, the list is scrolled along, and they stand where they stood. One that itself went elsewhere does not count
+   * against the others. With one of them still in its place it is not touched. The browser does this only while the elements stay the same ones (scroll anchoring).
    *   lines    linesInView() before the draw
    *   places   SidebarMotion.places() before it: what did not move on screen does not slide either
    */
@@ -103,9 +103,12 @@ const ListPlace = (() => {
     const { top } = sidebarContent.getBoundingClientRect();
     const by = lines.map(({ id, at }) => ({ at, el: document.getElementById(id) })).filter(({ el }) => el?.getClientRects().length)
       .map(({ at, el }) => el.getBoundingClientRect().top - top - at);
-    if (!by.length || !(by.every((px) => px > STILL_PX) || by.every((px) => px < -STILL_PX))) return;
+    if (by.some((px) => Math.abs(px) <= STILL_PX)) return;
+    const [down, up] = [by.filter((px) => px > 0), by.filter((px) => px < 0)];
+    if (down.length === up.length) return;
+    const most = down.length > up.length ? down : up;
     const was = sidebarContent.scrollTop;
-    sidebarContent.scrollTop += by.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a));
+    sidebarContent.scrollTop += most.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a));
     const went = sidebarContent.scrollTop - was;
     for (const place of places.values()) if (!place.around) place.top += went;
   }
