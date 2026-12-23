@@ -24,7 +24,8 @@ const LINE = '#status-bar-note:not(:empty)';
 const setting = (words) => rules.filter((rule) => rule.body.includes(words));
 
 const BAR = `#status-bar:has(> ${LINE}, > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden]))`;
-const CAN_WAIT = ['#saved-prompts-btn', '#process-view-btn', '#session-memory', '#help-btn', '#keep-awake-btn'];
+/** The last one goes first. */
+const CAN_WAIT = ['#help-btn', '#saved-prompts-btn', '#process-view-btn', '#session-memory', '#keep-awake-btn'];
 
 test('a voice that is on is said beside any notice: its button is there only then', () => {
   assert.deepEqual(rules.filter((rule) => rule.selector.replace(/:has\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, '').includes('#status-bar-speech')), []);
@@ -51,19 +52,49 @@ test('what has no room is cut off, so no button lies under another one', () => {
   for (const box of ['#bar-notices', '#status-bar-note', '.start-set-line']) assert.ok(cut.selector.split(', ').includes(box), box);
 });
 
-test('a line or a notice gets the room it needs: that of the names of the buttons that can wait', () => {
-  const shrink = (what) => Number(/flex-shrink: ([\de]+)/.exec(rules.find((rule) => rule.selector === `${BAR} > ${what}` && rule.below === Infinity)?.body)?.[1]);
-  const [names, hint] = [shrink(`:is(${CAN_WAIT.join(', ')})`), shrink('.status-low')];
-  // A line of status-note.js gives way with 9999 (style.css), a notice with 999.
-  assert.ok(names >= 9999 * 1000 && hint === names, `${names}, ${hint}`);
-  const page = read('index.html') + read('session-memory.js');
-  for (const one of CAN_WAIT) assert.ok(page.includes(`id="${one.slice(1)}"`) || page.includes(`id = '${one.slice(1)}'`), `${one} is in the status bar`);
+/** The rule of exactly this selector, at any width. */
+const rule = (selector, below = Infinity) => rules.find((one) => one.below === below && one.selector === selector)?.body || '';
+
+// Before, fixed widths of the window (900 and 1100) took the buttons away, also from a bar that was half empty,
+// and between those widths their names were cut.
+test('a button that can wait is there whole or not at all, by the room there is and not by the width of the window', () => {
+  assert.match(rule('#bar-can-wait'), /flex-wrap: wrap;[\s\S]*min-width: 0;[\s\S]*height: 24px;[\s\S]*overflow-y: clip;/, 'a box that shows its first line only');
+  assert.match(rule('#bar-can-wait > *'), /flex-shrink: 0/, 'none is cut');
+  assert.match(rule('#bar-can-wait::before'), /content: ''/, 'also the first one goes to the next line');
+  const goes = setting('display: none').filter((one) => one.selector.includes('#bar-can-wait') || CAN_WAIT.some((id) => one.selector.includes(id)));
+  assert.deepEqual(goes.map((one) => [one.below, one.selector]), [[640, `${BAR} > #bar-can-wait`]], 'only where the bar has two lines');
 });
 
-test('a notice can stay for days, so a button goes only where the bar is too narrow for the names', () => {
-  const goes = setting('display: none').filter((rule) => rule.selector.includes('#help-btn'));
-  assert.deepEqual(goes.map((rule) => [rule.below, rule.selector.replace(` > :is(${CAN_WAIT.join(', ')})`, '')]), [
-    [900, BAR],
-    [1100, `${BAR}:has(> #waiting-count-btn:not([hidden]), > #status-bar-stop:not(:empty), > #status-bar-speech > :not([hidden]), > #keep-awake-btn:not([hidden]))`],
-  ]);
+test('the least important goes first, and those before it keep their places', () => {
+  const box = /<span id="bar-can-wait">(.*?)<\/span>/.exec(read('index.html'))[1];
+  assert.deepEqual([...box.matchAll(/<button id="([^"]+)"/g)].map(([, id]) => `#${id}`), CAN_WAIT.filter((id) => id !== '#session-memory'));
+  assert.match(read('session-memory.js'), /button\.after\(total\);/, 'the memory behind Processes');
+  assert.ok(read('index.html').indexOf('id="status-bar-speech"') < read('index.html').indexOf('id="bar-can-wait"'), 'the voice stays, so it stands before them');
+});
+
+test('a line or a notice gets the room it needs: first that of the name in a hint, then that of the buttons', () => {
+  const shrink = (selector) => Number(/flex-shrink: ([\de]+)/.exec(rule(selector))?.[1]);
+  const [hint, buttons] = [shrink('#status-bar > .status-low'), shrink('#status-bar > #bar-can-wait')];
+  // A line of status-note.js gives way with 9999 (style.css), a notice with 999. So far apart that no part of a pixel goes the wrong way.
+  assert.ok(buttons >= 9999 * 1e6 && hint >= buttons * 1e6, `${buttons}, ${hint}`);
+});
+
+test('what is gone is not found with Tab, but the one with the keyboard keeps it until it leaves', () => {
+  const el = () => ({ classes: new Set(), classList: { toggle(name, on) { this.of.classes[on ? 'add' : 'delete'](name); } } });
+  const [help, processes] = [el(), el()].map((one) => { one.classList.of = one; return one; });
+  const box = { children: [help, processes], addEventListener: (name, run) => { box[name] = run; } };
+  const document = { getElementById: () => box, activeElement: processes };
+  let tell;
+  const watched = [];
+  class IntersectionObserver { constructor(run) { tell = run; } observe(one) { watched.push(one); } }
+  new Function('document', 'IntersectionObserver', read('bar-room.js'))(document, IntersectionObserver);
+  assert.deepEqual(watched, [help, processes]);
+  const hidden = () => [help, processes].map((one) => one.classes.has('no-room'));
+  tell([{ target: help, intersectionRatio: 1 }, { target: processes, intersectionRatio: 0 }]);
+  assert.deepEqual(hidden(), [false, false]);
+  document.activeElement = null;
+  box.focusout({ target: processes });
+  assert.deepEqual(hidden(), [false, true]);
+  tell([{ target: processes, intersectionRatio: 1 }]);
+  assert.deepEqual(hidden(), [false, false]);
 });

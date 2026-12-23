@@ -150,7 +150,7 @@ async function runChecks(run, out, results) {
     for (const line of [false, true]) for (const waits of [false, true]) for (const width of [800, 960, 1000, 1280]) {
       await size(1, width);
       await page.eval(`(() => { const el = document.getElementById('waiting-count-btn'); el.hidden = ${!waits}; el.textContent = '3 need you'; })(); ${line ? `showStatusNote({ key: 'smoke', text: 'Archived “Count the red boats of the whole harbor and write them down”', action: { label: 'Undo', run() {} } })` : `clearStatusNote('smoke')`}`);
-      const letters = await page.eval(`[...document.querySelectorAll('#status-bar > .stop-btn')].filter((el) => el.checkVisibility() && el.clientWidth < 34 && el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent + ' ' + el.clientWidth)`);
+      const letters = await page.eval(`[...document.querySelectorAll('#status-bar .stop-btn')].filter((el) => el.checkVisibility() && el.clientWidth < 34 && el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent + ' ' + el.clientWidth)`);
       if (letters.length) throw new Error(`at ${width}${line ? ', with a line' : ''}, cut to a letter: ${letters}`);
       await sleep(150);
       const wrong = await page.eval(`[...document.querySelectorAll('${line ? '#status-bar-note button' : '#update-toast button'}, ${button}')].filter((el) => {

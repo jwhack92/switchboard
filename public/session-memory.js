@@ -23,7 +23,8 @@
   };
   const hint = makeHint('session-memory-low');
   const diskHint = makeHint('session-disk-low');
-  button.after(total, hint, diskHint);
+  button.after(total);
+  document.getElementById('bar-can-wait').after(hint, diskHint); // they say that something is wrong, and stay when the buttons go
 
   // Written only when it says something else: each change of its text is read out. The numbers are in the title.
   // Without text it is empty, and the stylesheet hides it. who: left out in a narrow window, where the title has it still.
