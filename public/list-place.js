@@ -18,7 +18,7 @@
 const ListPlace = (() => {
   const KEY = 'listPlace';
   const MARGIN = 8;
-  let before = null; // { top, activeId, text } while a search is on
+  let before = null; // { top, rows, activeId, text } while a search is on
   let unfiltered = null; // the same while a filter is on
   let followed = null;
   const queries = new Map(); // tab -> text
@@ -67,7 +67,23 @@ const ListPlace = (() => {
     if (now < was) sidebarContent.scrollTop += now - was;
   }
 
-  const placeNow = () => ({ top: sidebarContent.scrollTop, activeId: activeSessionId, text: null });
+  const LINES = '.session-item, .older-folder > .sessions-more-toggle';
+  /** The lines in view, and how far below the top of the list each stands: [{ id, at }]. None at the top, where the list goes back to its top. */
+  function linesInView() {
+    if (!sidebarContent.scrollTop) return [];
+    const { top, bottom } = sidebarContent.getBoundingClientRect();
+    const found = [];
+    for (const el of sidebarContent.querySelectorAll(LINES)) {
+      // Not asked where it is when it is not laid out: that would lay it out.
+      if (!el.id || !el.checkVisibility({ contentVisibilityAuto: true })) continue;
+      const box = el.getBoundingClientRect();
+      if (box.top >= bottom) break;
+      if (box.bottom > top) found.push({ id: el.id, at: box.top - top });
+    }
+    return found;
+  }
+
+  const placeNow = () => ({ top: sidebarContent.scrollTop, rows: linesInView(), activeId: activeSessionId, text: null });
 
   /** Around a change of the filters. filtered: whether one is on afterwards. With the last one off the list is where it was. */
   function filter(wasFiltered, filtered, change) {
@@ -77,12 +93,25 @@ const ListPlace = (() => {
     if (filtered || !wasFiltered || !unfiltered) return;
     const was = unfiltered;
     unfiltered = null;
-    if (before) Object.assign(before, { top: was.top, activeId: was.activeId });    // for when the search ends
+    if (before) before = { ...was, text: before.text };    // for when the search ends
     else goBack(was);
   }
 
+  /**
+   * To the lines that were in view. The number alone leads to others: folders that were just made
+   * and are out of view count with a height that is a guess (.older-folder in sidebar-marks.css).
+   * The one in the middle of what they say decides: a session that was used meanwhile stands elsewhere.
+   */
   function goBack(was) {
     sidebarContent.scrollTop = was.top;
+    const lines = was.rows.map(({ id, at }) => ({ at, el: document.getElementById(id) })).filter(({ el }) => el?.getClientRects().length);
+    // Those about to be in view get their real height now, or they would shrink right after this.
+    const guessed = new Set(lines.map(({ el }) => el.closest('.older-folder')).filter(Boolean));
+    for (const folder of guessed) folder.style.contentVisibility = 'visible';
+    const { top } = sidebarContent.getBoundingClientRect();
+    const by = lines.map(({ el, at }) => el.getBoundingClientRect().top - top - at).sort((a, b) => a - b);
+    if (by.length) sidebarContent.scrollTop += by[by.length >> 1];
+    for (const folder of guessed) folder.removeAttribute('style');
     if (activeSessionId !== was.activeId) follow(activeSessionId, true);
   }
 

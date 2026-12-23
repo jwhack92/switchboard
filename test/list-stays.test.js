@@ -207,6 +207,73 @@ test('a filter that is turned off again leaves the list where it was', () => {
   assert.ok(list.scrollTop <= 5000 && list.scrollTop + 500 >= 5030);
 });
 
+/** 60 folders of one row, 100 px each. One that was just made counts with 240 px until it comes into view. */
+function guessedList() {
+  const { list, page, ListPlace } = place();
+  const folders = Array.from({ length: 60 }, (_, n) => ({ n, laidOut: false, style: {}, removeAttribute() { this.style = {}; } }));
+  const heightOf = (folder) => (folder.laidOut || folder.style.contentVisibility === 'visible' ? 100 : 240);
+  const topOf = (folder) => folders.slice(0, folders.indexOf(folder)).reduce((sum, one) => sum + heightOf(one), 0) - list.scrollTop;
+  const rows = folders.map((folder) => ({
+    id: `si-${folder.n}`, closest: () => folder, getClientRects: () => [1], checkVisibility: () => folder.laidOut,
+    getBoundingClientRect: () => ({ top: topOf(folder) + 30, bottom: topOf(folder) + 60 }),
+  }));
+  list.querySelectorAll = () => folders.map((folder) => rows[folder.n]);
+  page.document = { ...page.document, getElementById: (id) => rows.find((row) => row.id === id) || null };
+  return {
+    list, ListPlace, rows,
+    layOut: () => folders.forEach((folder) => { folder.laidOut = true; }),
+    /** What the browser does next: those in view get their real height. */
+    paint() {
+      const next = () => folders.find((folder) => !folder.laidOut && topOf(folder) < 500 && topOf(folder) + heightOf(folder) > 0);
+      for (let folder = next(); folder; folder = next()) folder.laidOut = true;
+    },
+    /** They are made anew. used: this one stands first by now. */
+    draw(used) {
+      folders.forEach((folder) => { folder.laidOut = false; });
+      if (used !== undefined) folders.unshift(...folders.splice(folders.findIndex(({ n }) => n === used), 1));
+      list.scrollTop = 0;
+    },
+    at: (n) => rows[n].getBoundingClientRect().top,
+    styled: () => folders.filter(({ style }) => style.contentVisibility).length,
+  };
+}
+
+for (const [how, leaveAndReturn] of [
+  ['a filter', (ListPlace, draw) => { ListPlace.filter(false, true, () => {}); ListPlace.filter(true, false, draw); }],
+  ['a search', (ListPlace, draw) => { ListPlace.searchBegins('pier'); draw(); ListPlace.searchEnded(); }],
+  ['a search that outlives its filter', (ListPlace, draw) => { ListPlace.filter(false, true, () => {}); ListPlace.searchBegins('pier'); ListPlace.filter(true, false, draw); ListPlace.searchEnded(); }],
+]) {
+  test(`after ${how} the same rows are in view, also when those above count with a height that is a guess`, () => {
+    const { list, ListPlace, layOut, paint, draw, at, styled } = guessedList();
+    layOut();
+    list.scrollTop = 3010;
+    assert.equal(at(30), 20);
+    leaveAndReturn(ListPlace, draw);
+    assert.equal(styled(), 0, 'the browser may leave them out again');
+    paint();
+    assert.equal(at(30), 20);
+    assert.equal(at(33), 320);
+  });
+}
+
+test('a session that was used meanwhile does not take the list along to where it stands now', () => {
+  const { list, ListPlace, layOut, paint, draw, at } = guessedList();
+  layOut();
+  list.scrollTop = 3010;
+  ListPlace.filter(false, true, () => {});
+  ListPlace.filter(true, false, () => draw(30));
+  paint();
+  assert.equal(at(32), 220);
+});
+
+test('at its top the list goes back to its top', () => {
+  const { list, ListPlace, layOut, draw } = guessedList();
+  layOut();
+  ListPlace.filter(false, true, () => {});
+  ListPlace.filter(true, false, () => draw(3));
+  assert.equal(list.scrollTop, 0);
+});
+
 test('what the Older line opens begins in view, and the line stays near the pointer', () => {
   const { list, ListPlace } = place();
   const line = (bottom, height) => ({ getBoundingClientRect: () => ({ bottom }), nextElementSibling: { offsetHeight: height } });
