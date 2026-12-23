@@ -184,32 +184,49 @@
       if (y !== seen.y) for (const one of sizes) Object.assign(one, { row: 0, isSure: false });
     }
 
+    // In the characters of a line that begins in row `first` of the buffer and ends in row `end`. Its rows
+    // stay as long as they were printed: after a new size that is not the width of the terminal.
+    const lengthOf = (y) => buffers.normal.lines.get(y).getTrimmedLength();
+    const charsTo = (first, y, x) => { let count = x; for (let at = first; at < y; at++) count += lengthOf(at); return count; };
+    const placeAt = (first, end, count) => {
+      let y = first;
+      for (; y < end && count >= lengthOf(y); y++) count -= lengthOf(y);
+      return { x: Math.min(count, service.cols), y: y - buffers.normal.ybase };
+    };
+
     /**
-     * Where row `row` of the console stands here, counted up from the one it is in: with other
+     * Where row `row` of the console stands here, counted from the one it is in: with other
      * rows here, or lines that take more or fewer of them, it has another number. Only for a
      * size it surely has, else null.
      */
-    function rowAbove(one, row, to) {
+    function rowHere(one, row, to) {
       if (!one.isProven || !isCertain(one) || row >= one.rows || to >= one.cols || (!row && !to)) return null;
       const { lines, ybase, x, y } = buffers.normal;
       const more = Math.floor(Math.max(col - 1, 0) / one.cols); // rows it filled since it began one
       let up = Math.min(one.row + more, one.rows - 1) - row;
-      if (Number.isNaN(col) || up < 0) return null;
+      if (Number.isNaN(col)) return null;
       let end = ybase + y;
       let first = end;
       const toStart = () => { while (first > 0 && lines.get(first).isWrapped) first--; };
       toStart();
-      let at = Math.max(0, (end - first) * service.cols + (behind || x) - col + more * one.cols); // in the characters of the line
+      let at = Math.max(0, charsTo(first, end, behind || x) - col + more * one.cols); // in the characters of the line
       for (; up > 0; up--) {
         if (at > 0) { at = Math.max(0, at - one.cols); continue; }
         end = first -= 1;
         if (first < 0) return null;
         toStart();
-        const count = (end - first) * service.cols + lines.get(end).getTrimmedLength();
+        const count = charsTo(first, end, lengthOf(end));
         at = Math.floor(Math.max(count - 1, 0) / one.cols) * one.cols;
       }
-      const down = Math.min(Math.floor((at + to) / service.cols), end - first);
-      const place = { x: Math.min(at + to - down * service.cols, service.cols), y: first + down - ybase };
+      for (; up < 0; up++) { // back down, as after a line further up was written over
+        while (end + 1 < lines.length && lines.get(end + 1).isWrapped) end++;
+        if (at + one.cols < charsTo(first, end, lengthOf(end))) { at += one.cols; continue; }
+        first = end += 1;
+        at = 0;
+        if (first >= lines.length) return null;
+      }
+      while (end + 1 < lines.length && lines.get(end + 1).isWrapped) end++;
+      const place = placeAt(first, end, at + to);
       return place.y < 0 ? null : place;
     }
 
@@ -231,7 +248,7 @@
         return col > 0 && col % one.cols === 0 && row === Math.min(one.row + col / one.cols - 1, one.rows - 1) && (to === 0 || (!behind && normal.x >= back));
       });
       isBack = at >= 0 && to > 0 && !filled?.isOver;
-      const place = at < 0 ? rowAbove(sizes[0], row, to) : null;
+      const place = at < 0 ? rowHere(sizes[0], row, to) : null;
       if (at < 0) {
         last = '';
         for (const one of sizes) {
@@ -274,9 +291,9 @@
       const { lines, ybase, x, y } = normal;
       let end = y;
       while (end < service.rows - 1 && lines.get(ybase + end + 1).isWrapped) end++;
-      const left = (end - y) * service.cols + lines.get(ybase + end).getTrimmedLength() - x;
+      const left = charsTo(ybase + y, ybase + end, lengthOf(ybase + end)) - x;
       const { cols } = sizes[0];
-      if (left > cols) Object.assign(normal, { x: (x + cols) % service.cols, y: y + Math.floor((x + cols) / service.cols) });
+      if (left > cols) Object.assign(normal, placeAt(ybase + y, ybase + end, x + cols));
       else Object.assign(normal, { x: 0, y: end });
       return left > cols;
     }
@@ -309,14 +326,29 @@
     };
 
     // The drawing under way: the characters of each of its lines, and the size that was given up for it.
+    // The console hides its cursor before it draws, and with a program that draws some rows by itself it stays.
     let drawn = null;
+    let isHidden = false;
+    function tookLine(count) {
+      drawn.counts.push(count);
+      drawn.ended = 0;
+      if (drawn.counts.length > MOST_ROWS) drawn = null; // no drawing: a program prints on
+    }
+    /** So many characters since the row began, where the console has the size of this terminal. */
+    function countHere() {
+      const { lines, ybase, x, y } = buffers.normal;
+      let from = ybase + y;
+      while (from > 0 && lines.get(from).isWrapped) from--;
+      return (ybase + y - from) * service.cols + x;
+    }
     /** It is complete. The console draws once for sizes that come close together: its rows say for which of them. */
     function reveal() {
       if (!drawn) return;
       const { counts, dropped } = drawn;
       drawn = null;
       if (!counts.length) return;
-      const all = [...counts, Number.isNaN(col) ? 0 : col]; // the last line has no end
+      const ended = isAhead() ? col : countHere(); // the last line has no end
+      const all = [...counts, Number.isNaN(ended) ? 0 : ended];
       const isFor = (one) => all.reduce((sum, count) => sum + Math.max(1, Math.ceil(count / one.cols)), 0) === one.rows;
       const at = sizes.findIndex(isFor);
       if (at < 0) return;
@@ -372,6 +404,7 @@
       const { normal } = buffers;
       if (!isAhead()) {
         const [one] = sizes;
+        if (service.buffer === normal) reveal();
         if (service.buffer !== normal) for (const any of sizes) any.isKnown = false; // it can draw for a size there
         else if (normal.x === 0 && normal.y === one.rows - 1 && row === normal.y && col === one.cols && charAt(row - 1, col - 1)) goesBack = one.isKnown = true;
         return false;
@@ -387,7 +420,8 @@
           if (at > 0) sizes.splice(0, at);
           return false;
         }
-        drawn = { counts: [], dropped: sizes.shift() };
+        const dropped = sizes.shift();
+        drawn = isHidden ? { counts: [], dropped } : null;
         Object.assign(sizes[0], { isKnown: true, isProven: false });
         before = { above: normal.ybase - from, lines: linesFrom(normal, from).map((one, i) => (from + i < normal.ybase ? one : one.clone())), ends: isOther() ? [] : null };
       }
@@ -425,7 +459,10 @@
       saw();
     };
     input.carriageReturn = function () {
-      if (!isAhead()) return carriageReturn.call(this);
+      if (!isAhead()) {
+        if (drawn && service.buffer === buffers.normal) drawn.ended = countHere();
+        return carriageReturn.call(this);
+      }
       follow();
       filled = { x: behind || buffers.normal.x, count: col, isOver: false };
       behind = 0;
@@ -438,11 +475,13 @@
       return result;
     };
     input.lineFeed = function () {
-      if (!isAhead()) return lineFeed.call(this);
+      if (!isAhead()) {
+        if (drawn && service.buffer === buffers.normal) tookLine(buffers.normal.x ? 0 : drawn.ended || 0);
+        return lineFeed.call(this);
+      }
       follow();
       const isThere = atStart && passLine();
-      drawn?.counts.push(filled && !filled.isOver ? filled.count : 0);
-      if (drawn?.counts.length > MOST_ROWS) drawn = null; // no drawing: a program prints on
+      if (drawn) tookLine(filled && !filled.isOver ? filled.count : 0);
       if (filled && !filled.isOver) dropOld(filled.x);
       filled = filled && !filled.isOver ? { ...filled, isOver: true } : null;
       for (const one of sizes) down(one, 1);
@@ -452,7 +491,9 @@
       saw();
       return result;
     };
-    terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => { if (params.includes(25)) { settle(); reveal(); } return false; });
+    terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => { if (params.includes(25)) { isHidden = false; settle(); reveal(); } return false; });
+    // The console of Windows 10 leaves out the question mark.
+    for (const prefix of ['?', '']) terminal.parser.registerCsiHandler({ prefix, final: 'l' }, (params) => { if (params.includes(25)) isHidden = true; return false; });
 
     followed.set(terminal, {
       expect(cols, rows) {
@@ -464,12 +505,12 @@
       },
       stateOf: () => {
         if (!isOther()) lookNow();
-        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, atStart, isBack, goesBack, drawn, before: before && { ...before, lines: pack.collect(before.lines) } };
+        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, atStart, isBack, goesBack, drawn, isHidden, before: before && { ...before, lines: pack.collect(before.lines) } };
       },
       resume(state, linkOf) {
         const { x, y } = buffers.normal;
         const atRest = { sizes: [{ cols: service.cols, rows: service.rows, row: y, isSure: true, isKnown: false, isProven: false }], seen: { x, y }, col: x, filled: null, behind: 0, last: '', empty: NaN, isBack: false, goesBack: false, before: null, drawn: null };
-        ({ sizes, seen, col, filled, behind, last, empty, atStart = false, isBack, goesBack, before, drawn = null } = state || atRest);
+        ({ sizes, seen, col, filled, behind, last, empty, atStart = false, isBack, goesBack, before, drawn = null, isHidden = false } = state || atRest);
         const lines = before && pack.remembered(terminal, before.lines, linkOf);
         before = lines ? { ...before, lines } : null;
       },

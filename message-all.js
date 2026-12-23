@@ -340,6 +340,9 @@ function createMessageAll({
     if (typeof data === 'string' && data && !TERMINAL_REPLY.test(data)) lastKeyAt.set(session, now());
   }
 
+  /** A message is on its way to it: a stop drops it (stop-rest.js). */
+  const goesTo = (id) => { const session = resolve(id); return live(session) && copiesOf(session).some(underWay); };
+
   function ended(session) {
     const all = copiesOf(session);
     const open = all.filter(underWay);
@@ -361,7 +364,7 @@ function createMessageAll({
     if (all.length) changed();
   }
 
-  return { create, goOn, choose, cancel, offer, enter, done, pageGone, typed, ended, left, snapshot };
+  return { create, goOn, choose, cancel, offer, enter, done, pageGone, typed, ended, left, goesTo, snapshot };
 }
 
 module.exports = { createMessageAll, holdReason, checkText, keysFor, NOTICE_MS, ODD_IDLE_MS, LOOK_EVERY_MS, MISSED_LOOKS, SENDING_MS, KEPT };
