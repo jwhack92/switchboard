@@ -1,0 +1,269 @@
+'use strict';
+// The console of Windows draws its screen again after a new size, and begins at another
+// row than the one on top here (public/console-redraw.js). On the real xterm.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Terminal } = require('@xterm/xterm');
+const LineEnds = require('../public/line-ends');
+const ConsoleRedraw = require('../public/console-redraw');
+
+const write = (terminal, data) => new Promise((done) => terminal.write(data, done));
+const rowsOf = ({ buffer: { normal } }) => Array.from({ length: normal.length }, (_, y) => normal.getLine(y).translateToString(true));
+const textOf = (terminal) => rowsOf(terminal).join('\n').trimEnd().split('\n');
+function open(t, { cols = 60, rows = 8, scrollback = 400 } = {}) {
+  const terminal = new Terminal({ cols, rows, scrollback, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
+  LineEnds.attach(terminal);
+  assert.equal(ConsoleRedraw.attach(terminal), true, 'this is the xterm it was written for');
+  t.after(() => terminal.dispose());
+  return terminal;
+}
+const lines = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `line ${from + i} of the talk`);
+/** As the console draws: every row, the cursor hidden meanwhile. */
+const drawing = (rows, height) => `\x1b[?25l\x1b[H${[...rows, ...Array(Math.max(0, height - rows.length)).fill('')].map((row) => `${row}\x1b[K`).join('\r\n')}\x1b[${rows.length};${rows.at(-1).length + 1}H\x1b[?25h`;
+
+test('lines printed between the new size here and the one of the console: none is drawn over', async (t) => {
+  const terminal = open(t);
+  await write(terminal, lines(1, 30).join('\r\n'));
+  terminal.resize(60, 11); // three rows more at the bottom
+  await write(terminal, `\r\n${lines(31, 33).join('\r\n')}`); // of 8 rows, in the console: line 26 is on top
+  await write(terminal, drawing(lines(26, 33), 11));
+  await write(terminal, `\r\n${lines(34, 50).join('\r\n')}`);
+  assert.deepEqual(textOf(terminal), lines(1, 50));
+});
+
+test('a narrower window: what the console wraps anew and has moved up stays, from the middle of a line too', async (t) => {
+  const long = (n) => `line ${n} ${'of crates on the quay '.repeat(5)}end ${n}`;
+  const bare = (rows) => rows.join('').replace(/\s/g, '');
+  for (const height of [9, 8]) { // three rows a line: from the beginning of one, and from its second row
+    const terminal = open(t, { cols: 140 });
+    const talk = Array.from({ length: 20 }, (_, i) => long(i + 1));
+    await write(terminal, talk.join('\r\n'));
+    terminal.resize(50, height);
+    await write(terminal, drawing(talk.flatMap((line) => line.match(/.{1,50}/g)).slice(-height), height));
+    await write(terminal, '\r\nafter');
+    assert.equal(bare(textOf(terminal)), bare([...talk, 'after']), `${height} rows`);
+  }
+});
+
+test('a console that begins further up: no line is there twice', async (t) => {
+  const terminal = open(t, { rows: 11 });
+  await write(terminal, lines(1, 30).join('\r\n'));
+  terminal.resize(60, 8);
+  terminal.resize(60, 12);
+  await write(terminal, drawing(lines(19, 30), 12));
+  assert.deepEqual(textOf(terminal), lines(1, 30));
+  const { normal } = terminal.buffer;
+  assert.equal(normal.length, normal.baseY + 12);
+});
+
+test('a console that begins further up in text that comes again and again: no row is there twice', async (t) => {
+  const terminal = open(t);
+  const rows = [...lines(1, 9), ...Array(3).fill('the boat and the crates on the quay'), ...lines(10, 14)];
+  await write(terminal, rows.join('\r\n'));
+  terminal.resize(60, 7);
+  await write(terminal, drawing(rows.slice(-8), 8));
+  assert.deepEqual(textOf(terminal), rows);
+});
+
+test('lines that a program printed twice on purpose stay, whichever of them the console begins with', async (t) => {
+  // The end of the screen is another one by the time it is drawn, as with a line that counts
+  // seconds: by its characters alone it goes on a little longer from the first of the two.
+  const block = lines(1, 7);
+  const terminal = open(t);
+  await write(terminal, [...lines(20, 30), ...block, ...block, 'waiting'].join('\r\n'));
+  terminal.resize(60, 9);
+  await write(terminal, drawing([...block, 'line 9 of the talk'], 9));
+  assert.deepEqual(textOf(terminal), [...lines(20, 30), ...block, ...block, 'line 9 of the talk']);
+  const same = open(t);
+  const talk = [...lines(20, 30), ...Array(24).fill('the same line again'), ...lines(40, 42)];
+  await write(same, talk.join('\r\n'));
+  same.resize(60, 12);
+  await write(same, drawing(talk.slice(-8), 12));
+  assert.deepEqual(textOf(same), talk);
+});
+
+test('nothing is held back while the drawing comes in, also when it never says that it is over', async (t) => {
+  const terminal = open(t);
+  await write(terminal, lines(1, 30).join('\r\n'));
+  terminal.resize(60, 11);
+  await write(terminal, `\r\n${lines(31, 33).join('\r\n')}\x1b[?25l\x1b[Hline 26 of the talk\x1b[K\r\nline 27`);
+  const { active } = terminal.buffer;
+  assert.deepEqual([0, 1].map((y) => active.getLine(active.baseY + y).translateToString(true).slice(0, 7)), ['line 26', 'line 27']);
+  await write(terminal, ` of the talk\x1b[K\r\n${lines(28, 33).join('\x1b[K\r\n')}\x1b[J\r\n${lines(34, 40).join('\r\n')}`);
+  assert.deepEqual(textOf(terminal), lines(1, 40));
+});
+
+test('it holds when the terminal is full, and leaves a user who has scrolled up at the place', async (t) => {
+  const terminal = open(t, { scrollback: 20 });
+  await write(terminal, lines(1, 50).join('\r\n'));
+  terminal.resize(60, 11);
+  await write(terminal, `\r\n${lines(51, 53).join('\r\n')}`);
+  await write(terminal, drawing(lines(46, 53), 11));
+  assert.deepEqual(textOf(terminal), lines(26, 53));
+  const other = open(t);
+  await write(other, lines(1, 50).join('\r\n'));
+  other.scrollToLine(10);
+  other.resize(60, 11);
+  await write(other, `\r\n${lines(51, 53).join('\r\n')}${drawing(lines(46, 53), 11)}`);
+  assert.equal(other.buffer.normal.viewportY, 10);
+  assert.deepEqual(textOf(other), lines(1, 53));
+});
+
+test('a blank in the last column and one back, as the console begins a character there: the letter before it stays', async (t) => {
+  const terminal = open(t);
+  await write(terminal, `${'x'.repeat(58)}u \bn\r\nloads\r\n${'x'.repeat(60)}\bY\r\nab\bc`);
+  assert.deepEqual(textOf(terminal), [`${'x'.repeat(58)}un`, 'loads', `${'x'.repeat(58)}Yx`, 'ac']);
+});
+
+test('everything stays as it is without a new size, for another text, for one that is there twice, and on the other screen', async (t) => {
+  const screenOf = async (first, size, then) => {
+    const both = [open(t), new Terminal({ cols: 60, rows: 8, scrollback: 400, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } })];
+    for (const terminal of both) { await write(terminal, first); if (size) terminal.resize(...size); await write(terminal, then); }
+    const [ours, plain] = both.map((terminal) => [rowsOf(terminal), terminal.buffer.active.type, terminal.buffer.active.baseY, terminal.buffer.active.cursorY]);
+    assert.deepEqual(ours, plain);
+  };
+  const talk = lines(1, 30).join('\r\n');
+  await screenOf(talk, null, drawing(lines(26, 30), 8));
+  await screenOf(talk, [60, 11], drawing(['another program', 'draws its own screen'], 11));
+  await screenOf(talk, [60, 11], drawing([''], 11));
+  await screenOf(Array(30).fill('the same line again').join('\r\n'), [60, 11], drawing(Array(5).fill('the same line again'), 11));
+  await screenOf(`${talk}\x1b[?1049h`, [60, 11], drawing(lines(26, 30), 11));
+  await screenOf('', [60, 11], `\x1b[2J\x1b[H${talk}`);
+});
+
+// The console of Windows 11 ends each full row with a new line, goes back to its last column by
+// the number of the row, and prints that character and the rest from there. It counts the rows it
+// has itself: until it draws again, those are the ones from before the new size.
+const full = (n, width) => `line ${n} ${'of crates on the quay '.repeat(9)}`.slice(0, width - 1) + '>';
+const longLine = (n, width) => `${full(n, width)}the end of line ${n}`;
+/** A long line as this console prints it in its last row, with `tail` behind it. */
+const printed = (n, [cols, rows], tail = '\r\n', color = '') => `${full(n, cols)}\r\n${color}\x1b[${rows - 1};${cols}H>the end of line ${n}${tail}`;
+const nothing = (rows) => `\x1b[?25l\x1b[2J\x1b[m\x1b[H${Array(rows).fill('').join('\r\n')}\x1b[H\x1b[?25h`;
+const bareOf = (rows) => rows.join('').replace(/\s/g, '');
+
+test('a long line printed before the console has the new size: its end goes on where the line is, and no row is written over', async (t) => {
+  for (const [what, size] of Object.entries({ taller: [60, 14], 'taller and wider': [75, 14], wider: [90, 8], 'taller and narrower': [35, 14], narrower: [35, 8], 'less tall': [60, 6] })) {
+    const terminal = open(t);
+    await write(terminal, `${lines(1, 30).join('\r\n')}\r\n`);
+    terminal.resize(...size);
+    const talk = Array.from({ length: 24 }, (_, i) => (i % 3 ? `line ${31 + i} of the talk` : longLine(31 + i, 60)));
+    await write(terminal, talk.map((_, i) => (i % 3 ? `${talk[i]}\r\n` : printed(31 + i, [60, 8], '\r\n', i % 2 ? '\x1b[1m' : ''))).join(''));
+    assert.equal(bareOf(textOf(terminal)), bareOf([...lines(1, 30), ...talk]), what);
+  }
+});
+
+test('the new size comes just between a full row and the way back to its end: no character is another one', async (t) => {
+  const parts = ['\x1b[m', '\r', '\n', '\x1b[1m', '\x1b[7;60H'];
+  for (const sizes of [[[35, 8]], [[35, 14]], [[75, 14]], [[60, 6]], [[35, 8], [75, 14]], [[75, 6], [35, 8], [20, 14]]]) for (const last of ['>', ' ']) for (const count of [0, 1, 2, 3, 4, 5]) {
+    const [first, then] = [parts.slice(0, count).join(''), parts.slice(count).join('')];
+    const terminal = open(t);
+    await write(terminal, `${lines(1, 30).join('\r\n')}\r\n${full(31, 60).slice(0, -1)}${last}${first}`);
+    for (const size of sizes) terminal.resize(...size);
+    await write(terminal, `${then}${last}the end of line 31\r\n${printed(32, [60, 8])}`);
+    assert.equal(bareOf(textOf(terminal)), bareOf([...lines(1, 30), `${full(31, 60).slice(0, -1)}${last}the end of line 31`, longLine(32, 60)]), `${sizes.join(' and ')} ${last} ${count}`);
+  }
+});
+
+test('after such lines the drawing of the console is found, and nothing is lost or there twice', async (t) => {
+  const terminal = open(t);
+  await write(terminal, `${lines(1, 30).join('\r\n')}\r\n`);
+  terminal.resize(60, 14);
+  const rows = [31, 32, 33, 34].flatMap((n) => [full(n, 60), `the end of line ${n}`]);
+  await write(terminal, [31, 32, 33, 34].map((n) => printed(n, [60, 8])).join(''));
+  await write(terminal, `\x1b[?25l\x1b[14;1H\n${drawing([...rows.slice(-7), ''], 14).replace('\x1b[?25l', '')}`);
+  await write(terminal, lines(35, 50).join('\r\n'));
+  assert.deepEqual(textOf(terminal), [...lines(1, 30), ...rows, ...lines(35, 50)]);
+});
+
+test('a row the console fills with blanks: the next line begins below it, not further up', async (t) => {
+  const talk = [full(30, 60), 'the end of line 30', ...lines(31, 40)];
+  const [before, then] = [printed(30, [60, 8]), `${'line 31 of the talk'.padEnd(60)}\x1b[8;1H\n${'line 32 of the tal'.padEnd(60)}\x1b[8;19Hk\x1b[K\r\n${lines(33, 40).join('\r\n')}`];
+  for (const isBefore of [true, false]) { // the long line that says how this console does it
+    const terminal = open(t);
+    await write(terminal, `${lines(1, 29).join('\r\n')}\r\n${isBefore ? before : ''}`);
+    terminal.resize(60, 14);
+    await write(terminal, `${isBefore ? '' : before}${then}`);
+    assert.deepEqual(textOf(terminal).map((row) => row.trimEnd()), [...lines(1, 29), ...talk]);
+  }
+});
+
+test('the console draws an empty screen for a size it got before anything was printed: the next size is known all the same', async (t) => {
+  const terminal = open(t, { rows: 20 });
+  terminal.resize(60, 8);
+  await write(terminal, `${nothing(8)}${lines(1, 30).join('\r\n')}\r\n`);
+  terminal.resize(60, 14);
+  await write(terminal, [31, 32, 33].map((n) => printed(n, [60, 8])).join(''));
+  assert.equal(bareOf(textOf(terminal)), bareOf([...lines(1, 30), ...[31, 32, 33].map((n) => longLine(n, 60))]));
+});
+
+test('no drawing is seen for a size: the way back to the end of a row tells that the console has it', async (t) => {
+  const terminal = open(t, { rows: 20 });
+  terminal.resize(60, 8);
+  await write(terminal, `${lines(1, 30).join('\r\n')}\r\n${printed(31, [60, 8])}`);
+  terminal.resize(60, 14);
+  await write(terminal, `${lines(32, 36).join('\r\n')}\r\n${'line 37 of the talk'.padEnd(60)}\x1b[8;1H\n${lines(38, 40).join('\r\n')}`);
+  assert.deepEqual(textOf(terminal).map((row) => row.trimEnd()), [...lines(1, 30), full(31, 60), 'the end of line 31', ...lines(32, 40)]);
+});
+
+test('two sizes before the console draws for the first: its rows are the ones of the size it has by then', async (t) => {
+  const terminal = open(t);
+  await write(terminal, `${lines(1, 30).join('\r\n')}\r\n`);
+  terminal.resize(60, 10);
+  terminal.resize(60, 16);
+  await write(terminal, printed(31, [60, 8]));
+  await write(terminal, drawing([...lines(26, 30), full(31, 60), 'the end of line 31', ''], 10));
+  await write(terminal, `${lines(32, 33).join('\r\n')}\r\n${[34, 35, 36].map((n) => printed(n, [60, 10])).join('')}`);
+  assert.equal(bareOf(textOf(terminal)), bareOf([...lines(1, 30), longLine(31, 60), ...lines(32, 33), ...[34, 35, 36].map((n) => longLine(n, 60))]));
+});
+
+test('the console draws for a size that is not the last, narrower and with fewer rows: what stood beside and below goes', async (t) => {
+  const terminal = open(t);
+  const long = 'line 33 is longer than the console is wide in between ...';
+  await write(terminal, [...lines(1, 32), long, ...lines(34, 40)].join('\r\n'));
+  terminal.resize(50, 10);
+  terminal.resize(60, 16);
+  const first = ['line 32 of the talk'.padEnd(50), `${long}\x1b[K`, ...lines(34, 40).map((row) => `\x1b[44m${row}\x1b[K\x1b[m`)]; // a full row has no erase
+  await write(terminal, `\x1b[?25l\x1b[H${first.join('\r\n')}\x1b[?25h\r\n${lines(41, 43).join('\r\n')}`);
+  const { active } = terminal.buffer;
+  assert.equal(active.getLine(active.baseY + 5).getCell(45).getBgColor(), 4, 'an erase that colors the rest of the row');
+  await write(terminal, drawing([...lines(31, 32), long, ...lines(34, 43)], 16));
+  await write(terminal, `\r\n${lines(44, 60).join('\r\n')}`);
+  assert.deepEqual(textOf(terminal).map((row) => row.trimEnd()), [...lines(1, 32), long, ...lines(34, 60)]);
+});
+
+test('a program that goes to a row by its number itself: that stays as it is', async (t) => {
+  const bothOf = async (then, size = [60, 14], first = '') => {
+    const both = [open(t), new Terminal({ cols: 60, rows: 8, scrollback: 400, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } })];
+    t.after(() => both[1].dispose());
+    for (const terminal of both) { await write(terminal, `${lines(1, 30).join('\r\n')}\r\n${first}`); if (size) terminal.resize(...size); await write(terminal, then); }
+    const [ours, plain] = both.map((terminal) => [rowsOf(terminal), terminal.buffer.active.cursorX, terminal.buffer.active.cursorY]);
+    assert.deepEqual(ours, plain);
+  };
+  await bothOf('a row that is not full\r\n\x1b[7;60H>'); // a mark at the edge
+  await bothOf(`${full(31, 60)}\r\n\x1b[5;60H>`);         // another row
+  await bothOf(`${full(31, 60)}\r\n\x1b[7;50H>`);         // another column
+  await bothOf(`\x1b[7;1H${full(31, 60)}\x1b[8;1Hthe last row`); // from the last row but one to the last
+  await bothOf(`\x1b[2A\x1b[3;1H${full(31, 60)}\x1b[8;1Hthe last row`);
+  await bothOf(`${full(31, 60)}\r\n\x1b7\x1b[3A\x1b[7;60H>\x1b8`);
+  await bothOf(`\x1b[?1049h${full(31, 60)}\r\n\x1b[7;60H>`);
+  await bothOf(printed(31, [60, 8]), null);
+  // The program began at the new size: no drawing comes, and the row that was the last one is one like any other.
+  const further = `${lines(31, 34).join('\r\n')}\r\n${full(35, 60)}`;
+  await bothOf(`${further}\x1b[8;1Hover it`);
+  await bothOf(`${further}\x1b[8;30Hover it`);
+  // It drew for the new size on the other screen.
+  await bothOf(`\x1b[?1049h\x1b[Hthe other screen\x1b[?1049l${further}\x1b[8;1Hover it`, [60, 14], printed(30, [60, 8]));
+});
+
+test('an empty screen with the rows of the new size is the drawing for it: from there on nothing is taken for the old one', async (t) => {
+  const both = [open(t), new Terminal({ cols: 60, rows: 8, scrollback: 400, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } })];
+  t.after(() => both[1].dispose());
+  for (const terminal of both) {
+    terminal.resize(60, 14);
+    // A bar as wide as the old size, and a program that then goes to the row that was the last one of it.
+    await write(terminal, `${nothing(14)}${lines(1, 30).join('\r\n')}\r\n${full(31, 60)}\x1b[8;1Hover it\x1b[14;1H\r\n`);
+    await write(terminal, `${lines(40, 60).join('\r\n')}\x1b[H${lines(50, 60).join('\r\n')}\x1b[14;1H\r\n`);
+  }
+  assert.deepEqual(rowsOf(both[0]), rowsOf(both[1]));
+});

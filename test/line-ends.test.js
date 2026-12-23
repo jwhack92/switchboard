@@ -133,6 +133,37 @@ test('what is erased up to the edge does not come back with a wider window', asy
   assert.match(third, /^ {5}.*END$/, 'only its beginning was erased');
 });
 
+test('a row that is printed anew up to the edge has nothing of the old one behind it', async (t) => {
+  // The console of Windows wraps its lines anew and draws them, a full row without an erase,
+  // and in several pieces when it has colours.
+  const old = 'abcdefghij'.repeat(14);
+  for (const [how, between, piece] of [['on its own', '', 60], ['with a line end', '\r\n', 60], ['in colours', '\r\n', 7]]) {
+    const terminal = open(t);
+    await write(terminal, `${old}\r\n${old}\r\nlast`);
+    terminal.resize(60, 8);
+    const rows = ['A'.repeat(60), `${'B'.repeat(56)}\u6e2f\u6e2f`, 'C'.repeat(20)];
+    const drawn = rows.map((row) => row.replace(new RegExp(`.{1,${piece}}`, 'g'), '$&\x1b[1m\x1b[0m'));
+    await write(terminal, `\x1b[H${drawn.join(between)}`);
+    terminal.resize(150, 8);
+    const now = textOf(terminal);
+    assert.deepEqual(now.slice(0, 2), rows.slice(0, 2), how);
+    assert.equal(now[2], rows[2], `${how}: "last" is written over`);
+  }
+});
+
+test('a row that is printed over in part keeps its end', async (t) => {
+  // A border or a counter at the right edge fills the last column, but the row is the old one.
+  for (const [printed, wanted] of [['\x1b[Hnew\x1b[59G!', /^new.*!.*END$/], ['\x1b[60G\u2502', /^a crate.*\u2502.*END$/], ['\x1b[Hnew\x1b[56G12:45', /^new.*12:45.*END$/]]) {
+    const terminal = open(t);
+    await write(terminal, LONG);
+    terminal.resize(60, 8);
+    await write(terminal, printed);
+    await write(terminal, '\r\n');
+    terminal.resize(150, 8);
+    assert.match(textOf(terminal)[0], wanted);
+  }
+});
+
 test('an xterm that looks other than expected is left as it is', () => {
   assert.equal(LineEnds.attach({}), false);
   assert.equal(LineEnds.attach({ _core: { _bufferService: { buffers: { resize() {} } } } }), false);

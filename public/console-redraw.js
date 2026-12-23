@@ -1,0 +1,323 @@
+'use strict';
+// --- The screen the console of Windows draws again after a new size ---
+//
+// After each new size the console draws its whole screen from the first cell on, and by
+// then its first row is seldom the one that is on top here. The page has the new size a
+// moment earlier: what is printed meanwhile fills the rows that came at the bottom here,
+// and moves everything up there. At another width the console also wraps its lines anew.
+// The rows it drew over were gone, also from what can be scrolled to, or a few lines were
+// there twice when it began further up.
+//
+// So the text before the drawing is kept until that is complete, and the drawing is looked
+// for in it by its characters alone, as its rows can be other ones. What comes before that
+// place goes above the screen, and what is above the screen from there on goes away. When
+// the place is not found, everything stays as xterm made it.
+//
+// Until it draws, the console prints at the size it had. That of Windows 11 ends each full
+// row with a new line, goes back to the last column of that row by its number, and prints
+// from there on: ESC[40;164H in a console of 41 rows. In a terminal of 49 rows that was eight
+// rows further up: each long line was printed over eight others, and the drawing was not
+// found any more. So where the console's cursor is gets followed meanwhile, and when it goes
+// back to the row it is in, or to the end of the one it just filled, the cursor goes there
+// here. Every other place, and all of it when that row is not certain, stays as it was.
+//
+// There is no public way to do this in xterm: when it looks other than expected, it is
+// left as it is. The alternate screen is left alone: it has nothing above it.
+//
+// Loaded before terminal-manager.js.
+
+(function (root, factory) {
+  const api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.ConsoleRedraw = api;
+})(typeof window !== 'undefined' ? window : globalThis, function () {
+  const ENOUGH = 60; // characters that have to be the same, or all there are
+  const LEAST = 12;  // fewer say nothing
+  const MOST_SIZES = 20;
+
+  const bare = (text) => text.replace(/\s+/g, '');
+
+  /** The characters of some lines in one piece, and where each line begins in it. */
+  function textOf(lines) {
+    let text = '';
+    const starts = lines.map((line) => { const at = text.length; text += bare(line.translateToString(true)); return at; });
+    return { text, starts };
+  }
+
+  /**
+   * Where in `before` the drawing begins: { at, same, isOnly }, same being for how many
+   * characters it goes on like that. Null when it is nowhere, or when another place is
+   * about as good: a program can print the same lines twice.
+   */
+  function placeOf(before, drawn) {
+    if (drawn.length < LEAST) return null;
+    const first = drawn.slice(0, LEAST);
+    let best = null;
+    let second = 0;
+    for (let at = before.indexOf(first); at >= 0; at = before.indexOf(first, at + 1)) {
+      const most = Math.min(before.length - at, drawn.length);
+      let same = LEAST;
+      while (same < most && before[at + same] === drawn[same]) same++;
+      if (same < Math.min(most, ENOUGH)) continue;
+      if (!best || same > best.same) { second = best ? best.same : 0; best = { at, same }; } else second = Math.max(second, same);
+    }
+    if (!best || (second && best.same < second + ENOUGH)) return null;
+    return { ...best, isOnly: !second };
+  }
+
+  /** A line with only its first `x` cells. */
+  function upTo(line, x, nullCell) {
+    const kept = line.clone();
+    kept.replaceCells(x, kept.length, nullCell);
+    return kept;
+  }
+
+  /** A line with only its first `count` characters. */
+  function cut(line, count, nullCell) {
+    let x = 0;
+    for (let seen = 0; x < line.length && seen < count; x++) seen += bare(line.getString(x)).length;
+    while (x < line.length && line.getWidth(x) === 0) x++; // the second half of a wide character
+    return upTo(line, x, nullCell);
+  }
+
+  /** False when the xterm of this terminal is another one than expected. */
+  function attach(terminal) {
+    const core = terminal._core;
+    const service = core?._bufferService;
+    const buffers = service?.buffers;
+    const line = buffers?.normal?.lines?.get?.(0);
+    if (typeof buffers?.resize !== 'function' || typeof service.scroll !== 'function' || typeof buffers.normal.lines.splice !== 'function'
+      || typeof line?.clone !== 'function' || typeof line.replaceCells !== 'function'
+      || ['_eraseAttrData', 'backspace', 'print', 'carriageReturn', 'lineFeed'].some((name) => typeof core._inputHandler?.[name] !== 'function')) return false;
+
+    // The sizes the console can have: the last it drew for, and those it has yet to draw for.
+    // row: in which its cursor is then, 0 the first, or at least that one when it is not sure.
+    // isKnown: it drew for that one, or went back to the end of a full row at it.
+    let sizes = [{ cols: service.cols, rows: service.rows, row: 0, isSure: false, isKnown: false }];
+    let before = null; // the lines before the drawing that is under way; above: so many of them were above the screen
+
+    const linesFrom = ({ lines }, y) => Array.from({ length: lines.length - y }, (_, i) => lines.get(y + i));
+
+    /** The drawing is complete: what is right above it is put right. */
+    function settle() {
+      if (!before) return;
+      const { lines: old, above, ends } = before;
+      before = null;
+      const { normal } = buffers;
+      if (service.buffer !== normal) return;
+      const was = textOf(old);
+      const screen = linesFrom(normal, normal.ybase);
+      // A size before the last can be narrower and have fewer rows: then only what was printed is the drawing.
+      const drawn = ends ? screen.map((one, y) => (bare(one.translateToString(true, ends[y] || 0)) ? upTo(one, ends[y] || 0, normal.getNullCell()) : one)) : screen;
+      const now = textOf(drawn);
+      const place = placeOf(was.text, now.text);
+      if (!place) return;
+      const { at } = place;
+      const hasAll = at + place.same === was.text.length;
+      if (ends && hasAll) drawn.forEach((one, y) => normal.lines.set(normal.ybase + y, one)); // what stood beside and below is in it
+      let row = was.starts.findLastIndex((start) => start <= at);
+      // It begins in the middle of a line that is wrapped another way now: the beginning stays above.
+      const begun = at > was.starts[row] ? [cut(old[row], at - was.starts[row], normal.getNullCell())] : [];
+      for (let y = 0; now.starts[y + 1] === 0 && row > 0 && was.starts[row - 1] === at; y++) row--; // rows without text on top
+      if (row < above) {
+        // Only what the drawing has as well. Where it does not have all the rest, a program has
+        // drawn meanwhile: then some of the screen has to fit too, and the text be there once.
+        if (!hasAll && (!place.isOnly || place.same < was.starts[above] - at + ENOUGH)) return;
+        drop(normal, above - row);
+      }
+      add(normal, [...old.slice(above, row), ...begun]);
+      if (begun.length) normal.lines.get(normal.ybase).isWrapped = true;
+      if (row !== above || begun.length) terminal.refresh(0, terminal.rows - 1);
+    }
+
+    /** Lines that come between the screen and what is above it. */
+    function add(normal, lines) {
+      const screen = linesFrom(normal, normal.ybase);
+      for (let i = 0; i < lines.length; i++) scroll.call(service, core._inputHandler._eraseAttrData());
+      const from = normal.ybase - lines.length;
+      [...lines, ...screen].forEach((one, i) => { if (from + i >= 0) normal.lines.set(from + i, one); });
+    }
+
+    function drop(normal, count) {
+      normal.lines.splice(normal.ybase - count, count);
+      normal.ybase -= count;
+      normal.ydisp = Math.max(0, normal.ydisp - count);
+    }
+
+    // --- Where the cursor of the console is, until it draws ---
+    let seen = { x: 0, y: 0 }; // the cursor here, after the last thing that was followed
+    let col = 0;         // so many characters since the console began the row; NaN: not known
+    let filled = null;   // the row before a return: { x: its end here, count: its characters, isOver: the new line came too }
+    let behind = 0;      // the column where the cursor would be, when a narrower terminal holds it at the edge
+    let last = '';       // the character behind the edge, at the end of a full row, that comes once more
+    let empty = NaN;     // rows since the first cell, while nothing is printed in them
+    let scrolled = 0;
+    let goesBack = false; // this console goes back to the end of a full row, as that of Windows 11 does
+    const isAhead = () => sizes.length > 1 && service.buffer === buffers.normal;
+    const saw = ({ x, y } = buffers.normal) => { seen = { x, y }; };
+    const down = (one, count) => { one.row = Math.min(one.row + count + Math.floor(Math.max(col - 1, 0) / one.cols), one.rows - 1); };
+    const charAt = (y, x) => buffers.normal.lines.get(buffers.normal.ybase + y).getString(x);
+    const isCertain = (one) => one.isSure || one.row === one.rows - 1; // no row is below the last
+
+    /** Something that is not followed moved the cursor: along the row, or to one that is not known. */
+    function follow() {
+      const { x, y } = buffers.normal;
+      if (x === seen.x && y === seen.y) return;
+      filled = null;
+      behind = 0;
+      last = '';
+      col += y === seen.y ? x - seen.x : NaN;
+      if (y !== seen.y) for (const one of sizes) Object.assign(one, { row: 0, isSure: false });
+    }
+
+    /**
+     * The console goes to a row by its number. When that is the one it is in, with all of it
+     * printed, or the end of the one it filled before a new line, the cursor goes there: true.
+     */
+    function goTo(row, to) {
+      const { normal } = buffers;
+      follow();
+      const at = !row && !to ? -1 : sizes.findIndex((one) => {
+        if (!isCertain(one)) return false;
+        if (filled?.isOver) return row === one.row - 1 && to === one.cols - 1 && filled.count > 0 && filled.count % one.cols === 0 && normal.y > 0;
+        // Along the row, only for a size it surely has: a program can go to such a place itself.
+        const back = one.cols - to;
+        return goesBack && one.isKnown && col > 0 && col % one.cols === 0 && row === Math.min(one.row + col / one.cols - 1, one.rows - 1) && (to === 0 || (!behind && normal.x >= back));
+      });
+      if (at < 0) {
+        last = '';
+        for (const one of sizes) {
+          if (row >= one.rows || to >= one.cols) one.isKnown = false;
+          Object.assign(one, { row: Math.min(row, one.rows - 1), isSure: true });
+        }
+        empty = row || to ? NaN : 1;
+        saw({ x: Math.min(to, service.cols - 1), y: Math.min(row, service.rows - 1) });
+      } else {
+        const { cols } = sizes[at];
+        sizes.splice(0, at); // it is past those before
+        if (filled?.isOver) {
+          goesBack = true;
+          normal.y--;
+          last = filled.x > service.cols ? charAt(normal.y, filled.x - 1) : '';
+          normal.x = Math.min(service.cols, filled.x - 1);
+        } else {
+          last = '';
+          normal.x = to && normal.x - (cols - to);
+        }
+        Object.assign(sizes[0], { row, isSure: true, isKnown: true });
+        saw();
+      }
+      col = to;
+      behind = last ? filled.x - 1 : 0;
+      filled = null;
+      return at >= 0;
+    }
+
+    const { resize } = buffers;
+    buffers.resize = function (cols, rows) {
+      settle();
+      const { normal } = this;
+      if (sizes.length === 1) {
+        Object.assign(sizes[0], { row: normal.y, isSure: true });
+        saw();
+        col = normal.x;
+        empty = NaN;
+        // The new size can come between the return or the new line and the way back to the full row.
+        const x = sizes[0].cols;
+        const isFull = (y) => normal.x === 0 && y >= 0 && charAt(y, x - 1) !== '';
+        filled = isFull(normal.y) || isFull(normal.y - 1) ? { x, count: x, isOver: !isFull(normal.y) } : null;
+      } else follow();
+      const x = behind || normal.x;
+      last = x >= cols && sizes.some((one) => one.cols === x + 1) ? charAt(normal.y, x) : '';
+      if (sizes.length > MOST_SIZES) sizes.shift();
+      sizes.push({ cols, rows, row: 0, isSure: false, isKnown: false });
+      const result = resize.call(this, cols, rows);
+      if (behind) normal.x = Math.min(x, cols);
+      behind = x > cols ? x : 0;
+      saw();
+      return result;
+    };
+    const { scroll } = service;
+    service.scroll = function (...args) { settle(); scrolled++; return scroll.apply(this, args); };
+    terminal.parser.registerCsiHandler({ final: 'H' }, ([row, col = 1]) => {
+      settle();
+      const { normal } = buffers;
+      if (!isAhead()) {
+        const [one] = sizes;
+        if (service.buffer !== normal) for (const any of sizes) any.isKnown = false; // it can draw for a size there
+        else if (normal.x === 0 && normal.y === one.rows - 1 && row === normal.y && col === one.cols && charAt(row - 1, col - 1)) goesBack = one.isKnown = true;
+        return false;
+      }
+      const drawn = empty;
+      if (goTo(Math.max(row, 1) - 1, Math.max(col, 1) - 1)) return true;
+      if (row <= 1 && col <= 1) {
+        const from = Math.max(0, normal.ybase - 2 * terminal.rows);
+        if (!linesFrom(normal, from).some((one) => bare(one.translateToString(true)))) {
+          // The first of all, not the one for the size. But one that drew as many empty rows as a size has was for that.
+          const at = sizes.findIndex((one, i) => i > 0 && one.rows === drawn);
+          if (at > 0) sizes.splice(0, at);
+          return false;
+        }
+        sizes.shift();
+        sizes[0].isKnown = true;
+        before = { above: normal.ybase - from, lines: linesFrom(normal, from).map((one, i) => (from + i < normal.ybase ? one : one.clone())), ends: sizes.length > 1 ? [] : null };
+      }
+      return false;
+    });
+    // The console writes a blank into the last column, goes one back, and writes there what
+    // belongs there. xterm stands on that column still, so one back was the one before it: a
+    // letter there was written over, and the last column stayed blank.
+    const input = core._inputHandler;
+    const { backspace, print, carriageReturn, lineFeed } = input;
+    input.backspace = function () {
+      const { buffer, cols } = service;
+      if (buffer.x < cols || buffer.lines.get(buffer.ybase + buffer.y).getString(cols - 1).trim()) return backspace.call(this);
+      buffer.x = cols - 1;
+      return true;
+    };
+    input.print = function (data, start, end) {
+      if (!isAhead()) return print.call(this, data, start, end);
+      follow();
+      const { normal } = buffers;
+      const { x, y } = normal;
+      const already = scrolled;
+      if (last && end > start) {
+        if (String.fromCodePoint(data[start]) === last) { start++; col++; }
+        last = '';
+      }
+      print.call(this, data, start, end);
+      if (before?.ends) for (let at = y; at <= normal.y; at++) before.ends[at] = Math.max(before.ends[at] || 0, at < normal.y ? service.cols : normal.x);
+      empty = NaN;
+      col += (normal.y - y + scrolled - already) * service.cols + normal.x - x;
+      filled = null;
+      behind = 0;
+      saw();
+    };
+    input.carriageReturn = function () {
+      if (!isAhead()) return carriageReturn.call(this);
+      follow();
+      filled = { x: behind || buffers.normal.x, count: col, isOver: false };
+      behind = 0;
+      last = '';
+      for (const one of sizes) down(one, 0);
+      col = 0;
+      const result = carriageReturn.call(this);
+      saw();
+      return result;
+    };
+    input.lineFeed = function () {
+      if (!isAhead()) return lineFeed.call(this);
+      follow();
+      filled = filled && !filled.isOver ? { ...filled, isOver: true } : null;
+      for (const one of sizes) down(one, 1);
+      empty++;
+      const result = lineFeed.call(this);
+      saw();
+      return result;
+    };
+    terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => { if (params.includes(25)) settle(); return false; });
+    return true;
+  }
+
+  return { attach };
+});
