@@ -182,13 +182,12 @@
       const name = field(dialog, 'New branch', text());
       name.placeholder = 'fix/login';
       const from = field(dialog, 'Starts from', el('select', 'ws-select'));
+      from.append(el('option', '', 'Reading the branches…')); // until main has answered: “Create” waits for it
       const browse = el('button', 'add-project-browse-btn', 'Browse');
       browse.setAttribute('aria-label', 'Browse for the folder to put it in');
       const target = field(dialog, 'Folder', text(), [browse]);
       const problem = el('div', 'wt-problem');
       problem.setAttribute('role', 'alert');
-      const reading = el('div', 'add-project-hint', 'Reading the branches…');
-      reading.setAttribute('role', 'status');
       const start = el('input');
       start.type = 'checkbox';
       start.checked = true;
@@ -198,7 +197,7 @@
       const go = el('button', 'add-project-add-btn', 'Create');
       go.disabled = true;
       actions.append(cancel, go);
-      dialog.append(problem, reading, startLabel, actions);
+      dialog.append(problem, startLabel, actions);
       name.value = nameLeft;
       name.focus();
       name.select();
@@ -255,7 +254,7 @@
 
       ask('plan').then((plan) => {
         if (box.closed) return;
-        reading.textContent = '';
+        from.replaceChildren();
         if (!plan.ok) { tellIn(problem, plan.error); return; }
         if (!plan.refs.length) { problem.textContent = 'The repository has no commit yet, so there is nothing to start from.'; return; }
         for (const [heading, begin] of [['Branches', 'refs/heads/'], ['Remote branches', 'refs/remotes/']]) {

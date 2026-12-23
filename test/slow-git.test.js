@@ -197,8 +197,13 @@ test('a number between two commits is asked for once, and again when older commi
   const commonDir = folder(t);
   const counted = createCounted();
   const asked = [];
-  const count = async (ids) => { asked.push(ids.join()); await new Promise(setImmediate); return ids.map((id) => [id, id.length]); };
-  const [one, two] = await Promise.all([counted({ commonDir }, 'main', ['a', 'bb'], count), counted({ commonDir }, 'main', ['bb', 'ccc'], count)]);
+  let isAsked, end;
+  const [asking, ended] = [new Promise((done) => { isAsked = done; }), new Promise((done) => { end = done; })];
+  const count = async (ids) => { asked.push(ids.join()); isAsked(); await ended; return ids.map((id) => [id, id.length]); };
+  const first = counted({ commonDir }, 'main', ['a', 'bb'], count);
+  await asking;
+  const second = counted({ commonDir }, 'main', ['bb', 'ccc'], async (ids) => { end(); return count(ids); });
+  const [one, two] = await Promise.all([first, second]);
   assert.deepEqual([[...one], [...two], asked], [[['a', 1], ['bb', 2]], [['bb', 2], ['ccc', 3]], ['a,bb', 'ccc']]);
   await counted({ commonDir }, 'main', ['a'], count);
   assert.equal(asked.length, 2);

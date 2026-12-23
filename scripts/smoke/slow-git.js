@@ -265,6 +265,29 @@ async function runChecks(run, out, results, part = numberAfter('--quarter', 0)) 
     await page.waitFor('its dialog', text('.gl-verdict', 'Fits'), WAIT_MS);
     await picture();
     await page.escape();
+    await page.waitFor('the dialog to close', isOver);
+    try {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 700, deviceScaleFactor: 2, mobile: false });
+      await page.click(`${row(SESSIONS[2])} .session-more-btn`, 'the menu of another row');
+      await page.eval(`[...document.querySelectorAll('.ctx-menu .ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === 'More')._openSub()`);
+      await waitFor('the answer there', () => lineOf('Bring in main…'), WAIT_MS);
+      if (await page.eval(`[...document.querySelectorAll('.ctx-menu')].some((el) => { const at = el.getBoundingClientRect(); return at.left < 0 || at.right > innerWidth || at.bottom > innerHeight; })`)) throw new Error('at 800 pixels the menu does not fit any more');
+      await page.screenshot(path.join(out, 'slow-git-menu-800-at-200.png'));
+      await page.escape();
+      await page.escape();
+    } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
+  });
+
+  if (quarter === MENUS) await check('the dialog for a new worktree says that it reads the branches, and then has them', async () => {
+    await page.eval(`setProjectGitView(${js(project)}, 'worktrees'); 1`);
+    await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
+    await page.eval(`selectProject(${js(project)}, { tab: 'git' }); 1`);
+    await press('New worktree');
+    const chosen = `document.querySelector('.wt-new select').selectedOptions[0]?.textContent`;
+    if (await page.eval(chosen) !== 'Reading the branches…') throw new Error(`it says ${js(await page.eval(chosen))}`);
+    await page.waitFor('the main branch', `${chosen} === 'main'`, WAIT_MS);
+    await picture();
+    await page.escape();
   });
 
   gits.off();
