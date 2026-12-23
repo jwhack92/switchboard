@@ -3334,7 +3334,7 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
     // The owning window needs to render the exit banner. Every OTHER window
     // needs it too, because they all show this session as "running" in their
     // sidebar (activePtyIds is app-wide by design), so they must stop.
-    if (!stopRequested && !session.startError) endedUnheard.note(registry.ownerId(realId), [realId, sessionId], session, { exitCode, signal });
+    if (!stopRequested && !session.startError) endedUnheard.note(registry.ownerId(realId), startIdIsOurs ? [realId, sessionId] : [realId], session, { exitCode, signal });
     registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : lost ? [null, lostWith] : []));
     // If a fork/plan-accept transition re-keyed this session under realId
     // but the PTY exited before transition detection ran, also notify the
@@ -3376,9 +3376,10 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   if (sessionOptions && sessionOptions.adopt) {
     const { id: liveId, session: adoptTarget } = resolveLiveSession(sessionId);
     if (!adoptTarget || adoptTarget.exited) {
-      const last = sessionHandover.lastOutput(sessionId, win.id);
-      if (last.history || last.rows) endedUnheard.heard(win.id, sessionId); // its end is shown with that
-      return { ok: false, error: 'session ended before it could be adopted', exited: true, ...last };
+      return {
+        ok: false, error: 'session ended before it could be adopted', exited: true,
+        ...sessionHandover.lastOutput(sessionId, win.id),
+      };
     }
     // Alive, but re-keyed since the adopt payload was built. Attaching under
     // the id the caller asked for would bind buffers and ownership to a key
@@ -3701,6 +3702,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // a /clear) forgets it here, so a late Stop under the id cannot reach it.
   sessionTransitions.forgetPriorId(sessionId);
   activeSessions.set(sessionId, session);
+  endedUnheard.runs(sessionId);
   session.askedSize = `${startSize.cols}x${startSize.rows}`;
   noteSize(session, startSize.cols, startSize.rows);
   sessionHandover.starts(session);
@@ -3923,9 +3925,9 @@ ipcMain.handle('restore-after-crash', (event) => {
   return { sessions, activeSessionId: reopened ? reopened.activeSessionId : keptReturn.idNow(sessionRestore.activeIn(windowId)), ...(kept?.ended.length && { ended: kept.ended }), ...(crashUntold.delete(windowId) && { crashed: true }) };
 });
 
-// Those of its window that ended while no page was there to hear it, once. Asked when the others are back.
+// Those of its window that ended while no page was there to hear it. Asked when the others are back; the page answers with end-heard.
 ipcMain.handle('ended-unheard', (event) => {
-  const ended = endedUnheard.take(registry.windowIdOf(event));
+  const ended = endedUnheard.list(registry.windowIdOf(event));
   whileAway.told(ended.map(({ sessionId }) => sessionId));
   return ended;
 });
@@ -4157,6 +4159,7 @@ sessionTransitions.init({
   // like one that is opened by a click it is taken out of the archive, or it would run without a row.
   getMeta: dbModule.getMeta,
   resumed: (oldId, newId) => {
+    endedUnheard.runs(newId);
     messageAll.left(activeSessions.get(newId), oldId);
     if (!getMeta(newId)?.archived) return;
     setArchived(newId, 0);

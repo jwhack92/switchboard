@@ -277,6 +277,7 @@ test('activeIn: what the window shows, or showed last time while its restore is 
 async function page({ crashed, remembered = null, ended = [], unheard = [], adopts = null }) {
   const calls = [];
   Object.defineProperty(calls, 'texts', { value: [] }); // what is written into terminals
+  Object.defineProperty(calls, 'heard', { value: [] }); // the ends that it has told of
   Object.defineProperty(calls, 'loads', { value: 0, writable: true }); // not a call to compare
   const openSessions = new Map();
   const ctx = load([
@@ -305,7 +306,7 @@ async function page({ crashed, remembered = null, ended = [], unheard = [], adop
       markUnread: (id) => calls.push('unread ' + id), showStatusNote: ({ text }) => calls.push(text), SessionChains: require('../test-support/no-session-chains'),
       window: { api: {
         resizeTerminal() {},
-        restoreAfterCrash: async () => crashed, endedUnheard: async () => unheard,
+        restoreAfterCrash: async () => crashed, endedUnheard: async () => unheard, endHeard: (id) => calls.heard.push(id),
         openTerminal: async (id, _path, _isNew, options) => {
           calls.push(['open', id, { ...options }]);
           return ended.includes(id) ? { ok: false, error: 'ended', exited: true } : { ok: true };
@@ -360,6 +361,7 @@ test('a session that ended while its window was down is told of once, in the lin
   const crashed = { sessions: [running('b')], activeSessionId: 'a', crashed: true };
   const h = await page({ crashed, unheard: [gone('a'), gone('t', { type: 'terminal' })] });
   assert.deepEqual(h.calls.filter((c) => /ended|crashed/i.test(c)), ['This window crashed. Ended meanwhile: New session, Terminal in t']);
+  assert.deepEqual(h.calls.heard, ['a', 't'], 'and main hears that it was told');
   assert.ok(h.calls.includes('show a'));
   assert.equal(h.calls.texts[0], 'text of a');
   assert.match(h.calls.texts[1], /ended while this window was down \(code 3\)/);
@@ -377,14 +379,21 @@ test('main keeps the end of a session until a page has it, and says once that a 
   const session = { projectPath: '/work/a', text: 'last words' };
   h.endedUnheard.note(win.id, ['a', 'old a'], session, { exitCode: 1 });
   assert.equal(h.take(win).crashed, true);
-  assert.deepEqual(plain(h.endedUnheard.take(win.id)), [{ sessionId: 'a', projectPath: '/work/a', history: 'last words', exitCode: 1 }]);
-  assert.deepEqual(h.endedUnheard.take(win.id), [], 'once');
+  assert.deepEqual(plain(h.endedUnheard.list(win.id)), [{ sessionId: 'a', projectPath: '/work/a', history: 'last words', exitCode: 1 }]);
+  assert.equal(h.endedUnheard.list(win.id)[0].history, 'last words', 'the page that asked can have crashed before it said a word');
+  h.endedUnheard.heard(win.id, 'a');
+  assert.deepEqual(h.endedUnheard.list(win.id), []);
   assert.equal(h.take(win), null);
   h.endedUnheard.note(win.id, ['a', 'old a'], session, { exitCode: 1 });
   h.endedUnheard.heard(win.id + 1, 'a'); // that is another window
   assert.deepEqual(h.take(win).sessions.map((s) => s.sessionId), ['b'], 'also when only that is to be told');
   h.endedUnheard.heard(win.id, 'old a');
   assert.equal(h.endedUnheard.has(win.id), false, 'a page can know it by its earlier id');
+  h.endedUnheard.note(win.id, ['a', 'old a'], session, { exitCode: 1 });
+  h.endedUnheard.runs('old a');
+  assert.equal(h.endedUnheard.has(win.id), true, 'another conversation has the earlier id by now');
+  h.endedUnheard.runs('a');
+  assert.equal(h.endedUnheard.has(win.id), false, 'it runs again: no page may say that it has ended');
   h.endedUnheard.note(win.id, ['a'], session, { exitCode: 1 });
   h.endedUnheard.windowGone(win.id);
   assert.equal(h.endedUnheard.has(win.id), false);

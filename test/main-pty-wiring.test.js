@@ -3694,9 +3694,9 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
     const lines = [];
     const registry = { sendToOwner() {}, rekeyOwner() {}, broadcast() {}, ownerId() {} };
     const dbModule = { rekeyScheduleSession() {}, copyStar() {}, getMeta() {} };
-    const archive = [], left = [];
+    const archive = [], left = [], running = [];
     const fakes = {
-      copySessionAssignment() {}, rekeyPlanLinks() {}, rekeyMcpServer() {}, messageAll: { left: (session, id) => left.push([session, id]) },
+      copySessionAssignment() {}, rekeyPlanLinks() {}, rekeyMcpServer() {}, messageAll: { left: (session, id) => left.push([session, id]) }, endedUnheard: { runs: (id) => running.push(id) },
       getMeta: (id) => (id === 'put-away' ? { archived: 1 } : null), setArchived: (...args) => archive.push(args), notifyRendererProjectsChanged: (reason) => archive.push(reason),
     };
     const logAt = (level) => (...args) => { lines.push(level + ' ' + args.join(' ')); };
@@ -3716,7 +3716,7 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
         return p.endsWith(ID + '.origin.json') ? { value: NOTE, code: null } : { value: null, code: 'ENOENT' };
       },
     } });
-    return { given, reads, lines, registry, dbModule, fakes, archive, left };
+    return { given, reads, lines, registry, dbModule, fakes, archive, left, running };
   };
 
   const first = run({ LOCALAPPDATA: 'C:\\la' });
@@ -3738,6 +3738,7 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
   first.given.resumed('old', 'listed');
   first.given.resumed('old', 'put-away');
   assert.deepEqual(first.archive, [['put-away', 0], 'sessions']);
+  assert.deepEqual(first.running, ['listed', 'put-away'], 'it runs again: no window says that it has ended');
   assert.deepEqual(first.left[1], ['its terminal', 'old'], 'what waits for the one that was left does not go to the other');
 
   assert.equal(first.given.readClearOrigin(ID), NOTE);

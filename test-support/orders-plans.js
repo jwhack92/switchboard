@@ -3,12 +3,14 @@
 // still shows a fault. A plan is { seed, windows, steps }; a step is one thing that a user or a program does, or
 //   { let: ['m1', 2] }   so many messages of one way arrive
 //   { ms: 300 }          the clock goes on
+//   { first: 7 }         so many messages arrive, of all ways in turn
 //
 //   planOf(seed, kinds)        kinds: name -> { often, make(random) }, of one model
 //   run(plan, does, fault)     null, or what `fault(world)` found once all has come to rest. does: name -> (world, how)
 //   smallest(plan, find)       the plan without the steps that its fault does not need
 //   check(model, { count, orders })   the tests of one model: `count` plans in a random order, always the same ones, and
-//                              `orders`, what each was about -> its steps, or { windows, steps }. More of them:
+//                              `orders`, what each was about -> its steps, or { windows, steps }, and `everywhere`:
+//                              the same steps with something more at every place. More of the random ones:
 //                              ORDERS_ROUNDS=20000 node --test test/orders-move.test.js. It answers name -> test
 
 const { createRandom } = require('../scripts/random-user/steps');
@@ -24,7 +26,7 @@ function planOf(seed, kinds, { count = 14, windows = 2 } = {}) {
   const names = Object.keys(kinds).filter((name) => kinds[name].always || pick(3));
   const bag = names.flatMap((name) => Array(kinds[name].often).fill(name));
   const ways = [...Array.from({ length: windows }, (_, i) => [`p${i + 1}`, `m${i + 1}`]).flat(), 'm3', 'p3', 'i1', 'o1', 'o1', 'f1', 'i2', 'o2', 'f2'];
-  const wire = () => (pick(4) ? { let: [ways[pick(ways.length)], 1 + pick(pick(3) ? 3 : 12)] } : { ms: [1, 20, 60, 300, 1000, 3000, 9000][pick(7)] });
+  const wire = () => (!pick(8) ? { first: 1 + pick(40) } : pick(4) ? { let: [ways[pick(ways.length)], 1 + pick(pick(3) ? 3 : 12)] } : { ms: [1, 20, 60, 300, 1000, 3000, 9000][pick(7)] });
   const steps = [];
   for (let i = 4 + pick(count); i > 0; i--) {
     const name = bag[pick(bag.length)];
@@ -49,6 +51,7 @@ async function run(plan, does, fault, { tell, end = (world) => world.rest(REST_M
       if (name === 'let') await world.let(...how);
       else if (name === 'ms') await world.pass(how);
       else if (name === 'rest') await world.rest(how);
+      else if (name === 'first') { if (!await world.first(how)) tell?.('---', 'no more'); }
       else await does[name](world, how);
     }
     tell?.('---', 'the end');
@@ -79,7 +82,7 @@ async function smallest(plan, find) {
 }
 
 /** Without node:test, which nothing in this folder loads. Each test throws what is wrong. */
-function check({ planOf: planFor, faultOf }, { count, orders }) {
+function check({ planOf: planFor, faultOf }, { count, orders, everywhere = {} }) {
   const rounds = Number(process.env.ORDERS_ROUNDS) || count;
   const holds = async (plan) => {
     const fault = await faultOf(plan);
@@ -92,12 +95,24 @@ function check({ planOf: planFor, faultOf }, { count, orders }) {
         if (await faultOf(plan)) await holds({ seed, ...await smallest(plan, faultOf) });
       }
     },
+    /** what -> { steps, then: [more steps] }: each of `then` after 0, 1, 2, ... messages, until there are no more. */
+    ...Object.fromEntries(Object.entries(everywhere).map(([about, { steps, then }]) => [about, async () => {
+      for (const more of then) {
+        let isOver = false;
+        for (let first = 0; !isOver; first++) {
+          const plan = { windows: 2, steps: [...steps, { first }, ...more] };
+          const fault = await faultOf(plan, { tell: (_way, what) => { isOver ||= what === 'no more'; } });
+          if (fault) throw new Error(`${JSON.stringify(fault)}\nwith ${JSON.stringify(plan)}`);
+        }
+      }
+    }])),
     ...Object.fromEntries(Object.entries(orders).map(([about, how]) => [about, () => holds(Array.isArray(how) ? { windows: 2, steps: how } : how)])),
   };
 }
 
 // --- What has to hold for the sessions, whatever was done ---
 
+const ENDED = /── .*\bended?\b|── session exited/;
 const short = (id) => String(id).replace(/^[0-]+4000-8000-0*/, '#');
 
 /** null, or { kind, … }: the windows and main say the same, and each session that runs is in one window, whole, or can be reached. */
@@ -132,6 +147,13 @@ function sessionFault(world) {
     }
   }
   for (const { no, scope } of pages) {
+    if (world.untold.some(({ windowId }) => windowId === no)) return { kind: 'an end that its window does not tell of', window: no };
+    for (const [id, entry] of scope.openSessions) {
+      // What stands above the line that says so is all that one program printed.
+      if (!entry.closed || entry.openFailure || !ENDED.test(entry.terminal.text)) continue;
+      const text = piecesIn(entry.terminal.text);
+      if (!world.programs.some((one) => one.isOver && one.ids.includes(id) && one.printed === text.length && text.every((n, i) => n === i + 1))) return { kind: 'the text of one that ended', id: short(id), window: no, is: text.join() };
+    }
     const says = [...scope.activePtyIds].map(short).sort().join();
     if (says !== live.map(short).sort().join()) return { kind: 'who runs', window: no, says, is: live.map(short).join() };
     for (const [id, entry] of scope.openSessions) if (!entry.closed && !live.includes(id)) return { kind: 'shown as open, and does not run', id: short(id), window: no };

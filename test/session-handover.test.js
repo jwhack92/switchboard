@@ -190,7 +190,8 @@ test('the history of a session that ended on its way has no old copy in it, but 
   print(h, s, '\x1b]52;c;bmV3\x07c');
   s.exited = true;
   assert.deepEqual(h.lastOutput('s', 1), { history: 'ab\x1b]52;c;bmV3\x07c' });
-  assert.deepEqual(h.lastOutput('s', 1), { history: '' }, 'once');
+  assert.deepEqual(h.lastOutput('s', 1), { history: '', wentOn: true }, 'once');
+  assert.equal(h.lastOf(s).history, 'ab\x1b]52;c;bmV3\x07c', 'the page can crash with it: the next one asks for it like this');
 });
 
 test('the page of the new window is told when it has loaded, and again after a reload, until it opens the session', () => {

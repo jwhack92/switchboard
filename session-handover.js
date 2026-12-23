@@ -382,7 +382,7 @@ function createSessionHandover({ platform = process.platform } = {}) {
     return { history: textOf(session), ...(rows && { rows }) };
   }
 
-  /** All a session printed that ended on its way to this window: { history, rows }, rows as in rowsOf(). Given once. */
+  /** All a session printed that ended on its way to this window: { history, rows }, rows as in rowsOf(). Given once. wentOn: it was on its way to none, or has left this window since. */
   function lastOutput(sessionId, windowId) {
     for (const move of moves) {
       const { session } = move;
@@ -390,11 +390,10 @@ function createSessionHandover({ platform = process.platform } = {}) {
       if (move.sessionId !== sessionId && session.realSessionId !== sessionId) continue;
       const rows = rowsOf(move.snapshot);
       const last = { history: textOf(session), ...(rows && { rows }) };
-      moves.delete(move);
-      session.move = null;
+      moves.delete(move); // the session keeps it for lastOf(): this page can crash before it has shown it
       return last;
     }
-    return { history: '' };
+    return { history: '', wentOn: true };
   }
 
   /** The page of a window listens now. Returns the adopt-session messages it has yet to get. */
