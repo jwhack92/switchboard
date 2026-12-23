@@ -17,7 +17,9 @@
 //                   { type: 'pushed', ask, id, dir, since }   whether it pushed since then (session-pushed-read.js)
 //                   { type: 'context-end', ask, id, dir }   how full its context was at the end (session-context-end.js)
 //                   { type: 'asked', ask, id, dir }   what the user asked last, and what it does now (session-asked-read.js), and its last tests
+//                   { type: 'first-asked', ask, dir }   the message it began with (session-first-read.js)
 //                   { type: 'committed-by', ask, commits, roots, sessions }  see session-commits-read.js
+//                   { type: 'file-changes', ask, file, roots, sessions }  see session-file-changes.js
 //                   { type: 'work', ask, id, dir, own }, { type: 'work-changes', ask, id, dir, root, files }  see work-page-facts.js
 //                   { type: 'keep', ids }           of the sessions read for 'changed-by', those still wanted
 //   worker -> main  { type: 'list', ask, list | error }  the answer to whatever has an ask
@@ -42,6 +44,8 @@ const { limitAtEnd, lastDone } = require('../session-limit');
 const { pushedSince } = require('../session-pushed-read');
 const { contextAtEnd } = require('../session-context-end');
 const { lastAsked } = require('../session-asked-read');
+const { firstAsked } = require('../session-first-read');
+const { changesOfFile } = require('../session-file-changes');
 const { lastTests } = require('../session-tests-read');
 const { committedBy } = require('../session-commits-read');
 const { createWorkFacts } = require('../work-page-facts');
@@ -348,6 +352,8 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     pushed: (msg) => fs.existsSync(msg.dir + '.jsonl') && pushedSince(msg.dir + '.jsonl', msg.since),
     'context-end': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? contextAtEnd(msg.dir + '.jsonl') : null),
     asked: (msg) => askedOf(msg.dir),
+    'first-asked': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? firstAsked(msg.dir + '.jsonl') : null),
+    'file-changes': (msg) => changesOfFile({ ...msg, keyOf }),
     'committed-by': (msg) => committedBy(msg.commits, sessionsNear(msg.sessions, msg.roots, keyOf).used) };
 
   async function run(msg) {

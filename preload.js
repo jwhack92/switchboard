@@ -549,6 +549,8 @@ contextBridge.exposeInMainWorld('api', {
   // view says when it is 'hidden' or 'closed'. The files of a session's last turn, and where they can be reviewed.
   changedBy: (projectId, folderPath, ask) => ipcRenderer.invoke('changed-by', projectId, folderPath, ask),
   changedByView: (state) => ipcRenderer.invoke('changed-by-view', state),
+  // The sessions that changed a file, whenever that was: { ok, sessions: [{ sessionId, ms, event, tree }], left } or { error }.
+  fileSessions: (filePath) => ipcRenderer.invoke('file-sessions', filePath),
   onChangedByTouched: (callback) => ipcRenderer.on('changed-by-touched', (_event, more) => callback(more)),
   sessionBranch: (sessionId) => ipcRenderer.invoke('session-branch', sessionId),
   sessionFolderNow: (sessionId) => ipcRenderer.invoke('session-folder-now', sessionId),
@@ -557,6 +559,8 @@ contextBridge.exposeInMainWorld('api', {
   sessionContextEnd: (sessionId) => ipcRenderer.invoke('session-context-end', sessionId),
   // { asked, then, said, doing, lastMs } of session-asked-read.js, or null.
   sessionAsked: (sessionId) => ipcRenderer.invoke('session-asked', sessionId),
+  // The message it began with: { text, hasPicture, isTooLong } of session-first-read.js, or null.
+  sessionFirstAsked: (sessionId) => ipcRenderer.invoke('session-first-asked', sessionId),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   sessionReviewRepo: (paths) => ipcRenderer.invoke('session-review-repo', paths),

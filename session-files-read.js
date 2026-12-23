@@ -46,12 +46,13 @@ const madeTheFile = (entry, result) => entry.toolUseResult?.type === 'create'
 /**
  * agentKey: the agent (session-agents.js) whose transcript it is, or null for the session's own.
  * keyOf(full path) -> what tells one file from another.
+ * only: bytes a call has to hold, the name of a file, when no other is wanted.
  *
  * read({ since }) reads what is new. The first time, with `since`, it begins near the first line of
  * that time: `whole` is then false. With `at` it begins at that byte. Answers whether calls were added to `calls`:
  *   { id, kind, path, key, ms, agent, agentKey }
  */
-function createFileCalls(file, { agentKey = null, keyOf = fileKey } = {}) {
+function createFileCalls(file, { agentKey = null, keyOf = fileKey, only = null } = {}) {
   let offset = null;                   // null: not read yet
   let before = null;                   // the bytes in front of offset
   let identity = '';
@@ -135,7 +136,7 @@ function createFileCalls(file, { agentKey = null, keyOf = fileKey } = {}) {
       }
       const had = reader.calls.length;
       const { consumed, read: bytes } = scanLineBytes(fd, offset, (line) => {
-        if (line.includes(CALL)) onCall(line);
+        if (line.includes(CALL) && (!only || line.includes(only))) onCall(line);
         if (waiting.size && line.includes(RESULT)) onResult(line);
       }, stat.size);
       offset = consumed;

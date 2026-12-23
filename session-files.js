@@ -239,6 +239,12 @@ function createSessionFiles({
     return dir ? ask({ type: 'asked', id: sessionId, dir }) : Promise.resolve(null);
   }
 
+  /** The message a session began with: { text, hasPicture, isTooLong } of session-first-read.js, or null. */
+  function firstAsked(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'first-asked', dir }) : Promise.resolve(null);
+  }
+
   /**
    * The Changes view of a window, or null when it is closed.
    *   ids, outside  the sessions its answer came from, and those known to belong elsewhere
@@ -273,6 +279,7 @@ function createSessionFiles({
     ipcMain.handle('session-files-watch', (event, sessionId, visible) => watch(event, sessionId, visible));
     ipcMain.handle('session-files-overlaps', () => overlaps);
     ipcMain.handle('session-asked', (_event, sessionId) => (typeof sessionId === 'string' ? lastAsked(sessionId) : null));
+    ipcMain.handle('session-first-asked', (_event, sessionId) => (typeof sessionId === 'string' ? firstAsked(sessionId) : null));
     ipcMain.handle('session-context-end', (_event, sessionId) => (typeof sessionId === 'string' ? contextEnd(sessionId) : null));
   }
 

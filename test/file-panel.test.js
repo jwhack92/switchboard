@@ -165,6 +165,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('find-in-files.js');
   run('file-menu.js');
   run('file-to-prompt.js');
+  run('file-sessions.js');
   run('recent-files.js');
   run('file-panel.js');
   context.initFilePanel();
@@ -614,7 +615,7 @@ test('the menu of the toolbar: outside the app only what main allows, and both w
   await page.open('A', file);
   const more = async () => { page.viewer.toolbar.moreBtn.click(); await tick(); await tick(); };
   await more();
-  assert.deepEqual(labelsOf(page), ['Find', 'Headings', 'Show in folder', 'More', 'Copy path', 'Copy relative path']);
+  assert.deepEqual(labelsOf(page), ['Find', 'Headings', 'Show in folder', 'Sessions that changed it…', 'More', 'Copy path', 'Copy relative path']);
   assert.deepEqual(rareOf(page), ['Go to symbol', 'Go to line', 'Do not wrap lines', 'Recent files…']);
   await choose(page, 'Copy relative path');
   await choose(page, 'Copy path');
@@ -677,7 +678,7 @@ test('the file and the folder can go to the prompt of the terminal beside them, 
   const more = async () => { page.viewer.toolbar.moreBtn.click(); await tick(); await tick(); };
   await page.open('A', A);
   await more();
-  assert.deepEqual(labelsOf(page).slice(-4), ['Put at the prompt', 'More', 'Copy path', 'Copy relative path']);
+  assert.deepEqual(labelsOf(page).slice(-5), ['Put at the prompt', 'Sessions that changed it…', 'More', 'Copy path', 'Copy relative path']);
   page.type('mine ');
   await more();
   await page.open('A', B);

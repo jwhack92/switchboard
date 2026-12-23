@@ -27,6 +27,11 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '23 December 2026, 13:00', entries: [
+    { id: 'start-again', group: 'sessions', text: 'Do the same again as last week: start a new session with the first message of an old one.', where: 'New session with its first message…, under More in the menu of a session', also: 'repeat redo rerun reuse copy prompt duplicate' },
+    { id: 'file-sessions', group: 'files', text: 'Find who changed a file, also long ago or in another worktree, and read on at that change in the message history.', where: 'Sessions that changed it…, in the menu of a file beside the terminal and in the Files tab of a project', also: 'blame author commit' },
+    { id: 'search-weekday', group: 'search', text: 'Find what you did on a day of the week: type Tuesday, alone or with other words.', where: 'The search box over the list of sessions, and the quick switcher', show: 'search', also: 'date monday friday yesterday' },
+  ] },
   { title: '23 December 2026, 12:00', entries: [
     { id: 'whole-answer', group: 'alerts', text: 'Read the whole last answer of each finished session in one list, without going to the sessions.', where: 'Whole answer, at each session in Since you were away', key: 'away', show: 'action:away', also: 'full unread expand summary catch up' },
     { id: 'keep-claude', group: 'terminal', text: 'Put a decision from an answer at the end of CLAUDE.md, for all later sessions of the folder; you read it and save it.', where: 'Select it in the terminal, then right click: Keep in, CLAUDE.md of this folder', key: 'terminal-menu', also: 'memory rule instructions remember agent' },

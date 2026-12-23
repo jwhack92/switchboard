@@ -118,6 +118,7 @@
             claude && alive && act.model && { label: 'Model and effort…', icon: icon.config, onClick: act.model },
             ...(facts.nextMessages || []),
             claude && { label: 'Fork', icon: icon.fork, onClick: act.fork },
+            claude && act.startAgain && { label: 'New session with its first message…', icon: icon.plus, onClick: act.startAgain },
             moves && moves.items.length > 0 && { label: moves.label, icon: icon.folder, submenu: moves.items },
             aside && { label: 'Set aside until another time…', icon: icon.aside, onClick: act.setAside },
             claude && act.labels && { label: 'Labels…', icon: icon.labels, onClick: act.labels },
