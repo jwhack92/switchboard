@@ -316,6 +316,7 @@ let tokCustomFrom = '';
 let tokCustomTo = '';
 let tokMeasure = 'weighted';     // the chart's measure; the tables stay weighted
 let tokSort = 'weighted';
+let tokSortUp = false;   // the smallest first, after a second click on the heading
 let tokLimit = TOK_PAGE;
 let tokSelected = null;          // session id shown in "Context over time"
 let tokSessionRows = [];         // { id, tr } of the session rows now in the table
@@ -662,7 +663,7 @@ async function tokLoad(opts) {
     tokCall('getTokenStatsSummary', summaryQ),
     tokCall('getTokenStatsModels', q),
     tokCall('getTokenStatsDaily', q),
-    tokCall('getTokenStatsSessions', { from: q.from, to: q.to, sort: tokSort, limit: tokLimit }),
+    tokCall('getTokenStatsSessions', { from: q.from, to: q.to, ...tokOrder(), limit: tokLimit }),
     tokSelected ? tokCall('getTokenStatsContext', { sessionId: tokSelected }) : Promise.resolve(null),
   ]);
   if (gen === tokGen) tokInFlight = false;
@@ -1130,7 +1131,9 @@ function tokRenderModels(container, outcome) {
 // ── per session ─────────────────────────────────────────────────────────────
 
 // Sort keys are the handlers' allowlist; only columns that have one are
-// clickable. The handlers sort descending, so there is one glyph.
+// clickable. The largest or newest comes first, and with a second click last.
+const tokOrder = () => ({ sort: tokSort, dir: tokSortUp ? 'asc' : 'desc' });
+
 const TOK_SESSION_COLUMNS = [
   { label: 'Session', cls: '' },
   { label: 'Last active', cls: 'num', sort: 'last_ts' },
@@ -1166,7 +1169,7 @@ async function tokReloadSessions() {
   if (!range) return;
   const sessGen = ++tokSessGen;
   const settled = (await Promise.allSettled([
-    tokCall('getTokenStatsSessions', { from: range.from, to: range.to, sort: tokSort, limit: tokLimit }),
+    tokCall('getTokenStatsSessions', { from: range.from, to: range.to, ...tokOrder(), limit: tokLimit }),
   ]))[0];
   if (sessGen !== tokSessGen || tokUi !== ui) return;
   const outcome = tokOutcome(settled);
@@ -1221,15 +1224,15 @@ function tokDrawSessions(container, outcome) {
     th.setAttribute('scope', 'col');
     if (col.sort) {
       const active = tokSort === col.sort;
-      const btn = tokEl('button', 'token-sort' + (active ? ' active' : ''), col.label + (active ? ' ▾' : ''));
+      const btn = tokEl('button', 'token-sort' + (active ? ' active' : ''), col.label + (active ? (tokSortUp ? ' ▴' : ' ▾') : ''));
       btn.addEventListener('click', () => {
-        if (tokSort === col.sort) return;
+        tokSortUp = tokSort === col.sort && !tokSortUp;
         tokSort = col.sort;
         tokLimit = TOK_PAGE;
         tokReloadSessions();
       });
       th.appendChild(btn);
-      th.setAttribute('aria-sort', active ? 'descending' : 'none');
+      th.setAttribute('aria-sort', active ? (tokSortUp ? 'ascending' : 'descending') : 'none');
     } else {
       th.textContent = col.label;
     }
