@@ -14,7 +14,7 @@
 //
 // Depends on globals: launchNewSession, openSessions, showContextMenu, loadProjects,
 // escapeHtml, formatDate, shortProjectPath, PICONS, SessionConfig,
-// SessionConfigForm, leaveFields (dialogs.js), showStatusNote, clearStatusNote (status-note.js),
+// SessionConfigForm, holdFields (dialogs.js), showStatusNote, clearStatusNote (status-note.js),
 // goToSession (quick-switcher.js), sessionMap (app.js), WEEKDAYS/PRESETS/describeTiming/nextDueAt/describeNextRun
 // (public/schedule-time.js).
 
@@ -262,8 +262,6 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     cron: schedule?.cron || null,
   };
 
-  let configTouched = false; // the settings of its sessions, by hand
-
   const overlay = document.createElement('div');
   overlay.className = 'new-session-overlay';
   const dialog = document.createElement('div');
@@ -406,7 +404,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     if (!SessionConfig.own(configs, runtime)) configs[runtime] = {};
     configForm = SessionConfigForm.mount(configFields, {
       runtime, defaults: effectiveDefaults, overrides: configs[runtime], inherit: true,
-      onChange: values => { configs[runtime] = values; configTouched = true; },
+      onChange: values => { configs[runtime] = values; },
     });
   }
 
@@ -451,7 +449,6 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   const trackSelect = dialog.querySelector('#sd-track');
   if (trackSelect) trackSelect.onchange = reloadConfiguration;
   configMode.onchange = () => {
-    configTouched = true;
     if (configMode.value === 'defaults') delete configs[configRuntime];
     renderConfiguration();
   };
@@ -511,10 +508,10 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   function showError(msg) { tellIn(errorEl, msg); errorEl.hidden = false; }
 
   /** What stands in the fields, as text to compare. */
-  const shown = () => JSON.stringify([currentTiming(), ...['name', 'prompt', 'cli', 'track'].map(id => dialog.querySelector('#sd-' + id)?.value),
+  const shown = () => JSON.stringify([currentTiming(), configs, ...['name', 'prompt', 'cli', 'track'].map(id => dialog.querySelector('#sd-' + id)?.value),
     ...['enabled', 'catchup'].map(id => dialog.querySelector('#sd-' + id).checked)]);
   const atStart = shown();
-  const leave = () => leaveFields(() => configTouched || shown() !== atStart, close); // dialogs.js
+  const leave = holdFields(overlay, 'a scheduled task', () => shown() !== atStart, close); // dialogs.js
 
   let saving = false;
   async function save() {
