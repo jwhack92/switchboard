@@ -34,6 +34,9 @@ const BOATS = [
 ];
 const SCROLLBACK = 10000; // of a terminal (public/terminal-manager.js)
 const ROWS_ON_SCREEN = 100; // at most: with fewer of them a full terminal has room for fewer lines
+// What the stand-in prints on the other screen. The console of Windows 10 does not say that it is another one:
+// what scrolls out of it stands between the lines from then on, also in the middle of a long one.
+const ASIDE = process.platform === 'win32' ? /the tide comes in|on the other screen/g : /(?!)/g;
 const ROWS_MOST = 12; // of a numbered line, in the narrowest terminal here
 const MAIN_KEEPS = 256 * 1024; // of the output, for a page that has to draw a terminal anew (main.js)
 const option = (name, otherwise) => { const at = process.argv.indexOf(`--${name}`); return at > 0 ? Number(process.argv[at + 1]) : otherwise; };
@@ -95,7 +98,8 @@ async function runChecks(run, out, results) {
   const says = (id, text) => `!!${READ(id)}?.text.includes(${JSON.stringify(text)})`;
 
   async function verify(one, { cleared = false, crashed = false, rebuilt = false } = {}) {
-    const { text: whole, length, full: isFull } = await read(one);
+    const { text: printed, length, full: isFull } = await read(one);
+    const whole = printed.replace(ASIDE, '');
     const text = one.from ? whole.slice(whole.includes(`#${one.from}:`) ? whole.indexOf(`#${one.from}:`) : whole.length) : whole;
     // Full before what it printed in this step, or by that: as many lines may be gone as came, and more where a long one takes several rows.
     // The terminal of another page can be wider and have room again, or narrower and hold fewer.
