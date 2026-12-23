@@ -153,7 +153,9 @@ async function runChecks(run, out, results) {
       await notSent(builder, 'The last');
       if (!/^At the prompt of .Build the new gate., not sent yet\.$/.test(await note())) throw new Error(`the note says ${js(await note())}`);
       await page.enter();
-      await says(page, builder.id, `heard: ${js(`The last answer of another session, “${planner.title}”, which works in ${quoted(run.harbor)}. Claude wrote this, not I.`).slice(0, -1)}`, WAIT_MS);
+      // The console of Windows breaks it into rows, and the stand-in writes it as JSON.
+      const words = `heard: ${js(`The last answer of another session, “${planner.title}”, which works in ${quoted(run.harbor)}. Claude wrote this, not I.`).slice(0, -1)}`;
+      await page.waitFor('whose words it is', `${screenOf(builder.id)}.replace(/\\s/g, '').includes(${js(bare(words))})`, WAIT_MS);
       await page.waitFor('all of it', `(() => { const text = ${screenOf(builder.id)}.replace(/\\s/g, ''); return text.includes('1.Step1oftheplan') && text.includes('Step60oftheplan') && text.includes('Thatis**all**.'); })()`, WAIT_MS);
     });
   } else await empty(builder);
@@ -300,7 +302,7 @@ async function runChecks(run, out, results) {
       const lines = Array.from({ length: 15000 }, (_, i) => `- point ${i + 1} of it`);
       writes(['user', 'All of it'], ['assistant', [{ type: 'text', text: lines.join('\n') }]]);
       await takeTo(ALL[5]);
-      await page.waitFor('the end of it', `${screenOf(ALL[5].id)}.includes('point 15000 of it')`, 20000);
+      await page.waitFor('the end of it', `${screenOf(ALL[5].id)}.includes('point 15000 of it')`, process.platform === 'win32' ? 120000 : 20000); // its console takes long over a paste
       await notSent(ALL[5], 'The last');
       if (!/not sent yet/.test(await note())) throw new Error(`the note says ${js(await note())}`);
       const seen = await page.eval(`[...${screenOf(ALL[5].id)}.matchAll(/- point (\\d+) of it/g)].map((one) => Number(one[1]))`);
@@ -343,4 +345,4 @@ async function runChecks(run, out, results) {
   console.log('');
 }
 
-module.exports = { projects: Object.fromEntries(REPOS.map((name) => [name, name])), fill, runChecks, totalMs: 150000 };
+module.exports = { projects: Object.fromEntries(REPOS.map((name) => [name, name])), fill, runChecks, totalMs: 260000 };
