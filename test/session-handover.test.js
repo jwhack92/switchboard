@@ -959,7 +959,16 @@ test('Windows: what is printed at the width of before while a session goes to a 
   // The console has 60 columns and 8 rows until it hears of 40: it ends a full row, and goes back to its last column.
   const long = (n) => `${full(n)}\r\n\x1b[7;60H>${end(n)}\r\n`;
   const row = (n) => [full(n).slice(0, 40), full(n).slice(40) + end(n)];
-  for (const [name, before, whole] of [['between two lines', '', ''], ['in the middle of a long one', full(30), end(30)], ['behind its new line', `${full(30)}\r\n`, `\x1b[7;60H>${end(30)}`]]) {
+  const LATER = Array.from({ length: 14 }, (_, i) => 31 + i); // more than a screen: what the console draws in the end does not have them all
+  const part = full(30).slice(0, 23);
+  for (const [name, before, whole] of [
+    ['between two lines', '', ''],
+    ['in the middle of a row', part, `${full(30).slice(23)}\r\n\x1b[7;60H>${end(30)}`],
+    ['in the middle of a row that is longer than the new one', full(30).slice(0, 47), `${full(30).slice(47)}\r\n\x1b[7;60H>${end(30)}`],
+    ['at the end of a full row', full(30), `\r\n\x1b[7;60H>${end(30)}`],
+    ['behind its return', `${full(30)}\r`, `\n\x1b[7;60H>${end(30)}`],
+    ['behind its new line', `${full(30)}\r\n`, `\x1b[7;60H>${end(30)}`],
+  ]) {
     const from = page({ cols: 60, rows: 8, carry: true, redraw: true });
     from.open('s').history = {};
     from.receive('s', `${lines.join('\r\n')}\r\n`, 1);
@@ -973,13 +982,12 @@ test('Windows: what is printed at the width of before while a session goes to a 
     const entry = Object.assign(to.open('s'), { history: {}, fitted: true });
     to.rows('s', { ...rows, moved: true });
     to.receive('s', text, 1);
-    if (whole) to.receive('s', `${whole.startsWith('\x1b') ? '' : '\r\n\x1b[7;60H>'}${whole}\r\n`, 1);
-    to.receive('s', long(31), 1);
-    to.receive('s', long(32), 1);
+    if (whole) to.receive('s', `${whole}\r\n`, 1);
+    for (const n of LATER) to.receive('s', long(n), 1);
     await to.lines('s');
-    const drawn = [...(whole ? row(30) : row(29)), ...row(31), ...row(32), ''];
+    const drawn = [...LATER.slice(-3).flatMap(row), ''];
     to.receive('s', `\x1b[?25l\x1b[H${drawn.map((one) => `${one}\x1b[K`).join('\r\n')}\x1b[K\x1b[?25h`, 1);
-    const wanted = [...lines, full(29), end(29), ...(whole ? [full(30), end(30)] : []), full(31), end(31), full(32), end(32)];
+    const wanted = [...lines, full(29), end(29), ...(whole ? [full(30), end(30)] : []), ...LATER.flatMap((n) => [full(n), end(n)])];
     assert.equal((await to.lines('s')).join('').replace(/\s/g, ''), wanted.join('').replace(/\s/g, ''), name);
     assert.equal(entry.terminal.cols, 40);
   }

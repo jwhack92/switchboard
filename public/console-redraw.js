@@ -215,20 +215,25 @@
       return at >= 0;
     }
 
+    /** Where the cursor is now, for a console that has the size of this terminal: nothing was followed until here. */
+    function lookNow() {
+      const { normal } = buffers;
+      Object.assign(sizes[0], { row: normal.y, isSure: true });
+      saw();
+      col = normal.x;
+      empty = NaN;
+      behind = 0;
+      last = '';
+      // The new size can come between the return or the new line and the way back to the full row.
+      const x = sizes[0].cols;
+      const isFull = (y) => normal.x === 0 && y >= 0 && charAt(y, x - 1) !== '';
+      filled = isFull(normal.y) || isFull(normal.y - 1) ? { x, count: x, isOver: !isFull(normal.y) } : null;
+    }
+
     /** The console gets another size next. From here on it is followed. */
     function begin() {
       settle();
-      const { normal } = buffers;
-      if (sizes.length === 1) {
-        Object.assign(sizes[0], { row: normal.y, isSure: true });
-        saw();
-        col = normal.x;
-        empty = NaN;
-        // The new size can come between the return or the new line and the way back to the full row.
-        const x = sizes[0].cols;
-        const isFull = (y) => normal.x === 0 && y >= 0 && charAt(y, x - 1) !== '';
-        filled = isFull(normal.y) || isFull(normal.y - 1) ? { x, count: x, isOver: !isFull(normal.y) } : null;
-      } else follow();
+      if (sizes.length === 1) lookNow(); else follow();
     }
 
     const due = (cols, rows) => {
@@ -350,7 +355,10 @@
         last = '';
         due(cols, rows);
       },
-      stateOf: () => ({ sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, goesBack }),
+      stateOf: () => {
+        if (sizes.length === 1) lookNow();
+        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, goesBack };
+      },
       resume(state) {
         before = null;
         const { x, y } = buffers.normal;
@@ -373,7 +381,9 @@
     if (!state) return;
     const { cols, rows, buffer: { active: { cursorX: x, cursorY: y } } } = terminal;
     const due = { cols, rows, row: 0, isSure: false, isKnown: false };
-    resume(terminal, { ...state, sizes: [...state.sizes, due], seen: { x, y }, filled: null, behind: 0, last: '' });
+    // The end of a full row is where that row ends here: its text takes several.
+    const filled = state.filled && { ...state.filled, x: ((state.filled.x - 1) % cols) + 1 };
+    resume(terminal, { ...state, sizes: [...state.sizes, due], seen: { x, y }, filled, behind: 0, last: '' });
   };
 
   /** Main gives the console a size that this terminal does not get: it draws for that one too. */
