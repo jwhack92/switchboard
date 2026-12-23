@@ -1044,7 +1044,8 @@ function showRememberedProjectView() {
     return;
   }
   hideAllViewers();
-  placeholder.style.display = '';
+  // Not under a terminal that is on screen: Tab would go through buttons that nobody sees.
+  if (!gridViewActive && !activeTaskView && !openSessions.has(activeSessionId)) placeholder.style.display = '';
 }
 
 /** The main area for the Projects tab: that project's remembered view. */
