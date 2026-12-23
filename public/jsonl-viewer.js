@@ -889,9 +889,9 @@ function writeHistory(result, agents, read, part = null) {
     written: () => { historyJump.written(page); historyFind.grown(page); },
   });
   page.parts = [];   // the earlier sessions above this one, the first one first
-  const last = entries.at(-1), whole = part;
+  const last = entries.at(-1), whole = part, ownAgents = agents || []; // showPart() goes on with those of an earlier session
   if (page.behind) createHistoryLater({
-    page, end: result.end, last, agents: () => agents || [],
+    page, end: result.end, last, agents: () => ownAgents,
     read: (from) => window.api.readSessionOn(whole.sessionId, from, result.upTo),
     all: () => historyPage === page && (historyFind.needs(page) || historyJump.needs(page, true) || HistoryMarks.needs(page)),
     written: () => { historyJump.written(page); historyFind.grown(page); },
@@ -907,8 +907,10 @@ function writeHistory(result, agents, read, part = null) {
     closeHistoryPanels();
     jsonlRefs?.clear();
     const readWhole = (end) => window.api.readSessionJsonl(whole.sessionId, end);
-    writeHistory(got, agents, readWhole, whole);
-    if (historyPage?.behind) await historyPage.later.begin();
+    writeHistory(got, ownAgents, readWhole, whole);
+    const next = historyPage;
+    if (next?.behind) await next.later.begin();
+    if (historyPage !== next) return false; // the reader went elsewhere
     historyFind.again();
     return true;
   };

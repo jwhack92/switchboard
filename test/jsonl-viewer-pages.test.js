@@ -121,6 +121,7 @@ function viewer(pages, { height = 300, bytes = 1, left, agents = {}, list = [], 
   };
   const answerOn = async (id, from) => {
     asked.push([id, 'on', from]);
+    if (gate.on) await gate.on;
     const n = Math.floor(from / bytes), page = pages[n];
     if (page instanceof Error) return { error: page.message };
     return { entries: page.slice(from - n * bytes), end: (n + 1) * bytes, more: n + 1 < pages.length };
@@ -579,4 +580,20 @@ test('a very long output is put on the page in pieces that end with a line, and 
   assert.equal(fill(`x${emoji}`).join(''), `x${emoji}`);
   assert.ok(fill(`x${emoji}`).every((piece) => piece.isWellFormed()), 'no character is cut in two');
   assert.deepEqual(fill('short\n'.repeat(100)), [], 'a short one is one text, as ever');
+});
+
+test('a place that comes after the reader has gone to another conversation leaves that one as it is', async () => {
+  const pages = far();
+  const v = viewer(pages, { bytes: MB, parts: { other: [named('o', 9)] } });
+  await v.show();
+  let go;
+  v.body.querySelector('.jsonl-earlier-start').onclick();
+  v.gate.on = new Promise((resolve) => { go = resolve; });
+  await new Promise((resolve) => setImmediate(resolve));
+  await v.show('other');
+  const at = v.body.scrollTop;
+  assert.ok(at > 0);
+  go();
+  await v.settled();
+  assert.deepEqual([v.body.scrollTop, v.shown()[0]], [at, 'o0']);
 });
