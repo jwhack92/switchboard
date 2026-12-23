@@ -120,7 +120,7 @@ test('the start does not hold the thread that asks, and an app that ends meanwhi
   const held = Number(run(`const { spawn } = require(${MODULE});
     let last = performance.now(), most = 0;
     const beat = setInterval(() => { const now = performance.now(); most = Math.max(most, now - last); last = now; }, 5);
-    spawn(process.execPath, ['-e', '']).on('close', () => { clearInterval(beat); console.log(most); });`).stdout);
+    spawn(process.execPath, ['-e', '']).on('close', () => { clearInterval(beat); console.log(String(most)); });`).stdout);
   assert.ok(held > 0 && held < 500, `held for ${held} ms`);
 
   const cut = run(`const child = require(${MODULE}).fork(${JSON.stringify(script)}); setTimeout(() => process.exit(0), 300)`);
