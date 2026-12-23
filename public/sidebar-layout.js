@@ -224,14 +224,16 @@ function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.p
 }
 
 // The second click of a double click is for what the first one was on. What the first one
-// opened can lie under the pointer by then, and a click on a session would start it.
+// opened can lie under the pointer by then, and a click on a session would start it. After one
+// that hit nothing, a press that slipped off its row, nothing was opened: then it counts.
+const NOTHING = Symbol('no part of the list');
 let clickedOn = null;
 const partAt = (el) => { const part = el.closest('.session-item, .project-header, .worktree-header, .folder-group-header, .slug-group-header, .sessions-more-toggle, .older-fold-head'); return part && (part.id || part.parentElement.id + ' ' + part.classList[0]); };
 for (const type of ['click', 'dblclick']) {
   sidebarList.addEventListener(type, (e) => {
     const part = partAt(e.target);
-    if (type === 'click' && e.detail < 2) clickedOn = part;
-    else if (part !== clickedOn) { e.stopPropagation(); e.preventDefault(); }
+    if (type === 'click' && e.detail < 2) clickedOn = part || (e.target.matches(GAPS) ? NOTHING : null);
+    else if (part !== clickedOn && !(type === 'click' && clickedOn === NOTHING)) { e.stopPropagation(); e.preventDefault(); }
   }, true);
 }
 

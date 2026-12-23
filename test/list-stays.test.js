@@ -301,9 +301,9 @@ test('the session that comes on screen after a Stop does not move the list, also
 
 test('the second click of a double click opens nothing that came under the pointer after the first', () => {
   const listeners = {};
-  load(cut('public/sidebar-layout.js', 'let clickedOn = null;', '// Bound once on the list'), { file: 'public/sidebar-layout.js', globals: {
+  load(cut('public/sidebar-layout.js', "const NOTHING = Symbol('no part", '// The keyboard stays where it is, also'), { file: 'public/sidebar-layout.js', globals: {
     sidebarList: { addEventListener: (type, run, capture) => { assert.equal(capture, true, 'before the row hears of it'); listeners[type] = run; } } } });
-  const on = (id) => ({ closest: () => ({ id }) });
+  const on = (id) => ({ closest: () => ({ id }), matches: () => false });
   const press = (type, target, detail) => { let stopped = false; listeners[type]({ target, detail, stopPropagation: () => { stopped = true; }, preventDefault() {} }); return !stopped; };
   assert.equal(press('click', on('here-more-x'), 1), true);
   assert.equal(press('click', on('si-a'), 2), false);
@@ -311,4 +311,12 @@ test('the second click of a double click opens nothing that came under the point
   assert.equal(press('click', on('si-a'), 1), true);
   assert.equal(press('click', on('si-a'), 2), true);
   assert.equal(press('dblclick', on('si-a'), 2), true, 'a double click on one name still renames it');
+  // A press that slipped off its row clicks what is around the rows, which does nothing: the next one is meant.
+  const around = { closest: () => null, matches: (selector) => selector.includes('.project-sessions') };
+  press('click', around, 1);
+  assert.equal(press('click', on('si-a'), 2), true);
+  assert.equal(press('dblclick', on('si-a'), 2), false, 'only one of them was on the name');
+  // A chip that went when it was pressed is no such thing.
+  press('click', { closest: () => null, matches: () => false }, 1);
+  assert.equal(press('click', on('si-a'), 2), false);
 });
