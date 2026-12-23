@@ -269,4 +269,10 @@ test('a session that ended while its window was down is named in the line about 
   h.away.told(['a', 'unknown']);
   assert.deepEqual(h.away.back(1), [{ sessionId: 'b', state: 'done' }]);
   assert.equal(h.states().a, 'failed', 'it is in the list all the same');
+  h.now += MIN;
+  h.exit('b', { exitCode: 1 });
+  assert.deepEqual(h.away.back(1), [{ sessionId: 'b', state: 'failed' }], 'a page asks for that line as soon as it has the keyboard');
+  h.sent.length = 0;
+  h.away.told(['b']);
+  assert.deepEqual(h.sent, [[1, 'away-note-over']]);
 });
