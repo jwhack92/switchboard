@@ -68,6 +68,20 @@ test('countLines adds the keys of complete lines and hands back the unfinished o
   assert.equal(acc.started.size, 2);
 });
 
+test('a workflow is called as its script is, which is looked for once', (t) => {
+  const h = rig(t);
+  const scripts = path.join(h.dir, 'C--work-demo', 's1', 'workflows', 'scripts');
+  fs.mkdirSync(scripts, { recursive: true });
+  fs.writeFileSync(path.join(scripts, 'paint-the-gate-wf_a.js'), '');
+  let looks = 0;
+  h.fs.readdirSync = (dir, ...args) => { if (dir === scripts) looks += 1; return fs.readdirSync(dir, ...args); };
+  h.write('s1', 'wf_a', started(2));
+  h.write('s1', 'wf_b', started(1));
+  for (let i = 0; i < 3; i++) h.sc.scanOnce();
+  assert.deepEqual(h.counts().list, [{ id: 'wf_a', name: 'paint-the-gate', started: 2, finished: 0 }, { id: 'wf_b', started: 1, finished: 0 }]);
+  assert.equal(looks, 2, 'once for each');
+});
+
 test('counts the distinct started and result keys of a journal made after the spawn: wf 3/8', (t) => {
   const h = rig(t);
   h.write('s1', 'wf_a', [...started(8), ...result(3)]);
@@ -370,7 +384,7 @@ function toldRig(t) {
   const h = rig(t);
   const dirs = [];
   h.known = true;
-  h.fs.readdirSync = (dir, ...args) => { dirs.push(path.relative(h.dir, dir).split(path.sep)[1]); return fs.readdirSync(dir, ...args); };
+  h.fs.readdirSync = (dir, ...args) => { if (path.basename(dir) !== 'scripts') dirs.push(path.relative(h.dir, dir).split(path.sep)[1]); return fs.readdirSync(dir, ...args); }; // where the names are
   h.sc = h.scanner({ changesKnown: () => h.known });
   h.listed = () => dirs.splice(0);
   h.note = (id, wf) => h.sc.noteChanged(path.relative(h.dir, h.file(id, wf)));

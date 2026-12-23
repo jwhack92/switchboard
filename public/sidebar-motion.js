@@ -60,7 +60,7 @@
     }
     return found;
   }
-  const CLOSED_PARTS = new Set(['session-item', 'folder-group-header', 'project-header', 'worktree-header', 'older-fold-head', 'slug-group-header', 'sessions-more-toggle', 'edge-chips']);
+  const CLOSED_PARTS = new Set(['session-item', 'folder-group-header', 'project-header', 'worktree-header', 'older-fold-head', 'others-head', 'slug-group-header', 'sessions-more-toggle', 'edge-chips']);
 
   // --- the hold ---
 
@@ -147,7 +147,7 @@
   }
 
   // The elements whose children have places that can be held.
-  const BOXES = '.folder-group-folders, .project-sessions, .worktree-sessions, .older-here, .older-folders, .sessions-older, .slug-group-sessions, .slug-group-older, #rowless-alarms';
+  const BOXES = '.active-cards, .pinned-lines, .others-list, .folder-group-folders, .project-sessions, .worktree-sessions, .older-here, .older-folders, .sessions-older, .slug-group-sessions, .slug-group-older, #rowless-alarms';
   const keyed = (el) => [...el.children].filter((child) => child.id);
   // A folder of the Older fold that does not show all has no rows for the rest (sidebar.js).
   const isShort = (box) => box.dataset.unfilled === '1';
@@ -238,6 +238,13 @@
     try { refreshSidebar({ reason: 'sessions' }); } finally { over = was; }
   }
 
+  /** What a drag or a key has just moved is there at once, also when the drag took less time than a double click. */
+  function drawMoved() {
+    clearTimeout(pressed);
+    pressed = null;
+    drawNow();
+  }
+
   /** Draws what waits, now and with no slide: the caller is about to measure or to scroll. */
   function flush() {
     if (!owed && !stale) return;
@@ -261,7 +268,7 @@
   // --- the slide ---
 
   let still = false;
-  const BLOCKS = '.folder-group, .project-group, .worktree-group, #older-fold, .older-folder, .slug-group, #rowless-alarms, .session-item';
+  const BLOCKS = '#active-top, #pinned-top, #others-fold, .folder-group, .project-group, .worktree-group, #older-fold, .older-folder, .slug-group, #rowless-alarms, .session-item';
 
   /**
    * Every block that can be seen, and its top inside the block around it. A
@@ -322,7 +329,7 @@
     if (slides.length) Promise.allSettled(slides.map((s) => s.finished)).then(done);
   }
 
-  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, release, press, setDragging, drawSoon, drawn, catchUp, seenAgain, holdList, drawNow, flush, drawStill, letGo, places, sameBlocks, slide, outline };
+  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, release, press, setDragging, drawSoon, drawn, catchUp, seenAgain, holdList, drawNow, drawMoved, flush, drawStill, letGo, places, sameBlocks, slide, outline };
 
   if (typeof window !== 'undefined') {
     window.SidebarMotion = api;

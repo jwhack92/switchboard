@@ -1,8 +1,21 @@
 # Finding and sorting sessions
 
+## The active sessions on top
+
+The sessions you work with stand on top of the list: those that run, need you, failed or are set aside, and those that finished and that you have not looked at. Pinned ones that do not run are right below them. Everything else is behind one line, **All other sessions**. A click opens it, and it stays open or closed, also after a restart.
+
+- Up to three have a large card: the state and for how long, the folder and the branch, what it is about, how full its context is, and its agents and workflows. Up to eight have two lines, and more are one line each. In a low window they are smaller.
+- What it is about is what Claude wrote last while it works, the question while it asks, and the beginning of the answer once it has finished. No model is asked for it, so it uses nothing of your plan.
+- A card keeps its place whatever its session does, and a new one comes last. Drag a card by the handle at its left, or press `Alt+Up` and `Alt+Down`. All windows have the same order. One that needs you has a red edge.
+- All workflows of a session are one line, such as "5 workflows · 14 agents running, 38 done". A click on it, or `Right` on the card, shows a line for each, until you close it.
+- A search looks through all sessions, as always. What it finds stands under the cards, which stay; when something it found is on top, the line says so. The filters of the View menu work on that part too.
+- The folders, with their **+** for a new session, are behind **All other sessions**. **+** above the list starts one in any folder.
+
+**Active sessions on top**, in the View menu under **Group and order**, turns this off. Then the list is as described below.
+
 ## The list
 
-Under their folder stand the sessions that run, are pinned, need you, ended with an error, are set aside or run in another program, and those that finished and that you have not read. All others are behind **Older** at the end of the list, by folder. While a search or a filter such as **Pinned** is on, everything it finds stands under its folder.
+Without the cards on top, and behind **All other sessions**, the list is by folder. Under their folder stand the sessions that run, are pinned, need you, ended with an error, are set aside or run in another program, and those that finished and that you have not read. All others are behind **Older** at the end of the list, by folder. While a search or a filter such as **Pinned** is on, everything it finds stands under its folder.
 
 A folder that has none of these, but was used in the last 7 days, still has its name in the list. A click on it shows its newest sessions right under it, those of its worktrees too, and the last line, such as "12 more", shows the rest; **Show fewer** in its place takes them away again. A second click on the folder closes it. While it is open, its sessions are not under **Older**, and the folder stays where it is when one of them starts.
 

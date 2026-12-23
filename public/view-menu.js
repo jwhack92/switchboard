@@ -22,6 +22,7 @@
   const SCRIPTED = 'Scripted runs';
   const ONE_ROW = 'One row for work that goes on in a new session';
   const HOW = 'Group and order';
+  const ON_TOP = 'Active sessions on top';
   const MORE = 'More';
   const box = (inside) => `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="1.5" width="11" height="11" rx="2.5" stroke-width="1.2"/>${inside}</svg>`;
   const UNTICKED = box('');
@@ -64,8 +65,9 @@
    * oneRow: session-chains.js
    * voice: { on, available }, or null where there is none to switch.
    * view: { group, order }, how the list is put together (list-views.js).
+   * onTop: whether the active sessions stand on top as cards (active-top.js).
    */
-  function items(flags, act, { keys = {}, hasScheduled = false, scripted = null, labels = null, oneRow = true, groups = {}, voice = null, view = { group: 'folder', order: 'used' } } = {}) {
+  function items(flags, act, { keys = {}, hasScheduled = false, scripted = null, labels = null, oneRow = true, groups = {}, voice = null, view = { group: 'folder', order: 'used' }, onTop = true } = {}) {
     const oneOf = (part, labels) => Object.entries(labels).map(([name, label]) => (
       { label, icon: view[part] === name ? CHOSEN : NOT_CHOSEN, checked: view[part] === name, role: 'menuitemradio', onClick: () => act.choose(part, name) }));
     const some = [
@@ -77,6 +79,7 @@
     return [
       ...Object.keys(LABELS).map((name) => filterLine(name, flags[name], act)),
       { label: HOW, icon: HOW_ICON, hint: `${GROUPINGS[view.group]}, ${ORDERS[view.order].toLowerCase()}`, submenu: [
+        { ...tick(ON_TOP, onTop, () => act.onTop()), title: 'What runs or needs you has a card on top. Everything else stands behind one line' },
         { head: 'Group by' },
         ...oneOf('group', GROUPINGS),
         { head: 'Order' },
@@ -205,6 +208,7 @@
       turn: (name) => changed(name, turn(flagsNow(), name)),
       scripted: () => { scriptedRuns.toggle(); openViewMenu(SCRIPTED, MORE); },
       label: (name) => window.SessionLabels.toggleFilter(name),
+      onTop: () => { window.ActiveTop.toggle(); openViewMenu(ON_TOP, HOW); },
       oneRow: () => { SessionChains.toggle(); refreshSidebar({ resort: true }); openViewMenu(ONE_ROW, HOW); },
       choose: (part, name) => { window.ListViews.choose({ [part]: name }); openViewMenu((part === 'group' ? GROUPINGS : ORDERS)[name], HOW); },
       overview: toggleGridView,
@@ -226,7 +230,7 @@
       voice: switchVoice,
       fold: (fold) => window.FoldAll.setGroups(fold),
     }, { keys: { grid: AppKeys.label('grid'), window: AppKeys.label('new-window'), switcher: AppKeys.label('switcher'), answers: AppKeys.label('answers'),
-      away: AppKeys.label('away'), back: AppKeys.label('back'), forward: AppKeys.label('forward') }, scripted: scriptedNow(), hasScheduled: cachedAllProjects.some((project) => project.sessions.some((session) => session.scheduleId)), oneRow: SessionChains.isOn(), view: window.ListViews.now(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups(),
+      away: AppKeys.label('away'), back: AppKeys.label('back'), forward: AppKeys.label('forward') }, onTop: window.ActiveTop.isOn(), scripted: scriptedNow(), hasScheduled: cachedAllProjects.some((project) => project.sessions.some((session) => session.scheduleId)), oneRow: SessionChains.isOn(), view: window.ListViews.now(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups(),
       voice: window.speech && window.tts ? { on: window.speech.isEnabled(), available: window.tts.isAvailable() } : null }), { anchor: viewBtn });
     const lineOf = (root, label) => [...root.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === label);
     const parent = behind && lineOf(menu, behind);

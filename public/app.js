@@ -59,6 +59,7 @@ function setActiveSession(id) {
   if (typeof showWindowTitle === 'function') showWindowTitle();
   window.ListViews?.screenChanged();
   window.ListStays?.screenChanged();
+  window.ActiveTop?.screenChanged();
   window.UnsentText?.screenChanged(id);
   window.LeftOff?.screenChanged(id);
   window.SidebarStrip?.draw();
@@ -1132,6 +1133,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
   // One row for work that went on in a new session. What is found in an earlier part is found in that row.
   const folded = SessionChains.fold(projects, cachedAllProjects, searchMatchIds);
   projects = folded.projects;
+  const all = projects;    // what a search leaves out too: the active ones stay on top
 
   if (searchMatchIds === null) window.SearchOrder?.set(null);
   else {
@@ -1151,7 +1153,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
     }).filter(Boolean);
   }
 
-  renderProjects(projects, resort);
+  renderProjects(projects, resort, all);
   if (typeof nameGridCards === 'function') nameGridCards(); // a row can be called something else now
   showSessionsFound(); // a filter button draws the list again and changes what the line has to say
   if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
@@ -1201,9 +1203,11 @@ searchTitlesToggle.addEventListener('click', async () => {
   if (searchInput.value.trim()) runSearch();
 });
 
-function showSearchStatus(text) {
+/** isInList: it can be read in the list, so here it is only for those who hear it. */
+function showSearchStatus(text, { isInList = false } = {}) {
   searchStatus.textContent = text;
   searchStatus.hidden = !text;
+  searchStatus.classList.toggle('in-list', isInList);
 }
 
 function sidebarFiltered() {
@@ -1215,9 +1219,11 @@ let filterLine = ''; // what the line says because the filter buttons left nothi
 /** The line for a search over sessions, after every draw of the list. */
 function showSessionsFound() {
   if (searchShown) {
-    showSearchStatus(searchStatusText({ ...searchShown, filtered: sidebarFiltered() }));
+    const text = searchStatusText({ ...searchShown, filtered: sidebarFiltered() });
+    showSearchStatus(text, { isInList: window.ActiveTop?.sayFound(text) });
     return;
   }
+  window.ActiveTop?.sayFound('');
   // The filter buttons can leave nothing. Only its own line is taken away again, not that a search failed.
   if (searchStatus.textContent !== filterLine) return;
   const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item:not(.rowless), #older-fold');
@@ -1688,6 +1694,7 @@ whileVisible(() => {
     const text = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
     if (timeEl.textContent !== text) timeEl.textContent = text;
   }
+  window.ActiveTop?.tick();
 }, 30000);
 
 // Shared session map so all caches reference the same objects

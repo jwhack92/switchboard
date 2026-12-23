@@ -6,7 +6,7 @@
 // One order for all windows, in localStorage: which windows use it is each
 // one's own choice.
 //
-// Looks up when it is called: sidebarContent, refreshSidebar, sessionMap, cachedAllProjects (app.js), isListedAbove (sidebar.js),
+// Looks up when it is called: sidebarContent, refreshSidebar, sessionMap, cachedAllProjects (app.js), isListedAbove (sidebar.js), ActiveTop (active-top.js),
 // sessionSignals, projectOrder, takeProjectOrder, syncProjects (signals-client.js),
 // ListViews, SidebarMotion, SidebarModel, showStatusNote (status-note.js), ProjectStars,
 // FolderGroups, FolderGroupsView, sessionNameOf, listedFolderName.
@@ -112,7 +112,7 @@
     // Read again: what another window has just moved may not be told here yet, and would be undone.
     const before = withShown(take(read()), shownIds(), priorIds);
     save(moved(before, id, overId, after));
-    SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
+    SidebarMotion.drawMoved();    // asked for here, so it does not wait for the pointer to leave
     return before;
   }
 
@@ -121,7 +121,9 @@
   let drop = null;    // { row, after }
 
   const isOn = () => window.ListViews.now().order === 'hand';
-  const canPlace = (row) => isOn() && !!row?.matches(ROW) && list.contains(row) && !row.closest(OLDER);
+  // The active sessions on top have an order of their own, whatever that of the list is (active-top.js).
+  const inCards = (row) => !!row?.closest('.active-cards');
+  const canPlace = (row) => !!row?.matches(ROW) && list.contains(row) && (inCards(row) || (isOn() && !row.closest(OLDER)));
 
   /** Marks where it would go. A session stays in its group: no other folder or state can be given to it. */
   function over(id, x, y) {
@@ -141,15 +143,23 @@
 
   /** The drag is over: takes the marks away and answers what puts it there. */
   function end() {
-    const to = drop && { id: drop.row.dataset.sessionId, after: drop.after };
+    const to = drop && { id: drop.row.dataset.sessionId, after: drop.after, isCard: inCards(drop.row) };
     mark(null);
-    return (id) => { if (to) sayMovedRow(id, put(id, to.id, to.after)); };
+    return (id) => {
+      if (to?.isCard) sayMovedCard(id, window.ActiveTop.put(id, to.id, to.after));
+      else if (to) sayMovedRow(id, put(id, to.id, to.after));
+    };
   }
 
   // --- Undo of a drag: the hand can let go too early, and where it was is not to be seen. The keys go back by themselves. ---
 
   const MOVED_UNDO_MS = 10000;
   const sayMoved = (text, run, still) => showStatusNote({ text, ms: MOVED_UNDO_MS, action: { label: 'Undo', run, still } });
+
+  function sayMovedCard(id, move) {
+    if (!move) return;
+    sayMoved(`Moved “${sessionNameOf(id) || 'New session'}”`, () => { if (move.isAsMoved()) move.back(); else sayNotBack(); }, move.isAsMoved);
+  }
 
   function sayMovedRow(id, before) {
     const after = JSON.stringify(order);
@@ -241,7 +251,7 @@
       window.ListViews.choose({ order: 'hand' });
       if (!byDrag) showStatusNote({ key: 'list-order', text: 'The list is now in the order made by hand. View has the other orders.', ms: 8000 });
     }
-    SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
+    SidebarMotion.drawMoved();    // asked for here, so it does not wait for the pointer to leave
     if (byDrag) sayMovedFolder(name, answer, wasBy);
   }
 
@@ -254,6 +264,11 @@
     e.preventDefault();
     e.stopPropagation();
     if (head) { if (head.parentElement.matches('[data-project-path], .folder-group')) moveFolder(head.parentElement, down); return; }
+    if (inCards(row)) {
+      const over = neighbour(row, down, ROW);
+      if (over) window.ActiveTop.put(row.dataset.sessionId, over.dataset.sessionId, down);
+      return;
+    }
     if (!isOn()) {
       showStatusNote({ key: 'list-order', text: 'To move a session, choose the order By hand in the View menu above the list.', ms: 8000 });
       return;
@@ -274,5 +289,5 @@
     if (isOn() && typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' }); // app.js may not have run yet, and draws it then
   });
 
-  Object.assign(api, { places, begin, canPlace, over, end, isGroup, partOf, canMeet, isTogether, dropFolder });
+  Object.assign(api, { places, priorIds, begin, canPlace, over, end, isGroup, partOf, canMeet, isTogether, dropFolder });
 })();
