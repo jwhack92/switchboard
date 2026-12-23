@@ -11,7 +11,7 @@
 // those of a question from its screen: no model is asked. They are read after a draw of
 // the list, for the cards that show them, and only when their session went on.
 //
-// The rules are in active-model.js. Looks up when it is called: activeSessionId,
+// The rules are in active-model.js. Looks up when it is called: activeSessionId, activePtyIds, pendingSessions,
 // sessionMap, showArchived, refreshSidebar, projectsLoadedOnce (app.js), buildSessionItem, isListedAbove, listedFolderName (sidebar.js),
 // stateForSession, stateForId, sessionSignals (signals-client.js), SessionState, SidebarModel, SidebarMotion,
 // ListViews, ListHand, Attempts, layoutSidebar (sidebar-layout.js), handoffContextFill (ctx-handoff.js), branchText of SidebarDetails.
@@ -91,7 +91,11 @@
   function build(active, pinned, resort) {
     const byId = new Map([...active.keys()].map((session) => [session.sessionId, session]));
     const before = readList(ORDER_KEY);
-    const { kept, order } = Model.orderOf({ kept: before, active: [...byId.keys()], settled: performance.now() > STARTS_MS, priorOf: ListHand.priorIds });
+    // Several that started since the last draw come in the order they started, not in that of their folders.
+    const started = [...activePtyIds, ...pendingSessions.keys()];
+    const startOf = (id) => { const at = started.indexOf(id); return at === -1 ? started.length : at; };
+    const ids = [...byId.keys()].sort((a, b) => startOf(a) - startOf(b));
+    const { kept, order } = Model.orderOf({ kept: before, active: ids, settled: performance.now() > STARTS_MS, priorOf: ListHand.priorIds });
     if (kept.join() !== before.join()) localStorage.setItem(ORDER_KEY, JSON.stringify(kept));
     drawnIds = new Set(order);
     const paths = new Set([...active.values(), ...pinned.values()]);

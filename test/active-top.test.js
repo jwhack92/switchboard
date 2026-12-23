@@ -66,6 +66,16 @@ test('a card keeps its place whatever is used last, and a new one comes last', (
   assert.equal(page.head(), 'All other sessions · 4 in 2 folders');
 });
 
+test('several that start before the list is drawn come in the order they started, not in that of their folders', () => {
+  const page = boot({ running: ['run'] });
+  page.over(true);
+  page.run('x');
+  page.run('a');
+  page.run('old');
+  page.over(false);
+  assert.deepEqual(page.cards(), ['run', 'x', 'a', 'old']);
+});
+
 test('a search changes nothing on top, and finds the others and the pinned ones below', () => {
   const projects = PROJECTS();
   projects[2].sessions[1].starred = 1;
