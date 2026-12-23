@@ -228,8 +228,12 @@ async function version() {
   try { return await ask(['--version']); } catch { return null; }
 }
 
+/** Rejects when git did not answer in time: that says nothing about the folder. */
 async function isGitRepo(dir) {
-  try { return (await placeOf(dir)).inside; } catch { return false; }
+  try { return (await placeOf(dir)).inside; } catch (err) {
+    if (err.timedOut) throw err;
+    return false;
+  }
 }
 
 /** Top-level directory of the checkout that contains dir. Rejects outside a repo. */
@@ -241,7 +245,8 @@ async function branchExists(repo, name) {
   try {
     await ask(['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], repo);
     return true;
-  } catch {
+  } catch (err) {
+    if (err.timedOut) throw err;
     return false;
   }
 }
@@ -364,17 +369,18 @@ function parseShortStat(output) {
 }
 
 /**
- * Lines in the untracked files, which no `git diff` counts. Async and capped:
+ * Lines in the untracked files, which no `git diff` counts: { insertions, partial }. Async and capped:
  * a repo with thousands of untracked files gives up a complete count rather
- * than the caller's thread. See FORK NOTE 4.
+ * than the caller's thread, and `partial` says so. See FORK NOTE 4.
  */
 async function countUntrackedInsertions(dir, changes) {
   let insertions = 0;
   let scanned = 0;
+  let partial = false;
   const deadline = Date.now() + UNTRACKED_STAT_BUDGET_MS;
   for (const change of changes) {
     if (change.status !== 'untracked') continue;
-    if (scanned >= MAX_UNTRACKED_STAT_FILES || Date.now() > deadline) break;
+    if (scanned >= MAX_UNTRACKED_STAT_FILES || Date.now() > deadline) { partial = true; break; }
     scanned += 1;
     const absolute = path.resolve(dir, change.path);
     const relative = path.relative(dir, absolute);
@@ -387,7 +393,7 @@ async function countUntrackedInsertions(dir, changes) {
       if (content.length) insertions += content.toString('utf8').split('\n').length - (content.at(-1) === 10 ? 1 : 0);
     } catch {}
   }
-  return insertions;
+  return { insertions, partial };
 }
 
 function parseCommits(output) {
@@ -438,7 +444,7 @@ async function snapshotNow(dir, { commitLimit = 20 } = {}) {
   const { root, place: own, checkout } = await openCheckout(dir, place);
   const [listed, logOutput, statOutput] = await Promise.all([
     look(dir, own, checkout),
-    readOr(['log', `-${Math.max(1, Math.min(100, Number(commitLimit) || 20))}`, '--date=iso-strict', '--pretty=format:%H%x00%h%x00%an%x00%aI%x00%s%x1e'], dir, ''),
+    readOr(['log', `-${Math.max(1, Math.min(100, Number(commitLimit) || 20))}`, '--date=iso-strict', '--pretty=format:%H%x00%h%x00%an%x00%aI%x00%s%x1e'], dir, null),
     readOr([...checkout.off, ...DIFF_ARGS, '--ignore-submodules=none', ...checkout.submodules, '--shortstat', 'HEAD', '--'], dir, null),
   ]);
 
@@ -447,7 +453,9 @@ async function snapshotNow(dir, { commitLimit = 20 } = {}) {
   const stats = parseShortStat(statOutput);
   // Without a commit there is no HEAD to compare with, and that is no failure.
   if (statOutput === null && oid) stats.uncounted = true;
-  stats.insertions += await countUntrackedInsertions(dir, changes);
+  const untracked = await countUntrackedInsertions(dir, changes);
+  stats.insertions += untracked.insertions;
+  if (untracked.partial) stats.partial = true;
   // Without an answer nothing is said: the list itself is there.
   const off = await filtersOff(root, checkout, changes).catch(() => []);
 
@@ -457,6 +465,7 @@ async function snapshotNow(dir, { commitLimit = 20 } = {}) {
     branch: oid && !detached ? branch : '',
     detached,
     head: commits.find(commit => commit.hash === oid)?.shortHash || oid.slice(0, 7),
+    oid,
     dirty: changes.length > 0,
     ahead,
     behind,
@@ -465,6 +474,8 @@ async function snapshotNow(dir, { commitLimit = 20 } = {}) {
     filtersOff: off,
     stats,
     commits,
+    // Without an answer the page must not say that there is no commit.
+    ...(logOutput === null && oid ? { commitsUnknown: true } : {}),
   };
 }
 
@@ -566,7 +577,9 @@ async function checkoutArgs(root, place, options) {
       }
       folders = next;
     }
-  } catch {
+  } catch (err) {
+    // Left out, a submodule with open changes would be missing from the list without a word.
+    if (err.timedOut) { await own.catch(() => {}); throw err; }
     submodules = ['--ignore-submodules=dirty'];
   }
   const filters = await own;

@@ -20,6 +20,7 @@ const REPOSITORIES_AT_ONCE = 3;
 const REPOSITORY_MS = 20000;   // a folder on a share that is gone holds up no other
 const SECOND_MS = 1000;        // git gives whole seconds
 const NAMED = 10;
+const NO_ANSWER = 'git does not answer';
 const isShare = (name) => /^[\\/]{2}/.test(name); // never asked: it is only a name in a transcript
 
 /** One after the other in `lanes` lanes. */
@@ -41,7 +42,7 @@ function createSessionLeft({ sessionFiles, git, runningSessions, log, repository
 
   const within = (promise, ms) => {
     let timer;
-    return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(reject, ms, new Error('git does not answer')); })]).finally(() => clearTimeout(timer));
+    return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(reject, ms, new Error(NO_ANSWER)); })]).finally(() => clearTimeout(timer));
   };
 
   /** The files of one repository that are not committed, as [{ path, key, name }]: only those that a session may have changed. */
@@ -78,7 +79,8 @@ function createSessionLeft({ sessionFiles, git, runningSessions, log, repository
         const mine = files.map((file) => ({ ...file, at: byKey.get(keyOf(file.path)) })).filter((file) => file.at);
         if (!mine.length) return;
         // A repository without a commit has no last one.
-        const commits = await within(git.lastCommits(top, [...new Set(mine.map((file) => file.at))], Math.min(...mine.map((file) => file.ms))), repositoryMs).catch(() => new Map());
+        const commits = await within(git.lastCommits(top, [...new Set(mine.map((file) => file.at))], Math.min(...mine.map((file) => file.ms))), repositoryMs)
+          .catch((err) => { if (err.timedOut || err.message === NO_ANSWER) throw err; return new Map(); });
         for (const { key, at, ms } of mine) {
           if (ms && ms < (commits.get(at) || 0) + SECOND_MS) continue;
           if (!left[key]) continue;
