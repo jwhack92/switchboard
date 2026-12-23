@@ -2,19 +2,17 @@ name: Test
 
 on:
   push:
-    # integ/2026-12-21 only gets commits whose run on another branch is over.
-    branches: ['**', '!integ/2026-12-21']
+    # Only the lines that others start from. Working branches are tested where they are
+    # made: a run for each push of each was so much that GitHub switched the workflows off.
+    branches: [main, integ/features, integ/features-next]
   pull_request:
     branches: [main]
 
-# A new push to a working branch ends the run of the one before. Every other run
-# has a group of its own: in a shared one a waiting run is dropped for a newer
-# one even without cancel-in-progress, and integ/* and main run to their end.
+# One run at a time for each branch. It goes to its end, and of the pushes that come
+# meanwhile only the newest gets one.
 concurrency:
-  group: >-
-    test-${{ (startsWith(github.ref, 'refs/heads/claude/') || startsWith(github.ref, 'refs/heads/fix/')
-    || startsWith(github.ref, 'refs/heads/perf/')) && github.ref || github.run_id }}
-  cancel-in-progress: true
+  group: test-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
