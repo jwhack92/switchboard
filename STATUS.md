@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 12:53
+Last round: 2026-12-23 13:05
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 13:05 Version 3671ec12 is published and ready to install.
 - 2026-12-23 12:53 A one-line repair for the published version is being tested. The commands stay the same.
 - 2026-12-23 12:33 Version 89850f68 is published and ready to install. The version after it is being tested.
 - 2026-12-23 12:26 Next version: all checks here are through; the second computer finishes its part. The version after it is checked on GitHub now.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 19:54 Projects open in place: in the preview 594e1d56. Whole suite runs; six cloud runs.
 - 2026-12-22 19:44 Preview 69d1bbe6; projects that open in place are built and under review; five cloud runs.
 - 2026-12-22 19:29 Smaller databases are in the preview b5174387; the second computer checks it.
-- 2026-12-22 19:19 main has the live version. Three cloud runs look for clicks that surprise.
