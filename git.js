@@ -628,9 +628,23 @@ async function filtersOff(root, checkout, changes) {
   return [...new Set(used.flat())];
 }
 
-/** One hardened command, bounded in time and output. */
-function read(args, root, options) {
-  return withOwnStore(args, all => runBounded([...GLOBAL_ARGS, ...all], root, { env: GIT_ENV, ...options }));
+// Each look asks what it can at the same time, and twelve folders can be looked at at once. More than this
+// at a time are not over sooner: they share the processors, and the scanner that looks at each start.
+const READS_AT_ONCE = 12;
+let reading = 0;
+const waiting = [];
+
+/** One hardened command, bounded in time and output. Its time begins when it is started. */
+async function read(args, root, options) {
+  if (reading >= READS_AT_ONCE) await new Promise(resolve => waiting.push(resolve));
+  else reading += 1;
+  try {
+    return await withOwnStore(args, all => runBounded([...GLOBAL_ARGS, ...all], root, { env: GIT_ENV, ...options }));
+  } finally {
+    const next = waiting.shift();
+    if (next) next(); // it takes over this place
+    else reading -= 1;
+  }
 }
 
 /**
