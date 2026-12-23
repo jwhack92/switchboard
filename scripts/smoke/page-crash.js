@@ -74,7 +74,7 @@ async function runChecks(run, out, results) {
     await ready(page);
     await page.waitFor('a line about it', note, 15000);
     const said = await page.eval(note);
-    if (said !== `This window crashed and was loaded again. Ended meanwhile: ${ENDS.title}`) throw new Error(`the line says: ${said}`);
+    if (said !== `This window crashed. Ended meanwhile: ${ENDS.title}`) throw new Error(`the line says: ${said}`);
     await page.waitFor('the last words of the session that ended', `${text(ENDS)}.includes('the boats have left') && ${text(ENDS)}.includes('#1:') && ${text(ENDS)}.includes('ended while this window was down (code 4)')`);
     if (await page.eval(`activeSessionId !== ${q(ENDS.id)} || document.querySelectorAll('dialog[open]').length > 0`)) throw new Error('another session is on screen, or something is asked');
     await picture();

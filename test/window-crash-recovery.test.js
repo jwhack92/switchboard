@@ -357,7 +357,7 @@ test('a session that ended while its window was down is told of once, in the lin
   const gone = (sessionId, more) => ({ sessionId, projectPath: '/work/' + sessionId, history: `text of ${sessionId}`, exitCode: 3, ...more });
   const crashed = { sessions: [running('b')], activeSessionId: 'a', crashed: true };
   const h = await page({ crashed, unheard: [gone('a'), gone('t', { type: 'terminal' })] });
-  assert.deepEqual(h.calls.filter((c) => /ended|crashed/i.test(c)), ['This window crashed and was loaded again. Ended meanwhile: New session, Terminal in t']);
+  assert.deepEqual(h.calls.filter((c) => /ended|crashed/i.test(c)), ['This window crashed. Ended meanwhile: New session, Terminal in t']);
   assert.ok(h.calls.includes('show a'));
   assert.equal(h.calls.texts[0], 'text of a');
   assert.match(h.calls.texts[1], /ended while this window was down \(code 3\)/);

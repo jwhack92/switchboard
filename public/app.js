@@ -2253,7 +2253,7 @@ async function reattachAfterCrash(list) {
 const AWAY = {
   closed: { while: 'while Switchboard was closed', line: (names) => `Ended while Switchboard was closed: ${names}` },
   loaded: { while: 'while this window was loading', line: (names) => `Ended while this window was loading: ${names}` },
-  crashed: { while: 'while this window was down', line: (names) => `This window crashed and was loaded again.${names ? ` Ended meanwhile: ${names}` : openSessions.size ? ' Its sessions went on.' : ''}` },
+  crashed: { while: 'while this window was down', line: (names) => names ? `This window crashed. Ended meanwhile: ${names}` : `This window crashed and was loaded again.${openSessions.size ? ' Its sessions went on.' : ''}` },
 };
 
 /**
