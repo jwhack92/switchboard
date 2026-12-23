@@ -2439,7 +2439,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.deepEqual(got(a, 'terminal-data', from), []);
     await reattach(h, a, 't1');
     proc.emitData('three');
-    assert.deepEqual(got(a, 'terminal-data', from).map((m) => m[2]).filter((text) => !IS_SIZE.test(text)), ['one ', 'two ', 'three']);
+    assert.deepEqual(got(a, 'terminal-data', from).map((m) => m[2]).filter((text) => !IS_SIZE.test(text)), ['one two ', 'three']);
     assert.equal(session.rendererAttached, true);
   });
 

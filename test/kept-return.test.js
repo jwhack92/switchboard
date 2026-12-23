@@ -118,8 +118,38 @@ test('coming back: a page that opens it later is told the size its text was made
   noteSize(session, 100, 30); // the page has the same size: no other one
   noteSize(session, 140, 50);
   keepOutput(session, 'three', 1000);
+  p.handover.note(session, 'three');
   assert.equal(sent(), `${then}SCREEN two ${sizeMark(140, 50)}three\x1b[?25l`, 'a page that is loaded again');
   assert.equal(session.outputBufferSize, session.outputBuffer.join('').length);
+});
+
+test('coming back after the app was killed: each part of the text comes with the size it was printed at', async () => {
+  const p = parts();
+  const [one, two, three] = ['\u6e2f one ', '\x1b[3', '1mtwo '];
+  const at = Buffer.byteLength(one);
+  // The second came in the middle of a color that two pieces have, the last where nothing was printed since.
+  const sizesAt = [[0, 90, 20], [at, 70, 25], [at + 4, 120, 40], [at + 8, 80, 30], [99, 100, 30], ['x', 1, 1], [3, 0, 0]];
+  const terminal = p.leave('s', { before: one, after: two + three, session: { sizesAt } });
+  terminal.play = () => { terminal.say(one); terminal.say(two); terminal.say(three); };
+  await come(p);
+  const session = p.sessions.get('s');
+  const text = p.handover.attach(session).map(([data]) => data).join('');
+  assert.equal(text, `${sizeMark(90, 20)}\u6e2f one ${sizeMark(70, 25)}\x1b[31m${sizeMark(120, 40)}two${sizeMark(80, 30)} \x1b[?25l`);
+});
+
+test('the sizes of a terminal that outlives the app are in its note, with where they came', () => {
+  const session = { outputBuffer: [], outputBufferSize: 0, pty: { position: 0 } };
+  noteSize(session, 80, 24);
+  noteSize(session, 90, 24); // nothing was printed at the one before
+  session.pty.position = 500;
+  noteSize(session, 90, 24);
+  noteSize(session, 100, 30);
+  assert.deepEqual(noteOf('s', session).sizesAt, [[0, 90, 24], [500, 100, 30]]);
+  for (let i = 0; i < 80; i++) { session.pty.position++; noteSize(session, 100 + i, 40); }
+  assert.equal(session.sizesAt.length, 50);
+  const other = { outputBuffer: [], outputBufferSize: 0, pty: {} };
+  noteSize(other, 80, 24);
+  assert.equal(other.sizesAt, undefined, 'one that ends with the app has no note');
 });
 
 test('coming back: a terminal that printed nothing meanwhile is there without a word of it', async () => {

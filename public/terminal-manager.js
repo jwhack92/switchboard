@@ -1341,6 +1341,7 @@ function createTerminalEntry(session) {
     entry.ptyTitle = title;
     if (activeSessionId === entry.session.sessionId) updatePtyTitle();
   });
+  window.CrashCopy?.attach(entry);
   return entry;
 }
 

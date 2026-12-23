@@ -632,6 +632,9 @@ contextBridge.exposeInMainWorld('api', {
   textWanted: () => ipcRenderer.sendSync('text-wanted'),
   leaveText: (sessionId, snapshot) => ipcRenderer.send('leave-text', sessionId, snapshot),
   textLeft: () => ipcRenderer.sendSync('text-left'),
+  // What is new in a terminal, for when this page crashes (crash-copy.js). The answer comes only when main needs all of it.
+  copyTerminal: (sessionId, message) => ipcRenderer.send('copy-terminal', sessionId, message),
+  onCopyAgain: (callback) => { ipcRenderer.on('copy-again', (_event, sessionId) => callback(sessionId)); },
   leaveUnsent: (sessionIds) => ipcRenderer.sendSync('leave-unsent', sessionIds),
   // Which window this is and which there are; and its store is to be written to the disk (typed-drafts.js).
   // claimTyped: whether what a closed window left is this one's. keepLoose: what may not be on the disk, null: it is gone.

@@ -17,6 +17,8 @@
 //            piece after it, in one message, and the live output from then on.
 //   isIn()   that window has it all in its terminal. Until then the snapshot stays
 //            here: a page that goes sooner has nothing to hand over.
+//   copied() a page tells what is new in its terminal (terminal-copy.js). When it crashes,
+//            that is the snapshot.
 //
 // A snapshot is { text, mark, isHalf, rows }. isHalf: a frame was half drawn
 // (public/session-snapshot.js). rows: the lines of the terminal as the page keeps them
@@ -29,6 +31,7 @@ const { unfinishedEscape } = require('./escape-tail');
 const { beginsOnAlternate, inputModes } = require('./screen-switch');
 const { settleRedraw } = require('./resize-redraw');
 const { SIZE_KEY, sizeMark } = require('./output-tail');
+const terminalCopy = require('./terminal-copy');
 
 // Output kept while a session is shown. Before a page takes a snapshot it waits
 // for hold(), and by the answer it has got all that was printed until then: this
@@ -54,6 +57,18 @@ const COPY = /\x1b\]52;[^\x07\x1b]*(?:\x07|\x1b\\)/g;
 // is, a mode, a setting, a colour (as ASKS in public/terminal-manager.js).
 const QUESTION = /\x1b(?:\[\??[0-9;]*n|\[[>=]?[0-9]*c|\[\??[0-9;]*\$p|\[>[0-9]*q|P[$+]q[^\x07\x1b]*\x1b\\|\](?:1[0-9]|4;[0-9]+);\?(?:;[^\x07\x1b]*)?(?:\x07|\x1b\\))/g;
 
+/** What nobody needs any more of the pieces that note() keeps: the oldest go when there are too many. */
+function letGo(session) {
+  const { recentOutput: recent = [], recentEnds: ends } = session;
+  const max = session.move || session.given || Date.now() < (session.heldUntil || 0) ? MOVING_MAX : RECENT_MAX;
+  while (session.recentSize > max && recent.length > 1) {
+    // What the copy of the terminal does not have yet goes on from it: also up to MOVING_MAX.
+    if (session.copy && session.recentSize <= MOVING_MAX && session.outputMark - recent.length >= session.copy.mark) break;
+    session.recentSize -= recent.shift().length;
+    ends?.shift();
+  }
+}
+
 /** Numbers and keeps one piece of output. Returns the number. */
 function note(session, data) {
   // No page gets it for now, so a copy in it is still to be made (replayed()).
@@ -69,16 +84,6 @@ function note(session, data) {
   return session.outputMark;
 }
 
-/** What nobody needs any more of the pieces that note() keeps. */
-function letGo(session) {
-  const { recentOutput: recent = [], recentEnds: ends } = session;
-  const max = session.move || session.given || Date.now() < (session.heldUntil || 0) ? MOVING_MAX : RECENT_MAX;
-  while (session.recentSize > max && recent.length > 1) {
-    session.recentSize -= recent.shift().length;
-    ends?.shift();
-  }
-}
-
 /** A page takes a snapshot next. What is printed until the move begins has to be there still. */
 function hold(session) {
   session.heldUntil = Date.now() + HOLD_MS;
@@ -89,7 +94,11 @@ const indexAfter = (session, mark) => (session.recentOutput || []).length - ((se
 
 /** The sequence piece number `mark` ended in the middle of, or ''. The text of a terminal can't have it. */
 function begunSequence(session, mark) {
-  return unfinishedEscape((session.recentOutput || []).slice(0, Math.max(0, indexAfter(session, mark))).join(''));
+  const recent = session.recentOutput || [];
+  const end = Math.max(0, indexAfter(session, mark));
+  // The last ESC decides: what is before it is not joined.
+  const from = recent.findLastIndex((piece, i) => i < end && piece.includes('\x1b'));
+  return from < 0 ? '' : unfinishedEscape(recent.slice(from, end).join(''));
 }
 
 /** A snapshot of this very terminal. One of an earlier terminal under the same id can have a higher number. */
@@ -113,8 +122,35 @@ function movedText(session) {
   const snapshot = session.move && session.move.snapshot;
   if (!snapshot) return null;
   const from = indexAfter(session, snapshot.mark);
-  const after = (session.recentOutput || []).slice(Math.max(0, from)).join('');
-  return snapshot.text + (from < 0 ? '' : snapshot.begun) + after;
+  const recent = session.recentOutput || [];
+  const begun = from < 0 ? '' : snapshot.begun;
+  if (snapshot.seen !== undefined && from < 0) return snapshot.text + withoutSome(session, snapshot, recent.join(''));
+  if (snapshot.seen === undefined) return snapshot.text + begun + recent.slice(Math.max(0, from)).join('');
+  // Of a page that crashed: what it had seen by then is not done or answered again, see replayed().
+  const seen = Math.max(0, from, indexAfter(session, snapshot.seen));
+  const told = withSizes(session, begun, Math.max(0, from), seen, snapshot.sizes).replace(COPY, '').replace(QUESTION, '');
+  return snapshot.text + told + recent.slice(seen).join('');
+}
+
+/** A page hung for so long that some of the output between its last word and this is gone: this goes below its text, on the right screen. */
+function withoutSome(session, { mark }, rest) {
+  const below = mark ? '\x1b[?1049l\x1b[r\x1b[0m\x1b[999H\r\n' : '';
+  const begins = !session.isPlainTerminal && beginsOnAlternate(rest, session.altScreen) ? ALT_SCREEN : below;
+  return begins + inputModes(session) + rest.replace(COPY, '').replace(QUESTION, '');
+}
+
+/** The pieces `from` to `to` of recentOutput behind `text`, with the sizes the console has got between them. */
+function withSizes(session, text, from, to, sizes) {
+  const recent = session.recentOutput || [];
+  let at = from;
+  for (const { after, mark } of sizes) {
+    const until = Math.min(to, Math.max(at, indexAfter(session, after)));
+    text += recent.slice(at, until).join('');
+    at = until;
+    const half = unfinishedEscape(text); // a size would cut it in two
+    text = text.slice(0, text.length - half.length) + mark + half;
+  }
+  return text + recent.slice(at, to).join('');
 }
 
 /**
@@ -123,10 +159,21 @@ function movedText(session) {
  */
 function hasAll(session) {
   // What another page got and has not said to be in goes to the next one: takeBack().
-  const { snapshot } = session.move || (session.given?.isRaw ? {} : session.given) || {};
+  // Of what main sent itself, it has the text too, as long as it has let go of nothing.
+  const { snapshot } = session.move || (session.given ? (session.given.isRaw ? {} : session.given) : session.copy ? { snapshot: copyOf(session) } : {});
   if (!snapshot) return !session.outputDropped && !session.sizesUnknown;
   return !snapshot.sizesUnknown && !snapshot.isHalf && indexAfter(session, snapshot.mark) >= 0;
 }
+
+/** What a page got. Of the output as it was printed: without what that page has done and answered. A half of that can be the end. */
+function seenText({ snapshot, isRaw }) {
+  if (!isRaw) return snapshot;
+  const begun = unfinishedEscape(snapshot.text);
+  return { ...snapshot, begun, text: snapshot.text.slice(0, snapshot.text.length - begun.length).replace(COPY, '').replace(QUESTION, '') };
+}
+
+/** What the page that showed the session had told of its terminal, for the next one. */
+const copyOf = (session) => terminalCopy.snapshotOf(session.copy, session.outputMark || 0);
 
 /**
  * Main's buffer, for a page that gets no snapshot, without what was done when it
@@ -165,16 +212,45 @@ function createSessionHandover({ platform = process.platform } = {}) {
     let { snapshot } = given;
     if (given.isRaw) {
       if (given.dropped === session.outputDropped) return; // main has all of it itself: replayed()
-      snapshot = { ...snapshot, text: snapshot.text.replace(COPY, '').replace(QUESTION, '') };
+      snapshot = seenText(given);
     }
     session.move = { session, windowId: null, snapshot, unseen: 0 };
   }
 
   /** The page has all of it in its terminal. round: what attach() gave the session. */
   function isIn(session, round) {
-    if (session.given?.round !== round) return;
+    const { given } = session;
+    if (!given || given.round !== round) return;
+    // Until the page has told the first time what is in it, a crash leaves what it got.
+    if (session.rendererAttached && !session.copy) session.copy = { base: seenText(given), mark: given.snapshot.mark, sizes: [] };
     session.given = null;
     letGo(session); // also of one that prints nothing more
+  }
+
+  /** A program starts in the terminal of a page: until that tells the first time what is in it, all of the output is kept. */
+  function starts(session) {
+    session.copy = { base: { text: '', mark: 0, begun: '', isHalf: false, size: session.lastSize }, mark: 0, sizes: [] };
+  }
+
+  /** What is new in the terminal of the page that shows the session. False: it has to send all of it. */
+  function copied(session, message) {
+    if (session.exited || session.move || session.given || !session.rendererAttached || !isUsable(session, message)) return false;
+    const isIn = terminalCopy.takeIn(session, message, begunSequence(session, message.mark));
+    letGo(session); // a quiet session prints nothing that would do it
+    return isIn;
+  }
+
+  /** The copy has done its duty: this is newer, or somebody else shows the session now. */
+  function forgetCopy(session) {
+    terminalCopy.forget(session.copy);
+    session.copy = null;
+  }
+
+  /** The page that showed the session has gone without a word, or closed it: what it had told is there for the next one. */
+  function useCopy(session) {
+    if (!session.copy || session.move) return;
+    session.move = { session, windowId: null, snapshot: copyOf(session), unseen: 0 };
+    session.copy = null; // its pieces are in the snapshot
   }
 
   /** What a page needs to take a session over. The id is the one it has now. */
@@ -190,15 +266,18 @@ function createSessionHandover({ platform = process.platform } = {}) {
     takeBack(session);
     const before = session.move;
     if (before) moves.delete(before);
+    // A page that hangs has none to give. In the other window the text of a terminal gets the size of that one, and output has its own.
+    const last = !before && session.copy ? Object.defineProperties(copyOf(session), { moved: { value: true }, ...(session.copy.base?.text && { size: { value: null } }) }) : null;
     session.move = {
       session, sessionId, windowId,
       projectPath: session.projectPath,
       isPlainTerminal: !!session.isPlainTerminal,
       // Moved on before anyone opened it: the snapshot of the first move holds.
-      snapshot: isUsable(session, snapshot) ? { ...snapshot, moved: true, begun: begunSequence(session, snapshot.mark) } : (before ? before.snapshot : null),
+      snapshot: isUsable(session, snapshot) ? { ...snapshot, moved: true, begun: begunSequence(session, snapshot.mark) } : (before ? before.snapshot : last),
       unseen: before ? before.unseen : 0, // pieces in main's buffer that no page was sent
     };
     moves.add(session.move);
+    forgetCopy(session);
     session.rendererAttached = false;
     return readyPages.has(windowId) ? adoptMessage(session.move) : null;
   }
@@ -217,6 +296,7 @@ function createSessionHandover({ platform = process.platform } = {}) {
   function leave(session, snapshot) {
     if (session.move || !isUsable(session, snapshot)) return false;
     session.move = { session, windowId: null, snapshot: { ...snapshot, begun: begunSequence(session, snapshot.mark), size: session.lastSize }, unseen: 0 };
+    forgetCopy(session);
     session.rendererAttached = false;
     return true;
   }
@@ -228,6 +308,7 @@ function createSessionHandover({ platform = process.platform } = {}) {
    */
   function attach(session) {
     takeBack(session);
+    useCopy(session);
     const moved = movedText(session);
     const isAll = hasAll(session);
     let chunks = [];
@@ -237,7 +318,7 @@ function createSessionHandover({ platform = process.platform } = {}) {
       // Lines have their size with them, and a sequence behind them parts a character that is half printed.
       const { size, rows } = session.move.snapshot;
       if (size && !(rows && size === sizeMark(rows.cols, rows.rows))) chunks.push(size);
-      chunks.push(moved); // it has the switch to the alternate screen in it
+      if (moved || !chunks.length) chunks.push(moved); // it has the switch to the alternate screen in it
     } else {
       chunks.push(...replayed(session, platform));
       // Main keeps the end of the output, and that can begin after the switch.
@@ -260,6 +341,7 @@ function createSessionHandover({ platform = process.platform } = {}) {
     if (isRaw) snapshot = { text: chunks.join(''), mark: session.outputMark, begun: '', sizesUnknown: !isAll };
     session.given = snapshot ? { snapshot, round: ++rounds, isRaw, dropped: session.outputDropped } : null;
     session.move = null;
+    forgetCopy(session);
     session.heldUntil = 0; // the next piece brings it back to RECENT_MAX
     session.rendererAttached = true;
     const end = chunks.length - 1;
@@ -271,8 +353,9 @@ function createSessionHandover({ platform = process.platform } = {}) {
    * opens it first gets its screen of then and what it printed since.
    *   older     what was printed without anybody to see it, or after the screen
    *   isWhole   nothing is missing before `older`
+   *   size      the one it had where that begins, when it is known. Those since are in `older`
    */
-  function resume(session, { screen = '', older = '', isWhole }) {
+  function resume(session, { screen = '', older = '', isWhole, size = null }) {
     session.sizesUnknown = true; // nobody has kept those since the screen was stored
     // Done or answered at the time, or too late now: see replayed().
     let text = screen + older.replace(COPY, '').replace(QUESTION, '');
@@ -281,7 +364,7 @@ function createSessionHandover({ platform = process.platform } = {}) {
       if (!session.isPlainTerminal && beginsOnAlternate(text, session.altScreen)) text = ALT_SCREEN + text;
       text = text.slice(0, text.length - begun.length) + inputModes(session) + begun;
     }
-    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '', size: session.lastSize, sizesUnknown: true }, unseen: 0 };
+    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '', size: size || session.lastSize, sizesUnknown: true }, unseen: 0 };
     session.rendererAttached = false;
   }
 
@@ -318,6 +401,7 @@ function createSessionHandover({ platform = process.platform } = {}) {
     for (const session of sessions) {
       if (!session) continue;
       takeBack(session);
+      useCopy(session);
       session.rendererAttached = false;
     }
   }
@@ -328,7 +412,7 @@ function createSessionHandover({ platform = process.platform } = {}) {
     for (const move of moves) if (move.windowId === windowId) moves.delete(move);
   }
 
-  return { sizeKey: SIZE_KEY, note, hold, isShown, isIn, hasAll, rowsOf, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+  return { sizeKey: SIZE_KEY, note, hold, isShown, isIn, starts, copied, hasAll, rowsOf, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
 }
 
 module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };
