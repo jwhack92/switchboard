@@ -184,32 +184,49 @@
       if (y !== seen.y) for (const one of sizes) Object.assign(one, { row: 0, isSure: false });
     }
 
+    // In the characters of a line that begins in row `first` of the buffer and ends in row `end`. Its rows
+    // stay as long as they were printed: after a new size that is not the width of the terminal.
+    const lengthOf = (y) => buffers.normal.lines.get(y).getTrimmedLength();
+    const charsTo = (first, y, x) => { let count = x; for (let at = first; at < y; at++) count += lengthOf(at); return count; };
+    const placeAt = (first, end, count) => {
+      let y = first;
+      for (; y < end && count >= lengthOf(y); y++) count -= lengthOf(y);
+      return { x: Math.min(count, service.cols), y: y - buffers.normal.ybase };
+    };
+
     /**
-     * Where row `row` of the console stands here, counted up from the one it is in: with other
+     * Where row `row` of the console stands here, counted from the one it is in: with other
      * rows here, or lines that take more or fewer of them, it has another number. Only for a
      * size it surely has, else null.
      */
-    function rowAbove(one, row, to) {
+    function rowHere(one, row, to) {
       if (!one.isProven || !isCertain(one) || row >= one.rows || to >= one.cols || (!row && !to)) return null;
       const { lines, ybase, x, y } = buffers.normal;
       const more = Math.floor(Math.max(col - 1, 0) / one.cols); // rows it filled since it began one
       let up = Math.min(one.row + more, one.rows - 1) - row;
-      if (Number.isNaN(col) || up < 0) return null;
+      if (Number.isNaN(col)) return null;
       let end = ybase + y;
       let first = end;
       const toStart = () => { while (first > 0 && lines.get(first).isWrapped) first--; };
       toStart();
-      let at = Math.max(0, (end - first) * service.cols + (behind || x) - col + more * one.cols); // in the characters of the line
+      let at = Math.max(0, charsTo(first, end, behind || x) - col + more * one.cols); // in the characters of the line
       for (; up > 0; up--) {
         if (at > 0) { at = Math.max(0, at - one.cols); continue; }
         end = first -= 1;
         if (first < 0) return null;
         toStart();
-        const count = (end - first) * service.cols + lines.get(end).getTrimmedLength();
+        const count = charsTo(first, end, lengthOf(end));
         at = Math.floor(Math.max(count - 1, 0) / one.cols) * one.cols;
       }
-      const down = Math.min(Math.floor((at + to) / service.cols), end - first);
-      const place = { x: Math.min(at + to - down * service.cols, service.cols), y: first + down - ybase };
+      for (; up < 0; up++) { // back down, as after a line further up was written over
+        while (end + 1 < lines.length && lines.get(end + 1).isWrapped) end++;
+        if (at + one.cols < charsTo(first, end, lengthOf(end))) { at += one.cols; continue; }
+        first = end += 1;
+        at = 0;
+        if (first >= lines.length) return null;
+      }
+      while (end + 1 < lines.length && lines.get(end + 1).isWrapped) end++;
+      const place = placeAt(first, end, at + to);
       return place.y < 0 ? null : place;
     }
 
@@ -231,7 +248,7 @@
         return col > 0 && col % one.cols === 0 && row === Math.min(one.row + col / one.cols - 1, one.rows - 1) && (to === 0 || (!behind && normal.x >= back));
       });
       isBack = at >= 0 && to > 0 && !filled?.isOver;
-      const place = at < 0 ? rowAbove(sizes[0], row, to) : null;
+      const place = at < 0 ? rowHere(sizes[0], row, to) : null;
       if (at < 0) {
         last = '';
         for (const one of sizes) {
@@ -274,9 +291,9 @@
       const { lines, ybase, x, y } = normal;
       let end = y;
       while (end < service.rows - 1 && lines.get(ybase + end + 1).isWrapped) end++;
-      const left = (end - y) * service.cols + lines.get(ybase + end).getTrimmedLength() - x;
+      const left = charsTo(ybase + y, ybase + end, lengthOf(ybase + end)) - x;
       const { cols } = sizes[0];
-      if (left > cols) Object.assign(normal, { x: (x + cols) % service.cols, y: y + Math.floor((x + cols) / service.cols) });
+      if (left > cols) Object.assign(normal, placeAt(ybase + y, ybase + end, x + cols));
       else Object.assign(normal, { x: 0, y: end });
       return left > cols;
     }
