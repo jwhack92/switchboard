@@ -285,6 +285,17 @@ test('a late drawing for another width: no old text stands behind a row that was
   }
 });
 
+test('main has the console draw for a column more: a row filled with blanks leaves nothing of the old one below it', async (t) => {
+  const terminal = open(t, { cols: 73, rows: 12 });
+  await write(terminal, lines(1, 30).join('\r\n'));
+  ConsoleRedraw.expect(terminal, 74, 12);
+  ConsoleRedraw.expect(terminal, 73, 12);
+  // Windows 11 does that to a row with an emoji. The last blank goes on into the next row here.
+  const rows = lines(19, 30).map((row) => (row === 'line 24 of the talk' ? row.padEnd(74) : `${row}\x1b[K`));
+  await write(terminal, `\x1b[?25l\x1b[H${rows.join('\r\n')}\x1b[?25h`);
+  assert.deepEqual(textOf(terminal).map((row) => row.trimEnd()).filter(Boolean), lines(1, 30));
+});
+
 test('what a program prints over a row in part leaves the end of it, also when a new size is due', async (t) => {
   const full = GULLS.repeat(2).slice(0, 90);
   const END = /looks them crate~/;
