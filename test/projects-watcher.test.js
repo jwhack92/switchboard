@@ -15,7 +15,7 @@ const { watchProjects } = require('../projects-watcher');
 const at = (...parts) => parts.join(path.sep);
 
 /** The module with a clock moved by hand, a watch whose events the test sends, and notes of every call. */
-function boot({ known = ['F', 'G'], noteTranscript, refresh = () => true, recover = () => false, watch, exists = () => true } = {}) {
+function boot({ known = ['F', 'G'], noteTranscript, refresh = () => true, recover = () => false, watch, exists = () => true, changedAt } = {}) {
   const h = {
     ms: 0, timers: new Map(), watches: [], calls: [], logged: [], known: new Set(known), exists,
     of: (name) => h.calls.filter((c) => c[0] === name),
@@ -53,6 +53,7 @@ function boot({ known = ['F', 'G'], noteTranscript, refresh = () => true, recove
       return w;
     }),
     exists: () => h.exists(),
+    ...(changedAt && { changedAt }),
     now: () => h.ms,
     setTimer: (fn, ms) => { h.timers.set(nextId, { fn, at: h.ms + ms }); return nextId++; },
     clearTimer: (id) => h.timers.delete(id),
@@ -153,6 +154,29 @@ test('a folder that comes or goes is looked at whole; a known folder that only c
   h.send('.git', 'rename');
   h.advance(500);
   assert.deepEqual(refreshed(h), [['F', null], ['N', null]]);
+});
+
+test('a folder without a known project is looked at when something came or went in it, not because it was listed', () => {
+  // Windows sends 'change' when the time of the last access is written, at most once an hour: the
+  // hourly walk of the token store lists every folder.
+  let time = 1000;
+  const h = boot({ known: [], changedAt: (dir) => { assert.equal(dir, path.join('/projects', 'N')); return time; } });
+  const count = () => { h.advance(500); return h.of('refresh').length; };
+  h.send('N');
+  assert.equal(count(), 1, 'the first time');
+  h.send('N');
+  assert.equal(count(), 1, 'listed');
+  time = 2000;
+  h.send('N');
+  assert.equal(count(), 2, 'something came');
+  h.send('N', 'rename');
+  assert.equal(count(), 3, 'made, renamed or deleted');
+  time = null; // gone, or it cannot be asked
+  h.send('N');
+  h.send('N');
+  assert.equal(count(), 4);
+  h.send('N');
+  assert.equal(count(), 5, 'looked at each time then');
 });
 
 test('memory files are indexed on their own slower timer, and only where the index reads them', () => {
