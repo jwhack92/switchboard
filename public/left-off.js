@@ -34,7 +34,9 @@
 
   /** Not one that has gone to another window: its terminal is taken apart. */
   const isHere = (entry) => !!entry && !entry.closed && openSessions.get(entry.session.sessionId) === entry;
-  const isAlive = (place) => !!place && !place.marker.isDisposed && place.marker.line >= 0;
+  /** Not one of a buffer that a reset of the terminal threw away: xterm does not take its markers back. The other screen has a list of its own. */
+  const isAlive = (place, { terminal }) => !!place && !place.marker.isDisposed && place.marker.line >= 0
+    && (terminal.buffer.active.type !== 'normal' || terminal.markers.includes(place.marker));
 
   /** Where the user is in it: the end of the text, or the first line in view when that is further up. */
   function placeOf(entry) {
@@ -42,7 +44,9 @@
     const buffer = terminal.buffer.active;
     if (buffer.type !== 'normal') return null;    // a program on the whole screen has nothing above it
     const isEnd = isAtBottom(terminal);
-    const marker = terminal.registerMarker(isEnd ? 0 : buffer.viewportY - buffer.baseY - buffer.cursorY);
+    let line = buffer.viewportY;
+    while (!isEnd && line > 0 && buffer.getLine(line)?.isWrapped) line--;    // the rest of a long line is no line any more when the terminal gets wider
+    const marker = terminal.registerMarker(isEnd ? 0 : line - buffer.baseY - buffer.cursorY);
     return marker ? { marker, over: isEnd ? Math.min(CONTEXT_ROWS, terminal.rows >> 2) : 0 } : null;
   }
 
@@ -72,15 +76,15 @@
     if (!isHere(shown) || isAway || isCovered) return;
     end = shown.terminal.registerMarker(0) || null;
     const old = left.get(shown);
-    isBehind = !isAlive(old) || old.marker.line < shown.terminal.buffer.active.baseY;
+    isBehind = !isAlive(old, shown) || old.marker.line < shown.terminal.buffer.active.baseY;
   }
 
   /** The user goes away from what is on screen. */
   function leave(at) {
     if (!isHere(shown) || isAway || isCovered) return;
     const wasGone = at - touchedAt > AWAY_MS;   // the screen locks itself minutes after the last key
-    if (wasGone && isAlive(last)) { keep(shown, last); last = null; }
-    else if (!isAlive(left.get(shown)) || !isBehind || (at - backAt > GLANCE_MS && isLonger(shown))) keep(shown, placeOf(shown));
+    if (wasGone && isAlive(last, shown)) { keep(shown, last); last = null; }
+    else if (!isAlive(left.get(shown), shown) || !isBehind || (at - backAt > GLANCE_MS && isLonger(shown))) keep(shown, placeOf(shown));
     drop(last);
     last = null;
   }
@@ -106,7 +110,7 @@
       return;
     }
     if (isCovered) { isCovered = false; arrive(at); }
-    else if (wasGone && isAlive(last)) { keep(shown, last); last = null; arrive(at); }
+    else if (wasGone && isAlive(last, shown)) { keep(shown, last); last = null; arrive(at); }
     touchedAt = at;
     drop(last);
     last = placeOf(shown);
@@ -124,9 +128,9 @@
     const place = left.get(entry);
     const { terminal } = entry;
     const buffer = terminal.buffer.active;
-    if (!isAlive(place) || buffer.type !== 'normal' || place.marker.line >= buffer.viewportY) return null;
+    if (!isAlive(place, entry) || buffer.type !== 'normal' || place.marker.line >= buffer.viewportY) return null;
     return { label: 'Scroll to where you left off', onClick: () => {
-      if (isAlive(place)) moveView(terminal, Math.max(0, place.marker.line - place.over) - terminal.buffer.active.viewportY);
+      if (isAlive(place, entry)) moveView(terminal, Math.max(0, place.marker.line - place.over) - terminal.buffer.active.viewportY);
     } };
   }
 
