@@ -22,6 +22,29 @@ test('each point of a list is a todo, with the rows it goes on in; anything else
   assert.deepEqual(pointsOf('- a - b\n-5 degrees'), ['a - b -5 degrees']);
 });
 
+test('a box goes without its frame, and its sentence comes out as one line; a table stays', () => {
+  const box = '\u256d\u2500\u2500\u2500\u2500\u256e\n\u2502 Amounts are always   \u2502\n\u2502 in cents.            \u2502\n\u2502 Short.               \u2502\n\u2570\u2500\u2500\u2500\u2500\u256f';
+  assert.equal(tidy(box), 'Amounts are always in cents.\nShort.', 'a row that had room is a line of its own');
+  assert.equal(tidy('\u2502 Amounts are always \u2502\n\u2502 in cents.          \u2502'), 'Amounts are always in cents.');
+  assert.equal(tidy('Amounts are always \u2502\n\u2502 in cents.'), 'Amounts are always in cents.', 'selected from letter to letter');
+  assert.deepEqual(pointsOf(tidy('\u2502 - mend the \u2502\n\u2502   lamp     \u2502\n\u2502 - ask      \u2502')), ['mend the lamp', 'ask']);
+  const table = '\u2502 a \u2502 b \u2502\n\u251c\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2524\n\u2502 1 \u2502 2 \u2502';
+  assert.equal(tidy(table), table);
+});
+
+test('a point under another stays under it, also when the selection begins at the first mark', () => {
+  assert.equal(tidy('- Paint:\n    - back', 2), '- Paint:\n  - back');
+  assert.equal(tidy('- a\n  - b', 2), '- a\n- b');
+});
+
+test('what is done is no todo, and what stands after a list is not of its last point', () => {
+  assert.deepEqual(pointsOf('- [x] one\n- [ ] two\n- [X] three'), ['two']);
+  assert.deepEqual(pointsOf(tidy('\u23bf  \u2612 one\n     \u2610 two\n     \u2714 three\n     \u25fc four\n     \u25fb five')), ['two', 'four', 'five']);
+  assert.deepEqual(pointsOf('- a\n- b\n\nTell me which first.'), ['a', 'b', 'Tell me which first.']);
+  assert.deepEqual(pointsOf('Open:\n- a\n\nLater:\n- b'), ['a', 'b']);
+  assert.deepEqual(pointsOf('1. one\n\n   more of it\n\n2. two'), ['one more of it', 'two']);
+});
+
 const PROJECT = { id: 'p', name: 'Harbor', folders: [{ path: '/w' }] };
 function boot({ files = { 'CLAUDE.md': { ok: true, filePath: '/w/CLAUDE.md' } }, own = null, onScreen = 's', opens = true, append = () => ({ ok: true }) } = {}) {
   const seen = { opened: [], notes: [], todos: [], status: [] };
@@ -46,6 +69,7 @@ test('offered: the file for the session on screen, the todos of its project or o
   assert.deepEqual(labels(boot({ onScreen: null })), ['Todos of Harbor|2 todos'], 'a card of the grid');
   assert.deepEqual(labels(boot(), 'x', { projectPath: '/else' }), ['CLAUDE.md of this folder|you save it']);
   assert.deepEqual(labels(boot(), 'x'.repeat(501)), ['CLAUDE.md of this folder|you save it', 'Todos of Harbor|too long|off']);
+  assert.deepEqual(labels(boot(), '- [x] a').slice(1), ['Todos of Harbor|all are done|off']);
   assert.deepEqual(labels(boot(), 'x', { type: 'terminal' }), []);
   assert.deepEqual(labels(boot(), '\u200b'), []);
 });

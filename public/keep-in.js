@@ -22,37 +22,74 @@
   const PROJECTS_MAX = 3;      // one folder can be in several
   const FILES = ['CLAUDE.md', '.claude/CLAUDE.md'];
 
-  const MARK = /^\s*(?:[-*+\u2022\u25e6\u2023]|\d{1,3}[.)]|[\u2610\u2611\u2612\u2714])\s+(?:\[[ xX]\]\s+)?(?=\S)/;
+  // Ticked is what Claude shows for a step that is done.
+  const MARK = /^\s*(?:(?:[-*+\u2022\u25e6\u2023]|\d{1,3}[.)])\s+(?:\[([ xX])\]\s+)?|([\u2610\u25fb\u25fc\u2611\u2612\u2713\u2714\u2705])\ufe0f?\s+)(?=\S)/;
+  const TICKED = /[xX\u2611\u2612\u2713\u2714\u2705]/;
   const HIDDEN = /[^\P{C}\n]|\p{Default_Ignorable_Code_Point}/gu;
+  const EDGE = /^\s*[\u256d\u2570\u250c\u2514\u250f\u2517\u2554\u255a][\u2500\u2501\u2550]+[\u256e\u256f\u2510\u2518\u2513\u251b\u2557\u255d]?\s*$/;
+  const LEFT = /^\s*[\u2502\u2503\u2551] ?/;
+  const RIGHT = /( *)[\u2502\u2503\u2551]\s*$/;
 
-  /** The text as it was seen: no line ends of Windows, nothing hidden, no mark of an answer, and no more indent than it needs. */
-  function tidy(text) {
-    const lines = String(text || '').replace(/\r\n?/g, '\n').replace(/[^\S\n]/g, ' ').replace(HIDDEN, '')
-      .replace(/^\s*[\u25cf\u23fa] /, (mark) => ' '.repeat(mark.length)).split('\n').map((line) => line.trimEnd());
+  const indentOf = (line) => line.search(/\S/);
+
+  /**
+   * The rows of a box without its frame, and a sentence that the box broke as one line. A table is
+   * drawn with the same signs, and stays. The first row can begin behind the left side, and the
+   * last one can end before the right one.
+   */
+  function unframed(lines) {
+    const rows = lines.filter((line) => line.trim() && !EDGE.test(line));
+    if (!rows.length || !rows.every((row, i) => LEFT.test(row) || (!i && RIGHT.test(row)))) return lines;
+    const inner = rows.map((row) => ({ room: RIGHT.exec(row)?.[1].length, isWhole: LEFT.test(row), text: row.replace(LEFT, '').replace(RIGHT, '') }));
+    if (inner.some(({ text }) => /[\u2500-\u257f]/.test(text))) return lines;
+    const whole = [];
+    let before = null;    // the row above
+    for (const row of inner) {
+      const [word] = row.text.trim().split(' ');
+      const start = before && indentOf(before.text) + (MARK.exec(before.text)?.[0].trimStart().length || 0);
+      // It had no room in the row above: one column is the edge of the box, one the space before the word.
+      const goesOn = before?.text.trim() && word && !MARK.test(row.text) && before.room < word.length + 2
+        && (!before.isWhole || [start, indentOf(before.text)].includes(indentOf(row.text)));
+      if (goesOn) whole.push(`${whole.pop().trimEnd()} ${row.text.trim()}`);
+      else whole.push(row.text);
+      before = row;
+    }
+    return whole;
+  }
+
+  /**
+   * The text as it was seen: no line ends of Windows, nothing hidden, no mark of an answer, no frame,
+   * and no more indent than it needs. column: where in its row the selection began.
+   */
+  function tidy(text, column = 0) {
+    const lines = unframed(String(text || '').replace(/\r\n?/g, '\n').replace(/[^\S\n]/g, ' ').replace(HIDDEN, '')
+      .replace(/^\s*[\u25cf\u23fa\u23bf] /, (mark) => ' '.repeat(mark.length)).split('\n')).map((line) => line.trimEnd());
     while (lines.length && !lines[0]) lines.shift();
     while (lines.length && !lines.at(-1)) lines.pop();
     if (!lines.length) return '';
-    // A selection begins in the middle of a row as a rule: its first line says nothing of the indent.
-    const indents = lines.slice(1).filter(Boolean).map((line) => line.search(/\S/));
+    // A selection begins in the middle of a row as a rule: its first line says nothing of the indent, except when it is a point.
+    const indents = lines.slice(1).filter(Boolean).map(indentOf);
+    if (indents.length && MARK.test(lines[0])) indents.push(column + indentOf(lines[0]));
     const indent = indents.length ? Math.min(...indents) : 0;
     return [lines[0].trimStart(), ...lines.slice(1).map((line) => line.slice(indent))].join('\n');
   }
 
-  /** The points of a list, each as one line, or the whole text as one. The heading over a list is none. */
+  /** The points of a list that are not done, each as one line, or the whole text as one. The heading over a list is none. */
   function pointsOf(text) {
-    const points = [];
-    let isList = false;
+    const points = [];    // { text, indent, isDone }, indent -1: no point of a list
+    let isApart = false;
     for (const line of text.split('\n')) {
-      if (!line.trim()) continue;
+      if (!line.trim()) { isApart = true; continue; }
       const mark = MARK.exec(line);
+      const last = points.at(-1);
       if (mark) {
-        if (!isList && points.length && /:$/.test(points.join(' '))) points.length = 0;
-        isList = true;
-        points.push(line.slice(mark[0].length).trim());
-      } else if (points.length) points[points.length - 1] += ` ${line.trim()}`;
-      else points.push(line.trim());
+        if (last?.indent === -1 && last.text.endsWith(':')) points.pop();
+        points.push({ text: line.slice(mark[0].length).trim(), indent: indentOf(line), isDone: TICKED.test(mark[1] || mark[2] || '') });
+      } else if (last && !(isApart && last.indent >= indentOf(line))) last.text += ` ${line.trim()}`;    // a paragraph after the list is not of its last point
+      else points.push({ text: line.trim(), indent: -1, isDone: false });
+      isApart = false;
     }
-    return points;
+    return points.filter(({ isDone }) => !isDone).map((point) => point.text);
   }
 
   const todos = (n) => (n === 1 ? '1 todo' : `${n} todos`);
@@ -99,14 +136,14 @@
   function items(entry, text) {
     const { session } = entry;
     if (session.type === 'terminal' || !session.projectPath) return [];
-    const kept = tidy(text);
+    const kept = tidy(text, entry.terminal?.getSelectionPosition()?.start.x);
     if (!kept) return [];
     const points = pointsOf(kept);
     const isTooLong = points.length > POINTS_MAX || points.some((point) => point.length > POINT_CHARS);
     // On a card of the grid no file can open beside the terminal.
     return [
       sessionOnScreen() === session.sessionId && { label: 'CLAUDE.md of this folder', disabled: kept.length > TEXT_CHARS, hint: kept.length > TEXT_CHARS ? 'too long' : 'you save it', onClick: () => toClaudeFile(session, kept) },
-      ...projectsOf(session).map((project) => ({ label: `Todos of ${project.name}`, disabled: isTooLong, hint: isTooLong ? 'too long' : todos(points.length), onClick: () => toTodos(project, points) })),
+      ...projectsOf(session).map((project) => ({ label: `Todos of ${project.name}`, disabled: isTooLong || !points.length, hint: isTooLong ? 'too long' : points.length ? todos(points.length) : 'all are done', onClick: () => toTodos(project, points) })),
     ].filter(Boolean);
   }
 
