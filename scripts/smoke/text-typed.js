@@ -202,7 +202,10 @@ async function table(run, out, results, wanted) {
 }
 
 /** Of these the text is there again after everything. Search and Settings are not among them. */
-const KEPT = FIELDS.filter(({ name }) => !['Search', 'Settings', 'New project'].includes(name));
+// Without git merge-tree --write-tree (Git 2.38) the app cannot say whether two branches fit, and offers no message for them.
+const [gitMajor, gitMinor] = /(\d+)\.(\d+)/.exec(execFileSync('git', ['--version'], { encoding: 'utf8' })).slice(1).map(Number);
+const HAS_NO_FIELD = ['Search', 'Settings', 'New project', ...(gitMajor === 2 && gitMinor < 38 ? ['Merge message'] : [])];
+const KEPT = FIELDS.filter(({ name }) => !HAS_NO_FIELD.includes(name));
 
 async function runChecks(run, out, results) {
   const at = process.argv.indexOf('--table');
