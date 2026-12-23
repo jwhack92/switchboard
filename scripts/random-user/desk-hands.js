@@ -225,6 +225,7 @@ function createDeskHands({ run, inMain, typing, promised, tools }) {
         if (!await until(async () => !await isThere(page, '.quick-switch'), 1000)) return fault('no way out', 'Escape does not close the switcher');
         return had && await page.value('sessionOnScreen()') !== had ? fault('the switcher went away by itself', `Escape led from ${had} to another session`) : true;
       }
+      if (/^Next messages/.test(row.name)) await page.value('window.randomUserNext = sessionOnScreen()'); // whose list is on screen then (AGREES in newest.js)
       if (row.name === 'Stop this session' && had && isStarted(had)) noteStopped(had, false);
       if (end === 'click') await click(page, '.quick-switch-row[aria-selected=true]'); else await page.key('Enter', { keyCode: 13, text: '\r', ...(end === 'Ctrl' && { modifiers: 2, text: undefined }) });
       if (query !== 'id' || down) { await sleep(200); return true; }
