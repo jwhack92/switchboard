@@ -26,8 +26,9 @@
    Amber and red are for a session that needs you, blue is for one that works. What
    else a row says is gray, and only what calls for you is filled. */
 #sidebar-content .arrow { color: var(--c-quiet-72c); }
-.session-pill:not(.error, .attention) { padding: 0; color: var(--c-quiet-78e); font-weight: 400; }
-#sidebar-content .session-item[data-state="long"] .session-time { display: none; }    /* one time in a row: how long it works */
+.session-pill:not(.error, .attention) { padding: 0; border: 0; color: var(--c-quiet-78e); font-weight: 400; }
+#sidebar-content .session-item[data-state="long"] .session-time { display: none; }    /* one time in a row: how long it works, in the column of the times */
+#sidebar-content .session-item[data-state="long"] .session-data:not(:has(.handoff-chip:not(:empty):is(.handoff-warn, .handoff-danger, .handoff-due, .handoff-written))) { display: none; }
 #sidebar-content .session-marks :is(.session-pin, .session-elsewhere, .handoff-bolt):not(:hover) { color: var(--c-quiet-72c); }
 #sidebar-content .pane-tag--schedule { padding: 0; background: none; color: var(--c-quiet-72c); }
 #sidebar-content .pane-tag--schedule .mark-label { display: none; }    /* its tooltip and the details card say it */
@@ -59,6 +60,14 @@
 /* The sign of the row says the same, and its word is there. Without room for the word it stands for it. */
 @container sidebar (min-width: 200.1px) {
   #sidebar-content .session-pill:not(.limit) .pill-sym { display: none; }
+}
+
+/* The buttons take the room of the word there: "n…" says nothing, so its symbol stands for it. What is
+   no call goes: the sign of the row and the details say it. A limit has its own symbol and its cross. */
+@container sidebar (min-width: 200.1px) and (max-width: 300px) {
+  #sidebar-content .session-item:is(:hover, .has-keyboard) .session-pill:not(.error, .attention, .limit),
+  #sidebar-content .session-item:is(:hover, .has-keyboard) .session-pill:is(.error, .attention) .pill-text { display: none; }
+  #sidebar-content .session-item:is(:hover, .has-keyboard) .session-pill:is(.error, .attention) .pill-sym { display: block; }
 }
 
 /* Nor is a row out of view: a change of one of 200 would lay out all of them. One with lines
