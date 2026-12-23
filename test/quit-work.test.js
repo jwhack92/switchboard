@@ -153,6 +153,8 @@ test('text at a prompt that was not sent is a reason to ask, unless its session 
 test('text that was not sent is said beside what the session does, and of those that only one of the two answers ends', async () => {
   const h = make({ sessions: { a: {} }, signals: { a: sig({ unsent: true, work: { agents: 1, list: [] } }) } });
   assert.equal((await h.ask()).sessions[0].does, 'works in the background, and has text at its prompt that was not sent');
+  const both = make({ sessions: { a: {}, b: {} }, signals: { a: sig({ unsent: true, needsYou: true }), b: sig({ busy: true }) } });
+  assert.deepEqual((await both.ask()).sessions.map((s) => s.id), ['b', 'a'], 'what waits comes last');
   const kept = (unsent) => make({ sessions: { a: { claude: 1 }, b: {} }, signals: { a: sig({ busy: true }), b: sig({ unsent }) }, goesOn: () => true }).ask();
   assert.match((await kept(true)).back, /keep their conversations, but not text at a prompt that was not sent\.$/);
   assert.match((await kept(false)).back, /keep their conversations\.$/);

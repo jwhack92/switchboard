@@ -106,7 +106,8 @@ function createQuitWork({ sessions, signals, tasks, runs, titleOf, sampler, log,
     const files = [...new Set(unsaved.map((name) => oneLine(name)).filter(Boolean))];
     const { terminals, unknown } = await readTerminals(working.length + taskRuns.length + scheduled.length + files.length > 0);
     // What works first, then what waits: more is lost there.
-    const inOrder = [...working.filter((s) => s.does !== 'waits for your answer'), ...working.filter((s) => s.does === 'waits for your answer'), ...terminals];
+    const waits = (s) => s.does.startsWith('waits for your answer');
+    const inOrder = [...working.filter((s) => !waits(s)), ...working.filter(waits), ...terminals];
     const withText = list('the texts at the prompts', () => {
       const known = signals();
       return [...sessions].filter(([id, session]) => !session.exited && !session.stopRequested && !session.attachedTo && known[id]?.unsent).map(([, session]) => session);
