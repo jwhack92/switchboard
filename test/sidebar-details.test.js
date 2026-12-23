@@ -186,6 +186,40 @@ test('details: Escape, the X and a press outside close it; a press in it does no
   assert.equal(page.card.hidden, true);
 });
 
+test('details: a press on a scrollbar scrolls and does not close it', (t) => {
+  const page = bootCard(t);
+  Object.assign(page.list, { clientWidth: 330, clientHeight: 500, scrollWidth: 330, scrollHeight: 2000 });
+  page.open();
+  page.on(page.list, 'pointerdown', { offsetX: 334, offsetY: 100 });
+  assert.equal(page.card.hidden, false);
+  page.on(page.list, 'pointerdown', { offsetX: 100, offsetY: 100 });
+  assert.equal(page.card.hidden, true, 'beside the bar');
+  Object.assign(page.list, { scrollWidth: 600, scrollHeight: 500 });
+  page.open();
+  page.on(page.list, 'pointerdown', { offsetX: 100, offsetY: 504 });
+  assert.equal(page.card.hidden, false, 'the one below');
+  page.on(page.list, 'pointerdown', { offsetX: 334, offsetY: 100 });
+  assert.equal(page.card.hidden, true, 'at the right there is only an edge');
+});
+
+test('details: gone under a question, the keyboard goes back to the field it was in before both', (t) => {
+  const page = bootCard(t);
+  const field = page.make('input', { id: 'search-input' });
+  field.focus();
+  page.open();
+  const question = page.make('div', { className: 'app-dialog-overlay' });
+  const button = page.make('button', { parent: question });
+  const before = page.at();
+  page.ctx.noteLayer(question, () => button.focus(), before);
+  button.focus();
+  page.ctx.sessionMap.delete('a');
+  page.details.refresh();
+  assert.deepEqual([page.card.hidden, page.at()], [true, button]);
+  question.remove();
+  page.ctx.restoreFocusAfterAppDialog(before);
+  assert.equal(page.at(), field);
+});
+
 test('details: chosen for another session it shows that one, and it goes with its session', (t) => {
   const page = bootCard(t);
   page.open('a');
@@ -409,6 +443,43 @@ test('details: the memory is asked for also for a terminal, which has no transcr
   assert.equal(page.after('Memory'), '5 MB in 3 processes');
 });
 
+test('details: the memory goes with the end of the session, and the old number does not come back', async (t) => {
+  const page = bootCard(t);
+  let memory = { bytes: 5, processes: 3 };
+  page.window.api.sessionMemoryOf = async () => memory;
+  page.ctx.formatProcessMemory = (bytes) => `${bytes} MB`;
+  page.open();
+  await settle();
+  assert.ok(page.lines().includes('Memory'));
+  page.now.running = false;
+  memory = null;    // process-view.js memoryOf()
+  page.details.refresh();
+  assert.ok(!page.lines().includes('Memory'));
+  page.now.running = true;
+  page.details.refresh();
+  assert.ok(!page.lines().includes('Memory'), 'until main has a new one');
+});
+
+test('details: what main answers while the button of the mouse is down in it is shown when it is let go', async (t) => {
+  const page = bootCard(t);
+  page.open();
+  const { matches } = page.card;
+  let down = true;
+  page.card.matches = (list) => (list === ':active' ? down : matches.call(page.card, list));
+  for (const [type, branch] of [['pointerup', 'main'], ['pointercancel', 'fix/tide']]) {
+    down = true;
+    page.answers.place.at(-1).resolve({ branch, detached: false, worktree: false });
+    await settle();
+    assert.notEqual(page.after('Branch'), branch);
+    page.on(page.card, type);
+    assert.notEqual(page.after('Branch'), branch, 'the click comes first');
+    down = false;
+    page.wait(1);
+    assert.equal(page.after('Branch'), branch);
+    page.wait(MIN);    // main is asked anew
+  }
+});
+
 test('details: an answer that comes when the card is gone shows nothing, there or on the next card', async (t) => {
   const page = bootCard(t);
   page.open('a');
@@ -418,6 +489,22 @@ test('details: an answer that comes when the card is gone shows nothing, there o
   assert.equal(page.card.hidden, true);
   page.open('b');
   assert.ok(!page.lines().includes('Branch'));
+});
+
+test('details: the list of its parts stays where it was scrolled to when it is drawn anew', (t) => {
+  const page = bootCard(t);
+  const parts = [{ messageCount: 1 }, { messageCount: 2 }];
+  page.window.SessionChains = { partsOf: () => parts, titleOf: (one) => one.name, partsList: () => page.make('div', { className: 'details-parts', parent: null }), askTokens() {}, tokensOf() {} };
+  page.open();
+  const list = () => page.card.querySelector('.details-parts');
+  const first = list();
+  first.scrollTop = 192;
+  parts[1].messageCount += 1;
+  page.details.refresh();
+  assert.notEqual(list(), first);
+  assert.equal(list().scrollTop, 192);
+  page.open('b');
+  assert.equal(list().scrollTop || 0, 0, 'another session starts at the top');
 });
 
 test('details: the parts of its work are listed at the end, and a press on one opens it', (t) => {

@@ -211,9 +211,11 @@
   }
 
   function show() {
-    if (card.matches?.(':active')) return; // a button in it is being pressed
+    if (card.matches?.(':active')) return; // a button in it is being pressed, or text selected
     const session = sessionMap.get(shownId);
     if (!session) { close(); return; }
+    // Main has no new number for one that has ended, and the old one is not true any more.
+    if (!isSessionRunning(session.sessionId)) delete asked.memory;
     const nowMs = Date.now(), st = stateForSession(session);
     const id = shownId;
     const name = cleanDisplayName(window.SessionChains ? window.SessionChains.titleOf(session) : session.name || session.aiTitle || session.summary);
@@ -258,6 +260,7 @@
   function draw(lines, session) {
     const had = document.activeElement;
     const hadKeyboard = box.contains(had);
+    const scrolled = drawn.get('')?.els[0].scrollTop;    // the list of the parts scrolls by itself
     let next = null;    // what stands now where the keyboard was
     const fresh = new Map();
     const put = (label, value, make) => {
@@ -275,6 +278,7 @@
     const wanted = [...fresh.values()].flatMap(({ els }) => els);
     for (const el of [...box.children]) if (!wanted.includes(el)) el.remove();
     wanted.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+    if (scrolled) wanted.at(-1).scrollTop = scrolled;
     if (hadKeyboard && !box.contains(document.activeElement)) (next || card).focus({ preventScroll: true });
   }
 
@@ -306,8 +310,13 @@
     e.stopPropagation();
     close();
   }, true);
+  /** Is it pressed on the scrollbar of what it hit? What is inline has no width of this kind. */
+  const onScrollbar = ({ target: el, offsetX, offsetY }) => (el.scrollHeight > el.clientHeight && el.clientWidth > 0 && offsetX >= el.clientWidth)
+    || (el.scrollWidth > el.clientWidth && el.clientHeight > 0 && offsetY >= el.clientHeight);
   // Not a press on a question that has opened over it.
-  document.addEventListener('pointerdown', (e) => { if (isTopLayer(card) && !card.contains(e.target)) close(); }, true);
+  document.addEventListener('pointerdown', (e) => { if (isTopLayer(card) && !card.contains(e.target) && !onScrollbar(e)) close(); }, true);
+  // What came while the button was down is shown now, but the click comes first.
+  for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => setTimeout(api.refresh, 0), true);
   window.addEventListener('resize', () => { if (!card.hidden) place(); });
 
   window.SidebarDetails = api;
