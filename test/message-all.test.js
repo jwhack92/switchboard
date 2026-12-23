@@ -717,3 +717,21 @@ test('one that the user went on with by hand gets no word to go on after it, als
     assert.deepEqual([r.offer().typed, r.writes, r.states()], [false, [], ['canceled']]);
   }
 });
+
+test('whether a stop would drop a message: while a copy waits or is typed, and not of one that is over', () => {
+  const r = rig();
+  assert.equal(r.all.goesTo('a'), false);
+  r.send('commit your work', ['a']);
+  assert.deepEqual([r.all.goesTo('a'), r.all.goesTo('b'), r.all.goesTo('nobody')], [true, false, false]);
+  const { copyId } = r.offer();
+  assert.equal(r.all.goesTo('a'), true, 'it is typed, and its Enter is not');
+  assert.equal(r.enter(copyId), 'entered');
+  r.all.done(1, copyId, 'sent');
+  assert.equal(r.all.goesTo('a'), false);
+  r.send('and push it', ['a']);
+  r.all.cancel(r.all.snapshot().at(-1).id);
+  assert.equal(r.all.goesTo('a'), false, 'taken back');
+  r.send('and push it', ['a']);
+  r.a.exited = true;
+  assert.equal(r.all.goesTo('a'), false);
+});

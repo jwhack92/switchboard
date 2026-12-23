@@ -17,7 +17,7 @@ const LOOK_MS = 1500; // a drive that does not answer: then the user is asked
  * signalsOf(id)      its entry of session-signals.js, or null
  * wordNow(session)   the word for its state in its status file, read now; null without a file, '' when it cannot be read (cli-status.js)
  * work               { readNow(key, session), goesOn(key, session) }, of session-work.js
- * hasNext(id)        a message is sent to it by itself (next-messages.js)
+ * hasNext(id)        a message is sent to it by itself (next-messages.js, message-all.js)
  * turns              typing-turns.js
  */
 function createStopRest({ findSession, signalsOf, wordNow, work, hasNext, turns = ALONE, log, lookMs = LOOK_MS }) {
