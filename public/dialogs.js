@@ -281,17 +281,17 @@ function holdFields(overlay, name, isChanged, close, question = 'Close without s
  * texts(): { name: text } as they stand now. put(texts): writes them. rest(): the other
  * fields, as text to compare. Call it when the dialog is filled. overlay: what holds the
  * fields, or the list of them. field: under it stands that there is a text from before
- * (typed-kept.js); isSaved: to be saved, not sent. isThere: what is changed here exists
+ * (typed-kept.js); verb: what is done with it. isThere: what is changed here exists
  * already, and somebody can change it while the text waits.
  */
-function keepFields(overlay, place, { texts, put, rest = () => '', field = null, isSaved = false, isThere = false }) {
+function keepFields(overlay, place, { texts, put, rest = () => '', field = null, verb = 'send', isThere = false }) {
   const atStart = JSON.stringify(texts());
   const base = [...atStart].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) | 0, 7); // a number is enough to see whether it changed
   const restAtStart = rest();
   const kept = window.TypedDrafts?.take(place) || null;
   if (kept) {
     put(kept);
-    if (field) window.KeptText?.mark(field, { isSaved, isChanged: isThere && kept.was !== undefined && kept.was !== base });
+    if (field) window.KeptText?.mark(field, { verb, isChanged: isThere && kept.was !== undefined && kept.was !== base });
   }
   const keep = () => {
     const now = texts();

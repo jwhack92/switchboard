@@ -355,7 +355,7 @@
         refresh();
       };
       wrap.append(label, text);
-      if (kept) root.KeptText?.mark(text);
+      if (kept) root.KeptText?.mark(text, { verb: 'use' });
       return wrap;
     }
 

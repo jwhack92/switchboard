@@ -55,7 +55,7 @@ test('a dialog says when what is saved was changed since the text was typed, als
   const open = (saved) => {
     const h = boot(drafts);
     h.field.value = saved;
-    h.kept = h.context.keepFields(h.box, 'prompt:7', { texts: () => ({ text: h.field.value }), put: (kept) => { h.field.value = kept.text; }, field: h.field, isSaved: true, isThere: true });
+    h.kept = h.context.keepFields(h.box, 'prompt:7', { texts: () => ({ text: h.field.value }), put: (kept) => { h.field.value = kept.text; }, field: h.field, verb: 'save', isThere: true });
     return h;
   };
   const first = open('go');

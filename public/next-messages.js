@@ -244,7 +244,7 @@
       KeyTitles.put(saveBtn, 'Save the message', 'dialog-save');
       const row = el('li', 'nm-item nm-editing', { 'data-id': itemId }, input,
         el('div', 'nm-tools', {}, button('nm-btn', 'Cancel', () => editing.cancel()), saveBtn));
-      if (kept) window.KeptText?.mark(input, { isSaved: true, isChanged: kept.was !== undefined && kept.was !== start });
+      if (kept) window.KeptText?.mark(input, { verb: 'save', isChanged: kept.was !== undefined && kept.was !== start });
       editing = {
         itemId, row, save, forget, isChanged: () => input.value !== start,
         async cancel() {

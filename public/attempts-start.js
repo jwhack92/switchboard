@@ -78,7 +78,6 @@
     draft.text ||= window.TypedDrafts?.take('attempts') || '';
     const text = Object.assign(el('textarea', 'attempts-text'), { rows: 4, placeholder: 'What are they to do?', value: draft.text });
     dialog.append(label('Task', text), text);
-    window.KeptText?.mark(text);
 
     const folders = foldersFor(target);
     const folder = el('select', 'ws-select');
@@ -119,6 +118,7 @@
     overlay.append(dialog);
     document.body.append(overlay);
     window.SavedPrompts.addButton(text, { place: () => ({ folder: chosen()?.projectPath || '', name: chosen()?.projectName || '' }) });
+    window.KeptText?.mark(text);
     const itsFolder = () => chosen()?.projectPath || '';
     window.CompletePaths.attach(text, { folder: itsFolder });
     const files = window.FieldFiles.attach(text, { folder: itsFolder, problem: (words) => { problem.textContent = words; } });

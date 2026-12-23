@@ -1748,7 +1748,7 @@ function openTodoField(project, list, onAdded, { focus = true } = {}) {
   };
   todoDrafts.fields.set(project.id, input);
   list.prepend(input);
-  if (focus || todoDrafts.before.has(project.id)) globalThis.KeptText?.mark(input, { isSaved: true });
+  if (focus || todoDrafts.before.has(project.id)) globalThis.KeptText?.mark(input, { verb: 'save' });
   if (focus) input.focus();
 }
 

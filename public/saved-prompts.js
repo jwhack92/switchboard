@@ -672,7 +672,7 @@
         problem,
         el('div', 'new-session-actions', {}, button('new-session-cancel-btn', 'Cancel', () => editing.leave()), saveBtn));
       const draft = keepFields([name, text, scope], `prompt:${prompt?.id || 'new'}`, { // dialogs.js
-        field: text, isSaved: true, isThere: !!prompt,
+        field: text, verb: 'save', isThere: !!prompt,
         texts: () => ({ name: name.value, text: text.value, scope: scope.value }),
         put(kept) {
           name.value = kept.name || '';
