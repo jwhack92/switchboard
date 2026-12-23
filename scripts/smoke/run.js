@@ -118,6 +118,7 @@ const calmScreen = require('./calm');
 const calmProjects = require('./calm-projects');
 const calmList = require('./calm-list');
 const calmMenus = require('./calm-menus');
+const movedThings = require('./moved-things');
 const calmSettings = require('./calm-settings');
 const calmPanel = require('./calm-panel');
 const smallGets5 = require('./small-gets-5');
@@ -884,6 +885,7 @@ const SETS = {
   calmProjects,
   calmList,
   calmMenus,
+  movedThings,
   calmSettings,
   smallGets5,
   asExpected,
@@ -1014,6 +1016,7 @@ async function main() {
   else if (process.argv.includes('--calm-screen')) await runSet(SETS.calmScreen, out, results);
   else if (process.argv.includes('--calm-projects')) await runSet(SETS.calmProjects, out, results);
   else if (process.argv.includes('--calm-list')) await runSet(SETS.calmList, out, results);
+  else if (process.argv.includes('--moved-things')) await runSet(SETS.movedThings, out, results);
   else if (process.argv.includes('--calm-menus')) await runSet(SETS.calmMenus, out, results);
   else if (process.argv.includes('--calm-settings')) await runSet(SETS.calmSettings, out, results);
   else if (process.argv.includes('--calm-panel')) await runSet(calmPanel, out, results);
@@ -1052,6 +1055,7 @@ async function main() {
     await runSet(SETS.calmProjects, out, results);
     await runSet(SETS.calmList, out, results);
     await runSet(SETS.calmMenus, out, results);
+    await runSet(SETS.movedThings, out, results);
     await runSet(SETS.calmSettings, out, results);
     await runSet(calmPanel, out, results);
     await runSet(SETS.smallGets5, out, results);
