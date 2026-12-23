@@ -26,7 +26,7 @@ function fill(run) {
 }
 
 async function runChecks(run, out, results) {
-  const app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log') });
+  const app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), inspect: true });
   let page = null;
   const { check: checkOnly, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
 
@@ -122,6 +122,11 @@ async function runChecks(run, out, results) {
     await sleep(400);
     await page.enter();
     await isOpen('.schedule-dialog', false);
+    await page.eval(`showScheduleDialog({ cwd: ${JSON.stringify(run.harbor)} })`);
+    await page.waitFor('the defaults of the folder', `document.querySelector('#sd-config-mode').disabled === false`);
+    for (const mode of ['custom', 'defaults']) await page.eval(`{ const mode = document.querySelector('#sd-config-mode'); mode.value = '${mode}'; mode.dispatchEvent(new Event('change')); }`);
+    await page.escape();
+    await isOpen('.schedule-dialog', false); // changed and changed back: nothing asked
     await page.eval('window.CloudSessions.startNew()');
     await page.fill('#cs-text', 'Count the boats', 'the text for the cloud');
     await page.escape();
@@ -160,6 +165,35 @@ async function runChecks(run, out, results) {
     await isOpen('.sp-list', false);
     await page.waitFor('it at the prompt', `${screenOf(gate.id)}.includes('number three')`);
     if (/heard: number/.test(await screen(gate.id))) throw new Error('it was sent');
+  });
+
+  await check('a double click on a saved prompt that asks for a value leaves the box open, and what is filled in is not lost', async () => {
+    await page.eval(`(async () => { for (const name of ['Four', 'Five', 'Six', 'Seven', 'Eight']) await window.api.savedPrompts('save', { name, text: 'look at {?Which file?}', projectPath: null }); })()`);
+    await page.eval(`window.SavedPrompts.startSession({ projectPath: ${JSON.stringify(run.harbor)} })`);
+    await isOpen('#sp-row-7');
+    await doubleClick('#sp-row-7', 'the last prompt'); // the box with the question is smaller: its ground is there now
+    await sleep(200);
+    await isOpen('.sp-form');
+    await picture();
+    await page.fill('.sp-form input', 'the long name of a file', 'the value');
+    await page.click('.sp-form .new-session-cancel-btn', 'Back');
+    await page.waitFor('the list again', `!document.querySelector('.sp-form') && document.querySelector('#sp-row-7').getClientRects().length > 0`);
+    await page.key('Enter', { keyCode: 13, modifiers: 2 });
+    await page.fill('.sp-form input', 'gate.js', 'the value');
+    await page.click('.sp-form .new-session-start-btn', 'Use it');
+    // With Ctrl+Enter the options come first; with a click it would start at once.
+    await page.waitFor('the dialog with it', `document.querySelector('.sp-first-message')?.value === 'look at gate.js'`);
+    await page.escape();
+    await isOpen('.app-dialog');
+    await sleep(400);
+    await page.escape();
+    await isOpen('.app-dialog', false);
+    await page.waitFor('the keyboard in the dialog', `document.querySelector('.new-session-dialog').contains(document.activeElement)`);
+    await page.click('.new-session-dialog .new-session-cancel-btn', 'Cancel');
+    await isOpen('.app-dialog');
+    await sleep(400);
+    await page.enter();
+    await isOpen('.new-session-dialog', false);
   });
 
   await check('Cancel in "Save as a set" leads back to the list it was opened from', async () => {
@@ -256,6 +290,25 @@ async function runChecks(run, out, results) {
     await page.click('.token-sort.active', 'Weighted');
     await heading('Weighted ▾', 'descending');
     await page.click('.stats-subtab[data-subtab="activity"]', 'Activity');
+  });
+
+  await check('the question before a quit names what was typed for a new session, and leaves it there', async () => {
+    await options();
+    await page.fill('.sp-first-message', 'Paint the harbor wall', 'the first message');
+    // From the main process, as the button of the title bar does it: window.close() asks nothing.
+    await (await app.main()).send('Runtime.evaluate', { expression: `process.mainModule.require('electron').BrowserWindow.getAllWindows()[0].close()` });
+    const list = await page.waitFor('the question', `document.querySelector('.quit-question-list')?.textContent`);
+    if (!list.includes('what you typed for a new session')) throw new Error(`it names: ${list}`);
+    await picture();
+    await sleep(400); // a key sooner than this is none (public/quit-question.js)
+    await page.escape();
+    await isOpen('.quit-question', false);
+    await page.waitFor('the keyboard in the field, with its text', `document.activeElement.matches('.sp-first-message') && document.activeElement.value === 'Paint the harbor wall'`);
+    await page.escape();
+    await isOpen('.app-dialog');
+    await sleep(400);
+    await page.enter();
+    await isOpen('.new-session-dialog', false);
   });
 }
 

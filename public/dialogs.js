@@ -258,9 +258,16 @@ function isDialogOpen() {
   return document.querySelector(QUICK_SWITCH_DIALOGS) !== null; // quick-switcher.js
 }
 
-/** Closes a dialog with fields: at once when they are as they were (isChanged() is false), else after a question. */
-async function leaveFields(isChanged, close, question = 'Close without saving your changes?') {
-  if (!isChanged() || await confirmDialog(question, { confirm: 'Discard', danger: true })) close();
+/**
+ * For a dialog with fields. The answer closes it: at once when they are as they were
+ * (isChanged() is false), else after a question. name: what the question before a quit
+ * calls them (quit-question.js), as long as the overlay is on the page.
+ */
+function holdFields(overlay, name, isChanged, close, question = 'Close without saving your changes?') {
+  overlay.unsavedName = () => (isChanged() ? name : null);
+  return async () => {
+    if (!isChanged() || await confirmDialog(question, { confirm: 'Discard', danger: true })) close();
+  };
 }
 const LEAVE_START = 'Close without starting the session?\n\nWhat you typed and chose here is lost.';
 
@@ -269,8 +276,9 @@ function shownConfig(form) {
   try { return JSON.stringify(form?.getOptions()); } catch (err) { return err.message; }
 }
 
-/** launch(project, options): what Start does with the chosen options. firstMessage: what stands in its field for one. */
-async function showNewSessionDialog(project, { launch = launchNewSession, firstMessage = '' } = {}) {
+/** launch(project, options): what Start does with the chosen options. firstMessage: what stands in its field for one.
+ *  isTyped: the user filled in a part of it, which is nowhere else. */
+async function showNewSessionDialog(project, { launch = launchNewSession, firstMessage = '', isTyped = false } = {}) {
   const effective = await window.api.getEffectiveSettings(project.projectPath);
 
   const overlay = document.createElement('div');
@@ -318,8 +326,8 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
   }
 
   const shown = () => shownConfig(form) + (first?.text() || '');
-  const atStart = shown();
-  const leave = () => leaveFields(() => shown() !== atStart, close, LEAVE_START);
+  const atStart = isTyped ? null : shown();
+  const leave = holdFields(overlay, 'what you typed for a new session', () => shown() !== atStart, close, LEAVE_START);
 
   dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = start;
@@ -396,7 +404,7 @@ async function showResumeSessionDialog(session) {
   }
 
   const atStart = shownConfig(form);
-  const leave = () => leaveFields(() => shownConfig(form) !== atStart, close, LEAVE_START);
+  const leave = holdFields(overlay, 'the options to resume a session with', () => shownConfig(form) !== atStart, close, LEAVE_START);
 
   dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = resume;

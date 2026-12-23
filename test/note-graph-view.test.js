@@ -27,7 +27,7 @@ const ANSWER = {
 function setup({ open = null, answer = ANSWER, still = false } = {}) {
   const heard = {};
   const frames = [];
-  const page = { answer, opened: [], workers: [], drawn: 0, observers: [], asked: 0, moves: 0 };
+  const page = { answer, opened: [], workers: [], drawn: 0, observers: [], asked: 0, moves: 0, faults: 0 };
   const document = {
     hidden: false, activeElement: null,
     createElement: (tag) => new PageEl(tag),
@@ -62,7 +62,7 @@ function setup({ open = null, answer = ANSWER, still = false } = {}) {
     disconnect() { this.on = false; }
   }
   const globals = {
-    document, console: { error() {} }, Event: class { constructor(type) { this.type = type; } },
+    document, console: { error() { page.faults++; } }, Event: class { constructor(type) { this.type = type; } },
     api: { getNotesGraph: async () => { page.asked++; if (page.answer instanceof Error) throw page.answer; return structuredClone(page.answer); }, onNotesChanged: (fn) => { page.notesChanged = fn; } },
     matchMedia: () => ({ matches: still }),
     requestAnimationFrame: (fn) => frames.push(fn), cancelAnimationFrame: () => { frames.length = 0; },
@@ -299,6 +299,14 @@ test('it says why there is no picture', async () => {
   broken.workers[0].onerror({ message: 'x', preventDefault() {} });
   assert.match(broken.find('.note-graph-count').textContent, /list has the same notes/);
   assert.equal(broken.find('.note-graph-list').hidden, false);
+});
+
+test('closed while the worker still loads: that it could not is no fault', async () => {
+  const page = setup();
+  await page.open();
+  page.press('Escape');
+  page.workers[0].onerror({ message: 'x', preventDefault() {} });
+  assert.equal(page.faults, 0);
 });
 
 test('the list has the notes and links of the range, and only what the filter leaves', async () => {

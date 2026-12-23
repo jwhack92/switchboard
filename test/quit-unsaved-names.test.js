@@ -16,11 +16,11 @@ const text = (value) => ({ length: value.length, toString: () => value });
 const snapshot = (filePath, base, now) => ({ filePath, doc: { base }, state: { doc: text(now) }, options: {} });
 
 /** A page with these panels, and one session with these tabs. */
-function names({ panels = [], reloaded = [], tabs = [] } = {}) {
+function names({ panels = [], reloaded = [], tabs = [], dialogs = [] } = {}) {
   let ask;
   const replies = [];
   const window = {
-    console, addEventListener() {}, document: {}, showStatusNote() {},
+    console, addEventListener() {}, document: { querySelectorAll: () => dialogs }, showStatusNote() {},
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     api: { onQuitQuestion: (heard) => { ask = heard; }, replyQuitQuestion: (step, _token, value) => replies.push([step, [...value]]) },
     ViewerPanel: { all: new Set(panels), reloaded: new Map(reloaded) },
@@ -70,4 +70,8 @@ test('a diff that was changed, in front or behind; not one that is answered, sav
     { type: 'diff', filePath: '/w/as-it-came.js' },
     { type: 'diff', filePath: '/w/typing.js', lookForDraft() { this.draft = 'the last keys'; } },
   ] }), ['changed.js (diff)', 'typing.js (diff)']);
+});
+
+test('what was typed in a dialog, and not one with nothing in it', () => {
+  assert.deepEqual(names({ dialogs: [{}, { unsavedName: () => null }, { unsavedName: () => 'a scheduled task' }] }), ['a scheduled task']);
 });

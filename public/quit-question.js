@@ -32,6 +32,8 @@
         .map((tab) => `${fileName(tab.filePath)} (diff)`));
     }
     add(() => (window.SavedPrompts?.hasUnsaved() ? ['a saved prompt'] : []));
+    // What stands in a dialog (dialogs.js holdFields).
+    add(() => [...document.querySelectorAll('.new-session-overlay')].map((overlay) => overlay.unsavedName?.()).filter(Boolean));
     return names;
   }
 

@@ -108,9 +108,9 @@
 
   /**
    * place: { folder, name } it is used in. hint: what the keys do.
-   * use({ text, left, names, second, wanted }): puts the text where it belongs,
+   * use({ text, left, names, second, wanted, isTyped }): puts the text where it belongs,
    * and is called with the list still open; the list closes after it, then
-   * calls what it returned. second: it was Ctrl+Enter. wanted(): false once
+   * calls what it returned. second: it was Ctrl+Enter. isTyped: the user filled in values. wanted(): false once
    * the user has closed the list.
    * check(): why it could not be used now, or ''. Asked when the list opens and
    * again before any question is asked.
@@ -270,7 +270,7 @@
       if (!answers) return STAY;
       const { text, left } = await fill(prompt, place, answers);
       if (!open) return null;
-      return use({ text, left, names, second: withSecond, wanted: () => open });
+      return use({ text, left, names, second: withSecond, wanted: () => open, isTyped: answers.size > 0 });
     }
 
     /** They come a moment after the prompts, and move no chosen one. */
@@ -392,9 +392,9 @@
       place: { folder: project.projectPath, name: placeOf(project).name },
       hint: `Enter starts Claude with it · ${mac() ? 'Cmd' : 'Ctrl'}+Enter shows the options first · Esc closes`,
       second: true,
-      async use({ text, left, second, wanted }) {
+      async use({ text, left, second, wanted, isTyped }) {
         // Something to look at first: nobody sees the message before it is sent.
-        if (second || left.length || firstMessageProblem(text)) return () => showNewSessionDialog(project, { firstMessage: text });
+        if (second || left.length || firstMessageProblem(text)) return () => showNewSessionDialog(project, { firstMessage: text, isTyped });
         const options = await resolveDefaultSessionOptions(project);
         if (!wanted()) return null;
         options.initialPrompt = text;

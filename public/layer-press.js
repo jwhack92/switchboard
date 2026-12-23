@@ -6,9 +6,11 @@
 // selected text in a box and let go beside it had clicked on the ground, as the browser
 // sees it: the box closed, and what was typed in it was gone.
 //
-// So the second click of a double click counts only in the layer the first one was in,
-// and a click on the ground only when it was pressed there. A menu that is drawn anew
-// after each press is no layer here: two quick clicks in it are two.
+// So the second click of a double click counts only in the layer the first one was in, and
+// on its ground only when the first was there too: a box that got smaller with the first
+// click has its ground there now. A click on the ground counts only when it was pressed
+// there. A menu that is drawn anew after each press is no layer here: two quick clicks in
+// it are two.
 //
 // Heard on the window before all others, so that no box needs a rule of its own.
 
@@ -21,21 +23,25 @@
   /** listen(type, heard) puts a listener ahead of all others. */
   function watchPresses(listen) {
     let first = null;   // the layer of the first press of a row, or null for the page itself
+    let onGround = false; // that press was beside the box
     let pressed = null; // what the last press began on
 
     const layerOf = (el) => el?.closest?.(GROUNDS) || null;
+    const isGround = (el) => !!el?.matches?.(GROUNDS);
+    /** A later click of a row, on something else than the first one. */
+    const isStray = (e) => e.detail > 1 && (layerOf(e.target) !== first || (isGround(e.target) && !onGround));
     const drop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
 
     listen('mousedown', (e) => {
       pressed = e.target;
-      if (!(e.detail > 1)) first = layerOf(e.target);
-      else if (layerOf(e.target) !== first) drop(e); // preventDefault: the box keeps the keyboard
+      if (!(e.detail > 1)) { first = layerOf(e.target); onGround = isGround(e.target); }
+      else if (isStray(e)) drop(e); // preventDefault: the box keeps the keyboard
     });
     for (const type of ['click', 'dblclick']) {
       listen(type, (e) => {
-        if (e.detail > 1 && layerOf(e.target) !== first) drop(e);
+        if (isStray(e)) drop(e);
         // detail 0: a key or a program pressed it.
-        else if (e.detail > 0 && e.target.matches?.(GROUNDS) && e.target !== pressed) drop(e);
+        else if (e.detail > 0 && isGround(e.target) && e.target !== pressed) drop(e);
       });
     }
   }
