@@ -40,6 +40,8 @@ A session that failed while you were elsewhere is different: the first click sho
 
 `Esc` in the session stops what Claude is doing, and `Esc` twice at an empty prompt lists your messages, to go back to before one and say it differently. **Stop** ends the whole session; while it works, its question also offers **Only this turn**, which is that `Esc`. It is sent only while the session still works: when the turn is over by then, the session asks something, or it is in another window, nothing is sent, and a line in the status bar says so.
 
+A session that rests at an empty prompt in this window is stopped without a question, for its conversation stays: **Undo** in the status bar starts it again. One that works, asks, has text at its prompt or is in another window is asked about first.
+
 A question about something that cannot be undone, such as the stop of a session that works, starts on **Cancel**, so `Enter` alone changes nothing. `Tab` goes to its other buttons.
 
 ### When the context is full

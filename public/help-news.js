@@ -27,6 +27,11 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '23 December 2026, 15:00', entries: [
+    { id: 'tell-line', group: 'git', text: 'Tell a session which line of its changes is wrong: the file and the line go to its prompt, and you write the rest.', where: 'Git tab of a project, Changes: right click on the line, or on what you selected. Also in the menu … of the file', show: 'git-changes', also: 'comment feedback review fix correct mention' },
+    { id: 'ended-files', group: 'sessions', text: 'See which sessions that have ended left files that are not committed.', where: 'Processes in the status bar: Files not committed of ended sessions', show: 'action:processes', also: 'morning yesterday forgotten uncommitted' },
+    { id: 'stop-undo', group: 'sessions', text: 'Stop a session that rests at an empty prompt with one click, and take it back with Undo.', where: 'Stop, wherever it is. One that works, asks or has text at its prompt is still asked about first', also: 'end close finished evening resume' },
+  ] },
   { title: '23 December 2026, 13:00', entries: [
     { id: 'start-again', group: 'sessions', text: 'Do the same again as last week: start a new session with the first message of an old one.', where: 'New session with its first message…, under More in the menu of a session', also: 'repeat redo rerun reuse copy prompt duplicate' },
     { id: 'file-sessions', group: 'files', text: 'Find who changed a file, also long ago or in another worktree, and read on at that change in the message history.', where: 'Sessions that changed it…, in the menu of a file beside the terminal and in the Files tab of a project', also: 'blame author commit' },

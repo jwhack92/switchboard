@@ -80,7 +80,9 @@ The status bar shows the memory of all sessions together. **Processes** beside i
 
 What an answer leaves open goes to the todos of the project: select it, right-click, **Keep in**. [More about it](writing-to-sessions.md#keep-a-decision-or-what-is-left-for-tomorrow)
 
-**Processes** in the status bar shows for each running session of all windows what is **Still open**: whether it works or waits for you, how many files it changed that are not committed, and its open tasks. Rest the pointer on an entry for the names of the files. **Stop** beside it ends the session.
+**Processes** in the status bar shows for each running session of all windows what is **Still open**: whether it works or waits for you, how many files it changed that are not committed, and its open tasks. Rest the pointer on an entry for the names of the files. **Stop** beside it ends the session, at once when it rests at an empty prompt; **Undo** in its place starts it again.
+
+**Files not committed of ended sessions**, below that list, does the same for the sessions of the last seven days that do not run any more, in the evening or the next morning. **Show** opens the work of one. Nothing is read before you press it, and runs of `claude -p` are left out.
 
 **Nothing found** is not a promise: files that a shell command changed and commits that are not pushed are not looked at. **Work of this session**, under **…** at the end of the terminal header, has more about one session.
 

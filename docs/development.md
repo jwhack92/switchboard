@@ -19,6 +19,7 @@ npm run smoke      # starts the real app and checks the main things
 - `npm run smoke -- --three-wishes-2` does that for three others: lines of the file beside the terminal go to its prompt, the details say which tests ran last, and lead to the other session that changed the same file. Part of `--all`.
 - `npm run smoke -- --three-wishes-3` does that for three more: the whole answers of three finished sessions, a decision for CLAUDE.md, and open points for the todos. Part of `--all`.
 - `npm run smoke -- --three-wishes-4` does that for starting and finding: last week's task once more, the session that changed a file, and what was done on a day of the week, among 300 old sessions. Part of `--all`.
+- `npm run smoke -- --three-wishes-5` does that for the end of work, with twelve sessions: a wrong line told to the session that wrote it, five that are ended, and what those that have ended left open. Part of `--all`.
 - `npm run smoke -- --surprises` presses what once did something else than a person expects: the lit tab, a menu's own button, the header of the terminal. Part of `--all`.
 - `npm run smoke -- --surprises-rest` does the same for starting a session, saved prompts, messages, schedules, tokens, notes and the message history. Part of `--all`.
 - `npm run smoke -- --calm-screen` looks whether the header of the terminal keeps its height whatever is in it, whether anything that comes by itself lies over the terminal or moves it, and whether what is behind the dots of the pages works. Part of `--all`.
