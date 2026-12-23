@@ -49,9 +49,15 @@
         resolve(read());
       };
       window.speechSynthesis.addEventListener('voiceschanged', done);
-      // Never hang the caller. On a slow computer an empty list is only late: the next one who asks looks again.
-      setTimeout(done, VOICE_WAIT_MS);
-    }).then((v) => { voices = v; if (!v.length) voicesPromise = null; return v; });
+      // Never hang the caller: an empty list is a valid answer. On a slow computer it is only late,
+      // and what comes later is there for the next one who asks. Nobody waits a second time.
+      setTimeout(() => {
+        if (settled) return;
+        done();
+        if (voices.length || read().length) return;
+        window.speechSynthesis.addEventListener('voiceschanged', () => { voices = read(); voicesPromise = Promise.resolve(voices); }, { once: true });
+      }, VOICE_WAIT_MS);
+    }).then((v) => { voices = v; return v; });
 
     return voicesPromise;
   }
