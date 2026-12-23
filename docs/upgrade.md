@@ -72,7 +72,6 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 | `token-usage.db` | two indexes and repeated entries are gone | makes the indexes again, and goes on with the numbers |
 | `search.db` | the text of all conversations | ignores it; it can be deleted, and is made again |
 | `backups` | names, settings, projects and schedules, once a day, and at the first start | ignores it |
-| `token-usage.db` | nothing | uses it |
 | kept by the pages (muted sessions, panel sizes) | new keys, the old ones as they were | ignores the new ones |
 | handoff limits, and sessions without handoffs | nothing | uses them |
 
