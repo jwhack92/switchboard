@@ -27,6 +27,27 @@ function replace(filePath, text) {
   fs.renameSync(filePath + '.tmp', filePath);
 }
 
+/** A fake fs.watch: each call is a watcher the test can make speak. */
+function fakeWatch() {
+  const made = [];
+  const watch = (filePath, cb) => {
+    if (!fs.existsSync(filePath)) throw new Error('ENOENT');
+    const watcher = Object.assign(new EventEmitter(), { closed: false, close() { this.closed = true; }, say: cb });
+    made.push(watcher);
+    return watcher;
+  };
+  return { made, watch };
+}
+const make = (more) => {
+  const sent = [];
+  const fake = fakeWatch();
+  const w = createFileWatchers({ send: (...args) => sent.push(args), watch: fake.watch, settleMs: 10, retryMs: 10, retries: 30, ...more });
+  return { w, sent, made: fake.made };
+};
+
+// A file of its own each, and most of the time an event is waited for: some at a time.
+test.describe('watched', { concurrency: 4 }, () => {
+
 test('a file replaced by rename is reported, every time, and so is a write after it', async (t) => {
   const filePath = newFile();
   const sent = [];
@@ -47,24 +68,6 @@ test('a file replaced by rename is reported, every time, and so is a write after
     assert.deepEqual(sent[0], [1, filePath]);
   }
 });
-
-/** A fake fs.watch: each call is a watcher the test can make speak. */
-function fakeWatch() {
-  const made = [];
-  const watch = (filePath, cb) => {
-    if (!fs.existsSync(filePath)) throw new Error('ENOENT');
-    const watcher = Object.assign(new EventEmitter(), { closed: false, close() { this.closed = true; }, say: cb });
-    made.push(watcher);
-    return watcher;
-  };
-  return { made, watch };
-}
-const make = (more) => {
-  const sent = [];
-  const fake = fakeWatch();
-  const w = createFileWatchers({ send: (...args) => sent.push(args), watch: fake.watch, settleMs: 10, retryMs: 10, retries: 30, ...more });
-  return { w, sent, made: fake.made };
-};
 
 test('a burst of events is one message, and a write in place keeps the watch', async () => {
   const filePath = newFile();
@@ -235,6 +238,8 @@ test('a rename while the share is being asked neither fails nor watches too earl
   await watching;
   assert.equal(made.length, 1);
   w.release(1);
+});
+
 });
 
 test('when the watch ends because the server is gone, the file is not looked at until the share answers', async (t) => {

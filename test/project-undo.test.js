@@ -41,6 +41,9 @@ async function run(body) {
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
 
+// A folder and a thread of its own each, and most of the time a disk or a clock is waited for: some at a time.
+test.describe('back again', { concurrency: 4 }, () => {
+
 test('a removed project comes back with its folders, tracks, tasks and sessions, once', async () => {
   const { before, gone, undone, after, again } = await run(`
     const before = all();
@@ -192,4 +195,6 @@ test('of two removals one after the other each keeps its Undo', () => {
   page.noteRemoved('one', 'u1');
   page.noteRemoved('two', 'u2');
   assert.ok(!notes[0].key || notes[0].key !== notes[1].key, 'a later line with the same key takes the place of the earlier one');
+});
+
 });

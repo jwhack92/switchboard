@@ -850,9 +850,12 @@ function parentMain() {
     workerMessages: 'worker messages: chunks are acked after commit; a stale-gen chunk, progress or done is dropped',
     broadcast: 'token-stats-changed is sent at most once per second',
   };
-  for (const name of Object.keys(titles)) {
-    test(titles[name], async () => { await run(name); });
-  }
+  // A folder, a thread and a clock of its own each: some at a time.
+  test.describe('one scenario each', { concurrency: 4 }, () => {
+    for (const name of Object.keys(titles)) {
+      test(titles[name], async () => { await run(name); });
+    }
+  });
 }
 
 if (process.env.TOKEN_USAGE_SCENARIO) childMain();

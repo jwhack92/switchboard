@@ -1255,9 +1255,12 @@ function parentMain() {
     stubTimeout: 'no answer after 30 s says so and the worker goes on; one that hangs is replaced; 3 respawns an hour, then inline',
     stubCannotStart: 'a query worker that cannot start (throws, hello with an error, no hello in 10 s, exit) gives queryMode inline and correct results',
   };
-  for (const name of Object.keys(titles)) {
-    test(titles[name], async () => { await run(name); });
-  }
+  // A folder, a thread and a worker of its own each: some at a time.
+  test.describe('one scenario each', { concurrency: 4 }, () => {
+    for (const name of Object.keys(titles)) {
+      test(titles[name], async () => { await run(name); });
+    }
+  });
 
   test('decorateResult fills 200 session rows with one folder lookup per project', async () => {
     const out = await run('decorate');
