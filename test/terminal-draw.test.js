@@ -128,3 +128,21 @@ test('in the usual drawing the first terminal of a frame asks for all, before on
   a._core._renderService._renderRows(0, 5);
   assert.deepEqual(said, ['a asked', 'a drawn']);
 });
+
+test('a terminal that is closed is let go of, also when nothing is drawn after it', (t) => {
+  t.after(() => { delete globalThis.document; });
+  globalThis.document = { timeline: { currentTime: 1000 } };
+  let addon;
+  const one = Object.assign(terminal(), { loadAddon: (given) => { addon = given; } });
+  let asked = 0;
+  one.element = { isConnected: true, checkVisibility: () => { asked++; return true; } };
+  const renderer = { _widthCache: {}, renderRows() {} };
+  Object.assign(one._core._renderService, { _renderer: { value: renderer }, setRenderer() {}, _renderRows(...rows) { renderer.renderRows(...rows); } });
+  attach(one);
+  one._core._renderService._renderRows(0, 5);
+  one._core._renderService._renderRows(0, 5);
+  assert.equal(asked, 1, 'it is on the list of this frame');
+  addon.dispose();
+  one._core._renderService._renderRows(0, 5);
+  assert.equal(asked, 2, 'and is not any more');
+});

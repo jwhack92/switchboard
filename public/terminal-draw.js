@@ -64,6 +64,8 @@
   /** For the renderer without WebGL, which a terminal can get again at any time. */
   function drawOnlySeen(terminal, render) {
     if (typeof render.setRenderer !== 'function' || !render._renderer) return;
+    // One that is closed goes from the list at once: in a window where nothing is drawn any more it stayed whole in the memory.
+    terminal.loadAddon?.({ activate() {}, dispose() { seen.delete(terminal.element); } });
     let isUsual = false;
     const { _renderRows: usual } = render;
     if (typeof usual === 'function') {
