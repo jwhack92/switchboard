@@ -337,6 +337,7 @@
       try {
         const { cols, rows } = term;
         if (cols > 2) {
+          if (typeof readBeforeSize === 'function') readBeforeSize(entry); // its console hears of both sizes, and draws for them
           term.resize(cols - 1, rows);
           term.resize(cols, rows);
           steps.push({ step: 'column-nudge', cols, cleared: cleared() });

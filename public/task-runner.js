@@ -610,6 +610,7 @@ function createTaskLogView(projectPath, label) {
   terminal.loadAddon(new WebLinksAddon.WebLinksAddon((_event, url) => { if (!terminal.hasSelection()) openWebPage(url); }));
   terminal.loadAddon(new UnicodeGraphemesAddon.UnicodeGraphemesAddon());
   terminal.unicode.activeVersion = '15';
+  if (typeof TerminalQueue !== 'undefined') TerminalQueue.attach(terminal);
   if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);
   terminal.open(container);
   container.style.backgroundColor = TERMINAL_THEME.background;
