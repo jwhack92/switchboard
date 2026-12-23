@@ -202,8 +202,10 @@
 
   /** What was done, with Undo. The keyboard goes to Undo: the button that was pressed is gone. */
   function offerUndo(view, text, token) {
+    const kept = window.UndoList?.add({ text, run: () => call('undo', token).catch(failed) }); // for when this box is closed
     const undo = button('sp-btn', 'Undo', async () => {
       if (!await view.act('undo', token)) return;
+      window.UndoList?.drop(kept);
       view.notice.replaceChildren();
       await load();
       view.box.querySelector('.start-sets-body button')?.focus();
