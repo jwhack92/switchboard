@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 21:14
+Last round: 2026-12-22 21:17
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 21:17 GitHub's checks on Linux showed two new faults of the next update; both are being repaired.
 - 2026-12-22 21:14 Hovering a session shows nothing any more; Details is in its menu. Now seen and checked in the real app.
 - 2026-12-22 21:07 Expanded projects have Show fewer; two unsteady tests repaired. The details card is built and under review.
 - 2026-12-22 20:58 Two new cloud runs: all of today's click changes together, and the app on an overloaded computer.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 07:20 07:21: main batch has the crash cure, smoke run going; features line joined up to review-real-sessions; 8 cloud runs, 2 local agents
 - 2026-12-22 06:59 06:59: 11 cloud runs, 3 local agents; suite runs on the joined features line
 - 2026-12-22 06:43 06:55: features line joins words-and-order; reviews of editor and task list merged; staging repaired on Windows
-- 2026-12-22 06:07 06:08: list views and four reviews merged into the features line; next words-and-order, start-large, odd-paths, hint-wording. Eight cloud runs start 06:12.
