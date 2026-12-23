@@ -16,7 +16,7 @@ const path = require('path');
 const { resolveProjectEntry } = require('./project-files');
 const { manageProjectEntry, resolveManagedEntry, isOtherSpelling } = require('./file-management');
 const { whyNotBinned } = require('./not-binned');
-const { tryWhileHeld } = require('./write-whole');
+const { tryWhileHeld, RETRY_AFTER_MS } = require('./write-whole');
 const { kindOf } = require('./entry-kind');
 const { nameProblem } = require('./public/file-names');
 
@@ -147,7 +147,7 @@ async function relocate(projectPath, relativePath, { folder, name, id, keepBoth 
       if (!keepBoth) throw taken(free);
     }
     fs.renameSync(filePath, to);
-  })).catch((err) => { throw err instanceof Refusal ? err : inWords(err, nameOf(relativePath)); });
+  }, RETRY_AFTER_MS)).catch((err) => { throw err instanceof Refusal ? err : inWords(err, nameOf(relativePath)); });
   return { ...result, newFilePath: to, newRelativePath: path.relative(root, to), id: idOf(to) };
 }
 

@@ -33,11 +33,11 @@ function renameHeld(from, to, fs = nodeFs) {
 }
 
 /** The same without holding up this thread. rename: one try. */
-async function tryWhileHeld(rename) {
+async function tryWhileHeld(rename, waits = PATIENT_RETRY_MS) {
   for (let tries = 0; ; tries++) {
     try { return await rename(); } catch (err) {
-      if (!HELD.has(err.code) || tries >= PATIENT_RETRY_MS.length) throw err;
-      await new Promise((resolve) => { setTimeout(resolve, PATIENT_RETRY_MS[tries]); });
+      if (!HELD.has(err.code) || tries >= waits.length) throw err;
+      await new Promise((resolve) => { setTimeout(resolve, waits[tries]); });
     }
   }
 }
