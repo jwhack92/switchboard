@@ -438,9 +438,10 @@ function openQuickSwitcher() {
   async function askConversations({ isMore = false } = {}) {
     const query = input.value.trim();
     if (named.query === query) { if (isMore) addSaid(); return; }
-    searching = query;
-    tellFooter();
+    // Not at once: on a fast computer it would only flicker.
+    const slow = setTimeout(() => { if (closed || input.value.trim() !== query) return; searching = query; tellFooter(); }, 400);
     const answer = await window.api.search('session', query, false, null, 'switcher').catch(() => null); // named, or it would end the search of the sidebar
+    clearTimeout(slow);
     if (searching === query) { searching = null; if (!closed) tellFooter(); }
     if (!answer || closed || input.value.trim() !== query) return;
     named = { query, ids: new Set(answer.ids.slice(0, QUICK_SWITCH_MAX_ROWS)), passages: answer.passages || {}, isMore };

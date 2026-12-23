@@ -947,6 +947,22 @@ test('words no name has are looked for in the conversations, once typing rests, 
   assert.match(h.byClass('quick-switch-where')[0].textContent, /the foghorn is green$/);
 });
 
+test('that the conversations are searched is said when it takes a while, and does not flicker when it does not', async () => {
+  const waiting = [];
+  const h = byId({ search: () => ({ ids: [] }) });
+  h.setTimeout = (run, ms, more) => { waiting.push({ run, ms, more }); return waiting.length; };
+  h.press('KeyP');
+  h.typeText('foghorn');
+  waiting[0].run(waiting[0].more);
+  const footer = () => h.byClass('quick-switch-footer')[0].textContent;
+  assert.equal(footer(), 'Nothing matches');
+  assert.equal(waiting[1].ms, 400);
+  waiting[1].run();
+  assert.match(footer(), /^Searching the conversations/);
+  await settled();
+  assert.equal(footer(), 'Nothing matches');
+});
+
 test('where a name has the word too, the sessions that only said it come behind all others, and what is chosen stays', async () => {
   const waiting = [];
   const passages = { [OLD]: { snippet: 'the pier is of wood' }, [ID]: { snippet: 'Pier' } };
